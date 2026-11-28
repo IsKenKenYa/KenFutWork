@@ -15,6 +15,11 @@ export type AgentGovernanceSettings = Pick<
   | "compactKeepMessages"
   | "compactFallbackKeepMessages"
   | "canvasExportMaxBytes"
+  | "harnessContentOffloadBytes"
+  | "harnessSessionWarnBytes"
+  | "harnessOrphanGraceMs"
+  | "harnessGcBatchSize"
+  | "harnessGcIntervalMs"
 >;
 type NumericKey = Exclude<keyof AgentGovernanceSettings, "llmInfiniteRetry">;
 export type AgentGovernanceInputs = Record<NumericKey, string>;
@@ -55,6 +60,26 @@ export const AGENT_GOVERNANCE_FIELDS = [
   {
     key: "canvasExportMaxBytes",
     label: "画布导出上限（字节）",
+  },
+  {
+    key: "harnessContentOffloadBytes",
+    label: "大内容外置阈值（字节）",
+  },
+  {
+    key: "harnessSessionWarnBytes",
+    label: "会话容量告警（字节）",
+  },
+  {
+    key: "harnessOrphanGraceMs",
+    label: "孤儿保留时间（毫秒）",
+  },
+  {
+    key: "harnessGcBatchSize",
+    label: "单批回收上限",
+  },
+  {
+    key: "harnessGcIntervalMs",
+    label: "回收扫描间隔（毫秒）",
   },
 ] as const satisfies readonly {
   key: NumericKey;

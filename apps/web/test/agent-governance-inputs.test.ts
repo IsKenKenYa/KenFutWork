@@ -68,12 +68,60 @@ describe("公开治理表单输入与真实响应选择", () => {
     }
   });
 
+  it("会话存储治理参数保留合法整数，拒绝空值、小数与越界", () => {
+    const selected = selectAgentGovernanceSettings(settings());
+    expect(selected.harnessContentOffloadBytes).toBe(65_536);
+    expect(selected.harnessSessionWarnBytes).toBe(104_857_600);
+    expect(selected.harnessOrphanGraceMs).toBe(86_400_000);
+    expect(selected.harnessGcBatchSize).toBe(256);
+    expect(selected.harnessGcIntervalMs).toBe(3_600_000);
+
+    const validValues = governanceInputValues(selected);
+    validValues.harnessContentOffloadBytes = "1024";
+    validValues.harnessSessionWarnBytes = "1048576";
+    validValues.harnessOrphanGraceMs = "60000";
+    validValues.harnessGcBatchSize = "4096";
+    validValues.harnessGcIntervalMs = "86400000";
+    expect(parseAgentGovernanceInputs(validValues, false)).toEqual({
+      ...selected,
+      harnessContentOffloadBytes: 1_024,
+      harnessSessionWarnBytes: 1_048_576,
+      harnessOrphanGraceMs: 60_000,
+      harnessGcBatchSize: 4_096,
+      harnessGcIntervalMs: 86_400_000,
+    });
+
+    const invalidCases: Array<[keyof typeof selected, string]> = [
+      ["harnessContentOffloadBytes", "1023"],
+      ["harnessContentOffloadBytes", "1048577"],
+      ["harnessSessionWarnBytes", "1048575"],
+      ["harnessOrphanGraceMs", "59999"],
+      ["harnessGcBatchSize", "0"],
+      ["harnessGcBatchSize", "4097"],
+      ["harnessGcIntervalMs", "59999"],
+      ["harnessGcIntervalMs", "86400001"],
+      ["harnessGcBatchSize", "12.5"],
+      ["harnessContentOffloadBytes", ""],
+    ];
+    for (const [key, value] of invalidCases) {
+      if (key === "llmInfiniteRetry") continue;
+      const values = governanceInputValues(selected);
+      values[key] = value;
+      expect(parseAgentGovernanceInputs(values, false)).toBeNull();
+    }
+  });
+
   it("缺失或非法响应值如实拒绝，不填本地默认当已读取配置", () => {
     for (const key of [
       "compactKeepMessages",
       "compactFallbackKeepMessages",
       "subagentMaxDepth",
       "canvasExportMaxBytes",
+      "harnessContentOffloadBytes",
+      "harnessSessionWarnBytes",
+      "harnessOrphanGraceMs",
+      "harnessGcBatchSize",
+      "harnessGcIntervalMs",
     ] as const) {
       const missing = settings();
       Reflect.deleteProperty(missing, key);
