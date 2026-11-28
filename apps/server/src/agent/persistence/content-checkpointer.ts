@@ -14,7 +14,11 @@ import {
 import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
 import type pg from "pg";
 import type { BlobStore } from "../../features/blob/types.js";
-import { CONTENT_TYPE, ContentCodec } from "./content-codec.js";
+import {
+  CONTENT_TYPE,
+  ContentCodec,
+  containsMessageSequence,
+} from "./content-codec.js";
 import { ContentStorage } from "./content-storage.js";
 
 export type ContentScope = {
@@ -224,11 +228,57 @@ export class ContentCheckpointer extends BaseCheckpointSaver {
     throw new Error("持久化版本重放内容冲突。");
   }
 
+  private async parentRoot(
+    client: pg.PoolClient,
+    config: RunnableConfig,
+    channel: string,
+  ): Promise<string | undefined> {
+    const parent = config.configurable?.checkpoint_id;
+    if (typeof parent !== "string") return undefined;
+    const row = (
+      await client.query<StoredValue>(
+        `SELECT b.type,b.blob FROM langgraph.checkpoints c JOIN langgraph.checkpoint_blobs b
+       ON b.thread_id=c.thread_id AND b.checkpoint_ns=c.checkpoint_ns AND b.channel=$4
+       AND b.version=c.checkpoint->'channel_versions'->>$4
+       WHERE c.thread_id=$1 AND c.checkpoint_ns=$2 AND c.checkpoint_id=$3`,
+        [
+          threadFrom(config),
+          config.configurable?.checkpoint_ns ?? "",
+          parent,
+          channel,
+        ],
+      )
+    ).rows[0];
+    return row?.type === CONTENT_TYPE ? row.blob?.toString("hex") : undefined;
+  }
+
+  private async sequenceOptions(
+    client: pg.PoolClient,
+    config: RunnableConfig,
+    channel: string,
+    value: unknown,
+    rememberSequence: boolean,
+  ) {
+    const messages = channel === "messages";
+    const hasSequence =
+      messages && Array.isArray(value)
+        ? rememberSequence || value.length > 1
+        : containsMessageSequence(value);
+    const previousRoot = hasSequence
+      ? ((await this.parentRoot(client, config, channel)) ??
+        (messages
+          ? undefined
+          : await this.parentRoot(client, config, "messages")))
+      : undefined;
+    return { messages, previousRoot, rememberSequence };
+  }
+
   async put(
     config: RunnableConfig,
     checkpoint: Checkpoint,
     metadata: CheckpointMetadata,
     newVersions: ChannelVersions,
+    source?: CheckpointTuple,
   ): Promise<RunnableConfig> {
     const thread = threadFrom(config);
     const ns = config.configurable?.checkpoint_ns ?? "";
@@ -249,12 +299,41 @@ export class ContentCheckpointer extends BaseCheckpointSaver {
       const values = { ...checkpoint.channel_values };
       for (const [channel, version] of Object.entries(newVersions)) {
         const present = channel in values;
+        const sourceValue =
+          source &&
+          present &&
+          source.checkpoint.channel_values[channel] === values[channel]
+            ? (
+                await client.query<StoredValue>(
+                  `SELECT b.type,b.blob FROM langgraph.checkpoint_blobs b JOIN langgraph.thread_owners o ON o.thread_id=b.thread_id
+                   JOIN langgraph.checkpoints c ON c.thread_id=b.thread_id AND c.checkpoint_ns=b.checkpoint_ns AND b.version=c.checkpoint->'channel_versions'->>b.channel
+             WHERE o.instance_id=$1 AND o.status='active' AND b.thread_id=$2 AND b.checkpoint_ns=$3 AND b.channel=$4 AND b.version=$5 AND c.checkpoint_id=$6`,
+                  [
+                    scope.instanceId,
+                    threadFrom(source.config),
+                    source.config.configurable?.checkpoint_ns ?? "",
+                    channel,
+                    String(source.checkpoint.channel_versions[channel]),
+                    source.checkpoint.id,
+                  ],
+                )
+              ).rows[0]
+            : undefined;
         const encoded: Serialized = present
-          ? await this.codec.encode(
-              scope.instanceId,
-              values[channel],
-              threshold,
-            )
+          ? sourceValue?.type === CONTENT_TYPE && sourceValue.blob
+            ? [sourceValue.type, sourceValue.blob]
+            : await this.codec.encode(
+                scope.instanceId,
+                values[channel],
+                threshold,
+                await this.sequenceOptions(
+                  client,
+                  config,
+                  channel,
+                  values[channel],
+                  true,
+                ),
+              )
           : ["empty", new Uint8Array()];
         const previous = (
           await client.query<StoredValue>(
@@ -309,18 +388,51 @@ export class ContentCheckpointer extends BaseCheckpointSaver {
     config: RunnableConfig,
     writes: PendingWrite[],
     taskId: string,
+    source?: CheckpointTuple,
   ): Promise<void> {
     const thread = threadFrom(config);
     return this.locked(thread, async (client, scope) => {
       const threshold = await this.options.readThreshold(scope);
       const mutable = writes.every(([channel]) => channel in WRITES_IDX_MAP);
       const persisted: PendingWrite[] = [];
+      const sourceWrites = source?.pendingWrites?.filter(
+        ([id]) => id === taskId,
+      );
       for (const [index, [channel, value]] of writes.entries()) {
-        const encoded = await this.codec.encode(
-          scope.instanceId,
-          value,
-          threshold,
-        );
+        const sourceWrite = sourceWrites?.[index];
+        const original =
+          source && sourceWrite?.[1] === channel && sourceWrite[2] === value
+            ? (
+                await client.query<StoredValue>(
+                  `SELECT w.type,w.blob FROM langgraph.checkpoint_writes w JOIN langgraph.thread_owners o ON o.thread_id=w.thread_id
+           WHERE o.instance_id=$1 AND o.status='active' AND w.thread_id=$2 AND w.checkpoint_ns=$3 AND w.checkpoint_id=$4 AND w.task_id=$5 AND w.idx=$6 AND w.channel=$7`,
+                  [
+                    scope.instanceId,
+                    threadFrom(source.config),
+                    source.config.configurable?.checkpoint_ns ?? "",
+                    source.checkpoint.id,
+                    taskId,
+                    WRITES_IDX_MAP[channel] ?? index,
+                    channel,
+                  ],
+                )
+              ).rows[0]
+            : undefined;
+        const encoded: Serialized =
+          original?.type === CONTENT_TYPE && original.blob
+            ? [original.type, original.blob]
+            : await this.codec.encode(
+                scope.instanceId,
+                value,
+                threshold,
+                await this.sequenceOptions(
+                  client,
+                  config,
+                  channel,
+                  value,
+                  false,
+                ),
+              );
         if (!mutable) {
           const previous = (
             await client.query<StoredValue & { channel: string }>(
@@ -380,6 +492,48 @@ export class ContentCheckpointer extends BaseCheckpointSaver {
           : checkpoint;
       }
       return tuple;
+    });
+  }
+
+  /** 只读取准确父链的身份，分支逐个恢复和复制 checkpoint 正文。 */
+  async ancestorConfigs(config: RunnableConfig): Promise<RunnableConfig[]> {
+    const thread = threadFrom(config);
+    const ns = config.configurable?.checkpoint_ns ?? "";
+    const id = config.configurable?.checkpoint_id;
+    if (typeof id !== "string") throw new Error("缺少分支源 checkpoint ID。");
+    return this.locked(thread, async (client) => {
+      const result = await client.query<{
+        checkpoint_id: string;
+        parent_checkpoint_id: string | null;
+      }>(
+        `WITH RECURSIVE ancestors AS (
+          SELECT checkpoint_id,parent_checkpoint_id FROM langgraph.checkpoints WHERE thread_id=$1 AND checkpoint_ns=$2 AND checkpoint_id=$3
+          UNION
+          SELECT c.checkpoint_id,c.parent_checkpoint_id FROM ancestors a JOIN langgraph.checkpoints c
+          ON c.thread_id=$1 AND c.checkpoint_ns=$2 AND c.checkpoint_id=a.parent_checkpoint_id
+        ) SELECT checkpoint_id,parent_checkpoint_id FROM ancestors`,
+        [thread, ns, id],
+      );
+      const parents = new Map(
+        result.rows.map((row) => [row.checkpoint_id, row.parent_checkpoint_id]),
+      );
+      const branch: RunnableConfig[] = [];
+      let current: string | null = id;
+      while (current !== null) {
+        const parent = parents.get(current);
+        if (parent === undefined)
+          throw new Error("原生上下文 checkpoint 或祖先不存在或循环。");
+        parents.delete(current);
+        branch.push({
+          configurable: {
+            thread_id: thread,
+            checkpoint_ns: ns,
+            checkpoint_id: current,
+          },
+        });
+        current = parent;
+      }
+      return branch.reverse();
     });
   }
 

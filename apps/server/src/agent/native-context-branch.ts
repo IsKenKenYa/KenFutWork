@@ -21,6 +21,7 @@ import {
   encodeNativeContextReference,
 } from "./native-context-reference.js";
 import { createNativeContextResourceRebinder } from "./native-context-resources.js";
+import { ContentCheckpointer } from "./persistence/content-checkpointer.js";
 import type { AgentPersistenceService } from "./persistence/index.js";
 
 type BranchLease = {
@@ -41,6 +42,11 @@ const leaseSchema = z
   })
   .strict();
 type NativeCheckpointTuple = CheckpointTuple & { metadata: CheckpointMetadata };
+type BranchCheckpoint = {
+  config: RunnableConfig;
+  checkpointId: string;
+  tuple?: NativeCheckpointTuple;
+};
 
 function sourceConfig(input: AgentContextBranchCloneInput) {
   if (!input.sourceThreadId.trim() || !input.targetThreadId.trim())
@@ -80,8 +86,14 @@ async function readBranch(
   checkpointer: BaseCheckpointSaver,
   config: RunnableConfig,
   sourceThreadId: string,
-) {
-  const branch: NativeCheckpointTuple[] = [];
+): Promise<BranchCheckpoint[]> {
+  if (checkpointer instanceof ContentCheckpointer) {
+    return (await checkpointer.ancestorConfigs(config)).map((config) => ({
+      config,
+      checkpointId: assertSourceConfig(config, sourceThreadId),
+    }));
+  }
+  const branch: BranchCheckpoint[] = [];
   const visited = new Set<string>();
   let current: RunnableConfig | undefined = config;
   while (current) {
@@ -94,7 +106,11 @@ async function readBranch(
     assertSourceConfig(tuple.config, sourceThreadId);
     if (tuple.checkpoint.id !== checkpointId || !tuple.metadata)
       throw new Error("原生上下文checkpoint身份或元数据不完整。");
-    branch.push({ ...tuple, metadata: tuple.metadata });
+    branch.push({
+      config: tuple.config,
+      checkpointId,
+      tuple: { ...tuple, metadata: tuple.metadata },
+    });
     current = tuple.parentConfig;
   }
   return branch.reverse();
@@ -114,9 +130,9 @@ async function assertNewTarget(
 
 function rebaseBoundaries(
   input: AgentContextBranchHistoryCloneInput,
-  branch: NativeCheckpointTuple[],
+  branch: BranchCheckpoint[],
 ): AgentContextBranchBoundary[] {
-  const checkpointIds = new Set(branch.map((tuple) => tuple.checkpoint.id));
+  const checkpointIds = new Set(branch.map((entry) => entry.checkpointId));
   const boundaryIds = new Set<string>();
   return input.boundaries.map((boundary) => {
     if (!boundary.id.trim()) throw new Error("上下文历史边界id不能为空。");
@@ -153,12 +169,15 @@ async function copyPendingWrites(
     writes.push([channel, resources.channel(channel, value)]);
     writesByTask.set(taskId, writes);
   }
-  for (const [taskId, writes] of writesByTask)
-    await checkpointer.putWrites(config, writes, taskId);
+  for (const [taskId, writes] of writesByTask) {
+    if (checkpointer instanceof ContentCheckpointer)
+      await checkpointer.putWrites(config, writes, taskId, tuple);
+    else await checkpointer.putWrites(config, writes, taskId);
+  }
 }
 
 async function writeBranch(
-  branch: NativeCheckpointTuple[],
+  branch: BranchCheckpoint[],
   targetThreadId: string,
   lease: BranchLease,
   resources: ReturnType<typeof createNativeContextResourceRebinder>,
@@ -166,25 +185,44 @@ async function writeBranch(
   let config: RunnableConfig = {
     configurable: { thread_id: targetThreadId, checkpoint_ns: "" },
   };
-  for (const tuple of branch) {
+  for (const entry of branch) {
+    const loaded =
+      entry.tuple ?? (await lease.checkpointer.getTuple(entry.config));
+    if (!loaded?.metadata || loaded.checkpoint.id !== entry.checkpointId)
+      throw new Error("原生上下文 checkpoint 身份或元数据不完整。");
+    const tuple: NativeCheckpointTuple = {
+      ...loaded,
+      metadata: loaded.metadata,
+    };
     lease.writeAttempted = true;
-    config = await lease.checkpointer.put(
-      config,
-      // checkpoint/task IDs仅在thread内寻址；保留它们及全部native通道/对象。
-      {
-        ...tuple.checkpoint,
-        channel_values: Object.fromEntries(
-          Object.entries(tuple.checkpoint.channel_values).map(
-            ([name, value]) => [name, resources.channel(name, value)],
-          ),
-        ),
-      },
-      {
-        ...tuple.metadata,
-        ...(tuple === branch.at(-1) ? { source: "fork" as const } : {}),
-      },
-      tuple.checkpoint.channel_versions,
-    );
+    const checkpoint = {
+      ...tuple.checkpoint,
+      channel_values: Object.fromEntries(
+        Object.entries(tuple.checkpoint.channel_values).map(([name, value]) => [
+          name,
+          resources.channel(name, value),
+        ]),
+      ),
+    };
+    const metadata = {
+      ...tuple.metadata,
+      ...(entry === branch.at(-1) ? { source: "fork" as const } : {}),
+    };
+    config =
+      lease.checkpointer instanceof ContentCheckpointer
+        ? await lease.checkpointer.put(
+            config,
+            checkpoint,
+            metadata,
+            tuple.checkpoint.channel_versions,
+            tuple,
+          )
+        : await lease.checkpointer.put(
+            config,
+            checkpoint,
+            metadata,
+            tuple.checkpoint.channel_versions,
+          );
     // DeltaChannel恢复依赖完整parent链及每步writes，不能只复制leaf或消息DTO。
     await copyPendingWrites(lease.checkpointer, config, tuple, resources);
   }
@@ -252,7 +290,7 @@ export function createNativeContextBranchService(options: {
           sourceThreadId: input.sourceThreadId,
           targetThreadId: input.targetThreadId,
           namespace: "",
-          checkpointIds: new Set(branch.map((tuple) => tuple.checkpoint.id)),
+          checkpointIds: new Set(branch.map((entry) => entry.checkpointId)),
         },
       );
       // 全部引用在复制前验证；每个边界只重绑定key，不再次复制其prefix。

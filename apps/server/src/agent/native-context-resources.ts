@@ -334,10 +334,14 @@ export function createNativeContextResourceRebinder(
   const channel = (name: string, value: unknown): unknown => {
     if (!resources.bindings.length && !archives) return value;
     if (name === "messages") {
-      if (isDeltaSnapshot(value))
-        return new DeltaSnapshot(channel(name, value.value));
+      if (isDeltaSnapshot(value)) {
+        const next = channel(name, value.value);
+        return next === value.value ? value : new DeltaSnapshot(next);
+      }
       return Array.isArray(value)
-        ? value.map((message) => resourceMessage(resources, toolNames, message))
+        ? mapChanged(value, (message) =>
+            resourceMessage(resources, toolNames, message),
+          )
         : resourceMessage(resources, toolNames, value);
     }
     if (name === "_summarizationEvent" && record(value)) {
@@ -362,7 +366,9 @@ export function createNativeContextResourceRebinder(
       }
       if (resources.bindings.length)
         summary = summaryContext(summary, resources.bindings);
-      return { ...value, filePath, summaryMessage: summary };
+      return filePath === value.filePath && summary === value.summaryMessage
+        ? value
+        : { ...value, filePath, summaryMessage: summary };
     }
     return value;
   };

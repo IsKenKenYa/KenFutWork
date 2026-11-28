@@ -79,6 +79,7 @@ import {
 } from "./native-recovery-middleware.js";
 import { createNativeTaskArchive } from "./native-task-archive.js";
 import { createNativeToolProofMiddleware } from "./native-tool-proof.js";
+import { immutableMessageState } from "./persistence/message-versions.js";
 import type {
   AgentRunExtension,
   AgentRunExtensionContext,
@@ -705,6 +706,7 @@ export function createKenFutWorkDeepAgent(options: {
       }) as typeof resolvedModel;
       const child = createAgent({
         model: childModel,
+        stateSchema: immutableMessageState,
         name: definition.name,
         // 语言规则单点追加（子代理结论回填主对话，英文结论会带偏主对话语言）：
         // 定义里的 systemPrompt 是中文，但其工具面（deepagents 文件工具等）描述是英文
@@ -925,6 +927,7 @@ export function createKenFutWorkDeepAgent(options: {
 
   agent = createDeepAgent({
     backend: backendResult.factory,
+    stateSchema: immutableMessageState,
     ...(options.checkpointer ? { checkpointer: options.checkpointer } : {}),
     model: resolvedModel,
     name: "kenfutwork",
