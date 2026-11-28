@@ -728,6 +728,13 @@
       "status": "active",
       "note": "插件卡片单字段值字符上限；库值 ?? env ?? defaults（DEC-18）"
     },
+    "KENFUTWORK_HARNESS_CONTENT_OFFLOAD_BYTES": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": true,
+      "status": "active",
+      "note": "Harness 会话存储大文本与不透明对象外置阈值字节数；库值 ?? env ?? defaults（DEC-18）"
+    },
     "KENFUTWORK_MCP_APP_MAX_BYTES": {
       "surface": "server",
       "readers": [

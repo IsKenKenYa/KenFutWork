@@ -5,7 +5,10 @@ import type {
 } from "@langchain/langgraph-checkpoint";
 import type { ServerEnv } from "../../config/env.js";
 import { createResourceDisposer } from "../../kernel/disposal.js";
-import { createSupabaseCheckpointer } from "./supabase-checkpointer.js";
+import {
+  type ContentPersistenceOptions,
+  createSupabaseCheckpointer,
+} from "./supabase-checkpointer.js";
 import { createSupabaseStore } from "./supabase-store.js";
 
 export type AgentPersistence = {
@@ -36,6 +39,7 @@ export function createAgentPersistenceService(
   overrides?: {
     createCheckpointer?: typeof createSupabaseCheckpointer;
     createStore?: typeof createSupabaseStore;
+    content?: ContentPersistenceOptions;
   },
 ): AgentPersistenceService {
   let pendingPersistence: Promise<ManagedPersistence> | null = null;
@@ -48,7 +52,10 @@ export function createAgentPersistenceService(
     // 两个SDK共享schema；顺序初始化，同时明确持有部分成功的资源。
     const checkpointer = await (
       overrides?.createCheckpointer ?? createSupabaseCheckpointer
-    )({ connectionString });
+    )({
+      connectionString,
+      ...(overrides?.content ? { content: overrides.content } : {}),
+    });
     try {
       const store = await (overrides?.createStore ?? createSupabaseStore)({
         connectionString,

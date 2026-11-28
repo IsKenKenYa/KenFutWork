@@ -4,6 +4,7 @@ import {
   type BlobOperation,
   type BlobStore,
   failBlob,
+  HARNESS_CONTENT_BUCKET,
   SIGNED_URL_EXPIRY_SECONDS,
 } from "./types.js";
 
@@ -48,7 +49,10 @@ export function createNamespacedBlobStore(
       const base = fallback.bucket(name);
       const route = (path: string, operation: BlobOperation) => {
         try {
-          return resolveNamespace(name, path);
+          const namespace = resolveNamespace(name, path);
+          if (name === HARNESS_CONTENT_BUCKET && !namespace)
+            throw new Error("内部内容对象路径无效。");
+          return namespace;
         } catch (error) {
           return failBlob(operation, name, path, error);
         }
@@ -57,6 +61,8 @@ export function createNamespacedBlobStore(
         isPublic: () => base.isPublic(),
         async resolveUrl(path, expiry) {
           const namespace = route(path, "createSignedUrl");
+          if (namespace?.internalOnly)
+            failBlob("createSignedUrl", name, path, "内部对象不提供 URL。");
           if (!namespace) return base.resolveUrl(path, expiry);
           return namespace.publicRead
             ? Promise.resolve(base.getPublicUrl(path))
@@ -68,7 +74,8 @@ export function createNamespacedBlobStore(
           return base.getPublicUrl(path);
         },
         createSignedUrl: async (path, expiry) => {
-          route(path, "createSignedUrl");
+          if (route(path, "createSignedUrl")?.internalOnly)
+            failBlob("createSignedUrl", name, path, "内部对象不提供 URL。");
           return base.createSignedUrl(path, expiry);
         },
         createSignedUrls: (paths, expiry) =>

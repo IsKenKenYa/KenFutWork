@@ -3218,7 +3218,7 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     responseSchema: instanceSettingsResponseSchema,
     summary: "读取实例设置",
     description:
-      "解析当前本地实例后返回其已解析设置；modelDefaults 独立持有聊天、审批模型引用和图像/视频候选。approval 为 null 时人工审批，不继承聊天模型；配置审批模型后仅审查需要确认的受控操作，完全访问不调用审查模型。压缩保留字段表示近期原始消息的配置目标，不表示 SDK 实际保留量。模型流无输出阈值仅计真实模型请求，不含工具执行和人工审批等待；0表示关闭。mcpAppMaxBytes 限制 MCP 单页与私有结果缓存容量，mcpAppMaxPages 限制缓存条数与同时打开的页面数。",
+      "解析当前本地实例后返回其已解析设置；modelDefaults 独立持有聊天、审批模型引用和图像/视频候选。approval 为 null 时人工审批，不继承聊天模型；配置审批模型后仅审查需要确认的受控操作，完全访问不调用审查模型。压缩保留字段表示近期原始消息的配置目标，不表示 SDK 实际保留量。模型流无输出阈值仅计真实模型请求，不含工具执行和人工审批等待；0表示关闭。mcpAppMaxBytes 限制 MCP 单页与私有结果缓存容量，mcpAppMaxPages 限制缓存条数与同时打开的页面数。harnessContentOffloadBytes 是 Harness 持久化正文外置阈值。",
   },
   {
     method: "patch",

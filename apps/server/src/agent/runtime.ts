@@ -136,6 +136,7 @@ import {
 import { createRunModelCallbacks } from "./model-observation.js";
 import { createRunModelRequestPort } from "./model-request.js";
 import { nativeEffectiveOutputTokens } from "./native-context-budget.js";
+import { streamWithContentScope } from "./persistence/content-checkpointer.js";
 import type { AgentPersistenceService } from "./persistence/index.js";
 import { measureTools } from "./prompt-composition.js";
 import {
@@ -3198,7 +3199,25 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
     if (run) run.consumed = true;
     let terminal: StreamEvent | undefined;
     try {
-      for await (const event of execute(runId)) {
+      const task = run?.scopeHandle?.describe();
+      const execution = execute(runId);
+      const stream = run
+        ? streamWithContentScope(
+            {
+              instanceId: run.actor.instanceId,
+              ...(run.threadId ? { threadId: run.threadId } : {}),
+              ...(task && run.scopeHandle
+                ? {
+                    rootTaskId: task.taskId,
+                    scopeGeneration: task.generation,
+                    branchGeneration: run.scopeHandle.branchGeneration,
+                  }
+                : {}),
+            },
+            execution,
+          )
+        : execution;
+      for await (const event of stream) {
         if (isTerminalEvent(event)) {
           // 模型结束仍有真实turn-end/post捕获/前台释放；公共完成不能早于它们。
           terminal =

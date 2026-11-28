@@ -1,4 +1,5 @@
 import { PostgresStore } from "@langchain/langgraph-checkpoint-postgres/store";
+import pg from "pg";
 
 import { LANGGRAPH_PERSISTENCE_SCHEMA } from "./supabase-checkpointer.js";
 
@@ -12,6 +13,24 @@ export async function createSupabaseStore(options: {
   connectionString: string;
   poolMax?: number;
 }) {
+  const pool = new pg.Pool({
+    connectionString: options.connectionString,
+    max: 1,
+  });
+  let migrated = false;
+  try {
+    const tables = await pool.query<{ ready: boolean }>(
+      "SELECT to_regclass('langgraph.store') IS NOT NULL AND to_regclass('langgraph.store_migrations') IS NOT NULL AS ready",
+    );
+    if (tables.rows[0]?.ready) {
+      const versions = await pool.query<{ v: number }>(
+        "SELECT v FROM langgraph.store_migrations ORDER BY v",
+      );
+      migrated = versions.rows.map(({ v }) => v).join(",") === "0,1,2,3";
+    }
+  } finally {
+    await pool.end();
+  }
   const store = new PostgresStore({
     connectionOptions: {
       connectionString: options.connectionString,
@@ -22,9 +41,10 @@ export async function createSupabaseStore(options: {
       keepAliveInitialDelayMillis: 10_000,
     },
     schema: LANGGRAPH_PERSISTENCE_SCHEMA,
+    ensureTables: !migrated,
   });
   try {
-    await store.setup();
+    if (!migrated) await store.setup();
     return store;
   } catch (error) {
     await store.stop();

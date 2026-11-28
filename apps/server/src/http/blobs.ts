@@ -9,6 +9,7 @@ import {
 } from "../features/blob/providers/local-fs.js";
 import {
   type BlobStore,
+  HARNESS_CONTENT_BUCKET,
   LOCAL_PUBLIC_BUCKETS,
 } from "../features/blob/types.js";
 
@@ -54,6 +55,9 @@ export async function registerBlobRoutes(
     try {
       namespace = options.blob.resolveNamespace(bucket, objectPath);
     } catch {
+      return reply.code(404).send({ error: "Object not found." });
+    }
+    if (bucket === HARNESS_CONTENT_BUCKET || namespace?.internalOnly) {
       return reply.code(404).send({ error: "Object not found." });
     }
     if (namespace ? !namespace.publicRead : !LOCAL_PUBLIC_BUCKETS.has(bucket)) {

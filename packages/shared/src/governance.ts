@@ -63,6 +63,8 @@ export const AGENT_GOVERNANCE_DEFAULTS = {
   pluginCardFieldValueMaxChars: 120,
   /** MCP 页面的单页与私有结果缓存容量，单位字节。 */
   mcpAppMaxBytes: 16_777_216,
+  /** Harness 持久化正文外置阈值，单位字节。 */
+  harnessContentOffloadBytes: 65_536,
   /** MCP 缓存的结果条数与同时打开的页面数量。 */
   mcpAppMaxPages: 128,
   /** 本机浏览器一次性连接入口有效期。 */
@@ -206,6 +208,7 @@ export const RUNTIME_GOVERNANCE_KEYS = [
   "pluginCardMaxFields",
   "pluginCardFieldValueMaxChars",
   "mcpAppMaxBytes",
+  "harnessContentOffloadBytes",
   "mcpAppMaxPages",
   "localAccessTicketTtlMs",
   "localAccessSessionMaxAgeMs",
@@ -304,6 +307,7 @@ export type AgentGovernanceOverrides = {
   pluginCardMaxFields?: number | undefined;
   pluginCardFieldValueMaxChars?: number | undefined;
   mcpAppMaxBytes?: number | undefined;
+  harnessContentOffloadBytes?: number | undefined;
   mcpAppMaxPages?: number | undefined;
   localAccessTicketTtlMs?: number | undefined;
   localAccessSessionMaxAgeMs?: number | undefined;
@@ -446,6 +450,7 @@ export const AGENT_GOVERNANCE_LIMITS = {
   pluginCardMaxFields: { min: 1, max: 20 },
   pluginCardFieldValueMaxChars: { min: 16, max: 2_000 },
   mcpAppMaxBytes: { min: 1_024, max: 1_073_741_824 },
+  harnessContentOffloadBytes: { min: 1_024, max: 1_048_576 },
   mcpAppMaxPages: { min: 1, max: 10_000 },
   localAccessTicketTtlMs: { min: 1_000, max: 3_600_000 },
   localAccessSessionMaxAgeMs: { min: 60_000, max: 31_536_000_000 },
@@ -625,6 +630,9 @@ export function resolveGovernanceEnvOverrides(
       source.KENFUTWORK_PLUGIN_CARD_FIELD_VALUE_MAX_CHARS,
     ),
     mcpAppMaxBytes: parseStrictInt(source.KENFUTWORK_MCP_APP_MAX_BYTES),
+    harnessContentOffloadBytes: parseStrictInt(
+      source.KENFUTWORK_HARNESS_CONTENT_OFFLOAD_BYTES,
+    ),
     mcpAppMaxPages: parseStrictInt(source.KENFUTWORK_MCP_APP_MAX_PAGES),
     canvasExportMaxBytes: (() => {
       const value = parseStrictInt(source.KENFUTWORK_CANVAS_EXPORT_MAX_BYTES);

@@ -132,7 +132,10 @@ export type BlobNamespaceRegistration = {
   namespace: string;
   provider: BlobNamespaceProvider;
   publicRead: boolean;
+  internalOnly?: boolean;
 };
+
+export const HARNESS_CONTENT_BUCKET = "harness-content";
 
 /**
  * 本地 FS 形态下视为公开可读的桶（桌面单用户，等价于「直接给 URL」）。

@@ -92,7 +92,30 @@ export function createAgentRunsPlugin(
       });
       let persistence: AgentPersistenceService | undefined;
       ctx.register("agentPersistence", () => {
-        persistence = createAgentPersistenceService(ctx.env);
+        const blob = ctx.tryGet("blob");
+        persistence = createAgentPersistenceService(
+          ctx.env,
+          blob
+            ? {
+                content: {
+                  blob,
+                  resolveScope: async () => ({
+                    instanceId: (await ctx.get("localInstance").getContext())
+                      .instanceId,
+                  }),
+                  readThreshold: async ({ instanceId }) =>
+                    (
+                      await ctx
+                        .get("settings")
+                        .getInstanceSettings(
+                          { instanceId, accessClientId: null },
+                          instanceId,
+                        )
+                    ).harnessContentOffloadBytes,
+                },
+              }
+            : undefined,
+        );
         return persistence;
       });
       const agentRunRepository = createAgentRunRepository(

@@ -1,7 +1,8 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { constants } from "node:fs";
 import {
   copyFile,
+  link,
   mkdir,
   open,
   readFile,
@@ -15,9 +16,62 @@ import {
   type BlobOperation,
   type BlobStore,
   failBlob,
+  HARNESS_CONTENT_BUCKET,
   LOCAL_PUBLIC_BUCKETS,
   SIGNED_URL_EXPIRY_SECONDS,
 } from "../types.js";
+
+async function syncDirectory(path: string): Promise<void> {
+  if (process.platform === "win32") return;
+  const directory = await open(path, constants.O_RDONLY);
+  try {
+    await directory.sync();
+  } finally {
+    await directory.close();
+  }
+}
+
+/** 同一个路径只发布一次。并发发布者必须验证完整字节一致。 */
+export async function publishImmutableBlob(
+  target: string,
+  body: Uint8Array,
+  root: string,
+): Promise<void> {
+  const parent = dirname(target);
+  await mkdir(parent, { recursive: true, mode: 0o700 });
+  const temporary = join(parent, `.${randomUUID()}.pending`);
+  const file = await open(temporary, "wx", 0o600);
+  try {
+    try {
+      await file.writeFile(body);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    try {
+      await link(temporary, target);
+    } catch (error) {
+      if (
+        !(error instanceof Error && "code" in error && error.code === "EEXIST")
+      )
+        throw error;
+      const existing = await readBoundedBlob(target, body.byteLength, true);
+      if (!Buffer.from(existing).equals(body))
+        throw new Error("内容对象字节冲突。");
+    }
+  } finally {
+    await rm(temporary, { force: true });
+  }
+  for (
+    let directory = parent;
+    directory !== dirname(root);
+    directory = dirname(directory)
+  ) {
+    await syncDirectory(directory);
+    if (directory === dirname(directory)) break;
+  }
+  await syncDirectory(dirname(root));
+}
 
 /**
  * blob 缝的**桌面 Provider**：本地文件系统（FORM-2 的「本地 blob」）。
@@ -36,7 +90,7 @@ export function createLocalFsBlobStore(options: {
 }): BlobStore {
   const root = resolve(options.rootDir);
 
-  return createNamespacedBlobStore({
+  const store = createNamespacedBlobStore({
     bucket(name) {
       return createBucket({
         bucket: name,
@@ -46,6 +100,32 @@ export function createLocalFsBlobStore(options: {
       });
     },
   });
+  const internal = createBucket({
+    bucket: HARNESS_CONTENT_BUCKET,
+    publicBaseUrl: options.publicBaseUrl,
+    root,
+    signingSecret: options.signingSecret,
+  });
+  store.registerNamespace({
+    bucket: HARNESS_CONTENT_BUCKET,
+    namespace: HARNESS_CONTENT_BUCKET,
+    publicRead: false,
+    internalOnly: true,
+    provider: {
+      ...internal,
+      async copy() {
+        throw new Error("内部内容对象必须按摘要发布。");
+      },
+      async upload(path, body) {
+        await publishImmutableBlob(
+          resolveBlobPath(root, HARNESS_CONTENT_BUCKET, path),
+          body,
+          root,
+        );
+      },
+    },
+  });
+  return store;
 }
 
 /** 把对象路径解析为绝对路径；越界即抛（段级拒绝 `..`/`.` + 前缀校验）。 */
@@ -101,6 +181,7 @@ export function verifyBlobUrlSignature(input: {
 export async function readBoundedBlob(
   path: string,
   maximum: number,
+  immutableLink = false,
 ): Promise<Uint8Array> {
   if (!Number.isSafeInteger(maximum) || maximum < 0)
     throw new Error("对象读取预算无效。");
@@ -128,7 +209,8 @@ export async function readBoundedBlob(
     if (
       before.size !== after.size ||
       before.mtimeMs !== after.mtimeMs ||
-      before.ctimeMs !== after.ctimeMs
+      // 发布期间删除临时硬链接只会改变 ctime；内容寻址调用方还会校验全部字节。
+      (!immutableLink && before.ctimeMs !== after.ctimeMs)
     )
       throw new Error("对象在读取期间改变。");
     return bytes;
@@ -234,7 +316,11 @@ function createBucket(options: {
       const target = absoluteOf("download", path);
       try {
         return readOptions
-          ? await readBoundedBlob(target, readOptions.maxBytes)
+          ? await readBoundedBlob(
+              target,
+              readOptions.maxBytes,
+              bucket === HARNESS_CONTENT_BUCKET,
+            )
           : new Uint8Array(await readFile(target));
       } catch (error) {
         failBlob("download", bucket, path, error);
