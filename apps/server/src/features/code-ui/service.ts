@@ -66,6 +66,7 @@ import type {
 import type { CodeTerminalService } from "../code-terminal/types.js";
 import { codeUiTerminalRpc } from "../code-terminal/ui-rpc.js";
 import { mergeBuiltinSlashCommands } from "../commands/builtin.js";
+import type { createSnapshotReferenceCopy } from "../computer-use/snapshot-references.js";
 import type { ExecutionScopeHandle } from "../execution/scope-service.js";
 import {
   ExecutionScopeError,
@@ -237,6 +238,7 @@ export interface CodeUiServiceDeps {
    */
   codeGit?: Pick<CodeGitService, "autoCommitRun">;
   blob?: BlobStore;
+  prepareSnapshotCopy?: ReturnType<typeof createSnapshotReferenceCopy>;
   attachmentRepository?: CodeAttachmentRepository;
   processSandbox?: ProcessSandbox;
   projectGitSessions?: CodeUiProjectGitSessions;
@@ -519,6 +521,7 @@ export class CodeUiService {
       goals: this.goals,
       owner: this.inputOwner,
       blob: deps.blob,
+      prepareSnapshotCopy: deps.prepareSnapshotCopy,
       repository: deps.repository,
       outputs: () => this.outputHistory,
       attachments: () => {

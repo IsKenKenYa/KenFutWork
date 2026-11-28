@@ -329,6 +329,10 @@ async function insertRoot(scoped: InstanceSqlClient, input: CodeUiRootInsert) {
   );
   if (!root)
     throw new CodeUiRepositoryError("not_found", "新根 Task 未生成持久索引。");
+  await scoped.execute(
+    "UPDATE langgraph.thread_owners SET root_task_id=$1,updated_at=now() WHERE instance_id=:instance AND thread_id=$2 AND root_task_id IS NULL AND status='active'",
+    [input.sessionId, input.threadId],
+  );
   await writeChildSessionIndexes(scoped, root, input.state);
   return root;
 }
@@ -1169,6 +1173,10 @@ export function createCodeUiRepository(
                 "revision_conflict",
                 "原Task的上下文绑定已经改变",
               );
+            await scoped.execute(
+              "UPDATE langgraph.thread_owners SET root_task_id=$1,updated_at=now() WHERE instance_id=:instance AND thread_id=$2 AND root_task_id IS NULL AND status='active'",
+              [root.id, binding.threadId],
+            );
             // native上下文与旧资源关闭已完成；ready与新thread/state/ACK必须同事务，
             // 否则进程在发布后退出会留下无法重放收尾的revoking Task。
             const ready = await scoped.execute(

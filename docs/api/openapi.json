@@ -2364,7 +2364,7 @@
       "get": {
         "operationId": "getComputerUseSnapshots",
         "summary": "读取当前实例Task持有的桌面截图",
-        "description": "大图保存在原blob服务；每次读取重新校验本机凭据与Task实例归属，已删除Task或不存在的截图返回404。引用不含访问令牌，读取字节受实例processMaxOutputBytes预算约束。",
+        "description": "截图正文按 SHA-256 存入实例私有内容库，旧截图路径继续可读。每次读取校验本机凭据与 Task 实例归属，已删除 Task 或不存在的截图返回404。读取字节受实例 processMaxOutputBytes 预算约束。",
         "tags": [
           "mcp"
         ],
@@ -14839,6 +14839,68 @@
         }
       }
     },
+    "/api/instance/harness-storage-metrics": {
+      "get": {
+        "operationId": "getInstanceHarnessStorageMetrics",
+        "summary": "读取 Harness 内容容量",
+        "description": "统计当前实例唯一正文及节点字节，返回数据库 langgraph 表及索引物理占用。指定根 Task 时统计可达正文、节点与原生内联字节，重复正文只计一次。容量超过 harnessSessionWarnBytes 时返回告警状态，继续允许写入。",
+        "tags": [
+          "settings"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "rootTaskId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/harnessStorageMetricsResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/instance/settings": {
       "get": {
         "operationId": "getInstanceSettings",
@@ -25222,6 +25284,130 @@
         ],
         "additionalProperties": false
       },
+      "harnessStorageMetricsResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "instance": {
+            "type": "object",
+            "properties": {
+              "objectCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "objectBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "nodeCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "nodeLogicalBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "objectCount",
+              "objectBytes",
+              "nodeCount",
+              "nodeLogicalBytes"
+            ],
+            "additionalProperties": false
+          },
+          "pgRelations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "relation": {
+                  "type": "string"
+                },
+                "physicalBytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "relation",
+                "physicalBytes"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "task": {
+            "type": "object",
+            "properties": {
+              "objectCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "objectBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "nodeCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "nodeLogicalBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "rootTaskId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "inlineBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "logicalBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "warnBytes": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "overWarning": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "objectCount",
+              "objectBytes",
+              "nodeCount",
+              "nodeLogicalBytes",
+              "rootTaskId",
+              "inlineBytes",
+              "logicalBytes",
+              "warnBytes",
+              "overWarning"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "instance",
+          "pgRelations"
+        ],
+        "additionalProperties": false
+      },
       "healthResponseSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -25778,6 +25964,12 @@
                 "minimum": 1024,
                 "maximum": 1048576
               },
+              "harnessSessionWarnBytes": {
+                "default": 104857600,
+                "type": "integer",
+                "minimum": 1048576,
+                "maximum": 1099511627776
+              },
               "mcpAppMaxPages": {
                 "default": 128,
                 "type": "integer",
@@ -26227,6 +26419,7 @@
               "pluginCardFieldValueMaxChars",
               "mcpAppMaxBytes",
               "harnessContentOffloadBytes",
+              "harnessSessionWarnBytes",
               "mcpAppMaxPages",
               "localAccessTicketTtlMs",
               "localAccessSessionMaxAgeMs",
@@ -26714,6 +26907,11 @@
             "type": "integer",
             "minimum": 1024,
             "maximum": 1048576
+          },
+          "harnessSessionWarnBytes": {
+            "type": "integer",
+            "minimum": 1048576,
+            "maximum": 1099511627776
           },
           "mcpAppMaxPages": {
             "type": "integer",

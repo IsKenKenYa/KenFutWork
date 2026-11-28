@@ -115,6 +115,8 @@ import {
   generateImageRequestSchema,
   generateVideoRequestSchema,
   generationSubmissionSchema,
+  harnessStorageMetricsQuerySchema,
+  harnessStorageMetricsResponseSchema,
   healthResponseSchema,
   instanceDataLocationPrepareRequestSchema,
   instanceDataLocationPrepareResponseSchema,
@@ -732,7 +734,7 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     binaryResponse: "image/png",
     summary: "读取当前实例Task持有的桌面截图",
     description:
-      "大图保存在原blob服务；每次读取重新校验本机凭据与Task实例归属，已删除Task或不存在的截图返回404。引用不含访问令牌，读取字节受实例processMaxOutputBytes预算约束。",
+      "截图正文按 SHA-256 存入实例私有内容库，旧截图路径继续可读。每次读取校验本机凭据与 Task 实例归属，已删除 Task 或不存在的截图返回404。读取字节受实例 processMaxOutputBytes 预算约束。",
   },
 
   {
@@ -3209,6 +3211,18 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
       "按 runId 取消进行中的运行，找不到返回 404，成功返回 202 与取消结果。",
   },
   // ---- settings.ts（实例设置）----
+  {
+    method: "get",
+    path: "/api/instance/harness-storage-metrics",
+    tag: "settings",
+    auth: "local",
+    successStatus: 200,
+    querySchema: harnessStorageMetricsQuerySchema,
+    responseSchema: harnessStorageMetricsResponseSchema,
+    summary: "读取 Harness 内容容量",
+    description:
+      "统计当前实例唯一正文及节点字节，返回数据库 langgraph 表及索引物理占用。指定根 Task 时统计可达正文、节点与原生内联字节，重复正文只计一次。容量超过 harnessSessionWarnBytes 时返回告警状态，继续允许写入。",
+  },
   {
     method: "get",
     path: "/api/instance/settings",

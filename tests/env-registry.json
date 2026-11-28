@@ -735,6 +735,13 @@
       "status": "active",
       "note": "Harness 会话存储大文本与不透明对象外置阈值字节数；库值 ?? env ?? defaults（DEC-18）"
     },
+    "KENFUTWORK_HARNESS_SESSION_WARN_BYTES": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": true,
+      "status": "active",
+      "note": "根 Task 持有内容的容量告警阈值字节数；库值 ?? env ?? defaults（DEC-18）"
+    },
     "KENFUTWORK_MCP_APP_MAX_BYTES": {
       "surface": "server",
       "readers": [

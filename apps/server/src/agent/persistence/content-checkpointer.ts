@@ -75,6 +75,7 @@ type StoredValue = { type: string; blob: Buffer | null };
 export class ContentCheckpointer extends BaseCheckpointSaver {
   private readonly delegate: PostgresSaver;
   private readonly codec: ContentCodec;
+  readonly contentStore: ContentStorage;
 
   constructor(
     private readonly options: {
@@ -87,10 +88,8 @@ export class ContentCheckpointer extends BaseCheckpointSaver {
   ) {
     super();
     const native = this.serde;
-    this.codec = new ContentCodec(
-      new ContentStorage(options.pool, options.blob),
-      native,
-    );
+    this.contentStore = new ContentStorage(options.pool, options.blob);
+    this.codec = new ContentCodec(this.contentStore, native);
     this.delegate = new PostgresSaver(
       options.pool,
       {

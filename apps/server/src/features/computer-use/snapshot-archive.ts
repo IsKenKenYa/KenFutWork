@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
-import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
+import {
+  type ContentStorage,
+  contentHash,
+} from "../../agent/persistence/content-storage.js";
 import type { ToolExecutionContext } from "../../kernel/types.js";
 import type { BlobStore } from "../blob/types.js";
 import type { LocalActor } from "../local-instance/types.js";
@@ -19,10 +22,11 @@ export interface CuSnapshotArchive {
   ): Promise<Uint8Array | undefined>;
 }
 
-/** 大图走既有blob服务和受鉴权的Task读取，模型/MCP仍得到原PNG，不受UI内联限额裁剪。 */
+/** 全部截图共享实例内容库；模型和 MCP 保留原 PNG。 */
 export function createCuSnapshotArchive(deps: {
   blob: BlobStore;
   persistence: PersistenceService;
+  contentStore: Pick<ContentStorage, "putObject" | "getObject">;
 }): CuSnapshotArchive {
   const bucket = deps.blob.bucket("computer-use-snapshots");
   const path = (instanceId: string, taskId: string, digest: string) =>
@@ -39,16 +43,7 @@ export function createCuSnapshotArchive(deps: {
           !item ||
           typeof item !== "object" ||
           typeof item.data !== "string" ||
-          protocol.toolOutputSchema.parse({
-            text: "",
-            display: {
-              kind: "cua",
-              schemaVersion: 1,
-              toolName: display.toolName,
-              status: display.status,
-              media: [item],
-            },
-          }).display !== undefined
+          item.mimeType !== "image/png"
         ) {
           media.push(item);
           continue;
@@ -58,18 +53,49 @@ export function createCuSnapshotArchive(deps: {
           !context.actor ||
           context.actor.instanceId !== scope.instanceId ||
           !context.runId ||
-          !context.toolCallId ||
-          item.mimeType !== "image/png"
+          !context.toolCallId
         )
-          throw new Error("大图归档缺少可信Task或PNG结果。");
+          throw new Error("截图归档缺少可信 Task 或调用身份。");
         const digest: string = createHash("sha256")
           .update(`${context.runId}\0${context.toolCallId}\0${media.length}`)
           .digest("hex");
-        await bucket.upload(
-          path(scope.instanceId, scope.taskId, digest),
-          Buffer.from(item.data, "base64"),
-          { contentType: "image/png", upsert: true },
-        );
+        const bytes = Buffer.from(item.data, "base64");
+        const hash = contentHash(bytes);
+        await deps.persistence.transaction(async (tx) => {
+          const scoped = tx.forInstance(scope.instanceId);
+          const task = await scoped.queryOne(
+            `SELECT id FROM public.code_ui_sessions WHERE instance_id=:instance AND id=$1
+             AND root_session_id=id AND deleted_at IS NULL AND execution_state='ready'
+             AND scope_generation=$2 AND branch_generation=$3 FOR UPDATE`,
+            [
+              scope.taskId,
+              scope.generation,
+              context.scopeHandle?.branchGeneration,
+            ],
+          );
+          if (!task) throw new Error("截图归档 Task 授权已失效。");
+          const existing = await scoped.queryOne<{
+            hash: string;
+            byte_length: string;
+          }>(
+            `SELECT encode(object_sha256,'hex') AS hash,byte_length FROM langgraph.snapshot_references
+             WHERE instance_id=:instance AND root_task_id=$1 AND snapshot_id=$2`,
+            [scope.taskId, digest],
+          );
+          if (
+            existing &&
+            (existing.hash !== hash ||
+              Number(existing.byte_length) !== bytes.byteLength)
+          )
+            throw new Error("截图引用字节冲突。");
+          await deps.contentStore.putObject(scope.instanceId, bytes);
+          if (!existing)
+            await scoped.execute(
+              `INSERT INTO langgraph.snapshot_references(instance_id,root_task_id,snapshot_id,object_sha256,mime_type,byte_length)
+               VALUES (:instance,$1,$2,decode($3,'hex'),'image/png',$4)`,
+              [scope.taskId, digest, hash, bytes.byteLength],
+            );
+        });
         const uri: string = `/api/computer-use/snapshots?taskId=${scope.taskId}&digest=${digest}`;
         replacements.set(item.data, uri);
         media.push({ mimeType: item.mimeType, artifactUri: uri });
@@ -80,12 +106,9 @@ export function createCuSnapshotArchive(deps: {
       const image = structured.image;
       if (image && typeof image === "object" && !Array.isArray(image)) {
         const { data, ...metadata } = image as Record<string, unknown>;
-        structured.image = {
-          ...metadata,
-          ...(typeof data === "string"
-            ? { artifactUri: replacements.get(data) }
-            : {}),
-        };
+        const uri =
+          typeof data === "string" ? replacements.get(data) : undefined;
+        if (uri) structured.image = { ...metadata, artifactUri: uri };
       }
       return {
         ...result,
@@ -109,17 +132,33 @@ export function createCuSnapshotArchive(deps: {
       };
     },
     async read(actor, taskId, digest, maxBytes) {
-      const task = await deps.persistence
-        .forInstance(actor.instanceId)
-        .queryOne(
+      if (!/^[a-f0-9]{64}$/u.test(digest)) return undefined;
+      const scoped = deps.persistence.forInstance(actor.instanceId);
+      const liveTask = () =>
+        scoped.queryOne(
           "select id from public.code_ui_sessions where instance_id=:instance and id=$1 and deleted_at is null",
           [taskId],
         );
-      if (!task) return undefined;
+      if (!(await liveTask())) return undefined;
+      const reference = await scoped.queryOne<{
+        hash: string;
+        byte_length: string;
+      }>(
+        `SELECT encode(object_sha256,'hex') AS hash,byte_length FROM langgraph.snapshot_references
+         WHERE instance_id=:instance AND root_task_id=$1 AND snapshot_id=$2`,
+        [taskId, digest],
+      );
       try {
-        return await bucket.download(path(actor.instanceId, taskId, digest), {
-          maxBytes,
-        });
+        if (reference && Number(reference.byte_length) > maxBytes)
+          return undefined;
+        const bytes = reference
+          ? await deps.contentStore.getObject(actor.instanceId, reference.hash)
+          : await bucket.download(path(actor.instanceId, taskId, digest), {
+              maxBytes,
+            });
+        if (reference && bytes.byteLength !== Number(reference.byte_length))
+          return undefined;
+        return (await liveTask()) ? bytes : undefined;
       } catch {
         return undefined;
       }

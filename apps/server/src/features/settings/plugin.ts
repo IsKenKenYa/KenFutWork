@@ -1,3 +1,5 @@
+import { createHarnessStorageMetrics } from "../../agent/persistence/storage-metrics.js";
+import { registerHarnessStorageMetricsRoutes } from "../../http/harness-storage-metrics.js";
 import { registerSettingsRoutes } from "../../http/settings.js";
 import type { PluginDefinition } from "../../kernel/types.js";
 import { toInstanceSpecifier } from "../model-providers/model-catalog-service.js";
@@ -41,9 +43,20 @@ export function createSettingsPlugin(): PluginDefinition {
 export function createSettingsRoutesPlugin(): PluginDefinition {
   return {
     name: "settings:http",
-    inject: ["settings", "localAccess", "localInstance", "modelCatalog"],
+    inject: [
+      "settings",
+      "localAccess",
+      "localInstance",
+      "modelCatalog",
+      "persistence",
+    ],
     apply() {},
     mounted(ctx) {
+      registerHarnessStorageMetricsRoutes(ctx.app, {
+        metrics: createHarnessStorageMetrics(ctx.get("persistence")),
+        localAccess: ctx.get("localAccess"),
+        settings: ctx.get("settings"),
+      });
       void registerSettingsRoutes(ctx.app, {
         localAccess: ctx.get("localAccess"),
         localInstance: ctx.get("localInstance"),

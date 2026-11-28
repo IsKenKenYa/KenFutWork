@@ -1,8 +1,10 @@
 import { resolve } from "node:path";
+import { requireContentStore } from "../../agent/persistence/index.js";
 import type { AgentRunExtension } from "../../agent/run-extension.js";
 import { resolveDesktopDataDir } from "../../desktop/paths.js";
 import { registerCodeUiRoutes } from "../../http/code-ui.js";
 import type { PluginDefinition } from "../../kernel/types.js";
+import { createSnapshotReferenceCopy } from "../computer-use/snapshot-references.js";
 import {
   createGoalPrompt,
   createGoalTools,
@@ -149,6 +151,12 @@ export function createCodeUiPlugin(): PluginDefinition {
           codeGit: ctx.get("codeGit"),
           plugins: ctx.get("plugins"),
           blob: ctx.get("blob"),
+          prepareSnapshotCopy: createSnapshotReferenceCopy({
+            persistence: ctx.get("persistence"),
+            blob: ctx.get("blob"),
+            readContentStore: () =>
+              requireContentStore(ctx.get("agentPersistence")),
+          }),
           attachmentRepository: createCodeAttachmentRepository(
             ctx.get("persistence"),
             resolve(ctx.env.checkpointRoot ?? "data/checkpoints"),

@@ -31,6 +31,33 @@ function mapChanged<T>(values: T[], map: (value: T) => T): T[] {
   return next.some((value, index) => value !== values[index]) ? next : values;
 }
 
+export function createSnapshotUriRebinder(
+  sourceTaskId: string,
+  targetTaskId: string,
+) {
+  const snapshotIds = new Set<string>();
+  function rebind(value: unknown): unknown {
+    if (typeof value === "string")
+      return value.replace(
+        /\/api\/computer-use\/snapshots\?taskId=([0-9a-f-]{36})&digest=([a-f0-9]{64})(?![a-f0-9])/gu,
+        (uri, taskId: string, digest: string) => {
+          if (taskId !== sourceTaskId) return uri;
+          snapshotIds.add(digest);
+          return `/api/computer-use/snapshots?taskId=${targetTaskId}&digest=${digest}`;
+        },
+      );
+    if (Array.isArray(value)) return mapChanged(value, rebind);
+    if (!record(value) || Object.getPrototypeOf(value) !== Object.prototype)
+      return value;
+    const entries = Object.entries(value);
+    const mapped = entries.map(([key, entry]) => [key, rebind(entry)] as const);
+    return mapped.some(([, entry], index) => entry !== entries[index]?.[1])
+      ? Object.fromEntries(mapped)
+      : value;
+  }
+  return { snapshotIds, value: <T>(value: T): T => rebind(value) as T };
+}
+
 function summaryBindings(
   previous: readonly AgentContextResourceBinding[],
   current: readonly AgentContextResourceBinding[],
@@ -292,13 +319,15 @@ function resourceMessage(
   resources: Resources,
   toolNames: Map<string, string>,
   value: unknown,
+  snapshots?: ReturnType<typeof createSnapshotUriRebinder>,
 ): unknown {
   if (AIMessage.isInstance(value))
     return resourceAiMessage(resources, toolNames, value);
   if (!ToolMessage.isInstance(value)) return value;
   const toolName = value.name ?? toolNames.get(value.tool_call_id) ?? "";
   const content = resourceContent(resources, toolName, value.content);
-  const artifact = resourceArtifact(resources, toolName, value.artifact);
+  const resource = resourceArtifact(resources, toolName, value.artifact);
+  const artifact = snapshots?.value(resource) ?? resource;
   if (content === value.content && artifact === value.artifact) return value;
   // 当前 SDK 的 ToolMessageChunk serde 可能丢配对；不能从 camel 别名猜回工具身份。
   if (typeof value.tool_call_id !== "string" || !value.tool_call_id.trim())
@@ -325,14 +354,21 @@ function resourceMessage(
 export function createNativeContextResourceRebinder(
   bindings: readonly AgentContextResourceBinding[],
   archiveScope?: NativeArchiveCloneScope,
+  snapshotScope?: { sourceTaskId: string; targetTaskId: string },
 ) {
   const archives = archiveScope
     ? createNativeArchiveRebinder(archiveScope)
     : undefined;
   const resources = createContextResourceRebinder(bindings);
+  const snapshots =
+    snapshotScope &&
+    createSnapshotUriRebinder(
+      snapshotScope.sourceTaskId,
+      snapshotScope.targetTaskId,
+    );
   const toolNames = new Map<string, string>();
   const channel = (name: string, value: unknown): unknown => {
-    if (!resources.bindings.length && !archives) return value;
+    if (!resources.bindings.length && !archives && !snapshots) return value;
     if (name === "messages") {
       if (isDeltaSnapshot(value)) {
         const next = channel(name, value.value);
@@ -340,9 +376,9 @@ export function createNativeContextResourceRebinder(
       }
       return Array.isArray(value)
         ? mapChanged(value, (message) =>
-            resourceMessage(resources, toolNames, message),
+            resourceMessage(resources, toolNames, message, snapshots),
           )
-        : resourceMessage(resources, toolNames, value);
+        : resourceMessage(resources, toolNames, value, snapshots);
     }
     if (name === "_summarizationEvent" && record(value)) {
       if (!HumanMessage.isInstance(value.summaryMessage))
@@ -372,5 +408,5 @@ export function createNativeContextResourceRebinder(
     }
     return value;
   };
-  return { channel };
+  return { channel, snapshotIds: snapshots?.snapshotIds };
 }

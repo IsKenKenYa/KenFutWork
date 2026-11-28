@@ -34,10 +34,12 @@ export interface AgentContextBranchHistoryCloneInput
   extends AgentContextBranchCloneInput {
   boundaries: readonly AgentContextBranchBoundary[];
   resourceBindings?: readonly AgentContextResourceBinding[];
+  snapshotScope?: { sourceTaskId: string; targetTaskId: string };
 }
 export interface AgentContextBranchHistoryCloneResult {
   reference: AgentContextHistoryReference | null;
   boundaries: AgentContextBranchBoundary[];
+  snapshotIds?: string[];
 }
 /** 可信消费者提供owned轮次引用；adapter保留完整原生状态，产品不解码opaque key。 */
 export interface AgentContextBranchService {

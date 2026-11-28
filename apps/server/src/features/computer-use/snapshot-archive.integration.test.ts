@@ -2,8 +2,10 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
 import Fastify from "fastify";
+import pg from "pg";
 import { PNG } from "pngjs";
 import { expect, it } from "vitest";
+import { ContentStorage } from "../../agent/persistence/content-storage.js";
 import { registerComputerUseSnapshotRoutes } from "../../http/computer-use-snapshots.js";
 import { prepareHarnessTask } from "../agent-runs/test-harness.js";
 import { createLocalFsBlobStore } from "../blob/providers/local-fs.js";
@@ -19,15 +21,18 @@ it.skipIf(process.env.KENFUTWORK_TEST_DESKTOP !== "1")(
   async () => {
     const database = await createTaskWorkDatabase();
     const app = Fastify();
+    const pool = new pg.Pool({ connectionString: database.connectionString });
     try {
       const task = await prepareHarnessTask(database);
+      const blob = createLocalFsBlobStore({
+        rootDir: join(database.directory, "blob"),
+        publicBaseUrl: "http://127.0.0.1/unused",
+        signingSecret: "test",
+      });
       const archive = createCuSnapshotArchive({
-        blob: createLocalFsBlobStore({
-          rootDir: join(database.directory, "blob"),
-          publicBaseUrl: "http://127.0.0.1/unused",
-          signingSecret: "test",
-        }),
+        blob,
         persistence: database.persistence,
+        contentStore: new ContentStorage(pool, blob),
       });
       const settings = createSettingsService({
         repository: createSettingsRepository(database.persistence),
@@ -119,6 +124,7 @@ it.skipIf(process.env.KENFUTWORK_TEST_DESKTOP !== "1")(
       expect((await app.inject({ url: uri, headers })).statusCode).toBe(404);
     } finally {
       await app.close();
+      await pool.end();
       await database.close();
     }
   },

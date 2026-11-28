@@ -375,6 +375,7 @@ export const instanceSettingsSchema = z.object({
   /** MCP 单页与私有结果缓存的容量限制。 */
   mcpAppMaxBytes: governanceSetting("mcpAppMaxBytes"),
   harnessContentOffloadBytes: governanceSetting("harnessContentOffloadBytes"),
+  harnessSessionWarnBytes: governanceSetting("harnessSessionWarnBytes"),
   /** MCP 缓存条数及同时打开的页面数量限制。 */
   mcpAppMaxPages: governanceSetting("mcpAppMaxPages"),
   localAccessTicketTtlMs: governanceSetting("localAccessTicketTtlMs"),
@@ -668,6 +669,36 @@ export type ChatMessageCreateRequest = z.infer<
   typeof chatMessageCreateRequestSchema
 >;
 export type ChatToolActivity = z.infer<typeof chatToolActivitySchema>;
+export const harnessStorageMetricsQuerySchema = z.object({
+  rootTaskId: z.uuid().optional(),
+});
+
+const harnessContentMetricsSchema = z.object({
+  objectCount: z.number().int().nonnegative(),
+  objectBytes: z.number().int().nonnegative(),
+  nodeCount: z.number().int().nonnegative(),
+  nodeLogicalBytes: z.number().int().nonnegative(),
+});
+
+export const harnessStorageMetricsResponseSchema = z.object({
+  instance: harnessContentMetricsSchema,
+  pgRelations: z.array(
+    z.object({
+      relation: z.string(),
+      physicalBytes: z.number().int().nonnegative(),
+    }),
+  ),
+  task: harnessContentMetricsSchema
+    .extend({
+      rootTaskId: z.uuid(),
+      inlineBytes: z.number().int().nonnegative(),
+      logicalBytes: z.number().int().nonnegative(),
+      warnBytes: z.number().int().positive(),
+      overWarning: z.boolean(),
+    })
+    .optional(),
+});
+
 export type InstanceSettings = z.infer<typeof instanceSettingsSchema>;
 export type ModelInfo = z.infer<typeof modelInfoSchema>;
 export type RunCreateRequest = z.infer<typeof runCreateRequestSchema>;

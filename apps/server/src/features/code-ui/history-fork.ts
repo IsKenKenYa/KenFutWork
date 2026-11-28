@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
 import type { AgentContextHistoryReference } from "../../agent/context-history.js";
+import { createSnapshotUriRebinder } from "../../agent/native-context-resources.js";
 import { createGoalService, type GoalService } from "../goals/service.js";
 import type { LocalActor } from "../local-instance/types.js";
 import type {
@@ -60,6 +61,7 @@ type Deps = Pick<
 > & {
   owner: HistoryPreparationOwner;
   blob?: CodeUiServiceDeps["blob"];
+  prepareSnapshotCopy?: CodeUiServiceDeps["prepareSnapshotCopy"];
   attachments?: () => CodeAttachmentsService | undefined;
   outputs?: () => CodeUiOutputHistory;
   load(actor: LocalActor, sessionId: string): Promise<Loaded>;
@@ -488,6 +490,7 @@ async function prepareFork(
     reference: post.reference,
     boundaries: mappedHistoryBoundaries(turns),
     resourceBindings: operation.outputs?.bindings ?? [],
+    snapshotScope: { sourceTaskId: root.id, targetTaskId: id },
   });
   operation.clone = { targetThreadId: threadId, reference: mapped.reference };
   operation.source = {
@@ -516,13 +519,9 @@ async function prepareFork(
         attachments,
       );
   const attachmentCopy = operation.attachments;
-  operation.child = {
-    sessionId: id,
-    projectId: root.project_id,
-    createdByClientId: operation.actor.accessClientId,
-    threadId,
-    scope: targetScope,
-    state: forkState(
+  const snapshots = createSnapshotUriRebinder(root.id, id);
+  const state = snapshots.value(
+    forkState(
       deps.goals ?? createGoalService(),
       id,
       root.root_directory,
@@ -536,8 +535,41 @@ async function prepareFork(
         ...(operation.outputs ? { outputs: operation.outputs } : {}),
       },
     ),
-    ...(attachmentCopy
-      ? { publishArtifacts: (scoped) => attachmentCopy.publish(scoped) }
+  );
+  const snapshotIds = [
+    ...new Set([...snapshots.snapshotIds, ...(mapped.snapshotIds ?? [])]),
+  ];
+  if (snapshotIds.length && !deps.prepareSnapshotCopy)
+    throw new Error("截图历史复制未装配。");
+  const publishSnapshots =
+    snapshotIds.length && deps.prepareSnapshotCopy
+      ? await deps.prepareSnapshotCopy({
+          instanceId: root.instance_id,
+          sourceTaskId: root.id,
+          targetTaskId: id,
+          snapshotIds,
+          maxBytes: (
+            await deps.settings.getInstanceSettings(
+              operation.actor,
+              root.instance_id,
+            )
+          ).processMaxOutputBytes,
+        })
+      : undefined;
+  operation.child = {
+    sessionId: id,
+    projectId: root.project_id,
+    createdByClientId: operation.actor.accessClientId,
+    threadId,
+    scope: targetScope,
+    state,
+    ...(attachmentCopy || publishSnapshots
+      ? {
+          publishArtifacts: async (scoped) => {
+            await attachmentCopy?.publish(scoped);
+            await publishSnapshots?.(scoped);
+          },
+        }
       : {}),
   };
 }

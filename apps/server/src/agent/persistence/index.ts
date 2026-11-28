@@ -5,6 +5,7 @@ import type {
 } from "@langchain/langgraph-checkpoint";
 import type { ServerEnv } from "../../config/env.js";
 import { createResourceDisposer } from "../../kernel/disposal.js";
+import { ContentCheckpointer } from "./content-checkpointer.js";
 import {
   type ContentPersistenceOptions,
   createSupabaseCheckpointer,
@@ -20,6 +21,13 @@ export type AgentPersistenceService = {
   getPersistence(): Promise<AgentPersistence | null>;
   dispose(): Promise<void>;
 };
+
+export async function requireContentStore(service: AgentPersistenceService) {
+  const persistence = await service.getPersistence();
+  if (!(persistence?.checkpointer instanceof ContentCheckpointer))
+    throw new Error("Harness 内容库未装配。");
+  return persistence.checkpointer.contentStore;
+}
 
 type ManagedPersistence = {
   value: AgentPersistence;

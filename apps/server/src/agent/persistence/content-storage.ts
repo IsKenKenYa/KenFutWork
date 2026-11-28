@@ -43,14 +43,20 @@ export class ContentStorage {
 
   async putObject(instanceId: string, bytes: Uint8Array): Promise<string> {
     const hash = contentHash(bytes);
-    await this.blob
-      .bucket(HARNESS_CONTENT_BUCKET)
-      .upload(this.path(instanceId, hash), bytes);
-    await this.pool.query(
-      `INSERT INTO langgraph.content_objects(instance_id, sha256, byte_length, storage_codec, stored_length)
-       VALUES ($1, $2, $3, 'identity', $3) ON CONFLICT DO NOTHING`,
-      [instanceId, digestBytes(hash), bytes.byteLength],
+    const existing = await this.pool.query(
+      "SELECT 1 FROM langgraph.content_objects WHERE instance_id=$1 AND sha256=$2",
+      [instanceId, digestBytes(hash)],
     );
+    if (!existing.rowCount) {
+      await this.blob
+        .bucket(HARNESS_CONTENT_BUCKET)
+        .upload(this.path(instanceId, hash), bytes);
+      await this.pool.query(
+        `INSERT INTO langgraph.content_objects(instance_id, sha256, byte_length, storage_codec, stored_length)
+         VALUES ($1, $2, $3, 'identity', $3) ON CONFLICT DO NOTHING`,
+        [instanceId, digestBytes(hash), bytes.byteLength],
+      );
+    }
     const stored = await this.getObject(instanceId, hash);
     if (!Buffer.from(stored).equals(bytes))
       throw new Error("内容对象字节冲突。");

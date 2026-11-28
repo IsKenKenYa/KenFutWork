@@ -21,6 +21,7 @@ import {
   clampComputerUseSessionMaxMs,
 } from "@kenfutwork/shared";
 import { z } from "zod";
+import { requireContentStore } from "../../agent/persistence/index.js";
 import type { ServerEnv } from "../../config/env.js";
 import { registerComputerUseMcpRoutes } from "../../http/computer-use-mcp.js";
 import { registerComputerUseSnapshotRoutes } from "../../http/computer-use-snapshots.js";
@@ -159,7 +160,14 @@ export function createComputerUsePlugin(options?: {
 }): PluginDefinition {
   return {
     name: "computer-use",
-    inject: ["settings", "localAccess", "localInstance", "blob", "persistence"],
+    inject: [
+      "settings",
+      "localAccess",
+      "localInstance",
+      "blob",
+      "persistence",
+      "agentPersistence",
+    ],
     apply(ctx) {
       if ((options?.platform ?? process.platform) === "darwin") {
         const icons = createMacosApplicationIconResolver();
@@ -186,9 +194,18 @@ export function createComputerUsePlugin(options?: {
         ctx.effect(() => () => controller.abort());
       }
       const runGovernance = new AsyncLocalStorage<CuGovernanceValues>();
+      const blob = ctx.get("blob");
+      const readContentStore = () =>
+        requireContentStore(ctx.get("agentPersistence"));
       const archive = createCuSnapshotArchive({
-        blob: ctx.get("blob"),
+        blob,
         persistence: ctx.get("persistence"),
+        contentStore: {
+          putObject: async (instanceId, bytes) =>
+            (await readContentStore()).putObject(instanceId, bytes),
+          getObject: async (instanceId, hash) =>
+            (await readContentStore()).getObject(instanceId, hash),
+        },
       });
       registerComputerUseSnapshotRoutes(ctx.app, {
         archive,

@@ -292,6 +292,7 @@ export function createNativeContextBranchService(options: {
           namespace: "",
           checkpointIds: new Set(branch.map((entry) => entry.checkpointId)),
         },
+        input.snapshotScope,
       );
       // 全部引用在复制前验证；每个边界只重绑定key，不再次复制其prefix。
       const boundaries = rebaseBoundaries(input, branch);
@@ -323,7 +324,13 @@ export function createNativeContextBranchService(options: {
           writeAttempted: lease.writeAttempted,
           complete: true,
         });
-        return { reference, boundaries };
+        return {
+          reference,
+          boundaries,
+          ...(resources.snapshotIds?.size
+            ? { snapshotIds: [...resources.snapshotIds] }
+            : {}),
+        };
       }
       await lease.store.put(leaseNamespace, input.targetThreadId, {
         reference: null,
