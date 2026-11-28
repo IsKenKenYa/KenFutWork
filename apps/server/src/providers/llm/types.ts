@@ -1,0 +1,90 @@
+import type { ProviderProtocol } from "@kenfutwork/shared";
+
+export type LlmToolCall = {
+  type: "toolCall";
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+  rawArguments?: string;
+  signature?: string;
+};
+export type LlmContentPart =
+  | { type: "text"; text: string }
+  | { type: "thinking"; text: string; signature?: string; redacted?: boolean }
+  | ({ type: "image"; mimeType: string } & ({ data: string } | { url: string }))
+  | { type: "document"; mimeType: "application/pdf"; data: string }
+  | LlmToolCall;
+export type LlmAssistantMessage = {
+  role: "assistant";
+  content: LlmContentPart[];
+};
+export type LlmMessage =
+  | { role: "user"; content: string | LlmContentPart[] }
+  | LlmAssistantMessage
+  | {
+      role: "toolResult";
+      toolCallId: string;
+      name: string;
+      content: string | LlmContentPart[];
+      isError?: boolean;
+    };
+export interface LlmToolDefinition {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+export interface LlmRequest {
+  systemPrompt: string;
+  dynamicSystemContext?: string;
+  messages: readonly LlmMessage[];
+  tools?: readonly LlmToolDefinition[];
+  extraBody?: Record<string, unknown>;
+  cacheKey?: string;
+  cacheRetention?: "none" | "short" | "long";
+  signal?: AbortSignal;
+  streaming?: boolean;
+}
+export interface LlmUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens?: number;
+  cacheWriteTokens?: number;
+  reasoningTokens?: number;
+}
+export type LlmStopReason =
+  | "stop"
+  | "tool_calls"
+  | "length"
+  | "content_filter"
+  | "error"
+  | "aborted";
+export interface LlmCompletionResult {
+  assistantMessage: LlmAssistantMessage;
+  stopReason: LlmStopReason;
+  usage: LlmUsage;
+  rawRequest?: unknown;
+  rawResponse?: unknown;
+}
+export type LlmStreamEvent =
+  | { type: "text_delta" | "thinking_delta"; delta: string }
+  | {
+      type: "tool_call_delta";
+      index: number;
+      id: string;
+      name: string;
+      delta: string;
+    }
+  | {
+      type: "tool_call_done";
+      index: number;
+      toolCall: LlmToolCall;
+      error?: string;
+    }
+  | { type: "usage"; usage: LlmUsage }
+  | ({ type: "done" } & LlmCompletionResult);
+export interface LlmClient {
+  protocol: ProviderProtocol;
+  model: string;
+  stream(request: LlmRequest): AsyncIterable<LlmStreamEvent>;
+  complete(request: LlmRequest): Promise<LlmCompletionResult>;
+}

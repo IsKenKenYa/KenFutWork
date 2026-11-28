@@ -138,6 +138,9 @@ importers:
       '@anthropic-ai/sandbox-runtime':
         specifier: 0.0.78
         version: 0.0.78(patch_hash=56d4efa47ad6f73e3e9c4ef9081c24d6075b92b3dfcdaa81a614a1affef99bd9)
+      '@anthropic-ai/sdk':
+        specifier: ^1.14.0
+        version: 1.14.0(zod@4.6.6)
       '@babel/parser':
         specifier: ^7.29.0
         version: 7.29.8
@@ -1019,6 +1022,15 @@ packages:
 
   '@anthropic-ai/sdk@0.129.0':
     resolution: {integrity: sha512-MH7LB20kNpGLUpPTe2OG5XvL/KhX8HUO9XyBaFjgFk6TLS4Xjt0VPIuMKywe7POKKPslX+QxSlVok9e+8kG5Nw==}
+    hasBin: true
+    peerDependencies:
+      zod: 4.6.6
+    peerDependenciesMeta:
+      zod:
+        optional: true
+
+  '@anthropic-ai/sdk@1.14.0':
+    resolution: {integrity: sha512-nADYXUd5fn9Zgw2nHi1iKyt/kb1UUt1cN3RbdxEI6XjTDTxbx4LLG4GnMrxWyS9GgXQllFOyAKSiFM3joDNK9A==}
     hasBin: true
     peerDependencies:
       zod: 4.6.6
@@ -6867,6 +6879,7 @@ packages:
 
   node-abort-controller@3.1.1:
     resolution: {integrity: sha512-AGK2yQKIjRuqnc6VkX2Xj5d+QW8xZ87pa1UK6yA6ouUyuxfHuMP6umE5QK7UmTeOAymo+Zx1Fxiuw9rVx8taHQ==}
+    deprecated: This package is no longer needed on supported Node.js versions. Node.js 16+ includes AbortController and AbortSignal as built-in globals. All Node.js versions requiring this polyfill are end-of-life. Use the built-in globals instead.
 
   node-addon-api@5.0.0:
     resolution: {integrity: sha512-CvkDw2OEnme7ybCykJpVcKH+uAOLV2qLqiyla128dN9TkEWfrYmxG6C2boDe5KcNQqZF3orkqzGgOMvZ/JNekA==}
@@ -8782,6 +8795,14 @@ snapshots:
     optionalDependencies:
       zod: 4.6.6
 
+  '@anthropic-ai/sdk@1.14.0(zod@4.6.6)':
+    dependencies:
+      '@opentelemetry/api': 1.9.1
+      json-schema-to-ts: 3.1.1
+      standardwebhooks: 1.1.1
+    optionalDependencies:
+      zod: 4.6.6
+
   '@asamuzakjp/css-color@7.1.7':
     dependencies:
       '@csstools/css-calc': 3.4.3(@csstools/css-parser-algorithms@4.0.2(@csstools/css-tokenizer@4.0.2))(@csstools/css-tokenizer@4.0.2)
@@ -10391,7 +10412,7 @@ snapshots:
 
   '@radix-ui/primitive@1.0.0':
     dependencies:
-      '@babel/runtime': 7.29.7
+      '@babel/runtime': 7.29.10
 
   '@radix-ui/primitive@1.1.1': {}
 
@@ -10510,7 +10531,7 @@ snapshots:
 
   '@radix-ui/react-collection@1.0.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@babel/runtime': 7.29.7
+      '@babel/runtime': 7.29.10
       '@radix-ui/react-compose-refs': 1.0.0(react@19.3.1)
       '@radix-ui/react-context': 1.0.0(react@19.3.1)
       '@radix-ui/react-primitive': 1.0.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -10532,7 +10553,7 @@ snapshots:
 
   '@radix-ui/react-compose-refs@1.0.0(react@19.3.1)':
     dependencies:
-      '@babel/runtime': 7.29.7
+      '@babel/runtime': 7.29.10
       react: 19.3.1
 
   '@radix-ui/react-compose-refs@1.1.1(@types/react@19.3.0)(react@19.3.1)':
@@ -10562,7 +10583,7 @@ snapshots:
 
   '@radix-ui/react-context@1.0.0(react@19.3.1)':
     dependencies:
-      '@babel/runtime': 7.29.7
+      '@babel/runtime': 7.29.10
       react: 19.3.1
 
   '@radix-ui/react-context@1.1.1(@types/react@19.3.0)(react@19.3.1)':
@@ -10602,7 +10623,7 @@ snapshots:
 
   '@radix-ui/react-direction@1.0.0(react@19.3.1)':
     dependencies:
-      '@babel/runtime': 7.29.7
+      '@babel/runtime': 7.29.10
       react: 19.3.1
 
   '@radix-ui/react-direction@1.1.4(@types/react@19.3.0)(react@19.3.1)':
@@ -10719,7 +10740,7 @@ snapshots:
 
   '@radix-ui/react-id@1.0.0(react@19.3.1)':
     dependencies:
-      '@babel/runtime': 7.29.7
+      '@babel/runtime': 7.29.10
       '@radix-ui/react-use-layout-effect': 1.0.0(react@19.3.1)
       react: 19.3.1
 
@@ -10952,7 +10973,7 @@ snapshots:
 
   '@radix-ui/react-presence@1.0.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@babel/runtime': 7.29.7
+      '@babel/runtime': 7.29.10
       '@radix-ui/react-compose-refs': 1.0.0(react@19.3.1)
       '@radix-ui/react-use-layout-effect': 1.0.0(react@19.3.1)
       react: 19.3.1
@@ -10979,7 +11000,7 @@ snapshots:
 
   '@radix-ui/react-primitive@1.0.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@babel/runtime': 7.29.7
+      '@babel/runtime': 7.29.10
       '@radix-ui/react-slot': 1.0.1(react@19.3.1)
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
@@ -11031,7 +11052,7 @@ snapshots:
 
   '@radix-ui/react-roving-focus@1.0.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@babel/runtime': 7.29.7
+      '@babel/runtime': 7.29.10
       '@radix-ui/primitive': 1.0.0
       '@radix-ui/react-collection': 1.0.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-compose-refs': 1.0.0(react@19.3.1)
@@ -11140,7 +11161,7 @@ snapshots:
 
   '@radix-ui/react-slot@1.0.1(react@19.3.1)':
     dependencies:
-      '@babel/runtime': 7.29.7
+      '@babel/runtime': 7.29.10
       '@radix-ui/react-compose-refs': 1.0.0(react@19.3.1)
       react: 19.3.1
 
@@ -11286,7 +11307,7 @@ snapshots:
 
   '@radix-ui/react-use-callback-ref@1.0.0(react@19.3.1)':
     dependencies:
-      '@babel/runtime': 7.29.7
+      '@babel/runtime': 7.29.10
       react: 19.3.1
 
   '@radix-ui/react-use-callback-ref@1.1.0(@types/react@19.3.0)(react@19.3.1)':
@@ -11303,7 +11324,7 @@ snapshots:
 
   '@radix-ui/react-use-controllable-state@1.0.0(react@19.3.1)':
     dependencies:
-      '@babel/runtime': 7.29.7
+      '@babel/runtime': 7.29.10
       '@radix-ui/react-use-callback-ref': 1.0.0(react@19.3.1)
       react: 19.3.1
 
@@ -11352,7 +11373,7 @@ snapshots:
 
   '@radix-ui/react-use-layout-effect@1.0.0(react@19.3.1)':
     dependencies:
-      '@babel/runtime': 7.29.7
+      '@babel/runtime': 7.29.10
       react: 19.3.1
 
   '@radix-ui/react-use-layout-effect@1.1.0(@types/react@19.3.0)(react@19.3.1)':

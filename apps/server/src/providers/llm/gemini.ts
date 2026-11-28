@@ -1,0 +1,177 @@
+import {
+  type Content,
+  type GenerateContentResponse,
+  GoogleGenAI,
+  type Part,
+} from "@google/genai";
+import type { InstanceCredentials } from "../types.js";
+import { bodyFor, client, Output, parts, textContent } from "./common.js";
+import type { LlmContentPart, LlmMessage, LlmRequest } from "./types.js";
+
+function part(value: LlmContentPart): Part {
+  switch (value.type) {
+    case "text":
+      return { text: value.text };
+    case "thinking":
+      return {
+        text: value.text,
+        thought: true,
+        ...(value.signature ? { thoughtSignature: value.signature } : {}),
+      };
+    case "image":
+      return "url" in value
+        ? { fileData: { fileUri: value.url, mimeType: value.mimeType } }
+        : { inlineData: { data: value.data, mimeType: value.mimeType } };
+    case "document":
+      return { inlineData: { data: value.data, mimeType: value.mimeType } };
+    case "toolCall":
+      return {
+        functionCall: { id: value.id, name: value.name, args: value.arguments },
+        ...(value.signature ? { thoughtSignature: value.signature } : {}),
+      };
+  }
+}
+function message(value: LlmMessage): Content {
+  if (value.role === "toolResult")
+    return {
+      role: "user",
+      parts: [
+        {
+          functionResponse: {
+            id: value.toolCallId,
+            name: value.name,
+            response: value.isError
+              ? { error: textContent(value.content) }
+              : { output: textContent(value.content) },
+          },
+        },
+        ...parts(value.content)
+          .filter((part) => part.type === "image" || part.type === "document")
+          .map(part),
+      ],
+    };
+  return {
+    role: value.role === "assistant" ? "model" : "user",
+    parts: parts(value.content).map(part),
+  };
+}
+export function createGeminiClient(
+  model: string,
+  credentials: InstanceCredentials,
+  extraBody?: Record<string, unknown>,
+) {
+  const sdk = new GoogleGenAI({
+    apiKey: credentials.apiKey,
+    httpOptions: {
+      ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
+      ...(credentials.headers ? { headers: credentials.headers } : {}),
+      retryOptions: { attempts: (credentials.invocationMaxRetries ?? 0) + 1 },
+    },
+  });
+  return client("gemini", model, async function* (request: LlmRequest) {
+    const options = bodyFor(request, extraBody);
+    const contents: Content[] = [];
+    let previousWasToolResult = false;
+    for (const value of request.messages) {
+      const current = message(value);
+      if (previousWasToolResult && value.role === "toolResult")
+        contents.at(-1)?.parts?.push(...(current.parts ?? []));
+      else contents.push(current);
+      previousWasToolResult = value.role === "toolResult";
+    }
+    if (request.dynamicSystemContext) {
+      const last = contents.at(-1);
+      const dynamic = { text: request.dynamicSystemContext };
+      if (last?.role === "user") last.parts?.push(dynamic);
+      else contents.push({ role: "user", parts: [dynamic] });
+    }
+    const parameters = {
+      model,
+      contents,
+      config: {
+        systemInstruction: request.systemPrompt,
+        ...(request.tools?.length
+          ? {
+              tools: [
+                {
+                  functionDeclarations: request.tools.map((tool) => ({
+                    name: tool.name,
+                    description: tool.description,
+                    parametersJsonSchema: tool.parameters,
+                  })),
+                },
+              ],
+            }
+          : {}),
+        ...(request.signal ? { abortSignal: request.signal } : {}),
+        httpOptions: { extraBody: options },
+      },
+    };
+    const output = new Output();
+    let index = 0;
+    function* consume(response: GenerateContentResponse) {
+      const candidate = response.candidates?.[0];
+      for (const part of candidate?.content?.parts ?? []) {
+        if (part.text)
+          yield output.text(part.thought ? "thinking" : "text", part.text);
+        if (part.functionCall) {
+          const call = part.functionCall;
+          yield output.tool(
+            index,
+            call.id ?? `call_${index}`,
+            call.name,
+            JSON.stringify(call.args ?? {}),
+          );
+          if (part.thoughtSignature) output.signature(part.thoughtSignature);
+          const done = output.finishTool(index++);
+          if (done) yield done;
+        } else if (part.thought && part.thoughtSignature) {
+          output.signature(part.thoughtSignature);
+        }
+      }
+      const reason = candidate?.finishReason;
+      if (
+        !candidate &&
+        response.promptFeedback?.blockReason &&
+        response.promptFeedback.blockReason !== "BLOCKED_REASON_UNSPECIFIED"
+      )
+        output.stopReason = "content_filter";
+      else if (reason === "STOP")
+        output.stopReason = index ? "tool_calls" : "stop";
+      else if (reason && reason !== "FINISH_REASON_UNSPECIFIED")
+        output.stopReason =
+          reason === "MAX_TOKENS"
+            ? "length"
+            : [
+                  "SAFETY",
+                  "RECITATION",
+                  "BLOCKLIST",
+                  "PROHIBITED_CONTENT",
+                  "SPII",
+                ].includes(reason)
+              ? "content_filter"
+              : "error";
+      const usage = response.usageMetadata;
+      if (usage)
+        output.usage = {
+          ...output.usage,
+          inputTokens: usage.promptTokenCount ?? output.usage.inputTokens,
+          outputTokens: usage.candidatesTokenCount ?? output.usage.outputTokens,
+          ...(usage.cachedContentTokenCount !== undefined
+            ? { cachedInputTokens: usage.cachedContentTokenCount }
+            : {}),
+          ...(usage.thoughtsTokenCount !== undefined
+            ? { reasoningTokens: usage.thoughtsTokenCount }
+            : {}),
+        };
+    }
+    if (request.streaming ?? true) {
+      for await (const response of await sdk.models.generateContentStream(
+        parameters,
+      ))
+        yield* consume(response);
+    } else yield* consume(await sdk.models.generateContent(parameters));
+    request.signal?.throwIfAborted();
+    yield* output.finish();
+  });
+}

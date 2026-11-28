@@ -8,6 +8,7 @@
     "@ai-sdk/openai-compatible": "^3.0.75",
     "@ai-sdk/provider": "^4.0.31",
     "@anthropic-ai/sandbox-runtime": "0.0.78",
+    "@anthropic-ai/sdk": "^1.14.0",
     "@babel/parser": "^7.29.0",
     "@babel/types": "^7.29.0",
     "@computer-use/node-mac-permissions": "^2.2.2",

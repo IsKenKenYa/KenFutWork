@@ -7,6 +7,7 @@ export function validateInstanceModelExtraBody(
     "modelid",
     "messages",
     "input",
+    "instructions",
     "contents",
     "headers",
     "apikey",

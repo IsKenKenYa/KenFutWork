@@ -1,0 +1,150 @@
+import {
+  mergeInvocationParameters,
+  validateInstanceModelExtraBody,
+} from "../request-options.js";
+import type {
+  LlmClient,
+  LlmContentPart,
+  LlmMessage,
+  LlmRequest,
+  LlmStopReason,
+  LlmStreamEvent,
+  LlmToolCall,
+  LlmUsage,
+} from "./types.js";
+
+export function parts(content: LlmMessage["content"]): LlmContentPart[] {
+  return typeof content === "string"
+    ? [{ type: "text", text: content }]
+    : content;
+}
+export function textContent(content: LlmMessage["content"]): string {
+  return parts(content)
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join("");
+}
+export function bodyFor(
+  request: LlmRequest,
+  extraBody?: Record<string, unknown>,
+) {
+  request.signal?.throwIfAborted();
+  validateInstanceModelExtraBody(request.extraBody);
+  return mergeInvocationParameters(extraBody ?? {}, request.extraBody ?? {});
+}
+export function cacheOptions(request: LlmRequest) {
+  return request.cacheRetention !== "none" && request.cacheKey
+    ? { prompt_cache_key: request.cacheKey.slice(0, 64) }
+    : {};
+}
+export function client(
+  protocol: LlmClient["protocol"],
+  model: string,
+  stream: LlmClient["stream"],
+): LlmClient {
+  return {
+    protocol,
+    model,
+    stream,
+    async complete(request) {
+      for await (const event of stream({
+        ...request,
+        streaming: request.streaming ?? false,
+      })) {
+        if (event.type === "done") {
+          const { type: _, ...result } = event;
+          return result;
+        }
+      }
+      throw new Error("LLM stream ended without completion");
+    },
+  };
+}
+
+// One accumulator per invocation; tools may be interleaved by wire index.
+export class Output {
+  readonly content: LlmContentPart[] = [];
+  private readonly tools = new Map<
+    number,
+    { part: LlmToolCall; raw: string; done: boolean }
+  >();
+  usage: LlmUsage = { inputTokens: 0, outputTokens: 0 };
+  stopReason: LlmStopReason | undefined;
+  text(
+    type: "text" | "thinking",
+    delta: string,
+    newBlock = false,
+  ): LlmStreamEvent {
+    const last = this.content.at(-1);
+    if (
+      !newBlock &&
+      last?.type === type &&
+      !(last.type === "thinking" && last.redacted)
+    )
+      last.text += delta;
+    else this.content.push({ type, text: delta });
+    return { type: type === "text" ? "text_delta" : "thinking_delta", delta };
+  }
+  signature(signature: string) {
+    const last = this.content.at(-1);
+    if (last?.type === "thinking" || last?.type === "toolCall")
+      last.signature = (last.signature ?? "") + signature;
+  }
+  tool(index: number, id = "", name = "", delta = ""): LlmStreamEvent {
+    let tool = this.tools.get(index);
+    if (!tool) {
+      tool = {
+        part: { type: "toolCall", id: "", name: "", arguments: {} },
+        raw: "",
+        done: false,
+      };
+      this.tools.set(index, tool);
+      this.content.push(tool.part);
+    }
+    if (id) tool.part.id = id;
+    tool.part.name += name;
+    tool.raw += delta;
+    return {
+      type: "tool_call_delta",
+      index,
+      id: tool.part.id,
+      name: tool.part.name,
+      delta,
+    };
+  }
+  finishTool(index: number, raw?: string): LlmStreamEvent | undefined {
+    const tool = this.tools.get(index);
+    if (!tool || tool.done) return;
+    tool.done = true;
+    let error: string | undefined;
+    try {
+      const args: unknown = JSON.parse(raw ?? (tool.raw || "{}"));
+      if (!args || typeof args !== "object" || Array.isArray(args))
+        throw new Error("Tool arguments must be an object");
+      tool.part.arguments = args as Record<string, unknown>;
+    } catch (cause) {
+      tool.part.rawArguments = raw ?? tool.raw;
+      error = String(cause);
+    }
+    return {
+      type: "tool_call_done",
+      index,
+      toolCall: tool.part,
+      ...(error ? { error } : {}),
+    };
+  }
+  *finish(): Generator<LlmStreamEvent> {
+    if (!this.stopReason)
+      throw new Error("LLM stream truncated: missing terminal event");
+    for (const index of this.tools.keys()) {
+      const event = this.finishTool(index);
+      if (event) yield event;
+    }
+    yield { type: "usage", usage: this.usage };
+    yield {
+      type: "done",
+      assistantMessage: { role: "assistant", content: this.content },
+      stopReason: this.stopReason,
+      usage: this.usage,
+    };
+  }
+}
