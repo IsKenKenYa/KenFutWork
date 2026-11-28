@@ -71,3 +71,7 @@
 	path = references/dsh-context
 	url = https://github.com/bowenliang123/dsh-context.git
 	shallow = true
+[submodule "references/pi"]
+	path = references/pi
+	url = https://github.com/earendil-works/pi.git
+	shallow = true
