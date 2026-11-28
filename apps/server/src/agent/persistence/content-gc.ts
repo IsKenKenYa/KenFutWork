@@ -1,7 +1,11 @@
 import type pg from "pg";
 import type { BlobStore } from "../../features/blob/types.js";
 import { HARNESS_CONTENT_BUCKET } from "../../features/blob/types.js";
-import { withHarnessInstanceLock } from "./content-lock.js";
+import {
+  assertHarnessInstanceLockAlive,
+  currentHarnessInstanceLockSignal,
+  withHarnessInstanceLock,
+} from "./content-lock.js";
 
 export type ContentGcOptions = {
   harnessOrphanGraceMs: number;
@@ -41,24 +45,34 @@ export class ContentGc {
       true,
       async (client) => {
         const batchSize = options.harnessGcBatchSize;
-        const threads = await this.collectThreads(
+        const threadResult = await this.collectThreads(
           client,
           instanceId,
           batchSize,
         );
         const nodes = await this.collectNodes(client, instanceId, batchSize);
-        const objects = await this.collectObjects(
+        const objectResult = await this.collectObjects(
           client,
           instanceId,
           batchSize,
         );
-        const orphans = await this.collectOrphans(
+        const orphanResult = await this.collectOrphans(
           client,
           instanceId,
           options,
           orphanCandidates,
         );
-        return { threads, nodes, objects, orphans };
+        const firstError =
+          threadResult.firstError ??
+          objectResult.firstError ??
+          orphanResult.firstError;
+        if (firstError) throw firstError;
+        return {
+          threads: threadResult.cleaned,
+          nodes,
+          objects: objectResult.cleaned,
+          orphans: orphanResult.cleaned,
+        };
       },
     );
   }
@@ -73,10 +87,13 @@ export class ContentGc {
        JOIN langgraph.storage_cleanup_jobs j ON j.instance_id=o.instance_id AND j.target_kind='thread' AND j.target_key=o.thread_id
        WHERE o.instance_id=$1 AND o.status='revoked' AND NOT EXISTS (
          SELECT 1 FROM langgraph.thread_references r WHERE r.instance_id=o.instance_id AND r.thread_id=o.thread_id
-       ) ORDER BY j.id LIMIT $2`,
+       ) ORDER BY CASE WHEN j.status='failed' THEN 1 ELSE 0 END, j.updated_at ASC, j.id ASC LIMIT $2`,
       [instanceId, batchSize],
     );
+    let cleaned = 0;
+    let firstError: unknown;
     for (const { thread_id } of result.rows) {
+      await assertHarnessInstanceLockAlive(client, instanceId);
       try {
         await this.deps.deleteThread(thread_id);
         await client.query(
@@ -84,12 +101,14 @@ export class ContentGc {
            DELETE FROM langgraph.storage_cleanup_jobs WHERE instance_id=$1 AND target_kind='thread' AND target_key=$2`,
           [instanceId, thread_id],
         );
+        cleaned++;
       } catch (error) {
+        if (currentHarnessInstanceLockSignal(instanceId)?.aborted) throw error;
+        firstError ??= error;
         await this.recordFailure(client, instanceId, "thread", thread_id);
-        throw error;
       }
     }
-    return result.rows.length;
+    return { cleaned, firstError };
   }
 
   private async collectNodes(
@@ -122,10 +141,14 @@ export class ContentGc {
   ) {
     const result = await client.query<{ hash: string }>(
       `WITH candidates AS (
-         SELECT o.sha256 FROM langgraph.content_objects o WHERE o.instance_id=$1
+         SELECT o.sha256, j.status AS job_status, j.updated_at AS job_updated_at
+         FROM langgraph.content_objects o
+         LEFT JOIN langgraph.storage_cleanup_jobs j
+           ON j.instance_id=o.instance_id AND j.target_kind='object' AND j.target_key=encode(o.sha256,'hex')
+         WHERE o.instance_id=$1
            AND NOT EXISTS (SELECT 1 FROM langgraph.value_node_edges e WHERE e.instance_id=$1 AND e.object_sha256=o.sha256)
            AND NOT EXISTS (SELECT 1 FROM langgraph.snapshot_references r WHERE r.instance_id=$1 AND r.object_sha256=o.sha256)
-         ORDER BY o.deleting_at NULLS LAST,o.sha256 LIMIT $2
+         ORDER BY CASE WHEN j.status='failed' THEN 1 ELSE 0 END, j.updated_at ASC NULLS FIRST, o.deleting_at NULLS LAST, o.sha256 LIMIT $2
        ), marked AS (
          UPDATE langgraph.content_objects o SET deleting_at=COALESCE(deleting_at,now()) FROM candidates c
          WHERE o.instance_id=$1 AND o.sha256=c.sha256 RETURNING encode(o.sha256,'hex') AS hash
@@ -136,7 +159,21 @@ export class ContentGc {
       [instanceId, batchSize],
     );
     const bucket = this.deps.blob.bucket(HARNESS_CONTENT_BUCKET);
+    let cleaned = 0;
+    let firstError: unknown;
     for (const { hash } of result.rows) {
+      // 删除物理文件前复检连接与 deleting_at，避免失锁后误删被新写入复活的对象。
+      await assertHarnessInstanceLockAlive(client, instanceId);
+      const stillDeleting = await client.query<{ ok: boolean }>(
+        `SELECT EXISTS(
+           SELECT 1 FROM langgraph.content_objects o
+           WHERE o.instance_id=$1 AND o.sha256=decode($2,'hex') AND o.deleting_at IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM langgraph.value_node_edges e WHERE e.instance_id=$1 AND e.object_sha256=o.sha256)
+             AND NOT EXISTS (SELECT 1 FROM langgraph.snapshot_references r WHERE r.instance_id=$1 AND r.object_sha256=o.sha256)
+         ) AS ok`,
+        [instanceId, hash],
+      );
+      if (!stillDeleting.rows[0]?.ok) continue;
       try {
         await bucket.remove([
           `${instanceId}/${HARNESS_CONTENT_BUCKET}/${hash}`,
@@ -147,12 +184,14 @@ export class ContentGc {
         ) DELETE FROM langgraph.storage_cleanup_jobs WHERE instance_id=$1 AND target_kind='object' AND target_key=$2`,
           [instanceId, hash],
         );
+        cleaned++;
       } catch (error) {
+        if (currentHarnessInstanceLockSignal(instanceId)?.aborted) throw error;
+        firstError ??= error;
         await this.recordFailure(client, instanceId, "object", hash);
-        throw error;
       }
     }
-    return result.rows.length;
+    return { cleaned, firstError };
   }
 
   private async findOrphans(instanceId: string, options: ContentGcOptions) {
@@ -194,8 +233,10 @@ export class ContentGc {
     options: ContentGcOptions,
     scan: Awaited<ReturnType<ContentGc["findOrphans"]>>,
   ) {
-    let count = 0;
+    let cleaned = 0;
+    let firstError: unknown;
     for (const name of scan.candidates) {
+      await assertHarnessInstanceLockAlive(client, instanceId);
       const path = `${scan.prefix}${name}`;
       const modifiedAt = await scan.provider.fileModifiedAt?.(path);
       if (
@@ -215,10 +256,16 @@ export class ContentGc {
         );
         if (registered.rowCount) continue;
       }
-      await scan.provider.remove([path]);
-      count++;
+      await assertHarnessInstanceLockAlive(client, instanceId);
+      try {
+        await scan.provider.remove([path]);
+        cleaned++;
+      } catch (error) {
+        if (currentHarnessInstanceLockSignal(instanceId)?.aborted) throw error;
+        firstError ??= error;
+      }
     }
-    return count;
+    return { cleaned, firstError };
   }
 
   private async recordFailure(
