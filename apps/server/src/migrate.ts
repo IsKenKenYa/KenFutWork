@@ -2,6 +2,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client, Pool } from "pg";
 
+import {
+  HarnessStorageMigration,
+  parseHarnessStorageArgs,
+} from "./agent/persistence/harness-storage-migration.js";
 import { loadServerEnv } from "./config/env.js";
 import {
   adoptLegacyLedger,
@@ -251,6 +255,34 @@ async function main(): Promise<void> {
   }
 
   switch (command) {
+    case "harness-storage": {
+      const args = parseHarnessStorageArgs(process.argv.slice(3));
+      const pool = new Pool({ connectionString: databaseUrl });
+      const lockPool = new Pool({ connectionString: databaseUrl });
+      try {
+        const identity = await pool.query<{ database: string }>(
+          "SELECT current_database() AS database",
+        );
+        console.log(
+          `目标库：${identity.rows[0]?.database} (${describeUrl(databaseUrl)})`,
+        );
+        console.log(`目标 Blob 目录：${args.blobDir}`);
+        const migration = new HarnessStorageMigration(
+          pool,
+          lockPool,
+          args.blobDir,
+        );
+        const result =
+          args.operation === "convert"
+            ? await migration.convert(args)
+            : await migration[args.operation]();
+        console.log(JSON.stringify(result, null, 2));
+      } finally {
+        await lockPool.end();
+        await pool.end();
+      }
+      return;
+    }
     case "status":
       await runStatus(databaseUrl);
       return;
@@ -265,7 +297,7 @@ async function main(): Promise<void> {
       return;
     default:
       console.error(
-        `未知子命令：${command}（可用：status | adopt | apply | replay）`,
+        `未知子命令：${command}（可用：status | adopt | apply | replay | harness-storage）`,
       );
       process.exit(1);
   }

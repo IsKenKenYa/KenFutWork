@@ -259,6 +259,7 @@ export class ContentCodec {
       messages?: boolean;
       previousRoot?: string | undefined;
       rememberSequence?: boolean;
+      forceNode?: boolean;
     },
   ): Promise<Serialized> {
     const nodes = new Map<string, ContentNode>();
@@ -433,6 +434,7 @@ export class ContentCodec {
         "serialized",
         nestedSequence,
         references,
+        options?.forceNode,
       );
       encoded = Array.isArray(result)
         ? result
@@ -463,6 +465,7 @@ export class ContentCodec {
     kind: "message" | "serialized",
     nestedSequence: (entries: Json[], path: ValuePath) => Promise<string>,
     references = new Map<string, string>(),
+    forceNode = false,
   ): Promise<Serialized | ContentNode> {
     const objects = new Set<string>();
     const children = new Set<string>();
@@ -553,6 +556,7 @@ export class ContentCodec {
       if (references.size) throw new Error("消息序列位置缺失。");
       if (
         kind === "serialized" &&
+        !forceNode &&
         objects.size === 0 &&
         children.size === 0 &&
         bytes.byteLength < threshold
@@ -564,7 +568,7 @@ export class ContentCodec {
           ? { type, treeObject: await store(treeBytes) }
           : { type, tree };
     } else {
-      if (bytes.byteLength < threshold && kind === "serialized")
+      if (bytes.byteLength < threshold && kind === "serialized" && !forceNode)
         return [type, bytes];
       payload =
         bytes.byteLength < threshold
