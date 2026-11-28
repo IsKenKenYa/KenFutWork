@@ -26,7 +26,10 @@ export interface CuSnapshotArchive {
 export function createCuSnapshotArchive(deps: {
   blob: BlobStore;
   persistence: PersistenceService;
-  contentStore: Pick<ContentStorage, "putObject" | "getObject">;
+  contentStore: Pick<
+    ContentStorage,
+    "putObject" | "getObject" | "withSharedLock"
+  >;
 }): CuSnapshotArchive {
   const bucket = deps.blob.bucket("computer-use-snapshots");
   const path = (instanceId: string, taskId: string, digest: string) =>
@@ -61,41 +64,43 @@ export function createCuSnapshotArchive(deps: {
           .digest("hex");
         const bytes = Buffer.from(item.data, "base64");
         const hash = contentHash(bytes);
-        await deps.persistence.transaction(async (tx) => {
-          const scoped = tx.forInstance(scope.instanceId);
-          const task = await scoped.queryOne(
-            `SELECT id FROM public.code_ui_sessions WHERE instance_id=:instance AND id=$1
+        await deps.contentStore.withSharedLock(scope.instanceId, () =>
+          deps.persistence.transaction(async (tx) => {
+            const scoped = tx.forInstance(scope.instanceId);
+            const task = await scoped.queryOne(
+              `SELECT id FROM public.code_ui_sessions WHERE instance_id=:instance AND id=$1
              AND root_session_id=id AND deleted_at IS NULL AND execution_state='ready'
              AND scope_generation=$2 AND branch_generation=$3 FOR UPDATE`,
-            [
-              scope.taskId,
-              scope.generation,
-              context.scopeHandle?.branchGeneration,
-            ],
-          );
-          if (!task) throw new Error("截图归档 Task 授权已失效。");
-          const existing = await scoped.queryOne<{
-            hash: string;
-            byte_length: string;
-          }>(
-            `SELECT encode(object_sha256,'hex') AS hash,byte_length FROM langgraph.snapshot_references
-             WHERE instance_id=:instance AND root_task_id=$1 AND snapshot_id=$2`,
-            [scope.taskId, digest],
-          );
-          if (
-            existing &&
-            (existing.hash !== hash ||
-              Number(existing.byte_length) !== bytes.byteLength)
-          )
-            throw new Error("截图引用字节冲突。");
-          await deps.contentStore.putObject(scope.instanceId, bytes);
-          if (!existing)
-            await scoped.execute(
-              `INSERT INTO langgraph.snapshot_references(instance_id,root_task_id,snapshot_id,object_sha256,mime_type,byte_length)
-               VALUES (:instance,$1,$2,decode($3,'hex'),'image/png',$4)`,
-              [scope.taskId, digest, hash, bytes.byteLength],
+              [
+                scope.taskId,
+                scope.generation,
+                context.scopeHandle?.branchGeneration,
+              ],
             );
-        });
+            if (!task) throw new Error("截图归档 Task 授权已失效。");
+            const existing = await scoped.queryOne<{
+              hash: string;
+              byte_length: string;
+            }>(
+              `SELECT encode(object_sha256,'hex') AS hash,byte_length FROM langgraph.snapshot_references
+             WHERE instance_id=:instance AND root_task_id=$1 AND snapshot_id=$2`,
+              [scope.taskId, digest],
+            );
+            if (
+              existing &&
+              (existing.hash !== hash ||
+                Number(existing.byte_length) !== bytes.byteLength)
+            )
+              throw new Error("截图引用字节冲突。");
+            await deps.contentStore.putObject(scope.instanceId, bytes);
+            if (!existing)
+              await scoped.execute(
+                `INSERT INTO langgraph.snapshot_references(instance_id,root_task_id,snapshot_id,object_sha256,mime_type,byte_length)
+               VALUES (:instance,$1,$2,decode($3,'hex'),'image/png',$4)`,
+                [scope.taskId, digest, hash, bytes.byteLength],
+              );
+          }),
+        );
         const uri: string = `/api/computer-use/snapshots?taskId=${scope.taskId}&digest=${digest}`;
         replacements.set(item.data, uri);
         media.push({ mimeType: item.mimeType, artifactUri: uri });
@@ -133,35 +138,40 @@ export function createCuSnapshotArchive(deps: {
     },
     async read(actor, taskId, digest, maxBytes) {
       if (!/^[a-f0-9]{64}$/u.test(digest)) return undefined;
-      const scoped = deps.persistence.forInstance(actor.instanceId);
-      const liveTask = () =>
-        scoped.queryOne(
-          "select id from public.code_ui_sessions where instance_id=:instance and id=$1 and deleted_at is null",
-          [taskId],
-        );
-      if (!(await liveTask())) return undefined;
-      const reference = await scoped.queryOne<{
-        hash: string;
-        byte_length: string;
-      }>(
-        `SELECT encode(object_sha256,'hex') AS hash,byte_length FROM langgraph.snapshot_references
+      return deps.contentStore.withSharedLock(actor.instanceId, async () => {
+        const scoped = deps.persistence.forInstance(actor.instanceId);
+        const liveTask = () =>
+          scoped.queryOne(
+            "select id from public.code_ui_sessions where instance_id=:instance and id=$1 and deleted_at is null and execution_state<>'revoking'",
+            [taskId],
+          );
+        if (!(await liveTask())) return undefined;
+        const reference = await scoped.queryOne<{
+          hash: string;
+          byte_length: string;
+        }>(
+          `SELECT encode(object_sha256,'hex') AS hash,byte_length FROM langgraph.snapshot_references
          WHERE instance_id=:instance AND root_task_id=$1 AND snapshot_id=$2`,
-        [taskId, digest],
-      );
-      try {
-        if (reference && Number(reference.byte_length) > maxBytes)
+          [taskId, digest],
+        );
+        try {
+          if (reference && Number(reference.byte_length) > maxBytes)
+            return undefined;
+          const bytes = reference
+            ? await deps.contentStore.getObject(
+                actor.instanceId,
+                reference.hash,
+              )
+            : await bucket.download(path(actor.instanceId, taskId, digest), {
+                maxBytes,
+              });
+          if (reference && bytes.byteLength !== Number(reference.byte_length))
+            return undefined;
+          return (await liveTask()) ? bytes : undefined;
+        } catch {
           return undefined;
-        const bytes = reference
-          ? await deps.contentStore.getObject(actor.instanceId, reference.hash)
-          : await bucket.download(path(actor.instanceId, taskId, digest), {
-              maxBytes,
-            });
-        if (reference && bytes.byteLength !== Number(reference.byte_length))
-          return undefined;
-        return (await liveTask()) ? bytes : undefined;
-      } catch {
-        return undefined;
-      }
+        }
+      });
     },
   };
 }

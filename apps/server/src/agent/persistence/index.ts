@@ -6,6 +6,7 @@ import type {
 import type { ServerEnv } from "../../config/env.js";
 import { createResourceDisposer } from "../../kernel/disposal.js";
 import { ContentCheckpointer } from "./content-checkpointer.js";
+import type { ContentGcOptions } from "./content-gc.js";
 import {
   type ContentPersistenceOptions,
   createSupabaseCheckpointer,
@@ -27,6 +28,16 @@ export async function requireContentStore(service: AgentPersistenceService) {
   if (!(persistence?.checkpointer instanceof ContentCheckpointer))
     throw new Error("Harness 内容库未装配。");
   return persistence.checkpointer.contentStore;
+}
+
+export async function collectHarnessGarbage(
+  service: AgentPersistenceService,
+  instanceId: string,
+  options: ContentGcOptions,
+) {
+  const persistence = await service.getPersistence();
+  if (persistence?.checkpointer instanceof ContentCheckpointer)
+    return persistence.checkpointer.collectGarbage(instanceId, options);
 }
 
 type ManagedPersistence = {

@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  AGENT_GOVERNANCE_DEFAULTS,
   codeUiWorkspaceSchema,
   zcodeUiProtocol as protocol,
 } from "@kenfutwork/shared";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { ContentCheckpointer } from "../../agent/persistence/content-checkpointer.js";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import { snapshot, waitPhase } from "./history-fork.fixture.js";
 import { createCodeSessionFixture } from "./host-session.fixture.js";
@@ -65,6 +67,7 @@ function send(host: Host, target: TaskTarget, text: string) {
         clientId: host.clientId,
         commandId: randomUUID(),
         payload: { text },
+        taskControl: { projectId: target.projectId, branchGeneration: 1 },
         issuedAt: Date.now(),
       },
     },
@@ -208,7 +211,7 @@ async function assertDeleted(
 }
 
 describe.skipIf(!enabled)("原Task删除公开RPC integration", () => {
-  it("错误固定目录、qualified identity与其他Project均拒绝；正确删除不可见且保留原生历史和邻居", async () => {
+  it("错误固定目录、qualified identity与其他Project均拒绝；正确删除回收独占原生历史并保留邻居", async () => {
     const fixture = await createCodeUiHttpFixture();
     const model = await heldModel({
       initialTool: {
@@ -261,8 +264,48 @@ describe.skipIf(!enabled)("原Task删除公开RPC integration", () => {
       expect((await snapshot(fixture, other.taskId)).control.phase).toBe(
         "completedSuccess",
       );
-      const retained = await native.checkpointer.getTuple(config);
-      expect(retained?.checkpoint.id).toBe(before.checkpoint.id);
+      await expect(native.checkpointer.getTuple(config)).rejects.toThrow(
+        "撤销",
+      );
+      if (!(native.checkpointer instanceof ContentCheckpointer))
+        throw new Error("内容回收器未装配。");
+      for (;;) {
+        const batch = await native.checkpointer.collectGarbage(
+          fixture.actor.instanceId,
+          AGENT_GOVERNANCE_DEFAULTS,
+        );
+        if (!Object.values(batch).some(Boolean)) break;
+      }
+      const counts = await fixture.database.persistence.queryOne<{
+        checkpoints: string;
+        blobs: string;
+        writes: string;
+        roots: string;
+      }>(
+        `SELECT
+        (SELECT count(*) FROM langgraph.checkpoints WHERE thread_id=$1) AS checkpoints,
+        (SELECT count(*) FROM langgraph.checkpoint_blobs WHERE thread_id=$1) AS blobs,
+        (SELECT count(*) FROM langgraph.checkpoint_writes WHERE thread_id=$1) AS writes,
+        (SELECT count(*) FROM langgraph.checkpoint_storage_roots WHERE thread_id=$1) AS roots`,
+        [binding.threadId],
+      );
+      expect(counts).toEqual({
+        checkpoints: "0",
+        blobs: "0",
+        writes: "0",
+        roots: "0",
+      });
+      const neighborBinding = await fixture.app.kernel
+        .get("threads")
+        .resolveOwnedSessionThread(fixture.actor, neighbor.taskId);
+      expect(
+        await native.checkpointer.getTuple({
+          configurable: {
+            thread_id: neighborBinding.threadId,
+            checkpoint_ns: "",
+          },
+        }),
+      ).toBeTruthy();
       expect(await readFile(marker, "utf8")).toBe(
         "DELETE_NATIVE_REAL_READ_SENTINEL",
       );

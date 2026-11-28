@@ -67,6 +67,9 @@ export const AGENT_GOVERNANCE_DEFAULTS = {
   harnessContentOffloadBytes: 65_536,
   /** 根 Task 持有内容的容量告警阈值，单位字节。 */
   harnessSessionWarnBytes: 104_857_600,
+  harnessOrphanGraceMs: 86_400_000,
+  harnessGcBatchSize: 256,
+  harnessGcIntervalMs: 3_600_000,
   /** MCP 缓存的结果条数与同时打开的页面数量。 */
   mcpAppMaxPages: 128,
   /** 本机浏览器一次性连接入口有效期。 */
@@ -212,6 +215,9 @@ export const RUNTIME_GOVERNANCE_KEYS = [
   "mcpAppMaxBytes",
   "harnessContentOffloadBytes",
   "harnessSessionWarnBytes",
+  "harnessOrphanGraceMs",
+  "harnessGcBatchSize",
+  "harnessGcIntervalMs",
   "mcpAppMaxPages",
   "localAccessTicketTtlMs",
   "localAccessSessionMaxAgeMs",
@@ -312,6 +318,9 @@ export type AgentGovernanceOverrides = {
   mcpAppMaxBytes?: number | undefined;
   harnessContentOffloadBytes?: number | undefined;
   harnessSessionWarnBytes?: number | undefined;
+  harnessOrphanGraceMs?: number | undefined;
+  harnessGcBatchSize?: number | undefined;
+  harnessGcIntervalMs?: number | undefined;
   mcpAppMaxPages?: number | undefined;
   localAccessTicketTtlMs?: number | undefined;
   localAccessSessionMaxAgeMs?: number | undefined;
@@ -456,6 +465,9 @@ export const AGENT_GOVERNANCE_LIMITS = {
   mcpAppMaxBytes: { min: 1_024, max: 1_073_741_824 },
   harnessContentOffloadBytes: { min: 1_024, max: 1_048_576 },
   harnessSessionWarnBytes: { min: 1_048_576, max: 1_099_511_627_776 },
+  harnessOrphanGraceMs: { min: 60_000, max: 604_800_000 },
+  harnessGcBatchSize: { min: 1, max: 4_096 },
+  harnessGcIntervalMs: { min: 60_000, max: 86_400_000 },
   mcpAppMaxPages: { min: 1, max: 10_000 },
   localAccessTicketTtlMs: { min: 1_000, max: 3_600_000 },
   localAccessSessionMaxAgeMs: { min: 60_000, max: 31_536_000_000 },
@@ -640,6 +652,13 @@ export function resolveGovernanceEnvOverrides(
     ),
     harnessSessionWarnBytes: parseStrictInt(
       source.KENFUTWORK_HARNESS_SESSION_WARN_BYTES,
+    ),
+    harnessOrphanGraceMs: parseStrictInt(
+      source.KENFUTWORK_HARNESS_ORPHAN_GRACE_MS,
+    ),
+    harnessGcBatchSize: parseStrictInt(source.KENFUTWORK_HARNESS_GC_BATCH_SIZE),
+    harnessGcIntervalMs: parseStrictInt(
+      source.KENFUTWORK_HARNESS_GC_INTERVAL_MS,
     ),
     mcpAppMaxPages: parseStrictInt(source.KENFUTWORK_MCP_APP_MAX_PAGES),
     canvasExportMaxBytes: (() => {

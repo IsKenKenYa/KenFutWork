@@ -694,6 +694,9 @@ export function createCodeUiRepository(
     async beginCloseTask(instanceId: string, taskId: string) {
       return persistence.transaction(async (transaction) => {
         const scoped = transaction.forInstance(instanceId);
+        await scoped.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended('harness-instance:' || :instance::text,0))",
+        );
         const root = await lockRoot(scoped, taskId);
         if (root.execution_state === "revoking")
           throw new CodeUiRepositoryError(
@@ -782,6 +785,9 @@ export function createCodeUiRepository(
     ) {
       return persistence.transaction(async (tx) => {
         const scoped = tx.forInstance(instanceId);
+        await scoped.query(
+          "SELECT pg_advisory_xact_lock_shared(hashtextextended('harness-instance:' || :instance::text,0))",
+        );
         // 固定散列种子仅为 SQL 锁键算法，非运行时限额。命令键由原客户端生成，重试不变。
         await scoped.query(
           "select pg_advisory_xact_lock(hashtextextended(:instance::text || '/' || $1 || '/' || $2, 0))",
@@ -1109,6 +1115,9 @@ export function createCodeUiRepository(
         await change(claimed.root!);
         persisted = await persistence.transaction(async (tx) => {
           const scoped = tx.forInstance(instanceId);
+          await scoped.query(
+            "SELECT pg_advisory_xact_lock_shared(hashtextextended('harness-instance:' || :instance::text,0))",
+          );
           const root = await lockRoot(scoped, envelope.sessionId!);
           const decision = decide(root);
           const ack = protocol.commandAckSchema.parse(decision.ack);
@@ -1522,8 +1531,11 @@ export function createCodeUiRepository(
     async delete(instanceId: string, rootSessionId: string) {
       await persistence.transaction(async (tx) => {
         const scoped = tx.forInstance(instanceId);
+        await scoped.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended('harness-instance:' || :instance::text,0))",
+        );
         await scoped.execute(
-          `update public.code_ui_sessions set deleted_at = now(), state = null, parent_tool_call_id = null, active_run_id = null, root_directory = null, additional_directories = null, unread_at = null, last_unread_at = 0, pin_revision = 0, scope_generation = scope_generation + 1, execution_state = 'failed', revision = revision + 1
+          `update public.code_ui_sessions set deleted_at = now(), state = null, parent_tool_call_id = null, active_run_id = null, root_directory = null, additional_directories = null, unread_at = null, last_unread_at = 0, pin_revision = 0, pinned=false, archived=false, scope_generation = scope_generation + 1, branch_generation=branch_generation+1, execution_state = 'failed', revision = revision + 1
             where instance_id = :instance and root_session_id = $1 and deleted_at is null`,
           [rootSessionId],
         );
@@ -1539,6 +1551,18 @@ export function createCodeUiRepository(
           `update public.code_ui_commands set status = 'deleted', parameter_fingerprint = null, ack = null
             where instance_id = :instance and session_id in
             (select id from public.code_ui_sessions where instance_id = :instance and root_session_id = $1)`,
+          [rootSessionId],
+        );
+        await scoped.execute(
+          "DELETE FROM public.agent_turn_boundaries WHERE instance_id=:instance AND task_id IN (SELECT id FROM public.code_ui_sessions WHERE instance_id=:instance AND root_session_id=$1)",
+          [rootSessionId],
+        );
+        await scoped.execute(
+          "DELETE FROM public.chat_messages WHERE session_id IN (SELECT chat_session_id FROM public.code_ui_sessions WHERE instance_id=:instance AND root_session_id=$1)",
+          [rootSessionId],
+        );
+        await scoped.execute(
+          "UPDATE public.chat_sessions SET title='',thread_id=NULL WHERE instance_id=:instance AND id IN (SELECT chat_session_id FROM public.code_ui_sessions WHERE instance_id=:instance AND root_session_id=$1)",
           [rootSessionId],
         );
       });

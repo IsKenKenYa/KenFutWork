@@ -239,6 +239,7 @@ export interface CodeUiServiceDeps {
   codeGit?: Pick<CodeGitService, "autoCommitRun">;
   blob?: BlobStore;
   prepareSnapshotCopy?: ReturnType<typeof createSnapshotReferenceCopy>;
+  collectHarnessGarbage?: (instanceId: string) => Promise<unknown>;
   attachmentRepository?: CodeAttachmentRepository;
   processSandbox?: ProcessSandbox;
   projectGitSessions?: CodeUiProjectGitSessions;
@@ -1957,6 +1958,9 @@ export class CodeUiService {
       "delete",
     );
     await this.deps.repository.delete(instanceId, root.id);
+    await this.deps.collectHarnessGarbage?.(instanceId).catch(() => {
+      console.warn("[harness] Task 已删除，剩余内容由周期回收继续处理。");
+    });
     this.taskActors.delete(JSON.stringify([instanceId, root.id]));
     await this.refreshTaskLists(
       instanceId,

@@ -124,6 +124,10 @@ export type BlobNamespaceProvider = Pick<
   BlobBucket,
   "upload" | "download" | "copy" | "remove"
 > & {
+  listFiles?(
+    instanceId: string,
+  ): AsyncIterable<{ name: string; modifiedAt: number }>;
+  fileModifiedAt?(path: string): Promise<number | undefined>;
   contentType?(path: string): Promise<string | undefined>;
 };
 export type BlobNamespaceRegistration = {

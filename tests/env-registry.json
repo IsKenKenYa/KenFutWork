@@ -742,6 +742,27 @@
       "status": "active",
       "note": "根 Task 持有内容的容量告警阈值字节数；库值 ?? env ?? defaults（DEC-18）"
     },
+    "KENFUTWORK_HARNESS_ORPHAN_GRACE_MS": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": true,
+      "status": "active",
+      "note": "Harness 孤儿文件回收等待毫秒数（DEC-18）"
+    },
+    "KENFUTWORK_HARNESS_GC_BATCH_SIZE": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": true,
+      "status": "active",
+      "note": "Harness 单批回收对象数量（DEC-18）"
+    },
+    "KENFUTWORK_HARNESS_GC_INTERVAL_MS": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": true,
+      "status": "active",
+      "note": "Harness 定时回收间隔毫秒数（DEC-18）"
+    },
     "KENFUTWORK_MCP_APP_MAX_BYTES": {
       "surface": "server",
       "readers": [

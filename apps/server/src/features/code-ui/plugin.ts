@@ -1,5 +1,8 @@
 import { resolve } from "node:path";
-import { requireContentStore } from "../../agent/persistence/index.js";
+import {
+  collectHarnessGarbage,
+  requireContentStore,
+} from "../../agent/persistence/index.js";
 import type { AgentRunExtension } from "../../agent/run-extension.js";
 import { resolveDesktopDataDir } from "../../desktop/paths.js";
 import { registerCodeUiRoutes } from "../../http/code-ui.js";
@@ -157,6 +160,19 @@ export function createCodeUiPlugin(): PluginDefinition {
             readContentStore: () =>
               requireContentStore(ctx.get("agentPersistence")),
           }),
+          collectHarnessGarbage: async (instanceId) => {
+            const settings = await ctx
+              .get("settings")
+              .getInstanceSettings(
+                { instanceId, accessClientId: null },
+                instanceId,
+              );
+            return collectHarnessGarbage(
+              ctx.get("agentPersistence"),
+              instanceId,
+              settings,
+            );
+          },
           attachmentRepository: createCodeAttachmentRepository(
             ctx.get("persistence"),
             resolve(ctx.env.checkpointRoot ?? "data/checkpoints"),

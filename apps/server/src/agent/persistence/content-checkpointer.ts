@@ -19,6 +19,8 @@ import {
   ContentCodec,
   containsMessageSequence,
 } from "./content-codec.js";
+import { ContentGc, type ContentGcOptions } from "./content-gc.js";
+import { withHarnessInstanceLock } from "./content-lock.js";
 import { ContentStorage } from "./content-storage.js";
 
 export type ContentScope = {
@@ -76,6 +78,7 @@ export class ContentCheckpointer extends BaseCheckpointSaver {
   private readonly delegate: PostgresSaver;
   private readonly codec: ContentCodec;
   readonly contentStore: ContentStorage;
+  private readonly gcService: ContentGc;
 
   constructor(
     private readonly options: {
@@ -88,7 +91,11 @@ export class ContentCheckpointer extends BaseCheckpointSaver {
   ) {
     super();
     const native = this.serde;
-    this.contentStore = new ContentStorage(options.pool, options.blob);
+    this.contentStore = new ContentStorage(
+      options.pool,
+      options.blob,
+      options.lockPool,
+    );
     this.codec = new ContentCodec(this.contentStore, native);
     this.delegate = new PostgresSaver(
       options.pool,
@@ -106,6 +113,12 @@ export class ContentCheckpointer extends BaseCheckpointSaver {
       },
       { schema: "langgraph" },
     );
+    this.gcService = new ContentGc({
+      pool: options.pool,
+      lockPool: options.lockPool,
+      blob: options.blob,
+      deleteThread: (threadId) => this.delegate.deleteThread(threadId),
+    });
   }
 
   private async scope(): Promise<ContentScope> {
@@ -139,70 +152,78 @@ export class ContentCheckpointer extends BaseCheckpointSaver {
     const scope = await this.scope();
     if (scope.threadId && scope.threadId !== thread)
       throw new Error("持久化 thread 不属于当前 Run。");
-    const client = await this.options.lockPool.connect();
-    const key = `harness-thread:${thread}`;
-    let failed = false;
-    const onError = () => {
-      failed = true;
-    };
-    client.on("error", onError);
-    try {
-      await client.query("SELECT pg_advisory_lock(hashtextextended($1,0))", [
-        key,
-      ]);
-      await this.validateTask(client, scope);
-      await client.query(
-        `INSERT INTO langgraph.thread_owners(thread_id,instance_id,root_task_id)
+    return withHarnessInstanceLock(
+      this.options.lockPool,
+      scope.instanceId,
+      false,
+      async (client) => {
+        const key = `harness-thread:${thread}`;
+        try {
+          await client.query(
+            "SELECT pg_advisory_lock(hashtextextended($1,0))",
+            [key],
+          );
+          await this.validateTask(client, scope);
+          await client.query(
+            `INSERT INTO langgraph.thread_owners(thread_id,instance_id,root_task_id)
          VALUES ($1,$2,COALESCE($3::uuid,(SELECT COALESCE(s.root_session_id,c.id) FROM public.chat_sessions c
            LEFT JOIN public.code_ui_sessions s ON s.instance_id=c.instance_id AND s.chat_session_id=c.id
            WHERE c.thread_id=$1 AND c.instance_id=$2 LIMIT 1))) ON CONFLICT DO NOTHING`,
-        [thread, scope.instanceId, scope.rootTaskId ?? null],
-      );
-      const owner = (
-        await client.query<{
-          instance_id: string;
-          root_task_id: string | null;
-          status: string;
-        }>(
-          "SELECT instance_id,root_task_id,status FROM langgraph.thread_owners WHERE thread_id=$1",
-          [thread],
-        )
-      ).rows[0];
-      if (
-        !owner ||
-        owner.instance_id !== scope.instanceId ||
-        (scope.rootTaskId &&
-          owner.root_task_id &&
-          scope.rootTaskId !== owner.root_task_id) ||
-        (!allowRevoked && owner.status !== "active")
-      )
-        throw new Error("持久化 thread 归属无效或已撤销。");
-      if (scope.rootTaskId && !owner.root_task_id)
-        await client.query(
-          "UPDATE langgraph.thread_owners SET root_task_id=$2,updated_at=now() WHERE thread_id=$1",
-          [thread, scope.rootTaskId],
-        );
-      const result = await withContentScope(scope, () =>
-        operation(client, scope),
-      );
-      await this.validateTask(client, scope);
-      await client.query("SELECT 1");
-      if (failed) throw new Error("持久化锁连接已断开。");
-      return result;
-    } finally {
-      try {
-        if (!failed)
+            [thread, scope.instanceId, scope.rootTaskId ?? null],
+          );
+          const owner = (
+            await client.query<{
+              instance_id: string;
+              root_task_id: string | null;
+              status: string;
+            }>(
+              "SELECT instance_id,root_task_id,status FROM langgraph.thread_owners WHERE thread_id=$1",
+              [thread],
+            )
+          ).rows[0];
+          if (
+            !owner ||
+            owner.instance_id !== scope.instanceId ||
+            (scope.rootTaskId &&
+              owner.root_task_id &&
+              scope.rootTaskId !== owner.root_task_id) ||
+            (!allowRevoked && owner.status !== "active")
+          )
+            throw new Error("持久化 thread 归属无效或已撤销。");
+          if (scope.rootTaskId && !owner.root_task_id)
+            await client.query(
+              "UPDATE langgraph.thread_owners SET root_task_id=$2,updated_at=now() WHERE thread_id=$1",
+              [thread, scope.rootTaskId],
+            );
+          if (owner.root_task_id && !allowRevoked) {
+            const unavailable = await client.query(
+              `SELECT 1 FROM public.code_ui_sessions WHERE instance_id=$1 AND id=$2
+           AND (deleted_at IS NOT NULL OR execution_state='revoking')`,
+              [scope.instanceId, owner.root_task_id],
+            );
+            if (unavailable.rowCount)
+              throw new Error("持久化 Task 授权已撤销。");
+          }
+          if (scope.rootTaskId && !allowRevoked) {
+            await client.query(
+              `SELECT langgraph.hold_thread_reference($1,'task',id,$2,id)
+          FROM public.code_ui_sessions WHERE instance_id=$1 AND id=$3 AND deleted_at IS NULL`,
+              [scope.instanceId, thread, scope.rootTaskId],
+            );
+          }
+          const result = await withContentScope(scope, () =>
+            operation(client, scope),
+          );
+          await this.validateTask(client, scope);
+          return result;
+        } finally {
           await client.query(
             "SELECT pg_advisory_unlock(hashtextextended($1,0))",
             [key],
           );
-      } catch {
-        failed = true;
-      } finally {
-        client.off("error", onError);
-        client.release(failed);
-      }
-    }
+        }
+      },
+    );
   }
 
   private async assertReplay(
@@ -587,12 +608,22 @@ export class ContentCheckpointer extends BaseCheckpointSaver {
       threadId,
       async (client) => {
         await client.query(
-          "UPDATE langgraph.thread_owners SET status='revoked',revoked_generation=revoked_generation+1,updated_at=now() WHERE thread_id=$1 AND status='active'",
+          `WITH revoked AS (
+             UPDATE langgraph.thread_owners o SET status='revoked',revoked_generation=revoked_generation+1,updated_at=now()
+             WHERE thread_id=$1 AND status='active' AND NOT EXISTS (
+               SELECT 1 FROM langgraph.thread_references r WHERE r.instance_id=o.instance_id AND r.thread_id=o.thread_id
+             ) RETURNING instance_id,thread_id
+           ) INSERT INTO langgraph.storage_cleanup_jobs(instance_id,target_kind,target_key)
+             SELECT instance_id,'thread',thread_id FROM revoked ON CONFLICT DO NOTHING`,
           [threadId],
         );
       },
       true,
     );
+  }
+
+  collectGarbage(instanceId: string, options: ContentGcOptions) {
+    return this.gcService.collect(instanceId, options);
   }
 
   getNextVersion(current: number | undefined): number {

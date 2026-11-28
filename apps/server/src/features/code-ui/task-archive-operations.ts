@@ -284,6 +284,11 @@ export function createTaskArchiveOperations(persistence: PersistenceService) {
         async (holderSignal) => {
           signal.throwIfAborted();
           const prepared = await persistence.transaction(async (tx) => {
+            await tx
+              .forInstance(instanceId)
+              .query(
+                "SELECT pg_advisory_xact_lock(hashtextextended('harness-instance:' || :instance::text,0))",
+              );
             const result = await prepare(
               tx.forInstance(instanceId),
               operation,

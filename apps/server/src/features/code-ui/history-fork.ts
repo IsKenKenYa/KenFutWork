@@ -547,6 +547,9 @@ async function prepareFork(
           instanceId: root.instance_id,
           sourceTaskId: root.id,
           targetTaskId: id,
+          ...(operation.preparationId
+            ? { preparationId: operation.preparationId }
+            : {}),
           snapshotIds,
           maxBytes: (
             await deps.settings.getInstanceSettings(

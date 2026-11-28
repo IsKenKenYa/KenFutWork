@@ -376,6 +376,9 @@ export const instanceSettingsSchema = z.object({
   mcpAppMaxBytes: governanceSetting("mcpAppMaxBytes"),
   harnessContentOffloadBytes: governanceSetting("harnessContentOffloadBytes"),
   harnessSessionWarnBytes: governanceSetting("harnessSessionWarnBytes"),
+  harnessOrphanGraceMs: governanceSetting("harnessOrphanGraceMs"),
+  harnessGcBatchSize: governanceSetting("harnessGcBatchSize"),
+  harnessGcIntervalMs: governanceSetting("harnessGcIntervalMs"),
   /** MCP 缓存条数及同时打开的页面数量限制。 */
   mcpAppMaxPages: governanceSetting("mcpAppMaxPages"),
   localAccessTicketTtlMs: governanceSetting("localAccessTicketTtlMs"),

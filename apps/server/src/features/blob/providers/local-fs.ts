@@ -3,8 +3,10 @@ import { constants } from "node:fs";
 import {
   copyFile,
   link,
+  lstat,
   mkdir,
   open,
+  opendir,
   readFile,
   rm,
   writeFile,
@@ -28,6 +30,19 @@ async function syncDirectory(path: string): Promise<void> {
     await directory.sync();
   } finally {
     await directory.close();
+  }
+}
+
+async function regularFileModifiedAt(
+  path: string,
+): Promise<number | undefined> {
+  try {
+    const info = await lstat(path);
+    return info.isFile() ? info.mtimeMs : undefined;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return undefined;
+    throw error;
   }
 }
 
@@ -121,6 +136,61 @@ export function createLocalFsBlobStore(options: {
           resolveBlobPath(root, HARNESS_CONTENT_BUCKET, path),
           body,
           root,
+        );
+      },
+      async remove(paths) {
+        for (const path of paths) {
+          const target = resolveBlobPath(root, HARNESS_CONTENT_BUCKET, path);
+          await rm(target, { force: true });
+          try {
+            await syncDirectory(dirname(target));
+          } catch (error) {
+            if (
+              !(
+                error instanceof Error &&
+                "code" in error &&
+                error.code === "ENOENT"
+              )
+            )
+              throw error;
+          }
+        }
+      },
+      async *listFiles(instanceId) {
+        const directory = dirname(
+          resolveBlobPath(
+            root,
+            HARNESS_CONTENT_BUCKET,
+            `${instanceId}/${HARNESS_CONTENT_BUCKET}/file`,
+          ),
+        );
+        let entries: Awaited<ReturnType<typeof opendir>>;
+        try {
+          entries = await opendir(directory);
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            "code" in error &&
+            error.code === "ENOENT"
+          )
+            return;
+          throw error;
+        }
+        for await (const entry of entries) {
+          if (!entry.isFile()) continue;
+          const modifiedAt = await regularFileModifiedAt(
+            join(directory, entry.name),
+          );
+          if (modifiedAt === undefined) continue;
+          yield {
+            name: entry.name,
+            modifiedAt,
+          };
+        }
+      },
+      fileModifiedAt(path) {
+        return regularFileModifiedAt(
+          resolveBlobPath(root, HARNESS_CONTENT_BUCKET, path),
         );
       },
     },

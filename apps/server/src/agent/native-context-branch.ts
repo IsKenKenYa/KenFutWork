@@ -39,6 +39,7 @@ const leaseSchema = z
       .nullable(),
     writeAttempted: z.boolean(),
     complete: z.boolean().default(true),
+    sourceThreadId: z.string().optional(),
   })
   .strict();
 type NativeCheckpointTuple = CheckpointTuple & { metadata: CheckpointMetadata };
@@ -310,6 +311,7 @@ export function createNativeContextBranchService(options: {
         reference: null,
         writeAttempted: lease.writeAttempted,
         complete: false,
+        sourceThreadId: input.sourceThreadId,
       });
       if (source) {
         const reference = await writeBranch(
@@ -323,6 +325,7 @@ export function createNativeContextBranchService(options: {
           reference: lease.reference,
           writeAttempted: lease.writeAttempted,
           complete: true,
+          sourceThreadId: input.sourceThreadId,
         });
         return {
           reference,
@@ -336,6 +339,7 @@ export function createNativeContextBranchService(options: {
         reference: null,
         writeAttempted: false,
         complete: true,
+        sourceThreadId: input.sourceThreadId,
       });
       return { reference: null, boundaries };
     } catch (error) {

@@ -64,7 +64,7 @@ export async function createSupabaseCheckpointer(options: {
           "LangGraph checkpoint schema 版本不匹配，请执行数据库迁移。",
         );
       await pool.query(
-        "SELECT 1 FROM langgraph.content_objects,langgraph.value_nodes,langgraph.value_node_edges,langgraph.thread_owners,langgraph.checkpoint_storage_roots LIMIT 0",
+        "SELECT 1 FROM langgraph.content_objects,langgraph.value_nodes,langgraph.value_node_edges,langgraph.thread_owners,langgraph.checkpoint_storage_roots,langgraph.thread_references,langgraph.storage_cleanup_jobs LIMIT 0",
       );
       const lockPool = new pg.Pool({
         connectionString: options.connectionString,

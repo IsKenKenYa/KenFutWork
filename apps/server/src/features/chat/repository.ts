@@ -240,7 +240,9 @@ export function createChatRepository(
              from public.chat_sessions s
              join public.projects p on p.id = s.project_id and p.instance_id = s.instance_id
             where s.id = $1
-              and p.instance_id = :instance`,
+              and p.instance_id = :instance
+              and not exists (select 1 from public.code_ui_sessions t where t.instance_id=:instance
+                and t.chat_session_id=s.id and (t.deleted_at is not null or t.execution_state='revoking'))`,
           [sessionId],
         );
       return row ?? null;

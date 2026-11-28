@@ -11,6 +11,7 @@ import type {
 import { createNativeContextBranchService } from "../../agent/native-context-branch.js";
 import {
   type AgentPersistenceService,
+  collectHarnessGarbage,
   createAgentPersistenceService,
 } from "../../agent/persistence/index.js";
 import type { AgentRuntimeProvider } from "../../agent/provider-contract.js";
@@ -117,6 +118,52 @@ export function createAgentRunsPlugin(
             : undefined,
         );
         return persistence;
+      });
+      let gcTimer: ReturnType<typeof setTimeout> | undefined;
+      let gcPending: Promise<void> | undefined;
+      let gcClosed = false;
+      const scheduleGc = async () => {
+        const actor = await ctx.get("localInstance").serviceActor();
+        const settings = await ctx
+          .get("settings")
+          .getInstanceSettings(actor, actor.instanceId);
+        if (gcClosed) return;
+        gcTimer = setTimeout(() => {
+          gcPending = (async () => {
+            try {
+              const current = await ctx
+                .get("settings")
+                .getInstanceSettings(actor, actor.instanceId);
+              while (!gcClosed) {
+                const result = await collectHarnessGarbage(
+                  ctx.get("agentPersistence"),
+                  actor.instanceId,
+                  current,
+                );
+                if (
+                  !result ||
+                  !Object.values(result).some((count) => count > 0)
+                )
+                  break;
+              }
+            } catch {
+              console.warn("[harness] 内容回收未完成，下次扫描继续。");
+            }
+            await scheduleGc();
+          })().catch(() => console.warn("[harness] 读取回收设置失败。"));
+        }, settings.harnessGcIntervalMs);
+        gcTimer.unref();
+      };
+      ctx.effect(() => {
+        if (ctx.env.databaseUrl && ctx.tryGet("blob"))
+          void scheduleGc().catch(() =>
+            console.warn("[harness] 读取回收设置失败。"),
+          );
+        return async () => {
+          gcClosed = true;
+          clearTimeout(gcTimer);
+          await gcPending;
+        };
       });
       const agentRunRepository = createAgentRunRepository(
         ctx.get("persistence"),
@@ -367,6 +414,9 @@ export function createAgentRunsPlugin(
         return runtime;
       });
       return async () => {
+        gcClosed = true;
+        clearTimeout(gcTimer);
+        await gcPending;
         await persistence?.dispose();
       };
     },

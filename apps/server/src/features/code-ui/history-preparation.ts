@@ -51,6 +51,9 @@ export function createHistoryPreparations(persistence: PersistenceService) {
       const id = randomUUID();
       await persistence.transaction(async (tx) => {
         const scoped = tx.forInstance(value.instanceId);
+        await scoped.query(
+          "SELECT pg_advisory_xact_lock_shared(hashtextextended('harness-instance:' || :instance::text,0))",
+        );
         const command = await scoped.queryOne<
           SqlRow & { status: string; session_id: string }
         >(
