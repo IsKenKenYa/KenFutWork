@@ -1,8 +1,8 @@
-import type { AnyBackendProtocol, BackendRuntime } from "deepagents";
-
 import type { ServerEnv } from "../../config/env.js";
+import type { BackendRuntime } from "../legacy-sdk-boundary.js";
 import { createDevelopmentBackend } from "./dev.js";
 import { createProductionBackendFactory } from "./prod.js";
+import type { FileBackend } from "./types.js";
 
 type AgentBackendEnv = Pick<
   ServerEnv,
@@ -16,9 +16,7 @@ type AgentBackendEnv = Pick<
 >;
 
 // deepagents ≥1.13: backend 工厂为同步签名，返回 BackendProtocolV2 兼容实例
-export type AgentBackendFactory = (
-  runtime: BackendRuntime,
-) => AnyBackendProtocol;
+export type AgentBackendFactory = (runtime: BackendRuntime) => FileBackend;
 
 export type AgentBackendResult = {
   factory: AgentBackendFactory;

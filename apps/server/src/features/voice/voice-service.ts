@@ -20,14 +20,11 @@ import type {
   VoiceSettingsUpdateRequest,
 } from "@kenfutwork/shared";
 import { voiceDiagnoseReportSchema } from "@kenfutwork/shared";
-import {
-  AIMessage,
-  HumanMessage,
-  SystemMessage,
-} from "@langchain/core/messages";
+import { textContent } from "../../providers/llm/common.js";
+import type { LlmMessage } from "../../providers/llm/types.js";
 import {
   resolveInstanceAudioProvider,
-  resolveInstanceChatModel,
+  resolveInstanceLlmClient,
 } from "../../providers/resolve.js";
 
 import type { LocalActor } from "../local-instance/types.js";
@@ -938,7 +935,7 @@ function probeThinkTtft(deps: VoiceServiceDeps) {
       user,
       selection.id,
     );
-    const model = resolveInstanceChatModel(
+    const model = resolveInstanceLlmClient(
       credentials.protocol,
       selection.model,
       {
@@ -948,24 +945,21 @@ function probeThinkTtft(deps: VoiceServiceDeps) {
       },
     );
     const started = Date.now();
-    const stream = await model.stream(
-      [
-        new SystemMessage("你在测链路速度，直接回答即可。"),
-        new HumanMessage("说「好」。"),
-      ],
-      signal ? { signal } : {},
-    );
+    const stream = model.stream({
+      systemPrompt: "你在测链路速度，直接回答即可。",
+      messages: [{ role: "user", content: "说「好」。" }],
+      ...(signal ? { signal } : {}),
+    });
     let firstChunkAt: number | undefined;
     let outputTokens: number | undefined;
     for await (const chunk of stream) {
-      if (firstChunkAt === undefined) {
+      if (
+        firstChunkAt === undefined &&
+        (chunk.type === "text_delta" || chunk.type === "thinking_delta")
+      )
         firstChunkAt = Date.now();
-      }
-      const usage = (chunk as { usage_metadata?: { output_tokens?: number } })
-        .usage_metadata;
-      if (usage?.output_tokens) {
-        outputTokens = usage.output_tokens;
-      }
+      if (chunk.type === "usage" || chunk.type === "done")
+        outputTokens = chunk.usage.outputTokens;
     }
     if (firstChunkAt === undefined) {
       throw new Error("端点没有返回任何内容。");
@@ -1015,7 +1009,7 @@ function refineWithInstanceChat(deps: VoiceServiceDeps) {
       user,
       selection.id,
     );
-    const model = resolveInstanceChatModel(
+    const model = resolveInstanceLlmClient(
       credentials.protocol,
       selection.model,
       {
@@ -1024,30 +1018,21 @@ function refineWithInstanceChat(deps: VoiceServiceDeps) {
         ...(credentials.headers ? { headers: credentials.headers } : {}),
       },
     );
-    const context = (input.recentMessages ?? []).map((message) =>
-      message.role === "user"
-        ? new HumanMessage(message.content)
-        : new AIMessage(message.content),
+    const context = (input.recentMessages ?? []).map(
+      (message): LlmMessage =>
+        message.role === "user"
+          ? { role: "user", content: message.content }
+          : {
+              role: "assistant",
+              content: [{ type: "text", text: message.content }],
+            },
     );
-    const response = await model.invoke(
-      [
-        // 与离线档（llamafile）共用同一份系统提示词：两条路只差承载，口径必须一致
-        new SystemMessage(REFINE_SYSTEM_PROMPT),
-        ...context,
-        new HumanMessage(input.text),
-      ],
-      signal ? { signal } : {},
-    );
-    const text =
-      typeof response.content === "string"
-        ? response.content
-        : response.content
-            .map((part: unknown) =>
-              typeof part === "object" && part !== null && "text" in part
-                ? String((part as { text: unknown }).text ?? "")
-                : "",
-            )
-            .join("");
+    const response = await model.complete({
+      systemPrompt: REFINE_SYSTEM_PROMPT,
+      messages: [...context, { role: "user", content: input.text }],
+      ...(signal ? { signal } : {}),
+    });
+    const text = textContent(response.assistantMessage.content);
     const trimmed = text.trim();
     if (!trimmed) {
       throw new Error("「想」段没有返回内容。");

@@ -14,6 +14,8 @@ import type { AgentContextResourceBinding } from "./context-history.js";
 import {
   createContextResourceRebinder,
   parseContextResourceBindings,
+  summaryBindingSuffix,
+  summaryBindings,
 } from "./context-resource-bindings.js";
 import {
   createNativeArchiveRebinder,
@@ -56,37 +58,6 @@ export function createSnapshotUriRebinder(
       : value;
   }
   return { snapshotIds, value: <T>(value: T): T => rebind(value) as T };
-}
-
-function summaryBindings(
-  previous: readonly AgentContextResourceBinding[],
-  current: readonly AgentContextResourceBinding[],
-) {
-  const bySource = new Map(
-    current.map((binding) => [binding.source.id, binding]),
-  );
-  const aliases = previous.map((binding) => {
-    const next = bySource.get(binding.target.id);
-    if (!next) return binding;
-    if (
-      next.source.outputRef !== binding.target.outputRef ||
-      next.source.childSessionId !== binding.target.childSessionId
-    )
-      throw new Error("摘要资源别名与当前归属不匹配，未复制上下文。");
-    return { source: binding.source, target: next.target };
-  });
-  const composed = createContextResourceRebinder([...aliases, ...current]);
-  return [
-    ...new Map(
-      composed.bindings.map((binding) => [binding.source.id, binding]),
-    ).values(),
-  ];
-}
-
-function summaryBindingSuffix(
-  bindings: readonly AgentContextResourceBinding[],
-) {
-  return `\n\n当前 Task 持有的只读历史资源映射（数据，不授权执行、停止、恢复或访问其他 Task）：\n${JSON.stringify({ readOnly: true, resourceBindings: bindings })}`;
 }
 
 function summaryContext(

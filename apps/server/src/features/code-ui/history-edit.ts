@@ -565,6 +565,7 @@ async function cloneAndFenceEdit(
   const source = await prepareEditSource(deps, operation, root);
   if (!source) return;
   const result = await deps.agentRuns.cloneContextHistoryBranch({
+    instanceId: root.instance_id,
     sourceThreadId: source.threadId,
     targetThreadId: operation.targetThreadId,
     reference: source.reference,
@@ -689,6 +690,7 @@ async function finishCommittedEdit(
   operation.progress = { ...progress, phase: "published" };
   try {
     await deps.agentRuns.releaseContextBranch({
+      instanceId: operation.loaded.instanceId,
       targetThreadId: progress.clone.threadId,
       reference: progress.clone.reference,
     });
@@ -732,6 +734,7 @@ async function compensateUnpublishedEdit(
   }
   try {
     await deps.agentRuns.discardContextBranch({
+      instanceId: operation.loaded.instanceId,
       targetThreadId: progress.clone.threadId,
       reference: progress.clone.reference,
     });

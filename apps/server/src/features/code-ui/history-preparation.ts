@@ -169,11 +169,19 @@ export function createHistoryPreparations(persistence: PersistenceService) {
             );
           const native = await agent.getContextBranchPreparation(
             manifest.targetThreadId,
+            manifest.instanceId,
           );
           if (native) {
             if (current.published || target)
-              await agent.releaseContextBranch(native);
-            else await agent.discardContextBranch(native);
+              await agent.releaseContextBranch({
+                ...native,
+                instanceId: manifest.instanceId,
+              });
+            else
+              await agent.discardContextBranch({
+                ...native,
+                instanceId: manifest.instanceId,
+              });
           }
           if (!current.published && !target) {
             for (const object of manifest.objects) {

@@ -102,9 +102,12 @@ export function createOpenAiResponsesClient(
           model,
           instructions: request.systemPrompt,
           input: input(request),
-          ...(request.tools?.length
+          ...(request.tools?.length || request.dynamicTools?.length
             ? {
-                tools: request.tools.map((tool) => ({
+                tools: [
+                  ...(request.tools ?? []),
+                  ...(request.dynamicTools ?? []),
+                ].map((tool) => ({
                   type: "function",
                   ...tool,
                   strict: false,

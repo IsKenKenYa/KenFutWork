@@ -1,12 +1,6 @@
-import { ToolMessage } from "@langchain/core/messages";
-import { type AgentMiddleware, tool } from "langchain";
 import { z } from "zod";
-import {
-  jsonSchemaToZod,
-  kernelToolToStructuredTool,
-} from "../../agent/kernel-tools-bridge.js";
+import type { EnginePlugin, EngineTool } from "../../agent/engine/types.js";
 import type { AgentRunExtensionContext } from "../../agent/run-extension.js";
-import { promptExecutionContext } from "../../kernel/prompt-execution.js";
 import type { ToolDefinition } from "../../kernel/types.js";
 import type { CodeApprovalMode } from "../permissions/approval-types.js";
 import {
@@ -18,7 +12,7 @@ export interface ToolActivation {
   generation: number;
   names: Set<string>;
 }
-const searchSchema = z
+export const searchSchema = z
   .object({
     query: z.string().trim().min(1),
     max_results: z.number().int().positive().optional(),
@@ -53,11 +47,11 @@ function score(definition: ToolDefinition, query: string): number {
 }
 
 /** 常规工具发现；不请求第二个模型、不要求供应商原生 tool-search。 */
-export function createToolCatalogueMiddleware(
+export function catalogue(
   context: AgentRunExtensionContext,
   activation: ToolActivation,
   resolveLimit: () => Promise<number>,
-): AgentMiddleware {
+) {
   let approvalMode: CodeApprovalMode | undefined;
   const refresh = async () => {
     context.execution.signal?.throwIfAborted();
@@ -115,125 +109,110 @@ export function createToolCatalogueMiddleware(
       if (!names.has(name)) activation.names.delete(name);
     return permitted;
   };
-  const discover = tool(
-    async (raw) => {
-      const input = searchSchema.parse(raw);
-      await refresh();
-      const limit = await resolveLimit();
-      const candidates = available()
-        .map((definition) => ({
-          definition,
-          score: score(definition, input.query),
-        }))
-        .filter((entry) => entry.score > 0)
-        .sort(
-          (left, right) =>
-            right.score - left.score ||
-            left.definition.name.localeCompare(right.definition.name),
-        );
-      const selected = candidates.slice(
-        0,
-        Math.min(input.max_results ?? limit, limit),
+  const discover = async (raw: unknown) => {
+    const input = searchSchema.parse(raw);
+    await refresh();
+    const limit = await resolveLimit();
+    const candidates = available()
+      .map((definition) => ({
+        definition,
+        score: score(definition, input.query),
+      }))
+      .filter((entry) => entry.score > 0)
+      .sort(
+        (left, right) =>
+          right.score - left.score ||
+          left.definition.name.localeCompare(right.definition.name),
       );
-      for (const { definition } of selected)
-        if (definition.exposure === "deferred")
-          activation.names.add(definition.name);
-      return {
-        tools: selected.map(({ definition }) => ({
-          name: definition.name,
-          description: definition.description,
-          parameters: definition.parameters,
-          access: definition.access ?? "unknown",
-          activated: true,
-        })),
-        totalMatches: candidates.length,
-        truncated: selected.length < candidates.length,
-        authorization:
-          "发现只激活工具 schema；执行仍核对当前模式、角色、目录、审批与真实能力。",
-      };
-    },
-    {
-      name: "ToolSearch",
-      description:
-        "按名称或用途查找当前允许发现的插件/MCP工具，并激活到下一模型请求。核心工具始终可用；工具发现不授予执行权限。",
-      schema: searchSchema,
-    },
-  );
-
-  return {
-    name: "ToolCatalogue",
-    tools: [discover],
-    async wrapModelCall(request, handler) {
-      const policy = await refresh();
-      const systemPrompt = context.prompt
-        ? await context.prompt.registry.compose({
-            ...context.prompt.composition,
-            execution: promptExecutionContext(context.execution),
-            executionScope: context.execution.scopeHandle?.describe(),
-            executionRole: context.execution.scopeHandle?.role,
-            approvalMode: policy?.mode,
-            approvalCeiling: context.execution.codeApproval?.ceiling,
-            planEnabled: policy?.planEnabled,
-          })
-        : request.systemPrompt;
-      const definitions = available().filter(
-        (definition) =>
-          definition.exposure !== "deferred" ||
-          activation.names.has(definition.name),
-      );
-      // SDK preserves registered Runnable identity. Advertise fresh model schemas;
-      // wrapToolCall below supplies the current receipt-bound execution implementation.
-      const bound = definitions.map((definition) => ({
+    const selected = candidates.slice(
+      0,
+      Math.min(input.max_results ?? limit, limit),
+    );
+    for (const { definition } of selected)
+      if (definition.exposure === "deferred")
+        activation.names.add(definition.name);
+    return {
+      tools: selected.map(({ definition }) => ({
         name: definition.name,
         description: definition.description,
-        schema: definition.zodSchema ?? jsonSchemaToZod(definition.parameters),
-      }));
-      // SDK todo 工具仍由共同 scaffold 提供；其它工具全部从当前注册事实组装。
-      const scaffold = request.tools.filter(
-        (candidate) => candidate.name === "write_todos",
-      );
-      return handler({
-        ...request,
-        systemPrompt,
-        tools: [...bound, discover, ...scaffold],
-      });
-    },
-    async wrapToolCall(request, handler) {
-      await refresh();
-      if (request.toolCall.name === "ToolSearch")
-        return handler({ ...request, tool: discover });
-      const definition = available().find(
-        (candidate) => candidate.name === request.toolCall.name,
-      );
-      if (!definition) {
-        if (request.toolCall.name === "write_todos") return handler(request);
-        return new ToolMessage({
-          tool_call_id: request.toolCall.id ?? "",
-          status: "error",
-          content: `工具未注册、已卸载或当前${approvalMode ?? ""}模式/角色/目录权限拒绝访问，请重新 ToolSearch。`,
-        });
-      }
-      if (
-        definition.exposure === "deferred" &&
-        !activation.names.has(definition.name)
-      )
-        return new ToolMessage({
-          tool_call_id: request.toolCall.id ?? "",
-          status: "error",
-          content:
-            "可选工具尚未激活，请先用 ToolSearch 发现；发现不会自动批准执行。",
-        });
-      return handler({
-        ...request,
-        tool: kernelToolToStructuredTool(
-          {
-            ...definition,
-            execute: (args, execCtx) =>
-              context.registry.executeDefinition(definition, args, execCtx),
-          },
-          context.execution,
-        ),
-      });
+        parameters: definition.parameters,
+        access: definition.access ?? "unknown",
+        activated: true,
+      })),
+      totalMatches: candidates.length,
+      truncated: selected.length < candidates.length,
+      authorization:
+        "发现只激活工具 schema；执行仍核对当前模式、角色、目录、审批与真实能力。",
+    };
+  };
+  return {
+    refresh,
+    available,
+    discover,
+    get approvalMode() {
+      return approvalMode;
     },
   };
 }
+export const searchDescription =
+  "按名称或用途查找当前允许发现的插件/MCP工具，并激活到下一模型请求。核心工具始终可用；工具发现不授予执行权限。";
+/** The engine only advertises tools already available through its receipt-bound host executor. */
+export function createToolCatalogueEngineExtension(
+  context: AgentRunExtensionContext,
+  activation: ToolActivation,
+  resolveLimit: () => Promise<number>,
+): { plugin: EnginePlugin; tools: EngineTool[] } {
+  const state = catalogue(context, activation, resolveLimit);
+  const discover: EngineTool = {
+    name: "ToolSearch",
+    description: searchDescription,
+    parameters: z.toJSONSchema(searchSchema),
+    async execute(args) {
+      return { content: JSON.stringify(await state.discover(args)) };
+    },
+  };
+  return {
+    tools: [discover],
+    plugin: {
+      async isToolAvailable(call) {
+        await state.refresh();
+        const registered = context.registry
+          .resolveRunTools(context.resolution)
+          .find((def) => def.name === call.name);
+        if (!registered) return true; // bundled tools have the separate host authorization gate
+        const definition = state
+          .available()
+          .find((def) => def.name === call.name);
+        return (
+          !!definition &&
+          (definition.exposure !== "deferred" ||
+            activation.names.has(definition.name))
+        );
+      },
+      async beforeModelRequest(request) {
+        await state.refresh();
+        const definitions = new Map(
+          state.available().map((definition) => [definition.name, definition]),
+        );
+        const tools = request.tools ?? [];
+        const registeredNames = new Set(
+          context.registry
+            .resolveRunTools(context.resolution)
+            .map((definition) => definition.name),
+        );
+        request.tools = tools.filter((tool) =>
+          !definitions.has(tool.name)
+            ? !registeredNames.has(tool.name)
+            : definitions.get(tool.name)?.exposure !== "deferred",
+        );
+        request.dynamicTools = tools.filter(
+          (tool) =>
+            definitions.get(tool.name)?.exposure === "deferred" &&
+            activation.names.has(tool.name),
+        );
+      },
+    },
+  };
+}
+
+export { createToolCatalogueMiddleware } from "../../agent/legacy-tool-catalogue.js";

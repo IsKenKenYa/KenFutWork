@@ -20,7 +20,10 @@ function estimate(request: LlmRequest) {
     (request.systemPrompt.length +
       (request.dynamicSystemContext?.length ?? 0) +
       JSON.stringify(request.messages).length +
-      JSON.stringify(request.tools ?? []).length) /
+      JSON.stringify([
+        ...(request.tools ?? []),
+        ...(request.dynamicTools ?? []),
+      ]).length) /
       4,
   );
 }

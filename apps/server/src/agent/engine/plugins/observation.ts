@@ -9,7 +9,10 @@ function composition(request: LlmRequest) {
     systemCharacters: request.systemPrompt.length,
     dynamicCharacters: request.dynamicSystemContext?.length ?? 0,
     messageCharacters: JSON.stringify(request.messages).length,
-    toolCharacters: JSON.stringify(request.tools ?? []).length,
+    toolCharacters: JSON.stringify([
+      ...(request.tools ?? []),
+      ...(request.dynamicTools ?? []),
+    ]).length,
   };
 }
 export function createObservationPlugin(
@@ -47,7 +50,10 @@ export function createObservationPlugin(
                     systemPrompt: request.systemPrompt,
                     dynamicSystemContext: request.dynamicSystemContext,
                     messages: request.messages,
-                    tools: request.tools,
+                    tools: [
+                      ...(request.tools ?? []),
+                      ...(request.dynamicTools ?? []),
+                    ],
                   },
                 }),
               ),

@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import type { RunCancellationReason, StreamEvent } from "@kenfutwork/shared";
+import type {
+  ModelCallPurpose,
+  RunCancellationReason,
+  StreamEvent,
+} from "@kenfutwork/shared";
+import {
+  createTaskWorkEnginePlugin,
+  type TaskWorkBinding,
+} from "../../features/task-work/model-mailbox.js";
 import type { LlmClient } from "../../providers/llm/types.js";
 import { sanitizeErrorForClient } from "../../utils/error-sanitizer.js";
 import { type CompactionPlan, resolveCompactionPlan } from "../auto-compact.js";
@@ -13,6 +21,7 @@ import type {
   AgentProviderSession,
   AgentRuntimeProvider,
 } from "../provider-contract.js";
+import type { AgentEngineExtension } from "../run-extension.js";
 import {
   decodeEngineReference,
   encodeEngineReference,
@@ -59,6 +68,14 @@ export interface FirstPartyProviderBinding extends FirstPartySubagentOptions {
   manualCompactPlan?: CompactionPlan;
   observation?: Parameters<typeof createObservationPlugin>[0];
   harnessCaptureFullState?: boolean;
+  /** Per-turn extensions; child runs have their own identity and plugin state. */
+  plugins?: (agent?: EngineAgentIdentity) => readonly EnginePlugin[];
+  /** Host builds contributions with the trusted per-agent execution scope. */
+  extensions?: (
+    agent?: EngineAgentIdentity,
+    purpose?: ModelCallPurpose,
+  ) => readonly AgentEngineExtension[];
+  taskWork?: TaskWorkBinding;
 }
 
 type PrivateOpen = (
@@ -158,6 +175,10 @@ function contextHistory(
         ...(signal ? { signal } : {}),
         plugins: [
           createRetryPlugin(binding.retry),
+          ...(binding.plugins?.() ?? []),
+          ...(binding
+            .extensions?.(undefined, "manual-compaction")
+            .map((entry) => entry.plugin) ?? []),
           observation(binding),
           {
             onModelUsage({ inputTokens, outputTokens, cachedInputTokens }) {
@@ -261,13 +282,23 @@ function openSession(
         wake?.();
       }
       const reportDelta = createDeltaReporter(envelope, emit);
+      const mainExtensions = binding.extensions?.(undefined, "agent") ?? [];
       const hostTools = providerHostTools(context.tools);
+      const extensionTools = mainExtensions.flatMap(
+        (extension) => extension.tools ?? [],
+      );
       function plugins(
         agent?: EngineAgentIdentity,
         routed?: boolean,
+        extensions = mainExtensions.map((extension) => extension.plugin),
       ): EnginePlugin[] {
         return [
           createRetryPlugin(binding.retry),
+          ...(binding.plugins?.(agent) ?? []),
+          ...extensions,
+          ...(!agent && binding.taskWork
+            ? [createTaskWorkEnginePlugin(binding.taskWork)]
+            : []),
           compaction(binding, routed ? resolveCompactionPlan({}) : plan),
           createToolGuardsPlugin({
             ...(binding.writer ? { writer: binding.writer } : {}),
@@ -293,9 +324,16 @@ function openSession(
         hostTools,
         ...(authorizeTool ? { authorizeTool } : {}),
         emitChild: reportDelta,
-        plugins: (agent, routed, bundledTools) => [
+        extensions(agent) {
+          const extensions = binding.extensions?.(agent, "agent") ?? [];
+          return {
+            tools: extensions.flatMap((entry) => entry.tools ?? []),
+            plugins: extensions.map((entry) => entry.plugin),
+          };
+        },
+        plugins: (agent, routed, bundledTools, extensions) => [
           observeBundledTools(bundledTools, envelope, observe, emit, agent),
-          ...plugins(agent, routed),
+          ...plugins(agent, routed, [...(extensions ?? [])]),
           createOscillationGuard(binding.oscillation),
         ],
       });
@@ -335,10 +373,16 @@ function openSession(
             initialMessages: input.messages.map(providerMessage),
             tools: [
               ...runtimeTools.tools,
+              ...extensionTools,
               ...hostTools.filter(({ name }) => !builtins.has(name)),
             ],
             plugins: [
-              observeBundledTools(runtimeTools.tools, envelope, observe, emit),
+              observeBundledTools(
+                [...runtimeTools.tools, ...extensionTools],
+                envelope,
+                observe,
+                emit,
+              ),
               ...plugins(),
               createOscillationGuard(binding.oscillation),
             ],

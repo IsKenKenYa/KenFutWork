@@ -35,7 +35,10 @@ import { createCodeUiClientConfigHost } from "./client-config-host.js";
 import { createCodeUiClientScenesHost } from "./client-scenes-host.js";
 import { createEnterPlanModeToolDefinition } from "./enter-plan.js";
 import { createExitPlanModeToolDefinition } from "./exit-plan.js";
-import { createCodeGuideMiddleware } from "./guide-model-mailbox.js";
+import {
+  createCodeGuideEnginePlugin,
+  createCodeGuideMiddleware,
+} from "./guide-model-mailbox.js";
 import {
   CODE_UI_HOST_RPC_CAPABILITY,
   type CodeUiHostRpcHandler,
@@ -293,6 +296,16 @@ export function createCodeUiPlugin(): PluginDefinition {
     mounted(ctx) {
       const guideExtension: AgentRunExtension = {
         preset: "shared",
+        createEngineExtension(identity, context, options) {
+          return {
+            plugin: createCodeGuideEnginePlugin(
+              ctx.get("codeUi"),
+              identity,
+              context,
+              options.resolveInvocation,
+            ),
+          };
+        },
         createMiddleware(identity, context) {
           return createCodeGuideMiddleware(
             ctx.get("codeUi"),

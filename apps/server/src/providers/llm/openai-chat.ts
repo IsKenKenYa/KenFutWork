@@ -115,9 +115,12 @@ export function createOpenAiChatClient(
               : []),
             ...history(request.messages),
           ],
-          ...(request.tools?.length
+          ...(request.tools?.length || request.dynamicTools?.length
             ? {
-                tools: request.tools.map((tool) => ({
+                tools: [
+                  ...(request.tools ?? []),
+                  ...(request.dynamicTools ?? []),
+                ].map((tool) => ({
                   type: "function",
                   function: tool,
                 })),

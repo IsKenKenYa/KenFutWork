@@ -250,7 +250,10 @@ export function createUsageReporter(
         ...(context.toolComposition ?? [
           {
             label: "系统工具",
-            chars: JSON.stringify(request.tools ?? []).length,
+            chars: JSON.stringify([
+              ...(request.tools ?? []),
+              ...(request.dynamicTools ?? []),
+            ]).length,
           },
         ]),
       ],

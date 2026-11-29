@@ -1,17 +1,16 @@
 import { mkdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { runtimeEnvAdditions } from "../../desktop/runtimes.js";
 import {
-  type AnyBackendProtocol,
   type BackendRuntime,
   CompositeBackend,
   FilesystemBackend,
   LocalShellBackend,
   StoreBackend,
-} from "deepagents";
-
-import { runtimeEnvAdditions } from "../../desktop/runtimes.js";
+} from "../legacy-sdk-boundary.js";
 import { resolveSandboxDir } from "../sandbox-dir.js";
 import { withWorkDirAlias } from "./path-alias.js";
+import type { FileBackend, SandboxBackend } from "./types.js";
 
 const DEFAULT_SKILLS_ROOT = "/opt/kenfutwork/skills";
 
@@ -49,7 +48,7 @@ export function createProductionBackendFactory(
     javaHome?: string;
   },
 ): {
-  factory: (runtime: BackendRuntime) => AnyBackendProtocol;
+  factory: (runtime: BackendRuntime) => SandboxBackend;
   sandboxDir: string;
   /** false：目录按画布持久（跨 run 保留），runtime 不做 run 级清理。 */
   ephemeral: false;
@@ -100,7 +99,7 @@ export function createProductionBackendFactory(
 
   // deepagents ≥1.13: factory 参数为 BackendRuntime，返回值需为同步的 backend 实例
   const factory = (stateAndStore: BackendRuntime) => {
-    const routes: Record<string, AnyBackendProtocol> = {
+    const routes: Record<string, FileBackend> = {
       "/memories/": new StoreBackend(stateAndStore, {
         namespace: ["projects", canvasId, "memories"],
       }),

@@ -1,4 +1,4 @@
-import type { FileInfo, GrepMatch } from "deepagents";
+import type { FileInfo, GrepMatch } from "../../agent/backends/types.js";
 
 export interface FileLimits {
   codeReadMaxBytes: number;

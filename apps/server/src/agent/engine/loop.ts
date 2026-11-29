@@ -109,7 +109,8 @@ function validCall(call: LlmToolCall) {
 export async function runEngineTurn(
   options: EngineTurnOptions,
 ): Promise<EngineTurnResult> {
-  const { eventStore, threadId, instanceId, llm, signal } = options;
+  const { eventStore, threadId, instanceId, signal } = options;
+  let llm = options.llm;
   const emit = options.emit ?? (() => {});
   const plugins = options.plugins ?? [];
   const captureFullState = plugins.some((plugin) => plugin.captureFullState);
@@ -149,7 +150,12 @@ export async function runEngineTurn(
     threadId,
     instanceId,
     eventStore,
-    llm,
+    get llm() {
+      return llm;
+    },
+    selectLlm(next) {
+      llm = next;
+    },
     ...(signal ? { signal } : {}),
     get messages() {
       return messages;
@@ -165,7 +171,7 @@ export async function runEngineTurn(
     },
     async complete(request) {
       if (captureFullState) request.captureFullState = true;
-      const result = await invokeModel(() =>
+      const result = await invokeModel(request, () =>
         interruptible(() => llm.complete(request), signal),
       );
       usage(result.usage, request);
@@ -173,12 +179,16 @@ export async function runEngineTurn(
       return result;
     },
   };
-  function invokeModel<T>(invoke: () => Promise<T>): Promise<T> {
+  function invokeModel<T>(
+    request: LlmRequest,
+    invoke: () => Promise<T>,
+  ): Promise<T> {
     let execute = invoke;
     for (const plugin of [...plugins].reverse())
       if (plugin.wrapModelRequest) {
         const next = execute;
-        execute = () => plugin.wrapModelRequest?.(next, context) ?? next();
+        execute = () =>
+          plugin.wrapModelRequest?.(next, context, request) ?? next();
       }
     return execute();
   }
@@ -214,7 +224,7 @@ export async function runEngineTurn(
     return { reason, messages, ...(detail ? { detail } : {}) };
   }
   async function stream(request: LlmRequest) {
-    return invokeModel(async () => {
+    return invokeModel(request, async () => {
       const iterator = llm.stream(request)[Symbol.asyncIterator]();
       let done: Extract<LlmStreamEvent, { type: "done" }> | undefined;
       const invalid = new Set<string>();
@@ -287,6 +297,11 @@ export async function runEngineTurn(
         for (const plugin of plugins)
           await plugin.beforeModelRequest?.(request, context);
         signal?.throwIfAborted();
+        const advertised = new Set(
+          [...(request.tools ?? []), ...(request.dynamicTools ?? [])].map(
+            (tool) => tool.name,
+          ),
+        );
         const { done, invalid } = await stream(request);
         await observe(done, request);
         const {
@@ -330,6 +345,10 @@ export async function runEngineTurn(
             await inject(steering, "system_note");
             continue;
           }
+          let pending = false;
+          for (const plugin of plugins)
+            if (await plugin.hasPendingModelInput?.(context)) pending = true;
+          if (pending) continue;
           break;
         }
         deferredNotes = [];
@@ -340,10 +359,18 @@ export async function runEngineTurn(
               async () => plugin.beforeToolCall?.(call, context),
               signal,
             );
+          let available = advertised.has(call.name);
+          for (const plugin of plugins) {
+            if (available && plugin.isToolAvailable)
+              available = await plugin.isToolAvailable(call, context);
+          }
           const result = await interruptible(
             () =>
-              guards.executeTool?.(call, byName.get(call.name), context) ??
-              Promise.reject(new Error("工具守卫未装配。")),
+              guards.executeTool?.(
+                call,
+                available ? byName.get(call.name) : undefined,
+                context,
+              ) ?? Promise.reject(new Error("工具守卫未装配。")),
             signal,
           );
           const original = toolResult(call, result);

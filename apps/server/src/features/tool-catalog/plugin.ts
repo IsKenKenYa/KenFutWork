@@ -1,6 +1,10 @@
-import type { AgentRunExtension } from "../../agent/run-extension.js";
+import type {
+  AgentRunExtension,
+  AgentRunExtensionContext,
+} from "../../agent/run-extension.js";
 import type { PluginDefinition } from "../../kernel/types.js";
 import {
+  createToolCatalogueEngineExtension,
   createToolCatalogueMiddleware,
   type ToolActivation,
 } from "./catalogue.js";
@@ -12,35 +16,50 @@ export function createToolCatalogPlugin(): PluginDefinition {
     apply(ctx) {
       const activations = new Map<string, ToolActivation>();
       for (const preset of ["code", "design"] as const) {
+        function binding(context: AgentRunExtensionContext) {
+          const handle = context.execution.scopeHandle;
+          const key = JSON.stringify([
+            context.execution.instanceId,
+            handle?.describe().taskId ?? context.execution.threadId,
+            handle?.agentId ?? "main",
+            preset,
+          ]);
+          const activation = activations.get(key) ?? {
+            generation: handle?.describe().generation ?? 0,
+            names: new Set<string>(),
+          };
+          activations.set(key, activation);
+          return {
+            activation,
+            async resolveLimit() {
+              const actor = context.execution.actor;
+              if (!actor || !context.execution.instanceId)
+                throw new Error("工具发现缺少可信 Task 用户上下文。");
+              return (
+                await ctx
+                  .get("settings")
+                  .getInstanceSettings(actor, context.execution.instanceId)
+              ).codeSearchMaxResults;
+            },
+          };
+        }
         const extension: AgentRunExtension = {
           preset,
           createMiddleware(_identity, context) {
             if (!context) return { name: "ToolCatalogueUnavailable" };
-            const handle = context.execution.scopeHandle;
-            const key = JSON.stringify([
-              context.execution.instanceId,
-              handle?.describe().taskId ?? context.execution.threadId,
-              handle?.agentId ?? "main",
-              preset,
-            ]);
-            const activation = activations.get(key) ?? {
-              generation: handle?.describe().generation ?? 0,
-              names: new Set<string>(),
-            };
-            activations.set(key, activation);
+            const { activation, resolveLimit } = binding(context);
             return createToolCatalogueMiddleware(
               context,
               activation,
-              async () => {
-                const actor = context.execution.actor;
-                if (!actor || !context.execution.instanceId)
-                  throw new Error("工具发现缺少可信 Task 用户上下文。");
-                return (
-                  await ctx
-                    .get("settings")
-                    .getInstanceSettings(actor, context.execution.instanceId)
-                ).codeSearchMaxResults;
-              },
+              resolveLimit,
+            );
+          },
+          createEngineExtension(_identity, context) {
+            const { activation, resolveLimit } = binding(context);
+            return createToolCatalogueEngineExtension(
+              context,
+              activation,
+              resolveLimit,
             );
           },
         };

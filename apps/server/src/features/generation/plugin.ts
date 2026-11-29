@@ -17,7 +17,7 @@ import { createVideoGenerateToolDefinition } from "./tools/video-generate.js";
  * 服务依赖（uploads/localInstance 等）经 ctx 解析；provider 按实例实例化见
  * providers/resolve.ts（遗留 env 注册并行至 BYOK 切换）。
  */
-export function createGenerationPlugin(deps: {
+export function createGenerationPlugin(_deps: {
   env: ServerEnv;
 }): PluginDefinition {
   return {
@@ -80,7 +80,6 @@ export function createGenerationPlugin(deps: {
     },
     mounted(ctx) {
       void registerModelRoutes(ctx.app, {
-        env: deps.env,
         localAccess: ctx.get("localAccess"),
         modelCatalog: ctx.get("modelCatalog"),
       });

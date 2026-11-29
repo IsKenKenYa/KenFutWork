@@ -102,7 +102,10 @@ export function createAnthropicClient(
       : undefined;
     if (cache && lastBlock && "type" in lastBlock)
       Object.assign(lastBlock, { cache_control: cache });
-    const tools = request.tools?.map((tool, i) => ({
+    const tools = [
+      ...(request.tools ?? []),
+      ...(request.dynamicTools ?? []),
+    ].map((tool, i) => ({
       name: tool.name,
       description: tool.description,
       input_schema: tool.parameters,

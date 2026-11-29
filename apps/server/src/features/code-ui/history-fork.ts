@@ -356,6 +356,7 @@ type ForkOperation = {
   envelope: protocol.CommandEnvelope;
   target: protocol.CommandPayloadMap["forkAssistant"]["target"];
   clone?: {
+    instanceId: string;
     targetThreadId: string;
     reference: AgentContextHistoryReference | null;
   };
@@ -485,6 +486,7 @@ async function prepareFork(
         ),
     );
   const mapped = await deps.agentRuns.cloneContextHistoryBranch({
+    instanceId: root.instance_id,
     sourceThreadId: post.threadId,
     targetThreadId: threadId,
     reference: post.reference,
@@ -492,7 +494,11 @@ async function prepareFork(
     resourceBindings: operation.outputs?.bindings ?? [],
     snapshotScope: { sourceTaskId: root.id, targetTaskId: id },
   });
-  operation.clone = { targetThreadId: threadId, reference: mapped.reference };
+  operation.clone = {
+    instanceId: root.instance_id,
+    targetThreadId: threadId,
+    reference: mapped.reference,
+  };
   operation.source = {
     scopeGeneration: Number(root.scope_generation),
     branchGeneration: Number(root.branch_generation),

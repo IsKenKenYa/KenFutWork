@@ -1,5 +1,4 @@
 import type { ProviderProtocol } from "@kenfutwork/shared";
-import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 
 import type { InstanceAudioAdapterOptions } from "../features/voice/providers/openai-audio.js";
 import * as openaiAudio from "../features/voice/providers/openai-audio.js";
@@ -10,6 +9,7 @@ import * as apimart from "./apimart/index.js";
 import * as gemini from "./gemini/index.js";
 import * as googleImage from "./google-image/index.js";
 import * as grsai from "./grsai/index.js";
+import { createFirstPartyLlmClient } from "./llm/resolve.js";
 import * as metaso from "./metaso/index.js";
 import * as openaiCompatible from "./openai-compatible/index.js";
 import * as replicate from "./replicate/index.js";
@@ -34,7 +34,10 @@ type ChatAdapterFactory = (
   credentials: InstanceCredentials,
   /** 三种聊天协议消费同一本轮模型参数快照。 */
   extraBody?: Record<string, unknown>,
-) => BaseLanguageModel;
+) =>
+  | ReturnType<typeof openaiCompatible.createInstanceChatModel>
+  | ReturnType<typeof anthropic.createInstanceChatModel>
+  | ReturnType<typeof gemini.createInstanceChatModel>;
 
 const CHAT_ADAPTERS: Partial<Record<ProviderProtocol, ChatAdapterFactory>> = {
   "openai-compatible": openaiCompatible.createInstanceChatModel,
@@ -89,7 +92,7 @@ export function resolveInstanceChatModel(
   credentials: InstanceCredentials,
   /** 模型级请求体参数，包含宿主编译的本轮选项。 */
   extraBody?: Record<string, unknown>,
-): BaseLanguageModel {
+) {
   if (!credentials.apiKey.trim())
     throw new Error("[providers] 未配置 API Key，无法调用供应商模型。");
   validateInstanceModelExtraBody(extraBody);
@@ -140,4 +143,18 @@ export function resolveInstanceAudioProvider(
     );
   }
   return factory(options);
+}
+
+export function resolveInstanceLlmClient(
+  protocol: ProviderProtocol,
+  model: string,
+  credentials: InstanceCredentials,
+  extraBody?: Record<string, unknown>,
+) {
+  return createFirstPartyLlmClient({
+    protocol,
+    model,
+    credentials,
+    ...(extraBody ? { extraBody } : {}),
+  });
 }

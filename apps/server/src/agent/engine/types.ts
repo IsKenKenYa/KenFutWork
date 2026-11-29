@@ -31,6 +31,7 @@ export interface EngineRunContext {
   instanceId: string;
   eventStore: AgentEventStore;
   llm: LlmClient;
+  selectLlm?(llm: LlmClient): void;
   signal?: AbortSignal;
   messages: readonly EngineMessage[];
   append(event: EngineEventInput): Promise<void>;
@@ -40,10 +41,16 @@ export interface EngineRunContext {
 }
 export interface EnginePlugin {
   captureFullState?: boolean;
+  hasPendingModelInput?(context: EngineRunContext): Promise<boolean> | boolean;
   beforeModelRequest?(
     request: LlmRequest,
     context: EngineRunContext,
   ): Promise<void> | void;
+  /** Optional current availability decision, before execution but inside the normal tool error path. */
+  isToolAvailable?(
+    call: LlmToolCall,
+    context: EngineRunContext,
+  ): Promise<boolean> | boolean;
   beforeToolCall?(
     call: LlmToolCall,
     context: EngineRunContext,
@@ -61,6 +68,7 @@ export interface EnginePlugin {
   wrapModelRequest?<T>(
     invoke: () => Promise<T>,
     context: EngineRunContext,
+    request: LlmRequest,
   ): Promise<T>;
   executeTool?(
     call: LlmToolCall,

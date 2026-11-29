@@ -43,7 +43,11 @@ export type EngineEvent = EngineEventInput & {
 };
 export type EngineReference = { threadId: string; headEventId: string | null };
 export type EngineBranchOptions =
-  | { preparation: true; boundaries: readonly string[] }
+  | {
+      preparation: true;
+      boundaries: readonly string[];
+      rebind?: (event: EngineEventInput) => EngineEventInput;
+    }
   | { child: true };
 type BranchPreparation = { headEventId: string | null };
 const invalidPreparation =
@@ -74,7 +78,7 @@ export interface AgentEventStore {
     reference: EngineReference,
     threadId: string,
     options?: EngineBranchOptions,
-  ): Promise<void>;
+  ): Promise<ReadonlyMap<string, string>>;
   preparation(threadId: string): Promise<BranchPreparation | null>;
   finishPreparation(
     reference: EngineReference,
@@ -233,16 +237,40 @@ export class MemoryAgentEventStore implements AgentEventStore {
       if (options.boundaries.some((id) => !ancestorIds.has(id)))
         throw new Error("上下文历史边界不在所选上下文的祖先链。");
     }
+    const copied = new Map<string, string>();
+    let head = reference.headEventId;
+    let seq = 0;
+    if (options && "preparation" in options && options.rebind) {
+      const rebind = options.rebind;
+      const history = this.history(head);
+      head = null;
+      const events = history.map((event) => {
+        const id = randomUUID();
+        copied.set(event.id, id);
+        const next = {
+          ...rebind(structuredClone(event)),
+          id,
+          threadId,
+          seq: ++seq,
+          parentEventId: head,
+          createdAt: event.createdAt,
+        };
+        head = id;
+        return next;
+      });
+      for (const event of events) this.events.set(event.id, event);
+    }
     this.branches.set(threadId, {
-      headEventId: reference.headEventId,
-      seq: 0,
+      headEventId: head,
+      seq,
       ...(options && "preparation" in options
-        ? { prepared: { headEventId: reference.headEventId } }
+        ? { prepared: { headEventId: head } }
         : {}),
       ...(options && "child" in options
         ? { owner: source.owner ?? reference.threadId }
         : {}),
     });
+    return copied;
   }
   async preparation(threadId: string) {
     const branch = this.branches.get(threadId);
@@ -356,6 +384,15 @@ export class PgAgentEventStore implements AgentEventStore {
     contentStore.assertIndependentLockPool(pool);
   }
 
+  forInstance(instanceId: string): PgAgentEventStore {
+    return new PgAgentEventStore(
+      this.pool,
+      this.contentStore,
+      instanceId,
+      this.offloadBytes,
+    );
+  }
+
   private async transaction<T>(
     operation: (client: pg.PoolClient) => Promise<T>,
   ): Promise<T> {
@@ -415,94 +452,106 @@ export class PgAgentEventStore implements AgentEventStore {
     expectedHeadEventId?: string | null,
   ): Promise<EngineEvent[]> {
     return this.contentStore.withSharedLock(this.instanceId, async () => {
-      const prepared: {
-        input: EngineEventInput;
-        refs: ObjectReference[];
-        payload: unknown;
-      }[] = [];
-      for (const input of inputs) {
-        const refs: ObjectReference[] = [];
-        const images = imageSlots(input);
-        const payload = await transform(input.payload, async (value, slot) => {
-          const imageData = images.has(slot);
-          if (
-            typeof value !== "string" ||
-            (!imageData &&
-              Buffer.byteLength(value) <= this.offloadBytes &&
-              !value.includes("\0"))
-          )
-            return value;
-          const decoded = imageData ? Buffer.from(value, "base64") : undefined;
-          const encoding =
-            decoded?.toString("base64") === value ? "base64" : "utf8";
-          const hash = await this.contentStore.putObject(
-            this.instanceId,
-            encoding === "base64" && decoded ? decoded : Buffer.from(value),
-          );
-          refs.push({ slot, hash });
-          return {
-            version: 1,
-            sha256: hash,
-            encoding,
-          };
-        });
-        prepared.push({ input, refs, payload });
-      }
+      const prepared = await this.prepareInputs(inputs);
       return this.transaction(async (client) => {
-        let parentEventId = await this.branch(client, threadId, true);
-        checkExpectedHead(parentEventId, expectedHeadEventId);
-        const events: EngineEvent[] = [];
-        for (const { input, refs, payload } of prepared) {
-          const id = randomUUID();
-          const result = await client.query<{
-            seq: string;
-            created_at: Date | string;
-          }>(
-            `INSERT INTO public.agent_session_events(id,instance_id,thread_id,seq,parent_event_id,event_type,payload)
-        VALUES ($1,$2,$3,(SELECT COALESCE(MAX(seq),0)+1 FROM public.agent_session_events WHERE instance_id=$2 AND thread_id=$3),$4,$5,$6::jsonb) RETURNING seq,created_at`,
-            [
-              id,
-              this.instanceId,
-              threadId,
-              parentEventId,
-              input.type,
-              JSON.stringify(payload),
-            ],
-          );
-          const row = result.rows[0];
-          if (!row) throw new Error("会话事件追加失败。");
-          for (const ref of refs)
-            await client.query(
-              "INSERT INTO public.agent_event_content_refs(instance_id,event_id,slot,object_sha256) VALUES ($1,$2,$3,decode($4,'hex'))",
-              [this.instanceId, id, ref.slot, ref.hash],
-            );
-          await client.query(
-            "UPDATE public.agent_session_branches SET head_event_id=$3,updated_at=now() WHERE instance_id=$1 AND thread_id=$2",
-            [this.instanceId, threadId, id],
-          );
-          events.push({
-            ...(JSON.parse(
-              JSON.stringify(input, (_key, item) =>
-                item && typeof item === "object" && !Array.isArray(item)
-                  ? Object.fromEntries(
-                      Object.keys(item)
-                        .sort()
-                        .map((key) => [key, item[key]]),
-                    )
-                  : item,
-              ),
-            ) as EngineEventInput),
-            id,
-            threadId,
-            parentEventId,
-            seq: Number(row.seq),
-            createdAt: new Date(row.created_at).toISOString(),
-          });
-          parentEventId = id;
-        }
-        return events;
+        const head = await this.branch(client, threadId, true);
+        checkExpectedHead(head, expectedHeadEventId);
+        return this.writeInputs(client, threadId, head, prepared);
       });
     });
+  }
+  private async prepareInputs(inputs: readonly EngineEventInput[]) {
+    const prepared: {
+      input: EngineEventInput;
+      refs: ObjectReference[];
+      payload: unknown;
+    }[] = [];
+    for (const input of inputs) {
+      const refs: ObjectReference[] = [];
+      const images = imageSlots(input);
+      const payload = await transform(input.payload, async (value, slot) => {
+        const imageData = images.has(slot);
+        if (
+          typeof value !== "string" ||
+          (!imageData &&
+            Buffer.byteLength(value) <= this.offloadBytes &&
+            !value.includes("\0"))
+        )
+          return value;
+        const decoded = imageData ? Buffer.from(value, "base64") : undefined;
+        const encoding =
+          decoded?.toString("base64") === value ? "base64" : "utf8";
+        const hash = await this.contentStore.putObject(
+          this.instanceId,
+          encoding === "base64" && decoded ? decoded : Buffer.from(value),
+        );
+        refs.push({ slot, hash });
+        return {
+          version: 1,
+          sha256: hash,
+          encoding,
+        };
+      });
+      prepared.push({ input, refs, payload });
+    }
+    return prepared;
+  }
+  private async writeInputs(
+    client: pg.PoolClient,
+    threadId: string,
+    parentEventId: string | null,
+    prepared: Awaited<ReturnType<PgAgentEventStore["prepareInputs"]>>,
+  ) {
+    const events: EngineEvent[] = [];
+    for (const { input, refs, payload } of prepared) {
+      const id = randomUUID();
+      const result = await client.query<{
+        seq: string;
+        created_at: Date | string;
+      }>(
+        `INSERT INTO public.agent_session_events(id,instance_id,thread_id,seq,parent_event_id,event_type,payload)
+        VALUES ($1,$2,$3,(SELECT COALESCE(MAX(seq),0)+1 FROM public.agent_session_events WHERE instance_id=$2 AND thread_id=$3),$4,$5,$6::jsonb) RETURNING seq,created_at`,
+        [
+          id,
+          this.instanceId,
+          threadId,
+          parentEventId,
+          input.type,
+          JSON.stringify(payload),
+        ],
+      );
+      const row = result.rows[0];
+      if (!row) throw new Error("会话事件追加失败。");
+      for (const ref of refs)
+        await client.query(
+          "INSERT INTO public.agent_event_content_refs(instance_id,event_id,slot,object_sha256) VALUES ($1,$2,$3,decode($4,'hex'))",
+          [this.instanceId, id, ref.slot, ref.hash],
+        );
+      await client.query(
+        "UPDATE public.agent_session_branches SET head_event_id=$3,updated_at=now() WHERE instance_id=$1 AND thread_id=$2",
+        [this.instanceId, threadId, id],
+      );
+      events.push({
+        ...(JSON.parse(
+          JSON.stringify(input, (_key, item) =>
+            item && typeof item === "object" && !Array.isArray(item)
+              ? Object.fromEntries(
+                  Object.keys(item)
+                    .sort()
+                    .map((key) => [key, item[key]]),
+                )
+              : item,
+          ),
+        ) as EngineEventInput),
+        id,
+        threadId,
+        parentEventId,
+        seq: Number(row.seq),
+        createdAt: new Date(row.created_at).toISOString(),
+      });
+      parentEventId = id;
+    }
+    return events;
   }
   private async validateAncestors(
     client: pg.PoolClient,
@@ -610,32 +659,62 @@ export class PgAgentEventStore implements AgentEventStore {
     options?: EngineBranchOptions,
   ) {
     if (reference.threadId === threadId) throw new Error("分支引用无效。");
-    await this.transaction(async (client) => {
-      await this.checkOwner(client, threadId);
-      const head = await this.branch(client, reference.threadId);
-      if (reference.headEventId)
-        await this.validateAncestors(client, head, [reference.headEventId]);
+    return this.contentStore.withSharedLock(this.instanceId, async () => {
       const preparation =
         options && "preparation" in options ? options : undefined;
-      if (preparation)
-        await this.validateAncestors(
-          client,
-          reference.headEventId,
-          preparation.boundaries,
-        );
-      await client.query(
-        `INSERT INTO public.agent_session_branches(instance_id,thread_id,head_event_id,source_thread_id,prepared,preparation_head_event_id,owner_thread_id)
+      const source =
+        preparation?.rebind && reference.headEventId
+          ? await this.history(reference.threadId, 0, null, {
+              headEventId: reference.headEventId,
+            })
+          : [];
+      const prepared = preparation?.rebind
+        ? await this.prepareInputs(source.map(preparation.rebind))
+        : [];
+      return this.transaction(async (client) => {
+        await this.checkOwner(client, threadId);
+        const head = await this.branch(client, reference.threadId);
+        if (reference.headEventId)
+          await this.validateAncestors(client, head, [reference.headEventId]);
+        if (preparation)
+          await this.validateAncestors(
+            client,
+            reference.headEventId,
+            preparation.boundaries,
+          );
+        await client.query(
+          `INSERT INTO public.agent_session_branches(instance_id,thread_id,head_event_id,source_thread_id,prepared,preparation_head_event_id,owner_thread_id)
          VALUES ($1,$2,$3::uuid,$4,$5,CASE WHEN $5 THEN $3::uuid ELSE NULL END,
            CASE WHEN $6 THEN COALESCE((SELECT owner_thread_id FROM public.agent_session_branches WHERE instance_id=$1 AND thread_id=$4),$4) END)`,
-        [
-          this.instanceId,
-          threadId,
-          reference.headEventId,
-          reference.threadId,
-          !!preparation,
-          !!options && "child" in options,
-        ],
-      );
+          [
+            this.instanceId,
+            threadId,
+            prepared.length ? null : reference.headEventId,
+            reference.threadId,
+            !!preparation,
+            !!options && "child" in options,
+          ],
+        );
+        const copied = new Map<string, string>();
+        if (prepared.length) {
+          const events = await this.writeInputs(
+            client,
+            threadId,
+            null,
+            prepared,
+          );
+          for (const [index, event] of events.entries()) {
+            const original = source[index];
+            if (!original) throw new Error("会话事件复制边界缺失。");
+            copied.set(original.id, event.id);
+          }
+          await client.query(
+            "UPDATE public.agent_session_branches SET preparation_head_event_id=head_event_id WHERE instance_id=$1 AND thread_id=$2",
+            [this.instanceId, threadId],
+          );
+        }
+        return copied;
+      });
     });
   }
   async preparation(threadId: string) {

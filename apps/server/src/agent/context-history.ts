@@ -4,11 +4,13 @@ export interface AgentContextHistoryReference {
   key: string;
 }
 export interface AgentContextBranchCloneInput {
+  instanceId?: string;
   sourceThreadId: string;
   targetThreadId: string;
   reference: AgentContextHistoryReference | null;
 }
 export interface AgentContextBranchTargetInput {
+  instanceId?: string;
   targetThreadId: string;
   reference: AgentContextHistoryReference | null;
 }
@@ -46,6 +48,7 @@ export interface AgentContextBranchService {
   /** 仅列出本adapter持久认领的准备；产品核对发表结果后才可清理/释放。 */
   preparation?(
     targetThreadId: string,
+    instanceId?: string,
   ): Promise<AgentContextBranchTargetInput | null>;
   clone(
     input: AgentContextBranchCloneInput,

@@ -1,7 +1,6 @@
 import type { ModelCatalogEntry } from "@kenfutwork/shared";
 import Fastify from "fastify";
 import { afterAll, describe, expect, it } from "vitest";
-import type { ServerEnv } from "../config/env.js";
 import type { LocalAccessVerifier } from "../features/local-access/types.js";
 import type { LocalActor } from "../features/local-instance/types.js";
 import { registerModelRoutes } from "./models.js";
@@ -34,7 +33,6 @@ function entry(overrides: Partial<ModelCatalogEntry>): ModelCatalogEntry {
 async function buildApp(catalogEntries: ModelCatalogEntry[]) {
   const app = Fastify();
   await app.register(registerModelRoutes, {
-    env: {} as ServerEnv,
     localAccess,
     modelCatalog: {
       describeInstanceModels: () => catalogEntries,
@@ -45,9 +43,20 @@ async function buildApp(catalogEntries: ModelCatalogEntry[]) {
   return app;
 }
 
-describe("GET /api/models（BYOK 目录并入 + hints 摊平）", () => {
+describe("GET /api/models（仅实例目录 + hints 摊平）", () => {
   afterAll(async () => {
     await Fastify().close();
+  });
+
+  it("没有实例目录条目时不返回任何内置聊天模型", async () => {
+    const app = await buildApp([]);
+    try {
+      expect(
+        (await app.inject({ method: "GET", url: "/api/models" })).json(),
+      ).toEqual({ models: [] });
+    } finally {
+      await app.close();
+    }
   });
 
   it("hints 补缺字段摊平进模型行（vision/contextWindow/maxOutputTokens）", async () => {

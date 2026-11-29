@@ -1,4 +1,3 @@
-import type { ContentBlock } from "@langchain/core/messages";
 import sharp from "sharp";
 import { readPdf } from "../../code-tools/file-pdf.js";
 import type { FileLimits } from "../../code-tools/file-types.js";
@@ -11,8 +10,8 @@ export async function codeInputContent(
   limits: FileLimits,
   capabilities: { image: boolean; pdf: boolean },
   signal?: AbortSignal,
-): Promise<ContentBlock[]> {
-  const content: ContentBlock[] = [];
+): Promise<Array<{ type: string } & Record<string, unknown>>> {
+  const content: Array<{ type: string } & Record<string, unknown>> = [];
   let totalBytes = 0;
   let characters = 0;
   for (const input of inputs) {

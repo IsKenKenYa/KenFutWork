@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { basename, join, matchesGlob, relative } from "node:path";
-import type { FileInfo } from "deepagents";
+import type { FileInfo } from "../../agent/backends/types.js";
 import type { ScopedFilesystemScope } from "../execution/scoped-filesystem.js";
 import {
   matchesFileType,

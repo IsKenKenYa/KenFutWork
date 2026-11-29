@@ -90,6 +90,13 @@ it("streams thinking, tools and usage; places three cache breakpoints", async ()
       ...(request.tools ?? []),
       { name: "other", description: "Other", parameters: { type: "object" } },
     ],
+    dynamicTools: [
+      {
+        name: "activated",
+        description: "Activated",
+        parameters: { type: "object" },
+      },
+    ],
     messages: [
       { role: "user", content: [old] },
       { role: "assistant", content: [{ type: "text", text: "answer" }] },
@@ -111,7 +118,11 @@ it("streams thinking, tools and usage; places three cache breakpoints", async ()
         { type: "text", text: "stable", cache_control: cache },
         { type: "text", text: "dynamic" },
       ],
-      tools: [{ name: "search" }, { name: "other", cache_control: cache }],
+      tools: [
+        { name: "search" },
+        { name: "other", cache_control: cache },
+        { name: "activated" },
+      ],
       messages: [
         { role: "user", content: [{ type: "text", text: "old" }] },
         { role: "assistant", content: [{ type: "text", text: "answer" }] },

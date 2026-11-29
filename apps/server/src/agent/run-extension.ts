@@ -9,7 +9,9 @@ import type {
   ToolExecutionContext,
   ToolRegistry,
 } from "../kernel/types.js";
+import type { LlmClient } from "../providers/llm/types.js";
 import type { ModelInvocationSnapshot } from "../providers/types.js";
+import type { EnginePlugin, EngineTool } from "./engine/types.js";
 
 export type AgentEventIdentity = { agentCallId?: string; agentName?: string };
 /** 模型边界控制；选择由可信输入冻结，解析仍绑定当前Run的Actor/Scope。 */
@@ -28,9 +30,24 @@ export interface AgentRunExtensionContext {
 }
 
 /** 插件贡献的 SDK middleware 缝；运行时只按 preset 消费，不认业务插件名。 */
+export interface AgentEngineExtension {
+  plugin: EnginePlugin;
+  tools?: readonly EngineTool[];
+}
 export interface AgentRunExtension {
   preset: "code" | "design" | "shared";
   canonicalToolEvents?: boolean;
+  createEngineExtension?(
+    identity: AgentEventIdentity,
+    context: AgentRunExtensionContext,
+    options: {
+      resolveInvocation: (
+        invocation: ModelInvocationSnapshot,
+      ) => Promise<LlmClient>;
+      purpose?: ModelCallPurpose;
+    },
+  ): AgentEngineExtension | undefined;
+
   /** 实际模型调用的只读观察；用途由真实调用方声明，身份沿用所属 Run。 */
   createModelCallbacks?(
     identity: AgentEventIdentity,

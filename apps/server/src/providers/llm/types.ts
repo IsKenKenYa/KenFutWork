@@ -1,4 +1,5 @@
 import type { ProviderProtocol } from "@kenfutwork/shared";
+import type { AgentContextResourceBinding } from "../../agent/context-history.js";
 
 export type LlmToolCall = {
   type: "toolCall";
@@ -24,6 +25,8 @@ export type LlmMessage =
       content: string | LlmContentPart[];
       id?: string;
       summary?: true;
+      /** Persisted host-owned aliases appended to a compacted summary, not provider metadata. */
+      summaryResourceBindings?: readonly AgentContextResourceBinding[];
     }
   | LlmAssistantMessage
   | {
@@ -43,6 +46,7 @@ export interface LlmRequest {
   dynamicSystemContext?: string;
   messages: readonly LlmMessage[];
   tools?: readonly LlmToolDefinition[];
+  dynamicTools?: readonly LlmToolDefinition[];
   extraBody?: Record<string, unknown>;
   cacheKey?: string;
   cacheRetention?: "none" | "short" | "long";

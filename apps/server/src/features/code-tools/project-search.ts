@@ -1,5 +1,5 @@
-import type { BackendProtocolV2 } from "deepagents";
 import { z } from "zod";
+import type { FileBackend } from "../../agent/backends/types.js";
 
 import type { ToolDefinition } from "../../kernel/types.js";
 
@@ -25,7 +25,7 @@ type ProjectSearchResult = {
 };
 
 export async function runProjectSearch(
-  backend: BackendProtocolV2,
+  backend: FileBackend,
   input: ProjectSearchInput,
 ): Promise<ProjectSearchResult> {
   // deepagents ≥1.13 (V2 协议)：grep 返回结构化 GrepResult（error/matches）
@@ -78,7 +78,7 @@ export async function runProjectSearch(
  * per-run 的（grep 虚拟工作区）——经内核动态工具缝在 run 起始期解析实例化。
  */
 export function createProjectSearchToolDefinition(deps: {
-  backend: BackendProtocolV2;
+  backend: FileBackend;
 }): ToolDefinition {
   return {
     name: "project_search",

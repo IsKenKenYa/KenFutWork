@@ -147,10 +147,15 @@ export function createFirstPartyRunTools(
     preset: "code" | "design";
     hostTools?: readonly EngineTool[];
     authorizeTool?: FirstPartyToolAuthorization;
+    extensions?: (identity: EngineAgentIdentity) => {
+      tools: readonly EngineTool[];
+      plugins: readonly EnginePlugin[];
+    };
     plugins?: (
       identity: EngineAgentIdentity,
       routed: boolean,
       bundledTools: readonly EngineTool[],
+      extensions?: readonly EnginePlugin[],
     ) => readonly EnginePlugin[];
     emitChild?: (
       event: EngineStreamEvent,
@@ -251,7 +256,11 @@ export function createFirstPartyRunTools(
         )
       )
         filesystemNames.add("glob");
-      const bundledTools = toolsAt(depth + 1);
+      const extensions = options.extensions?.(identity);
+      const bundledTools = [
+        ...toolsAt(depth + 1),
+        ...(extensions?.tools ?? []),
+      ];
       const result = await runEngineTurn({
         instanceId: context.instanceId,
         threadId,
@@ -268,7 +277,15 @@ export function createFirstPartyRunTools(
           ),
           ...bundledTools,
         ],
-        plugins: options.plugins?.(identity, routed, bundledTools) ?? [],
+        plugins:
+          options.plugins?.(
+            identity,
+            routed,
+            bundledTools,
+            extensions?.plugins,
+          ) ??
+          extensions?.plugins ??
+          [],
         initialMessages: [{ role: "user", content: input.description }],
         emit: (event) => options.emitChild?.(event, identity),
       });

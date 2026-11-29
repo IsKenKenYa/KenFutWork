@@ -5,7 +5,10 @@ import {
   type CodeUiHostRpcHandler,
   runCodeUiHostRpc,
 } from "../code-ui/host-rpc-handler.js";
-import { createContextRequestCallbacks } from "./capture.js";
+import {
+  createContextRequestCallbacks,
+  createContextRequestEnginePlugin,
+} from "./capture.js";
 import { createContextInspectionService } from "./service.js";
 
 export function createContextInsightsPlugin(): PluginDefinition {
@@ -26,6 +29,23 @@ export function createContextInsightsPlugin(): PluginDefinition {
       const extension: AgentRunExtension = {
         preset: "shared",
         createMiddleware: () => ({ name: "ContextInsights" }),
+        createEngineExtension(identity, context, options) {
+          const scope = context.execution.scopeHandle?.describe();
+          const runId = context.execution.runId;
+          if (!scope || !runId) return;
+          return {
+            plugin: createContextRequestEnginePlugin(
+              service.writer,
+              {
+                instanceId: scope.instanceId,
+                taskId: scope.taskId,
+                runId,
+                ...identity,
+              },
+              options.purpose,
+            ),
+          };
+        },
         createModelCallbacks(identity, context, purpose) {
           const execution = context?.execution;
           const scope = execution?.scopeHandle?.describe();

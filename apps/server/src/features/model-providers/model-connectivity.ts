@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { HumanMessage } from "@langchain/core/messages";
-import { isRetryableLlmError } from "../../agent/llm-retry-middleware.js";
+import { withLlmRequestRetry } from "../../agent/llm-retry-middleware.js";
 import {
   type HeaderRenderContext,
   renderInstanceHeaders,
 } from "../../providers/instance-headers.js";
 import {
-  resolveInstanceChatModel,
+  resolveInstanceLlmClient,
   validateInstanceModelExtraBody,
 } from "../../providers/resolve.js";
 import type { ResolvedInstanceCredentials } from "./model-provider-service.js";
@@ -63,7 +62,7 @@ function failure(
   };
 }
 
-/** 真实协议调用：有限重试交给native SDK，无限重试独立计数并服从取消/整体deadline。 */
+/** 真实协议调用：有限与无限重试共用宿主治理，服从取消/整体deadline。 */
 async function invoke(
   credentials: ResolvedInstanceCredentials,
   input: ModelConnectivityInput,
@@ -81,7 +80,7 @@ async function invoke(
     throw new Error("所选聊天模型未声明或已停用，请刷新供应商设置。");
   validateInstanceModelExtraBody(selected.extraBody);
   validateInstanceModelExtraBody(input.extraBody);
-  const model = resolveInstanceChatModel(
+  const model = resolveInstanceLlmClient(
     credentials.protocol,
     selected.id,
     {
@@ -94,28 +93,26 @@ async function invoke(
       ...(credentials.responsesApi !== undefined
         ? { responsesApi: credentials.responsesApi }
         : {}),
-      // 0关闭native重试以免无限循环叠加SDK次数；有限治理值含首尝试而SDK不含。
-      invocationMaxRetries: options.infinite
-        ? 0
-        : Math.max(0, Math.floor(options.maxAttempts) - 1),
-      invocationStreaming: false,
     },
     { ...selected.extraBody, ...input.extraBody },
   );
-  while (true) {
-    signal?.throwIfAborted();
-    try {
-      await model.invoke(
-        [new HumanMessage("请仅回复 OK。")],
-        signal ? { signal } : {},
-      );
+  await withLlmRequestRetry(
+    async () => {
+      const result = await model.complete({
+        systemPrompt: "",
+        messages: [{ role: "user", content: "请仅回复 OK。" }],
+        ...(signal ? { signal } : {}),
+      });
+      if (result.stopReason !== "stop" && result.stopReason !== "length")
+        throw new Error("模型连接测试未正常完成。");
       signal?.throwIfAborted();
-      return;
-    } catch (error) {
-      if (signal?.aborted) throw signal.reason;
-      if (!options.infinite || !isRetryableLlmError(error)) throw error;
-    }
-  }
+    },
+    {
+      maxAttempts: options.maxAttempts,
+      infinite: options.infinite,
+      ...(signal ? { signal } : {}),
+    },
+  );
 }
 
 export async function testInstanceModelConnectivity(

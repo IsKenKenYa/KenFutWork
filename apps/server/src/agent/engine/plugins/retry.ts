@@ -1,5 +1,6 @@
 import { setTimeout } from "node:timers/promises";
 import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
+import { classifyProviderRateLimit } from "../../../utils/provider-rate-limit.js";
 import type { EnginePlugin } from "../types.js";
 
 function retryable(error: unknown): boolean {
@@ -13,7 +14,11 @@ function retryable(error: unknown): boolean {
       status?: number;
       statusCode?: number;
     };
-    if (value.retryable === false) return false;
+    if (
+      value.retryable === false ||
+      classifyProviderRateLimit(value) === "quota"
+    )
+      return false;
     const status = value.status ?? value.statusCode;
     if (
       status &&

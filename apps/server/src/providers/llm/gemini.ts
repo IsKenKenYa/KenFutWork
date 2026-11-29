@@ -91,11 +91,14 @@ export function createGeminiClient(
       contents,
       config: {
         systemInstruction: request.systemPrompt,
-        ...(request.tools?.length
+        ...(request.tools?.length || request.dynamicTools?.length
           ? {
               tools: [
                 {
-                  functionDeclarations: request.tools.map((tool) => ({
+                  functionDeclarations: [
+                    ...(request.tools ?? []),
+                    ...(request.dynamicTools ?? []),
+                  ].map((tool) => ({
                     name: tool.name,
                     description: tool.description,
                     parametersJsonSchema: tool.parameters,

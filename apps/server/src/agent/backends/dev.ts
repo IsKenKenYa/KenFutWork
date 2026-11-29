@@ -1,17 +1,16 @@
 import { mkdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { ServerEnv } from "../../config/env.js";
+import { runtimeEnvAdditions } from "../../desktop/runtimes.js";
 import {
-  type AnyBackendProtocol,
   type BackendRuntime,
   CompositeBackend,
   FilesystemBackend,
   LocalShellBackend,
   StoreBackend,
-} from "deepagents";
-
-import type { ServerEnv } from "../../config/env.js";
-import { runtimeEnvAdditions } from "../../desktop/runtimes.js";
+} from "../legacy-sdk-boundary.js";
 import type { AgentBackendResult } from "./index.js";
+import type { FileBackend, SandboxBackend } from "./types.js";
 
 type AgentBackendEnv = Pick<
   ServerEnv,
@@ -84,8 +83,8 @@ export function createDevelopmentBackend(
   });
 
   // deepagents ≥1.13: factory 参数为 BackendRuntime，返回值需为同步的 backend 实例
-  const factory = (stateAndStore: BackendRuntime) => {
-    const routes: Record<string, AnyBackendProtocol> = {
+  const factory = (stateAndStore: BackendRuntime): SandboxBackend => {
+    const routes: Record<string, FileBackend> = {
       "/workspace/": workspaceBackend,
       "/skills/": skillsBackend,
     };

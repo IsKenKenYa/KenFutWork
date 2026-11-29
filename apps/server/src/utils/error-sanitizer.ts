@@ -1,6 +1,6 @@
 import { inspect } from "node:util";
 import { getMediaJobErrorMessage } from "@kenfutwork/shared";
-import { classifyRateLimitError } from "@langchain/core/utils/async_caller";
+import { classifyProviderRateLimit } from "./provider-rate-limit.js";
 import { redactSecrets } from "./redact-secrets.js";
 
 const PROVIDER_PATTERN =
@@ -57,15 +57,13 @@ function httpFailureMessage(error: unknown): string | undefined {
       statusCode?: unknown;
       response?: { status?: unknown; statusCode?: unknown } | null;
     };
-    // 复用 SDK 的配额与临时限流分类，公开提示沿用媒体任务的相同原因文案。
-    const rateLimit = classifyRateLimitError(current);
-    if (rateLimit) {
+    const rateLimit = classifyProviderRateLimit(current);
+    if (rateLimit)
       return getMediaJobErrorMessage(
-        rateLimit.action === "stop"
+        rateLimit === "quota"
           ? "provider_balance_insufficient"
           : "provider_rate_limited",
       );
-    }
     const status = [
       record.status,
       record.statusCode,

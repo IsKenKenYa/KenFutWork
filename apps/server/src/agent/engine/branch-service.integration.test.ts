@@ -287,6 +287,144 @@ it.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         "撤销",
       );
 
+      const routed = createFirstPartyContextBranchService({
+        eventStoreFor: (id) => eventStore.forInstance(id),
+        resolveDefaultInstanceId: () => instanceId,
+      });
+      const resource = {
+        source: {
+          id: "original-work",
+          outputRef: "original-output",
+          childSessionId: "original-child",
+        },
+        target: {
+          id: "copied-work",
+          outputRef: "copied-output",
+          childSessionId: "copied-child",
+        },
+      };
+      const call = await eventStore.append(threadId, {
+        type: "assistant_message",
+        payload: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "read",
+              name: "TaskOutput",
+              arguments: { task_id: resource.source.id },
+            },
+          ],
+        },
+      });
+      await eventStore.append(threadId, {
+        type: "tool_result",
+        payload: {
+          role: "toolResult",
+          name: "Task",
+          toolCallId: "read",
+          content: JSON.stringify({
+            taskId: resource.source.id,
+            outputRef: resource.source.outputRef,
+            childSessionId: resource.source.childSessionId,
+            untouched: "x".repeat(200),
+          }),
+        },
+      });
+      await eventStore.append(threadId, {
+        type: "compaction",
+        payload: {
+          messages: [
+            {
+              role: "user",
+              summary: true,
+              content: "摘要保留原始叙述 original-work",
+            },
+          ],
+        },
+      });
+      const reference = encodeEngineReference(
+        await eventStore.captureReference(threadId),
+      );
+      const rebound = await routed.cloneHistory({
+        instanceId,
+        sourceThreadId: threadId,
+        targetThreadId: "rebound",
+        reference,
+        boundaries: [
+          {
+            id: "call",
+            reference: encodeEngineReference({
+              threadId,
+              headEventId: call.id,
+            }),
+          },
+        ],
+        resourceBindings: [resource],
+      });
+      const reboundBoundary = rebound.boundaries[0]?.reference;
+      if (!reboundBoundary) throw new Error("缺少复制边界。");
+      expect(decodeEngineReference(reboundBoundary).headEventId).not.toBe(
+        call.id,
+      );
+      expect(
+        (await eventStore.readOriginalHistory("rebound", 0, Infinity)).map(
+          (event) => event.payload,
+        ),
+      ).toEqual(
+        expect.arrayContaining([
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "toolCall",
+                id: "read",
+                name: "TaskOutput",
+                arguments: { task_id: resource.target.id },
+              },
+            ],
+          },
+          {
+            role: "toolResult",
+            name: "Task",
+            toolCallId: "read",
+            content: JSON.stringify({
+              taskId: resource.target.id,
+              outputRef: resource.target.outputRef,
+              childSessionId: resource.target.childSessionId,
+              untouched: "x".repeat(200),
+            }),
+          },
+        ]),
+      );
+      expect(
+        (await eventStore.readOriginalHistory(threadId, 0, Infinity)).map(
+          (event) => event.payload,
+        ),
+      ).toEqual(expect.arrayContaining([call.payload]));
+      const effective = await eventStore.readMessages("rebound");
+      expect(effective[0]).toMatchObject({
+        role: "user",
+        summary: true,
+        summaryResourceBindings: [resource],
+        content: expect.stringContaining("copied-output"),
+      });
+      expect((await eventStore.readMessages(threadId))[0]).toEqual({
+        role: "user",
+        summary: true,
+        content: "摘要保留原始叙述 original-work",
+      });
+      expect(await routed.preparation("rebound", randomUUID())).toBeNull();
+      const reboundLease = await routed.preparation("rebound");
+      expect(reboundLease).toEqual({
+        targetThreadId: "rebound",
+        instanceId,
+        reference: rebound.reference,
+      });
+      if (!reboundLease) throw new Error("缺少复制租约。");
+      await routed.discard(reboundLease);
+      expect(await routed.preparation("rebound")).toBeNull();
+
       const child = "unpublished-child";
       await eventStore.cloneBranch({ threadId, headEventId: null }, child, {
         child: true,

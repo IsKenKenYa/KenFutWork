@@ -2,7 +2,11 @@ import {
   AGENT_GOVERNANCE_DEFAULTS,
   type CodeExecutionScope,
 } from "@kenfutwork/shared";
-import type { BackendProtocolV2, FileInfo, ReadRawResult } from "deepagents";
+import type {
+  FileBackend,
+  FileInfo,
+  ReadRawResult,
+} from "../../agent/backends/types.js";
 import { observeBinary as observeBinaryFile } from "../code-tools/file-bytes.js";
 import {
   errorText,
@@ -56,7 +60,7 @@ export interface ScopedFilesystemScope {
   resolvePath(path: string, operation: "read" | "write"): Promise<string>;
 }
 
-export interface ScopedBackend extends BackendProtocolV2 {
+export interface ScopedBackend extends FileBackend {
   listDirectory(path: string, signal?: AbortSignal): Promise<FileInfo[]>;
   observeBinary(path: string): Promise<BinaryObservation>;
   commitBatch<T extends ScopedFilesystemScope>(

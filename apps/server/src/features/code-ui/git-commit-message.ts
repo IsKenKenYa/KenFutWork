@@ -2,14 +2,15 @@ import {
   type InstanceSettings,
   parseInstanceSpecifier,
 } from "@kenfutwork/shared";
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import type { GitGenerateCommitMessageRequest } from "@zcode/shared";
 import {
-  createLlmRequestRetryMiddleware,
   isRetryableLlmError,
+  withLlmRequestRetry,
 } from "../../agent/llm-retry-middleware.js";
 import { instanceHeadersOption } from "../../providers/instance-headers.js";
-import { resolveInstanceChatModel } from "../../providers/resolve.js";
+import { textContent } from "../../providers/llm/common.js";
+import type { LlmRequest } from "../../providers/llm/types.js";
+import { resolveInstanceLlmClient } from "../../providers/resolve.js";
 import type { LocalActor } from "../local-instance/types.js";
 import type { ModelProviderService } from "../model-providers/model-provider-service.js";
 import type { SettingsService } from "../settings/settings-service.js";
@@ -63,7 +64,7 @@ export function createGitCommitMessageGenerator(
       throw new Error(`模型“${target.id}”不支持聊天，请重新选择默认模型。`);
     if (target.enabled === false)
       throw new Error(`模型“${target.id}”已停用，请在设置中重新选择。`);
-    const model = resolveInstanceChatModel(
+    const model = resolveInstanceLlmClient(
       credentials.protocol,
       target.id,
       {
@@ -86,24 +87,23 @@ export function createGitCommitMessageGenerator(
       },
     );
     const signal = requestSignal(settings);
-    const messages = commitMessagePrompts(request, diffText);
-    const retry = createLlmRequestRetryMiddleware({
-      maxAttempts: settings.llmRequestMaxRetries,
-      infinite: settings.llmInfiniteRetry,
-      ...(signal ? { signal } : {}),
-    });
-    let response: unknown;
+    const prompts = commitMessagePrompts(request, diffText);
+    let text: string;
     try {
-      const call = retry.wrapModelCall;
-      if (!call) throw new Error("重试中间件缺少模型调用入口。");
-      response = await call({ config: { signal } } as never, () =>
-        model.invoke(messages, signal ? { signal } : {}),
+      const response = await withLlmRequestRetry(
+        () => model.complete({ ...prompts, ...(signal ? { signal } : {}) }),
+        {
+          maxAttempts: settings.llmRequestMaxRetries,
+          infinite: settings.llmInfiniteRetry,
+          ...(signal ? { signal } : {}),
+        },
       );
+      text = textContent(response.assistantMessage.content);
     } catch (error) {
       throw new Error(generationFailure(error, credentials.apiKey, signal));
     }
     const message = normalizeCommitMessage(
-      messageText(response),
+      text,
       settings.toolResultPruneThresholdChars,
     );
     if (!message) throw new Error("模型没有返回提交信息，请手动填写。");
@@ -119,7 +119,7 @@ function requestSignal(settings: InstanceSettings): AbortSignal | undefined {
 function commitMessagePrompts(
   request: GitGenerateCommitMessageRequest,
   diffText: string,
-): [SystemMessage, HumanMessage] {
+): LlmRequest {
   const english = request.locale === "en-US";
   const scope = request.includeUnstaged
     ? english
@@ -147,7 +147,10 @@ function commitMessagePrompts(
     );
   if (context)
     lines.push(english ? "Conversation context:" : "会话线索：", context);
-  return [new SystemMessage(system), new HumanMessage(lines.join("\n\n"))];
+  return {
+    systemPrompt: system,
+    messages: [{ role: "user", content: lines.join("\n\n") }],
+  };
 }
 
 /** 只保留一条提交信息：去代码围栏、统一换行，并限制在治理表给出的文本预算内。 */
@@ -159,23 +162,6 @@ function normalizeCommitMessage(text: string, maxChars: number): string {
     .trim();
   if (value.length > maxChars) value = value.slice(0, maxChars).trimEnd();
   return value;
-}
-
-function messageText(response: unknown): string {
-  if (typeof response === "string") return response;
-  const content = (response as { content?: unknown } | undefined)?.content;
-  if (typeof content === "string") return content;
-  if (Array.isArray(content))
-    return content
-      .map((part) =>
-        typeof part === "string"
-          ? part
-          : typeof part === "object" && part !== null && "text" in part
-            ? String((part as { text: unknown }).text ?? "")
-            : "",
-      )
-      .join("");
-  return "";
 }
 
 function generationFailure(

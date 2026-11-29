@@ -5,10 +5,15 @@ import type { StreamEvent } from "@kenfutwork/shared";
 import { expect, it, vi } from "vitest";
 import { createCodeFileTools } from "../../features/code-tools/tool-definitions.js";
 import { createCodeUiConversation } from "../../features/code-ui/conversation.js";
+import { createCodeGuideEnginePlugin } from "../../features/code-ui/guide-model-mailbox.js";
 import {
   archiveKernelFixture,
   archiveTaskFixture,
 } from "../../features/context-history/test-fixture.js";
+import { createContextRequestEnginePlugin } from "../../features/context-insights/capture.js";
+import { createTaskWorkManager } from "../../features/task-work/service.js";
+import { createMemoryTaskWorkStore } from "../../features/task-work/test-store.js";
+import { createToolCatalogueEngineExtension } from "../../features/tool-catalog/catalogue.js";
 import { json, sse } from "../../providers/llm/test-http.js";
 import type { LlmClient } from "../../providers/llm/types.js";
 import type { AgentContextHistory } from "../context-history.js";
@@ -866,4 +871,197 @@ it("只返回最终正文的模型仍生成可通过宿主校验的消息流，�
     "run.completed",
   ]);
   expect(events[2]).toMatchObject({ delta: "final only" });
+});
+
+it("第一方宿主扩展：guide切换冻结模型，TaskWork通知消费，ToolSearch动态段及实际请求诊断", async () => {
+  const task = await archiveTaskFixture();
+  const eventStore = new MemoryAgentEventStore();
+  const kernel = archiveKernelFixture();
+  const registry = kernel.get("tools");
+  const execution = task.execution;
+  const extensionContext = {
+    registry,
+    execution,
+    resolution: {
+      preset: "code" as const,
+      backendFactory: () => task.handle.backend,
+      scopeHandle: task.handle,
+    },
+  };
+  const execute = vi.fn(async () => "deferred output");
+  registry.register({
+    name: "reference_lookup",
+    scope: "code",
+    exposure: "deferred",
+    access: "read",
+    description: "lookup reference",
+    parameters: { type: "object" },
+    execute,
+  });
+  registry.register({
+    name: "core_lookup",
+    scope: "code",
+    exposure: "core",
+    access: "read",
+    description: "core lookup",
+    parameters: { type: "object" },
+    execute: async () => "core output",
+  });
+  const initial = await modelFixture((_hit, response) =>
+    reply(response, "initial"),
+  );
+  const changed = await modelFixture((_hit, response, index) => {
+    if (index === 0)
+      calls(response, [
+        {
+          id: "search-call",
+          name: "ToolSearch",
+          args: JSON.stringify({ query: "reference_lookup" }),
+        },
+      ]);
+    else if (index === 1)
+      calls(response, [
+        { id: "lookup-call", name: "reference_lookup", args: "{}" },
+      ]);
+    else reply(response, "final answer");
+  });
+  const context = {
+    ...baseContext(),
+    tools: createAgentProviderTools(
+      registry,
+      extensionContext.resolution,
+      execution,
+    ),
+  };
+  const invocation = {
+    providerId: "provider",
+    modelId: "changed",
+    configRevision: 1,
+    body: {},
+    inputCapabilities: { image: false, pdf: false },
+  };
+  let delivered = false;
+  const guide = {
+    consumeGuides: async () => {
+      if (delivered || initial.hits.length === 0) return [];
+      delivered = true;
+      return [
+        { id: "guide-id", text: "follow up", modelInvocation: invocation },
+      ];
+    },
+    hasPendingGuides: async () => initial.hits.length > 0 && !delivered,
+  };
+  const selectModel = vi.fn(async () => changed.llm);
+  const diagnostics = {
+    start: vi.fn(async () => {}),
+    finish: vi.fn(async () => {}),
+  };
+  const workContext = {
+    scope: task.identity,
+    actor: task.actor,
+    agentId: "main",
+    runId: context.runId,
+    branchGeneration: 1,
+  };
+  const manager = createTaskWorkManager({
+    store: createMemoryTaskWorkStore([workContext]),
+    executionHostId: "extension-test",
+    resolveMaxConcurrent: async () => 2,
+  });
+  try {
+    await manager.initialize();
+    const leave = await manager.enterForeground(workContext);
+    try {
+      const work = await manager.start(
+        workContext,
+        {
+          kind: "command",
+          detached: true,
+          label: "prior work",
+          toolCallId: "prior-work",
+        },
+        {
+          run: async () => ({ status: "completed", summary: "prior result" }),
+          stop: async () => {},
+        },
+      );
+      await vi.waitFor(async () =>
+        expect((await manager.find(workContext, work.id))?.status).toBe(
+          "completed",
+        ),
+      );
+      const provider = createFirstPartyAgentProvider(() => ({
+        threadId,
+        instanceId: task.identity.instanceId,
+        eventStore,
+        llm: initial.llm,
+        preset: "code",
+        definitions: [],
+        taskWork: { manager, context: workContext },
+        extensions: (agent) => [
+          {
+            plugin: createCodeGuideEnginePlugin(
+              guide,
+              agent ?? {},
+              extensionContext,
+              selectModel,
+            ),
+          },
+          createToolCatalogueEngineExtension(
+            extensionContext,
+            { generation: task.identity.generation, names: new Set() },
+            async () => 5,
+          ),
+          {
+            plugin: createContextRequestEnginePlugin(diagnostics, {
+              instanceId: task.identity.instanceId,
+              taskId: task.identity.taskId,
+              runId: context.runId,
+            }),
+          },
+        ],
+      }));
+      const session = await provider.open(context);
+      const events = await collect(
+        session.stream({ messages: [{ content: "start" }] }),
+      );
+      expect(events.at(-1)).toMatchObject({ type: "run.completed" });
+      expect(selectModel).toHaveBeenCalledWith(invocation);
+      const initialTools = initial.hits[0]?.body.tools as Array<{
+        function: { name: string };
+      }>;
+      const firstTools = changed.hits[0]?.body.tools as Array<{
+        function: { name: string };
+      }>;
+      const secondTools = changed.hits[1]?.body.tools as Array<{
+        function: { name: string };
+      }>;
+      expect(initialTools).toEqual(firstTools);
+      expect(firstTools.map((tool) => tool.function.name)).not.toContain(
+        "reference_lookup",
+      );
+      expect(secondTools.slice(0, firstTools.length)).toEqual(firstTools);
+      expect(secondTools.at(-1)?.function.name).toBe("reference_lookup");
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(initial.hits[0]?.body.messages)).toContain(
+        "prior result",
+      );
+      expect(JSON.stringify(changed.hits[0]?.body.messages)).toContain(
+        "follow up",
+      );
+      expect(
+        (await eventStore.readMessages(threadId)).filter(
+          (message) =>
+            message.role === "user" && message.id?.startsWith("task-work:"),
+        ),
+      ).toHaveLength(1);
+      expect(diagnostics.start).toHaveBeenCalledTimes(4);
+      expect(diagnostics.finish).toHaveBeenCalledTimes(4);
+    } finally {
+      await leave();
+    }
+  } finally {
+    await manager.close("test complete");
+    await task.cleanup();
+  }
 });

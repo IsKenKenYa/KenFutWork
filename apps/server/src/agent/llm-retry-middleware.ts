@@ -4,6 +4,7 @@ import { setTimeout } from "node:timers/promises";
 import type { ContextRequestAttempt } from "@kenfutwork/shared";
 import { getRetryable } from "@langchain/core/errors";
 import type { AgentMiddleware } from "langchain";
+import { classifyProviderRateLimit } from "../utils/provider-rate-limit.js";
 
 /**
  * LLM 请求级重试中间件（DEC-18）：`llmRequestMaxRetries`（含首次）与
@@ -30,12 +31,36 @@ export function isRetryableLlmError(error: unknown): boolean {
   while (current != null && !seen.has(current)) {
     seen.add(current);
     const classified = getRetryable(current);
-    if (classified === false) return false;
+    const native = current as {
+      retryable?: boolean;
+      status?: number;
+      statusCode?: number;
+      response?: { status?: number };
+    };
+    const status =
+      native.status ?? native.statusCode ?? native.response?.status;
+    if (
+      classified === false ||
+      native.retryable === false ||
+      classifyProviderRateLimit(current) === "quota" ||
+      (status !== undefined &&
+        status >= 400 &&
+        status < 500 &&
+        status !== 408 &&
+        status !== 429)
+    )
+      return false;
     const message =
       current instanceof Error
         ? `${current.name} ${current.message}`
         : String(current);
-    retryable ||= classified === true || RETRYABLE_PATTERN.test(message);
+    retryable ||=
+      classified === true ||
+      native.retryable === true ||
+      status === 408 ||
+      status === 429 ||
+      (status !== undefined && status >= 500) ||
+      RETRYABLE_PATTERN.test(message);
     current =
       typeof current === "object"
         ? (current as { cause?: unknown }).cause
