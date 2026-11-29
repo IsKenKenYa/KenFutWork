@@ -215,6 +215,228 @@ export function hevcCodecFromSps(spsNal) {
   return `hev1.${space}${profileIdc}.${compatHex}.${tier}${levelIdc}.${constraintSuffix}`;
 }
 
+function createBitReader(bytes, startBit = 0) {
+  let bitOffset = startBit;
+  const totalBits = bytes.length * 8;
+  const readBit = () => {
+    if (bitOffset >= totalBits) return null;
+    const bit = (bytes[bitOffset >> 3] >> (7 - (bitOffset & 7))) & 1;
+    bitOffset += 1;
+    return bit;
+  };
+  const readBits = (count) => {
+    let val = 0;
+    for (let i = 0; i < count; i += 1) {
+      const bit = readBit();
+      if (bit === null) return null;
+      val = val * 2 + bit;
+    }
+    return val;
+  };
+  const skipBits = (count) => {
+    if (bitOffset + count > totalBits) return false;
+    bitOffset += count;
+    return true;
+  };
+  const readUE = () => {
+    let zeros = 0;
+    while (true) {
+      const bit = readBit();
+      if (bit === null) return null;
+      if (bit === 1) break;
+      zeros += 1;
+      if (zeros > 31) return null;
+    }
+    if (zeros === 0) return 0;
+    const suffix = readBits(zeros);
+    if (suffix === null) return null;
+    return 2 ** zeros - 1 + suffix;
+  };
+  const readSE = () => {
+    const code = readUE();
+    if (code === null) return null;
+    return code & 1 ? (code + 1) >> 1 : -(code >> 1);
+  };
+  return { readBits, skipBits, readUE, readSE };
+}
+
+/** 从 H.264 SPS NALU 解析实际显示宽高（供 WebCodecs `codedWidth`/`codedHeight` 防默认裁剪）。 */
+export function h264DimensionsFromSps(spsNal) {
+  const rbsp = removeEmulationPrevention(spsNal);
+  if (rbsp.length < 5) return null;
+  const reader = createBitReader(rbsp, 8);
+  const profileIdc = reader.readBits(8);
+  if (profileIdc === null || !reader.skipBits(16)) return null;
+  if (reader.readUE() === null) return null;
+
+  let chromaFormatIdc = 1;
+  const highProfiles = [
+    100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135,
+  ];
+  if (highProfiles.includes(profileIdc)) {
+    const cfi = reader.readUE();
+    if (cfi === null) return null;
+    chromaFormatIdc = cfi;
+    if (chromaFormatIdc === 3 && !reader.skipBits(1)) return null;
+    if (reader.readUE() === null || reader.readUE() === null) return null;
+    if (!reader.skipBits(1)) return null;
+    const scalingPresent = reader.readBits(1);
+    if (scalingPresent === null) return null;
+    if (scalingPresent === 1) {
+      const count = chromaFormatIdc !== 3 ? 8 : 12;
+      for (let i = 0; i < count; i += 1) {
+        const listPresent = reader.readBits(1);
+        if (listPresent === null) return null;
+        if (listPresent === 1) {
+          const size = i < 6 ? 16 : 64;
+          let lastScale = 8;
+          let nextScale = 8;
+          for (let j = 0; j < size; j += 1) {
+            if (nextScale !== 0) {
+              const delta = reader.readSE();
+              if (delta === null) return null;
+              nextScale = (lastScale + delta + 256) % 256;
+            }
+            lastScale = nextScale === 0 ? lastScale : nextScale;
+          }
+        }
+      }
+    }
+  }
+
+  if (reader.readUE() === null) return null;
+  const pocType = reader.readUE();
+  if (pocType === null) return null;
+  if (pocType === 0) {
+    if (reader.readUE() === null) return null;
+  } else if (pocType === 1) {
+    if (!reader.skipBits(1)) return null;
+    if (reader.readSE() === null || reader.readSE() === null) return null;
+    const cycle = reader.readUE();
+    if (cycle === null) return null;
+    for (let i = 0; i < cycle; i += 1) {
+      if (reader.readSE() === null) return null;
+    }
+  }
+  if (reader.readUE() === null || !reader.skipBits(1)) return null;
+  const picWidthMbsMinus1 = reader.readUE();
+  const picHeightMapUnitsMinus1 = reader.readUE();
+  const frameMbsOnly = reader.readBits(1);
+  if (
+    picWidthMbsMinus1 === null ||
+    picHeightMapUnitsMinus1 === null ||
+    frameMbsOnly === null
+  ) {
+    return null;
+  }
+  if (frameMbsOnly === 0 && !reader.skipBits(1)) return null;
+  if (!reader.skipBits(1)) return null;
+  const croppingFlag = reader.readBits(1);
+  if (croppingFlag === null) return null;
+
+  let cropLeft = 0;
+  let cropRight = 0;
+  let cropTop = 0;
+  let cropBottom = 0;
+  if (croppingFlag === 1) {
+    cropLeft = reader.readUE();
+    cropRight = reader.readUE();
+    cropTop = reader.readUE();
+    cropBottom = reader.readUE();
+    if (
+      cropLeft === null ||
+      cropRight === null ||
+      cropTop === null ||
+      cropBottom === null
+    ) {
+      return null;
+    }
+  }
+
+  let cropUnitX = 1;
+  let cropUnitY = 2 - frameMbsOnly;
+  if (chromaFormatIdc !== 0) {
+    const subWidthC = chromaFormatIdc === 3 ? 1 : 2;
+    const subHeightC = chromaFormatIdc === 1 ? 2 : 1;
+    cropUnitX = subWidthC;
+    cropUnitY = subHeightC * (2 - frameMbsOnly);
+  }
+  const width =
+    (picWidthMbsMinus1 + 1) * 16 - cropUnitX * (cropLeft + cropRight);
+  const height =
+    (2 - frameMbsOnly) * (picHeightMapUnitsMinus1 + 1) * 16 -
+    cropUnitY * (cropTop + cropBottom);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
+/** 从 H.265 SPS NALU 解析实际显示宽高（含 `conformance_window` 裁剪窗口）。 */
+export function hevcDimensionsFromSps(spsNal) {
+  const rbsp = removeEmulationPrevention(spsNal);
+  if (rbsp.length < 16) return null;
+  const reader = createBitReader(rbsp, 16);
+  if (reader.readBits(4) === null) return null;
+  const maxSubLayersMinus1 = reader.readBits(3);
+  if (maxSubLayersMinus1 === null || !reader.skipBits(1)) return null;
+  if (!reader.skipBits(96)) return null;
+
+  const subProfilePresent = [];
+  const subLevelPresent = [];
+  for (let i = 0; i < maxSubLayersMinus1; i += 1) {
+    const p = reader.readBits(1);
+    const l = reader.readBits(1);
+    if (p === null || l === null) return null;
+    subProfilePresent.push(p);
+    subLevelPresent.push(l);
+  }
+  if (maxSubLayersMinus1 > 0) {
+    if (!reader.skipBits((8 - maxSubLayersMinus1) * 2)) return null;
+  }
+  for (let i = 0; i < maxSubLayersMinus1; i += 1) {
+    if (subProfilePresent[i] === 1 && !reader.skipBits(88)) return null;
+    if (subLevelPresent[i] === 1 && !reader.skipBits(8)) return null;
+  }
+
+  if (reader.readUE() === null) return null;
+  const chromaFormatIdc = reader.readUE();
+  if (chromaFormatIdc === null) return null;
+  if (chromaFormatIdc === 3 && !reader.skipBits(1)) return null;
+
+  const picWidth = reader.readUE();
+  const picHeight = reader.readUE();
+  const confFlag = reader.readBits(1);
+  if (picWidth === null || picHeight === null || confFlag === null) {
+    return null;
+  }
+
+  let left = 0;
+  let right = 0;
+  let top = 0;
+  let bottom = 0;
+  if (confFlag === 1) {
+    left = reader.readUE();
+    right = reader.readUE();
+    top = reader.readUE();
+    bottom = reader.readUE();
+    if (left === null || right === null || top === null || bottom === null) {
+      return null;
+    }
+  }
+  const subWidthC = chromaFormatIdc === 1 || chromaFormatIdc === 2 ? 2 : 1;
+  const subHeightC = chromaFormatIdc === 1 ? 2 : 1;
+  const width = picWidth - subWidthC * (left + right);
+  const height = picHeight - subHeightC * (top + bottom);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
+function bytesEqual(a, b) {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 /**
  * 维护 H.264/H.265 参数集并把摄像头 Annex-B 包标准化为可喂给 `VideoDecoder` 的访问单元。
  */
@@ -224,6 +446,8 @@ export class VideoFrameAssembler {
     this.vps = null;
     this.sps = null;
     this.pps = null;
+    this.videoWidth = 0;
+    this.videoHeight = 0;
     this.configuredCodec = null;
     this.seenKeyframe = false;
   }
@@ -233,8 +457,27 @@ export class VideoFrameAssembler {
     this.vps = null;
     this.sps = null;
     this.pps = null;
+    this.videoWidth = 0;
+    this.videoHeight = 0;
     this.configuredCodec = null;
     this.seenKeyframe = false;
+  }
+
+  #updateSps(codecId, nal) {
+    const changed = !bytesEqual(this.sps, nal);
+    this.sps = nal;
+    if (!changed && this.videoWidth > 0 && this.videoHeight > 0) return;
+    const dims =
+      codecId === CODEC.H264
+        ? h264DimensionsFromSps(nal)
+        : hevcDimensionsFromSps(nal);
+    if (dims) {
+      this.videoWidth = dims.width;
+      this.videoHeight = dims.height;
+    }
+    if (changed) {
+      this.configuredCodec = null;
+    }
   }
 
   ingest(codecId, isKeyframe, payload) {
@@ -254,7 +497,7 @@ export class VideoFrameAssembler {
       if (codecId === CODEC.H264) {
         const type = nal[0] & 0x1f;
         if (type === 7) {
-          this.sps = nal;
+          this.#updateSps(codecId, nal);
           hasSps = true;
         } else if (type === 8) {
           this.pps = nal;
@@ -271,7 +514,7 @@ export class VideoFrameAssembler {
           this.vps = nal;
           hasVps = true;
         } else if (type === 33) {
-          this.sps = nal;
+          this.#updateSps(codecId, nal);
           hasSps = true;
         } else if (type === 34) {
           this.pps = nal;
@@ -323,6 +566,8 @@ export class VideoFrameAssembler {
 
     return {
       codec: codecString,
+      width: this.videoWidth,
+      height: this.videoHeight,
       isKeyframe: key,
       data,
     };
@@ -342,6 +587,10 @@ export function createLivePlayer({
   let audioCtx = null;
   let nextAudioTime = 0;
   let currentCodec = null;
+  let configuredWidth = 0;
+  let configuredHeight = 0;
+  let fallbackWidth = 0;
+  let fallbackHeight = 0;
   let audioMuted = true;
   let frameCount = 0;
   let fpsTimer = null;
@@ -375,6 +624,10 @@ export function createLivePlayer({
     audioCtx = null;
     nextAudioTime = 0;
     currentCodec = null;
+    configuredWidth = 0;
+    configuredHeight = 0;
+    fallbackWidth = 0;
+    fallbackHeight = 0;
     assembler.reset(0);
   }
 
@@ -492,13 +745,34 @@ export function createLivePlayer({
     }
   }
 
-  async function ensureVideoDecoder(codecCandidate, packetCodecId) {
+  async function ensureVideoDecoder(
+    codecCandidate,
+    packetCodecId,
+    targetWidth,
+    targetHeight,
+    isKeyframe,
+  ) {
     if (typeof VideoDecoder === "undefined") {
       throw new Error(
         "当前浏览器环境不支持 WebCodecs VideoDecoder，无法播放实时视频。",
       );
     }
-    if (videoDecoder && currentCodec) return;
+    const width = targetWidth > 0 ? targetWidth : fallbackWidth;
+    const height = targetHeight > 0 ? targetHeight : fallbackHeight;
+    if (videoDecoder && currentCodec) {
+      const dimsChanged =
+        width > 0 &&
+        height > 0 &&
+        (configuredWidth !== width || configuredHeight !== height);
+      if (!dimsChanged || !isKeyframe) return;
+      try {
+        if (videoDecoder.state !== "closed") videoDecoder.close();
+      } catch {
+        // ignore
+      }
+      videoDecoder = null;
+      currentCodec = null;
+    }
     const candidates =
       packetCodecId === CODEC.H265
         ? [
@@ -508,12 +782,15 @@ export function createLivePlayer({
             "hev1.1.6.L150.B0",
           ]
         : [codecCandidate, "avc1.42E01E", "avc1.640028"];
+    const dimOptions =
+      width > 0 && height > 0 ? { codedWidth: width, codedHeight: height } : {};
     let picked = null;
     for (const candidate of candidates) {
       try {
         const res = await VideoDecoder.isConfigSupported({
           codec: candidate,
           optimizeForLatency: true,
+          ...dimOptions,
         });
         if (res.supported) {
           picked = candidate;
@@ -531,11 +808,26 @@ export function createLivePlayer({
       );
     }
     currentCodec = picked;
+    configuredWidth = width;
+    configuredHeight = height;
+    fallbackWidth = 0;
+    fallbackHeight = 0;
     assembler.configuredCodec = picked;
     const ctx2d = canvas.getContext("2d");
     videoDecoder = new VideoDecoder({
       output: (frame) => {
         try {
+          const cropped =
+            frame.codedWidth - frame.visibleRect.width > 32 ||
+            frame.codedHeight - frame.visibleRect.height > 32;
+          if (
+            cropped &&
+            (configuredWidth !== frame.codedWidth ||
+              configuredHeight !== frame.codedHeight)
+          ) {
+            fallbackWidth = frame.codedWidth;
+            fallbackHeight = frame.codedHeight;
+          }
           if (
             canvas.width !== frame.displayWidth ||
             canvas.height !== frame.displayHeight
@@ -560,6 +852,7 @@ export function createLivePlayer({
     videoDecoder.configure({
       codec: picked,
       optimizeForLatency: true,
+      ...dimOptions,
     });
   }
 
@@ -636,7 +929,13 @@ export function createLivePlayer({
               packet.payload,
             );
             if (!unit) continue;
-            await ensureVideoDecoder(unit.codec, packet.codecId);
+            await ensureVideoDecoder(
+              unit.codec,
+              packet.codecId,
+              unit.width,
+              unit.height,
+              unit.isKeyframe,
+            );
             if (active.signal.aborted || !videoDecoder) break;
             if (videoDecoder.state === "configured") {
               if (videoDecoder.decodeQueueSize > 8 && !unit.isKeyframe) {

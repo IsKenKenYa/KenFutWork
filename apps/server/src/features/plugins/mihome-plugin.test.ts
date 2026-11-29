@@ -349,16 +349,31 @@ interface WebPlayerModule {
   removeEmulationPrevention: (nal: Uint8Array) => Uint8Array;
   h264CodecFromSps: (spsNal: Uint8Array) => string;
   hevcCodecFromSps: (spsNal: Uint8Array) => string;
+  h264DimensionsFromSps: (
+    spsNal: Uint8Array,
+  ) => { width: number; height: number } | null;
+  hevcDimensionsFromSps: (
+    spsNal: Uint8Array,
+  ) => { width: number; height: number } | null;
   VideoFrameAssembler: new () => {
     seenKeyframe: boolean;
     vps: Uint8Array | null;
     sps: Uint8Array | null;
     pps: Uint8Array | null;
+    configuredCodec: string | null;
+    videoWidth: number;
+    videoHeight: number;
     ingest: (
       codecId: number,
       isKeyframe: boolean,
       payload: Uint8Array,
-    ) => { codec: string; isKeyframe: boolean; data: Uint8Array } | null;
+    ) => {
+      codec: string;
+      width: number;
+      height: number;
+      isKeyframe: boolean;
+      data: Uint8Array;
+    } | null;
   };
 }
 
@@ -2629,6 +2644,129 @@ describe("米家摄像头：WebCodecs 前端播放器原语", () => {
       expect(sample).toBeGreaterThanOrEqual(-1);
       expect(sample).toBeLessThanOrEqual(1);
     }
+
+    // 真实 ffmpeg 编码出的 HEVC / H.264 SPS 分辨率与裁剪窗解析回归（防止 Edge WebCodecs 默认 1280x720 裁剪）
+    const fromHex = (hex: string) => Uint8Array.from(Buffer.from(hex, "hex"));
+    const realHevc2960Sps = fromHex(
+      "4201010408000003009fa8000003000096a00172200689f265ba924caf016808000003000800000300c840",
+    );
+    const realHevc720Sps = fromHex(
+      "4201010408000003009fa800000300005da00280802d165ba924caf016808000003008000000c84",
+    );
+    const realHevc1080Sps = fromHex(
+      "4201010408000003009fa8000003000078a003c08010e596ea4932bc05a02000000300200000030321",
+    );
+    expect(playerMod.hevcDimensionsFromSps(realHevc2960Sps)).toEqual({
+      width: 2960,
+      height: 1666,
+    });
+    expect(playerMod.hevcDimensionsFromSps(realHevc1080Sps)).toEqual({
+      width: 1920,
+      height: 1080,
+    });
+    expect(playerMod.hevcDimensionsFromSps(realHevc720Sps)).toEqual({
+      width: 1280,
+      height: 720,
+    });
+    expect(
+      playerMod.hevcDimensionsFromSps(new Uint8Array([0x42, 0x01])),
+    ).toBeNull();
+
+    const realH2642960Sps = fromHex(
+      "67641032acb805c81a7f1180880000030008000003019020",
+    );
+    const realH2641080Sps = fromHex(
+      "67641028acb80f0044fcb80880000003008000001902",
+    );
+    const realH264720Sps = fromHex(
+      "6764101facb80a00b760220000030002000003006408",
+    );
+    expect(playerMod.h264DimensionsFromSps(realH2642960Sps)).toEqual({
+      width: 2960,
+      height: 1666,
+    });
+    expect(playerMod.h264DimensionsFromSps(realH2641080Sps)).toEqual({
+      width: 1920,
+      height: 1080,
+    });
+    expect(playerMod.h264DimensionsFromSps(realH264720Sps)).toEqual({
+      width: 1280,
+      height: 720,
+    });
+    expect(
+      playerMod.h264DimensionsFromSps(new Uint8Array([0x67, 0x64])),
+    ).toBeNull();
+
+    // 分辨率切换（例如 720p -> 2960x1666）：assembler 更新宽高并清空 configuredCodec
+    const hevcAssembler = new playerMod.VideoFrameAssembler();
+    const hevcVps = new Uint8Array([0x40, 0x01, 0x0c, 0x01]);
+    const hevcPps = new Uint8Array([0x44, 0x01, 0xc1]);
+    const hevcIdr = new Uint8Array([0x26, 0x01, 0xaf]);
+    const frame720 = hevcAssembler.ingest(
+      playerMod.CODEC.H265,
+      true,
+      new Uint8Array([
+        0,
+        0,
+        0,
+        1,
+        ...hevcVps,
+        0,
+        0,
+        0,
+        1,
+        ...realHevc720Sps,
+        0,
+        0,
+        0,
+        1,
+        ...hevcPps,
+        0,
+        0,
+        0,
+        1,
+        ...hevcIdr,
+      ]),
+    );
+    expect(frame720).toMatchObject({
+      width: 1280,
+      height: 720,
+      isKeyframe: true,
+    });
+    hevcAssembler.configuredCodec = frame720?.codec ?? null;
+
+    const frame2960 = hevcAssembler.ingest(
+      playerMod.CODEC.H265,
+      true,
+      new Uint8Array([
+        0,
+        0,
+        0,
+        1,
+        ...hevcVps,
+        0,
+        0,
+        0,
+        1,
+        ...realHevc2960Sps,
+        0,
+        0,
+        0,
+        1,
+        ...hevcPps,
+        0,
+        0,
+        0,
+        1,
+        ...hevcIdr,
+      ]),
+    );
+    expect(frame2960).toMatchObject({
+      width: 2960,
+      height: 1666,
+      isKeyframe: true,
+    });
+    expect(hevcAssembler.configuredCodec).toBeNull();
   });
 });
 
