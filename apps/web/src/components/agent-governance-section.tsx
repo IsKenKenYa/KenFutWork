@@ -8,6 +8,7 @@ import {
   type AgentGovernanceSettings,
   governanceInputValues,
   parseAgentGovernanceInputs,
+  validateAgentGovernanceInputs,
 } from "@/lib/agent-governance-settings";
 import {
   SETTINGS_CONTROL_WIDTH,
@@ -57,6 +58,7 @@ function useGovernanceForm({ initial, onSave }: AgentGovernanceSectionProps) {
     setInfiniteRetry(initial.llmInfiniteRetry);
     setCaptureFullState(initial.harnessCaptureFullState);
   }, [initial]);
+  const validationError = validateAgentGovernanceInputs(values);
   const parsed = parseAgentGovernanceInputs(
     values,
     infiniteRetry,
@@ -99,6 +101,7 @@ function useGovernanceForm({ initial, onSave }: AgentGovernanceSectionProps) {
     captureFullState,
     setCaptureFullState,
     saving,
+    validationError,
     feedback,
     hasChanges,
     handleSubmit,
@@ -200,14 +203,18 @@ export function AgentGovernanceSection(props: AgentGovernanceSectionProps) {
           disabled={form.saving}
           onChange={form.setCaptureFullState}
         />
-        {form.feedback && (
+        {form.validationError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {form.validationError}
+          </p>
+        ) : form.feedback ? (
           <p
             role={form.feedback.type === "error" ? "alert" : "status"}
             className={`text-sm ${form.feedback.type === "success" ? "text-success" : "text-destructive"}`}
           >
             {form.feedback.message}
           </p>
-        )}
+        ) : null}
         <Button
           type="submit"
           disabled={form.saving || !form.hasChanges}

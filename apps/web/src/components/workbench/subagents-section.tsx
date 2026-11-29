@@ -3,7 +3,7 @@
 import type { ModelInfo } from "@kenfutwork/shared";
 import { Bot, ExternalLink } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type AgentSubagentListResponse,
   fetchInstanceSettings,
@@ -12,13 +12,19 @@ import {
   updateInstanceSettings,
 } from "@/lib/server-api";
 import { SETTINGS_CONTROL_WIDTH } from "@/lib/settings-layout";
+import {
+  resolveRoleModelOptions,
+  resolveRoleReasoningOptions,
+  type SubagentModelOverrides,
+  updateSubagentRoleOverride,
+} from "@/lib/subagent-overrides";
 
 /**
  * 设置 → 子智能体（R5-2：参考图里的「子智能体」条目）。
  *
  * 内容来自 `GET /api/agent/subagents`，而那份清单**就是 agent 装配处用的那一份**
  * ——所以这里列出的子代理真的会被派活，
- * 同时支持为每个角色单独指定模型覆盖（未选时继承父会话模型）。
+ * 同时支持为每个角色单独指定模型与思考档位覆盖（未选时继承父会话设置）。
  */
 /** 声明的子代理（带 tools）与内置分发工具（不带）合成一行行同形状的展示条目。 */
 function subagentRows(data: AgentSubagentListResponse): Array<{
@@ -34,11 +40,6 @@ function subagentRows(data: AgentSubagentListResponse): Array<{
   ];
 }
 
-type SubagentModelOverrides = Record<
-  string,
-  { model?: string | undefined; reasoningLevel?: string | undefined }
->;
-
 export function SubagentsSection({
   accessToken,
 }: {
@@ -47,66 +48,70 @@ export function SubagentsSection({
   const [data, setData] = useState<AgentSubagentListResponse | null>(null);
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [overrides, setOverrides] = useState<SubagentModelOverrides>({});
-  const [savingRole, setSavingRole] = useState<string | null>(null);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const overridesRef = useRef<SubagentModelOverrides>({});
+  const savingInFlight = useRef(false);
   const router = useRouter();
 
   useEffect(() => {
     let cancelled = false;
-    fetchSubagents(accessToken)
-      .then((next) => {
-        if (!cancelled) setData(next);
+    setError(null);
+    setSettingsLoaded(false);
+    Promise.all([
+      fetchSubagents(accessToken),
+      fetchInstanceSettings(accessToken),
+      fetchModels(accessToken),
+    ])
+      .then(([subagentsRes, settingsRes, modelList]) => {
+        if (cancelled) return;
+        const loadedOverrides = settingsRes?.settings?.subagentModelOverrides;
+        if (!loadedOverrides || typeof loadedOverrides !== "object") {
+          setError("实例设置响应不完整");
+          return;
+        }
+        setData(subagentsRes);
+        setModels(Array.isArray(modelList) ? modelList : []);
+        overridesRef.current = loadedOverrides;
+        setOverrides(loadedOverrides);
+        setSettingsLoaded(true);
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : "读取子智能体失败。");
+          setError(err instanceof Error ? err.message : "读取子智能体设置失败");
         }
       });
-    fetchInstanceSettings(accessToken)
-      .then((response) => {
-        if (!cancelled && response?.settings?.subagentModelOverrides) {
-          setOverrides(response.settings.subagentModelOverrides);
-        }
-      })
-      .catch(() => {});
-    fetchModels(accessToken)
-      .then((list) => {
-        if (!cancelled && Array.isArray(list)) setModels(list);
-      })
-      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [accessToken]);
 
-  async function handleModelChange(roleName: string, modelId: string) {
-    const next: SubagentModelOverrides = { ...overrides };
-    const current = next[roleName];
-    if (!modelId) {
-      if (current?.reasoningLevel) {
-        next[roleName] = { reasoningLevel: current.reasoningLevel };
-      } else {
-        delete next[roleName];
-      }
-    } else {
-      next[roleName] = {
-        ...(current?.reasoningLevel
-          ? { reasoningLevel: current.reasoningLevel }
-          : {}),
-        model: modelId,
-      };
-    }
-    setSavingRole(roleName);
+  async function saveRolePatch(
+    roleName: string,
+    patch: { model?: string; reasoningLevel?: string },
+  ) {
+    if (!settingsLoaded || savingInFlight.current) return;
+    const next = updateSubagentRoleOverride(
+      overridesRef.current,
+      roleName,
+      patch,
+    );
+    savingInFlight.current = true;
+    setSaving(true);
     setError(null);
     try {
       const saved = await updateInstanceSettings(accessToken, {
         subagentModelOverrides: next,
       });
-      setOverrides(saved?.settings?.subagentModelOverrides ?? next);
+      const persisted = saved?.settings?.subagentModelOverrides ?? next;
+      overridesRef.current = persisted;
+      setOverrides(persisted);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "保存子智能体模型失败。");
+      setError(err instanceof Error ? err.message : "保存子智能体设置失败");
     } finally {
-      setSavingRole(null);
+      savingInFlight.current = false;
+      setSaving(false);
     }
   }
 
@@ -118,16 +123,34 @@ export function SubagentsSection({
       </p>
 
       {error ? (
-        <p className="rounded-md border border-destructive/40 bg-destructive/5 px-2 py-1.5 text-xs text-destructive">
+        <p
+          role="alert"
+          className="mb-3 rounded-md border border-destructive/40 bg-destructive/5 px-2 py-1.5 text-xs text-destructive"
+        >
           {error}
         </p>
-      ) : !data ? (
-        <p className="text-sm text-muted-foreground">正在读取…</p>
+      ) : null}
+      {!data ? (
+        error ? null : (
+          <p className="text-sm text-muted-foreground">正在读取…</p>
+        )
       ) : (
         <div className="space-y-3">
           <ul className="divide-y rounded-lg border">
             {subagentRows(data).map((entry) => {
               const currentModel = overrides[entry.name]?.model ?? "";
+              const currentReasoning =
+                overrides[entry.name]?.reasoningLevel ?? "";
+              const modelOptions = resolveRoleModelOptions(
+                models,
+                currentModel,
+              );
+              const reasoningOptions = resolveRoleReasoningOptions(
+                models,
+                currentModel,
+                currentReasoning,
+              );
+              const disabled = !settingsLoaded || saving;
               return (
                 <li
                   key={entry.name}
@@ -152,23 +175,47 @@ export function SubagentsSection({
                       ) : null}
                     </div>
                   </div>
-                  {entry.configurable && models.length > 0 ? (
-                    <select
-                      aria-label={`${entry.label}模型`}
-                      value={currentModel}
-                      disabled={savingRole === entry.name}
-                      onChange={(event) =>
-                        void handleModelChange(entry.name, event.target.value)
-                      }
-                      className={`${SETTINGS_CONTROL_WIDTH} rounded-md border bg-background px-2 py-1 text-xs outline-none`}
-                    >
-                      <option value="">继承当前模型</option>
-                      {models.map((model) => (
-                        <option key={model.id} value={model.id}>
-                          {model.name}
-                        </option>
-                      ))}
-                    </select>
+                  {entry.configurable ? (
+                    <div className="flex shrink-0 items-center gap-2">
+                      {modelOptions.length > 0 ? (
+                        <select
+                          aria-label={`${entry.label}模型`}
+                          value={currentModel}
+                          disabled={disabled}
+                          onChange={(event) =>
+                            void saveRolePatch(entry.name, {
+                              model: event.target.value,
+                            })
+                          }
+                          className={`${SETTINGS_CONTROL_WIDTH} rounded-md border bg-background px-2 py-1 text-xs outline-none`}
+                        >
+                          <option value="">继承当前模型</option>
+                          {modelOptions.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : null}
+                      <select
+                        aria-label={`${entry.label}思考档位`}
+                        value={currentReasoning}
+                        disabled={disabled}
+                        onChange={(event) =>
+                          void saveRolePatch(entry.name, {
+                            reasoningLevel: event.target.value,
+                          })
+                        }
+                        className="w-28 rounded-md border bg-background px-2 py-1 text-xs outline-none"
+                      >
+                        <option value="">继承默认档位</option>
+                        {reasoningOptions.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   ) : null}
                 </li>
               );

@@ -4,6 +4,7 @@ import {
   governanceInputValues,
   parseAgentGovernanceInputs,
   selectAgentGovernanceSettings,
+  validateAgentGovernanceInputs,
 } from "../src/lib/agent-governance-settings";
 
 const settings = () =>
@@ -112,28 +113,45 @@ describe("公开治理表单输入与真实响应选择", () => {
     }
   });
 
-  it("重复震荡阈值必须满足提示次数小于停止次数，且支持完整调用状态开关", () => {
+  it("重复震荡阈值必须满足提示次数小于停止次数，且支持完整调用状态开关与单次运行轮次上限", () => {
     const selected = selectAgentGovernanceSettings(settings());
     expect(selected.oscillationWarnThreshold).toBe(3);
     expect(selected.oscillationStopThreshold).toBe(4);
+    expect(selected.agentMaxTurns).toBe(50);
     expect(selected.harnessCaptureFullState).toBe(false);
 
     const valid = governanceInputValues(selected);
     valid.oscillationWarnThreshold = "4";
     valid.oscillationStopThreshold = "6";
+    valid.agentMaxTurns = "80";
+    expect(validateAgentGovernanceInputs(valid)).toBeNull();
     expect(parseAgentGovernanceInputs(valid, false, true)).toEqual({
       ...selected,
       oscillationWarnThreshold: 4,
       oscillationStopThreshold: 6,
+      agentMaxTurns: 80,
       harnessCaptureFullState: true,
     });
 
     const invalid = governanceInputValues(selected);
     invalid.oscillationWarnThreshold = "5";
     invalid.oscillationStopThreshold = "5";
+    expect(validateAgentGovernanceInputs(invalid)).toBe(
+      "重复震荡提示次数须小于停止次数",
+    );
     expect(parseAgentGovernanceInputs(invalid, false, false)).toBeNull();
     invalid.oscillationStopThreshold = "4";
+    expect(validateAgentGovernanceInputs(invalid)).toBe(
+      "重复震荡提示次数须小于停止次数",
+    );
     expect(parseAgentGovernanceInputs(invalid, false, false)).toBeNull();
+
+    const badTurns = governanceInputValues(selected);
+    badTurns.agentMaxTurns = "0";
+    expect(validateAgentGovernanceInputs(badTurns)).toContain(
+      "单次运行轮次上限",
+    );
+    expect(parseAgentGovernanceInputs(badTurns, false, false)).toBeNull();
   });
 
   it("缺失或非法响应值如实拒绝，不填本地默认当已读取配置", () => {
@@ -149,6 +167,7 @@ describe("公开治理表单输入与真实响应选择", () => {
       "harnessGcIntervalMs",
       "oscillationWarnThreshold",
       "oscillationStopThreshold",
+      "agentMaxTurns",
     ] as const) {
       const missing = settings();
       Reflect.deleteProperty(missing, key);

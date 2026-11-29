@@ -1,6 +1,7 @@
 import {
   AGENT_GOVERNANCE_LIMITS,
   type InstanceSettings,
+  isValidOscillationThresholds,
 } from "@kenfutwork/shared";
 
 export type AgentGovernanceSettings = Pick<
@@ -23,6 +24,7 @@ export type AgentGovernanceSettings = Pick<
   | "harnessGcIntervalMs"
   | "oscillationWarnThreshold"
   | "oscillationStopThreshold"
+  | "agentMaxTurns"
 >;
 type BooleanKey = "llmInfiniteRetry" | "harnessCaptureFullState";
 type NumericKey = Exclude<keyof AgentGovernanceSettings, BooleanKey>;
@@ -93,6 +95,10 @@ export const AGENT_GOVERNANCE_FIELDS = [
     key: "oscillationStopThreshold",
     label: "重复震荡停止次数",
   },
+  {
+    key: "agentMaxTurns",
+    label: "单次运行轮次上限",
+  },
 ] as const satisfies readonly {
   key: NumericKey;
   label: string;
@@ -131,6 +137,31 @@ export function governanceInputValues(
   ) as AgentGovernanceInputs;
 }
 
+export function validateAgentGovernanceInputs(
+  inputs: AgentGovernanceInputs,
+): string | null {
+  const numbers = Object.fromEntries(
+    AGENT_GOVERNANCE_FIELDS.map(({ key }) => [
+      key,
+      inputs[key].trim() ? Number(inputs[key]) : Number.NaN,
+    ]),
+  ) as Record<NumericKey, number>;
+  for (const field of AGENT_GOVERNANCE_FIELDS) {
+    if (!validNumber(field.key, numbers[field.key])) {
+      const { min, max } = AGENT_GOVERNANCE_LIMITS[field.key];
+      return `${field.label}需为 ${min}–${max} 整数`;
+    }
+  }
+  if (
+    !isValidOscillationThresholds(
+      numbers.oscillationWarnThreshold,
+      numbers.oscillationStopThreshold,
+    )
+  )
+    return "重复震荡提示次数须小于停止次数";
+  return null;
+}
+
 export function parseAgentGovernanceInputs(
   inputs: AgentGovernanceInputs,
   llmInfiniteRetry: boolean,
@@ -146,7 +177,12 @@ export function parseAgentGovernanceInputs(
     !AGENT_GOVERNANCE_FIELDS.every(({ key }) => validNumber(key, numbers[key]))
   )
     return null;
-  if (numbers.oscillationWarnThreshold >= numbers.oscillationStopThreshold)
+  if (
+    !isValidOscillationThresholds(
+      numbers.oscillationWarnThreshold,
+      numbers.oscillationStopThreshold,
+    )
+  )
     return null;
   return { ...numbers, llmInfiniteRetry, harnessCaptureFullState };
 }

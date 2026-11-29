@@ -95,7 +95,112 @@ describe("设置 → 子智能体", () => {
     );
   });
 
-  it("支持按子智能体角色独立选择覆盖模型并保存", async () => {
+  it("支持按子智能体角色独立选择模型与思考档位并保留其他角色覆盖", async () => {
+    fetchInstanceSettings.mockResolvedValue({
+      settings: {
+        subagentModelOverrides: {
+          reviewer: { model: "inst-2:gpt-6.2-sol", reasoningLevel: "high" },
+        },
+      },
+    });
+    fetchSubagents.mockResolvedValue({
+      subagents: [
+        {
+          name: "explore",
+          label: "代码调研",
+          description: "只读代码调研。",
+          tools: ["Read", "Grep"],
+        },
+        {
+          name: "reviewer",
+          label: "代码审查",
+          description: "只读审查。",
+          tools: ["Read"],
+        },
+      ],
+      builtin: [],
+    });
+    fetchModels.mockResolvedValue([
+      {
+        id: "inst-1:deepseek-flash",
+        name: "DeepSeek Flash",
+        provider: "inst-1",
+        reasoningEfforts: ["low", "high"],
+      },
+      {
+        id: "inst-2:gpt-6.2-sol",
+        name: "GPT 6.2 Sol",
+        provider: "inst-2",
+      },
+    ]);
+    updateInstanceSettings
+      .mockResolvedValueOnce({
+        settings: {
+          subagentModelOverrides: {
+            reviewer: { model: "inst-2:gpt-6.2-sol", reasoningLevel: "high" },
+            explore: { model: "inst-1:deepseek-flash" },
+          },
+        },
+      })
+      .mockResolvedValueOnce({
+        settings: {
+          subagentModelOverrides: {
+            reviewer: { model: "inst-2:gpt-6.2-sol", reasoningLevel: "high" },
+            explore: {
+              model: "inst-1:deepseek-flash",
+              reasoningLevel: "low",
+            },
+          },
+        },
+      });
+    render(<SubagentsSection accessToken="tok" />);
+    const modelSelect = await screen.findByLabelText("代码调研模型");
+    await userEvent.selectOptions(modelSelect, "inst-1:deepseek-flash");
+    expect(updateInstanceSettings).toHaveBeenNthCalledWith(1, "tok", {
+      subagentModelOverrides: {
+        reviewer: { model: "inst-2:gpt-6.2-sol", reasoningLevel: "high" },
+        explore: { model: "inst-1:deepseek-flash" },
+      },
+    });
+    const reasoningSelect = screen.getByLabelText("代码调研思考档位");
+    await userEvent.selectOptions(reasoningSelect, "low");
+    expect(updateInstanceSettings).toHaveBeenNthCalledWith(2, "tok", {
+      subagentModelOverrides: {
+        reviewer: { model: "inst-2:gpt-6.2-sol", reasoningLevel: "high" },
+        explore: { model: "inst-1:deepseek-flash", reasoningLevel: "low" },
+      },
+    });
+  });
+
+  it("读取实例设置失败时显式报错且不渲染可覆盖空表的控件", async () => {
+    fetchSubagents.mockResolvedValue({
+      subagents: [
+        {
+          name: "explore",
+          label: "代码调研",
+          description: "只读代码调研。",
+          tools: ["Read"],
+        },
+      ],
+      builtin: [],
+    });
+    fetchInstanceSettings.mockRejectedValue(new Error("实例设置读取超时"));
+    fetchModels.mockResolvedValue([
+      {
+        id: "inst-1:deepseek-flash",
+        name: "DeepSeek Flash",
+        provider: "inst-1",
+      },
+    ]);
+    render(<SubagentsSection accessToken="tok" />);
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("实例设置读取超时"),
+    );
+    expect(screen.queryByLabelText("代码调研模型")).toBeNull();
+    expect(updateInstanceSettings).not.toHaveBeenCalled();
+  });
+
+  it("保存任一角色期间全局禁用所有角色下拉框，避免双角色并发后写覆盖前写", async () => {
     fetchInstanceSettings.mockResolvedValue({
       settings: { subagentModelOverrides: {} },
     });
@@ -105,7 +210,13 @@ describe("设置 → 子智能体", () => {
           name: "explore",
           label: "代码调研",
           description: "只读代码调研。",
-          tools: ["Read", "Grep"],
+          tools: ["Read"],
+        },
+        {
+          name: "reviewer",
+          label: "代码审查",
+          description: "只读审查。",
+          tools: ["Read"],
         },
       ],
       builtin: [],
@@ -117,20 +228,38 @@ describe("设置 → 子智能体", () => {
         provider: "inst-1",
       },
     ]);
-    updateInstanceSettings.mockResolvedValue({
+    let resolveSave!: (value: unknown) => void;
+    updateInstanceSettings.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+    render(<SubagentsSection accessToken="tok" />);
+    const exploreSelect = await screen.findByLabelText("代码调研模型");
+    const reviewerSelect = screen.getByLabelText("代码审查模型");
+
+    const savingPromise = userEvent.selectOptions(
+      exploreSelect,
+      "inst-1:deepseek-flash",
+    );
+    await waitFor(() => {
+      expect(exploreSelect).toBeDisabled();
+      expect(reviewerSelect).toBeDisabled();
+    });
+    expect(updateInstanceSettings).toHaveBeenCalledTimes(1);
+
+    resolveSave({
       settings: {
         subagentModelOverrides: {
           explore: { model: "inst-1:deepseek-flash" },
         },
       },
     });
-    render(<SubagentsSection accessToken="tok" />);
-    const select = await screen.findByLabelText("代码调研模型");
-    await userEvent.selectOptions(select, "inst-1:deepseek-flash");
-    expect(updateInstanceSettings).toHaveBeenCalledWith("tok", {
-      subagentModelOverrides: {
-        explore: { model: "inst-1:deepseek-flash" },
-      },
+    await savingPromise;
+    await waitFor(() => {
+      expect(exploreSelect).not.toBeDisabled();
+      expect(reviewerSelect).not.toBeDisabled();
     });
   });
 });
