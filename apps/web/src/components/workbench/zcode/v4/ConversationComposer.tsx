@@ -20,6 +20,7 @@ import {
 import type {
   AttachmentRef,
   ConversationSnapshot,
+  ConversationTaskControl,
   SessionConfigState,
 } from "@zcode/shared/zcode-protocol-v4";
 import {
@@ -189,6 +190,8 @@ const MODEL_SELECTION_LOADING_STATE: ModelSelectionState = {
 };
 
 export interface ConversationComposerSendOptions {
+  /** 点击发送时的 Task 控制事实，等待附件和配置期间保持原值。 */
+  taskControl?: ConversationTaskControl | null;
   executionMode?: import("@kenfutwork/shared").ExecutionMode;
   /** 点击发送时复制的配置；null 表示未完成选择，Host 不得从 Session 补齐。 */
   submission?: ComposerSubmissionConfig | null;
@@ -1284,6 +1287,9 @@ function ConversationComposerImpl({
       const submittedDraft = snapshotDraftOfEditor();
       let cleanupRevision = contentRevisionRef.current;
       const submission = createSubmissionFromComposer?.() ?? null;
+      const taskControl = snapshotRef.current?.taskControl
+        ? { ...snapshotRef.current.taskControl }
+        : null;
       const submittedExecutionMode = executionMode;
       const submittedAttachmentIds = attachmentsApi.attachments.map(
         (item) => item.id,
@@ -1501,6 +1507,7 @@ function ConversationComposerImpl({
             ? { executionMode: submittedExecutionMode }
             : {}),
           submission,
+          taskControl,
           telemetrySeed,
           ...(requestedDelivery ? { requestedDelivery } : {}),
           ...(heldQueueDisposition ? { heldQueueDisposition } : {}),

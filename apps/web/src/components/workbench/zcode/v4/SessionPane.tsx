@@ -27,6 +27,7 @@ import type {
   CommandType,
   ConversationRowTarget,
   ConversationSnapshot,
+  ConversationTaskControl,
   SessionErrorInfo,
   SessionModelTransition,
   V4ConversationFileChangesResult,
@@ -1596,6 +1597,10 @@ export function SessionPane({
       onEnvelopeCreated?: (envelope: CommandEnvelope) => void,
       sessionCreateSource?: SessionCreateSource,
       executionMode?: Parameters<typeof sendCommand>[1],
+      taskControl: ConversationTaskControl | null | undefined = targetSessionId ===
+      snapshotRef.current?.sessionId
+        ? snapshotRef.current?.taskControl
+        : undefined,
     ): Promise<CommandAck> => {
       const submission = submissionConfigFromCommand(type, payload);
       const acceptRecent = submission
@@ -1613,6 +1618,7 @@ export function SessionPane({
         type,
         sessionId: targetSessionId,
         payload: payload as never,
+        ...(taskControl ? { taskControl } : {}),
         ...(baseRevision === undefined ? {} : { baseRevision }),
         ...(baseLogEpoch ? { baseLogEpoch } : {}),
       });
@@ -2906,6 +2912,9 @@ export function SessionPane({
         ...args: Parameters<typeof dispatchCommand>
       ) => {
         args[8] = options?.executionMode;
+        if (args[2] !== null && args[9] === undefined) {
+          args[9] = options?.taskControl;
+        }
         const ack = await dispatchCommand(...args);
         // 在原 accepted 边界写回推荐选择，早于新 Session 的草稿转移；失败不改用户意图。
         if (
@@ -3168,6 +3177,10 @@ export function SessionPane({
               undefined,
               undefined,
               options?.telemetrySeed,
+              undefined,
+              undefined,
+              undefined,
+              prewarm.taskControl ?? null,
             );
             if (ack.status === "accepted") {
               prewarm.promote();
@@ -3269,6 +3282,10 @@ export function SessionPane({
           undefined,
           undefined,
           options?.telemetrySeed,
+          undefined,
+          undefined,
+          undefined,
+          createResult.taskControl ?? null,
         );
         if (sendAck.status !== "accepted") {
           throw new Error(sendAck.reasonCode ?? "sendText 被拒绝");
@@ -3351,6 +3368,12 @@ export function SessionPane({
         .getWorkspaceState(workspacePath, workspaceIdentity).draftCreateSource;
       const submissionOptions = {
         ...options,
+        taskControl:
+          options?.taskControl === undefined
+            ? snapshotRef.current?.taskControl
+              ? { ...snapshotRef.current.taskControl }
+              : null
+            : options.taskControl,
         submission:
           options?.submission === undefined
             ? createSubmissionFromComposer()
@@ -3794,7 +3817,7 @@ export function SessionPane({
             baseRevision,
           );
           lastAck = ack;
-          if (ack.status === "stale") {
+          if (ack.status === "stale" && ack.reasonCode === "proto.staleRevision") {
             baseRevision = ack.revisionAtDecision;
             continue;
           }
@@ -4103,6 +4126,13 @@ export function SessionPane({
           ? { expectedForegroundExecutionId: foregroundExecutionId }
           : {},
         sessionId,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        current.taskControl ?? null,
       ).catch((error) => {
         logger.lifecycle.warn(`[v4-pane] stop 失败: ${String(error)}`);
       });

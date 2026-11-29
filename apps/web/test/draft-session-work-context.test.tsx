@@ -127,3 +127,45 @@ it("预热创建在ACK前切方式/画布不改已经发出的冻结上下文，
     release(ack());
   }
 });
+
+it("预热创建返回 taskControl 时冻结透传到 binding，供首条 sendText 携带", async () => {
+  const projectId = randomUUID();
+  const sessionId = randomUUID();
+  const taskControl = { projectId, branchGeneration: 0 };
+  const platform = {
+    getConversationWorkContext: () => ({ preset: "code" as const }),
+  } as unknown as IPlatformService;
+  const dispatch = vi.fn(
+    async (): Promise<CommandAck> => ({
+      commandId: randomUUID(),
+      status: "accepted",
+      revisionAtDecision: 0,
+      result: { type: "createSession", sessionId, taskControl },
+    }),
+  );
+  const view = renderHook(
+    () =>
+      useDraftSessionPrewarm({
+        enabled: true,
+        workspaceKey: JSON.stringify([projectId, "/fixed/task-root"]),
+        paneId: "shared-session",
+        transportIdentity: platform,
+        dispatchCommand: dispatch,
+      }),
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <PlatformProvider platform={platform}>{children}</PlatformProvider>
+      ),
+    },
+  );
+  await waitFor(() =>
+    expect(view.result.current.binding?.sessionId).toBe(sessionId),
+  );
+  taskControl.branchGeneration = 99;
+  expect(view.result.current.binding?.taskControl).toEqual({
+    projectId,
+    branchGeneration: 0,
+  });
+  expect(Object.isFrozen(view.result.current.binding?.taskControl)).toBe(true);
+  view.result.current.binding?.promote();
+});
