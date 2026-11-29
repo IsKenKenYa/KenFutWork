@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   type Content,
   type GenerateContentResponse,
@@ -126,7 +127,7 @@ export function createGeminiClient(
           const call = part.functionCall;
           yield output.tool(
             index,
-            call.id ?? `call_${index}`,
+            call.id ?? `call_${randomUUID()}`,
             call.name,
             JSON.stringify(call.args ?? {}),
           );

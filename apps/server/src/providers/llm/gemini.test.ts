@@ -107,6 +107,64 @@ it("streams Gemini thoughts, tool calls and cached usage using native HTTP optio
     },
   });
 });
+it("keeps ID-less Gemini calls distinct across rounds and links each result to its call", async () => {
+  const server = await stub((_, res) =>
+    sse(res, [
+      {
+        candidates: [
+          {
+            content: {
+              role: "model",
+              parts: [
+                { functionCall: { name: "search", args: { q: "one" } } },
+                { functionCall: { name: "search", args: { q: "two" } } },
+              ],
+            },
+            finishReason: "STOP",
+          },
+        ],
+      },
+    ]),
+  );
+  const client = createFirstPartyLlmClient({
+    protocol: "gemini",
+    model: "test",
+    credentials: { apiKey: "key", baseUrl: server.baseUrl },
+  });
+  const first = (await collect(client, request)).done.assistantMessage;
+  const firstCalls = first.content.filter((part) => part.type === "toolCall");
+  const second = await collect(client, {
+    ...request,
+    messages: [
+      ...request.messages,
+      first,
+      ...firstCalls.map(({ id, name }) => ({
+        role: "toolResult" as const,
+        toolCallId: id,
+        name,
+        content: "result",
+      })),
+    ],
+  });
+  const secondCalls = second.done.assistantMessage.content.filter(
+    (part) => part.type === "toolCall",
+  );
+  const ids = [...firstCalls, ...secondCalls].map(({ id }) => id);
+  expect(ids).toHaveLength(4);
+  expect(new Set(ids).size).toBe(4);
+  expect(server.hits[1]?.body.contents).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        role: "user",
+        parts: expect.arrayContaining(
+          firstCalls.map(({ id, name }) => ({
+            functionResponse: { id, name, response: { output: "result" } },
+          })),
+        ),
+      }),
+    ]),
+  );
+});
 it.each([{ text: "partial" }, { functionCall: { name: "search", args: {} } }])(
   "rejects a truncated Gemini stream (%j)",
   async (part) => {

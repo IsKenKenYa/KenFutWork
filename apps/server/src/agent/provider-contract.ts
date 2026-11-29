@@ -34,6 +34,9 @@ export interface AgentProviderTools {
 export interface AgentProviderContext {
   /** Composed product prompt; adapters receive the same role/project/plugin instructions. */
   systemPrompt: string;
+  instanceId?: string;
+  threadId?: string;
+  preset?: "code" | "design";
   runId: string;
   sessionId: string;
   conversationId: string;

@@ -18,11 +18,12 @@ export type EngineMessage = LlmMessage;
 export type EngineToolResult = Pick<
   Extract<EngineMessage, { role: "toolResult" }>,
   "content" | "isError"
->;
+> & { offloaded?: true };
 export interface EngineTool extends LlmToolDefinition {
   execute(
     args: Record<string, unknown>,
     context: EngineRunContext,
+    call: LlmToolCall,
   ): Promise<EngineToolResult>;
 }
 export interface EngineRunContext {

@@ -31,6 +31,8 @@ export interface BackgroundTaskSnapshot {
   endedAt?: string;
   /** 派发调用 id（register 时带入，随通知带出）。 */
   callId?: string;
+  /** 第一方子代理的持久会话。 */
+  threadId?: string;
 }
 
 export interface BackgroundTaskNotification {
@@ -62,6 +64,8 @@ export interface BackgroundTaskRegistry {
     abort?: () => void;
     /** 派发调用 id：随通知带出（前端路由键）。 */
     callId?: string;
+    taskId?: string;
+    threadId?: string;
   }): { ok: true; taskId: string } | { ok: false; error: string };
 
   /** 结算：终态落快照并进入通知队列。幂等，首次获胜。 */
@@ -99,7 +103,9 @@ export function createBackgroundTaskRegistry(options: {
   const pendingNotifications: BackgroundTaskNotification[] = [];
 
   return {
-    register({ kind, label, abort, callId }) {
+    register({ kind, label, abort, callId, taskId: claimedId, threadId }) {
+      if (claimedId && tasks.get(claimedId)?.status === "running")
+        return { ok: false, error: "该任务仍在运行。" };
       const running = [...tasks.values()].filter(
         (task) => task.status === "running",
       ).length;
@@ -112,7 +118,7 @@ export function createBackgroundTaskRegistry(options: {
             "直接沿用其结论而不派生新任务。",
         };
       }
-      const taskId = idFactory();
+      const taskId = claimedId ?? idFactory();
       tasks.set(taskId, {
         taskId,
         kind,
@@ -120,6 +126,7 @@ export function createBackgroundTaskRegistry(options: {
         status: "running",
         startedAt: now().toISOString(),
         ...(callId !== undefined ? { callId } : {}),
+        ...(threadId !== undefined ? { threadId } : {}),
       });
       if (abort) aborts.set(taskId, abort);
       return { ok: true, taskId };

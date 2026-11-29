@@ -37,6 +37,15 @@ import { freezeWorkContext } from "./work-context.js";
 type Snapshot = protocol.ConversationSnapshot;
 type Row = protocol.ConversationRow;
 type Config = protocol.SessionConfigState;
+const foregroundDispatchTools = new Set([
+  "subagent_task",
+  "task",
+  "task_resume",
+]);
+const backgroundDispatchTools = new Set([
+  "subagent_background",
+  "task_background",
+]);
 type ExecutionStart = {
   runId: string;
   commandId: string;
@@ -474,6 +483,14 @@ export function createCodeUiConversation(input: {
     const snapshot = snapshots.get(sessionId);
     if (!snapshot) throw new Error("Code 会话不存在");
     return snapshot;
+  };
+  const findDispatchParent = (toolCallId: string) => {
+    for (const snapshot of snapshots.values()) {
+      const row = snapshot.rows.window.find(
+        (row) => row.kind === "subagent" && row.parentToolCallId === toolCallId,
+      );
+      if (row?.kind === "subagent") return { snapshot, row };
+    }
   };
   const appendRow = (snapshot: Snapshot, row: Row) => {
     snapshot.rows.window.push(row);
@@ -1344,19 +1361,21 @@ export function createCodeUiConversation(input: {
           event.agentInputTokens !== undefined &&
           event.agentOutputTokens !== undefined
         ) {
-          const subagentRow = root.rows.window.find(
-            (row) =>
-              row.kind === "subagent" &&
-              row.parentToolCallId === `${event.runId}/${event.agentCallId}`,
+          const parent = findDispatchParent(
+            `${event.runId}/${event.agentCallId}`,
           );
-          if (subagentRow?.kind === "subagent") {
-            subagentRow.usage = {
+          if (parent) {
+            parent.row.usage = {
               inputTokens: event.agentInputTokens,
               outputTokens: event.agentOutputTokens,
               ...(event.agentCachedInputTokens === undefined
                 ? {}
                 : { cachedInputTokens: event.agentCachedInputTokens }),
             };
+            if (parent.snapshot !== root) {
+              parent.snapshot.seq += 1;
+              parent.snapshot.revision += 1;
+            }
           }
         }
         root.usage.cumulative = {
@@ -1533,6 +1552,34 @@ export function createCodeUiConversation(input: {
       if (dispatchId && !childSessionId)
         throw new Error("子代理事件缺少已登记派发身份");
       const snapshot = requireSnapshot(childSessionId ?? root.sessionId);
+      if (event.type === "task.notification" && dispatchId) {
+        const toolCallId = `${event.runId}/${dispatchId}`;
+        const parent = findDispatchParent(toolCallId);
+        if (parent?.row.status !== "running") return;
+        finishChild(
+          parent.snapshot,
+          snapshot,
+          toolCallId,
+          {
+            type: "tool.completed",
+            runId: event.runId,
+            toolCallId: dispatchId,
+            toolName: "Agent",
+            timestamp: event.timestamp,
+            status:
+              event.status === "completed"
+                ? "success"
+                : event.status === "failed"
+                  ? "error"
+                  : "cancelled",
+            outputSummary: event.summary,
+          },
+          at,
+        );
+        parent.snapshot.seq += 1;
+        parent.snapshot.revision += 1;
+        return;
+      }
       if (
         event.type === "tool.started" &&
         snapshot.rows.window.some(
@@ -1547,11 +1594,9 @@ export function createCodeUiConversation(input: {
 
       if (event.type === "tool.started") {
         const toolCallId = `${event.runId}/${event.toolCallId}`;
-        const isDispatch = [
-          "subagent_task",
-          "subagent_background",
-          "task_background",
-        ].includes(event.toolName);
+        const isDispatch =
+          foregroundDispatchTools.has(event.toolName) ||
+          backgroundDispatchTools.has(event.toolName);
         const toolInput = event.input;
         appendRow(snapshot, {
           ...base(snapshot, `tool:${toolCallId}`, at),
@@ -1662,7 +1707,12 @@ export function createCodeUiConversation(input: {
         const childId = childByDispatch.get(
           `${event.runId}/${event.toolCallId}`,
         );
-        if (childId && event.toolName === "subagent_task")
+        if (
+          childId &&
+          (foregroundDispatchTools.has(event.toolName) ||
+            (backgroundDispatchTools.has(event.toolName) &&
+              (event.status === "error" || event.status === "cancelled")))
+        )
           finishChild(
             snapshot,
             requireSnapshot(childId),

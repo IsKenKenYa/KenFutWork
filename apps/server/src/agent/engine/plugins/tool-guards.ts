@@ -22,7 +22,7 @@ export function createToolGuardsPlugin(
           isError: true,
         };
       try {
-        return await tool.execute(call.arguments, context);
+        return await tool.execute(call.arguments, context, call);
       } catch (error) {
         const interruption = findOwnedToolInterruption(error);
         if (interruption) throw interruption;
@@ -48,6 +48,7 @@ export function createToolGuardsPlugin(
       if (
         typeof content === "string" &&
         options.writer &&
+        !result.offloaded &&
         content.length >
           (options.toolResultOffloadMaxChars ??
             AGENT_GOVERNANCE_DEFAULTS.toolResultOffloadMaxChars)

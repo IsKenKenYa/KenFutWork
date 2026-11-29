@@ -125,6 +125,7 @@ import {
   createDeepAgentsProvider,
   projectKernelToolExecution,
 } from "./deepagents-provider.js";
+import { bindFirstPartyToolReceipts } from "./engine/provider.js";
 import {
   MODEL_USAGE_OWNER_METADATA,
   type ModelCallUsage,
@@ -2591,6 +2592,9 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
           };
           providerContext = {
             systemPrompt: nativeOptions.systemPrompt,
+            instanceId: run.actor.instanceId,
+            ...(run.threadId ? { threadId: run.threadId } : {}),
+            preset,
             runId,
             sessionId: run.sessionId,
             conversationId: run.conversationId,
@@ -2599,6 +2603,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                   kernelToolRegistry,
                   toolResolutionContext,
                   runToolContext,
+                  (name) => toolAllowedForRun(run, name),
                 )
               : {
                   catalog: [],
@@ -2659,7 +2664,34 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
               }),
             });
           agent = await openAgentProviderSession(
-            provider,
+            bindFirstPartyToolReceipts(
+              provider,
+              executionReceipts.observeNative,
+              async (name, args, definition) => {
+                if (!toolAllowedForRun(run, name))
+                  throw new Error(`该智能体未配置工具 ${name}。`);
+                const policyName = definition
+                  ? name === "task_background"
+                    ? "subagent_background"
+                    : "subagent_task"
+                  : name;
+                const verdict = baseToolGate?.(
+                  policyName,
+                  definition
+                    ? { subagentReadOnly: definition.readOnly }
+                    : undefined,
+                  args,
+                );
+                if (verdict && !verdict.allowed)
+                  throw new Error(verdict.reason);
+                if (
+                  (name === "execute_background" ||
+                    definition?.readOnly === false) &&
+                  (await codeApproval?.resolve())?.planEnabled
+                )
+                  throw new Error("请退出计划模式后再执行此工具。");
+              },
+            ),
             providerContext,
             toolReceipts?.gate,
           );

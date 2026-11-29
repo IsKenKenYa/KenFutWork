@@ -751,58 +751,93 @@ describe("Code 宿主会话快照", () => {
       { kind: "assistantText", text: "完成。", state: "complete" },
     ]);
   });
-  it("父 Agent 行关联独立子会话，子正文不进入主会话", () => {
-    const host = createCodeUiConversation({
-      sessionId: "root-session",
-      workspacePath: "/workspace/code-project",
-      clock: () => Date.parse("2026-10-02T12:00:00.000Z"),
-      config: {
-        provider: "zcode",
-        model: "glm-4.5-air",
-        thought: "",
-        followupMode: "queue",
-        mode: "build",
-      },
-    });
-    host.startTurn({
-      runId: "run-1",
-      commandId: "command-1",
-      text: "调研代码",
-    });
-    host.recordEvent({
-      type: "tool.started",
-      runId: "run-1",
-      toolCallId: "dispatch-1",
-      toolName: "subagent_task",
-      input: { subagent_type: "explore", description: "分析目录" },
-      timestamp: "2026-10-02T12:00:00.000Z",
-    });
-    const subagent = host
-      .getSnapshot()
-      .rows.window.find((row) => row.kind === "subagent");
-    if (subagent?.kind !== "subagent" || !subagent.childSessionId)
-      throw new Error("缺少原子会话身份");
-    host.recordEvent({
-      type: "message.delta",
-      runId: "run-1",
-      messageId: "child-message-1",
-      delta: "仅属于子代理。",
-      agentCallId: "dispatch-1",
-      agentName: "explore",
-      timestamp: "2026-10-02T12:00:01.000Z",
-    });
-
-    expect({
-      parentText: host
+  it.each(["subagent_task", "task", "task_resume", "task_background"])(
+    "%s 登记独立子会话，子正文不进入主会话",
+    (toolName) => {
+      const host = createCodeUiConversation({
+        sessionId: "root-session",
+        workspacePath: "/workspace/code-project",
+        clock: () => Date.parse("2026-10-02T12:00:00.000Z"),
+        config: {
+          provider: "zcode",
+          model: "glm-4.5-air",
+          thought: "",
+          followupMode: "queue",
+          mode: "build",
+        },
+      });
+      host.startTurn({
+        runId: "run-1",
+        commandId: "command-1",
+        text: "调研代码",
+      });
+      host.recordEvent({
+        type: "tool.started",
+        runId: "run-1",
+        toolCallId: "dispatch-1",
+        toolName,
+        input:
+          toolName === "task_resume"
+            ? { resume_task_id: "task_123", description: "分析目录" }
+            : { subagent_type: "explore", description: "分析目录" },
+        timestamp: "2026-10-02T12:00:00.000Z",
+      });
+      const subagent = host
         .getSnapshot()
-        .rows.window.filter((row) => row.kind === "assistantText")
-        .map((row) => row.text),
-      childText: host
-        .getSnapshot(subagent.childSessionId)
-        .rows.window.filter((row) => row.kind === "assistantText")
-        .map((row) => row.text),
-    }).toEqual({ parentText: [], childText: ["仅属于子代理。"] });
-  });
+        .rows.window.find((row) => row.kind === "subagent");
+      if (subagent?.kind !== "subagent" || !subagent.childSessionId)
+        throw new Error("缺少原子会话身份");
+      host.recordEvent({
+        type: "message.delta",
+        runId: "run-1",
+        messageId: "child-message-1",
+        delta: "仅属于子代理。",
+        agentCallId: "dispatch-1",
+        agentName: "explore",
+        timestamp: "2026-10-02T12:00:01.000Z",
+      });
+
+      expect({
+        parentText: host
+          .getSnapshot()
+          .rows.window.filter((row) => row.kind === "assistantText")
+          .map((row) => row.text),
+        childText: host
+          .getSnapshot(subagent.childSessionId)
+          .rows.window.filter((row) => row.kind === "assistantText")
+          .map((row) => row.text),
+      }).toEqual({ parentText: [], childText: ["仅属于子代理。"] });
+      host.recordEvent({
+        type: "tool.completed",
+        runId: "run-1",
+        toolCallId: "dispatch-1",
+        toolName,
+        status: "success",
+        outputText: "完成派发。",
+        timestamp: "2026-10-02T12:00:02.000Z",
+      });
+      if (toolName === "task_background") {
+        expect(host.getSnapshot(subagent.childSessionId).control.phase).toBe(
+          "running",
+        );
+        host.recordEvent({
+          type: "task.notification",
+          runId: "run-1",
+          taskId: "task_123",
+          kind: "subagent",
+          label: "代码调研",
+          status: "completed",
+          summary: "后台完成。",
+          agentCallId: "dispatch-1",
+          timestamp: "2026-10-02T12:00:03.000Z",
+        });
+      }
+      expect(host.getSnapshot(subagent.childSessionId).control.phase).toBe(
+        "completedSuccess",
+      );
+      expect(host.getSnapshot().subagents?.running).toEqual([]);
+    },
+  );
 
   it("重放同一次派发不会生成第二个子会话或目录条目", () => {
     const host = createCodeUiConversation({

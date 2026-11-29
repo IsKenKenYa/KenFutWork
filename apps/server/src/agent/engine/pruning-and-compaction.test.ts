@@ -143,6 +143,7 @@ it("修剪不足时调用当前 LlmClient.complete 摘要并记录 compaction，
   expect(result.messages[0]).toEqual({
     role: "user",
     content: "[此前会话摘要]\n会话摘要",
+    summary: true,
   });
   const events = await store.readOriginalHistory(base.threadId, 0, 100);
   expect(events.map((event) => event.type)).toContain("compaction");

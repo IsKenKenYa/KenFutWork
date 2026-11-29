@@ -24,7 +24,16 @@ export type EngineEventInput =
       payload: { replacements: { index: number; message: EngineMessage }[] };
     }
   | { type: "compaction"; payload: { messages: EngineMessage[] } }
-  | { type: "turn_end"; payload: { reason: string } };
+  | { type: "turn_end"; payload: { reason: string } }
+  | {
+      type: "task_state";
+      payload: {
+        taskId: string;
+        name: string;
+        status: "running" | "completed" | "failed" | "canceled";
+        summary?: string;
+      };
+    };
 export type EngineEvent = EngineEventInput & {
   id: string;
   threadId: string;
@@ -33,6 +42,12 @@ export type EngineEvent = EngineEventInput & {
   createdAt: string;
 };
 export type EngineReference = { threadId: string; headEventId: string | null };
+export type EngineBranchOptions =
+  | { preparation: true; boundaries: readonly string[] }
+  | { child: true };
+type BranchPreparation = { headEventId: string | null };
+const invalidPreparation =
+  "目标不属于本次尚未发布的上下文分支，或目标已被继续使用。";
 export interface AgentEventStore {
   append(
     threadId: string,
@@ -44,14 +59,27 @@ export interface AgentEventStore {
     events: readonly EngineEventInput[],
     expectedHeadEventId?: string | null,
   ): Promise<EngineEvent[]>;
-  readMessages(threadId: string): Promise<EngineMessage[]>;
+  readMessages(
+    threadId: string,
+    at?: { headEventId: string },
+  ): Promise<EngineMessage[]>;
   readOriginalHistory(
     threadId: string,
     offset: number,
     limit: number,
+    at?: { headEventId: string },
   ): Promise<EngineEvent[]>;
   captureReference(threadId: string): Promise<EngineReference>;
-  cloneBranch(reference: EngineReference, threadId: string): Promise<void>;
+  cloneBranch(
+    reference: EngineReference,
+    threadId: string,
+    options?: EngineBranchOptions,
+  ): Promise<void>;
+  preparation(threadId: string): Promise<BranchPreparation | null>;
+  finishPreparation(
+    reference: EngineReference,
+    action: "discard" | "release",
+  ): Promise<void>;
   revokeThread(threadId: string): Promise<void>;
 }
 
@@ -68,6 +96,7 @@ export function applyEngineEvent(
         messages[index] = message;
       break;
     case "turn_end":
+    case "task_state":
       break;
     case "assistant_message": {
       const { discardToolCalls, ...assistant } = event.payload;
@@ -99,16 +128,20 @@ export class MemoryAgentEventStore implements AgentEventStore {
   private readonly events = new Map<string, EngineEvent>();
   private readonly branches = new Map<
     string,
-    { headEventId: string | null; seq: number; revoked?: boolean }
+    {
+      headEventId: string | null;
+      seq: number;
+      revoked?: boolean;
+      prepared?: BranchPreparation;
+      owner?: string;
+    }
   >();
 
-  private branch(threadId: string) {
-    let branch = this.branches.get(threadId);
-    if (!branch) {
-      branch = { headEventId: null, seq: 0 };
-      this.branches.set(threadId, branch);
-    }
-    if (branch.revoked) throw new Error("会话已撤销。");
+  private branch(threadId: string, create = false) {
+    const current = this.branches.get(threadId);
+    if (current?.revoked) throw new Error("会话已撤销。");
+    const branch = current ?? { headEventId: null, seq: 0 };
+    if (create && !current) this.branches.set(threadId, branch);
     return branch;
   }
   private history(head: string | null): EngineEvent[] {
@@ -138,7 +171,7 @@ export class MemoryAgentEventStore implements AgentEventStore {
     inputs: readonly EngineEventInput[],
     expectedHeadEventId?: string | null,
   ) {
-    const branch = this.branch(threadId);
+    const branch = this.branch(threadId, true);
     checkExpectedHead(branch.headEventId, expectedHeadEventId);
     let head = branch.headEventId;
     const events = inputs.map((input, index) => {
@@ -158,34 +191,84 @@ export class MemoryAgentEventStore implements AgentEventStore {
     branch.headEventId = head;
     return structuredClone(events);
   }
-  async readOriginalHistory(threadId: string, offset: number, limit: number) {
-    return structuredClone(
-      this.history(this.branch(threadId).headEventId).slice(
-        offset,
-        offset + limit,
-      ),
-    );
+  async readOriginalHistory(
+    threadId: string,
+    offset: number,
+    limit: number,
+    at?: { headEventId: string },
+  ) {
+    const events = this.history(this.branch(threadId).headEventId);
+    if (at) {
+      const index = events.findIndex(({ id }) => id === at.headEventId);
+      if (index < 0) throw new Error("分支引用无效。");
+      return structuredClone(
+        events.slice(0, index + 1).slice(offset, offset + limit),
+      );
+    }
+    return structuredClone(events.slice(offset, offset + limit));
   }
-  async readMessages(threadId: string) {
-    return project(await this.readOriginalHistory(threadId, 0, Infinity));
+  async readMessages(threadId: string, at?: { headEventId: string }) {
+    return project(await this.readOriginalHistory(threadId, 0, Infinity, at));
   }
   async captureReference(threadId: string) {
     return { threadId, headEventId: this.branch(threadId).headEventId };
   }
-  async cloneBranch(reference: EngineReference, threadId: string) {
+  async cloneBranch(
+    reference: EngineReference,
+    threadId: string,
+    options?: EngineBranchOptions,
+  ) {
     const source = this.branch(reference.threadId);
+    const ids = new Set(this.history(source.headEventId).map(({ id }) => id));
     if (
+      reference.threadId === threadId ||
       this.branches.has(threadId) ||
-      (reference.headEventId &&
-        !this.history(source.headEventId).some(
-          (e) => e.id === reference.headEventId,
-        ))
+      (reference.headEventId && !ids.has(reference.headEventId))
     )
       throw new Error("分支引用无效。");
-    this.branches.set(threadId, { headEventId: reference.headEventId, seq: 0 });
+    if (options && "preparation" in options) {
+      const ancestorIds = new Set(
+        this.history(reference.headEventId).map(({ id }) => id),
+      );
+      if (options.boundaries.some((id) => !ancestorIds.has(id)))
+        throw new Error("上下文历史边界不在所选上下文的祖先链。");
+    }
+    this.branches.set(threadId, {
+      headEventId: reference.headEventId,
+      seq: 0,
+      ...(options && "preparation" in options
+        ? { prepared: { headEventId: reference.headEventId } }
+        : {}),
+      ...(options && "child" in options
+        ? { owner: source.owner ?? reference.threadId }
+        : {}),
+    });
+  }
+  async preparation(threadId: string) {
+    const branch = this.branches.get(threadId);
+    return branch?.revoked ? null : structuredClone(branch?.prepared ?? null);
+  }
+  async finishPreparation(
+    reference: EngineReference,
+    action: "discard" | "release",
+  ) {
+    const branch = this.branches.get(reference.threadId);
+    if (
+      !branch ||
+      branch.revoked ||
+      branch.prepared?.headEventId !== reference.headEventId ||
+      (action === "discard" && branch.headEventId !== reference.headEventId)
+    )
+      throw new Error(invalidPreparation);
+    if (action === "discard") await this.revokeThread(reference.threadId);
+    else delete branch.prepared;
   }
   async revokeThread(threadId: string) {
     this.branches.set(threadId, { headEventId: null, seq: 0, revoked: true });
+    for (const [id, branch] of this.branches) {
+      if (branch.owner === threadId)
+        this.branches.set(id, { headEventId: null, seq: 0, revoked: true });
+    }
     const retained = new Set(
       [...this.branches.values()].flatMap((branch) =>
         this.history(branch.headEventId).map((event) => event.id),
@@ -224,6 +307,7 @@ function imageSlots(event: EngineEventInput): Set<string> {
   }
   switch (event.type) {
     case "turn_end":
+    case "task_state":
       break;
     case "compaction":
       for (const [index, message] of event.payload.messages.entries())
@@ -420,18 +504,37 @@ export class PgAgentEventStore implements AgentEventStore {
       });
     });
   }
+  private async validateAncestors(
+    client: pg.PoolClient,
+    head: string | null,
+    ids: readonly string[],
+  ) {
+    if (!ids.length) return;
+    const distinct = [...new Set(ids)];
+    const result = await client.query(
+      `WITH RECURSIVE chain AS (
+        SELECT id,parent_event_id FROM public.agent_session_events WHERE instance_id=$1 AND id=$2
+        UNION ALL SELECT e.id,e.parent_event_id FROM public.agent_session_events e JOIN chain c ON e.id=c.parent_event_id WHERE e.instance_id=$1
+      ) SELECT 1 FROM chain WHERE id=ANY($3::uuid[])`,
+      [this.instanceId, head, distinct],
+    );
+    if (result.rowCount !== distinct.length)
+      throw new Error("分支引用无效：上下文历史边界不在所选上下文的祖先链。");
+  }
   private async history(
     threadId: string,
     offset: number,
     limit: number | null,
+    at?: { headEventId: string },
   ) {
     // 回放时先读定分支游标及引用，再释放事务连接；文件读取继续持有共享 GC 锁。
     return this.contentStore.withSharedLock(this.instanceId, async () => {
       const { rows, refs } = await this.transaction(async (client) => {
-        const head = await this.branch(client, threadId);
+        const current = await this.branch(client, threadId);
+        if (at) await this.validateAncestors(client, current, [at.headEventId]);
         const result = await client.query<EventRow>(historySql, [
           this.instanceId,
-          head,
+          at?.headEventId ?? current,
           offset,
           limit,
         ]);
@@ -479,11 +582,21 @@ export class PgAgentEventStore implements AgentEventStore {
       );
     });
   }
-  async readOriginalHistory(threadId: string, offset: number, limit: number) {
-    return this.history(threadId, offset, limit);
+  async readOriginalHistory(
+    threadId: string,
+    offset: number,
+    limit: number,
+    at?: { headEventId: string },
+  ) {
+    return this.history(
+      threadId,
+      offset,
+      limit === Infinity ? null : limit,
+      at,
+    );
   }
-  async readMessages(threadId: string) {
-    return project(await this.history(threadId, 0, null));
+  async readMessages(threadId: string, at?: { headEventId: string }) {
+    return project(await this.history(threadId, 0, null, at));
   }
   async captureReference(threadId: string) {
     return this.transaction(async (client) => ({
@@ -491,28 +604,83 @@ export class PgAgentEventStore implements AgentEventStore {
       headEventId: await this.branch(client, threadId),
     }));
   }
-  async cloneBranch(reference: EngineReference, threadId: string) {
+  async cloneBranch(
+    reference: EngineReference,
+    threadId: string,
+    options?: EngineBranchOptions,
+  ) {
     if (reference.threadId === threadId) throw new Error("分支引用无效。");
     await this.transaction(async (client) => {
       await this.checkOwner(client, threadId);
       const head = await this.branch(client, reference.threadId);
-      if (reference.headEventId) {
-        const result = await client.query(
-          `WITH RECURSIVE chain AS (SELECT id,parent_event_id FROM public.agent_session_events WHERE instance_id=$1 AND id=$2 UNION ALL SELECT e.id,e.parent_event_id FROM public.agent_session_events e JOIN chain c ON e.id=c.parent_event_id WHERE e.instance_id=$1) SELECT 1 FROM chain WHERE id=$3`,
-          [this.instanceId, head, reference.headEventId],
+      if (reference.headEventId)
+        await this.validateAncestors(client, head, [reference.headEventId]);
+      const preparation =
+        options && "preparation" in options ? options : undefined;
+      if (preparation)
+        await this.validateAncestors(
+          client,
+          reference.headEventId,
+          preparation.boundaries,
         );
-        if (!result.rowCount) throw new Error("分支引用无效。");
-      }
       await client.query(
-        "INSERT INTO public.agent_session_branches(instance_id,thread_id,head_event_id,source_thread_id) VALUES ($1,$2,$3,$4)",
-        [this.instanceId, threadId, reference.headEventId, reference.threadId],
+        `INSERT INTO public.agent_session_branches(instance_id,thread_id,head_event_id,source_thread_id,prepared,preparation_head_event_id,owner_thread_id)
+         VALUES ($1,$2,$3::uuid,$4,$5,CASE WHEN $5 THEN $3::uuid ELSE NULL END,
+           CASE WHEN $6 THEN COALESCE((SELECT owner_thread_id FROM public.agent_session_branches WHERE instance_id=$1 AND thread_id=$4),$4) END)`,
+        [
+          this.instanceId,
+          threadId,
+          reference.headEventId,
+          reference.threadId,
+          !!preparation,
+          !!options && "child" in options,
+        ],
       );
+    });
+  }
+  async preparation(threadId: string) {
+    const result = await this.pool.query<{
+      preparation_head_event_id: string | null;
+    }>(
+      "SELECT preparation_head_event_id FROM public.agent_session_branches WHERE instance_id=$1 AND thread_id=$2 AND status='active' AND prepared",
+      [this.instanceId, threadId],
+    );
+    const row = result.rows[0];
+    return row ? { headEventId: row.preparation_head_event_id } : null;
+  }
+  async finishPreparation(
+    reference: EngineReference,
+    action: "discard" | "release",
+  ) {
+    await this.transaction(async (client) => {
+      await this.checkOwner(client, reference.threadId);
+      // The UPDATE rechecks the lease and current head under the same row lock used by append.
+      const result = await client.query(
+        `UPDATE public.agent_session_branches SET prepared=false,preparation_head_event_id=NULL,updated_at=now(),
+          status=CASE WHEN $4 THEN 'revoked' ELSE status END, head_event_id=CASE WHEN $4 THEN NULL ELSE head_event_id END,
+          source_thread_id=CASE WHEN $4 THEN NULL ELSE source_thread_id END
+        WHERE instance_id=$1 AND thread_id=$2 AND status='active' AND prepared AND preparation_head_event_id IS NOT DISTINCT FROM $3::uuid
+        AND (NOT $4 OR (head_event_id IS NOT DISTINCT FROM $3::uuid AND NOT EXISTS (
+          SELECT 1 FROM public.chat_sessions WHERE instance_id=$1 AND thread_id=$2
+        )))`,
+        [
+          this.instanceId,
+          reference.threadId,
+          reference.headEventId,
+          action === "discard",
+        ],
+      );
+      if (!result.rowCount) throw new Error(invalidPreparation);
     });
   }
   async revokeThread(threadId: string) {
     await this.transaction(async (client) => {
       await client.query(
-        "INSERT INTO public.agent_session_branches(instance_id,thread_id,status) VALUES ($1,$2,'revoked') ON CONFLICT(instance_id,thread_id) DO UPDATE SET status='revoked',head_event_id=NULL,updated_at=now()",
+        "INSERT INTO public.agent_session_branches(instance_id,thread_id,status) VALUES ($1,$2,'revoked') ON CONFLICT(instance_id,thread_id) DO UPDATE SET status='revoked',head_event_id=NULL,prepared=false,preparation_head_event_id=NULL,updated_at=now()",
+        [this.instanceId, threadId],
+      );
+      await client.query(
+        "UPDATE public.agent_session_branches SET status='revoked',head_event_id=NULL,updated_at=now() WHERE instance_id=$1 AND owner_thread_id=$2 AND status='active'",
         [this.instanceId, threadId],
       );
     });

@@ -19,7 +19,12 @@ export type LlmAssistantMessage = {
   content: LlmContentPart[];
 };
 export type LlmMessage =
-  | { role: "user"; content: string | LlmContentPart[] }
+  | {
+      role: "user";
+      content: string | LlmContentPart[];
+      id?: string;
+      summary?: true;
+    }
   | LlmAssistantMessage
   | {
       role: "toolResult";

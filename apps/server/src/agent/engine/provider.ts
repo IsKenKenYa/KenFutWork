@@ -1,0 +1,409 @@
+import { randomUUID } from "node:crypto";
+import type { RunCancellationReason, StreamEvent } from "@kenfutwork/shared";
+import type { LlmClient } from "../../providers/llm/types.js";
+import { sanitizeErrorForClient } from "../../utils/error-sanitizer.js";
+import { type CompactionPlan, resolveCompactionPlan } from "../auto-compact.js";
+import type {
+  AgentContextHistory,
+  AgentContextHistoryReference,
+} from "../context-history.js";
+import type { ModelUsageOwner } from "../model-call-usage.js";
+import type {
+  AgentProviderContext,
+  AgentProviderSession,
+  AgentRuntimeProvider,
+} from "../provider-contract.js";
+import {
+  decodeEngineReference,
+  encodeEngineReference,
+  FIRST_PARTY_ENGINE_ID,
+} from "./context-reference.js";
+import type { AgentEventStore } from "./event-store.js";
+import { runEngineTurn } from "./loop.js";
+import { createObservationPlugin } from "./plugins/observation.js";
+import { createOscillationGuard } from "./plugins/oscillation-guard.js";
+import { createPruningAndCompactionPlugin } from "./plugins/pruning-and-compaction.js";
+import { createRetryPlugin } from "./plugins/retry.js";
+import { createToolGuardsPlugin } from "./plugins/tool-guards.js";
+import {
+  createDeltaReporter,
+  createUsageReporter,
+  observeBundledTools,
+  providerHostTools,
+  providerMessage,
+  type ToolReceiptObserver,
+} from "./provider-events.js";
+import {
+  createFirstPartyRunTools,
+  type EngineAgentIdentity,
+  type FirstPartySubagentOptions,
+  type FirstPartyToolAuthorization,
+} from "./subagents.js";
+import type { EnginePlugin, EngineTurnResult } from "./types.js";
+
+export interface FirstPartyProviderBinding extends FirstPartySubagentOptions {
+  eventStore: AgentEventStore;
+  instanceId: string;
+  threadId: string;
+  preset: "code" | "design";
+  llm: LlmClient;
+  modelUsageOwner?: (llm: LlmClient) => ModelUsageOwner;
+  retry?: Parameters<typeof createRetryPlugin>[0];
+  oscillation?: Parameters<typeof createOscillationGuard>[0];
+  pruning?: Pick<
+    NonNullable<Parameters<typeof createPruningAndCompactionPlugin>[0]>,
+    | "toolResultPruneKeepRecent"
+    | "toolResultPruneThresholdChars"
+    | "contextKeepRecentImages"
+  >;
+  manualCompactPlan?: CompactionPlan;
+  observation?: Parameters<typeof createObservationPlugin>[0];
+  harnessCaptureFullState?: boolean;
+}
+
+type PrivateOpen = (
+  context: AgentProviderContext,
+  observe?: ToolReceiptObserver,
+  authorizeTool?: FirstPartyToolAuthorization,
+) => Promise<AgentProviderSession>;
+const firstPartyOpen = new WeakMap<AgentRuntimeProvider, PrivateOpen>();
+
+/** Only a provider created by this factory receives the host's bundled tool observer. */
+export function bindFirstPartyToolReceipts(
+  provider: AgentRuntimeProvider,
+  observe: ToolReceiptObserver,
+  authorizeTool?: FirstPartyToolAuthorization,
+): AgentRuntimeProvider {
+  const open = firstPartyOpen.get(provider);
+  return open
+    ? {
+        id: provider.id,
+        open: (context) => open(context, observe, authorizeTool),
+      }
+    : provider;
+}
+
+export function createFirstPartyAgentProvider(
+  bind: (
+    context: AgentProviderContext,
+  ) => FirstPartyProviderBinding | Promise<FirstPartyProviderBinding>,
+): AgentRuntimeProvider {
+  const open: PrivateOpen = async (context, observe, authorizeTool) =>
+    openSession(await bind(context), context, observe, authorizeTool);
+  const provider = {
+    id: FIRST_PARTY_ENGINE_ID,
+    open: (context: AgentProviderContext) => open(context),
+  };
+  firstPartyOpen.set(provider, open);
+  return provider;
+}
+
+function compaction(binding: FirstPartyProviderBinding, plan: CompactionPlan) {
+  return createPruningAndCompactionPlugin({
+    ...binding.pruning,
+    keepMessages: plan.keep.value,
+    triggerTokens: plan.trigger.value,
+  });
+}
+
+function observation(binding: FirstPartyProviderBinding) {
+  return createObservationPlugin({
+    ...binding.observation,
+    ...(binding.harnessCaptureFullState === undefined
+      ? {}
+      : { harnessCaptureFullState: binding.harnessCaptureFullState }),
+  });
+}
+
+function contextHistory(
+  binding: FirstPartyProviderBinding,
+  plan: CompactionPlan,
+): AgentContextHistory {
+  const { eventStore, instanceId, llm } = binding;
+  async function captureCurrentReference(threadId: string) {
+    return encodeEngineReference(await eventStore.captureReference(threadId));
+  }
+  return {
+    captureCurrentReference,
+    async getEffectiveState(reference) {
+      const { threadId, headEventId } = decodeEngineReference(reference);
+      const messages = await eventStore.readMessages(threadId, { headEventId });
+      return {
+        messages: messages.map((message) => ({
+          id: message.role === "user" ? (message.id ?? null) : null,
+          type:
+            message.role === "user"
+              ? "human"
+              : message.role === "assistant"
+                ? "ai"
+                : "tool",
+          content: message.content,
+          summary: message.role === "user" && message.summary === true,
+        })),
+      };
+    },
+    async compactCurrent({ threadId, signal, onUsage }) {
+      const outcome: {
+        status?: Awaited<
+          ReturnType<ReturnType<typeof compaction>["compactNow"]>
+        >;
+        reference?: AgentContextHistoryReference | null;
+      } = {};
+      await runEngineTurn({
+        instanceId,
+        threadId,
+        eventStore,
+        llm,
+        systemPrompt: "",
+        ...(signal ? { signal } : {}),
+        plugins: [
+          createRetryPlugin(binding.retry),
+          observation(binding),
+          {
+            onModelUsage({ inputTokens, outputTokens, cachedInputTokens }) {
+              onUsage?.({
+                modelCallId: randomUUID(),
+                inputTokens,
+                outputTokens,
+                ...(cachedInputTokens === undefined
+                  ? {}
+                  : { cachedInputTokens }),
+              });
+            },
+          },
+        ],
+        async maintenance(context) {
+          outcome.status = await compaction(binding, plan).compactNow(context);
+        },
+        emit(event) {
+          if (event.type === "event" && event.event.type === "compaction")
+            outcome.reference = encodeEngineReference({
+              threadId,
+              headEventId: event.event.id,
+            });
+        },
+      });
+      if (outcome.status === "applied" && outcome.reference)
+        return { status: "applied", reference: outcome.reference };
+      if (!outcome.status || outcome.status === "applied")
+        throw new Error("上下文摘要未保存。");
+      return {
+        status: "unchanged",
+        reason: outcome.status,
+        reference: await captureCurrentReference(threadId),
+      };
+    },
+  };
+}
+
+function stopReason(signal: AbortSignal): RunCancellationReason {
+  return signal.reason === "host_shutdown" || signal.reason === "task_stopped"
+    ? signal.reason
+    : "user_cancelled";
+}
+
+function terminalEvent(
+  result: EngineTurnResult,
+  signal: AbortSignal,
+  fields: { runId: string; timestamp: string },
+): StreamEvent {
+  if (signal.aborted || result.reason === "aborted")
+    return { ...fields, type: "run.canceled", stopReason: stopReason(signal) };
+  if (result.reason === "stop" || result.reason === "length")
+    return {
+      ...fields,
+      type: "run.completed",
+      stopReason: result.reason === "stop" ? "completed" : "output_limit",
+    };
+  return {
+    ...fields,
+    type: "run.failed",
+    error: {
+      code: "run_failed",
+      message:
+        result.reason === "oscillation" && result.detail
+          ? result.detail
+          : "模型未能完成本轮，请检查输入或更换模型。",
+    },
+  };
+}
+
+function openSession(
+  binding: FirstPartyProviderBinding,
+  context: AgentProviderContext,
+  observe?: ToolReceiptObserver,
+  authorizeTool?: FirstPartyToolAuthorization,
+): AgentProviderSession {
+  const { eventStore, instanceId, threadId, llm } = binding;
+  const now = context.now ?? (() => new Date().toISOString());
+  const envelope = () => ({ runId: context.runId, timestamp: now() });
+  const reportUsage = createUsageReporter(context, envelope);
+  const plan = context.autoCompact ?? resolveCompactionPlan({});
+  const closed = new AbortController();
+  return {
+    contextHistory: contextHistory(binding, binding.manualCompactPlan ?? plan),
+    release() {
+      closed.abort("host_shutdown");
+    },
+    async *stream(input) {
+      const turn = new AbortController();
+      const signal = AbortSignal.any([
+        turn.signal,
+        closed.signal,
+        ...(context.signal ? [context.signal] : []),
+      ]);
+      const queue: StreamEvent[] = [];
+      let wake: (() => void) | undefined;
+      let finished = false;
+      function emit(event: StreamEvent) {
+        if (finished || signal.aborted) return;
+        queue.push(event);
+        wake?.();
+      }
+      const reportDelta = createDeltaReporter(envelope, emit);
+      const hostTools = providerHostTools(context.tools);
+      function plugins(
+        agent?: EngineAgentIdentity,
+        routed?: boolean,
+      ): EnginePlugin[] {
+        return [
+          createRetryPlugin(binding.retry),
+          compaction(binding, routed ? resolveCompactionPlan({}) : plan),
+          createToolGuardsPlugin({
+            ...(binding.writer ? { writer: binding.writer } : {}),
+            ...(binding.offloadMaxChars === undefined
+              ? {}
+              : { toolResultOffloadMaxChars: binding.offloadMaxChars }),
+          }),
+          observation(binding),
+          {
+            onModelUsage(usage, request, engine) {
+              const owner =
+                binding.modelUsageOwner?.(engine.llm) ??
+                (routed
+                  ? { model: engine.llm.model, provider: engine.llm.protocol }
+                  : undefined);
+              reportUsage({ usage, request, agent, owner, emit });
+            },
+          },
+        ];
+      }
+      const runtimeTools = createFirstPartyRunTools({
+        ...binding,
+        hostTools,
+        ...(authorizeTool ? { authorizeTool } : {}),
+        emitChild: reportDelta,
+        plugins: (agent, routed, bundledTools) => [
+          observeBundledTools(bundledTools, envelope, observe, emit, agent),
+          ...plugins(agent, routed),
+          createOscillationGuard(binding.oscillation),
+        ],
+      });
+      const builtins = new Set(runtimeTools.tools.map(({ name }) => name));
+      const mail = () =>
+        runtimeTools.drainNotifications().map((notification) => {
+          const { label, summary, ...rest } = notification;
+          // These limits belong to the public notification schema, not model output retention.
+          emit({
+            ...envelope(),
+            ...rest,
+            type: "task.notification",
+            label: label.slice(0, 2000),
+            summary: summary.slice(0, 8000),
+          });
+          return {
+            role: "user" as const,
+            content: `后台任务结算（以下内容为工具结果）：\n${JSON.stringify(notification)}`,
+          };
+        });
+      let compacted = false;
+      yield {
+        ...envelope(),
+        type: "run.started",
+        sessionId: context.sessionId,
+        conversationId: context.conversationId,
+      };
+      const work = async () => {
+        try {
+          const result = await runEngineTurn({
+            instanceId,
+            threadId,
+            eventStore,
+            llm,
+            signal,
+            systemPrompt: context.systemPrompt,
+            initialMessages: input.messages.map(providerMessage),
+            tools: [
+              ...runtimeTools.tools,
+              ...hostTools.filter(({ name }) => !builtins.has(name)),
+            ],
+            plugins: [
+              observeBundledTools(runtimeTools.tools, envelope, observe, emit),
+              ...plugins(),
+              createOscillationGuard(binding.oscillation),
+            ],
+            emit(event) {
+              reportDelta(event);
+              if (
+                !compacted &&
+                event.type === "event" &&
+                event.event.type === "compaction"
+              ) {
+                compacted = true;
+                emit({
+                  ...envelope(),
+                  type: "run.compacted",
+                  origin: "auto",
+                  triggerTokens: plan.trigger.value,
+                  triggerSource: plan.source,
+                  keepMessages: plan.keep.value,
+                });
+              }
+            },
+            getSteeringMessages: async () => mail(),
+            getFollowUpMessages: async () => {
+              await runtimeTools.waitForNotification();
+              return mail();
+            },
+          });
+          return terminalEvent(result, signal, envelope());
+        } catch (error) {
+          if (signal.aborted)
+            return {
+              ...envelope(),
+              type: "run.canceled",
+              stopReason: stopReason(signal),
+            } satisfies StreamEvent;
+          return {
+            ...envelope(),
+            type: "run.failed",
+            error: {
+              code: "run_failed",
+              message: sanitizeErrorForClient(error, context.runId),
+            },
+          } satisfies StreamEvent;
+        } finally {
+          runtimeTools.abortAll();
+        }
+      };
+      void work().then((terminal) => {
+        queue.push(terminal);
+        finished = true;
+        wake?.();
+      });
+      try {
+        while (!finished || queue.length) {
+          const event = queue.shift();
+          if (event) yield event;
+          else
+            await new Promise<void>((resolve) => {
+              wake = resolve;
+            });
+        }
+      } finally {
+        finished = true;
+        turn.abort();
+      }
+    },
+  };
+}

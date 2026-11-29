@@ -10,15 +10,19 @@ export function createAgentProviderTools(
   registry: ToolRegistry,
   resolution: RunToolResolutionContext,
   execution: ToolExecutionContext,
+  allowed: (name: string) => boolean = () => true,
 ): AgentProviderTools {
   let executing = 0;
   return {
     get catalog() {
-      return registry.resolveRunTools(resolution).map((tool) => ({
-        name: tool.name,
-        description: tool.description,
-        parameters: structuredClone(tool.parameters),
-      }));
+      return registry
+        .resolveRunTools(resolution)
+        .filter((tool) => allowed(tool.name))
+        .map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+          parameters: structuredClone(tool.parameters),
+        }));
     },
     isExecuting: () => executing > 0,
     async execute(name, args, toolCallId) {
@@ -26,7 +30,8 @@ export function createAgentProviderTools(
       const definition = registry
         .resolveRunTools(resolution)
         .find((tool) => tool.name === name);
-      if (!definition) throw new Error("工具不属于当前Task能力目录。");
+      if (!definition || !allowed(name))
+        throw new Error("工具不属于当前Task能力目录。");
       executing++;
       try {
         return await registry.executeDefinition(definition, args, {

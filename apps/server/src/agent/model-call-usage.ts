@@ -19,6 +19,8 @@ const ownerSchema = z.object({
 export type ModelUsageOwner = z.infer<typeof ownerSchema>;
 export interface ModelCallUsage extends RunUsageTotals {
   modelCallId: string;
+  agentName?: string;
+  agentId?: string;
   owner?: ModelUsageOwner;
 }
 type ModelEvent = { run_id?: string; metadata?: Record<string, unknown> };

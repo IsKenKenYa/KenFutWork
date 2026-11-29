@@ -37,6 +37,8 @@ export interface EngineTurnOptions {
   initialMessages?: readonly Extract<EngineMessage, { role: "user" }>[];
   signal?: AbortSignal;
   emit?: (event: EngineStreamEvent) => void;
+  /** Runs context maintenance without opening a new conversation turn. */
+  maintenance?: (context: EngineRunContext) => Promise<void>;
   getSteeringMessages?: () => Promise<
     readonly Extract<EngineMessage, { role: "user" }>[]
   >;
@@ -46,7 +48,7 @@ export interface EngineTurnOptions {
 }
 
 /** 不依赖 SDK 是否及时响应取消；被中断的工具绝不自动重试。 */
-async function interruptible<T>(
+export async function interruptible<T>(
   invoke: () => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
@@ -82,7 +84,8 @@ function toolResult(
     role: "toolResult",
     toolCallId: call.id,
     name: call.name,
-    ...result,
+    content: result.content,
+    ...(result.isError === undefined ? {} : { isError: result.isError }),
   };
 }
 function validCall(call: LlmToolCall) {
@@ -123,7 +126,9 @@ export async function runEngineTurn(
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   if (byName.size !== tools.length) throw new Error("工具名称重复。");
   let { headEventId } = await eventStore.captureReference(threadId);
-  let messages = await eventStore.readMessages(threadId);
+  let messages = headEventId
+    ? await eventStore.readMessages(threadId, { headEventId })
+    : [];
   let deferredNotes: EngineEventInput[] | undefined;
   async function append(event: EngineEventInput) {
     await appendBatch([event]);
@@ -244,6 +249,10 @@ export async function runEngineTurn(
   }
   try {
     signal?.throwIfAborted();
+    if (options.maintenance) {
+      await options.maintenance(context);
+      return { reason: "stop", messages };
+    }
     // 重启只记录不确定结果，从不重放可能已经执行过副作用的工具。
     for (const call of pendingCalls(messages))
       await append({
@@ -392,7 +401,7 @@ export async function runEngineTurn(
     }
     const interruption = findOwnedToolInterruption(error);
     if (interruption) throw interruption;
-    if (signal?.aborted) return finish("aborted");
+    if (signal?.aborted && !options.maintenance) return finish("aborted");
     throw error;
   }
 }
