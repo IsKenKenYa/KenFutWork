@@ -9,10 +9,11 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-
+import Fastify from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { ServerEnv } from "../../config/env.js";
+import { registerPluginRoutes } from "../../http/plugins.js";
 import { composePlugins } from "../../kernel/compose.js";
 import {
   createPluginRegistryService,
@@ -1344,5 +1345,187 @@ describe("插件贡献随启用态收敛", () => {
     await service.setEnabled(installed.id, true);
     await service.uninstall(installed.id);
     expect(await service.listCommands()).toEqual([]);
+  });
+});
+
+async function writeStreamingRouteBundle(): Promise<string> {
+  const dir = await mkdtemp(path.join(tmpdir(), "kenfutwork-stream-route-"));
+  tempDirs.push(dir);
+  await writeFile(
+    path.join(dir, "package.json"),
+    JSON.stringify({
+      name: "stream-route-probe",
+      version: "1.0.0",
+      type: "module",
+      main: "index.js",
+      dsh: { bundle: { patch: "./cordis.patch.yml" } },
+    }),
+    "utf8",
+  );
+  await writeFile(
+    path.join(dir, "cordis.patch.yml"),
+    "- insert:\n    - id: stream-route-probe\n      name: stream-route-probe\n      inject: [routes]\n",
+    "utf8",
+  );
+  await writeFile(
+    path.join(dir, "index.js"),
+    [
+      'import { PassThrough } from "node:stream";',
+      'export const name = "stream-route-probe";',
+      'export const inject = ["routes"];',
+      "export function apply(ctx) {",
+      "  let abortedCount = 0;",
+      "  let closedCount = 0;",
+      "  ctx.routes.register({",
+      '    path: "stream",',
+      "    handler() {",
+      "      const stream = new PassThrough();",
+      '      stream.write(Buffer.from("chunk-1|"));',
+      '      queueMicrotask(() => stream.end(Buffer.from("chunk-2|")));',
+      "      return { status: 200, body: stream };",
+      "    },",
+      "  });",
+      "  ctx.routes.register({",
+      '    path: "hang",',
+      "    handler(request) {",
+      "      const stream = new PassThrough();",
+      '      stream.write(Buffer.from("head|"));',
+      "      const onAbort = () => {",
+      "        abortedCount += 1;",
+      "        if (!stream.destroyed) stream.destroy();",
+      "      };",
+      '      request.signal?.addEventListener("abort", onAbort, { once: true });',
+      '      stream.once("close", () => {',
+      "        closedCount += 1;",
+      '        request.signal?.removeEventListener("abort", onAbort);',
+      "      });",
+      "      return {",
+      "        status: 200,",
+      '        headers: { "content-type": "application/octet-stream" },',
+      "        body: stream,",
+      "      };",
+      "    },",
+      "  });",
+      "  ctx.routes.register({",
+      '    path: "state",',
+      "    handler() {",
+      "      return { status: 200, body: { abortedCount, closedCount } };",
+      "    },",
+      "  });",
+      "}",
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+  return dir;
+}
+
+describe("插件 HTTP 流式路由与断连中止", () => {
+  it("Fastify dispatchRoute 透传 Readable 分块流并在客户端中止请求时触发 AbortSignal", async () => {
+    const step = async <T>(label: string, promise: Promise<T>): Promise<T> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await Promise.race([
+          promise,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`流式测试在阶段「${label}」超时`)),
+              1500,
+            );
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    const { service } = makeService();
+    const bundleDir = await writeStreamingRouteBundle();
+    const { installed } = await service.install({
+      url: bundleDir,
+      allowLifecycleScripts: false,
+    });
+
+    const app = Fastify();
+    const actor = {
+      instanceId: "inst-stream-1",
+      accessClientId: "client-1",
+    };
+    await registerPluginRoutes(app, {
+      localAccess: { authenticate: async () => actor },
+      registry: service,
+      canvasRepository: {} as Parameters<
+        typeof registerPluginRoutes
+      >[1]["canvasRepository"],
+      projects: {} as Parameters<typeof registerPluginRoutes>[1]["projects"],
+      executionScopes: {} as Parameters<
+        typeof registerPluginRoutes
+      >[1]["executionScopes"],
+      localInstance: {
+        resolve: async () => ({ instanceId: "inst-stream-1" }),
+      } as unknown as Parameters<
+        typeof registerPluginRoutes
+      >[1]["localInstance"],
+      settings: {} as Parameters<typeof registerPluginRoutes>[1]["settings"],
+    });
+    const baseUrl = await step(
+      "listen",
+      app.listen({ host: "127.0.0.1", port: 0 }),
+    );
+
+    try {
+      const okRes = await step(
+        "fetch-stream",
+        fetch(`${baseUrl}/api/plugins/${installed.id}/stream`, {
+          headers: { connection: "close" },
+        }),
+      );
+      expect(okRes.status).toBe(200);
+      expect(okRes.headers.get("content-type")).toContain(
+        "application/octet-stream",
+      );
+      expect(await step("read-stream-text", okRes.text())).toBe(
+        "chunk-1|chunk-2|",
+      );
+
+      const clientAbort = new AbortController();
+      const liveRes = await step(
+        "fetch-hang",
+        fetch(`${baseUrl}/api/plugins/${installed.id}/hang`, {
+          signal: clientAbort.signal,
+        }),
+      );
+      expect(liveRes.status).toBe(200);
+      const reader = liveRes.body?.getReader();
+      expect(reader).toBeDefined();
+      const first = await step(
+        "read-first-chunk",
+        reader?.read() ?? Promise.reject(new Error("no reader")),
+      );
+      expect(Buffer.from(first.value ?? []).toString("utf8")).toBe("head|");
+
+      clientAbort.abort();
+      await reader?.cancel().catch(() => {});
+
+      const deadline = Date.now() + 2000;
+      let metrics = { abortedCount: 0, closedCount: 0 };
+      while (Date.now() < deadline) {
+        const res = await step(
+          "poll-state",
+          fetch(`${baseUrl}/api/plugins/${installed.id}/state`, {
+            headers: { connection: "close" },
+          }),
+        );
+        metrics = (await res.json()) as {
+          abortedCount: number;
+          closedCount: number;
+        };
+        if (metrics.abortedCount >= 1 && metrics.closedCount >= 1) break;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      expect(metrics).toEqual({ abortedCount: 1, closedCount: 1 });
+    } finally {
+      await step("app-close", app.close());
+    }
   });
 });

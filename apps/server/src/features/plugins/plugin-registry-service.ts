@@ -264,6 +264,8 @@ export interface PluginRegistryService {
     body: unknown;
     headers: Record<string, string | undefined>;
     isAuthenticated: boolean;
+    /** 客户端断连时触发中止，供流式路由清理会话。 */
+    signal?: AbortSignal | undefined;
     /** 调用者所属工作区（未登录时为 undefined）：插件 `ctx.storage` 的显式入参。 */
     instanceId?: string | undefined;
   }): Promise<PluginRouteDispatchResult | undefined>;
@@ -1321,6 +1323,7 @@ export function createPluginRegistryService(
       body,
       headers,
       isAuthenticated,
+      signal,
       instanceId,
     }) {
       const normalized = routePath.replace(/^\/+/, "");
@@ -1341,6 +1344,7 @@ export function createPluginRegistryService(
           query,
           body,
           headers,
+          ...(signal ? { signal } : {}),
           ...(instanceId ? { instanceId } : {}),
         });
         if (

@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import {
   type ApplicationErrorCode,
   applicationErrorResponseSchema,
@@ -323,6 +324,19 @@ export async function registerPluginRoutes(
     const instanceId = user
       ? await resolveId(options.localInstance, user)
       : undefined;
+    const controller = new AbortController();
+    const onAborted = () => controller.abort();
+    const onReplyClose = () => {
+      if (!reply.raw.writableFinished) {
+        controller.abort();
+      }
+    };
+    request.raw.once("aborted", onAborted);
+    reply.raw.once("close", onReplyClose);
+    const cleanupListeners = () => {
+      request.raw.off("aborted", onAborted);
+      reply.raw.off("close", onReplyClose);
+    };
     const result = await options.registry.dispatchRoute({
       pluginId,
       method: request.method,
@@ -331,9 +345,11 @@ export async function registerPluginRoutes(
       body: request.body,
       headers: request.headers as Record<string, string | undefined>,
       isAuthenticated: Boolean(user),
+      signal: controller.signal,
       ...(instanceId ? { instanceId } : {}),
     });
     if (!result) {
+      cleanupListeners();
       return sendError(
         reply,
         "plugin_not_found",
@@ -344,6 +360,28 @@ export async function registerPluginRoutes(
     for (const [name, value] of Object.entries(result.headers ?? {})) {
       reply.header(name, value);
     }
+    if (result.body instanceof Readable) {
+      const stream = result.body;
+      const destroyOnAbort = () => {
+        if (!stream.destroyed) stream.destroy();
+      };
+      if (controller.signal.aborted) {
+        destroyOnAbort();
+      } else {
+        controller.signal.addEventListener("abort", destroyOnAbort, {
+          once: true,
+        });
+      }
+      stream.once("close", () => {
+        controller.signal.removeEventListener("abort", destroyOnAbort);
+        cleanupListeners();
+      });
+      if (!result.headers?.["content-type"]) {
+        reply.type("application/octet-stream");
+      }
+      return reply.code(result.status).send(stream);
+    }
+    cleanupListeners();
     if (typeof result.body === "string") {
       // HTML/文本（面板页面）原样下发；plugin 自管的 content-type
       return reply
