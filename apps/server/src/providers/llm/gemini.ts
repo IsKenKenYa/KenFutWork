@@ -118,7 +118,7 @@ export function createGeminiClient(
         httpOptions: { extraBody: options },
       },
     };
-    const output = new Output();
+    const output = new Output("gemini");
     const rawEvents: unknown[] | undefined = request.captureFullState
       ? []
       : undefined;

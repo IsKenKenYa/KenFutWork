@@ -29,7 +29,7 @@ export interface EngineTool extends LlmToolDefinition {
 }
 export interface EngineRunContext {
   threadId: string;
-  /** Request identity supplied by the independent model request host. */
+  /** 独立模型请求宿主提供的请求标识。 */
   modelCallId?: string;
   beginModelAttempt?(): void;
   instanceId: string;
@@ -53,7 +53,7 @@ export interface EnginePlugin {
     request: LlmRequest,
     context: EngineRunContext,
   ): Promise<void> | void;
-  /** Optional current availability decision, before execution but inside the normal tool error path. */
+  /** 工具执行前检查当前可用性，仍使用正常的工具错误处理路径。 */
   isToolAvailable?(
     call: LlmToolCall,
     context: EngineRunContext,
@@ -117,7 +117,6 @@ export type EngineStreamEvent =
         messageCharacters: number;
         toolCharacters: number;
       };
-      fullStateSha256?: string;
     };
 export type EngineTurnResult = {
   messages: readonly EngineMessage[];
@@ -125,6 +124,7 @@ export type EngineTurnResult = {
     | "stop"
     | "length"
     | "aborted"
+    | "max_turns"
     | "oscillation"
     | "content_filter"
     | "error";

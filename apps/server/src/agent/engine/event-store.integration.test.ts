@@ -7,16 +7,14 @@ import { expect, it } from "vitest";
 import { prepareHarnessTask } from "../../features/agent-runs/test-harness.js";
 import { createLocalFsBlobStore } from "../../features/blob/providers/local-fs.js";
 import { HARNESS_CONTENT_BUCKET } from "../../features/blob/types.js";
+import { createContextRequestEnginePlugin } from "../../features/context-insights/capture.js";
+import { createContextInspectionService } from "../../features/context-insights/service.js";
 import { createTaskWorkDatabase } from "../../features/task-work/test-postgres-schema.js";
 import { png } from "../../providers/llm/test-http.js";
 import { ContentGc } from "../persistence/content-gc.js";
 import { ContentStorage, contentHash } from "../persistence/content-storage.js";
 import { type EngineEventInput, PgAgentEventStore } from "./event-store.js";
 import { runEngineTurn } from "./loop.js";
-import {
-  associateFullState,
-  createObservationPlugin,
-} from "./plugins/observation.js";
 import { modelFixture, reply } from "./test-llm.js";
 import type { EngineMessage, EngineStreamEvent } from "./types.js";
 
@@ -235,11 +233,12 @@ it.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         ),
       ).toBe(false);
       // 完整诊断对象使用真实请求行，关联与 GC 检查处于相同共享锁边界。
-      const requestId = randomUUID();
-      await pool.query(
-        `INSERT INTO public.context_model_requests(id,instance_id,task_id,run_id,started_at,input_text,input_fingerprint,input_characters,message_count) VALUES ($1,$2,$3,$4,now(),'{}','fixture',2,1)`,
-        [requestId, instanceId, scope.taskId, randomUUID()],
-      );
+      const runId = randomUUID();
+      const service = createContextInspectionService({
+        persistence: db.persistence,
+        localInstance: db.localInstance,
+        readPageCharacters: async () => 128,
+      });
       const model = await modelFixture((_, res) => reply(res));
       const events: EngineStreamEvent[] = [];
       await runEngineTurn({
@@ -249,26 +248,24 @@ it.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         eventStore: restarted,
         systemPrompt: "static",
         plugins: [
-          createObservationPlugin({
-            harnessCaptureFullState: true,
-            contentStore,
-            associateFullState: (hash) =>
-              associateFullState(pool, instanceId, requestId, hash),
-          }),
+          createContextRequestEnginePlugin(
+            service.writer,
+            { instanceId, taskId: scope.taskId, runId },
+            "agent",
+            async () => contentStore,
+          ),
         ],
         emit: (event) => events.push(event),
       });
       const association = await pool.query<{ hash: string }>(
-        "SELECT encode(full_state_sha256,'hex') AS hash FROM public.context_model_requests WHERE id=$1",
-        [requestId],
+        "SELECT encode(full_state_sha256,'hex') AS hash FROM public.context_model_requests WHERE run_id=$1",
+        [runId],
       );
       const fullHash = association.rows[0]?.hash as string;
       expect(fullHash).toMatch(/^[a-f0-9]{64}$/u);
-      expect(events).toContainEqual(
-        expect.objectContaining({
-          type: "observation",
-          fullStateSha256: fullHash,
-        }),
+      expect(association.rows).toHaveLength(1);
+      expect(events.find((event) => event.type === "done")).not.toHaveProperty(
+        "rawRequest",
       );
       expect(
         JSON.parse(

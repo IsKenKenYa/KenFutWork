@@ -52,7 +52,7 @@ export function createToolGuardsPlugin(
       const count = (counts.get(call.name) ?? 0) + 1;
       counts.set(call.name, count);
       const advice =
-        count >= (options.maxConsecutiveFailures ?? 3)
+        count >= (options.maxConsecutiveFailures ?? 3) // 单工具重复失败提醒属于局部算法，不限制执行次数，无需治理配置。
           ? `该工具已连续失败 ${count} 次，**不要再重试它**：改用其它工具或向用户说明限制。`
           : thrown
             ? "这是工具级失败（不影响本轮其它步骤）：可换关键词/换方案重试，但不要重复同样的调用。"

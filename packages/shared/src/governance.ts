@@ -66,6 +66,8 @@ export const AGENT_GOVERNANCE_DEFAULTS = {
   /** Harness 持久化正文外置阈值，单位字节。 */
   harnessContentOffloadBytes: 65_536,
   harnessCaptureFullState: false,
+  /** 单次运行的模型主循环调用次数上限。 */
+  agentMaxTurns: 50,
   oscillationWarnThreshold: 3,
   oscillationStopThreshold: 4,
   /** 根 Task 持有内容的容量告警阈值，单位字节。 */
@@ -217,6 +219,7 @@ export const RUNTIME_GOVERNANCE_KEYS = [
   "pluginCardFieldValueMaxChars",
   "mcpAppMaxBytes",
   "harnessContentOffloadBytes",
+  "agentMaxTurns",
   "oscillationWarnThreshold",
   "oscillationStopThreshold",
   "harnessSessionWarnBytes",
@@ -324,6 +327,7 @@ export type AgentGovernanceOverrides = {
   mcpAppMaxBytes?: number | undefined;
   harnessContentOffloadBytes?: number | undefined;
   harnessCaptureFullState?: boolean | undefined;
+  agentMaxTurns?: number | undefined;
   oscillationWarnThreshold?: number | undefined;
   oscillationStopThreshold?: number | undefined;
   harnessSessionWarnBytes?: number | undefined;
@@ -473,6 +477,7 @@ export const AGENT_GOVERNANCE_LIMITS = {
   pluginCardFieldValueMaxChars: { min: 16, max: 2_000 },
   mcpAppMaxBytes: { min: 1_024, max: 1_073_741_824 },
   harnessContentOffloadBytes: { min: 1_024, max: 1_048_576 },
+  agentMaxTurns: { min: 1, max: 500 },
   oscillationWarnThreshold: { min: 2, max: 20 },
   oscillationStopThreshold: { min: 3, max: 25 },
   harnessSessionWarnBytes: { min: 1_048_576, max: 1_099_511_627_776 },
@@ -661,6 +666,7 @@ export function resolveGovernanceEnvOverrides(
     harnessCaptureFullState: parseBool(
       source.KENFUTWORK_HARNESS_CAPTURE_FULL_STATE,
     ),
+    agentMaxTurns: parseStrictInt(source.KENFUTWORK_AGENT_MAX_TURNS),
     oscillationWarnThreshold: parseStrictInt(
       source.KENFUTWORK_OSCILLATION_WARN_THRESHOLD,
     ),
@@ -864,10 +870,21 @@ export function resolveGovernanceEnvOverrides(
   ) as AgentGovernanceOverrides;
 }
 
-/**
- * 治理字段在设置响应里的解析档：DEFAULTS 打底 + 区间护栏。
- * `instanceSettingsSchema` 的五个字段全部经此构造，禁止手写第二份字面量。
- */
+export function isValidOscillationThresholds(
+  warn: number,
+  stop: number,
+): boolean {
+  return warn < stop;
+}
+
+export function normalizeOscillationThresholds(warn: number, stop: number) {
+  return {
+    oscillationWarnThreshold: warn,
+    oscillationStopThreshold: Math.max(stop, warn + 1),
+  };
+}
+
+/** 治理字段在设置响应中的解析方式：DEFAULTS 打底并使用统一区间护栏。 */
 export function governanceSetting<
   K extends keyof typeof AGENT_GOVERNANCE_LIMITS,
 >(key: K) {

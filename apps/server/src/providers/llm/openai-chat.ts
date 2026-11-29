@@ -138,7 +138,7 @@ export function createOpenAiChatClient(
           ? { headers: { "x-session-affinity": request.cacheKey } }
           : {}),
       };
-      const output = new Output();
+      const output = new Output("openai-compatible");
       const rawEvents: unknown[] | undefined =
         request.captureFullState && streaming ? [] : undefined;
       let rawResponse: unknown;

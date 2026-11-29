@@ -93,6 +93,49 @@ it("双层循环、确定性工具顺序、多工具后注入 steering、follow-
     (await store.readOriginalHistory(base.threadId, 0, 100)).at(-1)?.type,
   ).toBe("turn_end");
 });
+it("模型连续要求执行工具时在轮次上限停止", async () => {
+  const model = await modelFixture((_, res, index) =>
+    calls(res, [call(`call-${index}`)]),
+  );
+  const store = new MemoryAgentEventStore();
+  let executed = 0;
+  const result = await runEngineTurn({
+    ...base,
+    llm: model.llm,
+    eventStore: store,
+    maxTurns: 2,
+    tools: [tool("append", async () => ({ content: `result ${++executed}` }))],
+  });
+  expect(result.reason).toBe("max_turns");
+  expect(result.detail).toContain("轮次上限（2）");
+  expect(model.hits).toHaveLength(2);
+  expect(executed).toBe(2);
+  expect(
+    (await store.readOriginalHistory(base.threadId, 0, 100)).at(-1),
+  ).toMatchObject({ type: "turn_end", payload: { reason: result.detail } });
+});
+it("停步跟进也受轮次上限限制，恰好完成时正常结束", async () => {
+  const model = await modelFixture((_, res) => reply(res));
+  const result = await runEngineTurn({
+    ...base,
+    llm: model.llm,
+    eventStore: new MemoryAgentEventStore(),
+    maxTurns: 1,
+    getFollowUpMessages: async () => [{ role: "user", content: "继续" }],
+  });
+  expect(result.reason).toBe("max_turns");
+  expect(model.hits).toHaveLength(1);
+  expect(
+    (
+      await runEngineTurn({
+        ...base,
+        llm: model.llm,
+        eventStore: new MemoryAgentEventStore(),
+        maxTurns: 1,
+      })
+    ).reason,
+  ).toBe("stop");
+});
 it.each(["length", "tool_calls"])(
   "拒绝 %s 残缺参数，且同批完整工具也不执行",
   async (reason) => {

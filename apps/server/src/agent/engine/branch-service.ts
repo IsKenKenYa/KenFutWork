@@ -189,7 +189,7 @@ export function createFirstPartyContextBranchService(options: {
     instanceId: string,
   ) => AgentEventStore | Promise<AgentEventStore>;
   resolveDefaultInstanceId?: () => string | Promise<string>;
-  /** The host prepares independent aliases and returns the snapshot IDs it copied. */
+  /** 宿主准备独立的别名并返回已复制的快照 ID。 */
   copySnapshots?: (input: {
     instanceId?: string;
     sourceTaskId: string;
@@ -265,7 +265,7 @@ export function createFirstPartyContextBranchService(options: {
             ) => {
               const mapped = rebindResources ? rebindResources(event) : event;
               const value = snapshots ? snapshots.value(mapped) : mapped;
-              // Rewrite owned archive aliases only; their event identity remains in the copied prefix.
+              // 只更新归属的归档别名；事件标识仍保留在复制的前缀中。
               const rewrite = (input: unknown): unknown => {
                 if (typeof input === "string")
                   return input.replace(

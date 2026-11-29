@@ -24,6 +24,7 @@ import {
   HOOK_EVENTS,
   instanceSettingsSchema,
   modelDefaultsSchema,
+  normalizeOscillationThresholds,
   RUNTIME_GOVERNANCE_KEYS,
   resolveGovernanceBool,
   resolveGovernanceNumber,
@@ -310,9 +311,12 @@ export function createSettingsService(options: {
         ),
       ]),
     ) as Pick<InstanceSettings, RuntimeGovernanceKey>;
-    runtimeGovernance.oscillationStopThreshold = Math.max(
-      runtimeGovernance.oscillationStopThreshold,
-      runtimeGovernance.oscillationWarnThreshold + 1,
+    Object.assign(
+      runtimeGovernance,
+      normalizeOscillationThresholds(
+        runtimeGovernance.oscillationWarnThreshold,
+        runtimeGovernance.oscillationStopThreshold,
+      ),
     );
 
     return {

@@ -4,17 +4,21 @@ import type { InstanceCredentials } from "../types.js";
 import { bodyFor, client, Output, parts } from "./common.js";
 import type { LlmContentPart, LlmRequest } from "./types.js";
 
-function block(part: LlmContentPart): Anthropic.Messages.ContentBlockParam {
+function block(
+  part: LlmContentPart,
+): Anthropic.Messages.ContentBlockParam | undefined {
   switch (part.type) {
     case "text":
       return { type: "text", text: part.text };
     case "thinking":
+      if (!part.signature || (part.protocol && part.protocol !== "anthropic"))
+        return undefined;
       return part.redacted
-        ? { type: "redacted_thinking", data: part.signature ?? "" }
+        ? { type: "redacted_thinking", data: part.signature }
         : {
             type: "thinking",
             thinking: part.text,
-            signature: part.signature ?? "",
+            signature: part.signature,
           };
     case "image":
       return {
@@ -46,6 +50,12 @@ function block(part: LlmContentPart): Anthropic.Messages.ContentBlockParam {
         input: part.arguments,
       };
   }
+}
+function blocks(
+  content: LlmContentPart[],
+): Anthropic.Messages.ContentBlockParam[] {
+  const mapped = content.map(block).filter((part) => part !== undefined);
+  return mapped.length ? mapped : [{ type: "text", text: " " }];
 }
 export function createAnthropicClient(
   model: string,
@@ -83,7 +93,7 @@ export function createAnthropicClient(
                   content:
                     typeof message.content === "string"
                       ? message.content
-                      : (message.content.map(block) as NonNullable<
+                      : (blocks(message.content) as NonNullable<
                           Anthropic.Messages.ToolResultBlockParam["content"]
                         >),
                   ...(message.isError !== undefined
@@ -92,7 +102,7 @@ export function createAnthropicClient(
                 },
               ],
             }
-          : { role: message.role, content: parts(message.content).map(block) },
+          : { role: message.role, content: blocks(parts(message.content)) },
     );
     const last = [...messages]
       .reverse()
@@ -102,21 +112,23 @@ export function createAnthropicClient(
       : undefined;
     if (cache && lastBlock && "type" in lastBlock)
       Object.assign(lastBlock, { cache_control: cache });
-    const tools = [
+    const mergedTools = [
       ...(request.tools ?? []),
       ...(request.dynamicTools ?? []),
-    ].map((tool, i) => ({
+    ];
+    const cacheIndex = (request.tools?.length || mergedTools.length) - 1;
+    const tools = mergedTools.map((tool, i) => ({
       name: tool.name,
       description: tool.description,
       input_schema: tool.parameters,
-      ...(cache && toolCaching && i === (request.tools?.length ?? 0) - 1
+      ...(cache && toolCaching && i === cacheIndex
         ? { cache_control: cache }
         : {}),
     }));
     const body = mergeInvocationParameters(
       {
         model,
-        max_tokens: 4096,
+        max_tokens: 16384,
         system: [
           {
             type: "text",
@@ -133,7 +145,7 @@ export function createAnthropicClient(
       options,
     ) as Anthropic.Messages.MessageCreateParams;
     const transport = request.signal ? { signal: request.signal } : {};
-    const output = new Output();
+    const output = new Output("anthropic");
     const rawEvents: unknown[] | undefined =
       request.captureFullState && streaming ? [] : undefined;
     let rawResponse: unknown;
@@ -191,6 +203,7 @@ export function createAnthropicClient(
             text: "",
             signature: part.data,
             redacted: true,
+            protocol: "anthropic",
           });
           break;
         case "tool_use":

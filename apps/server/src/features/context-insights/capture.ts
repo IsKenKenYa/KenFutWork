@@ -48,7 +48,7 @@ export function readModelHttpFailureStatus(error: unknown): number | undefined {
   return undefined;
 }
 
-/** Native request diagnostics contain only the model-visible payload, never credentials. */
+/** 原生请求诊断只含模型可见正文，不包含认证凭据。 */
 export function createContextRequestEnginePlugin(
   writer: ContextRequestWriter,
   owner: ContextRequestOwner,

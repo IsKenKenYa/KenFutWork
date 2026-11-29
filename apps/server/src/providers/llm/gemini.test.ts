@@ -96,7 +96,12 @@ it("streams Gemini thoughts, tool calls and cached usage using native HTTP optio
     },
     assistantMessage: {
       content: [
-        { type: "thinking", text: "think", signature: "sig" },
+        {
+          type: "thinking",
+          text: "think",
+          signature: "sig",
+          protocol: "gemini",
+        },
         { type: "text", text: "hi" },
         {
           type: "toolCall",

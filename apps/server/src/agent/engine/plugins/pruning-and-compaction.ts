@@ -84,7 +84,7 @@ export function createPruningAndCompactionPlugin(options: Options = {}) {
       0,
       context.messages.length - (options.keepMessages ?? 0),
     );
-    // A retained tool result must carry its original assistant call.
+    // 保留的工具结果必须同时保留其原始助手调用。
     while (split > 0 && context.messages[split]?.role === "toolResult") split--;
     if (split <= 1) return "insufficient_history";
     const prefix = JSON.stringify(context.messages.slice(0, split));
@@ -126,7 +126,7 @@ export function createPruningAndCompactionPlugin(options: Options = {}) {
     compactNow,
     async beforeModelRequest(request, context) {
       const pressure =
-        options.triggerTokens ?? (options.contextWindow ?? Infinity) * 0.75;
+        options.triggerTokens ?? (options.contextWindow ?? Infinity) * 0.75; // 缺省压力修剪比例属于局部算法，无需治理配置。
       if (estimate(request) < pressure) return;
       const replacements = prune(context.messages, options);
       if (replacements.length)

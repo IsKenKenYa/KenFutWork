@@ -1,4 +1,4 @@
-/** Protocol-level classification used by the native engine and the public error projection. */
+/** 第一方引擎与公开错误信息共用的协议级错误分类。 */
 export function classifyProviderRateLimit(
   error: unknown,
 ): "quota" | "rate" | undefined {

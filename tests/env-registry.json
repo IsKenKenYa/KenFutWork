@@ -738,6 +738,16 @@
       "status": "active",
       "note": "完整状态捕获开关；库值 ?? env ?? defaults（DEC-18）"
     },
+    "KENFUTWORK_AGENT_MAX_TURNS": {
+      "surface": "server",
+      "readers": [
+        "packages/shared/src/governance.ts",
+        "packages/shared/src/engine-governance.test.ts"
+      ],
+      "inExamples": true,
+      "status": "active",
+      "note": "模型主循环轮次上限；库值 ?? env ?? defaults（DEC-18）"
+    },
     "KENFUTWORK_OSCILLATION_WARN_THRESHOLD": {
       "surface": "server",
       "readers": [

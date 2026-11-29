@@ -741,7 +741,7 @@ export class PgAgentEventStore implements AgentEventStore {
   ) {
     await this.transaction(async (client) => {
       await this.checkOwner(client, reference.threadId);
-      // The UPDATE rechecks the lease and current head under the same row lock used by append.
+      // UPDATE 在追加事件使用的同一行锁内重新检查租约和当前事件头。
       const result = await client.query(
         `UPDATE public.agent_session_branches SET prepared=false,preparation_head_event_id=NULL,updated_at=now(),
           status=CASE WHEN $4 THEN 'revoked' ELSE status END, head_event_id=CASE WHEN $4 THEN NULL ELSE head_event_id END,

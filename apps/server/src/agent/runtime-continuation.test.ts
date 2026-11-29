@@ -16,7 +16,7 @@ import {
   RUNTIME_TEST_ACTOR,
 } from "./runtime-test-fixtures.js";
 
-/** A real background child under the first-party provider. Only model replies are scripted. */
+/** 第一方供应商派生真实后台子代理，仅模型响应使用固定测试内容。 */
 async function fixture(mode: "pending" | "settled" | "cancel" | "limit") {
   const directory = await mkdtemp(join(tmpdir(), "kfw-continuation-"));
   const persistence = createAgentPersistenceService({});
@@ -173,10 +173,11 @@ it("收尾时仍挂起：吞掉 completed → 通知重入 → 全结算后才�
   const f = await fixture("pending");
   try {
     await f.pump();
-    expect(f.rounds).toHaveLength(2);
+    expect(f.rounds).toHaveLength(3);
     expect(f.rounds[1]?.messages.at(-1)?.content).toContain(
       "<task-notifications>",
     );
+    expect(f.rounds[2]?.messages.at(-1)?.content).toContain("调研完成");
     expect(f.events.filter((e) => e.type === "run.completed")).toHaveLength(1);
     expect(f.events.at(-1)?.type).toBe("run.completed");
     expect(f.events.filter((e) => e.type === "task.notification")).toEqual([
@@ -191,11 +192,15 @@ it("收尾时仍挂起：吞掉 completed → 通知重入 → 全结算后才�
   }
 });
 
-it("先结算后收尾：无挂起任务则不续轮，一次 completed 直达", async () => {
+it("先结算后收尾：最终通知注入模型一次后放行终态", async () => {
   const f = await fixture("settled");
   try {
     await f.pump();
-    expect(f.rounds).toHaveLength(1);
+    expect(f.rounds).toHaveLength(2);
+    expect(f.rounds[1]?.messages.at(-1)?.content).toContain("调研完成");
+    expect(f.rounds[1]?.messages.at(-1)?.content).not.toContain(
+      "仍有后台任务在跑",
+    );
     expect(f.events.filter((e) => e.type === "run.completed")).toHaveLength(1);
     expect(f.events.at(-1)?.type).toBe("run.completed");
     expect(f.events.filter((e) => e.type === "task.notification")).toHaveLength(

@@ -4,7 +4,11 @@ import { z } from "zod";
 import { toolArtifactSchema } from "./artifacts.js";
 import { brandKitAssetTypeSchema } from "./brand-kit-contracts.js";
 import { additionalDirectorySchema } from "./execution-contracts.js";
-import { governanceBoolSetting, governanceSetting } from "./governance.js";
+import {
+  governanceBoolSetting,
+  governanceSetting,
+  isValidOscillationThresholds,
+} from "./governance.js";
 import { modelDefaultsSchema } from "./model-policy.js";
 
 export const identifierSchema = z.string().min(1);
@@ -385,6 +389,7 @@ export const instanceSettingsSchema = z
     mcpAppMaxBytes: governanceSetting("mcpAppMaxBytes"),
     harnessContentOffloadBytes: governanceSetting("harnessContentOffloadBytes"),
     harnessCaptureFullState: governanceBoolSetting("harnessCaptureFullState"),
+    agentMaxTurns: governanceSetting("agentMaxTurns"),
     oscillationWarnThreshold: governanceSetting("oscillationWarnThreshold"),
     oscillationStopThreshold: governanceSetting("oscillationStopThreshold"),
     subagentModelOverrides: z
@@ -512,7 +517,10 @@ export const instanceSettingsSchema = z
   })
   .refine(
     (settings) =>
-      settings.oscillationWarnThreshold < settings.oscillationStopThreshold,
+      isValidOscillationThresholds(
+        settings.oscillationWarnThreshold,
+        settings.oscillationStopThreshold,
+      ),
     {
       path: ["oscillationStopThreshold"],
       message:

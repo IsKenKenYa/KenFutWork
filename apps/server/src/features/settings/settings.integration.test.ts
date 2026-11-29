@@ -55,6 +55,7 @@ describe.skipIf(process.env.KENFUTWORK_SETTINGS_TEST_PG !== "1")(
         await Promise.all([
           service.updateInstanceSettings(actor, actor.instanceId, {
             localAccessTicketTtlMs: 45_000,
+            agentMaxTurns: 90,
             harnessCaptureFullState: true,
             oscillationWarnThreshold: 5,
             subagentModelOverrides: {
@@ -75,6 +76,7 @@ describe.skipIf(process.env.KENFUTWORK_SETTINGS_TEST_PG !== "1")(
           codeIndexEnabled: true,
           localAccessTicketTtlMs: 45_000,
           localAccessSessionMaxAgeMs: 180_000,
+          agentMaxTurns: 90,
           harnessCaptureFullState: true,
           oscillationWarnThreshold: 5,
           oscillationStopThreshold: 7,
@@ -94,6 +96,7 @@ describe.skipIf(process.env.KENFUTWORK_SETTINGS_TEST_PG !== "1")(
           await service.getInstanceSettings(actor, actor.instanceId),
         ).toMatchObject({
           subagentModelOverrides: {},
+          agentMaxTurns: 90,
           harnessCaptureFullState: false,
           oscillationWarnThreshold: 5,
           oscillationStopThreshold: 7,

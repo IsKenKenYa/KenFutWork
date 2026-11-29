@@ -1,11 +1,50 @@
 import { expect, it } from "vitest";
 import { instanceSettingsSchema } from "./contracts.js";
 import {
+  isValidOscillationThresholds,
+  normalizeOscillationThresholds,
   resolveGovernanceBool,
   resolveGovernanceEnvOverrides,
   resolveGovernanceNumber,
 } from "./governance.js";
 import { instanceSettingsUpdateRequestSchema } from "./http.js";
+
+it("模型轮次治理默认、环境兜底、库值优先与护栏", () => {
+  const env = resolveGovernanceEnvOverrides({
+    KENFUTWORK_AGENT_MAX_TURNS: "70",
+  });
+  expect(instanceSettingsSchema.parse({ defaultModel: "" }).agentMaxTurns).toBe(
+    50,
+  );
+  expect(resolveGovernanceNumber("agentMaxTurns", undefined, env)).toBe(70);
+  expect(resolveGovernanceNumber("agentMaxTurns", 2, env)).toBe(2);
+  expect(resolveGovernanceNumber("agentMaxTurns", 0)).toBe(1);
+  expect(resolveGovernanceNumber("agentMaxTurns", 501)).toBe(500);
+  expect(
+    instanceSettingsUpdateRequestSchema.safeParse({ agentMaxTurns: 0 }).success,
+  ).toBe(false);
+  expect(
+    instanceSettingsUpdateRequestSchema.safeParse({ agentMaxTurns: 501 })
+      .success,
+  ).toBe(false);
+  expect(
+    instanceSettingsUpdateRequestSchema.parse({ agentMaxTurns: 20 }),
+  ).toEqual({ agentMaxTurns: 20 });
+});
+
+it("共享震荡阈值校验与调整", () => {
+  expect(isValidOscillationThresholds(3, 4)).toBe(true);
+  expect(isValidOscillationThresholds(4, 4)).toBe(false);
+  expect(isValidOscillationThresholds(5, 4)).toBe(false);
+  expect(normalizeOscillationThresholds(3, 5)).toEqual({
+    oscillationWarnThreshold: 3,
+    oscillationStopThreshold: 5,
+  });
+  expect(normalizeOscillationThresholds(20, 3)).toEqual({
+    oscillationWarnThreshold: 20,
+    oscillationStopThreshold: 21,
+  });
+});
 
 it("引擎治理默认值、环境兜底、读侧护栏与 PATCH 不重置未提供字段", () => {
   expect(instanceSettingsSchema.parse({ defaultModel: "" })).toMatchObject({

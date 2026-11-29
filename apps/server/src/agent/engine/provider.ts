@@ -76,11 +76,9 @@ export interface FirstPartyProviderBinding extends FirstPartySubagentOptions {
     | "contextKeepRecentImages"
   >;
   manualCompactPlan?: CompactionPlan;
-  observation?: Parameters<typeof createObservationPlugin>[0];
-  harnessCaptureFullState?: boolean;
-  /** Per-turn extensions; child runs have their own identity and plugin state. */
+  /** 每轮扩展；子代理拥有独立身份与插件状态。 */
   plugins?: (agent?: EngineAgentIdentity) => readonly EnginePlugin[];
-  /** Host builds contributions with the trusted per-agent execution scope. */
+  /** 宿主使用可信的各代理执行作用域构建扩展。 */
   extensions?: (
     agent?: EngineAgentIdentity,
     purpose?: ModelCallPurpose,
@@ -95,7 +93,7 @@ type PrivateOpen = (
 ) => Promise<AgentProviderSession>;
 const firstPartyOpen = new WeakMap<AgentRuntimeProvider, PrivateOpen>();
 
-/** Only a provider created by this factory receives the host's bundled tool observer. */
+/** 仅由此工厂创建的供应商接收宿主的内置工具观察器。 */
 export function bindFirstPartyToolReceipts(
   provider: AgentRuntimeProvider,
   observe: ToolReceiptObserver,
@@ -132,15 +130,6 @@ function compaction(binding: FirstPartyProviderBinding, plan: CompactionPlan) {
     keepMessages: plan.keep.value,
     triggerTokens:
       binding.autoCompactEnabled === false ? Infinity : plan.trigger.value,
-  });
-}
-
-function observation(binding: FirstPartyProviderBinding) {
-  return createObservationPlugin({
-    ...binding.observation,
-    ...(binding.harnessCaptureFullState === undefined
-      ? {}
-      : { harnessCaptureFullState: binding.harnessCaptureFullState }),
   });
 }
 
@@ -191,7 +180,7 @@ function contextHistory(
           ...(binding
             .extensions?.(undefined, "manual-compaction")
             .map((entry) => entry.plugin) ?? []),
-          observation(binding),
+          createObservationPlugin(),
           {
             onModelUsage(
               { inputTokens, outputTokens, cachedInputTokens },
@@ -258,7 +247,8 @@ function terminalEvent(
     error: {
       code: "run_failed",
       message:
-        result.reason === "oscillation" && result.detail
+        (result.reason === "oscillation" || result.reason === "max_turns") &&
+        result.detail
           ? result.detail
           : "模型未能完成本轮，请检查输入或更换模型。",
     },
@@ -362,7 +352,7 @@ function openSession(
               ? {}
               : { toolResultOffloadMaxChars: binding.offloadMaxChars }),
           }),
-          observation(binding),
+          createObservationPlugin(),
           {
             onModelUsage(usage, request, engine) {
               const owner =
@@ -416,7 +406,7 @@ function openSession(
       const mail = () =>
         runtimeTools.drainNotifications().map((notification) => {
           const { label, summary, ...rest } = notification;
-          // These limits belong to the public notification schema, not model output retention.
+          // 预览长度由公开通知协议规定，无需治理配置，不影响模型输出保留。
           emit({
             ...envelope(),
             ...rest,
@@ -450,6 +440,9 @@ function openSession(
             llm,
             signal,
             systemPrompt: context.systemPrompt,
+            ...(binding.maxTurns === undefined
+              ? {}
+              : { maxTurns: binding.maxTurns }),
             initialMessages: input.messages.map(providerMessage),
             tools: [
               ...runtimeTools.tools,
@@ -498,7 +491,7 @@ function openSession(
             getSteeringMessages: async (atStop) => (atStop ? [] : mail()),
             getFollowUpMessages: async () => {
               const notifications = mail();
-              if (!runtimeTools.hasPending()) return [];
+              if (!runtimeTools.hasPending()) return notifications;
               if (continuationRounds++ >= maxContinuations) {
                 runtimeTools.abortAll("后台任务续轮达上限");
                 mail();

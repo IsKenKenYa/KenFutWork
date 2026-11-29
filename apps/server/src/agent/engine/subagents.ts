@@ -39,6 +39,7 @@ export interface FirstPartySubagentOptions {
   definitions?: readonly (SubagentDefinition & ModelRoute)[];
   subagentModelOverrides?: InstanceSettings["subagentModelOverrides"];
   resolveModel?: (route: ModelRoute) => LlmClient | Promise<LlmClient>;
+  maxTurns?: number;
   subagentMaxDepth?: number;
   subagentMaxConcurrency?: number;
   dispatchGate?: (
@@ -144,32 +145,128 @@ function reportText(result: Awaited<ReturnType<typeof runEngineTurn>>) {
   return text;
 }
 
-export function createFirstPartyRunTools(
-  options: FirstPartySubagentOptions & {
-    preset: "code" | "design";
-    hostTools?: readonly EngineTool[];
-    authorizeTool?: FirstPartyToolAuthorization;
-    extensions?: (identity: EngineAgentIdentity) => {
-      tools: readonly EngineTool[];
-      plugins: readonly EnginePlugin[];
-    };
-    plugins?: (
-      identity: EngineAgentIdentity,
-      routed: boolean,
-      bundledTools: readonly EngineTool[],
-      extensions?: readonly EnginePlugin[],
-    ) => readonly EnginePlugin[];
-    modelRequestPlugins?: (
-      identity: EngineAgentIdentity,
-      routed: boolean,
-      purpose: import("@kenfutwork/shared").ModelCallPurpose,
-    ) => readonly EnginePlugin[];
-    emitChild?: (
-      event: EngineStreamEvent,
-      identity: EngineAgentIdentity,
-    ) => void;
-  },
+async function childModel(
+  options: FirstPartySubagentOptions,
+  definition: SubagentDefinition & ModelRoute,
+  parent: LlmClient,
 ) {
+  const override = options.subagentModelOverrides?.[definition.name];
+  const model = override?.model ?? definition.model;
+  const reasoningLevel = override?.reasoningLevel ?? definition.reasoningLevel;
+  if (model === undefined && reasoningLevel === undefined)
+    return { llm: parent, routed: false };
+  if (!options.resolveModel) throw new Error("未装配子代理模型解析器。");
+  return {
+    llm: await options.resolveModel({
+      ...(model === undefined ? {} : { model }),
+      ...(reasoningLevel === undefined ? {} : { reasoningLevel }),
+    }),
+    routed: true,
+  };
+}
+
+function childHostTools(
+  definition: SubagentDefinition,
+  hostTools: readonly EngineTool[],
+) {
+  const allowed = new Set(definition.tools);
+  const filesystemNames = new Set(
+    definition.filesystemTools?.flatMap((name) => [
+      name,
+      filesystemToolNames[name].toLowerCase(),
+    ]),
+  );
+  // Code 文件目录没有独立的 List 时，已授权的 Glob 也能枚举目录。
+  if (
+    filesystemNames.has("ls") &&
+    !hostTools.some(({ name }) => ["ls", "list"].includes(name.toLowerCase()))
+  )
+    filesystemNames.add("glob");
+  return hostTools.filter(
+    ({ name }) =>
+      (allowed.has(name) || filesystemNames.has(name.toLowerCase())) &&
+      name !== "task_output" &&
+      !dispatchNames.has(name),
+  );
+}
+
+type RunToolsOptions = FirstPartySubagentOptions & {
+  preset: "code" | "design";
+  hostTools?: readonly EngineTool[];
+  authorizeTool?: FirstPartyToolAuthorization;
+  extensions?: (identity: EngineAgentIdentity) => {
+    tools: readonly EngineTool[];
+    plugins: readonly EnginePlugin[];
+  };
+  plugins?: (
+    identity: EngineAgentIdentity,
+    routed: boolean,
+    bundledTools: readonly EngineTool[],
+    extensions?: readonly EnginePlugin[],
+  ) => readonly EnginePlugin[];
+  modelRequestPlugins?: (
+    identity: EngineAgentIdentity,
+    routed: boolean,
+    purpose: import("@kenfutwork/shared").ModelCallPurpose,
+  ) => readonly EnginePlugin[];
+  emitChild?: (event: EngineStreamEvent, identity: EngineAgentIdentity) => void;
+};
+
+type ChildRunInput = {
+  definition: SubagentDefinition & ModelRoute;
+  context: EngineRunContext;
+  callId: string;
+  threadId: string;
+  taskId: string;
+  description: string;
+  signal: AbortSignal;
+  depth: number;
+};
+
+async function executeChildTurn(
+  options: RunToolsOptions,
+  input: ChildRunInput,
+  toolsAt: (depth: number) => EngineTool[],
+) {
+  const { definition, context, callId, threadId, signal, depth } = input;
+  signal.throwIfAborted();
+  const { llm, routed } = await interruptible(
+    () => childModel(options, definition, context.llm),
+    signal,
+  );
+  const identity = {
+    agentName: definition.name,
+    agentId: threadId,
+    agentCallId: callId,
+  };
+  const hostTools = childHostTools(definition, options.hostTools ?? []);
+  const extensions = options.extensions?.(identity);
+  const bundledTools = [...toolsAt(depth + 1), ...(extensions?.tools ?? [])];
+  return runEngineTurn({
+    instanceId: context.instanceId,
+    threadId,
+    eventStore: context.eventStore,
+    llm,
+    systemPrompt: definition.systemPrompt,
+    ...(options.maxTurns === undefined ? {} : { maxTurns: options.maxTurns }),
+    signal,
+    tools: [...hostTools, ...bundledTools],
+    plugins:
+      options.plugins?.(identity, routed, bundledTools, extensions?.plugins) ??
+      extensions?.plugins ??
+      [],
+    ...(options.modelRequestPlugins
+      ? {
+          modelRequestPlugins: (purpose) =>
+            options.modelRequestPlugins?.(identity, routed, purpose) ?? [],
+        }
+      : {}),
+    initialMessages: [{ role: "user", content: input.description }],
+    emit: (event) => options.emitChild?.(event, identity),
+  });
+}
+
+export function createFirstPartyRunTools(options: RunToolsOptions) {
   const definitions = (
     options.definitions ?? resolveSubagentDefinitions(options.preset)
   ).filter((def) => def.preset === "shared" || def.preset === options.preset);
@@ -203,105 +300,13 @@ export function createFirstPartyRunTools(
     });
   }
 
-  async function childModel(
-    definition: SubagentDefinition & ModelRoute,
-    parent: LlmClient,
-  ) {
-    const override = options.subagentModelOverrides?.[definition.name];
-    const model = override?.model ?? definition.model;
-    const reasoningLevel =
-      override?.reasoningLevel ?? definition.reasoningLevel;
-    if (model === undefined && reasoningLevel === undefined)
-      return { llm: parent, routed: false };
-    if (!options.resolveModel) throw new Error("未装配子代理模型解析器。");
-    return {
-      llm: await options.resolveModel({
-        ...(model === undefined ? {} : { model }),
-        ...(reasoningLevel === undefined ? {} : { reasoningLevel }),
-      }),
-      routed: true,
-    };
-  }
-
-  async function runChild(input: {
-    definition: SubagentDefinition & ModelRoute;
-    context: EngineRunContext;
-    callId: string;
-    threadId: string;
-    taskId: string;
-    description: string;
-    signal: AbortSignal;
-    depth: number;
-  }): Promise<BackgroundTaskSettleOutcome & { offloaded?: true }> {
-    const { definition, context, callId, threadId, taskId, signal, depth } =
-      input;
+  async function runChild(
+    input: ChildRunInput,
+  ): Promise<BackgroundTaskSettleOutcome & { offloaded?: true }> {
+    const { definition, context, callId, threadId, taskId, signal } = input;
     let outcome: BackgroundTaskSettleOutcome & { offloaded?: true };
     try {
-      signal.throwIfAborted();
-      const { llm, routed } = await interruptible(
-        () => childModel(definition, context.llm),
-        signal,
-      );
-      const identity = {
-        agentName: definition.name,
-        agentId: threadId,
-        agentCallId: callId,
-      };
-      const allowed = new Set(definition.tools);
-      const filesystemNames = new Set(
-        definition.filesystemTools?.flatMap((name) => [
-          name,
-          filesystemToolNames[name].toLowerCase(),
-        ]),
-      );
-      const hostTools = options.hostTools ?? [];
-      // Code 文件目录没有独立的 List 时，已授权的 Glob 也能枚举目录。
-      if (
-        filesystemNames.has("ls") &&
-        !hostTools.some(({ name }) =>
-          ["ls", "list"].includes(name.toLowerCase()),
-        )
-      )
-        filesystemNames.add("glob");
-      const extensions = options.extensions?.(identity);
-      const bundledTools = [
-        ...toolsAt(depth + 1),
-        ...(extensions?.tools ?? []),
-      ];
-      const result = await runEngineTurn({
-        instanceId: context.instanceId,
-        threadId,
-        eventStore: context.eventStore,
-        llm,
-        systemPrompt: definition.systemPrompt,
-        signal,
-        tools: [
-          ...hostTools.filter(
-            ({ name }) =>
-              (allowed.has(name) || filesystemNames.has(name.toLowerCase())) &&
-              name !== "task_output" &&
-              !dispatchNames.has(name),
-          ),
-          ...bundledTools,
-        ],
-        plugins:
-          options.plugins?.(
-            identity,
-            routed,
-            bundledTools,
-            extensions?.plugins,
-          ) ??
-          extensions?.plugins ??
-          [],
-        ...(options.modelRequestPlugins
-          ? {
-              modelRequestPlugins: (purpose) =>
-                options.modelRequestPlugins?.(identity, routed, purpose) ?? [],
-            }
-          : {}),
-        initialMessages: [{ role: "user", content: input.description }],
-        emit: (event) => options.emitChild?.(event, identity),
-      });
+      const result = await executeChildTurn(options, input, toolsAt);
       signal.throwIfAborted();
       const text = reportText(result);
       const notice =

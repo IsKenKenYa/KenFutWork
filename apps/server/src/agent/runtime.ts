@@ -17,6 +17,7 @@ import {
   type RunCreateResponse,
   type RunStopReason,
   resolveContextWindow,
+  resolveGovernanceNumber,
   type StreamEvent,
   type VideoGenerationPreference,
 } from "@kenfutwork/shared";
@@ -43,8 +44,7 @@ import { createContextHistoryArchiveAuthority } from "../features/context-histor
 import type { ContextHistoryArchiveBindings } from "../features/context-history/types.js";
 import type { ExecutionScopeHandle } from "../features/execution/scope-service.js";
 import { readAcceptedMediaJob } from "../features/generation/media-job-wait.js";
-// execute 工具由 deepagents 内置提供（LocalShellBackend 作为 sandbox backend）
-// 不需要自定义代码执行工具
+// 第一方引擎通过运行时注册的 backend 工具执行命令。
 import type {
   SubmitImageJobFn,
   SubmitVideoJobFn,
@@ -2606,6 +2606,11 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                 extensions,
                 scoped: !!run.scopeHandle,
                 subagentMaxConcurrency: governanceConcurrency,
+                maxTurns: resolveGovernanceNumber(
+                  "agentMaxTurns",
+                  settingsForRun?.agentMaxTurns,
+                  options.env.agentGovernance,
+                ),
                 subagentMaxContinuations:
                   settingsForRun?.subagentMaxContinuations ??
                   AGENT_GOVERNANCE_DEFAULTS.subagentMaxContinuations,

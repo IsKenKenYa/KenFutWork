@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { ModelCallPurpose } from "@kenfutwork/shared";
+import {
+  AGENT_GOVERNANCE_DEFAULTS,
+  type ModelCallPurpose,
+} from "@kenfutwork/shared";
 import { findOwnedToolInterruption } from "../../kernel/owned-tool-interruption.js";
 import type {
   LlmClient,
@@ -29,6 +32,7 @@ import type {
 export interface EngineTurnOptions {
   instanceId: string;
   threadId: string;
+  maxTurns?: number;
   modelCallId?: string;
   eventStore: AgentEventStore;
   llm: LlmClient;
@@ -42,7 +46,7 @@ export interface EngineTurnOptions {
   initialMessages?: readonly Extract<EngineMessage, { role: "user" }>[];
   signal?: AbortSignal;
   emit?: (event: EngineStreamEvent) => void;
-  /** Runs context maintenance without opening a new conversation turn. */
+  /** 上下文维护不开启新的对话轮次。 */
   maintenance?: (context: EngineRunContext) => Promise<void>;
   getSteeringMessages?: (
     atStop: boolean,
@@ -111,9 +115,7 @@ function validCall(call: LlmToolCall) {
   }
 }
 
-export async function runEngineTurn(
-  options: EngineTurnOptions,
-): Promise<EngineTurnResult> {
+async function createTurnExecution(options: EngineTurnOptions) {
   const { eventStore, threadId, instanceId, signal } = options;
   let llm = options.llm;
   const emit = options.emit ?? (() => {});
@@ -301,14 +303,185 @@ export async function runEngineTurn(
       }
     });
   }
+  async function requestModel() {
+    signal?.throwIfAborted();
+    const dynamicSource = options.dynamicSystemContext;
+    const dynamic =
+      typeof dynamicSource === "function"
+        ? await interruptible(async () => dynamicSource(), signal)
+        : dynamicSource;
+    const request: LlmRequest = {
+      systemPrompt: options.systemPrompt,
+      cacheKey: options.cacheKey ?? threadId,
+      ...(options.cacheRetention
+        ? { cacheRetention: options.cacheRetention }
+        : {}),
+      ...(captureFullState ? { captureFullState: true } : {}),
+      ...(dynamic === undefined ? {} : { dynamicSystemContext: dynamic }),
+      messages,
+      tools: definitions,
+      ...(signal ? { signal } : {}),
+    };
+    for (const plugin of plugins)
+      await plugin.beforeModelRequest?.(request, context);
+    signal?.throwIfAborted();
+    const advertised = new Set(
+      [...(request.tools ?? []), ...(request.dynamicTools ?? [])].map(
+        (tool) => tool.name,
+      ),
+    );
+    const { done, invalid } = await stream(request);
+    await observe(done, request);
+    const {
+      rawRequest: _rawRequest,
+      rawResponse: _rawResponse,
+      ...publicDone
+    } = done;
+    emit(publicDone);
+    signal?.throwIfAborted();
+    const calls = done.assistantMessage.content.filter(
+      (part): part is LlmToolCall => part.type === "toolCall",
+    );
+    const incomplete =
+      done.stopReason === "length" ||
+      calls.some((call) => invalid.has(call.id) || !validCall(call)) ||
+      new Set(calls.map((call) => call.id)).size !== calls.length;
+    const terminal =
+      incomplete ||
+      done.stopReason === "aborted" ||
+      done.stopReason === "error" ||
+      done.stopReason === "content_filter";
+    if (done.assistantMessage.content.length)
+      await append({
+        type: "assistant_message",
+        payload: {
+          ...done.assistantMessage,
+          usage: done.usage,
+          ...(terminal ? { discardToolCalls: true as const } : {}),
+        },
+      });
+    return { done, calls, incomplete, advertised };
+  }
+  async function checkStop(done: LlmCompletionResult) {
+    const steering = await steeringMessages(true);
+    if (steering.length) {
+      await inject(steering, "system_note");
+      return false;
+    }
+    let pending = false;
+    for (const plugin of plugins)
+      if (await plugin.hasPendingModelInput?.(context)) pending = true;
+    if (pending) return false;
+    if (
+      !done.assistantMessage.content.some(
+        (part) => part.type === "text" && part.text.trim(),
+      )
+    )
+      throw new ClientFacingRunError("模型返回空响应。");
+    return true;
+  }
+  async function executeTools(calls: LlmToolCall[], advertised: Set<string>) {
+    deferredNotes = [];
+    for (const call of calls) {
+      signal?.throwIfAborted();
+      for (const plugin of plugins)
+        await interruptible(
+          async () => plugin.beforeToolCall?.(call, context),
+          signal,
+        );
+      let available = advertised.has(call.name);
+      for (const plugin of plugins) {
+        if (available && plugin.isToolAvailable)
+          available = await plugin.isToolAvailable(call, context);
+      }
+      const result = await interruptible(
+        () =>
+          guards.executeTool?.(
+            call,
+            available ? byName.get(call.name) : undefined,
+            context,
+          ) ?? Promise.reject(new Error("工具守卫未装配。")),
+        signal,
+      );
+      const original = toolResult(call, result);
+
+      let projected = result;
+      for (const plugin of new Set([guards, ...plugins]))
+        if (plugin.projectToolResult)
+          projected = await plugin.projectToolResult(call, projected, context);
+      const events: EngineEventInput[] = [
+        { type: "tool_result", payload: original },
+      ];
+      if (projected !== result)
+        events.push({
+          type: "prune",
+          payload: {
+            replacements: [
+              {
+                index: messages.length,
+                message: toolResult(call, projected),
+              },
+            ],
+          },
+        });
+      await appendBatch(events);
+      if (!available)
+        for (const plugin of plugins)
+          await plugin.onUnavailableTool?.(call, result, context);
+      for (const plugin of plugins)
+        await plugin.afterToolCall?.(call, result, context);
+      const steering = await steeringMessages();
+      for (const message of steering)
+        deferredNotes.push({ type: "system_note", payload: message });
+    }
+    await flushNotes();
+  }
+  async function followUp() {
+    const followUp = options.getFollowUpMessages
+      ? await interruptible(options.getFollowUpMessages, signal)
+      : [];
+    if (!followUp.length) return false;
+    await inject(followUp, "user_message");
+    return true;
+  }
+  return {
+    context,
+    requestModel,
+    checkStop,
+    executeTools,
+    followUp,
+    finish,
+    append,
+    inject,
+    flushNotes,
+  };
+}
+
+export async function runEngineTurn(
+  options: EngineTurnOptions,
+): Promise<EngineTurnResult> {
+  const { signal } = options;
+  const {
+    context,
+    requestModel,
+    checkStop,
+    executeTools,
+    followUp,
+    finish,
+    append,
+    inject,
+    flushNotes,
+  } = await createTurnExecution(options);
+  const maxTurns = options.maxTurns ?? AGENT_GOVERNANCE_DEFAULTS.agentMaxTurns;
+  let turns = 0;
   try {
     signal?.throwIfAborted();
     if (options.maintenance) {
       await options.maintenance(context);
-      return { reason: "stop", messages };
+      return { reason: "stop", messages: context.messages };
     }
     // 重启只记录不确定结果，从不重放可能已经执行过副作用的工具。
-    for (const call of pendingCalls(messages))
+    for (const call of pendingCalls(context.messages))
       await append({
         type: "tool_result",
         payload: toolResult(call, {
@@ -319,157 +492,31 @@ export async function runEngineTurn(
       });
     await inject(options.initialMessages ?? [], "user_message");
     while (true) {
-      while (true) {
-        signal?.throwIfAborted();
-        const dynamicSource = options.dynamicSystemContext;
-        const dynamic =
-          typeof dynamicSource === "function"
-            ? await interruptible(async () => dynamicSource(), signal)
-            : dynamicSource;
-        const request: LlmRequest = {
-          systemPrompt: options.systemPrompt,
-          cacheKey: options.cacheKey ?? threadId,
-          ...(options.cacheRetention
-            ? { cacheRetention: options.cacheRetention }
-            : {}),
-          ...(captureFullState ? { captureFullState: true } : {}),
-          ...(dynamic === undefined ? {} : { dynamicSystemContext: dynamic }),
-          messages,
-          tools: definitions,
-          ...(signal ? { signal } : {}),
-        };
-        for (const plugin of plugins)
-          await plugin.beforeModelRequest?.(request, context);
-        signal?.throwIfAborted();
-        const advertised = new Set(
-          [...(request.tools ?? []), ...(request.dynamicTools ?? [])].map(
-            (tool) => tool.name,
-          ),
+      signal?.throwIfAborted();
+      if (++turns > maxTurns)
+        return finish(
+          "max_turns",
+          `达到模型轮次上限（${maxTurns}），已停止本轮运行。`,
         );
-        const { done, invalid } = await stream(request);
-        await observe(done, request);
-        const {
-          rawRequest: _rawRequest,
-          rawResponse: _rawResponse,
-          ...publicDone
-        } = done;
-        emit(publicDone);
-        signal?.throwIfAborted();
-        const calls = done.assistantMessage.content.filter(
-          (part): part is LlmToolCall => part.type === "toolCall",
-        );
-        const incomplete =
-          done.stopReason === "length" ||
-          calls.some((call) => invalid.has(call.id) || !validCall(call)) ||
-          new Set(calls.map((call) => call.id)).size !== calls.length;
-        const terminal =
-          incomplete ||
-          done.stopReason === "aborted" ||
-          done.stopReason === "error" ||
-          done.stopReason === "content_filter";
-        if (done.assistantMessage.content.length)
-          await append({
-            type: "assistant_message",
-            payload: {
-              ...done.assistantMessage,
-              usage: done.usage,
-              ...(terminal ? { discardToolCalls: true as const } : {}),
-            },
-          });
-        if (incomplete)
-          return finish("length", "模型输出截断或工具参数不完整，未执行工具。");
-        if (
-          done.stopReason === "aborted" ||
-          done.stopReason === "error" ||
-          done.stopReason === "content_filter"
-        )
-          return finish(done.stopReason);
-        if (calls.length === 0) {
-          const steering = await steeringMessages(true);
-          if (steering.length) {
-            await inject(steering, "system_note");
-            continue;
-          }
-          let pending = false;
-          for (const plugin of plugins)
-            if (await plugin.hasPendingModelInput?.(context)) pending = true;
-          if (pending) continue;
-          if (
-            !done.assistantMessage.content.some(
-              (part) => part.type === "text" && part.text.trim(),
-            )
-          )
-            throw new ClientFacingRunError("模型返回空响应。");
-          break;
-        }
-        deferredNotes = [];
-        for (const call of calls) {
-          signal?.throwIfAborted();
-          for (const plugin of plugins)
-            await interruptible(
-              async () => plugin.beforeToolCall?.(call, context),
-              signal,
-            );
-          let available = advertised.has(call.name);
-          for (const plugin of plugins) {
-            if (available && plugin.isToolAvailable)
-              available = await plugin.isToolAvailable(call, context);
-          }
-          const result = await interruptible(
-            () =>
-              guards.executeTool?.(
-                call,
-                available ? byName.get(call.name) : undefined,
-                context,
-              ) ?? Promise.reject(new Error("工具守卫未装配。")),
-            signal,
-          );
-          const original = toolResult(call, result);
-
-          let projected = result;
-          for (const plugin of new Set([guards, ...plugins]))
-            if (plugin.projectToolResult)
-              projected = await plugin.projectToolResult(
-                call,
-                projected,
-                context,
-              );
-          const events: EngineEventInput[] = [
-            { type: "tool_result", payload: original },
-          ];
-          if (projected !== result)
-            events.push({
-              type: "prune",
-              payload: {
-                replacements: [
-                  {
-                    index: messages.length,
-                    message: toolResult(call, projected),
-                  },
-                ],
-              },
-            });
-          await appendBatch(events);
-          if (!available)
-            for (const plugin of plugins)
-              await plugin.onUnavailableTool?.(call, result, context);
-          for (const plugin of plugins)
-            await plugin.afterToolCall?.(call, result, context);
-          const steering = await steeringMessages();
-          for (const message of steering)
-            deferredNotes.push({ type: "system_note", payload: message });
-        }
-        await flushNotes();
+      const { done, calls, incomplete, advertised } = await requestModel();
+      if (incomplete)
+        return finish("length", "模型输出截断或工具参数不完整，未执行工具。");
+      if (
+        done.stopReason === "aborted" ||
+        done.stopReason === "error" ||
+        done.stopReason === "content_filter"
+      )
+        return finish(done.stopReason);
+      if (calls.length) {
+        await executeTools(calls, advertised);
+        continue;
       }
-      const followUp = options.getFollowUpMessages
-        ? await interruptible(options.getFollowUpMessages, signal)
-        : [];
-      if (!followUp.length) return finish("stop");
-      await inject(followUp, "user_message");
+      if (!(await checkStop(done))) continue;
+      if (!(await followUp())) return finish("stop");
     }
   } catch (error) {
     if (error instanceof OscillationStop) {
-      for (const call of pendingCalls(messages))
+      for (const call of pendingCalls(context.messages))
         await append({
           type: "tool_result",
           payload: toolResult(call, {

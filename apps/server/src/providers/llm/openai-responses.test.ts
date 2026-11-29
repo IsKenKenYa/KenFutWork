@@ -79,6 +79,7 @@ it("streams Responses text, reasoning and function calls", async () => {
     url: "/v1/responses",
     headers: { "x-test": "yes" },
     body: {
+      store: false,
       instructions: "stable",
       input: [
         { role: "developer", content: "dynamic" },
@@ -340,4 +341,6 @@ it("completes without streaming", async () => {
   });
   expect(server.hits[0]?.body).toMatchObject({ stream: false });
   expect(server.hits[0]?.body).not.toHaveProperty("prompt_cache_key");
+  await client.complete({ ...request, extraBody: { store: true } });
+  expect(server.hits[1]?.body.store).toBe(true);
 });

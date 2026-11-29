@@ -227,7 +227,6 @@ it("真实 Provider 流校验思考、正文、Kernel/内置工具回执、子�
     });
     const child = await modelFixture((_, res) => reply(res, "child evidence"));
     const delay = vi.fn(async () => {});
-    const putObject = vi.fn(async () => "a".repeat(64));
     const provider = createFirstPartyAgentProvider(() => ({
       threadId,
       instanceId: "local",
@@ -248,16 +247,6 @@ it("真实 Provider 流校验思考、正文、Kernel/内置工具回执、子�
         },
       ],
       resolveModel: () => child.llm,
-      harnessCaptureFullState: true,
-      observation: {
-        contentStore: {
-          putObject,
-          async withSharedLock(_instanceId, run) {
-            return run();
-          },
-        },
-        associateFullState: async () => true,
-      },
     }));
     const open = await openAgentProviderSession(
       bindFirstPartyToolReceipts(provider, receipts.observeNative),
@@ -351,7 +340,6 @@ it("真实 Provider 流校验思考、正文、Kernel/内置工具回执、子�
       }),
     );
     expect(delay).toHaveBeenCalledTimes(1);
-    expect(putObject).toHaveBeenCalled();
     expect(
       published.some((event) => JSON.stringify(event).includes("rawRequest")),
     ).toBe(false);
@@ -879,6 +867,104 @@ it("仅已认领第一方 Provider 接收宿主权限与回执，拒绝的后台
     }),
   );
   expect(events.at(-1)).toMatchObject({ type: "run.completed" });
+});
+
+it("后台任务在模型停步前结算仍注入最终通知", async () => {
+  let settle: (value: { content: string }) => void = () => {};
+  const completion = new Promise<{ content: string }>((resolve) => {
+    settle = resolve;
+  });
+  const model = await modelFixture((_, res, index) => {
+    if (index === 0)
+      return calls(res, [
+        command("execute_background", { command: "fixture" }),
+      ]);
+    if (index === 1) {
+      settle({ content: "后台完成摘要" });
+      // 等待结算微任务完成，再返回模型停步响应。
+      setImmediate(() => reply(res, "暂时完成"));
+      return;
+    }
+    reply(res, "已收到后台完成摘要");
+  });
+  const provider = createFirstPartyAgentProvider(() => ({
+    threadId,
+    instanceId: "local",
+    eventStore: new MemoryAgentEventStore(),
+    llm: model.llm,
+    preset: "code",
+    executeBackground: () => completion,
+  }));
+  const context = baseContext();
+  const receipts = createToolExecutionReceipts({
+    runId: context.runId,
+    project: async () => [],
+    publish: async () => {},
+  });
+  const session = await openAgentProviderSession(
+    bindFirstPartyToolReceipts(provider, receipts.observeNative),
+    context,
+    receipts.gate,
+  );
+  if (!session) throw new Error("session unavailable");
+  const events = await collect(
+    consumeAgentProviderStream(
+      session,
+      { messages: [{ content: "fixture" }] },
+      context,
+      receipts.gate,
+    ),
+  );
+  expect(model.hits).toHaveLength(3);
+  expect(JSON.stringify(model.hits[2]?.body.messages)).toContain(
+    "后台完成摘要",
+  );
+  expect(JSON.stringify(model.hits[2]?.body.messages)).not.toContain(
+    "仍有后台任务在跑",
+  );
+  expect(events.filter((event) => event.type === "task.notification")).toEqual([
+    expect.objectContaining({ summary: "后台完成摘要", status: "completed" }),
+  ]);
+  expect(events.at(-1)).toMatchObject({ type: "run.completed" });
+});
+
+it("模型轮次上限产生可读失败终态", async () => {
+  const model = await modelFixture((_, res, index) =>
+    calls(res, [command("write_todos", { todos: [] }, `todo-${index}`)]),
+  );
+  const provider = createFirstPartyAgentProvider(() => ({
+    threadId,
+    instanceId: "local",
+    eventStore: new MemoryAgentEventStore(),
+    llm: model.llm,
+    preset: "code",
+    maxTurns: 1,
+  }));
+  const context = baseContext();
+  const receipts = createToolExecutionReceipts({
+    runId: context.runId,
+    project: async () => [],
+    publish: async () => {},
+  });
+  const session = await openAgentProviderSession(
+    bindFirstPartyToolReceipts(provider, receipts.observeNative),
+    context,
+    receipts.gate,
+  );
+  if (!session) throw new Error("session unavailable");
+  const events = await collect(
+    consumeAgentProviderStream(
+      session,
+      { messages: [{ content: "fixture" }] },
+      context,
+      receipts.gate,
+    ),
+  );
+  expect(model.hits).toHaveLength(1);
+  expect(events.at(-1)).toMatchObject({
+    type: "run.failed",
+    error: { message: expect.stringContaining("轮次上限（1）") },
+  });
 });
 
 it.each([true, false])(

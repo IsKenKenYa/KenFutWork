@@ -100,6 +100,7 @@ export function createOpenAiResponsesClient(
       const body = mergeInvocationParameters(
         {
           model,
+          store: false,
           instructions: request.systemPrompt,
           input: input(request),
           ...(request.tools?.length || request.dynamicTools?.length
@@ -231,7 +232,7 @@ export function createOpenAiResponsesClient(
           completed(response);
         }
       } catch (error) {
-        // The native call is known to be POST /responses; only endpoint 404/405 before output can fall back.
+        // 原生请求固定为 POST /responses，仅在尚未输出且端点返回 404/405 时回退。
         if (
           !fallback ||
           emitted ||

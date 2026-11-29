@@ -15,7 +15,7 @@ type AgentBackendEnv = Pick<
   | "javaHome"
 >;
 
-// deepagents ≥1.13: backend 工厂为同步签名，返回 BackendProtocolV2 兼容实例
+// backend 工厂同步创建第一方引擎使用的 FileBackend 实例。
 export type AgentBackendFactory = (runtime: BackendRuntime) => FileBackend;
 
 export type AgentBackendResult = {

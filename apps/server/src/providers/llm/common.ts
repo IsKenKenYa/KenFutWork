@@ -6,6 +6,7 @@ import type {
   LlmClient,
   LlmContentPart,
   LlmMessage,
+  LlmProtocol,
   LlmRequest,
   LlmStopReason,
   LlmStreamEvent,
@@ -64,8 +65,9 @@ export function isTokenCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-// One accumulator per invocation; tools may be interleaved by wire index.
+// 每次请求独立累积内容；工具调用可能按协议索引交错到达。
 export class Output {
+  constructor(private readonly protocol?: LlmProtocol) {}
   readonly content: LlmContentPart[] = [];
   private readonly tools = new Map<
     number,
@@ -96,6 +98,8 @@ export class Output {
       !(last.type === "thinking" && last.redacted)
     )
       last.text += delta;
+    else if (type === "thinking" && this.protocol)
+      this.content.push({ type, text: delta, protocol: this.protocol });
     else this.content.push({ type, text: delta });
     return { type: type === "text" ? "text_delta" : "thinking_delta", delta };
   }

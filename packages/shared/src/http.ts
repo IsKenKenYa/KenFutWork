@@ -17,6 +17,7 @@ import {
 } from "./contracts.js";
 import { runStopReasonSchema } from "./events.js";
 import { additionalDirectorySchema } from "./execution-contracts.js";
+import { isValidOscillationThresholds } from "./governance.js";
 
 export const healthResponseSchema = z.object({
   ok: z.literal(true),
@@ -884,7 +885,10 @@ export const instanceSettingsUpdateRequestSchema = z
     (settings) =>
       settings.oscillationWarnThreshold === undefined ||
       settings.oscillationStopThreshold === undefined ||
-      settings.oscillationWarnThreshold < settings.oscillationStopThreshold,
+      isValidOscillationThresholds(
+        settings.oscillationWarnThreshold,
+        settings.oscillationStopThreshold,
+      ),
     {
       path: ["oscillationStopThreshold"],
       message:

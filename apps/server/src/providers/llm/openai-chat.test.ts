@@ -79,7 +79,7 @@ it("streams missing-role deltas, reasoning, interleaved tools and cache usage", 
     },
     assistantMessage: {
       content: [
-        { type: "thinking", text: "think more" },
+        { type: "thinking", text: "think more", protocol: "openai-compatible" },
         { type: "text", text: "hello" },
         { type: "toolCall", id: "a", name: "search", arguments: { x: 1 } },
         { type: "toolCall", id: "b", name: "bad", rawArguments: "{" },

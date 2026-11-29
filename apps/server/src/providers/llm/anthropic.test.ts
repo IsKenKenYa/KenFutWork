@@ -148,8 +148,18 @@ it("streams thinking, tools and usage; places three cache breakpoints", async ()
     },
     assistantMessage: {
       content: [
-        { type: "thinking", text: "think", signature: "sig" },
-        { type: "thinking", redacted: true, signature: "secret" },
+        {
+          type: "thinking",
+          text: "think",
+          signature: "sig",
+          protocol: "anthropic",
+        },
+        {
+          type: "thinking",
+          redacted: true,
+          signature: "secret",
+          protocol: "anthropic",
+        },
         { type: "text", text: "hi" },
         {
           type: "toolCall",
@@ -159,6 +169,81 @@ it("streams thinking, tools and usage; places three cache breakpoints", async ()
         },
       ],
     },
+  });
+});
+it("filters invalid thinking replay, preserves native signatures and caches dynamic-only tools", async () => {
+  const server = await stub((_, res) =>
+    json(res, {
+      content: [{ type: "text", text: "ok" }],
+      usage,
+      stop_reason: "end_turn",
+    }),
+  );
+  const client = createFirstPartyLlmClient({
+    protocol: "anthropic",
+    model: "test",
+    credentials: { apiKey: "key", baseUrl: server.baseUrl },
+  });
+  await client.complete({
+    ...request,
+    tools: [],
+    dynamicTools: request.tools ?? [],
+    messages: [
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", text: "invalid", signature: "" },
+          {
+            type: "thinking",
+            text: "cross",
+            signature: "gemini-sig",
+            protocol: "gemini",
+          },
+        ],
+      },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "thinking",
+            text: "native",
+            signature: "sig",
+            protocol: "anthropic",
+          },
+          { type: "thinking", text: "old", signature: "old-sig" },
+          {
+            type: "thinking",
+            text: "",
+            redacted: true,
+            signature: "secret",
+            protocol: "anthropic",
+          },
+          {
+            type: "thinking",
+            text: "cross",
+            signature: "chat",
+            protocol: "openai-compatible",
+          },
+          { type: "text", text: "answer" },
+        ],
+      },
+    ],
+  });
+  expect(server.hits[0]?.body).toMatchObject({
+    max_tokens: 16384,
+    tools: [{ name: "search", cache_control: { type: "ephemeral" } }],
+    messages: [
+      { role: "assistant", content: [{ type: "text", text: " " }] },
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "native", signature: "sig" },
+          { type: "thinking", thinking: "old", signature: "old-sig" },
+          { type: "redacted_thinking", data: "secret" },
+          { type: "text", text: "answer" },
+        ],
+      },
+    ],
   });
 });
 it("retries once without unsupported tool cache breakpoint, then uses non-streaming", async () => {

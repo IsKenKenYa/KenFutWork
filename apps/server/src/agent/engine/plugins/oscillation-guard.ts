@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
+import {
+  AGENT_GOVERNANCE_DEFAULTS,
+  isValidOscillationThresholds,
+  normalizeOscillationThresholds,
+} from "@kenfutwork/shared";
 import type { EnginePlugin, EngineRunContext } from "../types.js";
 
 export class OscillationStop extends Error {}
@@ -31,15 +35,18 @@ export function createOscillationGuard(
   if (
     options.oscillationWarnThreshold !== undefined &&
     options.oscillationStopThreshold !== undefined &&
-    options.oscillationWarnThreshold >= options.oscillationStopThreshold
+    !isValidOscillationThresholds(
+      options.oscillationWarnThreshold,
+      options.oscillationStopThreshold,
+    )
   )
     throw new Error(
       "oscillationStopThreshold must be greater than oscillationWarnThreshold",
     );
-  const stop = Math.max(
+  const { oscillationStopThreshold: stop } = normalizeOscillationThresholds(
+    warn,
     options.oscillationStopThreshold ??
       AGENT_GOVERNANCE_DEFAULTS.oscillationStopThreshold,
-    warn + 1,
   );
   const states = new WeakMap<
     EngineRunContext,
@@ -81,7 +88,7 @@ export function createOscillationGuard(
       const hash = fingerprint(
         editing
           ? [call.name, path, call.arguments]
-          : [call.name, command, exitCode ?? text.slice(0, 300)],
+          : [call.name, command, exitCode ?? text.slice(0, 300)], // 指纹仅比较错误前缀，属于局部判定算法，无需治理配置。
       );
       const previous = states.get(context);
       const count = previous?.hash === hash ? previous.count + 1 : 1;

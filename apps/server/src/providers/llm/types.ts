@@ -9,9 +9,16 @@ export type LlmToolCall = {
   rawArguments?: string;
   signature?: string;
 };
+export type LlmProtocol = ProviderProtocol;
 export type LlmContentPart =
   | { type: "text"; text: string }
-  | { type: "thinking"; text: string; signature?: string; redacted?: boolean }
+  | {
+      type: "thinking";
+      text: string;
+      signature?: string;
+      redacted?: boolean;
+      protocol?: LlmProtocol;
+    }
   | ({ type: "image"; mimeType: string } & ({ data: string } | { url: string }))
   | { type: "document"; mimeType: "application/pdf"; data: string }
   | LlmToolCall;
