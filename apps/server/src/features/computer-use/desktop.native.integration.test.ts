@@ -13,7 +13,7 @@ import {
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
-import { kernelToolToStructuredTool } from "../../agent/kernel-tools-bridge.js";
+import { providerToolResult } from "../../agent/engine/provider-events.js";
 import { AgentRunEventBus, ToolRegistryImpl } from "../../kernel/context.js";
 import type { CuDisplay } from "./executor.js";
 import { createMacosExecutor } from "./executor-macos.js";
@@ -398,36 +398,29 @@ JSON.stringify(rows);`,
             }),
           ).toContain("点击数：2");
           const screenshotName = "mcp__computer-use__screenshot";
-          const modelTool = kernelToolToStructuredTool(
+          const modelImage = await registry.execute(
+            screenshotName,
+            { app },
             {
-              ...registry.require(screenshotName),
-              execute: (args, context) =>
-                registry.execute(screenshotName, args, context),
+              runId: "desktop-native-test",
+              toolCallId: "macos-model-image-proof",
             },
-            { runId: "desktop-native-test" },
           );
-          const modelImage = await modelTool.invoke({
-            type: "tool_call",
-            name: screenshotName,
-            id: "macos-model-image-proof",
-            args: { app },
-          });
-          const modelContent = (modelImage as { content: unknown }).content;
+          const { content: modelContent } = providerToolResult(modelImage);
           const modelBlocks = Array.isArray(modelContent)
-            ? modelContent.map((block: Record<string, unknown>) => ({
-                type: block.type,
-                source_type: block.source_type,
-                mime_type: block.mime_type,
-                hasData:
-                  typeof block.data === "string" && block.data.length > 0,
-              }))
+            ? modelContent
+                .filter((block) => block.type === "image")
+                .map((block) => ({
+                  type: block.type,
+                  mimeType: block.mimeType,
+                  hasData: "data" in block && block.data.length > 0,
+                }))
             : { contentType: typeof modelContent };
           expect(modelBlocks).toEqual(
             expect.arrayContaining([
               expect.objectContaining({
                 type: "image",
-                source_type: "base64",
-                mime_type: "image/png",
+                mimeType: "image/png",
                 hasData: true,
               }),
             ]),

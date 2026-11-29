@@ -1,12 +1,7 @@
 import type { StreamEvent } from "@kenfutwork/shared";
-import { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import {
-  AIMessage,
-  type BaseMessage,
-  HumanMessage,
-} from "@langchain/core/messages";
 import { expect, it } from "vitest";
 import { loadServerEnv } from "../config/env.js";
+import { BoundaryModel } from "../features/agent-runs/test-harness.js";
 import {
   archiveKernelFixture,
   archiveTaskFixture,
@@ -14,29 +9,9 @@ import {
 import { createTaskWorkManager } from "../features/task-work/service.js";
 import { createMemoryTaskWorkStore } from "../features/task-work/test-store.js";
 import type { TaskWorkContext } from "../features/task-work/types.js";
-import { fixtureLlm } from "./llm-test-fixture.js";
 import { createAgentPersistenceService } from "./persistence/index.js";
 import { createAgentRunService } from "./runtime.js";
 import { createRuntimeTestInstance } from "./runtime-test-fixtures.js";
-
-class ControlledModel extends BaseChatModel {
-  readonly requests: BaseMessage[][] = [];
-  constructor() {
-    super({});
-  }
-  _llmType() {
-    return "controlled-harness-history";
-  }
-  bindTools(): this {
-    return this;
-  }
-  async _generate(messages: BaseMessage[]) {
-    this.requests.push(messages);
-    return {
-      generations: [{ text: "已完成", message: new AIMessage("已完成") }],
-    };
-  }
-}
 
 async function fixture() {
   const task = await archiveTaskFixture();
@@ -62,13 +37,13 @@ async function fixture() {
     autoCompactTriggerTokens: 10_000,
   });
   const persistence = createAgentPersistenceService({});
-  const model = new ControlledModel();
+  const model = new BoundaryModel();
   const kernel = archiveKernelFixture();
   const runtime = createAgentRunService({
     localInstance: createRuntimeTestInstance(actor.instanceId),
     blob: {} as never,
     env,
-    model: fixtureLlm(model),
+    model,
     agentPersistenceService: persistence,
     tools: kernel.get("tools"),
     contextHistoryArchives: kernel.get("contextHistoryArchives"),
@@ -172,7 +147,7 @@ it("真实RunService只报告本轮已提交的新压缩，下一轮重用摘要
       f.model.requests
         .at(-1)
         ?.some(
-          (message) => message.additional_kwargs.lc_source === "summarization",
+          (message) => message.role === "user" && message.summary === true,
         ),
     ).toBe(true);
     expect(
@@ -189,19 +164,21 @@ it("同一可信输入重试保留native HumanMessage身份，不同client同com
     await f.run("原输入", "same-command");
     const first = f.model.requests
       .at(-1)
-      ?.filter(HumanMessage.isInstance)
+      ?.filter((message) => message.role === "user")
       .find((message) => message.content === "原输入");
     expect(first?.id).toEqual(expect.any(String));
     await f.run("原输入", "same-command");
     const retried =
       f.model.requests
         .at(-1)
-        ?.filter(HumanMessage.isInstance)
+        ?.filter((message) => message.role === "user")
         .filter((message) => message.content === "原输入") ?? [];
     expect(retried).toHaveLength(1);
     expect(retried[0]?.id).toBe(first?.id);
     await f.run("另一client输入", "same-command", "client-B");
-    const last = f.model.requests.at(-1)?.filter(HumanMessage.isInstance) ?? [];
+    const last =
+      f.model.requests.at(-1)?.filter((message) => message.role === "user") ??
+      [];
     expect(last.find((message) => message.content === "原输入")?.id).toBe(
       first?.id,
     );

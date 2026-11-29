@@ -1,16 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { StreamEvent } from "@kenfutwork/shared";
-import {
-  AIMessage,
-  type BaseMessage,
-  HumanMessage,
-  ToolMessage,
-} from "@langchain/core/messages";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   decodeEngineReference,
   encodeEngineReference,
 } from "../../agent/engine/context-reference.js";
+import type {
+  LlmCompletionResult,
+  LlmRequest,
+} from "../../providers/llm/types.js";
 import type { createTaskWorkManager } from "../task-work/service.js";
 import { createTaskWorkDatabase } from "../task-work/test-postgres-schema.js";
 import {
@@ -20,25 +18,29 @@ import {
 } from "./test-harness.js";
 
 class ToolHistoryModel extends BoundaryModel {
-  async _generate(messages: BaseMessage[]) {
-    this.requests.push(messages);
-    const message =
-      this.requests.length === 1
-        ? new AIMessage({
-            content: "记录原轮待办",
-            tool_calls: [
+  async complete(request: LlmRequest): Promise<LlmCompletionResult> {
+    this.requests.push([...request.messages]);
+    const first = this.requests.length === 1;
+    return {
+      assistantMessage: {
+        role: "assistant",
+        content: first
+          ? [
+              { type: "text", text: "记录原轮待办" },
               {
+                type: "toolCall",
                 id: "original-todo-call",
                 name: "write_todos",
-                args: {
+                arguments: {
                   todos: [{ content: "保留原工具状态", status: "completed" }],
                 },
               },
-            ],
-          })
-        : new AIMessage("完成");
-    return {
-      generations: [{ text: String(message.content), message }],
+            ]
+          : [{ type: "text", text: "完成" }],
+      },
+      stopReason: first ? "tool_calls" : "stop",
+      usage: { inputTokens: 0, outputTokens: 0 },
+      usageObserved: false,
     };
   }
 }
@@ -172,24 +174,26 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
         await run(targetThreadId, "分支后继续");
         const branchInput = model.requests.at(-1) ?? [];
         const originalCall = branchInput
-          .filter(AIMessage.isInstance)
-          .flatMap((message) => message.tool_calls ?? [])
+          .filter((message) => message.role === "assistant")
+          .flatMap((message) =>
+            message.content.filter((part) => part.type === "toolCall"),
+          )
           .find((call) => call.id === "original-todo-call");
         expect(originalCall).toMatchObject({
           id: "original-todo-call",
           name: "write_todos",
-          args: {
+          arguments: {
             todos: [{ content: "保留原工具状态", status: "completed" }],
           },
         });
         expect(
           branchInput
-            .filter(ToolMessage.isInstance)
-            .find((message) => message.tool_call_id === "original-todo-call")
+            .filter((message) => message.role === "toolResult")
+            .find((message) => message.toolCallId === "original-todo-call")
             ?.content,
         ).toContain("保留原工具状态");
         const branchHumans = branchInput
-          .filter(HumanMessage.isInstance)
+          .filter((message) => message.role === "user")
           .map((message) => message.content);
         expect(branchHumans).toEqual(["保留的原输入", "分支后继续"]);
 
@@ -197,7 +201,7 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
         expect(
           model.requests
             .at(-1)
-            ?.filter(HumanMessage.isInstance)
+            ?.filter((message) => message.role === "user")
             .map((message) => message.content),
         ).toEqual(["保留的原输入", "待替换输入", "源分支继续"]);
         expect(
@@ -410,7 +414,7 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
         expect(
           f.model.requests
             .at(-1)
-            ?.filter(HumanMessage.isInstance)
+            ?.filter((message) => message.role === "user")
             .map((message) => message.content),
         ).toEqual(["保留的原输入", "故障清理后继续"]);
         await f.assertSourceUnchanged();

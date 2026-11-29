@@ -194,7 +194,16 @@ export function createToolCatalogueEngineExtension(
         const definitions = new Map(
           state.available().map((definition) => [definition.name, definition]),
         );
-        const tools = request.tools ?? [];
+        const tools = (request.tools ?? []).map((tool) => {
+          const definition = definitions.get(tool.name);
+          return definition
+            ? {
+                name: definition.name,
+                description: definition.description,
+                parameters: structuredClone(definition.parameters),
+              }
+            : tool;
+        });
         const registeredNames = new Set(
           context.registry
             .resolveRunTools(context.resolution)

@@ -8,6 +8,7 @@ import type {
   LlmStreamEvent,
   LlmToolCall,
 } from "../../providers/llm/types.js";
+import { ClientFacingRunError } from "../../utils/error-sanitizer.js";
 import {
   type AgentEventStore,
   applyEngineEvent,
@@ -393,6 +394,12 @@ export async function runEngineTurn(
           for (const plugin of plugins)
             if (await plugin.hasPendingModelInput?.(context)) pending = true;
           if (pending) continue;
+          if (
+            !done.assistantMessage.content.some(
+              (part) => part.type === "text" && part.text.trim(),
+            )
+          )
+            throw new ClientFacingRunError("模型返回空响应。");
           break;
         }
         deferredNotes = [];
@@ -443,6 +450,9 @@ export async function runEngineTurn(
               },
             });
           await appendBatch(events);
+          if (!available)
+            for (const plugin of plugins)
+              await plugin.onUnavailableTool?.(call, result, context);
           for (const plugin of plugins)
             await plugin.afterToolCall?.(call, result, context);
           const steering = await steeringMessages();

@@ -11,7 +11,6 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { ToolMessage } from "@langchain/core/messages";
 import { afterEach, expect, it } from "vitest";
 import { createGitClient } from "../features/code-git/git-client.js";
 import {
@@ -19,11 +18,11 @@ import {
   type ScopedFilesystemScope,
 } from "../features/execution/scoped-filesystem.js";
 import {
-  createToolResultOffloadMiddleware,
+  buildToolResultOffloadNotice,
   createToolResultOffloadWriter,
   prefixByBytes,
   removeTaskToolResultOffloads,
-} from "./tool-result-offload.js";
+} from "./tool-result-offload-writer.js";
 
 const TASK_ID = "00000000-0000-4000-8000-000000000003";
 const RUN_ID = "run-1";
@@ -37,13 +36,6 @@ afterEach(async () => {
       .map((path) => rm(path, { recursive: true, force: true })),
   );
 });
-
-interface OffloadMiddleware {
-  wrapModelCall(
-    request: { messages: unknown[] },
-    handler: (request: unknown) => Promise<unknown>,
-  ): Promise<unknown>;
-}
 
 async function fixture(maxBytes = 1_048_576) {
   const rootDirectory = await mkdtemp(join(tmpdir(), "kfw-offload-"));
@@ -99,43 +91,16 @@ function bigOutput(lines = 40): string {
   ).join("\n");
 }
 
-function toolMessages(): unknown[] {
-  return [
-    new ToolMessage({
-      content: bigOutput(),
-      tool_call_id: "call-1",
-    }),
-  ];
-}
-
-async function runMiddleware(
-  maxChars: number,
-  messages: unknown[],
-  writer: Parameters<typeof createToolResultOffloadMiddleware>[0]["writer"],
-): Promise<unknown[]> {
-  const middleware = createToolResultOffloadMiddleware({
-    writer,
-    maxChars,
-  }) as unknown as OffloadMiddleware;
-  const request = { messages };
-  let seen: unknown[] = [];
-  await middleware.wrapModelCall(request, async (input) => {
-    seen = (input as { messages: unknown[] }).messages;
-    return input;
-  });
-  return seen;
-}
-
-it("超过阈值时外置原文并换成含路径与行数字节的说明", async () => {
+it("外置原文并生成含路径与行数字节的说明", async () => {
   const { rootDirectory, writer } = await fixture();
   const original = bigOutput();
-  const seen = await runMiddleware(100, toolMessages(), writer);
-  const message = seen[0] as { content: string; tool_call_id: string };
-  expect(message.tool_call_id).toBe("call-1");
-  expect(message.content).toContain(".kenfutwork/tool-results");
-  expect(message.content).toContain(`${TASK_ID}/${RUN_ID}/call-1.txt`);
-  expect(message.content).toMatch(/共 40 行 /);
-  expect(message.content.length).toBeLessThan(200);
+  const notice = buildToolResultOffloadNotice(
+    await writer.write("call-1", original),
+  );
+  expect(notice).toContain(".kenfutwork/tool-results");
+  expect(notice).toContain(`${TASK_ID}/${RUN_ID}/call-1.txt`);
+  expect(notice).toMatch(/共 40 行 /);
+  expect(notice.length).toBeLessThan(200);
 
   const stored = await readFile(
     join(
@@ -149,56 +114,6 @@ it("超过阈值时外置原文并换成含路径与行数字节的说明", asyn
     "utf8",
   );
   expect(stored).toBe(original);
-});
-
-it("未超过阈值时保持原样且不写文件", async () => {
-  const { rootDirectory, writer } = await fixture();
-  const messages = [
-    new ToolMessage({ content: "短输出", tool_call_id: "call-short" }),
-  ];
-  const seen = await runMiddleware(100, messages, writer);
-  expect((seen[0] as { content: string }).content).toBe("短输出");
-  await expect(
-    access(join(rootDirectory, ".kenfutwork", "tool-results")),
-  ).rejects.toThrow();
-});
-
-it("同一运行的后续和并发模型请求继续替换已外置的原始输出", async () => {
-  const { rootDirectory, writer } = await fixture();
-  const messages = toolMessages();
-  const middleware = createToolResultOffloadMiddleware({
-    writer,
-    maxChars: 100,
-  }) as unknown as OffloadMiddleware;
-  const invoke = () =>
-    middleware.wrapModelCall(
-      { messages },
-      async (request) => request,
-    ) as Promise<{
-      messages: ToolMessage[];
-    }>;
-  const first = await invoke();
-  const notice = first.messages[0]?.content;
-  expect(notice).toContain("工具输出已外置");
-  for (const response of [
-    await invoke(),
-    ...(await Promise.all([invoke(), invoke()])),
-  ]) {
-    expect(response.messages[0]?.content).toBe(notice);
-    expect(response.messages[0]?.tool_call_id).toBe("call-1");
-  }
-  expect((messages[0] as ToolMessage).content).toBe(bigOutput());
-  const directory = join(
-    rootDirectory,
-    ".kenfutwork",
-    "tool-results",
-    TASK_ID,
-    RUN_ID,
-  );
-  expect(await readdir(directory)).toEqual([".gitignore", "call-1.txt"]);
-  expect(await readFile(join(directory, "call-1.txt"), "utf8")).toBe(
-    bigOutput(),
-  );
 });
 
 it("外置文件可被读取工具按行区间分页读取", async () => {
@@ -245,8 +160,9 @@ it("并发同键写入幂等覆盖且不产生重复文件", async () => {
 it("超过单文件上限时只保留可读前缀并在说明标注", async () => {
   const { rootDirectory, writer } = await fixture(64);
   const original = bigOutput();
-  const seen = await runMiddleware(100, toolMessages(), writer);
-  const notice = (seen[0] as { content: string }).content;
+  const notice = buildToolResultOffloadNotice(
+    await writer.write("call-1", original),
+  );
   expect(notice).toContain("写盘只保留前");
   const stored = await readFile(
     join(

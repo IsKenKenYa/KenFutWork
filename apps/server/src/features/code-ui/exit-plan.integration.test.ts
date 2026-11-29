@@ -5,9 +5,14 @@ import {
   zcodeUiProtocol as protocol,
   streamEventSchema,
 } from "@kenfutwork/shared";
-import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import {
+  assistantText,
+  isAssistantMessage,
+  isToolResultMessage,
+  isUserMessage,
+} from "../../agent/llm-test-fixture.js";
 import { resolveDesktopPaths } from "../../desktop/paths.js";
 import { ENTER_PLAN_CALL } from "./enter-plan.fixture.js";
 import {
@@ -347,25 +352,23 @@ async function assertFinalFacts(
     host,
     initial.first.runId,
   );
-  const humans = native.filter(HumanMessage.isInstance);
+  const humans = native.filter(isUserMessage);
   expect(humans).toHaveLength(1);
   expect(humans[0]?.content).toBe(initial.frozenA.intent.text);
-  const tools = native.filter(ToolMessage.isInstance);
+  const tools = native.filter(isToolResultMessage);
   expect(tools).toHaveLength(3);
-  expect(tools).toMatchObject(
-    expected.map((entry) => ({
-      tool_call_id: entry.toolCallId,
-      status: "success",
-    })),
+  expect(tools.map((message) => message.toolCallId)).toEqual(
+    expected.map((entry) => entry.toolCallId),
   );
+  expect(tools.every((message) => !message.isError)).toBe(true);
   const exitNative = tools.find(
-    (message) => message.tool_call_id === EXIT_PLAN_CALL,
+    (message) => message.toolCallId === EXIT_PLAN_CALL,
   );
   expect(
     exitResultSchema.parse(parseModelResult(exitNative?.content)).planRef,
   ).toEqual(ref);
-  expect(native.filter(AIMessage.isInstance)).toContainEqual(
-    expect.objectContaining({ content: EXIT_PLAN_TEXTS[3] }),
+  expect(native.filter(isAssistantMessage).map(assistantText)).toContain(
+    EXIT_PLAN_TEXTS[3],
   );
   const modelExit = assertModelToolResult(
     model,

@@ -2,20 +2,18 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
-import { ToolMessage } from "@langchain/core/messages";
-import { emptyCheckpoint, uuid6 } from "@langchain/langgraph-checkpoint";
 import Fastify from "fastify";
 import pg from "pg";
 import { PNG } from "pngjs";
 import { expect, it } from "vitest";
-import { createSnapshotUriRebinder } from "../../agent/native-context-resources.js";
-import { withContentScope } from "../../agent/persistence/content-checkpointer.js";
+import { PgAgentEventStore } from "../../agent/engine/event-store.js";
+import type { EngineMessage } from "../../agent/engine/types.js";
 import {
   ContentStorage,
   contentHash,
 } from "../../agent/persistence/content-storage.js";
 import { createHarnessStorageMetrics } from "../../agent/persistence/storage-metrics.js";
-import { createSupabaseCheckpointer } from "../../agent/persistence/supabase-checkpointer.js";
+import { createSnapshotUriRebinder } from "../../agent/snapshot-uri-rebinder.js";
 import { registerComputerUseSnapshotRoutes } from "../../http/computer-use-snapshots.js";
 import { registerHarnessStorageMetricsRoutes } from "../../http/harness-storage-metrics.js";
 import { prepareHarnessTask } from "../agent-runs/test-harness.js";
@@ -50,10 +48,11 @@ function originalResult(bytes: Buffer): CuToolResult {
 }
 
 it.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
-  "32 次大小截图与原生 checkpoint 共享 18 份 PNG，容量告警后继续写入",
+  "32 次大小截图与事件记录共享 18 份 PNG，容量告警后继续写入",
   async () => {
     const db = await createTaskWorkDatabase();
     const pool = new pg.Pool({ connectionString: db.connectionString });
+    const lockPool = new pg.Pool({ connectionString: db.connectionString });
     const app = Fastify();
     const root = join(db.directory, "blobs");
     const blob = createLocalFsBlobStore({
@@ -61,15 +60,13 @@ it.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
       publicBaseUrl: "http://localhost/api/blobs",
       signingSecret: "snapshot-test",
     });
-    const contentStore = new ContentStorage(pool, blob);
-    const saver = await createSupabaseCheckpointer({
-      connectionString: db.connectionString,
-      content: {
-        blob,
-        resolveScope: async () => ({ instanceId: db.instanceId }),
-        readThreshold: async () => 65_536,
-      },
-    });
+    const contentStore = new ContentStorage(pool, blob, lockPool);
+    const store = new PgAgentEventStore(
+      pool,
+      contentStore,
+      db.instanceId,
+      65_536,
+    );
     try {
       expect(db.replayed).toHaveLength(db.expectedMigrations);
       expect(db.secondReplay).toHaveLength(0);
@@ -116,17 +113,8 @@ it.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         0,
       );
       const headers = { authorization: `Bearer ${db.desktopToken}` };
-      const scope = {
-        instanceId: db.instanceId,
-        rootTaskId: task.scope.taskId,
-        scopeGeneration: handle.describe().generation,
-        branchGeneration: handle.branchGeneration,
-      };
-      let config: import("@langchain/core/runnables").RunnableConfig = {
-        configurable: { thread_id: task.threadId, checkpoint_ns: "" },
-      };
       const uris: string[] = [];
-      const messages: ToolMessage[] = [];
+      const messages: EngineMessage[] = [];
       for (let index = 0; index < 32; index++) {
         const bytes = images[index % images.length]!;
         const original = originalResult(bytes);
@@ -173,33 +161,23 @@ it.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
             ),
           ).toBeUndefined();
         }
-        const message = new ToolMessage({
-          id: `message-${index}`,
-          tool_call_id: context.toolCallId,
-          content: projected.modelContent!,
-          artifact: {
-            canonicalOutput: projected.canonicalOutput,
-            display: projected.display,
-          },
-        });
-        messages.push(message);
-        const checkpoint = {
-          ...emptyCheckpoint(),
-          id: uuid6(0),
-          channel_values: { messages: [message] },
-          channel_versions: { messages: index + 1 },
+        const message: Extract<EngineMessage, { role: "toolResult" }> = {
+          role: "toolResult",
+          toolCallId: context.toolCallId,
+          name: "screenshot",
+          content: [
+            {
+              type: "image",
+              mimeType: "image/png",
+              data: bytes.toString("base64"),
+            },
+          ],
         };
-        config = await withContentScope(scope, () =>
-          saver.put(
-            config,
-            checkpoint,
-            { source: "loop", step: index, parents: {} },
-            checkpoint.channel_versions,
-          ),
-        );
-        await withContentScope(scope, () =>
-          saver.putWrites(config, [["messages", message]], `write-${index}`),
-        );
+        messages.push(message);
+        await store.append(task.threadId, {
+          type: "tool_result",
+          payload: message,
+        });
         if (index === 17) {
           const observed = await metrics.task(
             db.instanceId,
@@ -256,10 +234,7 @@ it.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           })
         ).json().task,
       ).toEqual(taskMetrics);
-      expect(
-        (await withContentScope(scope, () => saver.getTuple(config)))
-          ?.checkpoint.channel_values.messages,
-      ).toEqual([messages.at(-1)]);
+      expect(await store.readMessages(task.threadId)).toEqual(messages);
       const aliasCount = await pool.query(
         "SELECT count(*) FROM langgraph.snapshot_references",
       );
@@ -336,9 +311,9 @@ it.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         }),
       );
     } finally {
-      await saver.end();
       await app.close();
       await pool.end();
+      await lockPool.end();
       await db.close();
     }
   },

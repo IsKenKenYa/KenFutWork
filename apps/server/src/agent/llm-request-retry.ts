@@ -22,19 +22,12 @@ const RETRYABLE_PATTERN =
   /(429|rate.?limit|too many requests|\b5\d\d\b|internal server|bad gateway|service unavailable|overloaded|timeout|timed out|econn|enotfound|eai_again|socket|fetch failed|network)/i;
 
 export function isRetryableLlmError(error: unknown): boolean {
-  // MiddlewareError 会包装 SDK 错误；任何明确的禁止重试判定都继续保留。
+  // Any explicit prohibition on retries survives nested provider errors.
   const seen = new Set<unknown>();
   let current = error;
   let retryable = false;
   while (current != null && !seen.has(current)) {
     seen.add(current);
-    const classified =
-      typeof current === "object"
-        ? Object.getOwnPropertyDescriptor(
-            current,
-            Symbol.for("langchain.errors.retryable"),
-          )?.value
-        : undefined;
     const native = current as {
       retryable?: boolean;
       status?: number;
@@ -44,7 +37,6 @@ export function isRetryableLlmError(error: unknown): boolean {
     const status =
       native.status ?? native.statusCode ?? native.response?.status;
     if (
-      classified === false ||
       native.retryable === false ||
       classifyProviderRateLimit(current) === "quota" ||
       (status !== undefined &&
@@ -59,7 +51,6 @@ export function isRetryableLlmError(error: unknown): boolean {
         ? `${current.name} ${current.message}`
         : String(current);
     retryable ||=
-      classified === true ||
       native.retryable === true ||
       status === 408 ||
       status === 429 ||

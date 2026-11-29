@@ -1,9 +1,27 @@
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, it, vi } from "vitest";
-import { createInstanceChatModel as createAnthropicModel } from "./anthropic/index.js";
-import { createInstanceChatModel as createGeminiModel } from "./gemini/index.js";
-import { createInstanceChatModel as createOpenAIModel } from "./openai-compatible/index.js";
+import { createFirstPartyLlmClient } from "./llm/resolve.js";
+import type { LlmClient, LlmRequest } from "./llm/types.js";
+
+function request(text: string, signal?: AbortSignal): LlmRequest {
+  return {
+    systemPrompt: "",
+    messages: [{ role: "user", content: text }],
+    ...(signal ? { signal } : {}),
+  };
+}
+async function consume(
+  model: LlmClient,
+  input: LlmRequest,
+  streaming: boolean,
+) {
+  if (!streaming) return model.complete(input);
+  for await (const event of model.stream(input)) {
+    if (event.type === "done") return event;
+  }
+  throw new Error("模型未完成请求");
+}
 
 async function pendingProvider() {
   const requests: Array<{
@@ -44,30 +62,26 @@ async function pendingProvider() {
 }
 
 it.each(
-  (
-    [
-      ["OpenAI", createOpenAIModel],
-      ["Anthropic", createAnthropicModel],
-      ["Gemini", createGeminiModel],
-    ] as const
-  ).flatMap(([name, createModel]) =>
-    [false, true].map((streaming) => ({ name, createModel, streaming })),
+  (["openai-compatible", "anthropic", "gemini"] as const).flatMap((protocol) =>
+    [false, true].map((streaming) => ({ protocol, streaming })),
   ),
 )(
-  "$name streaming=$streaming 取消关闭实际 HTTP 请求",
-  async ({ createModel, streaming }) => {
+  "$protocol streaming=$streaming 取消关闭实际 HTTP 请求",
+  async ({ protocol, streaming }) => {
     const provider = await pendingProvider();
     const controller = new AbortController();
     let outcome: Promise<PromiseSettledResult<unknown>[]> | undefined;
     try {
-      const model = createModel("cancellation-model", {
-        apiKey: "local-test-key",
-        baseUrl: provider.baseUrl,
-        invocationStreaming: streaming,
-        invocationMaxRetries: 0,
+      const model = createFirstPartyLlmClient({
+        protocol,
+        model: "cancellation-model",
+        credentials: {
+          apiKey: "local-test-key",
+          baseUrl: provider.baseUrl,
+        },
       });
       outcome = Promise.allSettled([
-        model.invoke("等待取消", { signal: controller.signal }),
+        consume(model, request("等待取消", controller.signal), streaming),
       ]);
       await vi.waitFor(() => expect(provider.requests).toHaveLength(1));
       controller.abort(new DOMException("停止当前模型请求", "AbortError"));
@@ -87,14 +101,13 @@ it("Gemini 开始前已取消时不发送 HTTP 请求", async () => {
   const controller = new AbortController();
   controller.abort(new DOMException("请求已取消", "AbortError"));
   try {
-    const model = createGeminiModel("cancelled-model", {
-      apiKey: "local-test-key",
-      baseUrl: provider.baseUrl,
-      invocationStreaming: false,
-      invocationMaxRetries: 0,
+    const model = createFirstPartyLlmClient({
+      protocol: "gemini",
+      model: "cancelled-model",
+      credentials: { apiKey: "local-test-key", baseUrl: provider.baseUrl },
     });
     await expect(
-      model.invoke("不应发送", { signal: controller.signal }),
+      model.complete(request("不应发送", controller.signal)),
     ).rejects.toThrow();
     expect(provider.requests).toHaveLength(0);
   } finally {
@@ -110,17 +123,15 @@ it.each([true, false])(
     const second = new AbortController();
     let outcome: Promise<PromiseSettledResult<unknown>[]> | undefined;
     try {
-      const model = createGeminiModel("concurrent-model", {
-        apiKey: "local-test-key",
-        baseUrl: provider.baseUrl,
-        invocationStreaming: false,
-        invocationMaxRetries: 0,
+      const model = createFirstPartyLlmClient({
+        protocol: "gemini",
+        model: "concurrent-model",
+        credentials: { apiKey: "local-test-key", baseUrl: provider.baseUrl },
       });
       outcome = Promise.allSettled([
-        model.invoke("请求一", { signal: first.signal }),
-        model.invoke(
-          "请求二",
-          withSecondSignal ? { signal: second.signal } : undefined,
+        model.complete(request("请求一", first.signal)),
+        model.complete(
+          request("请求二", withSecondSignal ? second.signal : undefined),
         ),
       ]);
       await vi.waitFor(() => expect(provider.requests).toHaveLength(2));
@@ -148,7 +159,14 @@ it.each([true, false])(
       );
       expect(await outcome).toMatchObject([
         { status: "rejected" },
-        { status: "fulfilled", value: { content: "独立请求完成" } },
+        {
+          status: "fulfilled",
+          value: {
+            assistantMessage: {
+              content: [{ type: "text", text: "独立请求完成" }],
+            },
+          },
+        },
       ]);
       expect(provider.requests).toHaveLength(2);
     } finally {

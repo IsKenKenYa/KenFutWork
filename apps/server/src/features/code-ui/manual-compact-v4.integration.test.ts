@@ -3,12 +3,8 @@ import {
   zcodeUiProtocol as protocol,
   providerInstanceCreateRequestSchema,
 } from "@kenfutwork/shared";
-import {
-  AIMessage,
-  type BaseMessage,
-  HumanMessage,
-} from "@langchain/core/messages";
 import { describe, expect, it, vi } from "vitest";
+import type { LlmMessage } from "../../providers/llm/types.js";
 import {
   BoundaryModel,
   createHarness,
@@ -146,13 +142,17 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
         });
         const history = Array.from(
           { length: 30 },
-          (_, index): BaseMessage =>
+          (_, index): Exclude<LlmMessage, { role: "toolResult" }> =>
             index % 2
-              ? new AIMessage(`历史AI ${index}`)
-              : new HumanMessage({
+              ? {
+                  role: "assistant",
+                  content: [{ type: "text", text: `历史AI ${index}` }],
+                }
+              : {
+                  role: "user",
                   id: `history-user-${index}`,
                   content: `历史用户 ${index}`,
-                }),
+                },
         );
         const contextHistory = await seedHarnessHistory(f, history);
         const callsAfterSeed = model.requests.length;
@@ -309,13 +309,12 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
         if (!followupRequest) throw new Error("真实追问模型请求缺失");
         expect(
           followupRequest
-            .filter(HumanMessage.isInstance)
+            .filter((message) => message.role === "user")
             .filter((message) => message.content === "压缩后的追问"),
         ).toHaveLength(1);
         expect(
           followupRequest.some(
-            (message) =>
-              message.additional_kwargs.lc_source === "summarization",
+            (message) => message.role === "user" && message.summary === true,
           ),
         ).toBe(true);
         followup.release();

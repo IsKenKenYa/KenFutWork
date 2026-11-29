@@ -2,11 +2,15 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
-import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { modelSelectionSchema } from "@zcode/shared";
 import { expect, vi } from "vitest";
 import { decodeEngineReference } from "../../agent/engine/context-reference.js";
-import { fixtureNativeMessage } from "../../agent/llm-test-fixture.js";
+import {
+  assistantText,
+  isAssistantMessage,
+  isToolResultMessage,
+  isUserMessage,
+} from "../../agent/llm-test-fixture.js";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import {
   GUIDE_MODE_D_TEXT,
@@ -399,17 +403,23 @@ export async function readNativeBoundaryState(
   const eventStore = await fixture.app.kernel
     .get("agentPersistence")
     .eventStoreFor(fixture.actor.instanceId);
-  const checkpoint = {
-    channel_values: {
-      messages: (
-        await eventStore.readMessages(native.threadId, {
-          headEventId: native.headEventId,
-        })
-      ).map(fixtureNativeMessage),
-    },
-  };
-  if (!checkpoint) throw new Error("真实native边界checkpoint缺失。");
-  return { boundary, state: checkpoint.channel_values };
+  const at = { headEventId: native.headEventId };
+  const messages = await eventStore.readMessages(native.threadId, at);
+  const events = await eventStore.readOriginalHistory(
+    native.threadId,
+    0,
+    Infinity,
+    at,
+  );
+  const originalMessages = events.flatMap((event) =>
+    event.type === "user_message" ||
+    event.type === "assistant_message" ||
+    event.type === "tool_result" ||
+    event.type === "system_note"
+      ? [event.payload]
+      : [],
+  );
+  return { boundary, state: { messages, originalMessages } };
 }
 
 export async function readNativePostMessages(
@@ -434,24 +444,24 @@ export async function assertCycleNativePost(
   for (const [index, id] of guideIds.entries())
     expect(
       messages
-        .filter(HumanMessage.isInstance)
+        .filter(isUserMessage)
         .filter(
           (message) =>
             message.id === id && message.content === guideTexts[index],
         ),
     ).toHaveLength(1);
-  const toolMessages = messages.filter(ToolMessage.isInstance);
+  const toolMessages = messages.filter(isToolResultMessage);
   expect(
     toolMessages.filter(
-      (message) => message.tool_call_id === GUIDE_MODE_WRITE_CALL,
+      (message) => message.toolCallId === GUIDE_MODE_WRITE_CALL,
     ),
-  ).toEqual([expect.objectContaining({ status: "error" })]);
-  expect(
-    toolMessages.filter(
-      (message) => message.tool_call_id === GUIDE_MODE_SUCCESS_CALL,
-    ),
-  ).toEqual([expect.objectContaining({ status: "success" })]);
-  expect(messages.filter(AIMessage.isInstance)).toContainEqual(
-    expect.objectContaining({ content: GUIDE_MODE_D_TEXT }),
+  ).toEqual([expect.objectContaining({ isError: true })]);
+  const succeeded = toolMessages.filter(
+    (message) => message.toolCallId === GUIDE_MODE_SUCCESS_CALL,
+  );
+  expect(succeeded).toHaveLength(1);
+  expect(succeeded[0]?.isError).not.toBe(true);
+  expect(messages.filter(isAssistantMessage).map(assistantText)).toContain(
+    GUIDE_MODE_D_TEXT,
   );
 }

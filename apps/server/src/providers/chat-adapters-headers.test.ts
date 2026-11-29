@@ -2,8 +2,14 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createInstanceChatModel as createAnthropicModel } from "./anthropic/index.js";
-import { createInstanceChatModel as createGeminiModel } from "./gemini/index.js";
+import { createAnthropicClient } from "./llm/anthropic.js";
+import { createGeminiClient } from "./llm/gemini.js";
+import type { LlmRequest } from "./llm/types.js";
+
+const input: LlmRequest = {
+  systemPrompt: "",
+  messages: [{ role: "user", content: "原始输入" }],
+};
 
 /**
  * anthropic / gemini 的自定义头上线验证（§4.8「一视同仁」）。
@@ -46,32 +52,30 @@ async function startRejectingStub(): Promise<{
 }
 
 describe("anthropic 适配器：自定义头上线（§4.8）", () => {
-  it("自定义头随请求发出，凭证头 x-api-key 仍由 apiKey 生成", async () => {
+  it("自定义头随请求发出，凭证头仍由 apiKey 生成", async () => {
     const stub = await startRejectingStub();
-    const model = createAnthropicModel("claude-test", {
+    const model = createAnthropicClient("claude-test", {
       apiKey: "sk-ant-instance",
       baseUrl: stub.baseUrl,
       headers: { "x-tenant-id": "ws-42" },
     });
 
-    await model.invoke("你好").catch(() => undefined);
+    await model.complete(input).catch(() => undefined);
 
     expect(stub.requests.length).toBeGreaterThan(0);
     const headers = stub.requests[0] ?? {};
     expect(headers["x-tenant-id"]).toBe("ws-42");
-    expect(headers["x-api-key"]).toBe("sk-ant-instance");
+    expect(headers.authorization).toBe("Bearer sk-ant-instance");
   });
 });
 
 it("Anthropic原生调用实际消费本轮冻结的输出和思考参数，保留SDK输入", async () => {
   const stub = await startRejectingStub();
-  const model = createAnthropicModel(
+  const model = createAnthropicClient(
     "claude-test",
     {
       apiKey: "fixture",
       baseUrl: stub.baseUrl,
-      invocationStreaming: false,
-      invocationMaxRetries: 0,
     },
     {
       max_tokens: 321,
@@ -79,26 +83,24 @@ it("Anthropic原生调用实际消费本轮冻结的输出和思考参数，保�
       output_config: { effort: "low" },
     },
   );
-  await model.invoke("原始输入").catch(() => undefined);
+  await model.complete(input).catch(() => undefined);
   expect(stub.bodies).toHaveLength(1);
   expect(stub.bodies[0]).toMatchObject({
     model: "claude-test",
     max_tokens: 321,
     thinking: { type: "disabled" },
     output_config: { effort: "low" },
-    messages: [{ role: "user", content: "原始输入" }],
+    messages: [{ role: "user", content: [{ type: "text", text: "原始输入" }] }],
   });
 });
 
 it("Gemini原生调用实际消费本轮generationConfig，保留SDK输入和工具参数", async () => {
   const stub = await startRejectingStub();
-  const model = createGeminiModel(
+  const model = createGeminiClient(
     "gemini-test",
     {
       apiKey: "fixture",
       baseUrl: stub.baseUrl,
-      invocationStreaming: false,
-      invocationMaxRetries: 0,
     },
     {
       generationConfig: {
@@ -107,7 +109,7 @@ it("Gemini原生调用实际消费本轮generationConfig，保留SDK输入和工
       },
     },
   );
-  await model.invoke("原始输入").catch(() => undefined);
+  await model.complete(input).catch(() => undefined);
   expect(stub.bodies).toHaveLength(1);
   expect(stub.bodies[0]).toMatchObject({
     generationConfig: {
@@ -121,13 +123,13 @@ it("Gemini原生调用实际消费本轮generationConfig，保留SDK输入和工
 describe("gemini 适配器：自定义头上线（§4.8）", () => {
   it("自定义头随请求发出，凭证头 x-goog-api-key 仍由 apiKey 生成", async () => {
     const stub = await startRejectingStub();
-    const model = createGeminiModel("gemini-test", {
+    const model = createGeminiClient("gemini-test", {
       apiKey: "goog-instance-key",
       baseUrl: stub.baseUrl,
       headers: { "x-tenant-id": "ws-42" },
     });
 
-    await model.invoke("你好").catch(() => undefined);
+    await model.complete(input).catch(() => undefined);
 
     expect(stub.requests.length).toBeGreaterThan(0);
     const headers = stub.requests[0] ?? {};

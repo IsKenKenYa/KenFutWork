@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { LoggingMessageNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it } from "vitest";
-import { kernelToolToStructuredTool } from "../../agent/kernel-tools-bridge.js";
+import { providerToolResult } from "../../agent/engine/provider-events.js";
 import { AgentRunEventBus, ToolRegistryImpl } from "../../kernel/context.js";
 import type { ToolExecutionContext } from "../../kernel/types.js";
 import { flattenAxTree } from "./ax-tree.js";
@@ -194,40 +194,32 @@ describe("外部桌面MCP真实stdio协议边界", () => {
       }))
         registry.register(definition);
       const name = "mcp__computer-use__screenshot";
-      const model = kernelToolToStructuredTool(
-        {
-          ...registry.require(name),
-          execute: (args, context) => registry.execute(name, args, context),
-        },
-        { runId: "A" },
-      );
       try {
-        const result = await model.invoke({
-          type: "tool_call",
+        const output = await registry.execute(
           name,
-          id: "stdio-model-image",
-          args: { app: { name: "peer" } },
-        });
-        const content = (result as { content: unknown }).content;
+          { app: { name: "peer" } },
+          { runId: "A", toolCallId: "stdio-model-image" },
+        );
+        const { content } = providerToolResult(output);
         expect(Array.isArray(content)).toBe(true);
         if (!Array.isArray(content)) throw new Error("模型内容没有多模态块");
         expect(
-          content.map((block) => ({
-            type: block.type,
-            source: block.source_type,
-            mime: block.mime_type,
-            hasData: typeof block.data === "string" && block.data.length > 0,
-          })),
+          content
+            .filter((part) => part.type === "image")
+            .map((block) => ({
+              type: block.type,
+              mime: block.mimeType,
+              hasData: "data" in block && block.data.length > 0,
+            })),
         ).toContainEqual({
           type: "image",
-          source: "base64",
           mime: "image/png",
           hasData: true,
         });
-        const artifact = (result as { artifact: { canonicalOutput: unknown } })
-          .artifact;
-        expect(artifact.canonicalOutput).toMatchObject({
-          structuredContent: { image: { width: 2, height: 2 } },
+        expect(output).toMatchObject({
+          canonicalOutput: {
+            structuredContent: { image: { width: 2, height: 2 } },
+          },
         });
       } finally {
         await service.dispose();

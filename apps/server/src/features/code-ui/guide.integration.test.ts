@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
 import { describe, expect, it, vi } from "vitest";
 import { decodeEngineReference } from "../../agent/engine/context-reference.js";
-import { fixtureNativeMessage } from "../../agent/llm-test-fixture.js";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import { createCodeSessionFixture } from "./host-session.fixture.js";
 import { codeGuideMessageId } from "./input-intents.js";
@@ -400,11 +399,9 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           .eventStoreFor(fixture.actor.instanceId);
         const checkpoint = {
           channel_values: {
-            messages: (
-              await eventStore.readMessages(native.threadId, {
-                headEventId: native.headEventId,
-              })
-            ).map(fixtureNativeMessage),
+            messages: await eventStore.readMessages(native.threadId, {
+              headEventId: native.headEventId,
+            }),
           },
         };
         const canonicalGuide = settled.state.inputs?.find(

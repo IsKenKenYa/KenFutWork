@@ -1,13 +1,15 @@
+import type { LlmMessage } from "../providers/llm/types.js";
+
 /**
- * 上下文容量浮层的「分类占比」（参考图 `模型旁边显示上下文容量和缓存命中等数据.png`）。
+ * 上下文容量浮层的「分类占比」。
  *
  * **口径是字符数**：按「进入模型输入的各段文本长度」分段——不是 token 精确拆分
  * （那要求每个上游都回分类 token，现实里拿不到）。界面必须把这点写出来，
  * 不能让人以为这是 token 计量。
  *
  * 分类与来源：
- * - `系统提示词` ← 模型输入里的 SystemMessage（我们拼的系统提示 + 插件提示段）；
- * - `消息`       ← Human/AI 消息 + 普通工具结果（工具结果也是对话内容）；
+ * - `系统提示词` ← 模型输入的系统提示及插件提示段；
+ * - `消息`       ← 用户消息、助手消息与普通工具结果；
  * - `技能`       ← 技能工具的**结果**（`use_skill` / `list_skills` 拉进来的技能文档）；
  * - `MCP 工具`   ← 工具 schema 里名字以 `mcp__` 开头的那些；
  * - `系统工具`   ← 其余工具 schema（内置文件/命令/搜索/生成等）；
@@ -44,59 +46,24 @@ function contentChars(content: unknown): number {
   }
 }
 
-/** 取消息类型名：兼容 LangChain 的 `_getType()`、`getType()` 与构造器名。 */
-function messageTypeOf(message: unknown): string {
-  const candidate = message as {
-    _getType?: () => string;
-    getType?: () => string;
-    constructor?: { name?: string };
-  };
-  if (typeof candidate?._getType === "function") {
-    return candidate._getType();
-  }
-  if (typeof candidate?.getType === "function") {
-    return candidate.getType();
-  }
-  return candidate?.constructor?.name ?? "";
-}
-
-/**
- * 按消息分段：SystemMessage → 系统提示词；技能工具结果 → 技能；
- * 其余 Human/AI/Tool → 消息；认不出的 → 其他。
- */
+/** 按第一方消息角色及技能工具名称统计分类字符数。 */
 export function measureMessages(
-  messages: readonly unknown[],
+  systemPrompt: string,
+  messages: readonly LlmMessage[],
 ): CompositionPart[] {
   const buckets = new Map<CompositionLabel, number>();
   const add = (label: CompositionLabel, chars: number) => {
-    buckets.set(label, (buckets.get(label) ?? 0) + chars);
+    if (chars > 0) buckets.set(label, (buckets.get(label) ?? 0) + chars);
   };
-
+  add("系统提示词", systemPrompt.length);
   for (const message of messages) {
-    const type = messageTypeOf(message);
-    const content = (message as { content?: unknown })?.content;
-    const chars = contentChars(content);
-
-    if (/system/i.test(type)) {
-      add("系统提示词", chars);
-      continue;
-    }
-    if (/tool/i.test(type)) {
-      const toolName = (message as { name?: unknown })?.name;
-      if (typeof toolName === "string" && SKILL_TOOL_NAMES.has(toolName)) {
-        add("技能", chars);
-        continue;
-      }
-      add("消息", chars);
-      continue;
-    }
-    if (/human|user|ai|assistant/i.test(type)) {
-      add("消息", chars);
-      continue;
-    }
-    add("其他", chars);
+    add(
+      message.role === "toolResult" && SKILL_TOOL_NAMES.has(message.name)
+        ? "技能"
+        : "消息",
+      contentChars(message.content),
+    );
   }
-
   return [...buckets.entries()].map(([label, chars]) => ({ label, chars }));
 }
 

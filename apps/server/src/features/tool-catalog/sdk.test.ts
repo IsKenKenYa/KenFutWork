@@ -1,76 +1,31 @@
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import {
-  AIMessage,
-  type BaseMessage,
-  HumanMessage,
-  SystemMessage,
-} from "@langchain/core/messages";
-import type { ChatResult } from "@langchain/core/outputs";
 import { expect, it } from "vitest";
-import { createKenFutWorkDeepAgent } from "../../agent/deep-agent.js";
-import { createToolCatalogueMiddleware } from "../../agent/legacy-tool-catalogue.js";
+import { MemoryAgentEventStore } from "../../agent/engine/event-store.js";
+import { runEngineTurn } from "../../agent/engine/loop.js";
+import { providerHostTools } from "../../agent/engine/provider-events.js";
+import {
+  assistantToolCalls,
+  fixtureLlm,
+  isAssistantMessage,
+} from "../../agent/llm-test-fixture.js";
+import { createAgentProviderTools } from "../../agent/provider-tools.js";
 import { createRuntimeTestInstance } from "../../agent/runtime-test-fixtures.js";
-import type { ServerEnv } from "../../config/env.js";
 import {
   AgentRunEventBus,
   SystemPromptRegistryImpl,
   ToolRegistryImpl,
 } from "../../kernel/context.js";
-import type { ToolExecutionContext } from "../../kernel/types.js";
+import type { LlmRequest, LlmToolCall } from "../../providers/llm/types.js";
 import { executionScopePromptSection } from "../execution/prompt.js";
 import { createExecutionScopes } from "../execution/scope-service.js";
 import { createPermissionService } from "../permissions/permission-service.js";
+import { createToolCatalogueEngineExtension } from "./catalogue.js";
 
-class ScriptedModel extends BaseChatModel {
-  readonly requestedTools: string[][] = [];
-  readonly requestedPrompts: string[] = [];
-  readonly requestedMessages: BaseMessage[][] = [];
-  private names: string[] = [];
-  private next = 0;
-  constructor(
-    private readonly answers: AIMessage[],
-    private readonly afterRequest?: (ordinal: number) => void,
-  ) {
-    super({ disableStreaming: true });
-  }
-  _llmType() {
-    return "catalogue-test";
-  }
-  bindTools(tools: Parameters<NonNullable<BaseChatModel["bindTools"]>>[0]) {
-    this.names = tools.map((tool) =>
-      "name" in tool ? String(tool.name) : "opaque",
-    );
-    return this;
-  }
-  async _generate(_messages: BaseMessage[]): Promise<ChatResult> {
-    this.requestedTools.push([...this.names]);
-    this.requestedMessages.push([..._messages]);
-    this.requestedPrompts.push(
-      _messages
-        .filter((message) => SystemMessage.isInstance(message))
-        .map((message) => message.text)
-        .join("\n"),
-    );
-    const answer = this.answers[this.next++];
-    this.afterRequest?.(this.next);
-    if (!answer) throw new Error("模型不应重复请求工具，script已完成");
-    return {
-      generations: [
-        {
-          message: answer,
-          text: typeof answer.content === "string" ? answer.content : "",
-        },
-      ],
-    };
-  }
-}
-
-it("真实SDK graph跨Run复用deferred激活并在授权代际变化后撤销", async () => {
+it("第一方跨Run复用deferred激活并在授权代际变化后撤销", async () => {
   const directory = await realpath(
-    await mkdtemp(join(tmpdir(), "kfw-catalog-sdk-")),
+    await mkdtemp(join(tmpdir(), "kfw-catalog-engine-")),
   );
   try {
     const scope = {
@@ -82,6 +37,7 @@ it("真实SDK graph跨Run复用deferred激活并在授权代际变化后撤销",
       additionalDirectories: [],
       sandboxMode: "workspace-write" as const,
     };
+    const actor = { instanceId: scope.instanceId, accessClientId: null };
     const scopes = createExecutionScopes({
       repository: {
         load: async () => ({
@@ -93,10 +49,7 @@ it("真实SDK graph跨Run复用deferred激活并在授权代际变化后撤销",
       },
       localInstance: createRuntimeTestInstance(scope.instanceId),
     });
-    const handle = await scopes.openTask(
-      { instanceId: scope.instanceId, accessClientId: null },
-      scope.taskId,
-    );
+    const handle = await scopes.openTask(actor, scope.taskId);
     const permissions = createPermissionService();
     const bus = new AgentRunEventBus();
     bus.on("tool-pre-execute", async (payload, next) => {
@@ -107,60 +60,26 @@ it("真实SDK graph跨Run复用deferred激活并在授权代际变化后撤销",
       return next(payload);
     });
     const registry = new ToolRegistryImpl(bus, () => permissions);
+    const name = "mcp__computer-use__list_apps";
     let called = 0;
-    const cuaOutput = {
-      modelContent: [
-        { type: "text" as const, text: "Finder (com.apple.finder)" },
-      ],
-      canonicalOutput: {
-        content: [{ type: "text" as const, text: "Finder (com.apple.finder)" }],
-        structuredContent: {
-          apps: [{ name: "Finder", bundle_id: "com.apple.finder" }],
-        },
-      },
-      display: {
-        kind: "cua",
-        schemaVersion: 1,
-        toolName: "list_apps",
-        status: "success",
-        text: "Finder (com.apple.finder)",
-        structuredContent: JSON.stringify({
-          apps: [{ name: "Finder", bundle_id: "com.apple.finder" }],
-        }),
-        media: [],
-      },
-    };
     registry.register({
-      name: "mcp__computer-use__list_apps",
+      name,
       scope: "code",
       exposure: "deferred",
       access: "read",
       description: "List running desktop applications for computer use",
       parameters: { type: "object" },
       execute: async () => {
-        called += 1;
-        return cuaOutput;
+        called++;
+        return {
+          modelContent: [{ type: "text", text: "Finder (com.apple.finder)" }],
+          canonicalOutput: {
+            structuredContent: {
+              apps: [{ name: "Finder", bundle_id: "com.apple.finder" }],
+            },
+          },
+        };
       },
-    });
-    const executionFor = (runHandle: typeof handle): ToolExecutionContext => ({
-      actor: { instanceId: scope.instanceId, accessClientId: null },
-      scopeHandle: runHandle,
-      runId: "sdk-run",
-      sessionId: scope.taskId,
-      instanceId: scope.instanceId,
-      codeApproval: {
-        ceiling: "build",
-        resolve: async () => ({
-          mode: "build",
-          scopeGeneration: 1,
-          branchGeneration: 1,
-        }),
-      },
-    });
-    const resolutionFor = (runHandle: typeof handle) => ({
-      preset: "code" as const,
-      backendFactory: () => runHandle.backend,
-      scopeHandle: runHandle,
     });
     const prompts = new SystemPromptRegistryImpl();
     prompts.register(executionScopePromptSection);
@@ -171,198 +90,136 @@ it("真实SDK graph跨Run复用deferred激活并在授权代际变化后撤销",
       order: 150,
       resolve: () => fragment,
     });
-    const model = new ScriptedModel(
-      [
-        new AIMessage({
-          content: "",
-          tool_calls: [
-            {
-              id: "unactivated",
-              name: "mcp__computer-use__list_apps",
-              args: {},
-            },
-          ],
-        }),
-        new AIMessage({
-          content: "",
-          tool_calls: [
-            {
-              id: "search",
-              name: "ToolSearch",
-              args: { query: "computer use apps" },
-            },
-          ],
-        }),
-        new AIMessage({
-          content: "",
-          tool_calls: [
-            {
-              id: "activated-first-run",
-              name: "mcp__computer-use__list_apps",
-              args: {},
-            },
-          ],
-        }),
-        new AIMessage("evidence received"),
-        new AIMessage({
-          content: "",
-          tool_calls: [
-            {
-              id: "activated-second-run",
-              name: "mcp__computer-use__list_apps",
-              args: {},
-            },
-          ],
-        }),
-        new AIMessage("apps listed again"),
-        new AIMessage({
-          content: "",
-          tool_calls: [
-            {
-              id: "stale-after-revoke",
-              name: "mcp__computer-use__list_apps",
-              args: {},
-            },
-          ],
-        }),
-        new AIMessage("tool is no longer available"),
-      ],
-      (ordinal) => {
-        if (ordinal === 1) fragment = "plugin-guidance-v2";
-      },
-    );
+    const call = (id: string, tool = name, args = {}): LlmToolCall => ({
+      type: "toolCall",
+      id,
+      name: tool,
+      arguments: args,
+    });
+    const answers = [
+      call("unactivated"),
+      call("search", "ToolSearch", { query: "computer use apps" }),
+      call("activated-first-run"),
+      "evidence received",
+      call("activated-second-run"),
+      "apps listed again",
+      call("stale-after-revoke"),
+      "tool is no longer available",
+    ];
+    const requests: LlmRequest[] = [];
+    const llm = fixtureLlm((request) => {
+      const { signal: _signal, ...snapshot } = request;
+      requests.push(structuredClone(snapshot));
+      const answer = answers[requests.length - 1];
+      if (requests.length === 1) fragment = "plugin-guidance-v2";
+      if (!answer) throw new Error("unexpected model request");
+      return {
+        assistantMessage: {
+          role: "assistant",
+          content:
+            typeof answer === "string"
+              ? [{ type: "text", text: answer }]
+              : [answer],
+        },
+        stopReason: typeof answer === "string" ? "stop" : "tool_calls",
+        usage: { inputTokens: 1, outputTokens: 1 },
+      };
+    });
     const activation = { generation: 1, names: new Set<string>() };
-    const createAgent = (runHandle: typeof handle) => {
-      const execution = executionFor(runHandle);
-      const resolution = resolutionFor(runHandle);
-      return createKenFutWorkDeepAgent({
-        preset: "code",
+    const eventStore = new MemoryAgentEventStore();
+    async function run(runHandle: typeof handle, text: string) {
+      const execution = {
+        actor,
+        scopeHandle: runHandle,
+        runId: `run-${requests.length}`,
+        sessionId: scope.taskId,
+        instanceId: scope.instanceId,
+        codeApproval: {
+          ceiling: "build" as const,
+          resolve: async () => ({
+            mode: "build" as const,
+            scopeGeneration: scope.generation,
+            branchGeneration: 1,
+          }),
+        },
+      };
+      const resolution = {
+        preset: "code" as const,
+        backendFactory: () => runHandle.backend,
+        scopeHandle: runHandle,
+      };
+      const extension = createToolCatalogueEngineExtension(
+        { registry, resolution, execution },
+        activation,
+        async () => 5,
+      );
+      const result = await runEngineTurn({
+        instanceId: scope.instanceId,
+        threadId: scope.taskId,
+        eventStore,
+        llm,
         systemPrompt: "test",
-        env: {
-          agentModel: "test",
-          version: "test",
-          port: 0,
-          webOrigin: "http://localhost",
-        } as ServerEnv,
-        model,
-        backendResult: {
-          factory: () => runHandle.backend,
-          sandboxDir: directory,
-          ephemeral: false,
-        },
-        runToolContext: execution,
-        extensionContext: {
-          registry,
-          resolution,
-          execution,
-          prompt: { registry: prompts, composition: { preset: "code" } },
-        },
-        kernelTools: registry.resolveRunTools(resolution).map((definition) => ({
-          ...definition,
-          execute: (args, context) =>
-            registry.executeDefinition(definition, args, context),
-        })),
-        runExtensions: [
-          {
+        dynamicSystemContext: () =>
+          prompts.compose({
             preset: "code",
-            createMiddleware: (_identity, context) =>
-              createToolCatalogueMiddleware(
-                context!,
-                activation,
-                async () => 5,
-              ),
-          },
+            executionScope: runHandle.describe(),
+            scopeHandle: runHandle,
+            execution,
+          }),
+        initialMessages: [{ role: "user", content: text }],
+        tools: [
+          ...providerHostTools(
+            createAgentProviderTools(registry, resolution, execution),
+          ),
+          ...extension.tools,
         ],
-        llmRetry: { maxAttempts: 1, infinite: false },
+        plugins: [extension.plugin],
       });
-    };
-    const agent = createAgent(handle);
-    for await (const _event of agent.streamEvents(
-      { messages: [new HumanMessage("list desktop apps")] },
-      { version: "v2", recursionLimit: 20 },
-    )) {
+      expect(result.reason).toBe("stop");
     }
+    await run(handle, "list desktop apps");
+    const names = (index: number) =>
+      [
+        ...(requests[index]?.tools ?? []),
+        ...(requests[index]?.dynamicTools ?? []),
+      ].map((tool) => tool.name);
     expect(called).toBe(1);
-    expect(model.requestedTools).toHaveLength(4);
-    expect(model.requestedTools[0]).not.toContain(
-      "mcp__computer-use__list_apps",
+    expect(requests).toHaveLength(4);
+    expect(names(0)).not.toContain(name);
+    expect(names(1)).not.toContain(name);
+    expect(names(2)).toContain(name);
+    expect(requests[0]?.dynamicSystemContext).toContain(directory);
+    expect(requests[0]?.dynamicSystemContext).toContain("plugin-guidance-v1");
+    expect(requests[1]?.dynamicSystemContext).toContain("plugin-guidance-v2");
+    expect(requests[1]?.dynamicSystemContext).not.toContain(
+      "plugin-guidance-v1",
     );
-    expect(model.requestedTools[1]).not.toContain(
-      "mcp__computer-use__list_apps",
-    );
-    expect(model.requestedTools[2]).toContain("mcp__computer-use__list_apps");
-    expect(model.requestedPrompts[0]).toContain(directory);
-    expect(model.requestedPrompts[0]).toContain("plugin-guidance-v1");
-    expect(model.requestedPrompts[1]).toContain("plugin-guidance-v2");
-    expect(model.requestedPrompts[1]).not.toContain("plugin-guidance-v1");
-
-    const firstRunRequest = model.requestedMessages.at(3);
-    if (!firstRunRequest) throw new Error("首轮最终模型请求缺失");
-    const firstRunHistory = firstRunRequest.filter(
-      (message) => !SystemMessage.isInstance(message),
-    );
+    const firstHistory = requests[3]?.messages ?? [];
     expect(
-      firstRunHistory.some(
-        (message) =>
-          AIMessage.isInstance(message) &&
-          (message.tool_calls ?? []).some((call) => call.name === "ToolSearch"),
-      ),
-    ).toBe(true);
+      firstHistory
+        .filter(isAssistantMessage)
+        .flatMap(assistantToolCalls)
+        .map((call) => call.name),
+    ).toEqual(expect.arrayContaining(["ToolSearch", name]));
     expect(
-      firstRunHistory.some(
-        (message) =>
-          AIMessage.isInstance(message) &&
-          (message.tool_calls ?? []).some(
-            (call) => call.name === "mcp__computer-use__list_apps",
-          ),
-      ),
-    ).toBe(true);
+      firstHistory
+        .filter((message) => message.role === "toolResult")
+        .map((message) => JSON.stringify(message.content))
+        .join("\n"),
+    ).toContain("com.apple.finder");
     expect(
-      firstRunHistory.some(
-        (message) =>
-          message.getType() === "tool" &&
-          JSON.stringify(message.content).includes(
-            "mcp__computer-use__list_apps",
-          ),
-      ),
-    ).toBe(true);
-    expect(
-      firstRunHistory.some(
-        (message) =>
-          message.getType() === "tool" &&
-          JSON.stringify(message.content).includes("com.apple.finder"),
-      ),
-    ).toBe(true);
-
-    for await (const _event of agent.streamEvents(
-      {
-        messages: [
-          ...firstRunHistory,
-          new HumanMessage("list desktop apps again"),
-        ],
-      },
-      { version: "v2", recursionLimit: 20 },
-    )) {
-    }
-    expect(model.requestedTools[4]).toContain("mcp__computer-use__list_apps");
+      firstHistory
+        .filter((message) => message.role === "toolResult")
+        .map((message) => JSON.stringify(message.content))
+        .join("\n"),
+    ).toContain(name);
+    await run(handle, "list desktop apps again");
+    expect(names(4)).toContain(name);
     expect(called).toBe(2);
-
     scope.generation = 2;
-    const nextGenerationHandle = await scopes.openTask(
-      { instanceId: scope.instanceId, accessClientId: null },
-      scope.taskId,
-    );
-    const nextGenerationAgent = createAgent(nextGenerationHandle);
-    for await (const _event of nextGenerationAgent.streamEvents(
-      {
-        messages: [...firstRunHistory, new HumanMessage("list desktop apps")],
-      },
-      { version: "v2", recursionLimit: 20 },
-    )) {
-    }
-    expect(model.requestedTools[6]).not.toContain(
-      "mcp__computer-use__list_apps",
-    );
+    const refreshed = await scopes.openTask(actor, scope.taskId);
+    await run(refreshed, "list desktop apps");
+    expect(names(6)).not.toContain(name);
     expect(called).toBe(2);
   } finally {
     await rm(directory, { recursive: true, force: true });

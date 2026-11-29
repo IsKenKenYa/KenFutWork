@@ -1,5 +1,6 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { png } from "../../providers/llm/test-http.js";
+import { fixtureLlm } from "../llm-test-fixture.js";
 import { MemoryAgentEventStore } from "./event-store.js";
 import { runEngineTurn } from "./loop.js";
 import { createPruningAndCompactionPlugin } from "./plugins/pruning-and-compaction.js";
@@ -169,3 +170,63 @@ it("修剪不足时调用当前 LlmClient.complete 摘要并记录 compaction，
     ),
   ).toHaveLength(2);
 });
+
+it.each(["not-reduced", "append-failure", "revoked"] as const)(
+  "维护摘要 %s 不提交压缩或覆盖旧引用",
+  async (kind) => {
+    const store = new MemoryAgentEventStore();
+    await seed(store);
+    const reference = await store.captureReference(base.threadId);
+    const before = await store.readMessages(base.threadId);
+    const controller = new AbortController();
+    const llm = fixtureLlm(() => {
+      if (kind === "revoked") controller.abort(new Error("scope revoked"));
+      return {
+        assistantMessage: {
+          role: "assistant",
+          content: [
+            {
+              type: "text",
+              text: kind === "not-reduced" ? "x".repeat(20000) : "摘要",
+            },
+          ],
+        },
+        stopReason: "stop",
+        usage: { inputTokens: 10, outputTokens: 2 },
+      };
+    });
+    const append = store.appendBatch.bind(store);
+    if (kind === "append-failure")
+      vi.spyOn(store, "appendBatch").mockImplementation(
+        (thread, events, head) => {
+          if (events.some((event) => event.type === "compaction"))
+            return Promise.reject(new Error("commit failed"));
+          return append(thread, events, head);
+        },
+      );
+    const plugin = createPruningAndCompactionPlugin();
+    const request = runEngineTurn({
+      ...base,
+      eventStore: store,
+      llm,
+      signal: controller.signal,
+      async maintenance(context) {
+        const result = await plugin.compactNow(context, "manual-compaction");
+        expect(result).toBe("not_reduced");
+      },
+    });
+    if (kind === "not-reduced")
+      await expect(request).resolves.toMatchObject({ reason: "stop" });
+    else
+      await expect(request).rejects.toThrow(
+        kind === "revoked" ? "scope revoked" : "commit failed",
+      );
+    expect(await store.captureReference(base.threadId)).toEqual(reference);
+    expect(await store.readMessages(base.threadId)).toEqual(before);
+    expect(
+      (await store.readOriginalHistory(base.threadId, 0, 100)).some(
+        (event) => event.type === "compaction",
+      ),
+    ).toBe(false);
+  },
+);

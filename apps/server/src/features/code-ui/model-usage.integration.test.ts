@@ -5,10 +5,14 @@ import {
   zcodeUiProtocol as protocol,
   usageSummaryResponseSchema,
 } from "@kenfutwork/shared";
-import { AIMessage, ToolMessage } from "@langchain/core/messages";
 import { describe, expect, it, vi } from "vitest";
 import { decodeEngineReference } from "../../agent/engine/context-reference.js";
-import { fixtureNativeMessage } from "../../agent/llm-test-fixture.js";
+import {
+  assistantText,
+  assistantToolCalls,
+  isAssistantMessage,
+  isToolResultMessage,
+} from "../../agent/llm-test-fixture.js";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import { createCodeSessionFixture } from "./host-session.fixture.js";
 import {
@@ -105,36 +109,29 @@ async function assertNativeUsage(fixture: Fixture, host: Host, runId: string) {
     .eventStoreFor(fixture.actor.instanceId);
   const checkpoint = {
     channel_values: {
-      messages: (
-        await eventStore.readMessages(native.threadId, {
-          headEventId: native.headEventId,
-        })
-      ).map(fixtureNativeMessage),
+      messages: await eventStore.readMessages(native.threadId, {
+        headEventId: native.headEventId,
+      }),
     },
   };
   const messages = checkpoint?.channel_values.messages;
   if (!Array.isArray(messages)) throw new Error("持久native消息缺失。");
-  const ai = messages.filter(AIMessage.isInstance);
+  const ai = messages.filter(isAssistantMessage);
   const toolCall = ai.find((message) =>
-    message.tool_calls?.some((call) => call.id === USAGE_READ_CALL),
+    assistantToolCalls(message).some((call) => call.id === USAGE_READ_CALL),
   );
   if (!toolCall) throw new Error("native上下文丢失原Read调用。");
-  // 同call的累计usage既出现在真实stream chunk，也保留在完整AIMessage结束结果。
-  expect(toolCall.usage_metadata).toMatchObject({
-    input_tokens: 10,
-    output_tokens: 3,
-  });
+  expect(toolCall.usage).toMatchObject({ inputTokens: 10, outputTokens: 3 });
   const toolResult = messages
-    .filter(ToolMessage.isInstance)
-    .find((message) => message.tool_call_id === USAGE_READ_CALL);
+    .filter(isToolResultMessage)
+    .find((message) => message.toolCallId === USAGE_READ_CALL);
   if (!toolResult) throw new Error("native上下文丢失原Read实际结果。");
   expect(JSON.stringify(toolResult.content)).toContain(USAGE_READ_TEXT);
-  const final = ai.find((message) => message.content === USAGE_FINAL_TEXT);
+  const final = ai.find(
+    (message) => assistantText(message) === USAGE_FINAL_TEXT,
+  );
   if (!final) throw new Error("native上下文缺少自然完成的正文。");
-  expect(final.usage_metadata).toMatchObject({
-    input_tokens: 10,
-    output_tokens: 7,
-  });
+  expect(final.usage).toMatchObject({ inputTokens: 10, outputTokens: 7 });
 }
 
 async function assertTaskUsage(fixture: Fixture, host: Host, runId: string) {

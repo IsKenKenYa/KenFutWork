@@ -1,8 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { streamEventSchema } from "@kenfutwork/shared";
-import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { describe, expect, it } from "vitest";
+import {
+  assistantText,
+  isAssistantMessage,
+  isToolResultMessage,
+  isUserMessage,
+} from "../../agent/llm-test-fixture.js";
 import {
   ENTER_PLAN_CALL,
   ENTER_PLAN_TEXTS,
@@ -142,24 +147,24 @@ async function assertEnterNative(
     host,
     initial.first.runId,
   );
-  const human = messages.filter(HumanMessage.isInstance);
+  const human = messages.filter(isUserMessage);
   expect(human).toHaveLength(1);
   expect(human[0]?.content).toBe(initial.frozenA.intent.text);
   const enter = messages
-    .filter(ToolMessage.isInstance)
-    .filter((message) => message.tool_call_id === ENTER_PLAN_CALL);
+    .filter(isToolResultMessage)
+    .filter((message) => message.toolCallId === ENTER_PLAN_CALL);
   expect(enter).toHaveLength(1);
-  expect(enter[0]?.status).toBe("success");
+  expect(enter[0]?.isError).not.toBe(true);
   const writes = messages
-    .filter(ToolMessage.isInstance)
-    .filter((message) => message.tool_call_id === GUIDE_MODE_WRITE_CALL);
+    .filter(isToolResultMessage)
+    .filter((message) => message.toolCallId === GUIDE_MODE_WRITE_CALL);
   expect(writes).toHaveLength(1);
-  expect(writes[0]?.status).toBe("error");
+  expect(writes[0]?.isError).toBe(true);
   expect(JSON.stringify(writes[0]?.content)).toMatch(
     /plan|只读|拒绝|权限|permission|denied/i,
   );
-  expect(messages.filter(AIMessage.isInstance)).toContainEqual(
-    expect.objectContaining({ content: ENTER_PLAN_TEXTS[2] }),
+  expect(messages.filter(isAssistantMessage).map(assistantText)).toContain(
+    ENTER_PLAN_TEXTS[2],
   );
 }
 

@@ -1,9 +1,3 @@
-import {
-  AIMessage,
-  HumanMessage,
-  SystemMessage,
-  ToolMessage,
-} from "@langchain/core/messages";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -19,53 +13,54 @@ import {
  * 单独归「技能」、工具 schema 按 `mcp__` 前缀分 MCP / 系统。
  */
 describe("提示词分段（分类占比的采集口径）", () => {
-  it("SystemMessage → 系统提示词；Human/AI/Tool → 消息", () => {
-    const parts = measureMessages([
-      new SystemMessage("system-prompt"),
-      new HumanMessage("hello"),
-      new AIMessage("hi there"),
-      new ToolMessage({
+  it("系统提示归系统提示词，用户、助手和普通工具结果归消息", () => {
+    const assistant = [{ type: "text" as const, text: "hi there" }];
+    const parts = measureMessages("system-prompt", [
+      { role: "user", content: "hello" },
+      { role: "assistant", content: assistant },
+      {
+        role: "toolResult",
         content: "tool result",
-        tool_call_id: "c1",
+        toolCallId: "c1",
         name: "read_file",
-      }),
+      },
     ]);
 
     const byLabel = Object.fromEntries(parts.map((p) => [p.label, p.chars]));
     expect(byLabel.系统提示词).toBe("system-prompt".length);
     expect(byLabel.消息).toBe(
-      "hello".length + "hi there".length + "tool result".length,
+      "hello".length + JSON.stringify(assistant).length + "tool result".length,
     );
     expect(byLabel.技能).toBeUndefined();
   });
 
   it("技能工具的**结果**归「技能」（技能文档就是这么进上下文的）", () => {
-    const parts = measureMessages([
-      new ToolMessage({
+    const parts = measureMessages("", [
+      {
+        role: "toolResult",
         content: "技能正文",
-        tool_call_id: "c1",
+        toolCallId: "c1",
         name: "use_skill",
-      }),
-      new ToolMessage({
+      },
+      {
+        role: "toolResult",
         content: "技能清单",
-        tool_call_id: "c2",
+        toolCallId: "c2",
         name: "list_skills",
-      }),
+      },
     ]);
     expect(parts).toEqual([
       { label: "技能", chars: "技能正文".length + "技能清单".length },
     ]);
   });
 
-  it("认不出的消息形态归「其他」（例如非文本块）", () => {
-    const parts = measureMessages([
-      {
-        content: [{ type: "image", data: "xxx" }],
-        constructor: { name: "WeirdMessage" },
-      },
+  it("多模态消息按其 JSON 字符数统计", () => {
+    const image = [
+      { type: "image" as const, mimeType: "image/png", data: "xxx" },
+    ];
+    expect(measureMessages("", [{ role: "user", content: image }])).toEqual([
+      { label: "消息", chars: JSON.stringify(image).length },
     ]);
-    expect(parts[0]?.label).toBe("其他");
-    expect(parts[0]?.chars).toBeGreaterThan(0);
   });
 
   it("工具 schema：mcp__ 前缀归 MCP 工具，其余归系统工具", () => {

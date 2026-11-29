@@ -16,7 +16,7 @@ import { PNG } from "pngjs";
 import { describe, expect, it } from "vitest";
 import { loadServerEnv } from "../../config/env.js";
 import { ToolDeniedError } from "../../kernel/context.js";
-import { createInstanceChatModel } from "../../providers/openai-compatible/index.js";
+import { createOpenAiChatClient } from "../../providers/llm/openai-chat.js";
 import { adaptSdkTransport } from "../mcp/sdk-transport.js";
 import { createTaskWorkDatabase } from "../task-work/test-postgres-schema.js";
 import { createDesktopModelServer } from "./fixtures/model-server.js";
@@ -94,7 +94,7 @@ describe.skipIf(!enabled)("真实macOS Task→插件→Agent→模型HTTP→V4�
           database,
           installed,
           env,
-          createInstanceChatModel("desktop-fixture", {
+          createOpenAiChatClient("desktop-fixture", {
             apiKey: "desktop-fixture",
             useResponsesApi: false,
             baseUrl: modelServer.baseURL,

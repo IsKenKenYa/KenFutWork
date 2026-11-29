@@ -4,12 +4,12 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FilesystemBackend } from "deepagents";
 import { PNG } from "pngjs";
 import { expect, it } from "vitest";
-import { loadServerEnv } from "../config/env.js";
-import { createInstanceChatModel } from "../providers/openai-compatible/index.js";
-import { createKenFutWorkDeepAgent } from "./deep-agent.js";
+import { createFirstPartyLlmClient } from "../providers/llm/resolve.js";
+import { MemoryAgentEventStore } from "./engine/event-store.js";
+import { runEngineTurn } from "./engine/loop.js";
+import { providerToolResult } from "./engine/provider-events.js";
 
 it("空文字工具结果先规范为字符串，后续预算内PNG完整进入Code模型请求", async () => {
   const directory = await mkdtemp(join(tmpdir(), "kfw-multimodal-output-"));
@@ -78,63 +78,47 @@ it("空文字工具结果先规范为字符串，后续预算内PNG完整进入C
     const address = server.address();
     if (!address || typeof address === "string")
       throw new Error("模型HTTP夹具未就绪");
-    const backend = new FilesystemBackend({
-      rootDir: directory,
-      virtualMode: true,
-    });
-    const agent = createKenFutWorkDeepAgent({
-      env: loadServerEnv({
-        agentBackendMode: "filesystem",
-        agentFilesRoot: directory,
+    const result = await runEngineTurn({
+      instanceId: "fixture",
+      threadId: "multimodal",
+      eventStore: new MemoryAgentEventStore(),
+      llm: createFirstPartyLlmClient({
+        protocol: "openai-compatible",
+        model: "test",
+        credentials: {
+          apiKey: "fixture",
+          baseUrl: `http://127.0.0.1:${address.port}/v1`,
+        },
       }),
-      backendResult: {
-        factory: () => backend,
-        sandboxDir: directory,
-        ephemeral: false,
-      },
-      model: createInstanceChatModel("test", {
-        apiKey: "fixture",
-        baseUrl: `http://127.0.0.1:${address.port}/v1`,
-        useResponsesApi: false,
-        invocationMaxRetries: 0,
-      }),
-      preset: "code",
       systemPrompt: "观察图像",
-      llmRetry: { maxAttempts: 1, infinite: false },
-      kernelTools: [
+      initialMessages: [{ role: "user", content: "观察图像" }],
+      tools: [
         {
           name: "observe_text",
           description: "普通文字工具",
-          scope: "code",
-          parameters: { type: "object" },
-          execute: async () => ({
-            modelContent: [{ type: "text", text: "" }],
-          }),
+          parameters: {},
+          execute: async () =>
+            providerToolResult({ modelContent: [{ type: "text", text: "" }] }),
         },
         {
           name: "observe_image",
           description: "外部图像观察",
-          scope: "code",
-          parameters: { type: "object" },
-          execute: async () => ({
-            modelContent: [
-              {
-                type: "image",
-                source_type: "base64",
-                mime_type: "image/png",
-                data,
-              },
-            ],
-          }),
+          parameters: {},
+          execute: async () =>
+            providerToolResult({
+              modelContent: [
+                {
+                  type: "image",
+                  source_type: "base64",
+                  mime_type: "image/png",
+                  data,
+                },
+              ],
+            }),
         },
       ],
     });
-    for await (const _event of agent.streamEvents(
-      { messages: [{ role: "user", content: "观察图像" }] },
-      { version: "v2" },
-    )) {
-      /* 消费实际Harness */
-    }
+    expect(result.reason).toBe("stop");
     expect(requests).toHaveLength(3);
     expect(
       requests[2]?.messages.find(
@@ -145,7 +129,10 @@ it("空文字工具结果先规范为字符串，后续预算内PNG完整进入C
       )?.content,
     ).toBe("");
     const message = requests[2]?.messages.find(
-      (entry) => entry.role === "tool" && Array.isArray(entry.content),
+      (entry) =>
+        entry.role === "user" &&
+        Array.isArray(entry.content) &&
+        entry.content.some((block) => block.type === "image_url"),
     );
     const blocks = message?.content;
     if (!Array.isArray(blocks)) throw new Error("PNG被文字驱逐或转成文字结果");

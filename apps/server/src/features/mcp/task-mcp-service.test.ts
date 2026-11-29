@@ -2,7 +2,7 @@ import { mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { createToolCatalogueMiddleware } from "../../agent/legacy-tool-catalogue.js";
+import { catalogue } from "../tool-catalog/catalogue.js";
 import { deferred, type stdioSandbox } from "./test-stdio-process.js";
 import { taskMcpFixture } from "./test-task-mcp-fixture.js";
 
@@ -237,17 +237,12 @@ it("点/中文/长名称由公共ToolSearch找到ASCII协议alias，调用保留
   );
   const [wireName] = status.toolNames;
   expect(wireName).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
-  const middleware = createToolCatalogueMiddleware(
+  const search = catalogue(
     { registry: f.registry, resolution: f.resolution(), execution: f.context },
     { generation: 1, names: new Set() },
     async () => 10,
   );
-  const search = middleware.tools?.find(
-    (candidate) => "name" in candidate && candidate.name === "ToolSearch",
-  );
-  if (!search || !("invoke" in search) || typeof search.invoke !== "function")
-    throw new Error("共同ToolSearch未提供SDK工具。");
-  expect(await search.invoke({ query: "读取.长方法" })).toMatchObject({
+  expect(await search.discover({ query: "读取.长方法" })).toMatchObject({
     tools: [{ name: wireName }],
   });
   const imported = f.registry

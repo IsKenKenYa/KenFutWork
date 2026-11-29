@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
-import { AIMessage, HumanMessage } from "@langchain/core/messages";
 import { describe, expect, it, vi } from "vitest";
+import {
+  assistantText,
+  isAssistantMessage,
+  isUserMessage,
+} from "../../agent/llm-test-fixture.js";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import {
   assertTaskUnchanged,
@@ -133,11 +137,11 @@ async function completeUnicodeRun(
     null,
   );
   const native = await readNativePostMessages(fixture, host, initial.runId);
-  expect(native.filter(HumanMessage.isInstance)).toEqual([
+  expect(native.filter(isUserMessage)).toEqual([
     expect.objectContaining({ content: text }),
   ]);
-  expect(native.filter(AIMessage.isInstance)).toEqual([
-    expect.objectContaining({ content: "正在运行 1" }),
+  expect(native.filter(isAssistantMessage).map(assistantText)).toEqual([
+    "正在运行 1",
   ]);
 }
 

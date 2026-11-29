@@ -1,74 +1,53 @@
 import { createServer } from "node:http";
 import { modelCatalogEntrySchema } from "@kenfutwork/shared";
-import {
-  awaitAllCallbacks,
-  consumeCallback,
-} from "@langchain/core/callbacks/promises";
-import { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import {
-  AIMessage,
-  AIMessageChunk,
-  type BaseMessage,
-  HumanMessage,
-  SystemMessage,
-} from "@langchain/core/messages";
-import type { ChatResult } from "@langchain/core/outputs";
-import { countTokensApproximately } from "langchain";
 import { afterEach, expect, it, vi } from "vitest";
 import { evaluateGoal } from "../features/goals/evaluation.js";
 import { createGoalService } from "../features/goals/service.js";
 import { createRunUsageAccumulator } from "../features/usage/run-usage-accumulator.js";
+import type {
+  LlmClient,
+  LlmCompletionResult,
+  LlmRequest,
+  LlmStreamEvent,
+} from "../providers/llm/types.js";
 import { calls, hang, modelFixture } from "./engine/test-llm.js";
-import { fixtureLlm } from "./llm-test-fixture.js";
 import {
   createModelRequestPort,
   createRunModelRequestPort,
 } from "./model-request.js";
 
-class RequestModel extends BaseChatModel {
-  requests: BaseMessage[][] = [];
-  constructor(
-    public answer: AIMessage = Object.assign(
-      new AIMessage('{"passed":true,"reason":"Evidence"}'),
-      {
-        usage_metadata: {
-          input_tokens: 12,
-          output_tokens: 5,
-          total_tokens: 17,
-        },
-      },
-    ),
-  ) {
-    super({ disableStreaming: true });
+function answer(
+  text = '{"passed":true,"reason":"Evidence"}',
+): LlmCompletionResult {
+  return {
+    assistantMessage: { role: "assistant", content: [{ type: "text", text }] },
+    stopReason: "stop",
+    usage: { inputTokens: 12, outputTokens: 5 },
+  };
+}
+class RequestModel implements LlmClient {
+  readonly protocol = "openai-compatible" as const;
+  readonly model = "independent-request-test";
+  requests: LlmRequest[] = [];
+  answer: LlmCompletionResult;
+  constructor(result = answer()) {
+    this.answer = result;
   }
-  _llmType() {
-    return "independent-request-test";
+  async complete(request: LlmRequest): Promise<LlmCompletionResult> {
+    this.requests.push(request);
+    return this.answer;
   }
-  bindTools(): never {
-    throw new Error("Independent request must not bind tools");
-  }
-  async _generate(messages: BaseMessage[]): Promise<ChatResult> {
-    this.requests.push(messages);
-    return {
-      generations: [
-        { message: this.answer, text: String(this.answer.content) },
-      ],
-    };
+  async *stream(request: LlmRequest): AsyncIterable<LlmStreamEvent> {
+    const result = await this.complete(request);
+    for (const part of result.assistantMessage.content) {
+      if (part.type === "text") yield { type: "text_delta", delta: part.text };
+    }
+    if (result.usageObserved !== false)
+      yield { type: "usage", usage: result.usage };
+    yield { type: "done", ...result };
   }
 }
-class CallbackDroppingRequestModel extends RequestModel {
-  override invoke(
-    input: Parameters<RequestModel["invoke"]>[0],
-    options?: Parameters<RequestModel["invoke"]>[1],
-  ) {
-    const { callbacks: _callbacks, ...forwarded } = options ?? {};
-    return super.invoke(input, forwarded);
-  }
-}
-afterEach(async () => {
-  await awaitAllCallbacks();
-  vi.unstubAllEnvs();
-});
+afterEach(() => vi.unstubAllEnvs());
 const invocation = {
   providerId: "p",
   modelId: "m",
@@ -89,7 +68,7 @@ function fixture(
 ) {
   const controller = new AbortController();
   const resolve = vi.fn(async () => ({
-    model: fixtureLlm(model),
+    model: model as LlmClient,
     owner: { provider: "instance", model: "m" },
     effectiveOutputTokens: 10,
     inputTokenLimit,
@@ -108,40 +87,9 @@ function fixture(
     }),
   };
 }
-it("SDK后台用量回调尚未运行时从返回AIMessage真实用量归账", async () => {
-  vi.stubEnv("LANGCHAIN_CALLBACKS_BACKGROUND", "true");
-  let release!: () => void;
-  const blocked = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await consumeCallback(() => blocked, false);
-  const f = fixture();
-  try {
-    const result = await f.port(request);
-    expect(result.usageObserved).toBe(true);
-    expect(f.onUsage).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ inputTokens: 12, outputTokens: 5 }),
-    );
-  } finally {
-    release();
-    await awaitAllCallbacks();
-  }
-  expect(f.onUsage).toHaveBeenCalledTimes(1);
-});
-
-it("真实SDK模型wrapper未转发callback时仍使用返回消息用量，不能伪造零值", async () => {
-  const f = fixture(null, new CallbackDroppingRequestModel());
-  expect((await f.port(request)).usageObserved).toBe(true);
-  expect(f.onUsage).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ inputTokens: 12, outputTokens: 5 }),
-  );
-});
-
-it("同步SDK回调与返回结果的同一用量只归账一次", async () => {
-  vi.stubEnv("LANGCHAIN_CALLBACKS_BACKGROUND", "false");
+it("同一模型响应的用量只归账一次", async () => {
   const f = fixture();
   expect((await f.port(request)).usageObserved).toBe(true);
-  await awaitAllCallbacks();
   expect(f.onUsage).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ inputTokens: 12, outputTokens: 5 }),
   );
@@ -150,16 +98,14 @@ it("同步SDK回调与返回结果的同一用量只归账一次", async () => {
 it("审查独立取消不停止所属Run，迟到原生用量仍记一次且结果不能复活许可", async () => {
   const f = fixture();
   const local = new AbortController();
-  let release!: (value: AIMessageChunk) => void;
+  let release!: (value: LlmCompletionResult) => void;
   let nativeSignal: AbortSignal | undefined;
-  const invoke = vi
-    .spyOn(f.model, "invoke")
-    .mockImplementation((_input, config) => {
-      nativeSignal = config?.signal;
-      return new Promise<AIMessageChunk>((resolve) => {
-        release = resolve;
-      });
+  const invoke = vi.spyOn(f.model, "complete").mockImplementation((input) => {
+    nativeSignal = input.signal;
+    return new Promise<LlmCompletionResult>((resolve) => {
+      release = resolve;
     });
+  });
   const pending = f.port({ ...request, signal: local.signal });
   const failed = expect(pending).rejects.toThrow("human answered");
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
@@ -167,11 +113,7 @@ it("审查独立取消不停止所属Run，迟到原生用量仍记一次且结�
   await failed;
   expect(nativeSignal?.aborted).toBe(false);
   expect(f.controller.signal.aborted).toBe(false);
-  release(
-    Object.assign(new AIMessageChunk('{"passed":true,"reason":"Evidence"}'), {
-      usage_metadata: { input_tokens: 12, output_tokens: 5, total_tokens: 17 },
-    }),
-  );
+  release(answer());
   await vi.waitFor(() => expect(f.onUsage).toHaveBeenCalledTimes(1));
   await vi.waitFor(() => expect(nativeSignal?.aborted).toBe(true));
   expect(f.onUsage).toHaveBeenCalledWith(
@@ -339,114 +281,96 @@ it.each(["stop", "length", "end_turn", "max_tokens", "STOP"])(
   "独立请求保留原生终止原因%s供审批判定完整性",
   async (finishReason) => {
     const f = fixture();
-    f.model.answer.response_metadata = { finish_reason: finishReason };
+    f.model.answer.nativeFinishReason = finishReason;
     expect((await f.port(request)).finishReason).toBe(finishReason);
   },
 );
 
-it.each(["callback", "result"] as const)(
-  "%s来源的异步记账未成功前不能返回验收结果，失败必须透出",
-  async (source) => {
-    vi.stubEnv("LANGCHAIN_CALLBACKS_BACKGROUND", "false");
-    const f = fixture(
-      null,
-      source === "result"
-        ? new CallbackDroppingRequestModel()
-        : new RequestModel(),
-    );
-    let release!: () => void;
-    let started!: () => void;
-    const entered = new Promise<void>((resolve) => {
-      started = resolve;
+it("异步记账未成功前不能返回验收结果，失败必须透出", async () => {
+  const f = fixture();
+  let release!: () => void;
+  let started!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  f.onUsage.mockImplementationOnce(async () => {
+    started();
+    await new Promise<void>((resolve) => {
+      release = resolve;
     });
-    f.onUsage.mockImplementationOnce(async () => {
-      started();
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      throw new Error("usage persistence failed");
-    });
-    let finished = false;
-    const pending = f.port(request).finally(() => {
-      finished = true;
-    });
-    const outcome = pending.then(
-      () => {},
-      () => {},
-    );
-    try {
-      await Promise.race([
-        entered,
-        outcome.then(() => {
-          throw new Error("Request finished before usage accounting");
-        }),
-      ]);
-      expect(finished).toBe(false);
-      release();
-      await expect(pending).rejects.toThrow("usage persistence failed");
-    } finally {
-      release?.();
-    }
-    expect(f.onUsage).toHaveBeenCalledTimes(1);
-  },
-);
+    throw new Error("usage persistence failed");
+  });
+  let finished = false;
+  const pending = f.port(request).finally(() => {
+    finished = true;
+  });
+  const outcome = pending.then(
+    () => {},
+    () => {},
+  );
+  try {
+    await Promise.race([
+      entered,
+      outcome.then(() => {
+        throw new Error("Request finished before usage accounting");
+      }),
+    ]);
+    expect(finished).toBe(false);
+    release();
+    await expect(pending).rejects.toThrow("usage persistence failed");
+  } finally {
+    release?.();
+  }
+  expect(f.onUsage).toHaveBeenCalledTimes(1);
+});
 
-it.each(["callback", "result"] as const)(
-  "%s来源的记账等待可取消，已开始的真实用量不重复记账或返回验收结果",
-  async (source) => {
-    vi.stubEnv("LANGCHAIN_CALLBACKS_BACKGROUND", "false");
-    const f = fixture(
-      null,
-      source === "result"
-        ? new CallbackDroppingRequestModel()
-        : new RequestModel(),
-    );
-    let release!: () => void;
-    let started!: () => void;
-    const entered = new Promise<void>((resolve) => {
-      started = resolve;
+it("记账等待可取消，已开始的真实用量不重复记账或返回验收结果", async () => {
+  const f = fixture();
+  let release!: () => void;
+  let started!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  f.onUsage.mockImplementationOnce(async () => {
+    started();
+    await new Promise<void>((resolve) => {
+      release = resolve;
     });
-    f.onUsage.mockImplementationOnce(async () => {
-      started();
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
-    });
-    const pending = f.port(request);
-    const outcome = pending.then(
-      () => {},
-      () => {},
-    );
-    try {
-      await Promise.race([
-        entered,
-        outcome.then(() => {
-          throw new Error("Request finished before usage accounting");
-        }),
-      ]);
-      f.controller.abort();
-      await expect(pending).rejects.toThrow();
-    } finally {
-      release?.();
-      await awaitAllCallbacks();
-    }
-    expect(f.onUsage).toHaveBeenCalledTimes(1);
-    expect(f.resolve).toHaveBeenCalledTimes(1);
-  },
-);
+  });
+  const pending = f.port(request);
+  const outcome = pending.then(
+    () => {},
+    () => {},
+  );
+  try {
+    await Promise.race([
+      entered,
+      outcome.then(() => {
+        throw new Error("Request finished before usage accounting");
+      }),
+    ]);
+    f.controller.abort();
+    await expect(pending).rejects.toThrow();
+  } finally {
+    release?.();
+  }
+  expect(f.onUsage).toHaveBeenCalledTimes(1);
+  expect(f.resolve).toHaveBeenCalledTimes(1);
+});
 
 it("独立请求不绑定工具或历史，使用冻结配置并在返回前归账", async () => {
   const f = fixture();
   expect(await f.port(request)).toEqual({
-    text: String(f.model.answer.content),
+    text: '{"passed":true,"reason":"Evidence"}',
     hasToolCalls: false,
     usageObserved: true,
   });
   expect(f.model.requests).toHaveLength(1);
-  expect(f.model.requests[0]?.map((message) => message.content)).toEqual([
-    request.system,
-    request.input,
-  ]);
+  expect(f.model.requests[0]).toMatchObject({
+    systemPrompt: request.system,
+    messages: [{ role: "user", content: request.input }],
+  });
+  expect(f.model.requests[0]?.tools).toBeUndefined();
   expect(f.resolve).toHaveBeenNthCalledWith(1, invocation);
   expect(f.resolve).toHaveBeenNthCalledWith(2, invocation);
   expect(f.onUsage).toHaveBeenCalledWith(
@@ -495,10 +419,11 @@ it.each(["system", "input"] as const)(
 );
 
 it("窗口输入边界允许等于上限，少一个token即拒绝且未知窗口不猜上限", async () => {
-  const estimate = countTokensApproximately([
-    new SystemMessage(request.system),
-    new HumanMessage(request.input),
-  ]);
+  const estimate = Math.ceil(
+    (request.system.length +
+      JSON.stringify([{ role: "user", content: request.input }]).length) /
+      4,
+  );
   const equal = fixture(estimate);
   expect((await equal.port(request)).usageObserved).toBe(true);
   const smaller = fixture(estimate - 1);
@@ -528,7 +453,7 @@ it("取消后不发送请求", async () => {
 });
 it("缺少真实用量不会伪造零用量", async () => {
   const f = fixture();
-  f.model.answer = new AIMessage('{"passed":true,"reason":"Evidence"}');
+  f.model.answer = { ...answer(), usageObserved: false };
   expect(
     await evaluateGoal({
       request: f.port,
@@ -553,28 +478,30 @@ it("缺少真实用量不会伪造零用量", async () => {
   expect(f.onUsage).not.toHaveBeenCalled();
 });
 it.each([
-  { output_tokens: 5 },
-  { input_tokens: -1, output_tokens: 5 },
-  { input_tokens: 12, output_tokens: 1.5 },
-  { input_tokens: Number.MAX_SAFE_INTEGER + 1, output_tokens: 5 },
-  {
-    input_tokens: 12,
-    output_tokens: 5,
-    input_token_details: { cache_read: -1 },
-  },
+  { outputTokens: 5 },
+  { inputTokens: -1, outputTokens: 5 },
+  { inputTokens: 12, outputTokens: 1.5 },
+  { inputTokens: Number.MAX_SAFE_INTEGER + 1, outputTokens: 5 },
+  { inputTokens: 12, outputTokens: 5, cachedInputTokens: -1 },
 ])("返回消息无效用量%j拒绝记账，不估算或补零", async (usage) => {
-  const answer = Object.assign(new AIMessage("Review"), {
-    usage_metadata: usage,
-  });
-  const f = fixture(null, new CallbackDroppingRequestModel(answer));
+  const f = fixture(
+    null,
+    new RequestModel({
+      ...answer("Review"),
+      usage: usage as LlmCompletionResult["usage"],
+    }),
+  );
   expect((await f.port(request)).usageObserved).toBe(false);
   expect(f.onUsage).not.toHaveBeenCalled();
 });
 it("供应商明确返回零用量时只记录真实零值", async () => {
-  const answer = Object.assign(new AIMessage("Review"), {
-    usage_metadata: { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
-  });
-  const f = fixture(null, new CallbackDroppingRequestModel(answer));
+  const f = fixture(
+    null,
+    new RequestModel({
+      ...answer("Review"),
+      usage: { inputTokens: 0, outputTokens: 0 },
+    }),
+  );
   expect((await f.port(request)).usageObserved).toBe(true);
   expect(f.onUsage).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ inputTokens: 0, outputTokens: 0 }),
@@ -582,19 +509,28 @@ it("供应商明确返回零用量时只记录真实零值", async () => {
 });
 it("意外工具调用仅作为失败事实返回，绝不执行", async () => {
   const f = fixture();
-  f.model.answer = new AIMessage({
-    content: "",
-    tool_calls: [
-      { name: "Bash", args: { command: "touch result" }, id: "unexpected" },
-    ],
-  });
+  f.model.answer = {
+    ...answer(),
+    stopReason: "tool_calls",
+    assistantMessage: {
+      role: "assistant",
+      content: [
+        {
+          type: "toolCall",
+          name: "Bash",
+          arguments: { command: "touch result" },
+          id: "unexpected",
+        },
+      ],
+    },
+  };
   expect((await f.port(request)).hasToolCalls).toBe(true);
   expect(f.model.requests).toHaveLength(1);
 });
 it("评估期间配置修订变化拒绝返回结果，但已产生用量仍归账", async () => {
   const f = fixture();
   f.resolve.mockImplementationOnce(async () => ({
-    model: fixtureLlm(f.model),
+    model: f.model,
     owner: { provider: "instance", model: "m" },
     effectiveOutputTokens: 10,
     inputTokenLimit: null,
@@ -754,12 +690,12 @@ it("供应商忽略取消时宿主仍退出独立请求，迟到结果不能归�
   const f = fixture();
   let release: (() => void) | undefined;
   const started = new Promise<void>((resolve) => {
-    f.model._generate = async () => {
+    f.model.complete = async () => {
       resolve();
       await new Promise<void>((finish) => {
         release = finish;
       });
-      return { generations: [{ message: f.model.answer, text: "Review" }] };
+      return f.model.answer;
     };
   });
   const pending = f.port(request);

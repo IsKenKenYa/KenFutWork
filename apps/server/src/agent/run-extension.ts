@@ -1,6 +1,4 @@
 import type { ModelCallPurpose } from "@kenfutwork/shared";
-import type { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import type { AgentMiddleware } from "langchain";
 import type {
   PromptCompositionContext,
   RunToolResolutionContext,
@@ -28,7 +26,7 @@ export interface AgentRunExtensionContext {
   execution: ToolExecutionContext;
 }
 
-/** 插件贡献的 SDK middleware 缝；运行时只按 preset 消费，不认业务插件名。 */
+/** 第一方引擎插件接口。 */
 export interface AgentEngineExtension {
   plugin: EnginePlugin;
   tools?: readonly EngineTool[];
@@ -46,15 +44,4 @@ export interface AgentRunExtension {
       purpose?: ModelCallPurpose;
     },
   ): AgentEngineExtension | undefined;
-
-  /** 实际模型调用的只读观察；用途由真实调用方声明，身份沿用所属 Run。 */
-  createModelCallbacks?(
-    identity: AgentEventIdentity,
-    context?: AgentRunExtensionContext,
-    purpose?: ModelCallPurpose,
-  ): BaseCallbackHandler[];
-  createMiddleware?(
-    identity: AgentEventIdentity,
-    context?: AgentRunExtensionContext,
-  ): AgentMiddleware;
 }

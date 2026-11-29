@@ -58,6 +58,11 @@ export interface EnginePlugin {
     call: LlmToolCall,
     context: EngineRunContext,
   ): Promise<boolean> | boolean;
+  onUnavailableTool?(
+    call: LlmToolCall,
+    result: EngineToolResult,
+    context: EngineRunContext,
+  ): Promise<void> | void;
   beforeToolCall?(
     call: LlmToolCall,
     context: EngineRunContext,

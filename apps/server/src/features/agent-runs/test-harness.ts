@@ -3,22 +3,20 @@ import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { instanceSettingsSchema } from "@kenfutwork/shared";
-import { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import {
-  AIMessage,
-  type BaseMessage,
-  HumanMessage,
-} from "@langchain/core/messages";
-import type { ChatResult } from "@langchain/core/outputs";
 import type { AgentContextHistory } from "../../agent/context-history.js";
 import { createFirstPartyContextBranchService } from "../../agent/engine/branch-service.js";
 import { runEngineTurn } from "../../agent/engine/loop.js";
 import { createFirstPartyAgentProvider } from "../../agent/engine/provider.js";
 import type { EnginePlugin } from "../../agent/engine/types.js";
-import { fixtureLlm } from "../../agent/llm-test-fixture.js";
 import { createAgentPersistenceService } from "../../agent/persistence/index.js";
 import { createAgentRunService } from "../../agent/runtime.js";
 import { loadServerEnv } from "../../config/env.js";
+import type {
+  LlmClient,
+  LlmCompletionResult,
+  LlmMessage,
+  LlmRequest,
+} from "../../providers/llm/types.js";
 import { createLocalFsBlobStore } from "../blob/providers/local-fs.js";
 import { createChatRepository } from "../chat/repository.js";
 import { createThreadService } from "../chat/thread-service.js";
@@ -70,26 +68,36 @@ export async function prepareHarnessTask(
   return { scope, actor, threadId, localInstance, threads, metadata };
 }
 
-export class BoundaryModel extends BaseChatModel {
-  readonly requests: BaseMessage[][] = [];
+export class BoundaryModel implements LlmClient {
+  readonly protocol = "openai-compatible" as const;
+  readonly model = "boundary-model";
+  readonly requests: LlmMessage[][] = [];
   constructor(
     private readonly beforeReply?: (signal?: AbortSignal) => Promise<void>,
-  ) {
-    super({});
+  ) {}
+  async complete(request: LlmRequest): Promise<LlmCompletionResult> {
+    this.requests.push([...request.messages]);
+    await this.beforeReply?.(request.signal);
+    return {
+      assistantMessage: {
+        role: "assistant",
+        content: [{ type: "text", text: "完成" }],
+      },
+      stopReason: "stop",
+      usage: { inputTokens: 0, outputTokens: 0 },
+      usageObserved: false,
+    };
   }
-  _llmType() {
-    return "boundary-model";
-  }
-  bindTools(): this {
-    return this;
-  }
-  async _generate(
-    messages: BaseMessage[],
-    options?: { signal?: AbortSignal },
-  ): Promise<ChatResult> {
-    this.requests.push(messages);
-    await this.beforeReply?.(options?.signal);
-    return { generations: [{ text: "完成", message: new AIMessage("完成") }] };
+  async *stream(
+    request: LlmRequest,
+  ): AsyncIterable<import("../../providers/llm/types.js").LlmStreamEvent> {
+    const result = await this.complete(request);
+    for (const part of result.assistantMessage.content) {
+      if (part.type === "text") yield { type: "text_delta", delta: part.text };
+    }
+    if (result.usageObserved !== false)
+      yield { type: "usage", usage: result.usage };
+    yield { type: "done", ...result };
   }
 }
 
@@ -143,7 +151,7 @@ export async function createHarness(
     blob: {} as never,
     localInstance,
     env,
-    model: fixtureLlm(model),
+    model,
     agentPersistenceService: persistence,
     contextBranchProvider: createFirstPartyContextBranchService({
       eventStoreFor: (id) => persistence.eventStoreFor(id),
@@ -267,7 +275,7 @@ export function createHarnessPersistence(
 /** Seed ordered history through the event ledger, then issue a real first-party model turn. */
 export async function seedHarnessHistory(
   harness: Awaited<ReturnType<typeof createHarness>>,
-  history: readonly BaseMessage[],
+  history: readonly Exclude<LlmMessage, { role: "toolResult" }>[],
   plugins: readonly EnginePlugin[] = [],
 ): Promise<AgentContextHistory> {
   const { threadId, actor, persistence, model } = harness;
@@ -275,25 +283,12 @@ export async function seedHarnessHistory(
   await eventStore.appendBatch(
     threadId,
     history.map((message) =>
-      HumanMessage.isInstance(message)
-        ? {
-            type: "user_message",
-            payload: {
-              role: "user",
-              ...(message.id ? { id: message.id } : {}),
-              content: String(message.content),
-            },
-          }
-        : {
-            type: "assistant_message",
-            payload: {
-              role: "assistant",
-              content: [{ type: "text", text: String(message.content) }],
-            },
-          },
+      message.role === "user"
+        ? { type: "user_message", payload: message }
+        : { type: "assistant_message", payload: message },
     ),
   );
-  const llm = fixtureLlm(model);
+  const llm = model;
   const outcome = await runEngineTurn({
     instanceId: actor.instanceId,
     threadId,

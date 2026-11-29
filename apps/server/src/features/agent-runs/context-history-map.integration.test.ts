@@ -1,14 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { StreamEvent } from "@kenfutwork/shared";
-import {
-  AIMessage,
-  type BaseMessage,
-  HumanMessage,
-  ToolMessage,
-} from "@langchain/core/messages";
 import { describe, expect, it } from "vitest";
 import { createFirstPartyContextBranchService } from "../../agent/engine/branch-service.js";
 import { decodeEngineReference } from "../../agent/engine/context-reference.js";
+import type {
+  LlmCompletionResult,
+  LlmRequest,
+} from "../../providers/llm/types.js";
 import type { createTaskWorkManager } from "../task-work/service.js";
 import { createTaskWorkDatabase } from "../task-work/test-postgres-schema.js";
 import {
@@ -18,24 +16,30 @@ import {
 } from "./test-harness.js";
 
 class HistoryMapModel extends BoundaryModel {
-  async _generate(messages: BaseMessage[]) {
-    this.requests.push(messages);
-    const message =
-      this.requests.length === 1
-        ? new AIMessage({
-            content: "保留真实工具关联",
-            tool_calls: [
+  async complete(request: LlmRequest): Promise<LlmCompletionResult> {
+    this.requests.push([...request.messages]);
+    const first = this.requests.length === 1;
+    return {
+      assistantMessage: {
+        role: "assistant",
+        content: first
+          ? [
+              { type: "text", text: "保留真实工具关联" },
               {
+                type: "toolCall",
                 id: "history-map-todo-call",
                 name: "write_todos",
-                args: {
+                arguments: {
                   todos: [{ content: "映射后的独立待办", status: "completed" }],
                 },
               },
-            ],
-          })
-        : new AIMessage("完成");
-    return { generations: [{ text: String(message.content), message }] };
+            ]
+          : [{ type: "text", text: "完成" }],
+      },
+      stopReason: first ? "tool_calls" : "stop",
+      usage: { inputTokens: 0, outputTokens: 0 },
+      usageObserved: false,
+    };
   }
 }
 
@@ -187,26 +191,28 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
         const grandchildInput = model.requests.at(-1) ?? [];
         expect(
           grandchildInput
-            .filter(HumanMessage.isInstance)
+            .filter((message) => message.role === "user")
             .map((message) => message.content),
         ).toEqual(["第一轮保留", "第二轮保留", "孙分支继续"]);
         expect(
           grandchildInput
-            .filter(AIMessage.isInstance)
-            .flatMap((message) => message.tool_calls ?? []),
+            .filter((message) => message.role === "assistant")
+            .flatMap((message) =>
+              message.content.filter((part) => part.type === "toolCall"),
+            ),
         ).toContainEqual(
           expect.objectContaining({
             id: "history-map-todo-call",
             name: "write_todos",
-            args: {
+            arguments: {
               todos: [{ content: "映射后的独立待办", status: "completed" }],
             },
           }),
         );
         expect(
           grandchildInput
-            .filter(ToolMessage.isInstance)
-            .find((message) => message.tool_call_id === "history-map-todo-call")
+            .filter((message) => message.role === "toolResult")
+            .find((message) => message.toolCallId === "history-map-todo-call")
             ?.content,
         ).toContain("映射后的独立待办");
       } finally {

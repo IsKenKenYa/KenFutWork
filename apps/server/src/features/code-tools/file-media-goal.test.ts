@@ -2,14 +2,12 @@ import { createHash } from "node:crypto";
 import { mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ToolMessage } from "@langchain/core/messages";
 import sharp from "sharp";
 import { expect, it } from "vitest";
-import { kernelToolResultParts } from "../../agent/kernel-tools-bridge.js";
-import { projectCanonicalToolEvent } from "../../agent/stream-adapter.js";
+import { providerToolResult } from "../../agent/engine/provider-events.js";
+import { projectCanonicalToolEvent } from "../../agent/tool-event-projection.js";
 import { createCodeUiConversation } from "../code-ui/conversation.js";
 import { goalEvidence, goalEvidenceCandidates } from "../code-ui/goals.js";
-import { publicToolOutput } from "../code-ui/tool-lifecycle.js";
 import type { ScopedFilesystemScope } from "../execution/scoped-filesystem.js";
 import { createGoalService } from "../goals/service.js";
 import { readMedia } from "./file-media.js";
@@ -62,16 +60,15 @@ async function readImageFixture(root: string) {
     )
     .update(createHash("sha256").update(bytes).digest())
     .digest("hex");
-  const [content, artifact] = kernelToolResultParts(media);
+  const { content } = providerToolResult(media);
   if (!Array.isArray(content)) throw new Error("图片缺少多模态内容");
-  return { path, bytes, media, expectedVersion, content, artifact };
+  return { path, bytes, media, expectedVersion, content };
 }
 
 async function persistedReadFixture(
   root: string,
   path: string,
-  content: ToolMessage["content"],
-  artifact: { canonicalOutput: unknown },
+  media: Awaited<ReturnType<typeof readMedia>>,
 ) {
   const host = createCodeUiConversation({
     sessionId: "task",
@@ -98,14 +95,7 @@ async function persistedReadFixture(
         ...(phase === "started"
           ? { input: { file_path: path } }
           : {
-              output: publicToolOutput(
-                new ToolMessage({
-                  content,
-                  artifact,
-                  name: "Read",
-                  tool_call_id: "read-image",
-                }),
-              ),
+              output: media,
             }),
       },
       identity,
@@ -156,13 +146,12 @@ function claimedGoalFixture() {
 it("真实PNG读取事实沿多模态桥与持久公开行成为本Run Goal证据，保留原图片字节", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "kfw-image-goal-")));
   try {
-    const { path, bytes, media, expectedVersion, content, artifact } =
+    const { path, bytes, media, expectedVersion, content } =
       await readImageFixture(root);
     const image = content.find((block) => block.type === "image");
     expect(image).toEqual({
       type: "image",
-      source_type: "base64",
-      mime_type: "image/png",
+      mimeType: "image/png",
       data: bytes.toString("base64"),
     });
     const text = content.find((block) => block.type === "text");
@@ -178,14 +167,8 @@ it("真实PNG读取事实沿多模态桥与持久公开行成为本Run Goal证�
       }),
     );
     expect(String(text?.text)).not.toContain(bytes.toString("base64"));
-    expect(artifact.canonicalOutput).toEqual(media.canonicalOutput);
     expect(media.canonicalOutput).not.toHaveProperty("version");
-    const { host, rows, row } = await persistedReadFixture(
-      root,
-      path,
-      content,
-      artifact,
-    );
+    const { host, rows, row } = await persistedReadFixture(root, path, media);
     expect(row.output?.text).toBe(text?.text);
     expect(goalEvidenceCandidates(rows, "run", 1)).toContainEqual({
       id: `row:${row.rowId}`,

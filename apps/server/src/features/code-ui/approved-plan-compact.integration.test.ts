@@ -5,10 +5,15 @@ import {
   zcodeUiProtocol as protocol,
   streamEventSchema,
 } from "@kenfutwork/shared";
-import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { effectiveNativeMessages } from "../../agent/native-context-history.js";
+import {
+  assistantText,
+  assistantToolCalls,
+  isAssistantMessage,
+  isToolResultMessage,
+  isUserMessage,
+} from "../../agent/llm-test-fixture.js";
 import { resolveDesktopPaths } from "../../desktop/paths.js";
 import { parameterFingerprint } from "../execution/parameter-fingerprint.js";
 import {
@@ -274,12 +279,13 @@ async function prepareApproved(
     initial.first.runId,
   );
   expect(
-    native
-      .filter(ToolMessage.isInstance)
-      .map((message) => ({ id: message.tool_call_id, status: message.status })),
+    native.filter(isToolResultMessage).map((message) => ({
+      id: message.toolCallId,
+      isError: message.isError === true,
+    })),
   ).toEqual([
-    { id: ENTER_PLAN_CALL, status: "success" },
-    { id: EXIT_PLAN_CALL, status: "success" },
+    { id: ENTER_PLAN_CALL, isError: false },
+    { id: EXIT_PLAN_CALL, isError: false },
   ]);
   return approved;
 }
@@ -358,11 +364,9 @@ async function compactActual(
   });
   if (!Array.isArray(pre.state.messages))
     throw new Error("compact pre原生消息缺失。");
-  const before = effectiveNativeMessages(pre.state.messages, pre.state);
+  const before = pre.state.messages;
   expect(
-    before
-      .filter(ToolMessage.isInstance)
-      .map((message) => message.tool_call_id),
+    before.filter(isToolResultMessage).map((message) => message.toolCallId),
   ).toContain(EXIT_PLAN_CALL);
   await finishAndWaitForCompletion(host, model, PLAN_COMPACT_SUMMARY_INDEX);
   const post = await vi.waitFor(
@@ -372,25 +376,21 @@ async function compactActual(
   expect(post.boundary.context).not.toEqual(pre.boundary.context);
   if (!Array.isArray(post.state.messages))
     throw new Error("compact post原生消息缺失。");
-  const effective = effectiveNativeMessages(post.state.messages, post.state);
+  const effective = post.state.messages;
   expect(effective.length).toBeLessThan(before.length);
   expect(
     effective
-      .filter(HumanMessage.isInstance)
-      .filter(
-        (message) => message.additional_kwargs.lc_source === "summarization",
-      ),
+      .filter(isUserMessage)
+      .filter((message) => message.summary === true),
   ).toHaveLength(1);
   expect(JSON.stringify(effective)).toContain(PLAN_COMPACT_SUMMARY);
   expect(
-    effective
-      .filter(ToolMessage.isInstance)
-      .map((message) => message.tool_call_id),
+    effective.filter(isToolResultMessage).map((message) => message.toolCallId),
   ).not.toContain(EXIT_PLAN_CALL);
   expect(
     effective
-      .filter(AIMessage.isInstance)
-      .flatMap((message) => message.tool_calls ?? [])
+      .filter(isAssistantMessage)
+      .flatMap(assistantToolCalls)
       .filter((call) => call.id === EXIT_PLAN_CALL),
   ).toEqual([]);
   // 多行正文在JSON中会转义换行；用唯一原标题和ref值锁实质排除，避免空断言。
@@ -509,19 +509,14 @@ async function continueNewRun(
   });
   if (!Array.isArray(native.state.messages))
     throw new Error("续轮native post消息缺失。");
-  const effective = effectiveNativeMessages(
-    native.state.messages,
-    native.state,
-  );
+  const effective = native.state.messages;
   expect(
     effective
-      .filter(HumanMessage.isInstance)
+      .filter(isUserMessage)
       .filter((message) => message.content === PLAN_COMPACT_CONTINUE),
   ).toHaveLength(1);
-  expect(effective.filter(AIMessage.isInstance)).toContainEqual(
-    expect.objectContaining({
-      content: PLAN_COMPACT_TEXTS[PLAN_COMPACT_CONTINUE_INDEX],
-    }),
+  expect(effective.filter(isAssistantMessage).map(assistantText)).toContain(
+    PLAN_COMPACT_TEXTS[PLAN_COMPACT_CONTINUE_INDEX],
   );
   expect(
     (await snapshot(host)).rows.window

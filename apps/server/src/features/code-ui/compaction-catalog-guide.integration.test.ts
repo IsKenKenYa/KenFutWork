@@ -3,11 +3,14 @@ import {
   modelListResponseSchema,
   zcodeUiProtocol as protocol,
 } from "@kenfutwork/shared";
-import { AIMessage, HumanMessage } from "@langchain/core/messages";
 import type { ModelSelection } from "@zcode/provider";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { effectiveNativeMessages } from "../../agent/native-context-history.js";
+import {
+  assistantText,
+  isAssistantMessage,
+  isUserMessage,
+} from "../../agent/llm-test-fixture.js";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import {
   CATALOG_COMPACT_MODEL,
@@ -307,7 +310,7 @@ async function assertGuidedNativeHistory(
     runId,
     "post",
   );
-  const messages = post.state.messages;
+  const messages = post.state.originalMessages;
   if (!Array.isArray(messages))
     throw new Error("原Run没有真实native post历史。");
   const texts = [
@@ -316,26 +319,22 @@ async function assertGuidedNativeHistory(
   ];
   for (const text of texts)
     expect(
-      messages
-        .filter(HumanMessage.isInstance)
-        .filter((value) => value.content === text),
+      messages.filter(isUserMessage).filter((value) => value.content === text),
     ).toHaveLength(1);
   for (const request of pair.model.requests.filter(
     (value) => value.kind === "normal",
   ))
     expect(
       messages
-        .filter(AIMessage.isInstance)
-        .some((value) => value.content === request.reply),
+        .filter(isAssistantMessage)
+        .some((value) => assistantText(value) === request.reply),
     ).toBe(true);
   const summary = pair.model.requests.find((value) => value.kind === "summary");
   if (!summary) throw new Error("原SDK未向实际所选B端点请求摘要。");
-  const effective = effectiveNativeMessages(messages, post.state);
+  const effective = post.state.messages;
   expect(effective.length).toBeLessThan(messages.length);
   expect(
-    effective
-      .filter(HumanMessage.isInstance)
-      .filter((value) => value.additional_kwargs.lc_source === "summarization"),
+    effective.filter(isUserMessage).filter((value) => value.summary === true),
   ).toHaveLength(1);
   expect(JSON.stringify(effective[0]?.content)).toContain(summary.reply);
   expect(JSON.stringify(effective.map((value) => value.content))).not.toContain(
@@ -365,7 +364,7 @@ async function assertGuidedNativeHistory(
   });
   expect(
     messages
-      .filter(HumanMessage.isInstance)
+      .filter(isUserMessage)
       .filter(
         (value) => value.id === guided.entityId && value.content === GUIDE_TEXT,
       ),

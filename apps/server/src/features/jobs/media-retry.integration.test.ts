@@ -1,9 +1,9 @@
 import { createServer } from "node:http";
-import { ToolMessage } from "@langchain/core/messages";
 import Fastify from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { kernelToolToStructuredTool } from "../../agent/kernel-tools-bridge.js";
+import { providerToolResult } from "../../agent/engine/provider-events.js";
 import { registerJobRoutes } from "../../http/jobs.js";
+import { AgentRunEventBus, ToolRegistryImpl } from "../../kernel/context.js";
 import { createLocalFsBlobStore } from "../blob/providers/local-fs.js";
 import { createScopeRepository } from "../execution/scope-repository.js";
 import { createExecutionScopes } from "../execution/scope-service.js";
@@ -483,14 +483,16 @@ describe.skipIf(process.env.KENFUTWORK_MEDIA_JOBS_TEST_PG !== "1")(
             return { jobId: record.id, issue };
           },
         });
-        const result = await kernelToolToStructuredTool(definition).invoke({
-          type: "tool_call",
-          name: definition.name,
-          id: "media-unknown",
-          args: { title: "测试图片", prompt: "猫", model: "gpt-image-1" },
-        });
-        expect(ToolMessage.isInstance(result)).toBe(true);
-        expect(result.status).toBe("error");
+        const registry = new ToolRegistryImpl(new AgentRunEventBus());
+        registry.register(definition);
+        const result = providerToolResult(
+          await registry.execute(
+            definition.name,
+            { title: "测试图片", prompt: "猫", model: "gpt-image-1" },
+            { toolCallId: "media-unknown" },
+          ),
+        );
+        expect(result.isError).toBe(true);
         if (typeof result.content !== "string")
           throw new Error("工具没有返回可读取的任务状态");
         expect(JSON.parse(result.content)).toMatchObject({

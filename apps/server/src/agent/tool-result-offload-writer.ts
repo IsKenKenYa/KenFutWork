@@ -46,11 +46,6 @@ export interface ToolResultOffloadWriterOptions {
   resolvePath: (relativePath: string) => Promise<string>;
 }
 
-export interface ToolResultOffloadMiddlewareOptions {
-  writer: ToolResultOffloadWriter;
-  maxChars: number;
-}
-
 function sanitizeSegment(value: string, fallback: string): string {
   const cleaned = value.replace(SAFE_SEGMENT, "-").slice(0, MAX_SEGMENT_CHARS);
   return cleaned.length > 0 ? cleaned : fallback;

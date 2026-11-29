@@ -6,14 +6,11 @@ import {
   providerInstanceResponseSchema,
   type StreamEvent,
 } from "@kenfutwork/shared";
-import { HumanMessage } from "@langchain/core/messages";
-import { createAgent, FakeToolCallingModel } from "langchain";
 import { describe, expect, it } from "vitest";
-import { kernelToolToStructuredTool } from "../../agent/kernel-tools-bridge.js";
-import { fixtureLlm } from "../../agent/llm-test-fixture.js";
+import { fixtureTextLlm } from "../../agent/llm-test-fixture.js";
 import { createAgentPersistenceService } from "../../agent/persistence/index.js";
+import { fixtureToolTurn } from "../../agent/provider-test-fixture.js";
 import { createAgentRunService } from "../../agent/runtime.js";
-import { adaptDeepAgentStream } from "../../agent/stream-adapter.js";
 import { loadServerEnv } from "../../config/env.js";
 import {
   AgentRunEventBus,
@@ -48,7 +45,6 @@ import { createTaskWorkDatabase } from "../task-work/test-postgres-schema.js";
 import { createCodeUiConversation } from "./conversation.js";
 import { createCodeUiRepository } from "./repository.js";
 import { CodeUiService, type CodeUiServiceDeps } from "./service.js";
-import { createToolLifecycleMiddleware } from "./tool-lifecycle.js";
 
 type Database = Awaited<ReturnType<typeof createTaskWorkDatabase>>;
 async function ownedTask(database: Database, providerId: string) {
@@ -200,7 +196,7 @@ async function hostFixture(database: Database) {
     localInstance: binding.localInstance,
     blob: {} as never,
     env,
-    model: fixtureLlm(new FakeToolCallingModel({ toolCalls: [] })),
+    model: fixtureTextLlm(),
     agentPersistenceService: createAgentPersistenceService({}),
     agentRunMetadataService: binding.metadata,
   });
@@ -366,10 +362,10 @@ async function nativeTurn(
 ) {
   const inputCommandId = randomUUID();
   const inputMessageId = randomUUID();
-  const input = new HumanMessage({
+  const input = {
     id: inputMessageId,
     content: "把before改为after，保留聊天",
-  });
+  };
   const admission = await host.admitExternalRun(
     fixture.actor,
     fixture.handle,
@@ -425,53 +421,39 @@ async function nativeTurn(
   const registry = new ToolRegistryImpl(new AgentRunEventBus());
   registry.register(read);
   registry.register(edit);
-  const agent = createAgent({
-    model: new FakeToolCallingModel({
-      toolCalls: [
-        [
-          {
-            id: "read-source",
-            name: "Read",
-            args: { file_path: "encoded.txt" },
-          },
-        ],
-        [
-          {
-            id: "edit-source",
-            name: "Edit",
-            args: {
-              file_path: "encoded.txt",
-              old_string: "before",
-              new_string: "after",
-            },
-          },
-        ],
-        [],
-      ],
-    }),
-    tools: [kernelToolToStructuredTool(read), kernelToolToStructuredTool(edit)],
-    middleware: [
-      createToolLifecycleMiddleware(
-        {},
-        {
-          registry,
-          resolution: {
-            preset: "code",
-            backendFactory: () => {
-              throw new Error("公开文件源不能创建第二工作域");
-            },
-          },
-          execution: {},
-        },
-      ),
-    ],
-  });
-  for await (const event of adaptDeepAgentStream({
-    conversationId: fixture.scope.taskId,
-    sessionId: fixture.scope.taskId,
+  for await (const event of fixtureToolTurn({
     runId,
-    canonicalToolEvents: true,
-    stream: agent.streamEvents({ messages: [input] }, { version: "v2" }),
+    sessionId: fixture.scope.taskId,
+    registry,
+    resolution: {
+      preset: "code",
+      backendFactory: () => {
+        throw new Error("公开文件源不能创建第二工作域");
+      },
+    },
+    message: input,
+    calls: [
+      [
+        {
+          type: "toolCall",
+          id: "read-source",
+          name: "Read",
+          arguments: { file_path: "encoded.txt" },
+        },
+      ],
+      [
+        {
+          type: "toolCall",
+          id: "edit-source",
+          name: "Edit",
+          arguments: {
+            file_path: "encoded.txt",
+            old_string: "before",
+            new_string: "after",
+          },
+        },
+      ],
+    ],
   }))
     await fixture.sendExecutorEvent(event);
   await boundary("post");

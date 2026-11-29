@@ -881,6 +881,51 @@ it("仅已认领第一方 Provider 接收宿主权限与回执，拒绝的后台
   expect(events.at(-1)).toMatchObject({ type: "run.completed" });
 });
 
+it.each([true, false])(
+  "空模型正文（role=%s）不能作为正常结束",
+  async (withRole) => {
+    const model = await modelFixture((_, res) =>
+      sse(res, [
+        {
+          choices: [
+            {
+              index: 0,
+              delta: {
+                ...(withRole ? { role: "assistant" } : {}),
+                content: "",
+              },
+              finish_reason: "stop",
+            },
+          ],
+        },
+      ]),
+    );
+    const provider = createFirstPartyAgentProvider(() => ({
+      threadId,
+      instanceId: "local",
+      eventStore: new MemoryAgentEventStore(),
+      llm: model.llm,
+      preset: "code",
+      retry: { llmRequestMaxRetries: 1 },
+    }));
+    const context = baseContext();
+    const session = await openAgentProviderSession(provider, context);
+    if (!session) throw new Error("session unavailable");
+    const events = await collect(
+      consumeAgentProviderStream(
+        session,
+        { messages: [{ content: "question" }] },
+        context,
+      ),
+    );
+    expect(events.at(-1)).toMatchObject({
+      type: "run.failed",
+      error: { message: expect.stringContaining("模型返回空响应") },
+    });
+    expect(events.some((event) => event.type === "run.completed")).toBe(false);
+  },
+);
+
 it("只返回最终正文的模型仍生成可通过宿主校验的消息流，不暴露标记为隐藏的思考", async () => {
   const result = {
     stopReason: "stop",

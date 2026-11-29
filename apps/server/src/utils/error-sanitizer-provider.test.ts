@@ -1,13 +1,52 @@
 import { randomUUID } from "node:crypto";
-import { getRetryable } from "@langchain/core/errors";
 import { expect, it } from "vitest";
-import { adaptDeepAgentStream } from "../agent/stream-adapter.js";
+import { MemoryAgentEventStore } from "../agent/engine/event-store.js";
+import { createFirstPartyAgentProvider } from "../agent/engine/provider.js";
+import { isRetryableLlmError } from "../agent/llm-request-retry.js";
+import { fixtureTextLlm } from "../agent/llm-test-fixture.js";
+import {
+  type AgentProviderContext,
+  consumeAgentProviderStream,
+} from "../agent/provider-contract.js";
 import { heldModel } from "../features/code-ui/model-stream.fixture.js";
-import { createInstanceChatModel } from "../providers/openai-compatible/index.js";
+import { createOpenAiChatClient } from "../providers/llm/openai-chat.js";
+import type { LlmClient } from "../providers/llm/types.js";
 import {
   describeErrorDetail,
   sanitizeErrorForClient,
 } from "./error-sanitizer.js";
+
+async function run(model: LlmClient, runId: string) {
+  const context: AgentProviderContext = {
+    runId,
+    conversationId: randomUUID(),
+    sessionId: randomUUID(),
+    systemPrompt: "检查流式错误提示",
+    tools: {
+      catalog: [],
+      execute: async () => {
+        throw new Error("unexpected tool execution");
+      },
+    },
+  };
+  const provider = createFirstPartyAgentProvider(() => ({
+    eventStore: new MemoryAgentEventStore(),
+    instanceId: "fixture",
+    threadId: randomUUID(),
+    llm: model,
+    preset: "code",
+    retry: { llmRequestMaxRetries: 1, llmInfiniteRetry: false },
+  }));
+  const session = await provider.open(context);
+  const events = [];
+  for await (const event of consumeAgentProviderStream(
+    session,
+    { messages: [{ content: "检查错误提示" }] },
+    context,
+  ))
+    events.push(event);
+  return events;
+}
 
 it.each([
   [
@@ -25,21 +64,11 @@ it.each([
     code: "insufficient_quota",
     response: { status: 429, ...metadata() },
   });
-  const stream: AsyncIterable<unknown> = {
-    async *[Symbol.asyncIterator]() {
-      yield { event: "on_chat_model_start", run_id: "provider" };
-      throw upstream;
-    },
+  const model = fixtureTextLlm();
+  model.stream = async function* () {
+    yield await Promise.reject(upstream);
   };
-  const events = [];
-  for await (const event of adaptDeepAgentStream({
-    conversationId: randomUUID(),
-    sessionId: randomUUID(),
-    runId,
-    stream,
-  })) {
-    events.push(event);
-  }
+  const events = await run(model, runId);
   expect(
     events.filter(({ type }) =>
       ["run.failed", "run.completed", "run.canceled"].includes(type),
@@ -83,18 +112,21 @@ it.each([
       rejectError: { code, message },
     });
     try {
-      const model = createInstanceChatModel("error-model", {
+      const model = createOpenAiChatClient("error-model", {
         apiKey: "local-test-key",
         baseUrl: provider.baseUrl,
         invocationMaxRetries: 0,
       });
       let failure: unknown;
       try {
-        await model.invoke("检查错误提示");
+        await model.complete({
+          systemPrompt: "",
+          messages: [{ role: "user", content: "检查错误提示" }],
+        });
       } catch (error) {
         failure = error;
       }
-      expect(getRetryable(failure)).toBe(retryable);
+      expect(isRetryableLlmError(failure)).toBe(retryable);
       const wrapped = new Error("模型调用失败", {
         cause: new Error("供应商请求失败", { cause: failure }),
       });
@@ -110,15 +142,7 @@ it.each([
         "请在当前项目选择可用模型。",
       );
       const runId = randomUUID();
-      const events = [];
-      for await (const event of adaptDeepAgentStream({
-        conversationId: randomUUID(),
-        sessionId: randomUUID(),
-        runId,
-        stream: model.streamEvents("检查流式错误提示", { version: "v2" }),
-      })) {
-        events.push(event);
-      }
+      const events = await run(model, runId);
       expect(events.at(-1)).toMatchObject({
         type: "run.failed",
         runId,

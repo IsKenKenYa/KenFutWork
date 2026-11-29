@@ -2,7 +2,13 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createInstanceChatModel } from "./index.js";
+import { createOpenAiChatClient } from "../llm/openai-chat.js";
+import type { LlmRequest } from "../llm/types.js";
+
+const input: LlmRequest = {
+  systemPrompt: "",
+  messages: [{ role: "user", content: "你好" }],
+};
 
 /**
  * 自定义请求头**发到线上**的端到端验证（§4.8 验收用例）：
@@ -28,24 +34,21 @@ async function startStub(): Promise<{
   const requests: Array<Record<string, string | string[] | undefined>> = [];
   server = createServer((req, res) => {
     requests.push({ ...req.headers });
-    res.writeHead(200, { "content-type": "text/event-stream" });
-    res.write(
-      `data: ${JSON.stringify({
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
         id: "chatcmpl-1",
-        object: "chat.completion.chunk",
-        created: 1,
+        object: "chat.completion",
         model: "test-model",
         choices: [
           {
             index: 0,
-            delta: { role: "assistant", content: "ok" },
+            message: { role: "assistant", content: "ok" },
             finish_reason: "stop",
           },
         ],
-      })}\n\n`,
+      }),
     );
-    res.write("data: [DONE]\n\n");
-    res.end();
   });
   const stub = server;
 
@@ -59,7 +62,7 @@ async function startStub(): Promise<{
 describe("openai-compatible 适配器：自定义头上线（§4.8）", () => {
   it("自定义头随请求发出，凭证头仍由 apiKey 生成（未被顶掉）", async () => {
     const stub = await startStub();
-    const model = createInstanceChatModel("test-model", {
+    const model = createOpenAiChatClient("test-model", {
       apiKey: "sk-instance-key",
       baseUrl: stub.baseUrl,
       headers: {
@@ -68,7 +71,7 @@ describe("openai-compatible 适配器：自定义头上线（§4.8）", () => {
       },
     });
 
-    await model.invoke("你好");
+    await model.complete(input);
 
     expect(stub.requests).toHaveLength(1);
     const headers = stub.requests[0] ?? {};
@@ -80,11 +83,11 @@ describe("openai-compatible 适配器：自定义头上线（§4.8）", () => {
 
   it("同一实例两次调用可拿到不同会话值（亲和按会话，不按实例）", async () => {
     const first = await startStub();
-    await createInstanceChatModel("m", {
+    await createOpenAiChatClient("m", {
       apiKey: "sk-1",
       baseUrl: first.baseUrl,
       headers: { "x-opencode-session": "sess-a" },
-    }).invoke("hi");
+    }).complete(input);
     expect(first.requests[0]?.["x-opencode-session"]).toBe("sess-a");
 
     await new Promise<void>((resolve) => {
@@ -92,22 +95,22 @@ describe("openai-compatible 适配器：自定义头上线（§4.8）", () => {
       server = undefined;
     });
     const second = await startStub();
-    await createInstanceChatModel("m", {
+    await createOpenAiChatClient("m", {
       apiKey: "sk-1",
       baseUrl: second.baseUrl,
       headers: { "x-opencode-session": "sess-b" },
-    }).invoke("hi");
+    }).complete(input);
     expect(second.requests[0]?.["x-opencode-session"]).toBe("sess-b");
   });
 
   it("未配置自定义头的实例：请求照常发出，不多带任何自定义头", async () => {
     const stub = await startStub();
-    const model = createInstanceChatModel("test-model", {
+    const model = createOpenAiChatClient("test-model", {
       apiKey: "sk-instance-key",
       baseUrl: stub.baseUrl,
     });
 
-    await model.invoke("你好");
+    await model.complete(input);
 
     const headers = stub.requests[0] ?? {};
     expect(headers.authorization).toBe("Bearer sk-instance-key");

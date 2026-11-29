@@ -5,23 +5,25 @@ import { join } from "node:path";
 import type { StreamEvent } from "@kenfutwork/shared";
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { createKenFutWorkDeepAgent } from "../../agent/deep-agent.js";
+import { MemoryAgentEventStore } from "../../agent/engine/event-store.js";
 import {
-  createDeepAgentsProvider,
-  projectKernelToolExecution,
-} from "../../agent/deepagents-provider.js";
-import { createToolCatalogueMiddleware } from "../../agent/legacy-tool-catalogue.js";
-import { consumeAgentProviderStream } from "../../agent/provider-contract.js";
+  bindFirstPartyToolReceipts,
+  createFirstPartyAgentProvider,
+} from "../../agent/engine/provider.js";
+import {
+  consumeAgentProviderStream,
+  openAgentProviderSession,
+} from "../../agent/provider-contract.js";
 import { createAgentProviderTools } from "../../agent/provider-tools.js";
+import { projectKernelToolExecution } from "../../agent/tool-event-projection.js";
 import { createToolExecutionReceipts } from "../../agent/tool-execution-receipts.js";
-import { loadServerEnv } from "../../config/env.js";
-import type { ToolExecutionContext } from "../../kernel/types.js";
-import { createInstanceChatModel } from "../../providers/openai-compatible/index.js";
+import { createOpenAiChatClient } from "../../providers/llm/openai-chat.js";
 import { createCodeFileTools } from "../code-tools/tool-definitions.js";
 import {
   archiveKernelFixture,
   archiveTaskFixture,
 } from "../context-history/test-fixture.js";
+import { createToolCatalogueEngineExtension } from "./catalogue.js";
 
 type ModelTool = {
   function?: {
@@ -30,7 +32,7 @@ type ModelTool = {
   };
 };
 
-it("actual native factory/Catalogue preserves SDK registered tools while refreshing next wire schema and executing current receipts", async () => {
+it("first-party factory/Catalogue preserves registered tools while refreshing next wire schema and executing current receipts", async () => {
   const task = await archiveTaskFixture();
   const kernel = archiveKernelFixture();
   const requests: Array<{
@@ -139,52 +141,40 @@ it("actual native factory/Catalogue preserves SDK registered tools while refresh
       backendFactory: () => task.handle.backend,
     };
     const extensionContext = { registry, resolution, execution };
-    const initial = registry.resolveRunTools(resolution).map((tool) => ({
-      ...tool,
-      execute: (args: Record<string, unknown>, context: ToolExecutionContext) =>
-        registry.executeDefinition(tool, args, context),
-    }));
-    const provider = createDeepAgentsProvider({
-      createAgent: () =>
-        createKenFutWorkDeepAgent({
-          env: loadServerEnv({}, {}),
-          preset: "code",
-          model: createInstanceChatModel("synthetic", {
-            apiKey: "fixture",
-            baseUrl: `http://127.0.0.1:${address.port}/v1`,
-            useResponsesApi: false,
-            invocationMaxRetries: 0,
-          }),
-          systemPrompt: "Use synthetic tools only",
-          backendResult: {
-            factory: () => task.handle.backend,
-            ephemeral: false,
-          },
-          kernelTools: initial,
-          runToolContext: execution,
+    const activation = {
+      generation: task.identity.generation,
+      names: new Set<string>(),
+    };
+    const provider = createFirstPartyAgentProvider(() => ({
+      instanceId: task.identity.instanceId,
+      threadId: identity.sessionId,
+      eventStore: new MemoryAgentEventStore(),
+      preset: "code",
+      llm: createOpenAiChatClient("synthetic", {
+        apiKey: "fixture",
+        baseUrl: `http://127.0.0.1:${address.port}/v1`,
+        invocationMaxRetries: 0,
+      }),
+      retry: { llmRequestMaxRetries: 1 },
+      extensions: () => [
+        createToolCatalogueEngineExtension(
           extensionContext,
-          nativeToolProof: { identity, observe: receipts.observeNative },
-          llmRetry: { maxAttempts: 1, infinite: false },
-          runExtensions: [
-            {
-              preset: "code",
-              createMiddleware: () =>
-                createToolCatalogueMiddleware(
-                  extensionContext,
-                  { generation: task.identity.generation, names: new Set() },
-                  async () => 5,
-                ),
-            },
-          ],
-        }),
-      config: () => ({ version: "v2" }),
-    });
+          activation,
+          async () => 5,
+        ),
+      ],
+    }));
     const context = {
       systemPrompt: "tool catalogue contract fixture",
       ...identity,
       tools: createAgentProviderTools(registry, resolution, execution),
     };
-    const session = await provider.open(context);
+    const session = await openAgentProviderSession(
+      bindFirstPartyToolReceipts(provider, receipts.observeNative),
+      context,
+      receipts.gate,
+    );
+    if (!session) throw new Error("First-party provider unavailable");
     const events: StreamEvent[] = [];
     for await (const event of consumeAgentProviderStream(
       session,

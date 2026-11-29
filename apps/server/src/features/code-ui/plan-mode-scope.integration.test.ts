@@ -6,10 +6,15 @@ import {
   zcodeUiProtocol as protocol,
   streamEventSchema,
 } from "@kenfutwork/shared";
-import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { modelSelectionSchema } from "@zcode/shared";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import {
+  assistantText,
+  isAssistantMessage,
+  isToolResultMessage,
+  isUserMessage,
+} from "../../agent/llm-test-fixture.js";
 import {
   ENTER_PLAN_CALL,
   ENTER_PLAN_TEXTS,
@@ -274,19 +279,20 @@ async function assertFinalNative(
     host,
     initial.first.runId,
   );
-  expect(messages.filter(HumanMessage.isInstance)).toEqual([
+  expect(messages.filter(isUserMessage)).toEqual([
     expect.objectContaining({ content: initial.inputText }),
   ]);
   expect(
-    messages
-      .filter(ToolMessage.isInstance)
-      .map((message) => ({ id: message.tool_call_id, status: message.status })),
+    messages.filter(isToolResultMessage).map((message) => ({
+      id: message.toolCallId,
+      isError: message.isError === true,
+    })),
   ).toEqual([
-    { id: ENTER_PLAN_CALL, status: "success" },
-    { id: GUIDE_MODE_WRITE_CALL, status: "error" },
+    { id: ENTER_PLAN_CALL, isError: false },
+    { id: GUIDE_MODE_WRITE_CALL, isError: true },
   ]);
-  expect(messages.filter(AIMessage.isInstance)).toContainEqual(
-    expect.objectContaining({ content: ENTER_PLAN_TEXTS[2] }),
+  expect(messages.filter(isAssistantMessage).map(assistantText)).toContain(
+    ENTER_PLAN_TEXTS[2],
   );
 }
 

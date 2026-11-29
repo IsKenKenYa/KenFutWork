@@ -161,7 +161,7 @@ import type { ToolGate, ToolGateHooks } from "./tool-gate.js";
 import {
   createToolResultOffloadWriter,
   type ToolResultOffloadWriter,
-} from "./tool-result-offload.js";
+} from "./tool-result-offload-writer.js";
 import {
   type AgentTurnBoundaryFacts,
   captureAgentTurnBoundaryFacts,

@@ -1,25 +1,25 @@
 import type { StreamEvent } from "@kenfutwork/shared";
 import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
-import { createAgent, FakeToolCallingModel } from "langchain";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createCodeUiConversation } from "../features/code-ui/conversation.js";
-import { createToolLifecycleMiddleware } from "../features/code-ui/tool-lifecycle.js";
 import { AgentRunEventBus, ToolRegistryImpl } from "../kernel/context.js";
+import { OwnedToolInterruption } from "../kernel/owned-tool-interruption.js";
 import type { ToolExecutionContext } from "../kernel/types.js";
-import type { KenFutWorkAgent } from "./deep-agent.js";
-import { createToolErrorGuardMiddleware } from "./deep-agent.js";
+import { MemoryAgentEventStore } from "./engine/event-store.js";
 import {
-  createDeepAgentsProvider,
-  projectKernelToolExecution,
-} from "./deepagents-provider.js";
-import { kernelToolToStructuredTool } from "./kernel-tools-bridge.js";
-import { createNativeToolProofMiddleware } from "./native-tool-proof.js";
+  bindFirstPartyToolReceipts,
+  createFirstPartyAgentProvider,
+} from "./engine/provider.js";
+import { fixtureLlm } from "./llm-test-fixture.js";
 import {
   type AgentProviderContext,
   consumeAgentProviderStream,
+  openAgentProviderSession,
 } from "./provider-contract.js";
+import { createAgentProviderTools } from "./provider-tools.js";
 import type { AgentRunExtensionContext } from "./run-extension.js";
+import { projectKernelToolExecution } from "./tool-event-projection.js";
 import { createToolExecutionReceipts } from "./tool-execution-receipts.js";
 
 // Candidate destination: apps/server/src/agent/tool-interruption-public.test.ts
@@ -81,7 +81,7 @@ async function fixture() {
       // rejection order; a later abort cannot replace an earlier business reject.
       const signal = context.signal;
       invocationSignal = signal;
-      const onAbort = () => outcome.reject(signal?.reason);
+      const onAbort = () => outcome.reject(new OwnedToolInterruption());
       signal?.addEventListener("abort", onAbort, { once: true });
       if (signal?.aborted) onAbort();
       void outcome.promise.then(
@@ -100,66 +100,59 @@ async function fixture() {
   const execution: ToolExecutionContext = {
     runId: identity.runId,
     signal: controller.signal,
-    observeToolExecution: receipts.observe,
+    observeToolExecution: async (fact) => {
+      try {
+        await receipts.observe(fact);
+      } catch (error) {
+        proofErrors.push(error);
+        throw error;
+      } finally {
+        if (fact.phase !== "started") nativeCompleted = true;
+      }
+    },
   };
-  const context: AgentRunExtensionContext = { registry, resolution, execution };
   const definition = registry
     .resolveRunTools(resolution)
     .find((entry) => entry.name === "wait_for_design_result");
   if (!definition) throw new Error("缺少实际注册工具。");
-  const actual = kernelToolToStructuredTool(
-    {
-      ...definition,
-      execute: (args, invocation) =>
-        registry.executeDefinition(definition, args, invocation),
+  let requests = 0;
+  const llm = fixtureLlm(() => ({
+    assistantMessage: {
+      role: "assistant",
+      content:
+        requests++ === 0
+          ? [
+              {
+                type: "toolCall",
+                id: "owned-call",
+                name: definition.name,
+                arguments: {},
+              },
+            ]
+          : [{ type: "text", text: "完成" }],
     },
-    execution,
-  );
-  const native = createAgent({
-    model: new FakeToolCallingModel({
-      toolCalls: [[{ id: "owned-call", name: definition.name, args: {} }], []],
-    }),
-    tools: [actual],
-    middleware: [
-      createNativeToolProofMiddleware({
-        identity,
-        context,
-        observe: async (proof) => {
-          try {
-            await receipts.observeNative(proof);
-          } catch (error) {
-            proofErrors.push(error);
-            throw error;
-          } finally {
-            if (proof.events.some((event) => event.type === "tool.completed"))
-              nativeCompleted = true;
-          }
-        },
-      }),
-      createToolLifecycleMiddleware({}, context),
-      createToolErrorGuardMiddleware(),
-    ],
-  });
-  const provider = createDeepAgentsProvider({
-    createAgent: () =>
-      Object.assign(native, {
-        canonicalToolEvents: true,
-      }) as unknown as KenFutWorkAgent,
-    config: () => ({ version: "v2", signal: controller.signal }),
-  });
+    stopReason: requests === 1 ? "tool_calls" : "stop",
+    usage: { inputTokens: 1, outputTokens: 1 },
+  }));
+  const provider = createFirstPartyAgentProvider(() => ({
+    instanceId: "fixture",
+    threadId: identity.sessionId,
+    eventStore: new MemoryAgentEventStore(),
+    llm,
+    preset: "design",
+  }));
   const providerContext: AgentProviderContext = {
     ...identity,
     systemPrompt: "测试现有工具执行链路",
     signal: controller.signal,
-    tools: {
-      catalog: [],
-      isExecuting: receipts.gate.isExecuting,
-      execute: async () => {
-        throw new Error("原生SDK不能绕过真实Registry。");
-      },
-    },
+    tools: createAgentProviderTools(registry, resolution, execution),
   };
-  const session = await provider.open(providerContext);
+  const session = await openAgentProviderSession(
+    bindFirstPartyToolReceipts(provider, receipts.observeNative),
+    providerContext,
+    receipts.gate,
+  );
+  if (!session) throw new Error("缺少第一方模型会话");
   const events: StreamEvent[] = [];
   const collecting = (async () => {
     for await (const event of consumeAgentProviderStream(

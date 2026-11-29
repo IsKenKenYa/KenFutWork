@@ -3,7 +3,6 @@ import {
   zcodeUiProtocol as protocol,
   usageSummaryResponseSchema,
 } from "@kenfutwork/shared";
-import { AIMessage, HumanMessage } from "@langchain/core/messages";
 import {
   completeNewModelSelection,
   type ModelSelectionView,
@@ -12,7 +11,11 @@ import {
 import { modelSelectionSchema } from "@zcode/shared";
 import { describe, expect, it, vi } from "vitest";
 import { decodeEngineReference } from "../../agent/engine/context-reference.js";
-import { fixtureNativeMessage } from "../../agent/llm-test-fixture.js";
+import {
+  assistantText,
+  isAssistantMessage,
+  isUserMessage,
+} from "../../agent/llm-test-fixture.js";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import {
   GUIDE_MODEL_A,
@@ -241,34 +244,34 @@ async function assertNativeUsage(
     .eventStoreFor(fixture.actor.instanceId);
   const checkpoint = {
     channel_values: {
-      messages: (
-        await eventStore.readMessages(native.threadId, {
-          headEventId: native.headEventId,
-        })
-      ).map(fixtureNativeMessage),
+      messages: await eventStore.readMessages(native.threadId, {
+        headEventId: native.headEventId,
+      }),
     },
   };
   const messages = checkpoint?.channel_values.messages;
   if (!Array.isArray(messages)) throw new Error("native消息未持久化。");
-  const ai = messages.filter(AIMessage.isInstance);
+  const ai = messages.filter(isAssistantMessage);
   for (const [modelId, input, output] of [
     [GUIDE_MODEL_A, 10, 3],
     [GUIDE_MODEL_B, 20, 7],
   ] as const) {
     const matched = ai.filter(
-      (message) => message.content === guideModelText(modelId),
+      (message) => assistantText(message) === guideModelText(modelId),
     );
     expect(matched).toHaveLength(1);
-    expect(matched[0]?.usage_metadata).toMatchObject({
-      input_tokens: input,
-      output_tokens: output,
+    expect(matched[0]?.usage).toMatchObject({
+      inputTokens: input,
+      outputTokens: output,
     });
   }
   expect(messages).toContainEqual(
     expect.objectContaining({ id: guideEntityId, content: GUIDE_TEXT }),
   );
   expect(
-    messages.filter((message) => message?.id === guideEntityId),
+    messages
+      .filter(isUserMessage)
+      .filter((message) => message.id === guideEntityId),
   ).toHaveLength(1);
 }
 
@@ -620,31 +623,30 @@ async function assertFailedGuideNativePost(
     .eventStoreFor(fixture.actor.instanceId);
   const checkpoint = {
     channel_values: {
-      messages: (
-        await eventStore.readMessages(native.threadId, {
-          headEventId: native.headEventId,
-        })
-      ).map(fixtureNativeMessage),
+      messages: await eventStore.readMessages(native.threadId, {
+        headEventId: native.headEventId,
+      }),
     },
   };
   const messages = checkpoint?.channel_values.messages;
   if (!Array.isArray(messages)) throw new Error("配置失败后的native消息缺失。");
   const a = messages
-    .filter(AIMessage.isInstance)
-    .filter((message) => message.content === guideModelText(GUIDE_MODEL_A));
+    .filter(isAssistantMessage)
+    .filter(
+      (message) => assistantText(message) === guideModelText(GUIDE_MODEL_A),
+    );
   expect(a).toHaveLength(1);
-  expect(a[0]?.usage_metadata).toMatchObject({
-    input_tokens: 10,
-    output_tokens: 3,
-  });
+  expect(a[0]?.usage).toMatchObject({ inputTokens: 10, outputTokens: 3 });
   expect(
     messages
-      .filter(AIMessage.isInstance)
-      .filter((message) => message.content === guideModelText(GUIDE_MODEL_B)),
+      .filter(isAssistantMessage)
+      .filter(
+        (message) => assistantText(message) === guideModelText(GUIDE_MODEL_B),
+      ),
   ).toEqual([]);
   expect(
     messages
-      .filter(HumanMessage.isInstance)
+      .filter(isUserMessage)
       .filter(
         (message) =>
           message.id === guideEntityId && message.content === GUIDE_TEXT,

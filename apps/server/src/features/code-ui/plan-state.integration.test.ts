@@ -2,8 +2,14 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
-import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { describe, expect, it } from "vitest";
+import {
+  assistantText,
+  assistantToolCalls,
+  isAssistantMessage,
+  isToolResultMessage,
+  isUserMessage,
+} from "../../agent/llm-test-fixture.js";
 import {
   GUIDE_MODE_C_TEXT,
   GUIDE_MODE_FILE,
@@ -333,27 +339,27 @@ async function assertColdPlanNative(
   const messages = await readNativePostMessages(fixture, host, runId);
   expect(
     messages
-      .filter(HumanMessage.isInstance)
+      .filter(isUserMessage)
       .filter(
         (message) =>
           message.id === guideId && message.content === PLAN_COLD_GUIDE_TEXT,
       ),
   ).toHaveLength(1);
   const calls = messages
-    .filter(AIMessage.isInstance)
-    .flatMap((message) => message.tool_calls ?? [])
+    .filter(isAssistantMessage)
+    .flatMap(assistantToolCalls)
     .filter((call) => call.id === GUIDE_MODE_WRITE_CALL);
   expect(calls).toEqual([expect.objectContaining({ name: "Write" })]);
   const denied = messages
-    .filter(ToolMessage.isInstance)
-    .filter((message) => message.tool_call_id === GUIDE_MODE_WRITE_CALL);
+    .filter(isToolResultMessage)
+    .filter((message) => message.toolCallId === GUIDE_MODE_WRITE_CALL);
   expect(denied).toHaveLength(1);
-  expect(denied[0]?.status).toBe("error");
+  expect(denied[0]?.isError).toBe(true);
   expect(JSON.stringify(denied[0]?.content)).toMatch(
     /plan|只读|拒绝|权限|permission|denied/i,
   );
-  expect(messages.filter(AIMessage.isInstance)).toContainEqual(
-    expect.objectContaining({ content: GUIDE_MODE_C_TEXT }),
+  expect(messages.filter(isAssistantMessage).map(assistantText)).toContain(
+    GUIDE_MODE_C_TEXT,
   );
 }
 

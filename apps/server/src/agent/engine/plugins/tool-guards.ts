@@ -11,28 +11,60 @@ import type { EnginePlugin, EngineToolResult } from "../types.js";
 export function createToolGuardsPlugin(
   options: {
     toolContentGuard?: boolean;
+    maxConsecutiveFailures?: number;
     writer?: ToolResultOffloadWriter;
     toolResultOffloadMaxChars?: number;
   } = {},
 ): EnginePlugin {
+  const failures = new WeakMap<
+    Parameters<NonNullable<EnginePlugin["executeTool"]>>[2],
+    Map<string, number>
+  >();
   return {
     async executeTool(call, tool, context) {
-      if (!tool)
-        return {
+      let result: EngineToolResult;
+      let thrown = false;
+      if (!tool) {
+        result = {
           content: `工具 ${call.name} 不可用，请选择已提供的工具。`,
           isError: true,
         };
-      try {
-        return await tool.execute(call.arguments, context, call);
-      } catch (error) {
-        const interruption = findOwnedToolInterruption(error);
-        if (interruption) throw interruption;
-        context.signal?.throwIfAborted();
-        return {
-          content: `工具 ${call.name} 执行失败：${redactSecrets(error instanceof Error ? error.message : String(error))}`,
-          isError: true,
-        };
+      } else {
+        try {
+          result = await tool.execute(call.arguments, context, call);
+        } catch (error) {
+          const interruption = findOwnedToolInterruption(error);
+          if (interruption) throw interruption;
+          context.signal?.throwIfAborted();
+          thrown = true;
+          result = {
+            content: `工具 ${call.name} 执行失败：${redactSecrets(error instanceof Error ? error.message : String(error))}`,
+            isError: true,
+          };
+        }
       }
+      const counts = failures.get(context) ?? new Map<string, number>();
+      failures.set(context, counts);
+      if (!result.isError) {
+        counts.delete(call.name);
+        return result;
+      }
+      const count = (counts.get(call.name) ?? 0) + 1;
+      counts.set(call.name, count);
+      const advice =
+        count >= (options.maxConsecutiveFailures ?? 3)
+          ? `该工具已连续失败 ${count} 次，**不要再重试它**：改用其它工具或向用户说明限制。`
+          : thrown
+            ? "这是工具级失败（不影响本轮其它步骤）：可换关键词/换方案重试，但不要重复同样的调用。"
+            : "";
+      if (!advice) return result;
+      return {
+        ...result,
+        content:
+          typeof result.content === "string"
+            ? `${result.content}\n\n${advice}`
+            : [...result.content, { type: "text", text: advice }],
+      };
     },
     async projectToolResult(call, result) {
       const content = result.content;

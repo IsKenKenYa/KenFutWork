@@ -5,10 +5,9 @@ import {
   zcodeUiProtocol as protocol,
   streamEventSchema,
 } from "@kenfutwork/shared";
-import { HumanMessage } from "@langchain/core/messages";
 import type { ModelSelection } from "@zcode/provider";
 import { describe, expect, it, vi } from "vitest";
-import { effectiveNativeMessages } from "../../agent/native-context-history.js";
+import { isUserMessage } from "../../agent/llm-test-fixture.js";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import {
   CATALOG_COMPACT_MODEL,
@@ -227,14 +226,12 @@ async function assertMaintenanceNative(
   expect(post.boundary.context).not.toEqual(pre.boundary.context);
   if (!Array.isArray(pre.state.messages) || !Array.isArray(post.state.messages))
     throw new Error("维护Run的原native pre/post缺少消息。");
-  const before = effectiveNativeMessages(pre.state.messages, pre.state);
-  const after = effectiveNativeMessages(post.state.messages, post.state);
+  const before = pre.state.messages;
+  const after = post.state.messages;
   expect(after.length).toBeLessThan(before.length);
   const summaries = after
-    .filter(HumanMessage.isInstance)
-    .filter(
-      (message) => message.additional_kwargs.lc_source === "summarization",
-    );
+    .filter(isUserMessage)
+    .filter((message) => message.summary === true);
   expect(summaries).toHaveLength(1);
   expect(catalogModelText(summaries[0]?.content)).toContain(summaryReply);
   const immutablePre = await readNativeBoundaryState(

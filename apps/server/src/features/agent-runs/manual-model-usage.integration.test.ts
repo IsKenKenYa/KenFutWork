@@ -1,15 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { StreamEvent } from "@kenfutwork/shared";
-import {
-  AIMessage,
-  type BaseMessage,
-  HumanMessage,
-  type StandardMessageStructure,
-} from "@langchain/core/messages";
-import type { ChatResult } from "@langchain/core/outputs";
 import { describe, expect, it } from "vitest";
 import type { EnginePlugin } from "../../agent/engine/types.js";
 import { AgentRunEventBus, ToolRegistryImpl } from "../../kernel/context.js";
+import type {
+  LlmCompletionResult,
+  LlmMessage,
+  LlmRequest,
+} from "../../providers/llm/types.js";
 import type { createTaskWorkManager } from "../task-work/service.js";
 import { createTaskWorkDatabase } from "../task-work/test-postgres-schema.js";
 import { createRunUsageAccumulator } from "../usage/run-usage-accumulator.js";
@@ -41,38 +39,29 @@ class ManualUsageModel extends BoundaryModel {
     };
   }
 
-  override async _generate(
-    messages: BaseMessage[],
-    options?: { signal?: AbortSignal },
-  ): Promise<ChatResult> {
-    options?.signal?.throwIfAborted();
-    this.requests.push(messages);
+  override async complete(request: LlmRequest): Promise<LlmCompletionResult> {
+    request.signal?.throwIfAborted();
+    this.requests.push([...request.messages]);
     if (this.requests.length === 1) {
-      // 公开 native.streamEvents 的 seed 请求，独立于下面的维护 operation。
       return {
-        generations: [
-          { text: "seed 完成", message: new AIMessage("seed 完成") },
-        ],
+        assistantMessage: {
+          role: "assistant",
+          content: [{ type: "text", text: "seed 完成" }],
+        },
+        stopReason: "stop",
+        usage: { inputTokens: 0, outputTokens: 0 },
+        usageObserved: false,
       };
     }
     if (this.requests.length !== 2)
       throw new Error("手动摘要 tracer 收到额外模型请求。");
     return {
-      generations: [
-        {
-          text: SUMMARY_TEXT,
-          message: new AIMessage<StandardMessageStructure>({
-            id: "manual-summary-response",
-            content: SUMMARY_TEXT,
-            usage_metadata: {
-              input_tokens: 10,
-              output_tokens: 3,
-              total_tokens: 13,
-              input_token_details: { cache_read: 4 },
-            },
-          }),
-        },
-      ],
+      assistantMessage: {
+        role: "assistant",
+        content: [{ type: "text", text: SUMMARY_TEXT }],
+      },
+      stopReason: "stop",
+      usage: { inputTokens: 10, outputTokens: 3, cachedInputTokens: 4 },
     };
   }
 }
@@ -80,13 +69,17 @@ class ManualUsageModel extends BoundaryModel {
 async function seedNativeHistory(harness: Harness, observer: EnginePlugin) {
   const history = Array.from(
     { length: 30 },
-    (_, index): BaseMessage =>
+    (_, index): Exclude<LlmMessage, { role: "toolResult" }> =>
       index % 2
-        ? new AIMessage({ id: `seed-ai-${index}`, content: `AI事实 ${index}` })
-        : new HumanMessage({
+        ? {
+            role: "assistant",
+            content: [{ type: "text", text: `AI事实 ${index}` }],
+          }
+        : {
+            role: "user",
             id: `seed-user-${index}`,
             content: `用户事实 ${index}`,
-          }),
+          },
   );
   const context = await seedHarnessHistory(harness, history, [observer]);
   const before = await context?.captureCurrentReference(harness.threadId);
@@ -96,9 +89,7 @@ async function seedNativeHistory(harness: Harness, observer: EnginePlugin) {
   expect(original.messages).toHaveLength(31);
   expect(original.messages.filter((message) => message.summary)).toEqual([]);
   expect(original.messages.slice(0, 30).map((message) => message.id)).toEqual(
-    history.map((message) =>
-      HumanMessage.isInstance(message) ? message.id : null,
-    ),
+    history.map((message) => (message.role === "user" ? message.id : null)),
   );
   expect(
     original.messages
@@ -106,9 +97,9 @@ async function seedNativeHistory(harness: Harness, observer: EnginePlugin) {
       .map((message) => ({ type: message.type, content: message.content })),
   ).toEqual(
     history.map((message) =>
-      HumanMessage.isInstance(message)
+      message.role === "user"
         ? { type: "human", content: message.content }
-        : { type: "ai", content: [{ type: "text", text: message.content }] },
+        : { type: "ai", content: message.content },
     ),
   );
   return { context, before, original };

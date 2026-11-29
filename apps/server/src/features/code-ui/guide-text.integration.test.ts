@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
 import { describe, expect, it, vi } from "vitest";
 import { decodeEngineReference } from "../../agent/engine/context-reference.js";
-import { fixtureNativeMessage } from "../../agent/llm-test-fixture.js";
+import {
+  assistantText,
+  isAssistantMessage,
+  isUserMessage,
+} from "../../agent/llm-test-fixture.js";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import { createCodeSessionFixture } from "./host-session.fixture.js";
 import { heldModel } from "./model-stream.fixture.js";
@@ -186,20 +190,20 @@ async function assertNativePost(
     .eventStoreFor(fixture.actor.instanceId);
   const checkpoint = {
     channel_values: {
-      messages: (
-        await eventStore.readMessages(native.threadId, {
-          headEventId: native.headEventId,
-        })
-      ).map(fixtureNativeMessage),
+      messages: await eventStore.readMessages(native.threadId, {
+        headEventId: native.headEventId,
+      }),
     },
   };
   expect(checkpoint?.channel_values.messages).toContainEqual(
     expect.objectContaining({ id: guideEntityId, content: GUIDE_TEXT }),
   );
   for (const content of ["正在运行 1", "正在运行 2"])
-    expect(checkpoint?.channel_values.messages).toContainEqual(
-      expect.objectContaining({ content }),
-    );
+    expect(
+      checkpoint.channel_values.messages
+        .filter(isAssistantMessage)
+        .map(assistantText),
+    ).toContain(content);
 }
 
 async function prepareGuideAdmission(
@@ -487,11 +491,9 @@ async function assertFifoNativePost(
     .eventStoreFor(fixture.actor.instanceId);
   const checkpoint = {
     channel_values: {
-      messages: (
-        await eventStore.readMessages(native.threadId, {
-          headEventId: native.headEventId,
-        })
-      ).map(fixtureNativeMessage),
+      messages: await eventStore.readMessages(native.threadId, {
+        headEventId: native.headEventId,
+      }),
     },
   };
   const messages = checkpoint?.channel_values.messages;
@@ -500,13 +502,17 @@ async function assertFifoNativePost(
   for (const [index, id] of guideIds.entries()) {
     const content = [GUIDE_TEXT, SECOND_GUIDE_TEXT][index];
     expect(messages).toContainEqual(expect.objectContaining({ id, content }));
-    expect(messages.filter((message) => message?.id === id)).toHaveLength(1);
     expect(
-      messages.filter((message) => message?.content === content),
+      messages.filter(isUserMessage).filter((message) => message.id === id),
+    ).toHaveLength(1);
+    expect(
+      messages
+        .filter(isUserMessage)
+        .filter((message) => message.content === content),
     ).toHaveLength(1);
   }
-  expect(messages).toContainEqual(
-    expect.objectContaining({ content: "正在运行 3" }),
+  expect(messages.filter(isAssistantMessage).map(assistantText)).toContain(
+    "正在运行 3",
   );
 }
 

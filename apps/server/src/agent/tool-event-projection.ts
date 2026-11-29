@@ -83,7 +83,12 @@ export async function* projectCanonicalToolEvent(
   const output =
     record(canonical) ??
     (typeof canonical === "string" ? parse(canonical) : undefined);
-  const outputText = contentText(raw?.modelContent ?? data.output);
+  const outputText =
+    raw?.modelContent !== undefined
+      ? contentText(raw.modelContent)
+      : typeof data.output === "string"
+        ? data.output
+        : JSON.stringify(data.output ?? null);
   const artifacts = artifactsFor(parse(outputText) ?? output ?? {});
   const visible: Record<string, unknown> | undefined = output
     ? { ...output, ...(raw?.display ? { display: raw.display } : {}) }

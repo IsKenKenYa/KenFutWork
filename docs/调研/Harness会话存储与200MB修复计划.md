@@ -37,7 +37,7 @@ KenFutWork 的数据目录约 7.96 GiB。`langgraph.checkpoint_blobs` 占 4.30 G
 
 这些参考实现可以解释怎样避免当前写入方式；没有证据显示它们承诺统一的单会话 200 MB 上限，也没有证据支持 KenFutWork 当前单会话的占用属于合理范围。
 
-LangGraph 本身也有增量存储方向：`references/langgraph` 的 Python 版本 `08a2016` 在 `libs/langgraph/langgraph/channels/delta.py:25` 实现按祖先写入重建状态，并按间隔保存基线。当前安装的 LangGraph JS 1.4.16 导出 `MessagesDeltaValue`，但 Deep Agents 调用的 LangChain 默认消息状态仍是 `MessagesValue`（安装包 `langchain/dist/agents/annotation.js:77`）。JS 的共享保存器默认通过逐个 `getTuple` 查询祖先还原增量（`@langchain/langgraph-checkpoint` 1.1.5 的 `dist/base.js:64`），因此启用前需要在现用 Postgres 接口上实测恢复性能与分支正确性。也不能直接使用「只留最后一个恢复点」：现有[分支实现](../../apps/server/src/agent/native-context-branch.ts)第 79 行会读取祖先链，Python 参考版本自己的 `keep_latest` 也明确拒绝 DeltaChannel 线程（`libs/checkpoint-postgres/langgraph/checkpoint/postgres/base.py:302`）。
+LangGraph 本身也有增量存储方向：`references/langgraph` 的 Python 版本 `08a2016` 在 `libs/langgraph/langgraph/channels/delta.py:25` 实现按祖先写入重建状态，并按间隔保存基线。当前安装的 LangGraph JS 1.4.16 导出 `MessagesDeltaValue`，但 Deep Agents 调用的 LangChain 默认消息状态仍是 `MessagesValue`（安装包 `langchain/dist/agents/annotation.js:77`）。JS 的共享保存器默认通过逐个 `getTuple` 查询祖先还原增量（`@langchain/langgraph-checkpoint` 1.1.5 的 `dist/base.js:64`），因此启用前需要在现用 Postgres 接口上实测恢复性能与分支正确性。也不能直接使用「只留最后一个恢复点」：现有分支实现 `apps/server/src/agent/native-context-branch.ts`（已随第一方 harness 移除）第 79 行会读取祖先链，Python 参考版本自己的 `keep_latest` 也明确拒绝 DeltaChannel 线程（`libs/checkpoint-postgres/langgraph/checkpoint/postgres/base.py:302`）。
 
 ## Git 责任链
 
@@ -50,7 +50,7 @@ LangGraph 本身也有增量存储方向：`references/langgraph` 的 Python 版
 | [`6dc77232`](https://github.com/IsKenKenYa/KenFutWork/commit/6dc77232)，10 月 8 日，KenKenUseMac | 增加截图归档，但现有归档仅替换符合条件的界面媒体和对应 `canonicalOutput`，没有替换模型消息的内联图片。现用归档键由运行、工具调用和媒体位置产生，也不等于对图片内容去重 |
 | [`6de0cb02`](https://github.com/IsKenKenYa/KenFutWork/commit/6de0cb02) 与 [`cb4dc447`](https://github.com/IsKenKenYa/KenFutWork/commit/cb4dc447)，10 月 27 日，啃啃MacMini | 接入 macOS Helper、修正截图参数；与本机异常日期一致，但没有证据证明本机这些运行使用哪一次构建，不能据日期认定是这两次提交首次引入放大机制 |
 
-证据入口：[初始表定义](../../docker/pg/migrations/20260324000007_agent_thread_persistence.sql)第 42 行、[当前 PostgresSaver](../../apps/server/src/agent/persistence/supabase-checkpointer.ts)第 34 行、[同步保存](../../apps/server/src/agent/native-checkpoint-durability.ts)第 4 行、[图片进入模型消息](../../apps/server/src/features/computer-use/tools.ts)第 113 行、[截图归档](../../apps/server/src/features/computer-use/snapshot-archive.ts)第 65 行、[删除后仍保留恢复点的测试](../../apps/server/src/features/code-ui/task-delete.integration.test.ts)第 245 行。安装的 `@langchain/langgraph-checkpoint-postgres` 1.0.5 的 `dist/index.js:137`、`:160`、`:319`、`:358` 显示新版本通道和中间写入分别序列化。通道版本变化时会保存该版本的完整值，例如消息列表；未变化的通道并非每一步都重新序列化。
+证据入口：[初始表定义](../../docker/pg/migrations/20260324000007_agent_thread_persistence.sql)第 42 行、当前 PostgresSaver `apps/server/src/agent/persistence/supabase-checkpointer.ts`（已随第一方 harness 移除）第 34 行、同步保存 `apps/server/src/agent/native-checkpoint-durability.ts`（已随第一方 harness 移除）第 4 行、[图片进入模型消息](../../apps/server/src/features/computer-use/tools.ts)第 113 行、[截图归档](../../apps/server/src/features/computer-use/snapshot-archive.ts)第 65 行、[删除后仍保留恢复点的测试](../../apps/server/src/features/code-ui/task-delete.integration.test.ts)第 245 行。安装的 `@langchain/langgraph-checkpoint-postgres` 1.0.5 的 `dist/index.js:137`、`:160`、`:319`、`:358` 显示新版本通道和中间写入分别序列化。通道版本变化时会保存该版本的完整值，例如消息列表；未变化的通道并非每一步都重新序列化。
 
 Git 能证明作者字段、提交内容、分支归属和合并入口。其中数个 10 月提交现已包含在 `origin/codex/完善Harness与会话稳定性`；这几条提交没有 GPT 模型标识或可证明代写者的记录。能够确认的是旧持久化与后续截图、删除规则叠加形成了故障，不能把人类账号名或当前分支名当作某个 GPT 模型实际编写的证据。
 

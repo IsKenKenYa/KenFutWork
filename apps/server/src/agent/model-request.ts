@@ -4,8 +4,6 @@ import {
   resolveContextWindow,
   type StreamEvent,
 } from "@kenfutwork/shared";
-import { HumanMessage, SystemMessage } from "@langchain/core/messages";
-import { countTokensApproximately } from "langchain";
 import type { LocalActor } from "../features/local-instance/types.js";
 import type { ModelCatalogService } from "../features/model-providers/model-catalog-service.js";
 import { estimateModelCostUsd } from "../features/model-providers/model-cost.js";
@@ -27,7 +25,6 @@ import {
 } from "./llm-request-retry.js";
 import type { ModelCallUsage, ModelUsageOwner } from "./model-call-usage.js";
 import { resolveInstanceModelExecution } from "./model-execution.js";
-import { assertNativeInputTokenLimit } from "./native-context-budget.js";
 import { withStreamIdleGuard } from "./stream-idle-guard.js";
 
 /** Private host port: a fresh, tool-free request, accounted to the owning Run. */
@@ -73,10 +70,9 @@ export function createModelRequestPort(options: {
       messages: [{ role: "user", content: request.input }],
       signal,
     };
-    const messages = [
-      new SystemMessage(request.system),
-      new HumanMessage(request.input),
-    ];
+    const inputTokens = Math.ceil(
+      (input.systemPrompt.length + JSON.stringify(input.messages).length) / 4,
+    );
     const result = await withLlmRequestRetry(
       async () => {
         let execution: Awaited<ReturnType<typeof options.resolve>>;
@@ -93,12 +89,21 @@ export function createModelRequestPort(options: {
             },
           );
         }
-        assertNativeInputTokenLimit(messages, null, execution.inputTokenLimit);
+        if (execution.inputTokenLimit !== null) {
+          if (
+            !Number.isSafeInteger(execution.inputTokenLimit) ||
+            execution.inputTokenLimit <= 0
+          )
+            throw new Error("模型输入预算无效，请检查模型设置。");
+          if (inputTokens > execution.inputTokenLimit)
+            throw new Error(
+              "上下文估算超出模型输入预算，请调整模型或保留设置。",
+            );
+        }
         if (
           request.remainingTokens !== null &&
           (execution.effectiveOutputTokens === null ||
-            countTokensApproximately(messages) +
-              execution.effectiveOutputTokens >
+            inputTokens + execution.effectiveOutputTokens >
               request.remainingTokens)
         )
           throw new Error("剩余目标预算不足以执行独立评估，请调整预算后恢复。");

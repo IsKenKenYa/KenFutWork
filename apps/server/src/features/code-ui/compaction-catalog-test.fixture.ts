@@ -5,7 +5,6 @@ import {
   providerInstanceListResponseSchema,
   streamEventSchema,
 } from "@kenfutwork/shared";
-import { AIMessage, HumanMessage } from "@langchain/core/messages";
 import {
   completeNewModelSelection,
   type ModelSelection,
@@ -13,7 +12,11 @@ import {
 } from "@zcode/provider";
 import { modelSelectionSchema } from "@zcode/shared";
 import { expect, vi } from "vitest";
-import { effectiveNativeMessages } from "../../agent/native-context-history.js";
+import {
+  assistantText,
+  isAssistantMessage,
+  isUserMessage,
+} from "../../agent/llm-test-fixture.js";
 import type { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import {
   CATALOG_COMPACT_EXPECTED_TRIGGER,
@@ -320,31 +323,30 @@ export async function assertFullHistory(
   maintenanceCommandIds: readonly string[] = [],
 ) {
   const post = await readNativeBoundaryState(fixture, host, finalRunId, "post");
-  const messages = post.state.messages;
+  const messages = post.state.originalMessages;
   if (!Array.isArray(messages))
     throw new Error("自然完成post缺少真实native messages。");
   const userTexts = commandIds.map((_, index) => catalogUserText(index + 1));
   for (const text of userTexts)
     expect(
       messages
-        .filter(HumanMessage.isInstance)
+        .filter(isUserMessage)
         .filter((message) => message.content === text),
     ).toHaveLength(1);
   for (let round = 1; round <= commandIds.length; round++)
     expect(
       messages
-        .filter(AIMessage.isInstance)
+        .filter(isAssistantMessage)
         .some(
-          (message) => message.content === catalogReplyText(round, endpoint),
+          (message) =>
+            assistantText(message) === catalogReplyText(round, endpoint),
         ),
     ).toBe(true);
-  const effective = effectiveNativeMessages(messages, post.state);
+  const effective = post.state.messages;
   expect(effective.length).toBeLessThan(messages.length);
   const summaries = effective
-    .filter(HumanMessage.isInstance)
-    .filter(
-      (message) => message.additional_kwargs.lc_source === "summarization",
-    );
+    .filter(isUserMessage)
+    .filter((message) => message.summary === true);
   expect(summaries).toHaveLength(1);
   expect(JSON.stringify(summaries[0]?.content)).toContain(
     "NATIVE_CATALOG_SUMMARY_",

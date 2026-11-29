@@ -1,16 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { backgroundJobSchema } from "@kenfutwork/shared";
-import { ToolMessage } from "@langchain/core/messages";
 import { describe, expect, it } from "vitest";
-import { kernelToolToStructuredTool } from "../../agent/kernel-tools-bridge.js";
-import { projectCanonicalToolEvent } from "../../agent/stream-adapter.js";
+import { providerToolResult } from "../../agent/engine/provider-events.js";
+import { projectCanonicalToolEvent } from "../../agent/tool-event-projection.js";
 import type { AvailableVideoModel } from "../../generation/types.js";
+import { AgentRunEventBus, ToolRegistryImpl } from "../../kernel/context.js";
 import { createLocalFsBlobStore } from "../blob/providers/local-fs.js";
 import { createCanvasRepository } from "../canvas/repository.js";
 import { createCodeUiConversation } from "../code-ui/conversation.js";
 import { createCodeUiRepository } from "../code-ui/repository.js";
-import { publicToolOutput } from "../code-ui/tool-lifecycle.js";
 import { createScopeRepository } from "../execution/scope-repository.js";
 import { createExecutionScopes } from "../execution/scope-service.js";
 import { createJobService } from "../jobs/job-service.js";
@@ -101,20 +100,18 @@ describe.skipIf(process.env.KENFUTWORK_GENERATION_FILES_TEST_PG !== "1")(
         ];
         const message = "生成任务的项目不存在或已关闭，请打开其他项目后重试。";
         for (const definition of definitions) {
-          const tool = kernelToolToStructuredTool(definition);
+          const registry = new ToolRegistryImpl(new AgentRunEventBus());
+          registry.register(definition);
           const toolCallId = randomUUID();
-          const result = await tool.invoke({
-            type: "tool_call",
-            id: toolCallId,
-            name: definition.name,
-            args: { model, title: "纸鹤", prompt: "生成纸鹤" },
-          });
-          if (
-            !ToolMessage.isInstance(result) ||
-            typeof result.content !== "string"
-          )
-            throw new Error("工具未返回原生文本消息");
-          expect(result.status).toBe("error");
+          const output = await registry.execute(
+            definition.name,
+            { model, title: "纸鹤", prompt: "生成纸鹤" },
+            { runId: identity.runId, toolCallId },
+          );
+          const result = providerToolResult(output);
+          if (typeof result.content !== "string")
+            throw new Error("工具未返回模型文本");
+          expect(result.isError).toBe(true);
           expect(JSON.parse(result.content)).toMatchObject({
             errorCode: "job_create_failed",
             error: message,
@@ -123,7 +120,7 @@ describe.skipIf(process.env.KENFUTWORK_GENERATION_FILES_TEST_PG !== "1")(
           const entry = { toolCallId, toolName: definition.name };
           for (const data of [
             { ...entry, phase: "started" },
-            { ...entry, phase: "completed", output: publicToolOutput(result) },
+            { ...entry, phase: "completed", output },
           ]) {
             for await (const event of projectCanonicalToolEvent(data, identity))
               host.recordEvent(event);

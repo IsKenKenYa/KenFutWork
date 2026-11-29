@@ -2,16 +2,12 @@ import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { StreamEvent } from "@kenfutwork/shared";
-import {
-  AIMessage,
-  type BaseMessage,
-  HumanMessage,
-} from "@langchain/core/messages";
 import { describe, expect, it } from "vitest";
 import { createAgentPersistenceService } from "../../agent/persistence/index.js";
 import { loadServerEnv } from "../../config/env.js";
 import { composePlugins } from "../../kernel/compose.js";
 import type {} from "../../kernel/types.js";
+import type { LlmMessage } from "../../providers/llm/types.js";
 import { createContextHistoryPlugin } from "../context-history/plugin.js";
 import { createSettingsRepository } from "../settings/repository.js";
 import { createSettingsService } from "../settings/settings-service.js";
@@ -218,7 +214,7 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
         });
         const input = model.requests
           .at(-1)
-          ?.filter(HumanMessage.isInstance)
+          ?.filter((message) => message.role === "user")
           .find((message) => message.content === "真实原输入");
         expect(pair.pre?.inputMessageId).toBe(input?.id);
         expect(pair.post?.inputMessageId).toBe(input?.id);
@@ -598,13 +594,17 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
         cleanup = f.close;
         const history = Array.from(
           { length: 30 },
-          (_, index): BaseMessage =>
+          (_, index): Exclude<LlmMessage, { role: "toolResult" }> =>
             index % 2
-              ? new AIMessage(`短AI ${index}`)
-              : new HumanMessage({
+              ? {
+                  role: "assistant",
+                  content: [{ type: "text", text: `短AI ${index}` }],
+                }
+              : {
+                  role: "user",
                   id: `seed-user-${index}`,
                   content: `短用户 ${index}`,
-                }),
+                },
         );
         const contextHistory = await seedHarnessHistory(f, history);
         const before = await contextHistory.captureCurrentReference(f.threadId);

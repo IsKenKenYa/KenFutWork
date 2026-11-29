@@ -1,16 +1,15 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
-import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 import Fastify from "fastify";
 import { createFirstPartyContextBranchService } from "../../../agent/engine/branch-service.js";
-import { fixtureLlm } from "../../../agent/llm-test-fixture.js";
 import { createAgentPersistenceService } from "../../../agent/persistence/index.js";
 import type { AgentRunExtension } from "../../../agent/run-extension.js";
 import { createAgentRunService } from "../../../agent/runtime.js";
 import type { loadServerEnv } from "../../../config/env.js";
 import { composePlugins } from "../../../kernel/compose.js";
 import type { PluginDefinition } from "../../../kernel/types.js";
+import type { LlmClient } from "../../../providers/llm/types.js";
 import { prepareHarnessTask } from "../../agent-runs/test-harness.js";
 import { createLocalFsBlobStore } from "../../blob/providers/local-fs.js";
 import { createCodeUiAgentEventsPlugin } from "../../code-ui/agent-events-plugin.js";
@@ -126,7 +125,7 @@ export async function taskRuntime(
   database: Database,
   installed: Awaited<ReturnType<typeof installedKernel>>,
   env: ReturnType<typeof loadServerEnv>,
-  model: BaseLanguageModel,
+  model: LlmClient,
 ) {
   const task = await prepareHarnessTask(database);
   const scopes = createExecutionScopes({
@@ -173,7 +172,7 @@ export async function taskRuntime(
   );
   const runtime = createAgentRunService({
     env,
-    model: fixtureLlm(model),
+    model,
     localInstance: task.localInstance,
     blob,
     agentRunMetadataService: task.metadata(),

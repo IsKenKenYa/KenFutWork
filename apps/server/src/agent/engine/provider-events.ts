@@ -7,6 +7,7 @@ import type {
   LlmUsage,
 } from "../../providers/llm/types.js";
 import type { ModelCallUsage, ModelUsageOwner } from "../model-call-usage.js";
+import { measureMessages } from "../prompt-composition.js";
 import type {
   AgentProviderContext,
   AgentProviderMessage,
@@ -70,26 +71,26 @@ export function providerHostTools(
   return tools.catalog.map((def) => ({
     ...def,
     async execute(args, _context, call) {
-      const value = await tools.execute(def.name, args, call.id);
-      const record =
-        value && typeof value === "object"
-          ? (value as Record<string, unknown>)
-          : undefined;
-      const content = Array.isArray(record?.modelContent)
-        ? record.modelContent.map((part) =>
-            part && typeof part === "object"
-              ? contentPart(part)
-              : { type: "text" as const, text: String(part) },
-          )
-        : typeof value === "string"
-          ? value
-          : JSON.stringify(value ?? null);
-      return {
-        content,
-        ...(record?.isError === true ? { isError: true } : {}),
-      };
+      return providerToolResult(await tools.execute(def.name, args, call.id));
     },
   }));
+}
+
+export function providerToolResult(value: unknown): EngineToolResult {
+  const record =
+    value && typeof value === "object"
+      ? (value as Record<string, unknown>)
+      : undefined;
+  const content = Array.isArray(record?.modelContent)
+    ? record.modelContent.map((part) =>
+        part && typeof part === "object"
+          ? contentPart(part)
+          : { type: "text" as const, text: String(part) },
+      )
+    : typeof value === "string"
+      ? value
+      : JSON.stringify(value ?? null);
+  return { content, ...(record?.isError === true ? { isError: true } : {}) };
 }
 
 export function observeBundledTools(
@@ -113,6 +114,32 @@ export function observeBundledTools(
     emit(event);
   };
   return {
+    async onUnavailableTool(call, result) {
+      if (names.has(call.name)) return; // bundled lifecycle already reports this result
+      const base = {
+        ...envelope(),
+        ...identity,
+        toolName: call.name,
+        toolCallId: call.id,
+      };
+      const events = [
+        { ...base, type: "tool.started" as const },
+        {
+          ...base,
+          type: "tool.completed" as const,
+          status: "error" as const,
+          outputText: toolText(result),
+        },
+      ];
+      // Never mark a rejected call as a bundled tool or as actual execution.
+      await observe?.({
+        events,
+        registered: true,
+        toolCallId: call.id,
+        toolName: call.name,
+      });
+      for (const event of events) emit(event);
+    },
     async beforeToolCall(call) {
       if (!names.has(call.name)) return;
       await publish({
@@ -243,13 +270,10 @@ export function createUsageReporter(
         ? { maxOutputTokens: owner.maxOutputTokens }
         : {}),
       composition: [
-        {
-          label: "系统提示词",
-          chars:
-            request.systemPrompt.length +
-            (request.dynamicSystemContext?.length ?? 0),
-        },
-        { label: "消息", chars: JSON.stringify(request.messages).length },
+        ...measureMessages(
+          request.systemPrompt + (request.dynamicSystemContext ?? ""),
+          request.messages,
+        ),
         ...(context.toolComposition ?? [
           {
             label: "系统工具",

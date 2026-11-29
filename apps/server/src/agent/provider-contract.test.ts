@@ -2,11 +2,10 @@ import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { StreamEvent } from "@kenfutwork/shared";
-import { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { loadServerEnv } from "../config/env.js";
+import { BoundaryModel } from "../features/agent-runs/test-harness.js";
 import { createCodeFileTools } from "../features/code-tools/tool-definitions.js";
 import {
   archiveKernelFixture,
@@ -14,7 +13,11 @@ import {
 } from "../features/context-history/test-fixture.js";
 import { createTaskWorkManager } from "../features/task-work/service.js";
 import { createMemoryTaskWorkStore } from "../features/task-work/test-store.js";
-import { fixtureLlm } from "./llm-test-fixture.js";
+import type {
+  LlmClient,
+  LlmCompletionResult,
+  LlmRequest,
+} from "../providers/llm/types.js";
 import { createAgentPersistenceService } from "./persistence/index.js";
 import {
   type AgentProviderContext,
@@ -391,7 +394,7 @@ it("actual RunService injects a second Provider while retaining real Task author
 async function runtimeFixture(
   provider: AgentRuntimeProvider | undefined,
   idleMs = 1000,
-  model?: BaseChatModel,
+  model?: LlmClient,
   mode: "build" | "edit" = "build",
   extra: Partial<
     Pick<
@@ -437,7 +440,7 @@ async function runtimeFixture(
       ? { codeProjectContextLoader: extra.codeProjectContextLoader }
       : {}),
     ...(provider ? { runtimeProvider: provider } : {}),
-    ...(model ? { model: fixtureLlm(model) } : {}),
+    ...(model ? { model } : {}),
     contextHistoryArchives: f.kernel.get("contextHistoryArchives"),
     agentPersistenceService: createAgentPersistenceService({}),
     tools: f.registry,
@@ -941,36 +944,34 @@ it.each(["user_cancelled", "task_stopped", "host_shutdown"] as const)(
   },
 );
 
-class ActualEvidenceModel extends BaseChatModel {
+class ActualEvidenceModel extends BoundaryModel {
   private calls = 0;
   constructor(
     private readonly toolName: "Read" | "Write",
     private readonly args: Record<string, unknown>,
   ) {
-    super({});
+    super();
   }
-  _llmType() {
-    return "actual-execution-evidence";
-  }
-  bindTools() {
-    return this;
-  }
-  async _generate(_messages: BaseMessage[]) {
-    this.calls++;
-    const message =
-      this.calls === 1
-        ? new AIMessage({
-            content: "",
-            tool_calls: [
+  override async complete(_request: LlmRequest): Promise<LlmCompletionResult> {
+    const first = ++this.calls === 1;
+    return {
+      assistantMessage: {
+        role: "assistant",
+        content: first
+          ? [
               {
+                type: "toolCall",
                 id: "actual-evidence-call",
                 name: this.toolName,
-                args: this.args,
+                arguments: this.args,
               },
-            ],
-          })
-        : new AIMessage("actual execution finished");
-    return { generations: [{ text: String(message.content), message }] };
+            ]
+          : [{ type: "text", text: "actual execution finished" }],
+      },
+      stopReason: first ? "tool_calls" : "stop",
+      usage: { inputTokens: 0, outputTokens: 0 },
+      usageObserved: false,
+    };
   }
 }
 

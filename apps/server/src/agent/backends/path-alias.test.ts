@@ -1,9 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-
-import { FilesystemBackend } from "deepagents";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { FilesystemBackend } from "./local.js";
 
 import { aliasWorkDirPath, withWorkDirAlias } from "./path-alias.js";
 
@@ -124,7 +123,7 @@ describe("withWorkDirAlias × FilesystemBackend（virtualMode）", () => {
 
   it("别名让 ls/read 的真实绝对路径命中绑定目录", async () => {
     const root = makeRoot();
-    const realRoot = resolve(root);
+    const realRoot = realpathSync(root);
     const backend = withWorkDirAlias(
       new FilesystemBackend({ rootDir: realRoot, virtualMode: true }),
       [realRoot],
@@ -132,31 +131,11 @@ describe("withWorkDirAlias × FilesystemBackend（virtualMode）", () => {
 
     // 未包时这是空列表（bug 本体）；包上后必须拿到文件
     const listed = await backend.ls(`${realRoot}`);
-    expect(listed.files?.map((info) => info.path)).toContain("/a.txt");
+    expect(
+      "files" in listed && listed.files.map((info) => info.path),
+    ).toContain("/a.txt");
 
     const read = await backend.read(`${realRoot}/a.txt`);
     expect(JSON.stringify(read)).toContain("hello");
   });
-
-  /**
-   * 这条锁的是 **POSIX** 上虚拟模式的「静默空列表」：`/Volumes/…` 被当成虚拟根下的
-   * 相对段拼到 cwd 下面、查无此物。Windows 上盘符绝对路径走 `path.resolve` 短路——
-   * 根内直达、根外直接抛越界错（没有「静默」这一态），所以本用例只在 POSIX 宿主上有意
-   * 义（2026-10-06 真机核对时标注）。
-   */
-  it.skipIf(process.platform === "win32")(
-    "未加别名层的同一个后端：绝对路径静默空列表（bug 本体，锁死不回归）",
-    async () => {
-      const root = makeRoot();
-      const realRoot = resolve(root);
-      const bare = new FilesystemBackend({
-        rootDir: realRoot,
-        virtualMode: true,
-      });
-
-      vi.stubGlobal("console", console);
-      const listed = await bare.ls(`${realRoot}`);
-      expect(listed.files).toEqual([]);
-    },
-  );
 });

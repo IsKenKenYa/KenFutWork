@@ -1,9 +1,9 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { HumanMessage } from "@langchain/core/messages";
 import sharp from "sharp";
 import { expect, it } from "vitest";
-import { createInstanceChatModel } from "../../../providers/openai-compatible/index.js";
+import { providerMessage } from "../../../agent/engine/provider-events.js";
+import { createOpenAiChatClient } from "../../../providers/llm/openai-chat.js";
 import { codeInputContent } from "./model-input.js";
 
 it("PNG消息附件通过真实模型适配器生成对象形状的image_url并保留字节", async () => {
@@ -57,18 +57,22 @@ it("PNG消息附件通过真实模型适配器生成对象形状的image_url并�
     const address = server.address();
     if (!address || typeof address === "string")
       throw new Error("模型HTTP夹具未就绪");
-    const model = createInstanceChatModel("fixture", {
+    const model = createOpenAiChatClient("fixture", {
       apiKey: "fixture",
       baseUrl: `http://127.0.0.1:${address.port}/v1`,
       useResponsesApi: false,
       invocationMaxRetries: 0,
     });
-    await model.invoke([
-      new HumanMessage({
-        content: [{ type: "text", text: "查看图片" }, ...content],
-      }),
-    ]);
-    const image = body?.messages[0]?.content.find(
+    for await (const _event of model.stream({
+      systemPrompt: "",
+      messages: [
+        providerMessage({
+          content: [{ type: "text", text: "查看图片" }, ...content],
+        }),
+      ],
+    })) {
+    }
+    const image = body?.messages[1]?.content.find(
       (block) => block.type === "image_url",
     );
     expect(image?.image_url).toEqual({

@@ -21,7 +21,6 @@ import {
   resolveContextWindow,
   type StreamEvent,
 } from "@kenfutwork/shared";
-import { AsyncLocalStorageProviderSingleton } from "@langchain/core/singletons";
 import {
   appSettingsSchema,
   resolveExecutionState,
@@ -31,7 +30,7 @@ import {
 import { z } from "zod";
 import type { AgentRunService } from "../../agent/runtime.js";
 import { DEFAULT_SANDBOX_ROOT } from "../../agent/sandbox-dir.js";
-import { removeTaskToolResultOffloads } from "../../agent/tool-result-offload.js";
+import { removeTaskToolResultOffloads } from "../../agent/tool-result-offload-writer.js";
 import type { ServerEnv } from "../../config/env.js";
 import type {
   PromptExecutionContext,
@@ -1639,23 +1638,17 @@ export class CodeUiService {
       loaded.project.projectId,
     );
     // 调度只等持久 admission；runTurn 独立消费事件，不让终态 executor 等模型完整运行。
-    // 后台终态来自旧工具的异步上下文；新Run不继承旧Pregel的取消信号。
-    void AsyncLocalStorageProviderSingleton.runWithConfig(
-      {},
-      () =>
-        this.runTurn(
-          actor,
-          loaded.project,
-          taskId,
-          thread.threadId,
-          runId,
-          text,
-          `${selection.providerId}:${selection.modelId}`,
-          modelInvocation,
-          undefined,
-          { clientId: envelope.clientId, sourceCommandId: envelope.commandId },
-        ),
-      true,
+    void this.runTurn(
+      actor,
+      loaded.project,
+      taskId,
+      thread.threadId,
+      runId,
+      text,
+      `${selection.providerId}:${selection.modelId}`,
+      modelInvocation,
+      undefined,
+      { clientId: envelope.clientId, sourceCommandId: envelope.commandId },
     ).catch((error: unknown) =>
       console.error("[task-work] 自动续跑失败：", error),
     );

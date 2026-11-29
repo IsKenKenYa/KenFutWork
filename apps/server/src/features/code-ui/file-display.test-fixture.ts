@@ -8,10 +8,7 @@ import {
   zcodeUiProtocol as protocol,
   type StreamEvent,
 } from "@kenfutwork/shared";
-import { HumanMessage } from "@langchain/core/messages";
-import { createAgent, FakeToolCallingModel } from "langchain";
-import { kernelToolToStructuredTool } from "../../agent/kernel-tools-bridge.js";
-import { adaptDeepAgentStream } from "../../agent/stream-adapter.js";
+import { fixtureToolTurn } from "../../agent/provider-test-fixture.js";
 import { AgentRunEventBus, ToolRegistryImpl } from "../../kernel/context.js";
 import { createCodeFileTools } from "../code-tools/tool-definitions.js";
 import {
@@ -19,7 +16,6 @@ import {
   type ScopedFilesystemScope,
 } from "../execution/scoped-filesystem.js";
 import { createCodeUiConversation } from "./conversation.js";
-import { createToolLifecycleMiddleware } from "./tool-lifecycle.js";
 
 /** 外部文件域临时夹具，真实native工具/bridge/Harness事实/原V4 schema均保持生产实现。 */
 export async function createFileDisplayPublicFixture(
@@ -89,67 +85,59 @@ export async function createFileDisplayPublicFixture(
   const registry = new ToolRegistryImpl(new AgentRunEventBus());
   registry.register(read);
   registry.register(capturedEdit);
-  const agent = createAgent({
-    model: new FakeToolCallingModel({
-      toolCalls: [
-        [
-          {
-            id: "read-public",
-            name: "Read",
-            args: { file_path: "example.ts" },
-          },
-          ...(multipleFiles
-            ? [
-                {
-                  id: "read-other",
-                  name: "Read",
-                  args: { file_path: "other.ts" },
-                },
-              ]
-            : []),
-        ],
-        [
-          multipleFiles
-            ? {
-                id: "edit-public",
-                name: "ApplyPatch",
-                args: {
-                  patch_text:
-                    "*** Begin Patch\n*** Update File: example.ts\n@@\n-first\n+second\n*** Update File: other.ts\n@@\n-left\n+right\n*** Update File: missing.ts\n@@\n-old\n+new\n*** End Patch",
-                },
-              }
-            : {
-                id: "edit-public",
-                name: "Edit",
-                args: {
-                  file_path: "example.ts",
-                  old_string: "first",
-                  new_string: "second",
-                  ...(truncatePreview ? { replace_all: true } : {}),
-                },
-              },
-        ],
-        [],
-      ],
-    }),
-    tools: [
-      kernelToolToStructuredTool(read),
-      kernelToolToStructuredTool(capturedEdit),
-    ],
-    middleware: [
-      createToolLifecycleMiddleware(
-        {},
+  const stream = fixtureToolTurn({
+    runId,
+    sessionId: taskId,
+    registry,
+    resolution: {
+      preset: "code",
+      backendFactory: () => {
+        throw new Error("公开展示不得创建backend");
+      },
+    },
+    message: { content: "把first改为second" },
+    calls: [
+      [
         {
-          registry,
-          resolution: {
-            preset: "code",
-            backendFactory: () => {
-              throw new Error("公开展示不得创建backend");
-            },
-          },
-          execution: {},
+          type: "toolCall",
+          id: "read-public",
+          name: "Read",
+          arguments: { file_path: "example.ts" },
         },
-      ),
+        ...(multipleFiles
+          ? [
+              {
+                type: "toolCall" as const,
+                id: "read-other",
+                name: "Read",
+                arguments: { file_path: "other.ts" },
+              },
+            ]
+          : []),
+      ],
+      [
+        multipleFiles
+          ? {
+              type: "toolCall",
+              id: "edit-public",
+              name: "ApplyPatch",
+              arguments: {
+                patch_text:
+                  "*** Begin Patch\n*** Update File: example.ts\n@@\n-first\n+second\n*** Update File: other.ts\n@@\n-left\n+right\n*** Update File: missing.ts\n@@\n-old\n+new\n*** End Patch",
+              },
+            }
+          : {
+              type: "toolCall",
+              id: "edit-public",
+              name: "Edit",
+              arguments: {
+                file_path: "example.ts",
+                old_string: "first",
+                new_string: "second",
+                ...(truncatePreview ? { replace_all: true } : {}),
+              },
+            },
+      ],
     ],
   });
   const events: StreamEvent[] = [];
@@ -166,16 +154,7 @@ export async function createFileDisplayPublicFixture(
   });
   host.startTurn({ runId, commandId: "edit-fixture", text: "修改文件" });
   try {
-    for await (const event of adaptDeepAgentStream({
-      conversationId: taskId,
-      sessionId: taskId,
-      runId,
-      canonicalToolEvents: true,
-      stream: agent.streamEvents(
-        { messages: [new HumanMessage("把first改为second")] },
-        { version: "v2" },
-      ),
-    })) {
+    for await (const event of stream) {
       events.push(event);
       host.recordEvent(event);
     }

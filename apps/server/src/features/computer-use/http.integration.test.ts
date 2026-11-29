@@ -1,5 +1,4 @@
 import { fileURLToPath } from "node:url";
-import { ChatOpenAI } from "@langchain/openai";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -10,6 +9,7 @@ import {
 import { expect, it } from "vitest";
 import { loadServerEnv } from "../../config/env.js";
 import type { PluginDefinition } from "../../kernel/types.js";
+import { createOpenAiChatClient } from "../../providers/llm/openai-chat.js";
 import { adaptSdkTransport } from "../mcp/sdk-transport.js";
 import { createTaskWorkDatabase } from "../task-work/test-postgres-schema.js";
 import { createDesktopModelServer } from "./fixtures/model-server.js";
@@ -145,11 +145,10 @@ it.skipIf(process.env.KENFUTWORK_MCP_HTTP_TEST !== "1")(
         database,
         installed,
         env,
-        new ChatOpenAI({
+        createOpenAiChatClient("http-protocol-fixture", {
           apiKey: "http-protocol-fixture",
-          model: "http-protocol-fixture",
           useResponsesApi: false,
-          configuration: { baseURL: model.baseURL },
+          baseUrl: model.baseURL,
         }),
       );
       const currentTask = task;

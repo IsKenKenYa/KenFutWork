@@ -2,10 +2,15 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
-import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { describe, expect, it } from "vitest";
 import { decodeEngineReference } from "../../agent/engine/context-reference.js";
-import { fixtureNativeMessage } from "../../agent/llm-test-fixture.js";
+import {
+  assistantText,
+  assistantToolCalls,
+  isAssistantMessage,
+  isToolResultMessage,
+  isUserMessage,
+} from "../../agent/llm-test-fixture.js";
 import {
   GUIDE_MODE_C_TEXT,
   GUIDE_MODE_FILE,
@@ -172,42 +177,43 @@ async function assertNativeModePost(
     .eventStoreFor(fixture.actor.instanceId);
   const checkpoint = {
     channel_values: {
-      messages: (
-        await eventStore.readMessages(native.threadId, {
-          headEventId: native.headEventId,
-        })
-      ).map(fixtureNativeMessage),
+      messages: await eventStore.readMessages(native.threadId, {
+        headEventId: native.headEventId,
+      }),
     },
   };
   const messages = checkpoint?.channel_values.messages;
   if (!Array.isArray(messages)) throw new Error("native持久消息缺失。");
   expect(
     messages
-      .filter(HumanMessage.isInstance)
+      .filter(isUserMessage)
       .filter(
         (message) => message.id === guideId && message.content === GUIDE_TEXT,
       ),
   ).toHaveLength(1);
   const writeCalls = messages
-    .filter(AIMessage.isInstance)
-    .flatMap((message) => message.tool_calls ?? [])
+    .filter(isAssistantMessage)
+    .flatMap(assistantToolCalls)
     .filter((call) => call.id === GUIDE_MODE_WRITE_CALL);
   expect(writeCalls).toEqual([
     expect.objectContaining({
       name: "Write",
-      args: { file_path: GUIDE_MODE_FILE, content: GUIDE_MODE_FILE_CONTENT },
+      arguments: {
+        file_path: GUIDE_MODE_FILE,
+        content: GUIDE_MODE_FILE_CONTENT,
+      },
     }),
   ]);
   const errors = messages
-    .filter(ToolMessage.isInstance)
-    .filter((message) => message.tool_call_id === GUIDE_MODE_WRITE_CALL);
+    .filter(isToolResultMessage)
+    .filter((message) => message.toolCallId === GUIDE_MODE_WRITE_CALL);
   expect(errors).toHaveLength(1);
-  expect(errors[0]?.status).toBe("error");
+  expect(errors[0]?.isError).toBe(true);
   expect(JSON.stringify(errors[0]?.content)).toMatch(
     /plan|只读|拒绝|权限|permission|denied/i,
   );
-  expect(messages.filter(AIMessage.isInstance)).toContainEqual(
-    expect.objectContaining({ content: GUIDE_MODE_C_TEXT }),
+  expect(messages.filter(isAssistantMessage).map(assistantText)).toContain(
+    GUIDE_MODE_C_TEXT,
   );
 }
 
