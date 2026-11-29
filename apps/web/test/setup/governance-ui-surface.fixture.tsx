@@ -112,6 +112,13 @@ export async function assertDisplayed(values: Values) {
           }) as HTMLInputElement
         ).checked,
       ).toBe(values.llmInfiniteRetry);
+      expect(
+        (
+          screen.getByRole("switch", {
+            name: "保存完整调用状态",
+          }) as HTMLInputElement
+        ).checked,
+      ).toBe(values.harnessCaptureFullState);
     },
     { timeout: UI_TIMEOUT_MS },
   );

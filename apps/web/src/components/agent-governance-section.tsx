@@ -25,6 +25,9 @@ interface AgentGovernanceSectionProps {
 function useGovernanceForm({ initial, onSave }: AgentGovernanceSectionProps) {
   const [values, setValues] = useState(() => governanceInputValues(initial));
   const [infiniteRetry, setInfiniteRetry] = useState(initial.llmInfiniteRetry);
+  const [captureFullState, setCaptureFullState] = useState(
+    initial.harnessCaptureFullState,
+  );
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -46,17 +49,24 @@ function useGovernanceForm({ initial, onSave }: AgentGovernanceSectionProps) {
     previousInitial.current = initial;
     if (
       previous.llmInfiniteRetry === initial.llmInfiniteRetry &&
+      previous.harnessCaptureFullState === initial.harnessCaptureFullState &&
       AGENT_GOVERNANCE_FIELDS.every(({ key }) => previous[key] === initial[key])
     )
       return;
     setValues(governanceInputValues(initial));
     setInfiniteRetry(initial.llmInfiniteRetry);
+    setCaptureFullState(initial.harnessCaptureFullState);
   }, [initial]);
-  const parsed = parseAgentGovernanceInputs(values, infiniteRetry);
+  const parsed = parseAgentGovernanceInputs(
+    values,
+    infiniteRetry,
+    captureFullState,
+  );
   const hasChanges =
     parsed !== null &&
     (AGENT_GOVERNANCE_FIELDS.some(({ key }) => parsed[key] !== initial[key]) ||
-      infiniteRetry !== initial.llmInfiniteRetry);
+      infiniteRetry !== initial.llmInfiniteRetry ||
+      captureFullState !== initial.harnessCaptureFullState);
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!parsed || !hasChanges || saveInFlight.current) return;
@@ -86,6 +96,8 @@ function useGovernanceForm({ initial, onSave }: AgentGovernanceSectionProps) {
     setValues,
     infiniteRetry,
     setInfiniteRetry,
+    captureFullState,
+    setCaptureFullState,
     saving,
     feedback,
     hasChanges,
@@ -123,11 +135,15 @@ function GovernanceNumericField({
   );
 }
 
-function InfiniteRetryField({
+function GovernanceSwitchField({
+  label,
+  hint,
   checked,
   disabled,
   onChange,
 }: {
+  label: string;
+  hint: string;
   checked: boolean;
   disabled: boolean;
   onChange: (value: boolean) => void;
@@ -135,11 +151,11 @@ function InfiniteRetryField({
   return (
     <div className="space-y-1 rounded-lg border p-3">
       <label className="flex items-center justify-between gap-3">
-        <span className="text-sm">模型请求无限重试</span>
+        <span className="text-sm">{label}</span>
         <input
           type="checkbox"
           role="switch"
-          aria-label="模型请求无限重试"
+          aria-label={label}
           aria-checked={checked}
           checked={checked}
           disabled={disabled}
@@ -147,9 +163,7 @@ function InfiniteRetryField({
           className="h-4 w-8 shrink-0 appearance-none rounded-full bg-muted transition-colors checked:bg-foreground/80 before:block before:h-3.5 before:w-3.5 before:translate-x-0.5 before:rounded-full before:background before:bg-background before:transition-transform checked:before:translate-x-4"
         />
       </label>
-      <p className="text-xs text-muted-foreground">
-        可重试失败持续重试 · 取消即停止
-      </p>
+      <p className="text-xs text-muted-foreground">{hint}</p>
     </div>
   );
 }
@@ -172,10 +186,19 @@ export function AgentGovernanceSection(props: AgentGovernanceSectionProps) {
             onChange={(value) => setValue(field.key, value)}
           />
         ))}
-        <InfiniteRetryField
+        <GovernanceSwitchField
+          label="模型请求无限重试"
+          hint="可重试失败持续重试 · 取消即停止"
           checked={form.infiniteRetry}
           disabled={form.saving}
           onChange={form.setInfiniteRetry}
+        />
+        <GovernanceSwitchField
+          label="保存完整调用状态"
+          hint="记录原始请求与上下文快照"
+          checked={form.captureFullState}
+          disabled={form.saving}
+          onChange={form.setCaptureFullState}
         />
         {form.feedback && (
           <p

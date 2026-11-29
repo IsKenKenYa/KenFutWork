@@ -9,6 +9,7 @@ export type AgentGovernanceSettings = Pick<
   | "subagentMaxConcurrency"
   | "llmRequestMaxRetries"
   | "llmInfiniteRetry"
+  | "harnessCaptureFullState"
   | "executeTimeoutMs"
   | "agentStreamIdleTimeoutMs"
   | "subagentMaxContinuations"
@@ -20,8 +21,11 @@ export type AgentGovernanceSettings = Pick<
   | "harnessOrphanGraceMs"
   | "harnessGcBatchSize"
   | "harnessGcIntervalMs"
+  | "oscillationWarnThreshold"
+  | "oscillationStopThreshold"
 >;
-type NumericKey = Exclude<keyof AgentGovernanceSettings, "llmInfiniteRetry">;
+type BooleanKey = "llmInfiniteRetry" | "harnessCaptureFullState";
+type NumericKey = Exclude<keyof AgentGovernanceSettings, BooleanKey>;
 export type AgentGovernanceInputs = Record<NumericKey, string>;
 
 export const AGENT_GOVERNANCE_FIELDS = [
@@ -81,6 +85,14 @@ export const AGENT_GOVERNANCE_FIELDS = [
     key: "harnessGcIntervalMs",
     label: "回收扫描间隔（毫秒）",
   },
+  {
+    key: "oscillationWarnThreshold",
+    label: "重复震荡提示次数",
+  },
+  {
+    key: "oscillationStopThreshold",
+    label: "重复震荡停止次数",
+  },
 ] as const satisfies readonly {
   key: NumericKey;
   label: string;
@@ -98,6 +110,7 @@ export function selectAgentGovernanceSettings(
   if (
     !settings ||
     typeof settings.llmInfiniteRetry !== "boolean" ||
+    typeof settings.harnessCaptureFullState !== "boolean" ||
     !AGENT_GOVERNANCE_FIELDS.every(({ key }) => validNumber(key, settings[key]))
   )
     throw new Error("实例治理设置响应不完整，请重新加载。");
@@ -106,6 +119,7 @@ export function selectAgentGovernanceSettings(
       AGENT_GOVERNANCE_FIELDS.map(({ key }) => [key, settings[key]]),
     ),
     llmInfiniteRetry: settings.llmInfiniteRetry,
+    harnessCaptureFullState: settings.harnessCaptureFullState,
   } as AgentGovernanceSettings;
 }
 
@@ -120,6 +134,7 @@ export function governanceInputValues(
 export function parseAgentGovernanceInputs(
   inputs: AgentGovernanceInputs,
   llmInfiniteRetry: boolean,
+  harnessCaptureFullState = false,
 ): AgentGovernanceSettings | null {
   const numbers = Object.fromEntries(
     AGENT_GOVERNANCE_FIELDS.map(({ key }) => [
@@ -131,5 +146,7 @@ export function parseAgentGovernanceInputs(
     !AGENT_GOVERNANCE_FIELDS.every(({ key }) => validNumber(key, numbers[key]))
   )
     return null;
-  return { ...numbers, llmInfiniteRetry };
+  if (numbers.oscillationWarnThreshold >= numbers.oscillationStopThreshold)
+    return null;
+  return { ...numbers, llmInfiniteRetry, harnessCaptureFullState };
 }

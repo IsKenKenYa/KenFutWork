@@ -82,6 +82,7 @@ describe.skipIf(!enabled).each(["code", "design"] as const)(
       const expected = {
         ...original.values,
         llmInfiniteRetry: !original.values.llmInfiniteRetry,
+        harnessCaptureFullState: !original.values.harnessCaptureFullState,
       };
       for (const [index, field] of AGENT_GOVERNANCE_FIELDS.entries()) {
         const limit = AGENT_GOVERNANCE_LIMITS[field.key];
@@ -91,6 +92,7 @@ describe.skipIf(!enabled).each(["code", "design"] as const)(
         });
       }
       fireEvent.click(screen.getByRole("switch", { name: "模型请求无限重试" }));
+      fireEvent.click(screen.getByRole("switch", { name: "保存完整调用状态" }));
       expect(save()).toBeEnabled();
       fireEvent.click(save());
       await screen.findByText(
@@ -113,6 +115,7 @@ describe.skipIf(!enabled).each(["code", "design"] as const)(
         [
           ...AGENT_GOVERNANCE_FIELDS.map((field) => field.key),
           "llmInfiniteRetry",
+          "harnessCaptureFullState",
         ].sort(),
       );
       await entry.close();

@@ -20,10 +20,14 @@ vi.mock("next/navigation", () => ({
  * 锁三件事：① 页面只显示服务端真给的东西；② 子智能体运行入口导航到完整原 Code 工作台；③ 账号页没启用计费时不编数字。
  */
 const fetchSubagents = vi.fn();
+const fetchInstanceSettings = vi.fn();
+const fetchModels = vi.fn();
 const updateInstanceSettings = vi.fn();
 
 vi.mock("../src/lib/server-api.js", () => ({
   fetchSubagents: (...args: unknown[]) => fetchSubagents(...args),
+  fetchInstanceSettings: (...args: unknown[]) => fetchInstanceSettings(...args),
+  fetchModels: (...args: unknown[]) => fetchModels(...args),
   // 钩子/命令等页面都用它写工作区设置（同一文件只能有一个 mock 工厂，所以放一起）
   updateInstanceSettings: (...args: unknown[]) =>
     updateInstanceSettings(...args),
@@ -36,6 +40,10 @@ afterEach(() => {
 
 describe("设置 → 子智能体", () => {
   it("列出服务端给的子代理与内置分发工具（含工具名）", async () => {
+    fetchInstanceSettings.mockResolvedValue({
+      settings: { subagentModelOverrides: {} },
+    });
+    fetchModels.mockResolvedValue([]);
     fetchSubagents.mockResolvedValue({
       subagents: [
         {
@@ -62,6 +70,10 @@ describe("设置 → 子智能体", () => {
   });
 
   it("子代理运行入口导航到完整原 Code 工作台", async () => {
+    fetchInstanceSettings.mockResolvedValue({
+      settings: { subagentModelOverrides: {} },
+    });
+    fetchModels.mockResolvedValue([]);
     fetchSubagents.mockResolvedValue({ subagents: [], builtin: [] });
     render(<SubagentsSection accessToken="tok" />);
     await screen.findByText("运行记录见 Code 子代理目录");
@@ -72,11 +84,54 @@ describe("设置 → 子智能体", () => {
   });
 
   it("读取失败：原样显示服务端原因", async () => {
+    fetchInstanceSettings.mockResolvedValue({
+      settings: { subagentModelOverrides: {} },
+    });
+    fetchModels.mockResolvedValue([]);
     fetchSubagents.mockRejectedValue(new Error("服务端未装配认证。"));
     render(<SubagentsSection accessToken="tok" />);
     await waitFor(() =>
       expect(screen.getByText("服务端未装配认证。")).toBeVisible(),
     );
+  });
+
+  it("支持按子智能体角色独立选择覆盖模型并保存", async () => {
+    fetchInstanceSettings.mockResolvedValue({
+      settings: { subagentModelOverrides: {} },
+    });
+    fetchSubagents.mockResolvedValue({
+      subagents: [
+        {
+          name: "explore",
+          label: "代码调研",
+          description: "只读代码调研。",
+          tools: ["Read", "Grep"],
+        },
+      ],
+      builtin: [],
+    });
+    fetchModels.mockResolvedValue([
+      {
+        id: "inst-1:deepseek-flash",
+        name: "DeepSeek Flash",
+        provider: "inst-1",
+      },
+    ]);
+    updateInstanceSettings.mockResolvedValue({
+      settings: {
+        subagentModelOverrides: {
+          explore: { model: "inst-1:deepseek-flash" },
+        },
+      },
+    });
+    render(<SubagentsSection accessToken="tok" />);
+    const select = await screen.findByLabelText("代码调研模型");
+    await userEvent.selectOptions(select, "inst-1:deepseek-flash");
+    expect(updateInstanceSettings).toHaveBeenCalledWith("tok", {
+      subagentModelOverrides: {
+        explore: { model: "inst-1:deepseek-flash" },
+      },
+    });
   });
 });
 

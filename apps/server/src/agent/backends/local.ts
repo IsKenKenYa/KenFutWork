@@ -230,7 +230,7 @@ export class LocalShellBackend
     try {
       const { stdout, stderr } = await execAsync(command, {
         cwd: this.options.rootDir,
-        env: this.options.env,
+        env: this.options.env as NodeJS.ProcessEnv,
         timeout: this.options.timeout * 1000,
         maxBuffer: this.options.maxOutputBytes,
       });

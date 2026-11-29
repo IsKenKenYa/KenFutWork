@@ -104,11 +104,36 @@ describe("公开治理表单输入与真实响应选择", () => {
       ["harnessContentOffloadBytes", ""],
     ];
     for (const [key, value] of invalidCases) {
-      if (key === "llmInfiniteRetry") continue;
+      if (key === "llmInfiniteRetry" || key === "harnessCaptureFullState")
+        continue;
       const values = governanceInputValues(selected);
       values[key] = value;
       expect(parseAgentGovernanceInputs(values, false)).toBeNull();
     }
+  });
+
+  it("重复震荡阈值必须满足提示次数小于停止次数，且支持完整调用状态开关", () => {
+    const selected = selectAgentGovernanceSettings(settings());
+    expect(selected.oscillationWarnThreshold).toBe(3);
+    expect(selected.oscillationStopThreshold).toBe(4);
+    expect(selected.harnessCaptureFullState).toBe(false);
+
+    const valid = governanceInputValues(selected);
+    valid.oscillationWarnThreshold = "4";
+    valid.oscillationStopThreshold = "6";
+    expect(parseAgentGovernanceInputs(valid, false, true)).toEqual({
+      ...selected,
+      oscillationWarnThreshold: 4,
+      oscillationStopThreshold: 6,
+      harnessCaptureFullState: true,
+    });
+
+    const invalid = governanceInputValues(selected);
+    invalid.oscillationWarnThreshold = "5";
+    invalid.oscillationStopThreshold = "5";
+    expect(parseAgentGovernanceInputs(invalid, false, false)).toBeNull();
+    invalid.oscillationStopThreshold = "4";
+    expect(parseAgentGovernanceInputs(invalid, false, false)).toBeNull();
   });
 
   it("缺失或非法响应值如实拒绝，不填本地默认当已读取配置", () => {
@@ -122,6 +147,8 @@ describe("公开治理表单输入与真实响应选择", () => {
       "harnessOrphanGraceMs",
       "harnessGcBatchSize",
       "harnessGcIntervalMs",
+      "oscillationWarnThreshold",
+      "oscillationStopThreshold",
     ] as const) {
       const missing = settings();
       Reflect.deleteProperty(missing, key);
