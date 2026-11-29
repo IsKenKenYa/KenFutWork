@@ -1,11 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { ModelCallPurpose } from "@kenfutwork/shared";
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import type { BaseMessage } from "@langchain/core/messages";
 import { expect, it, vi } from "vitest";
 import { heldModel } from "../features/code-ui/model-stream.fixture.js";
 import { createRunUsageAccumulator } from "../features/usage/run-usage-accumulator.js";
-import { createRunModelCallbacks } from "./model-observation.js";
+import type { LlmRequest } from "../providers/llm/types.js";
 import { createRunModelRequestPort } from "./model-request.js";
 
 async function requestFixture() {
@@ -15,7 +13,7 @@ async function requestFixture() {
   const starts: {
     id: string;
     purpose: ModelCallPurpose;
-    messages: BaseMessage[][];
+    request: LlmRequest;
   }[] = [];
   const ends: string[] = [];
   const errors: string[] = [];
@@ -50,34 +48,25 @@ async function requestFixture() {
         models: [],
       }),
     },
-    createModelCallbacks: (kind) =>
-      createRunModelCallbacks(
-        [
-          {
-            preset: "shared",
-            createMiddleware: () => ({ name: "IndependentObserver" }),
-            createModelCallbacks(_identity, _context, purpose) {
-              if (!purpose) throw new Error("请求缺少用途");
-              const observed = BaseCallbackHandler.fromMethods({
-                handleChatModelStart(_model, messages, id) {
-                  starts.push({ id, purpose, messages });
-                },
-                handleLLMEnd(_result, id) {
-                  ends.push(id);
-                },
-                handleLLMError(_error, id) {
-                  errors.push(id);
-                },
-              });
-              observed.awaitHandlers = true;
-              return [observed];
-            },
-          },
-        ],
-        {},
-        undefined,
-        kind,
-      ),
+    createRequestPlugins: (purpose) => [
+      {
+        async wrapModelRequest(invoke, context, request) {
+          const id = context.modelCallId;
+          if (!id) throw new Error("请求缺少调用身份");
+          starts.push({ id, purpose, request });
+          try {
+            return await invoke();
+          } catch (error) {
+            errors.push(id);
+            throw error;
+          }
+        },
+        afterModelRequest(_result, _request, context) {
+          if (!context.modelCallId) throw new Error("请求缺少调用身份");
+          ends.push(context.modelCallId);
+        },
+      },
+    ],
   });
   const request = {
     invocation: {
@@ -110,7 +99,7 @@ async function requestFixture() {
 }
 
 it.each(["goal-evaluation", "approval-review"] as const)(
-  "独立 %s 请求沿真实SDK回调记录且用量身份一致",
+  "独立 %s 请求沿第一方引擎钩子记录且用量身份一致",
   async (purpose) => {
     const f = await requestFixture();
     const { provider, starts, ends, receipts } = f;
@@ -128,13 +117,13 @@ it.each(["goal-evaluation", "approval-review"] as const)(
       expect(starts).toHaveLength(1);
       const start = starts[0];
       if (!start) throw new Error("没有独立请求观察记录");
-      expect(start.messages[0]?.map((message) => message.content)).toEqual([
-        "独立评估规则",
-        "实际操作证据",
-      ]);
+      expect([
+        start.request.systemPrompt,
+        ...start.request.messages.map((message) => message.content),
+      ]).toEqual(["独立评估规则", "实际操作证据"]);
       expect(provider.requests[0]?.body.messages).toEqual([
         { role: "system", content: "独立评估规则" },
-        { role: "user", content: "实际操作证据" },
+        { role: "user", content: [{ type: "text", text: "实际操作证据" }] },
       ]);
       expect(provider.requests[0]?.body.tools).toBeUndefined();
       expect(ends).toEqual([start.id]);

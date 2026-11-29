@@ -2,7 +2,8 @@ import type { StreamEvent } from "@kenfutwork/shared";
 import { describe, expect, it, vi } from "vitest";
 import type { SubmitImageJobFn } from "../features/generation/tool-types.js";
 import { AgentRunEventBus, ToolRegistryImpl } from "../kernel/context.js";
-import type { KenFutWorkAgent, KenFutWorkAgentFactory } from "./deep-agent.js";
+import type { ToolExecutionContext } from "../kernel/types.js";
+import { fixtureProvider } from "./provider-test-fixture.js";
 import { createAgentRunService } from "./runtime.js";
 import {
   createRuntimeTestInstance,
@@ -16,28 +17,35 @@ const INPUT = {
   canvasId: "canvas",
   prompt: "BYOK",
 };
-function fixture(action?: () => Promise<void>, tools?: ToolRegistryImpl) {
+function fixture(
+  action?: () => Promise<void>,
+  tools = new ToolRegistryImpl(new AgentRunEventBus()),
+) {
   const configurations: unknown[] = [];
-  const toolContexts: unknown[] = [];
-  const agentFactory: KenFutWorkAgentFactory = (options) => {
-    toolContexts.push(options.runToolContext);
-    return {
-      streamEvents: async function* (
-        _input: unknown,
-        configuration?: { configurable?: unknown },
-      ) {
-        configurations.push(configuration?.configurable);
-        await action?.();
-        yield {
-          event: "on_chat_model_stream",
-          data: { chunk: { content: "BYOK请求已处理" } },
-        };
-      },
-    } as unknown as KenFutWorkAgent;
-  };
+  const toolContexts: ToolExecutionContext[] = [];
+  tools.register({
+    name: "fixture_identity",
+    scope: "shared",
+    description: "fixture",
+    access: "read",
+    parameters: { type: "object" },
+    async execute(_args, context) {
+      toolContexts.push(context);
+      return "ok";
+    },
+  });
+  const runtimeProvider = fixtureProvider(async (context) => {
+    configurations.push({
+      instanceId: context.instanceId,
+      sessionId: context.sessionId,
+      conversationId: context.conversationId,
+    });
+    await context.tools.execute("fixture_identity", {}, "fixture-call");
+    await action?.();
+  }, "BYOK请求已处理");
   const runtime = createAgentRunService({
     localInstance: createRuntimeTestInstance(),
-    agentFactory,
+    runtimeProvider,
     blob: {} as never,
     env: {
       agentBackendMode: "state",
@@ -46,7 +54,7 @@ function fixture(action?: () => Promise<void>, tools?: ToolRegistryImpl) {
       version: "test",
       webOrigin: "http://127.0.0.1",
     },
-    ...(tools ? { tools } : {}),
+    tools,
   });
   return { runtime, configurations, toolContexts };
 }
@@ -88,9 +96,9 @@ describe("Runtime 本地调用身份", () => {
     const events = await collect(runtime, runId);
     expect(events.at(-1)?.type).toBe("run.completed");
     expect(configurations[0]).toEqual({
-      canvas_id: INPUT.canvasId,
-      instance_id: RUNTIME_TEST_ACTOR.instanceId,
-      access_client_id: RUNTIME_TEST_ACTOR.accessClientId,
+      sessionId: INPUT.sessionId,
+      conversationId: INPUT.conversationId,
+      instanceId: RUNTIME_TEST_ACTOR.instanceId,
     });
     expect(toolContexts[0]).toMatchObject({
       actor: RUNTIME_TEST_ACTOR,
@@ -127,28 +135,21 @@ describe("Runtime 本地调用身份", () => {
     };
     const providerId = "11111111-2222-4333-8444-555555555555";
     let generated: Awaited<ReturnType<SubmitImageJobFn>> | undefined;
-    const agentFactory: KenFutWorkAgentFactory = () =>
-      ({
-        streamEvents: async function* () {
-          if (!submit) throw new Error("生成闭包未装配");
-          generated = await submit({
-            prompt: "BYOK",
-            title: "test",
-            model: `${providerId}:image-model`,
-            aspectRatio: "1:1",
-            outputFormat: "webp",
-          });
-          yield {
-            event: "on_chat_model_stream",
-            data: { chunk: { content: "BYOK请求已处理" } },
-          };
-        },
-      }) as unknown as KenFutWorkAgent;
+    const runtimeProvider = fixtureProvider(async () => {
+      if (!submit) throw new Error("生成闭包未装配");
+      generated = await submit({
+        prompt: "BYOK",
+        title: "test",
+        model: `${providerId}:image-model`,
+        aspectRatio: "1:1",
+        outputFormat: "webp",
+      });
+    }, "BYOK请求已处理");
     const runtime = createAgentRunService({
       localInstance: createRuntimeTestInstance(),
       tools,
       jobService: jobService as never,
-      agentFactory,
+      runtimeProvider,
       blob: {} as never,
       env: {
         agentBackendMode: "state",

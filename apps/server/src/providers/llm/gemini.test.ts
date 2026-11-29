@@ -87,6 +87,7 @@ it("streams Gemini thoughts, tool calls and cached usage using native HTTP optio
   });
   expect(done).toMatchObject({
     stopReason: "tool_calls",
+    nativeFinishReason: "STOP",
     usage: {
       inputTokens: 100,
       outputTokens: 9,
@@ -106,6 +107,52 @@ it("streams Gemini thoughts, tool calls and cached usage using native HTTP optio
       ],
     },
   });
+});
+it.each([
+  {},
+  { promptTokenCount: 12 },
+  { candidatesTokenCount: 5 },
+  { promptTokenCount: -1, candidatesTokenCount: 5 },
+  { promptTokenCount: 12, candidatesTokenCount: -1 },
+  { promptTokenCount: 1.5, candidatesTokenCount: 5 },
+  { promptTokenCount: 12, candidatesTokenCount: 1.5 },
+  { promptTokenCount: "12", candidatesTokenCount: 5 },
+  { promptTokenCount: 12, candidatesTokenCount: null },
+])(
+  "does not observe incomplete or invalid Gemini usage %j",
+  async (usageMetadata) => {
+    const server = await stub((_, res) =>
+      sse(res, [{ candidates: [{ finishReason: "STOP" }], usageMetadata }]),
+    );
+    const client = createFirstPartyLlmClient({
+      protocol: "gemini",
+      model: "test",
+      credentials: { apiKey: "key", baseUrl: server.baseUrl },
+    });
+    const { events, done } = await collect(client, request);
+    expect(events.some((event) => event.type === "usage")).toBe(false);
+    expect(done.usageObserved).toBe(false);
+  },
+);
+it("observes explicit zero Gemini usage", async () => {
+  const server = await stub((_, res) =>
+    sse(res, [
+      {
+        candidates: [{ finishReason: "STOP" }],
+        usageMetadata: { promptTokenCount: 0, candidatesTokenCount: 0 },
+      },
+    ]),
+  );
+  const client = createFirstPartyLlmClient({
+    protocol: "gemini",
+    model: "test",
+    credentials: { apiKey: "key", baseUrl: server.baseUrl },
+  });
+  const { events, done } = await collect(client, request);
+  expect(events.filter((event) => event.type === "usage")).toEqual([
+    { type: "usage", usage: { inputTokens: 0, outputTokens: 0 } },
+  ]);
+  expect(done.usageObserved).not.toBe(false);
 });
 it("keeps ID-less Gemini calls distinct across rounds and links each result to its call", async () => {
   const server = await stub((_, res) =>
@@ -286,6 +333,8 @@ it("pre-aborted signal sends no request and complete uses non-streaming", async 
   ).rejects.toThrow();
   expect(server.hits).toHaveLength(0);
   expect(await client.complete(request)).toMatchObject({
+    stopReason: "stop",
+    nativeFinishReason: "STOP",
     assistantMessage: { content: [{ type: "text", text: "ok" }] },
   });
   expect(server.hits[0]?.url).toContain(":generateContent");

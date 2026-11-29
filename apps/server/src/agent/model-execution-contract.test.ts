@@ -4,9 +4,9 @@ import type { ModelProviderService } from "../features/model-providers/model-pro
 import type { ModelInvocationSnapshot } from "../providers/types.js";
 import {
   createRunModelControl,
+  getModelExecutionFacts,
   resolveInstanceModelExecution,
 } from "./model-execution.js";
-import { nativeEffectiveOutputTokens } from "./native-context-budget.js";
 
 const providerId = randomUUID();
 const actor = { instanceId: randomUUID(), accessClientId: null };
@@ -59,14 +59,10 @@ it("default Provider contract preserves frozen body/capabilities/owner and expor
     providerInstanceId: providerId,
     configRevision: 1,
   });
-  const model = result.model;
-  if (
-    !("invocationParams" in model) ||
-    typeof model.invocationParams !== "function"
-  )
-    throw new Error("native parameter port missing");
-  expect(model.invocationParams.call(model)).toMatchObject({ max_tokens: 321 });
-  expect(model.invocationParams.call(model)).not.toHaveProperty("legacy");
+  expect(result.model.protocol).toBe("openai-compatible");
+  expect(getModelExecutionFacts(result.model)).toMatchObject({
+    effectiveOutputTokens: 321,
+  });
   await expect(
     resolve({ ...snapshot(321), configRevision: 2 }),
   ).rejects.toThrow("配置已改变");
@@ -96,7 +92,7 @@ it("one ModelControl activates frozen desired wire budget only after both truste
   desired.body.max_tokens = 2_048;
   const selected = await control.resolveCurrent();
   expect(calls).toEqual(["validate", "resolve", "validate", "apply"]);
-  expect(nativeEffectiveOutputTokens(selected)).toBe(1_024);
+  expect(getModelExecutionFacts(selected)?.effectiveOutputTokens).toBe(1_024);
   expect(budget.effectiveOutputTokens).toBe(1_024);
   expect(await control.resolveCurrent()).toBe(selected);
   expect(calls).toHaveLength(4);

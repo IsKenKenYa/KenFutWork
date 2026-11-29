@@ -34,6 +34,8 @@ export type EngineAgentIdentity = {
   agentCallId: string;
 };
 export interface FirstPartySubagentOptions {
+  disableDispatch?: boolean;
+  disableReadHistory?: boolean;
   definitions?: readonly (SubagentDefinition & ModelRoute)[];
   subagentModelOverrides?: InstanceSettings["subagentModelOverrides"];
   resolveModel?: (route: ModelRoute) => LlmClient | Promise<LlmClient>;
@@ -156,6 +158,11 @@ export function createFirstPartyRunTools(
       routed: boolean,
       bundledTools: readonly EngineTool[],
       extensions?: readonly EnginePlugin[],
+    ) => readonly EnginePlugin[];
+    modelRequestPlugins?: (
+      identity: EngineAgentIdentity,
+      routed: boolean,
+      purpose: import("@kenfutwork/shared").ModelCallPurpose,
     ) => readonly EnginePlugin[];
     emitChild?: (
       event: EngineStreamEvent,
@@ -286,6 +293,12 @@ export function createFirstPartyRunTools(
           ) ??
           extensions?.plugins ??
           [],
+        ...(options.modelRequestPlugins
+          ? {
+              modelRequestPlugins: (purpose) =>
+                options.modelRequestPlugins?.(identity, routed, purpose) ?? [],
+            }
+          : {}),
         initialMessages: [{ role: "user", content: input.description }],
         emit: (event) => options.emitChild?.(event, identity),
       });
@@ -421,7 +434,7 @@ export function createFirstPartyRunTools(
 
   function toolsAt(depth: number): EngineTool[] {
     const tools: EngineTool[] = [];
-    if (definitions.length && depth < maxDepth) {
+    if (!options.disableDispatch && definitions.length && depth < maxDepth) {
       tools.push(
         defineTool(
           "task",
@@ -556,9 +569,14 @@ export function createFirstPartyRunTools(
         ),
       );
     }
+    const visible = tools.filter(
+      (tool) =>
+        !(options.disableReadHistory && tool.name === "ReadHistory") &&
+        !(options.disableDispatch && tool.name === "task_output"),
+    );
     const authorize = options.authorizeTool;
     return authorize
-      ? tools.map((tool) =>
+      ? visible.map((tool) =>
           dispatchNames.has(tool.name)
             ? tool
             : {
@@ -570,13 +588,14 @@ export function createFirstPartyRunTools(
                 },
               },
         )
-      : tools;
+      : visible;
   }
 
   return {
     tools: toolsAt(0),
     drainNotifications: () => registry.drainNotifications(),
-    abortAll: () => registry.abortAll("运行已停止"),
+    hasPending: () => registry.hasPending(),
+    abortAll: (reason = "运行已停止") => registry.abortAll(reason),
     async waitForNotification() {
       while (
         !registry.hasNotifications() &&

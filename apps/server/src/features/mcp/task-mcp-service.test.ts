@@ -2,7 +2,7 @@ import { mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { createToolCatalogueMiddleware } from "../tool-catalog/catalogue.js";
+import { createToolCatalogueMiddleware } from "../../agent/legacy-tool-catalogue.js";
 import { deferred, type stdioSandbox } from "./test-stdio-process.js";
 import { taskMcpFixture } from "./test-task-mcp-fixture.js";
 

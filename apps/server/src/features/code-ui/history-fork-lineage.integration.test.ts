@@ -64,10 +64,10 @@ async function deleteParentHistory(fixture: Fixture, host: Host) {
   expect(removed.status, JSON.stringify(removed.body)).toBe(200);
   const native = await fixture.app.kernel
     .get("agentPersistence")
-    .getPersistence();
+    .eventStoreFor(fixture.actor.instanceId);
   if (!native) throw new Error("真实native持久化未装配");
   // 独占fixture强化独立性；公开delete仍保留CLI/native内容。
-  await native.checkpointer.deleteThread(binding.threadId);
+  await native.revokeThread(binding.threadId);
 }
 
 function historyCommand(
@@ -574,14 +574,12 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         // 原delete仅使Task不可见；独占fixture另删父native，强证不借父历史，不升级产品删除语义。
         const native = await fixture.app.kernel
           .get("agentPersistence")
-          .getPersistence();
+          .eventStoreFor(fixture.actor.instanceId);
         if (!native) throw new Error("真实native持久化未装配");
-        await native.checkpointer.deleteThread(parentBoundary.post.threadId);
-        expect(
-          await native.checkpointer.getTuple({
-            configurable: { thread_id: parentBoundary.post.threadId },
-          }),
-        ).toBeUndefined();
+        await native.revokeThread(parentBoundary.post.threadId);
+        await expect(
+          native.captureReference(parentBoundary.post.threadId),
+        ).rejects.toThrow("撤销");
         const grandchild = childId(await fork(host, child, inherited));
         expect(grandchild).not.toBe(child);
         const inheritedGrandchild = await snapshot(fixture, grandchild);

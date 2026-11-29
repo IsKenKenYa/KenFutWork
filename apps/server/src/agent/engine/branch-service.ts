@@ -9,9 +9,12 @@ import {
   summaryBindingSuffix,
   summaryBindings,
 } from "../context-resource-bindings.js";
+import { createSnapshotUriRebinder } from "../snapshot-uri-rebinder.js";
 import {
+  decodeEngineArchiveUri,
   decodeEngineReference,
   encodeEngineReference,
+  engineArchiveUri,
 } from "./context-reference.js";
 import type {
   AgentEventStore,
@@ -182,7 +185,9 @@ function resourceRebinder(
 
 export function createFirstPartyContextBranchService(options: {
   eventStore?: AgentEventStore;
-  eventStoreFor?: (instanceId: string) => AgentEventStore;
+  eventStoreFor?: (
+    instanceId: string,
+  ) => AgentEventStore | Promise<AgentEventStore>;
   resolveDefaultInstanceId?: () => string | Promise<string>;
   /** The host prepares independent aliases and returns the snapshot IDs it copied. */
   copySnapshots?: (input: {
@@ -197,7 +202,7 @@ export function createFirstPartyContextBranchService(options: {
     if (options.eventStoreFor) {
       const id = instanceId ?? (await options.resolveDefaultInstanceId?.());
       if (!id) throw new Error("上下文分支缺少实例 ID。");
-      return { eventStore: options.eventStoreFor(id), instanceId: id };
+      return { eventStore: await options.eventStoreFor(id), instanceId: id };
     }
     if (instanceId !== undefined)
       throw new Error("指定实例的上下文分支必须使用实例事件存储工厂。");
@@ -230,11 +235,72 @@ export function createFirstPartyContextBranchService(options: {
         }),
       };
     });
+    const snapshots = input.snapshotScope
+      ? createSnapshotUriRebinder(
+          input.snapshotScope.sourceTaskId,
+          input.snapshotScope.targetTaskId,
+        )
+      : undefined;
+    const rebindResources = input.resourceBindings?.length
+      ? resourceRebinder(input.resourceBindings)
+      : undefined;
+    const history =
+      source.headEventId && (snapshots || !rebindResources)
+        ? await eventStore.readOriginalHistory(source.threadId, 0, Infinity, {
+            headEventId: source.headEventId,
+          })
+        : [];
+    const hasArchive = history.some((event) =>
+      JSON.stringify(event.payload).includes("kfw-context-history:/"),
+    );
+    if (snapshots) for (const event of history) snapshots.value(event);
     const copied = await eventStore.cloneBranch(source, targetThreadId, {
       preparation: true,
       boundaries: ancestors,
-      ...(input.resourceBindings?.length
-        ? { rebind: resourceRebinder(input.resourceBindings) }
+      ...(snapshots?.snapshotIds.size || rebindResources || hasArchive
+        ? {
+            rebind: (
+              event: EngineEventInput,
+              ids: ReadonlyMap<string, string>,
+            ) => {
+              const mapped = rebindResources ? rebindResources(event) : event;
+              const value = snapshots ? snapshots.value(mapped) : mapped;
+              // Rewrite owned archive aliases only; their event identity remains in the copied prefix.
+              const rewrite = (input: unknown): unknown => {
+                if (typeof input === "string")
+                  return input.replace(
+                    /kfw-context-history:\/([A-Za-z0-9_-]+)\.md/gu,
+                    (uri) => {
+                      let ref: ReturnType<typeof decodeEngineArchiveUri>;
+                      try {
+                        ref = decodeEngineArchiveUri(uri);
+                      } catch {
+                        return uri;
+                      }
+                      if (ref.threadId !== source.threadId) return uri;
+                      const headEventId = ids.get(ref.headEventId);
+                      if (!headEventId)
+                        throw new Error("历史归档不在所选分支中。");
+                      const reference = encodeEngineReference({
+                        threadId: targetThreadId,
+                        headEventId,
+                      });
+                      return reference ? engineArchiveUri(reference) : uri;
+                    },
+                  );
+                if (Array.isArray(input)) return input.map(rewrite);
+                if (input && typeof input === "object")
+                  return Object.fromEntries(
+                    Object.entries(input).map(([key, item]) => [
+                      key,
+                      rewrite(item),
+                    ]),
+                  );
+                return input;
+              };
+              return rewrite(value) as EngineEventInput;
+            },
+          }
         : {}),
     });
     if (copied.size) {
@@ -259,14 +325,26 @@ export function createFirstPartyContextBranchService(options: {
     }
     const reference = encodeEngineReference(target);
     if (!input.snapshotScope || !options.copySnapshots)
-      return { reference, boundaries };
+      return {
+        reference,
+        boundaries,
+        ...(snapshots?.snapshotIds.size
+          ? { snapshotIds: [...snapshots.snapshotIds] }
+          : {}),
+      };
     try {
       const snapshotIds = await options.copySnapshots({
         ...input.snapshotScope,
         ...(instanceId === undefined ? {} : { instanceId }),
         source,
       });
-      return { reference, boundaries, snapshotIds };
+      return {
+        reference,
+        boundaries,
+        snapshotIds: [
+          ...new Set([...snapshotIds, ...(snapshots?.snapshotIds ?? [])]),
+        ],
+      };
     } catch (error) {
       try {
         await eventStore.finishPreparation(target, "discard");

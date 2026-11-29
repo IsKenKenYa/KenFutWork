@@ -6,16 +6,16 @@ import {
   HumanMessage,
   ToolMessage,
 } from "@langchain/core/messages";
-import { MessagesDeltaValue, StateSchema } from "@langchain/langgraph";
 import { describe, expect, it } from "vitest";
-import type { AgentContextHistory } from "../../agent/context-history.js";
-import { createKenFutWorkDeepAgent } from "../../agent/deep-agent.js";
-import { createNativeContextBranchService } from "../../agent/native-context-branch.js";
-import { encodeNativeContextReference } from "../../agent/native-context-reference.js";
-import { createAgentPersistenceService } from "../../agent/persistence/index.js";
+import { createFirstPartyContextBranchService } from "../../agent/engine/branch-service.js";
+import { decodeEngineReference } from "../../agent/engine/context-reference.js";
 import type { createTaskWorkManager } from "../task-work/service.js";
 import { createTaskWorkDatabase } from "../task-work/test-postgres-schema.js";
-import { BoundaryModel, createHarness } from "./test-harness.js";
+import {
+  BoundaryModel,
+  createHarness,
+  createHarnessPersistence,
+} from "./test-harness.js";
 
 class HistoryMapModel extends BoundaryModel {
   async _generate(messages: BaseMessage[]) {
@@ -84,38 +84,17 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
   () => {
     it("一次克隆将全部可信边界归属子thread，源删除后仍能独立读并再次分叉", async () => {
       const database = await createTaskWorkDatabase();
-      const persistence = createAgentPersistenceService({
-        databaseUrl: database.connectionString,
-      });
-      const provider = createNativeContextBranchService({
-        agentPersistenceService: persistence,
+      const persistence = createHarnessPersistence(database);
+      const provider = createFirstPartyContextBranchService({
+        eventStoreFor: (id) => persistence.eventStoreFor(id),
+        resolveDefaultInstanceId: () => database.actor.instanceId,
       });
       let work: ReturnType<typeof createTaskWorkManager> | undefined;
       try {
-        let history: AgentContextHistory | undefined;
         const model = new HistoryMapModel();
         const f = await createHarness(database, model, undefined, true, {
           agentPersistenceService: persistence,
           contextBranchProvider: provider,
-          agentFactory: (options) => {
-            const agent = createKenFutWorkDeepAgent({
-              ...options,
-              runExtensions: [
-                ...(options.runExtensions ?? []),
-                {
-                  preset: "code",
-                  createMiddleware: () => ({
-                    name: "delta-history-map-test",
-                    stateSchema: new StateSchema({
-                      messages: MessagesDeltaValue,
-                    }),
-                  }),
-                },
-              ],
-            });
-            history = agent.contextHistory;
-            return agent;
-          },
         });
         work = f.work;
         const first = await runInput(f, f.threadId, "第一轮保留");
@@ -132,8 +111,7 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           secondPre?.status !== "captured" ||
           !secondPre.reference ||
           secondPost?.status !== "captured" ||
-          !secondPost.reference ||
-          !history
+          !secondPost.reference
         )
           throw new Error("真实Run边界与native历史未完整捕获");
         expect(firstPre.reference).toBe(null);
@@ -161,28 +139,33 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
         expect(copied.boundaries[0]?.reference).toBe(null);
         expect(copied.boundaries[3]?.reference).toEqual(copied.reference);
         await provider.release({ targetThreadId, reference: copied.reference });
-        const native = await persistence.getPersistence();
-        if (!native) throw new Error("真实原生持久化未装配");
-        await native.checkpointer.deleteThread(f.threadId);
-        const context = history;
+        const eventStore = await persistence.eventStoreFor(f.actor.instanceId);
+        await eventStore.revokeThread(f.threadId);
+        const read = async (
+          reference: NonNullable<typeof copied.reference>,
+        ) => {
+          const { threadId, headEventId } = decodeEngineReference(reference);
+          return eventStore.readMessages(threadId, { headEventId });
+        };
         const readBoundary = async (index: number) => {
           const reference = copied.boundaries[index]?.reference;
           if (!reference) throw new Error("目标非空边界引用未返回");
-          return (await context.getEffectiveState(reference)).messages;
+          return read(reference);
         };
         const firstMessages = await readBoundary(1);
         expect(
           firstMessages
-            .filter((message) => message.type === "human")
+            .filter((message) => message.role === "user")
             .map((message) => message.content),
         ).toEqual(["第一轮保留"]);
         expect(
-          firstMessages.find((message) => message.type === "tool")?.content,
+          firstMessages.find((message) => message.role === "toolResult")
+            ?.content,
         ).toContain("映射后的独立待办");
         expect(await readBoundary(2)).toEqual(firstMessages);
         expect(
           (await readBoundary(3))
-            .filter((message) => message.type === "human")
+            .filter((message) => message.role === "user")
             .map((message) => message.content),
         ).toEqual(["第一轮保留", "第二轮保留"]);
         const grandchildThreadId = `mapped-grandchild-${randomUUID()}`;
@@ -196,12 +179,10 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           targetThreadId: grandchildThreadId,
           reference: grandchild.reference,
         });
-        await native.checkpointer.deleteThread(targetThreadId);
+        await eventStore.revokeThread(targetThreadId);
         const grandchildFirstPost = grandchild.boundaries[1]?.reference;
         if (!grandchildFirstPost) throw new Error("孙thread历史边界未返回");
-        expect(
-          (await context.getEffectiveState(grandchildFirstPost)).messages,
-        ).toEqual(firstMessages);
+        expect(await read(grandchildFirstPost)).toEqual(firstMessages);
         await runInput(f, grandchildThreadId, "孙分支继续");
         const grandchildInput = model.requests.at(-1) ?? [];
         expect(
@@ -236,11 +217,10 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
     });
     it("越过leaf、跨thread或namespace、重复或空id及空leaf混非空边界均在写目标前拒绝，纠正后租约可重用", async () => {
       const database = await createTaskWorkDatabase();
-      const persistence = createAgentPersistenceService({
-        databaseUrl: database.connectionString,
-      });
-      const provider = createNativeContextBranchService({
-        agentPersistenceService: persistence,
+      const persistence = createHarnessPersistence(database);
+      const provider = createFirstPartyContextBranchService({
+        eventStoreFor: (id) => persistence.eventStoreFor(id),
+        resolveDefaultInstanceId: () => database.actor.instanceId,
       });
       let work: ReturnType<typeof createTaskWorkManager> | undefined;
       try {
@@ -260,18 +240,14 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           !provider.cloneHistory
         )
           throw new Error("实际历史边界或原生映射能力未装配");
-        const native = await persistence.getPersistence();
-        if (!native) throw new Error("实际原生持久化未装配");
-        const source = await native.checkpointer.getTuple({
-          configurable: { thread_id: f.threadId, checkpoint_ns: "" },
-        });
-        if (!source) throw new Error("实际源checkpoint未捕获");
-        const invalidNamespace = encodeNativeContextReference(f.threadId, {
-          configurable: {
-            ...source.config.configurable,
-            checkpoint_ns: "foreign-namespace",
-          },
-        });
+        const eventStore = await persistence.eventStoreFor(f.actor.instanceId);
+        const invalidNamespace = {
+          ...first.reference,
+          key: JSON.stringify({
+            ...decodeEngineReference(first.reference),
+            namespace: "foreign",
+          }),
+        };
         const foreignThreadId = `map-validation-foreign-${randomUUID()}`;
         const foreign = await provider.clone({
           sourceThreadId: f.threadId,
@@ -297,26 +273,26 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           },
           {
             boundaries: [{ id: "foreign/post", reference: foreign }],
-            reason: "源thread",
+            reason: "不属于指定会话",
           },
           {
             boundaries: [{ id: "namespace/post", reference: invalidNamespace }],
-            reason: "root namespace",
+            reason: "namespace",
           },
           {
             boundaries: [
               { id: "same-id", reference: null },
               { id: "same-id", reference: first.reference },
             ],
-            reason: "id不能重复",
+            reason: "为空或重复",
           },
           {
             boundaries: [{ id: "", reference: first.reference }],
-            reason: "id不能为空",
+            reason: "为空或重复",
           },
           {
             boundaries: [{ id: " \t ", reference: first.reference }],
-            reason: "id不能为空",
+            reason: "为空或重复",
           },
         ];
         for (const scenario of invalid) {
@@ -327,10 +303,8 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
             }),
           ).rejects.toThrow(scenario.reason);
           expect(
-            await native.checkpointer.getTuple({
-              configurable: { thread_id: targetThreadId, checkpoint_ns: "" },
-            }),
-          ).toBeUndefined();
+            await eventStore.captureReference(targetThreadId),
+          ).toMatchObject({ headEventId: null });
         }
         await expect(
           provider.cloneHistory({
@@ -339,11 +313,9 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
             boundaries: [{ id: "first/post", reference: first.reference }],
           }),
         ).rejects.toThrow("祖先链");
-        expect(
-          await native.checkpointer.getTuple({
-            configurable: { thread_id: targetThreadId, checkpoint_ns: "" },
-          }),
-        ).toBeUndefined();
+        expect(await eventStore.captureReference(targetThreadId)).toMatchObject(
+          { headEventId: null },
+        );
         const corrected = {
           ...input,
           boundaries: [
@@ -355,22 +327,31 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
         expect(copy.boundaries[0]?.reference).toBe(null);
         expect(copy.boundaries[1]?.reference).toEqual(copy.reference);
         await provider.discard({ targetThreadId, reference: copy.reference });
-        const replacement = await provider.cloneHistory(corrected);
+        await expect(provider.cloneHistory(corrected)).rejects.toThrow();
+        await expect(
+          eventStore.append(targetThreadId, {
+            type: "user_message",
+            payload: { role: "user", content: "late" },
+          }),
+        ).rejects.toThrow("撤销");
+        const replacementThreadId = `map-replacement-${randomUUID()}`;
+        const replacement = await provider.cloneHistory({
+          ...corrected,
+          targetThreadId: replacementThreadId,
+        });
         await provider.release({
-          targetThreadId,
+          targetThreadId: replacementThreadId,
           reference: replacement.reference,
         });
         await expect(
           provider.discard({
-            targetThreadId,
+            targetThreadId: replacementThreadId,
             reference: replacement.reference,
           }),
         ).rejects.toThrow("尚未发布");
         expect(
-          await native.checkpointer.getTuple({
-            configurable: { thread_id: targetThreadId, checkpoint_ns: "" },
-          }),
-        ).toMatchObject({ checkpoint: { id: expect.any(String) } });
+          await eventStore.captureReference(replacementThreadId),
+        ).toMatchObject({ headEventId: expect.any(String) });
       } finally {
         await work?.close("test cleanup");
         await persistence.dispose();

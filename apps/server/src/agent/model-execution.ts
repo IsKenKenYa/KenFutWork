@@ -1,4 +1,3 @@
-import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 import type { LocalActor } from "../features/local-instance/types.js";
 import { resolveModelInputCapabilities } from "../features/model-providers/input-capabilities.js";
 import type { ModelCatalogService } from "../features/model-providers/model-catalog-service.js";
@@ -8,15 +7,46 @@ import {
   type HeaderRenderContext,
   instanceHeadersOption,
 } from "../providers/instance-headers.js";
-import { resolveInstanceChatModel } from "../providers/resolve.js";
+import type { LlmClient } from "../providers/llm/types.js";
+import { resolveInstanceLlmClient } from "../providers/resolve.js";
 import type { ModelInvocationSnapshot } from "../providers/types.js";
 import { ClientFacingRunError } from "../utils/error-sanitizer.js";
-import {
-  MODEL_USAGE_OWNER_METADATA,
-  type ModelUsageOwner,
-} from "./model-call-usage.js";
-import { nativeEffectiveOutputTokens } from "./native-context-budget.js";
+import type { ModelUsageOwner } from "./model-call-usage.js";
+
 import type { AgentRunModelControl } from "./run-extension.js";
+
+const responsesFallback = new WeakMap<object, Map<string, number>>();
+const modelFacts = new WeakMap<
+  LlmClient,
+  { owner: ModelUsageOwner; effectiveOutputTokens: number | null }
+>();
+export const getModelExecutionFacts = (model: LlmClient) =>
+  modelFacts.get(model);
+
+function resolveEffectiveOutputTokens(
+  protocol: LlmClient["protocol"],
+  body?: Record<string, unknown>,
+): number | null {
+  const generation = body?.generationConfig as
+    | Record<string, unknown>
+    | undefined;
+  const values = [
+    body?.max_tokens,
+    body?.max_completion_tokens,
+    body?.max_output_tokens,
+    generation?.maxOutputTokens,
+  ].filter((value) => value !== undefined && value !== null);
+  if (!values.length) return protocol === "anthropic" ? 4096 : null;
+  if (
+    values.some(
+      (value) =>
+        typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0,
+    ) ||
+    new Set(values).size !== 1
+  )
+    throw new Error("模型实际输出上限无效或冲突，请检查模型设置。");
+  return values[0] as number;
+}
 
 /** 可信Run的冻结模型解析；凭据只交协议适配器，不进入调用归属或持久意图。 */
 export async function resolveInstanceModelExecution(options: {
@@ -27,7 +57,7 @@ export async function resolveInstanceModelExecution(options: {
   catalog?: Pick<ModelCatalogService, "validateSpecifier"> | undefined;
   headers: HeaderRenderContext;
 }): Promise<{
-  model: BaseLanguageModel;
+  model: LlmClient;
   owner: ModelUsageOwner;
   capabilities: { image: boolean; pdf: boolean };
   /** Concrete native invocation output cap; null means no verified wire limit. */
@@ -63,7 +93,16 @@ export async function resolveInstanceModelExecution(options: {
   const row = credentials.models?.find((model) => model.id === spec.model);
   const useResponsesApi =
     invocation?.useResponsesApi ?? credentials.useResponsesApi;
-  const model = resolveInstanceChatModel(
+  let fallback = responsesFallback.get(options.providers);
+  if (!fallback) {
+    fallback = new Map();
+    responsesFallback.set(options.providers, fallback);
+  }
+  const fallbackKey = `${options.actor.instanceId}/${credentials.instanceId}`;
+  const probeResponses =
+    credentials.responsesApi &&
+    fallback.get(fallbackKey) !== credentials.configRevision;
+  const model = resolveInstanceLlmClient(
     credentials.protocol,
     spec.model,
     {
@@ -73,13 +112,19 @@ export async function resolveInstanceModelExecution(options: {
       ...(useResponsesApi === undefined ? {} : { useResponsesApi }),
       ...(credentials.responsesApi === undefined
         ? {}
-        : { responsesApi: credentials.responsesApi }),
+        : { responsesApi: probeResponses }),
       ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
       ...instanceHeadersOption(credentials.headers, options.headers),
     },
+    structuredClone(invocation?.body ?? row?.extraBody),
+    () => {
+      fallback.set(fallbackKey, credentials.configRevision);
+    },
+  );
+  const effectiveOutputTokens = resolveEffectiveOutputTokens(
+    credentials.protocol,
     invocation?.body ?? row?.extraBody,
   );
-  const effectiveOutputTokens = nativeEffectiveOutputTokens(model);
   const owner: ModelUsageOwner = {
     provider: "instance",
     model: spec.model,
@@ -92,7 +137,7 @@ export async function resolveInstanceModelExecution(options: {
           maxOutputTokens: effectiveOutputTokens,
         }),
   };
-  model.metadata = { ...model.metadata, [MODEL_USAGE_OWNER_METADATA]: owner };
+  modelFacts.set(model, { owner, effectiveOutputTokens });
   return {
     model,
     owner,
@@ -106,7 +151,7 @@ export async function resolveInstanceModelExecution(options: {
 
 /** 单Run的当前模型；选择先冻结，模型请求入口在native输入提交后激活。 */
 export function createRunModelControl(options: {
-  initialModel: BaseLanguageModel;
+  initialModel: LlmClient;
   initialInvocation?: ModelInvocationSnapshot | undefined;
   resolve(
     invocation: ModelInvocationSnapshot,

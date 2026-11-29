@@ -5,8 +5,11 @@ import { createGenerationPlugin } from "../features/generation/plugin.js";
 import { createModelCatalogService } from "../features/model-providers/model-catalog-service.js";
 import type { AvailableVideoModel } from "../generation/types.js";
 import { AgentRunEventBus, ToolRegistryImpl } from "../kernel/context.js";
-import type { ToolDefinition } from "../kernel/types.js";
-import type { KenFutWorkAgent, KenFutWorkAgentFactory } from "./deep-agent.js";
+import type {
+  RunToolResolutionContext,
+  ToolDefinition,
+} from "../kernel/types.js";
+import { fixtureTextLlm } from "./llm-test-fixture.js";
 import { createAgentRunService } from "./runtime.js";
 import {
   createRuntimeTestInstance,
@@ -63,23 +66,19 @@ async function projection() {
   } as never);
   let models: AvailableVideoModel[] | undefined;
   let tool: ToolDefinition | undefined;
-  const agentFactory: KenFutWorkAgentFactory = (options) => {
-    models = options.extensionContext?.resolution?.availableVideoModels;
-    tool = options.kernelTools?.find(
-      (definition) => definition.name === "generate_video",
-    );
-    return {
-      streamEvents: async function* () {
-        yield {
-          event: "on_chat_model_stream",
-          data: { chunk: { content: "已读取当前视频模型能力。" } },
-        };
-      },
-    } as unknown as KenFutWorkAgent;
-  };
+  let resolution: RunToolResolutionContext | undefined;
+  tools.registerDynamic({
+    id: "fixture.capture-video",
+    scope: "design",
+    resolve(context) {
+      resolution = context;
+      models = context.availableVideoModels;
+      return null;
+    },
+  });
   const runtime = createAgentRunService({
     localInstance,
-    agentFactory,
+    model: fixtureTextLlm("已读取当前视频模型能力。"),
     blob: {} as never,
     env,
     modelCatalog: catalog,
@@ -98,6 +97,10 @@ async function projection() {
   const events = [];
   for await (const event of runtime.streamRun(runId)) events.push(event);
   expect(events.at(-1)?.type).toBe("run.completed");
+  if (resolution)
+    tool = tools
+      .resolveRunTools(resolution)
+      .find((def) => def.name === "generate_video");
   if (!models || !tool) throw new Error("真实Run未装配视频工具投影。");
   return { models, tool };
 }

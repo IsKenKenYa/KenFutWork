@@ -291,22 +291,4 @@ export function createInstanceChatModel(
   );
 }
 
-export function createInstanceImageProvider(
-  options: InstanceImageAdapterOptions,
-): ImageProvider {
-  const delegate = new OpenAIImageProvider(
-    options.credentials.apiKey,
-    options.credentials.baseUrl,
-    options.credentials.headers,
-  );
-  return {
-    name: "openai-compatible",
-    models: options.models.map((m) => ({
-      id: m.id,
-      displayName: m.name,
-      description: "BYOK instance model",
-    })),
-    generate: (params) => delegate.generate(params),
-    generateMany: (params) => delegate.generateMany(params),
-  };
-}
+export { createInstanceImageProvider } from "./image.js";

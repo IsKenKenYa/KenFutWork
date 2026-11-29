@@ -61,7 +61,7 @@ async function createFixture(options?: {
     } as never,
     settings: { getInstanceSettings: async () => settings } as never,
     canvases: { getCanvas: async () => ({ projectId }) } as never,
-    agentPersistence: { getPersistence: async () => ({ store: {} }) } as never,
+    agentPersistence: { kvStore: {} } as never,
     now: () => now,
   });
   return {

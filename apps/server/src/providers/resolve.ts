@@ -4,16 +4,13 @@ import type { InstanceAudioAdapterOptions } from "../features/voice/providers/op
 import * as openaiAudio from "../features/voice/providers/openai-audio.js";
 import type { VoiceProvider } from "../features/voice/types.js";
 import type { ImageProvider, VideoProvider } from "../generation/types.js";
-import * as anthropic from "./anthropic/index.js";
 import * as apimart from "./apimart/index.js";
-import * as gemini from "./gemini/index.js";
 import * as googleImage from "./google-image/index.js";
 import * as grsai from "./grsai/index.js";
 import { createFirstPartyLlmClient } from "./llm/resolve.js";
 import * as metaso from "./metaso/index.js";
-import * as openaiCompatible from "./openai-compatible/index.js";
+import { createInstanceImageProvider as openAiImage } from "./openai-compatible/image.js";
 import * as replicate from "./replicate/index.js";
-import { validateInstanceModelExtraBody } from "./request-options.js";
 import type {
   InstanceCredentials,
   InstanceImageAdapterOptions,
@@ -29,29 +26,13 @@ export { validateInstanceModelExtraBody } from "./request-options.js";
  * protocol 是封闭集合——新增协议先扩 shared 契约再在这里加一行。
  */
 
-type ChatAdapterFactory = (
-  model: string,
-  credentials: InstanceCredentials,
-  /** 三种聊天协议消费同一本轮模型参数快照。 */
-  extraBody?: Record<string, unknown>,
-) =>
-  | ReturnType<typeof openaiCompatible.createInstanceChatModel>
-  | ReturnType<typeof anthropic.createInstanceChatModel>
-  | ReturnType<typeof gemini.createInstanceChatModel>;
-
-const CHAT_ADAPTERS: Partial<Record<ProviderProtocol, ChatAdapterFactory>> = {
-  "openai-compatible": openaiCompatible.createInstanceChatModel,
-  anthropic: anthropic.createInstanceChatModel,
-  gemini: gemini.createInstanceChatModel,
-};
-
 const IMAGE_ADAPTERS: Partial<
   Record<
     ProviderProtocol,
     (options: InstanceImageAdapterOptions) => ImageProvider
   >
 > = {
-  "openai-compatible": openaiCompatible.createInstanceImageProvider,
+  "openai-compatible": openAiImage,
   "google-image": googleImage.createInstanceImageProvider,
   grsai: grsai.createInstanceImageProvider,
   apimart: apimart.createInstanceImageProvider,
@@ -84,26 +65,6 @@ const AUDIO_ADAPTERS: Partial<
 > = {
   "openai-compatible": openaiAudio.createInstanceAudioProvider,
 };
-
-/** 按用户实例实例化聊天模型；协议不支持聊天即 fail loud。 */
-export function resolveInstanceChatModel(
-  protocol: ProviderProtocol,
-  model: string,
-  credentials: InstanceCredentials,
-  /** 模型级请求体参数，包含宿主编译的本轮选项。 */
-  extraBody?: Record<string, unknown>,
-) {
-  if (!credentials.apiKey.trim())
-    throw new Error("[providers] 未配置 API Key，无法调用供应商模型。");
-  validateInstanceModelExtraBody(extraBody);
-  const factory = CHAT_ADAPTERS[protocol];
-  if (!factory) {
-    throw new Error(
-      `[providers] 协议 ${protocol} 不支持聊天模型实例化（fail loud）。`,
-    );
-  }
-  return factory(model, credentials, extraBody);
-}
 
 export function resolveInstanceImageProvider(
   protocol: ProviderProtocol,
@@ -150,11 +111,13 @@ export function resolveInstanceLlmClient(
   model: string,
   credentials: InstanceCredentials,
   extraBody?: Record<string, unknown>,
+  onResponsesFallback?: () => void,
 ) {
   return createFirstPartyLlmClient({
     protocol,
     model,
     credentials,
     ...(extraBody ? { extraBody } : {}),
+    ...(onResponsesFallback ? { onResponsesFallback } : {}),
   });
 }

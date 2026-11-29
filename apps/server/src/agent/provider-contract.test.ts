@@ -14,6 +14,7 @@ import {
 } from "../features/context-history/test-fixture.js";
 import { createTaskWorkManager } from "../features/task-work/service.js";
 import { createMemoryTaskWorkStore } from "../features/task-work/test-store.js";
+import { fixtureLlm } from "./llm-test-fixture.js";
 import { createAgentPersistenceService } from "./persistence/index.js";
 import {
   type AgentProviderContext,
@@ -332,7 +333,6 @@ it("actual RunService injects a second Provider while retaining real Task author
         agentBackendMode: "filesystem",
         agentFilesRoot: f.task.identity.rootDirectory,
       }),
-      agentFactory: nativeFactory,
       runtimeProvider: fileEvidenceProvider,
       agentPersistenceService: createAgentPersistenceService({}),
       tools: f.registry,
@@ -437,7 +437,7 @@ async function runtimeFixture(
       ? { codeProjectContextLoader: extra.codeProjectContextLoader }
       : {}),
     ...(provider ? { runtimeProvider: provider } : {}),
-    ...(model ? { model } : {}),
+    ...(model ? { model: fixtureLlm(model) } : {}),
     contextHistoryArchives: f.kernel.get("contextHistoryArchives"),
     agentPersistenceService: createAgentPersistenceService({}),
     tools: f.registry,

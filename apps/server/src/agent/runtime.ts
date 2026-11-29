@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
+import type { ModelCallPurpose } from "@kenfutwork/shared";
 import {
   AGENT_GOVERNANCE_DEFAULTS,
-  clampSubagentMaxContinuations,
   type ExecutionMode,
   type HookEvent,
   type ImageAttachment,
@@ -20,7 +20,6 @@ import {
   type StreamEvent,
   type VideoGenerationPreference,
 } from "@kenfutwork/shared";
-import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 import type { ServerEnv } from "../config/env.js";
 import type { AgentRunMetadataService } from "../features/agent-runs/agent-run-service.js";
 import type {
@@ -39,6 +38,8 @@ import type {
 } from "../features/code-tools/project-instructions-types.js";
 import type { TrustedCodeInput } from "../features/code-ui/attachments/input-types.js";
 import { codeInputContent } from "../features/code-ui/attachments/model-input.js";
+import { compileCodeUiModelExecution } from "../features/code-ui/model-execution-options.js";
+import { createContextHistoryArchiveAuthority } from "../features/context-history/service.js";
 import type { ContextHistoryArchiveBindings } from "../features/context-history/types.js";
 import type { ExecutionScopeHandle } from "../features/execution/scope-service.js";
 import { readAcceptedMediaJob } from "../features/generation/media-job-wait.js";
@@ -94,8 +95,12 @@ import type {
   ToolExecutionContext,
   ToolRegistry,
 } from "../kernel/types.js";
+import type { LlmClient } from "../providers/llm/types.js";
 import type { ModelInvocationSnapshot } from "../providers/types.js";
-import { sanitizeErrorForClient } from "../utils/error-sanitizer.js";
+import {
+  ClientFacingRunError,
+  sanitizeErrorForClient,
+} from "../utils/error-sanitizer.js";
 import type { ConnectionManager } from "../ws/connection-manager.js";
 import { createPipelineLogger } from "../ws/logger.js";
 import {
@@ -105,40 +110,31 @@ import {
   resolveInputTokenLimit,
 } from "./auto-compact.js";
 import { createAgentBackend } from "./backends/index.js";
-import {
-  type BackgroundTaskRegistry,
-  createBackgroundTaskRegistry,
-} from "./background-tasks.js";
+import { createDesignBackendTools } from "./backends/tools.js";
 import { streamCompactOperation } from "./compact-operation.js";
 import type {
   AgentContextBranchCloneInput,
   AgentContextBranchService,
   AgentContextBranchTargetInput,
 } from "./context-history.js";
-import type { ToolGate, ToolGateHooks } from "./deep-agent.js";
+import { decodeEngineArchiveUri } from "./engine/context-reference.js";
+import type { AgentEventStore } from "./engine/event-store.js";
 import {
-  createDefaultModelSpecifier,
-  createKenFutWorkDeepAgent,
-  type KenFutWorkAgentFactory,
-} from "./deep-agent.js";
-import {
-  createDeepAgentsProvider,
-  projectKernelToolExecution,
-} from "./deepagents-provider.js";
-import { bindFirstPartyToolReceipts } from "./engine/provider.js";
-import {
-  MODEL_USAGE_OWNER_METADATA,
-  type ModelCallUsage,
-} from "./model-call-usage.js";
+  bindFirstPartyToolReceipts,
+  createFirstPartyAgentProvider,
+} from "./engine/provider.js";
+import type { EngineAgentIdentity } from "./engine/subagents.js";
+import type { ModelCallUsage } from "./model-call-usage.js";
 import {
   createRunModelControl,
+  getModelExecutionFacts,
   resolveInstanceModelExecution,
 } from "./model-execution.js";
-import { createRunModelCallbacks } from "./model-observation.js";
 import { createRunModelRequestPort } from "./model-request.js";
-import { nativeEffectiveOutputTokens } from "./native-context-budget.js";
-import { streamWithContentScope } from "./persistence/content-checkpointer.js";
-import type { AgentPersistenceService } from "./persistence/index.js";
+import {
+  type AgentPersistenceService,
+  createAgentPersistenceService,
+} from "./persistence/index.js";
 import { measureTools } from "./prompt-composition.js";
 import {
   type AgentProviderContext,
@@ -155,12 +151,13 @@ import type {
   AgentRunModelControl,
 } from "./run-extension.js";
 import { withBoundWorkDir } from "./sandbox-dir.js";
-import { formatTaskNotificationsXml } from "./task-notifications.js";
 import {
   createToolDenialTracker,
   type ToolDenialRecord,
 } from "./tool-denial.js";
+import { projectKernelToolExecution } from "./tool-event-projection.js";
 import { createToolExecutionReceipts } from "./tool-execution-receipts.js";
+import type { ToolGate, ToolGateHooks } from "./tool-gate.js";
 import {
   createToolResultOffloadWriter,
   type ToolResultOffloadWriter,
@@ -525,9 +522,8 @@ type CreateAgentRuntimeOptions = {
     runId: string,
   ) => Promise<TaskWorkContext>;
   runExtensions?: () => readonly AgentRunExtension[];
-  agentPersistenceService?: Pick<AgentPersistenceService, "getPersistence">;
+  agentPersistenceService?: AgentPersistenceService;
   contextBranchProvider?: AgentContextBranchService;
-  agentFactory?: KenFutWorkAgentFactory;
   runtimeProvider?: AgentRuntimeProvider;
   agentRunMetadataService?: AgentRunMetadataService;
   /** 画布数据访问（实例作用域）：run 启动时读画布摘要、解析 brandKitId。 */
@@ -553,9 +549,10 @@ type CreateAgentRuntimeOptions = {
   env: ServerEnv;
   eventDelayMs?: number;
   jobService?: JobService;
-  model?: BaseLanguageModel | string;
+  model?: LlmClient;
   /** BYOK：实例 specifier（<instanceId>:<model>）经此解析为协议适配器模型。 */
-  modelProviders?: Pick<ModelProviderService, "resolveCredentials">;
+  modelProviders?: Pick<ModelProviderService, "resolveCredentials"> &
+    Partial<Pick<ModelProviderService, "listInstances">>;
   /** 模型目录（run 起始期校验「实例:模型」是否存在；缺省跳过校验）。 */
   modelCatalog?:
     | Pick<ModelCatalogService, "validateSpecifier" | "listCatalog">
@@ -672,7 +669,6 @@ export type AgentRunService = ReturnType<typeof createAgentRunService>;
  * run → 后台任务注册表（DEC-15）：cancelRun 据此连带取消全部后台子代理/长命令。
  * WeakMap：注册表随 run 对象生灭，run 结束后不额外持引用。
  */
-const backgroundTaskRegistries = new WeakMap<object, BackgroundTaskRegistry>();
 
 export function createAgentRunService(options: CreateAgentRuntimeOptions) {
   const completions = new Map<
@@ -775,21 +771,8 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
     return typeof result.input === "string" ? result.input : input;
   };
 
-  /**
-   * 最近一次装配回吐的工具清单（R4-1 分类占比要按 schema 分「系统工具 / MCP 工具」）。
-   * 每次 run 装配一次 agent，装配期内赋值、随后立刻读取，故不存在跨 run 串用。
-   */
-  let lastToolInventory: readonly unknown[] = [];
-
-  const resolvedAgentFactory: KenFutWorkAgentFactory =
-    options.agentFactory ??
-    ((agentOptions) =>
-      createKenFutWorkDeepAgent({
-        ...agentOptions,
-        onToolInventory: (tools) => {
-          lastToolInventory = tools;
-        },
-      }));
+  const persistenceService =
+    options.agentPersistenceService ?? createAgentPersistenceService({});
 
   const service = {
     async getContextBranchPreparation(
@@ -847,7 +830,6 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
         run.controller.abort(run.stopReason);
       }
       // 后台任务连带取消（DEC-15）：abort 回调联动各子代理/长命令的中止信号
-      backgroundTaskRegistries.get(run)?.abortAll("用户取消了本轮 run");
 
       run.status = "canceled";
       void settleAcceptedCancellation(run);
@@ -1057,7 +1039,6 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
         if (completions.get(run.runId)?.settled) continue;
         run.stopReason ??= reason;
         run.controller.abort(run.stopReason);
-        backgroundTaskRegistries.get(run)?.abortAll("宿主停止执行");
         const accepted = settleAcceptedCancellation(run);
         if (accepted) waits.push(accepted);
         const completion = completions.get(run.runId);
@@ -1120,39 +1101,13 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
         return;
       }
 
-      let persistence: Awaited<
-        ReturnType<NonNullable<AgentPersistenceService["getPersistence"]>>
-      > | null = null;
+      let eventStore: AgentEventStore;
+      const persistence = persistenceService;
       try {
-        persistence =
-          run.threadId && options.agentPersistenceService
-            ? await options.agentPersistenceService.getPersistence()
-            : null;
-        rlog.lap("persistence_init", {
-          threadId: run.threadId ?? null,
-          hasCheckpointer: !!persistence?.checkpointer,
-          hasStore: !!persistence?.store,
-        });
+        eventStore = await persistence.eventStoreFor(run.actor.instanceId);
+        rlog.lap("persistence_init", { threadId: run.threadId ?? null });
       } catch (error) {
         const failedEvent = toSessionPersistenceFailedEvent(runId, now, error);
-        run.status = "failed";
-        await updatePersistedRunFailure(
-          options.agentRunMetadataService,
-          run,
-          failedEvent,
-        );
-        yield failedEvent;
-        return;
-      }
-
-      if (run.threadId && !persistence) {
-        const failedEvent = toSessionPersistenceFailedEvent(
-          runId,
-          now,
-          new Error(
-            "KENFUTWORK_DATABASE_URL（或 DATABASE_URL）是持久化 agent 线程的必需项。",
-          ),
-        );
         run.status = "failed";
         await updatePersistedRunFailure(
           options.agentRunMetadataService,
@@ -1511,6 +1466,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
         killGraceMs: AGENT_GOVERNANCE_DEFAULTS.processKillGraceMs,
       };
       /** 后台任务并发上限（DEC-15/18）：治理设置读侧已钳回护栏。 */
+      let settingsForRun: InstanceSettings | null = null;
       let governanceConcurrency: number =
         AGENT_GOVERNANCE_DEFAULTS.subagentMaxConcurrency;
       /** LLM 请求级重试（DEC-18）：治理设置读侧已钳回护栏。 */
@@ -1524,9 +1480,6 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
       let governanceStreamIdleTimeoutMs: number =
         options.env.agentGovernance?.agentStreamIdleTimeoutMs ??
         AGENT_GOVERNANCE_DEFAULTS.agentStreamIdleTimeoutMs;
-      /** 后台任务续轮上限（DEC-15/18）：防挂死任务导致无限续轮。 */
-      let governanceMaxContinuations: number =
-        AGENT_GOVERNANCE_DEFAULTS.subagentMaxContinuations;
       /** 发给模型时保留的最近图片张数（DEC-18）。 */
       let contextKeepRecentImages: number =
         AGENT_GOVERNANCE_DEFAULTS.contextKeepRecentImages;
@@ -1550,16 +1503,16 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
         keepRecentResults: AGENT_GOVERNANCE_DEFAULTS.toolResultPruneKeepRecent,
       };
       /** 统一后台任务注册表（DEC-15）：设置读取后创建；取消/收尾经它连带清理。 */
-      let backgroundTaskRegistry: BackgroundTaskRegistry | null = null;
       let taskWorkContext: TaskWorkContext | undefined;
       let leaveForeground: (() => Promise<void>) | undefined;
       let agent: AgentProviderSession | undefined;
+      let releaseHistory: (() => void) | undefined;
       let toolReceipts:
         | ReturnType<typeof createToolExecutionReceipts>
         | undefined;
       const publishedToolFacts = run.publishedToolFacts;
       let providerContext: AgentProviderContext;
-      let attachmentDataMap: Record<string, string> = {};
+      const attachmentDataMap: Record<string, string> = {};
       /** 捕获被跳过的原因每个 Run 只报一次，避免逐轮刷屏。 */
       let captureSkipReported = false;
       const captureBoundary = async (phase: AgentTurnBoundaryPhase) => {
@@ -1651,29 +1604,15 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
           | ReturnType<typeof createToolDenialTracker>
           | undefined;
         try {
-          let resolvedModel: BaseLanguageModel | string | undefined =
-            run.modelOverride
-              ? run.modelOverride.includes(":")
-                ? run.modelOverride
-                : createDefaultModelSpecifier({ agentModel: run.modelOverride })
-              : options.model;
-
-          run.usageMeta = {
-            provider: "builtin",
-            model:
-              typeof run.modelOverride === "string"
-                ? run.modelOverride
-                : String(options.model ?? "default"),
-          };
-          // 起点与模型边界使用同一冻结配置解析器。
+          let resolvedModel = options.model;
           if (
-            typeof resolvedModel === "string" &&
+            run.modelOverride &&
             options.modelProviders &&
-            parseInstanceSpecifier(resolvedModel)
+            parseInstanceSpecifier(run.modelOverride)
           ) {
             const execution = await resolveInstanceModelExecution({
               actor: run.actor,
-              specifier: resolvedModel,
+              specifier: run.modelOverride,
               invocation: run.modelInvocation,
               providers: options.modelProviders,
               catalog: options.modelCatalog,
@@ -1688,23 +1627,15 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                 : {}),
             };
             modelCapabilities = execution.capabilities;
-          }
-
-          if (
-            resolvedModel &&
-            typeof resolvedModel !== "string" &&
-            run.usageMeta &&
-            resolvedModel.metadata?.[MODEL_USAGE_OWNER_METADATA] === undefined
-          ) {
-            resolvedModel.metadata = {
-              ...resolvedModel.metadata,
-              [MODEL_USAGE_OWNER_METADATA]: {
-                ...run.usageMeta,
-                ...(run.modelInvocation
-                  ? { configRevision: run.modelInvocation.configRevision }
-                  : {}),
-              },
+          } else if (resolvedModel) {
+            run.usageMeta = {
+              provider: resolvedModel.protocol,
+              model: resolvedModel.model,
             };
+          } else if (!options.runtimeProvider) {
+            throw new ClientFacingRunError(
+              "请先配置并选择供应商与模型，再启动运行。",
+            );
           }
           // Build persistImage closure over the blob seam. 上传发生在真正生成图片时。
           let persistImage:
@@ -1758,7 +1689,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
           // Pre-write workspace skill SKILL.md files AND associated files
           // (scripts/, references/, assets/) into the Store so the agent can
           // read_file them via the /workspace-skills/ route.
-          const store = persistence?.store;
+          const store = persistence.kvStore;
           if (
             !run.scopeHandle &&
             instanceSkills.length > 0 &&
@@ -1861,6 +1792,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             const instanceSettings = await options.settingsService
               .getInstanceSettings(run.actor, toolInstanceId)
               .catch(() => null);
+            settingsForRun = instanceSettings;
             if (instanceSettings) codeInputLimits = instanceSettings;
             if (
               run.inputOrigin !== "backgroundResult" &&
@@ -1935,10 +1867,6 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             governanceStreamIdleTimeoutMs =
               instanceSettings?.agentStreamIdleTimeoutMs ??
               governanceStreamIdleTimeoutMs;
-            governanceMaxContinuations = clampSubagentMaxContinuations(
-              instanceSettings?.subagentMaxContinuations ??
-                AGENT_GOVERNANCE_DEFAULTS.subagentMaxContinuations,
-            );
             contextKeepRecentImages =
               instanceSettings?.contextKeepRecentImages ??
               AGENT_GOVERNANCE_DEFAULTS.contextKeepRecentImages;
@@ -2004,11 +1932,6 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                 hookCommands[hookEvent] = [];
               }
             }
-          } else {
-            backgroundTaskRegistry = createBackgroundTaskRegistry({
-              maxConcurrent: governanceConcurrency,
-            });
-            backgroundTaskRegistries.set(run, backgroundTaskRegistry);
           }
 
           yield* runHookEvent("turn-start");
@@ -2062,9 +1985,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
           const specifier =
             typeof run.modelOverride === "string"
               ? run.modelOverride
-              : typeof options.model === "string"
-                ? options.model
-                : "";
+              : (options.model?.model ?? "");
           let declaredWindow: number | null = null;
           let declaredMaxOutput: number | null = null;
           if (specifier && options.modelCatalog) {
@@ -2077,10 +1998,10 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             declaredWindow = entry?.model.contextWindow ?? null;
             declaredMaxOutput = entry?.model.maxOutputTokens ?? null;
           }
-          const wireMaxOutput =
-            resolvedModel && typeof resolvedModel !== "string"
-              ? nativeEffectiveOutputTokens(resolvedModel)
-              : declaredMaxOutput;
+          const wireMaxOutput = resolvedModel
+            ? (getModelExecutionFacts(resolvedModel)?.effectiveOutputTokens ??
+              null)
+            : declaredMaxOutput;
           const contextWindow =
             run.modelInvocation?.contextWindow !== undefined
               ? run.modelInvocation.contextWindow
@@ -2226,6 +2147,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
           });
           toolReceipts = executionReceipts;
           const runToolContext: ToolExecutionContext = {
+            userAttachmentMap: attachmentDataMap,
             ...(run.goalId ? { goalId: run.goalId } : {}),
             ...(run.executionMode ? { executionMode: run.executionMode } : {}),
             ...(run.frozenContributions
@@ -2279,6 +2201,45 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             actor: run.actor,
             instanceId: toolInstanceId,
           };
+          if (
+            run.scopeHandle &&
+            run.threadId &&
+            options.contextHistoryArchives
+          ) {
+            const authorize =
+              createContextHistoryArchiveAuthority(runToolContext);
+            releaseHistory = options.contextHistoryArchives.bind(
+              runToolContext,
+              async ({
+                uri,
+                offset = 0,
+                limit = AGENT_GOVERNANCE_DEFAULTS.codeReadPageCharacters,
+                signal,
+              }) => {
+                const ref = decodeEngineArchiveUri(uri);
+                await authorize(ref.threadId, signal);
+                const messages = await eventStore.readMessages(ref.threadId, {
+                  headEventId: ref.headEventId,
+                });
+                await authorize(ref.threadId, signal);
+                const text = JSON.stringify(messages);
+                if (
+                  !Number.isSafeInteger(offset) ||
+                  offset < 0 ||
+                  offset > text.length ||
+                  !Number.isSafeInteger(limit) ||
+                  limit <= 0
+                )
+                  throw new Error("历史分页范围无效。");
+                const end = Math.min(offset + limit, text.length);
+                return {
+                  text: text.slice(offset, end),
+                  totalCodeUnits: text.length,
+                  nextOffset: end < text.length ? end : null,
+                };
+              },
+            );
+          }
           const toolResolutionContext = {
             ...(run.frozenContributions
               ? {
@@ -2300,7 +2261,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             ...(backendResult.sandboxDir
               ? { sandboxDir: backendResult.sandboxDir }
               : {}),
-            ...(persistence?.store ? { store: persistence.store } : {}),
+            ...(persistence.kvStore ? { store: persistence.kvStore } : {}),
             ...(persistImage ? { persistImage } : {}),
             ...(submitImageJob ? { submitImageJob } : {}),
             ...(submitVideoJob ? { submitVideoJob } : {}),
@@ -2384,11 +2345,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
           }
 
           let modelControl: AgentRunModelControl | undefined;
-          if (
-            resolvedModel &&
-            typeof resolvedModel !== "string" &&
-            options.modelProviders
-          ) {
+          if (resolvedModel && options.modelProviders) {
             const providers = options.modelProviders;
             modelControl = createRunModelControl({
               initialModel: resolvedModel,
@@ -2491,6 +2448,27 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                     : {}),
                 }
               : undefined;
+          const resolveInvocation = async (
+            invocation: ModelInvocationSnapshot,
+          ) => {
+            if (!modelControl) throw new Error("未装配冻结模型切换能力。");
+            modelControl.selectInvocation(invocation);
+            return modelControl.resolveCurrent();
+          };
+          const extensions = (
+            identity?: EngineAgentIdentity,
+            purpose: ModelCallPurpose = "agent",
+          ) =>
+            extensionContext
+              ? runExtensions.flatMap((extension) => {
+                  const entry = extension.createEngineExtension?.(
+                    identity ?? {},
+                    extensionContext,
+                    { resolveInvocation, purpose },
+                  );
+                  return entry ? [entry] : [];
+                })
+              : [];
           const eventSink = run.eventSink;
           if (options.modelProviders && options.runUsage && eventSink) {
             runToolContext.requestModel = createRunModelRequestPort({
@@ -2504,13 +2482,8 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
               catalog: options.modelCatalog,
               usage: options.runUsage,
               now,
-              createModelCallbacks: (purpose) =>
-                createRunModelCallbacks(
-                  runExtensions,
-                  {},
-                  extensionContext,
-                  purpose,
-                ),
+              createRequestPlugins: (purpose) =>
+                extensions(undefined, purpose).map((entry) => entry.plugin),
               assertCurrent: () => {
                 if (completions.get(runId)?.settled)
                   throw new Error("模型请求所属Run已结束。");
@@ -2522,82 +2495,13 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
               },
             });
           }
-          const nativeOptions: Parameters<KenFutWorkAgentFactory>[0] = {
-            nativeToolProof: {
-              identity: receiptIdentity,
-              observe: executionReceipts.observeNative,
-            },
-            ...(options.contextHistoryArchives
-              ? { contextHistoryArchives: options.contextHistoryArchives }
-              : {}),
-            runExtensions,
-            ...(extensionContext ? { extensionContext } : {}),
-            backendResult,
-            preset,
-            // 系统提示经内核段注册表组装（模式段/品牌/skills/规则与插件段）；
-            // registry 缺席（部分装配/测试）时为空串——生产装配恒有段注册表
-            systemPrompt: options.systemPromptRegistry
-              ? await options.systemPromptRegistry.compose(
-                  promptCompositionContext,
-                )
-              : "",
-            ...(run.canvasId ? { canvasId: run.canvasId } : {}),
-            ...(persistence ? { checkpointer: persistence.checkpointer } : {}),
-            ...(options.connectionManager
-              ? { connectionManager: options.connectionManager }
-              : {}),
-            env: options.env,
-            ...(resolvedModel ? { model: resolvedModel } : {}),
-            ...(autoCompact ? { autoCompact } : {}),
-            ...(declaredMaxOutput
-              ? { declaredMaxOutputTokens: declaredMaxOutput }
-              : {}),
-            ...(manualCompactPlan ? { manualCompactPlan } : {}),
-            compactionRetention,
-            contextBudget,
-            // 旧工具结果折叠：只改请求副本，最近若干条保留原文；阈值与条数来自治理设置。
-            toolResultPrune: governanceToolResultPrune,
-            // 工具返回内容注入防护（AI 安全防护）；未接线时缺省关闭。
-            ...(options.toolContentGuardFor?.()
-              ? { toolContentGuard: true }
-              : {}),
-            ...(toolResultOffloadBinding
-              ? { toolResultOffload: toolResultOffloadBinding }
-              : {}),
-            // 旧图片卸载：只保留最近几张图片，更早的图片在模型请求里换成文字占位。
-            contextKeepRecentImages,
-            // execute 工具由 LocalShellBackend 自动提供，无需手动传递
-            ...(persistence ? { store: persistence.store } : {}),
-            ...(kernelToolDefinitions.length > 0
-              ? { kernelTools: kernelToolDefinitions }
-              : {}),
-            // 工具权限检查覆盖内置与桥接工具。
-            ...(toolGate ? { toolGate } : {}),
-            ...(toolGateHooks ? { toolGateHooks } : {}),
-            // 子代理派发缝（DEC-14/15/16）：注册表并发上限来自治理设置
-            ...(backgroundTaskRegistry
-              ? {
-                  backgroundTasks: {
-                    registry: backgroundTaskRegistry,
-                  },
-                }
-              : {}),
-            ...(taskWorkContext &&
-            options.taskWork &&
-            run.scopeHandle?.role === "main"
-              ? {
-                  taskWork: {
-                    manager: options.taskWork,
-                    context: taskWorkContext,
-                  },
-                }
-              : {}),
-            executeTimeoutMs: governanceExecuteTimeoutMs,
-            llmRetry: governanceLlmRetry,
-            runToolContext,
-          };
+          const systemPrompt = options.systemPromptRegistry
+            ? await options.systemPromptRegistry.compose(
+                promptCompositionContext,
+              )
+            : "";
           providerContext = {
-            systemPrompt: nativeOptions.systemPrompt,
+            systemPrompt,
             instanceId: run.actor.instanceId,
             ...(run.threadId ? { threadId: run.threadId } : {}),
             preset,
@@ -2610,6 +2514,19 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                   toolResolutionContext,
                   runToolContext,
                   (name) => toolAllowedForRun(run, name),
+                  (name, args, toolCallId) => {
+                    const verdict = toolGate?.(name, undefined, args);
+                    if (verdict && !verdict.allowed) {
+                      toolGateHooks?.onDenied({
+                        toolName: name,
+                        toolCallId,
+                        reason: verdict.reason,
+                        input: args,
+                      });
+                      throw new Error(verdict.reason);
+                    }
+                    toolGateHooks?.onAllowed?.(name);
+                  },
                 )
               : {
                   catalog: [],
@@ -2649,25 +2566,125 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             idleTimeoutMs: governanceStreamIdleTimeoutMs,
             abortRun: () => run.controller.abort(),
           };
-          let nativeStreamRound = 0;
           const provider =
             options.runtimeProvider ??
-            createDeepAgentsProvider({
-              createAgent: () => resolvedAgentFactory(nativeOptions),
-              config: () => ({
-                configurable: {
-                  ...(run.threadId ? { thread_id: run.threadId } : {}),
-                  ...(run.canvasId ? { canvas_id: run.canvasId } : {}),
-                  instance_id: run.actor.instanceId,
-                  access_client_id: run.actor.accessClientId,
-                  ...(nativeStreamRound++ === 0 &&
-                  Object.keys(attachmentDataMap).length > 0
-                    ? { user_attachment_map: attachmentDataMap }
-                    : {}),
+            createFirstPartyAgentProvider(() => {
+              if (!resolvedModel)
+                throw new ClientFacingRunError(
+                  "请先配置并选择供应商与模型，再启动运行。",
+                );
+              return {
+                eventStore,
+                instanceId: run.actor.instanceId,
+                threadId: run.threadId ?? runId,
+                preset,
+                llm: resolvedModel,
+                modelUsageOwner: (model) =>
+                  getModelExecutionFacts(model)?.owner ?? {
+                    provider: model.protocol,
+                    model: model.model,
+                  },
+                retry: {
+                  llmRequestMaxRetries: governanceLlmRetry.maxAttempts,
+                  llmInfiniteRetry: governanceLlmRetry.infinite,
                 },
-                signal: run.controller.signal,
-                version: "v2",
-              }),
+                toolContentGuard: options.toolContentGuardFor?.() ?? false,
+                pruning: {
+                  toolResultPruneThresholdChars:
+                    governanceToolResultPrune.thresholdChars,
+                  toolResultPruneKeepRecent:
+                    governanceToolResultPrune.keepRecentResults,
+                  contextKeepRecentImages,
+                },
+                ...(manualCompactPlan ? { manualCompactPlan } : {}),
+                ...(toolResultOffloadBinding
+                  ? {
+                      writer: toolResultOffloadBinding.writer,
+                      offloadMaxChars: toolResultOffloadBinding.maxChars,
+                    }
+                  : {}),
+                extensions,
+                scoped: !!run.scopeHandle,
+                subagentMaxConcurrency: governanceConcurrency,
+                subagentMaxContinuations:
+                  settingsForRun?.subagentMaxContinuations ??
+                  AGENT_GOVERNANCE_DEFAULTS.subagentMaxContinuations,
+                ...(taskWorkContext &&
+                options.taskWork &&
+                run.scopeHandle?.role === "main"
+                  ? {
+                      taskWork: {
+                        manager: options.taskWork,
+                        context: taskWorkContext,
+                      },
+                    }
+                  : {}),
+                executeTimeoutMs: governanceExecuteTimeoutMs,
+                autoCompactEnabled,
+                inputTokenLimit: () => contextBudget.inputTokenLimit,
+                ...(settingsForRun
+                  ? {
+                      subagentModelOverrides:
+                        settingsForRun.subagentModelOverrides,
+                      subagentMaxDepth: settingsForRun.subagentMaxDepth,
+                      oscillation: {
+                        oscillationWarnThreshold:
+                          settingsForRun.oscillationWarnThreshold,
+                        oscillationStopThreshold:
+                          settingsForRun.oscillationStopThreshold,
+                      },
+                    }
+                  : {}),
+                ...(!run.scopeHandle
+                  ? {
+                      backendTools: createDesignBackendTools(
+                        backendResult.factory({ store: persistence.kvStore }),
+                      ).filter((tool) => toolAllowedForRun(run, tool.name)),
+                    }
+                  : {}),
+                resolveModel: async (route) => {
+                  if (!options.modelProviders)
+                    throw new Error("子代理未配置 BYOK 模型供应商。");
+                  const selected = route.model ?? runToolContext.modelSpecifier;
+                  if (!selected) throw new Error("子代理未配置模型。");
+                  let invocation: ModelInvocationSnapshot | undefined;
+                  if (route.reasoningLevel !== undefined) {
+                    const parsed = parseInstanceSpecifier(selected);
+                    if (
+                      !parsed ||
+                      !options.modelProviders.listInstances ||
+                      !options.modelCatalog
+                    )
+                      throw new Error("子代理思考档位缺少可信模型目录。");
+                    invocation = compileCodeUiModelExecution({
+                      instances: await options.modelProviders.listInstances(
+                        run.actor,
+                      ),
+                      catalog: await options.modelCatalog.listCatalog(
+                        run.actor,
+                      ),
+                      selection: {
+                        providerId: parsed.instanceId,
+                        modelId: parsed.model,
+                        options: { reasoningLevel: route.reasoningLevel },
+                      },
+                    });
+                  }
+                  return (
+                    await resolveInstanceModelExecution({
+                      actor: run.actor,
+                      specifier: selected,
+                      invocation,
+                      providers: options.modelProviders,
+                      catalog: options.modelCatalog,
+                      headers: {
+                        sessionId: run.sessionId,
+                        threadId: run.threadId,
+                      },
+                    })
+                  ).model;
+                },
+              };
             });
           agent = await openAgentProviderSession(
             bindFirstPartyToolReceipts(
@@ -2719,9 +2736,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             return;
           }
           providerContext.toolComposition = measureTools(
-            options.runtimeProvider
-              ? providerContext.tools.catalog
-              : lastToolInventory,
+            providerContext.tools.catalog,
           );
           rlog.lap("agent_factory_done");
         } catch (error) {
@@ -2908,7 +2923,10 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             enrichedPrompt = await applyPreStep(enrichedPrompt, run);
 
             // Build assetId → data URI map for tool-level resolution
-            attachmentDataMap = buildAttachmentDataMap(downloaded);
+            Object.assign(
+              attachmentDataMap,
+              buildAttachmentDataMap(downloaded),
+            );
 
             userMessage = {
               id: userMessageId,
@@ -2961,15 +2979,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
 
         // 终态事件哨兵：正常路径适配器必发 run.completed / run.canceled / run.failed；
         // 异常路径可能静默结束，收尾必须补失败事件。
-        // DEC-15 轮末闸门循环：模型收尾时若后台任务未结算，吞掉这次
-        // run.completed，以「后台任务通知」为新一轮输入重入同一 thread；
-        // 全部结算后的那次 completed 才放行（通知必达，usage 归属不变）。
-        // continuationRounds 有治理上限（DEC-18）：防挂死任务导致无限续轮。
-        let continuationInput: string | null = null;
-        let suppressCompletedForContinuation = false;
-        let continuationRounds = 0;
-        const maxContinuations = governanceMaxContinuations;
-        while (true) {
+        {
           let sawTerminalEvent = false;
           try {
             for await (const event of stream) {
@@ -3003,48 +3013,6 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                 );
                 yield failedEvent;
                 return;
-              }
-              // 轮末闸门（DEC-15）：后台任务未结算就不让 run 收尾——吞掉
-              // completed、以通知重开一轮；状态/持久化都保持 running 口径。
-              // 已结算未注入的通知在这里补发 task.notification 事件（前端可见）；
-              // 续轮有治理上限（DEC-18），打到上限即放行终态（兜底 abortAll 兜住挂死任务）
-              if (
-                event.type === "run.completed" &&
-                backgroundTaskRegistry &&
-                (backgroundTaskRegistry.hasPending() ||
-                  backgroundTaskRegistry.hasNotifications())
-              ) {
-                const notes = backgroundTaskRegistry.drainNotifications();
-                for (const note of notes) {
-                  yield {
-                    type: "task.notification" as const,
-                    runId,
-                    ...note,
-                    timestamp: now(),
-                  };
-                }
-                const stillPending = backgroundTaskRegistry.hasPending();
-                continuationRounds += 1;
-                if (stillPending && continuationRounds <= maxContinuations) {
-                  const waitHint =
-                    "\n（仍有后台任务在跑：继续手头工作或用 task_output 查询；全部结算后再收尾。）";
-                  continuationInput = `${formatTaskNotificationsXml(notes)}${waitHint}`;
-                  suppressCompletedForContinuation = true;
-                  break;
-                }
-                if (stillPending) {
-                  // 续轮上限打满：终止残留任务（取消通知经 task.notification 到前端），
-                  // 随后放行终态——绝不带着挂死任务无限续轮
-                  backgroundTaskRegistry.abortAll("后台任务续轮达上限");
-                  for (const note of backgroundTaskRegistry.drainNotifications()) {
-                    yield {
-                      type: "task.notification" as const,
-                      runId,
-                      ...note,
-                      timestamp: now(),
-                    };
-                  }
-                }
               }
               run.status = mapEventToStatus(event);
               if (isTerminalEvent(event)) {
@@ -3138,29 +3106,6 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             return;
           }
 
-          // 续轮保持同一Task/线程；静默结束的异常由下面的终态哨兵收尾。
-          if (suppressCompletedForContinuation) {
-            suppressCompletedForContinuation = false;
-            // 续轮：附件映射随首轮消息已进 thread 历史，无需重带
-            stream = consumeAgentProviderStream(
-              agent,
-              {
-                messages: [
-                  {
-                    id: JSON.stringify([
-                      "background-continuation",
-                      runId,
-                      continuationRounds,
-                    ]),
-                    content: continuationInput ?? "",
-                  },
-                ],
-              },
-              providerContext,
-              toolReceipts?.gate,
-            );
-            continue;
-          }
           if (!sawTerminalEvent && run.status === "running") {
             // 统一持久化失败终态，可读原因由 message 承载。
             const message = "运行被中止且未产生结束事件（无终态事件）。";
@@ -3184,12 +3129,10 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             yield failedEvent;
             return;
           }
-          break;
         }
       } finally {
         agent?.release?.();
-        // 后台/前台子代理兜底清理（DEC-15）：run 终态后不允许子代理再存活
-        backgroundTaskRegistry?.abortAll("本轮 run 已结束");
+        releaseHistory?.();
         // DEC-1：turn 收尾（成功/失败/取消）发射 turn-stopping，用量等插件据此结算
         if (options.emitTurnStopping) {
           try {
@@ -3237,24 +3180,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
     if (run) run.consumed = true;
     let terminal: StreamEvent | undefined;
     try {
-      const task = run?.scopeHandle?.describe();
-      const execution = execute(runId);
-      const stream = run
-        ? streamWithContentScope(
-            {
-              instanceId: run.actor.instanceId,
-              ...(run.threadId ? { threadId: run.threadId } : {}),
-              ...(task && run.scopeHandle
-                ? {
-                    rootTaskId: task.taskId,
-                    scopeGeneration: task.generation,
-                    branchGeneration: run.scopeHandle.branchGeneration,
-                  }
-                : {}),
-            },
-            execution,
-          )
-        : execution;
+      const stream = execute(runId);
       for await (const event of stream) {
         if (isTerminalEvent(event)) {
           // 模型结束仍有真实turn-end/post捕获/前台释放；公共完成不能早于它们。

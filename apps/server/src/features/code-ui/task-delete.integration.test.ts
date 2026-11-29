@@ -8,7 +8,6 @@ import {
 } from "@kenfutwork/shared";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { ContentCheckpointer } from "../../agent/persistence/content-checkpointer.js";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import { snapshot, waitPhase } from "./history-fork.fixture.js";
 import { createCodeSessionFixture } from "./host-session.fixture.js";
@@ -248,15 +247,12 @@ describe.skipIf(!enabled)("原Task删除公开RPC integration", () => {
       const binding = await fixture.app.kernel
         .get("threads")
         .resolveOwnedSessionThread(fixture.actor, target.taskId);
-      const native = await fixture.app.kernel
-        .get("agentPersistence")
-        .getPersistence();
-      if (!native) throw new Error("真实删除夹具未装配持久native。");
-      const config = {
-        configurable: { thread_id: binding.threadId, checkpoint_ns: "" },
-      };
-      const before = await native.checkpointer.getTuple(config);
-      if (!before) throw new Error("实际Read执行后未保存native历史。");
+      const persistence = fixture.app.kernel.get("agentPersistence");
+      const eventStore = await persistence.eventStoreFor(
+        fixture.actor.instanceId,
+      );
+      const before = await eventStore.captureReference(binding.threadId);
+      expect(before.headEventId).not.toBeNull();
       const removed = await taskRpc(host, "deleteTask", target);
       expect(removed.status, JSON.stringify(removed.body)).toBe(200);
       expect(removed.body.result).toBeNull();
@@ -264,48 +260,36 @@ describe.skipIf(!enabled)("原Task删除公开RPC integration", () => {
       expect((await snapshot(fixture, other.taskId)).control.phase).toBe(
         "completedSuccess",
       );
-      await expect(native.checkpointer.getTuple(config)).rejects.toThrow(
-        "撤销",
-      );
-      if (!(native.checkpointer instanceof ContentCheckpointer))
-        throw new Error("内容回收器未装配。");
+      await expect(
+        eventStore.captureReference(binding.threadId),
+      ).rejects.toThrow("撤销");
+      if (!persistence.gc) throw new Error("内容回收器未装配。");
       for (;;) {
-        const batch = await native.checkpointer.collectGarbage(
+        const batch = await persistence.gc.collect(
           fixture.actor.instanceId,
           AGENT_GOVERNANCE_DEFAULTS,
         );
         if (!Object.values(batch).some(Boolean)) break;
       }
       const counts = await fixture.database.persistence.queryOne<{
-        checkpoints: string;
-        blobs: string;
-        writes: string;
-        roots: string;
+        events: string;
+        active: string;
+        refs: string;
       }>(
         `SELECT
-        (SELECT count(*) FROM langgraph.checkpoints WHERE thread_id=$1) AS checkpoints,
-        (SELECT count(*) FROM langgraph.checkpoint_blobs WHERE thread_id=$1) AS blobs,
-        (SELECT count(*) FROM langgraph.checkpoint_writes WHERE thread_id=$1) AS writes,
-        (SELECT count(*) FROM langgraph.checkpoint_storage_roots WHERE thread_id=$1) AS roots`,
+        (SELECT count(*) FROM public.agent_session_events WHERE thread_id=$1) AS events,
+        (SELECT count(*) FROM public.agent_session_branches WHERE thread_id=$1 AND status='active') AS active,
+        (SELECT count(*) FROM public.agent_event_content_refs r JOIN public.agent_session_events e ON r.event_id=e.id WHERE e.thread_id=$1) AS refs`,
         [binding.threadId],
       );
-      expect(counts).toEqual({
-        checkpoints: "0",
-        blobs: "0",
-        writes: "0",
-        roots: "0",
-      });
+      expect(counts).toEqual({ events: "0", active: "0", refs: "0" });
       const neighborBinding = await fixture.app.kernel
         .get("threads")
         .resolveOwnedSessionThread(fixture.actor, neighbor.taskId);
       expect(
-        await native.checkpointer.getTuple({
-          configurable: {
-            thread_id: neighborBinding.threadId,
-            checkpoint_ns: "",
-          },
-        }),
-      ).toBeTruthy();
+        (await eventStore.captureReference(neighborBinding.threadId))
+          .headEventId,
+      ).not.toBeNull();
       expect(await readFile(marker, "utf8")).toBe(
         "DELETE_NATIVE_REAL_READ_SENTINEL",
       );

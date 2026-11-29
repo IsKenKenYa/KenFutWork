@@ -1,7 +1,7 @@
 import type { StreamEvent } from "@kenfutwork/shared";
 import { describe, expect, it } from "vitest";
 import type { ServerEnv } from "../config/env.js";
-import type { KenFutWorkAgent, KenFutWorkAgentFactory } from "./deep-agent.js";
+import type { LlmClient } from "../providers/llm/types.js";
 import { createAgentRunService } from "./runtime.js";
 import {
   createRuntimeTestInstance,
@@ -36,38 +36,29 @@ function makeEnv(): ServerEnv {
  * 必须**响应中止信号**而不是永远挂着：适配器收尾时会等底层生成器 `return()`，
  * 一个永不 settle 的生成器会把取消路径本身卡住（这也是这个测试要防的形态）。
  */
-function makeHangingAgentFactory(): KenFutWorkAgentFactory {
-  return (() =>
-    ({
-      streamEvents: async function* (
-        _input: unknown,
-        options?: { signal?: AbortSignal },
-      ) {
-        const signal = options?.signal;
-        await new Promise<void>((resolve) => {
-          if (!signal || signal.aborted) return resolve();
-          signal.addEventListener("abort", () => resolve(), { once: true });
-        });
-      },
-    }) as unknown as KenFutWorkAgent) as KenFutWorkAgentFactory;
+function makeHangingModel(): LlmClient {
+  return {
+    protocol: "openai-compatible",
+    model: "test-model",
+    async complete() {
+      throw new Error("unexpected completion");
+    },
+    async *stream({ signal }) {
+      await new Promise<void>((resolve) => {
+        if (!signal || signal.aborted) return resolve();
+        signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+    },
+  };
 }
 
 function makeRuntime() {
   const updateRunCalls: Array<Record<string, unknown>> = [];
   const runtime = createAgentRunService({
-    agentFactory: makeHangingAgentFactory(),
+    model: makeHangingModel(),
     blob: { upload: async () => ({}) } as never,
     env: makeEnv(),
-    modelProviders: {
-      resolveCredentials: async () => ({
-        apiKey: "sk-test",
-        protocol: "openai-compatible",
-      }),
-    } as never,
     localInstance: createRuntimeTestInstance(),
-    agentPersistenceService: {
-      getPersistence: async () => ({ checkpointer: null, store: null }),
-    } as never,
     agentRunMetadataService: {
       updateRun: async (input: Record<string, unknown>) => {
         updateRunCalls.push(input);

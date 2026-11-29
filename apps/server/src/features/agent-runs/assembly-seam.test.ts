@@ -2,7 +2,7 @@ import { tmpdir } from "node:os";
 import { instanceSettingsSchema } from "@kenfutwork/shared";
 import Fastify from "fastify";
 import { afterEach, expect, it } from "vitest";
-import type { KenFutWorkAgentFactory } from "../../agent/deep-agent.js";
+import type { AgentRuntimeProvider } from "../../agent/provider-contract.js";
 import type { ServerEnv } from "../../config/env.js";
 import { composePlugins } from "../../kernel/compose.js";
 import {
@@ -47,7 +47,7 @@ const stubPersistence = {
   query: async () => [],
 };
 
-async function assembleSeamKernel(agentFactory: KenFutWorkAgentFactory) {
+async function assembleSeamKernel(runtimeProvider: AgentRuntimeProvider) {
   const inventory = await createPluginInventoryFixture();
   pluginCleanups.push(inventory.dispose);
   const bus = new AgentRunEventBus();
@@ -74,7 +74,7 @@ async function assembleSeamKernel(agentFactory: KenFutWorkAgentFactory) {
         } as never,
         events,
         emitPreStep: (payload) => events.emitPreStep(payload),
-        agentFactory,
+        runtimeProvider,
       }),
     ],
     {
@@ -112,8 +112,11 @@ async function assembleSeamKernel(agentFactory: KenFutWorkAgentFactory) {
 
 it("统一Agent无需执行方式服务即可读取Task授权目录", async () => {
   const task = await archiveTaskFixture("code");
-  const { kernel, app } = await assembleSeamKernel(() => {
-    throw new Error("目录读取不调用模型");
+  const { kernel, app } = await assembleSeamKernel({
+    id: "fixture",
+    open() {
+      throw new Error("目录读取不调用模型");
+    },
   });
   const definition = {
     name: "Read",
@@ -139,8 +142,11 @@ it("统一Agent无需执行方式服务即可读取Task授权目录", async () =
 
 it("独立Plan允许读取并阻止真实文件写入", async () => {
   const task = await archiveTaskFixture("design");
-  const { kernel, app } = await assembleSeamKernel(() => {
-    throw new Error("文件操作不调用模型");
+  const { kernel, app } = await assembleSeamKernel({
+    id: "fixture",
+    open() {
+      throw new Error("文件操作不调用模型");
+    },
   });
   const execution = {
     ...task.execution,
@@ -201,8 +207,11 @@ it("独立Plan允许读取并阻止真实文件写入", async () => {
 
 it("Task接纳build后当前配置切yolo仍须原调用审批", async () => {
   const task = await archiveTaskFixture("code");
-  const { kernel, app } = await assembleSeamKernel(() => {
-    throw new Error("本例只使用真实Kernel和审批服务");
+  const { kernel, app } = await assembleSeamKernel({
+    id: "fixture",
+    open() {
+      throw new Error("本例只使用真实Kernel和审批服务");
+    },
   });
   const requested: string[] = [];
   const permissions = kernel.get("permissions");

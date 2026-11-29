@@ -4,12 +4,22 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { instanceSettingsSchema } from "@kenfutwork/shared";
 import { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { AIMessage, type BaseMessage } from "@langchain/core/messages";
+import {
+  AIMessage,
+  type BaseMessage,
+  HumanMessage,
+} from "@langchain/core/messages";
 import type { ChatResult } from "@langchain/core/outputs";
-import { createNativeContextBranchService } from "../../agent/native-context-branch.js";
+import type { AgentContextHistory } from "../../agent/context-history.js";
+import { createFirstPartyContextBranchService } from "../../agent/engine/branch-service.js";
+import { runEngineTurn } from "../../agent/engine/loop.js";
+import { createFirstPartyAgentProvider } from "../../agent/engine/provider.js";
+import type { EnginePlugin } from "../../agent/engine/types.js";
+import { fixtureLlm } from "../../agent/llm-test-fixture.js";
 import { createAgentPersistenceService } from "../../agent/persistence/index.js";
 import { createAgentRunService } from "../../agent/runtime.js";
 import { loadServerEnv } from "../../config/env.js";
+import { createLocalFsBlobStore } from "../blob/providers/local-fs.js";
 import { createChatRepository } from "../chat/repository.js";
 import { createThreadService } from "../chat/thread-service.js";
 import { createCheckpointService } from "../checkpoints/checkpoint-service.js";
@@ -92,12 +102,13 @@ export async function createHarness(
   singleAttempt = false,
   runtimeOptions?: Pick<
     Parameters<typeof createAgentRunService>[0],
-    | "agentFactory"
+    | "runtimeProvider"
     | "settingsService"
     | "agentPersistenceService"
     | "contextBranchProvider"
     | "emitPreStep"
     | "runUsage"
+    | "runExtensions"
     | "tools"
     | "contextHistoryArchives"
   >,
@@ -132,10 +143,11 @@ export async function createHarness(
     blob: {} as never,
     localInstance,
     env,
-    model,
+    model: fixtureLlm(model),
     agentPersistenceService: persistence,
-    contextBranchProvider: createNativeContextBranchService({
-      agentPersistenceService: persistence,
+    contextBranchProvider: createFirstPartyContextBranchService({
+      eventStoreFor: (id) => persistence.eventStoreFor(id),
+      resolveDefaultInstanceId: () => actor.instanceId,
     }),
     agentRunMetadataService: service,
     ...(checkpointHooks ? { checkpointHooks } : {}),
@@ -233,4 +245,82 @@ export function createSnapshots(
     },
     onAfterRestore: async () => {},
   });
+}
+
+/** Real PG event store with an isolated on-disk content store. */
+export function createHarnessPersistence(
+  database: Awaited<ReturnType<typeof createTaskWorkDatabase>>,
+  databaseUrl = database.connectionString,
+) {
+  return createAgentPersistenceService(
+    { databaseUrl },
+    {
+      blob: createLocalFsBlobStore({
+        rootDir: join(database.directory, "harness-content"),
+        publicBaseUrl: "http://localhost",
+        signingSecret: "fixture",
+      }),
+    },
+  );
+}
+
+/** Seed ordered history through the event ledger, then issue a real first-party model turn. */
+export async function seedHarnessHistory(
+  harness: Awaited<ReturnType<typeof createHarness>>,
+  history: readonly BaseMessage[],
+  plugins: readonly EnginePlugin[] = [],
+): Promise<AgentContextHistory> {
+  const { threadId, actor, persistence, model } = harness;
+  const eventStore = await persistence.eventStoreFor(actor.instanceId);
+  await eventStore.appendBatch(
+    threadId,
+    history.map((message) =>
+      HumanMessage.isInstance(message)
+        ? {
+            type: "user_message",
+            payload: {
+              role: "user",
+              ...(message.id ? { id: message.id } : {}),
+              content: String(message.content),
+            },
+          }
+        : {
+            type: "assistant_message",
+            payload: {
+              role: "assistant",
+              content: [{ type: "text", text: String(message.content) }],
+            },
+          },
+    ),
+  );
+  const llm = fixtureLlm(model);
+  const outcome = await runEngineTurn({
+    instanceId: actor.instanceId,
+    threadId,
+    eventStore,
+    llm,
+    systemPrompt: "隔离历史",
+    plugins,
+  });
+  if (outcome.reason !== "stop") throw new Error("历史 seed 未完成");
+  const session = await createFirstPartyAgentProvider(() => ({
+    eventStore,
+    instanceId: actor.instanceId,
+    threadId,
+    llm,
+    preset: "code",
+  })).open({
+    runId: randomUUID(),
+    sessionId: harness.scope.taskId,
+    conversationId: harness.scope.taskId,
+    systemPrompt: "隔离历史",
+    tools: {
+      catalog: [],
+      execute: async () => {
+        throw new Error("seed 不执行工具");
+      },
+    },
+  });
+  if (!session.contextHistory) throw new Error("缺少第一方历史端口");
+  return session.contextHistory;
 }

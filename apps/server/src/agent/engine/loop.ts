@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import type { ModelCallPurpose } from "@kenfutwork/shared";
 import { findOwnedToolInterruption } from "../../kernel/owned-tool-interruption.js";
 import type {
   LlmClient,
@@ -26,6 +28,7 @@ import type {
 export interface EngineTurnOptions {
   instanceId: string;
   threadId: string;
+  modelCallId?: string;
   eventStore: AgentEventStore;
   llm: LlmClient;
   systemPrompt: string;
@@ -34,14 +37,15 @@ export interface EngineTurnOptions {
   cacheRetention?: LlmRequest["cacheRetention"];
   tools?: readonly EngineTool[];
   plugins?: readonly EnginePlugin[];
+  modelRequestPlugins?: (purpose: ModelCallPurpose) => readonly EnginePlugin[];
   initialMessages?: readonly Extract<EngineMessage, { role: "user" }>[];
   signal?: AbortSignal;
   emit?: (event: EngineStreamEvent) => void;
   /** Runs context maintenance without opening a new conversation turn. */
   maintenance?: (context: EngineRunContext) => Promise<void>;
-  getSteeringMessages?: () => Promise<
-    readonly Extract<EngineMessage, { role: "user" }>[]
-  >;
+  getSteeringMessages?: (
+    atStop: boolean,
+  ) => Promise<readonly Extract<EngineMessage, { role: "user" }>[]>;
   getFollowUpMessages?: () => Promise<
     readonly Extract<EngineMessage, { role: "user" }>[]
   >;
@@ -146,8 +150,15 @@ export async function runEngineTurn(
     }
     for (const event of persisted) emit({ type: "event", event });
   }
+  let modelCallId = options.modelCallId ?? randomUUID();
   const context: EngineRunContext = {
     threadId,
+    get modelCallId() {
+      return modelCallId;
+    },
+    beginModelAttempt() {
+      modelCallId = options.modelCallId ?? randomUUID();
+    },
     instanceId,
     eventStore,
     get llm() {
@@ -169,22 +180,32 @@ export async function runEngineTurn(
     async beforeCompaction() {
       for (const plugin of plugins) await plugin.beforeCompaction?.(context);
     },
-    async complete(request) {
-      if (captureFullState) request.captureFullState = true;
-      const result = await invokeModel(request, () =>
-        interruptible(() => llm.complete(request), signal),
+    async complete(request, purpose) {
+      const selectedPlugins =
+        purpose && options.modelRequestPlugins
+          ? options.modelRequestPlugins(purpose)
+          : plugins;
+      if (selectedPlugins.some((plugin) => plugin.captureFullState))
+        request.captureFullState = true;
+      const result = await invokeModel(
+        request,
+        () => interruptible(() => llm.complete(request), signal),
+        selectedPlugins,
       );
-      usage(result.usage, request);
-      await observe(result, request);
+      if (result.usageObserved !== false)
+        usage(result.usage, request, selectedPlugins);
+      await observe(result, request, selectedPlugins);
       return result;
     },
   };
   function invokeModel<T>(
     request: LlmRequest,
     invoke: () => Promise<T>,
+    selectedPlugins = plugins,
   ): Promise<T> {
+    context.beginModelAttempt?.();
     let execute = invoke;
-    for (const plugin of [...plugins].reverse())
+    for (const plugin of [...selectedPlugins].reverse())
       if (plugin.wrapModelRequest) {
         const next = execute;
         execute = () =>
@@ -192,23 +213,43 @@ export async function runEngineTurn(
       }
     return execute();
   }
-  function usage(value: LlmCompletionResult["usage"], request: LlmRequest) {
-    for (const plugin of plugins)
+  function usage(
+    value: LlmCompletionResult["usage"],
+    request: LlmRequest,
+    selectedPlugins = plugins,
+  ) {
+    for (const plugin of selectedPlugins)
       plugin.onModelUsage?.(value, request, context);
   }
-  async function observe(result: LlmCompletionResult, request: LlmRequest) {
-    for (const plugin of plugins)
+  async function observe(
+    result: LlmCompletionResult,
+    request: LlmRequest,
+    selectedPlugins = plugins,
+  ) {
+    for (const plugin of selectedPlugins)
       await plugin.afterModelRequest?.(result, request, context);
   }
   async function inject(
     values: readonly Extract<EngineMessage, { role: "user" }>[],
     type: "user_message" | "system_note",
   ) {
-    for (const message of values) await append({ type, payload: message });
+    for (const message of values) {
+      if (
+        message.id &&
+        messages.some(
+          (existing) => existing.role === "user" && existing.id === message.id,
+        )
+      )
+        continue;
+      await append({ type, payload: message });
+    }
   }
-  async function steeringMessages() {
+  async function steeringMessages(atStop = false) {
     return options.getSteeringMessages
-      ? interruptible(options.getSteeringMessages, signal)
+      ? interruptible(
+          () => options.getSteeringMessages?.(atStop) ?? Promise.resolve([]),
+          signal,
+        )
       : [];
   }
   async function flushNotes() {
@@ -247,7 +288,9 @@ export async function runEngineTurn(
           emit(event);
         }
         if (!done) throw new Error("模型流未正常结束。");
-        if (!reportedUsage) usage(done.usage, request);
+        signal?.throwIfAborted();
+        if (!reportedUsage && done.usageObserved !== false)
+          usage(done.usage, request);
         return { done, invalid };
       } finally {
         // 异步迭代器可能仍等待网络，取消时不可卡在 return 上。
@@ -328,6 +371,7 @@ export async function runEngineTurn(
             type: "assistant_message",
             payload: {
               ...done.assistantMessage,
+              usage: done.usage,
               ...(terminal ? { discardToolCalls: true as const } : {}),
             },
           });
@@ -340,7 +384,7 @@ export async function runEngineTurn(
         )
           return finish(done.stopReason);
         if (calls.length === 0) {
-          const steering = await steeringMessages();
+          const steering = await steeringMessages(true);
           if (steering.length) {
             await inject(steering, "system_note");
             continue;

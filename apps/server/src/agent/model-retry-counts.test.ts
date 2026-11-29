@@ -2,10 +2,8 @@ import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HumanMessage } from "@langchain/core/messages";
 import { expect, it } from "vitest";
 import {
-  consumeRetryEvents,
   modelRetryFixture,
   retryHistory,
 } from "./model-retry-counts.fixture.js";
@@ -17,14 +15,7 @@ it.each([1, 2])(
     try {
       const agent = await f.agent(maxAttempts, "agent");
       const result = await f.drive(
-        consumeRetryEvents(
-          agent.streamEvents(
-            {
-              messages: [new HumanMessage("验证请求次数")],
-            },
-            f.threadConfig,
-          ),
-        ),
+        agent.run([{ role: "user", content: "验证请求次数" }]),
       );
       expect(result.status).toBe(maxAttempts === 1 ? "rejected" : "fulfilled");
       expect(f.provider.requests).toHaveLength(maxAttempts);
@@ -44,11 +35,7 @@ it("普通请求重试不重复执行已经成功的自动摘要", async () => {
   const f = await modelRetryFixture([1]);
   try {
     const agent = await f.agent(2, "automatic");
-    const result = await f.drive(
-      consumeRetryEvents(
-        agent.streamEvents({ messages: retryHistory() }, f.threadConfig),
-      ),
-    );
+    const result = await f.drive(agent.run(retryHistory()));
     expect(result.status).toBe("fulfilled");
     expect(f.provider.requests).toHaveLength(3);
     expect(f.starts.map((item) => item.purpose)).toEqual([
@@ -66,11 +53,7 @@ it("未安装模型观察者时自动摘要仍消费相同重试设置", async (
   const f = await modelRetryFixture([0]);
   try {
     const agent = await f.agent(2, "automatic", false);
-    const result = await f.drive(
-      consumeRetryEvents(
-        agent.streamEvents({ messages: retryHistory() }, f.threadConfig),
-      ),
-    );
+    const result = await f.drive(agent.run(retryHistory()));
     expect(result.status).toBe("fulfilled");
     expect(f.provider.requests).toHaveLength(3);
     expect(f.starts).toEqual([]);
@@ -87,12 +70,7 @@ it("包装后的配额错误不触发普通请求重试", async () => {
   try {
     const agent = await f.agent(3, "agent");
     const result = await f.drive(
-      consumeRetryEvents(
-        agent.streamEvents(
-          { messages: [new HumanMessage("检查配额")] },
-          f.threadConfig,
-        ),
-      ),
+      agent.run([{ role: "user", content: "检查配额" }]),
     );
     expect(result.status).toBe("rejected");
     expect(f.provider.requests).toHaveLength(1);
@@ -112,7 +90,9 @@ it("独立评估的用量发布失败不重新请求模型", async () => {
       })({ ...f.request, purpose: "goal-evaluation" }),
     );
     expect(result.status).toBe("rejected");
-    expect(result).toMatchObject({ reason: { code: "ENOENT" } });
+    expect(result).toMatchObject({
+      reason: { cause: { code: "ENOENT" }, retryable: false },
+    });
     expect(f.provider.requests).toHaveLength(1);
     expect(f.usage.take(f.runId)).toMatchObject([
       { inputTokens: 31, outputTokens: 4 },
@@ -209,11 +189,7 @@ it.each([1, 2])(
     const f = await modelRetryFixture([0]);
     try {
       const agent = await f.agent(maxAttempts, "automatic");
-      const result = await f.drive(
-        consumeRetryEvents(
-          agent.streamEvents({ messages: retryHistory() }, f.threadConfig),
-        ),
-      );
+      const result = await f.drive(agent.run(retryHistory()));
       expect(result.status).toBe(maxAttempts === 1 ? "rejected" : "fulfilled");
       expect(f.provider.requests).toHaveLength(maxAttempts === 1 ? 1 : 3);
       expect(f.starts.map((item) => item.purpose)).toEqual(
@@ -234,15 +210,9 @@ it.each([1, 2])(
     const f = await modelRetryFixture([1]);
     try {
       const agent = await f.agent(maxAttempts, "manual");
-      expect(
-        (
-          await f.drive(
-            consumeRetryEvents(
-              agent.streamEvents({ messages: retryHistory() }, f.threadConfig),
-            ),
-          )
-        ).status,
-      ).toBe("fulfilled");
+      expect((await f.drive(agent.run(retryHistory()))).status).toBe(
+        "fulfilled",
+      );
       if (!agent.contextHistory) throw new Error("缺少原生历史接口");
       const before = await agent.contextHistory.captureCurrentReference(
         f.threadConfig.configurable.thread_id,

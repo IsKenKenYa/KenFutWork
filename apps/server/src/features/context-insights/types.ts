@@ -25,6 +25,7 @@ export interface ContextRequestFinish {
   endedAt: string;
   status: "completed" | "failed" | "cancelled";
   httpStatus?: number;
+  fullStateSha256?: string;
   output: unknown;
   usage: {
     inputTokens: number;

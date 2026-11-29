@@ -21,7 +21,7 @@ import { archiveTaskFixture } from "../features/context-history/test-fixture.js"
 import type { CompactionPlan } from "./auto-compact.js";
 import type { AgentBackendResult } from "./backends/index.js";
 import { createKenFutWorkDeepAgent } from "./deep-agent.js";
-import { createAgentPersistenceService } from "./persistence/index.js";
+import { createAgentPersistenceService } from "./persistence/legacy-persistence.js";
 import { adaptDeepAgentStream } from "./stream-adapter.js";
 
 /** LLM 系统边界：记录真实框架调用，native graph/middleware/persistence不替换。 */

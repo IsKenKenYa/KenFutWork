@@ -186,6 +186,7 @@ export function createOpenAiChatClient(
         };
       }
       function stop(reason: string | null) {
+        if (reason) output.nativeFinishReason = reason;
         switch (reason) {
           case "tool_calls":
           case "function_call":

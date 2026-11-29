@@ -18,6 +18,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { evaluateGoal } from "../features/goals/evaluation.js";
 import { createGoalService } from "../features/goals/service.js";
 import { createRunUsageAccumulator } from "../features/usage/run-usage-accumulator.js";
+import { calls, hang, modelFixture } from "./engine/test-llm.js";
+import { fixtureLlm } from "./llm-test-fixture.js";
 import {
   createModelRequestPort,
   createRunModelRequestPort,
@@ -87,7 +89,7 @@ function fixture(
 ) {
   const controller = new AbortController();
   const resolve = vi.fn(async () => ({
-    model,
+    model: fixtureLlm(model),
     owner: { provider: "instance", model: "m" },
     effectiveOutputTokens: 10,
     inputTokenLimit,
@@ -163,7 +165,7 @@ it("审查独立取消不停止所属Run，迟到原生用量仍记一次且结�
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
   local.abort(new Error("human answered"));
   await failed;
-  expect(nativeSignal?.aborted).toBe(true);
+  expect(nativeSignal?.aborted).toBe(false);
   expect(f.controller.signal.aborted).toBe(false);
   release(
     Object.assign(new AIMessageChunk('{"passed":true,"reason":"Evidence"}'), {
@@ -171,9 +173,166 @@ it("审查独立取消不停止所属Run，迟到原生用量仍记一次且结�
     }),
   );
   await vi.waitFor(() => expect(f.onUsage).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(nativeSignal?.aborted).toBe(true));
   expect(f.onUsage).toHaveBeenCalledWith(
     expect.objectContaining({ inputTokens: 12, outputTokens: 5 }),
   );
+});
+
+it("真实 OpenAI Chat HTTP 流在独立取消后仍能接收并记账迟到用量", async () => {
+  let finish!: () => void;
+  const model = await modelFixture((_, res) => {
+    hang(res);
+    finish = () => {
+      res.write(
+        'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
+      );
+      res.write(
+        'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":5,"total_tokens":17}}\n\n',
+      );
+      res.end("data: [DONE]\n\n");
+    };
+  });
+  const f = fixture();
+  const execution = await f.resolve();
+  let markPartial!: () => void;
+  const partial = new Promise<void>((resolve) => {
+    markPartial = resolve;
+  });
+  f.resolve.mockResolvedValue({
+    ...execution,
+    model: {
+      ...model.llm,
+      async *stream(req) {
+        for await (const event of model.llm.stream(req)) {
+          if (event.type === "text_delta") markPartial();
+          yield event;
+        }
+      },
+    },
+  });
+  const local = new AbortController();
+  const pending = f.port({ ...request, signal: local.signal });
+  const failed = expect(pending).rejects.toThrow("human answered");
+  await partial;
+  local.abort(new Error("human answered"));
+  await failed;
+  expect(f.controller.signal.aborted).toBe(false);
+  expect(f.onUsage).not.toHaveBeenCalled();
+  finish();
+  await vi.waitFor(() =>
+    expect(f.onUsage).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ inputTokens: 12, outputTokens: 5 }),
+    ),
+  );
+  expect(model.hits).toHaveLength(1);
+});
+
+it("原生 tool_calls 终止原因即使没有工具段也必须标记工具调用", async () => {
+  const model = await modelFixture((_, res) => calls(res, []));
+  const f = fixture();
+  f.resolve.mockResolvedValue({ ...(await f.resolve()), model: model.llm });
+  expect((await f.port(request)).hasToolCalls).toBe(true);
+});
+
+it.each(["local timeout", "idle timeout", "drain timeout"])(
+  "%s 立即或有界中止 transport，超时后的用量不记账",
+  async (mode) => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const local = new AbortController();
+    const execution = await f.resolve();
+    let markEntered!: (signal: AbortSignal) => void;
+    let release!: () => void;
+    let markClosed!: () => void;
+    const entered = new Promise<AbortSignal>((resolve) => {
+      markEntered = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const closed = new Promise<void>((resolve) => {
+      markClosed = resolve;
+    });
+    execution.model.stream = async function* (req) {
+      try {
+        if (!req.signal) throw new Error("missing transport signal");
+        markEntered(req.signal);
+        await released;
+        yield { type: "usage", usage: { inputTokens: 12, outputTokens: 5 } };
+      } finally {
+        markClosed();
+      }
+    };
+    f.resolve.mockResolvedValue(execution);
+    try {
+      const pending = f.port({ ...request, signal: local.signal });
+      const failed = expect(pending).rejects.toThrow();
+      const transport = await entered;
+      if (mode === "idle timeout") {
+        await vi.advanceTimersByTimeAsync(60_000);
+      } else {
+        local.abort(
+          mode === "local timeout"
+            ? new DOMException("request timed out", "TimeoutError")
+            : new Error("human answered"),
+        );
+      }
+      await failed;
+      if (mode === "drain timeout") {
+        expect(transport.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(5_000);
+      }
+      expect(transport.aborted).toBe(true);
+      release();
+      await closed;
+      expect(f.onUsage).not.toHaveBeenCalled();
+    } finally {
+      f.controller.abort();
+      release();
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("独立取消后宿主再取消，不记录脱离流的迟到用量", async () => {
+  const f = fixture();
+  const local = new AbortController();
+  const execution = await f.resolve();
+  let release!: () => void;
+  let started!: () => void;
+  let closed!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const drained = new Promise<void>((resolve) => {
+    closed = resolve;
+  });
+  let transportSignal: AbortSignal | undefined;
+  execution.model.stream = async function* (req) {
+    transportSignal = req.signal;
+    try {
+      started();
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      yield { type: "usage", usage: { inputTokens: 12, outputTokens: 5 } };
+    } finally {
+      closed();
+    }
+  };
+  f.resolve.mockResolvedValue(execution);
+  const pending = f.port({ ...request, signal: local.signal });
+  const failed = expect(pending).rejects.toThrow("human answered");
+  await entered;
+  local.abort(new Error("human answered"));
+  await failed;
+  expect(transportSignal?.aborted).toBe(false);
+  f.controller.abort();
+  expect(transportSignal?.aborted).toBe(true);
+  release();
+  await drained;
+  expect(f.onUsage).not.toHaveBeenCalled();
 });
 
 it.each(["stop", "length", "end_turn", "max_tokens", "STOP"])(
@@ -435,7 +594,7 @@ it("意外工具调用仅作为失败事实返回，绝不执行", async () => {
 it("评估期间配置修订变化拒绝返回结果，但已产生用量仍归账", async () => {
   const f = fixture();
   f.resolve.mockImplementationOnce(async () => ({
-    model: f.model,
+    model: fixtureLlm(f.model),
     owner: { provider: "instance", model: "m" },
     effectiveOutputTokens: 10,
     inputTokenLimit: null,

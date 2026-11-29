@@ -60,10 +60,10 @@ async function deleteParentHistory(
   expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
   const native = await fixture.app.kernel
     .get("agentPersistence")
-    .getPersistence();
+    .eventStoreFor(fixture.actor.instanceId);
   if (!native) throw new Error("真实 native 历史持久化未装配");
   // 仅删除该独占 fixture 的父 native thread，证明 child 不借用父历史。
-  await native.checkpointer.deleteThread(binding.threadId);
+  await native.revokeThread(binding.threadId);
 }
 
 describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(

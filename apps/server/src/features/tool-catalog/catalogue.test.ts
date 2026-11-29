@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { AIMessage } from "@langchain/core/messages";
 import type { AgentMiddleware } from "langchain";
 import { expect, it } from "vitest";
+import { createToolCatalogueMiddleware } from "../../agent/legacy-tool-catalogue.js";
 import { createRuntimeTestInstance } from "../../agent/runtime-test-fixtures.js";
 import { AgentRunEventBus, ToolRegistryImpl } from "../../kernel/context.js";
 import { createEnterPlanModeToolDefinition } from "../code-ui/enter-plan.js";
@@ -11,7 +12,6 @@ import { createExitPlanModeToolDefinition } from "../code-ui/exit-plan.js";
 import { archiveTaskFixture } from "../context-history/test-fixture.js";
 import type { StoredExecutionScope } from "../execution/scope-repository.js";
 import { createExecutionScopes } from "../execution/scope-service.js";
-import { createToolCatalogueMiddleware } from "./catalogue.js";
 
 it.each(["code", "design"] as const)(
   "共享Task的%s主Run在实际模型目录保留共享规划工具，explore不可见",

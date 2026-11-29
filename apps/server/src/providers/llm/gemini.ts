@@ -6,7 +6,14 @@ import {
   type Part,
 } from "@google/genai";
 import type { InstanceCredentials } from "../types.js";
-import { bodyFor, client, Output, parts, textContent } from "./common.js";
+import {
+  bodyFor,
+  client,
+  isTokenCount,
+  Output,
+  parts,
+  textContent,
+} from "./common.js";
 import type { LlmContentPart, LlmMessage, LlmRequest } from "./types.js";
 
 function part(value: LlmContentPart): Part {
@@ -142,6 +149,8 @@ export function createGeminiClient(
         }
       }
       const reason = candidate?.finishReason;
+      if (reason && reason !== "FINISH_REASON_UNSPECIFIED")
+        output.nativeFinishReason = reason;
       if (
         !candidate &&
         response.promptFeedback?.blockReason &&
@@ -164,11 +173,15 @@ export function createGeminiClient(
               ? "content_filter"
               : "error";
       const usage = response.usageMetadata;
-      if (usage)
+      if (
+        usage &&
+        isTokenCount(usage.promptTokenCount) &&
+        isTokenCount(usage.candidatesTokenCount)
+      )
         output.usage = {
           ...output.usage,
-          inputTokens: usage.promptTokenCount ?? output.usage.inputTokens,
-          outputTokens: usage.candidatesTokenCount ?? output.usage.outputTokens,
+          inputTokens: usage.promptTokenCount,
+          outputTokens: usage.candidatesTokenCount,
           ...(usage.cachedContentTokenCount !== undefined
             ? { cachedInputTokens: usage.cachedContentTokenCount }
             : {}),

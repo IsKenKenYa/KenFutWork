@@ -10,6 +10,7 @@ import {
   createDeepAgentsProvider,
   projectKernelToolExecution,
 } from "../../agent/deepagents-provider.js";
+import { createToolCatalogueMiddleware } from "../../agent/legacy-tool-catalogue.js";
 import { consumeAgentProviderStream } from "../../agent/provider-contract.js";
 import { createAgentProviderTools } from "../../agent/provider-tools.js";
 import { createToolExecutionReceipts } from "../../agent/tool-execution-receipts.js";
@@ -21,7 +22,6 @@ import {
   archiveKernelFixture,
   archiveTaskFixture,
 } from "../context-history/test-fixture.js";
-import { createToolCatalogueMiddleware } from "./catalogue.js";
 
 type ModelTool = {
   function?: {

@@ -222,7 +222,7 @@ export function createProjectMemoryService(options: {
   /** Design 记忆归属：画布 → 项目映射与越权校验的唯一来源。 */
   canvases: Pick<CanvasService, "getCanvas">;
   /** 旧 `/memories/` 通道的存储；未配置 Postgres 时是进程内 store。 */
-  agentPersistence: Pick<AgentPersistenceService, "getPersistence">;
+  agentPersistence: Pick<AgentPersistenceService, "kvStore">;
   /** 整理与回收的时间源；测试注入固定时钟。 */
   now?: () => number;
 }): ProjectMemoryService {
@@ -321,15 +321,14 @@ export function createProjectMemoryService(options: {
       const canvas = await options.canvases.getCanvas(actor, input.canvasId);
       if (canvas.projectId !== input.projectId)
         throw new Error("画布不属于该项目的记忆。");
-      const persistence = await options.agentPersistence.getPersistence();
-      if (!persistence) return { migrated: 0 };
+      const store = options.agentPersistence.kvStore;
 
       // 旧通道键是画布级绝对路径（`/memories/...`），namespace 与后端同一处。
       const namespace = ["projects", input.canvasId, "memories"];
       const items: Array<{ key: string; value: unknown }> = [];
       const pageSize = 100;
       for (let offset = 0; ; offset += pageSize) {
-        const page = (await persistence.store.search(namespace, {
+        const page = (await store.search(namespace, {
           limit: pageSize,
           offset,
         })) as Array<{ key: string; value: unknown }>;

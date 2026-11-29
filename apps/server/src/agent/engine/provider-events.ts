@@ -47,7 +47,8 @@ function contentPart(part: Record<string, unknown>): LlmContentPart {
   )
     return { type: "image", mimeType, data: part.data };
   if (
-    part.type === "document" &&
+    (part.type === "document" ||
+      (part.type === "file" && part.source_type === "base64")) &&
     mimeType === "application/pdf" &&
     typeof part.data === "string"
   )
@@ -166,12 +167,14 @@ export function createUsageReporter(
   return ({
     usage,
     request,
+    modelCallId: observedId,
     agent,
     owner,
     emit,
   }: {
     usage: LlmUsage;
     request: LlmRequest;
+    modelCallId?: string | undefined;
     agent?: EngineAgentIdentity | undefined;
     owner?: ModelUsageOwner | undefined;
     emit: (event: StreamEvent) => void;
@@ -184,7 +187,7 @@ export function createUsageReporter(
       )
     )
       return;
-    const modelCallId = identities.get(request) ?? randomUUID();
+    const modelCallId = observedId ?? identities.get(request) ?? randomUUID();
     identities.set(request, modelCallId);
     const next: ModelCallUsage = {
       modelCallId,

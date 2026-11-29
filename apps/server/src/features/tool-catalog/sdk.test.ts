@@ -11,6 +11,7 @@ import {
 import type { ChatResult } from "@langchain/core/outputs";
 import { expect, it } from "vitest";
 import { createKenFutWorkDeepAgent } from "../../agent/deep-agent.js";
+import { createToolCatalogueMiddleware } from "../../agent/legacy-tool-catalogue.js";
 import { createRuntimeTestInstance } from "../../agent/runtime-test-fixtures.js";
 import type { ServerEnv } from "../../config/env.js";
 import {
@@ -22,7 +23,6 @@ import type { ToolExecutionContext } from "../../kernel/types.js";
 import { executionScopePromptSection } from "../execution/prompt.js";
 import { createExecutionScopes } from "../execution/scope-service.js";
 import { createPermissionService } from "../permissions/permission-service.js";
-import { createToolCatalogueMiddleware } from "./catalogue.js";
 
 class ScriptedModel extends BaseChatModel {
   readonly requestedTools: string[][] = [];

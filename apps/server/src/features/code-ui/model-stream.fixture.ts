@@ -74,6 +74,7 @@ export async function heldModel(
       );
       return;
     }
+    if (body.stream === false) return; // held non-stream request finishes through finish(index)
     response.writeHead(200, { "content-type": "text/event-stream" });
     const tool =
       options.toolsByRequest?.[requests.length - 1] ??
@@ -172,6 +173,39 @@ export async function heldModel(
       const response = responses[index];
       if (!response || response.destroyed || response.writableEnded)
         throw new Error("指定的模型流尚未打开或已经结束。");
+      if (requests[index]?.body.stream === false) {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify({
+            id: `chatcmpl-${index + 1}`,
+            object: "chat.completion",
+            created: 1,
+            model: "stop-model",
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: "assistant",
+                  content: `正在运行 ${index + 1}`,
+                },
+                finish_reason: reason,
+              },
+            ],
+            ...(options.usage
+              ? {
+                  usage: {
+                    prompt_tokens: options.usage.promptTokens,
+                    completion_tokens: options.usage.completionTokens,
+                    total_tokens:
+                      options.usage.promptTokens +
+                      options.usage.completionTokens,
+                  },
+                }
+              : {}),
+          }),
+        );
+        return;
+      }
       response.write(
         `data: ${JSON.stringify({
           id: `chatcmpl-${index + 1}`,

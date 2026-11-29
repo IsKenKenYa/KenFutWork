@@ -1,6 +1,5 @@
 import type { ModelCallPurpose } from "@kenfutwork/shared";
 import type { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 import type { AgentMiddleware } from "langchain";
 import type {
   PromptCompositionContext,
@@ -17,7 +16,7 @@ export type AgentEventIdentity = { agentCallId?: string; agentName?: string };
 /** 模型边界控制；选择由可信输入冻结，解析仍绑定当前Run的Actor/Scope。 */
 export interface AgentRunModelControl {
   selectInvocation(invocation: ModelInvocationSnapshot): void;
-  resolveCurrent(): Promise<BaseLanguageModel>;
+  resolveCurrent(): Promise<LlmClient>;
 }
 export interface AgentRunExtensionContext {
   modelControl?: AgentRunModelControl;
@@ -54,7 +53,7 @@ export interface AgentRunExtension {
     context?: AgentRunExtensionContext,
     purpose?: ModelCallPurpose,
   ): BaseCallbackHandler[];
-  createMiddleware(
+  createMiddleware?(
     identity: AgentEventIdentity,
     context?: AgentRunExtensionContext,
   ): AgentMiddleware;

@@ -1,6 +1,10 @@
 import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
 import type { LlmRequest } from "../../../providers/llm/types.js";
 import { pruneToolResultText } from "../../tool-result-prune-text.js";
+import {
+  encodeEngineReference,
+  engineArchiveUri,
+} from "../context-reference.js";
 import type {
   EngineMessage,
   EnginePlugin,
@@ -9,6 +13,7 @@ import type {
 
 type Options = {
   contextWindow?: number;
+  archiveUri?: boolean;
   triggerTokens?: number;
   keepMessages?: number;
   toolResultPruneKeepRecent?: number;
@@ -73,6 +78,7 @@ function prune(messages: readonly EngineMessage[], options: Options) {
 export function createPruningAndCompactionPlugin(options: Options = {}) {
   async function compactNow(
     context: EngineRunContext,
+    purpose?: "automatic-compaction" | "manual-compaction",
   ): Promise<"applied" | "insufficient_history" | "not_reduced"> {
     let split = Math.max(
       0,
@@ -90,16 +96,21 @@ export function createPruningAndCompactionPlugin(options: Options = {}) {
       messages: [{ role: "user", content: prefix }],
       ...(context.signal ? { signal: context.signal } : {}),
     };
-    const result = await context.complete(request);
+    const result = await context.complete(request, purpose);
     if (result.stopReason !== "stop") throw new Error("会话摘要未正常完成。");
     const summary = result.assistantMessage.content
       .flatMap((part) => (part.type === "text" ? [part.text] : []))
       .join("\n")
       .trim();
     if (!summary) throw new Error("会话摘要为空。");
+    const archive = options.archiveUri
+      ? encodeEngineReference(
+          await context.eventStore.captureReference(context.threadId),
+        )
+      : null;
     const summarized: EngineMessage = {
       role: "user",
-      content: `[此前会话摘要]\n${summary}`,
+      content: `[此前会话摘要]\n${summary}${archive ? `\n历史原文可用 ReadHistory 读取：${engineArchiveUri(archive)}` : ""}`,
       summary: true,
     };
     if (JSON.stringify([summarized]).length >= prefix.length)
@@ -122,7 +133,7 @@ export function createPruningAndCompactionPlugin(options: Options = {}) {
         await context.append({ type: "prune", payload: { replacements } });
       request.messages = context.messages;
       if (estimate(request) >= pressure) {
-        await compactNow(context);
+        await compactNow(context, "automatic-compaction");
         request.messages = context.messages;
       }
     },

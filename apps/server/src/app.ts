@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import multipart from "@fastify/multipart";
 import Fastify, { type FastifyInstance } from "fastify";
-import type { KenFutWorkAgentFactory } from "./agent/deep-agent.js";
 import type { AgentRuntimeProvider } from "./agent/provider-contract.js";
 import { loadServerEnv, type ServerEnv } from "./config/env.js";
 import { registerCorsHook } from "./http/cors.js";
@@ -11,15 +10,15 @@ import { composePlugins } from "./kernel/compose.js";
 import { AgentRunEventBus, createKernelEvents } from "./kernel/context.js";
 import type { KernelHandle, ServiceMap } from "./kernel/types.js";
 import { serverProfile } from "./profiles/server.js";
+import type { LlmClient } from "./providers/llm/types.js";
 import { ConnectionManager } from "./ws/connection-manager.js";
 import { CanvasEventBuffer } from "./ws/event-buffer.js";
 
 /** app.ts（P8 退役形态）：选 profile → composePlugins；清单属主 profiles/server.ts。 */
 export type AppOptions = {
   env?: Partial<ServerEnv>;
-  agentFactory?: KenFutWorkAgentFactory;
   runtimeProvider?: AgentRuntimeProvider;
-  agentModel?: string;
+  agentModel?: LlmClient;
   mockEventDelayMs?: number;
   connectionManager?: ConnectionManager;
   overrides?: Partial<ServiceMap>;
@@ -79,7 +78,6 @@ export function buildApp(
       connectionManager,
       events: createKernelEvents(eventBus),
       env,
-      ...(options.agentFactory ? { agentFactory: options.agentFactory } : {}),
       ...(options.runtimeProvider
         ? { runtimeProvider: options.runtimeProvider }
         : {}),

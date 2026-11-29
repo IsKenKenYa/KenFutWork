@@ -9,8 +9,11 @@ import {
   HumanMessage,
 } from "@langchain/core/messages";
 import { describe, expect, it, vi } from "vitest";
-import { createKenFutWorkDeepAgent } from "../../agent/deep-agent.js";
-import { BoundaryModel, createHarness } from "../agent-runs/test-harness.js";
+import {
+  BoundaryModel,
+  createHarness,
+  seedHarnessHistory,
+} from "../agent-runs/test-harness.js";
 import { createModelCatalogService } from "../model-providers/model-catalog-service.js";
 import { createModelProviderService } from "../model-providers/model-provider-service.js";
 import { createModelProviderRepository } from "../model-providers/repository.js";
@@ -68,9 +71,6 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
       });
       const f = await createHarness(database, model, undefined, false, {
         settingsService: settings,
-        // V4固定BYOK specifier；只替换外部模型，仍走同一真实native factory与所有middleware。
-        agentFactory: (options) =>
-          createKenFutWorkDeepAgent({ ...options, model }),
       });
       let ui: CodeUiService | undefined;
       let activePublication: Promise<void> | undefined;
@@ -144,21 +144,6 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           taskWork: f.work,
           env: f.env,
         });
-        const saved = await f.persistence.getPersistence();
-        if (!saved) throw new Error("V4压缩必须共享真实MemorySaver");
-        const native = createKenFutWorkDeepAgent({
-          env: f.env,
-          model,
-          preset: "code",
-          systemPrompt: "隔离历史",
-          backendResult: {
-            factory: () => f.handle.backend,
-            sandboxDir: f.scope.rootDirectory,
-            ephemeral: false,
-          },
-          ...saved,
-        });
-        // 历史通过真实graph写入；足够越过保留窗口，但远低于自动阈值。
         const history = Array.from(
           { length: 30 },
           (_, index): BaseMessage =>
@@ -169,16 +154,7 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
                   content: `历史用户 ${index}`,
                 }),
         );
-        for await (const _event of native.streamEvents(
-          { messages: history },
-          {
-            version: "v2",
-            configurable: { thread_id: f.threadId },
-          },
-        )) {
-          /* 真实native执行后持久化checkpoint。 */
-        }
-        if (!native.contextHistory) throw new Error("真实native缺少历史port");
+        const contextHistory = await seedHarnessHistory(f, history);
         const callsAfterSeed = model.requests.length;
         const clientId = randomUUID();
         const connection = await ui.openConnection(
@@ -292,8 +268,7 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
         )
           throw new Error("compact实际pre引用缺失");
         const beforeRef = beforePair.pre.context.reference;
-        const beforeState =
-          await native.contextHistory.getEffectiveState(beforeRef);
+        const beforeState = await contextHistory.getEffectiveState(beforeRef);
         nextGate = followup;
         summary.release();
         await vi.waitFor(() => expect(followup.started).toBe(true), {
@@ -316,7 +291,7 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           !afterPair.post.context.reference
         )
           throw new Error("compact实际post引用缺失");
-        const afterState = await native.contextHistory.getEffectiveState(
+        const afterState = await contextHistory.getEffectiveState(
           afterPair.post.context.reference,
         );
         expect(afterPair.post.context.reference).not.toEqual(beforeRef);
@@ -327,7 +302,7 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           beforeState.messages.length,
         );
         expect(
-          (await native.contextHistory.getEffectiveState(beforeRef)).messages,
+          (await contextHistory.getEffectiveState(beforeRef)).messages,
         ).toEqual(beforeState.messages);
         expect(model.requests).toHaveLength(callsAfterSeed + 3);
         const followupRequest = model.requests.at(-1);

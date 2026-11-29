@@ -70,6 +70,7 @@ it("streams missing-role deltas, reasoning, interleaved tools and cache usage", 
   });
   expect(done).toMatchObject({
     stopReason: "tool_calls",
+    nativeFinishReason: "tool_calls",
     usage: {
       inputTokens: 100,
       outputTokens: 9,
@@ -119,6 +120,8 @@ it("uses non-streaming completion and respects explicit cache overrides", async 
       },
     }),
   ).toMatchObject({
+    stopReason: "stop",
+    nativeFinishReason: "stop",
     assistantMessage: { content: [{ type: "text", text: "ok" }] },
   });
   expect(server.hits[0]?.body).toMatchObject({

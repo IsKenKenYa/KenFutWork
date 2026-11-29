@@ -5,10 +5,7 @@ import {
   type CodeUiHostRpcHandler,
   runCodeUiHostRpc,
 } from "../code-ui/host-rpc-handler.js";
-import {
-  createContextRequestCallbacks,
-  createContextRequestEnginePlugin,
-} from "./capture.js";
+import { createContextRequestEnginePlugin } from "./capture.js";
 import { createContextInspectionService } from "./service.js";
 
 export function createContextInsightsPlugin(): PluginDefinition {
@@ -28,7 +25,6 @@ export function createContextInsightsPlugin(): PluginDefinition {
       });
       const extension: AgentRunExtension = {
         preset: "shared",
-        createMiddleware: () => ({ name: "ContextInsights" }),
         createEngineExtension(identity, context, options) {
           const scope = context.execution.scopeHandle?.describe();
           const runId = context.execution.runId;
@@ -43,25 +39,25 @@ export function createContextInsightsPlugin(): PluginDefinition {
                 ...identity,
               },
               options.purpose,
+              async () => {
+                const actor = context.execution.actor;
+                if (
+                  !actor ||
+                  !(
+                    await ctx
+                      .get("settings")
+                      .getInstanceSettings(actor, scope.instanceId)
+                  ).harnessCaptureFullState
+                )
+                  return null;
+                const service = ctx.get("agentPersistence");
+                await service.ready();
+                if (!service.contentStore)
+                  throw new Error("完整状态捕获未装配内容库。");
+                return service.contentStore;
+              },
             ),
           };
-        },
-        createModelCallbacks(identity, context, purpose) {
-          const execution = context?.execution;
-          const scope = execution?.scopeHandle?.describe();
-          if (!scope || !execution?.runId) return [];
-          return [
-            createContextRequestCallbacks(
-              service.writer,
-              {
-                instanceId: scope.instanceId,
-                taskId: scope.taskId,
-                runId: execution.runId,
-                ...identity,
-              },
-              purpose,
-            ),
-          ];
         },
       };
       ctx.effect(() =>

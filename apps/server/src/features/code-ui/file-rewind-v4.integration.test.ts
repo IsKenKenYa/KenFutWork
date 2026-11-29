@@ -10,6 +10,7 @@ import { HumanMessage } from "@langchain/core/messages";
 import { createAgent, FakeToolCallingModel } from "langchain";
 import { describe, expect, it } from "vitest";
 import { kernelToolToStructuredTool } from "../../agent/kernel-tools-bridge.js";
+import { fixtureLlm } from "../../agent/llm-test-fixture.js";
 import { createAgentPersistenceService } from "../../agent/persistence/index.js";
 import { createAgentRunService } from "../../agent/runtime.js";
 import { adaptDeepAgentStream } from "../../agent/stream-adapter.js";
@@ -199,7 +200,7 @@ async function hostFixture(database: Database) {
     localInstance: binding.localInstance,
     blob: {} as never,
     env,
-    model: new FakeToolCallingModel({ toolCalls: [] }),
+    model: fixtureLlm(new FakeToolCallingModel({ toolCalls: [] })),
     agentPersistenceService: createAgentPersistenceService({}),
     agentRunMetadataService: binding.metadata,
   });

@@ -14,7 +14,7 @@ import {
 import { createTaskWorkManager } from "../features/task-work/service.js";
 import { createMemoryTaskWorkStore } from "../features/task-work/test-store.js";
 import type { TaskWorkContext } from "../features/task-work/types.js";
-import { createKenFutWorkDeepAgent } from "./deep-agent.js";
+import { fixtureLlm } from "./llm-test-fixture.js";
 import { createAgentPersistenceService } from "./persistence/index.js";
 import { createAgentRunService } from "./runtime.js";
 import { createRuntimeTestInstance } from "./runtime-test-fixtures.js";
@@ -68,7 +68,7 @@ async function fixture() {
     localInstance: createRuntimeTestInstance(actor.instanceId),
     blob: {} as never,
     env,
-    model,
+    model: fixtureLlm(model),
     agentPersistenceService: persistence,
     tools: kernel.get("tools"),
     contextHistoryArchives: kernel.get("contextHistoryArchives"),
@@ -140,35 +140,25 @@ async function fixture() {
 it("真实RunService只报告本轮已提交的新压缩，下一轮重用摘要不重复报告", async () => {
   const f = await fixture();
   try {
-    const saved = await f.persistence.getPersistence();
-    if (!saved) throw new Error("真实Harness需要MemorySaver");
-    const backend = f.handle.backend;
-    const seed = createKenFutWorkDeepAgent({
-      env: f.env,
-      model: f.model,
-      preset: "code",
-      systemPrompt: "实际历史种子",
-      kernelTools: f.kernelTools,
-      contextHistoryArchives: f.archives,
-      runToolContext: f.seedExecution,
-      backendResult: {
-        factory: () => backend,
-        sandboxDir: f.directory,
-        ephemeral: false,
-      },
-      ...saved,
-    });
-    const history = Array.from({ length: 30 }, (_, index): BaseMessage => {
+    const eventStore = await f.persistence.eventStoreFor(
+      f.handle.describe().instanceId,
+    );
+    for (let index = 0; index < 30; index++) {
       const content =
         index < 10 ? `${index}:${"x".repeat(10_000)}` : `短消息 ${index}`;
-      return index % 2 ? new AIMessage(content) : new HumanMessage(content);
-    });
-    for await (const _event of seed.streamEvents(
-      { messages: history },
-      { version: "v2", configurable: { thread_id: "harness-thread" } },
-    )) {
+      await eventStore.append(
+        "harness-thread",
+        index % 2
+          ? {
+              type: "assistant_message",
+              payload: {
+                role: "assistant",
+                content: [{ type: "text", text: content }],
+              },
+            }
+          : { type: "user_message", payload: { role: "user", content } },
+      );
     }
-    seed.releaseContextHistory?.();
     const first = await f.run("继续工作", "first-input");
     expect(first.events.at(-1)?.type).toBe("run.completed");
     expect(

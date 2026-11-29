@@ -6,7 +6,7 @@ import type { GitGenerateCommitMessageRequest } from "@zcode/shared";
 import {
   isRetryableLlmError,
   withLlmRequestRetry,
-} from "../../agent/llm-retry-middleware.js";
+} from "../../agent/llm-request-retry.js";
 import { instanceHeadersOption } from "../../providers/instance-headers.js";
 import { textContent } from "../../providers/llm/common.js";
 import type { LlmRequest } from "../../providers/llm/types.js";

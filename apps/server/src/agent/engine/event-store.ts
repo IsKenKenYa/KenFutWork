@@ -46,7 +46,10 @@ export type EngineBranchOptions =
   | {
       preparation: true;
       boundaries: readonly string[];
-      rebind?: (event: EngineEventInput) => EngineEventInput;
+      rebind?: (
+        event: EngineEventInput,
+        ids: ReadonlyMap<string, string>,
+      ) => EngineEventInput;
     }
   | { child: true };
 type BranchPreparation = { headEventId: string | null };
@@ -244,11 +247,11 @@ export class MemoryAgentEventStore implements AgentEventStore {
       const rebind = options.rebind;
       const history = this.history(head);
       head = null;
+      for (const event of history) copied.set(event.id, randomUUID());
       const events = history.map((event) => {
-        const id = randomUUID();
-        copied.set(event.id, id);
+        const id = copied.get(event.id)!;
         const next = {
-          ...rebind(structuredClone(event)),
+          ...rebind(structuredClone(event), copied),
           id,
           threadId,
           seq: ++seq,
@@ -501,10 +504,11 @@ export class PgAgentEventStore implements AgentEventStore {
     threadId: string,
     parentEventId: string | null,
     prepared: Awaited<ReturnType<PgAgentEventStore["prepareInputs"]>>,
+    ids?: readonly string[],
   ) {
     const events: EngineEvent[] = [];
     for (const { input, refs, payload } of prepared) {
-      const id = randomUUID();
+      const id = ids?.[events.length] ?? randomUUID();
       const result = await client.query<{
         seq: string;
         created_at: Date | string;
@@ -668,8 +672,12 @@ export class PgAgentEventStore implements AgentEventStore {
               headEventId: reference.headEventId,
             })
           : [];
-      const prepared = preparation?.rebind
-        ? await this.prepareInputs(source.map(preparation.rebind))
+      const copied = new Map<string, string>(
+        source.map((event) => [event.id, randomUUID()]),
+      );
+      const rebind = preparation?.rebind;
+      const prepared = rebind
+        ? await this.prepareInputs(source.map((event) => rebind(event, copied)))
         : [];
       return this.transaction(async (client) => {
         await this.checkOwner(client, threadId);
@@ -695,13 +703,13 @@ export class PgAgentEventStore implements AgentEventStore {
             !!options && "child" in options,
           ],
         );
-        const copied = new Map<string, string>();
         if (prepared.length) {
           const events = await this.writeInputs(
             client,
             threadId,
             null,
             prepared,
+            [...copied.values()],
           );
           for (const [index, event] of events.entries()) {
             const original = source[index];

@@ -4,27 +4,27 @@ import {
   resolveContextWindow,
   type StreamEvent,
 } from "@kenfutwork/shared";
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import { stampRetryable } from "@langchain/core/errors";
-import type { BaseLanguageModel } from "@langchain/core/language_models/base";
-import {
-  AIMessage,
-  type BaseMessage,
-  HumanMessage,
-  SystemMessage,
-} from "@langchain/core/messages";
+import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { countTokensApproximately } from "langchain";
-import { z } from "zod";
 import type { LocalActor } from "../features/local-instance/types.js";
 import type { ModelCatalogService } from "../features/model-providers/model-catalog-service.js";
 import { estimateModelCostUsd } from "../features/model-providers/model-cost.js";
 import type { RunUsageAccumulator } from "../features/usage/run-usage-accumulator.js";
+import type {
+  LlmClient,
+  LlmCompletionResult,
+  LlmRequest,
+  LlmStreamEvent,
+} from "../providers/llm/types.js";
 import type { ModelInvocationSnapshot } from "../providers/types.js";
 import { resolveInputTokenLimit } from "./auto-compact.js";
+import { MemoryAgentEventStore } from "./engine/event-store.js";
+import { runEngineTurn } from "./engine/loop.js";
+import type { EnginePlugin } from "./engine/types.js";
 import {
   type LlmRequestRetryPolicy,
   withLlmRequestRetry,
-} from "./llm-retry-middleware.js";
+} from "./llm-request-retry.js";
 import type { ModelCallUsage, ModelUsageOwner } from "./model-call-usage.js";
 import { resolveInstanceModelExecution } from "./model-execution.js";
 import { assertNativeInputTokenLimit } from "./native-context-budget.js";
@@ -49,190 +49,50 @@ export interface ModelRequestResult {
 export type ModelRequestPort = (
   request: ModelRequest,
 ) => Promise<ModelRequestResult>;
-const usageSchema = z.object({
-  input_tokens: z.number().int().nonnegative().safe(),
-  output_tokens: z.number().int().nonnegative().safe(),
-  input_token_details: z
-    .object({ cache_read: z.number().int().nonnegative().safe().optional() })
-    .optional(),
-});
-
-async function invokeModelRequest(
-  messages: BaseMessage[],
-  options: {
-    model: BaseLanguageModel;
-    owner: ModelUsageOwner;
-    signal: AbortSignal;
-    usageSignal: AbortSignal;
-    onUsage(usage: ModelCallUsage): Promise<void>;
-    callbacks: BaseCallbackHandler[];
-  },
-): Promise<{
-  result: unknown;
-  usageObserved: boolean;
-  finishReason?: string;
-}> {
-  const modelCallId = randomUUID();
-  let usageObserved = false;
-  let finishReason: string | undefined;
-  const controller = new AbortController();
-  const signal = AbortSignal.any([options.signal, controller.signal]);
-  let usagePending: Promise<void> | undefined;
-  const observeUsage = (native: unknown) => {
-    // A superseded reviewer loses its decision, not a real receipt incurred by this live Run.
-    if (options.usageSignal.aborted) return;
-    if (usagePending) return usagePending;
-    const parsed = usageSchema.safeParse(
-      AIMessage.isInstance(native) ? native.usage_metadata : undefined,
-    );
-    if (!parsed.success) return;
-    const usage = parsed.data;
-    usagePending = Promise.resolve().then(async () => {
-      options.usageSignal.throwIfAborted();
-      try {
-        await options.onUsage({
-          modelCallId,
-          owner: options.owner,
-          inputTokens: usage.input_tokens,
-          outputTokens: usage.output_tokens,
-          ...(usage.input_token_details?.cache_read === undefined
-            ? {}
-            : { cachedInputTokens: usage.input_token_details.cache_read }),
-        });
-      } catch (error) {
-        throw stampRetryable(error, false);
-      }
-      if (!options.usageSignal.aborted) usageObserved = true;
-    });
-    return usagePending;
-  };
-  const usageCallback = Object.assign(
-    BaseCallbackHandler.fromMethods({
-      async handleLLMEnd(output) {
-        const generation = output.generations[0]?.[0];
-        const reason = generation?.generationInfo?.finish_reason;
-        if (typeof reason === "string") finishReason = reason;
-        await observeUsage(
-          generation && "message" in generation
-            ? generation.message
-            : undefined,
-        );
-      },
-    }),
-    {
-      // 使用 SDK 原生流聚合；普通 invoke 会在收齐流后联网下载分词数据。
-      lc_prefer_streaming: true,
-      awaitHandlers: true,
-      raiseError: true,
-    },
-  );
-  const pending = options.model
-    .invoke(messages, {
-      runId: modelCallId,
-      signal,
-      callbacks: [...options.callbacks, usageCallback],
-    })
-    .then(async (result) => {
-      // SDK callbacks may run in the background; returned native usage is the same call's receipt.
-      await observeUsage(result);
-      return result;
-    });
-  // The caller can leave first; a late native usage callback still has an observed rejection.
-  void pending.catch(() => {});
-  let result: unknown;
-  try {
-    const source: AsyncIterable<unknown> = {
-      [Symbol.asyncIterator]: () => ({
-        next: async () => ({ done: false, value: await pending }),
-      }),
-    };
-    for await (const value of withStreamIdleGuard(source, {
-      signal,
-      idleMs: 60_000,
-      onIdle: () => controller.abort(),
-    })) {
-      result = value;
-      break;
-    }
-  } finally {
-    controller.abort();
-  }
-  return {
-    result,
-    usageObserved,
-    ...(finishReason === undefined ? {} : { finishReason }),
-  };
-}
-
-function readModelRequestResult(
-  result: AIMessage,
-  usageObserved: boolean,
-  observedFinishReason: string | undefined,
-): ModelRequestResult {
-  const content = result.content;
-  const finishReason =
-    result.response_metadata?.finish_reason ??
-    result.response_metadata?.stop_reason ??
-    result.response_metadata?.finishReason ??
-    observedFinishReason;
-  return {
-    text:
-      typeof content === "string"
-        ? content
-        : content
-            .map((part) =>
-              typeof part === "string"
-                ? part
-                : part.type === "text"
-                  ? part.text
-                  : "",
-            )
-            .join(""),
-    hasToolCalls:
-      !!result.tool_calls?.length ||
-      !!result.invalid_tool_calls?.length ||
-      !!result.additional_kwargs.tool_calls?.length ||
-      !!result.additional_kwargs.function_call,
-    usageObserved,
-    ...(typeof finishReason === "string" ? { finishReason } : {}),
-  };
-}
-
 export function createModelRequestPort(options: {
   llmRetry: LlmRequestRetryPolicy;
   resolve(invocation: ModelInvocationSnapshot): Promise<{
-    model: BaseLanguageModel;
+    model: LlmClient;
     owner: ModelUsageOwner;
     effectiveOutputTokens: number | null;
     inputTokenLimit: number | null;
   }>;
   signal: AbortSignal;
   onUsage(usage: ModelCallUsage): Promise<void>;
-  createModelCallbacks?(
+  createRequestPlugins?(
     purpose: ModelRequest["purpose"],
-  ): BaseCallbackHandler[];
+  ): readonly EnginePlugin[];
 }): ModelRequestPort {
   return async (request) => {
     const signal = request.signal
       ? AbortSignal.any([options.signal, request.signal])
       : options.signal;
     signal.throwIfAborted();
+    const input: LlmRequest = {
+      systemPrompt: request.system,
+      messages: [{ role: "user", content: request.input }],
+      signal,
+    };
     const messages = [
       new SystemMessage(request.system),
       new HumanMessage(request.input),
     ];
-    const callbacks = options.createModelCallbacks?.(request.purpose) ?? [];
-    const {
-      result,
-      usageObserved,
-      finishReason: observedFinishReason,
-    } = await withLlmRequestRetry(
+    const result = await withLlmRequestRetry(
       async () => {
-        const execution = await options
-          .resolve(request.invocation)
-          .catch((error) => {
-            throw stampRetryable(error, false);
-          });
+        let execution: Awaited<ReturnType<typeof options.resolve>>;
+        try {
+          execution = await options.resolve(request.invocation);
+        } catch (error) {
+          throw Object.assign(
+            new Error(
+              error instanceof Error ? error.message : "模型配置解析失败",
+              { cause: error },
+            ),
+            {
+              retryable: false,
+            },
+          );
+        }
         assertNativeInputTokenLimit(messages, null, execution.inputTokenLimit);
         if (
           request.remainingTokens !== null &&
@@ -243,24 +103,166 @@ export function createModelRequestPort(options: {
         )
           throw new Error("剩余目标预算不足以执行独立评估，请调整预算后恢复。");
         signal.throwIfAborted();
-        return invokeModelRequest(messages, {
-          model: execution.model,
-          owner: execution.owner,
+        const modelCallId = randomUUID();
+        let usageObserved = false;
+        const model = execution.model;
+        // Maintenance path has no conversation messages or tool execution, but uses the same observation hooks.
+        const guarded: LlmClient = {
+          ...model,
+          async complete(req) {
+            const controller = new AbortController();
+            const transportSignal = AbortSignal.any([
+              options.signal,
+              controller.signal,
+            ]);
+            const guardSignal = AbortSignal.any([signal, controller.signal]);
+            let draining = false;
+            let started = false;
+            try {
+              async function* observedStream() {
+                for await (const event of model.stream({
+                  ...req,
+                  streaming: true,
+                  signal: transportSignal,
+                })) {
+                  if (
+                    event.type === "usage" &&
+                    !transportSignal.aborted &&
+                    !usageObserved &&
+                    Number.isSafeInteger(event.usage.inputTokens) &&
+                    event.usage.inputTokens >= 0 &&
+                    Number.isSafeInteger(event.usage.outputTokens) &&
+                    event.usage.outputTokens >= 0 &&
+                    (event.usage.cachedInputTokens === undefined ||
+                      (Number.isSafeInteger(event.usage.cachedInputTokens) &&
+                        event.usage.cachedInputTokens >= 0))
+                  ) {
+                    try {
+                      await options.onUsage({
+                        modelCallId,
+                        owner: execution.owner,
+                        inputTokens: event.usage.inputTokens,
+                        outputTokens: event.usage.outputTokens,
+                        ...(event.usage.cachedInputTokens === undefined
+                          ? {}
+                          : {
+                              cachedInputTokens: event.usage.cachedInputTokens,
+                            }),
+                      });
+                    } catch (error) {
+                      throw Object.assign(
+                        new Error(
+                          error instanceof Error
+                            ? error.message
+                            : "模型用量记录失败",
+                          { cause: error },
+                        ),
+                        { retryable: false },
+                      );
+                    }
+                    usageObserved = true;
+                  }
+                  yield event;
+                }
+              }
+              const iterator = observedStream();
+              const source: AsyncIterable<LlmStreamEvent> = {
+                [Symbol.asyncIterator]: () => ({
+                  next() {
+                    started = true;
+                    return iterator.next();
+                  },
+                  async return() {
+                    if (
+                      started &&
+                      request.signal?.aborted &&
+                      request.signal.reason?.name !== "TimeoutError" &&
+                      !transportSignal.aborted &&
+                      !usageObserved
+                    ) {
+                      // Cancel the caller immediately, but keep the already-started
+                      // transport alive briefly for terminal usage. Never drain a new request.
+                      draining = true;
+                      const timer = setTimeout(() => controller.abort(), 5_000);
+                      timer.unref();
+                      void (async () => {
+                        try {
+                          for await (const _ of iterator) {
+                            if (transportSignal.aborted || usageObserved) break;
+                          }
+                        } finally {
+                          clearTimeout(timer);
+                          controller.abort();
+                        }
+                      })().catch(() => {});
+                    } else if (guardSignal.aborted) {
+                      // Async generator return can wait behind a stuck network read.
+                      controller.abort();
+                      void iterator.return(undefined).catch(() => {});
+                    } else {
+                      await iterator.return(undefined);
+                    }
+                    return { done: true as const, value: undefined };
+                  },
+                }),
+              };
+              for await (const event of withStreamIdleGuard(source, {
+                signal: guardSignal,
+                idleMs: 60_000,
+                onIdle: () => controller.abort(),
+              }))
+                if (event.type === "done") {
+                  signal.throwIfAborted();
+                  return {
+                    ...event,
+                    ...(!usageObserved
+                      ? { usageObserved: false as const }
+                      : {}),
+                  };
+                }
+              signal.throwIfAborted();
+              throw new Error("模型请求未返回助手结果。");
+            } finally {
+              if (!draining) controller.abort();
+            }
+          },
+        };
+        let answer: LlmCompletionResult | undefined;
+        await runEngineTurn({
+          instanceId: execution.owner.providerInstanceId ?? "model-request",
+          threadId: modelCallId,
+          modelCallId,
+          eventStore: new MemoryAgentEventStore(),
+          llm: guarded,
+          systemPrompt: request.system,
           signal,
-          usageSignal: options.signal,
-          onUsage: options.onUsage,
-          callbacks,
+          plugins: options.createRequestPlugins?.(request.purpose) ?? [],
+          async maintenance(context) {
+            answer = await context.complete(input);
+          },
         });
+        if (!answer) throw new Error("模型请求未返回助手结果。");
+        return { answer, usageObserved };
       },
       { ...options.llmRetry, signal },
     );
     signal.throwIfAborted();
-    if (!AIMessage.isInstance(result))
-      throw new Error("模型请求未返回助手结果。");
-    // Recheck the frozen configuration after an asynchronous provider response.
     await options.resolve(request.invocation);
     signal.throwIfAborted();
-    return readModelRequestResult(result, usageObserved, observedFinishReason);
+    return {
+      text: result.answer.assistantMessage.content
+        .flatMap((part) => (part.type === "text" ? [part.text] : []))
+        .join(""),
+      hasToolCalls:
+        result.answer.stopReason === "tool_calls" ||
+        result.answer.assistantMessage.content.some(
+          (part) => part.type === "toolCall",
+        ),
+      usageObserved: result.usageObserved,
+      ...(result.answer.nativeFinishReason
+        ? { finishReason: result.answer.nativeFinishReason }
+        : {}),
+    };
   };
 }
 
@@ -280,15 +282,15 @@ export function createRunModelRequestPort(options: {
   assertCurrent(): void;
   publish(event: Extract<StreamEvent, { type: "run.usage" }>): Promise<void>;
   now(): string;
-  createModelCallbacks?(
+  createRequestPlugins?(
     purpose: ModelRequest["purpose"],
-  ): BaseCallbackHandler[];
+  ): readonly EnginePlugin[];
 }): ModelRequestPort {
   return createModelRequestPort({
     llmRetry: options.llmRetry,
     signal: options.signal,
-    ...(options.createModelCallbacks
-      ? { createModelCallbacks: options.createModelCallbacks }
+    ...(options.createRequestPlugins
+      ? { createRequestPlugins: options.createRequestPlugins }
       : {}),
     resolve: async (invocation) => {
       const execution = await resolveInstanceModelExecution({

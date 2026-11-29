@@ -58,16 +58,23 @@ const mainExecution = (
   ...overrides,
 });
 
-/** beforeAgent 在 langchain 类型里可以是函数或 { hook } 对象，这里只触发绑定。 */
 function bind(
   runs: ReturnType<typeof createActiveComputerUseRuns>,
   execution: ToolExecutionContext,
 ): void {
-  const middleware = runs.extension.createMiddleware({}, runContext(execution));
-  const hook = middleware.beforeAgent as unknown as
-    | ((state: never, runtime: never) => unknown)
-    | undefined;
-  hook?.({} as never, {} as never);
+  const extension = runs.extension.createEngineExtension?.(
+    {},
+    runContext(execution),
+    {
+      resolveInvocation: async () => {
+        throw new Error("not requested");
+      },
+    },
+  );
+  extension?.plugin.beforeModelRequest?.(
+    { systemPrompt: "", messages: [] },
+    {} as never,
+  );
 }
 
 describe("createActiveComputerUseRuns（全模式运行绑定）", () => {

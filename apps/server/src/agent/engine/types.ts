@@ -1,3 +1,4 @@
+import type { ModelCallPurpose } from "@kenfutwork/shared";
 import type {
   LlmClient,
   LlmCompletionResult,
@@ -28,6 +29,9 @@ export interface EngineTool extends LlmToolDefinition {
 }
 export interface EngineRunContext {
   threadId: string;
+  /** Request identity supplied by the independent model request host. */
+  modelCallId?: string;
+  beginModelAttempt?(): void;
   instanceId: string;
   eventStore: AgentEventStore;
   llm: LlmClient;
@@ -36,7 +40,10 @@ export interface EngineRunContext {
   messages: readonly EngineMessage[];
   append(event: EngineEventInput): Promise<void>;
   beforeCompaction(): Promise<void>;
-  complete(request: LlmRequest): Promise<LlmCompletionResult>;
+  complete(
+    request: LlmRequest,
+    purpose?: ModelCallPurpose,
+  ): Promise<LlmCompletionResult>;
   emit(event: EngineStreamEvent): void;
 }
 export interface EnginePlugin {

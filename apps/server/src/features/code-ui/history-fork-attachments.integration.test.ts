@@ -640,9 +640,9 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           ).rejects.toThrow();
           const native = await fixture.app.kernel
             .get("agentPersistence")
-            .getPersistence();
+            .eventStoreFor(fixture.actor.instanceId);
           if (!native) throw new Error("真实native未配置");
-          await native.checkpointer.deleteThread(binding.threadId);
+          await native.revokeThread(binding.threadId);
           const child = await snapshot(fixture, childId);
           const after = await read(host, childId, child);
           expect(after.status, JSON.stringify(after.body)).toBe(200);

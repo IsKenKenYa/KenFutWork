@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
 import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { describe, expect, it } from "vitest";
-import { decodeNativeContextReference } from "../../agent/native-context-reference.js";
+import { decodeEngineReference } from "../../agent/engine/context-reference.js";
+import { fixtureNativeMessage } from "../../agent/llm-test-fixture.js";
 import {
   GUIDE_MODE_C_TEXT,
   GUIDE_MODE_FILE,
@@ -165,18 +166,19 @@ async function assertNativeModePost(
   const reference = boundaries.post?.context;
   if (reference?.status !== "captured" || !reference.reference)
     throw new Error("自然结束没有实际native post。");
-  const native = decodeNativeContextReference(reference.reference);
-  const persistence = await fixture.app.kernel
+  const native = decodeEngineReference(reference.reference);
+  const eventStore = await fixture.app.kernel
     .get("agentPersistence")
-    .getPersistence();
-  if (!persistence) throw new Error("native上下文消费者未装配。");
-  const checkpoint = await persistence.checkpointer.get({
-    configurable: {
-      thread_id: native.threadId,
-      checkpoint_ns: native.namespace,
-      checkpoint_id: native.checkpointId,
+    .eventStoreFor(fixture.actor.instanceId);
+  const checkpoint = {
+    channel_values: {
+      messages: (
+        await eventStore.readMessages(native.threadId, {
+          headEventId: native.headEventId,
+        })
+      ).map(fixtureNativeMessage),
     },
-  });
+  };
   const messages = checkpoint?.channel_values.messages;
   if (!Array.isArray(messages)) throw new Error("native持久消息缺失。");
   expect(

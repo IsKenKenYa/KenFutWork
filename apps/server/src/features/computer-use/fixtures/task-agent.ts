@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
 import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 import Fastify from "fastify";
-import { createNativeContextBranchService } from "../../../agent/native-context-branch.js";
+import { createFirstPartyContextBranchService } from "../../../agent/engine/branch-service.js";
+import { fixtureLlm } from "../../../agent/llm-test-fixture.js";
 import { createAgentPersistenceService } from "../../../agent/persistence/index.js";
 import type { AgentRunExtension } from "../../../agent/run-extension.js";
 import { createAgentRunService } from "../../../agent/runtime.js";
@@ -161,22 +162,25 @@ export async function taskRuntime(
         )
       ).subagentMaxConcurrency,
   });
-  const persistence = createAgentPersistenceService({
-    databaseUrl: database.connectionString,
+  const blob = createLocalFsBlobStore({
+    rootDir: join(database.directory, "blob"),
+    publicBaseUrl: "http://127.0.0.1/unused-blobs",
+    signingSecret: "desktop-fixture-signing",
   });
+  const persistence = createAgentPersistenceService(
+    { databaseUrl: database.connectionString },
+    { blob },
+  );
   const runtime = createAgentRunService({
     env,
-    model,
+    model: fixtureLlm(model),
     localInstance: task.localInstance,
-    blob: createLocalFsBlobStore({
-      rootDir: join(database.directory, "blob"),
-      publicBaseUrl: "http://127.0.0.1/unused-blobs",
-      signingSecret: "desktop-fixture-signing",
-    }),
+    blob,
     agentRunMetadataService: task.metadata(),
     agentPersistenceService: persistence,
-    contextBranchProvider: createNativeContextBranchService({
-      agentPersistenceService: persistence,
+    contextBranchProvider: createFirstPartyContextBranchService({
+      eventStoreFor: (id) => persistence.eventStoreFor(id),
+      resolveDefaultInstanceId: () => task.actor.instanceId,
     }),
     tools: installed.kernel.get("tools"),
     settingsService: installed.settings,

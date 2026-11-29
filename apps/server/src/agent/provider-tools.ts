@@ -11,6 +11,11 @@ export function createAgentProviderTools(
   resolution: RunToolResolutionContext,
   execution: ToolExecutionContext,
   allowed: (name: string) => boolean = () => true,
+  authorize?: (
+    name: string,
+    args: Record<string, unknown>,
+    toolCallId: string,
+  ) => void,
 ): AgentProviderTools {
   let executing = 0;
   return {
@@ -32,6 +37,7 @@ export function createAgentProviderTools(
         .find((tool) => tool.name === name);
       if (!definition || !allowed(name))
         throw new Error("工具不属于当前Task能力目录。");
+      authorize?.(name, args, toolCallId);
       executing++;
       try {
         return await registry.executeDefinition(definition, args, {

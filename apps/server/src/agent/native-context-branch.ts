@@ -22,7 +22,7 @@ import {
 } from "./native-context-reference.js";
 import { createNativeContextResourceRebinder } from "./native-context-resources.js";
 import { ContentCheckpointer } from "./persistence/content-checkpointer.js";
-import type { AgentPersistenceService } from "./persistence/index.js";
+import type { AgentPersistenceService } from "./persistence/legacy-persistence.js";
 
 type BranchLease = {
   checkpointer: BaseCheckpointSaver;

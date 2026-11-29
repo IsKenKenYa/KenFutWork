@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { withLlmRequestRetry } from "../../agent/llm-retry-middleware.js";
+import { withLlmRequestRetry } from "../../agent/llm-request-retry.js";
 import {
   type HeaderRenderContext,
   renderInstanceHeaders,

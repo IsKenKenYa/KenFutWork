@@ -6,15 +6,18 @@ import {
   HumanMessage,
   ToolMessage,
 } from "@langchain/core/messages";
-import { MessagesDeltaValue, StateSchema } from "@langchain/langgraph";
-import type { createDeepAgent } from "deepagents";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createKenFutWorkDeepAgent } from "../../agent/deep-agent.js";
-import { encodeNativeContextReference } from "../../agent/native-context-reference.js";
-import { createAgentPersistenceService } from "../../agent/persistence/index.js";
+import {
+  decodeEngineReference,
+  encodeEngineReference,
+} from "../../agent/engine/context-reference.js";
 import type { createTaskWorkManager } from "../task-work/service.js";
 import { createTaskWorkDatabase } from "../task-work/test-postgres-schema.js";
-import { BoundaryModel, createHarness } from "./test-harness.js";
+import {
+  BoundaryModel,
+  createHarness,
+  createHarnessPersistence,
+} from "./test-harness.js";
 
 class ToolHistoryModel extends BoundaryModel {
   async _generate(messages: BaseMessage[]) {
@@ -41,7 +44,6 @@ class ToolHistoryModel extends BoundaryModel {
 }
 
 type Harness = Awaited<ReturnType<typeof createHarness>>;
-type NativeGraph = ReturnType<typeof createDeepAgent>["graph"];
 
 async function runInput(f: Harness, threadId: string, prompt: string) {
   const runId = randomUUID();
@@ -79,9 +81,7 @@ async function runInput(f: Harness, threadId: string, prompt: string) {
 
 async function createBranchFixture() {
   const database = await createTaskWorkDatabase();
-  const persistence = createAgentPersistenceService({
-    databaseUrl: database.connectionString,
-  });
+  const persistence = createHarnessPersistence(database);
   let work: ReturnType<typeof createTaskWorkManager> | undefined;
   const close = async () => {
     await work?.close("test cleanup");
@@ -89,14 +89,8 @@ async function createBranchFixture() {
     await database.close();
   };
   try {
-    let graph: NativeGraph | undefined;
     const f = await createHarness(database, undefined, undefined, true, {
       agentPersistenceService: persistence,
-      agentFactory: (options) => {
-        const agent = createKenFutWorkDeepAgent(options);
-        graph = (agent as ReturnType<typeof createDeepAgent>).graph;
-        return agent;
-      },
     });
     work = f.work;
     await runInput(f, f.threadId, "保留的原输入");
@@ -106,31 +100,19 @@ async function createBranchFixture() {
       runId: editedRunId,
     });
     const context = boundary.pre?.context;
-    if (context?.status !== "captured" || !context.reference || !graph)
-      throw new Error("真实owned pre或native图未捕获");
-    const nativeGraph = graph;
-    const native = await persistence.getPersistence();
-    if (!native) throw new Error("真实native持久化未装配");
-    const source = await nativeGraph.getState({
-      configurable: { thread_id: f.threadId },
-    });
+    if (context?.status !== "captured" || !context.reference)
+      throw new Error("真实 owned pre 未捕获");
+    const eventStore = await persistence.eventStoreFor(f.actor.instanceId);
+    const source = await eventStore.readMessages(f.threadId);
     return {
       ...f,
       database,
-      graph: nativeGraph,
+      eventStore,
       source,
-      checkpointer: native.checkpointer,
       reference: context.reference,
       close,
-      assertSourceUnchanged: async () => {
-        expect(
-          (
-            await nativeGraph.getState({
-              configurable: { thread_id: f.threadId },
-            })
-          ).values,
-        ).toEqual(source.values);
-      },
+      assertSourceUnchanged: async () =>
+        expect(await eventStore.readMessages(f.threadId)).toEqual(source),
     };
   } catch (error) {
     await close();
@@ -142,129 +124,96 @@ async function createBranchFixture() {
 describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
   "Harness原生上下文分支 integration",
   () => {
-    it.each(["默认消息通道", "Delta消息通道"])(
-      "%s：owned pre分支保留完整工具关联、排除被编辑轮且不改源thread",
-      async (channel) => {
-        const database = await createTaskWorkDatabase();
-        const persistence = createAgentPersistenceService({
-          databaseUrl: database.connectionString,
+    it("owned pre分支保留完整工具关联、排除被编辑轮且不改源thread", async () => {
+      const database = await createTaskWorkDatabase();
+      const persistence = createHarnessPersistence(database);
+      let work: ReturnType<typeof createTaskWorkManager> | undefined;
+      try {
+        const model = new ToolHistoryModel();
+        const f = await createHarness(database, model, undefined, true, {
+          agentPersistenceService: persistence,
         });
-        let work: ReturnType<typeof createTaskWorkManager> | undefined;
-        try {
-          const model = new ToolHistoryModel();
-          let nativeGraph: NativeGraph | undefined;
-          const f = await createHarness(database, model, undefined, true, {
-            agentPersistenceService: persistence,
-            ...(channel === "Delta消息通道"
-              ? {
-                  agentFactory: (options) => {
-                    const agent = createKenFutWorkDeepAgent({
-                      ...options,
-                      runExtensions: [
-                        ...(options.runExtensions ?? []),
-                        {
-                          preset: "code",
-                          createMiddleware: () => ({
-                            name: "delta-history-test",
-                            stateSchema: new StateSchema({
-                              messages: MessagesDeltaValue,
-                            }),
-                          }),
-                        },
-                      ],
-                    });
-                    // 产品接口收窄了graph；此处仅读取实际SDK实例的公开状态入口。
-                    nativeGraph = (agent as ReturnType<typeof createDeepAgent>)
-                      .graph;
-                    return agent;
-                  },
-                }
-              : {}),
-          });
-          work = f.work;
-          const run = (threadId: string, prompt: string) =>
-            runInput(f, threadId, prompt);
+        const eventStore = await persistence.eventStoreFor(f.actor.instanceId);
+        work = f.work;
+        const run = (threadId: string, prompt: string) =>
+          runInput(f, threadId, prompt);
 
-          await run(f.threadId, "保留的原输入");
-          const editedRunId = await run(f.threadId, "待替换输入");
-          const boundary = await f.metadata().getOwnedTurnBoundaries(f.actor, {
-            taskId: f.scope.taskId,
-            runId: editedRunId,
-          });
-          const context = boundary.pre?.context;
-          if (context?.status !== "captured" || !context.reference)
-            throw new Error("真实owned pre上下文未捕获");
-          const reference = context.reference;
-          const targetThreadId = `branch-${randomUUID()}`;
-          expect(f.runtime.canCloneContextBranches()).toBe(true);
-          const branch = await f.runtime.cloneContextBranch({
-            sourceThreadId: f.threadId,
-            targetThreadId,
-            reference,
-          });
-          expect(branch).toMatchObject({
-            adapter: "deepagents",
-            key: expect.any(String),
-          });
-          if (channel === "Delta消息通道") {
-            if (!nativeGraph) throw new Error("真实Delta Agent图未装配");
-            const beforeInput = await nativeGraph.getState({
-              configurable: { thread_id: targetThreadId },
-            });
-            expect(
-              ((beforeInput.values.messages ?? []) as BaseMessage[])
-                .filter(HumanMessage.isInstance)
-                .map((message) => message.content),
-            ).toEqual(["保留的原输入"]);
-          }
-          f.runtime.releaseContextBranch({ targetThreadId, reference: branch });
+        await run(f.threadId, "保留的原输入");
+        const editedRunId = await run(f.threadId, "待替换输入");
+        const boundary = await f.metadata().getOwnedTurnBoundaries(f.actor, {
+          taskId: f.scope.taskId,
+          runId: editedRunId,
+        });
+        const context = boundary.pre?.context;
+        if (context?.status !== "captured" || !context.reference)
+          throw new Error("真实owned pre上下文未捕获");
+        const reference = context.reference;
+        const targetThreadId = `branch-${randomUUID()}`;
+        expect(f.runtime.canCloneContextBranches()).toBe(true);
+        const branch = await f.runtime.cloneContextBranch({
+          sourceThreadId: f.threadId,
+          targetThreadId,
+          reference,
+        });
+        expect(branch).toMatchObject({
+          adapter: "kenfutwork-engine",
+          key: expect.any(String),
+        });
+        expect(
+          (await eventStore.readMessages(targetThreadId))
+            .filter((message) => message.role === "user")
+            .map((message) => message.content),
+        ).toEqual(["保留的原输入"]);
+        await f.runtime.releaseContextBranch({
+          targetThreadId,
+          reference: branch,
+        });
 
-          await run(targetThreadId, "分支后继续");
-          const branchInput = model.requests.at(-1) ?? [];
-          const originalCall = branchInput
-            .filter(AIMessage.isInstance)
-            .flatMap((message) => message.tool_calls ?? [])
-            .find((call) => call.id === "original-todo-call");
-          expect(originalCall).toMatchObject({
-            id: "original-todo-call",
-            name: "write_todos",
-            args: {
-              todos: [{ content: "保留原工具状态", status: "completed" }],
-            },
-          });
-          expect(
-            branchInput
-              .filter(ToolMessage.isInstance)
-              .find((message) => message.tool_call_id === "original-todo-call")
-              ?.content,
-          ).toContain("保留原工具状态");
-          const branchHumans = branchInput
-            .filter(HumanMessage.isInstance)
-            .map((message) => message.content);
-          expect(branchHumans).toEqual(["保留的原输入", "分支后继续"]);
+        await run(targetThreadId, "分支后继续");
+        const branchInput = model.requests.at(-1) ?? [];
+        const originalCall = branchInput
+          .filter(AIMessage.isInstance)
+          .flatMap((message) => message.tool_calls ?? [])
+          .find((call) => call.id === "original-todo-call");
+        expect(originalCall).toMatchObject({
+          id: "original-todo-call",
+          name: "write_todos",
+          args: {
+            todos: [{ content: "保留原工具状态", status: "completed" }],
+          },
+        });
+        expect(
+          branchInput
+            .filter(ToolMessage.isInstance)
+            .find((message) => message.tool_call_id === "original-todo-call")
+            ?.content,
+        ).toContain("保留原工具状态");
+        const branchHumans = branchInput
+          .filter(HumanMessage.isInstance)
+          .map((message) => message.content);
+        expect(branchHumans).toEqual(["保留的原输入", "分支后继续"]);
 
-          await run(f.threadId, "源分支继续");
-          expect(
-            model.requests
-              .at(-1)
-              ?.filter(HumanMessage.isInstance)
-              .map((message) => message.content),
-          ).toEqual(["保留的原输入", "待替换输入", "源分支继续"]);
-          expect(
-            (
-              await f.metadata().getOwnedTurnBoundaries(f.actor, {
-                taskId: f.scope.taskId,
-                runId: editedRunId,
-              })
-            ).pre?.context,
-          ).toEqual({ status: "captured", reference });
-        } finally {
-          await work?.close("test cleanup");
-          await persistence.dispose();
-          await database.close();
-        }
-      },
-    );
+        await run(f.threadId, "源分支继续");
+        expect(
+          model.requests
+            .at(-1)
+            ?.filter(HumanMessage.isInstance)
+            .map((message) => message.content),
+        ).toEqual(["保留的原输入", "待替换输入", "源分支继续"]);
+        expect(
+          (
+            await f.metadata().getOwnedTurnBoundaries(f.actor, {
+              taskId: f.scope.taskId,
+              runId: editedRunId,
+            })
+          ).pre?.context,
+        ).toEqual({ status: "captured", reference });
+      } finally {
+        await work?.close("test cleanup");
+        await persistence.dispose();
+        await database.close();
+      }
+    });
     describe("分支校验与发布生命周期", () => {
       let f: Awaited<ReturnType<typeof createBranchFixture>>;
       beforeAll(async () => {
@@ -274,7 +223,7 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
         await f?.close();
       });
 
-      it("跨thread、缺失checkpoint、adapter和namespace错误及已占用namespace均拒绝且保留原状态", async () => {
+      it("跨thread、缺失事件、adapter和无效引用及已占用thread均拒绝且保留原状态", async () => {
         const targetThreadId = `invalid-target-${randomUUID()}`;
         const clone = (reference = f.reference, sourceThreadId = f.threadId) =>
           f.runtime.cloneContextBranch({
@@ -284,61 +233,50 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           });
         await expect(
           clone({ adapter: "unsupported", key: "opaque" }),
-        ).rejects.toThrow("adapter");
+        ).rejects.toThrow("不属于第一方引擎");
         await expect(
           clone(f.reference, `other-${randomUUID()}`),
-        ).rejects.toThrow("源thread");
-        const invalidNamespace = encodeNativeContextReference(f.threadId, {
-          configurable: {
-            ...f.source.config.configurable,
-            checkpoint_ns: "child",
-          },
+        ).rejects.toThrow("不属于指定会话");
+        const invalidReference = {
+          ...f.reference,
+          key: JSON.stringify({
+            ...decodeEngineReference(f.reference),
+            namespace: "child",
+          }),
+        };
+        const missingEvent = encodeEngineReference({
+          threadId: f.threadId,
+          headEventId: randomUUID(),
         });
-        const missingCheckpoint = encodeNativeContextReference(f.threadId, {
-          configurable: {
-            thread_id: f.threadId,
-            checkpoint_ns: "",
-            checkpoint_id: randomUUID(),
-          },
-        });
-        if (!invalidNamespace || !missingCheckpoint)
-          throw new Error("无效引用fixture未生成");
-        await expect(clone(invalidNamespace)).rejects.toThrow("root namespace");
-        await expect(clone(missingCheckpoint)).rejects.toThrow("不存在");
+        if (!missingEvent) throw new Error("无效引用 fixture 未生成");
+        await expect(clone(invalidReference)).rejects.toThrow();
+        await expect(clone(missingEvent)).rejects.toThrow("分支引用无效");
         await expect(
           f.runtime.cloneContextBranch({
             sourceThreadId: f.threadId,
             targetThreadId: f.threadId,
             reference: f.reference,
           }),
-        ).rejects.toThrow("不能覆盖源thread");
-
-        const nativeSource = await f.checkpointer.getTuple(f.source.config);
-        if (!nativeSource?.metadata) throw new Error("源native tuple未持久化");
-        const occupied = await f.checkpointer.put(
-          {
-            configurable: {
-              thread_id: targetThreadId,
-              checkpoint_ns: "existing-child",
-            },
-          },
-          nativeSource.checkpoint,
-          nativeSource.metadata,
-          nativeSource.checkpoint.channel_versions,
-        );
-        const beforeTarget = await f.checkpointer.getTuple(occupied);
-        await expect(clone()).rejects.toThrow("目标thread已存在");
+        ).rejects.toThrow("分支引用无效");
+        await f.eventStore.append(targetThreadId, {
+          type: "user_message",
+          payload: { role: "user", content: "已占用" },
+        });
+        const beforeTarget = await f.eventStore.readMessages(targetThreadId);
+        await expect(clone()).rejects.toThrow();
         await expect(
           f.runtime.discardContextBranch({
             targetThreadId,
             reference: f.reference,
           }),
-        ).rejects.toThrow("尚未发布");
-        expect(await f.checkpointer.getTuple(occupied)).toEqual(beforeTarget);
+        ).rejects.toThrow();
+        expect(await f.eventStore.readMessages(targetThreadId)).toEqual(
+          beforeTarget,
+        );
         await f.assertSourceUnchanged();
       });
 
-      it("同target并发只创建一次，discard只清未发布分支，release撤销删除权且null为空上下文", async () => {
+      it("同target并发只创建一次，discard撤销未发布分支，release撤销删除权且null为空上下文", async () => {
         const targetThreadId = `lease-target-${randomUUID()}`;
         const clone = () =>
           f.runtime.cloneContextBranch({
@@ -364,33 +302,42 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
             targetThreadId,
             reference: f.reference,
           }),
-        ).rejects.toThrow("尚未发布");
-        const beforeDiscard = await f.graph.getState({
-          configurable: { thread_id: targetThreadId },
-        });
+        ).rejects.toThrow();
+        const beforeDiscard = await f.eventStore.readMessages(targetThreadId);
         expect(
-          ((beforeDiscard.values.messages ?? []) as BaseMessage[])
-            .filter(HumanMessage.isInstance)
+          beforeDiscard
+            .filter((message) => message.role === "user")
             .map((message) => message.content),
         ).toEqual(["保留的原输入"]);
         await f.runtime.discardContextBranch({ targetThreadId, reference });
-        const afterDiscard = await f.graph.getState({
-          configurable: { thread_id: targetThreadId },
+        await expect(f.eventStore.readMessages(targetThreadId)).rejects.toThrow(
+          "撤销",
+        );
+        await expect(clone()).rejects.toThrow();
+        await expect(
+          f.eventStore.append(targetThreadId, {
+            type: "user_message",
+            payload: { role: "user", content: "late" },
+          }),
+        ).rejects.toThrow("撤销");
+        const replacementThreadId = `replacement-${randomUUID()}`;
+        const replacement = await f.runtime.cloneContextBranch({
+          sourceThreadId: f.threadId,
+          targetThreadId: replacementThreadId,
+          reference: f.reference,
         });
-        expect(afterDiscard.values.messages ?? []).toEqual([]);
-        const replacement = await clone();
         if (!replacement) throw new Error("丢弃后未创建实际分支");
-        f.runtime.releaseContextBranch({
-          targetThreadId,
+        await f.runtime.releaseContextBranch({
+          targetThreadId: replacementThreadId,
           reference: replacement,
         });
         await expect(
           f.runtime.discardContextBranch({
-            targetThreadId,
+            targetThreadId: replacementThreadId,
             reference: replacement,
           }),
-        ).rejects.toThrow("尚未发布");
-        await expect(clone()).rejects.toThrow("已存在");
+        ).rejects.toThrow();
+        await expect(clone()).rejects.toThrow();
 
         const emptyThreadId = `empty-target-${randomUUID()}`;
         const empty = await f.runtime.cloneContextBranch({
@@ -399,35 +346,40 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           reference: null,
         });
         expect(empty).toBe(null);
-        const emptyState = await f.graph.getState({
-          configurable: { thread_id: emptyThreadId },
-        });
-        expect(emptyState.values.messages ?? []).toEqual([]);
+        expect(await f.eventStore.readMessages(emptyThreadId)).toEqual([]);
         await f.runtime.discardContextBranch({
           targetThreadId: emptyThreadId,
           reference: null,
         });
-        expect(
-          await f.runtime.cloneContextBranch({
+        await expect(
+          f.runtime.cloneContextBranch({
             sourceThreadId: f.threadId,
             targetThreadId: emptyThreadId,
             reference: null,
           }),
-        ).toBe(null);
-        f.runtime.releaseContextBranch({
-          targetThreadId: emptyThreadId,
+        ).rejects.toThrow();
+        const freshEmptyThreadId = `empty-target-${randomUUID()}`;
+        expect(
+          await f.runtime.cloneContextBranch({
+            sourceThreadId: f.threadId,
+            targetThreadId: freshEmptyThreadId,
+            reference: null,
+          }),
+        ).toBeNull();
+        await f.runtime.releaseContextBranch({
+          targetThreadId: freshEmptyThreadId,
           reference: null,
         });
         await expect(
           f.runtime.discardContextBranch({
-            targetThreadId: emptyThreadId,
+            targetThreadId: freshEmptyThreadId,
             reference: null,
           }),
-        ).rejects.toThrow("尚未发布");
+        ).rejects.toThrow();
         await f.assertSourceUnchanged();
       });
 
-      it("真实Postgres put在已写祖先后失败会清理私有目标，恢复后同target重试保留源上下文", async () => {
+      it("真实Postgres分支写入失败会清理私有目标，恢复后同target重试保留源上下文", async () => {
         const targetThreadId = `put-failure-${randomUUID()}`;
         const clone = () =>
           f.runtime.cloneContextBranch({
@@ -437,7 +389,7 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           });
         // UUID由本测试生成；隔离集群的外部DB约束允许首个祖先提交，拒绝后续put。
         await f.database.persistence.execute(
-          `alter table langgraph.checkpoints add constraint context_branch_put_failure check (thread_id <> '${targetThreadId}' or parent_checkpoint_id is null)`,
+          `alter table public.agent_session_branches add constraint context_branch_put_failure check (thread_id <> '${targetThreadId}')`,
         );
         try {
           await expect(clone()).rejects.toMatchObject({
@@ -446,17 +398,14 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           });
         } finally {
           await f.database.persistence.execute(
-            "alter table langgraph.checkpoints drop constraint context_branch_put_failure",
+            "alter table public.agent_session_branches drop constraint context_branch_put_failure",
           );
         }
-        const afterFailure = await f.graph.getState({
-          configurable: { thread_id: targetThreadId },
-        });
-        expect(afterFailure.values.messages ?? []).toEqual([]);
+        expect(await f.eventStore.readMessages(targetThreadId)).toEqual([]);
         await f.assertSourceUnchanged();
         const reference = await clone();
         if (!reference) throw new Error("数据库恢复后未创建实际分支");
-        f.runtime.releaseContextBranch({ targetThreadId, reference });
+        await f.runtime.releaseContextBranch({ targetThreadId, reference });
         await runInput(f, targetThreadId, "故障清理后继续");
         expect(
           f.model.requests

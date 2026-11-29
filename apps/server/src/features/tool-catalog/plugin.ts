@@ -5,7 +5,6 @@ import type {
 import type { PluginDefinition } from "../../kernel/types.js";
 import {
   createToolCatalogueEngineExtension,
-  createToolCatalogueMiddleware,
   type ToolActivation,
 } from "./catalogue.js";
 
@@ -45,16 +44,8 @@ export function createToolCatalogPlugin(): PluginDefinition {
         }
         const extension: AgentRunExtension = {
           preset,
-          createMiddleware(_identity, context) {
-            if (!context) return { name: "ToolCatalogueUnavailable" };
-            const { activation, resolveLimit } = binding(context);
-            return createToolCatalogueMiddleware(
-              context,
-              activation,
-              resolveLimit,
-            );
-          },
-          createEngineExtension(_identity, context) {
+          createEngineExtension(_identity, context, options) {
+            if (options.purpose && options.purpose !== "agent") return;
             const { activation, resolveLimit } = binding(context);
             return createToolCatalogueEngineExtension(
               context,

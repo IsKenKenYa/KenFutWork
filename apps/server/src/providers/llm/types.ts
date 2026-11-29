@@ -17,6 +17,7 @@ export type LlmContentPart =
   | LlmToolCall;
 export type LlmAssistantMessage = {
   role: "assistant";
+  usage?: LlmUsage;
   content: LlmContentPart[];
 };
 export type LlmMessage =
@@ -72,7 +73,11 @@ export type LlmStopReason =
 export interface LlmCompletionResult {
   assistantMessage: LlmAssistantMessage;
   stopReason: LlmStopReason;
+  /** 原生终止原因，仅供内部独立请求判断结果完整性。 */
+  nativeFinishReason?: string;
   usage: LlmUsage;
+  /** False when the provider did not report usage. */
+  usageObserved?: false;
   rawRequest?: unknown;
   rawResponse?: unknown;
 }

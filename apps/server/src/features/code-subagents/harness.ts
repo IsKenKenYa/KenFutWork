@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { runWithoutLegacyGraphContext } from "../../agent/legacy-sdk-boundary.js";
 import type { AgentRunService } from "../../agent/runtime.js";
 import type { AgentRunMetadataService } from "../agent-runs/agent-run-service.js";
 import type {
@@ -126,7 +125,5 @@ export function createCodeChildHarness(deps: {
       childRunId: runId,
     };
   };
-  // 独立子图不继承父Pregel内部abort/namespace/callback通道；归因仍由request/eventSink持有。
-  return (request: CodeChildRequest, signal: AbortSignal) =>
-    runWithoutLegacyGraphContext(() => executeChild(request, signal));
+  return executeChild;
 }

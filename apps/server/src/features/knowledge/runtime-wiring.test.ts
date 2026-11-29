@@ -2,11 +2,8 @@ import { tmpdir } from "node:os";
 import { instanceSettingsSchema, type StreamEvent } from "@kenfutwork/shared";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
-
-import type {
-  KenFutWorkAgent,
-  KenFutWorkAgentFactory,
-} from "../../agent/deep-agent.js";
+import type { AgentRuntimeProvider } from "../../agent/provider-contract.js";
+import { fixtureProvider } from "../../agent/provider-test-fixture.js";
 import type { ServerEnv } from "../../config/env.js";
 import { composePlugins } from "../../kernel/compose.js";
 import { AgentRunEventBus, createKernelEvents } from "../../kernel/context.js";
@@ -121,7 +118,7 @@ function fakeSagRunner(): SagRunner {
 }
 
 async function assembleKernel(
-  agentFactory: KenFutWorkAgentFactory,
+  runtimeProvider: AgentRuntimeProvider,
   installed: boolean,
 ) {
   // 轻量注册表替身：只回答安装态（本测试关心的是证据是否进模型输入）。
@@ -182,7 +179,7 @@ async function assembleKernel(
         } as never,
         events: kernelEvents,
         emitPreStep: (payload) => kernelEvents.emitPreStep(payload),
-        agentFactory,
+        runtimeProvider,
       }),
     ],
     {
@@ -226,19 +223,11 @@ async function drainRun(stream: AsyncGenerator<StreamEvent>) {
 describe("knowledge × agent-runs 装配缝（证据进入模型输入）", () => {
   it("已安装时：runtime 的模型输入含 <knowledge_evidence> 与真实证据", async () => {
     const inputs: Array<{ messages: Array<{ content: unknown }> }> = [];
-    const agentFactory: KenFutWorkAgentFactory = () => {
-      return {
-        streamEvents: async function* (input: never) {
-          inputs.push(input);
-          yield {
-            event: "on_chat_model_stream",
-            data: { chunk: { content: "林远是平台组负责人。" } },
-          };
-        },
-      } as unknown as KenFutWorkAgent;
-    };
+    const runtimeProvider = fixtureProvider((_context, input) => {
+      inputs.push(input);
+    }, "林远是平台组负责人。");
 
-    const { kernel, app } = await assembleKernel(agentFactory, true);
+    const { kernel, app } = await assembleKernel(runtimeProvider, true);
     try {
       const runs = kernel.get("agentRuns");
       const { runId } = runs.createRun(
@@ -268,19 +257,11 @@ describe("knowledge × agent-runs 装配缝（证据进入模型输入）", () =
 
   it("未安装时：模型输入不含证据块（装/卸下一轮即生效）", async () => {
     const inputs: Array<{ messages: Array<{ content: unknown }> }> = [];
-    const agentFactory: KenFutWorkAgentFactory = () => {
-      return {
-        streamEvents: async function* (input: never) {
-          inputs.push(input);
-          yield {
-            event: "on_chat_model_stream",
-            data: { chunk: { content: "ok" } },
-          };
-        },
-      } as unknown as KenFutWorkAgent;
-    };
+    const runtimeProvider = fixtureProvider((_context, input) => {
+      inputs.push(input);
+    }, "ok");
 
-    const { kernel, app } = await assembleKernel(agentFactory, false);
+    const { kernel, app } = await assembleKernel(runtimeProvider, false);
     try {
       const runs = kernel.get("agentRuns");
       const { runId } = runs.createRun(

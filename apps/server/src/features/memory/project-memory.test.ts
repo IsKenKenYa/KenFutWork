@@ -82,7 +82,7 @@ async function createFixture(options?: {
       },
     } as never,
     agentPersistence: {
-      getPersistence: async () => ({ store }),
+      kvStore: store,
     } as never,
   });
   return { dataDir, memory, preferences, settings, store };
@@ -207,7 +207,7 @@ describe("项目长期记忆服务", () => {
         getCanvas: async () => ({ projectId }),
       } as never,
       agentPersistence: {
-        getPersistence: async () => ({ store: { search: async () => [] } }),
+        kvStore: { search: async () => [] },
       } as never,
     });
     const catalog = await second.listProjectMemories(actor);

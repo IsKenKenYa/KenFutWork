@@ -14,7 +14,7 @@ import { createPermissionService } from "../features/permissions/permission-serv
 import type { QueueClient } from "../features/queue/types.js";
 import { createTaskWorkDatabase } from "../features/task-work/test-postgres-schema.js";
 import { AgentRunEventBus, ToolRegistryImpl } from "../kernel/context.js";
-import type { KenFutWorkAgent, KenFutWorkAgentFactory } from "./deep-agent.js";
+import { fixtureProvider } from "./provider-test-fixture.js";
 import { createAgentRunService } from "./runtime.js";
 
 const enabled = process.env.KENFUTWORK_GENERATION_FILES_TEST_PG === "1";
@@ -178,32 +178,25 @@ async function fixture(
             aspectRatio: "16:9",
             enableAudio: false,
           };
-    const agentFactory: KenFutWorkAgentFactory = (options) =>
-      ({
-        streamEvents: async function* () {
-          const tool = options.kernelTools?.find(
-            (definition) => definition.name === toolName,
-          );
-          if (!tool) throw new Error(`registered ${toolName} tool missing`);
-          if (!options.runToolContext)
-            throw new Error("Runtime tool context missing");
-          toolAccess.push(tool.access);
-          try {
-            toolResults.push(
-              await tool.execute(toolArgs, {
-                ...options.runToolContext,
-                toolCallId: `${kind}-tool-call`,
-              }),
-            );
-          } catch (error) {
-            toolErrors.push(error);
-          }
-          yield { event: "__test_noop__" };
-        },
-      }) as unknown as KenFutWorkAgent;
+    const runtimeProvider = fixtureProvider(async (context) => {
+      if (
+        !context.tools.catalog.some(
+          (definition) => definition.name === toolName,
+        )
+      )
+        throw new Error(`registered ${toolName} tool missing`);
+      toolAccess.push(tools.get(toolName)?.access);
+      try {
+        toolResults.push(
+          await context.tools.execute(toolName, toolArgs, `${kind}-tool-call`),
+        );
+      } catch (error) {
+        toolErrors.push(error);
+      }
+    });
     const runtime = createAgentRunService({
       localInstance: db.localInstance,
-      agentFactory,
+      runtimeProvider,
       blob: {} as never,
       env,
       jobService,

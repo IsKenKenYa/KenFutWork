@@ -11,7 +11,8 @@ import {
 } from "@zcode/provider";
 import { modelSelectionSchema } from "@zcode/shared";
 import { describe, expect, it, vi } from "vitest";
-import { decodeNativeContextReference } from "../../agent/native-context-reference.js";
+import { decodeEngineReference } from "../../agent/engine/context-reference.js";
+import { fixtureNativeMessage } from "../../agent/llm-test-fixture.js";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import {
   GUIDE_MODEL_A,
@@ -234,18 +235,19 @@ async function assertNativeUsage(
   const reference = boundaries.post?.context;
   if (reference?.status !== "captured" || !reference.reference)
     throw new Error("同Run自然完成未产生真实native post。");
-  const native = decodeNativeContextReference(reference.reference);
-  const persistence = await fixture.app.kernel
+  const native = decodeEngineReference(reference.reference);
+  const eventStore = await fixture.app.kernel
     .get("agentPersistence")
-    .getPersistence();
-  if (!persistence) throw new Error("真实native上下文消费者缺失。");
-  const checkpoint = await persistence.checkpointer.get({
-    configurable: {
-      thread_id: native.threadId,
-      checkpoint_ns: native.namespace,
-      checkpoint_id: native.checkpointId,
+    .eventStoreFor(fixture.actor.instanceId);
+  const checkpoint = {
+    channel_values: {
+      messages: (
+        await eventStore.readMessages(native.threadId, {
+          headEventId: native.headEventId,
+        })
+      ).map(fixtureNativeMessage),
     },
-  });
+  };
   const messages = checkpoint?.channel_values.messages;
   if (!Array.isArray(messages)) throw new Error("native消息未持久化。");
   const ai = messages.filter(AIMessage.isInstance);
@@ -612,18 +614,19 @@ async function assertFailedGuideNativePost(
   const reference = boundaries.post?.context;
   if (reference?.status !== "captured" || !reference.reference)
     throw new Error("原Run的配置失败未保存实际native post。");
-  const native = decodeNativeContextReference(reference.reference);
-  const persistence = await fixture.app.kernel
+  const native = decodeEngineReference(reference.reference);
+  const eventStore = await fixture.app.kernel
     .get("agentPersistence")
-    .getPersistence();
-  if (!persistence) throw new Error("配置失败的native上下文消费者缺失。");
-  const checkpoint = await persistence.checkpointer.get({
-    configurable: {
-      thread_id: native.threadId,
-      checkpoint_ns: native.namespace,
-      checkpoint_id: native.checkpointId,
+    .eventStoreFor(fixture.actor.instanceId);
+  const checkpoint = {
+    channel_values: {
+      messages: (
+        await eventStore.readMessages(native.threadId, {
+          headEventId: native.headEventId,
+        })
+      ).map(fixtureNativeMessage),
     },
-  });
+  };
   const messages = checkpoint?.channel_values.messages;
   if (!Array.isArray(messages)) throw new Error("配置失败后的native消息缺失。");
   const a = messages

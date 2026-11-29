@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
 import { describe, expect, it, vi } from "vitest";
-import { decodeNativeContextReference } from "../../agent/native-context-reference.js";
+import { decodeEngineReference } from "../../agent/engine/context-reference.js";
+import { fixtureNativeMessage } from "../../agent/llm-test-fixture.js";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import { createCodeSessionFixture } from "./host-session.fixture.js";
 import { codeGuideMessageId } from "./input-intents.js";
@@ -393,18 +394,19 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         const reference = boundaries.post?.context;
         if (reference?.status !== "captured" || !reference.reference)
           throw new Error("同Run完成后未保存真实native post上下文。");
-        const native = decodeNativeContextReference(reference.reference);
-        const persistence = await fixture.app.kernel
+        const native = decodeEngineReference(reference.reference);
+        const eventStore = await fixture.app.kernel
           .get("agentPersistence")
-          .getPersistence();
-        if (!persistence) throw new Error("真实guide的持久上下文消费者缺失。");
-        const checkpoint = await persistence.checkpointer.get({
-          configurable: {
-            thread_id: native.threadId,
-            checkpoint_ns: native.namespace,
-            checkpoint_id: native.checkpointId,
+          .eventStoreFor(fixture.actor.instanceId);
+        const checkpoint = {
+          channel_values: {
+            messages: (
+              await eventStore.readMessages(native.threadId, {
+                headEventId: native.headEventId,
+              })
+            ).map(fixtureNativeMessage),
           },
-        });
+        };
         const canonicalGuide = settled.state.inputs?.find(
           (input) => input.intent.sourceCommandId === guideCommandId,
         );

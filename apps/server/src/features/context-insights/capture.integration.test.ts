@@ -1,22 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import { ModelAbortError } from "@langchain/core/errors";
-import {
-  AIMessage,
-  AIMessageChunk,
-  HumanMessage,
-  ToolMessage,
-} from "@langchain/core/messages";
-import { createAgent } from "langchain";
 import { describe, expect, it, vi } from "vitest";
-import { createLlmRequestRetryMiddleware } from "../../agent/llm-retry-middleware.js";
-import { createModelObservationMiddleware } from "../../agent/model-observation.js";
+import { MemoryAgentEventStore } from "../../agent/engine/event-store.js";
+import { runEngineTurn } from "../../agent/engine/loop.js";
+import { createRetryPlugin } from "../../agent/engine/plugins/retry.js";
 import { createModelRequestPort } from "../../agent/model-request.js";
-import { createInstanceChatModel } from "../../providers/openai-compatible/index.js";
-import { BoundaryModel } from "../agent-runs/test-harness.js";
+import { createOpenAiChatClient } from "../../providers/llm/openai-chat.js";
+import type { LlmClient, LlmMessage } from "../../providers/llm/types.js";
 import { heldModel } from "../code-ui/model-stream.fixture.js";
 import { createTaskWorkDatabase } from "../task-work/test-postgres-schema.js";
-import { createContextRequestCallbacks } from "./capture.js";
+import { createContextRequestEnginePlugin } from "./capture.js";
 import { createContextInspectionService } from "./service.js";
 
 async function captureFixture(
@@ -46,11 +38,9 @@ async function captureFixture(
     taskId: database.context.scope.taskId,
     runId: randomUUID(),
   };
-  const model = createInstanceChatModel("capture-model", {
+  const model = createOpenAiChatClient("capture-model", {
     apiKey: "fixture-key",
     baseUrl: provider.baseUrl,
-    useResponsesApi: false,
-    invocationMaxRetries: 0,
   });
   const controller = new AbortController();
   let usageCount = 0;
@@ -66,14 +56,66 @@ async function captureFixture(
     onUsage: async () => {
       usageCount++;
     },
-    createModelCallbacks: (purpose) => [
-      createContextRequestCallbacks(service.writer, owner, purpose),
+    createRequestPlugins: (purpose) => [
+      createContextRequestEnginePlugin(service.writer, owner, purpose),
     ],
   });
   return {
     port,
     model,
-    callbacks: [createContextRequestCallbacks(service.writer, owner)],
+    async run(
+      messages: readonly LlmMessage[],
+      options: {
+        llm?: LlmClient;
+        maxAttempts?: number;
+        maintenance?: boolean;
+      } = {},
+    ) {
+      const eventStore = new MemoryAgentEventStore();
+      const threadId = randomUUID();
+      const plugins = [
+        ...(options.maxAttempts
+          ? [
+              createRetryPlugin({
+                llmRequestMaxRetries: options.maxAttempts,
+                delay: async () => {},
+              }),
+            ]
+          : []),
+        createContextRequestEnginePlugin(service.writer, owner),
+      ];
+      if (!options.maintenance)
+        await eventStore.appendBatch(
+          threadId,
+          messages.map((message) => {
+            if (message.role === "user")
+              return { type: "user_message", payload: message };
+            if (message.role === "assistant")
+              return { type: "assistant_message", payload: message };
+            return { type: "tool_result", payload: message };
+          }),
+        );
+      return runEngineTurn({
+        instanceId: owner.instanceId,
+        threadId,
+        eventStore,
+        llm: options.llm ?? model,
+        systemPrompt: "模型检查",
+        signal: controller.signal,
+        plugins,
+        ...(options.maintenance
+          ? {
+              async maintenance(context) {
+                await context.complete({
+                  systemPrompt: "模型检查",
+                  messages,
+                  signal: controller.signal,
+                });
+              },
+            }
+          : {}),
+      });
+    },
     provider,
     controller,
     closeProvider,
@@ -188,7 +230,7 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
     it("保存适配器包装的真实 HTTP 状态，正文有数字的本地失败仍保持未知", async () => {
       const f = await captureFixture(422);
       try {
-        const wrapped = new BoundaryModel(async () => {
+        const failWrapped = async () => {
           const response = await fetch(
             `${f.provider.baseUrl}/chat/completions`,
             {
@@ -206,22 +248,36 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
               response,
             }),
           });
-        });
+        };
         await expect(
-          wrapped.invoke("检查失败记录", { callbacks: f.callbacks }),
+          f.run([{ role: "user", content: "检查失败记录" }], {
+            llm: {
+              ...f.model,
+              async *stream() {
+                yield await failWrapped();
+              },
+            },
+          }),
         ).rejects.toThrow("模型适配器调用失败");
         expect(f.provider.requests).toHaveLength(1);
         const saved = await f.summaries();
         expect(saved).toMatchObject([{ status: "failed", httpStatus: 422 }]);
         expect(await f.read("output")).toBeNull();
 
-        const local = new BoundaryModel(async () => {
+        const failLocal = async () => {
           throw new Error(
             "本地解析失败，输入中包含 HTTP 429 和 AbortError 字样",
           );
-        });
+        };
         await expect(
-          local.invoke("检查本地失败记录", { callbacks: f.callbacks }),
+          f.run([{ role: "user", content: "检查本地失败记录" }], {
+            llm: {
+              ...f.model,
+              async *stream() {
+                yield await failLocal();
+              },
+            },
+          }),
         ).rejects.toThrow("本地解析失败");
         expect(await f.summaries()).toMatchObject([
           { status: "failed", httpStatus: null },
@@ -232,18 +288,25 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
       }
     }, 30_000);
 
-    it("SDK 聚合流的取消错误不保存部分输出或错误正文", async () => {
+    it("第一方聚合请求的取消错误不保存部分输出或错误正文", async () => {
       const f = await captureFixture();
       try {
-        const model = new BoundaryModel(async () => {
-          throw new ModelAbortError(
-            "PRIVATE_STOP_REASON",
-            new AIMessageChunk("PRIVATE_PARTIAL_OUTPUT"),
-          );
-        });
+        const aborted: LlmClient = {
+          ...f.model,
+          async complete() {
+            f.controller.abort(new Error("PRIVATE_STOP_REASON"));
+            throw f.controller.signal.reason;
+          },
+          stream() {
+            throw new Error("unexpected stream");
+          },
+        };
         await expect(
-          model.invoke("检查聚合流取消记录", { callbacks: f.callbacks }),
-        ).rejects.toBeInstanceOf(ModelAbortError);
+          f.run([{ role: "user", content: "检查聚合流取消记录" }], {
+            llm: aborted,
+            maintenance: true,
+          }),
+        ).rejects.toThrow("PRIVATE_STOP_REASON");
         expect(await f.summaries()).toMatchObject([
           { status: "cancelled", httpStatus: null, usage: null },
         ]);
@@ -258,31 +321,10 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
       async (status) => {
         const f = await captureFixture(status);
         try {
-          const retry = createLlmRequestRetryMiddleware({
-            maxAttempts: 3,
-            infinite: false,
-            signal: f.controller.signal,
-            delayMs: () => Promise.resolve(),
-          });
-          const agent = createAgent({
-            model: f.model,
-            tools: [],
-            middleware: [
-              retry,
-              ...createModelObservationMiddleware(
-                [
-                  {
-                    preset: "code",
-                    createMiddleware: () => retry,
-                    createModelCallbacks: () => f.callbacks,
-                  },
-                ],
-                {},
-              ),
-            ],
-          });
           await expect(
-            agent.invoke({ messages: [new HumanMessage("检查外层重试记录")] }),
+            f.run([{ role: "user", content: "检查外层重试记录" }], {
+              maxAttempts: 3,
+            }),
           ).rejects.toThrow();
           expect(f.provider.requests).toHaveLength(3);
           const saved = await f.summaries();
@@ -314,28 +356,27 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
     it("请求输入保存原生工具状态但不保存宿主数据", async () => {
       const f = await captureFixture();
       try {
-        const pending = f.model.invoke(
-          [
-            new HumanMessage("生成图片"),
-            new AIMessage({
-              content: "",
-              tool_calls: [
-                {
-                  id: "image-1",
-                  name: "generate_image",
-                  args: { prompt: "海报" },
-                },
-              ],
-            }),
-            new ToolMessage({
-              status: "error",
-              tool_call_id: "image-1",
-              content: "生成结果保存失败",
-              artifact: { internalPath: "private-output-path" },
-            }),
-          ],
-          { callbacks: f.callbacks, signal: f.controller.signal },
-        );
+        const pending = f.run([
+          { role: "user", content: "生成图片" },
+          {
+            role: "assistant",
+            content: [
+              {
+                type: "toolCall",
+                id: "image-1",
+                name: "generate_image",
+                arguments: { prompt: "海报" },
+              },
+            ],
+          },
+          {
+            role: "toolResult",
+            toolCallId: "image-1",
+            name: "generate_image",
+            content: "生成结果保存失败",
+            isError: true,
+          },
+        ]);
         await Promise.race([f.provider.firstRequest, pending]);
         f.provider.finish(0);
         await pending;
@@ -345,12 +386,12 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           content: "生成结果保存失败",
         });
         const saved = await f.read("input");
-        expect(saved.messages[0][2]).toMatchObject({
+        expect(saved.messages[0][3]).toMatchObject({
           type: "tool",
           data: {
-            tool_call_id: "image-1",
+            toolCallId: "image-1",
             content: "生成结果保存失败",
-            status: "error",
+            isError: true,
           },
         });
         expect(JSON.stringify(saved)).not.toContain("private-output-path");
@@ -389,28 +430,10 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
     it("原 Agent 流取消后记录取消状态，保留请求身份", async () => {
       const f = await captureFixture();
       try {
-        const agent = createAgent({
-          model: f.model,
-          tools: [],
-          middleware: createModelObservationMiddleware(
-            [
-              {
-                preset: "code",
-                createMiddleware: () => ({ name: "CaptureCancellation" }),
-                createModelCallbacks: () => f.callbacks,
-              },
-            ],
-            {},
-          ),
-        });
-        const pending = agent.invoke(
-          { messages: [new HumanMessage("取消当前模型请求")] },
-          { signal: f.controller.signal },
-        );
-        const rejected = expect(pending).rejects.toThrow();
+        const pending = f.run([{ role: "user", content: "取消当前模型请求" }]);
         await f.provider.firstRequest;
         f.controller.abort(new Error("PRIVATE_STOP_REASON"));
-        await rejected;
+        expect(await pending).toMatchObject({ reason: "aborted" });
         await vi.waitFor(async () => {
           expect(await f.summaries()).toMatchObject([
             { status: "cancelled", purpose: "agent", usage: null },
@@ -426,23 +449,22 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
     it("模型返回结束片段时取消仍记录为取消", async () => {
       const f = await captureFixture();
       try {
-        const cancelOnFinish = Object.assign(
-          BaseCallbackHandler.fromMethods({
-            handleLLMNewToken(_token, _indices, _id, _parent, _tags, fields) {
-              if (fields?.chunk?.generationInfo?.finish_reason === "stop")
+        const lateCancel: LlmClient = {
+          ...f.model,
+          async *stream(request) {
+            for await (const event of f.model.stream(request)) {
+              if (event.type === "done")
                 f.controller.abort(new Error("PRIVATE_LATE_STOP_REASON"));
-            },
-          }),
-          { lc_prefer_streaming: true, awaitHandlers: true },
-        );
-        const pending = f.model.invoke("检查取消记录", {
-          callbacks: [...f.callbacks, cancelOnFinish],
-          signal: f.controller.signal,
+              yield event;
+            }
+          },
+        };
+        const pending = f.run([{ role: "user", content: "检查取消记录" }], {
+          llm: lateCancel,
         });
-        const rejected = pending.catch((error: unknown) => error);
         await f.provider.firstRequest;
         f.provider.finish(0);
-        expect(await rejected).toMatchObject({ message: "AbortError" });
+        expect(await pending).toMatchObject({ reason: "aborted" });
         expect(f.controller.signal.aborted).toBe(true);
         expect(await f.summaries()).toMatchObject([
           { status: "cancelled", usage: null },
@@ -497,13 +519,22 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
       [null, undefined],
       ["fixture-private-reason", undefined],
     ])(
-      "已完成请求保留已知的停止原因 %s，并忽略迟到的取消信号",
+      "请求保留已知的停止原因 %s，未知终止原因不能伪装成功",
       async (providerReason, recordedReason) => {
         const f = await captureFixture();
         try {
           const pending = f.port(f.request);
           await Promise.race([f.provider.firstRequest, pending]);
           f.provider.finish(0, providerReason);
+          if (recordedReason === undefined) {
+            await expect(pending).rejects.toThrow("missing terminal event");
+            expect(await f.summaries()).toMatchObject([
+              { status: "failed", usage: null },
+            ]);
+            expect(await f.read("output")).toBeNull();
+            expect(f.usageCount()).toBe(0);
+            return;
+          }
           expect(await pending).toMatchObject({
             text: "正在运行 1",
             usageObserved: false,
@@ -512,7 +543,10 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           expect(before).toMatchObject([{ status: "completed", usage: null }]);
           const output = await f.read("output");
           expect(output).toMatchObject([
-            { type: "ai", data: { content: "正在运行 1" } },
+            {
+              type: "ai",
+              data: { content: [{ type: "text", text: "正在运行 1" }] },
+            },
           ]);
           expect(output[0].data.finishReason).toBe(recordedReason);
           f.controller.abort(new Error("完成后取消"));

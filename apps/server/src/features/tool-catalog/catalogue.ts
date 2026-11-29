@@ -214,5 +214,3 @@ export function createToolCatalogueEngineExtension(
     },
   };
 }
-
-export { createToolCatalogueMiddleware } from "../../agent/legacy-tool-catalogue.js";

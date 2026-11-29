@@ -5,7 +5,8 @@ import {
   type CodeExecutionScope,
 } from "@kenfutwork/shared";
 import { describe, expect, it, vi } from "vitest";
-import type { KenFutWorkAgentFactory } from "./agent/deep-agent.js";
+import { fixtureTextLlm } from "./agent/llm-test-fixture.js";
+import { createAgentPersistenceService } from "./agent/persistence/index.js";
 import type { AgentRuntimeProvider } from "./agent/provider-contract.js";
 import { buildApp } from "./app.js";
 import { createCodeUiConversation } from "./features/code-ui/conversation.js";
@@ -17,6 +18,7 @@ import {
   createMemoryTaskWorkManager,
   createMemoryTaskWorkStore,
 } from "./features/task-work/test-store.js";
+import type { LlmClient } from "./providers/llm/types.js";
 import { createStartupPersistenceFixture } from "./test-startup-persistence.js";
 
 /**
@@ -84,11 +86,15 @@ function buildProbeApp(projectDirectoryRelink?: ProjectDirectoryRelinkService) {
 function buildRuntimeProbeApp(
   options: {
     runtimeProvider?: AgentRuntimeProvider;
-    agentFactory?: KenFutWorkAgentFactory;
+    agentModel?: LlmClient;
   } = {},
 ) {
   const persistence = createStartupPersistenceFixture();
   const taskRecords = new Map<string, CodeUiSessionRecord>();
+  const requests = new Map<
+    string,
+    { input_fingerprint: unknown; output_fingerprint: unknown }
+  >();
   const originalForInstance = persistence.forInstance.bind(persistence);
   persistence.forInstance = (instanceId) => {
     const original = originalForInstance(instanceId);
@@ -101,11 +107,31 @@ function buildRuntimeProbeApp(
             ? (structuredClone(record) as never)
             : null;
         }
+        if (/insert into public\.context_model_requests/i.test(statement)) {
+          const id = String(params[0]);
+          const row = requests.get(id) ?? {
+            input_fingerprint: params[8],
+            output_fingerprint: null,
+          };
+          requests.set(id, row);
+          return row as never;
+        }
+        if (/from public\.context_model_requests/i.test(statement))
+          return (requests.get(String(params[0])) ?? null) as never;
         return original.queryOne(statement, params);
+      },
+      async execute(statement, params = []) {
+        if (/update public\.context_model_requests/i.test(statement)) {
+          const row = requests.get(String(params[0]));
+          if (!row) return 0;
+          row.output_fingerprint = params[6];
+          return 1;
+        }
+        return original.execute(statement, params);
       },
       async query(statement, params = []) {
         if (
-          /from public\.(code_ui_events|code_ui_outputs|agent_turn_boundaries)/i.test(
+          /from public\.(code_ui_events|code_ui_outputs|agent_turn_boundaries|project_checkpoints)/i.test(
             statement,
           )
         )
@@ -131,6 +157,7 @@ function buildRuntimeProbeApp(
     overrides: {
       taskWork,
       persistence,
+      agentPersistence: createAgentPersistenceService({}),
       modelCatalog: { listCatalog: async () => [] } as never,
     },
   });
@@ -419,23 +446,13 @@ describe("buildApp AgentRuntimeProvider bridge", () => {
     }
   });
 
-  it("keeps the default DeepAgents Provider when no Provider is configured", async () => {
-    const agentFactory = vi.fn(
-      () =>
-        ({
-          stream: async function* () {},
-          streamEvents: async function* () {
-            yield {
-              event: "on_chat_model_stream",
-              data: { chunk: { content: "default-provider-result" } },
-            };
-          },
-        }) as never,
-    );
-    const probe = buildRuntimeProbeApp({ agentFactory });
+  it("uses the first-party engine Provider when no Provider is configured", async () => {
+    const agentModel = fixtureTextLlm("default-provider-result");
+    const stream = vi.spyOn(agentModel, "stream");
+    const probe = buildRuntimeProbeApp({ agentModel });
     try {
       const events = await streamRuntimeProbe(probe);
-      expect(agentFactory).toHaveBeenCalledOnce();
+      expect(stream).toHaveBeenCalledOnce();
       expect(events).toContainEqual(
         expect.objectContaining({
           type: "message.delta",

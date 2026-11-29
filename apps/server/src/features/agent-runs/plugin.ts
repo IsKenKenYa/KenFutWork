@@ -2,13 +2,8 @@ import {
   isAutomationExecutionMode,
   zcodeUiProtocol as protocol,
 } from "@kenfutwork/shared";
-import type { BaseLanguageModel } from "@langchain/core/language_models/base";
 import type { AgentContextBranchService } from "../../agent/context-history.js";
-import type {
-  KenFutWorkAgentFactory,
-  ToolGate,
-} from "../../agent/deep-agent.js";
-import { createNativeContextBranchService } from "../../agent/native-context-branch.js";
+import { createFirstPartyContextBranchService } from "../../agent/engine/branch-service.js";
 import {
   type AgentPersistenceService,
   collectHarnessGarbage,
@@ -17,6 +12,7 @@ import {
 import type { AgentRuntimeProvider } from "../../agent/provider-contract.js";
 import type { AgentRunExtension } from "../../agent/run-extension.js";
 import { createAgentRunService } from "../../agent/runtime.js";
+import type { ToolGate } from "../../agent/tool-gate.js";
 import {
   createInstanceSkillsByInstanceLoader,
   createInstanceSkillsLoader,
@@ -27,6 +23,7 @@ import type {
   PluginDefinition,
   PreStepPayload,
 } from "../../kernel/types.js";
+import type { LlmClient } from "../../providers/llm/types.js";
 import type { ConnectionManager } from "../../ws/connection-manager.js";
 import {
   evaluateToolPolicy,
@@ -61,10 +58,9 @@ export interface AgentRunsPluginDeps {
       runId: string;
     },
   ) => Promise<{ input: unknown }>;
-  agentFactory?: KenFutWorkAgentFactory;
   runtimeProvider?: AgentRuntimeProvider;
   contextBranchProvider?: AgentContextBranchService;
-  agentModel?: BaseLanguageModel | string;
+  agentModel?: LlmClient;
   mockEventDelayMs?: number;
 }
 
@@ -98,22 +94,16 @@ export function createAgentRunsPlugin(
           ctx.env,
           blob
             ? {
-                content: {
-                  blob,
-                  resolveScope: async () => ({
-                    instanceId: (await ctx.get("localInstance").getContext())
-                      .instanceId,
-                  }),
-                  readThreshold: async ({ instanceId }) =>
-                    (
-                      await ctx
-                        .get("settings")
-                        .getInstanceSettings(
-                          { instanceId, accessClientId: null },
-                          instanceId,
-                        )
-                    ).harnessContentOffloadBytes,
-                },
+                blob,
+                readThreshold: async (instanceId) =>
+                  (
+                    await ctx
+                      .get("settings")
+                      .getInstanceSettings(
+                        { instanceId, accessClientId: null },
+                        instanceId,
+                      )
+                  ).harnessContentOffloadBytes,
               }
             : undefined,
         );
@@ -331,10 +321,12 @@ export function createAgentRunsPlugin(
           contextHistoryArchives: ctx.get("contextHistoryArchives"),
           contextBranchProvider:
             deps.contextBranchProvider ??
-            createNativeContextBranchService({
-              agentPersistenceService: agentPersistence,
+            createFirstPartyContextBranchService({
+              eventStoreFor: (instanceId) =>
+                agentPersistence.eventStoreFor(instanceId),
+              resolveDefaultInstanceId: async () =>
+                (await ctx.get("localInstance").getContext()).instanceId,
             }),
-          ...(deps.agentFactory ? { agentFactory: deps.agentFactory } : {}),
           ...(deps.runtimeProvider
             ? { runtimeProvider: deps.runtimeProvider }
             : {}),

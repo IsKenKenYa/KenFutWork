@@ -1,6 +1,6 @@
 import type { ServerEnv } from "../../config/env.js";
-import type { BackendRuntime } from "../legacy-sdk-boundary.js";
 import { createDevelopmentBackend } from "./dev.js";
+import type { BackendRuntime } from "./local.js";
 import { createProductionBackendFactory } from "./prod.js";
 import type { FileBackend } from "./types.js";
 

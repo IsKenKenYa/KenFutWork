@@ -1,19 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { ModelCallPurpose, StreamEvent } from "@kenfutwork/shared";
-import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
-import { AIMessage, HumanMessage } from "@langchain/core/messages";
-import { MemorySaver } from "@langchain/langgraph";
-import { loadServerEnv } from "../config/env.js";
 import { heldModel } from "../features/code-ui/model-stream.fixture.js";
-import { createReadHistoryTool } from "../features/context-history/read-history-tool.js";
-import {
-  createContextHistoryArchiveBindings,
-  requireContextHistoryPageBudget,
-} from "../features/context-history/service.js";
 import { archiveTaskFixture } from "../features/context-history/test-fixture.js";
 import { createRunUsageAccumulator } from "../features/usage/run-usage-accumulator.js";
+import type { LlmMessage } from "../providers/llm/types.js";
 import { resolveCompactionPlan } from "./auto-compact.js";
-import { createKenFutWorkDeepAgent } from "./deep-agent.js";
+import { MemoryAgentEventStore } from "./engine/event-store.js";
+import { runEngineTurn } from "./engine/loop.js";
+import { createPruningAndCompactionPlugin } from "./engine/plugins/pruning-and-compaction.js";
+import { createRetryPlugin } from "./engine/plugins/retry.js";
+import { createFirstPartyAgentProvider } from "./engine/provider.js";
+import type { EnginePlugin } from "./engine/types.js";
 import { resolveInstanceModelExecution } from "./model-execution.js";
 import { createRunModelRequestPort } from "./model-request.js";
 
@@ -70,21 +67,24 @@ export async function modelRetryFixture(
   const starts: { id: string; purpose: ModelCallPurpose }[] = [];
   const errors: string[] = [];
   const ends: string[] = [];
-  const callbacks = (purpose: ModelCallPurpose) => [
-    Object.assign(
-      BaseCallbackHandler.fromMethods({
-        handleChatModelStart(_model, _messages, id) {
-          starts.push({ id, purpose });
-        },
-        handleLLMError(_error, id) {
+  const observeRequest = (purpose: ModelCallPurpose): EnginePlugin[] => [
+    {
+      async wrapModelRequest(invoke, context) {
+        const id = context.modelCallId;
+        if (!id) throw new Error("缺少模型调用身份");
+        starts.push({ id, purpose });
+        try {
+          return await invoke();
+        } catch (error) {
           errors.push(id);
-        },
-        handleLLMEnd(_output, id) {
-          ends.push(id);
-        },
-      }),
-      { awaitHandlers: true, raiseError: true },
-    ),
+          throw error;
+        }
+      },
+      afterModelRequest(_result, _request, context) {
+        if (!context.modelCallId) throw new Error("缺少模型调用身份");
+        ends.push(context.modelCallId);
+      },
+    },
   ];
   const usage = createRunUsageAccumulator();
   const published: StreamEvent[] = [];
@@ -128,7 +128,7 @@ export async function modelRetryFixture(
           published.push(event);
           await publish?.(event);
         },
-        createModelCallbacks: callbacks,
+        createRequestPlugins: observeRequest,
       });
     },
     async agent(
@@ -143,67 +143,87 @@ export async function modelRetryFixture(
         providers,
         headers: { sessionId: task.identity.taskId, threadId },
       });
-      const archives = createContextHistoryArchiveBindings();
-      return createKenFutWorkDeepAgent({
-        env: loadServerEnv({}, {}),
+      const eventStore = new MemoryAgentEventStore();
+      const retry = {
+        llmRequestMaxRetries: maxAttempts,
+        llmInfiniteRetry: false,
+      };
+      const plugins = (purpose: ModelCallPurpose) => [
+        createRetryPlugin(retry),
+        ...(observe ? observeRequest(purpose) : []),
+      ];
+      const plan = {
+        trigger: { type: "tokens" as const, value: 1 },
+        keep: { type: "messages" as const, value: 4 },
+        source: "fraction" as const,
+      };
+      const session = await createFirstPartyAgentProvider(() => ({
+        eventStore,
+        threadId,
+        instanceId: task.actor.instanceId,
+        llm: execution.model,
         preset: "code",
-        model: execution.model,
+        retry,
+        manualCompactPlan: plan,
+        extensions: (_agent, purpose = "agent") =>
+          observe ? observeRequest(purpose).map((plugin) => ({ plugin })) : [],
+      })).open({
+        runId,
+        sessionId: task.identity.taskId,
+        conversationId: task.identity.taskId,
+        signal,
         systemPrompt: "处理真实任务",
-        checkpointer: new MemorySaver(),
-        backendResult: {
-          factory: () => task.handle.backend,
-          sandboxDir: task.identity.rootDirectory,
-          ephemeral: false,
+        tools: {
+          catalog: [],
+          execute: async () => {
+            throw new Error("unexpected tool");
+          },
         },
-        runToolContext: { ...task.execution, threadId },
-        contextHistoryArchives: archives,
-        kernelTools: [
-          createReadHistoryTool(
-            archives,
-            requireContextHistoryPageBudget(task.handle),
-          ),
-        ],
-        llmRetry: { maxAttempts, infinite: false },
-        ...(mode === "automatic"
-          ? {
-              autoCompact: resolveCompactionPlan({
-                contextWindow: 10000,
-                retention: {
-                  compactKeepMessages: 4,
-                  compactFallbackKeepMessages: 4,
-                },
-              }),
-            }
-          : {}),
-        ...(mode === "manual"
-          ? {
-              manualCompactPlan: {
-                trigger: { type: "tokens" as const, value: 1 },
-                keep: { type: "messages" as const, value: 4 },
-                source: "fraction" as const,
-              },
-            }
-          : {}),
-        runExtensions: observe
-          ? [
-              {
-                preset: "shared",
-                createMiddleware: () => ({ name: "RetryCountObserver" }),
-                createModelCallbacks: (
-                  _identity,
-                  _context,
-                  purpose = "agent",
-                ) => callbacks(purpose),
-              },
-            ]
-          : [],
       });
+      return {
+        contextHistory: session.contextHistory,
+        async run(messages: readonly LlmMessage[]) {
+          await eventStore.appendBatch(
+            threadId,
+            messages.map((message) => {
+              if (message.role === "user")
+                return { type: "user_message", payload: message };
+              if (message.role === "assistant")
+                return { type: "assistant_message", payload: message };
+              return { type: "tool_result", payload: message };
+            }),
+          );
+          const compact = resolveCompactionPlan({
+            contextWindow: 10000,
+            retention: {
+              compactKeepMessages: 4,
+              compactFallbackKeepMessages: 4,
+            },
+          });
+          return runEngineTurn({
+            instanceId: task.actor.instanceId,
+            threadId,
+            eventStore,
+            llm: execution.model,
+            signal,
+            systemPrompt: "处理真实任务",
+            plugins: [
+              ...plugins("agent"),
+              ...(mode === "automatic"
+                ? [
+                    createPruningAndCompactionPlugin({
+                      keepMessages: compact.keep.value,
+                      triggerTokens: compact.trigger.value,
+                    }),
+                  ]
+                : []),
+            ],
+            modelRequestPlugins: plugins,
+          });
+        },
+      };
     },
-    threadConfig: {
-      version: "v2" as const,
-      signal,
-      configurable: { thread_id: threadId },
-    },
+    threadConfig: { configurable: { thread_id: threadId } },
     async drive<T>(pending: Promise<T>): Promise<PromiseSettledResult<T>> {
       let settled = false;
       const done = pending.then(
@@ -234,14 +254,21 @@ export async function modelRetryFixture(
   };
 }
 
-export function retryHistory() {
+export function retryHistory(): LlmMessage[] {
   return Array.from({ length: 20 }, (_, index) =>
     index % 2
-      ? new AIMessage(index < 10 ? "历史操作".repeat(3000) : `答复${index}`)
-      : new HumanMessage(index < 10 ? "真实任务".repeat(3000) : `问题${index}`),
+      ? {
+          role: "assistant",
+          content: [
+            {
+              type: "text",
+              text: index < 10 ? "历史操作".repeat(3000) : `答复${index}`,
+            },
+          ],
+        }
+      : {
+          role: "user",
+          content: index < 10 ? "真实任务".repeat(3000) : `问题${index}`,
+        },
   );
-}
-
-export async function consumeRetryEvents(source: AsyncIterable<unknown>) {
-  for await (const event of source) void event;
 }

@@ -35,10 +35,7 @@ import {
   createNativeToolExclusionMiddleware,
 } from "../features/code-tools/native-tool-exclusion.js";
 import type { ContextHistoryArchiveBindings } from "../features/context-history/types.js";
-import {
-  createTaskWorkNotificationMiddleware,
-  type TaskWorkBinding,
-} from "../features/task-work/model-mailbox.js";
+import type { TaskWorkBinding } from "../features/task-work/model-mailbox.js";
 import { findOwnedToolInterruption } from "../kernel/owned-tool-interruption.js";
 import type { ToolDefinition, ToolExecutionContext } from "../kernel/types.js";
 import {
@@ -59,6 +56,7 @@ import {
 import type { AgentContextHistory } from "./context-history.js";
 import { createExecuteBackgroundTool } from "./execute-background.js";
 import { bridgeKernelTools } from "./kernel-tools-bridge.js";
+import { createTaskWorkNotificationMiddleware } from "./legacy-task-work-mailbox.js";
 import { createLlmRequestRetryMiddleware } from "./llm-retry-middleware.js";
 import { MODEL_USAGE_AGENT_METADATA } from "./model-call-usage.js";
 import {
@@ -116,27 +114,9 @@ export type KenFutWorkAgent = Pick<
  * 工具权限检查：拦截 deepagents 内置工具
  * （write_file/edit_file/execute/task 等）与桥接工具的全部调用。
  */
-export type ToolGate = (
-  toolName: string,
-  /** 子代理派发时提供目标定义的只读属性。 */
-  detail?: { subagentReadOnly?: boolean },
-  /** 本次调用的实参：路径/命令规则据此取被操作的路径与命令。 */
-  args?: Record<string, unknown>,
-) => { allowed: true } | { allowed: false; reason: string };
+export type { ToolGate, ToolGateHooks } from "./tool-gate.js";
 
-/**
- * 工具门的旁路钩子：运行时接上它，就能把「被拒的调用」合成成 tool.* 事件下发给
- * 客户端（此前门一拦，客户端什么都看不到），并据连续拒绝次数做有界失败。
- */
-export interface ToolGateHooks {
-  onDenied(entry: {
-    toolCallId: string;
-    toolName: string;
-    reason: string;
-    input?: Record<string, unknown> | undefined;
-  }): void;
-  onAllowed?(toolName: string): void;
-}
+import type { ToolGate, ToolGateHooks } from "./tool-gate.js";
 
 /** 按工具门构造 wrapToolCall 中间件：拒绝即以 ToolMessage 回给模型，不执行。 */
 export function createToolGateMiddleware(
@@ -661,19 +641,21 @@ export function createKenFutWorkDeepAgent(options: {
       const middleware: AgentMiddleware[] = definition.filesystemTools?.length
         ? [
             createFilesystemMiddleware({
-              backend: backendResult.factory,
+              backend:
+                backendResult.factory as unknown as import("deepagents").BackendFactory,
               // 允许清单即白名单：read_file 必带；execute 不在列表 = 只读子代理无执行能力
               tools: [...definition.filesystemTools],
             }) as unknown as AgentMiddleware,
           ]
         : [];
       middleware.unshift(
-        ...runExtensions.map((extension) =>
-          extension.createMiddleware({
+        ...runExtensions.flatMap((extension) => {
+          const middleware = extension.createMiddleware?.({
             agentCallId: callId,
             agentName: definition.name,
-          }),
-        ),
+          });
+          return middleware ? [middleware] : [];
+        }),
       );
       // 用量归属挂在子代理自己的模型配置上：每次模型调用都带本实例 id，
       // 不依赖父 run 的派发栈，也不与并发子代理共享归属。
@@ -808,7 +790,9 @@ export function createKenFutWorkDeepAgent(options: {
   // Native SDK remains the sole trigger/keep/count implementation. Archive receipts bind
   // exact durable checkpoints; ReadHistory is the only consumer, never ordinary file Read.
   const summaryOptions = {
-    backend: backendResult.factory,
+    backend: backendResult.factory as unknown as NonNullable<
+      NonNullable<Parameters<typeof createDeepAgent>[0]>["backend"]
+    >,
     ...(options.autoCompact
       ? { trigger: options.autoCompact.trigger, keep: options.autoCompact.keep }
       : {}),
@@ -845,7 +829,9 @@ export function createKenFutWorkDeepAgent(options: {
           await options.extensionContext?.modelControl?.resolveCurrent();
         return handler({
           ...request,
-          ...(model ? { model } : {}),
+          ...(model && "invoke" in model
+            ? { model: model as unknown as BaseLanguageModel }
+            : {}),
           // The late SDK hook projects automatic history exactly once. Manual summaries
           // still need their effective projection when automatic compaction is disabled.
           messages: options.autoCompact
@@ -902,7 +888,9 @@ export function createKenFutWorkDeepAgent(options: {
   const llmRetryMiddleware = createLlmRequestRetryMiddleware(llmRetry);
 
   agent = createDeepAgent({
-    backend: backendResult.factory,
+    backend: backendResult.factory as unknown as NonNullable<
+      NonNullable<Parameters<typeof createDeepAgent>[0]>["backend"]
+    >,
     stateSchema: immutableMessageState,
     ...(options.checkpointer ? { checkpointer: options.checkpointer } : {}),
     model: resolvedModel,
@@ -931,9 +919,13 @@ export function createKenFutWorkDeepAgent(options: {
                   }),
                 ]
               : []),
-            ...runExtensions.map((extension) =>
-              extension.createMiddleware({}, options.extensionContext),
-            ),
+            ...runExtensions.flatMap((extension) => {
+              const middleware = extension.createMiddleware?.(
+                {},
+                options.extensionContext,
+              );
+              return middleware ? [middleware] : [];
+            }),
             ...(options.toolResultOffload === undefined
               ? []
               : [
@@ -987,9 +979,13 @@ export function createKenFutWorkDeepAgent(options: {
                   }),
                 ]
               : []),
-            ...runExtensions.map((extension) =>
-              extension.createMiddleware({}, options.extensionContext),
-            ),
+            ...runExtensions.flatMap((extension) => {
+              const middleware = extension.createMiddleware?.(
+                {},
+                options.extensionContext,
+              );
+              return middleware ? [middleware] : [];
+            }),
             ...(options.toolResultOffload === undefined
               ? []
               : [

@@ -1,9 +1,9 @@
 import type { ExecutionMode, StreamEvent } from "@kenfutwork/shared";
-import type { BaseStore } from "@langchain/langgraph-checkpoint";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeAny } from "zod";
 import type { AgentBackendFactory } from "../agent/backends/index.js";
 import type { AgentPersistenceService } from "../agent/persistence/index.js";
+import type { AgentKvStore } from "../agent/persistence/kv-store.js";
 import type { AgentRunService } from "../agent/runtime.js";
 import type { ServerEnv } from "../config/env.js";
 import type { ExecutionModeService } from "../features/agent-modes/execution-mode-service.js";
@@ -570,7 +570,7 @@ export interface RunToolResolutionContext {
   /** 本 run 后端的沙箱目录（dev=per-run tmp；prod=per-canvas 工作区）。 */
   sandboxDir?: string | undefined;
   /** 会话 store（backend 实例化入参）。 */
-  store?: BaseStore | undefined;
+  store?: AgentKvStore | undefined;
   /** 生成图持久化闭包（blob 缝，捕获 run 工作区）。 */
   persistImage?: PersistImageFn | undefined;
   /** 图片生成 job 闭包（捕获 run 上下文，产物落画布）。 */

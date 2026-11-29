@@ -3,7 +3,7 @@ import type {
   AgentRunExtension,
   AgentRunExtensionContext,
 } from "../../agent/run-extension.js";
-import { projectCanonicalToolEvent } from "../../agent/stream-adapter.js";
+import { projectCanonicalToolEvent } from "../../agent/tool-event-projection.js";
 import { ToolDeniedError } from "../../kernel/context.js";
 import { publicToolArguments } from "../../kernel/tool-arguments.js";
 import type { ToolExecutionContext, ToolRegistry } from "../../kernel/types.js";
@@ -44,27 +44,33 @@ export function createActiveComputerUseRuns(registry: ToolRegistry) {
   };
   const extension: AgentRunExtension = {
     preset: "shared",
-    createMiddleware(_identity, context) {
+    createEngineExtension(identity, context, options) {
+      if (
+        identity.agentCallId ||
+        (options.purpose && options.purpose !== "agent")
+      )
+        return;
       return {
-        name: "ComputerUseRunBinding",
-        beforeAgent() {
-          const execution = context?.execution;
-          if (
-            !context ||
-            !execution?.runId ||
-            !execution.actor ||
-            !execution.signal ||
-            (execution.scopeHandle !== undefined &&
-              execution.scopeHandle.role !== "main") ||
-            (execution.delegationDepth ?? 0) > 0
-          )
-            return;
-          execution.signal.throwIfAborted();
-          closeRun(execution.runId);
-          active.set(execution.runId, {
-            context,
-            controller: new AbortController(),
-          });
+        plugin: {
+          beforeModelRequest() {
+            const execution = context?.execution;
+            if (
+              !context ||
+              !execution?.runId ||
+              !execution.actor ||
+              !execution.signal ||
+              (execution.scopeHandle !== undefined &&
+                execution.scopeHandle.role !== "main") ||
+              (execution.delegationDepth ?? 0) > 0
+            )
+              return;
+            execution.signal.throwIfAborted();
+            if (active.has(execution.runId)) return;
+            active.set(execution.runId, {
+              context,
+              controller: new AbortController(),
+            });
+          },
         },
       };
     },

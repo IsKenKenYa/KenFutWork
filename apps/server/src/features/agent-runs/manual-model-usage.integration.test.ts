@@ -8,33 +8,37 @@ import {
 } from "@langchain/core/messages";
 import type { ChatResult } from "@langchain/core/outputs";
 import { describe, expect, it } from "vitest";
-import { createKenFutWorkDeepAgent } from "../../agent/deep-agent.js";
+import type { EnginePlugin } from "../../agent/engine/types.js";
+import { AgentRunEventBus, ToolRegistryImpl } from "../../kernel/context.js";
 import type { createTaskWorkManager } from "../task-work/service.js";
 import { createTaskWorkDatabase } from "../task-work/test-postgres-schema.js";
 import { createRunUsageAccumulator } from "../usage/run-usage-accumulator.js";
-import { BoundaryModel, createHarness } from "./test-harness.js";
+import {
+  BoundaryModel,
+  createHarness,
+  seedHarnessHistory,
+} from "./test-harness.js";
 
 const SUMMARY_TEXT = "MANUAL_USAGE_NATIVE_SUMMARY_9e035f2a：保留真实历史事实。";
 type Harness = Awaited<ReturnType<typeof createHarness>>;
 
-/** 只控制模型生成边界；请求、SDK callback 身份、summary 与 checkpoint 均走真实实现。 */
+/** 只控制模型生成边界；请求、第一方调用身份、summary 与 checkpoint 均走真实实现。 */
 class ManualUsageModel extends BoundaryModel {
-  readonly sdkStarts: string[] = [];
-  readonly sdkEnds: string[] = [];
+  readonly starts: string[] = [];
+  readonly ends: string[] = [];
 
-  constructor() {
-    super();
-    this.callbacks = [
-      {
-        name: "manual-usage-sdk-identity",
-        handleChatModelStart: (_serialized, _messages, modelCallId) => {
-          this.sdkStarts.push(modelCallId);
-        },
-        handleLLMEnd: (_output, modelCallId) => {
-          this.sdkEnds.push(modelCallId);
-        },
+  observer(): EnginePlugin {
+    return {
+      wrapModelRequest: async (invoke, engine) => {
+        if (!engine.modelCallId) throw new Error("缺少调用身份");
+        this.starts.push(engine.modelCallId);
+        return invoke();
       },
-    ];
+      afterModelRequest: (_result, _request, engine) => {
+        if (!engine.modelCallId) throw new Error("缺少调用身份");
+        this.ends.push(engine.modelCallId);
+      },
+    };
   }
 
   override async _generate(
@@ -73,22 +77,7 @@ class ManualUsageModel extends BoundaryModel {
   }
 }
 
-async function seedNativeHistory(harness: Harness) {
-  const saved = await harness.persistence.getPersistence();
-  if (!saved)
-    throw new Error("手动用量 tracer 未装配真实 native persistence。");
-  const native = createKenFutWorkDeepAgent({
-    env: harness.env,
-    model: harness.model,
-    preset: "code",
-    systemPrompt: "手动压缩真实历史",
-    backendResult: {
-      factory: () => harness.handle.backend,
-      sandboxDir: harness.scope.rootDirectory,
-      ephemeral: false,
-    },
-    ...saved,
-  });
+async function seedNativeHistory(harness: Harness, observer: EnginePlugin) {
   const history = Array.from(
     { length: 30 },
     (_, index): BaseMessage =>
@@ -99,12 +88,7 @@ async function seedNativeHistory(harness: Harness) {
             content: `用户事实 ${index}`,
           }),
   );
-  for await (const _event of native.streamEvents(
-    { messages: history },
-    { version: "v2", configurable: { thread_id: harness.threadId } },
-  )) {
-  }
-  const context = native.contextHistory;
+  const context = await seedHarnessHistory(harness, history, [observer]);
   const before = await context?.captureCurrentReference(harness.threadId);
   if (!context || !before)
     throw new Error("30条消息未成为真实 native checkpoint。");
@@ -112,7 +96,20 @@ async function seedNativeHistory(harness: Harness) {
   expect(original.messages).toHaveLength(31);
   expect(original.messages.filter((message) => message.summary)).toEqual([]);
   expect(original.messages.slice(0, 30).map((message) => message.id)).toEqual(
-    history.map((message) => message.id),
+    history.map((message) =>
+      HumanMessage.isInstance(message) ? message.id : null,
+    ),
+  );
+  expect(
+    original.messages
+      .slice(0, 30)
+      .map((message) => ({ type: message.type, content: message.content })),
+  ).toEqual(
+    history.map((message) =>
+      HumanMessage.isInstance(message)
+        ? { type: "human", content: message.content }
+        : { type: "ai", content: [{ type: "text", text: message.content }] },
+    ),
   );
   return { context, before, original };
 }
@@ -195,7 +192,7 @@ async function assertNativeSummary(
 describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
   "手动compact实际模型用量 integration",
   () => {
-    it("summary只请求一次，真实SDK call用量10/3/cache4到达事件和Run账本", async () => {
+    it("summary只请求一次，真实第一方 call用量10/3/cache4到达事件和Run账本", async () => {
       const database = await createTaskWorkDatabase();
       let work: ReturnType<typeof createTaskWorkManager> | undefined;
       try {
@@ -203,15 +200,25 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
         const runUsage = createRunUsageAccumulator();
         const harness = await createHarness(database, model, undefined, true, {
           runUsage,
+          tools: new ToolRegistryImpl(new AgentRunEventBus()),
+          runExtensions: () => [
+            {
+              preset: "code",
+              createEngineExtension: (_identity, _context, options) =>
+                options.purpose === "manual-compaction"
+                  ? { plugin: model.observer() }
+                  : undefined,
+            },
+          ],
         });
         work = harness.work;
-        const seed = await seedNativeHistory(harness);
+        const seed = await seedNativeHistory(harness, model.observer());
         expect(model.requests).toHaveLength(1);
-        expect(model.sdkStarts).toHaveLength(1);
-        expect(model.sdkEnds).toEqual(model.sdkStarts);
+        expect(model.starts).toHaveLength(1);
+        expect(model.ends).toEqual(model.starts);
         const seededRequests = model.requests.length;
-        const seededStarts = model.sdkStarts.length;
-        const seededEnds = model.sdkEnds.length;
+        const seededStarts = model.starts.length;
+        const seededEnds = model.ends.length;
         const { runId, events } = await runManualCompact(harness);
 
         expect(events.at(-1)).toMatchObject({
@@ -235,11 +242,11 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
             model.requests.at(-1)?.map((message) => message.content),
           ),
         ).toContain("用户事实 0");
-        const sdkCalls = model.sdkStarts.slice(seededStarts);
-        expect(sdkCalls).toHaveLength(1);
-        expect(model.sdkEnds.slice(seededEnds)).toEqual(sdkCalls);
-        const modelCallId = sdkCalls[0];
-        if (!modelCallId) throw new Error("缺少真实SDK模型调用身份。");
+        const calls = model.starts.slice(seededStarts);
+        expect(calls).toHaveLength(1);
+        expect(model.ends.slice(seededEnds)).toEqual(calls);
+        const modelCallId = calls[0];
+        if (!modelCallId) throw new Error("缺少真实第一方模型调用身份。");
         expect(modelCallId).not.toBe(runId);
         await assertNativeSummary(harness, seed, runId);
         expect(harness.runtime.hasActiveRunForTask(harness.scope.taskId)).toBe(

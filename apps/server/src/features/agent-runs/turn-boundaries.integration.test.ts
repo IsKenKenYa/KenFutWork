@@ -8,14 +8,10 @@ import {
   HumanMessage,
 } from "@langchain/core/messages";
 import { describe, expect, it } from "vitest";
-import { createKenFutWorkDeepAgent } from "../../agent/deep-agent.js";
 import { createAgentPersistenceService } from "../../agent/persistence/index.js";
 import { loadServerEnv } from "../../config/env.js";
 import { composePlugins } from "../../kernel/compose.js";
-import type {
-  RunToolResolutionContext,
-  ToolExecutionContext,
-} from "../../kernel/types.js";
+import type {} from "../../kernel/types.js";
 import { createContextHistoryPlugin } from "../context-history/plugin.js";
 import { createSettingsRepository } from "../settings/repository.js";
 import { createSettingsService } from "../settings/settings-service.js";
@@ -25,6 +21,7 @@ import {
   createHarness,
   createSnapshots,
   prepareHarnessTask,
+  seedHarnessHistory,
 } from "./test-harness.js";
 
 async function createArchiveHarness(
@@ -213,7 +210,10 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           phase: "post",
           context: {
             status: "captured",
-            reference: { adapter: "deepagents", key: expect.any(String) },
+            reference: {
+              adapter: "kenfutwork-engine",
+              key: expect.any(String),
+            },
           },
         });
         const input = model.requests
@@ -500,7 +500,7 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
         });
         expect(pair.post?.context).toMatchObject({
           status: "captured",
-          reference: { adapter: "deepagents", key: expect.any(String) },
+          reference: { adapter: "kenfutwork-engine", key: expect.any(String) },
         });
         expect(f.model.requests).toHaveLength(1);
         expect(f.runtime.hasActiveRunForTask(f.scope.taskId)).toBe(false);
@@ -576,7 +576,10 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           branchGeneration: 1,
           context: {
             status: "captured",
-            reference: { adapter: "deepagents", key: expect.any(String) },
+            reference: {
+              adapter: "kenfutwork-engine",
+              key: expect.any(String),
+            },
           },
         });
         expect(f.runtime.hasActiveRunForTask(f.scope.taskId)).toBe(false);
@@ -590,57 +593,9 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
     it("手动compact经真实Harness提交summary，不新增Human或assistant行且ledger为control operation", async () => {
       const database = await createTaskWorkDatabase();
       let cleanup: (() => Promise<void>) | undefined;
-      let seed: ReturnType<typeof createKenFutWorkDeepAgent> | undefined;
       try {
         const f = await createArchiveHarness(database);
         cleanup = f.close;
-        const saved = await f.persistence.getPersistence();
-        if (!saved) throw new Error("手动compact必须共享真实MemorySaver");
-        const seedExecution: ToolExecutionContext = {
-          actor: f.actor,
-          instanceId: f.scope.instanceId,
-          sessionId: f.scope.taskId,
-          runId: randomUUID(),
-          threadId: f.threadId,
-          scopeHandle: f.handle,
-          codeApproval: {
-            ceiling: "build",
-            resolve: async () => ({
-              mode: "build",
-              scopeGeneration: f.handle.describe().generation,
-              branchGeneration: f.handle.branchGeneration,
-            }),
-          },
-        };
-        const resolution: RunToolResolutionContext = {
-          preset: "code",
-          sessionId: f.scope.taskId,
-          scopeHandle: f.handle,
-          backendFactory: () => f.handle.backend,
-        };
-        const registry = f.kernel.get("tools");
-        const native = createKenFutWorkDeepAgent({
-          env: f.env,
-          model: f.model,
-          preset: "code",
-          systemPrompt: "手动压缩真实历史",
-          runToolContext: seedExecution,
-          contextHistoryArchives: f.kernel.get("contextHistoryArchives"),
-          kernelTools: registry
-            .resolveRunTools(resolution)
-            .map((definition) => ({
-              ...definition,
-              execute: (args, execution) =>
-                registry.executeDefinition(definition, args, execution),
-            })),
-          backendResult: {
-            factory: () => f.handle.backend,
-            sandboxDir: f.scope.rootDirectory,
-            ephemeral: false,
-          },
-          ...saved,
-        });
-        seed = native;
         const history = Array.from(
           { length: 30 },
           (_, index): BaseMessage =>
@@ -651,19 +606,10 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
                   content: `短用户 ${index}`,
                 }),
         );
-        for await (const _event of native.streamEvents(
-          { messages: history },
-          { version: "v2", configurable: { thread_id: f.threadId } },
-        )) {
-        }
-        const before = await native.contextHistory?.captureCurrentReference(
-          f.threadId,
-        );
-        if (!before || !native.contextHistory)
-          throw new Error("seed没有真实引用");
-        const original = await native.contextHistory.getEffectiveState(before);
-        // 同一真实Task句柄下一Run会绑定自己的reader，seed不保留活动归档绑定。
-        native.releaseContextHistory?.();
+        const contextHistory = await seedHarnessHistory(f, history);
+        const before = await contextHistory.captureCurrentReference(f.threadId);
+        if (!before) throw new Error("seed没有真实引用");
+        const original = await contextHistory.getEffectiveState(before);
         const modelCallsBefore = f.model.requests.length;
         const runId = randomUUID();
         await f.service.createAcceptedRun({
@@ -704,12 +650,10 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           events.filter((event) => event.type.startsWith("message.")),
         ).toEqual([]);
         expect(f.model.requests.length - modelCallsBefore).toBe(1);
-        const after = await native.contextHistory.captureCurrentReference(
-          f.threadId,
-        );
+        const after = await contextHistory.captureCurrentReference(f.threadId);
         if (!after) throw new Error("manual操作没有实际持久引用");
         expect(after).not.toEqual(before);
-        const compacted = await native.contextHistory.getEffectiveState(after);
+        const compacted = await contextHistory.getEffectiveState(after);
         expect(
           compacted.messages.filter((message) => message.summary),
         ).toHaveLength(1);
@@ -717,7 +661,7 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           original.messages.length,
         );
         expect(
-          (await native.contextHistory.getEffectiveState(before)).messages,
+          (await contextHistory.getEffectiveState(before)).messages,
         ).toEqual(original.messages);
         const pair = await f
           .metadata()
@@ -743,7 +687,6 @@ describe.skipIf(process.env.KENFUTWORK_HARNESS_TEST_PG !== "1")(
           reference: after,
         });
       } finally {
-        seed?.releaseContextHistory?.();
         await cleanup?.();
         await database.close();
       }

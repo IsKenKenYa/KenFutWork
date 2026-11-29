@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
 import { describe, expect, it, vi } from "vitest";
-import { decodeNativeContextReference } from "../../agent/native-context-reference.js";
+import { decodeEngineReference } from "../../agent/engine/context-reference.js";
+import { fixtureNativeMessage } from "../../agent/llm-test-fixture.js";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import { createCodeSessionFixture } from "./host-session.fixture.js";
 import { heldModel } from "./model-stream.fixture.js";
@@ -179,18 +180,19 @@ async function assertNativePost(
   const reference = boundaries.post?.context;
   if (reference?.status !== "captured" || !reference.reference)
     throw new Error("原Run自然完成后没有持久native post引用。");
-  const native = decodeNativeContextReference(reference.reference);
-  const persistence = await fixture.app.kernel
+  const native = decodeEngineReference(reference.reference);
+  const eventStore = await fixture.app.kernel
     .get("agentPersistence")
-    .getPersistence();
-  if (!persistence) throw new Error("真实native post消费者缺失。");
-  const checkpoint = await persistence.checkpointer.get({
-    configurable: {
-      thread_id: native.threadId,
-      checkpoint_ns: native.namespace,
-      checkpoint_id: native.checkpointId,
+    .eventStoreFor(fixture.actor.instanceId);
+  const checkpoint = {
+    channel_values: {
+      messages: (
+        await eventStore.readMessages(native.threadId, {
+          headEventId: native.headEventId,
+        })
+      ).map(fixtureNativeMessage),
     },
-  });
+  };
   expect(checkpoint?.channel_values.messages).toContainEqual(
     expect.objectContaining({ id: guideEntityId, content: GUIDE_TEXT }),
   );
@@ -479,18 +481,19 @@ async function assertFifoNativePost(
   const reference = boundaries.post?.context;
   if (reference?.status !== "captured" || !reference.reference)
     throw new Error("FIFO 自然完成没有真实 native post。");
-  const native = decodeNativeContextReference(reference.reference);
-  const persistence = await fixture.app.kernel
+  const native = decodeEngineReference(reference.reference);
+  const eventStore = await fixture.app.kernel
     .get("agentPersistence")
-    .getPersistence();
-  if (!persistence) throw new Error("FIFO native persistence 未装配。");
-  const checkpoint = await persistence.checkpointer.get({
-    configurable: {
-      thread_id: native.threadId,
-      checkpoint_ns: native.namespace,
-      checkpoint_id: native.checkpointId,
+    .eventStoreFor(fixture.actor.instanceId);
+  const checkpoint = {
+    channel_values: {
+      messages: (
+        await eventStore.readMessages(native.threadId, {
+          headEventId: native.headEventId,
+        })
+      ).map(fixtureNativeMessage),
     },
-  });
+  };
   const messages = checkpoint?.channel_values.messages;
   if (!Array.isArray(messages))
     throw new Error("FIFO native post 未保存真实消息。");

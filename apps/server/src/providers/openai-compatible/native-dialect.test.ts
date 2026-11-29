@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { afterEach, expect, it } from "vitest";
-import { resolveInstanceChatModel } from "../resolve.js";
+import { resolveInstanceChatModel } from "../legacy-chat-resolve.js";
 
 const servers: Server[] = [];
 afterEach(async () => {

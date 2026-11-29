@@ -4,7 +4,8 @@ import type { StreamEvent } from "@kenfutwork/shared";
 import { describe, expect, it, vi } from "vitest";
 import { createLocalInstanceService } from "../features/local-instance/service.js";
 import { AgentRunEventBus, ToolRegistryImpl } from "../kernel/context.js";
-import type { KenFutWorkAgent, KenFutWorkAgentFactory } from "./deep-agent.js";
+import type { RunToolResolutionContext } from "../kernel/types.js";
+import { fixtureProvider } from "./provider-test-fixture.js";
 import { createAgentRunService } from "./runtime.js";
 
 const instanceId = "73270d3f-fbef-4ae3-ae13-645862e7fc62";
@@ -32,42 +33,44 @@ describe("BYOK运行时退役计费门", () => {
         throw new Error("BYOK不读取计费服务");
       });
       const updates: Array<Record<string, unknown>> = [];
-      const agentFactory: KenFutWorkAgentFactory = (options) =>
-        ({
-          streamEvents: async function* () {
-            const resolution = options.extensionContext?.resolution;
-            if (kind === "image") {
-              if (!resolution?.submitImageJob)
-                throw new Error("图片生成未接入运行时");
-              results.push(
-                await resolution.submitImageJob({
-                  prompt: "图片",
-                  title: "生成图片",
-                  model: `${providerId}:byok-image`,
-                  aspectRatio: "1:1",
-                }),
-              );
-            }
-            if (kind === "video") {
-              if (!resolution?.submitVideoJob)
-                throw new Error("视频生成未接入运行时");
-              results.push(
-                await resolution.submitVideoJob({
-                  prompt: "视频",
-                  model: `${providerId}:byok-video`,
-                  resolution: "1080p",
-                }),
-              );
-            }
-            yield {
-              event: "on_chat_model_stream",
-              data: { chunk: { content: "处理完成" } },
-            };
-          },
-        }) as KenFutWorkAgent;
+      let resolution: RunToolResolutionContext | undefined;
+      const tools = new ToolRegistryImpl(new AgentRunEventBus());
+      tools.registerDynamic({
+        id: "fixture.byok",
+        scope: "design",
+        resolve(context) {
+          resolution = context;
+          return null;
+        },
+      });
+      const runtimeProvider = fixtureProvider(async () => {
+        if (kind === "image") {
+          if (!resolution?.submitImageJob)
+            throw new Error("图片生成未接入运行时");
+          results.push(
+            await resolution.submitImageJob({
+              prompt: "图片",
+              title: "生成图片",
+              model: `${providerId}:byok-image`,
+              aspectRatio: "1:1",
+            }),
+          );
+        }
+        if (kind === "video") {
+          if (!resolution?.submitVideoJob)
+            throw new Error("视频生成未接入运行时");
+          results.push(
+            await resolution.submitVideoJob({
+              prompt: "视频",
+              model: `${providerId}:byok-video`,
+              resolution: "1080p",
+            }),
+          );
+        }
+      }, "处理完成");
       const options: Parameters<typeof createAgentRunService>[0] = {
-        agentFactory,
-        tools: new ToolRegistryImpl(new AgentRunEventBus()),
+        runtimeProvider,
+        tools,
         blob: {} as never,
         env: {
           agentBackendMode: "state",
@@ -91,9 +94,6 @@ describe("BYOK运行时退役计费门", () => {
               height: 64,
             },
           }),
-        } as never,
-        agentPersistenceService: {
-          getPersistence: async () => ({ checkpointer: null, store: null }),
         } as never,
         agentRunMetadataService: {
           updateRun: async (input: Record<string, unknown>) => {

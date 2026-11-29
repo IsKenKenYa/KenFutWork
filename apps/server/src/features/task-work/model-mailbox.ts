@@ -54,5 +54,3 @@ export function createTaskWorkEnginePlugin(
     },
   };
 }
-
-export { createTaskWorkNotificationMiddleware } from "../../agent/legacy-task-work-mailbox.js";

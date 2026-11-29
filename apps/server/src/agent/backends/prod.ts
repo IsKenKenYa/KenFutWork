@@ -1,14 +1,14 @@
 import { mkdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { runtimeEnvAdditions } from "../../desktop/runtimes.js";
+import { resolveSandboxDir } from "../sandbox-dir.js";
 import {
   type BackendRuntime,
   CompositeBackend,
   FilesystemBackend,
   LocalShellBackend,
   StoreBackend,
-} from "../legacy-sdk-boundary.js";
-import { resolveSandboxDir } from "../sandbox-dir.js";
+} from "./local.js";
 import { withWorkDirAlias } from "./path-alias.js";
 import type { FileBackend, SandboxBackend } from "./types.js";
 
@@ -75,6 +75,7 @@ export function createProductionBackendFactory(
     timeout: 120,
     maxOutputBytes: 200_000,
     env: {
+      PATH: process.env.PATH ?? "",
       // 随包运行时（Node/Python/uv/JDK）前置到 PATH 并补 PATHEXT：宿主机没装也能跑对应任务
       ...runtimeEnvAdditions({
         runtimePathAdditions: options?.runtimePathAdditions,

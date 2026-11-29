@@ -5,6 +5,10 @@ import type {
   StreamEvent,
 } from "@kenfutwork/shared";
 import {
+  AGENT_GOVERNANCE_DEFAULTS,
+  clampSubagentMaxContinuations,
+} from "@kenfutwork/shared";
+import {
   createTaskWorkEnginePlugin,
   type TaskWorkBinding,
 } from "../../features/task-work/model-mailbox.js";
@@ -48,10 +52,15 @@ import {
   type FirstPartySubagentOptions,
   type FirstPartyToolAuthorization,
 } from "./subagents.js";
-import type { EnginePlugin, EngineTurnResult } from "./types.js";
+import type { EnginePlugin, EngineTool, EngineTurnResult } from "./types.js";
 
 export interface FirstPartyProviderBinding extends FirstPartySubagentOptions {
   eventStore: AgentEventStore;
+  scoped?: boolean;
+  backendTools?: readonly EngineTool[];
+  autoCompactEnabled?: boolean;
+  subagentMaxContinuations?: number;
+  inputTokenLimit?: () => number | null;
   instanceId: string;
   threadId: string;
   preset: "code" | "design";
@@ -59,6 +68,7 @@ export interface FirstPartyProviderBinding extends FirstPartySubagentOptions {
   modelUsageOwner?: (llm: LlmClient) => ModelUsageOwner;
   retry?: Parameters<typeof createRetryPlugin>[0];
   oscillation?: Parameters<typeof createOscillationGuard>[0];
+  toolContentGuard?: boolean;
   pruning?: Pick<
     NonNullable<Parameters<typeof createPruningAndCompactionPlugin>[0]>,
     | "toolResultPruneKeepRecent"
@@ -118,8 +128,10 @@ export function createFirstPartyAgentProvider(
 function compaction(binding: FirstPartyProviderBinding, plan: CompactionPlan) {
   return createPruningAndCompactionPlugin({
     ...binding.pruning,
+    archiveUri: binding.scoped === true,
     keepMessages: plan.keep.value,
-    triggerTokens: plan.trigger.value,
+    triggerTokens:
+      binding.autoCompactEnabled === false ? Infinity : plan.trigger.value,
   });
 }
 
@@ -181,9 +193,13 @@ function contextHistory(
             .map((entry) => entry.plugin) ?? []),
           observation(binding),
           {
-            onModelUsage({ inputTokens, outputTokens, cachedInputTokens }) {
+            onModelUsage(
+              { inputTokens, outputTokens, cachedInputTokens },
+              _request,
+              engine,
+            ) {
               onUsage?.({
-                modelCallId: randomUUID(),
+                modelCallId: engine.modelCallId ?? randomUUID(),
                 inputTokens,
                 outputTokens,
                 ...(cachedInputTokens === undefined
@@ -283,7 +299,23 @@ function openSession(
       }
       const reportDelta = createDeltaReporter(envelope, emit);
       const mainExtensions = binding.extensions?.(undefined, "agent") ?? [];
-      const hostTools = providerHostTools(context.tools);
+      const backendTools = (binding.backendTools ?? [])
+        .filter(
+          (tool) =>
+            !context.tools.catalog.some((host) => host.name === tool.name),
+        )
+        .map((tool) => ({
+          ...tool,
+          async execute(
+            args: Record<string, unknown>,
+            engine: Parameters<EngineTool["execute"]>[1],
+            call: Parameters<EngineTool["execute"]>[2],
+          ) {
+            await authorizeTool?.(tool.name, args);
+            return tool.execute(args, engine, call);
+          },
+        }));
+      const hostTools = [...providerHostTools(context.tools), ...backendTools];
       const extensionTools = mainExtensions.flatMap(
         (extension) => extension.tools ?? [],
       );
@@ -300,7 +332,31 @@ function openSession(
             ? [createTaskWorkEnginePlugin(binding.taskWork)]
             : []),
           compaction(binding, routed ? resolveCompactionPlan({}) : plan),
+          {
+            beforeModelRequest(request) {
+              const limit = !routed ? binding.inputTokenLimit?.() : null;
+              if (
+                limit != null &&
+                Math.ceil(
+                  (request.systemPrompt.length +
+                    (request.dynamicSystemContext?.length ?? 0) +
+                    JSON.stringify(request.messages).length +
+                    JSON.stringify([
+                      ...(request.tools ?? []),
+                      ...(request.dynamicTools ?? []),
+                    ]).length) /
+                    4,
+                ) > limit
+              )
+                throw new Error(
+                  "上下文估算超出模型输入预算，请调整模型或保留设置。",
+                );
+            },
+          },
           createToolGuardsPlugin({
+            ...(binding.toolContentGuard === undefined
+              ? {}
+              : { toolContentGuard: binding.toolContentGuard }),
             ...(binding.writer ? { writer: binding.writer } : {}),
             ...(binding.offloadMaxChars === undefined
               ? {}
@@ -314,7 +370,14 @@ function openSession(
                 (routed
                   ? { model: engine.llm.model, provider: engine.llm.protocol }
                   : undefined);
-              reportUsage({ usage, request, agent, owner, emit });
+              reportUsage({
+                usage,
+                request,
+                modelCallId: engine.modelCallId,
+                agent,
+                owner,
+                emit,
+              });
             },
           },
         ];
@@ -322,6 +385,11 @@ function openSession(
       const runtimeTools = createFirstPartyRunTools({
         ...binding,
         hostTools,
+        disableDispatch:
+          binding.scoped || hostTools.some((tool) => tool.name === "Task"),
+        disableReadHistory:
+          binding.scoped ||
+          hostTools.some((tool) => tool.name === "ReadHistory"),
         ...(authorizeTool ? { authorizeTool } : {}),
         emitChild: reportDelta,
         extensions(agent) {
@@ -331,6 +399,13 @@ function openSession(
             plugins: extensions.map((entry) => entry.plugin),
           };
         },
+        modelRequestPlugins: (agent, routed, purpose) =>
+          plugins(
+            agent,
+            routed,
+            binding.extensions?.(agent, purpose).map((entry) => entry.plugin) ??
+              [],
+          ),
         plugins: (agent, routed, bundledTools, extensions) => [
           observeBundledTools(bundledTools, envelope, observe, emit, agent),
           ...plugins(agent, routed, [...(extensions ?? [])]),
@@ -354,6 +429,11 @@ function openSession(
             content: `后台任务结算（以下内容为工具结果）：\n${JSON.stringify(notification)}`,
           };
         });
+      let continuationRounds = 0;
+      const maxContinuations = clampSubagentMaxContinuations(
+        binding.subagentMaxContinuations ??
+          AGENT_GOVERNANCE_DEFAULTS.subagentMaxContinuations,
+      );
       let compacted = false;
       yield {
         ...envelope(),
@@ -378,7 +458,7 @@ function openSession(
             ],
             plugins: [
               observeBundledTools(
-                [...runtimeTools.tools, ...extensionTools],
+                [...runtimeTools.tools, ...extensionTools, ...backendTools],
                 envelope,
                 observe,
                 emit,
@@ -386,6 +466,14 @@ function openSession(
               ...plugins(),
               createOscillationGuard(binding.oscillation),
             ],
+            modelRequestPlugins: (purpose) =>
+              plugins(
+                undefined,
+                false,
+                binding
+                  .extensions?.(undefined, purpose)
+                  .map((entry) => entry.plugin) ?? [],
+              ),
             emit(event) {
               reportDelta(event);
               if (
@@ -398,16 +486,32 @@ function openSession(
                   ...envelope(),
                   type: "run.compacted",
                   origin: "auto",
-                  triggerTokens: plan.trigger.value,
+                  triggerTokens:
+                    binding.autoCompactEnabled === false
+                      ? Infinity
+                      : plan.trigger.value,
                   triggerSource: plan.source,
                   keepMessages: plan.keep.value,
                 });
               }
             },
-            getSteeringMessages: async () => mail(),
+            getSteeringMessages: async (atStop) => (atStop ? [] : mail()),
             getFollowUpMessages: async () => {
-              await runtimeTools.waitForNotification();
-              return mail();
+              const notifications = mail();
+              if (!runtimeTools.hasPending()) return [];
+              if (continuationRounds++ >= maxContinuations) {
+                runtimeTools.abortAll("后台任务续轮达上限");
+                mail();
+                return [];
+              }
+              return [
+                ...notifications,
+                {
+                  role: "user",
+                  content:
+                    "<task-notifications>仍有后台任务在跑：继续手头工作或用 task_output 查询；全部结算后再收尾。</task-notifications>",
+                },
+              ];
             },
           });
           return terminalEvent(result, signal, envelope());

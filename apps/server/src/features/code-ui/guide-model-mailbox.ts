@@ -61,5 +61,3 @@ export function createCodeGuideEnginePlugin(
     },
   };
 }
-
-export { createCodeGuideMiddleware } from "../../agent/legacy-guide-mailbox.js";

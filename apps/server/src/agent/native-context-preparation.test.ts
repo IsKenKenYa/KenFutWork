@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { createTaskWorkDatabase } from "../features/task-work/test-postgres-schema.js";
 import { createNativeContextBranchService } from "./native-context-branch.js";
 import { encodeNativeContextReference } from "./native-context-reference.js";
-import { createAgentPersistenceService } from "./persistence/index.js";
+import { createAgentPersistenceService } from "./persistence/legacy-persistence.js";
 
 it("重建原生Provider后可按持久租约清理未发表目标，不依赖旧内存Map", async () => {
   const persistence = createAgentPersistenceService({});

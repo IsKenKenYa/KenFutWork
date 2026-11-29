@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
 import type { AgentContextHistoryReference } from "../../agent/context-history.js";
-import { createSnapshotUriRebinder } from "../../agent/native-context-resources.js";
+import { createSnapshotUriRebinder } from "../../agent/snapshot-uri-rebinder.js";
 import { createGoalService, type GoalService } from "../goals/service.js";
 import type { LocalActor } from "../local-instance/types.js";
 import type {

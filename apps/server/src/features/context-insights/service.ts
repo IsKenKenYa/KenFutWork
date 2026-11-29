@@ -122,6 +122,9 @@ export function createContextInspectionService(deps: {
         usage: input.usage,
         // 空值保持旧指纹；升级前的终态仍可幂等重放。
         ...(httpStatus === null ? {} : { httpStatus }),
+        ...(input.fullStateSha256
+          ? { fullStateSha256: input.fullStateSha256 }
+          : {}),
       });
       await deps.persistence.transaction(async (tx) => {
         const sql = tx.forInstance(input.owner.instanceId);
@@ -145,7 +148,7 @@ export function createContextInspectionService(deps: {
         }
         await sql.execute(
           `update public.context_model_requests set ended_at=$4,status=$5,output_text=$6,
-             output_fingerprint=$7,output_characters=$8,usage=$9::jsonb,http_status=$10
+             output_fingerprint=$7,output_characters=$8,usage=$9::jsonb,http_status=$10,full_state_sha256=decode($11,'hex')
            where instance_id=:instance and id=$1 and task_id=$2 and run_id=$3`,
           [
             input.id,
@@ -158,6 +161,7 @@ export function createContextInspectionService(deps: {
             text.length,
             input.usage === null ? null : JSON.stringify(input.usage),
             httpStatus,
+            input.fullStateSha256 ?? null,
           ],
         );
       });

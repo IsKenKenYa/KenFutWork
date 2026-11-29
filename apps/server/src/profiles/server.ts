@@ -1,5 +1,3 @@
-import type { BaseLanguageModel } from "@langchain/core/language_models/base";
-import type { KenFutWorkAgentFactory } from "../agent/deep-agent.js";
 import type { AgentRuntimeProvider } from "../agent/provider-contract.js";
 import type { ServerEnv } from "../config/env.js";
 import { isDesktopRuntime } from "../desktop/runtime.js";
@@ -87,6 +85,7 @@ import { createUsagePlugin } from "../features/usage/plugin.js";
 import { createVoicePlugin } from "../features/voice/plugin.js";
 import { createWorkHostPlugin } from "../features/work/plugin.js";
 import type { KernelEvents, PluginDefinition } from "../kernel/types.js";
+import type { LlmClient } from "../providers/llm/types.js";
 import type { ConnectionManager } from "../ws/connection-manager.js";
 
 /**
@@ -98,9 +97,8 @@ export interface ServerProfileDeps {
   connectionManager: ConnectionManager;
   events: KernelEvents;
   env: ServerEnv;
-  agentFactory?: KenFutWorkAgentFactory;
   runtimeProvider?: AgentRuntimeProvider;
-  agentModel?: BaseLanguageModel | string;
+  agentModel?: LlmClient;
   mockEventDelayMs?: number;
   /** overrides 直填的条件装配插件需感知注入实例（enabled 判定，保持历史行为）。 */
   overrideJobs?: JobService;
@@ -295,7 +293,6 @@ export function serverProfile(deps: ServerProfileDeps): PluginDefinition[] {
       events: deps.events,
       // pre-step改写权交给指导事件监听器。
       emitPreStep: (payload) => deps.events.emitPreStep(payload),
-      ...(deps.agentFactory ? { agentFactory: deps.agentFactory } : {}),
       ...(deps.runtimeProvider
         ? { runtimeProvider: deps.runtimeProvider }
         : {}),

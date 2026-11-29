@@ -5,7 +5,8 @@ import { zcodeUiProtocol as protocol } from "@kenfutwork/shared";
 import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { modelSelectionSchema } from "@zcode/shared";
 import { expect, vi } from "vitest";
-import { decodeNativeContextReference } from "../../agent/native-context-reference.js";
+import { decodeEngineReference } from "../../agent/engine/context-reference.js";
+import { fixtureNativeMessage } from "../../agent/llm-test-fixture.js";
 import { createCodeUiHttpFixture } from "./code-ui-http.fixture.js";
 import {
   GUIDE_MODE_D_TEXT,
@@ -394,18 +395,19 @@ export async function readNativeBoundaryState(
     !boundary.context.reference
   )
     throw new Error(`真实Run缺少native ${phase}边界。`);
-  const native = decodeNativeContextReference(boundary.context.reference);
-  const persistence = await fixture.app.kernel
+  const native = decodeEngineReference(boundary.context.reference);
+  const eventStore = await fixture.app.kernel
     .get("agentPersistence")
-    .getPersistence();
-  if (!persistence) throw new Error("折返native persistence未装配。");
-  const checkpoint = await persistence.checkpointer.get({
-    configurable: {
-      thread_id: native.threadId,
-      checkpoint_ns: native.namespace,
-      checkpoint_id: native.checkpointId,
+    .eventStoreFor(fixture.actor.instanceId);
+  const checkpoint = {
+    channel_values: {
+      messages: (
+        await eventStore.readMessages(native.threadId, {
+          headEventId: native.headEventId,
+        })
+      ).map(fixtureNativeMessage),
     },
-  });
+  };
   if (!checkpoint) throw new Error("真实native边界checkpoint缺失。");
   return { boundary, state: checkpoint.channel_values };
 }

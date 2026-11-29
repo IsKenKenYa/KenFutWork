@@ -18,7 +18,7 @@ export interface ReadRawResult {
   error?: string;
   data?: FileData;
 }
-interface WriteResult {
+export interface WriteResult {
   error?: string;
   path?: string;
   filesUpdate?: Record<string, FileData> | null;

@@ -60,6 +60,10 @@ export function client(
   };
 }
 
+export function isTokenCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
 // One accumulator per invocation; tools may be interleaved by wire index.
 export class Output {
   readonly content: LlmContentPart[] = [];
@@ -67,8 +71,19 @@ export class Output {
     number,
     { part: LlmToolCall; raw: string; done: boolean }
   >();
-  usage: LlmUsage = { inputTokens: 0, outputTokens: 0 };
+  private usageValue: LlmUsage = { inputTokens: 0, outputTokens: 0 };
+  private usageObserved = false;
+  get usage() {
+    return this.usageValue;
+  }
+  set usage(value: LlmUsage) {
+    if (!isTokenCount(value.inputTokens) || !isTokenCount(value.outputTokens))
+      return;
+    this.usageObserved = true;
+    this.usageValue = value;
+  }
   stopReason: LlmStopReason | undefined;
+  nativeFinishReason: string | undefined;
   text(
     type: "text" | "thinking",
     delta: string,
@@ -142,12 +157,16 @@ export class Output {
       const event = this.finishTool(index);
       if (event) yield event;
     }
-    yield { type: "usage", usage: this.usage };
+    if (this.usageObserved) yield { type: "usage", usage: this.usage };
     yield {
       type: "done",
       assistantMessage: { role: "assistant", content: this.content },
       stopReason: this.stopReason,
+      ...(this.nativeFinishReason
+        ? { nativeFinishReason: this.nativeFinishReason }
+        : {}),
       usage: this.usage,
+      ...(!this.usageObserved ? { usageObserved: false as const } : {}),
       ...(rawRequest === undefined ? {} : { rawRequest }),
       ...(rawResponse === undefined ? {} : { rawResponse }),
     };

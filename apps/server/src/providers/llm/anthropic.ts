@@ -159,7 +159,8 @@ export function createAnthropicClient(
       };
     }
     function stop(reason: string | null) {
-      if (reason)
+      if (reason) {
+        output.nativeFinishReason = reason;
         output.stopReason =
           reason === "tool_use"
             ? "tool_calls"
@@ -169,6 +170,7 @@ export function createAnthropicClient(
               : reason === "refusal"
                 ? "content_filter"
                 : "stop";
+      }
     }
     function* start(
       index: number,

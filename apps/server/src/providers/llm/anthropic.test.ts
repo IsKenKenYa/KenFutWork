@@ -139,6 +139,7 @@ it("streams thinking, tools and usage; places three cache breakpoints", async ()
   expect(old.cache_control).toEqual(cache);
   expect(done).toMatchObject({
     stopReason: "tool_calls",
+    nativeFinishReason: "tool_use",
     usage: {
       inputTokens: 100,
       outputTokens: 9,
@@ -182,6 +183,8 @@ it("retries once without unsupported tool cache breakpoint, then uses non-stream
     credentials: { apiKey: "key", baseUrl: server.baseUrl },
   });
   expect(await client.complete(request)).toMatchObject({
+    stopReason: "stop",
+    nativeFinishReason: "end_turn",
     assistantMessage: { content: [{ type: "text", text: "ok" }] },
   });
   expect(server.hits).toHaveLength(2);

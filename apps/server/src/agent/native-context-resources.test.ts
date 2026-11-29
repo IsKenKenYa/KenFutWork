@@ -27,7 +27,7 @@ import {
   encodeNativeContextReference,
 } from "./native-context-reference.js";
 import { createNativeContextResourceRebinder } from "./native-context-resources.js";
-import { createAgentPersistenceService } from "./persistence/index.js";
+import { createAgentPersistenceService } from "./persistence/legacy-persistence.js";
 
 const binding: AgentContextResourceBinding = {
   source: {
