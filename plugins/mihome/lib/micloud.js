@@ -602,6 +602,18 @@ export function createMihomeClient(options = {}) {
       return Array.isArray(result) ? result : [];
     },
 
+    /** 申请摄像头 P2P / MISS 传输配置与云中继调度参数。 */
+    async getMissVendor(
+      session,
+      { did, appPubkey, supportVendors = "TUTK_CS2_MTP" },
+    ) {
+      return request(session, "/v2/device/miss_get_vendor", {
+        did: String(did),
+        app_pubkey: String(appPubkey),
+        support_vendors: supportVendors,
+      });
+    },
+
     logger,
   };
 }

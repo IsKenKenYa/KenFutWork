@@ -13,6 +13,7 @@
  */
 
 const { decideQrAction } = window.QRRefresh;
+const { createLivePlayer } = window.WebPlayer;
 
 const BASE = location.pathname.replace(/\/assets\/[^/]*$/, "");
 const POLL_MS = 5000;
@@ -38,7 +39,94 @@ const els = {
   note: document.getElementById("note"),
   refresh: document.getElementById("refresh"),
   disconnect: document.getElementById("disconnect"),
+  camStage: document.getElementById("camera-stage"),
+  camTitle: document.getElementById("cam-title"),
+  camStatus: document.getElementById("cam-status"),
+  camStats: document.getElementById("cam-stats"),
+  camViewport: document.getElementById("cam-viewport"),
+  camCanvas: document.getElementById("cam-canvas"),
+  camOverlay: document.getElementById("cam-overlay"),
+  camOverlayText: document.getElementById("cam-overlay-text"),
+  camRetry: document.getElementById("cam-retry"),
+  camQuality: document.getElementById("cam-quality"),
+  camAudio: document.getElementById("cam-audio"),
+  camPtz: document.getElementById("cam-ptz"),
+  camNote: document.getElementById("cam-note"),
+  camFullscreen: document.getElementById("cam-fullscreen"),
+  camClose: document.getElementById("cam-close"),
 };
+
+const cameraState = {
+  activeDevice: null,
+  quality: 2,
+  audio: false,
+  player: null,
+};
+
+function setCameraNote(message) {
+  els.camNote.textContent = message || "";
+  els.camNote.hidden = !message;
+}
+
+function ensurePlayer() {
+  if (cameraState.player) return cameraState.player;
+  cameraState.player = createLivePlayer({
+    canvas: els.camCanvas,
+    onStatus: (message) => {
+      els.camStatus.textContent = message === "已出画" ? "直播中" : "连接中";
+      if (message === "已出画") {
+        els.camOverlay.hidden = true;
+      } else {
+        els.camOverlay.hidden = false;
+        els.camOverlayText.className = "hint";
+        els.camOverlayText.textContent = message;
+        els.camRetry.hidden = true;
+      }
+    },
+    onStats: (text) => {
+      els.camStats.textContent = text;
+      els.camOverlay.hidden = true;
+      els.camStatus.textContent = "直播中";
+    },
+    onError: (message) => {
+      els.camStatus.textContent = "连接失败";
+      els.camOverlay.hidden = false;
+      els.camOverlayText.className = "error";
+      els.camOverlayText.textContent = message;
+      els.camRetry.hidden = false;
+    },
+  });
+  return cameraState.player;
+}
+
+function closeCameraStage() {
+  cameraState.player?.stop();
+  cameraState.activeDevice = null;
+  els.camStage.hidden = true;
+  els.camStats.textContent = "";
+  setCameraNote("");
+  document.body.classList.remove("cam-modal-open");
+}
+
+function openCameraStage(device) {
+  cameraState.activeDevice = device;
+  els.camStage.hidden = false;
+  document.body.classList.add("cam-modal-open");
+  els.camTitle.textContent = device.name || device.did;
+  els.camStatus.textContent = "连接中";
+  els.camStats.textContent = "";
+  setCameraNote("");
+  els.camPtz.hidden = !device.hasPtz;
+  els.camOverlay.hidden = false;
+  els.camOverlayText.className = "hint";
+  els.camOverlayText.textContent = "正在申请米家视频授权…";
+  els.camRetry.hidden = true;
+  els.camQuality.value = String(cameraState.quality);
+  els.camAudio.textContent = cameraState.audio ? "声音：开" : "声音：关";
+  const url = `${BASE}/camera/stream?did=${encodeURIComponent(device.did)}&quality=${cameraState.quality}&audio=${cameraState.audio ? "1" : "0"}`;
+  void ensurePlayer().start(url, { muted: !cameraState.audio });
+  els.camClose.focus();
+}
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -197,6 +285,7 @@ function pollQr(sessionId) {
 
 function renderLogin(message) {
   stopPolling();
+  closeCameraStage();
   setHeaderButtons(false);
   setState("未连接");
   clear(els.body);
@@ -375,10 +464,19 @@ function controlNode(device, property) {
 function deviceCard(device) {
   const card = el("div", `device${device.online ? "" : " offline"}`);
   const title = el("h2");
-  title.appendChild(el("span", null, device.name || device.did));
+  title.appendChild(el("span", "device-name", device.name || device.did));
   title.appendChild(el("span", "badge", device.online ? "在线" : "离线"));
   if (device.room) title.appendChild(el("span", "badge", device.room));
   card.appendChild(title);
+  if (device.isCamera) {
+    const actionRow = el("div", "row cam-entry-row");
+    const watchBtn = el("button", "btn-primary cam-watch-btn", "实时画面");
+    watchBtn.type = "button";
+    watchBtn.disabled = !device.online;
+    watchBtn.onclick = () => openCameraStage(device);
+    actionRow.appendChild(watchBtn);
+    card.appendChild(actionRow);
+  }
   if (!device.hasSpec) {
     card.appendChild(
       el("p", "hint", "规格解析失败：仅显示在线状态（可用顶部刷新重试）。"),
@@ -414,6 +512,8 @@ function deviceSignature(devices) {
         device.did,
         device.name,
         device.online ? 1 : 0,
+        device.isCamera ? 1 : 0,
+        device.hasPtz ? 1 : 0,
         device.room ?? "",
         device.hasSpec ? 1 : 0,
         (device.properties ?? [])
@@ -553,6 +653,7 @@ els.refresh.addEventListener("click", () => {
 
 els.disconnect.addEventListener("click", () => {
   stopPolling();
+  closeCameraStage();
   api("disconnect", { method: "POST" })
     .then(() => {
       renderLogin("已断开米家账号。");
@@ -560,6 +661,75 @@ els.disconnect.addEventListener("click", () => {
     .catch((error) => {
       showError(error.message);
     });
+});
+
+els.camClose.addEventListener("click", () => {
+  closeCameraStage();
+});
+
+els.camStage.addEventListener("click", (event) => {
+  if (event.target === els.camStage) closeCameraStage();
+});
+
+window.addEventListener("keydown", (event) => {
+  if (
+    event.key === "Escape" &&
+    !els.camStage.hidden &&
+    !document.fullscreenElement
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    closeCameraStage();
+  }
+});
+
+els.camRetry.addEventListener("click", () => {
+  if (cameraState.activeDevice) openCameraStage(cameraState.activeDevice);
+});
+
+els.camQuality.addEventListener("change", () => {
+  cameraState.quality = Number(els.camQuality.value) || 2;
+  if (!cameraState.activeDevice) return;
+  setCameraNote("");
+  api("camera/control", {
+    method: "POST",
+    body: { did: cameraState.activeDevice.did, quality: cameraState.quality },
+  }).catch((error) => setCameraNote(error.message));
+});
+
+els.camAudio.addEventListener("click", () => {
+  cameraState.audio = !cameraState.audio;
+  els.camAudio.textContent = cameraState.audio ? "声音：开" : "声音：关";
+  cameraState.player?.setMuted(!cameraState.audio);
+  if (!cameraState.activeDevice) return;
+  setCameraNote("");
+  api("camera/control", {
+    method: "POST",
+    body: { did: cameraState.activeDevice.did, audio: cameraState.audio },
+  }).catch((error) => setCameraNote(error.message));
+});
+
+els.camFullscreen.addEventListener("click", () => {
+  if (document.fullscreenElement) {
+    void document.exitFullscreen();
+  } else {
+    void els.camViewport.requestFullscreen?.();
+  }
+});
+
+els.camPtz.addEventListener("click", (event) => {
+  const button = event.target?.closest?.("button[data-ptz]");
+  if (!button || !cameraState.activeDevice) return;
+  const direction = button.getAttribute("data-ptz");
+  setCameraNote("");
+  api("camera/ptz", {
+    method: "POST",
+    body: { did: cameraState.activeDevice.did, direction },
+  }).catch((error) => setCameraNote(error.message));
+});
+
+window.addEventListener("pagehide", () => {
+  closeCameraStage();
 });
 
 // 引导脚本已保证依赖就位；会话由 HttpOnly cookie 自动携带，直接开工。

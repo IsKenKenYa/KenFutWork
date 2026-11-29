@@ -1,7 +1,9 @@
+import dgram from "node:dgram";
 import { readdirSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -89,6 +91,10 @@ interface DeviceModelModule {
     values: Array<{ siid: number; piid: number; value: unknown }>,
   ) => Array<Record<string, unknown>>;
   describeDevice: (raw: Record<string, unknown>) => Record<string, unknown>;
+  describeCameraCapability: (
+    spec: unknown,
+    model?: string,
+  ) => { isCamera: boolean; hasPtz: boolean };
   createSpecResolver: (options?: {
     fetchImpl?: (input: string | URL, init?: RequestInit) => Promise<Response>;
     failureTtlMs?: number;
@@ -97,6 +103,262 @@ interface DeviceModelModule {
       model: string,
       options?: { force?: boolean },
     ) => Promise<{ services?: unknown[] }>;
+  };
+}
+
+interface MissCryptoModule {
+  generateKeyPair: () => {
+    publicKey: Buffer;
+    privateKey: Buffer;
+    publicHex: string;
+  };
+  deriveSharedSecret: (privateKey32: Buffer, peerPublicHex: string) => Buffer;
+  hsalsa20Core: (key32: Buffer, input16?: Buffer) => Buffer;
+  computeSessionKey: (privateKey32: Buffer, peerPublicHex: string) => Buffer;
+  encryptMissPayload: (
+    key32: Buffer,
+    plaintext: Buffer,
+    tail8?: Buffer,
+  ) => Buffer;
+  decryptMissPayload: (key32: Buffer, payload: Buffer) => Buffer;
+}
+
+interface PpppModule {
+  SERVER_PORT: number;
+  RELAY_PORT: number;
+  MSG: {
+    MISS_SETUP: number;
+    LIST_REQ1: number;
+    RLY_HELLO: number;
+    RLY_HELLO_ACK: number;
+    RLY_PORT: number;
+    RLY_PORT_ACK: number;
+    RLY_REQ: number;
+    RLY_REQ_ACK: number;
+    RLY_TO: number;
+    RLY_PKT: number;
+    RLY_RDY: number;
+    DRW: number;
+    DRW_ACK: number;
+    ALIVE: number;
+    ALIVE_ACK: number;
+    CLOSE: number;
+  };
+  decodeInitString: (encoded: string) => string[];
+  encodeUid: (p2pId: string) => Buffer;
+  encodeAddrBlock: (ip: string, port: number) => Buffer;
+  decodeAddrBlock: (
+    buf: Buffer,
+    offset?: number,
+  ) => { ip: string; port: number };
+  compactAddrBlock: (ip: string, port: number) => Buffer;
+  encodeFrame: (kind: number, payload?: Buffer) => Buffer;
+  parseFrame: (buf: Buffer) => { kind: number; payload: Buffer } | null;
+  isMissSetupRequest: (payload: Buffer) => boolean;
+  createMissSetupReply: (
+    request: Buffer,
+    localIp: string,
+    localPort: number,
+  ) => Buffer;
+  DataChannel: new (
+    id: number,
+  ) => {
+    push: (seq: number, data: Buffer) => boolean;
+    poll: () => Buffer | null;
+  };
+  LiveMediaQueue: new () => {
+    push: (item: Buffer) => void;
+    pop: (timeoutMs: number, signal?: AbortSignal) => Promise<Buffer | null>;
+    close: () => void;
+  };
+  PpppConnection: new (opts: {
+    socket: dgram.Socket;
+    relayIp: string;
+    relayPort: number;
+    localIp: string;
+    localPort: number;
+    onError?: (err: Error) => void;
+  }) => {
+    sendCommand: (command: number, body?: Buffer) => void;
+    nextCommand: (
+      timeoutMs: number,
+      signal?: AbortSignal,
+    ) => Promise<Buffer | null>;
+    nextMedia: (
+      timeoutMs: number,
+      signal?: AbortSignal,
+    ) => Promise<Buffer | null>;
+    close: () => void;
+  };
+  connectCs2Relay: (opts: {
+    p2pId: string;
+    servers: string[];
+    timeoutMs?: number;
+    signal?: AbortSignal;
+    createSocket?: () => dgram.Socket;
+    discoverLocalIp?: (serverIp: string) => Promise<string>;
+    onProgress?: (message: string) => void;
+  }) => Promise<InstanceType<PpppModule["PpppConnection"]>>;
+}
+
+interface MissClientModule {
+  CMD: {
+    AUTH_REQ: number;
+    AUTH_RES: number;
+    VIDEO_START: number;
+    VIDEO_STOP: number;
+    AUDIO_START: number;
+    AUDIO_STOP: number;
+    MOTOR: number;
+    ENCODED: number;
+  };
+  CODEC: {
+    H264: number;
+    H265: number;
+    PCMA: number;
+    OPUS: number;
+  };
+  MOTOR_DIRECTION: {
+    left: number;
+    right: number;
+    up: number;
+    down: number;
+  };
+  videoStartPayload: (opts: {
+    quality?: number;
+    audio?: boolean;
+    channel?: number;
+  }) => string;
+  parseMediaPacket: (
+    message: Buffer,
+    sessionKey: Buffer,
+  ) => {
+    codecId: number;
+    sequence: number;
+    flags: number;
+    isKeyframe: boolean;
+    isVideo: boolean;
+    timestampMs: number;
+    payload: Buffer;
+  };
+  createMissClient: (opts: {
+    conn: InstanceType<PpppModule["PpppConnection"]>;
+    sessionKey: Buffer;
+  }) => {
+    authenticate: (opts: {
+      clientPublicHex: string;
+      signHex: string;
+      timeoutMs?: number;
+      signal?: AbortSignal;
+    }) => Promise<string>;
+    startVideo: (opts?: {
+      quality?: number;
+      audio?: boolean;
+      channel?: number;
+    }) => void;
+    setAudio: (enabled: boolean) => void;
+    stopVideo: () => void;
+    motor: (directionOrOp: string | number) => void;
+    nextMedia: (
+      timeoutMs?: number,
+      signal?: AbortSignal,
+    ) => Promise<ReturnType<MissClientModule["parseMediaPacket"]> | null>;
+    close: () => void;
+  };
+}
+
+interface CameraStreamModule {
+  STREAM_KIND: { VIDEO: number; AUDIO: number; INFO: number; ERROR: number };
+  encodeStreamPacket: (opts: {
+    kind: number;
+    codecId?: number;
+    flags?: number;
+    timestampMs?: number;
+    payload?: Buffer;
+  }) => Buffer;
+  extractProvisioning: (
+    raw: unknown,
+    keyPair: ReturnType<MissCryptoModule["generateKeyPair"]>,
+  ) => {
+    vendorId: number;
+    p2pId: string;
+    servers: string[];
+    devicePublic: string;
+    sign: string;
+    clientPublicHex: string;
+    sessionKey: Buffer;
+  };
+  CameraStreamError: new (
+    message: string,
+    status?: number,
+    code?: string,
+  ) => Error & { status: number; code: string };
+  createCameraManager: (opts: {
+    client: {
+      getMissVendor: (
+        session: Record<string, unknown>,
+        opts: { did: string; appPubkey: string },
+      ) => Promise<unknown>;
+    };
+    connectRelay?: PpppModule["connectCs2Relay"];
+    createMiss?: MissClientModule["createMissClient"];
+    generateKeys?: MissCryptoModule["generateKeyPair"];
+    firstFrameTimeoutMs?: number;
+    idleMediaTimeoutMs?: number;
+  }) => {
+    openStream: (opts: {
+      instanceId: string;
+      session: Record<string, unknown>;
+      did: string;
+      quality?: number;
+      audio?: boolean;
+      channel?: number;
+      signal?: AbortSignal;
+    }) => Promise<{ stream: Readable; dispose: () => void }>;
+    controlActive: (opts: {
+      instanceId: string;
+      did: string;
+      quality?: number;
+      audio?: boolean;
+    }) => { ok: boolean; quality: number; audio: boolean };
+    movePtz: (opts: { instanceId: string; did: string; direction: string }) => {
+      ok: boolean;
+      direction: string;
+    };
+    disposeInstance: (instanceId: string) => void;
+    disposeAll: () => void;
+    activeCount: () => number;
+  };
+}
+
+interface WebPlayerModule {
+  STREAM_KIND: { VIDEO: number; AUDIO: number; INFO: number; ERROR: number };
+  CODEC: { H264: number; H265: number; PCMA: number; OPUS: number };
+  decodePcmaToFloat32: (bytes: Uint8Array) => Float32Array;
+  StreamPacketReader: new () => {
+    push: (chunk: Uint8Array) => Array<{
+      kind: number;
+      flags: number;
+      isKeyframe: boolean;
+      codecId: number;
+      timestampMs: number;
+      payload: Uint8Array;
+    }>;
+  };
+  splitAnnexBNalus: (bytes: Uint8Array) => Uint8Array[];
+  removeEmulationPrevention: (nal: Uint8Array) => Uint8Array;
+  h264CodecFromSps: (spsNal: Uint8Array) => string;
+  hevcCodecFromSps: (spsNal: Uint8Array) => string;
+  VideoFrameAssembler: new () => {
+    seenKeyframe: boolean;
+    vps: Uint8Array | null;
+    sps: Uint8Array | null;
+    pps: Uint8Array | null;
+    ingest: (
+      codecId: number,
+      isKeyframe: boolean,
+      payload: Uint8Array,
+    ) => { codec: string; isKeyframe: boolean; data: Uint8Array } | null;
   };
 }
 
@@ -127,6 +389,14 @@ interface FakeCloudOptions {
   emptyAccount?: boolean;
   /** 长轮询直接抛错（真机口径：120s 没人扫时 AbortSignal 到期）。 */
   pollThrows?: boolean;
+  /** 额外设备（如摄像头）与自定义规格 / miss_get_vendor 响应。 */
+  extraDevices?: Array<Record<string, unknown>>;
+  extraSpecs?: Record<string, { type: string; spec: Record<string, unknown> }>;
+  missVendorHandler?: (params: {
+    did: string;
+    app_pubkey: string;
+    support_vendors: string;
+  }) => Record<string, unknown>;
 }
 
 function fakeXiaomiCloud(options: FakeCloudOptions) {
@@ -143,6 +413,7 @@ function fakeXiaomiCloud(options: FakeCloudOptions) {
     },
     { did: "d2", name: "卧室插座", model: "test.light", isOnline: false },
     { did: "d3", name: "未知型号设备", model: "ghost.model", isOnline: true },
+    ...(options.extraDevices ?? []),
   ];
   const state = {
     polls: 0,
@@ -169,6 +440,7 @@ function fakeXiaomiCloud(options: FakeCloudOptions) {
     homes: options.homes ?? [{ id: 123, uid: 456, name: "我的家" }],
     emptyAccount: options.emptyAccount ?? false,
     setCalls: [] as Array<Record<string, unknown>>,
+    missVendorCalls: [] as Array<Record<string, unknown>>,
     /** 设备属性真值：`did:siid.piid` → value */
     values: new Map<string, unknown>([
       ["d1:2.1", true],
@@ -318,6 +590,19 @@ function fakeXiaomiCloud(options: FakeCloudOptions) {
       return json(encryptPayload(signedNonce, { code: 0, result }));
     }
 
+    if (uri === "/v2/device/miss_get_vendor") {
+      const payload = JSON.parse(plain.data ?? "{}") as {
+        did: string;
+        app_pubkey: string;
+        support_vendors: string;
+      };
+      state.missVendorCalls.push(payload);
+      const result = options.missVendorHandler
+        ? options.missVendorHandler(payload)
+        : { vendor: 1 };
+      return json(encryptPayload(signedNonce, { code: 0, result }));
+    }
+
     if (uri === "/miotspec/prop/set") {
       const payload = JSON.parse(plain.data ?? "{}") as {
         params?: Array<{
@@ -407,6 +692,9 @@ function fakeXiaomiCloud(options: FakeCloudOptions) {
     }
     if (url.hostname === "miot-spec.org") {
       if (url.pathname === "/miot-spec-v2/instances") {
+        const extraInstances = Object.entries(options.extraSpecs ?? {}).map(
+          ([model, entry]) => ({ model, type: entry.type }),
+        );
         return new Response(
           JSON.stringify({
             instances: [
@@ -414,10 +702,21 @@ function fakeXiaomiCloud(options: FakeCloudOptions) {
                 model: "test.light",
                 type: "urn:miot-spec-v2:device:light:0000A001:test-light:1",
               },
+              ...extraInstances,
             ],
           }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
+      }
+      const requestedType = url.searchParams.get("type");
+      const matchedExtra = Object.values(options.extraSpecs ?? {}).find(
+        (entry) => entry.type === requestedType,
+      );
+      if (matchedExtra) {
+        return new Response(JSON.stringify(matchedExtra.spec), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
       }
       return new Response(
         JSON.stringify({
@@ -901,6 +1200,9 @@ function installPlugin(
     pollThrows?: boolean;
     /** 随应用自带的 bundle（市场直接列出未装条目，一键安装）。 */
     bundledBundles?: BundledBundle[];
+    extraDevices?: FakeCloudOptions["extraDevices"];
+    extraSpecs?: FakeCloudOptions["extraSpecs"];
+    missVendorHandler?: FakeCloudOptions["missVendorHandler"];
   } = {},
 ) {
   const kernel = composePlugins(makeEnv(), []);
@@ -911,6 +1213,11 @@ function installPlugin(
     ...(options.homes ? { homes: options.homes } : {}),
     ...(options.emptyAccount ? { emptyAccount: options.emptyAccount } : {}),
     ...(options.pollThrows ? { pollThrows: options.pollThrows } : {}),
+    ...(options.extraDevices ? { extraDevices: options.extraDevices } : {}),
+    ...(options.extraSpecs ? { extraSpecs: options.extraSpecs } : {}),
+    ...(options.missVendorHandler
+      ? { missVendorHandler: options.missVendorHandler }
+      : {}),
   });
   globalThis.fetch = cloud.fetchImpl as typeof fetch;
   const store = createPersistentPluginStorage(
@@ -1720,5 +2027,978 @@ describe("米家插件：登录 → 设备 → 控制（假云全链路）", () 
       { actor: await fixtureActor(INSTANCE_ID), instanceId: INSTANCE_ID },
     )) as Record<string, unknown>;
     expect(written).toMatchObject({ ok: true, key: "2.2", value: 80 });
+  });
+});
+
+describe("米家摄像头：MISS 加解密原语", () => {
+  it("X25519 命中 NaCl 测试向量，HSalsa20 + ChaCha20 加解密对称且双方密钥一致", async () => {
+    const cryptoMod =
+      await loadPluginModule<MissCryptoModule>("lib/miss-crypto.js");
+
+    // NaCl crypto_box_beforenm 官方测试向量
+    const alicePriv = Buffer.from(
+      "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
+      "hex",
+    );
+    const bobPubHex =
+      "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f";
+    expect(
+      cryptoMod.deriveSharedSecret(alicePriv, bobPubHex).toString("hex"),
+    ).toBe("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742");
+
+    const kpClient = cryptoMod.generateKeyPair();
+    const kpCamera = cryptoMod.generateKeyPair();
+    const clientKey = cryptoMod.computeSessionKey(
+      kpClient.privateKey,
+      kpCamera.publicHex,
+    );
+    const cameraKey = cryptoMod.computeSessionKey(
+      kpCamera.privateKey,
+      kpClient.publicHex,
+    );
+    expect(clientKey.equals(cameraKey)).toBe(true);
+    expect(clientKey.length).toBe(32);
+
+    const plaintext = Buffer.from(
+      "HEVC-KEYFRAME-PAYLOAD-\x00\x00\x00\x01",
+      "latin1",
+    );
+    const tail8 = Buffer.from("1122334455667788", "hex");
+    const cipher = cryptoMod.encryptMissPayload(clientKey, plaintext, tail8);
+    expect(cipher.subarray(0, 8).equals(tail8)).toBe(true);
+    expect(cipher.subarray(8).equals(plaintext)).toBe(false);
+    expect(
+      cryptoMod.decryptMissPayload(cameraKey, cipher).equals(plaintext),
+    ).toBe(true);
+
+    expect(() =>
+      cryptoMod.deriveSharedSecret(Buffer.alloc(31), bobPubHex),
+    ).toThrow("32 字节");
+    expect(() => cryptoMod.deriveSharedSecret(alicePriv, "bad-hex")).toThrow(
+      "64 位十六进制",
+    );
+    expect(() =>
+      cryptoMod.decryptMissPayload(cameraKey, Buffer.alloc(7)),
+    ).toThrow("不足 8 字节");
+  });
+});
+
+describe("米家摄像头：PPPP 帧、通道重组与回环 UDP 中继", () => {
+  const INIT_LUT = Buffer.from(
+    "4959433db5bf6da347534f6165e371e9677f02030badb3892b2f35c16b8b95" +
+      "9711e5a70deff1050783fb9d3bc5c713171d1f2529d3df",
+    "hex",
+  );
+
+  function encodeInitString(plain: string): string {
+    const src = Buffer.from(plain, "ascii");
+    let running = 0x39;
+    let out = "";
+    for (let i = 0; i < src.length; i += 1) {
+      const byte =
+        running ^ (INIT_LUT[i % INIT_LUT.length] ?? 0) ^ (src[i] ?? 0);
+      running ^= src[i] ?? 0;
+      out +=
+        String.fromCharCode(65 + (byte >> 4)) +
+        String.fromCharCode(65 + (byte & 0x0f));
+    }
+    return out;
+  }
+
+  it("init_string / UID / 地址块 / 0x28 会话关联包编解码精确往返", async () => {
+    const pppp = await loadPluginModule<PpppModule>("lib/pppp.js");
+    const encoded = `${encodeInitString("192.0.2.10,192.0.2.20")}:0`;
+    expect(pppp.decodeInitString(encoded)).toEqual([
+      "192.0.2.10",
+      "192.0.2.20",
+    ]);
+    expect(() => pppp.decodeInitString("A")).toThrow("格式异常");
+    expect(() => pppp.decodeInitString("ZZ")).toThrow("非法字符");
+
+    const uid = pppp.encodeUid("C700CM-123456-ABCDE");
+    expect(uid.length).toBe(20);
+    expect(uid.subarray(0, 6).toString("ascii")).toBe("C700CM");
+    expect(uid.readUInt32BE(8)).toBe(123456);
+    expect(uid.subarray(12, 17).toString("ascii")).toBe("ABCDE");
+    expect(() => pppp.encodeUid("INVALID")).toThrow("无效的 P2P ID");
+
+    const block = pppp.encodeAddrBlock("47.100.1.2", 32100);
+    expect(pppp.decodeAddrBlock(block)).toEqual({
+      ip: "47.100.1.2",
+      port: 32100,
+    });
+    expect(pppp.compactAddrBlock("10.0.0.5", 45678)).toEqual(
+      Buffer.from([0x02, 0x00, 0xb2, 0x6e, 10, 0, 0, 5]),
+    );
+
+    const frame = pppp.encodeFrame(pppp.MSG.RLY_HELLO, Buffer.from([1, 2]));
+    expect(pppp.parseFrame(frame)).toMatchObject({ kind: pppp.MSG.RLY_HELLO });
+    expect(pppp.parseFrame(Buffer.from([0x00, 0x70, 0x00, 0x00]))).toBeNull();
+
+    const setupReq = Buffer.alloc(88);
+    setupReq[0] = 0xa1;
+    setupReq[1] = 0x01;
+    setupReq[4] = 0x11;
+    setupReq[5] = 0x22;
+    setupReq[6] = 0x33;
+    setupReq[7] = 0x44;
+    pppp.encodeAddrBlock("1.2.3.4", 40000).copy(setupReq, 40);
+    expect(pppp.isMissSetupRequest(setupReq)).toBe(true);
+    const setupReply = pppp.createMissSetupReply(
+      setupReq,
+      "192.168.31.67",
+      54321,
+    );
+    expect(setupReply[1]).toBe(0x02);
+    expect([...setupReply.subarray(56, 64)]).toEqual([
+      0xfe, 0xff, 0xff, 0xff, 0x44, 0x33, 0x22, 0x11,
+    ]);
+    expect(pppp.decodeAddrBlock(setupReply, 64)).toEqual({
+      ip: "192.168.31.67",
+      port: 54321,
+    });
+    expect(setupReply.subarray(80, 88)).toEqual(
+      pppp.compactAddrBlock("1.2.3.4", 40000),
+    );
+  });
+
+  it("DataChannel 乱序重排、重复丢弃、16 位序号回绕、超大帧拒绝与 LiveMediaQueue 丢旧保新", async () => {
+    const pppp = await loadPluginModule<PpppModule>("lib/pppp.js");
+    const ch = new pppp.DataChannel(0);
+
+    const body = Buffer.from("hello-camera");
+    const framed = Buffer.allocUnsafe(4 + body.length);
+    framed.writeUInt32BE(body.length, 0);
+    body.copy(framed, 4);
+
+    // 乱序投递：1 与 2 先到，0 后到，且重复投递 seq=1
+    expect(ch.push(1, framed.subarray(4, 10))).toBe(false);
+    expect(ch.push(1, framed.subarray(4, 10))).toBe(false);
+    expect(ch.push(2, framed.subarray(10))).toBe(false);
+    expect(ch.poll()).toBeNull();
+    expect(ch.push(0, framed.subarray(0, 4))).toBe(true);
+    expect(ch.poll()?.toString("utf8")).toBe("hello-camera");
+
+    // 推进到 65534 → 65535 → 0 回绕边界
+    for (let seq = 3; seq < 65534; seq += 1) {
+      ch.push(seq, Buffer.alloc(0));
+    }
+    const wrapMsg = Buffer.from("wrap!");
+    const wrapFrame = Buffer.allocUnsafe(4 + wrapMsg.length);
+    wrapFrame.writeUInt32BE(wrapMsg.length, 0);
+    wrapMsg.copy(wrapFrame, 4);
+    expect(ch.push(65535, wrapFrame.subarray(3))).toBe(false);
+    expect(ch.push(65534, wrapFrame.subarray(0, 3))).toBe(true);
+    expect(ch.poll()?.toString("utf8")).toBe("wrap!");
+
+    const badLen = Buffer.allocUnsafe(4);
+    badLen.writeUInt32BE(5 * 1024 * 1024, 0);
+    expect(() => ch.push(0, badLen)).toThrow("越界");
+
+    const queue = new pppp.LiveMediaQueue();
+    const makeMediaItem = (
+      id: number,
+      codecId: number,
+      isKeyframe: boolean,
+    ) => {
+      const buf = Buffer.alloc(36);
+      buf.writeUInt32LE(codecId, 4);
+      buf.writeUInt32LE(isKeyframe ? 1 : 0, 12);
+      buf.writeUInt32LE(id, 32);
+      return buf;
+    };
+    // 拥塞第一级：达到 32 帧先丢非视频帧，保留最早的视频帧
+    for (let i = 0; i < 10; i += 1) {
+      queue.push(makeMediaItem(i, 1032, false));
+    }
+    for (let i = 10; i < 33; i += 1) {
+      queue.push(makeMediaItem(i, 5, false));
+    }
+    expect((await queue.pop(50))?.readUInt32LE(32)).toBe(10);
+    // 拥塞第二级：纯视频仍满 32 帧时，丢弃旧 P 帧直接跳到最后一个关键帧（40）
+    while (await queue.pop(0)) {
+      // 清空队列准备纯视频测试
+    }
+    for (let i = 20; i < 53; i += 1) {
+      queue.push(makeMediaItem(i, 5, i === 40));
+    }
+    expect((await queue.pop(50))?.readUInt32LE(32)).toBe(40);
+    queue.close();
+  });
+
+  it("真实回环 UDP 跑通 CS2 云中继握手、0x28 关联、ALIVE 保活与 MISS 加密收发", async () => {
+    const cryptoMod =
+      await loadPluginModule<MissCryptoModule>("lib/miss-crypto.js");
+    const pppp = await loadPluginModule<PpppModule>("lib/pppp.js");
+    const missClientMod =
+      await loadPluginModule<MissClientModule>("lib/miss-client.js");
+
+    const sockets: dgram.Socket[] = [];
+    const bindUdp = () =>
+      new Promise<{ socket: dgram.Socket; port: number }>((resolve) => {
+        const socket = dgram.createSocket("udp4");
+        sockets.push(socket);
+        socket.bind(0, "127.0.0.1", () => {
+          resolve({ socket, port: socket.address().port });
+        });
+      });
+
+    const dirRelay = await bindUdp();
+    const sessionPeer = await bindUdp();
+
+    const clientKeys = cryptoMod.generateKeyPair();
+    const cameraKeys = cryptoMod.generateKeyPair();
+    const cameraSessionKey = cryptoMod.computeSessionKey(
+      cameraKeys.privateKey,
+      clientKeys.publicHex,
+    );
+    const clientSessionKey = cryptoMod.computeSessionKey(
+      clientKeys.privateKey,
+      cameraKeys.publicHex,
+    );
+
+    const relayToken = Buffer.from([0xaa, 0xbb, 0xcc, 0xdd]);
+    const sessionToken = Buffer.from([0x11, 0x22, 0x33, 0x44]);
+    const peerChannel0 = new pppp.DataChannel(0);
+    let peerSeq0 = 0;
+    let peerSeq2 = 0;
+    let clientRinfo: { address: string; port: number } | null = null;
+    const observed = {
+      missSetupReplies: [] as Buffer[],
+      aliveAcks: 0,
+      drwAcks: 0,
+      closeFrames: 0,
+      authCommand: null as Record<string, unknown> | null,
+      decryptedCommands: [] as Array<{ cmd: number; json: string }>,
+    };
+
+    const sendPeerDrw = (channel: number, innerMsg: Buffer) => {
+      if (!clientRinfo) return;
+      const framed = Buffer.allocUnsafe(4 + 4 + innerMsg.length);
+      framed[0] = 0xd1;
+      framed[1] = channel;
+      const seq = channel === 0 ? peerSeq0++ : peerSeq2++;
+      framed.writeUInt16BE(seq, 2);
+      framed.writeUInt32BE(innerMsg.length, 4);
+      innerMsg.copy(framed, 8);
+      sessionPeer.socket.send(
+        pppp.encodeFrame(pppp.MSG.DRW, framed),
+        clientRinfo.port,
+        clientRinfo.address,
+      );
+    };
+
+    dirRelay.socket.on("message", (buf, rinfo) => {
+      const frame = pppp.parseFrame(buf);
+      if (!frame) return;
+      if (frame.kind === pppp.MSG.LIST_REQ1) {
+        const payload = Buffer.concat([
+          pppp.encodeAddrBlock("127.0.0.1", dirRelay.port),
+          relayToken,
+        ]);
+        dirRelay.socket.send(
+          pppp.encodeFrame(pppp.MSG.RLY_TO, payload),
+          rinfo.port,
+          rinfo.address,
+        );
+      } else if (frame.kind === pppp.MSG.RLY_HELLO) {
+        dirRelay.socket.send(
+          pppp.encodeFrame(pppp.MSG.RLY_HELLO_ACK),
+          rinfo.port,
+          rinfo.address,
+        );
+      } else if (frame.kind === pppp.MSG.RLY_PORT) {
+        const ack = Buffer.allocUnsafe(6);
+        sessionToken.copy(ack, 0);
+        ack.writeUInt16BE(sessionPeer.port, 4);
+        dirRelay.socket.send(
+          pppp.encodeFrame(pppp.MSG.RLY_PORT_ACK, ack),
+          rinfo.port,
+          rinfo.address,
+        );
+      }
+    });
+
+    sessionPeer.socket.on("message", (buf, rinfo) => {
+      clientRinfo = { address: rinfo.address, port: rinfo.port };
+      const frame = pppp.parseFrame(buf);
+      if (!frame) return;
+      if (frame.kind === pppp.MSG.RLY_PKT) {
+        sessionPeer.socket.send(
+          pppp.encodeFrame(pppp.MSG.RLY_RDY),
+          rinfo.port,
+          rinfo.address,
+        );
+      } else if (frame.kind === pppp.MSG.MISS_SETUP) {
+        observed.missSetupReplies.push(Buffer.from(frame.payload));
+      } else if (frame.kind === pppp.MSG.ALIVE_ACK) {
+        observed.aliveAcks += 1;
+      } else if (frame.kind === pppp.MSG.DRW_ACK) {
+        observed.drwAcks += 1;
+      } else if (frame.kind === pppp.MSG.CLOSE) {
+        observed.closeFrames += 1;
+      } else if (frame.kind === pppp.MSG.DRW && frame.payload.length >= 4) {
+        const seq = frame.payload.readUInt16BE(2);
+        peerChannel0.push(seq, frame.payload.subarray(4));
+        for (
+          let msg = peerChannel0.poll();
+          msg !== null;
+          msg = peerChannel0.poll()
+        ) {
+          const cmd = msg.readUInt32BE(0);
+          const body = msg.subarray(4);
+          if (cmd === missClientMod.CMD.AUTH_REQ) {
+            observed.authCommand = JSON.parse(body.toString("utf8")) as Record<
+              string,
+              unknown
+            >;
+            // 发 0x28 会话关联与 ALIVE 保活包，验证客户端应答行为
+            const req28 = Buffer.alloc(88);
+            req28[0] = 0xa1;
+            req28[1] = 0x01;
+            req28[4] = 0xaa;
+            pppp.encodeAddrBlock("203.0.113.5", 33333).copy(req28, 40);
+            sessionPeer.socket.send(
+              pppp.encodeFrame(pppp.MSG.MISS_SETUP, req28),
+              rinfo.port,
+              rinfo.address,
+            );
+            sessionPeer.socket.send(
+              pppp.encodeFrame(pppp.MSG.ALIVE),
+              rinfo.port,
+              rinfo.address,
+            );
+
+            const authJson = Buffer.from(
+              JSON.stringify({ result: "success" }),
+              "utf8",
+            );
+            const authRes = Buffer.allocUnsafe(4 + authJson.length);
+            authRes.writeUInt32BE(missClientMod.CMD.AUTH_RES, 0);
+            authJson.copy(authRes, 4);
+            sendPeerDrw(0, authRes);
+          } else if (cmd === missClientMod.CMD.ENCODED) {
+            const plain = cryptoMod.decryptMissPayload(cameraSessionKey, body);
+            const innerCmd = plain.readUInt32BE(0);
+            const jsonText = plain.subarray(4).toString("utf8");
+            observed.decryptedCommands.push({ cmd: innerCmd, json: jsonText });
+
+            if (innerCmd === missClientMod.CMD.VIDEO_START) {
+              const sendMedia = (
+                codecId: number,
+                flags: number,
+                timestampMs: bigint,
+                raw: Buffer,
+              ) => {
+                const enc = cryptoMod.encryptMissPayload(cameraSessionKey, raw);
+                const hdr = Buffer.alloc(32);
+                hdr.writeUInt32LE(raw.length, 0);
+                hdr.writeUInt32LE(codecId, 4);
+                hdr.writeUInt32LE(peerSeq2, 8);
+                hdr.writeUInt32LE(flags, 12);
+                hdr.writeBigUInt64LE(timestampMs, 16);
+                sendPeerDrw(2, Buffer.concat([hdr, enc]));
+              };
+              sendMedia(
+                missClientMod.CODEC.H265,
+                1,
+                123456n,
+                Buffer.from([0, 0, 0, 1, 0x40, 0x01]),
+              );
+              sendMedia(
+                missClientMod.CODEC.OPUS,
+                0,
+                123496n,
+                Buffer.from([0x78, 0x56, 0x34]),
+              );
+            }
+          }
+        }
+      }
+    });
+
+    try {
+      const conn = await pppp.connectCs2Relay({
+        p2pId: "C700CM-123456-ABCDE",
+        servers: ["192.0.2.10"],
+        timeoutMs: 4000,
+        discoverLocalIp: async () => "127.0.0.1",
+        createSocket: () => {
+          const sock = dgram.createSocket("udp4");
+          sockets.push(sock);
+          const origSend = sock.send.bind(sock);
+          sock.send = ((...args: unknown[]) => {
+            const next = [...args];
+            if (next[1] === pppp.SERVER_PORT || next[1] === pppp.RELAY_PORT) {
+              next[1] = dirRelay.port;
+            }
+            if (next[2] === "192.0.2.10") {
+              next[2] = "127.0.0.1";
+            }
+            return (origSend as (...params: unknown[]) => unknown)(...next);
+          }) as typeof sock.send;
+          return sock;
+        },
+      });
+
+      const miss = missClientMod.createMissClient({
+        conn,
+        sessionKey: clientSessionKey,
+      });
+      const authText = await miss.authenticate({
+        clientPublicHex: clientKeys.publicHex,
+        signHex: "deadbeef",
+        timeoutMs: 3000,
+      });
+      expect(authText).toContain("success");
+      expect(observed.authCommand?.public_key).toBe(clientKeys.publicHex);
+
+      miss.startVideo({ quality: 1, audio: true });
+      miss.motor("up");
+
+      const firstVideo = await miss.nextMedia(2000);
+      const firstAudio = await miss.nextMedia(2000);
+      expect(firstVideo).toMatchObject({
+        codecId: missClientMod.CODEC.H265,
+        isVideo: true,
+        isKeyframe: true,
+        timestampMs: 123456,
+      });
+      expect(firstVideo?.payload).toEqual(
+        Buffer.from([0, 0, 0, 1, 0x40, 0x01]),
+      );
+      expect(firstAudio).toMatchObject({
+        codecId: missClientMod.CODEC.OPUS,
+        isVideo: false,
+        timestampMs: 123496,
+      });
+
+      miss.close();
+      await new Promise((resolve) => setTimeout(resolve, 40));
+
+      expect(observed.missSetupReplies).toHaveLength(1);
+      expect(observed.missSetupReplies[0]?.[1]).toBe(0x02);
+      expect(observed.aliveAcks).toBeGreaterThanOrEqual(1);
+      expect(observed.drwAcks).toBeGreaterThanOrEqual(2);
+      expect(observed.closeFrames).toBeGreaterThanOrEqual(1);
+      expect(observed.decryptedCommands).toContainEqual({
+        cmd: missClientMod.CMD.VIDEO_START,
+        json: JSON.stringify({ videoquality: 1, enableaudio: 1 }),
+      });
+      expect(observed.decryptedCommands).toContainEqual({
+        cmd: missClientMod.CMD.AUDIO_START,
+        json: "",
+      });
+      expect(observed.decryptedCommands).toContainEqual({
+        cmd: missClientMod.CMD.MOTOR,
+        json: JSON.stringify({ operation: 3 }),
+      });
+    } finally {
+      for (const s of sockets) {
+        try {
+          s.close();
+        } catch {
+          // 忽略测试套接字清理错误
+        }
+      }
+    }
+  });
+});
+
+describe("米家摄像头：WebCodecs 前端播放器原语", () => {
+  it("StreamPacketReader 支持任意 TCP 分块拆包、48 位时间戳与异常帧拦截", async () => {
+    const camMod = await loadPluginModule<CameraStreamModule>(
+      "lib/camera-stream.js",
+    );
+    const playerMod =
+      await loadPluginModule<WebPlayerModule>("lib/web-player.js");
+
+    const ts = 1_764_321_999_123;
+    const p1 = camMod.encodeStreamPacket({
+      kind: camMod.STREAM_KIND.INFO,
+      payload: Buffer.from(JSON.stringify({ stage: "live" })),
+    });
+    const p2 = camMod.encodeStreamPacket({
+      kind: camMod.STREAM_KIND.VIDEO,
+      codecId: playerMod.CODEC.H265,
+      flags: 1,
+      timestampMs: ts,
+      payload: Buffer.from([1, 2, 3, 4, 5]),
+    });
+    const combined = Buffer.concat([p1, p2]);
+    const reader = new playerMod.StreamPacketReader();
+
+    const parsed = [];
+    for (let offset = 0; offset < combined.length; offset += 5) {
+      parsed.push(...reader.push(combined.subarray(offset, offset + 5)));
+    }
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]?.kind).toBe(playerMod.STREAM_KIND.INFO);
+    expect(parsed[1]).toMatchObject({
+      kind: playerMod.STREAM_KIND.VIDEO,
+      isKeyframe: true,
+      codecId: playerMod.CODEC.H265,
+      timestampMs: ts,
+    });
+    expect(Buffer.from(parsed[1]?.payload ?? [])).toEqual(
+      Buffer.from([1, 2, 3, 4, 5]),
+    );
+
+    const badReader = new playerMod.StreamPacketReader();
+    expect(() => badReader.push(new Uint8Array(16).fill(0x55))).toThrow("魔数");
+  });
+
+  it("splitAnnexBNalus、SPS codec 推导、VideoFrameAssembler 关键帧门控与 PCMA 解码", async () => {
+    const playerMod =
+      await loadPluginModule<WebPlayerModule>("lib/web-player.js");
+
+    // 混合 4 字节与 3 字节 Annex-B 起始码（锁 i += 2 多 NALU 提取修复）
+    const h264Sps = new Uint8Array([0x67, 0x64, 0x00, 0x28, 0xac]);
+    const h264Pps = new Uint8Array([0x68, 0xee, 0x3c, 0x80]);
+    const h264Idr = new Uint8Array([0x65, 0x88, 0x84, 0x21]);
+    const h264Delta = new Uint8Array([0x41, 0x9a, 0x01]);
+    const annexB = new Uint8Array([
+      0,
+      0,
+      0,
+      1,
+      ...h264Sps,
+      0,
+      0,
+      1,
+      ...h264Pps,
+      0,
+      0,
+      0,
+      1,
+      ...h264Idr,
+    ]);
+    const nalus = playerMod.splitAnnexBNalus(annexB);
+    expect(nalus.map((n) => Array.from(n))).toEqual([
+      Array.from(h264Sps),
+      Array.from(h264Pps),
+      Array.from(h264Idr),
+    ]);
+    expect(playerMod.h264CodecFromSps(h264Sps)).toBe("avc1.640028");
+
+    // H.265 Main profile Tier Low Level 93 (3.1) -> hev1.1.6.L93.B0
+    const hevcSps = new Uint8Array([
+      0x42, 0x01, 0x01, 0x01, 0x60, 0x00, 0x00, 0x00, 0xb0, 0, 0, 0, 0, 0, 93,
+    ]);
+    expect(playerMod.hevcCodecFromSps(hevcSps)).toBe("hev1.1.6.L93.B0");
+
+    const assembler = new playerMod.VideoFrameAssembler();
+    // 首帧关键帧未到前应丢弃增量 P 帧
+    expect(
+      assembler.ingest(
+        playerMod.CODEC.H264,
+        false,
+        new Uint8Array([0, 0, 0, 1, ...h264Delta]),
+      ),
+    ).toBeNull();
+    // 缺 SPS/PPS 的孤立 IDR 同样丢弃
+    expect(
+      assembler.ingest(
+        playerMod.CODEC.H264,
+        true,
+        new Uint8Array([0, 0, 0, 1, ...h264Idr]),
+      ),
+    ).toBeNull();
+    // 含 SPS+PPS+IDR 的首个关键帧放行
+    const first = assembler.ingest(playerMod.CODEC.H264, true, annexB);
+    expect(first).toMatchObject({ codec: "avc1.640028", isKeyframe: true });
+    // 后续缺参数集的 IDR 自动前置已缓存的 SPS/PPS
+    const bareIdr = new Uint8Array([0, 0, 0, 1, ...h264Idr]);
+    const nextKey = assembler.ingest(playerMod.CODEC.H264, true, bareIdr);
+    expect(nextKey).not.toBeNull();
+    expect((nextKey?.data.length ?? 0) > bareIdr.length).toBe(true);
+    // 切换编码后清空旧参数集并重新等关键帧
+    expect(
+      assembler.ingest(
+        playerMod.CODEC.H265,
+        false,
+        new Uint8Array([0, 0, 0, 1, 0x02, 0x01, 0xaa]),
+      ),
+    ).toBeNull();
+
+    const pcm = playerMod.decodePcmaToFloat32(
+      new Uint8Array([0xd5, 0x55, 0x2a]),
+    );
+    expect(pcm).toHaveLength(3);
+    for (const sample of pcm) {
+      expect(sample).toBeGreaterThanOrEqual(-1);
+      expect(sample).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+describe("米家摄像头：能力识别、流管理器与插件路由", () => {
+  const C700_SPEC = {
+    services: [
+      {
+        iid: 2,
+        type: "urn:miot-spec-v2:service:camera-control:0000782F:chuangmi-81ac1:1",
+        properties: [
+          {
+            iid: 1,
+            type: "urn:miot-spec-v2:property:on:00000006:chuangmi-81ac1:1",
+            access: ["read", "write"],
+          },
+        ],
+      },
+      {
+        iid: 9,
+        type: "urn:miot-spec-v2:service:p2p-stream:00007881:chuangmi-81ac1:1",
+        properties: [],
+      },
+    ],
+  };
+
+  it("describeCameraCapability 按 p2p-stream 与型号后缀精确判定摄像机与云台能力", async () => {
+    const modelMod = await loadPluginModule<DeviceModelModule>(
+      "lib/device-model.js",
+    );
+    expect(
+      modelMod.describeCameraCapability(C700_SPEC, "chuangmi.camera.81ac1"),
+    ).toEqual({ isCamera: true, hasPtz: true });
+    expect(
+      modelMod.describeCameraCapability(
+        {
+          services: [
+            {
+              iid: 9,
+              type: "urn:miot-spec-v2:service:p2p-stream:00007881:test:1",
+              properties: [],
+            },
+            {
+              iid: 2,
+              type: "urn:miot-spec-v2:service:camera-control:0000782F:test:1",
+              properties: [
+                {
+                  iid: 5,
+                  type: "urn:miot-spec-v2:property:ptz-camera:00000066:test:1",
+                },
+              ],
+            },
+          ],
+        },
+        "custom.cam.v1",
+      ),
+    ).toEqual({ isCamera: true, hasPtz: true });
+    expect(
+      modelMod.describeCameraCapability(
+        {
+          services: [
+            {
+              iid: 2,
+              type: "urn:miot-spec-v2:service:light:00007802:test:1",
+              properties: [],
+            },
+          ],
+        },
+        "test.light",
+      ),
+    ).toEqual({ isCamera: false, hasPtz: false });
+  });
+
+  it("createCameraManager 支持开流、同台抢占、实时调画质/音频、云台、超时报错与按实例清理", async () => {
+    const camMod = await loadPluginModule<CameraStreamModule>(
+      "lib/camera-stream.js",
+    );
+    const playerMod =
+      await loadPluginModule<WebPlayerModule>("lib/web-player.js");
+    const cryptoMod =
+      await loadPluginModule<MissCryptoModule>("lib/miss-crypto.js");
+    const pppp = await loadPluginModule<PpppModule>("lib/pppp.js");
+    expect(typeof pppp.decodeInitString).toBe("function");
+
+    // 与 encodeInitString 一致的合法偶数长度 init_string（对应 192.0.2.10）
+    const initLut = Buffer.from(
+      "4959433db5bf6da347534f6165e371e9677f02030badb3892b2f35c16b8b95" +
+        "9711e5a70deff1050783fb9d3bc5c713171d1f2529d3df",
+      "hex",
+    );
+    const encodeServerList = (plain: string) => {
+      const src = Buffer.from(plain, "ascii");
+      let running = 0x39;
+      let out = "";
+      for (let i = 0; i < src.length; i += 1) {
+        const b = running ^ (initLut[i % initLut.length] ?? 0) ^ (src[i] ?? 0);
+        running ^= src[i] ?? 0;
+        out +=
+          String.fromCharCode(65 + (b >> 4)) +
+          String.fromCharCode(65 + (b & 0x0f));
+      }
+      return out;
+    };
+
+    const actions: Array<{ id: number; type: string; arg?: unknown }> = [];
+    let sessionSeq = 0;
+    const manager = camMod.createCameraManager({
+      firstFrameTimeoutMs: 120,
+      client: {
+        async getMissVendor(_session, { did }) {
+          if (did === "tutk-cam") return { vendor: 1 };
+          return {
+            vendor: {
+              vendor: 4,
+              vendor_params: {
+                p2p_id: "C700CM-123456-ABCDE",
+                init_string: `${encodeServerList("192.0.2.10")}:0`,
+              },
+            },
+            public_key: cryptoMod.generateKeyPair().publicHex,
+            sign: "deadbeef",
+          };
+        },
+      },
+      connectRelay: async () =>
+        ({}) as InstanceType<PpppModule["PpppConnection"]>,
+      createMiss: () => {
+        const id = ++sessionSeq;
+        let sentFrame = false;
+        return {
+          async authenticate() {
+            return '{"result":"success"}';
+          },
+          startVideo(opts) {
+            actions.push({ id, type: "startVideo", arg: opts });
+          },
+          setAudio(enabled) {
+            actions.push({ id, type: "setAudio", arg: enabled });
+          },
+          stopVideo() {
+            actions.push({ id, type: "stopVideo" });
+          },
+          motor(dir) {
+            if (
+              dir !== "left" &&
+              dir !== "right" &&
+              dir !== "up" &&
+              dir !== "down"
+            ) {
+              throw new Error(`不支持的云台方向：${String(dir)}`);
+            }
+            actions.push({ id, type: "motor", arg: dir });
+          },
+          async nextMedia() {
+            if (id === 3) {
+              await new Promise((resolve) => setTimeout(resolve, 40));
+              return null;
+            }
+            if (!sentFrame) {
+              sentFrame = true;
+              return {
+                codecId: 5,
+                sequence: 1,
+                flags: 1,
+                isKeyframe: true,
+                isVideo: true,
+                timestampMs: 42,
+                payload: Buffer.from([0, 0, 0, 1, 0x26, 0x01]),
+              };
+            }
+            await new Promise((resolve) => setTimeout(resolve, 40));
+            return null;
+          },
+          close() {
+            actions.push({ id, type: "close" });
+          },
+        };
+      },
+    });
+
+    await expect(
+      manager.openStream({
+        instanceId: "inst-1",
+        session: {},
+        did: "tutk-cam",
+      }),
+    ).rejects.toMatchObject({ status: 422, code: "vendor_unsupported" });
+
+    // 会话 1 出画 + 动态调清晰度与音频 + 云台
+    const s1 = await manager.openStream({
+      instanceId: "inst-1",
+      session: {},
+      did: "c700-1",
+      quality: 2,
+      audio: false,
+    });
+    const reader = new playerMod.StreamPacketReader();
+    const gotPackets: Array<{ kind: number; payload: Uint8Array }> = [];
+    s1.stream.on("data", (chunk: Buffer) => {
+      gotPackets.push(...reader.push(chunk));
+    });
+    await new Promise<void>((resolve, reject) => {
+      const deadline = Date.now() + 2000;
+      const timer = setInterval(() => {
+        if (gotPackets.some((p) => p.kind === camMod.STREAM_KIND.VIDEO)) {
+          clearInterval(timer);
+          resolve();
+        } else if (Date.now() > deadline) {
+          clearInterval(timer);
+          reject(new Error("超时未收到测试视频帧"));
+        }
+      }, 15);
+    });
+
+    expect(
+      manager.controlActive({
+        instanceId: "inst-1",
+        did: "c700-1",
+        quality: 1,
+        audio: true,
+      }),
+    ).toEqual({ ok: true, quality: 1, audio: true });
+    expect(
+      manager.movePtz({
+        instanceId: "inst-1",
+        did: "c700-1",
+        direction: "left",
+      }),
+    ).toEqual({ ok: true, direction: "left" });
+    expect(() =>
+      manager.controlActive({
+        instanceId: "inst-1",
+        did: "c700-1",
+        quality: 9,
+      }),
+    ).toThrow("画质档位");
+    expect(() =>
+      manager.movePtz({
+        instanceId: "inst-1",
+        did: "c700-1",
+        direction: "diagonal",
+      }),
+    ).toThrow("云台方向");
+
+    // 另一实例会话不被清理、同实例同台开启会抢占并停止旧会话
+    const s2 = await manager.openStream({
+      instanceId: "inst-2",
+      session: {},
+      did: "c700-1",
+    });
+    expect(manager.activeCount()).toBe(2);
+
+    // 会话 3 同一实例开同台，抢占会话 1 且自身在 firstFrameTimeoutMs=120ms 超时写错误帧
+    const s3 = await manager.openStream({
+      instanceId: "inst-1",
+      session: {},
+      did: "c700-1",
+    });
+    expect(actions.some((a) => a.id === 1 && a.type === "stopVideo")).toBe(
+      true,
+    );
+    const s3Reader = new playerMod.StreamPacketReader();
+    const s3Packets: Array<{ kind: number; payload: Uint8Array }> = [];
+    await new Promise<void>((resolve) => {
+      s3.stream.on("data", (chunk: Buffer) => {
+        s3Packets.push(...s3Reader.push(chunk));
+      });
+      s3.stream.once("end", resolve);
+    });
+    const errPkt = s3Packets.find((p) => p.kind === camMod.STREAM_KIND.ERROR);
+    expect(errPkt).toBeDefined();
+    expect(Buffer.from(errPkt?.payload ?? []).toString("utf8")).toContain(
+      "超时未返回视频帧",
+    );
+
+    // inst-2 仍活跃，disposeAll 清理干净
+    expect(manager.activeCount()).toBe(1);
+    s2.dispose();
+    expect(manager.activeCount()).toBe(0);
+  });
+
+  it("已安装插件经路由暴露摄像头能力标识并正确处理流/控制/云台鉴权与错误边界", async () => {
+    const micloud = await loadPluginModule<MicloudModule>("lib/micloud.js");
+    const { service } = installPlugin(micloud, {
+      pollPendingFirst: false,
+      extraDevices: [
+        {
+          did: "cam-c700",
+          name: "客厅摄像机 C700",
+          model: "chuangmi.camera.81ac1",
+          isOnline: true,
+        },
+      ],
+      extraSpecs: {
+        "chuangmi.camera.81ac1": {
+          type: "urn:miot-spec-v2:device:camera:0000A01C:chuangmi-81ac1:5",
+          spec: C700_SPEC,
+        },
+      },
+      missVendorHandler: () => ({ vendor: 1 }),
+    });
+    const { installed } = await service.install({
+      url: path.join(MIHOME_DIR),
+      allowLifecycleScripts: false,
+    });
+
+    const unauth = await dispatch(service, installed.id, {
+      path: "camera/stream",
+      query: { did: "cam-c700" },
+      instanceId: INSTANCE_ID,
+      isAuthenticated: false,
+    });
+    expect(unauth?.status).toBe(401);
+
+    const qr = await dispatch(service, installed.id, {
+      path: "login/qr",
+      instanceId: INSTANCE_ID,
+    });
+    await dispatch(service, installed.id, {
+      path: "login/poll",
+      query: { sessionId: bodyOf<{ sessionId: string }>(qr).sessionId },
+      instanceId: INSTANCE_ID,
+    });
+
+    const listed = await dispatch(service, installed.id, {
+      path: "devices",
+      instanceId: INSTANCE_ID,
+    });
+    const devs = bodyOf<{ devices: Array<Record<string, unknown>> }>(
+      listed,
+    ).devices;
+    expect(devs.find((d) => d.did === "cam-c700")).toMatchObject({
+      isCamera: true,
+      hasPtz: true,
+    });
+    expect(devs.find((d) => d.did === "d1")).toMatchObject({
+      isCamera: false,
+      hasPtz: false,
+    });
+
+    const missingDid = await dispatch(service, installed.id, {
+      path: "camera/stream",
+      query: {},
+      instanceId: INSTANCE_ID,
+    });
+    expect(missingDid?.status).toBe(400);
+
+    const unsupportedVendor = await dispatch(service, installed.id, {
+      path: "camera/stream",
+      query: { did: "cam-c700" },
+      instanceId: INSTANCE_ID,
+    });
+    expect(unsupportedVendor?.status).toBe(422);
+    expect(unsupportedVendor?.body).toMatchObject({
+      code: "vendor_unsupported",
+    });
+
+    const inactiveControl = await dispatch(service, installed.id, {
+      method: "POST",
+      path: "camera/control",
+      body: { did: "cam-c700", quality: 1 },
+      instanceId: INSTANCE_ID,
+    });
+    expect(inactiveControl?.status).toBe(409);
+
+    const inactivePtz = await dispatch(service, installed.id, {
+      method: "POST",
+      path: "camera/ptz",
+      body: { did: "cam-c700", direction: "left" },
+      instanceId: INSTANCE_ID,
+    });
+    expect(inactivePtz?.status).toBe(409);
   });
 });

@@ -13,8 +13,10 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { CameraStreamError, createCameraManager } from "./lib/camera-stream.js";
 import {
   createSpecResolver,
+  describeCameraCapability,
   describeDevice,
   mergeValues,
   propertyKey,
@@ -50,6 +52,8 @@ function notConnectedError() {
 export function apply(ctx) {
   const client = createMihomeClient({ logger: ctx.logger });
   const specs = createSpecResolver({ logger: ctx.logger });
+  const cameras = createCameraManager({ client, logger: ctx.logger });
+  ctx.effect(() => () => cameras.disposeAll());
 
   /** 会话内存副本（键=实例）：省掉每次面板轮询的存储解密。 */
   const sessions = new Map();
@@ -94,6 +98,7 @@ export function apply(ctx) {
   }
 
   async function clearSession(instanceId) {
+    cameras.disposeInstance(instanceId);
     sessions.delete(instanceId);
     deviceCache.delete(instanceId);
     await ctx.storage.remove(instanceId, SESSION_KEY);
@@ -134,11 +139,19 @@ export function apply(ctx) {
     for (const device of targets) {
       try {
         const spec = await specs.loadSpec(device.model, { force: refreshSpec });
-        planned.push({ device, properties: selectProperties(spec) });
+        planned.push({
+          device,
+          properties: selectProperties(spec),
+          camera: describeCameraCapability(spec, device.model),
+        });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         specErrors.push({ did: device.did, name: device.name, error: message });
-        planned.push({ device, properties: [] });
+        planned.push({
+          device,
+          properties: [],
+          camera: describeCameraCapability(null, device.model),
+        });
       }
     }
 
@@ -181,6 +194,8 @@ export function apply(ctx) {
     return {
       devices: planned.map((item) => ({
         ...item.device,
+        isCamera: item.camera.isCamera,
+        hasPtz: item.camera.hasPtz,
         properties: mergeValues(
           item.properties,
           valuesByDid.get(item.device.did) ?? [],
@@ -344,6 +359,112 @@ export function apply(ctx) {
       const instanceId = requireInstance(request.instanceId, "断开连接");
       await clearSession(instanceId);
       return { status: 200, body: { ok: true } };
+    },
+  });
+
+  ctx.routes.register({
+    path: "camera/stream",
+    handler: async (request) => {
+      const instanceId = requireInstance(request.instanceId, "摄像头实时流");
+      const session = await readSession(instanceId);
+      if (!session) return notConnectedError();
+      const did = request.query.did ?? "";
+      const qualityRaw = Number(request.query.quality ?? 2);
+      const quality =
+        Number.isInteger(qualityRaw) && qualityRaw >= 0 && qualityRaw <= 3
+          ? qualityRaw
+          : 2;
+      const audio =
+        request.query.audio === "1" || request.query.audio === "true";
+      const channelRaw = Number(request.query.channel ?? 0);
+      const channel =
+        Number.isInteger(channelRaw) && channelRaw >= 0 ? channelRaw : 0;
+      try {
+        const { stream } = await cameras.openStream({
+          instanceId,
+          session,
+          did,
+          quality,
+          audio,
+          channel,
+          signal: request.signal,
+        });
+        return {
+          status: 200,
+          headers: {
+            "content-type": "application/octet-stream",
+            "cache-control": "no-store",
+          },
+          body: stream,
+        };
+      } catch (error) {
+        if (error instanceof CameraStreamError) {
+          return {
+            status: error.status,
+            body: { error: error.message, code: error.code },
+          };
+        }
+        throw error;
+      }
+    },
+  });
+
+  ctx.routes.register({
+    path: "camera/control",
+    method: "POST",
+    handler: async (request) => {
+      const instanceId = requireInstance(request.instanceId, "摄像头控制");
+      const session = await readSession(instanceId);
+      if (!session) return notConnectedError();
+      const body = request.body ?? {};
+      try {
+        return {
+          status: 200,
+          body: cameras.controlActive({
+            instanceId,
+            did: typeof body.did === "string" ? body.did : "",
+            ...(body.quality !== undefined ? { quality: body.quality } : {}),
+            ...(body.audio !== undefined ? { audio: body.audio } : {}),
+          }),
+        };
+      } catch (error) {
+        if (error instanceof CameraStreamError) {
+          return {
+            status: error.status,
+            body: { error: error.message, code: error.code },
+          };
+        }
+        throw error;
+      }
+    },
+  });
+
+  ctx.routes.register({
+    path: "camera/ptz",
+    method: "POST",
+    handler: async (request) => {
+      const instanceId = requireInstance(request.instanceId, "云台控制");
+      const session = await readSession(instanceId);
+      if (!session) return notConnectedError();
+      const body = request.body ?? {};
+      try {
+        return {
+          status: 200,
+          body: cameras.movePtz({
+            instanceId,
+            did: typeof body.did === "string" ? body.did : "",
+            direction: typeof body.direction === "string" ? body.direction : "",
+          }),
+        };
+      } catch (error) {
+        if (error instanceof CameraStreamError) {
+          return {
+            status: error.status,
+            body: { error: error.message, code: error.code },
+          };
+        }
+        throw error;
+      }
     },
   });
 
