@@ -1,0 +1,170 @@
+import { expect, it } from "vitest";
+import { png } from "../../providers/llm/test-http.js";
+import { MemoryAgentEventStore } from "./event-store.js";
+import { runEngineTurn } from "./loop.js";
+import { createPruningAndCompactionPlugin } from "./plugins/pruning-and-compaction.js";
+import { calls, modelFixture, reply, summary } from "./test-llm.js";
+import type { EngineMessage } from "./types.js";
+
+const base = {
+  instanceId: "local",
+  threadId: "thread",
+  systemPrompt: "stable",
+  initialMessages: [{ role: "user" as const, content: "start" }],
+};
+it("低压力连续十轮工具请求的前缀逐字节不变", async () => {
+  const model = await modelFixture((_, res, index) =>
+    index < 10
+      ? calls(res, [{ id: `call-${index}`, name: "read", args: "{}" }])
+      : reply(res),
+  );
+  const store = new MemoryAgentEventStore();
+  await runEngineTurn({
+    ...base,
+    eventStore: store,
+    llm: model.llm,
+    plugins: [
+      createPruningAndCompactionPlugin({
+        contextWindow: 100000,
+        toolResultPruneThresholdChars: 512,
+        toolResultPruneKeepRecent: 1,
+      }),
+    ],
+    tools: [
+      {
+        name: "read",
+        description: "read",
+        parameters: { type: "object" },
+        execute: async () => ({ content: "字".repeat(1500) }),
+      },
+    ],
+  });
+  expect(model.hits).toHaveLength(11);
+  for (let i = 1; i < model.hits.length; i++) {
+    const previous = model.hits[i - 1]?.body.messages as object[];
+    const next = model.hits[i]?.body.messages as object[];
+    expect(JSON.stringify(next.slice(0, previous.length))).toBe(
+      JSON.stringify(previous),
+    );
+  }
+  expect(
+    (await store.readOriginalHistory(base.threadId, 0, 100)).some(
+      (event) => event.type === "prune" || event.type === "compaction",
+    ),
+  ).toBe(false);
+});
+async function seed(store: MemoryAgentEventStore) {
+  const old = `start ${"x".repeat(4000)} end`;
+  const oldContent: EngineMessage["content"] = [
+    { type: "text", text: old },
+    { type: "image", mimeType: "image/png", data: png },
+  ];
+  await store.append(base.threadId, {
+    type: "user_message",
+    payload: { role: "user", content: "history" },
+  });
+  for (let i = 0; i < 2; i++) {
+    await store.append(base.threadId, {
+      type: "assistant_message",
+      payload: {
+        role: "assistant",
+        content: [
+          { type: "toolCall", id: `a${i}`, name: "read", arguments: {} },
+        ],
+      },
+    });
+    await store.append(base.threadId, {
+      type: "tool_result",
+      payload: {
+        role: "toolResult",
+        toolCallId: `a${i}`,
+        name: "read",
+        content: i === 0 ? oldContent : "y".repeat(4000),
+      },
+    });
+  }
+  return oldContent;
+}
+it("压力触发分代修剪和旧图卸载，原文仍可分页读出，下降后无需摘要", async () => {
+  const model = await modelFixture((_, res) => reply(res));
+  const store = new MemoryAgentEventStore();
+  const original = await seed(store);
+  const result = await runEngineTurn({
+    ...base,
+    eventStore: store,
+    llm: model.llm,
+    plugins: [
+      createPruningAndCompactionPlugin({
+        contextWindow: 2000,
+        toolResultPruneThresholdChars: 512,
+        toolResultPruneKeepRecent: 1,
+        contextKeepRecentImages: 0,
+      }),
+    ],
+  });
+  expect(model.hits).toHaveLength(1);
+  expect(JSON.stringify(result.messages)).toContain("较早的工具结果已折叠");
+  expect(JSON.stringify(result.messages)).toContain("较早的图片已省略");
+  expect(
+    (await store.readOriginalHistory(base.threadId, 2, 1))[0]?.payload,
+  ).toMatchObject({ content: original });
+  const history = await store.readOriginalHistory(base.threadId, 0, 100);
+  expect(history.filter((event) => event.type === "prune")).toHaveLength(1);
+  expect(history.some((event) => event.type === "compaction")).toBe(false);
+  expect(await store.readMessages(base.threadId)).toEqual(result.messages);
+});
+it("修剪不足时调用当前 LlmClient.complete 摘要并记录 compaction，手动压缩共用入口", async () => {
+  const model = await modelFixture((hit, res) =>
+    hit.body.stream === false ? summary(res) : reply(res),
+  );
+  const store = new MemoryAgentEventStore();
+  await seed(store);
+  const plugin = createPruningAndCompactionPlugin({
+    contextWindow: 1000,
+    toolResultPruneThresholdChars: 512,
+    toolResultPruneKeepRecent: 1,
+  });
+  let compacted = 0;
+  const result = await runEngineTurn({
+    ...base,
+    eventStore: store,
+    llm: model.llm,
+    plugins: [
+      plugin,
+      {
+        beforeCompaction() {
+          compacted++;
+        },
+      },
+    ],
+  });
+  expect(compacted).toBe(1);
+  expect(model.hits.map((hit) => hit.body.stream)).toEqual([false, true]);
+  expect(result.messages[0]).toEqual({
+    role: "user",
+    content: "[此前会话摘要]\n会话摘要",
+  });
+  const events = await store.readOriginalHistory(base.threadId, 0, 100);
+  expect(events.map((event) => event.type)).toContain("compaction");
+  expect(events.filter((event) => event.type === "tool_result")).toHaveLength(
+    2,
+  );
+  await runEngineTurn({
+    ...base,
+    eventStore: store,
+    llm: model.llm,
+    plugins: [
+      {
+        beforeModelRequest: async (request, context) => {
+          await plugin.compactNow(context);
+          request.messages = context.messages;
+        },
+      },
+    ],
+  });
+  expect(
+    (await store.readOriginalHistory(base.threadId, 0, 100)).filter(
+      (event) => event.type === "compaction",
+    ),
+  ).toHaveLength(2);
+});

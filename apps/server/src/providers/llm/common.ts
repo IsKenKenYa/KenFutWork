@@ -132,7 +132,10 @@ export class Output {
       ...(error ? { error } : {}),
     };
   }
-  *finish(): Generator<LlmStreamEvent> {
+  *finish(
+    rawRequest?: unknown,
+    rawResponse?: unknown,
+  ): Generator<LlmStreamEvent> {
     if (!this.stopReason)
       throw new Error("LLM stream truncated: missing terminal event");
     for (const index of this.tools.keys()) {
@@ -145,6 +148,8 @@ export class Output {
       assistantMessage: { role: "assistant", content: this.content },
       stopReason: this.stopReason,
       usage: this.usage,
+      ...(rawRequest === undefined ? {} : { rawRequest }),
+      ...(rawResponse === undefined ? {} : { rawResponse }),
     };
   }
 }

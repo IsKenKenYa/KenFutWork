@@ -51,6 +51,7 @@ export class ContentGc {
           batchSize,
         );
         const nodes = await this.collectNodes(client, instanceId, batchSize);
+        const events = await this.collectEvents(client, instanceId, batchSize);
         const objectResult = await this.collectObjects(
           client,
           instanceId,
@@ -70,6 +71,7 @@ export class ContentGc {
         return {
           threads: threadResult.cleaned,
           nodes,
+          events,
           objects: objectResult.cleaned,
           orphans: orphanResult.cleaned,
         };
@@ -134,6 +136,29 @@ export class ContentGc {
     return result.rowCount ?? 0;
   }
 
+  private async collectEvents(
+    client: pg.PoolClient,
+    instanceId: string,
+    batchSize: number,
+  ) {
+    // 从不可达树的最深层开始取一批，确保父事件不会先于任何仍存活的子事件删除。
+    const result = await client.query(
+      `WITH RECURSIVE reachable(id) AS (
+      SELECT head_event_id FROM public.agent_session_branches WHERE instance_id=$1 AND head_event_id IS NOT NULL
+      UNION SELECT e.parent_event_id FROM reachable r JOIN public.agent_session_events e ON e.instance_id=$1 AND e.id=r.id WHERE e.parent_event_id IS NOT NULL
+    ), dead(id,depth) AS (
+      SELECT e.id,0 FROM public.agent_session_events e WHERE e.instance_id=$1
+        AND NOT EXISTS (SELECT 1 FROM reachable r WHERE r.id=e.id)
+        AND (e.parent_event_id IS NULL OR EXISTS (SELECT 1 FROM reachable r WHERE r.id=e.parent_event_id))
+      UNION ALL SELECT e.id,d.depth+1 FROM dead d JOIN public.agent_session_events e ON e.instance_id=$1 AND e.parent_event_id=d.id
+    ), candidates AS (
+      SELECT id FROM dead ORDER BY depth DESC,id LIMIT $2
+    ) DELETE FROM public.agent_session_events e USING candidates c WHERE e.instance_id=$1 AND e.id=c.id`,
+      [instanceId, batchSize],
+    );
+    return result.rowCount ?? 0;
+  }
+
   private async collectObjects(
     client: pg.PoolClient,
     instanceId: string,
@@ -148,6 +173,8 @@ export class ContentGc {
          WHERE o.instance_id=$1
            AND NOT EXISTS (SELECT 1 FROM langgraph.value_node_edges e WHERE e.instance_id=$1 AND e.object_sha256=o.sha256)
            AND NOT EXISTS (SELECT 1 FROM langgraph.snapshot_references r WHERE r.instance_id=$1 AND r.object_sha256=o.sha256)
+           AND NOT EXISTS (SELECT 1 FROM public.agent_event_content_refs r WHERE r.instance_id=$1 AND r.object_sha256=o.sha256)
+           AND NOT EXISTS (SELECT 1 FROM public.context_model_requests r WHERE r.instance_id=$1 AND r.full_state_sha256=o.sha256)
          ORDER BY CASE WHEN j.status='failed' THEN 1 ELSE 0 END, j.updated_at ASC NULLS FIRST, o.deleting_at NULLS LAST, o.sha256 LIMIT $2
        ), marked AS (
          UPDATE langgraph.content_objects o SET deleting_at=COALESCE(deleting_at,now()) FROM candidates c
@@ -170,6 +197,8 @@ export class ContentGc {
            WHERE o.instance_id=$1 AND o.sha256=decode($2,'hex') AND o.deleting_at IS NOT NULL
              AND NOT EXISTS (SELECT 1 FROM langgraph.value_node_edges e WHERE e.instance_id=$1 AND e.object_sha256=o.sha256)
              AND NOT EXISTS (SELECT 1 FROM langgraph.snapshot_references r WHERE r.instance_id=$1 AND r.object_sha256=o.sha256)
+           AND NOT EXISTS (SELECT 1 FROM public.agent_event_content_refs r WHERE r.instance_id=$1 AND r.object_sha256=o.sha256)
+           AND NOT EXISTS (SELECT 1 FROM public.context_model_requests r WHERE r.instance_id=$1 AND r.full_state_sha256=o.sha256)
          ) AS ok`,
         [instanceId, hash],
       );

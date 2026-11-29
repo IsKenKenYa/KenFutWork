@@ -78,6 +78,8 @@ function createRepositoryFake(
     findModelDefaults: async () => null,
     upsertModelDefaults: async () => {},
     findRuntimeGovernance: async () => ({}),
+    findSubagentModelOverrides: async () => ({}),
+    upsertSubagentModelOverrides: async () => {},
     upsertRuntimeGovernance: async () => {},
     findDefaultModel: async () => null,
     findCodeUiReconnectDelayMs: async () => null,
@@ -219,6 +221,24 @@ describe("settings repository", () => {
 });
 
 describe("settings service", () => {
+  it("读侧修正旧库无效振荡阈值", async () => {
+    const service = createSettingsService({
+      localInstance,
+      defaultModel: "fallback-model",
+      repository: createRepositoryFake({
+        findRuntimeGovernance: async () => ({
+          oscillationWarnThreshold: 8,
+          oscillationStopThreshold: 4,
+        }),
+      }),
+    });
+    const settings = await service.getInstanceSettings(ACTOR, INSTANCE_ID);
+    expect(settings).toMatchObject({
+      oscillationWarnThreshold: 8,
+      oscillationStopThreshold: 9,
+    });
+    expect(instanceSettingsSchema.safeParse(settings).success).toBe(true);
+  });
   it("无行时落回退默认值，有行时用库值", async () => {
     const fallback = createSettingsService({
       localInstance,

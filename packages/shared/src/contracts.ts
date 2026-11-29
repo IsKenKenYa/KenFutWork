@@ -233,248 +233,292 @@ export const themePreferenceSchema = z.enum([
 ]);
 export type ThemePreference = z.infer<typeof themePreferenceSchema>;
 
-export const instanceSettingsSchema = z.object({
-  /** 实例外观；父页读取后同步到 Code 壳与启动缓存。 */
-  theme: themePreferenceSchema.default("system"),
-  modelDefaults: modelDefaultsSchema.optional(),
-  /** 未配置默认模型时为真实空值，局部设置保存不要求先选模型。 */
-  defaultModel: z.string(),
-  /** 终端默认 shell（用户口径：「可以在设置里配置默认的」）。 */
-  terminalShell: terminalShellSchema.default("auto"),
-  /**
-   * Code run 终态自动 git 提交（G3/Q8）：每轮 run 进入终态时把 Task 工作目录的全部
-   * 变更 `add -A` + commit（提交信息按变更统计生成，不调 LLM）。非仓库与干净工作区
-   * 静默跳过（不自动 init）；失败不阻塞 run 终态。
-   */
-  codeAutoCommitEnabled: z.boolean().default(CODE_AUTO_COMMIT_ENABLED_DEFAULT),
-  /**
-   * R4-3「索引存储库以实现即时搜索」（索引文件是本机缓存，不进库表）。
-   * 关掉时右栏「文件目录」的搜索**如实拒绝并指路**，不是回空列表。
-   */
-  codeIndexEnabled: z.boolean().default(false),
-  /**
-   * R4-3「索引新文件夹」：搜到还没有索引的工作目录时**自动建一份**，
-   * 目录文件数达到 50,000 就不自动建（如实说明并指路「手动重建」）。
-   * 只在 {@link codeIndexEnabled} 开着时起作用——两行开关对应参考图的真实行为。
-   */
-  codeIndexAutoNewFolder: z.boolean().default(true),
-  /**
-   * 用户规则（设置 → 规则与记忆）：**每轮 run 都会拼进系统提示词**（服务端有消费方）。
-   * 此前只存在浏览器 localStorage，页面文案承诺了「附加到每次请求」却没人读。
-   */
-  userRules: z.string().max(20_000).default(""),
-  /** 逐条规则（短句，最多 100 条）。 */
-  ruleEntries: z.array(z.string().min(1).max(2_000)).max(100).default([]),
-  /**
-   * 用户钩子（设置 →「钩子」）：每一轮 run 的起点 / 终点在**项目工作目录**里跑一条命令。
-   *
-   * 三条口径：① 只有用户能配置，**模型无法新增或触发**（不进工具注册表、不受工具门管）；
-   * ② 执行身份与目录同终端/agent；③ 失败**不阻断**本轮，输出与退出码如实进转录。
-   */
-  hooks: z
-    .array(
-      z.object({
-        /** 钩子点：回合开始 / 回合结束，或单个工具调用的开始 / 结束 / 失败。 */
-        event: hookEventSchema,
-        command: z.string().trim().min(1).max(2_000),
-      }),
-    )
-    .max(10)
-    .default([]),
-  /**
-   * 自定义斜杠命令（设置 →「命令」）：输入框里 `/name 参数` 触发，提交前展开成 prompt。
-   *
-   * 名字限字母数字与连字符（避免与内置 `/` 行为/路径冲突），最多 50 条。
-   */
-  commands: z
-    .array(
-      z.object({
-        name: z
-          .string()
-          .trim()
-          .min(1)
-          .max(32)
-          .regex(/^[a-zA-Z0-9][a-zA-Z0-9-]*$/, {
-            message: "命令名只能用字母、数字与连字符，且以字母或数字开头。",
-          }),
-        /** 说明（在设置页与输入框提示里显示）。 */
-        description: z.string().trim().max(200).default(""),
-        /** 原ZCode模板：$ARGUMENTS为完整参数，$1/$2为位置参数；无占位符时追加参数。 */
-        prompt: z.string().trim().min(1).max(4_000),
-      }),
-    )
-    .max(50)
-    .default([]),
-  /**
-   * 上下文自动压缩：超阈值时把较早的消息摘要掉（阈值 = 窗口 − 预留输出，摘要用本轮模型，
-   * 用户转录不变、原文 offload 到工作区 /conversation_history/）。关掉时中间件不挂。
-   */
-  autoCompactEnabled: z.boolean().default(true),
-  /** 摘要后近期原始消息的保留目标；工具配对和溢出恢复可能调整实际数量。 */
-  compactKeepMessages: governanceSetting("compactKeepMessages"),
-  /** 窗口未知时的保留目标；自动与手动维护共用，独立于自动压缩开关。 */
-  compactFallbackKeepMessages: governanceSetting("compactFallbackKeepMessages"),
-  /** 发给模型时保留的最近图片张数；更早的图片换成文字占位，0 表示全部卸载。 */
-  contextKeepRecentImages: governanceSetting("contextKeepRecentImages"),
-  /** 工具结果超过该字符数时外置为工作目录文件，模型只收到一段说明。 */
-  toolResultOffloadMaxChars: governanceSetting("toolResultOffloadMaxChars"),
-  /** 单个外置文件最多写入的字节数。 */
-  toolResultOffloadMaxBytes: governanceSetting("toolResultOffloadMaxBytes"),
-  /** 较早工具结果折叠为摘要占位的字符阈值（最近若干条不受影响）。 */
-  toolResultPruneThresholdChars: governanceSetting(
-    "toolResultPruneThresholdChars",
-  ),
-  /** 每次模型请求保留原文的最近工具结果条数。 */
-  toolResultPruneKeepRecent: governanceSetting("toolResultPruneKeepRecent"),
-  /** 工具卡终态输出保留头尾的字节上限；超出部分按 truncated.ref 分页取回。 */
-  toolOutputPreviewBytes: governanceSetting("toolOutputPreviewBytes"),
-  /** 未被索引引用的记忆正文闲置多少天后进入回收区。 */
-  memoryOrphanRetentionDays: governanceSetting("memoryOrphanRetentionDays"),
-  /** 回收区保留天数，过期后才永久删除。 */
-  memoryRecoverableWindowDays: governanceSetting("memoryRecoverableWindowDays"),
-  /** 记忆整理周期扫描间隔（毫秒）。 */
-  memoryMaintenanceIntervalMs: governanceSetting("memoryMaintenanceIntervalMs"),
-  /**
-   * run 失败自动重试上限（含首次尝试；0 = 不重试）。
-   * 缺省 10；服务端对「已执行工具」的轮次一律不重试（副作用安全），见 agent/run-retry.ts。
-   */
-  agentMaxRetries: z.number().int().min(0).max(50).default(10),
-  /**
-   * agent 治理可调数值（DEC-17/DEC-18）：以下五项的唯一字面量属主是 shared
-   * `governance.ts`（`AGENT_GOVERNANCE_DEFAULTS`），覆盖入口 = workspace_settings
-   * （本 schema 的设置页 PATCH）+ env 兜底；服务端读侧另有 clamp 护栏。
-   */
-  /** 子代理派生深度上限：1 = 子代理不得再派生（禁孙代理）。 */
-  subagentMaxDepth: governanceSetting("subagentMaxDepth"),
-  /** 后台任务（子代理/长命令）同时运行上限。 */
-  subagentMaxConcurrency: governanceSetting("subagentMaxConcurrency"),
-  /** 轮末闸门续轮上限：防挂死后台任务导致无限续轮。 */
-  subagentMaxContinuations: governanceSetting("subagentMaxContinuations"),
-  /** LLM 请求级重试上限（含首次；0 = 不重试；治上游 429/5xx 抖动）。 */
-  llmRequestMaxRetries: governanceSetting("llmRequestMaxRetries"),
-  /** LLM 请求无限重试（用户显式开启；持续 429 的不稳定上游场景）。 */
-  llmInfiniteRetry: governanceBoolSetting("llmInfiniteRetry"),
-  /** Code 模式 execute 命令超时（毫秒；下限 5s 上限 30min）。 */
-  executeTimeoutMs: governanceSetting("executeTimeoutMs"),
-  /** 模型请求无输出上限；工具与人审等待分别治理，0关闭。 */
-  agentStreamIdleTimeoutMs: governanceSetting("agentStreamIdleTimeoutMs"),
-  /** 流式 delta 合批刷新间隔；决定落库事务与快照帧的推送节奏。 */
-  agentStreamFlushIntervalMs: governanceSetting("agentStreamFlushIntervalMs"),
-  /** Code 宿主通知通道重连间隔；与执行超时分别治理。 */
-  codeUiReconnectDelayMs: governanceSetting("codeUiReconnectDelayMs"),
-  /** Task 自动归档的周期扫描间隔；只影响发现旧 Task 的时延。 */
-  taskAutoArchiveScanIntervalMs: governanceSetting(
-    "taskAutoArchiveScanIntervalMs",
-  ),
-  /** 插件声明卡片最多展示的键值行数。 */
-  pluginCardMaxFields: governanceSetting("pluginCardMaxFields"),
-  /** 插件声明卡片单个值的字符上限。 */
-  pluginCardFieldValueMaxChars: governanceSetting(
-    "pluginCardFieldValueMaxChars",
-  ),
-  /** MCP 单页与私有结果缓存的容量限制。 */
-  mcpAppMaxBytes: governanceSetting("mcpAppMaxBytes"),
-  harnessContentOffloadBytes: governanceSetting("harnessContentOffloadBytes"),
-  harnessSessionWarnBytes: governanceSetting("harnessSessionWarnBytes"),
-  harnessOrphanGraceMs: governanceSetting("harnessOrphanGraceMs"),
-  harnessGcBatchSize: governanceSetting("harnessGcBatchSize"),
-  harnessGcIntervalMs: governanceSetting("harnessGcIntervalMs"),
-  /** MCP 缓存条数及同时打开的页面数量限制。 */
-  mcpAppMaxPages: governanceSetting("mcpAppMaxPages"),
-  localAccessTicketTtlMs: governanceSetting("localAccessTicketTtlMs"),
-  localAccessSessionMaxAgeMs: governanceSetting("localAccessSessionMaxAgeMs"),
-  localDataMigrationPollMs: governanceSetting("localDataMigrationPollMs"),
-  /** launcher冷启动接通前不能读取库设置，只采用env兜底或默认值。 */
-  localServiceStartupTimeoutMs: governanceSetting(
-    "localServiceStartupTimeoutMs",
-  ),
-  localServiceStartupPollMs: governanceSetting("localServiceStartupPollMs"),
-  canvasExportMaxBytes: governanceSetting("canvasExportMaxBytes"),
-  codeReadMaxBytes: governanceSetting("codeReadMaxBytes"),
-  codeReadPageCharacters: governanceSetting("codeReadPageCharacters"),
-  codeSearchMaxResults: governanceSetting("codeSearchMaxResults"),
-  codeSearchMaxBytes: governanceSetting("codeSearchMaxBytes"),
-  codePatchMaxBytes: governanceSetting("codePatchMaxBytes"),
-  mediaDriverMaxSourceBytes: governanceSetting("mediaDriverMaxSourceBytes"),
-  codePdfMaxPages: governanceSetting("codePdfMaxPages"),
-  codePdfRenderScale: governanceSetting("codePdfRenderScale"),
-  codeAttachmentMaxBytes: governanceSetting("codeAttachmentMaxBytes"),
-  codeAttachmentChunkMaxBytes: governanceSetting("codeAttachmentChunkMaxBytes"),
-  codeAttachmentMaxChunks: governanceSetting("codeAttachmentMaxChunks"),
-  codeAttachmentMaxConcurrent: governanceSetting("codeAttachmentMaxConcurrent"),
-  codeAttachmentStagedMaxBytes: governanceSetting(
-    "codeAttachmentStagedMaxBytes",
-  ),
-  codeAttachmentUploadTtlMs: governanceSetting("codeAttachmentUploadTtlMs"),
-  codeAttachmentMaxPerInput: governanceSetting("codeAttachmentMaxPerInput"),
-  codeAttachmentMaxRetries: governanceSetting("codeAttachmentMaxRetries"),
-  codeAttachmentRetryDelayMs: governanceSetting("codeAttachmentRetryDelayMs"),
-  processMaxOutputBytes: governanceSetting("processMaxOutputBytes"),
-  processPreviewMaxChars: governanceSetting("processPreviewMaxChars"),
-  processYieldMs: governanceSetting("processYieldMs"),
-  processKillGraceMs: governanceSetting("processKillGraceMs"),
-  terminalMaxSessions: governanceSetting("terminalMaxSessions"),
-  sandboxProbeTimeoutMs: governanceSetting("sandboxProbeTimeoutMs"),
-  /** Flow 网关控制面单次请求的等待预算（毫秒）。 */
-  flowGatewayControlTimeoutMs: governanceSetting("flowGatewayControlTimeoutMs"),
-  flowEngineBootstrapAttempts: governanceSetting("flowEngineBootstrapAttempts"),
-  flowEngineBootstrapRetryMs: governanceSetting("flowEngineBootstrapRetryMs"),
-  flowEngineBootstrapRequestTimeoutMs: governanceSetting(
-    "flowEngineBootstrapRequestTimeoutMs",
-  ),
-  /** Computer Use：单个桌面动作超时（毫秒）。 */
-  computerUseActionTimeoutMs: governanceSetting("computerUseActionTimeoutMs"),
-  /** Computer Use：观察树文本预算（字节），超限按优先级裁剪。 */
-  computerUseObserveMaxBytes: governanceSetting("computerUseObserveMaxBytes"),
-  /** Computer Use：截图内联 base64 预算（字节），超限只回文字摘要。 */
-  computerUseScreenshotMaxBytes: governanceSetting(
-    "computerUseScreenshotMaxBytes",
-  ),
-  /** Computer Use：单个 run 内动作数上限（防失控连点）。 */
-  computerUseMaxActionsPerRun: governanceSetting("computerUseMaxActionsPerRun"),
-  /** Computer Use：控制租约会话时长上限（毫秒）。 */
-  computerUseSessionMaxMs: governanceSetting("computerUseSessionMaxMs"),
-  computerUseAxMaxDepth: governanceSetting("computerUseAxMaxDepth"),
-  computerUseAxMaxChildren: governanceSetting("computerUseAxMaxChildren"),
-  computerUseAxTitleMaxChars: governanceSetting("computerUseAxTitleMaxChars"),
-  computerUseAxValueMaxChars: governanceSetting("computerUseAxValueMaxChars"),
-  computerUseAxMaxActions: governanceSetting("computerUseAxMaxActions"),
-  computerUseInputDelayMs: governanceSetting("computerUseInputDelayMs"),
-  computerUseMcpKeepAliveMs: governanceSetting("computerUseMcpKeepAliveMs"),
-  /** SAG2 知识库（KB-2/KB-4/KB-7）：默认值与护栏唯一属主是 governance.ts。 */
-  knowledgeAutoInject: governanceBoolSetting("knowledgeAutoInject"),
-  knowledgeLocalMatch: governanceBoolSetting("knowledgeLocalMatch"),
-  knowledgeMaxResults: governanceSetting("knowledgeMaxResults"),
-  knowledgeMinHits: governanceSetting("knowledgeMinHits"),
-  knowledgeSearchTimeoutMs: governanceSetting("knowledgeSearchTimeoutMs"),
-  knowledgeMaxConcurrentSearches: governanceSetting(
-    "knowledgeMaxConcurrentSearches",
-  ),
-  knowledgeEvidenceMaxChars: governanceSetting("knowledgeEvidenceMaxChars"),
-  knowledgeCacheTtlMs: governanceSetting("knowledgeCacheTtlMs"),
-  knowledgeReadMaxBytes: governanceSetting("knowledgeReadMaxBytes"),
-  /** 目录/状态命令在 service 冷启动时可能超过默认 runner 超时。 */
-  knowledgeListTimeoutMs: governanceSetting("knowledgeListTimeoutMs"),
-  knowledgeListRetries: governanceSetting("knowledgeListRetries"),
-  knowledgeCheckTimeoutMs: governanceSetting("knowledgeCheckTimeoutMs"),
-  knowledgeAddTimeoutMs: governanceSetting("knowledgeAddTimeoutMs"),
-  /** 技能导入：来源拉取预算、落盘预算与暂存保留，默认值与护栏的唯一属主是 governance.ts。 */
-  skillImportSourceTimeoutMs: governanceSetting("skillImportSourceTimeoutMs"),
-  skillImportSourceMaxBytes: governanceSetting("skillImportSourceMaxBytes"),
-  skillImportSourceMaxEntries: governanceSetting("skillImportSourceMaxEntries"),
-  skillImportStagingTtlMs: governanceSetting("skillImportStagingTtlMs"),
-  skillImportStagedMaxSources: governanceSetting("skillImportStagedMaxSources"),
-  skillImportScanDepth: governanceSetting("skillImportScanDepth"),
-  /** MCP 市场：读取预算、缓存时长与并发，默认值与护栏的唯一属主是 governance.ts。 */
-  mcpMarketplaceFetchTimeoutMs: governanceSetting(
-    "mcpMarketplaceFetchTimeoutMs",
-  ),
-  mcpMarketplaceReadMaxBytes: governanceSetting("mcpMarketplaceReadMaxBytes"),
-  mcpMarketplaceCacheTtlMs: governanceSetting("mcpMarketplaceCacheTtlMs"),
-  mcpMarketplaceFetchConcurrency: governanceSetting(
-    "mcpMarketplaceFetchConcurrency",
-  ),
-});
+export const instanceSettingsSchema = z
+  .object({
+    /** 实例外观；父页读取后同步到 Code 壳与启动缓存。 */
+    theme: themePreferenceSchema.default("system"),
+    modelDefaults: modelDefaultsSchema.optional(),
+    /** 未配置默认模型时为真实空值，局部设置保存不要求先选模型。 */
+    defaultModel: z.string(),
+    /** 终端默认 shell（用户口径：「可以在设置里配置默认的」）。 */
+    terminalShell: terminalShellSchema.default("auto"),
+    /**
+     * Code run 终态自动 git 提交（G3/Q8）：每轮 run 进入终态时把 Task 工作目录的全部
+     * 变更 `add -A` + commit（提交信息按变更统计生成，不调 LLM）。非仓库与干净工作区
+     * 静默跳过（不自动 init）；失败不阻塞 run 终态。
+     */
+    codeAutoCommitEnabled: z
+      .boolean()
+      .default(CODE_AUTO_COMMIT_ENABLED_DEFAULT),
+    /**
+     * R4-3「索引存储库以实现即时搜索」（索引文件是本机缓存，不进库表）。
+     * 关掉时右栏「文件目录」的搜索**如实拒绝并指路**，不是回空列表。
+     */
+    codeIndexEnabled: z.boolean().default(false),
+    /**
+     * R4-3「索引新文件夹」：搜到还没有索引的工作目录时**自动建一份**，
+     * 目录文件数达到 50,000 就不自动建（如实说明并指路「手动重建」）。
+     * 只在 {@link codeIndexEnabled} 开着时起作用——两行开关对应参考图的真实行为。
+     */
+    codeIndexAutoNewFolder: z.boolean().default(true),
+    /**
+     * 用户规则（设置 → 规则与记忆）：**每轮 run 都会拼进系统提示词**（服务端有消费方）。
+     * 此前只存在浏览器 localStorage，页面文案承诺了「附加到每次请求」却没人读。
+     */
+    userRules: z.string().max(20_000).default(""),
+    /** 逐条规则（短句，最多 100 条）。 */
+    ruleEntries: z.array(z.string().min(1).max(2_000)).max(100).default([]),
+    /**
+     * 用户钩子（设置 →「钩子」）：每一轮 run 的起点 / 终点在**项目工作目录**里跑一条命令。
+     *
+     * 三条口径：① 只有用户能配置，**模型无法新增或触发**（不进工具注册表、不受工具门管）；
+     * ② 执行身份与目录同终端/agent；③ 失败**不阻断**本轮，输出与退出码如实进转录。
+     */
+    hooks: z
+      .array(
+        z.object({
+          /** 钩子点：回合开始 / 回合结束，或单个工具调用的开始 / 结束 / 失败。 */
+          event: hookEventSchema,
+          command: z.string().trim().min(1).max(2_000),
+        }),
+      )
+      .max(10)
+      .default([]),
+    /**
+     * 自定义斜杠命令（设置 →「命令」）：输入框里 `/name 参数` 触发，提交前展开成 prompt。
+     *
+     * 名字限字母数字与连字符（避免与内置 `/` 行为/路径冲突），最多 50 条。
+     */
+    commands: z
+      .array(
+        z.object({
+          name: z
+            .string()
+            .trim()
+            .min(1)
+            .max(32)
+            .regex(/^[a-zA-Z0-9][a-zA-Z0-9-]*$/, {
+              message: "命令名只能用字母、数字与连字符，且以字母或数字开头。",
+            }),
+          /** 说明（在设置页与输入框提示里显示）。 */
+          description: z.string().trim().max(200).default(""),
+          /** 原ZCode模板：$ARGUMENTS为完整参数，$1/$2为位置参数；无占位符时追加参数。 */
+          prompt: z.string().trim().min(1).max(4_000),
+        }),
+      )
+      .max(50)
+      .default([]),
+    /**
+     * 上下文自动压缩：超阈值时把较早的消息摘要掉（阈值 = 窗口 − 预留输出，摘要用本轮模型，
+     * 用户转录不变、原文 offload 到工作区 /conversation_history/）。关掉时中间件不挂。
+     */
+    autoCompactEnabled: z.boolean().default(true),
+    /** 摘要后近期原始消息的保留目标；工具配对和溢出恢复可能调整实际数量。 */
+    compactKeepMessages: governanceSetting("compactKeepMessages"),
+    /** 窗口未知时的保留目标；自动与手动维护共用，独立于自动压缩开关。 */
+    compactFallbackKeepMessages: governanceSetting(
+      "compactFallbackKeepMessages",
+    ),
+    /** 发给模型时保留的最近图片张数；更早的图片换成文字占位，0 表示全部卸载。 */
+    contextKeepRecentImages: governanceSetting("contextKeepRecentImages"),
+    /** 工具结果超过该字符数时外置为工作目录文件，模型只收到一段说明。 */
+    toolResultOffloadMaxChars: governanceSetting("toolResultOffloadMaxChars"),
+    /** 单个外置文件最多写入的字节数。 */
+    toolResultOffloadMaxBytes: governanceSetting("toolResultOffloadMaxBytes"),
+    /** 较早工具结果折叠为摘要占位的字符阈值（最近若干条不受影响）。 */
+    toolResultPruneThresholdChars: governanceSetting(
+      "toolResultPruneThresholdChars",
+    ),
+    /** 每次模型请求保留原文的最近工具结果条数。 */
+    toolResultPruneKeepRecent: governanceSetting("toolResultPruneKeepRecent"),
+    /** 工具卡终态输出保留头尾的字节上限；超出部分按 truncated.ref 分页取回。 */
+    toolOutputPreviewBytes: governanceSetting("toolOutputPreviewBytes"),
+    /** 未被索引引用的记忆正文闲置多少天后进入回收区。 */
+    memoryOrphanRetentionDays: governanceSetting("memoryOrphanRetentionDays"),
+    /** 回收区保留天数，过期后才永久删除。 */
+    memoryRecoverableWindowDays: governanceSetting(
+      "memoryRecoverableWindowDays",
+    ),
+    /** 记忆整理周期扫描间隔（毫秒）。 */
+    memoryMaintenanceIntervalMs: governanceSetting(
+      "memoryMaintenanceIntervalMs",
+    ),
+    /**
+     * run 失败自动重试上限（含首次尝试；0 = 不重试）。
+     * 缺省 10；服务端对「已执行工具」的轮次一律不重试（副作用安全），见 agent/run-retry.ts。
+     */
+    agentMaxRetries: z.number().int().min(0).max(50).default(10),
+    /**
+     * agent 治理可调数值（DEC-17/DEC-18）：以下五项的唯一字面量属主是 shared
+     * `governance.ts`（`AGENT_GOVERNANCE_DEFAULTS`），覆盖入口 = workspace_settings
+     * （本 schema 的设置页 PATCH）+ env 兜底；服务端读侧另有 clamp 护栏。
+     */
+    /** 子代理派生深度上限：1 = 子代理不得再派生（禁孙代理）。 */
+    subagentMaxDepth: governanceSetting("subagentMaxDepth"),
+    /** 后台任务（子代理/长命令）同时运行上限。 */
+    subagentMaxConcurrency: governanceSetting("subagentMaxConcurrency"),
+    /** 轮末闸门续轮上限：防挂死后台任务导致无限续轮。 */
+    subagentMaxContinuations: governanceSetting("subagentMaxContinuations"),
+    /** LLM 请求级重试上限（含首次；0 = 不重试；治上游 429/5xx 抖动）。 */
+    llmRequestMaxRetries: governanceSetting("llmRequestMaxRetries"),
+    /** LLM 请求无限重试（用户显式开启；持续 429 的不稳定上游场景）。 */
+    llmInfiniteRetry: governanceBoolSetting("llmInfiniteRetry"),
+    /** Code 模式 execute 命令超时（毫秒；下限 5s 上限 30min）。 */
+    executeTimeoutMs: governanceSetting("executeTimeoutMs"),
+    /** 模型请求无输出上限；工具与人审等待分别治理，0关闭。 */
+    agentStreamIdleTimeoutMs: governanceSetting("agentStreamIdleTimeoutMs"),
+    /** 流式 delta 合批刷新间隔；决定落库事务与快照帧的推送节奏。 */
+    agentStreamFlushIntervalMs: governanceSetting("agentStreamFlushIntervalMs"),
+    /** Code 宿主通知通道重连间隔；与执行超时分别治理。 */
+    codeUiReconnectDelayMs: governanceSetting("codeUiReconnectDelayMs"),
+    /** Task 自动归档的周期扫描间隔；只影响发现旧 Task 的时延。 */
+    taskAutoArchiveScanIntervalMs: governanceSetting(
+      "taskAutoArchiveScanIntervalMs",
+    ),
+    /** 插件声明卡片最多展示的键值行数。 */
+    pluginCardMaxFields: governanceSetting("pluginCardMaxFields"),
+    /** 插件声明卡片单个值的字符上限。 */
+    pluginCardFieldValueMaxChars: governanceSetting(
+      "pluginCardFieldValueMaxChars",
+    ),
+    /** MCP 单页与私有结果缓存的容量限制。 */
+    mcpAppMaxBytes: governanceSetting("mcpAppMaxBytes"),
+    harnessContentOffloadBytes: governanceSetting("harnessContentOffloadBytes"),
+    harnessCaptureFullState: governanceBoolSetting("harnessCaptureFullState"),
+    oscillationWarnThreshold: governanceSetting("oscillationWarnThreshold"),
+    oscillationStopThreshold: governanceSetting("oscillationStopThreshold"),
+    subagentModelOverrides: z
+      .record(
+        z.string().min(1).max(64),
+        z.object({
+          model: z.string().min(1).max(200).optional(),
+          reasoningLevel: z.string().min(1).max(32).optional(),
+        }),
+      )
+      .default({}),
+    harnessSessionWarnBytes: governanceSetting("harnessSessionWarnBytes"),
+    harnessOrphanGraceMs: governanceSetting("harnessOrphanGraceMs"),
+    harnessGcBatchSize: governanceSetting("harnessGcBatchSize"),
+    harnessGcIntervalMs: governanceSetting("harnessGcIntervalMs"),
+    /** MCP 缓存条数及同时打开的页面数量限制。 */
+    mcpAppMaxPages: governanceSetting("mcpAppMaxPages"),
+    localAccessTicketTtlMs: governanceSetting("localAccessTicketTtlMs"),
+    localAccessSessionMaxAgeMs: governanceSetting("localAccessSessionMaxAgeMs"),
+    localDataMigrationPollMs: governanceSetting("localDataMigrationPollMs"),
+    /** launcher冷启动接通前不能读取库设置，只采用env兜底或默认值。 */
+    localServiceStartupTimeoutMs: governanceSetting(
+      "localServiceStartupTimeoutMs",
+    ),
+    localServiceStartupPollMs: governanceSetting("localServiceStartupPollMs"),
+    canvasExportMaxBytes: governanceSetting("canvasExportMaxBytes"),
+    codeReadMaxBytes: governanceSetting("codeReadMaxBytes"),
+    codeReadPageCharacters: governanceSetting("codeReadPageCharacters"),
+    codeSearchMaxResults: governanceSetting("codeSearchMaxResults"),
+    codeSearchMaxBytes: governanceSetting("codeSearchMaxBytes"),
+    codePatchMaxBytes: governanceSetting("codePatchMaxBytes"),
+    mediaDriverMaxSourceBytes: governanceSetting("mediaDriverMaxSourceBytes"),
+    codePdfMaxPages: governanceSetting("codePdfMaxPages"),
+    codePdfRenderScale: governanceSetting("codePdfRenderScale"),
+    codeAttachmentMaxBytes: governanceSetting("codeAttachmentMaxBytes"),
+    codeAttachmentChunkMaxBytes: governanceSetting(
+      "codeAttachmentChunkMaxBytes",
+    ),
+    codeAttachmentMaxChunks: governanceSetting("codeAttachmentMaxChunks"),
+    codeAttachmentMaxConcurrent: governanceSetting(
+      "codeAttachmentMaxConcurrent",
+    ),
+    codeAttachmentStagedMaxBytes: governanceSetting(
+      "codeAttachmentStagedMaxBytes",
+    ),
+    codeAttachmentUploadTtlMs: governanceSetting("codeAttachmentUploadTtlMs"),
+    codeAttachmentMaxPerInput: governanceSetting("codeAttachmentMaxPerInput"),
+    codeAttachmentMaxRetries: governanceSetting("codeAttachmentMaxRetries"),
+    codeAttachmentRetryDelayMs: governanceSetting("codeAttachmentRetryDelayMs"),
+    processMaxOutputBytes: governanceSetting("processMaxOutputBytes"),
+    processPreviewMaxChars: governanceSetting("processPreviewMaxChars"),
+    processYieldMs: governanceSetting("processYieldMs"),
+    processKillGraceMs: governanceSetting("processKillGraceMs"),
+    terminalMaxSessions: governanceSetting("terminalMaxSessions"),
+    sandboxProbeTimeoutMs: governanceSetting("sandboxProbeTimeoutMs"),
+    /** Flow 网关控制面单次请求的等待预算（毫秒）。 */
+    flowGatewayControlTimeoutMs: governanceSetting(
+      "flowGatewayControlTimeoutMs",
+    ),
+    flowEngineBootstrapAttempts: governanceSetting(
+      "flowEngineBootstrapAttempts",
+    ),
+    flowEngineBootstrapRetryMs: governanceSetting("flowEngineBootstrapRetryMs"),
+    flowEngineBootstrapRequestTimeoutMs: governanceSetting(
+      "flowEngineBootstrapRequestTimeoutMs",
+    ),
+    /** Computer Use：单个桌面动作超时（毫秒）。 */
+    computerUseActionTimeoutMs: governanceSetting("computerUseActionTimeoutMs"),
+    /** Computer Use：观察树文本预算（字节），超限按优先级裁剪。 */
+    computerUseObserveMaxBytes: governanceSetting("computerUseObserveMaxBytes"),
+    /** Computer Use：截图内联 base64 预算（字节），超限只回文字摘要。 */
+    computerUseScreenshotMaxBytes: governanceSetting(
+      "computerUseScreenshotMaxBytes",
+    ),
+    /** Computer Use：单个 run 内动作数上限（防失控连点）。 */
+    computerUseMaxActionsPerRun: governanceSetting(
+      "computerUseMaxActionsPerRun",
+    ),
+    /** Computer Use：控制租约会话时长上限（毫秒）。 */
+    computerUseSessionMaxMs: governanceSetting("computerUseSessionMaxMs"),
+    computerUseAxMaxDepth: governanceSetting("computerUseAxMaxDepth"),
+    computerUseAxMaxChildren: governanceSetting("computerUseAxMaxChildren"),
+    computerUseAxTitleMaxChars: governanceSetting("computerUseAxTitleMaxChars"),
+    computerUseAxValueMaxChars: governanceSetting("computerUseAxValueMaxChars"),
+    computerUseAxMaxActions: governanceSetting("computerUseAxMaxActions"),
+    computerUseInputDelayMs: governanceSetting("computerUseInputDelayMs"),
+    computerUseMcpKeepAliveMs: governanceSetting("computerUseMcpKeepAliveMs"),
+    /** SAG2 知识库（KB-2/KB-4/KB-7）：默认值与护栏唯一属主是 governance.ts。 */
+    knowledgeAutoInject: governanceBoolSetting("knowledgeAutoInject"),
+    knowledgeLocalMatch: governanceBoolSetting("knowledgeLocalMatch"),
+    knowledgeMaxResults: governanceSetting("knowledgeMaxResults"),
+    knowledgeMinHits: governanceSetting("knowledgeMinHits"),
+    knowledgeSearchTimeoutMs: governanceSetting("knowledgeSearchTimeoutMs"),
+    knowledgeMaxConcurrentSearches: governanceSetting(
+      "knowledgeMaxConcurrentSearches",
+    ),
+    knowledgeEvidenceMaxChars: governanceSetting("knowledgeEvidenceMaxChars"),
+    knowledgeCacheTtlMs: governanceSetting("knowledgeCacheTtlMs"),
+    knowledgeReadMaxBytes: governanceSetting("knowledgeReadMaxBytes"),
+    /** 目录/状态命令在 service 冷启动时可能超过默认 runner 超时。 */
+    knowledgeListTimeoutMs: governanceSetting("knowledgeListTimeoutMs"),
+    knowledgeListRetries: governanceSetting("knowledgeListRetries"),
+    knowledgeCheckTimeoutMs: governanceSetting("knowledgeCheckTimeoutMs"),
+    knowledgeAddTimeoutMs: governanceSetting("knowledgeAddTimeoutMs"),
+    /** 技能导入：来源拉取预算、落盘预算与暂存保留，默认值与护栏的唯一属主是 governance.ts。 */
+    skillImportSourceTimeoutMs: governanceSetting("skillImportSourceTimeoutMs"),
+    skillImportSourceMaxBytes: governanceSetting("skillImportSourceMaxBytes"),
+    skillImportSourceMaxEntries: governanceSetting(
+      "skillImportSourceMaxEntries",
+    ),
+    skillImportStagingTtlMs: governanceSetting("skillImportStagingTtlMs"),
+    skillImportStagedMaxSources: governanceSetting(
+      "skillImportStagedMaxSources",
+    ),
+    skillImportScanDepth: governanceSetting("skillImportScanDepth"),
+    /** MCP 市场：读取预算、缓存时长与并发，默认值与护栏的唯一属主是 governance.ts。 */
+    mcpMarketplaceFetchTimeoutMs: governanceSetting(
+      "mcpMarketplaceFetchTimeoutMs",
+    ),
+    mcpMarketplaceReadMaxBytes: governanceSetting("mcpMarketplaceReadMaxBytes"),
+    mcpMarketplaceCacheTtlMs: governanceSetting("mcpMarketplaceCacheTtlMs"),
+    mcpMarketplaceFetchConcurrency: governanceSetting(
+      "mcpMarketplaceFetchConcurrency",
+    ),
+  })
+  .refine(
+    (settings) =>
+      settings.oscillationWarnThreshold < settings.oscillationStopThreshold,
+    {
+      path: ["oscillationStopThreshold"],
+      message:
+        "oscillationStopThreshold must be greater than oscillationWarnThreshold",
+    },
+  );
 
 export const modelInfoSchema = z.object({
   id: z.string().min(1),

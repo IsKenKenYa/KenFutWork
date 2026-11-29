@@ -1,0 +1,398 @@
+import { findOwnedToolInterruption } from "../../kernel/owned-tool-interruption.js";
+import type {
+  LlmClient,
+  LlmCompletionResult,
+  LlmRequest,
+  LlmStreamEvent,
+  LlmToolCall,
+} from "../../providers/llm/types.js";
+import {
+  type AgentEventStore,
+  applyEngineEvent,
+  type EngineEventInput,
+} from "./event-store.js";
+import { OscillationStop } from "./plugins/oscillation-guard.js";
+import { createToolGuardsPlugin } from "./plugins/tool-guards.js";
+import type {
+  EngineMessage,
+  EnginePlugin,
+  EngineRunContext,
+  EngineStreamEvent,
+  EngineTool,
+  EngineToolResult,
+  EngineTurnResult,
+} from "./types.js";
+
+export interface EngineTurnOptions {
+  instanceId: string;
+  threadId: string;
+  eventStore: AgentEventStore;
+  llm: LlmClient;
+  systemPrompt: string;
+  dynamicSystemContext?: string | (() => string | Promise<string>);
+  cacheKey?: string;
+  cacheRetention?: LlmRequest["cacheRetention"];
+  tools?: readonly EngineTool[];
+  plugins?: readonly EnginePlugin[];
+  initialMessages?: readonly Extract<EngineMessage, { role: "user" }>[];
+  signal?: AbortSignal;
+  emit?: (event: EngineStreamEvent) => void;
+  getSteeringMessages?: () => Promise<
+    readonly Extract<EngineMessage, { role: "user" }>[]
+  >;
+  getFollowUpMessages?: () => Promise<
+    readonly Extract<EngineMessage, { role: "user" }>[]
+  >;
+}
+
+/** 不依赖 SDK 是否及时响应取消；被中断的工具绝不自动重试。 */
+async function interruptible<T>(
+  invoke: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  signal?.throwIfAborted();
+  if (!signal) return invoke();
+  let onAbort: () => void = () => {};
+  try {
+    const aborted = new Promise<never>((_resolve, reject) => {
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+    return await Promise.race([invoke(), aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
+function pendingCalls(messages: readonly EngineMessage[]): LlmToolCall[] {
+  const pending = new Map<string, LlmToolCall>();
+  for (const message of messages) {
+    if (message.role === "assistant")
+      for (const part of message.content)
+        if (part.type === "toolCall") pending.set(part.id, part);
+    if (message.role === "toolResult") pending.delete(message.toolCallId);
+  }
+  return [...pending.values()];
+}
+function toolResult(
+  call: LlmToolCall,
+  result: EngineToolResult,
+): Extract<EngineMessage, { role: "toolResult" }> {
+  return {
+    role: "toolResult",
+    toolCallId: call.id,
+    name: call.name,
+    ...result,
+  };
+}
+function validCall(call: LlmToolCall) {
+  if (
+    !call.id ||
+    !call.name ||
+    !call.arguments ||
+    typeof call.arguments !== "object" ||
+    Array.isArray(call.arguments)
+  )
+    return false;
+  if (call.rawArguments === undefined) return true;
+  try {
+    const args = JSON.parse(call.rawArguments);
+    return args !== null && typeof args === "object" && !Array.isArray(args);
+  } catch {
+    return false;
+  }
+}
+
+export async function runEngineTurn(
+  options: EngineTurnOptions,
+): Promise<EngineTurnResult> {
+  const { eventStore, threadId, instanceId, llm, signal } = options;
+  const emit = options.emit ?? (() => {});
+  const plugins = options.plugins ?? [];
+  const captureFullState = plugins.some((plugin) => plugin.captureFullState);
+  const guards =
+    plugins.find((plugin) => plugin.executeTool) ?? createToolGuardsPlugin();
+  const tools = [...(options.tools ?? [])].sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  );
+  const definitions = tools.map(({ name, description, parameters }) => ({
+    name,
+    description,
+    parameters,
+  }));
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  if (byName.size !== tools.length) throw new Error("工具名称重复。");
+  let { headEventId } = await eventStore.captureReference(threadId);
+  let messages = await eventStore.readMessages(threadId);
+  let deferredNotes: EngineEventInput[] | undefined;
+  async function append(event: EngineEventInput) {
+    await appendBatch([event]);
+  }
+  async function appendBatch(events: readonly EngineEventInput[]) {
+    const persisted = await eventStore.appendBatch(
+      threadId,
+      events,
+      headEventId,
+    );
+    for (const event of persisted) {
+      headEventId = event.id;
+      messages = applyEngineEvent([...messages], structuredClone(event));
+    }
+    for (const event of persisted) emit({ type: "event", event });
+  }
+  const context: EngineRunContext = {
+    threadId,
+    instanceId,
+    eventStore,
+    llm,
+    ...(signal ? { signal } : {}),
+    get messages() {
+      return messages;
+    },
+    emit,
+    async append(event) {
+      if (deferredNotes && event.type === "system_note")
+        deferredNotes.push(event);
+      else await append(event);
+    },
+    async beforeCompaction() {
+      for (const plugin of plugins) await plugin.beforeCompaction?.(context);
+    },
+    async complete(request) {
+      if (captureFullState) request.captureFullState = true;
+      const result = await invokeModel(() =>
+        interruptible(() => llm.complete(request), signal),
+      );
+      usage(result.usage, request);
+      await observe(result, request);
+      return result;
+    },
+  };
+  function invokeModel<T>(invoke: () => Promise<T>): Promise<T> {
+    let execute = invoke;
+    for (const plugin of [...plugins].reverse())
+      if (plugin.wrapModelRequest) {
+        const next = execute;
+        execute = () => plugin.wrapModelRequest?.(next, context) ?? next();
+      }
+    return execute();
+  }
+  function usage(value: LlmCompletionResult["usage"], request: LlmRequest) {
+    for (const plugin of plugins)
+      plugin.onModelUsage?.(value, request, context);
+  }
+  async function observe(result: LlmCompletionResult, request: LlmRequest) {
+    for (const plugin of plugins)
+      await plugin.afterModelRequest?.(result, request, context);
+  }
+  async function inject(
+    values: readonly Extract<EngineMessage, { role: "user" }>[],
+    type: "user_message" | "system_note",
+  ) {
+    for (const message of values) await append({ type, payload: message });
+  }
+  async function steeringMessages() {
+    return options.getSteeringMessages
+      ? interruptible(options.getSteeringMessages, signal)
+      : [];
+  }
+  async function flushNotes() {
+    const notes = deferredNotes ?? [];
+    deferredNotes = undefined;
+    for (const note of notes) await append(note);
+  }
+  async function finish(
+    reason: EngineTurnResult["reason"],
+    detail?: string,
+  ): Promise<EngineTurnResult> {
+    await append({ type: "turn_end", payload: { reason: detail ?? reason } });
+    return { reason, messages, ...(detail ? { detail } : {}) };
+  }
+  async function stream(request: LlmRequest) {
+    return invokeModel(async () => {
+      const iterator = llm.stream(request)[Symbol.asyncIterator]();
+      let done: Extract<LlmStreamEvent, { type: "done" }> | undefined;
+      const invalid = new Set<string>();
+      let reportedUsage = false;
+      try {
+        while (true) {
+          const next = await interruptible(() => iterator.next(), signal);
+          if (next.done) break;
+          const event = next.value;
+          if (event.type === "done") {
+            done = event;
+            break;
+          }
+          if (event.type === "tool_call_done" && event.error)
+            invalid.add(event.toolCall.id);
+          if (event.type === "usage") {
+            usage(event.usage, request);
+            reportedUsage = true;
+          }
+          emit(event);
+        }
+        if (!done) throw new Error("模型流未正常结束。");
+        if (!reportedUsage) usage(done.usage, request);
+        return { done, invalid };
+      } finally {
+        // 异步迭代器可能仍等待网络，取消时不可卡在 return 上。
+        const closing = iterator.return?.();
+        if (signal?.aborted) void closing?.catch(() => {});
+        else await closing;
+      }
+    });
+  }
+  try {
+    signal?.throwIfAborted();
+    // 重启只记录不确定结果，从不重放可能已经执行过副作用的工具。
+    for (const call of pendingCalls(messages))
+      await append({
+        type: "tool_result",
+        payload: toolResult(call, {
+          isError: true,
+          content:
+            "上一次运行中断，无法确认该工具是否已执行；请先检查实际状态，不要盲目重试。",
+        }),
+      });
+    await inject(options.initialMessages ?? [], "user_message");
+    while (true) {
+      while (true) {
+        signal?.throwIfAborted();
+        const dynamicSource = options.dynamicSystemContext;
+        const dynamic =
+          typeof dynamicSource === "function"
+            ? await interruptible(async () => dynamicSource(), signal)
+            : dynamicSource;
+        const request: LlmRequest = {
+          systemPrompt: options.systemPrompt,
+          cacheKey: options.cacheKey ?? threadId,
+          ...(options.cacheRetention
+            ? { cacheRetention: options.cacheRetention }
+            : {}),
+          ...(captureFullState ? { captureFullState: true } : {}),
+          ...(dynamic === undefined ? {} : { dynamicSystemContext: dynamic }),
+          messages,
+          tools: definitions,
+          ...(signal ? { signal } : {}),
+        };
+        for (const plugin of plugins)
+          await plugin.beforeModelRequest?.(request, context);
+        signal?.throwIfAborted();
+        const { done, invalid } = await stream(request);
+        await observe(done, request);
+        const {
+          rawRequest: _rawRequest,
+          rawResponse: _rawResponse,
+          ...publicDone
+        } = done;
+        emit(publicDone);
+        signal?.throwIfAborted();
+        const calls = done.assistantMessage.content.filter(
+          (part): part is LlmToolCall => part.type === "toolCall",
+        );
+        const incomplete =
+          done.stopReason === "length" ||
+          calls.some((call) => invalid.has(call.id) || !validCall(call)) ||
+          new Set(calls.map((call) => call.id)).size !== calls.length;
+        const terminal =
+          incomplete ||
+          done.stopReason === "aborted" ||
+          done.stopReason === "error" ||
+          done.stopReason === "content_filter";
+        if (done.assistantMessage.content.length)
+          await append({
+            type: "assistant_message",
+            payload: {
+              ...done.assistantMessage,
+              ...(terminal ? { discardToolCalls: true as const } : {}),
+            },
+          });
+        if (incomplete)
+          return finish("length", "模型输出截断或工具参数不完整，未执行工具。");
+        if (
+          done.stopReason === "aborted" ||
+          done.stopReason === "error" ||
+          done.stopReason === "content_filter"
+        )
+          return finish(done.stopReason);
+        if (calls.length === 0) {
+          const steering = await steeringMessages();
+          if (steering.length) {
+            await inject(steering, "system_note");
+            continue;
+          }
+          break;
+        }
+        deferredNotes = [];
+        for (const call of calls) {
+          signal?.throwIfAborted();
+          for (const plugin of plugins)
+            await interruptible(
+              async () => plugin.beforeToolCall?.(call, context),
+              signal,
+            );
+          const result = await interruptible(
+            () =>
+              guards.executeTool?.(call, byName.get(call.name), context) ??
+              Promise.reject(new Error("工具守卫未装配。")),
+            signal,
+          );
+          const original = toolResult(call, result);
+
+          let projected = result;
+          for (const plugin of new Set([guards, ...plugins]))
+            if (plugin.projectToolResult)
+              projected = await plugin.projectToolResult(
+                call,
+                projected,
+                context,
+              );
+          const events: EngineEventInput[] = [
+            { type: "tool_result", payload: original },
+          ];
+          if (projected !== result)
+            events.push({
+              type: "prune",
+              payload: {
+                replacements: [
+                  {
+                    index: messages.length,
+                    message: toolResult(call, projected),
+                  },
+                ],
+              },
+            });
+          await appendBatch(events);
+          for (const plugin of plugins)
+            await plugin.afterToolCall?.(call, result, context);
+          const steering = await steeringMessages();
+          for (const message of steering)
+            deferredNotes.push({ type: "system_note", payload: message });
+        }
+        await flushNotes();
+      }
+      const followUp = options.getFollowUpMessages
+        ? await interruptible(options.getFollowUpMessages, signal)
+        : [];
+      if (!followUp.length) return finish("stop");
+      await inject(followUp, "user_message");
+    }
+  } catch (error) {
+    if (error instanceof OscillationStop) {
+      for (const call of pendingCalls(messages))
+        await append({
+          type: "tool_result",
+          payload: toolResult(call, {
+            content: "本轮因重复操作停止，工具未执行。",
+            isError: true,
+          }),
+        });
+      await flushNotes();
+      return finish("oscillation", error.message);
+    }
+    const interruption = findOwnedToolInterruption(error);
+    if (interruption) throw interruption;
+    if (signal?.aborted) return finish("aborted");
+    throw error;
+  }
+}

@@ -38,6 +38,12 @@ export class ContentStorage {
     private readonly lockPool: pg.Pool = pool,
   ) {}
 
+  /** 事件事务持有 GC 锁时必须仍能从数据池获取连接。 */
+  assertIndependentLockPool(eventPool: pg.Pool): void {
+    if (this.lockPool === this.pool || this.lockPool === eventPool)
+      throw new Error("PgAgentEventStore 需要独立的 lockPool。");
+  }
+
   withSharedLock<T>(
     instanceId: string,
     operation: () => Promise<T>,

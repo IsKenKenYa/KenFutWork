@@ -22,6 +22,7 @@ import {
   clampSubagentMaxDepth,
   coerceLlmInfiniteRetry,
   HOOK_EVENTS,
+  instanceSettingsSchema,
   modelDefaultsSchema,
   RUNTIME_GOVERNANCE_KEYS,
   resolveGovernanceBool,
@@ -90,6 +91,10 @@ export type InstanceSettingsPatch = Partial<
   llmRequestMaxRetries?: number | undefined;
   llmInfiniteRetry?: boolean | undefined;
   executeTimeoutMs?: number | undefined;
+  harnessCaptureFullState?: boolean | undefined;
+  subagentModelOverrides?:
+    | InstanceSettings["subagentModelOverrides"]
+    | undefined;
   knowledgeAutoInject?: boolean | undefined;
   knowledgeLocalMatch?: boolean | undefined;
 };
@@ -252,6 +257,7 @@ export function createSettingsService(options: {
       storedExecuteTimeoutMs,
       storedRuntimeGovernance,
       storedTheme,
+      storedSubagentModelOverrides,
     ] = await Promise.all([
       repository.findModelDefaults(instanceId),
       repository.findDefaultModel(instanceId),
@@ -272,6 +278,7 @@ export function createSettingsService(options: {
       repository.findExecuteTimeoutMs(instanceId),
       repository.findRuntimeGovernance(instanceId),
       repository.findTheme(instanceId),
+      repository.findSubagentModelOverrides(instanceId),
     ]).catch(() => {
       throw new SettingsServiceError(
         "settings_read_failed",
@@ -303,6 +310,10 @@ export function createSettingsService(options: {
         ),
       ]),
     ) as Pick<InstanceSettings, RuntimeGovernanceKey>;
+    runtimeGovernance.oscillationStopThreshold = Math.max(
+      runtimeGovernance.oscillationStopThreshold,
+      runtimeGovernance.oscillationWarnThreshold + 1,
+    );
 
     return {
       modelDefaults: modelDefaultsSchema.parse(
@@ -313,6 +324,17 @@ export function createSettingsService(options: {
         },
       ),
       ...runtimeGovernance,
+      subagentModelOverrides:
+        instanceSettingsSchema.shape.subagentModelOverrides.parse(
+          storedSubagentModelOverrides,
+        ),
+      harnessCaptureFullState: resolveGovernanceBool(
+        "harnessCaptureFullState",
+        typeof runtimeValues.harnessCaptureFullState === "boolean"
+          ? runtimeValues.harnessCaptureFullState
+          : undefined,
+        governanceEnv,
+      ),
       knowledgeAutoInject: resolveGovernanceBool(
         "knowledgeAutoInject",
         typeof runtimeValues.knowledgeAutoInject === "boolean"

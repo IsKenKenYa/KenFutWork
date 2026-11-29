@@ -120,6 +120,9 @@ export function createOpenAiResponsesClient(
       ) as OpenAI.Responses.ResponseCreateParams;
       const transport = request.signal ? { signal: request.signal } : {};
       const output = new Output();
+      const rawEvents: unknown[] | undefined =
+        request.captureFullState && streaming ? [] : undefined;
+      let rawResponse: unknown;
       function completed(
         response: OpenAI.Responses.Response,
         status = response.status,
@@ -160,6 +163,7 @@ export function createOpenAiResponsesClient(
             { ...body, stream: true },
             transport,
           )) {
+            rawEvents?.push(event);
             emitted = true;
             switch (event.type) {
               case "response.output_text.delta":
@@ -208,6 +212,7 @@ export function createOpenAiResponsesClient(
             { ...body, stream: false },
             transport,
           );
+          if (request.captureFullState) rawResponse = response;
           for (const [index, item] of response.output.entries()) {
             if (item.type === "message")
               for (const part of item.content) {
@@ -240,7 +245,10 @@ export function createOpenAiResponsesClient(
         return;
       }
       request.signal?.throwIfAborted();
-      yield* output.finish();
+      yield* output.finish(
+        request.captureFullState ? { ...body, stream: streaming } : undefined,
+        rawEvents ?? rawResponse,
+      );
     },
   );
 }

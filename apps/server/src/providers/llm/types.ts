@@ -43,6 +43,8 @@ export interface LlmRequest {
   cacheRetention?: "none" | "short" | "long";
   signal?: AbortSignal;
   streaming?: boolean;
+  /** 仅诊断显式开启时保留供应商请求正文和响应正文，不包含认证头。 */
+  captureFullState?: boolean;
 }
 export interface LlmUsage {
   inputTokens: number;

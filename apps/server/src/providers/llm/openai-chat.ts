@@ -136,6 +136,9 @@ export function createOpenAiChatClient(
           : {}),
       };
       const output = new Output();
+      const rawEvents: unknown[] | undefined =
+        request.captureFullState && streaming ? [] : undefined;
+      let rawResponse: unknown;
       function* consume(
         delta:
           | OpenAI.Chat.ChatCompletionChunk.Choice.Delta
@@ -197,6 +200,7 @@ export function createOpenAiChatClient(
           { ...body, stream: true },
           transport,
         )) {
+          rawEvents?.push(chunk);
           const choice = chunk.choices[0];
           if (choice) {
             yield* consume(choice.delta);
@@ -209,6 +213,7 @@ export function createOpenAiChatClient(
           { ...body, stream: false },
           transport,
         );
+        if (request.captureFullState) rawResponse = response;
         const choice = response.choices[0];
         if (choice) {
           yield* consume(choice.message);
@@ -224,7 +229,10 @@ export function createOpenAiChatClient(
         )
       )
         throw new Error("LLM stream truncated: incomplete tool call");
-      yield* output.finish();
+      yield* output.finish(
+        request.captureFullState ? { ...body, stream: streaming } : undefined,
+        rawEvents ?? rawResponse,
+      );
     },
   );
 }

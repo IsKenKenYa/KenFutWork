@@ -106,11 +106,12 @@ async function fixture() {
     branchGeneration: handle.branchGeneration,
   };
   const drain = async () => {
-    const total = { threads: 0, nodes: 0, objects: 0, orphans: 0 };
+    const total = { threads: 0, nodes: 0, events: 0, objects: 0, orphans: 0 };
     for (let batch = 0; batch < 100; batch++) {
       const result = await second.collectGarbage(db.instanceId, options);
       total.threads += result.threads;
       total.nodes += result.nodes;
+      total.events += result.events;
       total.objects += result.objects;
       total.orphans += result.orphans;
       if (!Object.values(result).some(Boolean)) return total;
@@ -338,6 +339,7 @@ it.skipIf(!enabled)(
       expect(await f.drain()).toEqual({
         threads: 0,
         nodes: 0,
+        events: 0,
         objects: 0,
         orphans: 0,
       });
@@ -381,6 +383,7 @@ it.skipIf(!enabled)(
       expect(await f.drain()).toEqual({
         threads: 0,
         nodes: 0,
+        events: 0,
         objects: 0,
         orphans: 0,
       });
@@ -505,6 +508,7 @@ it.skipIf(!enabled)(
       expect(await f.drain()).toEqual({
         threads: 0,
         nodes: 0,
+        events: 0,
         objects: 0,
         orphans: 0,
       });

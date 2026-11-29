@@ -131,6 +131,9 @@ export function createAnthropicClient(
     ) as Anthropic.Messages.MessageCreateParams;
     const transport = request.signal ? { signal: request.signal } : {};
     const output = new Output();
+    const rawEvents: unknown[] | undefined =
+      request.captureFullState && streaming ? [] : undefined;
+    let rawResponse: unknown;
     function usage(
       value:
         | Partial<Anthropic.Messages.Usage>
@@ -221,6 +224,7 @@ export function createAnthropicClient(
       for await (const event of await create(() =>
         sdk.messages.create({ ...body, stream: true }, transport),
       )) {
+        rawEvents?.push(event);
         switch (event.type) {
           case "message_start":
             usage(event.message.usage);
@@ -256,6 +260,7 @@ export function createAnthropicClient(
       const response = await create(() =>
         sdk.messages.create({ ...body, stream: false }, transport),
       );
+      if (request.captureFullState) rawResponse = response;
       for (const [index, part] of response.content.entries())
         yield* start(index, part, false);
       usage(response.usage);
@@ -264,6 +269,9 @@ export function createAnthropicClient(
     request.signal?.throwIfAborted();
     if (streaming && !messageStopped)
       throw new Error("LLM stream truncated: missing message_stop");
-    yield* output.finish();
+    yield* output.finish(
+      request.captureFullState ? { ...body, stream: streaming } : undefined,
+      rawEvents ?? rawResponse,
+    );
   });
 }

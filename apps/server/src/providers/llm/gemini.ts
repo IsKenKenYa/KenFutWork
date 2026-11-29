@@ -108,6 +108,14 @@ export function createGeminiClient(
       },
     };
     const output = new Output();
+    const rawEvents: unknown[] | undefined = request.captureFullState
+      ? []
+      : undefined;
+    let rawResponse: unknown;
+    function responseBody(response: GenerateContentResponse) {
+      const { sdkHttpResponse: _, ...body } = response;
+      return body;
+    }
     let index = 0;
     function* consume(response: GenerateContentResponse) {
       const candidate = response.candidates?.[0];
@@ -168,10 +176,20 @@ export function createGeminiClient(
     if (request.streaming ?? true) {
       for await (const response of await sdk.models.generateContentStream(
         parameters,
-      ))
+      )) {
+        if (rawEvents) rawEvents.push(responseBody(response));
         yield* consume(response);
-    } else yield* consume(await sdk.models.generateContent(parameters));
+      }
+    } else {
+      const response = await sdk.models.generateContent(parameters);
+      if (request.captureFullState) rawResponse = responseBody(response);
+      yield* consume(response);
+    }
     request.signal?.throwIfAborted();
-    yield* output.finish();
+    const { abortSignal: _, ...config } = parameters.config;
+    yield* output.finish(
+      request.captureFullState ? { ...parameters, config } : undefined,
+      (request.streaming ?? true) ? rawEvents : rawResponse,
+    );
   });
 }

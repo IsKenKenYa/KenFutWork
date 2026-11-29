@@ -65,6 +65,9 @@ export const AGENT_GOVERNANCE_DEFAULTS = {
   mcpAppMaxBytes: 16_777_216,
   /** Harness 持久化正文外置阈值，单位字节。 */
   harnessContentOffloadBytes: 65_536,
+  harnessCaptureFullState: false,
+  oscillationWarnThreshold: 3,
+  oscillationStopThreshold: 4,
   /** 根 Task 持有内容的容量告警阈值，单位字节。 */
   harnessSessionWarnBytes: 104_857_600,
   harnessOrphanGraceMs: 86_400_000,
@@ -214,6 +217,8 @@ export const RUNTIME_GOVERNANCE_KEYS = [
   "pluginCardFieldValueMaxChars",
   "mcpAppMaxBytes",
   "harnessContentOffloadBytes",
+  "oscillationWarnThreshold",
+  "oscillationStopThreshold",
   "harnessSessionWarnBytes",
   "harnessOrphanGraceMs",
   "harnessGcBatchSize",
@@ -285,6 +290,7 @@ export type RuntimeGovernanceKey = (typeof RUNTIME_GOVERNANCE_KEYS)[number];
 
 /** 布尔治理键：与数值键同落 `runtime_governance` jsonb，读侧各自钳回。 */
 export const RUNTIME_GOVERNANCE_BOOL_KEYS = [
+  "harnessCaptureFullState",
   "knowledgeAutoInject",
   "knowledgeLocalMatch",
 ] as const;
@@ -317,6 +323,9 @@ export type AgentGovernanceOverrides = {
   pluginCardFieldValueMaxChars?: number | undefined;
   mcpAppMaxBytes?: number | undefined;
   harnessContentOffloadBytes?: number | undefined;
+  harnessCaptureFullState?: boolean | undefined;
+  oscillationWarnThreshold?: number | undefined;
+  oscillationStopThreshold?: number | undefined;
   harnessSessionWarnBytes?: number | undefined;
   harnessOrphanGraceMs?: number | undefined;
   harnessGcBatchSize?: number | undefined;
@@ -464,6 +473,8 @@ export const AGENT_GOVERNANCE_LIMITS = {
   pluginCardFieldValueMaxChars: { min: 16, max: 2_000 },
   mcpAppMaxBytes: { min: 1_024, max: 1_073_741_824 },
   harnessContentOffloadBytes: { min: 1_024, max: 1_048_576 },
+  oscillationWarnThreshold: { min: 2, max: 20 },
+  oscillationStopThreshold: { min: 3, max: 25 },
   harnessSessionWarnBytes: { min: 1_048_576, max: 1_099_511_627_776 },
   harnessOrphanGraceMs: { min: 60_000, max: 604_800_000 },
   harnessGcBatchSize: { min: 1, max: 4_096 },
@@ -647,6 +658,15 @@ export function resolveGovernanceEnvOverrides(
       source.KENFUTWORK_PLUGIN_CARD_FIELD_VALUE_MAX_CHARS,
     ),
     mcpAppMaxBytes: parseStrictInt(source.KENFUTWORK_MCP_APP_MAX_BYTES),
+    harnessCaptureFullState: parseBool(
+      source.KENFUTWORK_HARNESS_CAPTURE_FULL_STATE,
+    ),
+    oscillationWarnThreshold: parseStrictInt(
+      source.KENFUTWORK_OSCILLATION_WARN_THRESHOLD,
+    ),
+    oscillationStopThreshold: parseStrictInt(
+      source.KENFUTWORK_OSCILLATION_STOP_THRESHOLD,
+    ),
     harnessContentOffloadBytes: parseStrictInt(
       source.KENFUTWORK_HARNESS_CONTENT_OFFLOAD_BYTES,
     ),

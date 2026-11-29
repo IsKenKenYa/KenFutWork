@@ -1,4 +1,5 @@
 import type {
+  InstanceSettings,
   ModelDefaults,
   TerminalShellId,
   ThemePreference,
@@ -13,6 +14,11 @@ import type { PersistenceService } from "../persistence/types.js";
 export interface SettingsOperations {
   findModelDefaults(instanceId: string): Promise<unknown>;
   upsertModelDefaults(instanceId: string, value: ModelDefaults): Promise<void>;
+  findSubagentModelOverrides(instanceId: string): Promise<unknown>;
+  upsertSubagentModelOverrides(
+    instanceId: string,
+    value: InstanceSettings["subagentModelOverrides"],
+  ): Promise<void>;
   findRuntimeGovernance(instanceId: string): Promise<unknown>;
   upsertRuntimeGovernance(
     instanceId: string,
@@ -142,6 +148,22 @@ function createSettingsOperations(
          on conflict (instance_id) do update set model_defaults = excluded.model_defaults`,
         [JSON.stringify(value)],
       );
+    },
+    async findSubagentModelOverrides(instanceId) {
+      const row = await persistence
+        .forInstance(instanceId)
+        .queryOne<{ subagent_model_overrides: unknown }>(
+          "select subagent_model_overrides from public.instance_settings where instance_id = :instance",
+        );
+      return row?.subagent_model_overrides ?? {};
+    },
+    async upsertSubagentModelOverrides(instanceId, value) {
+      await persistence
+        .forInstance(instanceId)
+        .execute(
+          `insert into public.instance_settings (instance_id, subagent_model_overrides) values (:instance, $1::jsonb) on conflict (instance_id) do update set subagent_model_overrides = excluded.subagent_model_overrides`,
+          [JSON.stringify(value)],
+        );
     },
     async findRuntimeGovernance(instanceId) {
       const row = await persistence

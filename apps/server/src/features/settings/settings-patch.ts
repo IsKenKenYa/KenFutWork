@@ -158,6 +158,14 @@ function governanceWrites({
       ),
     );
   }
+  if (patch.subagentModelOverrides !== undefined) {
+    writes.push(
+      writer.upsertSubagentModelOverrides(
+        instanceId,
+        patch.subagentModelOverrides,
+      ),
+    );
+  }
   const runtimePatch = Object.fromEntries([
     ...RUNTIME_GOVERNANCE_KEYS.flatMap((key) =>
       patch[key] === undefined

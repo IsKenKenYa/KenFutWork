@@ -879,7 +879,18 @@ export const instanceSettingsUpdateRequestSchema = z
     // 响应允许未配置空值；显式选择默认模型仍必须提供非空标识。
     defaultModel: z.string().min(1),
   })
-  .partial();
+  .partial()
+  .refine(
+    (settings) =>
+      settings.oscillationWarnThreshold === undefined ||
+      settings.oscillationStopThreshold === undefined ||
+      settings.oscillationWarnThreshold < settings.oscillationStopThreshold,
+    {
+      path: ["oscillationStopThreshold"],
+      message:
+        "oscillationStopThreshold must be greater than oscillationWarnThreshold",
+    },
+  );
 
 export const modelListResponseSchema = z.object({
   models: z.array(modelInfoSchema),

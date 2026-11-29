@@ -55,9 +55,15 @@ describe.skipIf(process.env.KENFUTWORK_SETTINGS_TEST_PG !== "1")(
         await Promise.all([
           service.updateInstanceSettings(actor, actor.instanceId, {
             localAccessTicketTtlMs: 45_000,
+            harnessCaptureFullState: true,
+            oscillationWarnThreshold: 5,
+            subagentModelOverrides: {
+              review: { model: "review-model", reasoningLevel: "medium" },
+            },
           }),
           service.updateInstanceSettings(actor, actor.instanceId, {
             localAccessSessionMaxAgeMs: 180_000,
+            oscillationStopThreshold: 7,
           }),
         ]);
         const settings = await service.getInstanceSettings(
@@ -69,11 +75,29 @@ describe.skipIf(process.env.KENFUTWORK_SETTINGS_TEST_PG !== "1")(
           codeIndexEnabled: true,
           localAccessTicketTtlMs: 45_000,
           localAccessSessionMaxAgeMs: 180_000,
+          harnessCaptureFullState: true,
+          oscillationWarnThreshold: 5,
+          oscillationStopThreshold: 7,
+          subagentModelOverrides: {
+            review: { model: "review-model", reasoningLevel: "medium" },
+          },
           commands: value,
           userRules: "中文",
           ruleEntries: ["保留配置"],
         });
         expect(events).toHaveLength(1);
+        await service.updateInstanceSettings(actor, actor.instanceId, {
+          subagentModelOverrides: {},
+          harnessCaptureFullState: false,
+        });
+        expect(
+          await service.getInstanceSettings(actor, actor.instanceId),
+        ).toMatchObject({
+          subagentModelOverrides: {},
+          harnessCaptureFullState: false,
+          oscillationWarnThreshold: 5,
+          oscillationStopThreshold: 7,
+        });
         expect(await repository.findDefaultModel(randomUUID())).toBeNull();
         await expect(
           service.updateInstanceSettings(actor, randomUUID(), {
