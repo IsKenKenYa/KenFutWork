@@ -8,11 +8,11 @@
 ## 项目结构与模块组织
 本仓库是 **pnpm@10 workspace + Turborepo 的 monorepo**（KenFutWork：BYOK Work 平台——用户自定义供应商/模型的 AI 工作台，**design（画布创作）/ code（编码 agent）双模式**；多端形态：Tauri 桌面端（内嵌服务端 + 沙箱）为主，服务端 Docker 自托管，Web 与移动端为客户端；GPL-3.0 系开源）。产品与架构计划见 `docs/方案设计/改造计划.md`（服务端插件内核 + BYOK 供应商缝 + design/code 双模式）与 `docs/方案设计/多端产品设计.md`（桌面/自托管/Web/移动形态；本期本地免账户，未来官方服务仅写规格）。主要模块如下：
 - `apps/web` — 前端：Next.js 16（App Router，Turbopack）+ React 19 + Tailwind 4 + Base UI + Excalidraw 画布。路由在 `src/app/`，组件在 `src/components/`，客户端纯逻辑在 `src/lib/`；测试在 `test/*.test.ts(x)`。
-- `apps/server` — 后端：Fastify 5 + LangChain 1.x / deepagents agent 运行时 + PGMQ 队列 worker。装配层在 `src/app.ts` 与 `src/worker.ts`；agent 相关在 `src/agent/`（backends / tools / prompts / persistence / sub-agents）；领域服务在 `src/features/`；生成 provider 在 `src/generation/providers/`；HTTP 路由在 `src/http/`；WS 在 `src/ws/`；队列在 `src/queue/`；环境变量解析在 `src/config/env.ts`。
+- `apps/server` — 后端：Fastify 5 + 第一方自研 Agent Harness 运行时 + PGMQ 队列 worker。装配层在 `src/app.ts` 与 `src/worker.ts`；agent 相关在 `src/agent/`（engine / backends / prompts / persistence）；领域服务在 `src/features/`；四协议流式 LLM 适配在 `src/providers/llm/`，生成 provider 在 `src/generation/providers/`；HTTP 路由在 `src/http/`；WS 在 `src/ws/`；队列在 `src/queue/`；环境变量解析在 `src/config/env.ts`。
 - `packages/shared` — 跨端 zod 接口定义（HTTP API、WS 协议、job 事件、usage、skills 等），构建到 `dist/` 后被前后端引用；修改接口定义先修改这里，两端跟着编译器走。
 - `packages/ui`、`packages/config` — 内部共享组件与 TS 配置。
 - `docker/pg/migrations/` — 唯一数据库 Schema 迁移源（原生 SQL；桌面发布包内复制为 `db/`）。
-- `references/` — 外部参考项目（deepseek-harness、langgraph、jaaz 等），**只作方向参考**，禁止直接复制代码/schema/字段名；不要批量删除或忽略该目录。**例外**：`references/loomic` 是项目前身 Loomic 的 MIT 上游副本，本仓库早期代码在其基础上开发，按 MIT 保留声明（见 `legal/COPYRIGHT.md`），不受本节「禁止复制」约束；根级 `flow/` 是**待合并的 flow 子系统**（futureFlow 上游，作者 future73807 即本仓协作者，`DEC-10`…`DEC-13` 已确认），按 `docs/方案设计/flow集成方案.md` 分阶段并入（子模块指针跟随 → iframe 内嵌 → 收编），不受本节「禁止复制」约束。
+- `references/` — 外部参考项目（pi、deepseek-harness、zcode、codex、kimi-code、loomic 等），不要批量删除或忽略该目录。引入外部能力遵循「第三方开源代码吸收归一原则」：宽松协议（MIT / Apache-2.0 等）中可运行且性能或可用性更优的模块直接吸收归一为 KenFutWork 自有代码，不能运行或冗余的部分直接淘汰，禁止为运行本仓库而要求完整下载或冻结整份上游源码；GPL 等强传染协议视情况仅以可完整独立分离的插件形态引入；无许可或闭源专有代码禁止直接复制。`references/loomic` 为项目前身 Loomic 的 MIT 副本（见 `legal/COPYRIGHT.md`）；根级 `flow/` 为待合并的 flow 子系统（`DEC-10`…`DEC-13`），按 `docs/方案设计/flow集成方案.md` 逐步收编。
 - `docs/` — 技术文档与架构决策；入口与治理规则见 `docs/README.md`（文档地图、单源原则、决策 ID、快照刷新规则）；`docs/方案设计/改造计划.md` 是服务端架构演进蓝图，`docs/方案设计/多端产品设计.md` 是多端形态设计；`docs/调研/02-当前项目实现状态.md` 是代码现状快照。
 
 本地开发需根目录 `.env.local`（模板见 `.env.example`），server 通过 `--env-file=../../.env.local` 读取。
@@ -48,7 +48,7 @@
 - `pnpm build`：turbo 全量构建（shared/ui/config 出 `dist/`，web 出静态产物，server 走 `scripts/validate-foundation-app.mjs` 门禁）。
 - `pnpm test`：= `test:workspace`（`node --test tests/workspace.test.mjs`）+ `test:packages`（`turbo run test`，vitest）。
 - `pnpm typecheck`：turbo 全包 `tsc --noEmit`（web 先跑 `next typegen`）。
-- `pnpm lint`：先校验登记的三方源码完整性（如 `kimi-edit`），再对第一方源码运行 Biome 2；`apps/web/src/components/workbench/zcode/` 在吸收归一过渡期内分批纳入第一方检查，不再要求逐字节保真。
+- `pnpm lint`：运行 `scripts/lint-biome.mjs` 对第一方源码执行 Biome 2 检查（当前仍兼容存量登记文件，随历史三方代码吸收归一后逐步取消隔离与哈希锁，统一纳入第一方检查，不再新增逐字节隔离目录）。
 
 命令必须是可直接复制执行的完整调用，包含 flags——「运行测试」这类模糊表述留给 Agent 自由发挥，是常见失败模式。
 
@@ -178,7 +178,7 @@ API 文档是单源链，任何一环脱节都会腐烂，纪律如下：
 - **说明类 Markdown 只放 `docs/`**：方案、设计、调研、规划、规格、说明、报告一律放 `docs/` 对应子目录，并按 `docs/README.md` 的文档地图登记；源码目录、`apps/`、`packages/`、`scripts/`、`patches/` 不再新增说明类 Markdown，就近说明写代码注释。
 - **执行日志与阶段报告只写 `docs/日志.md`**：实施回执、验收记录、诊断结论、测试证据一律追加到该文件，禁止另建独立回执文件。
 - **根目录只保留平台与工具要求的入口**：`README.md`、`AGENTS.md`、`CONTEXT.md`、`NOTICE.md`、`CONTRIBUTING.md`、`CODE_OF_CONDUCT.md`、`SECURITY.md`、`MAINTAINERS.md`、`LICENSE`；法务文件在 `legal/`，GitHub 模板在 `.github/`。
-- **不计入本规则**：外部仓库与子模块（`references/`、`flow/`）、依赖、`**/skills/`（含 `.agents/skills` 与插件 bundle 内的技能）、MCP 服务自带文档、`plugins/` 内随插件分发的 Markdown、Apache-2.0 派生吸收过渡目录（`apps/web/src/components/workbench/zcode/`，随模块归并清理非许可文档）、资产目录内随资产分发的许可与来源说明（如 `apps/server/assets/work-fonts/README.md`）。
+- **不计入本规则**：外部仓库与子模块（`references/`、`flow/`）、依赖、`**/skills/`（含 `.agents/skills` 与插件 bundle 内的技能）、MCP 服务自带文档、`plugins/` 内随插件分发的 Markdown、尚未吸收完毕的历史 UI 过渡目录（`apps/web/src/components/workbench/zcode/`，随模块归一清理其中非许可文档）、资产目录内随资产分发的许可与来源说明（如 `apps/server/assets/work-fonts/README.md`）。
 - **既有散落文档随模块迁移**：现存于其他位置的说明类 Markdown，在下次改动对应模块时迁入 `docs/` 并同步更新引用，避免一次性大搬移打断并行改动。
 
 ## 行为准则（硬约束）
@@ -331,5 +331,9 @@ API 文档是单源链，任何一环脱节都会腐烂，纪律如下：
 ### Domain docs
 使用根级 CONTEXT.md 的单一领域上下文，遵循现有文档治理。见 docs/agents/domain.md。
 
-### ZCode Apache-2.0 派生与吸收归一授权
-Code 模式初始移植自 ZCode 3.14.3（上游 `zai-org/ZCode`，Apache-2.0 许可）；此项是 `references/` 通用参考限制的明确例外。Apache-2.0 允许自由修改、重构、裁剪、去 iframe 融合及吸收为 KenFutWork 自有维护的前端，也可按需汲取上游改进。合规义务仅限 Apache-2.0 条款：保留版权声明、LICENSE 与 NOTICE，修改过的文件带有已修改说明，分发时随附 NOTICE，不将 ZCode/Z.ai/GLM 作为自有品牌使用。此前「逐字节保真」「只能经适配层与 iframe 调整」「禁止修改或重构 Code UI」的过渡约束已取消；吸收归一过程中保持核心工作流行为测试护航，Design 界面与行为保持稳定。
+### 第三方开源代码吸收归一原则（硬约束）
+KenFutWork 是独立产品与独立代码库，并非某单一上游项目的衍生作品。引入或参考任何外部开源源码、理念与模块（如 Pi、DeepSeek-Harness、ZCode、Codex、Kimi-Code 等）统一遵循以下规则：
+1. **宽松协议直接吸收归一（MIT / Apache-2.0 等）**：凡可正常运行且在性能、体验或工程质量上优于自写实现的模块，直接吸收并归一化为 KenFutWork 自有维护的代码；无法运行、冗余或不符合本仓架构的部分直接遗弃。可以保留清晰的模块边界以便按需接收上游有价值的改进，但**严禁再次出现 ZCode UI 这种整仓冻结副本 + iframe 壳 + 跨框适配层 + 逐字节校验孤岛**，也**严禁令本仓库的运行或构建依赖完整下载某上游源码**。
+2. **强传染协议独立插件化（GPL 等）**：若确需引入 GPL 等强传染许可模块，视情况仅作为可完整独立分离、可插拔卸载的插件交付，不混编进核心代码或破坏商业版边界。
+3. **仅履行法定许可义务，不做多余工程枷锁**：吸收开源代码时按对应许可证履行必要义务即可（在 `legal/THIRD-PARTY-NOTICES.md` 登记来源与归属、保留版权/LICENSE/NOTICE、Apache-2.0 修改文件注明已修改、不冒用上游商标）；不再人为设置「逐字节保真」「禁止修改源码」「禁止重构 UI」等过度防御规则。
+4. **既有历史遗留逐步吸收**：现有的 `apps/web/src/components/workbench/zcode/`（初始借鉴并搬入 ZCode 3.14.3 UI）与历史移植模块按上述原则逐步吸收归一为 KenFutWork 自有前端与自有模块，优留劣弃，逐步移除 iframe 边界与冗余适配层，过程中保持核心行为测试护航。
