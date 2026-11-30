@@ -42,8 +42,6 @@ import { logger } from "@zui/logger.js";
 import { RootShell } from "@zui/root/RootShell.js";
 import { RootWorkspaceContent } from "@zui/root/RootWorkspaceContent.js";
 import { resolveRootWorkspaceShellTarget } from "@zui/root/rootWorkspaceShellTarget.js";
-import { OccupationOnboarding } from "@zui/onboarding/OccupationOnboarding.js";
-import { OnboardingDialog } from "@zui/onboarding/OnboardingDialog.js";
 import { useRemoteWorkspaceHistory } from "@zui/root/useRemoteWorkspaceHistory.js";
 import { useRemoteWorkspaceTabLifecycle } from "@zui/root/useRemoteWorkspaceTabLifecycle.js";
 import { useRootProviderStateRefresh } from "@zui/root/useRootProviderStateRefresh.js";
@@ -1032,13 +1030,6 @@ function RootInner({
       {rootModelSelectionErrorNode}
       {remoteConnectionDialog}
       {directoryBrowserDialog}
-      <OccupationOnboarding
-        showWindowControls={Boolean(isWindowsDesktop || (isDesktop && !isMacDesktop))}
-        showChildrenWhileLoading={!workspaceShellPath && isSettingsTabActive}
-        isMacDesktop={isMacDesktop}
-        isWindowsDesktop={isWindowsDesktop}
-      >
-        {/* 新引导属于应用级偏好；无项目时也要挂载，才能响应设置页的手动打开请求。 */}
         {!workspaceShellPath ? (
           isSettingsTabActive ? (
             <ScopedErrorBoundary
@@ -1092,18 +1083,6 @@ function RootInner({
             supportsEmbeddedBrowser={supportsEmbeddedBrowser}
           />
         )}
-        <ScopedErrorBoundary
-          scope="onboarding-dialog"
-          resetKeys={[workspaceShellIdentity?.trim() || workspaceShellPath]}
-          variant="silent"
-        >
-          {platform.supportsSettingsImport !== false && <OnboardingDialog
-            workspacePath={workspaceShellPath || undefined}
-            workspaceIdentity={workspaceShellIdentity}
-            isDesktop={isDesktop}
-          />}
-        </ScopedErrorBoundary>
-      </OccupationOnboarding>
     </RootShell>
   );
 }

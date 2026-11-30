@@ -111,7 +111,6 @@ export function GeneralSectionContent({
   onZCodeInteractionBehaviorChange,
   onAskUserQuestionAutoResolutionEnabledChange = async () => {},
   onModelIoFullRetentionEnabledChange = async () => {},
-  onOpenOnboardingDialog,
 }: {
   localePreference: LocalePreference;
   interfaceMode?: InterfaceMode;
@@ -182,7 +181,6 @@ export function GeneralSectionContent({
     enabled: boolean,
   ) => Promise<void>;
   onModelIoFullRetentionEnabledChange?: (enabled: boolean) => Promise<void>;
-  onOpenOnboardingDialog: () => void;
 }) {
   const platform = useOptionalPlatform();
   const { intl } = useZCodeIntl();
@@ -920,26 +918,6 @@ export function GeneralSectionContent({
         />
       </SettingsGroupCard>
 
-      {platform?.supportsUserOnboarding !== false && (
-        <SettingsGroupCard>
-          <SettingsRow
-            label={intl.formatMessage({ id: "settings.onboarding" })}
-            description={intl.formatMessage({
-              id: "settings.onboardingDescription",
-            })}
-            control={
-              <Button
-                type="button"
-                size="lg"
-                variant="outline"
-                onClick={onOpenOnboardingDialog}
-              >
-                {intl.formatMessage({ id: "settings.onboardingOpen" })}
-              </Button>
-            }
-          />
-        </SettingsGroupCard>
-      )}
     </div>
   );
 }

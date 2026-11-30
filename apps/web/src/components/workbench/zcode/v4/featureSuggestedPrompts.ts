@@ -1,7 +1,7 @@
 /* eslint-disable max-lines -- 推荐语料按表格逐条维护，集中放置便于对照审核。 */
-import finderIcon from "@zui/onboarding/assets/finder.png";
-import terminalIcon from "@zui/onboarding/assets/terminal.png";
-import feishuIcon from "@zui/onboarding/assets/feishu.png";
+import finderIcon from "@zui/assets/suggested-prompts/finder.png";
+import terminalIcon from "@zui/assets/suggested-prompts/terminal.png";
+import feishuIcon from "@zui/assets/suggested-prompts/feishu.png";
 import documentsIcon from "@zui/assets/plugin-icons/documents.svg";
 import pdfIcon from "@zui/assets/plugin-icons/pdf.svg";
 import presentationsIcon from "@zui/assets/plugin-icons/presentations.svg";

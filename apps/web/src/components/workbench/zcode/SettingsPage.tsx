@@ -104,7 +104,7 @@ import { isWorkspaceTab } from "@zui/store/tabStore.js";
 import type { Theme } from "@zui/useTheme.js";
 import { WindowsTopLeftLogo } from "@zui/WindowsTopLeftLogo.js";
 import { WorkspaceSidebarFooter } from "@zui/WorkspaceSidebarFooter.js";
-import { ArrowLeft, type LucideIcon, Rocket } from "lucide-react";
+import { ArrowLeft, type LucideIcon } from "lucide-react";
 import {
   type ButtonHTMLAttributes,
   type ReactNode,
@@ -696,10 +696,6 @@ export function SettingsPage({
         : "app",
     );
   }, [selectedUsageCodingPlanSource, usageActiveTab, usageCodingPlanSources]);
-  const setNewUserOnboardingOpen = useZCodeStore(
-    (state) => state.setNewUserOnboardingOpen,
-  );
-  const requestOnboardingDialog = () => setNewUserOnboardingOpen(true);
   const setActiveSettingsSection = useCallback(
     (
       section: SettingsSectionId,
@@ -1749,29 +1745,6 @@ export function SettingsPage({
                   })}
                 </div>
 
-                {platform.supportsUserOnboarding !== false && (
-                  <SettingsSidebarButton
-                    icon={Rocket}
-                    label={intl.formatMessage({ id: "settings.onboarding" })}
-                    className="mt-4 border border-dashed border-border hover:border-border-hover"
-                    onClick={() => {
-                      runUserAction({
-                        input: {
-                          featureId: "settings.navigation",
-                          action: "open_onboarding",
-                          trigger: "button",
-                        },
-                        operation: requestOnboardingDialog,
-                        completed: { resultSource: "local_commit" },
-                        failureStage: "dialog_open",
-                      });
-                    }}
-                  >
-                    <span className="text-ui-base text-foreground">
-                      {intl.formatMessage({ id: "settings.onboarding" })}
-                    </span>
-                  </SettingsSidebarButton>
-                )}
               </nav>
 
               <div className="max-lg:hidden">
@@ -2050,18 +2023,6 @@ export function SettingsPage({
                             }
                             onAskUserQuestionAutoResolutionEnabledChange={
                               handleAskUserQuestionAutoResolutionEnabledChange
-                            }
-                            onOpenOnboardingDialog={() =>
-                              runUserAction({
-                                input: {
-                                  featureId: "settings.navigation",
-                                  action: "open_onboarding",
-                                  trigger: "button",
-                                },
-                                operation: requestOnboardingDialog,
-                                completed: { resultSource: "local_commit" },
-                                failureStage: "dialog_open",
-                              })
                             }
                           />
                         ) : activeSection === "appearance" ? (
