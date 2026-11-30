@@ -48,7 +48,7 @@
 - `pnpm build`：turbo 全量构建（shared/ui/config 出 `dist/`，web 出静态产物，server 走 `scripts/validate-foundation-app.mjs` 门禁）。
 - `pnpm test`：= `test:workspace`（`node --test tests/workspace.test.mjs`）+ `test:packages`（`turbo run test`，vitest）。
 - `pnpm typecheck`：turbo 全包 `tsc --noEmit`（web 先跑 `next typegen`）。
-- `pnpm lint`：先校验 ZCode 来源，再对第一方与未登记源码运行 Biome 2；原源码保持字节保真，不批量改格式。
+- `pnpm lint`：先校验登记的三方源码完整性（如 `kimi-edit`），再对第一方源码运行 Biome 2；`apps/web/src/components/workbench/zcode/` 在吸收归一过渡期内分批纳入第一方检查，不再要求逐字节保真。
 
 命令必须是可直接复制执行的完整调用，包含 flags——「运行测试」这类模糊表述留给 Agent 自由发挥，是常见失败模式。
 
@@ -105,7 +105,7 @@ API 文档是单源链，任何一环脱节都会腐烂，纪律如下：
 ## 产品行为不变量（硬约束）
 主入口的行为约定在此登记，**任何 agent 改动前先读本节**，修改位置若与不变量冲突，先恢复不变量再处理其它需求。
 
-- **工作台恒为 Code 壳（zcode UI），Design/Flow 是壳内主区视图（融合架构）**。`/workbench` 只渲染 `CodeWorkbenchFrame`（`/code-ui/index.html` iframe）；切 Design/Flow **不再换壳**——模式 pills 在壳内切换主区（`WorkspaceMainView` 增 `design`/`flow`，Design 文档由 `zcode/host/DocumentPane.tsx` 的内容标签承载并保持挂载；`FlowSurface.tsx` 按视图显隐）。深链 `?mode=` 由父页一次性解析后经 `kenfutwork:workbench-navigation`（含 `mode`）推给壳。**旧画布工作台壳（CanvasWorkbench 及其侧栏/空态）已退役删除**，不得复辟。
+- **工作台为统一单壳（Code 主框架 + Design/Flow 主区视图）**。当前过渡期 `/workbench` 通过 `CodeWorkbenchFrame`（`/code-ui/index.html` iframe）承载，切 Design/Flow **不再换壳**——模式 pills 在壳内切换主区（`WorkspaceMainView` 含 `design`/`flow`，Design 文档由 `zcode/host/DocumentPane.tsx` 承载并保持挂载；`FlowSurface.tsx` 按视图显隐）。深链 `?mode=` 由父页一次性解析后经 `kenfutwork:workbench-navigation`（含 `mode`）推给壳。**长期演进方向**：逐步移除 `/code-ui` iframe 边界与冗余跨框代理层，将 ZCode UI 吸收归一为 KenFutWork 自有维护的同页 React 前端。**旧画布工作台壳（CanvasWorkbench 及其侧栏/空态）已退役删除**，不得复辟。
 - **Code/Design 共用原 ZCode 会话 UI 与 Task 宿主**。项目导航可收起，左侧会话使用同一个 `SessionPane`，右侧承载画布、文件与浏览器内容标签。Design 默认内容为画布或文档创建入口；只有显式打开/切换动作改变内容标签，发送、审批、恢复及 Goal 不抢占画布。画布视口与选区保留。画布页只承载编辑能力，Agent 交互由共享会话接管；迁移中逐项验证媒体、选区、同步和权限后删除旧接线。实施与验收见 `docs/方案设计/改造计划.md` §14.9「Code/Design 统一实施」。
 - **Flow 模式：主区恒为 flow 内容面（默认工作流画布），入口按插件安装态出现**。壳内 `FlowSurface`：默认渲染 flow 前端 iframe（`ff-embed/v1` 握手与身份票据在面内完成）；「引擎」信息页（引擎服务状态 / 承载路径 / 地址 / 容器事实）仅当用户**显式点面顶栏「引擎」**时替换画布，任何对话框/会话仍不得占据主区。**入口纪律**：flow 以插件形态交付（`FORM-11`），未安装 / 宿主适配层未接通时不出现 flow 入口（父页按探针结果给 `availableModes`，不可用深链返回 design），不摆空壳、不放假开关。**验收**：flow 主区必须是工作流画布或显式切到的引擎页；未装插件时模式 pills 与路由都不得出现 flow 空壳入口。
 - **Code 模式：以编码为重点的通用工作，Run 必须绑定持久 Task 工作域**。Code 也承接调研、文档和数据处理；独立 Work 模式留待后续设计。本期 Code Project 的主目录与附加授权目录由服务端持有；Task 创建时固定自己的主目录，项目默认目录变更仅影响新 Task。Code Run 必须用 taskId 打开 executionScopes，由真实 Task 生成文件、命令和子任务权限；禁止用 canvasId、conversationId 或路径猜测替代执行身份。Code/Design 共用真实 Task；画布是项目文档引用，选择画布不增加文件目录权限。每个 Run 冻结工作方式、能力、模型与资源目标；界面切换不改当前 Run。Flow 主区不变量保持有效。验证由执行作用域、原 Code 宿主 RPC 与工作台主区公共接口测试覆盖；目录不可用、权限撤销及 Run 失败必须透出可读原因。
@@ -178,7 +178,7 @@ API 文档是单源链，任何一环脱节都会腐烂，纪律如下：
 - **说明类 Markdown 只放 `docs/`**：方案、设计、调研、规划、规格、说明、报告一律放 `docs/` 对应子目录，并按 `docs/README.md` 的文档地图登记；源码目录、`apps/`、`packages/`、`scripts/`、`patches/` 不再新增说明类 Markdown，就近说明写代码注释。
 - **执行日志与阶段报告只写 `docs/日志.md`**：实施回执、验收记录、诊断结论、测试证据一律追加到该文件，禁止另建独立回执文件。
 - **根目录只保留平台与工具要求的入口**：`README.md`、`AGENTS.md`、`CONTEXT.md`、`NOTICE.md`、`CONTRIBUTING.md`、`CODE_OF_CONDUCT.md`、`SECURITY.md`、`MAINTAINERS.md`、`LICENSE`；法务文件在 `legal/`，GitHub 模板在 `.github/`。
-- **不计入本规则**：外部仓库与子模块（`references/`、`flow/`）、依赖、`**/skills/`（含 `.agents/skills` 与插件 bundle 内的技能）、MCP 服务自带文档、`plugins/` 内随插件分发的 Markdown、逐字节保真的移植目录（`apps/web/src/components/workbench/zcode/`）、资产目录内随资产分发的许可与来源说明（如 `apps/server/assets/work-fonts/README.md`）。
+- **不计入本规则**：外部仓库与子模块（`references/`、`flow/`）、依赖、`**/skills/`（含 `.agents/skills` 与插件 bundle 内的技能）、MCP 服务自带文档、`plugins/` 内随插件分发的 Markdown、Apache-2.0 派生吸收过渡目录（`apps/web/src/components/workbench/zcode/`，随模块归并清理非许可文档）、资产目录内随资产分发的许可与来源说明（如 `apps/server/assets/work-fonts/README.md`）。
 - **既有散落文档随模块迁移**：现存于其他位置的说明类 Markdown，在下次改动对应模块时迁入 `docs/` 并同步更新引用，避免一次性大搬移打断并行改动。
 
 ## 行为准则（硬约束）
@@ -331,5 +331,5 @@ API 文档是单源链，任何一环脱节都会腐烂，纪律如下：
 ### Domain docs
 使用根级 CONTEXT.md 的单一领域上下文，遵循现有文档治理。见 docs/agents/domain.md。
 
-### ZCode 源码移植授权
-Code 模式按用户确认的全量移植方案直接复制 ZCode 3.14.3 开源源码；此项是 references 通用参考限制的明确例外。保留版权和第三方 notices，所有宿主适配登记来源与差异。禁止手写仿制 Code UI，Design 界面与行为保持不变。
+### ZCode Apache-2.0 派生与吸收归一授权
+Code 模式初始移植自 ZCode 3.14.3（上游 `zai-org/ZCode`，Apache-2.0 许可）；此项是 `references/` 通用参考限制的明确例外。Apache-2.0 允许自由修改、重构、裁剪、去 iframe 融合及吸收为 KenFutWork 自有维护的前端，也可按需汲取上游改进。合规义务仅限 Apache-2.0 条款：保留版权声明、LICENSE 与 NOTICE，修改过的文件带有已修改说明，分发时随附 NOTICE，不将 ZCode/Z.ai/GLM 作为自有品牌使用。此前「逐字节保真」「只能经适配层与 iframe 调整」「禁止修改或重构 Code UI」的过渡约束已取消；吸收归一过程中保持核心工作流行为测试护航，Design 界面与行为保持稳定。
