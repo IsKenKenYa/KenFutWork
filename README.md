@@ -26,7 +26,7 @@
 ---
 
 - **双模式**：`Code`（编码 agent，对话界面 + 工作目录=项目）与 `Design`（无限画布创作）。
-- **开源基座**：Code 界面全量移植自 [ZCode](https://github.com/zai-org/ZCode)，插件内核理念源自 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)——完整鸣谢见 §13。
+- **开源基座**：Code 界面借鉴 [ZCode](https://github.com/zai-org/ZCode) 并吸收归一为 KenFutWork 自有前端（遵循 Apache-2.0 归属，KenFutWork 为独立产品），插件内核理念源自 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)——完整鸣谢见 §13。
 - **六档执行方式**：自主 / 计划 / 对话 / 目标 / 循环 / 创造（创造模式下 agent 能造技能、造插件、造 MCP 工具）。
 - **一切皆插件**：服务端是插件内核；第三方插件可贡献**工具 / 提示段 / HTTP 路由 / UI 面板**四类能力。
 - **本地实例优先**：桌面免账户使用；本机浏览器经一次性入口连接同一实例。BYOK Key 存于数据根内的明文文件，授权设置可查看、复制，日志与模型目录不带 Key。
@@ -246,7 +246,7 @@ KenFutWork 站在开源社区的肩膀上，特别感谢：
   &nbsp;
 </p>
 
-**[ZCode](https://github.com/zai-org/ZCode)（Apache-2.0）** —— Code 模式的对话工作台、设置与插件市场界面直接采用 ZCode 3.14.3（提交 `29628c9a`）开源源码**全量移植**。上游版权与许可声明原样保留，移植范围与许可义务见 [`legal/THIRD-PARTY-NOTICES.md`](legal/THIRD-PARTY-NOTICES.md)。感谢 ZCode 提供了如此完整且高质量的 Code UI。
+**[ZCode](https://github.com/zai-org/ZCode)（Apache-2.0）** —— Code 模式的对话工作台、设置与插件市场界面借鉴 ZCode 3.14.3（提交 `29628c9a`）开源源码，并**吸收归一为 KenFutWork 自有前端**；KenFutWork 是独立产品，按 Apache-2.0 保留上游版权与许可归属。吸收范围与许可义务见 [`legal/THIRD-PARTY-NOTICES.md`](legal/THIRD-PARTY-NOTICES.md)。感谢 ZCode 提供了如此完整且高质量的 Code UI。
 
 **[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH，MIT）** —— 服务端「**一切皆插件、没有特权核心**」插件内核架构的**理念来源**。本项目只借鉴其机制思想、结合自身实际重写实现，未复制其代码。感谢 DSH 给了本项目服务端演进的北极星。
 
@@ -289,11 +289,11 @@ KenFutWork 站在开源社区的肩膀上，特别感谢：
 
 根级 `flow/`（[futureFlow](https://github.com/future73807/futureFlow)，本仓协作者项目）是**待合并子系统**而非纯参考：按 [`docs/插件/flow插件集成规划.md`](docs/插件/flow插件集成规划.md) 分阶段并入，并入后即成为真正的第三方代码，届时报许可与 attribution。
 
-### ZCode 移植 UI 的素材归属（2026-10 逐文件核对）
+### ZCode UI 的素材归属（2026-10 逐文件核对）
 
 Code UI 移植携带的素材按来源分四层，归属与义务如下：
 
-- **ZCode 第一方代码与素材**：Apache-2.0，版权人 Z.AI Co., Ltd。与本项目 GPL-3.0 兼容；移植目录（`apps/web/src/components/workbench/zcode/`）内原样保留上游 `LICENSE` / `NOTICE.md` / `THIRD-PARTY-NOTICES.md`（与上游逐字节一致），根 [NOTICE.md](NOTICE.md) 声明移植范围。
+- **ZCode 第一方代码与素材**：Apache-2.0，版权人 Z.AI Co., Ltd。与本项目 GPL-3.0 兼容；ZCode UI 目录（`apps/web/src/components/workbench/zcode/`）内原样保留上游 `LICENSE` / `NOTICE.md` / `THIRD-PARTY-NOTICES.md`（与上游逐字节一致），根 [NOTICE.md](NOTICE.md) 声明来源与范围。
 - **随上游一起移植的第三方组件**：shadcn（MIT）、ai-elements（Apache-2.0，Vercel）、Material Icon Theme 文件类型图标集（MIT，1146 个 SVG）、lucide-react（ISC）。这些组件的许可义务（版权与许可声明）由移植目录内嵌的 `THIRD-PARTY-NOTICES.md` 承接，随分发光一并分发。
 - **第三方品牌 logo**（`provider-icons/`、`channel-icons/` 等处的 OpenAI、Anthropic、Discord、微信等图标）：**无开源许可**，版权归各品牌权利人。仅以指示性方式使用——logo 紧邻其对应的供应商/渠道名称，用于标识功能入口，不暗示背书；未被代码引用的品牌图标（支付类等 28 个文件）已从仓库移除。
 - **商标声明**：Apache-2.0 第 3 条不授予商标权。ZCode、Z.ai、GLM 及各供应商、渠道的名称与 logo 商标归其各自权利人；本项目与上述各方无隶属或背书关系。

@@ -65,6 +65,40 @@ describe("插件面板请求宿主预览", () => {
     expect(screen.queryByText(/# 标题/u)).toBeNull();
   });
 
+  it("相对图片改写成知识库字节路由，GFM 表格与删除线正常渲染", async () => {
+    render(<PluginPanelOverlay panel={panel} onClose={() => {}} />);
+    const frame = panelFrame();
+    const source = {} as Window;
+    Object.defineProperty(frame, "contentWindow", {
+      value: source,
+      configurable: true,
+    });
+
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: {
+          type: "kenfutwork:knowledge-preview",
+          name: "说明.md",
+          content:
+            "![封面](封面.png)\n\n| 名称 | 数量 |\n| --- | --- |\n| 甲 | 1 |\n\n~~旧值~~",
+          path: "docs/说明.md",
+        },
+        origin: window.location.origin,
+        source,
+      }),
+    );
+
+    const image = await screen.findByAltText("封面");
+    expect(image.getAttribute("src")).toBe(
+      `/api/knowledge/file?path=${encodeURIComponent("docs/封面.png")}`,
+    );
+    const header = screen.getByText("名称");
+    expect(header.tagName).toBe("TH");
+    expect(header.closest("table")).not.toBeNull();
+    expect(screen.getByText("甲").tagName).toBe("TD");
+    expect(screen.getByText("旧值").tagName).toBe("DEL");
+  });
+
   it("来源不是面板 iframe 的消息被忽略", async () => {
     render(<PluginPanelOverlay panel={panel} onClose={() => {}} />);
     panelFrame();

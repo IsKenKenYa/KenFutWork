@@ -8,8 +8,8 @@ import {
 import DOMPurify from "dompurify";
 import { PanelsTopLeft, Square, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { defaultRemarkPlugins, Streamdown } from "streamdown";
+import type { Plugin } from "unified";
 import * as XLSX from "xlsx";
 import {
   Dialog,
@@ -379,7 +379,7 @@ export function PluginPanelOverlay({
 
 /**
  * 面板（沙箱 iframe）请求的只读预览。正文由面板用自己的接口取到后带过来，
- * 宿主不自己读盘；markdown 走与壳内同一套库（react-markdown + GFM）。
+ * 宿主不自己读盘；markdown 走与壳内同一套库（Streamdown，GFM 由默认 remark 插件提供）。
  */
 function KnowledgePreviewDialog({
   target,
@@ -462,23 +462,45 @@ function KnowledgePreviewDialog({
             <PptxView url={fileUrl} />
           ) : isMarkdown ? (
             <div className="space-y-3 px-5 py-4 text-sm leading-6 [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:text-base [&_h2]:font-semibold [&_h3]:font-medium [&_img]:max-w-full [&_img]:rounded-md [&_li]:ml-5 [&_li]:list-disc [&_pre]:overflow-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 [&_table]:w-full [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-muted [&_th]:px-2 [&_th]:py-1">
-              <Markdown
-                remarkPlugins={[remarkGfm]}
+              <Streamdown
+                // 预览是完成态文档：流式补全与正文动画都不需要。
+                mode="static"
+                parseIncompleteMarkdown={false}
+                animated={false}
+                isAnimating={false}
+                // 工具条、行号、链接确认与高度上限是对话流形态，预览保持文档原貌。
+                controls={false}
+                linkSafety={{ enabled: false }}
+                lineNumbers={false}
+                tableMaxHeight={0}
+                codeBlockMaxHeight={0}
+                // Streamdown 默认的 harden 在自定义 img 渲染前就拦截裸相对地址
+                // （只放行 `/`、`./`、`../` 开头或绝对地址），所以图片改写必须
+                // 放在 markdown 语法树阶段。
+                remarkPlugins={[
+                  ...Object.values(defaultRemarkPlugins),
+                  [rewriteKnowledgeImageUrls, { filePath: target?.path ?? "" }],
+                ]}
                 components={{
-                  // md 里的图片是相对知识库目录的路径：改写成字节路由，否则断链。
-                  img: ({ src, alt }) => (
-                    <img
-                      src={resolveAssetUrl(
-                        typeof src === "string" ? src : "",
-                        target?.path ?? "",
-                      )}
-                      alt={alt ?? ""}
-                    />
+                  // 默认图片组件带对话流的下载/预览控件；预览保持纯图片。
+                  img: ({ node: _node, src, alt }) => (
+                    <img src={src} alt={alt ?? ""} />
+                  ),
+                  // 去掉 Streamdown 为对话流加的表格卡片、操作栏与代码块卡片：
+                  // 外层容器已经按文档排版写了表格与代码块样式。
+                  table: ({ node: _node, children, ...tableProps }) => (
+                    <table {...tableProps}>{children}</table>
+                  ),
+                  code: ({ node: _node, ...codeProps }) => (
+                    <code {...codeProps} />
+                  ),
+                  a: ({ node: _node, children, ...anchorProps }) => (
+                    <a {...anchorProps}>{children}</a>
                   ),
                 }}
               >
                 {target?.content ?? ""}
-              </Markdown>
+              </Streamdown>
             </div>
           ) : (
             // 支持范围只到 文档/表格/演示/图片；代码等其它类型不提供预览
@@ -491,6 +513,31 @@ function KnowledgePreviewDialog({
     </Dialog>
   );
 }
+
+type MarkdownTreeNode = {
+  type?: string;
+  url?: string;
+  children?: MarkdownTreeNode[];
+};
+
+/**
+ * 把知识库正文里的相对图片地址改写成字节路由。
+ *
+ * 改写发生在 markdown 语法树阶段：Streamdown 默认的 harden 会在自定义 img 渲染
+ * 之前把裸相对地址（`封面.png`）判为不安全，转到 hast 后已经无法补救。这里复用
+ * `resolveAssetUrl` 的同一套解析规则，绝对地址原样保留。
+ */
+const rewriteKnowledgeImageUrls: Plugin<[{ filePath: string }]> = (options) => {
+  return (tree: MarkdownTreeNode) => {
+    const visitNode = (node: MarkdownTreeNode) => {
+      if (node.type === "image" && node.url) {
+        node.url = resolveAssetUrl(node.url, options.filePath);
+      }
+      for (const child of node.children ?? []) visitNode(child);
+    };
+    visitNode(tree);
+  };
+};
 
 /** md 里的相对图片按所在目录解析成字节路由；绝对 URL 原样返回。 */
 function resolveAssetUrl(src: string, filePath: string): string {

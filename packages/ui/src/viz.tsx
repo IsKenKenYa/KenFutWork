@@ -1,8 +1,8 @@
 /**
  * 动态 UI：对话流里的**数据图表**块（` ```viz ` fenced block，JSON spec）。
  *
- * 为什么放在共享包：Design 的对话（react-markdown）与 Code 的对话（@zcode/ui 的
- * Streamdown）都要渲染同一种块——两处各写一份图表实现就是「第二十份复制」。
+ * 为什么放在共享包：Design 与 Code 的对话（Streamdown）都要渲染同一种块——
+ * 两处各写一份图表实现就是「第二十份复制」。
  * 这里只用 **纯 SVG + inline style + currentColor**，不引图表库、不依赖 Tailwind
  * 扫描（两个宿主的构建链都能直接吃）。
  *
