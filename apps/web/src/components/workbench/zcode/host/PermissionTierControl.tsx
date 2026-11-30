@@ -158,6 +158,21 @@ export function usePermissionTier() {
   return { tier, save };
 }
 
+/** 将全局权限档映射为 Code 会话/草稿对应的审批模式。 */
+export function tierToCodeMode(
+  tier: PermissionTier,
+): "build" | "edit" | "yolo" {
+  switch (tier) {
+    case "auto-approve":
+      return "edit";
+    case "full-access":
+      return "yolo";
+    case "default":
+    case "custom":
+      return "build";
+  }
+}
+
 /**
  * composer 会话设置的权限三档（与设置页同一套措辞）。
  *

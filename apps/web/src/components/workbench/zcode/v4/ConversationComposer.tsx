@@ -1,3 +1,4 @@
+// 已修改（KenFutWork）：透传 onSwitchMode / onSyncDefaultMode 给权限与执行方式菜单。
 /* oxlint-disable eslint(max-lines) -- composer 集中收口输入区 wiring（附件/草稿/历史/mention），拆分会打散收口粒度。 */
 import type { ModelSelectionView } from "@zcode/services";
 import {
@@ -484,6 +485,7 @@ interface ConversationComposerProps {
     modelContext: { provider: string; model: string },
   ) => void;
   onSwitchMode: (mode: string) => void;
+  onSyncDefaultMode?: (mode: string) => void;
   /** 打开当前 session 的 Status panel，并直达 Running 明细。 */
   onOpenRunningBackgroundWorks?: () => void;
   /**
@@ -581,6 +583,7 @@ function ConversationComposerImpl({
   onSelectModel,
   onSelectThought,
   onSwitchMode,
+  onSyncDefaultMode,
   onOpenRunningBackgroundWorks,
   backgroundWorkOpenTarget = "panel",
   runningSubagentCount = 0,
@@ -998,6 +1001,7 @@ function ConversationComposerImpl({
           replaceComposerDraft({
             ...ownerDraftRef.current.draft,
             ...config,
+            ...(config.mode ? { modeSource: "explicit" as const } : {}),
             text: composerRestoreRequest.text,
             editorStateJson: undefined,
             mention: undefined,
@@ -2486,6 +2490,14 @@ function ConversationComposerImpl({
           activeConfigPicker={activeConfigPicker}
           onConfigPickerOpenChange={handleConfigPickerOpenChange}
           executionModeController={executionModeController}
+          onSwitchMode={onSwitchMode}
+          onSyncDefaultMode={onSyncDefaultMode}
+          sessionId={sessionId}
+          draftMode={draftConfig?.mode}
+          draftModeSource={composerDraft.modeSource}
+          planEnabled={
+            draftConfig?.planEnabled ?? snapshot?.config.planEnabled
+          }
         />
         {/* 附件画廊重构曾整段覆盖 leadingActions，误删 CUA 常驻入口。
             入口自身继续负责平台、远程与设置可见性，不在 composer 重复判定。 */}
@@ -2513,6 +2525,11 @@ function ConversationComposerImpl({
       remoteSessionId,
       runningSubagentCount,
       executionModeController,
+      onSwitchMode,
+      onSyncDefaultMode,
+      draftConfig?.mode,
+      draftConfig?.planEnabled,
+      composerDraft.modeSource,
       sessionId,
       snapshot?.backgroundWorks,
       snapshot?.config.planEnabled,

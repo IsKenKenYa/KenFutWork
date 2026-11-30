@@ -1,3 +1,4 @@
+// 已修改（KenFutWork）：增加 modeSource 标记以区分默认初始化与用户显式权限选择。
 // composer parity：v4 composer 的 per-session 草稿持久化（新做，轻量 localStorage）。
 //
 // 旧草稿面（zcodeSessionStore composerDraftByScopeId + chatComposerDraftStorage 写路径）
@@ -20,6 +21,8 @@ export interface V4ComposerDraft {
   mention?: ComposerMentionPrefill;
   /** 有合法 mode 表示已经初始化；没有模型仍是明确空态，不能按旧文本草稿补默认。 */
   mode?: SubmissionMode;
+  /** 区分默认同步的模式与用户在当前范围显式选定的模式。 */
+  modeSource?: "default" | "explicit";
   /** 新任务草稿的执行方式意图；仅由产品入口创建草稿时写入，首个会话创建后清除。 */
   executionMode?: ExecutionMode;
   planEnabled?: boolean;
@@ -96,6 +99,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function readDraft(value: unknown): V4ComposerDraft | null {
   if (!isRecord(value) || typeof value.text !== "string") return null;
   const mode = submissionModeSchema.safeParse(value.mode);
+  const modeSource =
+    value.modeSource === "default" || value.modeSource === "explicit"
+      ? value.modeSource
+      : undefined;
   const executionMode = executionModeSchema.safeParse(value.executionMode);
   const selection = modelSelectionSchema.safeParse(value.modelSelection);
   const workContext = conversationWorkContextSchema.safeParse(value.workContext);
@@ -127,6 +134,7 @@ function readDraft(value: unknown): V4ComposerDraft | null {
       : {}),
     ...(hasMention ? { mention: mention as unknown as ComposerMentionPrefill } : {}),
     ...(mode.success ? { mode: mode.data === "plan" ? ("build" as const) : mode.data } : {}),
+    ...(modeSource ? { modeSource } : {}),
     ...(executionMode.success ? { executionMode: executionMode.data } : {}),
     ...(typeof value.planEnabled === "boolean"
       ? { planEnabled: value.planEnabled }

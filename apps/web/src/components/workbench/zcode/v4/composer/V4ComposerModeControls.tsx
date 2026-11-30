@@ -1,3 +1,4 @@
+// 已修改（KenFutWork）：切换权限档时同步会话/草稿的审批模式，并在初始化与退出规划时与当前权限档保持一致。
 import {
   TID_CHAT_MODE_SELECT_TRIGGER,
   TID_V4_COMPOSER_INPUT,
@@ -20,6 +21,7 @@ import {
 import {
   PERMISSION_MENU_TIERS,
   type PermissionTier,
+  tierToCodeMode,
   usePermissionTier,
 } from "@zui/host/PermissionTierControl.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
@@ -31,7 +33,7 @@ import {
 } from "@zui/v4/composer/toolbarShortcuts.js";
 import type { V4ComposerToolbarProps } from "@zui/v4/composer/V4ComposerToolbar.js";
 import { ChevronDownIcon, WorkflowIcon } from "lucide-react";
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 function noop(): void {}
 
@@ -48,17 +50,101 @@ function V4ComposerModeSwitchImpl({
   activeConfigPicker,
   onConfigPickerOpenChange,
   executionModeController,
+  onSwitchMode,
+  onSyncDefaultMode,
+  sessionId = null,
+  draftMode,
+  draftModeSource,
+  planEnabled,
 }: {
   disabled: boolean;
   activeConfigPicker: V4ComposerToolbarProps["activeConfigPicker"];
   onConfigPickerOpenChange: V4ComposerToolbarProps["onConfigPickerOpenChange"];
   /** 执行方式控制器（composer 持有唯一策略状态，菜单只借用它的读与写）。 */
   executionModeController: ExecutionModeController;
+  onSwitchMode?: ((mode: string) => void) | undefined;
+  onSyncDefaultMode?: ((mode: string) => void) | undefined;
+  sessionId?: string | null | undefined;
+  draftMode?: string | undefined;
+  draftModeSource?: "default" | "explicit" | undefined;
+  planEnabled?: boolean | undefined;
 }) {
   const { intl } = useZCodeIntl();
   const modeShortcutLabel = useShortcutCommandLabel("cycleSessionMode");
   const { tier, save } = usePermissionTier();
   const [tierSaving, setTierSaving] = useState(false);
+  const {
+    mode: executionMode,
+    modes,
+    select: selectExecutionMode,
+  } = executionModeController;
+  const inPlanMode = executionMode === "plan" || planEnabled === true;
+  const inPlanRef = useRef(inPlanMode);
+  inPlanRef.current = inPlanMode;
+  const tierChangedInPlanRef = useRef(false);
+  /** 权限档保存序号：保存完成时只有最新一次请求允许改会话模式。 */
+  const tierSaveSeqRef = useRef(0);
+  const prevExecutionModeRef = useRef(executionMode);
+  const initialTierSyncedScopeRef = useRef<string | null>(null);
+  const scopeKey = sessionId ?? "__draft__";
+  const prevScopeKeyRef = useRef(scopeKey);
+  if (prevScopeKeyRef.current !== scopeKey) {
+    prevScopeKeyRef.current = scopeKey;
+    tierChangedInPlanRef.current = false;
+    prevExecutionModeRef.current = executionMode;
+  }
+
+  useEffect(() => {
+    if (tier === null || draftMode === undefined) return;
+    if (sessionId && executionMode === undefined && planEnabled === undefined) {
+      return;
+    }
+    if (initialTierSyncedScopeRef.current === scopeKey) return;
+    initialTierSyncedScopeRef.current = scopeKey;
+    if (inPlanMode || draftModeSource === "explicit") return;
+    (onSyncDefaultMode ?? onSwitchMode)?.(tierToCodeMode(tier));
+  }, [
+    draftMode,
+    draftModeSource,
+    executionMode,
+    inPlanMode,
+    onSwitchMode,
+    onSyncDefaultMode,
+    planEnabled,
+    scopeKey,
+    sessionId,
+    tier,
+  ]);
+
+  useEffect(() => {
+    const prev = prevExecutionModeRef.current;
+    prevExecutionModeRef.current = executionMode;
+    if (
+      prev === "plan" &&
+      executionMode !== undefined &&
+      executionMode !== "plan"
+    ) {
+      const tierChangedInPlan = tierChangedInPlanRef.current;
+      tierChangedInPlanRef.current = false;
+      if (tier === null) return;
+      if (tierChangedInPlan) {
+        onSwitchMode?.(tierToCodeMode(tier));
+      } else if (
+        draftMode !== undefined &&
+        (draftModeSource !== "explicit" || draftMode === "plan")
+      ) {
+        (onSyncDefaultMode ?? onSwitchMode)?.(tierToCodeMode(tier));
+      }
+    }
+  }, [
+    draftMode,
+    draftModeSource,
+    executionMode,
+    onSwitchMode,
+    onSyncDefaultMode,
+    tier,
+  ]);
+
   const permissions = PERMISSION_MENU_TIERS;
   const selected = permissions.find((mode) => mode.value === tier);
   const modeOption = useMemo<ZCodeConfigOption>(
@@ -75,13 +161,36 @@ function V4ComposerModeSwitchImpl({
     }),
     [tier],
   );
+  const selectTier = useCallback(
+    (next: PermissionTier) => {
+      tierSaveSeqRef.current += 1;
+      const seq = tierSaveSeqRef.current;
+      setTierSaving(true);
+      // 先落盘再动会话模式：保存失败不能留下「模式已切、档位没存」的错位，
+      // 也不能在规划期间留下待应用的修改标记。
+      void save(next)
+        .then((ok) => {
+          if (!ok || seq !== tierSaveSeqRef.current) return;
+          if (inPlanRef.current) {
+            tierChangedInPlanRef.current = true;
+          } else {
+            onSwitchMode?.(tierToCodeMode(next));
+          }
+        })
+        .finally(() => {
+          if (seq === tierSaveSeqRef.current) setTierSaving(false);
+        });
+    },
+    [onSwitchMode, save],
+  );
   const cycle = useCallback(() => {
+    // 保存中的快捷键不再排队：重复触发会连续写权限档。
+    if (tierSaving) return;
     const next = getNextConfigSelectValue(modeOption);
     if (next) {
-      setTierSaving(true);
-      void save(next as PermissionTier).finally(() => setTierSaving(false));
+      selectTier(next as PermissionTier);
     }
-  }, [modeOption, save]);
+  }, [modeOption, selectTier, tierSaving]);
   useToolbarShortcutBindings({
     hasAnyOption: Boolean(selected),
     toolbarDisabled: disabled,
@@ -92,11 +201,6 @@ function V4ComposerModeSwitchImpl({
     onCycleThoughtLevel: noop,
   });
   if (!selected) return null;
-  const {
-    mode: executionMode,
-    modes,
-    select: selectExecutionMode,
-  } = executionModeController;
   // 触发器要能同时读到「怎么跑」（执行方式）与「跑之前要不要问」（权限档），
   // 只写权限档时用户看不出当前执行方式，得点开菜单才知道。
   const currentMode = (modes ?? []).find((entry) => entry.id === executionMode);
@@ -196,10 +300,7 @@ function V4ComposerModeSwitchImpl({
               <DropdownMenuRadioGroup
                 value={tier ?? ""}
                 onValueChange={(next) => {
-                  setTierSaving(true);
-                  void save(next as PermissionTier).finally(() =>
-                    setTierSaving(false),
-                  );
+                  selectTier(next as PermissionTier);
                 }}
                 aria-label="权限"
               >

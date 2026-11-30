@@ -1,3 +1,4 @@
+// 已修改（KenFutWork）：新建任务草稿初始 mode 标记为 default，以便与全局权限档同步。
 import type { ModelSelectionView } from "@zcode/services";
 import { readComposerRecent, resolveDraftInitialModelSelection } from "@zui/lib/composerRecent.js";
 import {
@@ -19,6 +20,7 @@ export function initializeNewTaskDraft(
     ...draft,
     initializeFromNewTask: undefined,
     mode: recent?.mode === "plan" ? "build" : (recent?.mode ?? "build"),
+    modeSource: "default",
     planEnabled: false,
     modelSelection:
       recent?.modelSelection ??

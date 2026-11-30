@@ -1,3 +1,4 @@
+// 已修改（KenFutWork）：传递 handleDraftSyncDefaultMode 给 ConversationComposer 以支持默认权限档同步。
 import type {
   ConversationShareAllowedArtifact,
   ConversationShareTurnPreflightResult,
@@ -1396,6 +1397,7 @@ export function SessionPane({
     handleDraftSelectModel,
     handleDraftSelectThought,
     handleDraftSwitchMode,
+    handleDraftSyncDefaultMode,
     promoteComposerDraft,
     captureAcceptedModelSelection,
     replaceComposerDraft,
@@ -5085,6 +5087,7 @@ export function SessionPane({
       onSelectModel={handleSelectModel}
       onSelectThought={handleSelectThought}
       onSwitchMode={handleSwitchMode}
+      onSyncDefaultMode={handleDraftSyncDefaultMode}
       onOpenRunningBackgroundWorks={
         sessionId && runningBackgroundWorkCount > 0
           ? handleOpenRunningBackgroundWorks

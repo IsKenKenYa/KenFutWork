@@ -1,3 +1,4 @@
+// 已修改（KenFutWork）：支持全局权限档与草稿默认审批模式同步，区分显式覆盖与默认初始化。
 import { applyComposerPermissionGrant } from "@zui/v4/composer/composerPermissionGrant.js";
 /* eslint-disable max-lines -- Composer 草稿 owner 同时收口选择、正文与提交生命周期，保持单一状态边界。 */
 // Composer 的模式/模型选择与正文使用同一 scope 草稿；Session 只提供一次初始化种子。
@@ -97,6 +98,7 @@ interface DraftConfigControl {
   handleDraftSelectModel: (modelProvider: string, model: string) => void;
   handleDraftSelectThought: (thought: string) => void;
   handleDraftSwitchMode: (mode: string) => void;
+  handleDraftSyncDefaultMode: (mode: string) => void;
 }
 
 export function useDraftConfigControl(params: {
@@ -163,6 +165,10 @@ export function useDraftConfigControl(params: {
         : {
             ...draft,
             mode: mode.success && mode.data !== "plan" ? mode.data : "build",
+            modeSource:
+              mode.success && mode.data !== "plan" && mode.data !== "build"
+                ? ("explicit" as const)
+                : ("default" as const),
             planEnabled: resolveExecutionState(sessionConfig ?? {}).planEnabled,
             modelSelection: sessionConfig?.modelSelection,
           };
@@ -477,8 +483,35 @@ export function useDraftConfigControl(params: {
         updateComposerDraft((current) => ({
           ...current,
           mode: parsed.data,
+          modeSource: "explicit",
           initializeFromNewTask: undefined,
         }));
+    },
+    [updateComposerDraft],
+  );
+
+  const handleDraftSyncDefaultMode = useCallback(
+    (mode: string) => {
+      const parsed = submissionModeSchema.safeParse(mode);
+      if (!parsed.success || parsed.data === "plan") return;
+      updateComposerDraft((current) => {
+        // 已初始化之前不抢先写 mode，避免跳过模型选择初始化；显式覆盖与规划状态也不得被改写。
+        if (
+          !current.mode ||
+          current.modeSource === "explicit" ||
+          current.planEnabled
+        ) {
+          return current;
+        }
+        if (current.mode === parsed.data && current.modeSource === "default") {
+          return current;
+        }
+        return {
+          ...current,
+          mode: parsed.data,
+          modeSource: "default",
+        };
+      });
     },
     [updateComposerDraft],
   );
@@ -496,6 +529,7 @@ export function useDraftConfigControl(params: {
     handleDraftSelectModel,
     handleDraftSelectThought,
     handleDraftSwitchMode,
+    handleDraftSyncDefaultMode,
   };
 }
 

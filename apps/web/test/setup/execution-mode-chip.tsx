@@ -28,12 +28,21 @@ export async function readyComposerModeTrigger() {
 export function ComposerModeMenu({
   controller,
   disabled,
+  planEnabled,
+  permissionMode,
+  draftModeSource,
+  sessionId,
+  onSwitchMode,
+  onSyncDefaultMode,
 }: {
   controller: ExecutionModeController;
   disabled: boolean;
-  planEnabled?: boolean;
-  permissionMode?: string;
-  onSwitchMode?: (mode: string) => void;
+  planEnabled?: boolean | undefined;
+  permissionMode?: string | undefined;
+  draftModeSource?: "default" | "explicit" | undefined;
+  sessionId?: string | null | undefined;
+  onSwitchMode?: ((mode: string) => void) | undefined;
+  onSyncDefaultMode?: ((mode: string) => void) | undefined;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -44,6 +53,14 @@ export function ComposerModeMenu({
           activeConfigPicker={open ? "mode" : null}
           onConfigPickerOpenChange={(_picker, next) => setOpen(next)}
           executionModeController={controller}
+          {...(onSwitchMode ? { onSwitchMode } : {})}
+          {...(onSyncDefaultMode ? { onSyncDefaultMode } : {})}
+          {...(planEnabled !== undefined ? { planEnabled } : {})}
+          {...(permissionMode !== undefined
+            ? { draftMode: permissionMode }
+            : {})}
+          {...(draftModeSource !== undefined ? { draftModeSource } : {})}
+          {...(sessionId !== undefined ? { sessionId } : {})}
         />
       </TooltipProvider>
     </ZCodeIntlProvider>
@@ -76,5 +93,13 @@ export function ExecutionModeChipProbe({
   const notify = useRef(onExecutionModeChange);
   notify.current = onExecutionModeChange;
   useEffect(() => notify.current?.(controller.mode), [controller.mode]);
-  return <ComposerModeMenu controller={controller} disabled={disabled} />;
+  return (
+    <ComposerModeMenu
+      controller={controller}
+      disabled={disabled}
+      sessionId={sessionId}
+      {...(planning !== undefined ? { planEnabled: planning } : {})}
+      {...(onSwitchMode ? { onSwitchMode } : {})}
+    />
+  );
 }

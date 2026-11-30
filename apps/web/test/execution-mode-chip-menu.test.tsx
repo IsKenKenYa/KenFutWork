@@ -204,7 +204,7 @@ test("权限与执行方式并在同一个菜单里，权限只用文字不带�
     expect(executionModes.contains(item)).toBe(true);
   }
 
-  // 改权限档写服务端 tier（不再走协作模式回调）。
+  // 改权限档写服务端 tier 并同步把下一次 Submission 的会话 mode 切到 yolo。
   await user.click(screen.getByRole("menuitemradio", { name: /^完全访问/ }));
   await waitFor(() =>
     expect(surfaceJson).toHaveBeenCalledWith(
@@ -215,7 +215,7 @@ test("权限与执行方式并在同一个菜单里，权限只用文字不带�
       }),
     ),
   );
-  expect(onSwitchMode).not.toHaveBeenCalled();
+  expect(onSwitchMode).toHaveBeenCalledWith("yolo");
 });
 
 test("权限档保存失败时回滚触发器的文案", async () => {
