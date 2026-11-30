@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { PlatformProvider } from "@zui/hooks/usePlatform.js";
 import { ZCodeIntlProvider } from "@zui/i18n/IntlProvider.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-// web 工程没有 @zcode/shared 路径映射（运行时经 cuaSharedAdapter 别名），类型直接取构建产物
+// web 工程没有 @zcode/shared 路径映射，类型直接取工作区包的构建产物
 import type { IPlatformService } from "../../../packages/zcode-shared/dist/index.js";
 import { DesktopCommandIds } from "../../../packages/zcode-shared/dist/index.js";
 import { HostAboutSection } from "../src/components/workbench/zcode/host/AboutSection";

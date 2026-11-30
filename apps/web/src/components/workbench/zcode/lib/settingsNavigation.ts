@@ -1,5 +1,7 @@
+// 修改说明：本文件基于 ZCode 源码修改（KenFutWork）。电脑控制分区改为按宿主原生权限入口是否可用而打开，不再由构建插件改写源码。
 /* eslint-disable max-lines -- 设置导航意图集中管理 sessionStorage、事件桥接和解析校验，拆分会让一次性意图消费顺序更难保证。 */
 import { logger } from "@zui/logger.js";
+import { localCuaDesktopInvoke } from "../host/cuaPermissionPlatform.js";
 
 export type SettingsSectionId =
   | "general"
@@ -56,8 +58,8 @@ const HIDDEN_SETTINGS_SECTIONS = new Set<SettingsSectionId>([
   // 用户作用域写操作由服务端能力位 userScopeAvailable=false 收起。
   "commands",
   "hooks",
-  // 电脑控制在宿主适配层按平台解开（见 cuaSettingsNavigationPlugin 的标记）。
-  "computerUse",
+  // 电脑控制在宿主有原生桌面调用能力时打开；没有该能力时分区入口不出现。
+  ...(localCuaDesktopInvoke() ? [] : ["computerUse" as const]),
 ]);
 
 interface SettingsSectionIntentEventDetail {

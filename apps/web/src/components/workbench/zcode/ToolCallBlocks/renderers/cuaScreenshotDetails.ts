@@ -1,4 +1,7 @@
+// 修改说明：本文件基于 ZCode 源码修改（KenFutWork）。截图尺寸取真实结果元数据，归档截图只接受服务端受控地址。
+import { readCuaResultState } from "@zui/ToolCallBlocks/renderers/cuaResultState.js";
 import type { ToolCallBlockRenderContext } from "@zui/ToolCallBlocks/shared.js";
+import { readToolResultDisplay } from "@zui/ToolCallBlocks/toolResultDisplay.js";
 
 export interface CuaScreenshotDetails {
   dataUrl: string | null;
@@ -57,7 +60,8 @@ function collectText(value: unknown): string {
   }
 }
 
-export function buildCuaScreenshotDetails(
+/** 文本结果里能读到的截图面（原组件口径）。 */
+function readTextScreenshotDetails(
   toolCall: ToolCallBlockRenderContext["toolCallNode"]["toolCall"],
 ): CuaScreenshotDetails {
   const rawOutput = asRecord(toolCall.raw)?.rawOutput;
@@ -83,5 +87,40 @@ export function buildCuaScreenshotDetails(
     zoom: /Zoom image/iu.test(text),
     region,
     clamped: /Region clamped/iu.test(text),
+  };
+}
+
+/** 保留原截图组件；尺寸由真实结果元数据提供，附件仍受原服务鉴权。 */
+export function buildCuaScreenshotDetails(
+  toolCall: ToolCallBlockRenderContext["toolCallNode"]["toolCall"],
+): CuaScreenshotDetails {
+  const details = readTextScreenshotDetails(toolCall);
+  const result = readCuaResultState(toolCall);
+  const image =
+    result?.image && typeof result.image === "object"
+      ? (result.image as Record<string, unknown>)
+      : undefined;
+  const display = readToolResultDisplay(toolCall.raw);
+  const uri =
+    display?.kind === "cua"
+      ? display.media?.find(
+          (item) => item.mimeType === "image/png" && item.artifactUri,
+        )?.artifactUri
+      : undefined;
+  return {
+    ...details,
+    ...(Number.isSafeInteger(image?.width) && Number(image?.width) > 0
+      ? { width: Number(image?.width) }
+      : {}),
+    ...(Number.isSafeInteger(image?.height) && Number(image?.height) > 0
+      ? { height: Number(image?.height) }
+      : {}),
+    ...(!details.dataUrl &&
+    uri &&
+    /^\/api\/computer-use\/snapshots\?taskId=[0-9a-f-]{36}&digest=[0-9a-f]{64}$/u.test(
+      uri,
+    )
+      ? { dataUrl: uri, mimeType: "image/png" }
+      : {}),
   };
 }

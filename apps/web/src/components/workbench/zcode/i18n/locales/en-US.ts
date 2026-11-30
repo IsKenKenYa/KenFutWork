@@ -7456,6 +7456,12 @@ const enUS: Record<string, string> = {
   "scheduledPreview.toast.running": "Running “{title}”…",
   "scheduledPreview.toast.view": "View",
   "scheduledPreview.addSchedule": "Add schedule",
+  // KenFutWork 电脑控制扩展动作的短标签（原 i18n 适配件已内联至本表）。
+  "kenfutwork.cua.screenshot": "Capture image",
+  "kenfutwork.cua.focusWindow": "Focus window",
+  "kenfutwork.cua.listDisplays": "List displays",
+  "kenfutwork.cua.listBackends": "List control backends",
+  "kenfutwork.cua.selectBackend": "Switch control backend",
 };
 
 export default enUS;

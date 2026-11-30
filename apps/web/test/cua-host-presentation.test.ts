@@ -1,8 +1,8 @@
 import type { TaskChatToolCall } from "@zui/lib/taskChatMessageTypes";
+import { buildCuaAccessDetails } from "@zui/ToolCallBlocks/renderers/cuaAccessDetails.js";
+import { buildCuaScreenshotDetails } from "@zui/ToolCallBlocks/renderers/cuaScreenshotDetails.js";
+import { CUA_TOOL_SUMMARY_IDS } from "@zui/ToolCallBlocks/renderers/cuaSummaryMessages.js";
 import { expect, it } from "vitest";
-import { buildCuaAccessDetails } from "../src/components/workbench/zcode/host/cuaAccessDetailsAdapter";
-import { buildCuaScreenshotDetails } from "../src/components/workbench/zcode/host/cuaScreenshotDetailsAdapter";
-import { CUA_TOOL_SUMMARY_IDS } from "../src/components/workbench/zcode/host/cuaSummaryMessagesAdapter";
 
 const call = (
   structured: unknown,

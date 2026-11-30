@@ -1,10 +1,40 @@
+// 修改说明：本文件基于 ZCode 源码修改（KenFutWork）。归档截图改为沿宿主认证读取，图片地址不携带凭据。
+import { createContext, useContext, useEffect, useState } from "react";
 import { ImageIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@zui/components/ui/dialog.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { CuaScreenshotDetails } from "@zui/ToolCallBlocks/renderers/cuaScreenshotDetails.js";
 
+type Reader = (uri: string, signal: AbortSignal) => Promise<Blob>;
+/** 宿主注入的截图读取器；未注入时归档截图不渲染。 */
+export const CuaSnapshotReader = createContext<Reader | null>(null);
+
 export function CuaScreenshotSection({ screenshot }: { screenshot: CuaScreenshotDetails }) {
   const { intl } = useZCodeIntl();
+  const reader = useContext(CuaSnapshotReader);
+  const uri = screenshot.dataUrl;
+  const archived = uri?.startsWith("/api/computer-use/snapshots?");
+  const [loaded, setLoaded] = useState<{ uri: string; url: string } | null>(null);
+  // 图片请求沿当前宿主认证，凭据不进入 DOM/图片地址；换图/卸载释放对象 URL。
+  useEffect(() => {
+    if (!archived || !uri || !reader) return;
+    const controller = new AbortController();
+    let url: string | undefined;
+    void reader(uri, controller.signal)
+      .then((blob) => {
+        if (controller.signal.aborted) return;
+        url = URL.createObjectURL(blob);
+        setLoaded({ uri, url });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoaded(null);
+      });
+    return () => {
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [archived, uri, reader]);
+  const source = archived ? (loaded?.uri === uri ? loaded.url : null) : screenshot.dataUrl;
   const metadata: Array<[string, string]> = [];
   const titleId = screenshot.zoom
     ? "chat.toolCall.cua.details.zoomPreview"
@@ -34,7 +64,7 @@ export function CuaScreenshotSection({ screenshot }: { screenshot: CuaScreenshot
   return (
     <section className="space-y-2 border-t border-border pt-3">
       <h4 className="text-sm text-foreground-subtle">{intl.formatMessage({ id: titleId })}</h4>
-      {screenshot.dataUrl ? (
+      {source ? (
         <Dialog>
           <DialogTrigger asChild>
             <button
@@ -42,7 +72,7 @@ export function CuaScreenshotSection({ screenshot }: { screenshot: CuaScreenshot
               className="block w-full overflow-hidden rounded-lg border border-border bg-surface outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <img
-                src={screenshot.dataUrl}
+                src={source}
                 alt={intl.formatMessage({ id: "chat.toolCall.cua.details.openScreenshot" })}
                 className="max-h-96 w-full object-contain"
               />
@@ -51,7 +81,7 @@ export function CuaScreenshotSection({ screenshot }: { screenshot: CuaScreenshot
           <DialogContent className="rounded-xl max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] overflow-auto p-3">
             <DialogTitle className="sr-only">{intl.formatMessage({ id: titleId })}</DialogTitle>
             <img
-              src={screenshot.dataUrl}
+              src={source}
               alt=""
               className="max-h-[calc(100vh-4rem)] w-full object-contain"
             />

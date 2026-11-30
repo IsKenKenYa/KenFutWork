@@ -1,8 +1,10 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { ZCodeIntlProvider } from "@zui/i18n/IntlProvider.js";
-import { CuaScreenshotSection } from "@zui/ToolCallBlocks/renderers/CuaScreenshotSection.js";
+import {
+  CuaScreenshotSection,
+  CuaSnapshotReader,
+} from "@zui/ToolCallBlocks/renderers/CuaScreenshotSection.js";
 import { afterEach, expect, it, vi } from "vitest";
-import { CuaSnapshotReader } from "../src/components/workbench/zcode/host/cuaScreenshotSectionAdapter";
 import { CodeHttpChannelClient } from "../src/components/workbench/zcode/host/httpChannelClient";
 
 const uri =

@@ -33,6 +33,7 @@ import { ScopedErrorBoundary } from "@zui/ErrorBoundary.js";
 import { ZCodeIntlProvider } from "@zui/i18n/IntlProvider.js";
 import { Root } from "@zui/Root.js";
 import { RootStartupLoading } from "@zui/root/RootStartupLoading.js";
+import { CuaSnapshotReader } from "@zui/ToolCallBlocks/renderers/CuaScreenshotSection.js";
 import {
   applyTheme,
   isTheme,
@@ -46,7 +47,6 @@ import {
 } from "@zui/voice/binding.js";
 import { useMemo, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { CuaSnapshotReader } from "./cuaScreenshotSectionAdapter.js";
 import {
   createMacDesktopChrome,
   installDesktopTitlebarDrag,

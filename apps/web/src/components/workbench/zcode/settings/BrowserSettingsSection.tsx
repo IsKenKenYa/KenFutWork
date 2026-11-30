@@ -1,421 +1,373 @@
-/* oxlint-disable eslint(max-lines) -- Browser Plugin、Chrome 数据导入与清理共享同一平台状态机，拆分会扩大 pending/失败回收边界。 */
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { LoaderCircle } from "lucide-react";
-import type { ChromeBrowserDataImportResult } from "@zcode/shared";
+// 修改说明：本文件基于 ZCode 源码修改（KenFutWork）。浏览器分区改挂宿主自己的浏览器工具开关、外部浏览器连接与「AI 任务默认浏览器」偏好。
 import { Button } from "@zui/components/ui/button.js";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@zui/components/ui/alert-dialog.js";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@zui/components/ui/select.js";
 import { Switch } from "@zui/components/ui/switch.js";
 import { toast } from "@zui/components/ui/toast.js";
-import { usePlatform } from "@zui/hooks/usePlatform.js";
-import { useServices } from "@zui/hooks/useServices.js";
-import { useZCodeSessionService } from "@zui/hooks/useZCodeSessionService.js";
-import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import { invalidateDeferredDraftSessionForSkillChange } from "@zui/lib/zcodeDraftSkillInvalidation.js";
-import { logger } from "@zui/logger.js";
-import { startUserAction } from "@zui/lib/userActionTelemetry.js";
-import { SettingsGroupCard, SettingsRow } from "@zui/settings/SettingsPageParts.js";
-import { usePluginManagementStore } from "@zui/store/pluginManagementStore.js";
-import { useSkillStore } from "@zui/store/skillStore.js";
-import { formatImportSummary } from "./browserImportSummary.js";
+import {
+  SettingsGroupCard,
+  SettingsRow,
+} from "@zui/settings/SettingsPageParts.js";
+import { useEffect, useState } from "react";
+import { surfaceJson } from "../host/surfaceApi.js";
 
-const OFFICIAL_BROWSER_USE_PLUGIN_ID = "browser-use@zcode-plugins-official";
+/**
+ * 浏览器设置分区（KenFutWork 口径）。
+ *
+ * 原分区内容面向 ZCode 桌面端内置浏览器（browser-use 插件开关、Chrome 数据导入/清理），
+ * 本宿主没有这条链路；分区改挂旧工作台浏览器设置（`workbench/browser-settings-section.tsx`
+ * 的配置项），数据面原样保留、不造第二份真相：
+ * - 服务端开关：GET/PUT `/api/permissions/tier`（browserControlEnabled 等，cookie 会话）；
+ * - CDP 外部浏览器：`/api/browser/cdp/*`（status/connect/disconnect）；
+ * - 「AI 任务默认浏览器」：localStorage `workbench:browser-open-target`
+ *   （与 web 端 markdown-renderer 读的同一份偏好，同源 iframe 共享）。
+ * 旧页里「默认搜索引擎」「面板历史导入/清除」的读取方已随旧画布工作台退役，无消费方即不摆开关。
+ */
 
+/** 分区挂载点传参与上游一致；宿主行不消费这些值。 */
 interface BrowserSettingsSectionProps {
   isDesktop: boolean;
   isWindowsDesktop?: boolean;
   workspacePath?: string | null;
   workspaceIdentity?: string;
   embeddedBrowserAllowInsecureCertificates?: boolean;
-  onEmbeddedBrowserAllowInsecureCertificatesChange?: (enabled: boolean) => Promise<void>;
+  onEmbeddedBrowserAllowInsecureCertificatesChange?: (
+    enabled: boolean,
+  ) => Promise<void>;
 }
 
-type BrowserDataOperation = "import" | "clear-cache" | "clear-all" | null;
-
-function BrowserOperationButton({
-  children,
-  disabled,
-  operation,
-  pendingOperation,
-  variant = "outline",
-  onClick,
-}: {
-  children: ReactNode;
-  disabled: boolean;
-  operation: Exclude<BrowserDataOperation, null>;
-  pendingOperation: BrowserDataOperation;
-  variant?: "outline" | "destructive";
-  onClick: () => void;
-}) {
-  const pending = pendingOperation === operation;
-  return (
-    <Button
-      type="button"
-      size="lg"
-      variant={variant}
-      disabled={disabled || pendingOperation !== null}
-      onClick={onClick}
-      className="min-w-24"
-    >
-      {pending ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : null}
-      {children}
-    </Button>
-  );
+interface PermissionTierView {
+  browserControlEnabled: boolean;
+  browserAutoScreenshot: boolean;
+  browserHeadless: boolean;
+  browserDevtoolsReadEnabled: boolean;
+  browserEvalEnabled: boolean;
 }
 
-export function BrowserSettingsSection({
-  isDesktop,
-  isWindowsDesktop = false,
-  workspacePath,
-  workspaceIdentity,
-  embeddedBrowserAllowInsecureCertificates = false,
-  onEmbeddedBrowserAllowInsecureCertificatesChange = async () => {},
-}: BrowserSettingsSectionProps) {
-  const { intl } = useZCodeIntl();
-  const platform = usePlatform();
-  const { pluginManagementService, skillsService } = useServices();
-  const zcodeSessionService = useZCodeSessionService(
-    workspacePath ?? undefined,
-    undefined,
-    workspaceIdentity,
-  );
-  const browserUsePlugin = usePluginManagementStore((state) =>
-    state.plugins.find((plugin) => plugin.id === OFFICIAL_BROWSER_USE_PLUGIN_ID),
-  );
-  const loading = usePluginManagementStore((state) => state.loading);
-  const pluginError = usePluginManagementStore((state) => state.error);
-  const togglingPluginId = usePluginManagementStore((state) => state.togglingPluginId);
-  const initializePlugins = usePluginManagementStore((state) => state.initialize);
-  const setPluginEnabled = usePluginManagementStore((state) => state.setEnabled);
-  const refreshSkills = useSkillStore((state) => state.refresh);
-  const skillStoreWorkspacePath = useSkillStore((state) => state.workspacePath);
-  const skillStoreWorkspaceIdentity = useSkillStore((state) => state.workspaceIdentity);
-  const [pendingOperation, setPendingOperation] = useState<BrowserDataOperation>(null);
-  const [confirmClearAll, setConfirmClearAll] = useState(false);
-  const [lastImportResult, setLastImportResult] = useState<ChromeBrowserDataImportResult | null>(
-    null,
-  );
-  const normalizedWorkspaceIdentity = workspaceIdentity?.trim() || null;
-  const nativeActionsAvailable =
-    isDesktop &&
-    typeof platform.importChromeBrowserData === "function" &&
-    typeof platform.clearEmbeddedBrowserData === "function";
+/** 开关行定义：key 即 PUT patch 字段，label 即行标签（一行一配置项）。 */
+const SERVER_FLAGS: ReadonlyArray<{
+  key: keyof Pick<
+    PermissionTierView,
+    | "browserControlEnabled"
+    | "browserAutoScreenshot"
+    | "browserHeadless"
+    | "browserDevtoolsReadEnabled"
+    | "browserEvalEnabled"
+  >;
+  label: string;
+}> = [
+  { key: "browserControlEnabled", label: "允许 AI 控制浏览器" },
+  { key: "browserAutoScreenshot", label: "自动截图" },
+  { key: "browserHeadless", label: "无头浏览器" },
+  { key: "browserDevtoolsReadEnabled", label: "允许 AI 读取开发者工具数据" },
+  { key: "browserEvalEnabled", label: "允许 AI 在页面执行脚本" },
+];
+
+type CdpStatus =
+  | { status: "disconnected" }
+  | { status: "connecting" }
+  | {
+      status: "connected";
+      browser: string;
+      tabs: number;
+      currentUrl: string;
+      headless: boolean;
+    }
+  | { status: "error"; message: string };
+
+type BrowserOpenTarget = "panel" | "system";
+
+const OPEN_TARGET_KEY = "workbench:browser-open-target";
+const OPEN_TARGETS: ReadonlyArray<{ value: BrowserOpenTarget; label: string }> =
+  [
+    { value: "panel", label: "内置浏览器" },
+    { value: "system", label: "外部浏览器" },
+  ];
+
+/** 可被受控启动的品牌在界面上的名字（与服务端探测的品牌一一对应）。 */
+const BROWSER_BRAND_LABELS: Record<"chrome" | "edge" | "chromium", string> = {
+  chrome: "Chrome",
+  edge: "Edge",
+  chromium: "Chromium",
+};
+
+function readOpenTarget(): BrowserOpenTarget {
+  try {
+    return window.localStorage.getItem(OPEN_TARGET_KEY) === "system"
+      ? "system"
+      : "panel";
+  } catch {
+    return "panel";
+  }
+}
+
+function readableError(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : "保存失败";
+}
+
+export function BrowserSettingsSection(_props: BrowserSettingsSectionProps) {
+  const [flags, setFlags] = useState<PermissionTierView | null>(null);
+  const [cdp, setCdp] = useState<CdpStatus | null>(null);
+  const [cdpBusy, setCdpBusy] = useState(false);
+  const [openTarget, setOpenTarget] = useState<BrowserOpenTarget>("panel");
+  /**
+   * 外部浏览器品牌（用户口径 2026-11-23：要能选 Edge / Chrome）。
+   *
+   * 只列出服务端**确实探测到**的品牌——没装的给个选项等于摆假开关。
+   * 默认取第一个可用（服务端顺序是 Chrome → Edge → Chromium）。
+   */
+  const [browsers, setBrowsers] = useState<
+    Array<{ brand: "chrome" | "edge" | "chromium"; executable: string }>
+  >([]);
+  const [browserBrand, setBrowserBrand] = useState<
+    "chrome" | "edge" | "chromium"
+  >("chrome");
 
   useEffect(() => {
-    if (!workspacePath) return;
-    void initializePlugins({
-      workspacePath,
-      workspaceIdentity,
-      pluginService: pluginManagementService,
-    });
-  }, [initializePlugins, pluginManagementService, workspaceIdentity, workspacePath]);
+    setOpenTarget(readOpenTarget());
+    let cancelled = false;
+    // 读不到就保持关闭（宁严勿松），与旧设置页同一口径
+    surfaceJson<PermissionTierView>("/api/permissions/tier")
+      .then((view) => {
+        if (!cancelled) setFlags(view);
+      })
+      .catch(() => {});
+    surfaceJson<{ cdp: CdpStatus }>("/api/browser/cdp/status")
+      .then((payload) => {
+        if (!cancelled) setCdp(payload.cdp);
+      })
+      .catch(() => {});
+    surfaceJson<{
+      browsers: Array<{
+        brand: "chrome" | "edge" | "chromium";
+        executable: string;
+      }>;
+    }>("/api/browser/cdp/browsers")
+      .then((payload) => {
+        if (cancelled) return;
+        setBrowsers(payload.browsers);
+        const first = payload.browsers[0];
+        if (first) setBrowserBrand(first.brand);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  const refreshAfterPluginChange = useCallback(async () => {
-    await invalidateDeferredDraftSessionForSkillChange({
-      zcodeSessionService,
-      workspacePath,
-      workspaceIdentity: normalizedWorkspaceIdentity ?? undefined,
-      reason: "settings-browser-use-plugin-enabled",
-    });
-    if (
-      workspacePath &&
-      skillStoreWorkspacePath === workspacePath &&
-      skillStoreWorkspaceIdentity === normalizedWorkspaceIdentity
-    ) {
-      await refreshSkills(skillsService, normalizedWorkspaceIdentity ?? undefined);
-    }
-  }, [
-    normalizedWorkspaceIdentity,
-    refreshSkills,
-    skillStoreWorkspaceIdentity,
-    skillStoreWorkspacePath,
-    skillsService,
-    workspacePath,
-    zcodeSessionService,
-  ]);
-
-  const handleBrowserEnabledChange = useCallback(
-    async (enabled: boolean) => {
-      const trace = startUserAction({
-        featureId: "settings.browser",
-        action: "toggle_browser_use",
-        trigger: "switch",
-      });
-      try {
-        await setPluginEnabled(OFFICIAL_BROWSER_USE_PLUGIN_ID, enabled, pluginManagementService);
-        const refreshedPlugin = usePluginManagementStore
-          .getState()
-          .plugins.find((plugin) => plugin.id === OFFICIAL_BROWSER_USE_PLUGIN_ID);
-        if (refreshedPlugin?.enabled === enabled) {
-          await refreshAfterPluginChange();
-          toast(
-            intl.formatMessage({
-              id: enabled
-                ? "settings.browser.control.enabledToast"
-                : "settings.browser.control.disabledToast",
-            }),
-          );
-        }
-        trace.complete({
-          resultSource: "platform_result",
-          stateAfter: enabled ? "enabled" : "disabled",
-        });
-      } catch (error) {
-        trace.fail({ failureStage: "plugin_update" });
-        throw error;
-      }
-    },
-    [intl, pluginManagementService, refreshAfterPluginChange, setPluginEnabled],
-  );
-
-  const handleImport = useCallback(async () => {
-    if (!platform.importChromeBrowserData) return;
-    setPendingOperation("import");
-    const trace = startUserAction({
-      featureId: "settings.browser",
-      action: "import_browser_data",
-      trigger: "button",
-    });
+  /** 服务端开关：先写库再改界面，失败回滚。 */
+  const toggleFlag = async (
+    key: (typeof SERVER_FLAGS)[number]["key"],
+    next: boolean,
+  ) => {
+    if (!flags) return;
+    setFlags({ ...flags, [key]: next });
     try {
-      const result = await platform.importChromeBrowserData();
-      trace.complete({ resultSource: "platform_result" });
-      setLastImportResult(result);
-      toast(formatImportSummary(result, intl.formatMessage), {
-        durationMs: 5000,
-      });
+      setFlags(
+        await surfaceJson<PermissionTierView>("/api/permissions/tier", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ [key]: next }),
+        }),
+      );
     } catch (error) {
-      trace.fail({ failureStage: "browser_data_import" });
-      logger.error("[browser-settings] 导入 Chrome 数据失败", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      toast(intl.formatMessage({ id: "settings.browser.import.failed" }));
-    } finally {
-      setPendingOperation(null);
+      setFlags((current) => (current ? { ...current, [key]: !next } : current));
+      toast(readableError(error));
     }
-  }, [intl, platform]);
+  };
 
-  const handleClear = useCallback(
-    async (mode: "cache" | "all") => {
-      if (!platform.clearEmbeddedBrowserData) return;
-      setPendingOperation(mode === "cache" ? "clear-cache" : "clear-all");
-      const trace = startUserAction({
-        featureId: "settings.browser",
-        action: mode === "cache" ? "clear_cache" : "clear_all_data",
-        trigger: "button",
-      });
-      try {
-        const result = await platform.clearEmbeddedBrowserData(mode);
-        trace.complete({ resultSource: "platform_result" });
-        toast(
-          intl.formatMessage({
-            id: result.success
-              ? mode === "cache"
-                ? "settings.browser.clearCache.success"
-                : "settings.browser.clearAll.success"
-              : "settings.browser.clear.failed",
-          }),
-        );
-      } catch (error) {
-        trace.fail({ failureStage: "browser_data_clear" });
-        logger.error("[browser-settings] 清理内置浏览器数据失败", {
-          error: error instanceof Error ? error.message : String(error),
-          mode,
-        });
-        toast(intl.formatMessage({ id: "settings.browser.clear.failed" }));
-      } finally {
-        setPendingOperation(null);
-        setConfirmClearAll(false);
-      }
-    },
-    [intl, platform],
-  );
+  const connectCdp = async () => {
+    setCdpBusy(true);
+    try {
+      const payload = await surfaceJson<{ cdp: CdpStatus }>(
+        "/api/browser/cdp/connect",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ brand: browserBrand }),
+        },
+      );
+      setCdp(payload.cdp);
+    } catch (error) {
+      toast(readableError(error));
+    } finally {
+      setCdpBusy(false);
+    }
+  };
 
-  const pluginTogglePending = togglingPluginId === OFFICIAL_BROWSER_USE_PLUGIN_ID;
-  const pluginUnavailable = !workspacePath || loading || !browserUsePlugin;
-  const operationDisabled = !nativeActionsAvailable;
+  const disconnectCdp = async () => {
+    setCdpBusy(true);
+    try {
+      const payload = await surfaceJson<{ cdp: CdpStatus }>(
+        "/api/browser/cdp/disconnect",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: "{}",
+        },
+      );
+      setCdp(payload.cdp);
+    } catch (error) {
+      toast(readableError(error));
+    } finally {
+      setCdpBusy(false);
+    }
+  };
+
+  const cdpDetail =
+    cdp === null
+      ? "读取中…"
+      : cdp.status === "connected"
+        ? `${cdp.browser} · ${cdp.tabs} 个标签`
+        : cdp.status === "error"
+          ? cdp.message
+          : null;
 
   return (
     <div className="space-y-5">
       <section className="space-y-3">
+        <div className="text-ui-base font-medium text-foreground-subtle">
+          浏览器工具
+        </div>
         <SettingsGroupCard>
-          <SettingsRow
-            label={intl.formatMessage({ id: "settings.browser.control.title" })}
-            description={intl.formatMessage({
-              id: "settings.browser.control.description",
-            })}
-            control={
-              <Switch
-                aria-label={intl.formatMessage({
-                  id: "settings.browser.control.title",
-                })}
-                checked={browserUsePlugin?.enabled === true}
-                disabled={pluginUnavailable || pluginTogglePending}
-                onCheckedChange={(checked) => void handleBrowserEnabledChange(checked)}
-              />
-            }
-            detail={
-              pluginError ? (
-                <div className="text-ui-base text-destructive">{pluginError}</div>
-              ) : undefined
-            }
-          />
-          {/* 导入登录状态是“开启内置浏览器控制”之后的配套动作，与开关同卡片表达先后关系；
-              清除类破坏性操作仍留在“浏览器数据”分组。
-              Windows App-Bound 导入链路暂未开放，先隐藏入口但保留底层实现和清理能力。*/}
-          {!isWindowsDesktop ? (
+          {SERVER_FLAGS.map(({ key, label }) => (
             <SettingsRow
-              label={intl.formatMessage({ id: "settings.browser.import.title" })}
-              description={intl.formatMessage({
-                id: "settings.browser.import.description",
-              })}
-              control={
-                <BrowserOperationButton
-                  operation="import"
-                  pendingOperation={pendingOperation}
-                  disabled={operationDisabled}
-                  onClick={() => void handleImport()}
-                >
-                  {intl.formatMessage({ id: "settings.browser.import.action" })}
-                </BrowserOperationButton>
-              }
-              detail={
-                lastImportResult ? (
-                  <div className="text-ui-base text-foreground-subtle">
-                    {formatImportSummary(lastImportResult, intl.formatMessage)}
-                  </div>
-                ) : undefined
-              }
-            />
-          ) : null}
-        </SettingsGroupCard>
-      </section>
-
-      {/* 证书策略只在桌面端有内置浏览器时可配；改动由 main 在启动时装到 Session，需重启生效。 */}
-      {isDesktop ? (
-        <section className="space-y-3">
-          <div className="text-ui-base font-medium text-foreground-subtle">
-            {intl.formatMessage({ id: "settings.browser.security.section" })}
-          </div>
-          <SettingsGroupCard>
-            <SettingsRow
-              label={intl.formatMessage({
-                id: "settings.embeddedBrowserAllowInsecureCertificates",
-              })}
-              description={intl.formatMessage({
-                id: "settings.embeddedBrowserAllowInsecureCertificatesDescription",
-              })}
+              key={key}
+              label={label}
               control={
                 <Switch
-                  aria-label={intl.formatMessage({
-                    id: "settings.embeddedBrowserAllowInsecureCertificates",
-                  })}
-                  checked={embeddedBrowserAllowInsecureCertificates}
-                  onCheckedChange={(checked) => {
-                    void onEmbeddedBrowserAllowInsecureCertificatesChange(checked);
-                  }}
+                  aria-label={label}
+                  checked={flags?.[key] ?? false}
+                  disabled={flags === null}
+                  onCheckedChange={(checked) => void toggleFlag(key, checked)}
                 />
               }
             />
-          </SettingsGroupCard>
-        </section>
-      ) : null}
+          ))}
+        </SettingsGroupCard>
+      </section>
 
       <section className="space-y-3">
         <div className="text-ui-base font-medium text-foreground-subtle">
-          {intl.formatMessage({ id: "settings.browser.data.section" })}
+          外部浏览器
         </div>
-        {!nativeActionsAvailable ? (
-          <div className="rounded-lg border border-border bg-surface px-4 py-3 text-ui-base text-foreground-subtle">
-            {intl.formatMessage({ id: "settings.browser.desktopOnly" })}
-          </div>
-        ) : null}
         <SettingsGroupCard>
+          {/* 浏览器选择（用户口径 2026-11-23：外部浏览器只是「连接到 Chrome」，
+              要能选 Edge / Chrome 等）。只列服务端探测到的品牌，没装就不出现。 */}
           <SettingsRow
-            label={intl.formatMessage({
-              id: "settings.browser.clearCache.title",
-            })}
-            description={intl.formatMessage({
-              id: "settings.browser.clearCache.description",
-            })}
+            label="外部浏览器"
             control={
-              <BrowserOperationButton
-                operation="clear-cache"
-                pendingOperation={pendingOperation}
-                disabled={operationDisabled}
-                onClick={() => void handleClear("cache")}
+              <Select
+                value={browserBrand}
+                onValueChange={(next) => {
+                  if (
+                    next === "chrome" ||
+                    next === "edge" ||
+                    next === "chromium"
+                  )
+                    setBrowserBrand(next);
+                }}
+                disabled={cdpBusy || cdp?.status === "connected"}
               >
-                {intl.formatMessage({
-                  id: "settings.browser.clearCache.action",
-                })}
-              </BrowserOperationButton>
+                <SelectTrigger
+                  size="lg"
+                  aria-label="外部浏览器"
+                  className="w-full min-w-0 justify-between"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {browsers.map((entry) => (
+                    <SelectItem key={entry.brand} value={entry.brand}>
+                      {BROWSER_BRAND_LABELS[entry.brand]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             }
           />
           <SettingsRow
-            label={intl.formatMessage({
-              id: "settings.browser.clearAll.title",
-            })}
-            description={intl.formatMessage({
-              id: "settings.browser.clearAll.description",
-            })}
+            label="连接状态"
             control={
-              <BrowserOperationButton
-                operation="clear-all"
-                pendingOperation={pendingOperation}
-                disabled={operationDisabled}
-                variant="destructive"
-                onClick={() => setConfirmClearAll(true)}
-              >
-                {intl.formatMessage({ id: "settings.browser.clearAll.action" })}
-              </BrowserOperationButton>
+              cdp?.status === "connected" ? (
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  disabled={cdpBusy}
+                  onClick={() => void disconnectCdp()}
+                  className="w-24 shrink-0 bg-input"
+                >
+                  断开
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  disabled={cdpBusy || cdp === null}
+                  onClick={() => void connectCdp()}
+                  className="w-24 shrink-0 bg-input"
+                >
+                  {cdpBusy ? "连接中…" : "连接"}
+                </Button>
+              )
+            }
+            detail={
+              cdpDetail ? (
+                <div className="text-ui-base text-foreground-subtle">
+                  {cdpDetail}
+                </div>
+              ) : undefined
             }
           />
         </SettingsGroupCard>
       </section>
 
-      <AlertDialog open={confirmClearAll} onOpenChange={setConfirmClearAll}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {intl.formatMessage({
-                id: "settings.browser.clearAll.confirmTitle",
-              })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {intl.formatMessage({
-                id: "settings.browser.clearAll.confirmDescription",
-              })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={pendingOperation !== null}>
-              {intl.formatMessage({ id: "common.cancel" })}
-            </AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={pendingOperation !== null}
-              onClick={(event) => {
-                event.preventDefault();
-                void handleClear("all");
-              }}
-            >
-              {pendingOperation === "clear-all" ? (
-                <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-              ) : null}
-              {intl.formatMessage({
-                id: "settings.browser.clearAll.confirmAction",
-              })}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <section className="space-y-3">
+        <div className="text-ui-base font-medium text-foreground-subtle">
+          通用
+        </div>
+        <SettingsGroupCard>
+          <SettingsRow
+            label="AI 任务默认浏览器"
+            control={
+              <Select
+                value={openTarget}
+                onValueChange={(next) => {
+                  if (next !== "panel" && next !== "system") return;
+                  setOpenTarget(next);
+                  try {
+                    window.localStorage.setItem(OPEN_TARGET_KEY, next);
+                  } catch {
+                    // 存储失败不阻塞设置
+                  }
+                }}
+              >
+                <SelectTrigger
+                  size="lg"
+                  aria-label="AI 任务默认浏览器"
+                  className="w-full min-w-0 justify-between"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {OPEN_TARGETS.map((target) => (
+                    <SelectItem key={target.value} value={target.value}>
+                      {target.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            }
+          />
+        </SettingsGroupCard>
+      </section>
     </div>
   );
 }

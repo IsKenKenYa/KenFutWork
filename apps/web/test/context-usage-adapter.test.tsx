@@ -1,10 +1,9 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 
-// 别名在 vitest.config 与 code-ui vite 构建同口径：@zui/chat-input-toolbar/contextUsage.js
-// → host/contextUsageAdapter（G6 旧版 16px 圆环 + HoverCard）。
-// dist-types 仍是 vendored 原签名（cache 只声明 hitRate、必填 intl/locale 等），
-// 宿主件运行时签名更宽——测试按运行时传参，类型断言放宽。
+// @zui/chat-input-toolbar/contextUsage.js 指向 zcode 层实现的 16px 圆环 + HoverCard（G6 旧版形态）。
+// dist-types 可能比运行时签名窄（cache 只声明 hitRate、intl/locale 等必填），
+// 测试按运行时传参，类型断言放宽。
 const module = await import("@zui/chat-input-toolbar/contextUsage.js");
 const ChatContextUsage =
   module.ChatContextUsage as unknown as React.ComponentType<{

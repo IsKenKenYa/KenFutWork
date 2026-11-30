@@ -42,7 +42,7 @@ import {
   type ChatCodingPlanUsageRemainingConfig,
   hasChatCodingPlanUsageRemaining,
 } from "@zui/chat-input-toolbar/CodingPlanContextUsage.js";
-import { ChatContextUsage as VendoredChatContextUsage } from "@zui/chat-input-toolbar/display.js";
+import { ChatContextUsage } from "@zui/chat-input-toolbar/display.js";
 import {
   resolveModelSelectTriggerDisplay,
   shouldShowManageModelsAction,
@@ -105,8 +105,6 @@ import {
 import { resolveV4ModelTriggerDisplay } from "@zui/v4/composer/modelTriggerDisplay.js";
 import { useToolbarShortcutBindings } from "@zui/v4/composer/toolbarShortcuts.js";
 import {
-  type ComponentProps,
-  type ComponentType,
   memo,
   useCallback,
   useEffect,
@@ -410,17 +408,6 @@ export interface V4ComposerToolbarProps {
 }
 
 /** 模型 / 思考深度 / context usage 簇（渲染在发送键左侧，与旧 UI 同位）。 */
-/**
- * 圆环由宿主适配层替换（`@zui/chat-input-toolbar/contextUsage.js` → `host/contextUsageAdapter`），
- * 运行时签名比 vendored 声明多一个 `sessionId`（上下文分析入口）。声明仍是上游原签名，
- * 这里只放宽这一个额外字段，不复制整份类型。
- */
-const ChatContextUsage = VendoredChatContextUsage as unknown as ComponentType<
-  ComponentProps<typeof VendoredChatContextUsage> & {
-    sessionId?: string | null;
-  }
->;
-
 function V4ComposerModelControlsImpl({
   workspacePath,
   workspaceIdentity,

@@ -1,9 +1,12 @@
+// 修改说明：本文件基于 ZCode 源码修改（KenFutWork）。get_app_state 的观察附图复用截图详情，原卡片动作/状态/失败信息保持原投影。
 import { CheckCircle2, XCircle } from "lucide-react";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { CuaDetailsModel } from "@zui/ToolCallBlocks/renderers/cua.js";
 import { CuaScreenshotSection } from "@zui/ToolCallBlocks/renderers/CuaScreenshotSection.js";
+import { buildCuaScreenshotDetails } from "@zui/ToolCallBlocks/renderers/cuaScreenshotDetails.js";
 import { CuaDetailListSection } from "@zui/ToolCallBlocks/renderers/cuaListDetails.js";
 import type { ToolCallBlockRenderContext } from "@zui/ToolCallBlocks/shared.js";
+import { readToolResultDisplay } from "@zui/ToolCallBlocks/toolResultDisplay.js";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -55,6 +58,16 @@ export function CuaToolCallDetails({
 }) {
   const { intl } = useZCodeIntl();
   const typedCount = readText(asRecord(toolCall.input), "text")?.length ?? 0;
+  // 观察截图：get_app_state 附图不在 tool 卡片模型里，按真实结果元数据补齐后再渲染。
+  const display = readToolResultDisplay(toolCall.raw);
+  const observedScreenshot =
+    model.success &&
+    !model.screenshot &&
+    display?.kind === "cua" &&
+    display.toolName.endsWith("__get_app_state")
+      ? buildCuaScreenshotDetails(toolCall)
+      : undefined;
+  const screenshot = observedScreenshot?.dataUrl ? observedScreenshot : model.screenshot;
   // 完整 tool call JSON 混入了面向用户的 CUA 详情，暴露内部生命周期字段并制造无效入口。
   // 原始数据继续保留在协议与持久化层；这里仅渲染用户完成操作所需的信息。
   return (
@@ -119,7 +132,7 @@ export function CuaToolCallDetails({
           </p>
         </section>
       ) : null}
-      {model.screenshot ? <CuaScreenshotSection screenshot={model.screenshot} /> : null}
+      {screenshot ? <CuaScreenshotSection screenshot={screenshot} /> : null}
       {model.permissionRows?.length ? (
         <section className="space-y-2 border-t border-border pt-3">
           <h4 className="text-sm text-foreground-subtle">

@@ -60,7 +60,7 @@ async function withInstalledComputerUse(
     releaseDom = await installCodePublicHostDom();
     const [channel, computerUse, Providers] = await Promise.all([
       import("../src/components/workbench/zcode/host/httpChannelClient"),
-      import("@zui-original/settings/ComputerUseSection"),
+      import("@zui/settings/ComputerUseSection.js"),
       loadCodePublicHostProviders(),
     ]);
     const client = new channel.CodeHttpChannelClient({

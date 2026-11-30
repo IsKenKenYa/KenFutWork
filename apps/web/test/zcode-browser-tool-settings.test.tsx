@@ -9,11 +9,11 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { BrowserSettingsSection } from "@zui/settings/BrowserSettingsSection.js";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { BrowserSettingsSection } from "../src/components/workbench/zcode/host/BrowserSettingsSectionAdapter";
 
 /**
- * ZCode 设置 → 浏览器分区（宿主适配，T6）。
+ * ZCode 设置 → 浏览器分区（KenFutWork 口径）。
  *
  * 锁的是**同一数据面**：旧工作台浏览器设置并入后仍读写原来的存储与服务端端点，
  * 不造第二份真相——

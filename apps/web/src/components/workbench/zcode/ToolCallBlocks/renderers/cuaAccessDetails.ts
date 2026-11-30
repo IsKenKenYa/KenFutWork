@@ -1,3 +1,5 @@
+// 修改说明：本文件基于 ZCode 源码修改（KenFutWork）。先把第一方结构化权限状态投影成原组件认识的形状，再由原权限详情渲染。
+import { readCuaResultState } from "@zui/ToolCallBlocks/renderers/cuaResultState.js";
 import type { ToolCallBlockRenderContext } from "@zui/ToolCallBlocks/shared.js";
 
 interface CuaAccessRow {
@@ -53,12 +55,39 @@ function readPermissionStatus(value: unknown, fallback: unknown): boolean | unde
   return statusAfterToBoolean(readText(asRecord(fallback), "status_after"));
 }
 
+type CuaAccessDetailsCall =
+  ToolCallBlockRenderContext["toolCallNode"]["toolCall"];
+
+/** 第一方结果把权限状态放在 `permissionStatus` 下，先把它们投影成原组件认识的形状。 */
+function projectPermissionStatus(call: CuaAccessDetailsCall): CuaAccessDetailsCall {
+  const result = readCuaResultState(call);
+  const status = result?.permissionStatus;
+  if (!status || typeof status !== "object" || Array.isArray(status)) return call;
+  const permissions = status as Record<string, unknown>;
+  return {
+    ...call,
+    output: JSON.stringify({
+      ...result,
+      accessibility: permissions.accessibility,
+      screen_recording: permissions.screen,
+      permission_guide: {
+        all_required_granted:
+          permissions.accessibility === "granted" &&
+          permissions.screen === "granted" &&
+          (permissions.postEvents === undefined ||
+            permissions.postEvents === "granted"),
+      },
+    }),
+  };
+}
+
 export function buildCuaAccessDetails(
   toolCall: ToolCallBlockRenderContext["toolCallNode"]["toolCall"],
   formatValue: (id: string) => string,
 ): CuaAccessDetails {
-  const rawOutput = readText(asRecord(toolCall.raw), "rawOutput");
-  const result = parsePrimaryObject(toolCall.output) ?? parsePrimaryObject(rawOutput) ?? {};
+  const call = projectPermissionStatus(toolCall);
+  const rawOutput = readText(asRecord(call.raw), "rawOutput");
+  const result = parsePrimaryObject(call.output) ?? parsePrimaryObject(rawOutput) ?? {};
   const permissionRequest = asRecord(result.permission_request);
   const accessibility = readPermissionStatus(
     result.accessibility,

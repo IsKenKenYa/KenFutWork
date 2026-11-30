@@ -7120,6 +7120,12 @@ const zhCN: Record<string, string> = {
   "scheduledPreview.toast.running": "正在运行“{title}”…",
   "scheduledPreview.toast.view": "查看",
   "scheduledPreview.addSchedule": "添加计划",
+  // KenFutWork 电脑控制扩展动作的短标签（原 i18n 适配件已内联至本表）。
+  "kenfutwork.cua.screenshot": "截取画面",
+  "kenfutwork.cua.focusWindow": "激活窗口",
+  "kenfutwork.cua.listDisplays": "查看显示器",
+  "kenfutwork.cua.listBackends": "查看控制后端",
+  "kenfutwork.cua.selectBackend": "切换控制后端",
 };
 
 export default zhCN;

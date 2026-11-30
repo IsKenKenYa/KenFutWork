@@ -1,3 +1,4 @@
+// 修改说明：本文件基于 ZCode 源码修改（KenFutWork）。授权应用卡片、原生窗口焦点监听与电脑控制插件身份均按宿主实际接入。
 /* eslint-disable max-lines -- CUA 设置页同时编排插件总开关、双权限状态与授权返回恢复链；后续单独拆分组件。 */
 // 设置页「电脑控制 (Computer Use)」分区：
 //  - 顶部一个总开关：开/关 zcode-cua 插件（连带其 MCP server 与 skill 一起启用/禁用）。
@@ -38,6 +39,7 @@ import { StatusDot, type StatusDotTone } from "@zui/settings/StatusDot.js";
 import { supportsLocalMacCuaPermissionOnboarding } from "@zui/lib/cuaPlatform.js";
 import { runAfterSuccessfulPluginEnabledChange } from "@zui/settings/pluginEnabledChange.js";
 import { createCuaPermissionOnboardingOperationId } from "@zui/lib/cuaPermissionOnboardingOperation.js";
+import { localCuaDesktopInvoke, nativeCuaFocusSubscription } from "../host/cuaPermissionPlatform.js";
 import { waitForAccessibilityNotStale } from "@zui/settings/cuaPermissionRestartVerify.js";
 import { requiredCuaPermissionsForFreshStatus } from "@zui/settings/cuaPermissionPreparation.js";
 import { ExternalLink } from "lucide-react";
@@ -99,6 +101,74 @@ export function ComputerUseSection({
   // 在「验证中…」与终态之间切换、宽度随之跳变。
   const { status, settled, refresh } = useCuaPermissionStatus(path ?? null, workspaceIdentity);
   const availableStatus = status && isCuaPermissionStatusAvailable(status) ? status : null;
+
+  // 宿主当前授权主体（macOS 系统设置里要批准的那个应用）。原生调用不可用时不出卡片。
+  const [owner, setOwner] = useState<{ appPath: string; displayName: string }>();
+  const [ownerError, setOwnerError] = useState("");
+  useEffect(() => {
+    let disposed = false;
+    let release: (() => void) | undefined;
+    const subscribe = nativeCuaFocusSubscription();
+    if (subscribe)
+      void subscribe((focused) => {
+        if (focused && !disposed) window.dispatchEvent(new Event("focus"));
+      })
+        .then((unlisten) => {
+          if (disposed) unlisten();
+          else release = unlisten;
+        })
+        .catch((error) => {
+          if (!disposed) setOwnerError(String(error));
+        });
+    return () => {
+      disposed = true;
+      release?.();
+    };
+  }, []);
+  useEffect(() => {
+    let disposed = false;
+    const invoke = localCuaDesktopInvoke();
+    if (invoke)
+      void invoke("cua_permission_owner")
+        .then((value) => {
+          if (!disposed)
+            setOwner(value as { appPath: string; displayName: string });
+        })
+        .catch((error) => {
+          if (!disposed) setOwnerError(String(error));
+        });
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  // 授权应用：告诉用户到底该在系统设置里批准哪个程序，并提供直达入口。
+  const ownerCard = owner ? (
+    <SettingsGroupCard>
+      <SettingsRow
+        label="授权应用"
+        description="需在系统设置手动批准"
+        control={
+          <Button
+            variant="outline"
+            onClick={() => {
+              void localCuaDesktopInvoke()
+                ?.("reveal_path", { path: owner.appPath })
+                .catch((error) => setOwnerError(String(error)));
+            }}
+          >
+            在访达中显示
+          </Button>
+        }
+        detail={
+          <div className="break-all text-ui-sm text-foreground-subtle">
+            {owner.appPath}
+          </div>
+        }
+      />
+    </SettingsGroupCard>
+  ) : null;
+  const ownerErrorAlert = ownerError ? <p role="alert">{ownerError}</p> : null;
 
   // macOS 版本门槛：低版本系统上 Helper 被 LaunchServices -10825 拒启，表象是授权反复无响应。
   // 查询一次主进程判定（GetCuaOsSupport），低于地板时渲染提示卡并隐藏授权操作区。
@@ -684,25 +754,31 @@ export function ComputerUseSection({
     // 远端 / Linux 环境若直接 return null，设置页只剩标题，会让用户误以为页面加载失败。
     // 保留入口并明确能力边界，且不渲染任何会触发本地 CUA 写操作的控件。
     return (
-      <div className="rounded-lg border border-warning/40 bg-warning/10 p-4 text-ui-base text-warning">
-        <p className="font-medium">
-          {intl.formatMessage({ id: "settings.computerUse.unsupported.title" })}
-        </p>
-        <p className="mt-1 text-ui-sm text-foreground-subtle">
-          {intl.formatMessage({
-            id: isComputerUseRemoteOrLinux(availability)
-              ? availability.kind === "local-linux"
-                ? "settings.computerUse.unsupported.linuxDescription"
-                : "settings.computerUse.unsupported.remoteDescription"
-              : "settings.computerUse.unsupported.remoteDescription",
-          })}
-        </p>
+      <div className="space-y-4">
+        {ownerCard}
+        {ownerErrorAlert}
+        <div className="rounded-lg border border-warning/40 bg-warning/10 p-4 text-ui-base text-warning">
+          <p className="font-medium">
+            {intl.formatMessage({ id: "settings.computerUse.unsupported.title" })}
+          </p>
+          <p className="mt-1 text-ui-sm text-foreground-subtle">
+            {intl.formatMessage({
+              id: isComputerUseRemoteOrLinux(availability)
+                ? availability.kind === "local-linux"
+                  ? "settings.computerUse.unsupported.linuxDescription"
+                  : "settings.computerUse.unsupported.remoteDescription"
+                : "settings.computerUse.unsupported.remoteDescription",
+            })}
+          </p>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
+      {ownerCard}
+      {ownerErrorAlert}
       {/* 总开关：开/关 zcode-cua 插件（同步其 MCP + skill） */}
       <SettingsGroupCard>
         <SettingsRow
