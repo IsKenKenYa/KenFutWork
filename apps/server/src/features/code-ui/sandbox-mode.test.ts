@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveSandboxMode } from "./service.js";
+import { clampPendingSandboxMode, resolveSandboxMode } from "./service.js";
 
 /**
  * 沙箱安全总开关：关掉之后，「完全访问」档也拿不到 `danger-full-access`。
@@ -47,6 +47,42 @@ describe("沙箱安全总开关（执行模式 → 沙箱模式）", () => {
         }),
         mode,
       ).toBe("read-only");
+    }
+  });
+});
+
+/**
+ * 排队输入：沙箱模式在准入时冻结，真正启动时按当前总开关只收紧不放宽。
+ */
+describe("排队输入启动时的沙箱模式校正", () => {
+  it("总开关已关闭时，冻结的完全访问收紧为 workspace-write", () => {
+    expect(
+      clampPendingSandboxMode({
+        requested: "danger-full-access",
+        sandboxEnabled: false,
+      }),
+    ).toBe("workspace-write");
+  });
+
+  it("总开关仍开启时保留冻结值", () => {
+    for (const requested of [
+      "danger-full-access",
+      "workspace-write",
+      "read-only",
+    ] as const) {
+      expect(
+        clampPendingSandboxMode({ requested, sandboxEnabled: true }),
+        requested,
+      ).toBe(requested);
+    }
+  });
+
+  it("总开关关闭不会放宽冻结的保守档", () => {
+    for (const requested of ["workspace-write", "read-only"] as const) {
+      expect(
+        clampPendingSandboxMode({ requested, sandboxEnabled: false }),
+        requested,
+      ).toBe(requested);
     }
   });
 });

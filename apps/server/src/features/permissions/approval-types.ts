@@ -61,6 +61,8 @@ export interface PermissionInvocation extends ApprovalIdentity {
   planControl?: CodePlanControl | undefined;
   /** Trusted proof of a readonly filesystem AND denied network. */
   readonlyExecution?: boolean | undefined;
+  /** 仅当宿主语义分类器确认 Bash 命令严格只读无副作用时置 true（与 readonlyExecution 隔离）。 */
+  readonlyCommandSafe?: boolean | undefined;
   /** Trusted tool-owner declaration; unknown tools always retain human approval. */
   reviewKind?: ApprovalReviewKind | undefined;
   /** Private host evidence and tool-free Run usage port; never part of public events. */

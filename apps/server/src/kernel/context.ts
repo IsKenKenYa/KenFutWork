@@ -8,6 +8,7 @@ import {
   narrowCodeApprovalMode,
 } from "../features/permissions/code-policy.js";
 import type { PermissionService } from "../features/permissions/permission-service.js";
+import { isStrictReadOnlyShellCommand } from "../features/permissions/shell-readonly-classifier.js";
 import { contributionFingerprint } from "./contribution-fingerprint.js";
 import { findOwnedToolInterruption } from "./owned-tool-interruption.js";
 import { publicToolArguments } from "./tool-arguments.js";
@@ -544,6 +545,14 @@ export class ToolRegistryImpl implements ToolRegistry {
           );
         if (policy.scopeGeneration !== scope.generation)
           throw new ToolDeniedError(tool.name, "工具调用的授权代际已失效。");
+        const bashCommand =
+          tool.name === "Bash" &&
+          typeof normalized.command === "string" &&
+          (!normalized.env ||
+            (typeof normalized.env === "object" &&
+              Object.keys(normalized.env).length === 0))
+            ? normalized.command
+            : undefined;
         invocation = {
           preset: execCtx.workContext?.preset ?? execCtx.scopeHandle.preset,
           instanceId: scope.instanceId,
@@ -565,6 +574,10 @@ export class ToolRegistryImpl implements ToolRegistry {
             ? { planningEpoch: policy.planningEpoch }
             : {}),
           readonlyExecution: tool.readonlyExecution,
+          ...(bashCommand !== undefined &&
+          isStrictReadOnlyShellCommand(bashCommand)
+            ? { readonlyCommandSafe: true }
+            : {}),
           reviewKind: tool.approvalReviewKind,
           ...(execCtx.actor &&
           execCtx.requestModel &&

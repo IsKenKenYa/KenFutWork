@@ -1,10 +1,16 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import type { ServerEnv } from "../../config/env.js";
 import { composePlugins } from "../../kernel/compose.js";
 import { ToolDeniedError } from "../../kernel/context.js";
-import type { ToolRegistry } from "../../kernel/types.js";
+import type { ToolExecutionContext, ToolRegistry } from "../../kernel/types.js";
+import { createExecutionScopes } from "../execution/scope-service.js";
 import { createConsumerLocalAccessService } from "../local-access/test-consumer-service.js";
 import { createLocalInstanceService } from "../local-instance/service.js";
 import type { LocalActor } from "../local-instance/types.js";
@@ -291,5 +297,160 @@ describe("permissions 插件：插件工具 access 判据的整链", () => {
         },
       }),
     ).toBe(false);
+  });
+
+  it("kernel Bash 调用在 build 模式放行严格只读命令，自定义拒绝/敏感保护优先拦截，非只读进入人审", async () => {
+    const instanceId = randomUUID();
+    const projectId = randomUUID();
+    const taskId = randomUUID();
+    const actor: LocalActor = { instanceId, accessClientId: "client-1" };
+    const workRoot = await realpath(
+      await mkdtemp(join(tmpdir(), "perm-kernel-bash-")),
+    );
+    const app = Fastify({ logger: false });
+    const kernel = composePlugins(testEnv, [createPermissionsPlugin({})], {
+      app,
+      overrides: {
+        approvalReview: {
+          review: async () => "manual",
+          invalidate() {},
+          close() {},
+        },
+        localAccess: createConsumerLocalAccessService(async () => actor),
+        localInstance: createLocalInstanceService({
+          repository: { ensure: async () => instanceId },
+          dataDir: workRoot,
+        }),
+        persistence: {} as never,
+      },
+    });
+    const tools = kernel.get("tools") as ToolRegistry;
+    const permissions = kernel.get("permissions");
+    const scopes = createExecutionScopes({
+      repository: {
+        load: async () => ({
+          preset: "code",
+          scope: {
+            instanceId,
+            projectId,
+            taskId,
+            generation: 1,
+            rootDirectory: workRoot,
+            additionalDirectories: [],
+            sandboxMode: "workspace-write",
+          },
+          state: "ready",
+          branchGeneration: 1,
+        }),
+      },
+      localInstance: {
+        resolve: async () => ({
+          instanceId,
+          dataDir: workRoot,
+        }),
+      },
+    });
+    const handle = await scopes.openTask(actor, taskId);
+    tools.register({
+      name: "Bash",
+      scope: "code",
+      access: "execute",
+      description: "test bash",
+      parameters: {
+        type: "object",
+        properties: {
+          command: { type: "string" },
+          env: { type: "object" },
+        },
+        required: ["command"],
+      },
+      zodSchema: z.object({
+        command: z.string(),
+        env: z.record(z.string(), z.string()).optional(),
+      }),
+      execute: async (args) => `executed:${String(args.command)}`,
+    });
+
+    const makeExecCtx = (
+      toolCallId: string,
+      mode: "build" | "edit" | "plan" | "yolo" = "build",
+    ): ToolExecutionContext => ({
+      actor,
+      runId: "run-1",
+      toolCallId,
+      scopeHandle: handle,
+      codeApproval: {
+        ceiling: mode,
+        resolve: async () => ({
+          mode,
+          scopeGeneration: 1,
+          branchGeneration: 1,
+        }),
+      },
+    });
+
+    try {
+      // 1. build 模式下严格只读命令直接放行，不触发人审
+      await expect(
+        tools.execute(
+          "Bash",
+          {
+            command:
+              "ls apps/server/src/agent apps/server/src/agent/engine apps/server/src/features 2>/dev/null",
+          },
+          makeExecCtx("call-readonly-ls", "build"),
+        ),
+      ).resolves.toBe(
+        "executed:ls apps/server/src/agent apps/server/src/agent/engine apps/server/src/features 2>/dev/null",
+      );
+      expect(permissions.listPending(instanceId, taskId)).toHaveLength(0);
+
+      // 2. 带 env 注入的只读命令不得自动放行，必须进入人审
+      const envCall = tools.execute(
+        "Bash",
+        { command: "git status", env: { GIT_DIR: "/tmp/evil" } },
+        makeExecCtx("call-env-blocked", "build"),
+      );
+      await expect
+        .poll(() => permissions.listPending(instanceId, taskId).length)
+        .toBe(1);
+      await permissions.cancel({ instanceId, taskId }, "测试结束");
+      await expect(envCall).rejects.toThrow(ToolDeniedError);
+
+      // 3. 命中命令拦截规则 / 敏感保护时硬拒绝，即使命令本身只读也不放行
+      permissions.applySettings({
+        ...permissions.getSettings(),
+        policy: {
+          ...permissions.getSettings().policy,
+          commandRules: [{ prefix: "ls", action: "deny" }],
+        },
+      });
+      await expect(
+        tools.execute(
+          "Bash",
+          { command: "ls -la" },
+          makeExecCtx("call-rule-deny", "build"),
+        ),
+      ).rejects.toThrow(/拦截/);
+
+      permissions.applySettings({
+        ...permissions.getSettings(),
+        policy: {
+          ...permissions.getSettings().policy,
+          commandRules: [],
+        },
+      });
+      await expect(
+        tools.execute(
+          "Bash",
+          { command: "echo sk-abcdefghijklmnopqrstuvwx" },
+          makeExecCtx("call-sensitive-deny", "build"),
+        ),
+      ).rejects.toThrow(/敏感保护/);
+    } finally {
+      await app.close();
+      await kernel.dispose();
+      await rm(workRoot, { recursive: true, force: true });
+    }
   });
 });

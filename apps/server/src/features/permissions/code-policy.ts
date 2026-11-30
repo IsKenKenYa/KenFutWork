@@ -12,6 +12,7 @@ export type CodePermissionPolicyInput = Pick<
   | "approvalCeiling"
   | "toolName"
   | "readonlyExecution"
+  | "readonlyCommandSafe"
   | "planControl"
 >;
 
@@ -71,6 +72,14 @@ function modePolicy(
     mode === "edit" &&
     input.access === "write" &&
     ["Write", "Edit", "ApplyPatch"].includes(input.toolName)
+  )
+    return "allow";
+  if (
+    (mode === "build" || mode === "edit") &&
+    input.role === "main" &&
+    input.toolName === "Bash" &&
+    input.access === "execute" &&
+    input.readonlyCommandSafe === true
   )
     return "allow";
   return "ask";

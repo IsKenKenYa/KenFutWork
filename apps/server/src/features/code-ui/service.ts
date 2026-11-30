@@ -374,6 +374,22 @@ export function resolveSandboxMode(input: {
   return input.sandboxEnabled ? "danger-full-access" : "workspace-write";
 }
 
+/**
+ * 排队输入真正启动时按**当前**沙箱安全总开关校正冻结的沙箱模式。
+ *
+ * 请求值在准入时冻结，期间用户可能已关掉总开关：只收紧（danger-full-access →
+ * workspace-write），不放宽——否则会把用户当时的保守选择偷偷扩大。
+ */
+export function clampPendingSandboxMode(input: {
+  requested: CodeExecutionScope["sandboxMode"];
+  sandboxEnabled: boolean;
+}): CodeExecutionScope["sandboxMode"] {
+  if (input.sandboxEnabled) return input.requested;
+  return input.requested === "danger-full-access"
+    ? "workspace-write"
+    : input.requested;
+}
+
 export function codeUiCommandFingerprint(
   envelope: protocol.CommandEnvelope,
   goalControl?: CodeGoalControl,
@@ -3905,6 +3921,7 @@ export class CodeUiService {
           root.id,
           envelope,
           preparedEdit,
+          this.deps.permissions?.getSettings().policy.sandbox.enabled !== false,
         );
         dispatch = result.dispatch;
         return {
@@ -4199,6 +4216,7 @@ export class CodeUiService {
             ? { ...payload, planEnabled: true }
             : payload,
           compact,
+          this.deps.permissions?.getSettings().policy.sandbox.enabled !== false,
         );
         const requestedGuide =
           !compact &&
@@ -4691,13 +4709,18 @@ export class CodeUiService {
         "command_conflict",
         "这条输入的Task授权或运行已改变，请重新提交。",
       );
+    const requestedSandboxMode = clampPendingSandboxMode({
+      requested: input.pendingScopeSelection,
+      sandboxEnabled:
+        this.deps.permissions?.getSettings().policy.sandbox.enabled !== false,
+    });
     const updated =
-      before.sandbox_mode === input.pendingScopeSelection
+      before.sandbox_mode === requestedSandboxMode
         ? { generation: Number(before.scope_generation) }
         : await this.deps.executionScopes.updateTask(
             user,
             sessionId,
-            { sandboxMode: input.pendingScopeSelection },
+            { sandboxMode: requestedSandboxMode },
             {
               scopeGeneration: input.scopeGeneration,
               branchGeneration: input.branchGeneration,
@@ -5902,6 +5925,8 @@ export class CodeUiService {
     const { execution, requestedSandboxMode } = prepareCodeInputExecution(
       config,
       payload,
+      false,
+      this.deps.permissions?.getSettings().policy.sandbox.enabled !== false,
     );
     const input = prepareCodeInputRecord({
       command,

@@ -72,6 +72,7 @@ function signature(input: PermissionInvocation): string {
     access: input.access,
     planControl: input.planControl,
     readonlyExecution: input.readonlyExecution,
+    readonlyCommandSafe: input.readonlyCommandSafe,
     approvalCeiling: input.approvalCeiling,
     reviewKind: input.reviewKind,
     reviewContext: input.reviewContext

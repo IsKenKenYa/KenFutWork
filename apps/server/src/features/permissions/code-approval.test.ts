@@ -498,4 +498,84 @@ describe("Code 逐调用审批公共服务", () => {
     expect(service.claim(input).decision).toBe("allow");
     expect(service.claim(input).decision).toBe("deny");
   });
+
+  it("main 的 build/edit 模式放行严格只读 Bash（readonlyCommandSafe=true），非只读与子代理仍按原规则收紧", async () => {
+    const service = createPermissionService();
+    for (const mode of ["build", "edit"] as const) {
+      expect(
+        service.peek(
+          invocation({
+            mode,
+            approvalCeiling: mode,
+            toolName: "Bash",
+            access: "execute",
+            args: {
+              command:
+                "ls apps/server/src/agent apps/server/src/agent/engine 2>/dev/null",
+            },
+            readonlyCommandSafe: true,
+          }),
+        ).decision,
+        `${mode} readonlyCommandSafe=true`,
+      ).toBe("allow");
+
+      expect(
+        service.peek(
+          invocation({
+            mode,
+            approvalCeiling: mode,
+            toolName: "Bash",
+            access: "execute",
+            args: { command: "rm -rf /tmp/x" },
+            readonlyCommandSafe: false,
+          }),
+        ).decision,
+        `${mode} readonlyCommandSafe=false`,
+      ).toBe("deny");
+    }
+
+    // worker 不得借 readonlyCommandSafe 绕过审批；plan 模式仍维持逐调用询问（不自动 allow）
+    expect(
+      service.peek(
+        invocation({
+          role: "worker",
+          mode: "build",
+          approvalCeiling: "build",
+          toolName: "Bash",
+          access: "execute",
+          readonlyCommandSafe: true,
+        }),
+      ).decision,
+    ).toBe("deny");
+
+    expect(
+      service.peek(
+        invocation({
+          mode: "build",
+          approvalCeiling: "plan",
+          toolName: "Bash",
+          access: "execute",
+          readonlyExecution: true,
+          readonlyCommandSafe: true,
+        }),
+      ).decision,
+    ).toBe("deny");
+
+    const planAdmit = service.admit(
+      invocation({
+        mode: "plan",
+        approvalCeiling: "plan",
+        toolName: "Bash",
+        access: "execute",
+        readonlyExecution: true,
+        readonlyCommandSafe: true,
+      }),
+    );
+    expect(service.listPending("workspace", "task")).toHaveLength(1);
+    await service.cancel(
+      { instanceId: "workspace", taskId: "task" },
+      "测试结束",
+    );
+    expect((await planAdmit).decision).toBe("deny");
+  });
 });

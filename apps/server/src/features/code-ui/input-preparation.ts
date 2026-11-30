@@ -13,6 +13,7 @@ export function prepareCodeInputExecution(
   config: Pick<protocol.SessionConfigState, "mode" | "planEnabled">,
   payload: Pick<protocol.CommandPayloadMap["sendText"], "mode" | "planEnabled">,
   compact = false,
+  sandboxEnabled = true,
 ) {
   const current = resolveExecutionState({
     mode: config.mode,
@@ -37,7 +38,7 @@ export function prepareCodeInputExecution(
   );
   const requestedSandboxMode: SandboxMode | undefined =
     !compact && payload.mode !== undefined && payload.mode !== "plan"
-      ? execution.mode === "yolo"
+      ? execution.mode === "yolo" && sandboxEnabled
         ? "danger-full-access"
         : "workspace-write"
       : undefined;

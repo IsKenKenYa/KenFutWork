@@ -122,6 +122,7 @@ export function applyCodeQueueCommand(
   sessionId: string,
   envelope: protocol.CommandEnvelope,
   prepared?: PreparedQueueEdit,
+  sandboxEnabled = true,
 ): {
   ack: protocol.CommandAck;
   settlements: CodeInputSettlement[];
@@ -321,6 +322,8 @@ export function applyCodeQueueCommand(
           planEnabled: item.planEnabled,
         },
         edit,
+        false,
+        sandboxEnabled,
       );
       const changes = {
         text: edit.newText,
