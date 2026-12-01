@@ -145,6 +145,8 @@ export interface AgentEventStore {
     threadId: string,
     branchId: string,
   ): Promise<EngineBranchTree>;
+  /** 查询当前会话树显式激活的分支 threadId；未切换或已失效时返回 null。 */
+  resolveActiveBranchId?(threadId: string): Promise<string | null>;
 }
 
 /** 回放及实时前缀共用投影规则；被拒绝的工具参数只保留在原始事件。 */
@@ -495,6 +497,13 @@ export class MemoryAgentEventStore implements AgentEventStore {
       throw new BranchLookupError(branchId);
     this.activeBranches.set(tree.rootBranchId, branchId);
     return this.listBranchTree(threadId);
+  }
+  async resolveActiveBranchId(threadId: string): Promise<string | null> {
+    const rootBranchId = this.treeRoot(threadId);
+    const stored = this.activeBranches.get(rootBranchId);
+    if (!stored) return null;
+    const nodes = this.treeNodes(threadId);
+    return nodes.has(stored) ? stored : null;
   }
 }
 
@@ -1153,6 +1162,28 @@ export class PgAgentEventStore implements AgentEventStore {
         [this.instanceId, rootThreadId, branchId],
       );
       return this.readBranchTree(client, threadId);
+    });
+  }
+  async resolveActiveBranchId(threadId: string): Promise<string | null> {
+    return this.transaction(async (client) => {
+      const result = await client.query<{ active_thread_id: string }>(
+        `${branchScopeCte}
+        SELECT a.active_thread_id
+        FROM root r
+        JOIN public.agent_session_active_branches a
+          ON a.instance_id=$1 AND a.root_thread_id=r.root_thread_id
+        JOIN tree t ON t.thread_id=a.active_thread_id
+        JOIN published p ON p.thread_id=a.active_thread_id
+        WHERE NOT EXISTS (
+          SELECT 1
+          FROM public.chat_sessions c
+          WHERE c.thread_id=a.active_thread_id
+            AND c.thread_id<>$2::text
+        )
+        LIMIT 1`,
+        [this.instanceId, threadId],
+      );
+      return result.rows[0]?.active_thread_id ?? null;
     });
   }
 }

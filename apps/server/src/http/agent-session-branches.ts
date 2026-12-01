@@ -8,8 +8,26 @@ import {
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { AgentSessionBranchService } from "../agent/engine/branch-service.js";
 import { BranchLookupError } from "../agent/engine/event-store.js";
+import type { ThreadService } from "../features/chat/thread-service.js";
 import type { LocalAccessVerifier } from "../features/local-access/types.js";
+import type { LocalActor } from "../features/local-instance/types.js";
 import { isZodError } from "./zod-error.js";
+
+/**
+ * 若调用方传入会话 ID（`chat_sessions.id`），通过 `threadService` 解析到绑定的真实 `threadId`；
+ * 已是分支/线程 ID 时直接透传。
+ */
+async function resolveBranchThreadId(
+  actor: LocalActor,
+  threadOrSessionId: string,
+  threadService?: ThreadService,
+): Promise<string> {
+  if (!threadService) return threadOrSessionId;
+  const resolved = await threadService
+    .resolveOwnedSessionThread(actor, threadOrSessionId)
+    .catch(() => null);
+  return resolved?.threadId ?? threadOrSessionId;
+}
 
 /**
  * 会话分支树路由：读取完整分支拓扑、重命名分支、切换活跃分支。
@@ -22,6 +40,7 @@ export async function registerAgentSessionBranchRoutes(
   options: {
     localAccess: LocalAccessVerifier;
     branches: AgentSessionBranchService;
+    threadService?: ThreadService;
   },
 ) {
   app.get<{ Params: { threadId: string } }>(
@@ -30,9 +49,14 @@ export async function registerAgentSessionBranchRoutes(
       const actor = await options.localAccess.authenticate(request);
       if (!actor) return sendUnauthorized(reply);
       try {
+        const targetThreadId = await resolveBranchThreadId(
+          actor,
+          request.params.threadId,
+          options.threadService,
+        );
         const tree = await options.branches.listBranchTree(
           actor.instanceId,
-          request.params.threadId,
+          targetThreadId,
         );
         return reply
           .code(200)
@@ -53,9 +77,14 @@ export async function registerAgentSessionBranchRoutes(
           request.body ?? {},
         );
         const label = payload.label.trim();
+        const targetThreadId = await resolveBranchThreadId(
+          actor,
+          request.params.threadId,
+          options.threadService,
+        );
         const branch = await options.branches.renameBranch(
           actor.instanceId,
-          request.params.threadId,
+          targetThreadId,
           request.params.branchId,
           label.length > 0 ? label : null,
         );
@@ -74,9 +103,14 @@ export async function registerAgentSessionBranchRoutes(
       const actor = await options.localAccess.authenticate(request);
       if (!actor) return sendUnauthorized(reply);
       try {
+        const targetThreadId = await resolveBranchThreadId(
+          actor,
+          request.params.threadId,
+          options.threadService,
+        );
         const tree = await options.branches.switchActiveBranch(
           actor.instanceId,
-          request.params.threadId,
+          targetThreadId,
           request.params.branchId,
         );
         return reply

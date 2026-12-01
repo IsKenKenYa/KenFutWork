@@ -1,13 +1,13 @@
-import { memo } from "react";
 import {
   TID_V4_PANE_WORKSPACE_BADGE,
   TID_V4_SESSION_TITLE,
   TID_V4_SPLIT_CLOSE,
 } from "@zcode/shared";
-import { XIcon } from "lucide-react";
 import { Button } from "@zui/components/ui/button.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { runUserAction } from "@zui/lib/userActionTelemetry.js";
+import { XIcon } from "lucide-react";
+import { memo, type ReactNode } from "react";
 
 /** 跨 workspace pane 的归属徽标（未来跨 workspace session 的多路径徽标在此扩展）。 */
 export interface PaneWorkspaceBadge {
@@ -30,19 +30,31 @@ interface ConversationHeaderProps {
   onClosePane?: () => void;
   /** 跨 workspace pane 的归属徽标（pane workspace ≠ shell 当前 workspace 时下发）。 */
   workspaceBadge?: PaneWorkspaceBadge;
+  /** 会话顶部工具区扩展操作（如会话分支树）。 */
+  branchControl?: ReactNode;
 }
 
 /**
- * pane chrome：不占布局高度，只在右上角悬浮拆分/关闭入口。
+ * pane chrome：不占布局高度，只在左上角悬浮拆分/关闭/分支入口。
  * 保留 title data 节点，供 E2E 读取投影但不恢复旧横条。
  */
-function ConversationHeaderImpl({ title, onClosePane, workspaceBadge }: ConversationHeaderProps) {
+function ConversationHeaderImpl({
+  title,
+  onClosePane,
+  workspaceBadge,
+  branchControl,
+}: ConversationHeaderProps) {
   const { intl } = useZCodeIntl();
-  const hasFloatingActions = Boolean(workspaceBadge) || Boolean(onClosePane);
+  const hasFloatingActions =
+    Boolean(workspaceBadge) || Boolean(onClosePane) || Boolean(branchControl);
 
   return (
     <>
-      <span data-testid={TID_V4_SESSION_TITLE} data-title={title} className="sr-only" />
+      <span
+        data-testid={TID_V4_SESSION_TITLE}
+        data-title={title}
+        className="sr-only"
+      />
       {hasFloatingActions ? (
         <div
           data-v4-pane-actions="floating"
@@ -57,7 +69,9 @@ function ConversationHeaderImpl({ title, onClosePane, workspaceBadge }: Conversa
             >
               <span className="truncate">{workspaceBadge.label}</span>
               {workspaceBadge.remote ? (
-                <span className="shrink-0">{intl.formatMessage({ id: "v4Pane.remote" })}</span>
+                <span className="shrink-0">
+                  {intl.formatMessage({ id: "v4Pane.remote" })}
+                </span>
               ) : null}
             </span>
           ) : null}
@@ -98,7 +112,11 @@ function ConversationHeaderImpl({ title, onClosePane, workspaceBadge }: Conversa
               data-testid={TID_V4_SPLIT_CLOSE}
               onClick={() =>
                 runUserAction({
-                  input: { featureId: "task.layout", action: "close_pane", trigger: "button" },
+                  input: {
+                    featureId: "task.layout",
+                    action: "close_pane",
+                    trigger: "button",
+                  },
                   operation: onClosePane,
                   completed: { resultSource: "local_commit" },
                   failureStage: "pane_close",
@@ -111,6 +129,7 @@ function ConversationHeaderImpl({ title, onClosePane, workspaceBadge }: Conversa
               <XIcon className="size-4" />
             </Button>
           ) : null}
+          {branchControl}
         </div>
       ) : null}
     </>

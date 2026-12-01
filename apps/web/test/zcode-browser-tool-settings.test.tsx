@@ -37,23 +37,44 @@ function stubApi({
   tierView = defaultTierView,
   cdp = { status: "disconnected" },
   putError,
+  targetsPayload,
+  targetsError,
+  attachCdp,
 }: {
   tierView?: typeof defaultTierView;
   cdp?: unknown;
   putError?: string;
+  targetsPayload?: {
+    endpoint: string;
+    port: number;
+    browser: string;
+    targets: Array<{ id: string; type: string; title: string; url: string }>;
+  };
+  targetsError?: string;
+  attachCdp?: unknown;
 } = {}) {
-  const calls: Array<{ path: string; method: string; body?: unknown }> = [];
+  const calls: Array<{
+    path: string;
+    method: string;
+    query?: string;
+    body?: unknown;
+  }> = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL, init?: RequestInit) => {
-      const url = new URL(String(input));
+      const url = new URL(String(input), "http://127.0.0.1");
       const path = url.pathname;
       const method = init?.method ?? "GET";
       const body =
         typeof init?.body === "string" && init.body !== "{}"
           ? JSON.parse(init.body)
           : undefined;
-      calls.push({ path, method, body });
+      calls.push({
+        path,
+        method,
+        ...(url.search ? { query: url.search } : {}),
+        body,
+      });
       const json = (payload: unknown, status = 200) =>
         new Response(JSON.stringify(payload), {
           status,
@@ -86,6 +107,42 @@ function stubApi({
       }
       if (path === "/api/browser/cdp/disconnect")
         return json({ cdp: { status: "disconnected" } });
+      if (path === "/api/browser/cdp/targets") {
+        if (targetsError) {
+          return json(
+            { error: { code: "cdp_discover_failed", message: targetsError } },
+            502,
+          );
+        }
+        return json(
+          targetsPayload ?? {
+            endpoint: "http://127.0.0.1:9222",
+            port: 9222,
+            browser: "Chrome/132",
+            targets: [
+              {
+                id: "tab-login-1",
+                type: "page",
+                title: "GitHub 工作台",
+                url: "https://github.com/settings",
+              },
+            ],
+          },
+        );
+      }
+      if (path === "/api/browser/cdp/attach") {
+        return json({
+          cdp: attachCdp ?? {
+            status: "connected",
+            browser: "Chrome/132",
+            port: 9222,
+            tabs: 2,
+            currentUrl: "https://github.com/settings",
+            owned: false,
+            headless: false,
+          },
+        });
+      }
       return json({ error: { message: "not found" } }, 404);
     }),
   );
@@ -225,5 +282,163 @@ describe("浏览器分区（宿主适配）：外部浏览器（CDP）", () => {
       }),
     );
     expect(await screen.findByRole("button", { name: "断开" })).toBeVisible();
+  });
+});
+
+describe("浏览器分区（宿主适配）：连接已登录浏览器（CDP 附着）", () => {
+  it("发现标签页并展示标题与地址，点击附着调用 /api/browser/cdp/attach", async () => {
+    const calls = stubApi({
+      targetsPayload: {
+        endpoint: "http://127.0.0.1:9333",
+        port: 9333,
+        browser: "Chrome/132",
+        targets: [
+          {
+            id: "tab-auth-1",
+            type: "page",
+            title: "公司内部看板",
+            url: "https://portal.example.com/dashboard",
+          },
+        ],
+      },
+      attachCdp: {
+        status: "connected",
+        browser: "Chrome/132",
+        port: 9333,
+        tabs: 1,
+        currentUrl: "https://portal.example.com/dashboard",
+        owned: false,
+        headless: false,
+      },
+    });
+    const user = renderSection();
+
+    const portInput = await screen.findByLabelText("调试端口");
+    await user.clear(portInput);
+    await user.type(portInput, "9333");
+    await user.click(screen.getByRole("button", { name: "发现标签页" }));
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "/api/browser/cdp/targets",
+        method: "GET",
+        query: "?port=9333",
+        body: undefined,
+      }),
+    );
+
+    expect(await screen.findByText("公司内部看板")).toBeVisible();
+    expect(
+      screen.getByText("https://portal.example.com/dashboard"),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "附着 公司内部看板" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        path: "/api/browser/cdp/attach",
+        method: "POST",
+        body: { port: 9333, targetId: "tab-auth-1" },
+      }),
+    );
+    expect(await screen.findByText(/Chrome\/132 · 1 个标签/)).toBeVisible();
+  });
+
+  it("未开启远程调试端口时直接展示服务端中文指引", async () => {
+    stubApi({
+      targetsError:
+        "未在端口 9222 检测到调试浏览器，请使用 --remote-debugging-port=9222 启动。",
+    });
+    const user = renderSection();
+
+    await user.click(await screen.findByRole("button", { name: "发现标签页" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "未在端口 9222 检测到调试浏览器，请使用 --remote-debugging-port=9222 启动。",
+    );
+  });
+
+  it("修改调试端口清空旧标签与报错，附着失败后同步刷新连接状态", async () => {
+    let statusCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = new URL(String(input), "http://127.0.0.1");
+        const path = url.pathname;
+        const method = init?.method ?? "GET";
+        const json = (payload: unknown, status = 200) =>
+          new Response(JSON.stringify(payload), {
+            status,
+            headers: { "content-type": "application/json" },
+          });
+
+        if (path === "/api/permissions/tier") return json(defaultTierView);
+        if (path === "/api/browser/cdp/browsers")
+          return json({
+            browsers: [
+              { brand: "chrome", executable: "/Applications/Chrome.app" },
+            ],
+          });
+        if (path === "/api/browser/cdp/status") {
+          statusCalls += 1;
+          return json({
+            cdp:
+              statusCalls === 1
+                ? {
+                    status: "connected",
+                    browser: "Chrome/120",
+                    tabs: 2,
+                    currentUrl: "",
+                    headless: false,
+                  }
+                : { status: "disconnected" },
+          });
+        }
+        if (path === "/api/browser/cdp/targets" && method === "GET") {
+          return json({
+            endpoint: "http://127.0.0.1:9222",
+            port: 9222,
+            browser: "Chrome/132",
+            targets: [
+              {
+                id: "tab-stale-1",
+                type: "page",
+                title: "旧端口标签页",
+                url: "https://stale.example.com",
+              },
+            ],
+          });
+        }
+        if (path === "/api/browser/cdp/attach" && method === "POST") {
+          return json(
+            { error: { code: "cdp_attach_failed", message: "附着目标失败" } },
+            502,
+          );
+        }
+        return json({ error: { message: "not found" } }, 404);
+      }),
+    );
+
+    const user = renderSection();
+    expect(await screen.findByText(/Chrome\/120 · 2 个标签/)).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "发现标签页" }));
+    expect(await screen.findByText("旧端口标签页")).toBeVisible();
+
+    // 1. 修改调试端口立即清空旧标签列表
+    const portInput = screen.getByLabelText("调试端口");
+    await user.clear(portInput);
+    expect(screen.queryByText("旧端口标签页")).toBeNull();
+    await user.type(portInput, "9333");
+
+    // 2. 重新发现后点附着失败，必须同步重新拉取 /api/browser/cdp/status
+    await user.click(screen.getByRole("button", { name: "发现标签页" }));
+    await user.click(
+      await screen.findByRole("button", { name: "附着 旧端口标签页" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("附着目标失败");
+    await waitFor(() => expect(statusCalls).toBe(2));
+    expect(screen.queryByText(/Chrome\/120 · 2 个标签/)).toBeNull();
+    expect(await screen.findByRole("button", { name: "连接" })).toBeVisible();
   });
 });

@@ -39,6 +39,13 @@ export type AgentRunMetadataService = {
     actor: LocalActor,
     input: { taskId: string; runId: string },
   ): Promise<AgentTurnBoundaries>;
+  rebindRunThread?(input: {
+    instanceId: string;
+    runId: string;
+    sessionId: string;
+    expectedThreadId: string;
+    targetThreadId: string;
+  }): Promise<boolean>;
   createAcceptedRun(input: CreateAcceptedAgentRunInput): Promise<void>;
   updateRun(input: UpdateAgentRunInput): Promise<void>;
 };
@@ -114,6 +121,9 @@ export function createAgentRunMetadataService(options: {
         runId: input.runId,
         threadId: binding.threadId,
       });
+    },
+    async rebindRunThread(input) {
+      return repository.rebindRunThread(input);
     },
     async createAcceptedRun(input) {
       await repository

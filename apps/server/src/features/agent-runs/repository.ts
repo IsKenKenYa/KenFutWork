@@ -46,6 +46,13 @@ export interface AgentRunRepository {
     runId: string;
     threadId: string;
   }): Promise<AgentTurnBoundaries>;
+  rebindRunThread(input: {
+    instanceId: string;
+    runId: string;
+    sessionId: string;
+    expectedThreadId: string;
+    targetThreadId: string;
+  }): Promise<boolean>;
   insert(input: NewAgentRun): Promise<void>;
   updateById(runId: string, patch: Record<string, unknown>): Promise<number>;
   /**
@@ -175,6 +182,50 @@ export function createAgentRunRepository(
         post:
           rows.find((row) => row.boundary.phase === "post")?.boundary ?? null,
       };
+    },
+    async rebindRunThread(input) {
+      if (input.expectedThreadId === input.targetThreadId) return true;
+      const rows = await persistence.forInstance(input.instanceId).query<{
+        id: string;
+      }>(
+        `with target_check as (
+           select c.id
+             from public.chat_sessions c
+             join public.agent_runs r on r.session_id = c.id
+            where c.instance_id = :instance
+              and c.id = $2
+              and r.id = $1
+              and r.thread_id = $3
+              and c.thread_id = $3
+              and not exists (
+                select 1
+                  from public.chat_sessions other
+                 where other.thread_id = $4
+                   and other.id <> c.id
+              )
+         ), updated_session as (
+           update public.chat_sessions c
+              set thread_id = $4
+             from target_check t
+            where c.instance_id = :instance
+              and c.id = t.id
+            returning c.id
+         )
+         update public.agent_runs r
+            set thread_id = $4
+           from updated_session u
+          where r.id = $1
+            and r.session_id = u.id
+            and r.thread_id = $3
+         returning r.id`,
+        [
+          input.runId,
+          input.sessionId,
+          input.expectedThreadId,
+          input.targetThreadId,
+        ],
+      );
+      return rows.length === 1;
     },
     async insert(input) {
       await persistence.query(

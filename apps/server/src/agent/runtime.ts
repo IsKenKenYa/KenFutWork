@@ -1132,6 +1132,32 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
       const persistence = persistenceService;
       try {
         eventStore = await persistence.eventStoreFor(run.actor.instanceId);
+        // 续跑前先读取会话树的活跃分支指针，确保新消息与事件写入用户切换后的目标分支。
+        if (
+          run.threadId &&
+          (!run.scopeHandle || run.scopeHandle.role === "main") &&
+          eventStore.resolveActiveBranchId
+        ) {
+          const activeBranchId = await eventStore.resolveActiveBranchId(
+            run.threadId,
+          );
+          if (activeBranchId && activeBranchId !== run.threadId) {
+            // 若已装配运行元数据服务，先原子同步 chat_sessions / agent_runs 的线程指针，
+            // 确保后续 turn boundary 落库一致；若目标分支仍绑定另一独立活跃会话则不写回。
+            const rebound = options.agentRunMetadataService?.rebindRunThread
+              ? await options.agentRunMetadataService.rebindRunThread({
+                  instanceId: run.actor.instanceId,
+                  runId: run.runId,
+                  sessionId: run.sessionId,
+                  expectedThreadId: run.threadId,
+                  targetThreadId: activeBranchId,
+                })
+              : true;
+            if (rebound) {
+              run.threadId = activeBranchId;
+            }
+          }
+        }
         rlog.lap("persistence_init", { threadId: run.threadId ?? null });
       } catch (error) {
         const failedEvent = toSessionPersistenceFailedEvent(runId, now, error);

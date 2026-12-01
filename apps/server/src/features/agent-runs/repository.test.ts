@@ -108,6 +108,48 @@ describe("agent-runs repository（agent_runs，按 run id 定权）", () => {
     ).resolves.toBe(0);
     expect(calls).toHaveLength(0);
   });
+
+  it("rebindRunThread 原子同步会话与运行线程且拒绝抢占其它独立会话线程", async () => {
+    const { calls, runner } = createRunner(() => ({
+      rowCount: 1,
+      rows: [{ id: RUN_ID }],
+    }));
+    const repo = createAgentRunRepository(createPersistenceFromRunner(runner));
+
+    await expect(
+      repo.rebindRunThread({
+        instanceId: "inst-1",
+        runId: RUN_ID,
+        sessionId: "session-1",
+        expectedThreadId: "thread-1",
+        targetThreadId: "thread-1",
+      }),
+    ).resolves.toBe(true);
+    expect(calls).toHaveLength(0);
+
+    await expect(
+      repo.rebindRunThread({
+        instanceId: "inst-1",
+        runId: RUN_ID,
+        sessionId: "session-1",
+        expectedThreadId: "thread-1",
+        targetThreadId: "thread-2",
+      }),
+    ).resolves.toBe(true);
+    const sql = calls[0]?.text.replace(/\s+/g, " ").trim() ?? "";
+    expect(sql).toContain("update public.chat_sessions c set thread_id = $4");
+    expect(sql).toContain("update public.agent_runs r set thread_id = $4");
+    expect(sql).toContain(
+      "not exists ( select 1 from public.chat_sessions other where other.thread_id = $4 and other.id <> c.id )",
+    );
+    expect(calls[0]?.values).toEqual([
+      RUN_ID,
+      "session-1",
+      "thread-1",
+      "thread-2",
+      "inst-1",
+    ]);
+  });
 });
 
 /**

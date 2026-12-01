@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { GitRepositorySummary } from "@zcode/shared";
+import { cn } from "@zui/components/lib/utils.js";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Command,
@@ -9,26 +9,43 @@ import {
   CommandItem,
   CommandList,
 } from "@zui/components/ui/command.js";
-import { Popover, PopoverContent, PopoverTrigger } from "@zui/components/ui/popover.js";
-import { cn } from "@zui/components/lib/utils.js";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@zui/components/ui/popover.js";
+import {
+  matchesGitBranchSearch,
+  resolveGitBranchTriggerLabel,
+} from "@zui/git-branch-switcher/display.js";
 import {
   GitBranchCreateDialog,
   GitBranchSwitchAssistDialog,
 } from "@zui/git-branch-switcher/GitBranchDialogs.js";
 import { GitGraphDialog } from "@zui/git-graph/GitGraphDialog.js";
 import { useGitBranchSwitcher } from "@zui/hooks/useGitBranchSwitcher.js";
-import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 // KenFutWork 宿主件（G4/Q10）：工作树管理入口。
 import { WorktreeMenu } from "@zui/host/WorktreeMenu.js";
-import {
-  matchesGitBranchSearch,
-  resolveGitBranchTriggerLabel,
-} from "@zui/git-branch-switcher/display.js";
+import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import {
   isCoarseTouchDevice,
   shouldRestoreChatInputFocusAfterPickerClose,
 } from "@zui/lib/pickerFocus.js";
-import { ChevronDownIcon, GitBranchIcon, GitGraph, LoaderIcon, PlusIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  GitBranchIcon,
+  GitGraph,
+  LoaderIcon,
+  PlusIcon,
+} from "lucide-react";
+import {
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 interface GitBranchSwitcherProps {
   workspacePath: string;
@@ -91,7 +108,8 @@ export function GitBranchSwitcher({
   });
 
   const isVisible = gitSummary.isGitAvailable && gitSummary.isRepository;
-  const displayedCurrentBranchName = branchesResult?.currentBranchName ?? gitSummary.branchName;
+  const displayedCurrentBranchName =
+    branchesResult?.currentBranchName ?? gitSummary.branchName;
   const triggerLabel = useMemo(
     () =>
       resolveGitBranchTriggerLabel({
@@ -125,7 +143,8 @@ export function GitBranchSwitcher({
     });
   }, [gitSummary.headRefType, intl, switchAssistState, triggerLabel]);
   const branchSearchFilter = useCallback(
-    (value: string, search: string) => (matchesGitBranchSearch(value, search) ? 1 : 0),
+    (value: string, search: string) =>
+      matchesGitBranchSearch(value, search) ? 1 : 0,
     [],
   );
 
@@ -136,7 +155,9 @@ export function GitBranchSwitcher({
 
     const frameId = window.requestAnimationFrame(() => {
       const selectedItem =
-        commandListRef.current?.querySelector<HTMLElement>('[data-branch-current="true"]') ?? null;
+        commandListRef.current?.querySelector<HTMLElement>(
+          '[data-branch-current="true"]',
+        ) ?? null;
       selectedItem?.scrollIntoView({ block: "nearest" });
     });
 
@@ -145,26 +166,29 @@ export function GitBranchSwitcher({
     };
   }, [branchesResult, open]);
 
-  const handleContentKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Tab") {
-      return;
-    }
+  const handleContentKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.key !== "Tab") {
+        return;
+      }
 
-    const highlightedItem =
-      event.currentTarget.querySelector<HTMLElement>(
-        '[data-slot="command-item"][data-selected="true"]:not([data-disabled=true])',
-      ) ??
-      event.currentTarget.querySelector<HTMLElement>(
-        '[data-slot="command-item"]:not([data-disabled=true])',
-      );
+      const highlightedItem =
+        event.currentTarget.querySelector<HTMLElement>(
+          '[data-slot="command-item"][data-selected="true"]:not([data-disabled=true])',
+        ) ??
+        event.currentTarget.querySelector<HTMLElement>(
+          '[data-slot="command-item"]:not([data-disabled=true])',
+        );
 
-    if (!highlightedItem) {
-      return;
-    }
+      if (!highlightedItem) {
+        return;
+      }
 
-    event.preventDefault();
-    highlightedItem.click();
-  }, []);
+      event.preventDefault();
+      highlightedItem.click();
+    },
+    [],
+  );
 
   if (!isVisible) {
     return null;
@@ -173,7 +197,9 @@ export function GitBranchSwitcher({
   return (
     <>
       <div
-        data-workspace-header-branch={markAsWorkspaceHeaderBranch ? "true" : undefined}
+        data-workspace-header-branch={
+          markAsWorkspaceHeaderBranch ? "true" : undefined
+        }
         className={cn("flex items-center px-1 pt-2", className)}
       >
         <Popover open={open} onOpenChange={setOpen}>
@@ -197,7 +223,9 @@ export function GitBranchSwitcher({
                 className="size-4 text-foreground-subtle"
               />
               <>
-                <span className="min-w-0 max-w-25 truncate text-left">{triggerLabel}</span>
+                <span className="min-w-0 max-w-25 truncate text-left">
+                  {triggerLabel}
+                </span>
                 {loadingBranches || mutationPending ? (
                   <LoaderIcon
                     data-branch-switcher-trailing-icon="true"
@@ -229,7 +257,9 @@ export function GitBranchSwitcher({
               if (!(target instanceof HTMLElement)) {
                 return;
               }
-              const searchInput = target.querySelector<HTMLElement>('[data-slot="command-input"]');
+              const searchInput = target.querySelector<HTMLElement>(
+                '[data-slot="command-input"]',
+              );
               searchInput?.focus();
             }}
             onCloseAutoFocus={(event) => {
@@ -241,7 +271,9 @@ export function GitBranchSwitcher({
               ) {
                 return;
               }
-              const input = document.querySelector<HTMLElement>('[data-testid="chat-input"]');
+              const input = document.querySelector<HTMLElement>(
+                '[data-testid="chat-input"]',
+              );
               input?.focus();
             }}
           >
@@ -256,7 +288,10 @@ export function GitBranchSwitcher({
                 })}
                 className="h-8"
               />
-              <CommandList ref={commandListRef} className={cn("max-h-72", branchListClassName)}>
+              <CommandList
+                ref={commandListRef}
+                className={cn("max-h-72", branchListClassName)}
+              >
                 <CommandEmpty className="px-4 py-5 text-foreground-subtle">
                   {loadingBranches
                     ? intl.formatMessage({ id: "common.loading" })
@@ -269,7 +304,8 @@ export function GitBranchSwitcher({
                   className="space-y-0.5 p-1 **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:py-2 **:[[cmdk-group-heading]]:text-ui-base **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-foreground-subtle"
                 >
                   {(branchesResult?.branches ?? []).map((branch) => {
-                    const isCurrent = branch.name === displayedCurrentBranchName;
+                    const isCurrent =
+                      branch.name === displayedCurrentBranchName;
                     return (
                       <CommandItem
                         key={branch.name}
@@ -277,7 +313,9 @@ export function GitBranchSwitcher({
                         data-checked={isCurrent ? "true" : undefined}
                         data-branch-current={isCurrent ? "true" : undefined}
                         disabled={mutationPending}
-                        className={cn("items-start gap-3 rounded-lg px-3 py-2 text-ui-base")}
+                        className={cn(
+                          "items-start gap-3 rounded-lg px-3 py-2 text-ui-base",
+                        )}
                         onSelect={() => {
                           void switchBranch(branch.name);
                         }}
@@ -333,6 +371,7 @@ export function GitBranchSwitcher({
                 {/* KenFutWork 宿主件（G4/Q10）：工作树管理入口。 */}
                 <WorktreeMenu
                   workspacePath={workspacePath}
+                  currentBranchName={displayedCurrentBranchName}
                   onDone={onRefreshGit}
                 />
               </div>

@@ -5,23 +5,7 @@
 // ToolCallBlocks.tsx 越过 oxlint max-lines(400)（rows.ts → toolDisplay.ts 是同一先例）。
 // 本文件只做纯分流，不含 JSX、不碰 context 装配，ToolCallBlocks.tsx 单向依赖它。
 
-import { EditToolCallBlock } from "@zui/ToolCallBlocks/renderers/edit.js";
-import { AgentToolCallBlock } from "@zui/ToolCallBlocks/renderers/agent.js";
-import { ChangesGroupToolCallBlock } from "@zui/ToolCallBlocks/renderers/changes-group.js";
-import { CreateWorkflowToolCallBlock } from "@zui/ToolCallBlocks/renderers/create-workflow.js";
-import { EscalateToolCallBlock } from "@zui/ToolCallBlocks/renderers/escalate.js";
-import { EvalWorkflowSnippetToolCallBlock } from "@zui/ToolCallBlocks/renderers/eval-workflow-snippet.js";
-import { ExploreToolCallBlock } from "@zui/ToolCallBlocks/renderers/explore.js";
-import { ExecuteToolCallBlock } from "@zui/ToolCallBlocks/renderers/execute.js";
-import { ExecuteGroupToolCallBlock } from "@zui/ToolCallBlocks/renderers/execute-group.js";
-import { FallbackToolCallBlock } from "@zui/ToolCallBlocks/renderers/fallback.js";
-import { GetWorkflowRunToolCallBlock } from "@zui/ToolCallBlocks/renderers/get-workflow-run.js";
-import { ListModelsToolCallBlock } from "@zui/ToolCallBlocks/renderers/list-models.js";
-import { ListSavedWorkflowsToolCallBlock } from "@zui/ToolCallBlocks/renderers/list-saved-workflows.js";
-import { ListWorkflowRunsToolCallBlock } from "@zui/ToolCallBlocks/renderers/list-workflow-runs.js";
-import { ResumeWorkflowRunToolCallBlock } from "@zui/ToolCallBlocks/renderers/resume-workflow-run.js";
-import { ResolveWorkflowQuestionToolCallBlock } from "@zui/ToolCallBlocks/renderers/resolve-workflow-question.js";
-import { SaveWorkflowToolCallBlock } from "@zui/ToolCallBlocks/renderers/save-workflow.js";
+import { resolveToolCallIdentity } from "@zui/lib/toolIdentity.js";
 import {
   isEscalateToolCall,
   isEvalWorkflowSnippetToolCall,
@@ -33,15 +17,47 @@ import {
   isResumeWorkflowRunToolCall,
   isSaveWorkflowToolCall,
 } from "@zui/lib/workflowToolNames.js";
-import { CuaToolCallBlock, isCuaToolCall } from "@zui/ToolCallBlocks/renderers/cua.js";
+import {
+  resolveContributedToolCallRenderer,
+  type ToolCallRendererContribution,
+} from "@zui/ToolCallBlocks/contributedRenderers.js";
+import {
+  DeliverableCardRenderer,
+  isDeliverableToolCall,
+} from "@zui/ToolCallBlocks/DeliverableCardRenderer.js";
+import { AgentToolCallBlock } from "@zui/ToolCallBlocks/renderers/agent.js";
+import { AskQuestionToolCallBlock } from "@zui/ToolCallBlocks/renderers/ask-question.js";
+import { ChangesGroupToolCallBlock } from "@zui/ToolCallBlocks/renderers/changes-group.js";
+import { CreateWorkflowToolCallBlock } from "@zui/ToolCallBlocks/renderers/create-workflow.js";
+import {
+  CuaToolCallBlock,
+  isCuaToolCall,
+} from "@zui/ToolCallBlocks/renderers/cua.js";
 import { CuaGroupToolCallBlock } from "@zui/ToolCallBlocks/renderers/cua-group.js";
+import { EditToolCallBlock } from "@zui/ToolCallBlocks/renderers/edit.js";
+import { EscalateToolCallBlock } from "@zui/ToolCallBlocks/renderers/escalate.js";
+import { EvalWorkflowSnippetToolCallBlock } from "@zui/ToolCallBlocks/renderers/eval-workflow-snippet.js";
+import { ExecuteToolCallBlock } from "@zui/ToolCallBlocks/renderers/execute.js";
+import { ExecuteGroupToolCallBlock } from "@zui/ToolCallBlocks/renderers/execute-group.js";
+import { ExploreToolCallBlock } from "@zui/ToolCallBlocks/renderers/explore.js";
+import { FallbackToolCallBlock } from "@zui/ToolCallBlocks/renderers/fallback.js";
+import { GetWorkflowRunToolCallBlock } from "@zui/ToolCallBlocks/renderers/get-workflow-run.js";
 import { GoalToolCallBlock } from "@zui/ToolCallBlocks/renderers/goal.js";
+import { ListModelsToolCallBlock } from "@zui/ToolCallBlocks/renderers/list-models.js";
+import { ListSavedWorkflowsToolCallBlock } from "@zui/ToolCallBlocks/renderers/list-saved-workflows.js";
+import { ListWorkflowRunsToolCallBlock } from "@zui/ToolCallBlocks/renderers/list-workflow-runs.js";
+import {
+  McpToolCallBlock,
+  readMcpToolPresentation,
+} from "@zui/ToolCallBlocks/renderers/mcp.js";
 import { NodeReplToolCallBlock } from "@zui/ToolCallBlocks/renderers/node-repl.js";
-import { McpToolCallBlock, readMcpToolPresentation } from "@zui/ToolCallBlocks/renderers/mcp.js";
 import { PlanGuidanceToolCallBlock } from "@zui/ToolCallBlocks/renderers/plan-guidance.js";
 import { ReadToolCallBlock } from "@zui/ToolCallBlocks/renderers/read.js";
 import { ReadSessionContextToolCallBlock } from "@zui/ToolCallBlocks/renderers/read-session-context.js";
+import { ResolveWorkflowQuestionToolCallBlock } from "@zui/ToolCallBlocks/renderers/resolve-workflow-question.js";
 import { RespondToCoordinatorToolCallBlock } from "@zui/ToolCallBlocks/renderers/respond-to-coordinator.js";
+import { ResumeWorkflowRunToolCallBlock } from "@zui/ToolCallBlocks/renderers/resume-workflow-run.js";
+import { SaveWorkflowToolCallBlock } from "@zui/ToolCallBlocks/renderers/save-workflow.js";
 import { SearchToolCallBlock } from "@zui/ToolCallBlocks/renderers/search.js";
 import { SendMessageToolCallBlock } from "@zui/ToolCallBlocks/renderers/send-message.js";
 import { SkillToolCallBlock } from "@zui/ToolCallBlocks/renderers/skill.js";
@@ -50,12 +66,12 @@ import { SwitchModeToolCallBlock } from "@zui/ToolCallBlocks/renderers/switch-mo
 import { TaskOutputToolCallBlock } from "@zui/ToolCallBlocks/renderers/task-output.js";
 import { TaskStopToolCallBlock } from "@zui/ToolCallBlocks/renderers/task-stop.js";
 import { TodoToolCallBlock } from "@zui/ToolCallBlocks/renderers/todo.js";
-import { AskQuestionToolCallBlock } from "@zui/ToolCallBlocks/renderers/ask-question.js";
-import { resolveToolCallIdentity } from "@zui/lib/toolIdentity.js";
 import type { ToolCallBlockRenderContext } from "@zui/ToolCallBlocks/shared.js";
-import { resolveContributedToolCallRenderer, type ToolCallRendererContribution } from "@zui/ToolCallBlocks/contributedRenderers.js";
 
-export function resolveToolCallRenderer(context: ToolCallBlockRenderContext, contributed: readonly ToolCallRendererContribution[] = []) {
+export function resolveToolCallRenderer(
+  context: ToolCallBlockRenderContext,
+  contributed: readonly ToolCallRendererContribution[] = [],
+) {
   if (context.toolCallNode.toolCall.kind === "changesGroup") {
     return ChangesGroupToolCallBlock;
   }
@@ -68,7 +84,10 @@ export function resolveToolCallRenderer(context: ToolCallBlockRenderContext, con
   if (isCuaToolCall(context.toolCallNode.toolCall)) {
     return CuaToolCallBlock;
   }
-  const contributedRenderer = resolveContributedToolCallRenderer(context, contributed);
+  const contributedRenderer = resolveContributedToolCallRenderer(
+    context,
+    contributed,
+  );
   if (contributedRenderer) return contributedRenderer;
 
   const identity = resolveToolCallIdentity(context.toolCallNode.toolCall);
@@ -117,6 +136,9 @@ export function resolveToolCallRenderer(context: ToolCallBlockRenderContext, con
   if (isResolveWorkflowQuestionToolCall(context.toolCallNode.toolCall)) {
     return ResolveWorkflowQuestionToolCallBlock;
   }
+  if (isDeliverableToolCall(context.toolCallNode.toolCall)) {
+    return DeliverableCardRenderer;
+  }
 
   // 宿主 Node REPL 也通过 MCP 注册，因此同样带有 mcp_tool presentation。
   // 通用 MCP 分流若先执行，会吞掉代码、错误栈和 artifact 等专用交互。
@@ -145,7 +167,9 @@ export function resolveToolCallRenderer(context: ToolCallBlockRenderContext, con
         ? RespondToCoordinatorToolCallBlock
         : SendMessageToolCallBlock;
     case "task-control":
-      return identity.toolName === "TaskOutput" ? TaskOutputToolCallBlock : TaskStopToolCallBlock;
+      return identity.toolName === "TaskOutput"
+        ? TaskOutputToolCallBlock
+        : TaskStopToolCallBlock;
     case "skill":
       return SkillToolCallBlock;
     case "workflow":

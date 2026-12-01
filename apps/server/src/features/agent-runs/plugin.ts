@@ -445,6 +445,7 @@ export function createAgentRunsPlugin(
       // 会话分支树：只读查询、重命名与切换活跃分支，事件真相在同一实例存储。
       void registerAgentSessionBranchRoutes(ctx.app, {
         localAccess: ctx.get("localAccess"),
+        threadService: ctx.get("threads"),
         branches: createFirstPartySessionBranchService({
           eventStoreFor: (instanceId) =>
             ctx.get("agentPersistence").eventStoreFor(instanceId),
