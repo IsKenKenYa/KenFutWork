@@ -39,6 +39,7 @@ const CLOSED_TAGS = [
   "projects",
   "provider-instances",
   "runs",
+  "schedules",
   "settings",
   "skills",
   "system",

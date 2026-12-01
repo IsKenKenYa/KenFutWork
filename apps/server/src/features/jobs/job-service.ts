@@ -15,6 +15,11 @@ import type {
 } from "../local-instance/types.js";
 import type { QueueClient } from "../queue/types.js";
 import type { UploadService } from "../uploads/upload-service.js";
+import {
+  type JobStatusEvent,
+  progressForExecutionPhase,
+  toJobStatusEvent,
+} from "./job-events.js";
 import { JobInputError, persistJobInputs } from "./job-inputs.js";
 import {
   type JobCancellation,
@@ -265,8 +270,39 @@ export function createJobService(options: {
    * 状态迁移路径，可缺省。缺省时接入方法**立即 fail loud**。
    */
   localInstance?: LocalInstanceService | undefined;
+  /**
+   * 任务状态迁移观察者（HTTP 进程注入 WS 推送；worker 不传）。
+   * 观察失败只记日志，绝不影响任务迁移本身。
+   */
+  onStatusChanged?: ((event: JobStatusEvent) => void) | undefined;
 }): JobService {
   const { queue, repository } = options;
+
+  async function notifyRow(row: BackgroundJobRecord, progress?: number) {
+    if (!options.onStatusChanged) return;
+    try {
+      const event = toJobStatusEvent(row, { progress });
+      if (event) options.onStatusChanged(event);
+    } catch (error) {
+      console.warn(
+        "[job-service] 任务状态推送失败：",
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
+
+  async function notifyStatus(jobId: string, progress?: number) {
+    if (!options.onStatusChanged) return;
+    try {
+      const row = await repository.findById(jobId);
+      if (row) await notifyRow(row, progress);
+    } catch (error) {
+      console.warn(
+        "[job-service] 任务状态读取失败，跳过本次推送：",
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
 
   function requireLocalInstance(): LocalInstanceService {
     if (!options.localInstance) {
@@ -519,6 +555,7 @@ export function createJobService(options: {
     },
     async retryJob(jobId, input, token) {
       assertLeaseWrite(await repository.retry(jobId, input, token), token);
+      await notifyStatus(jobId);
       const job = await repository.findById(jobId);
       if (!job) return;
       try {
@@ -536,12 +573,14 @@ export function createJobService(options: {
         await repository.markUncertain(jobId, message, token),
         token,
       );
+      await notifyStatus(jobId);
     },
     async saveExecution(jobId, execution, write = {}) {
       assertLeaseWrite(
         await repository.saveExecution(jobId, execution, write),
         write.leaseToken,
       );
+      await notifyStatus(jobId, progressForExecutionPhase(execution.phase));
     },
     async recoverPendingJobs(queues, intervalSeconds) {
       const ready = await repository.takeWakeups(queues, intervalSeconds);
@@ -577,7 +616,11 @@ export function createJobService(options: {
     },
     async claimJob(jobId, token, seconds) {
       const row = await repository.claim(jobId, token, seconds);
-      return row ? mapJobRow(row) : null;
+      if (!row) return null;
+      // 认领是多数执行路径进入 running 的唯一迁移点（轮询重认领保持 running）；
+      // 只推状态，不用固定百分比回退已有进度。
+      await notifyRow(row);
+      return mapJobRow(row);
     },
     async renewLease(jobId, token, seconds) {
       return (await repository.renewLease(jobId, token, seconds)) > 0;
@@ -656,6 +699,7 @@ export function createJobService(options: {
           404,
         );
       }
+      await notifyRow(job);
       try {
         await queue.send(job.queue_name, {
           job_id: job.id,
@@ -684,7 +728,9 @@ export function createJobService(options: {
     },
 
     async markRunning(jobId) {
-      await repository.markRunning(jobId).catch(() => 0);
+      const updated = await repository.markRunning(jobId).catch(() => 0);
+      if (updated > 0)
+        await notifyStatus(jobId, progressForExecutionPhase("ready"));
     },
 
     async markSucceeded(jobId, result, leaseToken) {
@@ -692,12 +738,14 @@ export function createJobService(options: {
         await repository.markSucceeded(jobId, result, leaseToken),
         leaseToken,
       );
+      await notifyStatus(jobId, 100);
     },
     async markFailed(jobId, errorCode, errorMessage, leaseToken) {
       assertLeaseWrite(
         await repository.markFailed(jobId, errorCode, errorMessage, leaseToken),
         leaseToken,
       );
+      await notifyStatus(jobId);
     },
     async markDeadLetter(
       jobId,
@@ -716,6 +764,7 @@ export function createJobService(options: {
         ),
         leaseToken,
       );
+      await notifyStatus(jobId);
     },
     async setProviderJobId(jobId, providerJobId, leaseToken) {
       assertLeaseWrite(

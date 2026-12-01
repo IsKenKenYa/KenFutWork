@@ -192,6 +192,9 @@ importers:
       ai:
         specifier: ^7.0.148
         version: 7.0.148(zod@4.6.6)
+      croner:
+        specifier: ^10.0.1
+        version: 10.0.1
       diff:
         specifier: 8.0.4
         version: 8.0.4

@@ -1,5 +1,6 @@
 import { registerJobRoutes } from "../../http/jobs.js";
 import type { PluginDefinition } from "../../kernel/types.js";
+import { toWsJobStatus } from "./job-events.js";
 import type { JobService } from "./job-service.js";
 import { createJobService } from "./job-service.js";
 import { createJobRepository } from "./repository.js";
@@ -38,6 +39,9 @@ export function createJobsPlugin(
     enabled: (env) => isEnabled(Boolean(env.databaseUrl)),
     apply(ctx) {
       const localInstance = ctx.tryGet("localInstance");
+      // 桌面单进程与 HTTP 进程在这里把状态迁移实时推给 WS 订阅者；
+      // worker 进程没有 ws 缝（tryGet 为空），保持只改库、不推送。
+      const connections = ctx.tryGet("ws")?.connectionManager;
       ctx.register("jobs", () => {
         return createJobService({
           generationTargets: ctx.get("generationTargets"),
@@ -45,6 +49,16 @@ export function createJobsPlugin(
           uploads: ctx.get("uploads"),
           repository: createJobRepository(ctx.get("persistence")),
           ...(localInstance ? { localInstance } : {}),
+          ...(connections
+            ? {
+                onStatusChanged: (event) => {
+                  connections.sendJobStatusToInstance(
+                    event.instanceId,
+                    toWsJobStatus(event),
+                  );
+                },
+              }
+            : {}),
         });
       });
     },

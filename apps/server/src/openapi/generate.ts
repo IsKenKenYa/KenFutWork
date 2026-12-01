@@ -127,6 +127,11 @@ const TAG_META: Record<string, { folder: string; description: string }> = {
     folder: "智能体运行",
     description: "智能体 run 的创建、取消、子代理清单与工作区活动统计。",
   },
+  schedules: {
+    folder: "定时任务",
+    description:
+      "按实例保存的重复任务：固定间隔、每日时刻与 5 段 cron 的增删改查、启停与立即运行。",
+  },
   settings: {
     folder: "本地设置",
     description: "实例设置（含默认模型）的读取与更新。",

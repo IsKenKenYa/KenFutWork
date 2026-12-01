@@ -1539,6 +1539,16 @@ export function createCodeUiRepository(
             where instance_id = :instance and root_session_id = $1 and deleted_at is null`,
           [rootSessionId],
         );
+        // 根任务树被删除时同步清理团队任务板与消息板：会话是软删除（deleted_at），
+        // 外键级联不会触发，必须在本事务内显式删除，避免留下跨树的孤立协作记录。
+        await scoped.execute(
+          "delete from public.agent_team_tasks where instance_id = :instance and root_task_id = $1",
+          [rootSessionId],
+        );
+        await scoped.execute(
+          "delete from public.agent_team_messages where instance_id = :instance and root_task_id = $1",
+          [rootSessionId],
+        );
         await scoped.execute(
           "delete from public.code_ui_events where instance_id = :instance and root_session_id = $1",
           [rootSessionId],

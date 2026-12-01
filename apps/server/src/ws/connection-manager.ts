@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type {
   CanvasDocumentUpdatedMessage,
   StreamEvent,
+  WsJobStatus,
 } from "@kenfutwork/shared";
 import type { WebSocket } from "ws";
 
@@ -301,6 +302,31 @@ export class ConnectionManager {
     message: CanvasDocumentUpdatedMessage,
   ): boolean {
     return this.sendToUser(instanceId, message);
+  }
+
+  /**
+   * 媒体任务状态推送给该实例的全部已鉴权连接。
+   *
+   * 与画布文档更新共用实例索引，但单个连接发送失败必须被隔离：
+   * 已断开的客户端不能让同一轮里其他订阅者漏掉状态，也不能影响任务迁移本身。
+   */
+  sendJobStatusToInstance(instanceId: string, message: WsJobStatus): boolean {
+    const ids = this.instanceIndex.get(instanceId);
+    if (!ids) return false;
+    const payload = JSON.stringify(message);
+    let delivered = false;
+    for (const connectionId of ids) {
+      const entry = this.connections.get(connectionId);
+      if (!entry) continue;
+      if (entry.ws.readyState !== 1) continue;
+      try {
+        entry.ws.send(payload);
+        delivered = true;
+      } catch {
+        // 单个订阅者已断开；保留其余订阅者继续接收同一状态。
+      }
+    }
+    return delivered;
   }
 
   // ---------------------------------------------------------------------------

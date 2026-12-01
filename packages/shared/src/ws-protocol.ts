@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { runCreateRequestSchema, terminalShellSchema } from "./contracts.js";
 import { streamEventSchema } from "./events.js";
+import {
+  backgroundJobStatusSchema,
+  backgroundJobTypeSchema,
+} from "./job-contracts.js";
 
 /** 文档变化与Agent执行事件独立；只唤醒权威读取，不代表任何Run或工具完成。 */
 export const canvasDocumentUpdatedMessageSchema = z.object({
@@ -16,6 +20,29 @@ export const canvasDocumentUpdatedMessageSchema = z.object({
 export type CanvasDocumentUpdatedMessage = z.infer<
   typeof canvasDocumentUpdatedMessageSchema
 >;
+
+// --- Server → Client: 后台任务状态推送 ---
+
+/**
+ * 媒体生成任务的状态推送（服务端 → 客户端）。
+ *
+ * 只携带安全非敏感字段：任务标识、业务状态、进度与归一后的错误提示。
+ * 执行参数、供应商配置、凭据与原始供应商错误不进入该消息。
+ */
+export const wsJobStatusSchema = z.object({
+  type: z.literal("job.status"),
+  jobId: z.uuid(),
+  /** 客户端提交时使用的稳定请求标识，用于把推送与本地任务行对上。 */
+  requestId: z.string().min(1).max(128).optional(),
+  jobType: backgroundJobTypeSchema,
+  status: backgroundJobStatusSchema,
+  /** 0-100；进入运行、阶段推进与完成时给出，重试排队等状态可省略。 */
+  progress: z.number().int().min(0).max(100).optional(),
+  /** 归一后的可读错误提示，不含供应商原始报文。 */
+  error: z.string().min(1).optional(),
+  updatedAt: z.iso.datetime({ offset: true }),
+});
+export type WsJobStatus = z.infer<typeof wsJobStatusSchema>;
 
 // --- Server → Client: Push Event (replaces SSE) ---
 
@@ -242,6 +269,7 @@ export const wsServerErrorSchema = z.object({
 
 export const wsServerMessageSchema = z.discriminatedUnion("type", [
   canvasDocumentUpdatedMessageSchema,
+  wsJobStatusSchema,
   wsServerEventSchema,
   wsServerErrorSchema,
   wsRpcRequestSchema,

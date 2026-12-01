@@ -214,4 +214,31 @@ describe("ConnectionManager 重连身份校验", () => {
     expect(manager.get("second")).toBeUndefined();
     expect(manager.get("other")).toBe(other);
   });
+
+  it("任务状态推送给实例全部连接：单个断连不影响其他订阅者", () => {
+    const manager = new ConnectionManager();
+    const broken = fakeSocket(),
+      healthy = fakeSocket(),
+      foreign = fakeSocket();
+    manager.register("broken", "instance-A", broken);
+    manager.register("healthy", "instance-A", healthy);
+    manager.register("foreign", "instance-B", foreign);
+    vi.spyOn(broken, "send").mockImplementation(() => {
+      throw new Error("socket already closed");
+    });
+    const message = {
+      type: "job.status" as const,
+      jobId: "11111111-1111-4111-8111-111111111111",
+      requestId: "req-1",
+      jobType: "image_generation" as const,
+      status: "running" as const,
+      progress: 50,
+      updatedAt: "2026-12-02T10:00:00.000Z",
+    };
+    expect(manager.sendJobStatusToInstance("instance-A", message)).toBe(true);
+    expect(healthy.sent.map((value) => JSON.parse(value))).toEqual([message]);
+    expect(foreign.sent).toEqual([]);
+    expect(manager.sendJobStatusToInstance("instance-C", message)).toBe(false);
+    manager.dispose();
+  });
 });

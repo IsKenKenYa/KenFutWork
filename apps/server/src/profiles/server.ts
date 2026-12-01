@@ -3,6 +3,7 @@ import type { ServerEnv } from "../config/env.js";
 import { isDesktopRuntime } from "../desktop/runtime.js";
 import { createAgentModesPlugin } from "../features/agent-modes/plugin.js";
 import { createAgentRunsPlugin } from "../features/agent-runs/plugin.js";
+import { createAgentTeamsPlugin } from "../features/agent-teams/plugin.js";
 import { createBlobPlugin } from "../features/blob/plugin.js";
 import { brandKitPlugin } from "../features/brand-kit/plugin.js";
 import { createBrowserPlugin } from "../features/browser/plugin.js";
@@ -72,6 +73,7 @@ import { createProjectsPlugin } from "../features/projects/plugin.js";
 import { createProjectEditorPlugin } from "../features/projects/project-editor-plugin.js";
 import { createQueuePlugin } from "../features/queue/plugin.js";
 import { createRunTimelinePlugin } from "../features/run-timeline/plugin.js";
+import { createSchedulesPlugin } from "../features/schedules/plugin.js";
 import { createSearchPlugin } from "../features/search/plugin.js";
 import {
   createSettingsPlugin,
@@ -313,5 +315,9 @@ export function serverProfile(deps: ServerProfileDeps): PluginDefinition[] {
     createTaskGroupsPlugin(),
     createTaskProjectMovePlugin(),
     createRealtimePlugin(),
+    // 多代理团队协作：共享任务板与消息板（按实例 + 根任务树隔离）
+    createAgentTeamsPlugin(),
+    // 定时任务：持久化规则、周期扫描与触发（无 DB 时不装配）
+    createSchedulesPlugin(),
   ];
 }
