@@ -7115,6 +7115,10 @@ const zhCN: Record<string, string> = {
     "Computer Use 暂不支持 Linux 桌面环境。请切换到本机 macOS 或 Windows 工作区。",
   "settings.computerUse.unsupported.badge": "当前环境不可用",
   "settings.computerUse.unsupported.group": "不可用的内置能力",
+  "settings.computerUse.windows.backendLabel": "Windows 桌面控制",
+  "settings.computerUse.windows.backendDescription":
+    "使用系统 UIAutomation 控制界面（无需额外系统授权）",
+  "settings.computerUse.windows.ready": "已就绪",
   "scheduledPreview.keepAwakeEnabled": "已开启保持唤醒",
   "scheduledPreview.keepAwakeDisabled": "已关闭保持唤醒",
   "scheduledPreview.toast.running": "正在运行“{title}”…",

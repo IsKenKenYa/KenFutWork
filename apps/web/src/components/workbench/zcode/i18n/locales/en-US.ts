@@ -476,7 +476,8 @@ const enUS: Record<string, string> = {
   "pluginCreator.add": "Add",
   "pluginCreator.create": "Create plugin",
   "pluginCreator.addMarketplace": "Add plugin marketplace",
-  "pluginCreator.unavailable": "The workspace is read-only, so plugins cannot be created.",
+  "pluginCreator.unavailable":
+    "The workspace is read-only, so plugins cannot be created.",
   "settings.create.action": "New",
   "settings.resourceActions.import": "Import",
   "settings.resourceActions.export": "Export",
@@ -2715,7 +2716,8 @@ const enUS: Record<string, string> = {
   "settings.mcp.marketplace.refresh": "Reload marketplace",
   "settings.mcp.marketplace.reading": "Reading marketplace {checked}/{total}",
   "settings.mcp.marketplace.partial": "Showing servers found so far",
-  "settings.mcp.marketplace.stale": "Updating in background; showing last result",
+  "settings.mcp.marketplace.stale":
+    "Updating in background; showing last result",
   "settings.mcp.emptyTitle": "No MCP servers yet",
   "settings.mcp.emptyDescription":
     "Add an MCP server to give the agent extra capabilities.",
@@ -7451,6 +7453,10 @@ const enUS: Record<string, string> = {
     "Computer Use is not yet supported on Linux desktops. Switch to a local macOS or Windows workspace.",
   "settings.computerUse.unsupported.badge": "Unavailable here",
   "settings.computerUse.unsupported.group": "Unavailable built-in capabilities",
+  "settings.computerUse.windows.backendLabel": "Windows Desktop Control",
+  "settings.computerUse.windows.backendDescription":
+    "Uses system UIAutomation (no extra OS permission required)",
+  "settings.computerUse.windows.ready": "Ready",
   "scheduledPreview.keepAwakeEnabled": "Keep awake enabled",
   "scheduledPreview.keepAwakeDisabled": "Keep awake disabled",
   "scheduledPreview.toast.running": "Running “{title}”…",

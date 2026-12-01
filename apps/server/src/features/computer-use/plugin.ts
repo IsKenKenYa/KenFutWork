@@ -23,6 +23,7 @@ import {
 import { z } from "zod";
 import { requireContentStore } from "../../agent/persistence/index.js";
 import type { ServerEnv } from "../../config/env.js";
+import { registerComputerUseControlRoutes } from "../../http/computer-use-control.js";
 import { registerComputerUseMcpRoutes } from "../../http/computer-use-mcp.js";
 import { registerComputerUseSnapshotRoutes } from "../../http/computer-use-snapshots.js";
 import type {
@@ -316,6 +317,12 @@ export function createComputerUsePlugin(options?: {
       }
       const tools = ctx.get("tools");
       const activeRuns = createActiveComputerUseRuns(tools);
+      registerComputerUseControlRoutes(ctx.app, {
+        service,
+        localAccess: ctx.get("localAccess"),
+        localInstance: ctx.get("localInstance"),
+        findActiveRun: activeRuns.findRun,
+      });
       ctx.effect(() =>
         ctx.get("capabilities").register("agent-run-extension", {
           id: "computer-use:active-main-run",
@@ -459,6 +466,12 @@ export function createComputerUsePlugin(options?: {
                 inputDelayMs: settings.computerUseInputDelayMs,
                 processMaxOutputBytes: settings.processMaxOutputBytes,
               };
+              if (context.runId) {
+                service.bindRunMeta(context.runId, {
+                  instanceId: actor.instanceId,
+                  taskId: context.scopeHandle?.describe().taskId,
+                });
+              }
               const result = await executionContext.run(context, () =>
                 runGovernance.run(governance, () =>
                   definition.execute(args, context),

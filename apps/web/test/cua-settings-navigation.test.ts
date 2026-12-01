@@ -36,3 +36,41 @@ it("原生宿主显示原电脑控制分区并沿原导航持久化与消费意�
   navigation.writeLastSettingsSectionPreference("computerUse");
   expect(navigation.consumeInitialSettingsSection()).toBe("computerUse");
 });
+
+it("Windows 原生桌面宿主放开电脑控制入口与分区可见性", async () => {
+  host.__TAURI_INTERNALS__ = { invoke: async () => ({}) };
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+  );
+  vi.resetModules();
+
+  const { createCodePlatform } = await import(
+    "../src/components/workbench/zcode/host/platform.js"
+  );
+  const { CodeHttpChannelClient } = await import(
+    "../src/components/workbench/zcode/host/httpChannelClient.js"
+  );
+  const { supportsLocalWindowsCuaEntry } = await import(
+    "@zui/lib/cuaPlatform.js"
+  );
+  const { createSettingsPageConfig } = await import(
+    "@zui/settings/settingsPageConfig.js"
+  );
+
+  const client = new CodeHttpChannelClient({ apiBase: "https://host.example" });
+  const platform = createCodePlatform(client);
+  client.dispose();
+
+  expect(platform.supportsComputerUse).toBe(true);
+  expect(supportsLocalWindowsCuaEntry(platform)).toBe(true);
+
+  const sections = createSettingsPageConfig({
+    isDesktop: true,
+    isWindowsDesktop: true,
+    ...(platform.supportsComputerUse !== undefined
+      ? { supportsComputerUse: platform.supportsComputerUse }
+      : {}),
+  }).settingsSections;
+  expect(sections.map((section) => section.id)).toContain("computerUse");
+  vi.restoreAllMocks();
+});

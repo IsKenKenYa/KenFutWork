@@ -30,6 +30,7 @@ import { createContextHistoryPlugin } from "../features/context-history/plugin.j
 import { createContextInsightsPlugin } from "../features/context-insights/plugin.js";
 import { createDeliverablesPlugin } from "../features/deliverables/plugin.js";
 import { designReviewPlugin } from "../features/design-review/plugin.js";
+import { createDesignStudioPlugin } from "../features/design-studio/plugin.js";
 import { createDynamicUiPlugin } from "../features/dynamic-ui/plugin.js";
 import { createExecutionScopesPlugin } from "../features/execution/plugin.js";
 import { createFlowHostPlugin } from "../features/flow/plugin.js";
@@ -58,6 +59,7 @@ import {
   createModelProviderRoutesPlugin,
   createModelProvidersPlugin,
 } from "../features/model-providers/plugin.js";
+import { createOfficeKitPlugin } from "../features/office-kit/plugin.js";
 import { createOpenDesignHostPlugin } from "../features/open-design/plugin.js";
 import { createApprovalReviewPlugin } from "../features/permissions/approval-review-plugin.js";
 import { createPermissionsPlugin } from "../features/permissions/plugin.js";
@@ -285,6 +287,9 @@ export function serverProfile(deps: ServerProfileDeps): PluginDefinition[] {
     createBrowserPlugin(),
     // 交付物呈现（Code / Design / Work 共用）：注册 present_deliverable 只读工具与提示段
     createDeliverablesPlugin(),
+    // Work Office 文档工具（检查与转换）与 Design 工作室静态预检（design_lint）
+    createOfficeKitPlugin(),
+    createDesignStudioPlugin(),
     // 语音助手（内建插件，默认开启）：听/说走内置 sherpa 或 BYOK 实例端点
     createVoicePlugin(),
     // 动态 UI（对话流可视化）：只贡献提示段（mermaid / viz 两种块；渲染在两端）

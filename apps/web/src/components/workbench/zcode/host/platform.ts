@@ -54,6 +54,7 @@ export function createCodePlatform(
     desktop &&
     /Macintosh|Mac OS X/u.test(navigator.userAgent) &&
     !/iPhone|iPad/u.test(navigator.userAgent);
+  const windowsDesktop = desktop && /Windows/u.test(navigator.userAgent);
   return {
     ...createWebPlatform(),
     ...createMacDesktopChrome(),
@@ -91,10 +92,10 @@ export function createCodePlatform(
     // 直接展示这些配置项；工作台侧栏的内置浏览器面板仍由 Root 的显式
     // supportsEmbeddedBrowser={false} 单独关闭（App/Root 只消费自己的 prop）。
     supportsEmbeddedBrowser: true,
-    supportsComputerUse: Boolean(macDesktop),
-    ...(macDesktop
+    supportsComputerUse: Boolean(macDesktop || windowsDesktop),
+    ...(macDesktop ? createCuaPermissionOnboarding(desktop) : {}),
+    ...(macDesktop || windowsDesktop
       ? {
-          ...createCuaPermissionOnboarding(desktop),
           executeDesktopCommand: async (command: string) => {
             if (command === "getCuaOsSupport") return { kind: "supported" };
             throw new Error("当前桌面宿主未提供该操作。");

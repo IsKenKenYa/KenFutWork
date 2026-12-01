@@ -12,6 +12,7 @@ export * from "./code-task-organization.js";
 export * from "./code-task-project-contracts.js";
 export * from "./code-ui-contracts.js";
 export * from "./code-ui-host-bridge.js";
+export * from "./computer-use-control.js";
 export * from "./computer-use-helper-protocol.js";
 export * from "./context-inspection.js";
 export * from "./contracts.js";

@@ -7,7 +7,10 @@
  * suggested_action），不向上抛裸异常——模型与 UI 都按 code 走恢复路径。
  */
 
-import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
+import {
+  AGENT_GOVERNANCE_DEFAULTS,
+  type ComputerUseControlStatusResponse,
+} from "@kenfutwork/shared";
 import {
   type AxAppRef,
   type AxNode,
@@ -77,6 +80,8 @@ export interface CuToolResult {
 export interface CuRequestContext {
   runId?: string | undefined;
   signal?: AbortSignal | undefined;
+  taskId?: string | undefined;
+  instanceId?: string | undefined;
 }
 
 export interface RawTarget {
@@ -85,6 +90,24 @@ export interface RawTarget {
   x?: unknown;
   y?: unknown;
   frameId?: unknown;
+}
+
+export interface CuControlResult {
+  ok: true;
+  state: ComputerUseControlStatusResponse;
+}
+
+export interface CuControlCancelResult {
+  ok: true;
+  cancelled: boolean;
+  state: ComputerUseControlStatusResponse;
+}
+
+export interface CuControlErrorResult {
+  ok: false;
+  statusCode: number;
+  code: string;
+  message: string;
 }
 
 const SUGGESTED_ACTIONS: Record<string, string> = {
@@ -101,6 +124,7 @@ const SUGGESTED_ACTIONS: Record<string, string> = {
   action_limit: "本轮动作数已达上限，让用户确认后续再继续。",
   session_expired: "控制会话超时，让用户重新发起。",
   timeout: "动作超时：先重新观察确认现场，再决定是否重试。",
+  cancelled: "桌面控制已由用户取消或中止，停止后续桌面动作。",
 };
 
 function errorResult(
@@ -196,6 +220,32 @@ export function createComputerUseService(options: {
     executor: ComputerUseExecutor,
     runId: string,
   ): Promise<CuToolResult>;
+  bindRunMeta(
+    runId: string,
+    meta: { instanceId?: string | undefined; taskId?: string | undefined },
+  ): void;
+  getControlStatus(filter?: {
+    instanceId?: string | undefined;
+  }): ComputerUseControlStatusResponse;
+  pauseControl(input: {
+    instanceId?: string | undefined;
+    runId?: string | undefined;
+    taskId?: string | undefined;
+    reason?: string | undefined;
+    fallbackRunId?: string | undefined;
+  }): Promise<CuControlResult | CuControlErrorResult>;
+  resumeControl(input: {
+    instanceId?: string | undefined;
+    runId?: string | undefined;
+    taskId?: string | undefined;
+  }): Promise<CuControlResult | CuControlErrorResult>;
+  cancelControl(input: {
+    instanceId?: string | undefined;
+    runId?: string | undefined;
+    taskId?: string | undefined;
+    reason?: string | undefined;
+    fallbackRunId?: string | undefined;
+  }): Promise<CuControlCancelResult | CuControlErrorResult>;
   dispose(): Promise<void>;
 } {
   const { executor: initialExecutor, governance } = options;
@@ -203,6 +253,25 @@ export function createComputerUseService(options: {
   const lease = createCuLease();
   const actionCounts = new Map<string, number>();
   const sessionStartedAt = new Map<string, number>();
+  const runMeta = new Map<
+    string,
+    { instanceId?: string | undefined; taskId?: string | undefined }
+  >();
+  const cancelledRuns = new Set<string>();
+  let pausedState: {
+    runId: string;
+    reason: string;
+    pausedAt: string;
+    pausedAtMs: number;
+  } | null = null;
+  let controlUpdatedAt = new Date().toISOString();
+  interface PauseWaiter {
+    runId: string;
+    resolve: () => void;
+    reject: (error: unknown) => void;
+    cleanup: () => void;
+  }
+  const pauseWaiters = new Set<PauseWaiter>();
   let stateSeq = 0;
   const observations = new Map<string, LatestObservation>();
   const active = new Map<
@@ -213,12 +282,262 @@ export function createComputerUseService(options: {
   let disposed = false;
   let replacing = false;
   const stoppingRuns = new Map<string, Promise<void>>();
+  const touchControlUpdatedAt = () => {
+    controlUpdatedAt = new Date().toISOString();
+  };
+  const rejectPauseWaiters = (runId: string, error: unknown) => {
+    for (const waiter of [...pauseWaiters]) {
+      if (waiter.runId !== runId) continue;
+      waiter.cleanup();
+      waiter.reject(error);
+    }
+  };
+  const resolvePauseWaiters = (runId: string) => {
+    for (const waiter of [...pauseWaiters]) {
+      if (waiter.runId !== runId) continue;
+      waiter.cleanup();
+      waiter.resolve();
+    }
+  };
+  const bindMetaFromContext = (
+    runId: string | undefined,
+    context?: CuRequestContext,
+  ) => {
+    if (!runId) return;
+    const prev = runMeta.get(runId) ?? {};
+    const next = {
+      instanceId: context?.instanceId ?? prev.instanceId,
+      taskId: context?.taskId ?? prev.taskId,
+    };
+    if (next.instanceId || next.taskId || !runMeta.has(runId)) {
+      runMeta.set(runId, next);
+    }
+  };
+  const findRunIdByTaskId = (
+    taskId: string | undefined,
+    instanceId: string | undefined,
+  ): string | undefined => {
+    if (!taskId) return undefined;
+    for (const [candidateRunId, meta] of runMeta) {
+      if (instanceId && meta.instanceId && meta.instanceId !== instanceId) {
+        continue;
+      }
+      if (meta.taskId === taskId) return candidateRunId;
+    }
+    return undefined;
+  };
+  const resolveTargetRunId = (input: {
+    instanceId?: string | undefined;
+    runId?: string | undefined;
+    taskId?: string | undefined;
+    fallbackRunId?: string | undefined;
+  }):
+    | { ok: true; runId: string | undefined }
+    | { ok: false; error: CuControlErrorResult } => {
+    const currentOwner = lease.current();
+    if (currentOwner) {
+      const ownerMeta = runMeta.get(currentOwner);
+      if (
+        input.instanceId &&
+        ownerMeta?.instanceId &&
+        ownerMeta.instanceId !== input.instanceId
+      ) {
+        return {
+          ok: false,
+          error: {
+            ok: false,
+            statusCode: 403,
+            code: "forbidden",
+            message: "当前桌面控制会话不属于本实例。",
+          },
+        };
+      }
+      if (input.runId && input.runId !== currentOwner) {
+        return {
+          ok: false,
+          error: {
+            ok: false,
+            statusCode: 409,
+            code: "controller_busy",
+            message: `桌面控制权正被运行 ${currentOwner} 持有。`,
+          },
+        };
+      }
+      if (
+        input.taskId &&
+        ownerMeta?.taskId &&
+        ownerMeta.taskId !== input.taskId
+      ) {
+        return {
+          ok: false,
+          error: {
+            ok: false,
+            statusCode: 409,
+            code: "controller_busy",
+            message: "当前桌面控制权正被其它任务持有。",
+          },
+        };
+      }
+      return { ok: true, runId: currentOwner };
+    }
+    const resolved =
+      input.runId ??
+      findRunIdByTaskId(input.taskId, input.instanceId) ??
+      input.fallbackRunId;
+    return { ok: true, runId: resolved };
+  };
+  const snapshotControlStatus = (filter?: {
+    instanceId?: string | undefined;
+  }): ComputerUseControlStatusResponse => {
+    const owner = pausedState?.runId ?? lease.current() ?? null;
+    if (!owner) {
+      return {
+        status: "idle",
+        runId: null,
+        taskId: null,
+        pausedReason: null,
+        pausedAt: null,
+        inFlightAction: false,
+        updatedAt: controlUpdatedAt,
+      };
+    }
+    const meta = runMeta.get(owner);
+    if (
+      filter?.instanceId &&
+      meta?.instanceId &&
+      meta.instanceId !== filter.instanceId
+    ) {
+      return {
+        status: "idle",
+        runId: null,
+        taskId: null,
+        pausedReason: null,
+        pausedAt: null,
+        inFlightAction: false,
+        updatedAt: controlUpdatedAt,
+      };
+    }
+    const isPaused = pausedState?.runId === owner;
+    return {
+      status: isPaused ? "paused" : "active",
+      runId: owner,
+      taskId: meta?.taskId ?? null,
+      pausedReason: isPaused ? (pausedState?.reason ?? null) : null,
+      pausedAt: isPaused ? (pausedState?.pausedAt ?? null) : null,
+      inFlightAction: acting,
+      updatedAt: controlUpdatedAt,
+    };
+  };
+  const waitIfPaused = async (
+    runId: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    if (!runId) return;
+    if (cancelledRuns.has(runId)) {
+      throw toActionSentError({
+        code: "cancelled",
+        message: "桌面控制已由用户取消。",
+        actionSent: false,
+      });
+    }
+    if (!pausedState || pausedState.runId !== runId) return;
+    if (signal?.aborted) {
+      throw toActionSentError({
+        code: "cancelled",
+        message: "桌面控制已取消。",
+        actionSent: false,
+      });
+    }
+    await new Promise<void>((resolvePromise, rejectPromise) => {
+      let waiter!: PauseWaiter;
+      const onAbort = () => {
+        waiter.cleanup();
+        rejectPromise(
+          toActionSentError({
+            code: "cancelled",
+            message: "等待人工接管恢复期间操作已取消。",
+            actionSent: false,
+          }),
+        );
+      };
+      waiter = {
+        runId,
+        resolve: resolvePromise,
+        reject: rejectPromise,
+        cleanup: () => {
+          pauseWaiters.delete(waiter);
+          signal?.removeEventListener("abort", onAbort);
+        },
+      };
+      pauseWaiters.add(waiter);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+    if (cancelledRuns.has(runId)) {
+      throw toActionSentError({
+        code: "cancelled",
+        message: "桌面控制已由用户取消。",
+        actionSent: false,
+      });
+    }
+    if (signal?.aborted) {
+      throw toActionSentError({
+        code: "cancelled",
+        message: "桌面控制已取消。",
+        actionSent: false,
+      });
+    }
+  };
+  /**
+   * 截图会把目标窗口带回前台：用户接管期间（含其它 Run 发起的暂停）先挂起，
+   * 避免截图抢走用户正在使用的焦点。
+   */
+  const waitBeforeCapture = async (
+    runId: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    const pauseOwner = pausedState?.runId;
+    if (pauseOwner && pauseOwner !== runId) {
+      await waitIfPaused(pauseOwner, signal);
+      return;
+    }
+    await waitIfPaused(runId, signal);
+  };
+  /**
+   * 暂停只接受服务真实服务过的 Run：HTTP 请求方传入的任意 runId 不能凭空占住租约，
+   * 否则后续真实 Run 会一直卡在 controller_busy。
+   */
+  const isKnownActiveRun = (runId: string): boolean => {
+    if (cancelledRuns.has(runId)) return false;
+    if (lease.current() === runId) return true;
+    if (pausedState?.runId === runId) return true;
+    if (sessionStartedAt.has(runId) || runMeta.has(runId)) return true;
+    for (const observation of observations.values()) {
+      if (observation.runId === runId) return true;
+    }
+    return false;
+  };
   const clearRun = (runId: string, finished: boolean) => {
     for (const [key, observation] of observations)
       if (observation.runId === runId) observations.delete(key);
+    if (pausedState?.runId === runId) {
+      pausedState = null;
+      touchControlUpdatedAt();
+    }
+    rejectPauseWaiters(
+      runId,
+      toActionSentError({
+        code: "cancelled",
+        message: "桌面控制已停止。",
+        actionSent: false,
+      }),
+    );
     lease.release(runId);
     // 手动停止仅释放控制权；同一Run的动作总额不能由模型自行重置。
-    if (finished) actionCounts.delete(runId);
+    if (finished) {
+      actionCounts.delete(runId);
+      cancelledRuns.delete(runId);
+      runMeta.delete(runId);
+    }
     sessionStartedAt.delete(runId);
   };
   const joinRun = async (runId: string) => {
@@ -294,6 +613,11 @@ export function createComputerUseService(options: {
 
   /** 会话与动作治理：租约互斥 + 会话时长 + 单 run 动作上限。 */
   const governAction = (runId: string): CuToolResult | undefined => {
+    if (cancelledRuns.has(runId))
+      return errorResult("cancelled", "桌面控制已由用户取消。", {
+        actionSent: false,
+        retry: "never",
+      });
     if (replacing || stoppingRuns.has(runId))
       return errorResult("controller_busy", "桌面控制正在停止或切换后端");
     const limited = checkActionCount(runId);
@@ -306,6 +630,7 @@ export function createComputerUseService(options: {
         retry: "never",
       });
     }
+    touchControlUpdatedAt();
     const now = Date.now();
     const startedAt = sessionStartedAt.get(runId) ?? now;
     sessionStartedAt.set(runId, startedAt);
@@ -520,7 +845,9 @@ export function createComputerUseService(options: {
     async requestAccess(context) {
       const unavailable = ensureAvailable();
       if (unavailable) return unavailable;
+      bindMetaFromContext(context?.runId, context);
       try {
+        await waitIfPaused(context?.runId, context?.signal);
         const status = await withTimeout(
           "request_access",
           (operation) => executor.accessStatus(operation),
@@ -558,7 +885,9 @@ export function createComputerUseService(options: {
     async listApps(context) {
       const unavailable = ensureAvailable();
       if (unavailable) return unavailable;
+      bindMetaFromContext(context?.runId, context);
       try {
+        await waitIfPaused(context?.runId, context?.signal);
         const apps = await withTimeout(
           "list_apps",
           (operation) => executor.listApps(operation),
@@ -579,6 +908,7 @@ export function createComputerUseService(options: {
     async listWindows(appRefRaw: unknown, context) {
       const unavailable = ensureAvailable();
       if (unavailable) return unavailable;
+      bindMetaFromContext(context?.runId, context);
       let appRef: ParsedAppRef;
       try {
         appRef = parseAppRefSafe(appRefRaw);
@@ -589,6 +919,7 @@ export function createComputerUseService(options: {
         );
       }
       try {
+        await waitIfPaused(context?.runId, context?.signal);
         const windows = await withTimeout(
           "list_windows",
           (operation) => executor.listWindows(appRef, operation),
@@ -615,6 +946,7 @@ export function createComputerUseService(options: {
     ) {
       const unavailable = ensureAvailable();
       if (unavailable) return unavailable;
+      bindMetaFromContext(context?.runId, context);
       let appRef: ParsedAppRef;
       try {
         appRef = parseAppRefSafe(appRefRaw);
@@ -625,6 +957,7 @@ export function createComputerUseService(options: {
         );
       }
       try {
+        await waitIfPaused(context?.runId, context?.signal);
         const observation = await withTimeout(
           "get_app_state",
           (operation) => executor.observe(appRef, operation),
@@ -666,6 +999,8 @@ export function createComputerUseService(options: {
         let suffix = "";
         if (input.includeScreenshot) {
           try {
+            // 观察与截图之间存在暂停窗口：接管用户可能已开始操作，截图前必须重新检查。
+            await waitBeforeCapture(context?.runId, context?.signal);
             const raster = await withTimeout(
               "screenshot",
               async (operation) =>
@@ -709,6 +1044,7 @@ export function createComputerUseService(options: {
     async screenshot(appRefRaw: unknown, context) {
       const unavailable = ensureAvailable();
       if (unavailable) return unavailable;
+      bindMetaFromContext(context?.runId, context);
       let appRef: ParsedAppRef;
       try {
         appRef = parseAppRefSafe(appRefRaw);
@@ -719,6 +1055,7 @@ export function createComputerUseService(options: {
         );
       }
       try {
+        await waitBeforeCapture(context?.runId, context?.signal);
         const raster = await withTimeout(
           "screenshot",
           async (operation) =>
@@ -769,6 +1106,12 @@ export function createComputerUseService(options: {
     ) {
       const unavailable = ensureAvailable();
       if (unavailable) return unavailable;
+      if (cancelledRuns.has(runId))
+        return errorResult("cancelled", "桌面控制已由用户取消。", {
+          actionSent: false,
+          retry: "never",
+        });
+      bindMetaFromContext(runId, context);
       let appRef: ParsedAppRef;
       try {
         appRef = parseAppRefSafe(appRefRaw);
@@ -781,22 +1124,33 @@ export function createComputerUseService(options: {
       const latest = observations.get(observationKey(appRef, context));
       const { target, error } = resolveActionTarget(rawTarget, latest);
       if (error) return error;
+      if (!target)
+        return errorResult("invalid_target", "click 需要有效的目标参数。");
       if (acting)
         return errorResult("controller_busy", "另一个桌面动作尚未结束");
       const governed = governAction(runId);
       if (governed) return governed;
+      try {
+        await waitIfPaused(runId, context?.signal);
+      } catch (pauseError) {
+        return failureOf(pauseError);
+      }
+      const reGoverned = governAction(runId);
+      if (reGoverned) return reGoverned;
+      if (acting)
+        return errorResult("controller_busy", "另一个桌面动作尚未结束");
       const limited = bumpActionCount(runId);
       if (limited) return limited;
       acting = true;
       try {
         const result = await withTimeout(
           "click",
-          (operation) => executor.click(appRef, target!, operation),
+          (operation) => executor.click(appRef, target, operation),
           { ...context, runId },
           latest?.raster,
           true,
           latest?.binding,
-          target?.kind === "element"
+          target.kind === "element"
             ? latest?.elementNodes.get(target.index)
             : undefined,
         );
@@ -820,6 +1174,12 @@ export function createComputerUseService(options: {
     ) {
       const unavailable = ensureAvailable();
       if (unavailable) return unavailable;
+      if (cancelledRuns.has(runId))
+        return errorResult("cancelled", "桌面控制已由用户取消。", {
+          actionSent: false,
+          retry: "never",
+        });
+      bindMetaFromContext(runId, context);
       let appRef: ParsedAppRef;
       try {
         appRef = parseAppRefSafe(appRefRaw);
@@ -836,6 +1196,15 @@ export function createComputerUseService(options: {
         return errorResult("controller_busy", "另一个桌面动作尚未结束");
       const governed = governAction(runId);
       if (governed) return governed;
+      try {
+        await waitIfPaused(runId, context?.signal);
+      } catch (pauseError) {
+        return failureOf(pauseError);
+      }
+      const reGoverned = governAction(runId);
+      if (reGoverned) return reGoverned;
+      if (acting)
+        return errorResult("controller_busy", "另一个桌面动作尚未结束");
       const limited = bumpActionCount(runId);
       if (limited) return limited;
       acting = true;
@@ -867,7 +1236,9 @@ export function createComputerUseService(options: {
       if (unavailable) return unavailable;
       if (!executor.readClipboard)
         return errorResult("unavailable", "此后端不提供剪贴板读取");
+      bindMetaFromContext(context?.runId, context);
       try {
+        await waitIfPaused(context?.runId, context?.signal);
         const result = await withTimeout(
           "clipboard_read",
           (operation) => executor.readClipboard!(operation),
@@ -890,10 +1261,20 @@ export function createComputerUseService(options: {
         return errorResult("unavailable", "此后端不提供剪贴板写入");
       if (text.length > 1_000_000)
         return errorResult("invalid_argument", "剪贴板文本超过允许长度");
+      bindMetaFromContext(runId, context);
       if (acting)
         return errorResult("controller_busy", "另一个桌面动作尚未结束");
       const governed = governAction(runId);
       if (governed) return governed;
+      try {
+        await waitIfPaused(runId, context?.signal);
+      } catch (pauseError) {
+        return failureOf(pauseError);
+      }
+      const reGoverned = governAction(runId);
+      if (reGoverned) return reGoverned;
+      if (acting)
+        return errorResult("controller_busy", "另一个桌面动作尚未结束");
       const limited = bumpActionCount(runId);
       if (limited) return limited;
       acting = true;
@@ -918,7 +1299,9 @@ export function createComputerUseService(options: {
       if (unavailable) return unavailable;
       if (!executor.listDisplays)
         return errorResult("unavailable", "此后端不提供显示器发现");
+      bindMetaFromContext(context?.runId, context);
       try {
+        await waitIfPaused(context?.runId, context?.signal);
         const displays = await withTimeout(
           "list_displays",
           (operation) => executor.listDisplays!(operation),
@@ -938,6 +1321,12 @@ export function createComputerUseService(options: {
       if (unavailable) return unavailable;
       if (!executor.perform)
         return errorResult("unavailable", "此后端不提供该输入原语");
+      if (cancelledRuns.has(runId))
+        return errorResult("cancelled", "桌面控制已由用户取消。", {
+          actionSent: false,
+          retry: "never",
+        });
+      bindMetaFromContext(runId, context);
       let app: ParsedAppRef;
       try {
         app = parseAppRef(appRaw);
@@ -971,6 +1360,15 @@ export function createComputerUseService(options: {
         return errorResult("controller_busy", "另一个桌面动作尚未结束");
       const governed = governAction(runId);
       if (governed) return governed;
+      try {
+        await waitIfPaused(runId, context?.signal);
+      } catch (pauseError) {
+        return failureOf(pauseError);
+      }
+      const reGoverned = governAction(runId);
+      if (reGoverned) return reGoverned;
+      if (acting)
+        return errorResult("controller_busy", "另一个桌面动作尚未结束");
       const limited = bumpActionCount(runId);
       if (limited) return limited;
       acting = true;
@@ -1047,8 +1445,210 @@ export function createComputerUseService(options: {
       }
     },
 
+    bindRunMeta(runId, meta) {
+      bindMetaFromContext(runId, meta);
+    },
+
+    getControlStatus(filter) {
+      return snapshotControlStatus(filter);
+    },
+
+    async pauseControl(input) {
+      if (disposed) {
+        return {
+          ok: false,
+          statusCode: 503,
+          code: "unavailable",
+          message: "桌面控制服务已关闭。",
+        };
+      }
+      const resolved = resolveTargetRunId(input);
+      if (!resolved.ok) return resolved.error;
+      const targetRunId = resolved.runId ?? input.runId;
+      if (!targetRunId) {
+        return {
+          ok: false,
+          statusCode: 409,
+          code: "not_active",
+          message: "当前没有运行中的电脑控制会话。",
+        };
+      }
+      if (!isKnownActiveRun(targetRunId)) {
+        return {
+          ok: false,
+          statusCode: 409,
+          code: "not_active",
+          message: "该运行没有活动的电脑控制会话，无法暂停。",
+        };
+      }
+      const acquired = lease.acquire(targetRunId);
+      if (!acquired.ok) {
+        return {
+          ok: false,
+          statusCode: 409,
+          code: "controller_busy",
+          message: acquired.message,
+        };
+      }
+      bindMetaFromContext(targetRunId, {
+        instanceId: input.instanceId,
+        taskId: input.taskId,
+      });
+      if (!sessionStartedAt.has(targetRunId)) {
+        sessionStartedAt.set(targetRunId, Date.now());
+      }
+      const reason = input.reason?.trim() || "用户暂停并接管桌面";
+      if (!pausedState || pausedState.runId !== targetRunId) {
+        const nowMs = Date.now();
+        pausedState = {
+          runId: targetRunId,
+          reason,
+          pausedAt: new Date(nowMs).toISOString(),
+          pausedAtMs: nowMs,
+        };
+      } else if (input.reason?.trim()) {
+        pausedState.reason = reason;
+      }
+      touchControlUpdatedAt();
+      return {
+        ok: true,
+        state: snapshotControlStatus({ instanceId: input.instanceId }),
+      };
+    },
+
+    async resumeControl(input) {
+      if (disposed) {
+        return {
+          ok: false,
+          statusCode: 503,
+          code: "unavailable",
+          message: "桌面控制服务已关闭。",
+        };
+      }
+      if (!pausedState) {
+        const current = lease.current();
+        if (current) {
+          const meta = runMeta.get(current);
+          if (
+            input.instanceId &&
+            meta?.instanceId &&
+            meta.instanceId !== input.instanceId
+          ) {
+            return {
+              ok: false,
+              statusCode: 403,
+              code: "forbidden",
+              message: "当前桌面控制会话不属于本实例。",
+            };
+          }
+          return {
+            ok: true,
+            state: snapshotControlStatus({ instanceId: input.instanceId }),
+          };
+        }
+        return {
+          ok: false,
+          statusCode: 409,
+          code: "not_paused",
+          message: "当前没有处于暂停状态的电脑控制会话。",
+        };
+      }
+      const pausedRunId = pausedState.runId;
+      const meta = runMeta.get(pausedRunId);
+      if (
+        input.instanceId &&
+        meta?.instanceId &&
+        meta.instanceId !== input.instanceId
+      ) {
+        return {
+          ok: false,
+          statusCode: 403,
+          code: "forbidden",
+          message: "当前桌面控制会话不属于本实例。",
+        };
+      }
+      if (input.runId && input.runId !== pausedRunId) {
+        return {
+          ok: false,
+          statusCode: 409,
+          code: "controller_busy",
+          message: `当前暂停的控制会话属于 ${pausedRunId}。`,
+        };
+      }
+      if (input.taskId && meta?.taskId && meta.taskId !== input.taskId) {
+        return {
+          ok: false,
+          statusCode: 409,
+          code: "controller_busy",
+          message: "当前暂停的控制会话属于其它任务。",
+        };
+      }
+      const pausedDurationMs = Math.max(0, Date.now() - pausedState.pausedAtMs);
+      const startedAt = sessionStartedAt.get(pausedRunId);
+      if (startedAt !== undefined) {
+        sessionStartedAt.set(pausedRunId, startedAt + pausedDurationMs);
+      }
+      pausedState = null;
+      touchControlUpdatedAt();
+      resolvePauseWaiters(pausedRunId);
+      return {
+        ok: true,
+        state: snapshotControlStatus({ instanceId: input.instanceId }),
+      };
+    },
+
+    async cancelControl(input) {
+      if (disposed) {
+        return {
+          ok: false,
+          statusCode: 503,
+          code: "unavailable",
+          message: "桌面控制服务已关闭。",
+        };
+      }
+      const resolved = resolveTargetRunId(input);
+      if (!resolved.ok) return resolved.error;
+      const targetRunId = resolved.runId;
+      if (!targetRunId) {
+        return {
+          ok: true,
+          cancelled: false,
+          state: snapshotControlStatus({ instanceId: input.instanceId }),
+        };
+      }
+      const reason = input.reason?.trim() || "桌面控制已由用户取消。";
+      cancelledRuns.add(targetRunId);
+      pausedState = null;
+      touchControlUpdatedAt();
+      rejectPauseWaiters(
+        targetRunId,
+        toActionSentError({
+          code: "cancelled",
+          message: reason,
+          actionSent: false,
+        }),
+      );
+      await finishRun(targetRunId, false);
+      return {
+        ok: true,
+        cancelled: true,
+        state: snapshotControlStatus({ instanceId: input.instanceId }),
+      };
+    },
+
     async dispose() {
       disposed = true;
+      pausedState = null;
+      for (const waiter of [...pauseWaiters]) {
+        waiter.cleanup();
+        waiter.reject(
+          toActionSentError({
+            code: "cancelled",
+            message: "桌面控制服务已关闭。",
+            actionSent: false,
+          }),
+        );
+      }
       for (const controller of active.keys()) controller.abort();
       await Promise.all(
         [...active.values()].map((operation) => operation.done),

@@ -158,6 +158,21 @@ export function createActiveComputerUseRuns(registry: ToolRegistry) {
     resolveContext,
     execute,
     closeRun,
+    findRun(filter: {
+      instanceId: string;
+      runId?: string | undefined;
+      taskId?: string | undefined;
+    }): { runId: string; taskId?: string | undefined } | undefined {
+      for (const [runId, entry] of active) {
+        const execution = entry.context.execution;
+        if (execution.actor?.instanceId !== filter.instanceId) continue;
+        if (filter.runId && runId !== filter.runId) continue;
+        const taskId = execution.scopeHandle?.describe().taskId;
+        if (filter.taskId && taskId !== filter.taskId) continue;
+        return { runId, ...(taskId ? { taskId } : {}) };
+      }
+      return undefined;
+    },
     dispose: () => {
       for (const runId of active.keys()) closeRun(runId);
     },
