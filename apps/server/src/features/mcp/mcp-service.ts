@@ -160,6 +160,12 @@ export function createMcpService(options: {
     | { decision: "allow" }
     | { decision: "deny"; reason?: string }
     | undefined;
+  /**
+   * OAuth 授权头（远程 MCP 的 OAuth 2.0 底座）：连接 http 类 MCP 时，
+   * 若配置里没有显式 `Authorization` 头，就在这里取本地已授权的头。
+   * 取不到或刷新失败返回 null → 连接照旧发起（上游 401 会如实上报）。
+   */
+  authorizationHeaderFor?: (url: string) => Promise<string | null>;
 }): McpService {
   /** name → 已连接（含工具注销器）。 */
   const connections = new Map<string, Connection>();
@@ -255,9 +261,20 @@ export function createMcpService(options: {
         }
         // 自定义请求头（如 HA 的 Authorization）在 Streamable HTTP 与 SSE 回退两条
         // 路径上都必须带——否则 401 会让整个 http 连接失败。
+        // 配置里没有显式 Authorization 时，使用本地 OAuth 授权（不覆盖用户配置）。
+        const hasAuthorization = Object.keys(spec.headers).some(
+          (key) => key.toLowerCase() === "authorization",
+        );
+        const oauthHeader =
+          !hasAuthorization && options.authorizationHeaderFor
+            ? await options.authorizationHeaderFor(spec.url).catch(() => null)
+            : null;
+        const effectiveHeaders: Record<string, string> = oauthHeader
+          ? { ...spec.headers, Authorization: oauthHeader }
+          : spec.headers;
         const transportOptions =
-          Object.keys(spec.headers).length > 0
-            ? { requestInit: { headers: spec.headers } }
+          Object.keys(effectiveHeaders).length > 0
+            ? { requestInit: { headers: effectiveHeaders } }
             : undefined;
         try {
           await mcpClient.connect(

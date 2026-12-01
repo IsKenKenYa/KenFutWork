@@ -17,6 +17,7 @@ import { createCodeUiPluginSourceHost } from "./code-ui-host.js";
 import { CompatLoadError } from "./compat-context.js";
 import { validateBundleFiles } from "./compat-validator.js";
 import { createInstallPluginTool } from "./install-plugin-tool.js";
+import { createPluginMarketSourceService } from "./market-source.js";
 import {
   type BundledBundle,
   createPluginRegistryService,
@@ -214,6 +215,9 @@ function bridgeSubscribe(ctx: PluginContext) {
 
 export function createPluginsPlugin(deps: PluginsPluginDeps): PluginDefinition {
   let service: PluginRegistryService | undefined;
+  let marketSources:
+    | ReturnType<typeof createPluginMarketSourceService>
+    | undefined;
 
   return {
     name: "plugin-registry",
@@ -230,6 +234,10 @@ export function createPluginsPlugin(deps: PluginsPluginDeps): PluginDefinition {
         ctx.get("systemPrompt").register(pluginAuthoringPromptSection),
       );
       const pluginsDir = resolvePluginsDir(ctx.env, deps.pluginsDir);
+      // 外部市场源：默认空配置（不发外连）；显式配置的源只读公开清单。
+      marketSources = createPluginMarketSourceService({
+        sources: ctx.env.pluginMarketSources ?? [],
+      });
       const hostNodeMajor = resolveHostNodeMajor(deps.hostNodeMajor);
       const bundledBundles = loadBundledBundles(
         deps.builtinPluginsDir,
@@ -342,6 +350,7 @@ export function createPluginsPlugin(deps: PluginsPluginDeps): PluginDefinition {
         enginePurge: (pluginId) =>
           ctx.tryGet("flowEngine")?.purgeForPlugin(pluginId) ??
           Promise.resolve({ ok: true }),
+        ...(marketSources ? { marketSources } : {}),
       });
       // 原服务必须在宿主接请求前恢复，在同步kernel disposer前完成在途释放。
       ctx.app.addHook("onReady", async () => {

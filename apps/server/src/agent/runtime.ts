@@ -68,10 +68,7 @@ import type {
   ProcessLimits,
   ProcessSandbox,
 } from "../features/process-sandbox/types.js";
-import {
-  mergeConfiguredCommands,
-  resolveConfiguredCommandPrompt,
-} from "../features/settings/command-input.js";
+import { resolveRunCommandPrompt } from "../features/settings/command-input.js";
 import { hooksFor, runHooks } from "../features/settings/hooks.js";
 import { createScopedHookCommand } from "../features/settings/scoped-hook-command.js";
 import type { SettingsService } from "../features/settings/settings-service.js";
@@ -568,6 +565,18 @@ type CreateAgentRuntimeOptions = {
   pluginCommands?: () => Promise<
     ReadonlyArray<{ name: string; description: string; prompt: string }>
   >;
+  /**
+   * 插件命令的代码处理器（Pi `registerCommand` 的 handler）：`/name 参数` 派发时
+   * 真实执行；返回文本作为本轮模型输入，返回 null 时改用声明提示词。
+   */
+  pluginCommandExecutor?: (input: {
+    name: string;
+    args: string;
+    runId: string;
+    threadId?: string | undefined;
+    instanceId?: string | undefined;
+    signal?: AbortSignal | undefined;
+  }) => Promise<string | null>;
   /** 插件贡献的子代理定义（Claude Code `agents/*.md`；派发时与内置定义合并）。 */
   pluginAgentDefinitions?: () => Promise<readonly PluginAgentContribution[]>;
   /** 插件 SessionStart 钩子（run 起始期执行，additionalContext 注入系统提示）。 */
@@ -575,6 +584,15 @@ type CreateAgentRuntimeOptions = {
     contexts: string[];
     results: PluginHookRunResult[];
   }>;
+  /**
+   * 插件轮次收尾钩子（Claude Code `Stop`）：turn-stopping 前执行，结果只记录。
+   * 子代理轮次由调用方按 delegationDepth 跳过。
+   */
+  pluginStopHookRunner?: (input: {
+    cwd: string;
+    runId: string;
+    delegationDepth: number;
+  }) => Promise<{ results: PluginHookRunResult[] }>;
   /** agent 链路用量累积器（turn-stopping 结算，DEC-6）。 */
   runUsage?: RunUsageAccumulator;
   /** 内核统一工具注册表：按 run 的 preset 过滤后桥接进模型工具列表（§4.5）。 */
@@ -1852,15 +1870,39 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
               run.inputOrigin !== "controlOperation" &&
               (run.delegationDepth ?? 0) === 0
             ) {
-              executionPrompt = resolveConfiguredCommandPrompt(
-                run.prompt,
-                mergeConfiguredCommands(
-                  instanceSettings?.commands ?? [],
-                  options.pluginCommands
-                    ? await options.pluginCommands().catch(() => [])
-                    : [],
-                ),
+              const instanceCommands = instanceSettings?.commands ?? [];
+              const effectivePluginCommands = (
+                options.pluginCommands
+                  ? await options.pluginCommands().catch(() => [])
+                  : []
+              ).filter(
+                (command) =>
+                  !instanceCommands.some(
+                    (instance) =>
+                      instance.name.toLowerCase() ===
+                      command.name.toLowerCase(),
+                  ),
               );
+              executionPrompt = await resolveRunCommandPrompt({
+                input: run.prompt,
+                instanceCommands,
+                pluginCommands: effectivePluginCommands,
+                ...(options.pluginCommandExecutor
+                  ? {
+                      executePluginCommand: (request) =>
+                        options.pluginCommandExecutor?.({
+                          name: request.name,
+                          args: request.args,
+                          runId,
+                          ...(run.threadId ? { threadId: run.threadId } : {}),
+                          ...(toolInstanceId
+                            ? { instanceId: toolInstanceId }
+                            : {}),
+                          signal: run.controller.signal,
+                        }) ?? Promise.resolve(null),
+                    }
+                  : {}),
+              });
             }
             userRulesFragment = formatUserRulesFragment({
               userRules: instanceSettings?.userRules,
@@ -2011,17 +2053,18 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                 return { contexts: [], results: [] };
               });
             pluginHookContext = outcome.contexts;
-            for (const {
-              pluginId: _pluginId,
-              pluginName: _pluginName,
-              ...hook
-            } of outcome.results) {
+            for (const result of outcome.results) {
+              // 只带公开事件字段：decision/reason 属于钩子内部判定，不进客户端事件。
               yield {
                 type: "run.hook" as const,
                 runId,
-                ...hook,
+                command: result.command,
+                exitCode: result.exitCode,
+                timedOut: result.timedOut,
+                output: result.output,
+                durationMs: result.durationMs,
                 // 插件钩子的事件名归一化到运行事件的公开口径（turn/tool 的起点与收尾）。
-                event: pluginHookEventName(hook.event),
+                event: pluginHookEventName(result.event),
                 timestamp: now(),
               };
             }
@@ -3211,6 +3254,21 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
       } finally {
         agent?.release?.();
         releaseHistory?.();
+        // 插件 Stop 钩子先于 turn-stopping：上游语义是「轮次结束」，不是「结算后」。
+        if (options.pluginStopHookRunner && backendResult.sandboxDir) {
+          try {
+            await options.pluginStopHookRunner({
+              cwd: backendResult.sandboxDir,
+              runId,
+              delegationDepth: run.delegationDepth ?? 0,
+            });
+          } catch (stopHookError) {
+            console.warn(
+              "[agent-runtime] plugin Stop hooks failed:",
+              stopHookError,
+            );
+          }
+        }
         // DEC-1：turn 收尾（成功/失败/取消）发射 turn-stopping，用量等插件据此结算
         if (options.emitTurnStopping) {
           try {

@@ -14,14 +14,26 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { CodeExecutionScope } from "@kenfutwork/shared";
 import { expect, it } from "vitest";
+import type {
+  EngineRunContext,
+  EngineToolResult,
+} from "../../agent/engine/types.js";
+import type { AgentRunExtension } from "../../agent/run-extension.js";
 import { loadServerEnv } from "../../config/env.js";
 import { composePlugins } from "../../kernel/compose.js";
 import { CapabilityRegistryImpl } from "../../kernel/context.js";
 import type { ToolDefinition } from "../../kernel/types.js";
+import { createCodeFileTools } from "../code-tools/tool-definitions.js";
 import {
   createExecutionScopes,
   type ExecutionScopeHandle,
 } from "../execution/scope-service.js";
+import {
+  formatAutomaticDiagnostics,
+  resolveAutoDiagnosticsLimits,
+  writtenFilePaths,
+} from "./diagnostics-extension.js";
+import { createLspDiagnosticsInbox } from "./diagnostics-inbox.js";
 import {
   encodeMessage,
   JsonRpcClient,
@@ -1134,4 +1146,300 @@ it("插件注册只读 Lsp 工具与 Code 模式提示段", async () => {
   } finally {
     await kernel.dispose();
   }
+});
+
+/** 引擎上下文替身：只维护消息数组与 append 记录，不请求模型。 */
+function fakeEngineContext() {
+  const messages: Array<{
+    role: string;
+    id?: string;
+    content: unknown;
+  }> = [];
+  const appended: Array<{ role: string; id?: string; content: unknown }> = [];
+  const context = {
+    threadId: "thread-lsp",
+    instanceId: INSTANCE_ID,
+    messages,
+    append: async (event: {
+      type: "system_note";
+      payload: { role: "user"; id?: string; content: unknown };
+    }) => {
+      appended.push(event.payload);
+      messages.push(event.payload);
+    },
+    emit: () => {},
+    complete: async () => {
+      throw new Error("自动诊断测试不请求模型。");
+    },
+    eventStore: {} as unknown as EngineRunContext["eventStore"],
+    llm: {} as unknown as EngineRunContext["llm"],
+  } as unknown as EngineRunContext;
+  return { context, appended };
+}
+
+it("写文件后自动拉取诊断并注入上下文，修复后诊断清零不再注入", async () => {
+  await withWorkspace(async ({ handle, root }) => {
+    const kernel = composeFixtureKernel({
+      providers: [
+        fixtureProvider({
+          id: "kfw-auto-diag",
+          languageId: "kfw",
+          extension: ".kfw",
+        }),
+      ],
+      timings: {
+        requestTimeoutMs: 5_000,
+        initializeTimeoutMs: 5_000,
+        diagnosticsWaitMs: 3_000,
+        idleTimeoutMs: 120,
+        idleSweepIntervalMs: 40,
+        shutdownTimeoutMs: 300,
+        killGraceMs: 300,
+      },
+    });
+    await writeFile(join(root, "src", "auto.kfw"), "const VALUE = 1;\n");
+    try {
+      const extension = kernel
+        .get("capabilities")
+        .require<AgentRunExtension>(
+          "agent-run-extension",
+          "lsp:auto-diagnostics",
+        );
+      const built = extension.createEngineExtension?.(
+        {},
+        {
+          registry: kernel.get("tools"),
+          resolution: {
+            preset: "code",
+            scopeHandle: handle,
+            backendFactory: () => handle.backend,
+          },
+          execution: {
+            scopeHandle: handle,
+            runId: "run-lsp-auto",
+            signal: AbortSignal.timeout(30_000),
+          },
+        },
+        {
+          resolveInvocation: async () => {
+            throw new Error("测试不切换模型。");
+          },
+        },
+      );
+      expect(built?.plugin).toBeDefined();
+      const plugin = built?.plugin;
+      if (!plugin) throw new Error("自动诊断引擎插件未创建。");
+
+      // 真实文件写工具（与 Code 模式同一套实现）写入含类型错误的文件。
+      const tools = createCodeFileTools({
+        backend: handle.backend,
+        modelCapabilities: { image: false, pdf: false },
+      });
+      const writeTool = tools.find((definition) => definition.name === "Write");
+      const readTool = tools.find((definition) => definition.name === "Read");
+      if (!writeTool || !readTool) throw new Error("缺少 Read/Write 工具。");
+      // 覆盖写入前必须先完整读一次（与 Code 模式同一套观察版本护栏）。
+      await readTool.execute(
+        { file_path: "src/auto.kfw" },
+        { scopeHandle: handle, signal: AbortSignal.timeout(10_000) },
+      );
+      const broken = 'const BAD_TYPE = "text";\n';
+      const writeArgs = { file_path: "src/auto.kfw", content: broken };
+      const writeResult = (await writeTool.execute(writeArgs, {
+        scopeHandle: handle,
+        signal: AbortSignal.timeout(10_000),
+      })) as EngineToolResult | unknown;
+      expect(writeResult).toBeTruthy();
+      const { context, appended } = fakeEngineContext();
+      await plugin.afterToolCall?.(
+        {
+          type: "toolCall",
+          id: "call-write",
+          name: "Write",
+          arguments: writeArgs,
+        },
+        { content: "已更新 src/auto.kfw" },
+        context,
+      );
+      const request = { systemPrompt: "", messages: context.messages };
+      await plugin.beforeModelRequest?.(request, context);
+      expect(appended).toHaveLength(1);
+      expect(String(appended[0]?.content)).toContain("src/auto.kfw:1");
+      expect(String(appended[0]?.content)).toContain("错误");
+      expect(String(appended[0]?.content)).toContain("类型不匹配");
+
+      // 修好同一个文件：下一次请求前没有新的错误/警告，不再注入。
+      const fixedArgs = {
+        file_path: "src/auto.kfw",
+        content: "const VALUE = 2;\n",
+      };
+      await readTool.execute(
+        { file_path: "src/auto.kfw" },
+        { scopeHandle: handle, signal: AbortSignal.timeout(10_000) },
+      );
+      await writeTool.execute(fixedArgs, {
+        scopeHandle: handle,
+        signal: AbortSignal.timeout(10_000),
+      });
+      await plugin.afterToolCall?.(
+        {
+          type: "toolCall",
+          id: "call-fix",
+          name: "Write",
+          arguments: fixedArgs,
+        },
+        { content: "已更新 src/auto.kfw" },
+        context,
+      );
+      await plugin.beforeModelRequest?.(request, context);
+      expect(appended).toHaveLength(1);
+    } finally {
+      await kernel.dispose();
+    }
+  });
+});
+
+it("自动诊断按 run 隔离：消费后清空、run 结束清空、单 run 有上限", () => {
+  const inbox = createLspDiagnosticsInbox();
+  inbox.record({
+    runId: "run-a",
+    filePaths: ["src/a.kfw", "src/b.kfw"],
+    toolName: "Write",
+  });
+  inbox.record({ runId: "run-b", filePaths: ["src/c.kfw"], toolName: "Edit" });
+  expect(inbox.pendingRuns()).toBe(2);
+  expect(inbox.take("run-a", 1)).toEqual([
+    {
+      filePath: "src/a.kfw",
+      toolName: "Write",
+      recordedAt: expect.any(Number),
+    },
+  ]);
+  // 未取走的下一次继续保留；取空即删除该 run 的记录。
+  expect(inbox.take("run-a", 10)).toEqual([
+    {
+      filePath: "src/b.kfw",
+      toolName: "Write",
+      recordedAt: expect.any(Number),
+    },
+  ]);
+  expect(inbox.take("run-a", 10)).toEqual([]);
+  inbox.clear("run-b");
+  expect(inbox.pendingRuns()).toBe(0);
+
+  // 单 run 只保留最近修改的 50 个文件。
+  for (let index = 0; index < 60; index += 1)
+    inbox.record({
+      runId: "run-c",
+      filePaths: [`src/file-${index}.kfw`],
+      toolName: "Write",
+    });
+  const kept = inbox.take("run-c", 100);
+  expect(kept).toHaveLength(50);
+  expect(kept[0]?.filePath).toBe("src/file-10.kfw");
+});
+
+it("run 记录上限 128：超出按先进先出淘汰最旧项，新登记把该 run 移到最新位置", () => {
+  const inbox = createLspDiagnosticsInbox();
+  for (let index = 0; index < 130; index += 1)
+    inbox.record({
+      runId: `run-${index}`,
+      filePaths: [`src/f-${index}.kfw`],
+      toolName: "Write",
+    });
+  expect(inbox.pendingRuns()).toBe(128);
+  // 最旧的两个 run 已被淘汰。
+  expect(inbox.take("run-0", 10)).toEqual([]);
+  expect(inbox.take("run-1", 10)).toEqual([]);
+  // 重新登记已有 run 会把该 run 排到最后，不提前淘汰自己。
+  inbox.record({
+    runId: "run-2",
+    filePaths: ["src/again.kfw"],
+    toolName: "Edit",
+  });
+  inbox.record({
+    runId: "run-130",
+    filePaths: ["src/new.kfw"],
+    toolName: "Write",
+  });
+  expect(inbox.pendingRuns()).toBe(128);
+  expect(inbox.take("run-3", 10)).toEqual([]);
+  expect(inbox.take("run-2", 10)).toHaveLength(2);
+});
+
+it("写工具参数 → 待诊断路径：Write/Edit 取 file_path，ApplyPatch 只取 Update/Add 文件头", () => {
+  expect(writtenFilePaths("Write", { file_path: "src/a.ts" })).toEqual([
+    "src/a.ts",
+  ]);
+  expect(writtenFilePaths("Edit", { file_path: "src/b.ts" })).toEqual([
+    "src/b.ts",
+  ]);
+  expect(
+    writtenFilePaths("ApplyPatch", {
+      patch_text:
+        "*** Begin Patch\n*** Update File: src/a.ts\n@@\n-old\n+new\n*** Add File: src/c.ts\n+新文件\n*** Delete File: src/old.ts\n*** End Patch",
+    }),
+  ).toEqual(["src/a.ts", "src/c.ts"]);
+  // 其它工具与缺参不产生待诊断路径。
+  expect(writtenFilePaths("Read", { file_path: "src/a.ts" })).toEqual([]);
+  expect(writtenFilePaths("Write", {})).toEqual([]);
+});
+
+it("诊断块只保留错误与警告，并受字符上限约束", () => {
+  const make = (
+    severity: number,
+    severityName: string,
+    message: string,
+    line = 0,
+  ) => ({
+    uri: "file:///work/src/a.ts",
+    range: {
+      start: { line, character: 0 },
+      end: { line, character: 1 },
+    },
+    severity,
+    severityName,
+    message,
+    source: "fixture",
+    code: "bad_type",
+  });
+  const limits = resolveAutoDiagnosticsLimits();
+  // 只有信息与提示：不注入任何内容。
+  expect(
+    formatAutomaticDiagnostics({
+      limits,
+      files: [
+        {
+          filePath: "src/a.ts",
+          diagnostics: [make(3, "信息", "说明"), make(4, "提示", "建议")],
+        },
+      ],
+    }),
+  ).toBeNull();
+  const block = formatAutomaticDiagnostics({
+    limits,
+    files: [
+      {
+        filePath: "src/a.ts",
+        diagnostics: [
+          make(1, "错误", "类型不匹配"),
+          make(2, "警告", "未使用变量"),
+        ],
+      },
+    ],
+  });
+  expect(block).toContain("src/a.ts:1:1 错误：类型不匹配");
+  expect(block).toContain("src/a.ts:1:1 警告：未使用变量");
+  expect(block).toContain("</lsp-diagnostics>");
+
+  // 极小预算：要么给出放得下的块，要么不注入（不能撑爆上下文）。
+  const tight = resolveAutoDiagnosticsLimits({ maxChars: 160 });
+  const many = Array.from({ length: 40 }, (_item, index) =>
+    make(1, "错误", `第 ${index} 条很长很长的诊断消息，带源与代码后缀`),
+  );
+  const truncated = formatAutomaticDiagnostics({
+    limits: tight,
+    files: [{ filePath: "src/many.ts", diagnostics: many }],
+  });
+  expect(truncated === null || truncated.length <= 160).toBe(true);
 });

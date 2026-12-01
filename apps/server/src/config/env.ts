@@ -36,6 +36,22 @@ export interface McpServerConfig {
   env?: Record<string, string>;
 }
 
+/**
+ * 一条外部插件市场源：地址 + 生态 + 启停。
+ *
+ * 地址是清单文件的直接 URL（如 `.../.claude-plugin/marketplace.json`），
+ * 只读公开文件；不在这里携带任何凭据（鉴权源后续按 BYOK 缝单独接入）。
+ */
+export interface PluginMarketSourceConfig {
+  /** 稳定 id（同一实例内唯一，展示与缓存键）。 */
+  id: string;
+  url: string;
+  /** 生态；缺省按清单形状识别（Claude Code / Pi / DSH）。 */
+  kind?: "claude" | "pi" | "dsh";
+  /** 默认启用；显式 false 时列在状态里但不拉取。 */
+  enabled?: boolean;
+}
+
 export type ServerEnv = {
   agentBackendMode: AgentBackendMode;
   /** filesystem 后端的可变文件目录；本机入口统一派生为数据根/sandbox/agent-files。 */
@@ -97,6 +113,11 @@ export type ServerEnv = {
   databaseUrl?: string;
   /** MCP server 配置（P4d）：JSON 数组，v1 支持 stdio 命令型。 */
   mcpServers?: McpServerConfig[];
+  /**
+   * 外部插件市场源（`KENFUTWORK_PLUGIN_MARKET_SOURCES`）：默认空（不外连）。
+   * 每条显式声明地址与生态（claude / pi / dsh）；缺省生态按清单形状识别。
+   */
+  pluginMarketSources?: PluginMarketSourceConfig[];
   /** 联网搜索（§4.5，BYOK 搜索供应商）：配置 Key 即走结构化结果 API。 */
   searchApiKey?: string;
   searchProvider?: "metaso";
@@ -245,6 +266,9 @@ export function loadServerEnv(
     );
   const mcpServers =
     overrides.mcpServers ?? parseMcpServers(source.KENFUTWORK_MCP_SERVERS);
+  const pluginMarketSources =
+    overrides.pluginMarketSources ??
+    parsePluginMarketSources(source.KENFUTWORK_PLUGIN_MARKET_SOURCES);
   const canvasWorkDirs =
     overrides.canvasWorkDirs ??
     parseCanvasWorkDirs(source.KENFUTWORK_CANVAS_WORK_DIRS);
@@ -446,6 +470,7 @@ export function loadServerEnv(
     ...(embeddedPostgresPort ? { embeddedPostgresPort } : {}),
     ...(blobPublicBaseUrl ? { blobPublicBaseUrl } : {}),
     ...(mcpServers?.length ? { mcpServers } : {}),
+    ...(pluginMarketSources?.length ? { pluginMarketSources } : {}),
     ...(searchApiKey ? { searchApiKey } : {}),
     ...(searchProvider ? { searchProvider } : {}),
     ...(searchEndpoint ? { searchEndpoint } : {}),
@@ -555,6 +580,76 @@ export function parseMcpServers(
       command: config.command,
       ...(config.args ? { args: config.args } : {}),
       ...(config.env ? { env: config.env } : {}),
+    };
+  });
+}
+
+/**
+ * 解析外部插件市场源配置。fail loud：格式或地址不对时启动期报错，
+ * 不静默跳过（否则界面会显示一份「没有来源」的空市场）。
+ */
+export function parsePluginMarketSources(
+  raw: string | undefined,
+): PluginMarketSourceConfig[] | undefined {
+  if (!raw?.trim()) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(
+      "Invalid KENFUTWORK_PLUGIN_MARKET_SOURCES value: must be a JSON array.",
+    );
+  }
+  if (!Array.isArray(parsed)) {
+    throw new Error(
+      "Invalid KENFUTWORK_PLUGIN_MARKET_SOURCES value: must be a JSON array.",
+    );
+  }
+  const seen = new Set<string>();
+  return parsed.map((entry) => {
+    const config = entry as Partial<PluginMarketSourceConfig>;
+    const id = typeof config.id === "string" ? config.id.trim() : "";
+    const url = typeof config.url === "string" ? config.url.trim() : "";
+    if (!id || !url) {
+      throw new Error(
+        "Invalid KENFUTWORK_PLUGIN_MARKET_SOURCES entry: id and url are required.",
+      );
+    }
+    if (seen.has(id)) {
+      throw new Error(
+        `Invalid KENFUTWORK_PLUGIN_MARKET_SOURCES entry: duplicate id ${id}.`,
+      );
+    }
+    seen.add(id);
+    let urlValue: URL;
+    try {
+      urlValue = new URL(url);
+    } catch {
+      throw new Error(
+        `Invalid KENFUTWORK_PLUGIN_MARKET_SOURCES entry ${id}: url is not absolute.`,
+      );
+    }
+    if (urlValue.protocol !== "http:" && urlValue.protocol !== "https:") {
+      throw new Error(
+        `Invalid KENFUTWORK_PLUGIN_MARKET_SOURCES entry ${id}: url must be http or https.`,
+      );
+    }
+    const kind = config.kind;
+    if (
+      kind !== undefined &&
+      kind !== "claude" &&
+      kind !== "pi" &&
+      kind !== "dsh"
+    ) {
+      throw new Error(
+        `Invalid KENFUTWORK_PLUGIN_MARKET_SOURCES entry ${id}: kind must be claude, pi or dsh.`,
+      );
+    }
+    return {
+      id,
+      url,
+      ...(kind ? { kind } : {}),
+      ...(config.enabled === false ? { enabled: false } : {}),
     };
   });
 }

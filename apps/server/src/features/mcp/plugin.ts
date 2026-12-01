@@ -17,6 +17,7 @@ import {
 import { createMcpAppPages } from "./mcp-app-pages.js";
 import { createMcpService, type McpService } from "./mcp-service.js";
 import { mcpConfigurationVersion } from "./mcp-tools.js";
+import { createMcpOAuthBroker, type McpOAuthBroker } from "./oauth-broker.js";
 import { createMcpServerStore } from "./server-store.js";
 import {
   createTaskMcpService,
@@ -73,6 +74,7 @@ export function createMcpPlugin(): PluginDefinition {
   // 两处各建一个实例会让路由拿到空连接表——状态恒为 error、重连会开出第二条连接
   let service: McpService | undefined;
   let marketplace: ClaudeMarketplaceService | undefined;
+  let oauth: McpOAuthBroker | undefined;
   let tasks: TaskMcpService | undefined;
   let permissions: CodeApprovalService | undefined;
   let settings: SettingsService | undefined;
@@ -97,6 +99,12 @@ export function createMcpPlugin(): PluginDefinition {
     ],
     apply(ctx) {
       settings = ctx.get("settings");
+      // OAuth 2.0 授权底座：令牌与密钥落在实例数据目录（加密、0600），
+      // http 类 MCP 连接没有显式 Authorization 时使用它（DEC-7：不进日志与事件）。
+      oauth = createMcpOAuthBroker({
+        storageDir: async () =>
+          (await ctx.get("localInstance").getContext()).dataDir,
+      });
       service = createMcpService({
         env: ctx.env as ServerEnv,
         pages,
@@ -110,6 +118,9 @@ export function createMcpPlugin(): PluginDefinition {
           ctx.tryGet("plugins")?.listMcpServers() ?? [],
         // 网络安全：HTTP 类 MCP 连接同样受域名规则管控（运行期读，改设置后重连即生效）。
         checkUrlPolicy: (url) => ctx.tryGet("permissions")?.checkUrlPolicy(url),
+        // 本地 OAuth 授权头：配置里没有显式 Authorization 时使用（拿不到则照旧发起）。
+        authorizationHeaderFor: (url) =>
+          oauth?.authorizationHeader(url) ?? Promise.resolve(null),
         resolveTimeoutMs: async () => {
           const actor = await ctx.get("localInstance").serviceActor();
           return (
@@ -289,6 +300,7 @@ export function createMcpPlugin(): PluginDefinition {
         localInstance: ctx.get("localInstance"),
         service,
         ...(marketplace ? { marketplace } : {}),
+        ...(oauth ? { oauth } : {}),
       });
       // 最后登记：LIFO卸载先夹紧准入并join真实stop，再撤销工具和生命周期订阅。
       ctx.effect(() => shutdown);

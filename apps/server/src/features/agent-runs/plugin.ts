@@ -35,6 +35,7 @@ import {
 } from "../agent-modes/execution-mode-service.js";
 import { createCanvasRepository } from "../canvas/repository.js";
 import { runPluginHooks } from "../plugins/plugin-hooks.js";
+import { createPluginHooksEnginePlugin } from "../plugins/plugin-hooks-engine.js";
 import { createProjectRepository } from "../projects/repository.js";
 import { createProjectWorkDirLoader } from "../projects/work-dir.js";
 import { createSkillCatalogRepository } from "../skills/repository.js";
@@ -170,6 +171,66 @@ export function createAgentRunsPlugin(
         }),
       );
       const canvasRepository = createCanvasRepository(ctx.get("persistence"));
+
+      // 插件工具钩子（Claude Code `PreToolUse` / `PostToolUse`）：引擎插件拿得到
+      // 每次调用后的真实结果摘要；拒绝按工具级失败呈现，不终止本轮。
+      //
+      // 每次触发都实时读当前启用的插件钩子：停用/卸载下一轮工具调用即生效，
+      // 不按 run 缓存清单（缓存会让停用推迟到 run 结束，并为长期实例留着旧项）。
+      const pluginHooksFor = () =>
+        ctx
+          .get("plugins")
+          .listHooks("code")
+          .catch(() => []);
+      const runPluginHooksFor = async (input: {
+        event: "turn-start" | "tool-pre" | "tool-post" | "turn-stop";
+        cwd: string;
+        hookInput?: Record<string, unknown> | undefined;
+        signal?: AbortSignal | undefined;
+      }) => {
+        const hooks = await pluginHooksFor();
+        if (hooks.length === 0)
+          return { contexts: [], results: [], blocked: null };
+        return runPluginHooks({
+          hooks,
+          event: input.event,
+          cwd: input.cwd,
+          ...(input.hookInput ? { hookInput: input.hookInput } : {}),
+          ...(input.signal ? { signal: input.signal } : {}),
+        });
+      };
+      const pluginHookToolExtension: AgentRunExtension = {
+        preset: "code",
+        createEngineExtension(identity, extensionContext) {
+          // 子代理不跑用户插件钩子：钩子属于用户可见的回合与工具节点。
+          if (identity.agentName || identity.agentCallId) return undefined;
+          const cwd =
+            extensionContext.execution.scopeHandle?.describe().rootDirectory;
+          if (!cwd) return undefined;
+          const runId = extensionContext.execution.runId;
+          return {
+            plugin: createPluginHooksEnginePlugin({
+              cwd,
+              runId,
+              signal: extensionContext.execution.signal,
+              runHooks: async ({ event, hookInput, signal }) =>
+                runPluginHooksFor({
+                  event,
+                  cwd,
+                  hookInput,
+                  ...(signal ? { signal } : {}),
+                }),
+              onFailure: (message) => console.warn(`[plugins] ${message}`),
+            }),
+          };
+        },
+      };
+      ctx.effect(() =>
+        ctx.get("capabilities").register("agent-run-extension", {
+          id: "plugins:hook-tools",
+          value: pluginHookToolExtension,
+        }),
+      );
 
       // 运行时属主的提示段：base（两模式恒挂）、skills（run 事实渲染）、
       // 规则与插件段（规则经 ctx 携带，插件段闭包自取——装/卸载下一轮即生效）。
@@ -393,16 +454,39 @@ export function createAgentRunsPlugin(
           // 插件贡献：命令与实例命令合并（实例优先）；SessionStart 钩子在 run 起始期
           // 执行，additionalContext 经 promptCompositionContext 注入系统提示。
           pluginCommands: () => ctx.get("plugins").listCommands("code"),
+          // Pi `registerCommand` 的真实处理器：派发 `/name 参数` 时执行，返回文本进本轮输入。
+          pluginCommandExecutor: async (request) => {
+            const outcome = await ctx
+              .get("plugins")
+              .executePluginCommand(request.name, request.args, {
+                runId: request.runId,
+                ...(request.threadId ? { threadId: request.threadId } : {}),
+                ...(request.instanceId
+                  ? { instanceId: request.instanceId }
+                  : {}),
+                ...(request.signal ? { signal: request.signal } : {}),
+              });
+            return outcome?.text ? outcome.text : null;
+          },
           pluginAgentDefinitions: () =>
             ctx.get("plugins").listAgentDefinitions(),
           pluginHookRunner: async ({ cwd, signal }) =>
-            runPluginHooks({
-              hooks: await ctx.get("plugins").listHooks("code"),
+            runPluginHooksFor({
               // SessionStart 只跑会话起点钩子；工具前/后钩子属于各自的执行点。
               event: "turn-start",
               cwd,
               ...(signal ? { signal } : {}),
             }),
+          // 轮次收尾（turn-stopping 前）跑 Claude Code `Stop` 钩子；子代理不跑。
+          pluginStopHookRunner: async ({ cwd, delegationDepth }) => {
+            if (delegationDepth > 0) return { results: [] };
+            return runPluginHooksFor({
+              event: "turn-stop",
+              cwd,
+              // 上游 Stop 钩子的载荷事实：本轮是否已经续过一次（本仓每轮只执行一次）。
+              hookInput: { stop_hook_active: false },
+            });
+          },
           runUsage: ctx.get("runUsage"),
           tools: ctx.get("tools"),
           systemPromptRegistry: ctx.get("systemPrompt"),

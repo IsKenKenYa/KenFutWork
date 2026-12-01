@@ -3,6 +3,12 @@ import {
   applicationErrorResponseSchema,
   claudeMcpMarketplaceAddRequestSchema,
   localAccessErrorResponseSchema,
+  mcpOAuthAuthorizeRequestSchema,
+  mcpOAuthAuthorizeResponseSchema,
+  mcpOAuthCallbackQuerySchema,
+  mcpOAuthStatusQuerySchema,
+  mcpOAuthStatusResponseSchema,
+  mcpOAuthTokenResponseSchema,
   mcpServerCreateRequestSchema,
   mcpServerUpdateRequestSchema,
 } from "@kenfutwork/shared";
@@ -20,7 +26,12 @@ import {
 import type { ClaudeMarketplaceService } from "../features/mcp/claude-marketplace-service.js";
 import { CURATED_MCP_SERVERS } from "../features/mcp/curated-catalog.js";
 import type { McpService } from "../features/mcp/mcp-service.js";
+import {
+  type McpOAuthBroker,
+  McpOAuthError,
+} from "../features/mcp/oauth-broker.js";
 import { searchOfficialRegistry } from "../features/mcp/registry-client.js";
+import { redactSecrets } from "../utils/redact-secrets.js";
 
 /**
  * MCP server 管理路由（新增：此前只能改环境变量）。
@@ -35,6 +46,8 @@ export interface McpRoutesDeps {
   service: McpService;
   /** Claude Code 官方市场的 MCP 服务（随插件分发）；未装配时不出现市场路由。 */
   marketplace?: ClaudeMarketplaceService;
+  /** OAuth 2.0 授权底座（远程 MCP 授权）；未装配时不出现授权路由。 */
+  oauth?: McpOAuthBroker;
 }
 
 function sendUnauthenticated(reply: FastifyReply) {
@@ -275,4 +288,116 @@ export async function registerMcpRoutes(
     }
     return reply.code(200).send({ server: status });
   });
+
+  // ---- MCP OAuth 2.0（Authorization Code + PKCE）：远程 MCP 的授权底座 ----
+
+  // POST /api/mcp/oauth/authorize — 生成 state/PKCE 与浏览器要打开的授权地址
+  app.post("/api/mcp/oauth/authorize", async (request, reply) => {
+    if (!(await requireLocalAccess(request, reply))) return;
+    if (!options.oauth) {
+      return sendError(reply, "service_unavailable", "OAuth 授权未启用。", 503);
+    }
+    const parsed = mcpOAuthAuthorizeRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return sendError(reply, "invalid_request", "请求参数不合法。", 400);
+    }
+    try {
+      const scopes = parsed.data.scope
+        ? parsed.data.scope.split(/\s+/u).filter(Boolean)
+        : undefined;
+      const pending = await options.oauth.begin({
+        serverUrl: parsed.data.serverUrl,
+        redirectUri: parsed.data.redirectUri,
+        ...(parsed.data.clientId ? { clientId: parsed.data.clientId } : {}),
+        ...(parsed.data.clientSecret
+          ? { clientSecret: parsed.data.clientSecret }
+          : {}),
+        ...(scopes ? { scopes } : {}),
+        ...(parsed.data.authorizationEndpoint && parsed.data.tokenEndpoint
+          ? {
+              endpoints: {
+                authorizationEndpoint: parsed.data.authorizationEndpoint,
+                tokenEndpoint: parsed.data.tokenEndpoint,
+              },
+            }
+          : {}),
+      });
+      return reply
+        .code(200)
+        .send(mcpOAuthAuthorizeResponseSchema.parse(pending));
+    } catch (error) {
+      request.log.warn({ err: error }, "mcp oauth authorize failed");
+      return sendError(
+        reply,
+        "mcp_oauth_failed",
+        oauthMessage(error),
+        error instanceof McpOAuthError ? 400 : 502,
+      );
+    }
+  });
+
+  // GET /api/mcp/oauth/callback — 授权服务器回跳：state 一次性校验 + 换令牌
+  // 不要求本机接入：state 不可猜测、一次性、限时，且已绑定 redirect_uri 与 PKCE。
+  // 浏览器从授权服务器跳回来时不带本机 Cookie（会话 Cookie 是 SameSite=Strict），
+  // 因此路由声明 skipLocalAccess 跳过本机接入总门，只认一次性 state。
+  app.get(
+    "/api/mcp/oauth/callback",
+    { config: { skipLocalAccess: true } },
+    async (request, reply) => {
+      if (!options.oauth) {
+        return sendError(
+          reply,
+          "service_unavailable",
+          "OAuth 授权未启用。",
+          503,
+        );
+      }
+      const parsed = mcpOAuthCallbackQuerySchema.safeParse(request.query);
+      if (!parsed.success) {
+        return sendError(reply, "invalid_request", "回调参数不合法。", 400);
+      }
+      try {
+        const tokens = await options.oauth.complete({
+          state: parsed.data.state,
+          ...(parsed.data.code ? { code: parsed.data.code } : {}),
+          ...(parsed.data.error ? { error: parsed.data.error } : {}),
+        });
+        return reply.code(200).send(mcpOAuthTokenResponseSchema.parse(tokens));
+      } catch (error) {
+        request.log.warn({ err: error }, "mcp oauth callback failed");
+        return sendError(reply, "mcp_oauth_failed", oauthMessage(error), 400);
+      }
+    },
+  );
+
+  // GET /api/mcp/oauth/status — 本地授权状态（不含令牌值）
+  app.get("/api/mcp/oauth/status", async (request, reply) => {
+    if (!(await requireLocalAccess(request, reply))) return;
+    if (!options.oauth) {
+      return sendError(reply, "service_unavailable", "OAuth 授权未启用。", 503);
+    }
+    const parsed = mcpOAuthStatusQuerySchema.safeParse(request.query);
+    if (!parsed.success) {
+      return sendError(reply, "invalid_request", "请求参数不合法。", 400);
+    }
+    try {
+      const status = await options.oauth.status(parsed.data.serverUrl);
+      return reply.code(200).send(
+        mcpOAuthStatusResponseSchema.parse({
+          serverUrl: parsed.data.serverUrl,
+          ...status,
+        }),
+      );
+    } catch (error) {
+      return sendError(reply, "mcp_oauth_failed", oauthMessage(error), 400);
+    }
+  });
+}
+
+/** 授权错误的可读文本；令牌值与授权码不进错误消息，上游回显的凭据先脱敏。 */
+function oauthMessage(error: unknown): string {
+  if (error instanceof McpOAuthError) return redactSecrets(error.message);
+  return `OAuth 授权失败：${redactSecrets(
+    error instanceof Error ? error.message : String(error),
+  )}`;
 }

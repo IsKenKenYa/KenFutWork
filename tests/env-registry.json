@@ -375,6 +375,13 @@
       "status": "active",
       "note": "独立kernel/测试的插件目录注入；正式本机入口统一为数据根/plugins"
     },
+    "KENFUTWORK_PLUGIN_MARKET_SOURCES": {
+      "surface": "server",
+      "readers": ["apps/server/src/config/env.ts"],
+      "inExamples": true,
+      "status": "active",
+      "note": "外部插件市场源（Claude Code / Pi / DSH 清单地址）JSON 数组；默认空 = 不外连，非法值启动期报错"
+    },
     "RUN_FULL_ACCESS_INTEGRATION": {
       "surface": "test",
       "readers": [

@@ -15,6 +15,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
+  AGENT_GOVERNANCE_DEFAULTS,
   type CompatReport,
   createPluginIconResourceReference,
   type InstalledPlugin,
@@ -50,6 +51,7 @@ import {
 import {
   type PluginAgentContribution,
   type PluginCommandContribution,
+  type PluginCommandExecutionContext,
   type PluginHookContribution,
   type PluginMcpServerContribution,
   readPluginContributions,
@@ -217,6 +219,91 @@ interface PluginContributions {
   }>;
 }
 
+export type PluginCommandOutcome = {
+  pluginId: string;
+  pluginName: string;
+  name: string;
+  /** 处理器返回的模型输入文本；空字符串表示没有输出（改用声明提示词）。 */
+  text: string;
+};
+
+export type PluginCommandErrorCode =
+  | "invalid_request"
+  | "command_ambiguous"
+  | "command_failed"
+  | "command_timeout";
+
+/** 插件命令执行错误：与安装/路由错误的码集分开，不混进 HTTP 错误码枚举。 */
+export class PluginCommandError extends Error {
+  constructor(
+    message: string,
+    readonly code: PluginCommandErrorCode,
+  ) {
+    super(message);
+    this.name = "PluginCommandError";
+  }
+}
+
+/**
+ * 插件命令执行头尾：超时与取消的观察点。
+ */
+const COMMAND_TIMEOUT_MS = AGENT_GOVERNANCE_DEFAULTS.executeTimeoutMs;
+
+/**
+ * 命令处理器返回值 → 模型输入文本。兼容 Pi 生态的几种形状：
+ * 裸字符串、`{ text }`、`{ prompt }`、`{ message }`。其它形状按空输出处理，
+ * 不把对象 `JSON.stringify` 成一段模型看不懂的文本。
+ */
+function pluginCommandText(value: unknown): string {
+  if (typeof value === "string") return value.trim();
+  if (value === null || typeof value !== "object") return "";
+  const record = value as Record<string, unknown>;
+  for (const key of ["text", "prompt", "message"] as const) {
+    const candidate = record[key];
+    if (typeof candidate === "string" && candidate.trim())
+      return candidate.trim();
+  }
+  return "";
+}
+
+/**
+ * 按 `插件id:命令名`、唯一命令名或唯一插件 id 定位命令。
+ * 重名即拒绝并要求显式寻址——静默选第一条会让用户执行到另一个插件的命令。
+ */
+function findPluginCommand(
+  commands: readonly PluginCommandContribution[],
+  target: string,
+): PluginCommandContribution | null {
+  const value = target.trim();
+  if (!value)
+    throw new PluginCommandError("插件命令名不能为空。", "invalid_request");
+  const qualified = commands.filter(
+    (command) => `${command.pluginId}:${command.name}` === value,
+  );
+  if (qualified.length === 1) return qualified[0] ?? null;
+  const byName = commands.filter(
+    (command) => command.name.toLowerCase() === value.toLowerCase(),
+  );
+  if (byName.length > 1)
+    throw new PluginCommandError(
+      `命令 ${value} 同时来自多个插件（${byName
+        .map((command) => command.pluginId)
+        .join("、")}），请用 插件id:命令名 指定。`,
+      "command_ambiguous",
+    );
+  if (byName.length === 1) return byName[0] ?? null;
+  const byPlugin = commands.filter((command) => command.pluginId === value);
+  if (byPlugin.length > 1)
+    throw new PluginCommandError(
+      `插件 ${value} 有多个命令（${byPlugin
+        .map((command) => command.name)
+        .join("、")}），请用 插件id:命令名 指定。`,
+      "command_ambiguous",
+    );
+  if (byPlugin.length === 1) return byPlugin[0] ?? null;
+  return null;
+}
+
 export interface PluginRouteDispatchResult {
   status: number;
   /** JSON 可序列化的 body，或字符串（插件可返回 HTML 文本）。 */
@@ -242,6 +329,18 @@ export interface PluginRegistryService {
   ): Promise<PluginMcpServerContribution[]>;
   /** 启用插件贡献的斜杠命令（`commands/*.md` 与 Pi `registerCommand`）。 */
   listCommands(mode?: "code" | "design"): Promise<PluginCommandContribution[]>;
+  /**
+   * 执行插件命令的代码处理器（Pi `registerCommand` 的 handler）。
+   *
+   * - `pluginIdOrCommandName` 接受 `插件id:命令名`、唯一命令名或只含一条命令的插件 id；
+   * - 返回 null 表示该命令只有声明提示词（调用方改走提示词展开）；
+   * - 超时、处理器抛错与重名歧义都抛可读错误，不静默吞掉。
+   */
+  executePluginCommand(
+    pluginIdOrCommandName: string,
+    args: string,
+    execCtx?: PluginCommandExecutionContext & { timeoutMs?: number },
+  ): Promise<PluginCommandOutcome | null>;
   /** 启用插件贡献的子代理定义（Claude Code `agents/*.md`）。 */
   listAgentDefinitions(
     mode?: "code" | "design",
@@ -613,6 +712,9 @@ export function createPluginRegistryService(
           name: command.name,
           description: command.description,
           prompt: command.prompt,
+          // handler 随命令一起记账：卸载/停用后命令从 contributions 中移除，
+          // 处理器即不可再被 `executePluginCommand` 找到。
+          ...(command.execute ? { execute: command.execute } : {}),
         };
         contributions.commands.push(entry);
         return () => {
@@ -1137,6 +1239,63 @@ export function createPluginRegistryService(
           enabled.has(command.pluginId),
         ),
       ];
+    },
+    async executePluginCommand(target, args, execCtx) {
+      const command = findPluginCommand(contributions.commands, target);
+      if (!command) return null;
+      const handler = command.execute;
+      // 文件声明的命令只有提示词，没有代码可执行。
+      if (!handler) return null;
+      const timeoutMs = execCtx?.timeoutMs ?? COMMAND_TIMEOUT_MS;
+      const controller = new AbortController();
+      const onAbort = () => controller.abort(execCtx?.signal?.reason);
+      execCtx?.signal?.addEventListener("abort", onAbort, { once: true });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let timedOut = false;
+      const execution = Promise.resolve().then(() =>
+        handler(args, {
+          ...(execCtx?.runId ? { runId: execCtx.runId } : {}),
+          ...(execCtx?.threadId ? { threadId: execCtx.threadId } : {}),
+          ...(execCtx?.instanceId ? { instanceId: execCtx.instanceId } : {}),
+          signal: controller.signal,
+        }),
+      );
+      // 超时后处理器可能继续尴尬地跑：给它的拒绝挂上旁路消费，不留未处理拒绝。
+      execution.catch(() => {});
+      const timeout = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          controller.abort(new Error("命令执行超时"));
+          reject(
+            new PluginCommandError(
+              `插件命令 ${command.pluginId}:${command.name} 超过 ${timeoutMs} 毫秒未结束，已放弃本次执行。`,
+              "command_timeout",
+            ),
+          );
+        }, timeoutMs);
+        timer.unref?.();
+      });
+      try {
+        const raw = await Promise.race([execution, timeout]);
+        return {
+          pluginId: command.pluginId,
+          pluginName: command.pluginName,
+          name: command.name,
+          text: pluginCommandText(raw),
+        };
+      } catch (error) {
+        if (error instanceof PluginCommandError) throw error;
+        throw new PluginCommandError(
+          `插件命令 ${command.pluginId}:${command.name} 执行失败：${
+            error instanceof Error ? error.message : String(error)
+          }`,
+          "command_failed",
+        );
+      } finally {
+        if (timer) clearTimeout(timer);
+        execCtx?.signal?.removeEventListener("abort", onAbort);
+        if (timedOut) controller.abort();
+      }
     },
     async listAgentDefinitions(mode) {
       const rows = await readContributionRows(mode);

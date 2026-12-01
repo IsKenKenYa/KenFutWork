@@ -566,3 +566,53 @@ export const pluginIncompatibleResponseSchema = z.object({
 export type PluginIncompatibleResponse = z.infer<
   typeof pluginIncompatibleResponseSchema
 >;
+
+// === 外部插件市场源 ===
+
+/** 三种外部生态：Claude Code 市场 / Pi 包 / DSH 插件清单。 */
+export const pluginMarketSourceKindSchema = z.enum(["claude", "pi", "dsh"]);
+export type PluginMarketSourceKind = z.infer<
+  typeof pluginMarketSourceKindSchema
+>;
+
+/**
+ * 一条市场源条目（归一化后的可安装事实）。
+ * `installUrl` 不是可安装地址（清单只给了名字）时为 null。
+ */
+export const pluginMarketSourceEntrySchema = z.object({
+  name: z.string().min(1),
+  description: z.string(),
+  version: z.string().nullable(),
+  repositoryUrl: z.string().nullable(),
+  installUrl: z.string().nullable(),
+});
+export type PluginMarketSourceEntry = z.infer<
+  typeof pluginMarketSourceEntrySchema
+>;
+
+/** 一个市场源的当前快照：读取失败如实报错，不静默返回空列表。 */
+export const pluginMarketSourceSnapshotSchema = z.object({
+  id: z.string().min(1),
+  url: z.string().min(1),
+  /** 声明的生态；null 表示按清单形状识别。 */
+  declaredKind: pluginMarketSourceKindSchema.nullable(),
+  /** 实际使用的生态（识别结果）；未启用或读取失败时可能为 null。 */
+  kind: pluginMarketSourceKindSchema.nullable(),
+  enabled: z.boolean(),
+  state: z.enum(["ready", "error", "disabled"]),
+  entries: z.array(pluginMarketSourceEntrySchema),
+  /** state=error 时的可读原因；ready 时为 null。 */
+  message: z.string().nullable(),
+  /** 本轮读取完成时间（毫秒时间戳）；未读过为 null。 */
+  checkedAt: z.number().int().nullable(),
+});
+export type PluginMarketSourceSnapshot = z.infer<
+  typeof pluginMarketSourceSnapshotSchema
+>;
+
+export const pluginMarketSourcesResponseSchema = z.object({
+  sources: z.array(pluginMarketSourceSnapshotSchema),
+});
+export type PluginMarketSourcesResponse = z.infer<
+  typeof pluginMarketSourcesResponseSchema
+>;

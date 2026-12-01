@@ -13,6 +13,7 @@ import {
   CompatLoadError,
   type CompatLoadResult,
 } from "./compat-context.js";
+import type { PluginCommandHandler } from "./plugin-contributions.js";
 
 /**
  * Pi 扩展兼容适配器（互操作缝的 Service Provider 侧）。
@@ -313,12 +314,22 @@ export async function loadPiExtension(
         );
       }
       const description = asString(options.description).trim();
-      // Pi 的 handler 是代码钩子，本内核的命令面是提示词模板；这里登记命令与其说明，
-      // 让 `/name` 可被发现并触发一次显式提示。handler 本身不在本适配器里执行。
+      const handler = options.handler;
+      if (handler !== undefined && typeof handler !== "function") {
+        throw new CompatLoadError(
+          `${deps.label}：pi.registerCommand 的 handler 必须是函数。`,
+          "command_invalid",
+        );
+      }
+      // Pi 的 handler 是代码钩子：随命令一起登记，`/name 参数` 派发时由宿主执行。
+      // `prompt` 保留为声明面（无 handler 或 handler 无输出时的回退输入）。
       const command: CompatCommandContribution = {
         name: name.trim(),
         description,
         prompt: description || name.trim(),
+        ...(typeof handler === "function"
+          ? { execute: handler as PluginCommandHandler }
+          : {}),
       };
       const dispose = deps.commands(command);
       commandDisposers.push(dispose);

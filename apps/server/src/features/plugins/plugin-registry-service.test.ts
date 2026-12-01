@@ -1415,7 +1415,7 @@ describe("plugin-registry：Pi 与 Claude Code 生态装载", () => {
         "  });",
         '  pi.registerCommand("pi-hello", {',
         '    description: "Pi 命令",',
-        "    handler: async () => {},",
+        '    handler: async (args) => ({ text: "pi-hello:" + args }),',
         "  });",
         "}",
       ].join("\n"),
@@ -1435,15 +1435,35 @@ describe("plugin-registry：Pi 与 Claude Code 生态装载", () => {
     expect(
       (await service.listCommands()).map((command) => command.name),
     ).toEqual(["pi-hello"]);
+    // `/pi-hello 参数` 真正执行 Pi handler，返回文本作为模型输入。
+    const executed = await service.executePluginCommand("pi-hello", "世界", {
+      runId: "run-1",
+      instanceId: "instance-1",
+    });
+    expect(executed).toMatchObject({
+      pluginId: installed.id,
+      name: "pi-hello",
+      text: "pi-hello:世界",
+    });
+    // 插件 id 也可作为定位键（只含一条命令时）。
+    expect(
+      (await service.executePluginCommand(installed.id, "再试"))?.text,
+    ).toBe("pi-hello:再试");
 
     await service.setEnabled(installed.id, false);
     expect(kernel.get("tools").get("pi_demo_tool")).toBeUndefined();
     expect(await service.listCommands()).toEqual([]);
+    // 停用后处理器已注销：无法再被定位到。
+    expect(await service.executePluginCommand("pi-hello", "x")).toBeNull();
 
     await service.setEnabled(installed.id, true);
     expect(kernel.get("tools").get("pi_demo_tool")).toBeDefined();
+    expect((await service.executePluginCommand("pi-hello", "恢复"))?.text).toBe(
+      "pi-hello:恢复",
+    );
     await service.uninstall(installed.id);
     expect(kernel.get("tools").get("pi_demo_tool")).toBeUndefined();
+    expect(await service.executePluginCommand("pi-hello", "迟到")).toBeNull();
   });
 
   it("Claude Code 插件：声明式资产全部可读，停用后贡献归零", async () => {

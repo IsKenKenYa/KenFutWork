@@ -770,6 +770,7 @@ export const applicationErrorCodeSchema = z.enum([
   "mcp_server_create_failed",
   "mcp_registry_unavailable",
   "mcp_marketplace_failed",
+  "mcp_oauth_failed",
   "skill_file_query_failed",
   "marketplace_search_failed",
   "marketplace_detail_failed",

@@ -29,12 +29,33 @@ export interface PluginMcpServerContribution {
   enabled: boolean;
 }
 
+/** Pi `registerCommand` 的代码处理器上下文：只给执行事实，不暴露宿主服务。 */
+export interface PluginCommandExecutionContext {
+  runId?: string | undefined;
+  threadId?: string | undefined;
+  instanceId?: string | undefined;
+  signal?: AbortSignal | undefined;
+}
+
+/**
+ * 命令代码处理器（Pi `registerCommand` 的 handler）。
+ *
+ * 返回值归一化为模型输入文本：字符串、`{ text }`、`{ prompt }`、`{ message }`
+ * 任一形式；空结果表示「没有额外输出」，调用方改用声明提示词。
+ */
+export type PluginCommandHandler = (
+  args: string,
+  context: PluginCommandExecutionContext,
+) => unknown | Promise<unknown>;
+
 export interface PluginCommandContribution {
   pluginId: string;
   pluginName: string;
   name: string;
   description: string;
   prompt: string;
+  /** 运行时注册的命令带真实处理器；文件声明的命令只有提示词。 */
+  execute?: PluginCommandHandler;
 }
 
 export interface PluginHookContribution {

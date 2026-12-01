@@ -105,7 +105,7 @@ export default function piCompatFixture(pi) {
   });
   pi.registerCommand("pi-demo", {
     description: "Pi 示范命令",
-    handler: async () => {},
+    handler: async (args) => ({ text: "demo:" + args }),
   });
 }
 `;
@@ -113,8 +113,12 @@ export default function piCompatFixture(pi) {
 function makeHost() {
   const kernel = composePlugins(makeEnv(), []);
   const bus = new AgentRunEventBus();
-  const commands: Array<{ name: string; description: string; prompt: string }> =
-    [];
+  const commands: Array<{
+    name: string;
+    description: string;
+    prompt: string;
+    execute?: (args: string, context: { runId?: string }) => unknown;
+  }> = [];
   const host: PiHostDeps = {
     tools: kernel.get("tools"),
     subscribe: (event, listener) => bus.on(event as never, listener as never),
@@ -202,10 +206,16 @@ describe("pi-compat-adapter：装载与运行", () => {
     await bus.emitSerial("turn-stopping", { runId: "r1" });
     expect(probe().turnEnded).toBe(1);
 
-    // 命令登记进插件命令贡献（提示词命令面）。
-    expect(commands).toEqual([
-      { name: "pi-demo", description: "Pi 示范命令", prompt: "Pi 示范命令" },
-    ]);
+    // 命令登记进插件命令贡献（提示词命令面 + 真实 handler）。
+    expect(commands[0]).toMatchObject({
+      name: "pi-demo",
+      description: "Pi 示范命令",
+      prompt: "Pi 示范命令",
+    });
+    expect(typeof commands[0]?.execute).toBe("function");
+    expect(await commands[0]?.execute?.("参数文本", { runId: "r1" })).toEqual({
+      text: "demo:参数文本",
+    });
 
     // 卸载：工具、监听器、命令全部释放。
     await loaded.dispose();

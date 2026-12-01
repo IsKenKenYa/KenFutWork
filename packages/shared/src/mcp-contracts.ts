@@ -372,3 +372,69 @@ export const claudeMcpMarketplaceAddResponseSchema = mcpServerResponseSchema;
 export type ClaudeMcpMarketplaceAddResponse = z.infer<
   typeof claudeMcpMarketplaceAddResponseSchema
 >;
+
+// === MCP OAuth 2.0（Authorization Code + PKCE）===
+
+/**
+ * 发起授权：受保护的 MCP 端点 + 本机回调地址。
+ *
+ * 端点缺省时服务端按 well-known 元数据发现；显式给出则直接使用（便于自托管
+ * 授权服务器不在标准路径的情形）。`clientSecret` 属于凭据：只写不读，不回显。
+ */
+export const mcpOAuthAuthorizeRequestSchema = z.object({
+  serverUrl: z.string().trim().min(1).max(2_000),
+  redirectUri: z.string().trim().min(1).max(2_000),
+  clientId: z.string().trim().max(200).optional(),
+  clientSecret: z.string().max(4_096).optional(),
+  /** 授权范围，空格分隔；缺省用授权服务器声明的 scopes。 */
+  scope: z.string().trim().max(2_000).optional(),
+  authorizationEndpoint: z.string().trim().max(2_000).optional(),
+  tokenEndpoint: z.string().trim().max(2_000).optional(),
+});
+export type McpOAuthAuthorizeRequest = z.infer<
+  typeof mcpOAuthAuthorizeRequestSchema
+>;
+
+/** 授权地址与一次性 state；浏览器打开 `authorizationUrl` 完成授权。 */
+export const mcpOAuthAuthorizeResponseSchema = z.object({
+  state: z.string().min(1),
+  authorizationUrl: z.string().min(1),
+  /** state 最终有效期（毫秒时间戳）；过期需重新发起。 */
+  expiresAt: z.number().int(),
+});
+export type McpOAuthAuthorizeResponse = z.infer<
+  typeof mcpOAuthAuthorizeResponseSchema
+>;
+
+/** 授权服务器回调的查询参数（`state` 一次性校验，`code` 用于换令牌）。 */
+export const mcpOAuthCallbackQuerySchema = z.object({
+  state: z.string().min(1),
+  code: z.string().optional(),
+  error: z.string().optional(),
+});
+export type McpOAuthCallbackQuery = z.infer<typeof mcpOAuthCallbackQuerySchema>;
+
+/** 令牌交换结果：只透出非机密事实，令牌值永不下发。 */
+export const mcpOAuthTokenResponseSchema = z.object({
+  serverUrl: z.string().min(1),
+  tokenType: z.string().min(1),
+  /** 令牌绝对过期时间（毫秒时间戳）；null 表示上游未给 expires_in。 */
+  expiresAt: z.number().int().nullable(),
+  scope: z.string().nullable(),
+});
+export type McpOAuthTokenResponse = z.infer<typeof mcpOAuthTokenResponseSchema>;
+
+export const mcpOAuthStatusQuerySchema = z.object({
+  serverUrl: z.string().trim().min(1).max(2_000),
+});
+export type McpOAuthStatusQuery = z.infer<typeof mcpOAuthStatusQuerySchema>;
+
+export const mcpOAuthStatusResponseSchema = z.object({
+  serverUrl: z.string().min(1),
+  authorized: z.boolean(),
+  expiresAt: z.number().int().nullable(),
+  scope: z.string().nullable(),
+});
+export type McpOAuthStatusResponse = z.infer<
+  typeof mcpOAuthStatusResponseSchema
+>;

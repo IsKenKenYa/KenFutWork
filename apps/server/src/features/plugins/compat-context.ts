@@ -10,6 +10,7 @@ import type {
   ToolRegistry,
 } from "../../kernel/types.js";
 import { EVENT_ALIASES, partitionCapabilities } from "./capability-binding.js";
+import type { PluginCommandHandler } from "./plugin-contributions.js";
 
 /**
  * 兼容上下文门面（互操作缝的 Service Provider 侧的适配层）。
@@ -137,6 +138,7 @@ export type CompatLoadFailure =
   | "event_unsupported"
   | "tool_invalid"
   | "command_unsupported"
+  | "command_invalid"
   | "apply_failed";
 
 export class CompatLoadError extends Error {
@@ -192,11 +194,17 @@ export interface CompatLoadResult {
   dispose(): Promise<void>;
 }
 
-/** 插件贡献的斜杠命令（提示词命令；与 `commands/*.md` 同一产物）。 */
+/**
+ * 插件贡献的斜杠命令（提示词命令；与 `commands/*.md` 同一产物）。
+ *
+ * Pi 扩展还可带真实代码处理器（`handler`）：声明加载期登记，`/name 参数`
+ * 触发时由宿主调用 `executePluginCommand` 执行，卸载即注销。
+ */
 export interface CompatCommandContribution {
   name: string;
   description: string;
   prompt: string;
+  execute?: PluginCommandHandler;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {

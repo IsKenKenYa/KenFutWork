@@ -7,6 +7,7 @@ import {
   pluginInstallBuiltinRequestSchema,
   pluginInstallRequestSchema,
   pluginInstallResponseSchema,
+  pluginMarketSourcesResponseSchema,
   pluginToggleResponseSchema,
   sandboxPluginBundleListResponseSchema,
   sandboxPluginInstallRequestSchema,
@@ -27,6 +28,7 @@ import type {
   LocalInstanceService,
 } from "../features/local-instance/types.js";
 import { createScopedBundleSource } from "../features/plugins/bundle-source.js";
+import type { PluginMarketSourceService } from "../features/plugins/market-source.js";
 import type { PluginRegistryService } from "../features/plugins/plugin-registry-service.js";
 import { PluginRegistryError } from "../features/plugins/plugin-registry-service.js";
 import {
@@ -70,6 +72,8 @@ export interface PluginRoutesDeps {
   enginePurge?:
     | ((pluginId: string) => Promise<{ ok: boolean; error?: string }>)
     | undefined;
+  /** 外部插件市场源（Claude Code / Pi / DSH）；未配置来源时不出现该路由。 */
+  marketSources?: PluginMarketSourceService | undefined;
 }
 
 function sendUnauthenticated(reply: FastifyReply) {
@@ -145,6 +149,29 @@ export async function registerPluginRoutes(
         maxValueCharacters: settings.pluginCardFieldValueMaxChars,
       }),
     });
+  });
+
+  // GET /api/plugins/market-sources — 外部市场源快照（Claude Code / Pi / DSH）
+  app.get("/api/plugins/market-sources", async (request, reply) => {
+    const user = await options.localAccess.authenticate(request);
+    if (!user) return sendUnauthenticated(reply);
+    const service = options.marketSources;
+    if (!service) {
+      return sendError(
+        reply,
+        "service_unavailable",
+        "没有配置外部插件市场源（KENFUTWORK_PLUGIN_MARKET_SOURCES）。",
+        503,
+      );
+    }
+    const { refresh } =
+      (request.query as Record<string, string> | undefined) ?? {};
+    const sources = await service.list({
+      refresh: refresh === "1" || refresh === "true",
+    });
+    return reply
+      .code(200)
+      .send(pluginMarketSourcesResponseSchema.parse({ sources }));
   });
 
   // 只校验不安装：让 UI 在用户点「安装」前就能看到门禁结论
