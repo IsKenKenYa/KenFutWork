@@ -13,6 +13,11 @@
   ],
   "tags": [
     {
+      "name": "acp",
+      "description": "Agent Client Protocol（ACP）JSON-RPC 2.0 入口：外部编辑器用真实 Task 建立会话、运行一轮与取消本轮。",
+      "x-apifox-folder": "外部编辑器接入"
+    },
+    {
       "name": "knowledge",
       "description": "本地文件知识库：安装态与 CLI 状态、知识库根目录增删、SAG2 多跳语义检索。上游只走 sag CLI 的 --json。",
       "x-apifox-folder": "SAG2 知识库"
@@ -17966,6 +17971,69 @@
           }
         }
       }
+    },
+    "/api/acp/rpc": {
+      "post": {
+        "operationId": "postAcpRpc",
+        "summary": "外部编辑器 ACP 协议入口",
+        "description": "供 Zed、JetBrains 等支持 Agent Client Protocol 的外部客户端以 JSON-RPC 2.0 接入本机实例：initialize 协商协议版本与能力、session/new 用真实 Task id 建立会话（可选 cwd 只作核对）、session/prompt 运行一轮并回传本轮 session/update 更新与停止原因、session/cancel 取消在途一轮。无 id 的通知回 204 空响应；信封与方法参数错误分别回 -32600 与 -32602，未实现方法回 -32601，会话错误回 -32000，HTTP 状态仍为 200。未携带本机凭据返回 401。",
+        "tags": [
+          "acp"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/acpRpcRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/acpRpcResponseSchema"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "已受理，无响应体"
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -17983,6 +18051,94 @@
       }
     },
     "schemas": {
+      "acpRpcRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "jsonrpc": {
+            "type": "string",
+            "const": "2.0"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            ]
+          },
+          "method": {
+            "type": "string",
+            "minLength": 1
+          },
+          "params": {}
+        },
+        "required": [
+          "jsonrpc",
+          "method"
+        ]
+      },
+      "acpRpcResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "jsonrpc": {
+            "type": "string",
+            "const": "2.0"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {},
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              },
+              "data": {}
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "jsonrpc",
+          "id"
+        ],
+        "additionalProperties": false
+      },
       "agentRunActivityResponseSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -28458,6 +28614,12 @@
                 "minimum": 100,
                 "maximum": 30000
               },
+              "codemodeMaxScriptBytes": {
+                "default": 262144,
+                "type": "integer",
+                "minimum": 4096,
+                "maximum": 4194304
+              },
               "terminalMaxSessions": {
                 "default": 4,
                 "type": "integer",
@@ -28776,6 +28938,7 @@
               "processPreviewMaxChars",
               "processYieldMs",
               "processKillGraceMs",
+              "codemodeMaxScriptBytes",
               "terminalMaxSessions",
               "sandboxProbeTimeoutMs",
               "flowGatewayControlTimeoutMs",
@@ -29436,6 +29599,11 @@
             "type": "integer",
             "minimum": 100,
             "maximum": 30000
+          },
+          "codemodeMaxScriptBytes": {
+            "type": "integer",
+            "minimum": 4096,
+            "maximum": 4194304
           },
           "terminalMaxSessions": {
             "type": "integer",

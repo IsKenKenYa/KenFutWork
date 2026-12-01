@@ -114,6 +114,8 @@ export const AGENT_GOVERNANCE_DEFAULTS = {
   processPreviewMaxChars: 8_000,
   processYieldMs: 1_000,
   processKillGraceMs: 2_000,
+  /** Codemode 一次性脚本源码的字节上限（超出请拆成多批脚本）。 */
+  codemodeMaxScriptBytes: 262_144,
   /** 每个人类连接同时打开的真实终端上限。 */
   terminalMaxSessions: 4,
   sandboxProbeTimeoutMs: 5_000,
@@ -243,6 +245,7 @@ export const RUNTIME_GOVERNANCE_KEYS = [
   "processPreviewMaxChars",
   "processYieldMs",
   "processKillGraceMs",
+  "codemodeMaxScriptBytes",
   "sandboxProbeTimeoutMs",
   "flowGatewayControlTimeoutMs",
   "flowEngineBootstrapAttempts",
@@ -362,6 +365,7 @@ export type AgentGovernanceOverrides = {
   processPreviewMaxChars?: number | undefined;
   processYieldMs?: number | undefined;
   processKillGraceMs?: number | undefined;
+  codemodeMaxScriptBytes?: number | undefined;
   terminalMaxSessions?: number | undefined;
   sandboxProbeTimeoutMs?: number | undefined;
   flowGatewayControlTimeoutMs?: number | undefined;
@@ -513,6 +517,7 @@ export const AGENT_GOVERNANCE_LIMITS = {
   processPreviewMaxChars: { min: 128, max: 1_048_576 },
   processYieldMs: { min: 1, max: 60_000 },
   processKillGraceMs: { min: 100, max: 30_000 },
+  codemodeMaxScriptBytes: { min: 4_096, max: 4_194_304 },
   terminalMaxSessions: { min: 1, max: 100 },
   sandboxProbeTimeoutMs: { min: 100, max: 60_000 },
   flowGatewayControlTimeoutMs: { min: 1_000, max: 120_000 },
@@ -744,6 +749,9 @@ export function resolveGovernanceEnvOverrides(
     ),
     processYieldMs: parseStrictInt(source.KENFUTWORK_PROCESS_YIELD_MS),
     processKillGraceMs: parseStrictInt(source.KENFUTWORK_PROCESS_KILL_GRACE_MS),
+    codemodeMaxScriptBytes: parseStrictInt(
+      source.KENFUTWORK_CODEMODE_MAX_SCRIPT_BYTES,
+    ),
     terminalMaxSessions: parseStrictInt(
       source.KENFUTWORK_TERMINAL_MAX_SESSIONS,
     ),

@@ -9,6 +9,8 @@
 //    static-web 的 SPA catch-all（setNotFoundHandler，非 API）。
 
 import {
+  acpRpcRequestSchema,
+  acpRpcResponseSchema,
   agentRunActivityResponseSchema,
   agentRunLatestResponseSchema,
   agentSessionBranchRenameRequestSchema,
@@ -3853,5 +3855,19 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "立即运行定时任务",
     description:
       "不等下一次触发时刻，立即在目标项目创建 Code Task 并提交保存的提示词；不改变既有 nextRunAt。返回运行标识与新会话标识。",
+  },
+  // ---- acp.ts（外部编辑器 ACP 接入；JSON-RPC 2.0，错误以错误对象回 200）----
+  {
+    method: "post",
+    path: "/api/acp/rpc",
+    tag: "acp",
+    auth: "local",
+    successStatus: 200,
+    additionalSuccessStatuses: [204],
+    requestSchema: acpRpcRequestSchema,
+    responseSchema: acpRpcResponseSchema,
+    summary: "外部编辑器 ACP 协议入口",
+    description:
+      "供 Zed、JetBrains 等支持 Agent Client Protocol 的外部客户端以 JSON-RPC 2.0 接入本机实例：initialize 协商协议版本与能力、session/new 用真实 Task id 建立会话（可选 cwd 只作核对）、session/prompt 运行一轮并回传本轮 session/update 更新与停止原因、session/cancel 取消在途一轮。无 id 的通知回 204 空响应；信封与方法参数错误分别回 -32600 与 -32602，未实现方法回 -32601，会话错误回 -32000，HTTP 状态仍为 200。未携带本机凭据返回 401。",
   },
 ];

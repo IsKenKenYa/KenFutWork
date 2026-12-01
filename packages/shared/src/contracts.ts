@@ -443,6 +443,8 @@ export const instanceSettingsSchema = z
     processPreviewMaxChars: governanceSetting("processPreviewMaxChars"),
     processYieldMs: governanceSetting("processYieldMs"),
     processKillGraceMs: governanceSetting("processKillGraceMs"),
+    /** Codemode 一次性脚本源码字节上限。 */
+    codemodeMaxScriptBytes: governanceSetting("codemodeMaxScriptBytes"),
     terminalMaxSessions: governanceSetting("terminalMaxSessions"),
     sandboxProbeTimeoutMs: governanceSetting("sandboxProbeTimeoutMs"),
     /** Flow 网关控制面单次请求的等待预算（毫秒）。 */

@@ -9,6 +9,10 @@ import {
 } from "../checkpoints/git-directory.js";
 import { resolveProcessRuntime } from "./runtime-paths.js";
 import { createProcessSandbox } from "./service.js";
+import {
+  PROCESS_RUNTIME_CAPABILITY,
+  type ProcessRuntimeFact,
+} from "./types.js";
 
 /** 仅由可信 provider 从 Task 授权根签发，不能从模型 argv/env 获取路径。 */
 export async function resolveCheckpointWriteRoots(
@@ -63,13 +67,19 @@ export function createProcessSandboxPlugin(): PluginDefinition {
         entryFileUrl,
         execPath: process.execPath,
       });
+      const runtime = resolveProcessRuntime({
+        resourceRoot,
+        env: process.env,
+        ...(ctx.env.gitBinDir ? { gitBinDir: ctx.env.gitBinDir } : {}),
+      });
+      // 运行时事实公开给同进程其他插件（codemode 用同一处探测的 Node 绝对路径）。
+      ctx.get("capabilities").register(PROCESS_RUNTIME_CAPABILITY, {
+        id: "node",
+        value: { nodePath: runtime.nodePath } satisfies ProcessRuntimeFact,
+      });
       ctx.register("processSandbox", () =>
         createProcessSandbox({
-          ...resolveProcessRuntime({
-            resourceRoot,
-            env: process.env,
-            ...(ctx.env.gitBinDir ? { gitBinDir: ctx.env.gitBinDir } : {}),
-          }),
+          ...runtime,
           captureRoot: join(dirname(dataRoot), "execution-output"),
           network: { allowedDomains: [], deniedDomains: [] },
           /**

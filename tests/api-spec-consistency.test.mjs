@@ -15,6 +15,7 @@ const rootDir = path.resolve(dirname, "..");
 // 域（tag）封闭清单在这里独立维护，作为「分组清晰、零重复」的唯一裁判：
 // 生成器里 tags 从路由表聚合，路由表 tag 打错域时，这里对不上即红。
 const CLOSED_TAGS = [
+  "acp",
   "blobs",
   "brand-kits",
   "canvases",

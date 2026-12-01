@@ -1,5 +1,15 @@
 import type { CodeExecutionScope } from "@kenfutwork/shared";
 
+/**
+ * 沙箱探测到的运行时事实（`ctx.capabilities` 的 `process-runtime` 贡献）。
+ * 消费方（如 codemode）按绝对路径启动 Node，不自行猜 PATH，也不重复探测随包运行时。
+ */
+export const PROCESS_RUNTIME_CAPABILITY = "process-runtime";
+export interface ProcessRuntimeFact {
+  /** 实际用于启动进程 helper 的 Node 可执行文件绝对路径。 */
+  nodePath: string;
+}
+
 export interface ProcessLimits {
   maxOutputBytes: number;
   previewMaxChars: number;
@@ -203,7 +213,11 @@ export interface ProcessSandbox {
     scope: CodeExecutionScope,
     roots: readonly string[],
   ): Promise<{ release(): void | Promise<void> }>;
-  spawn(request: ProcessSpawnRequest): Promise<ManagedProcess>;
+  /** 普通命令；`signal` 只取消启动等待，句柄返回后的运行取消由消费方调用 stop 并确认退出（与 spawnStdio 同一口径）。 */
+  spawn(
+    request: ProcessSpawnRequest,
+    options?: { signal?: AbortSignal },
+  ): Promise<ManagedProcess>;
   spawnPty(request: ProcessPtySpawnRequest): Promise<ManagedTerminalProcess>;
   /** signal 取消启动等待；返回句柄后的运行取消由消费方调用 stop 并确认退出。 */
   spawnStdio(

@@ -1,6 +1,7 @@
 import type { AgentRuntimeProvider } from "../agent/provider-contract.js";
 import type { ServerEnv } from "../config/env.js";
 import { isDesktopRuntime } from "../desktop/runtime.js";
+import { createAcpPlugin } from "../features/acp/plugin.js";
 import { createAgentModesPlugin } from "../features/agent-modes/plugin.js";
 import { createAgentRunsPlugin } from "../features/agent-runs/plugin.js";
 import { createAgentTeamsPlugin } from "../features/agent-teams/plugin.js";
@@ -25,6 +26,7 @@ import { createCodeUiAgentEventsPlugin } from "../features/code-ui/agent-events-
 import { createCodeUiPlugin } from "../features/code-ui/plugin.js";
 import { createTaskOrganizationPlugin } from "../features/code-ui/task-organization-plugin.js";
 import { createTaskProjectMovePlugin } from "../features/code-ui/task-project-move-plugin.js";
+import { createCodemodePlugin } from "../features/codemode/plugin.js";
 import { createComputerUsePlugin } from "../features/computer-use/plugin.js";
 import { createContextHistoryPlugin } from "../features/context-history/plugin.js";
 import { createContextInsightsPlugin } from "../features/context-insights/plugin.js";
@@ -68,6 +70,7 @@ import {
   createPluginsPlugin,
   type PluginCatalogEntry,
 } from "../features/plugins/plugin.js";
+import { createPrReviewPlugin } from "../features/pr-review/plugin.js";
 import { createProcessSandboxPlugin } from "../features/process-sandbox/plugin.js";
 import { createProjectFilesPlugin } from "../features/project-files/plugin.js";
 import { createProjectDirectoryRelinkPlugin } from "../features/projects/directory-relink-plugin.js";
@@ -246,8 +249,14 @@ export function serverProfile(deps: ServerProfileDeps): PluginDefinition[] {
     createPermissionsPlugin({ events: deps.events }),
     createApprovalReviewPlugin(),
     createCodeToolsPlugin(),
+    // Codemode 沙箱脚本（批量读/转换/统计）：在 Task 作用域内跑一次性 Node 脚本
+    createCodemodePlugin(),
+    // PR / CI 闭环（本机 gh CLI）：pr_status / pr_create / pr_comment
+    createPrReviewPlugin(),
     // LSP 代码智能：真实语言服务器提供定义/引用/悬停/符号/诊断（只读）
     createLspPlugin(),
+    // ACP 外部客户端互操作：POST /api/acp/rpc 把 Zed/JetBrains 等 ACP 会话桥到 agentRuns
+    createAcpPlugin(),
     createCodeUiAgentEventsPlugin(),
     // Computer Use（CU 插件重活层）：工具面按安装态门控，非 darwin 显式 unavailable
     createComputerUsePlugin(),

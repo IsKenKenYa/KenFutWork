@@ -24,6 +24,11 @@ const SPEC_TITLE = "KenFutWork Community API";
 // 域 → 中文目录名（x-apifox-folder，Apifox 导入时的目录树）与中文说明。
 // 封闭清单的对账裁判在 tests/api-spec-consistency.test.mjs 的 CLOSED_TAGS，两处同改。
 const TAG_META: Record<string, { folder: string; description: string }> = {
+  acp: {
+    folder: "外部编辑器接入",
+    description:
+      "Agent Client Protocol（ACP）JSON-RPC 2.0 入口：外部编辑器用真实 Task 建立会话、运行一轮与取消本轮。",
+  },
   knowledge: {
     folder: "SAG2 知识库",
     description:

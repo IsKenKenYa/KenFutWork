@@ -721,7 +721,7 @@ export function createProcessSandbox(
     // 只读请求必须先通过 helper 的同 scope OS 探针；缺失隔离能力时拒绝执行。
     readonlyExecution:
       !options.resolveNetwork && options.network.allowedDomains.length === 0,
-    spawn: (request) => spawn(request),
+    spawn: (request, spawnOptions) => spawn(request, [], spawnOptions?.signal),
     spawnPty: (request: ProcessPtySpawnRequest) => spawn(request),
     spawnStdio: (request, options) =>
       spawn({ ...request, stdio: "stream" }, [], options?.signal),
