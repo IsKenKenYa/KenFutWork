@@ -178,6 +178,7 @@ function validateSkillsListResponse(result: unknown) {
 /** ChannelClient 只替换载体；原 RemoteServiceAccess/ProxyChannel 保留服务和事件语义。 */
 const viewerMethods = new Set([
   "readTextFile",
+  "writeTextFile",
   "readFileRange",
   "readBinaryPreview",
   "readMediaPreview",

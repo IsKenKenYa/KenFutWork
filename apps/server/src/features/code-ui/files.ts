@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { open, readdir, stat } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import { lstat, open, readdir, rename, rm, stat } from "node:fs/promises";
+import { dirname, join, relative, sep } from "node:path";
 import type { CodeUiViewerScope, InstanceSettings } from "@kenfutwork/shared";
 import { codeUiViewerScopeSchema } from "@kenfutwork/shared";
 import type { WorkspaceFileEntry } from "@zcode/shared";
@@ -24,7 +25,13 @@ const paramsSchema = z.object({
 export type ViewerResolver = (
   viewer: CodeUiViewerScope,
   path: string,
+  operation?: "read" | "write",
 ) => Promise<string>;
+const writeParamsSchema = z.object({
+  path: z.string().min(1),
+  viewerScope: codeUiViewerScopeSchema,
+  content: z.string(),
+});
 const missing = (error: unknown) =>
   Boolean(
     error &&
@@ -447,6 +454,7 @@ async function viewerReadRpc(
 
 const viewerMethods = new Set([
   "readTextFile",
+  "writeTextFile",
   "readFileRange",
   "readBinaryPreview",
   "readMediaPreview",
@@ -459,9 +467,136 @@ const viewerMethods = new Set([
   "listWorkspaceFilesRange",
 ]);
 
+// 检查既有文件是否为二进制时探测的前导字节数（8 KiB）。
+const BINARY_PROBE_BYTES = 8192;
+
+async function viewerWriteRpc(input: ViewerRpcInput) {
+  const params = writeParamsSchema.parse(input.value);
+  const bytes = Buffer.from(params.content, "utf8");
+  if (bytes.byteLength > input.limits.codeReadMaxBytes) {
+    throw new CodeUiRepositoryError(
+      "command_conflict",
+      "编辑内容超过工作区字节预算，请调高治理设置。",
+    );
+  }
+  const path = await input.resolvePath(
+    params.viewerScope,
+    params.path,
+    "write",
+  );
+  const existing = await open(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  let before: Awaited<ReturnType<typeof existing.stat>>;
+  try {
+    before = await existing.stat();
+    if (!before.isFile()) {
+      throw new CodeUiRepositoryError("not_found", "只能编辑常规文件。");
+    }
+    if (before.size > input.limits.codeReadMaxBytes) {
+      throw new CodeUiRepositoryError(
+        "command_conflict",
+        "原文件超过工作区字节预算，不能直接覆盖。",
+      );
+    }
+    const probeLength = Math.min(before.size, BINARY_PROBE_BYTES);
+    if (probeLength > 0) {
+      const probeBuffer = Buffer.alloc(probeLength);
+      const { bytesRead } = await existing.read(probeBuffer, 0, probeLength, 0);
+      if (probeBuffer.subarray(0, bytesRead).includes(0)) {
+        throw new CodeUiRepositoryError(
+          "command_conflict",
+          "不能覆盖二进制文件。",
+        );
+      }
+    }
+    if (
+      (await input.resolvePath(params.viewerScope, params.path, "write")) !==
+      path
+    ) {
+      throw new CodeUiRepositoryError(
+        "command_conflict",
+        "文件或目录授权在保存期间变化，请重试。",
+      );
+    }
+  } finally {
+    await existing.close();
+  }
+
+  const tempPath = join(
+    dirname(path),
+    `.kfw-edit-${process.pid}-${randomUUID()}.tmp`,
+  );
+  let tempHandle: Awaited<ReturnType<typeof open>> | null = null;
+  let renamed = false;
+  try {
+    tempHandle = await open(
+      tempPath,
+      constants.O_WRONLY |
+        constants.O_CREAT |
+        constants.O_EXCL |
+        constants.O_NOFOLLOW,
+      before.mode & 0o777,
+    );
+    let offset = 0;
+    while (offset < bytes.byteLength) {
+      const { bytesWritten } = await tempHandle.write(
+        bytes,
+        offset,
+        bytes.byteLength - offset,
+        offset,
+      );
+      if (bytesWritten <= 0) {
+        throw new Error("写入临时文件未前进。");
+      }
+      offset += bytesWritten;
+    }
+    await tempHandle.close();
+    tempHandle = null;
+
+    if (
+      (await input.resolvePath(params.viewerScope, params.path, "write")) !==
+      path
+    ) {
+      throw new CodeUiRepositoryError(
+        "command_conflict",
+        "文件或目录授权在保存期间变化，请重试。",
+      );
+    }
+    const current = await lstat(path);
+    if (
+      current.isSymbolicLink() ||
+      !current.isFile() ||
+      current.ino !== before.ino
+    ) {
+      throw new CodeUiRepositoryError(
+        "command_conflict",
+        "目标文件在保存期间发生变化，请重新读取后再保存。",
+      );
+    }
+    await rename(tempPath, path);
+    renamed = true;
+    return {
+      result: {
+        path: params.path,
+        bytesWritten: bytes.byteLength,
+      },
+    };
+  } finally {
+    if (tempHandle) {
+      await tempHandle.close().catch(() => undefined);
+    }
+    if (!renamed) {
+      await rm(tempPath, { force: true }).catch(() => undefined);
+    }
+  }
+}
+
 /** 人工文件预览不写入模型读观察；Task与project草稿的权限解析分别注入。 */
 export async function codeUiViewerRpc(input: ViewerRpcInput) {
   if (!viewerMethods.has(input.method)) return null;
+  if (input.method === "writeTextFile") return viewerWriteRpc(input);
   if (
     input.method === "listWorkspaceFilesLength" ||
     input.method === "listWorkspaceFilesRange"

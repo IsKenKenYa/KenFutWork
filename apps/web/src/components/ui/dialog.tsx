@@ -1,37 +1,100 @@
 /*
- * 按 shadcn 注册表模板（MIT，风格 base-nova）编写的组件封装，运行时依赖 Base UI（MIT，
- * @base-ui/react）与 lucide-react（ISC）。归属与义务见 legal/THIRD-PARTY-NOTICES.md §A4。
+ * 按 shadcn 注册表模板（MIT，风格 radix-nova）编写的组件封装，运行时依赖 Radix UI（MIT，
+ * radix-ui）与 lucide-react（ISC）。
  */
 "use client";
 
-import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { XIcon } from "lucide-react";
-import type * as React from "react";
+import { Dialog as DialogPrimitive } from "radix-ui";
+import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-function Dialog({ ...props }: DialogPrimitive.Root.Props) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />;
+type DialogContextValue = {
+  open: boolean;
+  registerKeepMounted: () => void;
+};
+
+const DialogContext = React.createContext<DialogContextValue | null>(null);
+
+function Dialog({
+  open: openProp,
+  defaultOpen,
+  onOpenChange,
+  modal: modalProp,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Root>) {
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(
+    defaultOpen ?? false,
+  );
+  const [hasKeepMounted, setHasKeepMounted] = React.useState(false);
+  const isControlled = openProp !== undefined;
+  const open = isControlled ? openProp : uncontrolledOpen;
+
+  const handleOpenChange = React.useCallback(
+    (nextOpen: boolean) => {
+      if (!isControlled) {
+        setUncontrolledOpen(nextOpen);
+      }
+      onOpenChange?.(nextOpen);
+    },
+    [isControlled, onOpenChange],
+  );
+
+  const registerKeepMounted = React.useCallback(() => {
+    setHasKeepMounted(true);
+  }, []);
+
+  const contextValue = React.useMemo(
+    () => ({ open, registerKeepMounted }),
+    [open, registerKeepMounted],
+  );
+
+  // 关闭状态的 keepMounted 对话框切为非模态，避免 Radix DialogContentModal 的 hideOthers 在未打开时给页面其余节点施加 aria-hidden 锁屏。
+  const effectiveModal =
+    modalProp !== undefined ? modalProp : hasKeepMounted ? open : undefined;
+
+  return (
+    <DialogContext.Provider value={contextValue}>
+      <DialogPrimitive.Root
+        data-slot="dialog"
+        {...(openProp !== undefined ? { open: openProp } : {})}
+        {...(defaultOpen !== undefined ? { defaultOpen } : {})}
+        {...(effectiveModal !== undefined ? { modal: effectiveModal } : {})}
+        onOpenChange={handleOpenChange}
+        {...props}
+      />
+    </DialogContext.Provider>
+  );
 }
 
-function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {
+function DialogTrigger({
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Trigger>) {
   return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
 }
 
-function DialogPortal({ ...props }: DialogPrimitive.Portal.Props) {
+function DialogPortal({
+  keepMounted: _keepMounted,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Portal> & {
+  keepMounted?: boolean;
+}) {
   return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />;
 }
 
-function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
+function DialogClose({
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Close>) {
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
 }
 
 function DialogOverlay({
   className,
   ...props
-}: DialogPrimitive.Backdrop.Props) {
+}: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
   return (
-    <DialogPrimitive.Backdrop
+    <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       // 不用 backdrop-blur：模糊层在某些渲染器上会与遮罩合成出**接缝**，
       // 表现为卡片四周一条「没被压暗」的竖带——用户三次报的「透明边框阴影」
@@ -52,42 +115,73 @@ function DialogContent({
   portalProps,
   overlayProps,
   ...props
-}: DialogPrimitive.Popup.Props & {
+}: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean;
-  portalProps?: DialogPrimitive.Portal.Props;
-  overlayProps?: DialogPrimitive.Backdrop.Props;
+  portalProps?: React.ComponentProps<typeof DialogPrimitive.Portal> & {
+    keepMounted?: boolean;
+  };
+  overlayProps?: React.ComponentProps<typeof DialogPrimitive.Overlay>;
 }) {
+  const {
+    keepMounted,
+    forceMount: portalForceMount,
+    ...restPortalProps
+  } = portalProps ?? {};
+  const dialogContext = React.useContext(DialogContext);
+  const isOpen = dialogContext?.open ?? true;
+  const hasOpenedRef = React.useRef(isOpen);
+  if (isOpen) {
+    hasOpenedRef.current = true;
+  }
+  const registerKeepMounted = dialogContext?.registerKeepMounted;
+  React.useLayoutEffect(() => {
+    if (keepMounted) {
+      registerKeepMounted?.();
+    }
+  }, [keepMounted, registerKeepMounted]);
+
+  // 首次打开前不强制挂载 keepMounted 内容，避免未打开的常驻弹窗触发 Radix 模态隐藏或提前渲染。
+  const shouldKeepMounted = Boolean(keepMounted && hasOpenedRef.current);
+  const forceMount = shouldKeepMounted ? true : portalForceMount;
+
   return (
-    <DialogPortal {...portalProps}>
-      <DialogOverlay {...overlayProps} />
-      <DialogPrimitive.Popup
+    <DialogPortal {...restPortalProps} {...(forceMount ? { forceMount } : {})}>
+      <DialogOverlay
+        {...(shouldKeepMounted ? { forceMount: true as const } : {})}
+        {...overlayProps}
+        className={cn(
+          shouldKeepMounted && "data-[state=closed]:hidden",
+          overlayProps?.className,
+        )}
+      />
+      <DialogPrimitive.Content
         data-slot="dialog-content"
+        {...(shouldKeepMounted ? { forceMount: true as const } : {})}
         className={cn(
           // 卡片边缘用**实描边**（border-border）而不是 ring + shadow-xl：
           // 半透明 ring + 大阴影在深色遮罩上会糊成一圈发虚的「透明框」，
           // 与用户反复反馈的观感一致；实描边任何主题下都干净。
           "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border border-border bg-background p-4 text-sm shadow-none duration-200 outline-none sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-open:slide-in-from-bottom-2 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-closed:slide-out-to-bottom-2",
+          shouldKeepMounted && "data-[state=closed]:hidden",
           className,
         )}
         {...props}
       >
         {children}
         {showCloseButton && (
-          <DialogPrimitive.Close
-            data-slot="dialog-close"
-            render={
-              <Button
-                variant="ghost"
-                className="absolute top-2 right-2"
-                size="icon-sm"
-              />
-            }
-          >
-            <XIcon />
-            <span className="sr-only">Close</span>
+          <DialogPrimitive.Close data-slot="dialog-close" asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              className="absolute top-2 right-2"
+              size="icon-sm"
+            >
+              <XIcon />
+              <span className="sr-only">Close</span>
+            </Button>
           </DialogPrimitive.Close>
         )}
-      </DialogPrimitive.Popup>
+      </DialogPrimitive.Content>
     </DialogPortal>
   );
 }
@@ -121,15 +215,20 @@ function DialogFooter({
     >
       {children}
       {showCloseButton && (
-        <DialogPrimitive.Close render={<Button variant="outline" />}>
-          Close
+        <DialogPrimitive.Close asChild>
+          <Button type="button" variant="outline">
+            Close
+          </Button>
         </DialogPrimitive.Close>
       )}
     </div>
   );
 }
 
-function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
+function DialogTitle({
+  className,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Title>) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
@@ -145,7 +244,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
 function DialogDescription({
   className,
   ...props
-}: DialogPrimitive.Description.Props) {
+}: React.ComponentProps<typeof DialogPrimitive.Description>) {
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"

@@ -27,6 +27,7 @@ export interface FileCodeViewerSource extends CodeViewerWorkspaceScope {
   type: "file";
   title: string;
   path: string;
+  readOnly?: boolean;
 }
 
 export interface CodeReviewAnchor {

@@ -44,6 +44,7 @@ export * from "./project-file-contracts.js";
 export * from "./provider-contracts.js";
 export * from "./public-http-error.js";
 export * from "./schedule-contracts.js";
+export * from "./session-query.js";
 export * from "./skill-contracts.js";
 export * from "./voice-contracts.js";
 export * from "./work-host.js";

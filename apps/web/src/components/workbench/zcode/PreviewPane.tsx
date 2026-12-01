@@ -19,6 +19,7 @@ import {
   ExternalLinkIcon,
   FileCode2Icon,
   CopyIcon,
+  PencilIcon,
 } from "lucide-react";
 import { nanoid } from "nanoid";
 import { Button } from "@zui/components/ui/button.js";
@@ -65,6 +66,7 @@ import {
 } from "@zui/components/ui/dropdown-menu.js";
 import { readLastSelectedEditorId } from "@zui/lib/editorPreference.js";
 import { PreviewPaneContent } from "@zui/previewPaneContent.js";
+import { PreviewPaneInlineEditor } from "@zui/PreviewPaneInlineEditor.js";
 import {
   dispatchCodeCommentAddToChat,
   dispatchCodeCommentRemoveFromChat,
@@ -551,6 +553,13 @@ export function PreviewPane({
   const [markdownViewMode, setMarkdownViewMode] = useState<"preview" | "code">("preview");
   const [svgViewMode, setSvgViewMode] = useState<"preview" | "code">("preview");
   const [wrapLongLinesOverride, setWrapLongLinesOverride] = useState<boolean | null>(null);
+  const [isEditing, setIsEditing] = useState(false);
+  const [draftContent, setDraftContent] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const saveSeqRef = useRef(0);
+  const isEditingRef = useRef(false);
+  isEditingRef.current = isEditing;
   const [breadcrumbMaskState, setBreadcrumbMaskState] = useState<BreadcrumbMaskState>("none");
   const breadcrumbScrollRef = useRef<HTMLDivElement | null>(null);
   const breadcrumbContentRef = useRef<HTMLDivElement | null>(null);
@@ -687,8 +696,29 @@ export function PreviewPane({
     };
   }, [platform]);
 
+  const editTargetKey =
+    source?.type === "file" && !source.readOnly && source.path
+      ? source.path
+      : null;
+  const previousEditTargetKeyRef = useRef<string | null>(editTargetKey);
+  const previousReadTargetRef = useRef<{
+    fileService: typeof fileService;
+    path: string | null;
+  }>({
+    fileService,
+    path: null,
+  });
+
   useEffect(() => {
     if (!source) {
+      if (previousEditTargetKeyRef.current !== null) {
+        previousEditTargetKeyRef.current = null;
+        saveSeqRef.current += 1;
+        setIsEditing(false);
+        setDraftContent("");
+        setSavingEdit(false);
+        setSaveError(null);
+      }
       return;
     }
 
@@ -703,7 +733,95 @@ export function PreviewPane({
         : "code",
     );
     setWrapLongLinesOverride(null);
-  }, [source]);
+
+    if (previousEditTargetKeyRef.current !== editTargetKey) {
+      previousEditTargetKeyRef.current = editTargetKey;
+      saveSeqRef.current += 1;
+      setIsEditing(false);
+      setDraftContent("");
+      setSavingEdit(false);
+      setSaveError(null);
+    }
+  }, [editTargetKey, source]);
+
+  const canEditTextFile = Boolean(
+    source?.type === "file" &&
+    !source.readOnly &&
+    fileSource &&
+    filePreview &&
+    !filePreview.isBinary &&
+    !fileTooLarge &&
+    !loadingInitial &&
+    !error &&
+    typeof fileService.writeTextFile === "function",
+  );
+  const hasUnsavedEdit =
+    isEditing && filePreview !== null && draftContent !== filePreview.content;
+
+  const handleEnterEdit = useCallback(() => {
+    if (!canEditTextFile || !filePreview) {
+      return;
+    }
+    saveSeqRef.current += 1;
+    setDraftContent(filePreview.content);
+    setSaveError(null);
+    setSavingEdit(false);
+    setIsEditing(true);
+  }, [canEditTextFile, filePreview]);
+
+  const handleCancelEdit = useCallback(() => {
+    saveSeqRef.current += 1;
+    setIsEditing(false);
+    setDraftContent("");
+    setSavingEdit(false);
+    setSaveError(null);
+  }, []);
+
+  const handleSaveEdit = useCallback(async () => {
+    if (
+      !fileSource ||
+      !filePreview ||
+      savingEdit ||
+      typeof fileService.writeTextFile !== "function"
+    ) {
+      return;
+    }
+    const seq = ++saveSeqRef.current;
+    const savedContent = draftContent;
+    setSavingEdit(true);
+    setSaveError(null);
+    try {
+      const receipt = await fileService.writeTextFile({
+        path: fileSource.path,
+        content: savedContent,
+      });
+      if (saveSeqRef.current !== seq) {
+        return;
+      }
+      setFilePreview({
+        ...filePreview,
+        content: savedContent,
+        bytesRead: receipt.bytesWritten,
+        totalBytes: receipt.bytesWritten,
+      });
+      setIsEditing(false);
+    } catch (caughtError: unknown) {
+      if (saveSeqRef.current !== seq) {
+        return;
+      }
+      const safeMessage = getPreviewPaneSafeErrorMessage(
+        caughtError,
+        fileSource.path,
+      ).trim();
+      setSaveError(
+        safeMessage || intl.formatMessage({ id: "codeViewer.saveFailed" }),
+      );
+    } finally {
+      if (saveSeqRef.current === seq) {
+        setSavingEdit(false);
+      }
+    }
+  }, [draftContent, filePreview, fileService, fileSource, intl, savingEdit]);
 
   const handleSubmitCodeComment = useCallback(
     (params: { range: CodeCommentRange; selectedText: string; comment: string }) => {
@@ -872,6 +990,18 @@ export function PreviewPane({
 
   useEffect(() => {
     let disposed = false;
+    const nextPath = fileSource?.path ?? null;
+    if (
+      isEditingRef.current &&
+      nextPath !== null &&
+      previousReadTargetRef.current.fileService === fileService &&
+      previousReadTargetRef.current.path === nextPath
+    ) {
+      return () => {
+        disposed = true;
+      };
+    }
+    previousReadTargetRef.current = { fileService, path: nextPath };
 
     preservedScrollMetricsRef.current = {
       scrollHeight: 0,
@@ -1566,6 +1696,56 @@ export function PreviewPane({
         </div>
 
         <div className="flex shrink-0 pr-1.5 items-center gap-2">
+          {isEditing ? (
+            <div className="flex shrink-0 items-center gap-1.5">
+              {hasUnsavedEdit ? (
+                <span
+                  data-preview-pane-unsaved-dot="true"
+                  title={intl.formatMessage({ id: "codeViewer.unsaved" })}
+                  aria-label={intl.formatMessage({ id: "codeViewer.unsaved" })}
+                  className="size-2 shrink-0 rounded-full bg-destructive"
+                />
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="default"
+                data-preview-pane-save-trigger="true"
+                disabled={savingEdit || !hasUnsavedEdit}
+                onClick={() => {
+                  void handleSaveEdit();
+                }}
+              >
+                {savingEdit
+                  ? intl.formatMessage({ id: "codeViewer.saving" })
+                  : intl.formatMessage({ id: "codeViewer.save" })}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                data-preview-pane-cancel-trigger="true"
+                disabled={savingEdit}
+                onClick={handleCancelEdit}
+              >
+                {intl.formatMessage({ id: "codeViewer.cancelEdit" })}
+              </Button>
+            </div>
+          ) : canEditTextFile ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="shrink-0 rounded-lg text-foreground-subtle hover:text-foreground"
+              data-preview-pane-edit-trigger="true"
+              onClick={handleEnterEdit}
+              title={intl.formatMessage({ id: "codeViewer.edit" })}
+              aria-label={intl.formatMessage({ id: "codeViewer.edit" })}
+            >
+              <PencilIcon className="size-3.5" data-icon="inline-start" />
+              <span>{intl.formatMessage({ id: "codeViewer.edit" })}</span>
+            </Button>
+          ) : null}
           {canOpenDiffFilePreview ? (
             <Button
               type="button"
@@ -1727,7 +1907,20 @@ export function PreviewPane({
         </div>
       </div>
       <div className="min-h-0 flex-1">
-        {renderHeavyContent ? (
+        {isEditing ? (
+          <PreviewPaneInlineEditor
+            value={draftContent}
+            onChange={setDraftContent}
+            onSave={() => {
+              void handleSaveEdit();
+            }}
+            saving={savingEdit}
+            saveError={saveError}
+            fontSizePx={codePreviewSettings.fontSizePx}
+            editorLabel={intl.formatMessage({ id: "codeViewer.editorLabel" })}
+            lineNumbersLabel={intl.formatMessage({ id: "codeViewer.lineNumbers" })}
+          />
+        ) : renderHeavyContent ? (
           <PreviewPaneContent
             source={pptxSource ?? imageSource ?? pdfSource ?? mediaSource ?? source}
             filePreview={filePreview}

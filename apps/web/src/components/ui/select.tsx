@@ -1,20 +1,95 @@
 /*
- * 按 shadcn 注册表模板（MIT，风格 base-nova）编写的组件封装，运行时依赖 Base UI（MIT，
- * @base-ui/react）与 lucide-react（ISC）。归属与义务见 legal/THIRD-PARTY-NOTICES.md §A4。
+ * 按 shadcn 注册表模板（MIT，风格 radix-nova）编写的组件封装，运行时依赖 Radix UI（MIT，
+ * radix-ui）与 lucide-react（ISC）。
  */
 "use client";
 
-import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import type * as React from "react";
+import { Select as SelectPrimitive } from "radix-ui";
+import * as React from "react";
 import { cn } from "@/lib/utils";
 
 /** 自定义下拉（替换原生 <select>）：修原生 option 无法样式化的问题（蓝底系统菜单），高亮走灰色 token。 */
 
-type SelectRootProps = React.ComponentProps<typeof SelectPrimitive.Root>;
+const EMPTY_SELECT_VALUE = "__kfw_select_empty__";
 
-function Select({ ...props }: SelectRootProps) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />;
+type SelectItemOption = { value: string; label: string };
+
+interface SelectContextValue {
+  items: readonly SelectItemOption[] | undefined;
+  currentValue: string | undefined;
+}
+
+const SelectContext = React.createContext<SelectContextValue>({
+  items: undefined,
+  currentValue: undefined,
+});
+
+function encodeSelectValue(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  return value === "" ? EMPTY_SELECT_VALUE : value;
+}
+
+function decodeSelectValue(value: string): string {
+  return value === EMPTY_SELECT_VALUE ? "" : value;
+}
+
+type SelectRootProps = Omit<
+  React.ComponentProps<typeof SelectPrimitive.Root>,
+  "value" | "defaultValue" | "onValueChange"
+> & {
+  value?: string;
+  defaultValue?: string;
+  onValueChange?: (value: string) => void;
+  items?: readonly SelectItemOption[];
+  "aria-label"?: string;
+};
+
+function Select({
+  value,
+  defaultValue,
+  onValueChange,
+  items,
+  "aria-label": _ariaLabel,
+  ...props
+}: SelectRootProps) {
+  const [uncontrolledValue, setUncontrolledValue] = React.useState<
+    string | undefined
+  >(defaultValue);
+  const currentValue = value !== undefined ? value : uncontrolledValue;
+
+  const handleValueChange = React.useCallback(
+    (next: string) => {
+      const decoded = decodeSelectValue(next);
+      if (value === undefined) {
+        setUncontrolledValue(decoded);
+      }
+      onValueChange?.(decoded);
+    },
+    [onValueChange, value],
+  );
+
+  const encodedValue = encodeSelectValue(value);
+  const encodedDefault = encodeSelectValue(defaultValue);
+
+  const contextValue = React.useMemo(
+    () => ({ items, currentValue }),
+    [items, currentValue],
+  );
+
+  return (
+    <SelectContext.Provider value={contextValue}>
+      <SelectPrimitive.Root
+        data-slot="select"
+        {...(encodedValue !== undefined ? { value: encodedValue } : {})}
+        {...(encodedDefault !== undefined
+          ? { defaultValue: encodedDefault }
+          : {})}
+        onValueChange={handleValueChange}
+        {...props}
+      />
+    </SelectContext.Provider>
+  );
 }
 
 function SelectTrigger({
@@ -33,15 +108,17 @@ function SelectTrigger({
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       className={cn(
-        "flex cursor-pointer items-center justify-between gap-1.5 rounded-md border border-input bg-transparent px-2.5 py-1.5 text-sm whitespace-nowrap outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground data-[popup-open]:border-ring [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        "flex cursor-pointer items-center justify-between gap-1.5 rounded-md border border-input bg-transparent px-2.5 py-1.5 text-sm whitespace-nowrap outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground data-[state=open]:border-ring [&_svg]:pointer-events-none [&_svg]:shrink-0",
         className,
       )}
       {...props}
     >
       {children}
       {hideChevron ? null : (
-        <SelectPrimitive.Icon className={chevronClassName}>
-          <ChevronDownIcon className="size-3.5 opacity-50" />
+        <SelectPrimitive.Icon asChild>
+          <span className={chevronClassName}>
+            <ChevronDownIcon className="size-3.5 opacity-50" />
+          </span>
         </SelectPrimitive.Icon>
       )}
     </SelectPrimitive.Trigger>
@@ -49,9 +126,26 @@ function SelectTrigger({
 }
 
 function SelectValue({
+  className,
+  children,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Value>) {
-  return <SelectPrimitive.Value data-slot="select-value" {...props} />;
+}: React.ComponentProps<typeof SelectPrimitive.Value> & {
+  className?: string;
+}) {
+  const { items, currentValue } = React.useContext(SelectContext);
+  const resolvedLabel =
+    children !== undefined
+      ? children
+      : items && currentValue !== undefined
+        ? items.find((item) => item.value === currentValue)?.label
+        : undefined;
+
+  // Radix SelectValue 会丢弃 className，外层保留 data-slot="select-value" 与 className 以兼容容器查询。
+  return (
+    <span data-slot="select-value" className={className}>
+      <SelectPrimitive.Value {...props}>{resolvedLabel}</SelectPrimitive.Value>
+    </span>
+  );
 }
 
 function SelectContent({
@@ -61,35 +155,26 @@ function SelectContent({
   alignOffset = 0,
   side = "bottom",
   sideOffset = 4,
+  position = "popper",
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Popup> & {
-  align?: SelectPrimitive.Positioner.Props extends { align?: infer A }
-    ? A
-    : never;
-  alignOffset?: number;
-  side?: "bottom" | "top";
-  sideOffset?: number;
-}) {
+}: React.ComponentProps<typeof SelectPrimitive.Content>) {
   return (
     <SelectPrimitive.Portal>
-      <SelectPrimitive.Positioner
-        className="z-50 outline-none"
+      <SelectPrimitive.Content
+        data-slot="select-content"
+        position={position}
         align={align}
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
+        className={cn(
+          "z-50 max-h-(--radix-select-content-available-height) min-w-[calc(var(--radix-select-trigger-width)+0.5rem)] origin-(--radix-select-content-transform-origin) overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          className,
+        )}
+        {...props}
       >
-        <SelectPrimitive.Popup
-          data-slot="select-content"
-          className={cn(
-            "max-h-(--available-height) min-w-[calc(var(--anchor-width)+0.5rem)] origin-(--transform-origin) overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-            className,
-          )}
-          {...props}
-        >
-          {children}
-        </SelectPrimitive.Popup>
-      </SelectPrimitive.Positioner>
+        <SelectPrimitive.Viewport>{children}</SelectPrimitive.Viewport>
+      </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   );
 }
@@ -97,11 +182,13 @@ function SelectContent({
 function SelectItem({
   className,
   children,
+  value,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Item>) {
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
+      value={value === "" ? EMPTY_SELECT_VALUE : value}
       className={cn(
         "relative flex w-full cursor-pointer items-center gap-2 rounded-md py-1.5 pr-8 pl-2 text-sm outline-none select-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className,
@@ -109,9 +196,11 @@ function SelectItem({
       {...props}
     >
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-      <SelectPrimitive.ItemIndicator className="absolute right-2 flex items-center">
-        <CheckIcon className="size-3.5" />
-      </SelectPrimitive.ItemIndicator>
+      <span className="absolute right-2 flex items-center">
+        <SelectPrimitive.ItemIndicator>
+          <CheckIcon className="size-3.5" />
+        </SelectPrimitive.ItemIndicator>
+      </span>
     </SelectPrimitive.Item>
   );
 }

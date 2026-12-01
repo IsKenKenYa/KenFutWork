@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import {
   mkdir,
   mkdtemp,
+  readdir,
+  readFile,
   realpath,
   rm,
   symlink,
@@ -332,5 +334,167 @@ describe("人工viewer scope", () => {
     await expect(
       call("listWorkspaceFilesLength", { rootPath: root }),
     ).rejects.toThrow("扫描预算");
+  });
+
+  it("writeTextFile 校验写授权、禁止 symlink 逃逸与超预算写入，正常可覆盖保存", async () => {
+    const { root, outside, viewerScope } = await world();
+    const filePath = join(root, "editable.ts");
+    await writeFile(filePath, "const a = 1;\n", "utf8");
+    const secret = join(outside, "secret.txt");
+    await writeFile(secret, "do-not-touch", "utf8");
+    await symlink(secret, join(root, "link.txt"));
+
+    const resolveWritePath: ViewerResolver = async (
+      viewer,
+      path,
+      operation = "read",
+    ) => {
+      if (viewer.kind !== "project") throw new Error("身份无效");
+      if (operation === "write" && path.endsWith("readonly.ts")) {
+        throw new Error("只读目录不允许写入");
+      }
+      return resolveReadOnlyProjectPath(
+        { rootDirectory: root, additionalDirectories: [] },
+        path,
+      );
+    };
+
+    const updated = await codeUiViewerRpc({
+      method: "writeTextFile",
+      value: { path: filePath, content: "const a = 2;\n", viewerScope },
+      resolvePath: resolveWritePath,
+      limits: {
+        codeReadMaxBytes: 1024,
+        codeSearchMaxResults: 5,
+        codeSearchMaxBytes: 1024,
+      },
+    });
+    expect(updated?.result).toEqual({
+      path: filePath,
+      bytesWritten: Buffer.byteLength("const a = 2;\n", "utf8"),
+    });
+    expect(
+      await codeUiViewerRpc({
+        method: "readTextFile",
+        value: { path: filePath, viewerScope },
+        resolvePath: resolveWritePath,
+        limits: {
+          codeReadMaxBytes: 1024,
+          codeSearchMaxResults: 5,
+          codeSearchMaxBytes: 1024,
+        },
+      }),
+    ).toMatchObject({
+      result: { content: "const a = 2;\n" },
+    });
+
+    await expect(
+      codeUiViewerRpc({
+        method: "writeTextFile",
+        value: {
+          path: join(root, "link.txt"),
+          content: "escape",
+          viewerScope,
+        },
+        resolvePath: resolveWritePath,
+        limits: {
+          codeReadMaxBytes: 1024,
+          codeSearchMaxResults: 5,
+          codeSearchMaxBytes: 1024,
+        },
+      }),
+    ).rejects.toThrow("不属于");
+
+    await expect(
+      codeUiViewerRpc({
+        method: "writeTextFile",
+        value: { path: filePath, content: "x".repeat(20), viewerScope },
+        resolvePath: resolveWritePath,
+        limits: {
+          codeReadMaxBytes: 10,
+          codeSearchMaxResults: 5,
+          codeSearchMaxBytes: 1024,
+        },
+      }),
+    ).rejects.toThrow("超过工作区字节预算");
+
+    const readonlyFile = join(root, "readonly.ts");
+    await writeFile(readonlyFile, "locked", "utf8");
+    await expect(
+      codeUiViewerRpc({
+        method: "writeTextFile",
+        value: { path: readonlyFile, content: "hack", viewerScope },
+        resolvePath: resolveWritePath,
+        limits: {
+          codeReadMaxBytes: 1024,
+          codeSearchMaxResults: 5,
+          codeSearchMaxBytes: 1024,
+        },
+      }),
+    ).rejects.toThrow("只读目录不允许写入");
+  });
+
+  it("writeTextFile 拒绝覆盖二进制与既有超大文件，且原子替换失败不清空原文件", async () => {
+    const { root, viewerScope, resolvePath } = await world();
+    const binaryPath = join(root, "asset.bin");
+    const binaryOriginal = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]);
+    await writeFile(binaryPath, binaryOriginal);
+
+    await expect(
+      codeUiViewerRpc({
+        method: "writeTextFile",
+        value: { path: binaryPath, content: "overwrite", viewerScope },
+        resolvePath,
+        limits: {
+          codeReadMaxBytes: 1024,
+          codeSearchMaxResults: 5,
+          codeSearchMaxBytes: 1024,
+        },
+      }),
+    ).rejects.toThrow("二进制文件");
+    expect(await readFile(binaryPath)).toEqual(binaryOriginal);
+
+    const largePath = join(root, "large.txt");
+    await writeFile(largePath, "a".repeat(32), "utf8");
+    await expect(
+      codeUiViewerRpc({
+        method: "writeTextFile",
+        value: { path: largePath, content: "small", viewerScope },
+        resolvePath,
+        limits: {
+          codeReadMaxBytes: 16,
+          codeSearchMaxResults: 5,
+          codeSearchMaxBytes: 1024,
+        },
+      }),
+    ).rejects.toThrow("原文件超过工作区字节预算");
+    expect(await readFile(largePath, "utf8")).toBe("a".repeat(32));
+
+    const targetPath = join(root, "atomic.txt");
+    await writeFile(targetPath, "original-content", "utf8");
+    let checks = 0;
+    await expect(
+      codeUiViewerRpc({
+        method: "writeTextFile",
+        value: { path: targetPath, content: "new-content", viewerScope },
+        resolvePath: async () => {
+          checks += 1;
+          // 第 3 次检查在临时文件写完、rename 前触发授权撤销。
+          if (checks >= 3) {
+            throw new Error("保存前授权已撤销");
+          }
+          return targetPath;
+        },
+        limits: {
+          codeReadMaxBytes: 1024,
+          codeSearchMaxResults: 5,
+          codeSearchMaxBytes: 1024,
+        },
+      }),
+    ).rejects.toThrow("保存前授权已撤销");
+
+    expect(await readFile(targetPath, "utf8")).toBe("original-content");
+    const entries = await readdir(root);
+    expect(entries.some((name) => name.includes(".tmp"))).toBe(false);
   });
 });

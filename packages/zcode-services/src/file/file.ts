@@ -36,6 +36,8 @@ export interface IFileService {
   createDefaultWorkspace(): Promise<{ path: string; workspaceIdentity?: string }>;
   createScratchWorkspace(params: { name: string }): Promise<{ path: string; workspaceIdentity?: string }>;
   readTextFile(params: { path: string; offset?: number; length?: number }): Promise<FileTextSlice>;
+  /** 将文本文件内容写入磁盘（人工内联编辑保存用）。 */
+  writeTextFile?(params: { path: string; content: string }): Promise<{ path: string; bytesWritten: number }>;
   readMediaPreview(params: { path: string; maxBytes?: number }): Promise<FileMediaPreview>;
   /**
    * 按偏移读取文件的一段原始字节，供大二进制文件（如 PDF）按需分段加载。

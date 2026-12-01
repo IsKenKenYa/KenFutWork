@@ -293,7 +293,11 @@ import {
   scheduledTaskRunResponseSchema,
   scheduleUpdateRequestSchema,
   sessionCreateResponseSchema,
+  sessionExportJsonResponseSchema,
+  sessionExportQuerySchema,
   sessionListResponseSchema,
+  sessionSearchQuerySchema,
+  sessionSearchResponseSchema,
   skillCreateRequestSchema,
   skillDetailResponseSchema,
   skillImportRequestSchema,
@@ -3426,6 +3430,31 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "切换会话活跃分支",
     description:
       "原子记录该会话树的活跃分支并返回最新分支树；只改指针，不复制、不删除任何事件，历史仍可回放。分支不存在或不属于该会话树时返回 404。",
+  },
+  // ---- session-query.ts（跨会话全文检索与导出）----
+  {
+    method: "get",
+    path: "/api/agent/sessions/search",
+    tag: "runs",
+    auth: "local",
+    successStatus: 200,
+    querySchema: sessionSearchQuerySchema,
+    responseSchema: sessionSearchResponseSchema,
+    summary: "跨会话全文检索对话与标题",
+    description:
+      "在当前本地实例作用域内检索会话标题与事件记录，返回带高亮区间和摘要片段的命中位置列表；空查询返回 400，绝对不跨实例检索。",
+  },
+  {
+    method: "get",
+    path: "/api/agent/sessions/:sessionId/export",
+    tag: "runs",
+    auth: "local",
+    successStatus: 200,
+    querySchema: sessionExportQuerySchema,
+    responseSchema: sessionExportJsonResponseSchema,
+    summary: "导出会话对话记录",
+    description:
+      "在当前本地实例作用域内导出指定会话的完整 Markdown 或 JSON 对话记录，自动剔除内部凭据与原始大二进制，仅保留可读对话与工具摘要；会话不存在或跨实例返回 404。",
   },
   // ---- settings.ts（实例设置）----
   {

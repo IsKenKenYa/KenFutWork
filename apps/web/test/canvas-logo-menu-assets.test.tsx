@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -38,7 +39,9 @@ function renderMenu(prepareCanvas: () => Promise<string | null>) {
   return render(<CanvasLogoMenu {...props} prepareCanvas={prepareCanvas} />);
 }
 async function openMenu() {
-  fireEvent.click(screen.getByRole("button", { name: "菜单" }));
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "菜单" }));
+  await screen.findByRole("menu");
 }
 
 describe("CanvasLogoMenu asset actions", () => {

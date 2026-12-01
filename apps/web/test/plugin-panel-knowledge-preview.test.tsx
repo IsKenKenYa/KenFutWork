@@ -118,4 +118,39 @@ describe("插件面板请求宿主预览", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByText("伪造.md")).toBeNull();
   });
+
+  it("关闭状态的 keepMounted 弹窗不对页面其余内容施加 aria-hidden", () => {
+    const { rerender } = render(
+      <div>
+        <main data-testid="page-main">工作区正文</main>
+        <PluginPanelOverlay panel={panel} active={false} onClose={() => {}} />
+      </div>,
+    );
+
+    const main = screen.getByTestId("page-main");
+    expect(main.closest('[aria-hidden="true"]')).toBeNull();
+
+    // 打开面板后页面正文被模态隐藏；切回 active={false} 保持挂载但关闭模态隐藏。
+    rerender(
+      <div>
+        <main data-testid="page-main">工作区正文</main>
+        <PluginPanelOverlay panel={panel} active={true} onClose={() => {}} />
+      </div>,
+    );
+    expect(main.closest('[aria-hidden="true"]')).not.toBeNull();
+    // KnowledgePreviewDialog 尚未打开，不能反过来把已打开的 PluginPanelOverlay 标成 aria-hidden。
+    const dialogContent = document.querySelector(
+      '[data-slot="dialog-content"]',
+    );
+    expect(dialogContent).not.toBeNull();
+    expect(dialogContent?.closest('[aria-hidden="true"]')).toBeNull();
+
+    rerender(
+      <div>
+        <main data-testid="page-main">工作区正文</main>
+        <PluginPanelOverlay panel={panel} active={false} onClose={() => {}} />
+      </div>,
+    );
+    expect(main.closest('[aria-hidden="true"]')).toBeNull();
+  });
 });

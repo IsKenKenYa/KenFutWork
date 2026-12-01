@@ -1,6 +1,5 @@
 /*
- * 按 shadcn 注册表模板（MIT，风格 base-nova）编写的组件封装，运行时依赖 Base UI（MIT，
- * @base-ui/react）与 lucide-react（ISC）。归属与义务见 legal/THIRD-PARTY-NOTICES.md §A4。
+ * 按 shadcn 注册表模板（MIT，风格 radix-nova）编写的组件封装。
  */
 import { cn } from "@/lib/utils";
 

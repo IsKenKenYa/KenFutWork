@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, rename } from "node:fs/promises";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
   type CanvasDocumentUpdatedMessage,
@@ -12,22 +11,13 @@ import {
   type CodeUiEvent,
   type CodeUiWorkspace,
   canvasDocumentUpdatedMessageSchema,
-  codeGoalControlSchema,
-  codeUiCommandCompanionSchema,
-  codeUiControllerTaskListQuerySchema,
   type ExecutionMode,
   zcodeUiProtocol as protocol,
   type RunCreateRequest,
   resolveContextWindow,
   type StreamEvent,
 } from "@kenfutwork/shared";
-import {
-  appSettingsSchema,
-  resolveExecutionState,
-  zcodeSessionSubagentsParamsSchema,
-  zcodeWorkspacePresentationSchema,
-} from "@zcode/shared";
-import { z } from "zod";
+import { resolveExecutionState } from "@zcode/shared";
 import type { AgentRunService } from "../../agent/runtime.js";
 import { DEFAULT_SANDBOX_ROOT } from "../../agent/sandbox-dir.js";
 import { removeTaskToolResultOffloads } from "../../agent/tool-result-offload-writer.js";
@@ -63,12 +53,11 @@ import type {
   CodeChildRequest,
 } from "../code-subagents/types.js";
 import type { CodeTerminalService } from "../code-terminal/types.js";
-import { codeUiTerminalRpc } from "../code-terminal/ui-rpc.js";
 import { mergeBuiltinSlashCommands } from "../commands/builtin.js";
 import type { createSnapshotReferenceCopy } from "../computer-use/snapshot-references.js";
-import type { ExecutionScopeHandle } from "../execution/scope-service.js";
 import {
   ExecutionScopeError,
+  type ExecutionScopeHandle,
   type ExecutionScopes,
   resolveReadOnlyProjectPath,
 } from "../execution/scope-service.js";
@@ -109,7 +98,6 @@ import { createCodeApprovedPlanReader } from "./approved-plan-reader.js";
 import { createCodeApprovedPlanStore } from "./approved-plan-store.js";
 import { createCodeAttachmentHost } from "./attachments/host.js";
 import type { TrustedCodeInput } from "./attachments/input-types.js";
-import { codeAttachmentsRpc, isCodeAttachmentRpc } from "./attachments/rpc.js";
 import type {
   CodeAttachmentRepository,
   CodeAttachmentsService,
@@ -117,19 +105,14 @@ import type {
 import { CodeAttachmentError } from "./attachments/types.js";
 import { createCodeUiBackgroundOutputView } from "./background-output-view.js";
 import { CodeUiConnections } from "./connections.js";
-import { createCodeUiWindowController } from "./controller-host.js";
+import type { createCodeUiWindowController } from "./controller-host.js";
 import {
   type CodeUiConversationState,
   createCodeUiConversation,
 } from "./conversation.js";
-import {
-  collectTurnFileChanges,
-  requireFileChangesTarget,
-} from "./file-changes.js";
 import { createCodeUiFileHistory } from "./file-history.js";
-import { CodeUiFileIndex, codeUiViewerRpc } from "./files.js";
+import type { CodeUiFileIndex } from "./files.js";
 import { createGitCommitMessageGenerator } from "./git-commit-message.js";
-import { claimGoalContinuation } from "./goal-admission.js";
 import { createTaskGoalHost, pauseTaskGoal, syncGoal } from "./goals.js";
 import { createCodeGuideInputs } from "./guide-input.js";
 import { createCodeUiHistoryEdit } from "./history-edit.js";
@@ -139,6 +122,12 @@ import {
   type CodeUiHostGitRpc,
   createCodeUiHostGitRpc,
 } from "./host-git-rpc.js";
+import {
+  canonical,
+  codeUiCommandFingerprint,
+  createCodeUiHostRpcDispatcher,
+  publishOnce,
+} from "./host-rpc-dispatcher.js";
 import {
   CodeUiHostRpcError,
   type CodeUiHostRpcHandler,
@@ -151,23 +140,10 @@ import {
 } from "./input-preparation.js";
 import { compileCodeUiModelExecution } from "./model-execution-options.js";
 import { createCodeUiOutputHistory } from "./output-history.js";
-import {
-  createCodeUiOwnedHistory,
-  requireHistoryFileChanges,
-  requireStoredFileChanges,
-} from "./owned-history.js";
 import { createCodePlanningControl } from "./planning-control.js";
 import { createCodeUiPluginsHost } from "./plugins.js";
 import type { CodeUiProjectGitSessions } from "./project-git-session.js";
-import type {
-  CodeInputSettlement,
-  PreparedQueueEdit,
-} from "./queue-control.js";
-import {
-  applyCodeQueueCommand,
-  CODE_QUEUE_COMMANDS,
-  codeInputRouting,
-} from "./queue-control.js";
+import type { CodeInputSettlement } from "./queue-control.js";
 import {
   type CodeUiRepository,
   CodeUiRepositoryError,
@@ -178,7 +154,6 @@ import {
   createStreamingEventFlusher,
   type StreamingEventFlusher,
 } from "./stream-flush.js";
-import { listCodeSessionSubagents } from "./subagent-directory.js";
 import { codeUiTaskMeta } from "./task-index.js";
 import type { TaskProjectMoveEvent } from "./task-project-move-types.js";
 import {
@@ -189,7 +164,6 @@ import {
 import type {
   CodeUserInputService,
   UserInputEvent,
-  UserInputResolutionResult,
 } from "./user-input-types.js";
 import {
   type ConversationWorkContextProvider,
@@ -208,6 +182,8 @@ import {
   createHumanWorkspaceRpc,
   type HumanWorkspaceRpc,
 } from "./workspace-rpc.js";
+
+export { codeUiCommandFingerprint };
 
 export interface CodeUiServiceDeps {
   captureContributions?: (
@@ -261,10 +237,14 @@ export interface CodeUiServiceDeps {
   taskWork: TaskWorkManager;
 }
 
-type CodePreparedModel = {
+export type CodePreparedModel = {
   selection: NonNullable<protocol.SessionConfigState["modelSelection"]>;
   modelInvocation: ModelInvocationSnapshot;
 };
+
+export type CodeUiLoadedConversation = Awaited<
+  ReturnType<CodeUiService["loadConversation"]>
+>;
 
 /**
  * 接纳输入前读取持久执行方式；存储故障不能把旧缓存当成本次选择。
@@ -284,41 +264,6 @@ export async function resolveCodeExecutionMode(
       "无法读取工作方式，请稍后重试。",
     );
   }
-}
-
-const conversationCommandArgsSchema = z.tuple([
-  z
-    .object({
-      workspacePath: z.string().min(1),
-      workspaceIdentity: z.string().min(1).optional(),
-      projectId: z.uuid().optional(),
-      envelope: protocol.commandEnvelopeSchema.strict(),
-      goalControl: codeGoalControlSchema.optional(),
-      /** 第一方附加字段：本次发送要冻结的执行方式。 */
-      ...codeUiCommandCompanionSchema.shape,
-    })
-    .strict(),
-]);
-
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value && typeof value === "object")
-    return `{${Object.entries(value)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([key, entry]) => `${JSON.stringify(key)}:${canonical(entry)}`)
-      .join(",")}}`;
-  return JSON.stringify(value) ?? "null";
-}
-
-/** 只读取会话身份：v4 客户端把 workspace address 一并带上，地址由连接身份持有。 */
-function requireReadableSessionId(value: unknown, action: string): string {
-  const sessionId =
-    value && typeof value === "object" && "sessionId" in value
-      ? (value as { sessionId?: unknown }).sessionId
-      : undefined;
-  if (typeof sessionId !== "string" || sessionId.length === 0)
-    throw new CodeUiRepositoryError("not_found", `${action}缺少会话身份。`);
-  return sessionId;
 }
 
 function requireLiveUserInput(
@@ -349,11 +294,6 @@ function requireLiveUserInput(
       "command_conflict",
       "提问所属运行或 Task 代际已失效",
     );
-}
-
-function publishOnce(operation: () => Promise<void>): () => Promise<void> {
-  let publication: Promise<void> | undefined;
-  return () => (publication ??= operation());
 }
 
 /**
@@ -390,27 +330,11 @@ export function clampPendingSandboxMode(input: {
     : input.requested;
 }
 
-export function codeUiCommandFingerprint(
-  envelope: protocol.CommandEnvelope,
-  goalControl?: CodeGoalControl,
-  executionMode?: ExecutionMode,
-): string {
-  return createHash("sha256")
-    .update(
-      canonical({
-        sessionId: envelope.sessionId,
-        type: envelope.type,
-        payload: envelope.payload,
-        ...(envelope.taskControl ? { taskControl: envelope.taskControl } : {}),
-        ...(goalControl ? { goalControl } : {}),
-        ...(executionMode ? { executionMode } : {}),
-      }),
-    )
-    .digest("hex");
-}
-
 /** 服务定义的具体 Provider；原 GUI 仅调用该域提供的 RPC/会话消费接口。 */
 export class CodeUiService {
+  private readonly rpcDispatcher: ReturnType<
+    typeof createCodeUiHostRpcDispatcher
+  >;
   private readonly goals: GoalService;
   readonly taskGoals: ReturnType<typeof createTaskGoalHost>;
   private readonly stoppingCommands = new Map<string, Promise<unknown>>();
@@ -823,6 +747,105 @@ export class CodeUiService {
         };
       },
     });
+    this.rpcDispatcher = createCodeUiHostRpcDispatcher({
+      deps: this.deps,
+      goals: this.goals,
+      connections: this.connections,
+      controllers: this.controllers,
+      humanWorkspace: this.humanWorkspace,
+      backgroundOutput: this.backgroundOutput,
+      providerSettings: this.providerSettings,
+      plugins: this.plugins,
+      watchers: this.watchers,
+      git: this.git,
+      fileIndexes: this.fileIndexes,
+      fileHistory: this.fileHistory,
+      historyEdit: this.historyEdit,
+      historyFork: this.historyFork,
+      workspaceConfig: this.workspaceConfig,
+      userInputs: this.userInputs,
+      inputOwner: this.inputOwner,
+      stoppingCommands: this.stoppingCommands,
+      isClosing: () => this.closing,
+      getAttachments: () => this.attachments,
+      markAttachmentsUsed: () => {
+        this.attachmentsUsed = true;
+      },
+      assertConnectionHostOpen: () => this.assertConnectionHostOpen(),
+      sandboxModeFor: (mode, fallback) => this.sandboxModeFor(mode, fallback),
+      listWorkspaces: (user) => this.listWorkspaces(user),
+      requireWorkspace: (user, target) => this.requireWorkspace(user, target),
+      resolveConfigTarget: (user, request) =>
+        this.resolveConfigTarget(user, request),
+      readWorkspaceConfiguration: (user, target) =>
+        this.readWorkspaceConfiguration(user, target),
+      loadConversation: (user, sessionId) =>
+        this.loadConversation(user, sessionId),
+      deleteTask: (user, taskId) => this.deleteTask(user, taskId),
+      getSnapshot: (user, sessionId) => this.getSnapshot(user, sessionId),
+      sessionsIndex: (user, workspacePath, projectId, workspaceIdentity) =>
+        this.sessionsIndex(user, workspacePath, projectId, workspaceIdentity),
+      refreshTaskProjection: (instanceId, workspacePath, projectId) =>
+        this.refreshTaskProjection(instanceId, workspacePath, projectId),
+      refreshTaskLists: (instanceId, workspacePath, projectId) =>
+        this.refreshTaskLists(instanceId, workspacePath, projectId),
+      notifyTask: (user, project, taskId, type) =>
+        this.notifyTask(user, project, taskId, type),
+      createSessionWithFirstInput: (user, envelope) =>
+        this.createSessionWithFirstInput(user, envelope),
+      sendText: (user, workspacePath, envelope, goalControl, requestedMode) =>
+        this.sendText(
+          user,
+          workspacePath,
+          envelope,
+          goalControl,
+          requestedMode,
+        ),
+      verifiedInputReplay: (instanceId, envelope, goalControl, requestedMode) =>
+        this.verifiedInputReplay(
+          instanceId,
+          envelope,
+          goalControl,
+          requestedMode,
+        ),
+      prepareModelInvocation: (user, selection) =>
+        this.prepareModelInvocation(user, selection),
+      prepareGoalModel: (user, state) => this.prepareGoalModel(user, state),
+      prepareInputModel: (user, selection) =>
+        this.prepareInputModel(user, selection),
+      requireGoalFence: (goal, control) => this.requireGoalFence(goal, control),
+      pauseGoalForModel: (user, root, goal, error) =>
+        this.pauseGoalForModel(user, root, goal, error),
+      preemptInput: (user, taskId, dispatch) =>
+        this.preemptInput(user, taskId, dispatch),
+      dispatchQueuedInput: (user, project, taskId, dispatch) =>
+        this.dispatchQueuedInput(user, project, taskId, dispatch),
+      drainQueuedInput: (user, taskId) => this.drainQueuedInput(user, taskId),
+      runTurn: (
+        user,
+        project,
+        sessionId,
+        threadId,
+        runId,
+        text,
+        model,
+        modelInvocation,
+        codeInputs,
+        backgroundInputIdentity,
+      ) =>
+        this.runTurn(
+          user,
+          project,
+          sessionId,
+          threadId,
+          runId,
+          text,
+          model,
+          modelInvocation,
+          codeInputs,
+          backgroundInputIdentity,
+        ),
+    });
   }
 
   initialize(): Promise<void> {
@@ -1010,8 +1033,12 @@ export class CodeUiService {
       issuedAt: Date.now(),
     };
     const result = queued
-      ? await this.queueCommand(actor, root.root_directory!, envelope)
-      : await this.stopExecution(actor, envelope);
+      ? await this.rpcDispatcher.queueCommand(
+          actor,
+          root.root_directory!,
+          envelope,
+        )
+      : await this.rpcDispatcher.stopExecution(actor, envelope);
     if (!["accepted", "duplicate"].includes(result.result.status))
       throw new CodeUiRepositoryError(
         "command_conflict",
@@ -2072,467 +2099,14 @@ export class CodeUiService {
     connectionId?: string,
     requestSignal?: AbortSignal,
   ) {
-    this.assertConnectionHostOpen();
-    const contributed = this.deps.hostRpcHandler?.(service, method);
-    // 空字符串是客户端「尚未绑定连接」的载具口径，与未传等价；
-    // 否则重连窗口的 connection-less 读取会被所有权守卫误报成连接丢失。
-    const bound = connectionId ? connectionId : undefined;
-    if (bound !== undefined || contributed) {
-      const owner = await this.deps.localInstance.resolve(user);
-      if (contributed) {
-        const context = this.connections.context(
-          owner.instanceId,
-          bound,
-          user.accessClientId,
-        );
-        return {
-          result: await contributed.call(context.actor, args, {
-            ...context,
-            requestSignal,
-          }),
-        };
-      }
-      this.connections.require(
-        owner.instanceId,
-        bound,
-        false,
-        user.accessClientId,
-      );
-    }
-    if (service === "zcode-session" && method === "setGoalBudget") {
-      const value = args[0];
-      if (!value || typeof value !== "object" || Array.isArray(value))
-        throw new Error("目标预算参数无效");
-      const input = value as Record<string, unknown>;
-      if (
-        typeof input.taskId !== "string" ||
-        typeof input.commandId !== "string" ||
-        typeof input.revision !== "number" ||
-        !(input.tokenBudget === null || typeof input.tokenBudget === "number")
-      )
-        throw new Error("目标预算参数无效");
-      const loaded = await this.loadConversation(user, input.taskId);
-      if (loaded.entry.parent_session_id)
-        throw new Error("目标预算只能设置当前根Task");
-      const envelope: protocol.CommandEnvelope = {
-        clientId: `host.budget:${user.accessClientId ?? "script"}`,
-        commandId: input.commandId,
-        sessionId: input.taskId,
-        taskControl: {
-          projectId: loaded.root.project_id,
-          branchGeneration: Number(loaded.root.branch_generation),
-        },
-        type: "sendText",
-        payload: { revision: input.revision, tokenBudget: input.tokenBudget },
-        issuedAt: Date.now(),
-      };
-      const ack = await this.deps.repository.applyCommand(
-        loaded.instanceId,
-        envelope,
-        codeUiCommandFingerprint(envelope),
-        (root) => {
-          const state = structuredClone(root.state!);
-          if (
-            !state.goalRecord ||
-            root.archived ||
-            root.execution_state !== "ready"
-          )
-            throw new Error("当前Task没有有效目标");
-          state.goalRecord = this.goals.setBudget(state.goalRecord, {
-            goalId: state.goalRecord.goalId,
-            revision: input.revision as number,
-            tokenBudget: input.tokenBudget as number | null,
-          });
-          syncGoal(state, root.id);
-          const snapshot = state.snapshots.find(
-            (item) => item.sessionId === root.id,
-          )!;
-          snapshot.seq += 1;
-          snapshot.revision += 1;
-          return {
-            state,
-            activeRunId: root.active_run_id,
-            ack: {
-              commandId: envelope.commandId,
-              status: "accepted",
-              revisionAtDecision: snapshot.revision,
-            },
-          };
-        },
-      );
-      const current = await this.deps.repository.find(
-        loaded.instanceId,
-        input.taskId,
-      );
-      if (
-        ack.status === "accepted" &&
-        current?.state?.goalRecord?.reason === "budget.stop" &&
-        current.active_run_id
-      )
-        this.deps.agentRuns.cancelRun(current.active_run_id);
-      return {
-        result: ack,
-        publish: () =>
-          this.refreshTaskProjection(
-            loaded.instanceId,
-            loaded.project.path,
-            loaded.project.projectId,
-          ),
-      };
-    }
-    if (service === "window-controller") {
-      const owner = await this.deps.localInstance.resolve(user);
-      const connection = this.connections.require(
-        owner.instanceId,
-        bound,
-        true,
-        user.accessClientId,
-      );
-      if (this.closing)
-        throw new CodeUiRepositoryError("not_found", "Code通知宿主已关闭。");
-      let controller = this.controllers.get(
-        connection.hello.connectionId,
-      )?.host;
-      if (!controller) {
-        controller = createCodeUiWindowController({
-          actor: user,
-          instanceId: owner.instanceId,
-          connectionId: connection.hello.connectionId,
-          connections: this.connections,
-          repository: this.deps.repository,
-          settings: this.deps.settings,
-          listWorkspaces: () => this.listWorkspaces(user),
-        });
-        this.controllers.set(connection.hello.connectionId, {
-          instanceId: owner.instanceId,
-          host: controller,
-        });
-      }
-      if (method === "listTaskList") {
-        const query = codeUiControllerTaskListQuerySchema.parse(args[0]);
-        const settings = await this.deps.settings.getInstanceSettings(
-          user,
-          owner.instanceId,
-        );
-        return controller.call(method, {
-          ...query,
-          limit: Math.min(
-            query.limit ?? settings.codeSearchMaxResults,
-            settings.codeSearchMaxResults,
-          ),
-        });
-      }
-      return controller.call(method, args[0]);
-    }
-    if (service === "memory" && this.deps.memory) {
-      // 记忆只读通道不依赖通知连接；携带绑定时仍校验连接所有权。
-      const owner = await this.deps.localInstance.resolve(user);
-      if (bound !== undefined)
-        this.connections.require(
-          owner.instanceId,
-          bound,
-          false,
-          user.accessClientId,
-        );
-      return this.deps.memory.call(user, method, args);
-    }
-    if (service === "plugin-management" && this.plugins) {
-      const owner = await this.deps.localInstance.resolve(user);
-      this.connections.require(
-        owner.instanceId,
-        bound,
-        false,
-        user.accessClientId,
-      );
-      return this.plugins.call(user, method, args[0]);
-    }
-    if (service === "file-watcher" || service === "git") {
-      const owner = await this.deps.localInstance.resolve(user);
-      const current = this.connections.require(owner.instanceId, bound, false);
-      if (current.hello.auth.userId !== user.instanceId)
-        throw new CodeUiRepositoryError(
-          "not_found",
-          "宿主连接不属于当前用户。",
-        );
-      const connection = {
-        connectionId: bound!,
-        instanceId: owner.instanceId,
-      };
-      return service === "file-watcher"
-        ? this.watchers.call(user, method, args, connection)
-        : (this.git?.call(user, method, args, connection) ?? null);
-    }
-    if (
-      service === "providerSettingsService" ||
-      service === "modelSelectionService"
-    ) {
-      // 实例作用域读写不依赖通知连接；仅在携带绑定时校验连接所有权。
-      if (bound !== undefined) {
-        const owner = await this.deps.localInstance.resolve(user);
-        this.connections.require(owner.instanceId, bound, false);
-      }
-      return this.providerSettings.call(user, service, method, args);
-    }
-    if (service === "terminal" && this.deps.terminals) {
-      const owner = await this.deps.localInstance.resolve(user);
-      this.connections.require(owner.instanceId, bound, false);
-      const preferences = appSettingsSchema.parse(
-        await this.deps.repository.readHumanPreferences(owner.instanceId),
-      );
-      return codeUiTerminalRpc({
-        terminals: this.deps.terminals,
-        actor: user,
-        connectionId: bound!,
-        method,
-        args,
-        preferences: {
-          terminalInheritSystemProfile:
-            preferences.terminalInheritSystemProfile,
-          ...(preferences.terminalFontFamily !== undefined
-            ? { terminalFontFamily: preferences.terminalFontFamily }
-            : {}),
-        },
-        subscriber: (terminalId) => ({
-          output: (data) =>
-            this.connections.send(owner.instanceId, bound!, {
-              event: "service",
-              service: "terminal",
-              name: "onDynamicData",
-              terminalId,
-              data,
-            }),
-          exit: (exit) =>
-            this.connections.send(owner.instanceId, bound!, {
-              event: "service",
-              service: "terminal",
-              name: "onDynamicExit",
-              terminalId,
-              data: exit.exitCode ?? -1,
-            }),
-        }),
-      });
-    }
-    if (
-      service === "workspace" ||
-      service === "file" ||
-      service === "setting"
-    ) {
-      const owner = await this.deps.localInstance.resolve(user);
-      const connection = this.connections.require(
-        owner.instanceId,
-        bound,
-        false,
-      );
-      const human = await this.humanWorkspace.call(user, service, method, args);
-      if (human) return human;
-      if (service === "file") {
-        const outputFile = await this.backgroundOutput.file(
-          user,
-          method,
-          args[0],
-        );
-        if (outputFile) return outputFile;
-        const settings = await this.deps.settings.getInstanceSettings(
-          user,
-          owner.instanceId,
-        );
-        let fileIndex = this.fileIndexes.get(connection);
-        if (!fileIndex) {
-          fileIndex = new CodeUiFileIndex();
-          this.fileIndexes.set(connection, fileIndex);
-        }
-        const opened = new Map<string, ExecutionScopeHandle>();
-        return codeUiViewerRpc({
-          method,
-          value: args[0],
-          limits: settings,
-          fileIndex,
-          resolvePath: async (viewer, path) => {
-            if (viewer.kind === "task") {
-              let scope = opened.get(viewer.taskId);
-              if (!scope) {
-                scope = await this.deps.executionScopes.openTask(
-                  user,
-                  viewer.taskId,
-                );
-                opened.set(viewer.taskId, scope);
-              }
-              return scope.resolvePath(path, "read");
-            }
-            const project = (await this.listWorkspaces(user)).find(
-              (entry) => entry.projectId === viewer.projectId,
-            );
-            if (!project)
-              throw new CodeUiRepositoryError(
-                "not_found",
-                "文件预览的 Code 项目不可见。",
-              );
-            return resolveReadOnlyProjectPath(
-              {
-                rootDirectory: project.path,
-                additionalDirectories: project.additionalDirectories,
-              },
-              path,
-            );
-          },
-        });
-      }
-    }
-    if (service === "zcode-task") return this.taskIndexRpc(user, method, args);
-    if (service === "system" && method === "info")
-      return { result: { homedir: homedir(), platform: process.platform } };
-    if (service === "zcode-session" && method === "readWorkspacePresentation") {
-      const request = args[0] as CodeUiWorkspaceConfigRequest;
-      const target = await this.resolveConfigTarget(user, request);
-      const presentation = await this.readWorkspaceConfiguration(user, target);
-      return {
-        result: zcodeWorkspacePresentationSchema.parse({
-          workspace: {
-            workspacePath: target.workspacePath,
-            workspaceKey: request.workspaceIdentity ?? target.workspacePath,
-          },
-          ...presentation,
-        }),
-      };
-    }
-    return null;
-  }
-
-  private async taskIndexRpc(
-    user: LocalActor,
-    method: string,
-    args: unknown[],
-  ) {
-    const supported = new Set([
-      "listTasks",
-      "listPinnedTasks",
-      "listArchivedTasks",
-      "listPinnedTaskIds",
-      "listDeletedTaskIds",
-      "getTaskMeta",
-      "deleteTask",
-      "getTaskSessionFilePath",
-      "getTaskNativeSessionLogFile",
-    ]);
-    if (!supported.has(method)) return null;
-    if (method === "getTaskNativeSessionLogFile") {
-      // 原 ZCode Agent 把结构化日志落 ~/.zcode 下；本内核无该原生日志文件，
-      // 按契约返回空路径（provider/path 均可空），避免 UI 轮询收到 501。
-      return { result: { provider: null, path: null, exists: false } };
-    }
-    if (method === "getTaskSessionFilePath") {
-      // 与上游 ZCode 适配器同规则：task 快照统一为 `{taskId}.zcode-session`。
-      // 本内核把会话状态存数据库、不落快照文件，故 `exists` 恒为 false（与上游一致）。
-      const request = args[0] as { workspacePath?: string; taskId?: string };
-      if (!request?.workspacePath || !request.taskId)
-        throw new CodeUiRepositoryError(
-          "not_found",
-          "读取 task 快照路径缺少工作区或 Task 身份。",
-        );
-      return {
-        result: {
-          path: `${request.workspacePath}/${request.taskId}.zcode-session`,
-          exists: false,
-        },
-      };
-    }
-    const workspace = await this.deps.localInstance.resolve(user);
-    const projects = await this.listWorkspaces(user);
-    const target = args[0] as {
-      workspacePath: string;
-      taskId?: string;
-      projectId?: string;
-      workspaceIdentity?: string;
-    };
-    if (method === "deleteTask") {
-      if (!target?.taskId)
-        throw new CodeUiRepositoryError("not_found", "删除缺少根Task身份。");
-      const loaded = await this.loadConversation(user, target.taskId);
-      if (
-        loaded.entry.parent_session_id ||
-        loaded.project.path !== target.workspacePath ||
-        (target.projectId && target.projectId !== loaded.project.projectId) ||
-        (target.workspaceIdentity &&
-          target.workspaceIdentity !==
-            JSON.stringify([loaded.project.projectId, loaded.project.path]))
-      )
-        throw new CodeUiRepositoryError(
-          "not_found",
-          "删除目标不属于该Project与根Task固定目录。",
-        );
-      await this.deleteTask(user, loaded.root.id);
-      return { result: null };
-    }
-    if (method === "getTaskMeta") {
-      const found = target?.taskId
-        ? await this.deps.repository.find(workspace.instanceId, target.taskId)
-        : null;
-      const record =
-        found &&
-        !found.deleted_at &&
-        !found.parent_session_id &&
-        found.id === found.root_session_id
-          ? found
-          : null;
-      const project =
-        record &&
-        projects.find((entry) => entry.projectId === record.project_id);
-      if (target?.projectId && project?.projectId !== target.projectId)
-        throw new CodeUiRepositoryError(
-          "not_found",
-          "Task 不属于指定 Code 项目。",
-        );
-      return {
-        result:
-          record?.root_directory && project
-            ? codeUiTaskMeta(record, record.root_directory)
-            : null,
-      };
-    }
-    const records = await this.deps.repository.listRoots(workspace.instanceId);
-    if (method === "listPinnedTaskIds")
-      return {
-        result: records
-          .filter(
-            (entry) =>
-              entry.pinned &&
-              !entry.archived &&
-              entry.root_directory &&
-              projects.some(
-                (project) => project.projectId === entry.project_id,
-              ) &&
-              codeUiTaskMeta(entry, entry.root_directory),
-          )
-          .map((entry) => entry.id),
-      };
-    const project = await this.requireWorkspace(
+    return this.rpcDispatcher.hostRpc(
       user,
-      target.projectId ?? target.workspacePath,
+      service,
+      method,
+      args,
+      connectionId,
+      requestSignal,
     );
-    const scoped = records.filter(
-      (entry) => entry.project_id === project.projectId,
-    );
-    if (method === "listDeletedTaskIds")
-      return {
-        result: scoped
-          .filter((entry) => entry.deleted_at)
-          .map((entry) => entry.id),
-      };
-    const visible = scoped.filter((entry) =>
-      method === "listArchivedTasks"
-        ? entry.archived
-        : method === "listPinnedTasks"
-          ? entry.pinned && !entry.archived
-          : !entry.archived && !entry.pinned,
-    );
-    return {
-      result: visible.flatMap((entry) => {
-        const meta = entry.root_directory
-          ? codeUiTaskMeta(entry, entry.root_directory)
-          : null;
-        return meta ? [meta] : [];
-      }),
-    };
   }
 
   async transportRpc(
@@ -2541,1423 +2115,7 @@ export class CodeUiService {
     method: string,
     args: unknown[],
   ): Promise<{ result: unknown; publish?: () => Promise<void> } | null> {
-    const workspace = await this.deps.localInstance.resolve(user);
-    if (connectionId !== undefined)
-      this.connections.require(
-        workspace.instanceId,
-        connectionId,
-        false,
-        user.accessClientId,
-      );
-    if (method === "helloConversationV4")
-      return {
-        result: this.connections.require(
-          workspace.instanceId,
-          connectionId,
-          false,
-        ).hello,
-      };
-    if (method === "initializeConversationV4") {
-      this.connections.initialize(workspace.instanceId, connectionId, args[0]);
-      return { result: null };
-    }
-    if (
-      method === "subscribeWorkspaceConfigV4" ||
-      method === "resyncWorkspaceConfigV4" ||
-      method === "unsubscribeWorkspaceConfigV4"
-    ) {
-      const connection = this.connections.require(
-        workspace.instanceId,
-        connectionId,
-        true,
-        user.accessClientId,
-      );
-      return this.workspaceConfig.call(user, method, args, {
-        instanceId: workspace.instanceId,
-        connectionId: connection.hello.connectionId,
-      });
-    }
-    if (this.attachments && isCodeAttachmentRpc(method)) {
-      this.connections.require(workspace.instanceId, connectionId, false);
-      this.attachmentsUsed = true;
-      const prepared = await codeAttachmentsRpc(
-        this.attachments,
-        user,
-        method,
-        args,
-        connectionId ?? "",
-      );
-      return prepared;
-    }
-    const target = args[0] as {
-      workspacePath: string;
-      sessionId?: string;
-      subscriptionId?: string;
-      projectId?: string;
-      workspaceIdentity?: string;
-    };
-    if (method === "subscribeConversationV4") {
-      const params = protocol.subscribeParamsSchema.parse({
-        topic: target.sessionId
-          ? protocol.conversationTopic(target.sessionId)
-          : undefined,
-      });
-      const sessionId = protocol.parseConversationTopic(params.topic);
-      if (!sessionId)
-        throw new CodeUiRepositoryError("not_found", "Code 会话 topic 无效");
-      const project = (await this.loadConversation(user, sessionId)).project;
-      if (target.projectId && target.projectId !== project.projectId)
-        throw new CodeUiRepositoryError(
-          "not_found",
-          "会话不属于指定 Code 项目。",
-        );
-      const read = async () => {
-        const loaded = await this.loadConversation(user, sessionId);
-        if (loaded.project.projectId !== project.projectId)
-          throw new CodeUiRepositoryError(
-            "not_found",
-            "会话不属于该 Code 工作目录",
-          );
-        const snapshot = loaded.host.getSnapshot(sessionId);
-        await this.historyEdit.decorate(user, loaded, snapshot);
-        await this.historyFork.decorate(user, loaded, snapshot);
-        if (connectionId && sessionId === loaded.root.id) {
-          const goal = loaded.root.state?.goalRecord;
-          await this.connections.send(workspace.instanceId, connectionId, {
-            event: "service",
-            service: "zcodeAgentService",
-            name: "onGoalControlState",
-            data: {
-              taskId: sessionId,
-              goal: goal
-                ? { goalId: goal.goalId, revision: goal.revision }
-                : null,
-            },
-          });
-        }
-        return {
-          snapshot,
-          seq: snapshot.seq,
-          taskScopeGeneration: Number(loaded.root.scope_generation),
-        };
-      };
-      return this.connections.subscribe(workspace.instanceId, connectionId, {
-        topic: params.topic,
-        workspacePath: project.path,
-        projectId: project.projectId,
-        read,
-      });
-    }
-    if (method === "subscribeSessionsIndexV4") {
-      const project = await this.requireWorkspace(
-        user,
-        target.projectId ?? target.workspacePath,
-      );
-      const subscriptionPath = target.workspacePath;
-      const qualifiedIdentity = JSON.stringify([
-        project.projectId,
-        subscriptionPath,
-      ]);
-      if (
-        target.workspaceIdentity &&
-        target.workspaceIdentity !== qualifiedIdentity
-      )
-        throw new CodeUiRepositoryError(
-          "not_found",
-          "会话索引身份与Project固定目录不匹配。",
-        );
-      if (
-        target.workspaceIdentity &&
-        project.path !== subscriptionPath &&
-        !(await this.deps.repository.listRoots(workspace.instanceId)).some(
-          (entry) =>
-            entry.project_id === project.projectId &&
-            entry.root_directory === subscriptionPath &&
-            !entry.deleted_at &&
-            !entry.parent_session_id,
-        )
-      )
-        throw new CodeUiRepositoryError(
-          "not_found",
-          "会话索引目录没有当前Project或Task来源。",
-        );
-      const read = async () => ({
-        snapshot: await this.sessionsIndex(
-          user,
-          subscriptionPath,
-          project.projectId,
-          target.workspaceIdentity,
-        ),
-        seq: await this.deps.repository.listVersion(
-          workspace.instanceId,
-          project.projectId,
-        ),
-      });
-      return this.connections.subscribe(workspace.instanceId, connectionId, {
-        topic: protocol.sessionsIndexTopic(
-          target.workspaceIdentity ?? subscriptionPath,
-        ),
-        workspacePath: subscriptionPath,
-        projectId: project.projectId,
-        read,
-      });
-    }
-    if (
-      method === "resyncConversationV4" ||
-      method === "resyncSessionsIndexV4"
-    ) {
-      const value = target as unknown as protocol.ConversationResyncParams;
-      const params = protocol.conversationResyncParamsSchema.parse({
-        subscriptionId: value.subscriptionId,
-        base: value.base,
-        ...(value.forceSnapshot !== undefined
-          ? { forceSnapshot: value.forceSnapshot }
-          : {}),
-      });
-      return this.connections.resync(
-        workspace.instanceId,
-        connectionId,
-        params,
-      );
-    }
-    if (
-      method === "unsubscribeConversationV4" ||
-      method === "unsubscribeSessionsIndexV4"
-    ) {
-      if (!target.subscriptionId)
-        throw new CodeUiRepositoryError("not_found", "Code 订阅身份缺失");
-      this.connections.unsubscribe(
-        workspace.instanceId,
-        connectionId,
-        target.subscriptionId,
-      );
-      return { result: null };
-    }
-    if (method === "queryConversationCommandsV4") {
-      const params = args[0] as protocol.CommandsQueryParams;
-      const parsed = protocol.commandsQueryParamsSchema.parse({
-        commands: params.commands,
-        ...(params.clock ? { clock: true } : {}),
-      });
-      const clientId = this.connections.require(
-        workspace.instanceId,
-        connectionId,
-      ).client!.clientId;
-      return {
-        result: await this.deps.repository.queryCommands(
-          workspace.instanceId,
-          clientId,
-          parsed.commands,
-        ),
-      };
-    }
-    if (method === "conversationRowsRangeV4") {
-      const parsed = protocol.v4ConversationRowsRangeParamsSchema.parse(
-        args[0],
-      );
-      const snapshot = await this.getSnapshot(user, parsed.sessionId);
-      const rows = snapshot.rows.window.filter(
-        (row) =>
-          parsed.beforeRowId === undefined || row.rowId < parsed.beforeRowId,
-      );
-      return {
-        result: protocol.v4ConversationRowsRangeResultSchema.parse({
-          rows: rows.slice(-parsed.limit),
-          atSeq: snapshot.seq,
-          atRevision: snapshot.revision,
-          atLogEpoch: snapshot.logEpoch,
-          hasMore: rows.length > parsed.limit,
-        }),
-      };
-    }
-    if (method === "conversationWorkflowRunsV4") {
-      // 客户端按服务级 address 传参（含 workspacePath 等），地址由连接身份持有；
-      // 这里只取会话身份，不能用网关层的 strict schema 直接 parse。
-      const sessionId = requireReadableSessionId(args[0], "workflow run 查询");
-      // 原 ZCode 的 workflow run 枚举来自 CLI 旁路日志；本内核不产生 workflow run，
-      // 空清单就是事实。会话打开时客户端会查询该面，未接通会让界面反复失败。
-      await this.getSnapshot(user, sessionId);
-      return {
-        result: protocol.v4ConversationWorkflowRunsResultSchema.parse({
-          runs: [],
-        }),
-      };
-    }
-    if (method === "conversationPlansV4") {
-      const sessionId = requireReadableSessionId(args[0], "计划目录查询");
-      const snapshot = await this.getSnapshot(user, sessionId);
-      return {
-        result: protocol.v4ConversationPlansResultSchema.parse({
-          plans: [],
-          atSeq: snapshot.seq,
-          atLogEpoch: snapshot.logEpoch,
-        }),
-      };
-    }
-    if (method === "backgroundBashOutputV4")
-      return this.backgroundOutput.query(user, args[0]);
-    if (method === "listSessionSubagents") {
-      const value = args[0] as {
-        sessionId: string;
-        endedLimit?: number;
-        endedCursor?: string;
-      };
-      const parsed = zcodeSessionSubagentsParamsSchema.parse({
-        sessionId: value.sessionId,
-        ...(value.endedLimit !== undefined
-          ? { endedLimit: value.endedLimit }
-          : {}),
-        ...(value.endedCursor !== undefined
-          ? { endedCursor: value.endedCursor }
-          : {}),
-      });
-      const loaded = await this.loadConversation(user, parsed.sessionId);
-      if (
-        target.workspacePath !== loaded.project.path ||
-        (target.projectId && target.projectId !== loaded.project.projectId) ||
-        (target.workspaceIdentity &&
-          target.workspaceIdentity !==
-            JSON.stringify([loaded.project.projectId, loaded.project.path]))
-      )
-        throw new CodeUiRepositoryError(
-          "not_found",
-          "子会话目录不属于当前Task固定工作目录。",
-        );
-      return {
-        result: listCodeSessionSubagents(
-          loaded.host.getSnapshot(parsed.sessionId),
-          loaded.root.state?.snapshots ?? [],
-          parsed,
-        ),
-      };
-    }
-    if (method === "conversationFileRewindPreviewV4")
-      return this.fileHistory.preview(
-        user,
-        args[0] as Parameters<typeof this.fileHistory.preview>[1],
-      );
-    if (method === "conversationFileChangesV4") {
-      const value = args[0] as protocol.V4ConversationFileChangesParams;
-      const parsed = protocol.v4ConversationFileChangesParamsSchema.parse({
-        sessionId: value.sessionId,
-        target: value.target,
-        baseRevision: value.baseRevision,
-        baseLogEpoch: value.baseLogEpoch,
-      });
-      const loaded = await this.loadConversation(user, parsed.sessionId);
-      const identity = JSON.stringify([
-        loaded.project.projectId,
-        loaded.project.path,
-      ]);
-      if (
-        target.workspacePath !== loaded.project.path ||
-        (target.projectId && target.projectId !== loaded.project.projectId) ||
-        (target.workspaceIdentity && target.workspaceIdentity !== identity)
-      )
-        throw new CodeUiRepositoryError(
-          "not_found",
-          "文件变更不属于该Project与Task固定目录。",
-        );
-      const snapshot = loaded.host.getSnapshot(parsed.sessionId);
-      const header = requireFileChangesTarget(snapshot, parsed);
-      const limits = await this.deps.settings.getInstanceSettings(
-        user,
-        loaded.instanceId,
-      );
-      const childDetails = loaded.root.state?.inheritedSessions?.find(
-        (session) => session.owner.sessionId === parsed.sessionId,
-      );
-      if (childDetails) {
-        if (
-          childDetails.owner.instanceId !== loaded.instanceId ||
-          childDetails.owner.projectId !== loaded.root.project_id ||
-          childDetails.owner.taskId !== loaded.root.id
-        )
-          throw new CodeUiRepositoryError(
-            "not_found",
-            "子历史详情不属于当前Task。",
-          );
-        const stored = requireStoredFileChanges(
-          childDetails.fileChanges.find((file) => file.turnId === header.turnId)
-            ?.details,
-          {
-            maxEvents: limits.codeSearchMaxResults,
-            maxBytes: limits.codePatchMaxBytes,
-          },
-        );
-        if (stored) return { result: stored };
-      }
-      const owned = loaded.root.state?.inheritedHistory?.some(
-        (turn) => turn.owner.turnId === header.turnId,
-      )
-        ? await createCodeUiOwnedHistory(this.deps).resolve(
-            user,
-            loaded.root,
-            header.turnId,
-          )
-        : null;
-      const inherited =
-        owned &&
-        requireHistoryFileChanges(owned, {
-          maxEvents: limits.codeSearchMaxResults,
-          maxBytes: limits.codePatchMaxBytes,
-        });
-      if (inherited) return { result: inherited };
-      const events = await this.deps.repository.readToolCompletions(
-        loaded.instanceId,
-        loaded.root.id,
-        header.turnId,
-        {
-          maxEvents: limits.codeSearchMaxResults,
-          maxBytes: limits.codePatchMaxBytes,
-        },
-      );
-      return {
-        result: protocol.v4ConversationFileChangesResultSchema.parse(
-          collectTurnFileChanges(snapshot, header.turnId, events),
-        ),
-      };
-    }
-    if (method === "sendConversationCommandV4") {
-      const [input] = conversationCommandArgsSchema.parse(args);
-      const revokeSchema =
-        protocol.commandPayloadSchemas.revokeWorkspaceHookTrust;
-      const payloadSchema =
-        input.envelope.type === "revokeWorkspaceHookTrust"
-          ? z.union([
-              revokeSchema.options[0].strict(),
-              revokeSchema.options[1].strict(),
-            ])
-          : protocol.commandPayloadSchemas[input.envelope.type].strict();
-      const payload = payloadSchema.parse(input.envelope.payload);
-      const parsed = protocol.parseCommandEnvelope({
-        ...input.envelope,
-        payload,
-      });
-      if (!parsed.ok) throw parsed.error;
-      const goalControl = input.goalControl;
-      const requestedMode = input.executionMode;
-      if (requestedMode === "loop")
-        throw new CodeUiRepositoryError(
-          "command_conflict",
-          "循环模式已停用，请重新选择执行方式。",
-        );
-      if (connectionId) {
-        const bound = this.connections.require(
-          workspace.instanceId,
-          connectionId,
-        );
-        if (bound.client!.clientId !== parsed.envelope.clientId)
-          throw new CodeUiRepositoryError(
-            "command_conflict",
-            "Code 命令不属于握手客户端",
-          );
-      }
-      if (parsed.envelope.type === "createSession")
-        return this.createSessionWithFirstInput(user, parsed.envelope);
-      if (parsed.envelope.sessionId) {
-        const historical = await this.loadConversation(
-          user,
-          parsed.envelope.sessionId,
-        );
-        if (
-          historical.root.state?.inheritedSessions?.some(
-            (session) => session.owner.sessionId === historical.entry.id,
-          )
-        )
-          return {
-            result: protocol.commandAckSchema.parse({
-              commandId: parsed.envelope.commandId,
-              status: "rejected",
-              reasonCode: "guard.historicalSessionReadOnly",
-              message:
-                "此子会话是分叉截点的只读历史，不继承运行、审批或文件恢复权限。",
-              revisionAtDecision: historical.host.getSnapshot(
-                historical.entry.id,
-              ).revision,
-            }),
-          };
-      }
-      if (
-        parsed.envelope.type === "sendText" ||
-        parsed.envelope.type === "sendGoalCommand" ||
-        parsed.envelope.type === "compact"
-      )
-        return this.sendText(
-          user,
-          input.workspacePath,
-          parsed.envelope,
-          goalControl,
-          requestedMode,
-        );
-      if (
-        parsed.envelope.type === "editUserQuery" ||
-        parsed.envelope.type === "retryTurn"
-      )
-        return this.historyEdit.command(user, target, parsed.envelope);
-      if (parsed.envelope.type === "forkAssistant")
-        return this.historyFork.command(user, target, parsed.envelope);
-      if (parsed.envelope.type === "applyFileRewind")
-        return this.fileHistory.command(user, target, parsed.envelope);
-      if (CODE_QUEUE_COMMANDS.has(parsed.envelope.type))
-        return this.queueCommand(user, input.workspacePath, parsed.envelope);
-      if (parsed.envelope.type === "switchCollaborationMode")
-        return this.switchMode(user, input.workspacePath, parsed.envelope);
-      if (parsed.envelope.type === "setFollowupMode")
-        return this.setFollowupMode(user, input.workspacePath, parsed.envelope);
-      if (parsed.envelope.type === "renameSession")
-        return this.renameSession(user, input.workspacePath, parsed.envelope);
-      if (parsed.envelope.type === "resolveInteraction")
-        return this.resolveInteraction(
-          user,
-          input.workspacePath,
-          parsed.envelope,
-        );
-      if (
-        parsed.envelope.type === "pauseGoal" ||
-        parsed.envelope.type === "resumeGoal"
-      )
-        return this.goalCommand(
-          user,
-          input.workspacePath,
-          parsed.envelope,
-          goalControl,
-        );
-      if (parsed.envelope.type === "deleteSession")
-        return this.deleteSession(user, parsed.envelope);
-      if (parsed.envelope.type === "stop")
-        return this.stopExecution(user, parsed.envelope);
-      if (parsed.envelope.type === "cancelBackgroundWork")
-        return this.cancelBackgroundWork(user, parsed.envelope);
-    }
-    return null;
-  }
-
-  private async goalCommand(
-    user: LocalActor,
-    workspacePath: string,
-    envelope: protocol.CommandEnvelope,
-    goalControl?: CodeGoalControl,
-  ) {
-    if (!envelope.sessionId) throw new Error("目标缺少Task身份");
-    const loaded = await this.loadConversation(user, envelope.sessionId);
-    if (loaded.entry.parent_session_id || loaded.project.path !== workspacePath)
-      throw new Error("目标不属于当前Task");
-    const replay = await this.verifiedInputReplay(
-      loaded.instanceId,
-      envelope,
-      goalControl,
-    );
-    if (replay) return { result: replay, publish: publishOnce(async () => {}) };
-    try {
-      return await this.prepareGoalCommand(
-        user,
-        workspacePath,
-        envelope,
-        loaded,
-        goalControl,
-      );
-    } catch (error) {
-      const raced = await this.verifiedInputReplay(
-        loaded.instanceId,
-        envelope,
-        goalControl,
-      );
-      if (raced) return { result: raced, publish: publishOnce(async () => {}) };
-      throw error;
-    }
-  }
-
-  private async prepareGoalCommand(
-    user: LocalActor,
-    workspacePath: string,
-    envelope: protocol.CommandEnvelope,
-    loaded: Awaited<ReturnType<CodeUiService["loadConversation"]>>,
-    goalControl?: CodeGoalControl,
-  ) {
-    const goals = this.goals;
-    const resumedModel =
-      envelope.type === "resumeGoal"
-        ? goalControl?.resumeModelSelection
-          ? {
-              selection: goalControl.resumeModelSelection,
-              modelInvocation: await this.prepareModelInvocation(
-                user,
-                goalControl.resumeModelSelection,
-              ),
-            }
-          : await this.prepareGoalModel(user, loaded.root.state!)
-        : undefined;
-    const ack = await this.deps.repository.applyCommand(
-      loaded.instanceId,
-      envelope,
-      codeUiCommandFingerprint(envelope, goalControl),
-      (root) => {
-        const state = structuredClone(root.state!);
-        const goal = state.goalRecord;
-        if (goalControl) this.requireGoalFence(goal, goalControl);
-        if (!goal || root.archived || root.execution_state !== "ready")
-          throw new Error("当前Task没有可控制目标");
-        state.goalRecord =
-          envelope.type === "pauseGoal"
-            ? goals.pause(goal, {
-                goalId: goal.goalId,
-                revision: goal.revision,
-                reason: "user.pause",
-                at: Date.now(),
-              })
-            : goals.resume(goal, {
-                goalId: goal.goalId,
-                revision: goal.revision,
-                branchGeneration: Number(root.branch_generation),
-              });
-        if (resumedModel) {
-          state.goalModel = {
-            goalId: goal.goalId,
-            selection: resumedModel.selection,
-            invocation: resumedModel.modelInvocation,
-            workContext: freezeWorkContext(state.goalModel?.workContext),
-          };
-        }
-        syncGoal(state, root.id);
-        const snapshot = state.snapshots.find(
-          (item) => item.sessionId === root.id,
-        )!;
-        snapshot.seq += 1;
-        snapshot.revision += 1;
-        return {
-          state,
-          activeRunId: root.active_run_id,
-          ack: {
-            commandId: envelope.commandId,
-            status: "accepted",
-            revisionAtDecision: snapshot.revision,
-          },
-        };
-      },
-    );
-    return {
-      result: ack,
-      publish: publishOnce(async () => {
-        if (
-          ack.status === "accepted" &&
-          envelope.type === "pauseGoal" &&
-          loaded.root.active_run_id
-        )
-          await this.deps.agentRuns.cancelRunAndWait(loaded.root.active_run_id);
-        await this.refreshTaskProjection(
-          loaded.instanceId,
-          workspacePath,
-          loaded.project.projectId,
-        );
-        if (ack.status === "accepted" && envelope.type === "resumeGoal")
-          await this.resumeGoal(user, loaded.root.id);
-      }),
-    };
-  }
-
-  private async resumeGoal(user: LocalActor, taskId: string): Promise<void> {
-    if (this.closing) return;
-    const loaded = await this.loadConversation(user, taskId);
-    const goal = loaded.root.state?.goalRecord;
-    if (
-      !goal ||
-      !["active", "notSatisfied"].includes(goal.status) ||
-      goal.claimedRunId
-    )
-      return;
-    const snapshot = loaded.host.getSnapshot();
-    if (
-      snapshot.config.planEnabled ||
-      loaded.root.active_run_id ||
-      snapshot.queue.items.length ||
-      snapshot.pendingInteractions.length ||
-      loaded.root.state?.inputs?.some(
-        (input) => input.status === "reserved" || input.status === "queued",
-      )
-    )
-      return;
-    let prepared: CodePreparedModel;
-    try {
-      prepared = await this.prepareGoalModel(user, loaded.root.state!);
-    } catch (error) {
-      await this.pauseGoalForModel(user, loaded.root, goal, error);
-      return;
-    }
-    const { selection, modelInvocation } = prepared;
-    const thread = await this.deps.threads.resolveOwnedSessionThread(
-      user,
-      taskId,
-    );
-    const runId = randomUUID();
-    const text = `继续推进当前目标：${goal.objective}。检查实际结果；未通过验收时继续工作，有真实证据后调用 VerifyGoal。`;
-    const commandId = `goal:${goal.goalId}:${goal.revision}:${goal.iteration}`;
-    const envelope: protocol.CommandEnvelope = {
-      clientId: "host.goal",
-      commandId,
-      sessionId: taskId,
-      taskControl: {
-        projectId: loaded.root.project_id,
-        branchGeneration: Number(loaded.root.branch_generation),
-      },
-      type: "sendText",
-      payload: { text },
-      issuedAt: Date.now(),
-    };
-    const ack = await this.deps.repository.applyCommand(
-      loaded.instanceId,
-      envelope,
-      codeUiCommandFingerprint(envelope),
-      (root) => {
-        return claimGoalContinuation(
-          root,
-          {
-            goalId: goal.goalId,
-            revision: goal.revision,
-            runId,
-            commandId,
-            text,
-            owner: this.inputOwner,
-            at: Date.now(),
-            modelSelection: selection,
-            ...(this.deps.captureContributions
-              ? {
-                  frozenContributions: this.deps.captureContributions(
-                    freezeWorkContext(root.state?.goalModel?.workContext)
-                      .preset,
-                  ),
-                }
-              : {}),
-          },
-          this.goals,
-        );
-      },
-    );
-    if (ack.status !== "accepted") return;
-    await this.refreshTaskProjection(
-      loaded.instanceId,
-      loaded.project.path,
-      loaded.project.projectId,
-    );
-    void this.runTurn(
-      user,
-      loaded.project,
-      taskId,
-      thread.threadId,
-      runId,
-      text,
-      `${selection.providerId}:${selection.modelId}`,
-      modelInvocation,
-      undefined,
-      { clientId: envelope.clientId, sourceCommandId: commandId },
-    ).catch((error: unknown) =>
-      console.warn("[code-ui] Goal运行失败：", error),
-    );
-  }
-
-  private async renameSession(
-    actor: LocalActor,
-    workspacePath: string,
-    envelope: protocol.CommandEnvelope,
-  ) {
-    if (!envelope.sessionId)
-      throw new CodeUiRepositoryError("not_found", "改名缺少 Task 身份。");
-    const loaded = await this.loadConversation(actor, envelope.sessionId);
-    if (loaded.entry.parent_session_id || loaded.project.path !== workspacePath)
-      throw new CodeUiRepositoryError(
-        "not_found",
-        "改名目标不属于该根 Task 与固定目录。",
-      );
-    const { title } = protocol.commandPayloadSchemas.renameSession.parse(
-      envelope.payload,
-    );
-    const ack = await this.deps.repository.applyCommand(
-      loaded.instanceId,
-      envelope,
-      codeUiCommandFingerprint(envelope),
-      (root) => {
-        if (root.execution_state === "revoking")
-          throw new CodeUiRepositoryError(
-            "command_conflict",
-            "Task 正在关闭，请稍后重试。",
-          );
-        const state = structuredClone(root.state!);
-        const snapshot = state.snapshots.find(
-          (entry) => entry.sessionId === root.id,
-        );
-        if (!snapshot)
-          throw new CodeUiRepositoryError("not_found", "Task 根快照不存在。");
-        const changed =
-          snapshot.meta.title !== title ||
-          snapshot.meta.titleSource !== "custom";
-        if (changed) {
-          snapshot.meta = { ...snapshot.meta, title, titleSource: "custom" };
-          snapshot.seq += 1;
-          snapshot.revision += 1;
-        }
-        return {
-          state: changed ? state : null,
-          activeRunId: root.active_run_id,
-          ack: {
-            commandId: envelope.commandId,
-            status: changed ? "accepted" : "noop",
-            revisionAtDecision: snapshot.revision,
-          },
-        };
-      },
-    );
-    return {
-      result: ack,
-      publish: publishOnce(async () => {
-        if (ack.status !== "accepted") return;
-        await this.refreshTaskLists(
-          loaded.instanceId,
-          loaded.project.path,
-          loaded.project.projectId,
-        );
-      }),
-    };
-  }
-
-  private async setFollowupMode(
-    user: LocalActor,
-    workspacePath: string,
-    envelope: protocol.CommandEnvelope,
-  ) {
-    if (!envelope.sessionId)
-      throw new CodeUiRepositoryError("not_found", "追问偏好缺少Task身份");
-    const loaded = await this.loadConversation(user, envelope.sessionId);
-    if (loaded.entry.parent_session_id || loaded.project.path !== workspacePath)
-      throw new CodeUiRepositoryError(
-        "not_found",
-        "追问偏好不属于该根Task与固定目录",
-      );
-    const { mode } = protocol.commandPayloadSchemas.setFollowupMode.parse(
-      envelope.payload,
-    );
-    const ack = await this.deps.repository.applyCommand(
-      loaded.instanceId,
-      envelope,
-      codeUiCommandFingerprint(envelope),
-      (root) => {
-        if (root.archived || root.execution_state !== "ready")
-          throw new CodeUiRepositoryError(
-            "command_conflict",
-            "Task已关闭，不能修改追问偏好",
-          );
-        const state = structuredClone(root.state!);
-        const snapshot = state.snapshots.find(
-          (entry) => entry.sessionId === root.id,
-        );
-        if (!snapshot)
-          throw new CodeUiRepositoryError("not_found", "Task根快照不存在");
-        if (
-          envelope.baseRevision !== snapshot.revision ||
-          (envelope.baseLogEpoch !== undefined &&
-            envelope.baseLogEpoch !== snapshot.logEpoch)
-        )
-          return {
-            state: null,
-            activeRunId: root.active_run_id,
-            ack: {
-              commandId: envelope.commandId,
-              status: "stale",
-              reasonCode:
-                envelope.baseRevision !== snapshot.revision
-                  ? "proto.staleRevision"
-                  : "proto.staleLogEpoch",
-              message: "Task配置已经改变，请刷新后再修改追问偏好",
-              revisionAtDecision: snapshot.revision,
-            },
-          };
-        snapshot.config = { ...snapshot.config, followupMode: mode };
-        snapshot.inputRouting = codeInputRouting(snapshot);
-        snapshot.seq += 1;
-        snapshot.revision += 1;
-        return {
-          state,
-          activeRunId: root.active_run_id,
-          ack: {
-            commandId: envelope.commandId,
-            status: "accepted",
-            revisionAtDecision: snapshot.revision,
-          },
-        };
-      },
-    );
-    return {
-      result: ack,
-      publish: publishOnce(async () => {
-        if (ack.status !== "accepted") return;
-        await this.refreshTaskProjection(
-          loaded.instanceId,
-          loaded.project.path,
-          loaded.project.projectId,
-        );
-      }),
-    };
-  }
-
-  private async switchMode(
-    user: LocalActor,
-    workspacePath: string,
-    envelope: protocol.CommandEnvelope,
-  ) {
-    if (!envelope.sessionId)
-      throw new CodeUiRepositoryError("not_found", "权限命令缺少 Task 身份");
-    const loaded = await this.loadConversation(user, envelope.sessionId);
-    if (
-      loaded.entry.parent_session_id ||
-      loaded.project.path !== workspacePath
-    ) {
-      throw new CodeUiRepositoryError(
-        "command_conflict",
-        "只可在所属根 Task 调整执行权限",
-      );
-    }
-    const { mode } =
-      protocol.commandPayloadSchemas.switchCollaborationMode.parse(
-        envelope.payload,
-      );
-    const ack = await this.deps.repository.applyScopeCommand(
-      loaded.instanceId,
-      envelope,
-      codeUiCommandFingerprint(envelope),
-      async () => {
-        // 规划别名只收窄应用策略，不撤销或扩大用户已经授权的物理工作域。
-        if (mode === "plan") return;
-        await this.deps.executionScopes.updateTask(user, loaded.root.id, {
-          sandboxMode: this.sandboxModeFor(mode, "workspace-write"),
-        });
-      },
-      (root) => {
-        const state = structuredClone(root.state!);
-        const snapshot = state.snapshots.find(
-          (item) => item.sessionId === root.id,
-        );
-        if (!snapshot)
-          throw new CodeUiRepositoryError("not_found", "Task 根快照不存在");
-        const execution = resolveExecutionState(
-          { mode },
-          resolveExecutionState({
-            mode: snapshot.config.mode,
-            ...(snapshot.config.planEnabled !== undefined
-              ? { planEnabled: snapshot.config.planEnabled }
-              : {}),
-          }),
-        );
-        snapshot.config = {
-          ...snapshot.config,
-          mode: protocol.commandPayloadSchemas.switchCollaborationMode.parse({
-            mode: execution.mode,
-          }).mode,
-          planEnabled: execution.planEnabled,
-        };
-        snapshot.seq += 1;
-        snapshot.revision += 1;
-        return {
-          state,
-          ack: {
-            commandId: envelope.commandId,
-            status: "accepted",
-            revisionAtDecision: snapshot.revision,
-          },
-        };
-      },
-    );
-    return {
-      result: ack,
-      publish: async () => {
-        await this.refreshTaskProjection(
-          loaded.instanceId,
-          loaded.project.path,
-          loaded.project.projectId,
-        );
-        await this.notifyTask(
-          user,
-          loaded.project,
-          loaded.root.id,
-          "task_status_changed",
-        );
-      },
-    };
-  }
-
-  private async resolveInteraction(
-    user: LocalActor,
-    workspacePath: string,
-    envelope: protocol.CommandEnvelope,
-  ) {
-    if (!envelope.sessionId)
-      throw new CodeUiRepositoryError("not_found", "交互命令缺少 Task 身份");
-    const loaded = await this.loadConversation(user, envelope.sessionId);
-    if (loaded.root.root_directory !== workspacePath)
-      throw new CodeUiRepositoryError(
-        "not_found",
-        "审批命令不属于当前 Task 目录",
-      );
-    const payload = protocol.commandPayloadSchemas.resolveInteraction.parse(
-      envelope.payload,
-    );
-    let resolution:
-      | Awaited<ReturnType<PermissionService["resolve"]>>
-      | UserInputResolutionResult
-      | undefined;
-    const ack = await this.deps.repository.applyScopeCommand(
-      loaded.instanceId,
-      { ...envelope, sessionId: loaded.root.id },
-      codeUiCommandFingerprint(envelope),
-      async (root) => {
-        const question = this.userInputs?.find(
-          loaded.instanceId,
-          root.id,
-          payload.interactionId,
-        );
-        const approval = this.deps.permissions?.find(
-          loaded.instanceId,
-          root.id,
-          payload.interactionId,
-        );
-        const pending = question ?? approval;
-        if (!pending) {
-          resolution = { status: "rejected", reasonCode: "not_found" };
-          return;
-        }
-        const ownerSessionId =
-          pending.identity.agentId === "main"
-            ? root.id
-            : pending.identity.agentId;
-        if (ownerSessionId !== loaded.entry.id)
-          throw new CodeUiRepositoryError("not_found", "交互不属于该会话");
-        const input = {
-          interactionId: payload.interactionId,
-          answer: payload.answer,
-          binding: {
-            instanceId: loaded.instanceId,
-            taskId: root.id,
-            runId: pending.identity.runId,
-            scopeGeneration: Number(root.scope_generation),
-            branchGeneration: Number(root.branch_generation),
-            ...(approval?.identity.planningEpoch !== undefined
-              ? {
-                  planningEpoch: root.state?.planningEpoch ?? 0,
-                  runId: root.active_run_id ?? "",
-                }
-              : {}),
-          },
-        };
-        resolution = question
-          ? await this.userInputs!.resolve(input)
-          : await this.deps.permissions!.resolve(input);
-      },
-      (root) => ({
-        state: root.state!,
-        ack: {
-          commandId: envelope.commandId,
-          status:
-            resolution?.status === "rejected"
-              ? "rejected"
-              : resolution?.status === "alreadyResolved"
-                ? "noop"
-                : "accepted",
-          revisionAtDecision: Number(root.revision),
-          ...(resolution && "reasonCode" in resolution
-            ? { reasonCode: resolution.reasonCode }
-            : {}),
-        },
-      }),
-    );
-    return { result: ack };
-  }
-
-  private async stopExecution(
-    user: LocalActor,
-    envelope: protocol.CommandEnvelope,
-  ) {
-    const key = JSON.stringify([
-      user.instanceId,
-      envelope.clientId,
-      envelope.commandId,
-    ]);
-    const previous = this.stoppingCommands.get(key) ?? Promise.resolve();
-    const next = previous.then(
-      () => this.applyStopExecution(user, envelope),
-      () => this.applyStopExecution(user, envelope),
-    );
-    this.stoppingCommands.set(key, next);
-    try {
-      return await next;
-    } finally {
-      if (this.stoppingCommands.get(key) === next)
-        this.stoppingCommands.delete(key);
-    }
-  }
-
-  private async applyStopExecution(
-    user: LocalActor,
-    envelope: protocol.CommandEnvelope,
-  ) {
-    if (!envelope.sessionId)
-      throw new CodeUiRepositoryError("not_found", "停止缺少会话身份");
-    const loaded = await this.loadConversation(user, envelope.sessionId);
-    const payload = protocol.commandPayloadSchemas.stop.parse(envelope.payload);
-    let targetChanged = false;
-    const ack = await this.deps.repository.applyScopeCommand(
-      loaded.instanceId,
-      { ...envelope, sessionId: loaded.root.id },
-      codeUiCommandFingerprint(envelope),
-      async (root) => {
-        const snapshot = root.state!.snapshots.find(
-          (entry) => entry.sessionId === loaded.entry.id,
-        );
-        const execution =
-          snapshot?.control.activeWorks.find(
-            (work) =>
-              work.kind === "primaryTurn" || work.kind === "foregroundSubagent",
-          )?.foregroundExecutionId ??
-          (loaded.entry.id === root.id
-            ? (root.active_run_id ??
-              root.state!.inputs?.find((entry) => entry.status === "reserved")
-                ?.previousRunId ??
-              null)
-            : null);
-        if (
-          payload.expectedForegroundExecutionId &&
-          payload.expectedForegroundExecutionId !== execution
-        ) {
-          targetChanged = true;
-          return;
-        }
-        if (!execution) return;
-        if (loaded.entry.id === root.id)
-          await this.deps.repository.appendEvent(
-            loaded.instanceId,
-            root.id,
-            {
-              key: `input-stop:${envelope.clientId}/${envelope.commandId}`,
-              fingerprint: codeUiCommandFingerprint(envelope),
-              event: { type: "input.stop", execution },
-            },
-            (current) => {
-              const state = structuredClone(current.state!);
-              const currentSnapshot = state.snapshots.find(
-                (entry) => entry.sessionId === current.id,
-              )!;
-              const activeExecution =
-                currentSnapshot.control.activeWorks.find(
-                  (work) =>
-                    work.kind === "primaryTurn" ||
-                    work.kind === "foregroundSubagent",
-                )?.foregroundExecutionId ??
-                current.active_run_id ??
-                state.inputs?.find((entry) => entry.status === "reserved")
-                  ?.previousRunId;
-              if (
-                payload.expectedForegroundExecutionId &&
-                payload.expectedForegroundExecutionId !== activeExecution
-              )
-                return { state, activeRunId: current.active_run_id };
-              state.stopRequestedRuns = [
-                ...new Set([...(state.stopRequestedRuns ?? []), execution]),
-              ];
-              // 尚未派发的权限选择与停止同一根锁失效；迟到CAS不能再次签发。
-              for (const record of state.inputs ?? [])
-                if (record.runId === execution)
-                  delete record.pendingScopeSelection;
-              const stopped =
-                state.inputs?.filter(
-                  (entry) =>
-                    entry.status === "reserved" &&
-                    (!execution || entry.previousRunId === execution),
-                ) ?? [];
-              const settlements: CodeInputSettlement[] = stopped.map(
-                (entry) => {
-                  entry.status = "discarded";
-                  currentSnapshot.pendingCommands =
-                    currentSnapshot.pendingCommands.filter(
-                      (pending) =>
-                        pending.commandId !== entry.intent.sourceCommandId ||
-                        pending.clientId !== entry.intent.clientId,
-                    );
-                  return {
-                    clientId: entry.intent.clientId,
-                    commandId: entry.intent.sourceCommandId,
-                    ack: {
-                      commandId: entry.intent.sourceCommandId,
-                      status: "failed",
-                      reasonCode: "fault.command.inputStopped",
-                      revisionAtDecision: currentSnapshot.revision + 1,
-                      result: {
-                        type: "inputDisposition",
-                        delivery: entry.intent.delivery.admitted,
-                      },
-                    },
-                  };
-                },
-              );
-              pauseTaskGoal(
-                state,
-                current.id,
-                "user.stop",
-                Date.now(),
-                this.goals,
-              );
-              currentSnapshot.queue.autoDrain = false;
-              currentSnapshot.queue.pauseReason = "stopped";
-              currentSnapshot.seq += 1;
-              currentSnapshot.revision += 1;
-              return { state, activeRunId: current.active_run_id, settlements };
-            },
-          );
-        if (execution) await this.deps.agentRuns.cancelRunAndWait(execution);
-        if (execution && loaded.entry.id === root.id)
-          await this.deps.repository.appendEvent(
-            loaded.instanceId,
-            root.id,
-            {
-              key: `input-stop-completed:${envelope.clientId}/${envelope.commandId}`,
-              fingerprint: codeUiCommandFingerprint(envelope),
-              event: { type: "input.stopped", execution },
-            },
-            (current) => {
-              const currentSnapshot = current.state!.snapshots.find(
-                (entry) => entry.sessionId === current.id,
-              )!;
-              const host = createCodeUiConversation({
-                goals: this.goals,
-                sessionId: current.id,
-                workspacePath: current.root_directory!,
-                config: currentSnapshot.config,
-                state: current.state!,
-              });
-              // 尚未派发的输入同样有关闭事实；已持久终态由原会话 reducer 拒绝重复或旧Run回绕。
-              host.recordEvent({
-                type: "run.canceled",
-                runId: execution,
-                timestamp: new Date().toISOString(),
-              });
-              return {
-                state: host.exportState(),
-                activeRunId:
-                  current.active_run_id === execution
-                    ? null
-                    : current.active_run_id,
-              };
-            },
-          );
-      },
-      (root) => ({
-        state: null,
-        ack: {
-          commandId: envelope.commandId,
-          status: targetChanged ? "noop" : "accepted",
-          ...(targetChanged ? { reasonCode: "guard.stopTargetChanged" } : {}),
-          revisionAtDecision: Number(root.revision),
-        },
-      }),
-    );
-    return { result: ack };
-  }
-
-  /**
-   * 删除 Task：上游 v4 客户端用该命令清理草稿/回滚启动流程，也用于用户主动删除。
-   * 复用原 `zcode-task.deleteTask` 的关闭链（取消活动 Run、释放附件与输出历史、
-   * 失效文件缓存、刷新列表），再走持久层墓碑删除；删除后迟到命令只会拿到
-   * not_found，无法复活数据。
-   */
-  private async deleteSession(
-    user: LocalActor,
-    envelope: protocol.CommandEnvelope,
-  ) {
-    if (!envelope.sessionId)
-      throw new CodeUiRepositoryError("not_found", "删除缺少会话身份");
-    const loaded = await this.loadConversation(user, envelope.sessionId);
-    if (loaded.entry.id !== loaded.root.id)
-      throw new CodeUiRepositoryError(
-        "not_found",
-        "只能删除完整 Task，子会话随父 Task 一并删除。",
-      );
-    const revisionAtDecision = Number(loaded.root.revision) + 1;
-    await this.deleteTask(user, loaded.root.id);
-    return {
-      result: protocol.commandAckSchema.parse({
-        commandId: envelope.commandId,
-        status: "accepted",
-        revisionAtDecision,
-      }),
-    };
-  }
-
-  private async cancelBackgroundWork(
-    user: LocalActor,
-    envelope: protocol.CommandEnvelope,
-  ) {
-    if (!envelope.sessionId)
-      throw new CodeUiRepositoryError("not_found", "后台停止缺少 Task 身份");
-    const loaded = await this.loadConversation(user, envelope.sessionId);
-    const payload = protocol.commandPayloadSchemas.cancelBackgroundWork.parse(
-      envelope.payload,
-    );
-    const scope = await this.deps.executionScopes.openTask(
-      user,
-      loaded.root.id,
-    );
-    const context: TaskWorkContext = {
-      actor: user,
-      scope: scope.describe(),
-      agentId: "main",
-      runId: "human-stop",
-      branchGeneration: Number(loaded.root.branch_generation),
-    };
-    const ack = await this.deps.repository.applyScopeCommand(
-      loaded.instanceId,
-      { ...envelope, sessionId: loaded.root.id },
-      codeUiCommandFingerprint(envelope),
-      async () => {
-        const work = await this.deps.taskWork.find(context, payload.workId);
-        if (!work)
-          throw new CodeUiRepositoryError(
-            "not_found",
-            "后台工作不属于当前 Task",
-          );
-        if (work.status === "running")
-          await this.deps.taskWork.stop(
-            context,
-            payload.workId,
-            "用户停止后台工作",
-          );
-      },
-      (root) => ({
-        state: root.state!,
-        ack: {
-          commandId: envelope.commandId,
-          status: "accepted",
-          revisionAtDecision: Number(root.revision),
-        },
-      }),
-    );
-    return { result: ack };
-  }
-
-  private async queueCommand(
-    user: LocalActor,
-    workspacePath: string,
-    envelope: protocol.CommandEnvelope,
-  ) {
-    if (!envelope.sessionId)
-      throw new CodeUiRepositoryError("not_found", "队列命令缺少Task身份。");
-    const loaded = await this.loadConversation(user, envelope.sessionId);
-    if (loaded.entry.parent_session_id || loaded.project.path !== workspacePath)
-      throw new CodeUiRepositoryError(
-        "not_found",
-        "队列命令不属于根Task工作目录。",
-      );
-    let preparedEdit: PreparedQueueEdit | undefined;
-    if (envelope.type === "editQueueItem") {
-      const edit = protocol.commandPayloadSchemas.editQueueItem.parse(
-        envelope.payload,
-      );
-      if (edit.attachments !== undefined || edit.modelSelection !== undefined) {
-        const replay = await this.verifiedInputReplay(
-          loaded.instanceId,
-          envelope,
-        );
-        if (replay) return { result: replay };
-        const lock = loaded.host
-          .getSnapshot()
-          .queue.items.find(
-            (item) => item.queueItemId === edit.queueItemId,
-          )?.editLock;
-        if (
-          lock &&
-          lock.editorId === edit.editorId &&
-          lock.clientId === envelope.clientId
-        ) {
-          if (edit.attachments?.length && !this.attachments)
-            throw new CodeAttachmentError(
-              "fault.attachment.unavailable",
-              "Code附件存储不可用。",
-              503,
-            );
-          if (edit.attachments?.length) this.attachmentsUsed = true;
-          const [attachments, model] = await Promise.all([
-            edit.attachments?.length
-              ? this.attachments!.readForInput(
-                  user,
-                  loaded.root.id,
-                  edit.attachments,
-                )
-              : undefined,
-            edit.modelSelection
-              ? this.prepareInputModel(user, edit.modelSelection)
-              : undefined,
-          ]);
-          preparedEdit = {
-            ...(edit.attachments !== undefined
-              ? {
-                  attachments:
-                    attachments?.map((input) => input.attachment) ?? [],
-                }
-              : {}),
-            ...(model ? { model } : {}),
-          };
-        }
-      }
-    }
-    let dispatch: CodeAdmittedInput | undefined;
-    const ack = await this.deps.repository.applyCommand(
-      loaded.instanceId,
-      envelope,
-      codeUiCommandFingerprint(envelope),
-      (root) => {
-        if (root.archived || root.execution_state !== "ready")
-          throw new CodeUiRepositoryError(
-            "command_conflict",
-            "Task已关闭，不能调整队列。",
-          );
-        const state = structuredClone(root.state!);
-        const result = applyCodeQueueCommand(
-          state,
-          root.id,
-          envelope,
-          preparedEdit,
-          this.deps.permissions?.getSettings().policy.sandbox.enabled !== false,
-        );
-        dispatch = result.dispatch;
-        return {
-          state,
-          activeRunId: root.active_run_id,
-          ack: result.ack,
-          settlements: result.settlements,
-        };
-      },
-    );
-    return {
-      result: ack,
-      publish: async () => {
-        await this.refreshTaskProjection(
-          loaded.instanceId,
-          workspacePath,
-          loaded.project.projectId,
-        );
-        if (
-          ack.status === "accepted" &&
-          dispatch &&
-          (await this.preemptInput(user, loaded.root.id, dispatch))
-        ) {
-          const started = await this.dispatchQueuedInput(
-            user,
-            loaded.project,
-            loaded.root.id,
-            dispatch,
-          );
-          await started?.completion;
-          return;
-        }
-        if (ack.status === "accepted")
-          await this.drainQueuedInput(user, loaded.root.id);
-      },
-    };
+    return this.rpcDispatcher.transportRpc(user, connectionId, method, args);
   }
 
   private async sendText(
@@ -5013,9 +3171,11 @@ export class CodeUiService {
         .catch((error: unknown) => {
           console.warn("[code-ui] Run收尾后的后台通知 admission失败：", error);
         });
-      await this.resumeGoal(user, sessionId).catch((error: unknown) =>
-        console.warn("[code-ui] Goal continuation admission失败：", error),
-      );
+      await this.rpcDispatcher
+        .resumeGoal(user, sessionId)
+        .catch((error: unknown) =>
+          console.warn("[code-ui] Goal continuation admission失败：", error),
+        );
     }
   }
 

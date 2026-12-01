@@ -80,6 +80,7 @@ import { createQueuePlugin } from "../features/queue/plugin.js";
 import { createRunTimelinePlugin } from "../features/run-timeline/plugin.js";
 import { createSchedulesPlugin } from "../features/schedules/plugin.js";
 import { createSearchPlugin } from "../features/search/plugin.js";
+import { createSessionQueryPlugin } from "../features/session-query/plugin.js";
 import {
   createSettingsPlugin,
   createSettingsRoutesPlugin,
@@ -246,6 +247,7 @@ export function serverProfile(deps: ServerProfileDeps): PluginDefinition[] {
     createSkillsPlugin(),
     createUsagePlugin(),
     createRunTimelinePlugin(),
+    createSessionQueryPlugin(),
     createPermissionsPlugin({ events: deps.events }),
     createApprovalReviewPlugin(),
     createCodeToolsPlugin(),
