@@ -46,6 +46,7 @@ import {
 } from "../features/local-access/plugin.js";
 import { createInstanceRoutesPlugin } from "../features/local-instance/http-plugin.js";
 import { createLocalInstancePlugin } from "../features/local-instance/plugin.js";
+import { createLspPlugin } from "../features/lsp/plugin.js";
 import { createMcpPlugin } from "../features/mcp/plugin.js";
 import {
   createMediaDriverRoutesPlugin,
@@ -241,6 +242,8 @@ export function serverProfile(deps: ServerProfileDeps): PluginDefinition[] {
     createPermissionsPlugin({ events: deps.events }),
     createApprovalReviewPlugin(),
     createCodeToolsPlugin(),
+    // LSP 代码智能：真实语言服务器提供定义/引用/悬停/符号/诊断（只读）
+    createLspPlugin(),
     createCodeUiAgentEventsPlugin(),
     // Computer Use（CU 插件重活层）：工具面按安装态门控，非 darwin 显式 unavailable
     createComputerUsePlugin(),
