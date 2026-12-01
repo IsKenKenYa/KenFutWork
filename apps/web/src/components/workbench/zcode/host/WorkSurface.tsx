@@ -19,6 +19,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { fontFamilies } from "./fontFamilies.js";
+import { hasWorkSaveHandler, requestWorkSave } from "./hostBridge.js";
 import { getSurfaceApiBase, surfaceFetch, surfaceJson } from "./surfaceApi.js";
 import {
   chooseWorkDirectory,
@@ -596,20 +597,44 @@ function EditorFrame({
       setSaveNote(null);
       const bound = getWorkDirectory();
       const relativePath = documentRelativePath(data.fileName);
+      const savePayload = {
+        saveId: data.saveId,
+        fileName: data.fileName,
+        ...(typeof data.mimeType === "string"
+          ? { mimeType: data.mimeType }
+          : {}),
+        bytes: data.bytes,
+        ...(bound?.workDir && relativePath
+          ? {
+              projectId: bound.id,
+              assetId: crypto.randomUUID(),
+              relativePath,
+            }
+          : {}),
+      };
+      if (hasWorkSaveHandler()) {
+        void requestWorkSave(savePayload).then((result) => {
+          if (!result.ok) {
+            setSaveNote(null);
+            setSaveError(`保存失败：${result.error ?? "未知错误"}`);
+            return;
+          }
+          setSaveError(null);
+          const workDir = getWorkDirectory()?.workDir;
+          setSaveNote(
+            typeof result.relativePath === "string" && workDir
+              ? `已保存 ${displayWorkPath(workDir, result.relativePath)}`
+              : typeof result.path === "string" && result.path
+                ? `已保存 ${result.path}`
+                : "已保存",
+          );
+        });
+        return;
+      }
       window.parent.postMessage(
         {
           type: "kenfutwork:work-save",
-          saveId: data.saveId,
-          fileName: data.fileName,
-          mimeType: data.mimeType,
-          bytes: data.bytes,
-          ...(bound?.workDir && relativePath
-            ? {
-                projectId: bound.id,
-                assetId: crypto.randomUUID(),
-                relativePath,
-              }
-            : {}),
+          ...savePayload,
         },
         window.location.origin,
         [data.bytes],

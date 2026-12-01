@@ -1,0 +1,446 @@
+"use client";
+
+import type {
+  ExecutionMode,
+  ManagementTarget,
+  VoiceSettings,
+  WorkbenchMode,
+  WorkbenchModes,
+} from "@kenfutwork/shared";
+import { parseLocalWorkspaceIdentity, type UserInfo } from "@zcode/shared";
+import type { HelloMessage } from "@zcode/shared/zcode-protocol-v4";
+import { ScopedErrorBoundary } from "@zui/ErrorBoundary.js";
+import { ZCodeIntlProvider } from "@zui/i18n/IntlProvider.js";
+import { Root } from "@zui/Root.js";
+import { RootStartupLoading } from "@zui/root/RootStartupLoading.js";
+import { ToolCallRendererProvider } from "@zui/ToolCallBlocks/contributedRenderers.js";
+import { CuaSnapshotReader } from "@zui/ToolCallBlocks/renderers/CuaScreenshotSection.js";
+import { ensureAgentV4ConnectionHandshake } from "@zui/v4/agentV4ConnectionHandshake.js";
+import { ComposerContextProvider } from "@zui/v4/composer/ComposerContext.js";
+import {
+  CodeVoiceProvider,
+  type CodeVoiceTransport,
+} from "@zui/voice/binding.js";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { CanvasDocumentView } from "./CanvasDocumentView.js";
+import { ContextInspectionProvider } from "./ContextInspectionProvider.js";
+import { ConversationWorkContextHeader } from "./ConversationWorkContextHeader.js";
+import { conversationWorkContext } from "./conversationWorkContext.js";
+import {
+  type DocumentPaneRendererDefinition,
+  DocumentPaneRendererProvider,
+} from "./DocumentPane.js";
+import {
+  createMacDesktopChrome,
+  installDesktopTitlebarDrag,
+} from "./desktopChrome.js";
+import {
+  createServerDirectoryPicker,
+  createTauriDirectoryPicker,
+} from "./directoryPicker.js";
+import { generatedMediaRenderer } from "./GeneratedMediaRenderer.js";
+import { dispatchHostNewTask } from "./hostNewTask.js";
+import { CodeHttpChannelClient } from "./httpChannelClient.js";
+import { createMcpAppRenderer } from "./mcpAppRenderer.js";
+import { ProjectDirectoryChoiceProvider } from "./ProjectDirectoryChoice.js";
+import { CodeDirectoryRecoveryProvider } from "./ProjectDirectoryRecovery.js";
+import { createCodePlatform } from "./platform.js";
+import {
+  admitProjectMode,
+  SharedProjectNavigationProvider,
+} from "./SharedProjectNavigation.js";
+import { setSurfaceApiBase } from "./surfaceApi.js";
+import { TaskGroupPortProvider } from "./TaskGroupPort.js";
+import {
+  createHostWorkbenchNavigation,
+  type HostWorkbenchNavigationSyncInput,
+} from "./workbenchNavigation.js";
+import { applyContainerWorkspaceActivity } from "./workspaceActivity.js";
+import { createCodeWorkspaceContextResolver } from "./workspaceServiceController.js";
+import { bindCodeWorkspaceServices } from "./workspaceServices.js";
+import "./workbenchNavigation.css";
+
+const DOCUMENT_RENDERERS: readonly DocumentPaneRendererDefinition[] = [
+  { resourceType: "canvas", component: CanvasDocumentView },
+];
+
+type HostUser = UserInfo | null;
+
+export interface CodeWorkbenchHostProps {
+  apiBase: string;
+  user: HostUser;
+  availableModes: WorkbenchModes;
+  mode?: WorkbenchMode;
+  canvasId?: string;
+  active?: boolean;
+  newTaskRequest?: {
+    id: number;
+    prompt: string;
+    executionMode: ExecutionMode;
+  };
+  onOpenManagement?: (target: ManagementTarget) => void;
+  onOpenPluginPanel?: (pluginId: string, entryId: string) => void;
+  onMounted?: () => void;
+  onReady?: () => void;
+}
+
+type BootState =
+  | { status: "loading" }
+  | { status: "ready"; clientMode: HelloMessage["clientMode"] }
+  | { status: "error"; message: string };
+
+interface HostRuntime {
+  client: CodeHttpChannelClient;
+  voiceTransport: CodeVoiceTransport;
+  navigation: ReturnType<typeof createHostWorkbenchNavigation>;
+  platform: ReturnType<typeof createCodePlatform>;
+  onWorkspaceContextChange: ReturnType<
+    typeof createCodeWorkspaceContextResolver
+  >;
+  readCuaSnapshot: CodeHttpChannelClient["readCuaSnapshot"];
+  isMacDesktop: boolean;
+}
+
+function createHostRuntime(options: {
+  apiBase: string;
+  availableModes: WorkbenchModes;
+  onOpenManagement?: (target: ManagementTarget) => void;
+  onOpenPluginPanel?: (pluginId: string, entryId: string) => void;
+}): HostRuntime {
+  const client = new CodeHttpChannelClient({ apiBase: options.apiBase });
+  setSurfaceApiBase(options.apiBase);
+  const readCuaSnapshot = client.readCuaSnapshot.bind(client);
+  const voiceTransport: CodeVoiceTransport = {
+    transcribe: (wav) => client.transcribeVoice(wav),
+    speak: (input) => client.speakVoice(input),
+    refine: async (input) => {
+      const result = await client.request<{ prompt: string }>(
+        "/api/voice/refine",
+        input,
+      );
+      return result.prompt;
+    },
+    fetchSettings: async () => {
+      const result = await client.request<{ settings: VoiceSettings }>(
+        "/api/voice/settings",
+      );
+      return result.settings;
+    },
+  };
+  const navigation = createHostWorkbenchNavigation(
+    null,
+    options.availableModes,
+    (nextMode) =>
+      nextMode === "flow" || nextMode === "work"
+        ? Promise.resolve(true)
+        : admitProjectMode(nextMode),
+  );
+  const selectDirectory =
+    createTauriDirectoryPicker() ?? createServerDirectoryPicker();
+  const desktopChrome = createMacDesktopChrome();
+  const platform = createCodePlatform(client, {
+    selectDirectory,
+    ...(options.onOpenManagement
+      ? { onOpenManagement: options.onOpenManagement }
+      : {}),
+    ...(options.onOpenPluginPanel
+      ? { onOpenPluginPanel: options.onOpenPluginPanel }
+      : {}),
+    workbenchNavigation: navigation,
+    surfaceMode: () => {
+      const current = navigation.getSnapshot().mode;
+      return current === "design" || current === "flow" ? current : "code";
+    },
+  });
+  client.setWorkPresetResolver(() =>
+    navigation.getSnapshot().mode === "design" ? "design" : "code",
+  );
+  platform.getConversationWorkContext = (workspace) =>
+    conversationWorkContext(
+      parseLocalWorkspaceIdentity(
+        workspace.workspaceIdentity ?? "",
+        workspace.workspacePath,
+      )?.projectId ?? null,
+      navigation.getSnapshot().mode === "design" ? "design" : "code",
+    );
+  const onWorkspaceContextChange = createCodeWorkspaceContextResolver(client);
+  return {
+    client,
+    voiceTransport,
+    navigation,
+    platform,
+    onWorkspaceContextChange,
+    readCuaSnapshot,
+    isMacDesktop: Boolean(desktopChrome),
+  };
+}
+
+function CodeHostTree({
+  runtime,
+  user,
+  clientMode,
+}: {
+  runtime: HostRuntime;
+  user: UserInfo | null;
+  clientMode: HelloMessage["clientMode"];
+}) {
+  const { client, platform, navigation, onWorkspaceContextChange } = runtime;
+  const services = useSyncExternalStore(
+    client.subscribeServices,
+    () => client.services,
+  );
+  const toolCallRenderers = useMemo(
+    () => [createMcpAppRenderer(client), generatedMediaRenderer],
+    [client],
+  );
+  return (
+    <CuaSnapshotReader value={runtime.readCuaSnapshot}>
+      <ContextInspectionProvider client={client}>
+        <ZCodeIntlProvider
+          initialLocale="zh-CN"
+          settingService={services.settingService}
+          broadcastService={services.broadcastService}
+        >
+          <ScopedErrorBoundary scope="kenfutwork-code-host">
+            <ProjectDirectoryChoiceProvider>
+              <SharedProjectNavigationProvider
+                client={client}
+                navigation={navigation}
+              >
+                <DocumentPaneRendererProvider renderers={DOCUMENT_RENDERERS}>
+                  <ToolCallRendererProvider renderers={toolCallRenderers}>
+                    <ComposerContextProvider
+                      renderer={ConversationWorkContextHeader}
+                    >
+                      <TaskGroupPortProvider
+                        port={{
+                          read: () => client.readTaskGroups(),
+                          create: (input) => client.createTaskGroup(input),
+                          update: (input) => client.updateTaskGroup(input),
+                          remove: (input) => client.ungroupTaskGroup(input),
+                          move: (input) => client.moveTaskGroupNode(input),
+                        }}
+                      >
+                        <CodeDirectoryRecoveryProvider client={client}>
+                          <Root
+                            services={services}
+                            platform={platform}
+                            isMacDesktop={runtime.isMacDesktop}
+                            directoryServices={client.directoryServices()}
+                            onWorkspaceContextChange={onWorkspaceContextChange}
+                            initialUserInfo={user}
+                            workbenchGroupClientMode={clientMode}
+                            onInterfaceModeChange={(nextMode) => {
+                              // 融合后 Design 是壳内主区视图（不再换壳导航）。
+                              if (nextMode === "office")
+                                navigation.open("design");
+                            }}
+                            preferDirectoryBrowser={false}
+                            restoreSession
+                            allowRemoteWorkspace={false}
+                            supportsEmbeddedBrowser={true}
+                            assistantCodeCommentCardsEnabled
+                            initialWorkspaceLoadingFallback={
+                              <RootStartupLoading label="打开 Code 工作目录" />
+                            }
+                          />
+                        </CodeDirectoryRecoveryProvider>
+                      </TaskGroupPortProvider>
+                    </ComposerContextProvider>
+                  </ToolCallRendererProvider>
+                </DocumentPaneRendererProvider>
+              </SharedProjectNavigationProvider>
+            </ProjectDirectoryChoiceProvider>
+          </ScopedErrorBoundary>
+        </ZCodeIntlProvider>
+      </ContextInspectionProvider>
+    </CuaSnapshotReader>
+  );
+}
+
+/**
+ * 同页直连版 Code 工作台宿主组件（直接挂载进 Next.js React 树，不再通过 iframe 加载）。
+ */
+export function CodeWorkbenchHost({
+  apiBase,
+  user,
+  availableModes,
+  mode,
+  canvasId,
+  active = true,
+  newTaskRequest,
+  onOpenManagement,
+  onOpenPluginPanel,
+  onMounted,
+  onReady,
+}: CodeWorkbenchHostProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [bootState, setBootState] = useState<BootState>({ status: "loading" });
+  const [runtime, setRuntime] = useState<HostRuntime | null>(null);
+  const onOpenManagementRef = useRef(onOpenManagement);
+  const onOpenPluginPanelRef = useRef(onOpenPluginPanel);
+  const onMountedRef = useRef(onMounted);
+  const onReadyRef = useRef(onReady);
+  onOpenManagementRef.current = onOpenManagement;
+  onOpenPluginPanelRef.current = onOpenPluginPanel;
+  onMountedRef.current = onMounted;
+  onReadyRef.current = onReady;
+
+  const initialModesRef = useRef(availableModes);
+  const latestModesRef = useRef(availableModes);
+  const latestModeRef = useRef(mode);
+  const latestCanvasIdRef = useRef(canvasId);
+  latestModesRef.current = availableModes;
+  latestModeRef.current = mode;
+  latestCanvasIdRef.current = canvasId;
+  const sentModeRef = useRef<WorkbenchMode | undefined>(undefined);
+  const sentTaskIdRef = useRef(0);
+
+  useEffect(() => {
+    setSurfaceApiBase(apiBase);
+    const created = createHostRuntime({
+      apiBase,
+      availableModes: initialModesRef.current,
+      onOpenManagement: (target) => onOpenManagementRef.current?.(target),
+      onOpenPluginPanel: (pluginId, entryId) =>
+        onOpenPluginPanelRef.current?.(pluginId, entryId),
+    });
+    setRuntime(created);
+    setBootState({ status: "loading" });
+    sentModeRef.current = undefined;
+
+    const releaseTitlebarDrag = installDesktopTitlebarDrag(document);
+    let disposed = false;
+    let releaseWorkspaceServices: (() => void) | undefined;
+
+    void (async () => {
+      try {
+        await created.client.connect();
+        if (disposed) return;
+        const hello = await ensureAgentV4ConnectionHandshake(
+          created.client.services.zcodeAgentService,
+        );
+        if (disposed) return;
+        await created.client.refreshWorkspaces();
+        if (disposed) return;
+        releaseWorkspaceServices = bindCodeWorkspaceServices(created.client);
+        setBootState({ status: "ready", clientMode: hello.clientMode });
+      } catch (error) {
+        if (disposed) return;
+        console.error("Code 工作台启动失败", error);
+        setBootState({
+          status: "error",
+          message:
+            error instanceof Error ? error.message : "Code 工作台启动失败",
+        });
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      releaseTitlebarDrag();
+      created.navigation.dispose();
+      releaseWorkspaceServices?.();
+      created.client.setViewerContextResolver(null);
+      created.client.dispose();
+    };
+  }, [apiBase]);
+
+  // 活动态只收束本工作台容器内的人机输入，不锁全局 documentElement。
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    return applyContainerWorkspaceActivity(container, active);
+  }, [active]);
+
+  // 同步外部导航能力与深链模式（仅外部 mode 变更或首次就绪时推送 mode）。
+  useEffect(() => {
+    if (!runtime) return;
+    const syncInput: HostWorkbenchNavigationSyncInput = {
+      availableModes,
+      ...(mode !== undefined && sentModeRef.current !== mode ? { mode } : {}),
+      ...(canvasId
+        ? { documentTarget: { resourceType: "canvas", documentId: canvasId } }
+        : {}),
+    };
+    runtime.navigation.syncNavigation(syncInput);
+    sentModeRef.current = mode;
+  }, [runtime, availableModes, mode, canvasId]);
+
+  // 首帧渲染提交后通知父级撤下启动加载屏并补同步初始深链模式。
+  useEffect(() => {
+    if (!runtime || bootState.status === "loading") return;
+    onReadyRef.current?.();
+    sentModeRef.current = undefined;
+    const currentMode = latestModeRef.current;
+    const currentCanvasId = latestCanvasIdRef.current;
+    runtime.navigation.syncNavigation({
+      availableModes: latestModesRef.current,
+      ...(currentMode !== undefined ? { mode: currentMode } : {}),
+      ...(currentCanvasId
+        ? {
+            documentTarget: {
+              resourceType: "canvas",
+              documentId: currentCanvasId,
+            },
+          }
+        : {}),
+    });
+    sentModeRef.current = currentMode;
+
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        onMountedRef.current?.();
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+  }, [runtime, bootState.status]);
+
+  // 管理文档发起的创建任务：壳就绪后按 id 触发一次。
+  useEffect(() => {
+    if (
+      bootState.status !== "ready" ||
+      !newTaskRequest ||
+      sentTaskIdRef.current === newTaskRequest.id
+    )
+      return;
+    sentTaskIdRef.current = newTaskRequest.id;
+    dispatchHostNewTask({
+      prompt: newTaskRequest.prompt,
+      executionMode: newTaskRequest.executionMode,
+    });
+  }, [bootState.status, newTaskRequest]);
+
+  return (
+    <section
+      ref={containerRef}
+      data-testid="code-workbench-host"
+      aria-label="Code 工作台"
+      tabIndex={active ? 0 : -1}
+      className="kenfutwork-code-shell relative h-dvh w-full overflow-hidden"
+    >
+      {bootState.status === "ready" && runtime ? (
+        <CodeVoiceProvider transport={runtime.voiceTransport}>
+          <CodeHostTree
+            runtime={runtime}
+            user={user}
+            clientMode={bootState.clientMode}
+          />
+        </CodeVoiceProvider>
+      ) : bootState.status === "error" ? (
+        <RootStartupLoading label={bootState.message} busy={false} />
+      ) : null}
+    </section>
+  );
+}

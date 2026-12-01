@@ -1,5 +1,5 @@
 "use client";
-import { MediaModelPreferencePopover } from "@zcode/ui/design-shared";
+import { MediaModelPreferencePopover } from "@zui/host/media/MediaModelPreferencePopover.js";
 import type { ComponentProps } from "react";
 import { fetchImageModels, fetchVideoModels } from "../lib/server-api";
 

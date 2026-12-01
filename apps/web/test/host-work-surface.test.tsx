@@ -11,6 +11,7 @@ import {
   getWorkSurfaceView,
   openWorkEditors,
 } from "@/components/workbench/zcode/host/workSurfaceState";
+import { registerWorkSaveHandler } from "@/lib/workbench-host-bridge";
 
 const host = vi.hoisted(() => ({
   surfaceJson: vi.fn(),
@@ -395,5 +396,43 @@ describe("Work 保存落到绑定项目目录", () => {
         screen.getByText("已保存 D:\\work\\books\\Book1.xlsx"),
       ).toBeTruthy(),
     );
+  });
+
+  it("注册同页保存处理器时直接走强类型桥接，不经window.parent.postMessage", async () => {
+    const post = vi.spyOn(window.parent, "postMessage");
+    const handler = vi.fn(async (request) => ({
+      saveId: request.saveId,
+      ok: true,
+      error: null,
+      path: null,
+      relativePath: "Book1.xlsx",
+    }));
+    const release = registerWorkSaveHandler(handler);
+    try {
+      const frame = await openInstalledEditor([WORK_PROJECT]);
+      await waitFor(() =>
+        expect(
+          host.surfaceJson.mock.calls.some((call) =>
+            String(call[0]).includes("/api/projects?kind=work"),
+          ),
+        ).toBe(true),
+      );
+      postEditorMessage(frame, {
+        type: "kenfutwork:editor-save",
+        saveId: "save-direct",
+        fileName: "Book1.xlsx",
+        mimeType: "application/vnd.ms-excel",
+        bytes: new ArrayBuffer(8),
+      });
+      await waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
+      expect(workSaveCalls(post)).toHaveLength(0);
+      await waitFor(() =>
+        expect(
+          screen.getByText("已保存 D:\\work\\books\\Book1.xlsx"),
+        ).toBeTruthy(),
+      );
+    } finally {
+      release();
+    }
   });
 });

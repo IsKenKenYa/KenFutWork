@@ -293,3 +293,90 @@ it("原Code侧栏的技能与MCP操作交给共用宿主文档，主工作区不
   );
   expect(calls.filter((c) => c.method === "createTask")).toEqual([]);
 });
+
+it("管理文档打开插件市场时不向工作台回环触发 onOpenManagement", async () => {
+  const { calls } = await openManager(
+    { page: "settings", section: "plugin" },
+    true,
+  );
+  if (!client || !root) throw new Error("宿主未初始化");
+  client.registerWorkspaces([rootWorkspace]);
+  const host = client;
+  const open = vi.fn();
+  const platform = createCodePlatform(host, { onOpenManagement: open });
+  const workspaceHost = document.createElement("div");
+  document.body.append(workspaceHost);
+  const workspaceRoot = createRoot(workspaceHost);
+  try {
+    await act(async () =>
+      workspaceRoot.render(
+        <ZCodeIntlProvider initialLocale="zh-CN">
+          <CodeRoot
+            services={host.services}
+            platform={platform}
+            initialWorkspaceAbsPath="/code"
+            initialWorkspaceIdentity={JSON.stringify([rootProjectId, "/code"])}
+            restoreSession={false}
+            allowRemoteWorkspace={false}
+          />
+        </ZCodeIntlProvider>,
+      ),
+    );
+    open.mockClear();
+
+    fireEvent.click(await screen.findByTestId("plugin-store-browse"));
+    await screen.findByTestId("plugin-store-root");
+    expect(open).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /管理已安装|Manage installed/,
+      }),
+    );
+    await screen.findByTestId("settings-page");
+    expect(open).not.toHaveBeenCalled();
+    expect(calls.filter((c) => c.method === "createTask")).toEqual([]);
+  } finally {
+    await act(async () => workspaceRoot.unmount());
+    workspaceHost.remove();
+  }
+});
+
+it("同页双客户端安装插件时发出方不自回环，另一端工作台客户端正常收到库存刷新", async () => {
+  installCodeRootBrowser();
+  const calls: Array<{ service: string; method: string; args: unknown[] }> = [];
+  const fallback = createCodeRootHostFetch(calls, { rejectOpen: false });
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/rpc") && init?.body) {
+      const call = JSON.parse(String(init.body));
+      if (call.service === "plugin-management") {
+        return Response.json({ result: { ok: true } });
+      }
+    }
+    return fallback(url, init);
+  });
+
+  const workbenchClient = new CodeHttpChannelClient({
+    apiBase: "https://host.example",
+  });
+  const managementClient = new CodeHttpChannelClient({
+    apiBase: "https://host.example",
+  });
+  try {
+    await Promise.all([workbenchClient.connect(), managementClient.connect()]);
+    const workbenchChanged = vi.fn();
+    const managementChanged = vi.fn();
+    workbenchClient.onPluginInventoryChanged(workbenchChanged);
+    managementClient.onPluginInventoryChanged(managementChanged);
+
+    await managementClient
+      .getChannel("plugin-management")
+      .call("setPluginEnabled", ["local__probe", false]);
+
+    expect(managementChanged).toHaveBeenCalledTimes(1);
+    expect(workbenchChanged).toHaveBeenCalledTimes(1);
+  } finally {
+    workbenchClient.dispose();
+    managementClient.dispose();
+  }
+});

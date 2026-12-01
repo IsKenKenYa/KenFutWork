@@ -22,7 +22,9 @@ const RANGE_CHUNK_BYTES = 256 * 1024;
 // 字符映射；浏览器原生 PDF 预览自带该资源，而 PDF.js 必须显式传入 cMapUrl。
 // 使用 Vite base 解析，Desktop 的 file:// 与 Web/手机远控的子路径部署都读取各自静态资源。
 const DOCUMENT_OPTIONS = createPdfJsDocumentOptions(
-  typeof import.meta.env?.BASE_URL === "string" ? import.meta.env.BASE_URL : "./",
+  typeof import.meta !== "undefined" && typeof import.meta.env?.BASE_URL === "string"
+    ? import.meta.env.BASE_URL
+    : "/",
   globalThis.location?.href ?? "http://localhost/",
 );
 

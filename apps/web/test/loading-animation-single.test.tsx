@@ -77,8 +77,13 @@ describe("全站唯一加载动画", () => {
     expect(source("components/workbench/zcode/host/main.tsx")).toContain(
       "dismissStartupOverlay",
     );
+    const hostSource = source(
+      "components/workbench/zcode/host/CodeWorkbenchHost.tsx",
+    );
+    expect(hostSource).not.toContain('label="加载 Code 工作台"');
+    expect(hostSource).toContain("onMountedRef.current?.()");
     const frame = source("components/workbench/code-workbench-frame.tsx");
-    expect(frame).toContain("kenfutwork:code-mounted");
+    expect(frame).toContain("onMounted={handleMounted}");
     expect(frame).toContain("<LoadingScreen />");
   });
 

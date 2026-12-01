@@ -12,6 +12,7 @@ import {
   consumePendingSettingsPluginTab,
   consumePendingSettingsUsageTab,
 } from "@zui/lib/settingsNavigation.js";
+import { dispatchOpenManagement } from "./hostBridge.js";
 
 /** 原导航解析器承接意图；宿主只转换其合法结果，不另存设置。 */
 export function readManagementSettingsTarget(): ManagementTarget {
@@ -39,6 +40,7 @@ export function readManagementSettingsTarget(): ManagementTarget {
 }
 
 export function requestManagementOpen(target: ManagementTarget) {
+  if (dispatchOpenManagement(target)) return;
   window.parent.postMessage(
     { type: "kenfutwork:open-management", target },
     window.location.origin,

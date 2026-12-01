@@ -239,6 +239,7 @@ export function createZCodeStore(
   let loginEntryRequestSeq = 0;
   let cleanupSystemThemeListener: (() => void) | null = null;
   let syncSystemThemeListener = (_theme: Theme) => {};
+  let disposed = false;
 
   const useStore = create<ZCodeState>()((set, get) => ({
     interfaceMode: options.onInterfaceModeChange ? "coding" : normalizeInterfaceMode(readSafeLocalStorage(INTERFACE_MODE_STORAGE_KEY)),
@@ -433,74 +434,104 @@ export function createZCodeStore(
     };
   };
 
-  // Zustand v5 的 setState 在 replace=true/false 上使用了不同重载，
-  // 之前直接包一层并透传 replace，会在严格类型下落到互不兼容的签名分支。
-  // 这里改成订阅状态变化后再广播，只比较真正需要跨窗口同步的字段，逻辑更直观，也避免重载冲突。
-  useStore.subscribe((state, prevState) => {
-    if (applyingBroadcast) {
-      return;
-    }
-
-    for (const field of BROADCAST_FIELDS as Set<BroadcastField>) {
-      if (state[field] === prevState[field]) {
-        continue;
+  const attachLifecycle = () => {
+    disposed = false;
+    const unsubscribeState = useStore.subscribe((state, prevState) => {
+      if (disposed || applyingBroadcast) {
+        return;
       }
 
-      broadcastService.send({
-        channel: `${STATE_CHANNEL_PREFIX}${field}`,
-        payload: state[field],
-      });
-    }
-  });
+      for (const field of BROADCAST_FIELDS as Set<BroadcastField>) {
+        if (state[field] === prevState[field]) {
+          continue;
+        }
 
-  // 监听来自其他窗口的广播
-  broadcastService.onMessage((msg: BroadcastMessage) => {
-    // 自动完成"多窗口只播一次"。其他窗口广播已播 used_at 后，本窗口合并
-    // played 记录并收起正在播放的同 used_at 提示；本地回声已在解析阶段被忽略。
-    const autoPlayed = parseCodingPlanQuotaResetAutoPlayedBroadcastMessage(msg);
-    if (autoPlayed) {
-      useStore.setState((state) => applyCodingPlanQuotaResetAutoPlayedBroadcast(state, autoPlayed));
-      return;
-    }
-
-    if (!msg.channel.startsWith(STATE_CHANNEL_PREFIX)) return;
-
-    const field = msg.channel.slice(STATE_CHANNEL_PREFIX.length) as BroadcastField;
-    if (!BROADCAST_FIELDS.has(field)) return;
-
-    applyingBroadcast = true;
-    try {
-      // 调用对应的 setter，确保副作用（localStorage、DOM）也执行
-      const state = useStore.getState();
-      if (field === "theme" && typeof msg.payload === "string") {
-        state.setTheme(msg.payload as Theme);
-      } else if (field === "locale" && typeof msg.payload === "string") {
-        state.setLocale(msg.payload);
-      } else if (
-        field === "interfaceMode" &&
-        (msg.payload === "office" || msg.payload === "coding")
-      ) {
-        state.setInterfaceMode(normalizeInterfaceMode(msg.payload));
-      } else if (field === "uiFontSizePx" && typeof msg.payload === "number") {
-        state.setUiFontSizePx(msg.payload);
+        void broadcastService
+          .send({
+            channel: `${STATE_CHANNEL_PREFIX}${field}`,
+            payload: state[field],
+          })
+          .catch(() => undefined);
       }
-    } finally {
-      applyingBroadcast = false;
+    });
+
+    // 监听来自其他窗口的广播
+    const broadcastSubscription = broadcastService.onMessage((msg: BroadcastMessage) => {
+      if (disposed) return;
+      // 自动完成"多窗口只播一次"。其他窗口广播已播 used_at 后，本窗口合并
+      // played 记录并收起正在播放的同 used_at 提示；本地回声已在解析阶段被忽略。
+      const autoPlayed = parseCodingPlanQuotaResetAutoPlayedBroadcastMessage(msg);
+      if (autoPlayed) {
+        useStore.setState((state) => applyCodingPlanQuotaResetAutoPlayedBroadcast(state, autoPlayed));
+        return;
+      }
+
+      if (!msg.channel.startsWith(STATE_CHANNEL_PREFIX)) return;
+
+      const field = msg.channel.slice(STATE_CHANNEL_PREFIX.length) as BroadcastField;
+      if (!BROADCAST_FIELDS.has(field)) return;
+
+      applyingBroadcast = true;
+      try {
+        // 调用对应的 setter，确保副作用（localStorage、DOM）也执行
+        const state = useStore.getState();
+        if (field === "theme" && typeof msg.payload === "string") {
+          state.setTheme(msg.payload as Theme);
+        } else if (field === "locale" && typeof msg.payload === "string") {
+          state.setLocale(msg.payload);
+        } else if (
+          field === "interfaceMode" &&
+          (msg.payload === "office" || msg.payload === "coding")
+        ) {
+          state.setInterfaceMode(normalizeInterfaceMode(msg.payload));
+        } else if (field === "uiFontSizePx" && typeof msg.payload === "number") {
+          state.setUiFontSizePx(msg.payload);
+        }
+      } finally {
+        applyingBroadcast = false;
+      }
+    });
+
+    // 父页改变实例主题时，只同步事实与本地副作用，不再向父页回发形成循环。
+    const handleThemePreferenceEvent = (event: Event) => {
+      if (disposed) return;
+      const candidate = (event as CustomEvent<Theme>).detail;
+      if (!isTheme(candidate)) return;
+      const normalizedTheme = normalizeThemePreference(candidate);
+      writeSafeLocalStorage("zcode-theme", normalizedTheme);
+      syncSystemThemeListener(normalizedTheme);
+      applyTheme(normalizedTheme);
+      useStore.setState({ theme: normalizedTheme });
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener(THEME_PREFERENCE_EVENT, handleThemePreferenceEvent);
     }
+
+    syncSystemThemeListener(useStore.getState().theme);
+
+    return () => {
+      disposed = true;
+      unsubscribeState();
+      broadcastSubscription.dispose();
+      cleanupSystemThemeListener?.();
+      cleanupSystemThemeListener = null;
+      if (typeof window !== "undefined") {
+        window.removeEventListener(THEME_PREFERENCE_EVENT, handleThemePreferenceEvent);
+      }
+    };
+  };
+
+  let detachLifecycle: (() => void) | null = attachLifecycle();
+  storeLifecycles.set(useStore, () => {
+    if (!detachLifecycle) {
+      detachLifecycle = attachLifecycle();
+    }
+    return () => {
+      detachLifecycle?.();
+      detachLifecycle = null;
+    };
   });
 
-  // 父页改变实例主题时，只同步事实与本地副作用，不再向父页回发形成循环。
-  window.addEventListener(THEME_PREFERENCE_EVENT, (event) => {
-    const candidate = (event as CustomEvent<Theme>).detail;
-    if (!isTheme(candidate)) return;
-    const normalizedTheme = normalizeThemePreference(candidate);
-    writeSafeLocalStorage("zcode-theme", normalizedTheme);
-    syncSystemThemeListener(normalizedTheme);
-    applyTheme(normalizedTheme);
-    useStore.setState({ theme: normalizedTheme });
-  });
-
-  syncSystemThemeListener(useStore.getState().theme);
   applyTheme(useStore.getState().theme);
   applyUiFontSizePx(useStore.getState().uiFontSizePx);
   document.documentElement.classList.toggle(
@@ -509,6 +540,14 @@ export function createZCodeStore(
   );
 
   return useStore;
+}
+
+const storeLifecycles = new WeakMap<object, () => () => void>();
+
+/** 供 StoreProvider 在挂载/卸载时管理全局事件订阅，防止同页多次挂载泄漏监听器。 */
+export function mountZCodeStoreLifecycle(store: ZCodeStore): () => void {
+  const mount = storeLifecycles.get(store);
+  return mount ? mount() : () => {};
 }
 
 export type ZCodeStore = ReturnType<typeof createZCodeStore>;

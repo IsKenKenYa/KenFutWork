@@ -24,6 +24,8 @@ apps/web/out/
 **/dist-host
 **/dist-design
 apps/web/public/code-ui/
+apps/web/public/material-icons/
+apps/web/public/pdfjs/
 apps/server/data/
 **/.turbo
 

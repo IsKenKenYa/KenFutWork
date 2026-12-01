@@ -50,7 +50,10 @@ declare global {
 export function useTestActions(actions: TestActions) {
   useEffect(() => {
     // E2E 的 production renderer 也需要服务入口；只能由专用 bridge 开关打开，避免普通生产包泄露。
-    if (import.meta.env.PROD && !shouldExposeE2EStoreBridge()) return;
+    const isProd =
+      (import.meta as ImportMeta & { env?: { readonly PROD?: boolean } }).env?.PROD === true ||
+      (typeof process !== "undefined" && process.env.NODE_ENV === "production");
+    if (isProd && !shouldExposeE2EStoreBridge()) return;
     window.__testActions = actions;
     return () => {
       actions.releaseTaskMembershipRefreshHold();

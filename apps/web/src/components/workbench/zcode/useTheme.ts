@@ -6,13 +6,17 @@ export type ResolvedTheme = "light" | "dark";
 const STORAGE_KEY = "zcode-theme";
 const BROWSER_THEME_SURFACE_ATTRIBUTE = "data-zcode-browser-theme-surface";
 export const THEME_PREFERENCE_EVENT = "kenfutwork:theme-preference";
+export const CODE_THEME_CHANGE_EVENT = "kenfutwork:code-theme-change";
 
 export function notifyThemePreferenceChange(theme: Theme) {
-  if (typeof window === "undefined" || window.parent === window) return;
-  window.parent.postMessage(
-    { type: "kenfutwork:code-theme-change", theme },
-    window.location.origin,
-  );
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent<Theme>(CODE_THEME_CHANGE_EVENT, { detail: theme }));
+  if (window.parent !== window) {
+    window.parent.postMessage(
+      { type: "kenfutwork:code-theme-change", theme },
+      window.location.origin,
+    );
+  }
 }
 
 function getSystemTheme(): ResolvedTheme {

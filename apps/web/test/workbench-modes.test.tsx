@@ -14,6 +14,15 @@ import {
   LocalInstanceProvider,
 } from "../src/lib/local-instance-context";
 import { PLUGIN_INVENTORY_CHANGED_EVENT } from "../src/lib/plugin-panels";
+import { CODE_THEME_CHANGE_EVENT } from "../src/lib/workbench-host-bridge";
+import {
+  installCodeRootBrowser,
+  restoreCodeRootBrowser,
+} from "./setup/code-root-host-browser";
+import {
+  createCodeRootHostFetch,
+  rootWorkspace,
+} from "./setup/code-root-host-http";
 
 const navigation = vi.hoisted(() => ({
   query: "",
@@ -35,19 +44,23 @@ vi.mock("next-themes", () => ({
     setTheme: themeHost.setTheme,
   }),
 }));
+
 afterEach(() => {
   cleanup();
   themeHost.resolvedTheme = "light";
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   localStorage.clear();
+  sessionStorage.clear();
+  document.documentElement.classList.remove(
+    "dark",
+    "theme-zai-light",
+    "theme-zai-dark",
+  );
   navigation.query = "";
+  restoreCodeRootBrowser();
 });
 
-/**
- * 实例接入及工作台挂载可能慢于 Testing Library 默认等待；
- * 保留既有15s边界，ready握手仍只发送一次。
- */
 const LAZY = { timeout: 15_000 } as const;
 
 function installFixture(
@@ -57,18 +70,20 @@ function installFixture(
   pluginEnabled = true,
   plugins?: Array<{ name: string; installed: boolean; enabled: boolean }>,
 ) {
+  installCodeRootBrowser();
+  const calls: Array<{ service: string; method: string; args: unknown[] }> = [];
+  const rootFetch = createCodeRootHostFetch(calls, { rejectOpen: false });
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input) => {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
-      let result: unknown = {};
       if (path.endsWith("/api/instance"))
-        result = {
+        return Response.json({
           instanceId: "11111111-1111-4111-8111-111111111111",
           dataDir: "/data",
-        };
+        });
       if (path.endsWith("/api/plugins"))
-        result = {
+        return Response.json({
           plugins: (
             plugins ??
             (flowInstalled
@@ -81,21 +96,81 @@ function installFixture(
                 ]
               : [])
           ).map((plugin) => ({ ...plugin, id: plugin.name, ui: [] })),
-        };
+        });
       if (path.endsWith("/api/flow/host/status")) {
         if (flowStatus) return flowStatus.then((response) => response.clone());
-        result = {
+        return Response.json({
           enabled: flowEnabled,
           frontendUrl: flowEnabled ? "https://flow.example.test" : null,
           reasons: [],
-        };
+        });
       }
-      if (path.endsWith("/api/models")) result = { models: [] };
+      if (path.endsWith("/api/work/host/status"))
+        return Response.json({
+          enabled: false,
+          registeredEditors: 0,
+          reasons: [],
+        });
+      if (path.endsWith("/api/voice/settings"))
+        return Response.json({
+          settings: {
+            mode: "transcribe",
+            listen: null,
+            think: null,
+            speak: null,
+            speakReplies: false,
+          },
+        });
+      if (path.endsWith("/api/models")) return Response.json({ models: [] });
       if (path.endsWith("/api/instance/settings"))
-        result = { settings: { commands: [] } };
-      return Response.json(result);
+        return Response.json({ settings: { commands: [] } });
+      if (path.includes("/api/projects"))
+        return Response.json({ projects: [] });
+      if (path.endsWith("/api/code-ui/workspaces"))
+        return Response.json({
+          workspaces: [
+            {
+              ...rootWorkspace,
+              kind: "code",
+              enabledModes: ["code", "design"],
+            },
+          ],
+        });
+      if (path.endsWith("/api/code-ui/rpc") && init?.body) {
+        const call = JSON.parse(String(init.body));
+        if (call.service === "workspace" && call.method === "open") {
+          return Response.json({
+            result: {
+              ...rootWorkspace,
+              kind: "code",
+              enabledModes: ["code", "design"],
+            },
+          });
+        }
+        if (
+          call.service === "file" &&
+          call.method === "ensureConversationWorkspace"
+        ) {
+          return Response.json({
+            result: {
+              ...rootWorkspace,
+              kind: "code",
+              enabledModes: ["code", "design"],
+              created: true,
+              workspacePurpose: "conversation",
+            },
+          });
+        }
+      }
+      if (
+        path.includes("/api/code-ui/") ||
+        path.includes("/api/projects/directory-candidates?")
+      )
+        return rootFetch(path, init);
+      return Response.json({});
     }),
   );
+  return { calls };
 }
 
 function host() {
@@ -108,130 +183,98 @@ function host() {
   );
 }
 
-async function renderCodeFrame(tree = host()) {
-  let view!: ReturnType<typeof render>;
-  // 先结算实例加载触发的React提交与effect，再模拟子文档的单次ready。
-  await act(async () => {
-    view = render(tree);
-  });
-  const frame = (await screen.findByTitle(
-    "Code 工作台",
+async function renderWorkbenchHost(tree = host()) {
+  const view = render(tree);
+  const workbenchHost = await screen.findByTestId(
+    "code-workbench-host",
     {},
     LAZY,
-  )) as HTMLIFrameElement;
-  if (!frame.contentWindow) throw new Error("Code文档未创建");
-  const send = vi.spyOn(frame.contentWindow, "postMessage");
-  const message = (data: unknown) =>
-    fireEvent(
-      window,
-      new MessageEvent("message", {
-        origin: window.location.origin,
-        source: frame.contentWindow,
-        data,
-      }),
-    );
-  message({ type: "kenfutwork:code-ready" });
-  return { view, frame, send, message };
+  );
+  await screen.findByRole("radio", { name: "Code" }, LAZY);
+  return { view, workbenchHost };
 }
 
-it("工作台恒渲染Code壳：深链design也不换壳，mode经导航消息推给壳且URL参数一次性消费", async () => {
+it("工作台同页直连渲染Code宿主，彻底移除/code-ui/index.html iframe且URL深链一次性消费", async () => {
   installFixture();
   navigation.query = "mode=design";
-  render(host());
-  const frame = await screen.findByTitle("Code 工作台", {}, LAZY);
-  // 融合后没有旧画布工作台壳：主区只有 Code 壳一个 iframe（外加懒加载的管理文档不存在）。
+  const { view, workbenchHost } = await renderWorkbenchHost();
+  expect(view.container.querySelector('iframe[src*="/code-ui"]')).toBeNull();
   expect(screen.queryByTitle("设计项目 画布")).toBeNull();
-  expect((frame as HTMLIFrameElement).getAttribute("src")).toBe(
-    "/code-ui/index.html",
-  );
-  // URL 深链参数一次性消费（strip），不参与后续渲染。
+  expect(workbenchHost.getAttribute("aria-label")).toBe("Code 工作台");
   await waitFor(() =>
     expect(navigation.replace).toHaveBeenCalledWith("/workbench"),
   );
 });
 
-it("深链design向壳推mode=design；无flow插件时availableModes只有code/design", async () => {
+it("深链design使壳内Design选中并切到design主区；无flow插件时只出现Code与Design", async () => {
   installFixture();
   navigation.query = "mode=design";
-  const { send } = await renderCodeFrame();
+  await renderWorkbenchHost();
   await waitFor(() => {
-    expect(send).toHaveBeenCalledWith(
-      {
-        type: "kenfutwork:workbench-navigation",
-        availableModes: ["code", "design"],
-        mode: "design",
-      },
-      window.location.origin,
-    );
+    expect(
+      screen
+        .getByRole("radio", { name: "Design" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
   });
+  expect(screen.queryByRole("radio", { name: "Flow" })).toBeNull();
+  await waitFor(() =>
+    expect(
+      document
+        .querySelector("[data-workspace-main-view]")
+        ?.getAttribute("data-workspace-main-view"),
+    ).toBe("design"),
+  );
 });
 
-it("刷新没有深链时只同步可用方式，让壳恢复当前窗口的选择", async () => {
+it("刷新没有深链时恢复当前窗口在sessionStorage保存的模式选择", async () => {
+  sessionStorage.setItem("kenfutwork:workbench-mode", "design");
   installFixture();
-  const { send } = await renderCodeFrame();
-  const initial = send.mock.calls
-    .map(([message]) => message)
-    .filter((message) => message.type === "kenfutwork:workbench-navigation");
-  expect(initial.length).toBeGreaterThan(0);
-  expect(initial.every((message) => !("mode" in message))).toBe(true);
+  await renderWorkbenchHost();
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("radio", { name: "Design" })
+        .getAttribute("aria-checked"),
+    ).toBe("true"),
+  );
 });
 
-it("明确Code深链仍推送Code，覆盖壳先前的界面选择", async () => {
+it("明确Code深链覆盖先前的界面选择", async () => {
+  sessionStorage.setItem("kenfutwork:workbench-mode", "design");
   installFixture();
   navigation.query = "mode=code";
-  const { send } = await renderCodeFrame();
-  expect(send).toHaveBeenCalledWith(
-    {
-      type: "kenfutwork:workbench-navigation",
-      availableModes: ["code", "design"],
-      mode: "code",
-    },
-    window.location.origin,
+  await renderWorkbenchHost();
+  await waitFor(() =>
+    expect(
+      screen.getByRole("radio", { name: "Code" }).getAttribute("aria-checked"),
+    ).toBe("true"),
   );
 });
 
-it("flow可用时availableModes带flow；插件停用后库存事件即时收口并保持当前mode", async () => {
+it("flow可用时出现Flow入口；插件停用后库存事件即时收口且保持当前mode", async () => {
   const plugin = { name: "kenfutwork-flow", installed: true, enabled: true };
   installFixture(true, true, undefined, true, [plugin]);
-  const { send } = await renderCodeFrame();
-  await waitFor(() => {
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "kenfutwork:workbench-navigation",
-        availableModes: ["code", "design", "flow"],
-      }),
-      window.location.origin,
-    );
-  }, LAZY);
-  const initialNavigation = send.mock.calls
-    .map(([message]) => message)
-    .filter((message) => message.type === "kenfutwork:workbench-navigation");
-  expect(initialNavigation.filter((message) => "mode" in message)).toHaveLength(
-    0,
-  );
-  send.mockClear();
+  await renderWorkbenchHost();
+  await screen.findByRole("radio", { name: "Flow" }, LAZY);
+  expect(
+    screen.getByRole("radio", { name: "Code" }).getAttribute("aria-checked"),
+  ).toBe("true");
+
   plugin.enabled = false;
-  fireEvent(window, new Event(PLUGIN_INVENTORY_CHANGED_EVENT));
+  act(() => {
+    window.dispatchEvent(new Event(PLUGIN_INVENTORY_CHANGED_EVENT));
+  });
   await waitFor(
-    () =>
-      expect(send).toHaveBeenCalledWith(
-        {
-          type: "kenfutwork:workbench-navigation",
-          availableModes: ["code", "design"],
-        },
-        window.location.origin,
-      ),
+    () => expect(screen.queryByRole("radio", { name: "Flow" })).toBeNull(),
     LAZY,
   );
   expect(
-    send.mock.calls
-      .map(([message]) => message)
-      .filter((message) => message.type === "kenfutwork:workbench-navigation")
-      .every((message) => !("mode" in message)),
-  ).toBe(true);
+    screen.getByRole("radio", { name: "Code" }).getAttribute("aria-checked"),
+  ).toBe("true");
 });
 
-it("同一Code文档仅初始与明确外部模式变更带mode，能力更新不重推旧mode", async () => {
+it("同一Code宿主仅初始与明确外部模式变更切mode，能力更新不重推旧mode", async () => {
   installFixture();
   const tree = (mode: "code" | "design", flow = false) => (
     <LocalInstanceProvider>
@@ -245,70 +288,37 @@ it("同一Code文档仅初始与明确外部模式变更带mode，能力更新�
       </LocalInstanceBoundary>
     </LocalInstanceProvider>
   );
-  const { view, frame, send } = await renderCodeFrame(tree("code"));
+  const { view, workbenchHost } = await renderWorkbenchHost(tree("code"));
+  fireEvent.click(screen.getByRole("radio", { name: "Design" }));
   await waitFor(() =>
-    expect(send).toHaveBeenCalledWith(
-      {
-        type: "kenfutwork:workbench-navigation",
-        availableModes: ["code", "design"],
-        mode: "code",
-      },
-      window.location.origin,
-    ),
+    expect(
+      screen
+        .getByRole("radio", { name: "Design" })
+        .getAttribute("aria-checked"),
+    ).toBe("true"),
   );
-  send.mockClear();
   view.rerender(tree("code", true));
-  await waitFor(() =>
-    expect(send).toHaveBeenCalledWith(
-      {
-        type: "kenfutwork:workbench-navigation",
-        availableModes: ["code", "design", "flow"],
-      },
-      window.location.origin,
-    ),
-  );
+  await screen.findByRole("radio", { name: "Flow" }, LAZY);
+  // 能力更新不能把壳内已选的 Design 弹回旧 mode
   expect(
-    send.mock.calls
-      .map(([message]) => message)
-      .filter((message) => message.type === "kenfutwork:workbench-navigation")
-      .every((message) => !("mode" in message)),
-  ).toBe(true);
-  send.mockClear();
+    screen.getByRole("radio", { name: "Design" }).getAttribute("aria-checked"),
+  ).toBe("true");
   view.rerender(tree("design", true));
-  await waitFor(() =>
-    expect(send).toHaveBeenCalledWith(
-      {
-        type: "kenfutwork:workbench-navigation",
-        availableModes: ["code", "design", "flow"],
-        mode: "design",
-      },
-      window.location.origin,
-    ),
-  );
-  expect(screen.getByTitle("Code 工作台")).toBe(frame);
+  expect(screen.getByTestId("code-workbench-host")).toBe(workbenchHost);
 });
 
-it("状态探针慢于插件探针：?mode=flow 不被中间态改写成 design，落定后按真实可用性推送", async () => {
+it("状态探针慢于插件探针：?mode=flow 不被中间态改写成 design，结果稳定后按真实可用性进入flow", async () => {
   let settle!: (response: Response) => void;
   const pending = new Promise<Response>((resolve) => {
     settle = resolve;
   });
   installFixture(true, true, pending);
   navigation.query = "mode=flow";
-  const { send } = await renderCodeFrame();
-  // 探针在飞：入口不出现（availableModes 不含 flow）、模式按 code 推——
-  // 不猜「可用」，也不提前回落 design（那会把深链一秒弹去 Design 画布）。
-  await waitFor(() => {
-    expect(send).toHaveBeenCalledWith(
-      {
-        type: "kenfutwork:workbench-navigation",
-        availableModes: ["code", "design"],
-        mode: "code",
-      },
-      window.location.origin,
-    );
-  });
-  send.mockClear();
+  await renderWorkbenchHost();
+  expect(screen.queryByRole("radio", { name: "Flow" })).toBeNull();
+  expect(
+    screen.getByRole("radio", { name: "Code" }).getAttribute("aria-checked"),
+  ).toBe("true");
   await act(async () => {
     settle(
       Response.json({
@@ -318,217 +328,77 @@ it("状态探针慢于插件探针：?mode=flow 不被中间态改写成 design�
       }),
     );
   });
-  await waitFor(() =>
-    expect(send).toHaveBeenCalledWith(
-      {
-        type: "kenfutwork:workbench-navigation",
-        availableModes: ["code", "design", "flow"],
-        mode: "flow",
-      },
-      window.location.origin,
-    ),
-  );
+  const flow = await screen.findByRole("radio", { name: "Flow" }, LAZY);
+  await waitFor(() => expect(flow.getAttribute("aria-checked")).toBe("true"));
 });
 
-it("深链flow但宿主适配层未配齐时仍进flow（入口只看插件安装态，主区报原因）", async () => {
+it("深链flow但宿主适配层未配齐时仍进flow（入口只看插件安装态）", async () => {
   installFixture(true, false);
   navigation.query = "mode=flow";
-  const { send } = await renderCodeFrame();
-  await waitFor(() => {
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: "kenfutwork:workbench-navigation",
-        availableModes: ["code", "design", "flow"],
-        mode: "flow",
-      }),
-      window.location.origin,
-    );
-  });
+  await renderWorkbenchHost();
+  const flow = await screen.findByRole("radio", { name: "Flow" }, LAZY);
+  await waitFor(() => expect(flow.getAttribute("aria-checked")).toBe("true"));
 });
 
-it("Code可信模型管理请求打开同一独立文档，拒绝伪造和无效目标，关闭保留Codeiframe", async () => {
+it("同页管理文档预挂载隐藏，点击打开并切换设置后关闭仍保持Code宿主", async () => {
   installFixture();
-  const { frame } = await renderCodeFrame();
-  const open = {
-    type: "kenfutwork:open-management",
-    target: {
-      page: "settings",
-      section: "modelProvider",
-      modelProviderId: "provider:glm",
-    },
-  };
-  fireEvent(
-    window,
-    new MessageEvent("message", {
-      origin: window.location.origin,
-      source: window,
-      data: open,
-    }),
+  const { workbenchHost } = await renderWorkbenchHost();
+  const manager = await screen.findByTestId(
+    "management-document-host",
+    {},
+    LAZY,
   );
-  fireEvent(
-    window,
-    new MessageEvent("message", {
-      origin: "https://untrusted.example",
-      source: frame.contentWindow,
-      data: open,
-    }),
+  expect(manager.hasAttribute("hidden")).toBe(true);
+  expect(document.querySelector('iframe[src*="/code-ui"]')).toBeNull();
+
+  act(() => window.dispatchEvent(new Event("kenfutwork:open-model-settings")));
+  await waitFor(() => expect(manager.hasAttribute("hidden")).toBe(false), LAZY);
+  expect(screen.getByTestId("code-workbench-host")).toBe(workbenchHost);
+  expect(workbenchHost.inert).toBe(true);
+
+  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  const backButton = await screen.findByTestId(
+    "settings-back-button",
+    {},
+    LAZY,
   );
-  fireEvent(
-    window,
-    new MessageEvent("message", {
-      origin: window.location.origin,
-      source: frame.contentWindow,
-      data: { ...open, target: { page: "settings", section: "invalid" } },
-    }),
-  );
-  // 预加载契约：打开前管理文档已在但 hidden，打开后可见。
-  expect(
-    (screen.getByTitle("管理设置") as HTMLIFrameElement).hasAttribute("hidden"),
-  ).toBe(true);
-  fireEvent(
-    window,
-    new MessageEvent("message", {
-      origin: window.location.origin,
-      source: frame.contentWindow,
-      data: open,
-    }),
-  );
-  const manager = screen.getByTitle("管理设置") as HTMLIFrameElement;
-  // 管理文档常驻在 DOM 里，变的只是 hidden：findByTitle 会立刻命中仍带 hidden 的旧元素，
-  // 断言就打在状态更新之前（CI 负载下假红成「expected true to be false」）。等属性再断言。
-  await waitFor(() => expect(manager.hasAttribute("hidden")).toBe(false));
-  expect(screen.getByTitle("Code 工作台")).toBe(frame);
-  fireEvent(
-    window,
-    new MessageEvent("message", {
-      origin: window.location.origin,
-      source: manager.contentWindow,
-      data: { type: "kenfutwork:management-close" },
-    }),
-  );
-  // keep-alive：关闭后管理文档常驻但隐藏（下次打开不重载）——同样是等属性，不抢状态更新。
-  await waitFor(() => expect(manager.hasAttribute("hidden")).toBe(true));
-  expect(screen.getByTitle("Code 工作台")).toBe(frame);
+  fireEvent.click(backButton);
+  await waitFor(() => expect(manager.hasAttribute("hidden")).toBe(true), LAZY);
+  await waitFor(() => expect(workbenchHost.inert).toBe(false), LAZY);
+  expect(screen.getByTestId("code-workbench-host")).toBe(workbenchHost);
 });
 
-it("管理文档就绪时接收父页真实主题", async () => {
+it("同页外观主题双向同步：resolvedTheme同步到Code宿主，壳内主题变更同步next-themes", async () => {
   installFixture();
   themeHost.resolvedTheme = "dark";
-  render(host());
-  const manager = (await screen.findByTitle(
-    "管理设置",
-    {},
-    LAZY,
-  )) as HTMLIFrameElement;
-  if (!manager.contentWindow) throw new Error("管理文档未创建");
-  const send = vi.spyOn(manager.contentWindow, "postMessage");
-  fireEvent(
-    window,
-    new MessageEvent("message", {
-      origin: window.location.origin,
-      source: manager.contentWindow,
-      data: { type: "kenfutwork:code-ready" },
-    }),
+  await renderWorkbenchHost();
+  await waitFor(() =>
+    expect(document.documentElement.classList.contains("theme-zai-dark")).toBe(
+      true,
+    ),
   );
-  expect(send).toHaveBeenCalledWith(
-    { type: "kenfutwork:code-theme", theme: "zai-dark" },
-    window.location.origin,
-  );
-});
-
-it("管理文档主题变更进入父页统一持久化并拒绝其它来源", async () => {
-  installFixture();
-  const { message } = await renderCodeFrame();
-  message({
-    type: "kenfutwork:open-management",
-    target: { page: "settings", section: "appearance" },
+  act(() => {
+    window.dispatchEvent(
+      new CustomEvent(CODE_THEME_CHANGE_EVENT, { detail: "zai-light" }),
+    );
   });
-  const manager = (await screen.findByTitle(
-    "管理设置",
-    {},
-    LAZY,
-  )) as HTMLIFrameElement;
-  const themeChange = {
-    type: "kenfutwork:code-theme-change",
-    theme: "zai-dark",
-  };
-  fireEvent(
-    window,
-    new MessageEvent("message", {
-      origin: "https://untrusted.example",
-      source: manager.contentWindow,
-      data: themeChange,
-    }),
-  );
-  fireEvent(
-    window,
-    new MessageEvent("message", {
-      origin: window.location.origin,
-      source: window,
-      data: themeChange,
-    }),
-  );
-  expect(themeHost.setTheme).not.toHaveBeenCalled();
-  fireEvent(
-    window,
-    new MessageEvent("message", {
-      origin: window.location.origin,
-      source: manager.contentWindow,
-      data: themeChange,
-    }),
-  );
-  expect(themeHost.setTheme).toHaveBeenCalledWith("dark");
+  expect(themeHost.setTheme).toHaveBeenCalledWith("light");
 });
 
-it("管理文档加载中或失败时宿主仍能关闭并恢复原Codeiframe", async () => {
+it("旧模型入口重复触发只打开同一同页管理文档，不创建第二个实例", async () => {
   installFixture();
-  const { frame, message } = await renderCodeFrame();
-  message({
-    type: "kenfutwork:open-management",
-    target: { page: "settings" },
-  });
-  const manager = (await screen.findByTitle(
-    "管理设置",
+  await renderWorkbenchHost();
+  const manager = await screen.findByTestId(
+    "management-document-host",
     {},
     LAZY,
-  )) as HTMLIFrameElement;
-  // 关闭消息必须来自管理文档自身（别的窗口发同款消息不得顶掉它）。
-  fireEvent(
-    window,
-    new MessageEvent("message", {
-      origin: window.location.origin,
-      source: manager.contentWindow,
-      data: { type: "kenfutwork:management-close" },
-    }),
   );
-  expect(
-    (screen.getByTitle("管理设置") as HTMLIFrameElement).hasAttribute("hidden"),
-  ).toBe(true);
-  expect(screen.getByTitle("Code 工作台")).toBe(frame);
-});
-
-it("旧模型入口打开同一管理文档并定位模型设置，重复打开不创建第二个页面", async () => {
-  installFixture();
-  render(host());
-  const manager = (await screen.findByTitle(
-    "管理设置",
-    {},
-    LAZY,
-  )) as HTMLIFrameElement;
-  expect(manager.hidden).toBe(true);
-  if (!manager.contentWindow) throw new Error("管理文档未创建");
-  const send = vi.spyOn(manager.contentWindow, "postMessage");
+  expect(manager.hasAttribute("hidden")).toBe(true);
   act(() => window.dispatchEvent(new Event("kenfutwork:open-model-settings")));
-  // CI 上懒加载 iframe 偶发超过默认 5s；这条是「能否打开」，放宽等待不影响断言强度。
-  await waitFor(() => expect(manager.hidden).toBe(false), { timeout: 10_000 });
-  expect(send).toHaveBeenCalledWith(
-    {
-      type: "kenfutwork:management-target",
-      target: { page: "settings", section: "modelProvider" },
-    },
-    window.location.origin,
-  );
+  await waitFor(() => expect(manager.hasAttribute("hidden")).toBe(false), LAZY);
   act(() => window.dispatchEvent(new Event("kenfutwork:open-model-settings")));
-  expect(screen.getAllByTitle("管理设置")).toHaveLength(1);
-  expect(screen.getByTitle("管理设置")).toBe(manager);
+  expect(screen.getAllByTestId("management-document-host")).toHaveLength(1);
+  expect(screen.getByTestId("management-document-host")).toBe(manager);
 });

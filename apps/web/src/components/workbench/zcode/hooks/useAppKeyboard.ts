@@ -11,6 +11,25 @@ import { useEffectiveShortcutBindings } from "@zui/shortcuts/useShortcutBindings
 /** window 通道快捷键的处理器表：命令 ID → 回调；null/缺失表示该命令当前不可用。 */
 type AppKeyboardHandlers = Partial<Record<ShortcutCommandId, (() => void) | null>>;
 
+function isKeyboardTargetOrWorkbenchInert(target: EventTarget | null): boolean {
+  if (typeof document === "undefined") {
+    return false;
+  }
+  if (document.documentElement.inert) {
+    return true;
+  }
+  if (target instanceof HTMLElement && target.closest("[inert]")) {
+    return true;
+  }
+  const activeHost = document.querySelector<HTMLElement>(
+    '[data-testid="code-workbench-host"]',
+  );
+  if (activeHost && (activeHost.inert || activeHost.hasAttribute("inert"))) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * 全局键盘分发薄壳：window keydown capture → 内核通用匹配 → 命令 handler。
  *
@@ -27,6 +46,9 @@ export function useAppKeyboard(handlers: AppKeyboardHandlers) {
   useEffect(() => {
     function handleWindowKeydown(event: KeyboardEvent) {
       if (event.repeat || event.isComposing) {
+        return;
+      }
+      if (isKeyboardTargetOrWorkbenchInert(event.target)) {
         return;
       }
       // 录制态短路：录制监听注册晚于本监听（同阶段先注册先执行），不短路的话

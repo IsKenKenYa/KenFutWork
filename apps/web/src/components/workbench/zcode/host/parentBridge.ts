@@ -2,6 +2,10 @@ import {
   type CodeUiBootstrap,
   codeUiBootstrapSchema,
 } from "@kenfutwork/shared";
+import {
+  dispatchOpenPluginPanel,
+  notifyHostPluginInventoryChanged,
+} from "./hostBridge.js";
 
 /** 独立 Code 文档从父宿主取得身份，凭证只留在内存。 */
 export function requestParentBootstrap(
@@ -28,16 +32,20 @@ export function requestParentBootstrap(
 }
 
 export function openPluginPanel(pluginId: string, entryId: string) {
+  if (dispatchOpenPluginPanel(pluginId, entryId)) return;
   window.parent.postMessage(
     { type: "kenfutwork:code-open-plugin", pluginId, entryId },
     window.location.origin,
   );
 }
 
-export function notifyPluginInventoryChanged() {
-  if (window.parent !== window)
+export function notifyPluginInventoryChanged(sourceClientId?: string) {
+  if (window.parent !== window) {
     window.parent.postMessage(
       { type: "kenfutwork:code-plugins-changed" },
       window.location.origin,
     );
+    return;
+  }
+  notifyHostPluginInventoryChanged(sourceClientId);
 }

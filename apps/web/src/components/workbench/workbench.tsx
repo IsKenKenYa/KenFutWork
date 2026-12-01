@@ -6,7 +6,7 @@ import type {
   WorkbenchMode,
   WorkbenchModes,
 } from "@kenfutwork/shared";
-import { installDesktopTitlebarDrag } from "@zcode/ui/design-shared";
+import { installDesktopTitlebarDrag } from "@zui/host/desktopChrome.js";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Suspense,
@@ -100,6 +100,7 @@ function WorkbenchModeSurface() {
     <>
       <CodeWorkbenchFrame
         availableModes={availableModes}
+        active={management === null}
         {...(mode ? { mode } : {})}
         {...(requestedCanvas ? { canvasId: requestedCanvas } : {})}
         {...(pendingTask ? { newTaskRequest: pendingTask } : {})}

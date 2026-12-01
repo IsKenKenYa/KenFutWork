@@ -128,3 +128,42 @@ it("隐藏父iframe的活动消息早于子页监听时，跨Realm初始输入�
     vi.unstubAllGlobals();
   }
 });
+
+it("同页容器活动态只锁定自身容器inert并阻断内部输入，不锁定documentElement", async () => {
+  const { applyContainerWorkspaceActivity } = await import(
+    "../src/components/workbench/zcode/host/workspaceActivity"
+  );
+  const container = document.createElement("div");
+  const button = document.createElement("button");
+  container.append(button);
+  document.body.append(container);
+
+  const keys = vi.fn();
+  const outsideKeys = vi.fn();
+  container.addEventListener("keydown", keys);
+  document.body.addEventListener("keydown", outsideKeys);
+
+  const releaseInactive = applyContainerWorkspaceActivity(container, false);
+  expect(container.inert).toBe(true);
+  expect(Boolean(document.documentElement.inert)).toBe(false);
+  button.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "n", bubbles: true }),
+  );
+  expect(keys).not.toHaveBeenCalled();
+
+  const outsideButton = document.createElement("button");
+  document.body.append(outsideButton);
+  outsideButton.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "n", bubbles: true }),
+  );
+  expect(outsideKeys).toHaveBeenCalledOnce();
+  releaseInactive();
+
+  const releaseActive = applyContainerWorkspaceActivity(container, true);
+  expect(container.inert).toBe(false);
+  button.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "n", bubbles: true }),
+  );
+  expect(keys).toHaveBeenCalledOnce();
+  releaseActive();
+});

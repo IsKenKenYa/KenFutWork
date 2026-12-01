@@ -3,6 +3,7 @@
 @import "tailwind-scrollbar-hide/v4";
 @import "shadcn/tailwind.css";
 @import "katex/dist/katex.min.css";
+@import "./code-shell.css";
 
 /* streamdown 的运行时类名不在本仓源码里，显式扫描防 Tailwind 漏编（照搬 zcode styles.css 的接法） */
 @source "../../node_modules/streamdown/dist/*.js";
@@ -574,13 +575,13 @@
    同特异性会由它胜出（与上一节 context-menu 同一个坑）；深色态它用 `.excalidraw.theme--dark`，
    故再叠一层三类选择器把深色下的值也钉住。 */
 .excalidraw.excalidraw {
-  --link-color: var(--brand);
-  --color-selection: var(--brand);
+  --link-color: #2e63fa;
+  --color-selection: #2e63fa;
 }
 
 .excalidraw.excalidraw.theme--dark {
-  --link-color: var(--brand);
-  --color-selection: var(--brand);
+  --link-color: #7ea2ff;
+  --color-selection: #7ea2ff;
 }
 
 /* ── Excalidraw UI overrides (aligned with Jaaz) ── */

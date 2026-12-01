@@ -31,6 +31,11 @@ import {
   windowHostControllerTaskFrameSchema,
 } from "@zcode/shared/zcode-protocol-v4";
 import {
+  getPluginInventoryChangeSourceClientId,
+  notifyCodeAccessLost,
+  PLUGIN_INVENTORY_CHANGED_EVENT_NAME,
+} from "./hostBridge.js";
+import {
   chooseDirectoryProject,
   confirmDirectoryRelink,
   DirectoryChoiceCancelledError,
@@ -112,11 +117,15 @@ async function readHostResponse<T>(response: Response): Promise<T> {
 }
 
 function reportAccessLost(status: number) {
-  if (status !== 401 || window.parent === window) return;
-  window.parent.postMessage(
-    { type: "kenfutwork:code-access-lost" },
-    window.location.origin,
-  );
+  if (status !== 401 || typeof window === "undefined") return;
+  if (window.parent !== window) {
+    window.parent.postMessage(
+      { type: "kenfutwork:code-access-lost" },
+      window.location.origin,
+    );
+    return;
+  }
+  notifyCodeAccessLost();
 }
 
 const servicesByChannel: Record<string, string> = {
@@ -219,8 +228,34 @@ export class CodeHttpChannelClient implements IChannelClient {
   private readonly ownedTerminals = new Set<string>();
   private readonly goalStates = new Map<string, CodeGoalControlState["goal"]>();
   private readonly goalCommands = new Map<string, CodeGoalControl>();
+  private readonly clientInstanceId =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `client-${Math.random().toString(36).slice(2)}`;
+  private readonly releasePluginInventoryBridge: (() => void) | null;
 
   constructor(readonly config: CodeHostConfig) {
+    if (typeof window !== "undefined") {
+      const handleExternalPluginInventoryChange = (event: globalThis.Event) => {
+        if (
+          getPluginInventoryChangeSourceClientId(event) ===
+          this.clientInstanceId
+        )
+          return;
+        this.pluginInventoryChanges.fire();
+      };
+      window.addEventListener(
+        PLUGIN_INVENTORY_CHANGED_EVENT_NAME,
+        handleExternalPluginInventoryChange,
+      );
+      this.releasePluginInventoryBridge = () =>
+        window.removeEventListener(
+          PLUGIN_INVENTORY_CHANGED_EVENT_NAME,
+          handleExternalPluginInventoryChange,
+        );
+    } else {
+      this.releasePluginInventoryBridge = null;
+    }
     const terminal = this.servicesSnapshot.terminalService;
     this.servicesSnapshot = {
       ...this.servicesSnapshot,
@@ -1137,7 +1172,7 @@ export class CodeHttpChannelClient implements IChannelClient {
         ].includes(method)
       ) {
         this.pluginInventoryChanges.fire();
-        notifyPluginInventoryChanged();
+        notifyPluginInventoryChanged(this.clientInstanceId);
       }
     }
     if (service === ServiceChannels.Terminal && method === "create") {
@@ -1315,6 +1350,7 @@ export class CodeHttpChannelClient implements IChannelClient {
   }
 
   dispose() {
+    this.releasePluginInventoryBridge?.();
     this.controller.abort();
     for (const image of this.pluginIconUrls) URL.revokeObjectURL(image);
     this.pluginIconUrls.clear();

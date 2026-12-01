@@ -10,11 +10,20 @@ import type { HostWorkbenchMode, HostWorkbenchNavigation } from "@zcode/shared";
  * 父窗口仍可通过 kenfutwork:workbench-navigation 推送模式（深链 / 外部导航）。
  * 原树的 interfaceMode 始终保持 coding。
  */
+export interface HostWorkbenchNavigationSyncInput {
+  availableModes: readonly HostWorkbenchMode[];
+  mode?: HostWorkbenchMode;
+  documentTarget?: { resourceType: "canvas"; documentId: string };
+}
+
 export function createHostWorkbenchNavigation(
-  parent: Window,
+  parent: Window | null,
   availableModes: readonly HostWorkbenchMode[],
   admitMode?: (mode: HostWorkbenchMode) => Promise<boolean>,
-): HostWorkbenchNavigation & { dispose: () => void } {
+): HostWorkbenchNavigation & {
+  syncNavigation: (input: HostWorkbenchNavigationSyncInput) => void;
+  dispose: () => void;
+} {
   let mode: HostWorkbenchMode = "code";
   try {
     const saved = window.sessionStorage.getItem("kenfutwork:workbench-mode");
@@ -71,28 +80,40 @@ export function createHostWorkbenchNavigation(
       })
       .catch(() => {});
   };
-  const receive = (event: MessageEvent) => {
-    if (event.source !== parent || event.origin !== window.location.origin)
-      return;
-    const parsed = workbenchNavigationSchema.safeParse(event.data);
-    if (!parsed.success) return;
+  const syncNavigation = (input: HostWorkbenchNavigationSyncInput) => {
     // 文档深链先解析真实项目并完成其准入，再由文档宿主切换工作方式。
     // 不能先为当前旧项目启用新方式，更不能在解析期间直接改主区。
-    if (parsed.data.mode || parsed.data.documentTarget) modeRequest++;
+    if (input.mode || input.documentTarget) modeRequest++;
     publish({
       // 不带 mode 的推送只更新可用模式，不改动当前模式（避免把壳内已切的面弹回去）。
       mode: snapshot.mode,
-      availableModes: parsed.data.availableModes,
-      ...(parsed.data.documentTarget
-        ? { documentTarget: parsed.data.documentTarget }
+      availableModes: input.availableModes,
+      ...(input.documentTarget
+        ? { documentTarget: input.documentTarget }
         : snapshot.documentTarget
           ? { documentTarget: snapshot.documentTarget }
           : {}),
     });
-    if (parsed.data.mode && !parsed.data.documentTarget)
-      requestMode(parsed.data.mode);
+    if (input.mode && !input.documentTarget) requestMode(input.mode);
   };
-  window.addEventListener("message", receive);
+  const receive = (event: MessageEvent) => {
+    if (
+      !parent ||
+      event.source !== parent ||
+      event.origin !== window.location.origin
+    )
+      return;
+    const parsed = workbenchNavigationSchema.safeParse(event.data);
+    if (!parsed.success) return;
+    syncNavigation({
+      availableModes: parsed.data.availableModes,
+      ...(parsed.data.mode ? { mode: parsed.data.mode } : {}),
+      ...(parsed.data.documentTarget
+        ? { documentTarget: parsed.data.documentTarget }
+        : {}),
+    });
+  };
+  if (parent) window.addEventListener("message", receive);
   return {
     getSnapshot: () => snapshot,
     subscribe: (listener) => {
@@ -111,10 +132,11 @@ export function createHostWorkbenchNavigation(
       if (mode === snapshot.mode) return;
       publish({ ...snapshot, mode });
     },
+    syncNavigation,
     dispose: () => {
       disposed = true;
       modeRequest++;
-      window.removeEventListener("message", receive);
+      if (parent) window.removeEventListener("message", receive);
       listeners.clear();
     },
   };

@@ -39,6 +39,7 @@ export function createCodePlatform(
   client: CodeHttpChannelClient,
   options: {
     onOpenManagement?: (target: ManagementTarget) => void;
+    onOpenPluginPanel?: (pluginId: string, entryId: string) => void;
     workbenchNavigation?: HostWorkbenchNavigation;
     selectDirectory?: IPlatformService["selectDirectory"];
     /**
@@ -259,7 +260,13 @@ export function createCodePlatform(
         const subscription = client.onPluginInventoryChanged(handler);
         return () => subscription.dispose();
       },
-      open: (entry) => openPluginPanel(entry.pluginId, entry.entryId),
+      open: (entry) => {
+        if (options.onOpenPluginPanel) {
+          options.onOpenPluginPanel(entry.pluginId, entry.entryId);
+          return;
+        }
+        openPluginPanel(entry.pluginId, entry.entryId);
+      },
     },
     async activateOrSetWorkspace(path) {
       const workspace = await client.openWorkspace(path);

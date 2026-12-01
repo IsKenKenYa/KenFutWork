@@ -1,4 +1,4 @@
-import type { ManagementTarget } from "@kenfutwork/shared";
+import type { ExecutionMode, ManagementTarget } from "@kenfutwork/shared";
 import { managementNavigationSchema } from "@kenfutwork/shared";
 import type { UserInfo } from "@zcode/shared";
 import { TooltipProvider } from "@zui/components/ui/tooltip.js";
@@ -6,10 +6,7 @@ import { ScopedErrorBoundary } from "@zui/ErrorBoundary.js";
 import { PlatformProvider } from "@zui/hooks/usePlatform.js";
 import { ServiceProvider } from "@zui/hooks/useServices.js";
 import { ZCodeIntlProvider } from "@zui/i18n/IntlProvider.js";
-import {
-  addPluginStoreOpenListener,
-  requestPluginStoreOpen,
-} from "@zui/lib/pluginStoreNavigation.js";
+import { setPendingPluginStoreOpenTarget } from "@zui/lib/pluginStoreNavigation.js";
 import { setPendingSettingsSectionIntent } from "@zui/lib/settingsNavigation.js";
 import { RootShell } from "@zui/root/RootShell.js";
 import { SettingsPage } from "@zui/SettingsPage.js";
@@ -46,7 +43,7 @@ function prepareTarget(target: ManagementTarget) {
       ...(target.usageTab ? { usageTab: target.usageTab } : {}),
     });
   if (target.page === "plugins")
-    requestPluginStoreOpen({
+    setPendingPluginStoreOpenTarget({
       ...(target.pluginId ? { pluginId: target.pluginId } : {}),
       ...(target.intent ? { intent: target.intent } : {}),
       ...(target.returnScopeKey
@@ -55,16 +52,20 @@ function prepareTarget(target: ManagementTarget) {
     });
 }
 
-function ManagementDocument({
+export function ManagementDocument({
   client,
   initialTarget,
   user,
   onClose,
+  onCreateTask,
+  visible = true,
 }: {
   client: CodeHttpChannelClient;
   initialTarget: ManagementTarget;
   user: UserInfo | null;
   onClose: () => void;
+  onCreateTask?: (prompt: string, executionMode: ExecutionMode) => void;
+  visible?: boolean;
 }) {
   const services = useSyncExternalStore(
     client.subscribeServices,
@@ -80,19 +81,18 @@ function ManagementDocument({
   const desktop = Boolean(createMacDesktopChrome());
   const [target, setTarget] = useState(initialTarget);
   useLayoutEffect(() => {
+    if (!visible) return;
     setMcpStorePlatform(platform);
     return () => setMcpStorePlatform(null);
-  }, [platform]);
-  useEffect(
-    () =>
-      addPluginStoreOpenListener((next) =>
-        setTarget({ page: "plugins", ...next, returnScopeKey: "user" }),
-      ),
-    [],
-  );
-  // 父页 keep-alive 复用本文档：打开期间目标变化经 management-target 推送，
-  // 文档内切换（设置分区 ⇄ 插件市场），不重载。
+  }, [platform, visible]);
   useEffect(() => {
+    if (!visible) return;
+    prepareTarget(initialTarget);
+    setTarget(initialTarget);
+  }, [initialTarget, visible]);
+  // 兼容独立文档形态：打开期间若仍收到父窗 management-target，同样切页。
+  useEffect(() => {
+    if (typeof window === "undefined" || window.parent === window) return;
     const receive = (event: MessageEvent) => {
       if (
         event.source !== window.parent ||
@@ -157,12 +157,16 @@ function ManagementDocument({
                                 return;
                               const prompt = request.initialPrompt?.trim();
                               if (!prompt) return;
+                              const mode = request.executionMode ?? "agent";
+                              if (onCreateTask) {
+                                onCreateTask(prompt, mode);
+                                return;
+                              }
                               window.parent.postMessage(
                                 {
                                   type: "kenfutwork:management-new-task",
                                   prompt,
-                                  executionMode:
-                                    request.executionMode ?? "agent",
+                                  executionMode: mode,
                                 },
                                 window.location.origin,
                               );

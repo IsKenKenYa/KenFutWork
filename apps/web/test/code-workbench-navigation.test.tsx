@@ -33,6 +33,7 @@ afterEach(() => {
   client?.dispose();
   vi.unstubAllGlobals();
   localStorage.clear();
+  sessionStorage.clear();
   document.body.replaceChildren();
   restoreCodeRootBrowser();
 });
@@ -175,4 +176,29 @@ it("原Code侧栏使用横排模式按钮，可信宿主能力才显示Flow；�
   fireEvent.keyDown(window, { key: "Escape" });
   fireEvent.keyDown(window, { key: "o", metaKey: true });
   expect(await screen.findByText("显示隐藏目录")).not.toBeNull();
+});
+
+it("同页导航支持syncNavigation直接更新可用方式与模式，无需window.parent.postMessage", () => {
+  sessionStorage.clear();
+  const navigation = createHostWorkbenchNavigation(null, ["code", "design"]);
+  disposeNavigation = navigation.dispose;
+  expect(navigation.getSnapshot()).toEqual({
+    mode: "code",
+    availableModes: ["code", "design"],
+  });
+  navigation.syncNavigation({
+    availableModes: ["code", "design", "flow"],
+    mode: "flow",
+  });
+  expect(navigation.getSnapshot()).toEqual({
+    mode: "flow",
+    availableModes: ["code", "design", "flow"],
+  });
+  navigation.syncNavigation({
+    availableModes: ["code", "design"],
+  });
+  expect(navigation.getSnapshot()).toEqual({
+    mode: "flow",
+    availableModes: ["code", "design"],
+  });
 });

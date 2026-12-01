@@ -12,6 +12,7 @@ import {
   buildSourceArtifacts,
   freePort,
   isSourceDevelopmentLaunch,
+  stageWebAssets,
 } from "./dev-macos.mjs";
 
 const exec = promisify(execFile);
@@ -66,6 +67,14 @@ test("桌面源码启动按依赖图重建宿主与服务端协议，先于界�
     assert.ok(host.dependencies.includes(dependency));
     assert.ok(controller.dependencies.includes(dependency));
   }
+});
+
+test("macOS 源码启动准备 Web 图标与 PDF CMap 资源", () => {
+  const commands = [];
+  stageWebAssets((program, args) => commands.push({ program, args }));
+  assert.equal(commands.length, 1);
+  assert.equal(commands[0].program, "node");
+  assert.ok(commands[0].args[0].endsWith("scripts/stage-web-assets.mjs"));
 });
 
 test("开发入口锁只允许一个持有者，空锁不抢占，退出遗留锁可恢复", async () => {

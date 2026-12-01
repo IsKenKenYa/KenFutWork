@@ -3,4 +3,4 @@ export {
   readVideoModelPreference,
   useVideoModelPreference,
   type VideoModelPreference,
-} from "@zcode/ui/design-shared";
+} from "@zui/host/media/useVideoModelPreference.js";

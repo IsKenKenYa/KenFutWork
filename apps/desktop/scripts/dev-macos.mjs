@@ -74,6 +74,10 @@ function command(program, args, options = {}) {
   return result;
 }
 
+export function stageWebAssets(runCommand = command) {
+  runCommand("node", [join(repo, "scripts/stage-web-assets.mjs")]);
+}
+
 export function buildSourceArtifacts(runCommand = command) {
   runCommand("pnpm", [
     "exec",
@@ -318,13 +322,14 @@ async function run() {
       await closeApp(existing);
     }
     buildSourceArtifacts();
+    stageWebAssets();
     const cuaHelperPath = buildCuaHelper();
     const apiPort = await freePort(3301, 3301),
       webPort = await freePort(3400, 3400);
     const webUrl = `http://127.0.0.1:${webPort}`;
     web = spawn(
       join(repo, "apps/web/node_modules/.bin/next"),
-      ["dev", "--hostname", "127.0.0.1", "-p", String(webPort)],
+      ["dev", "--webpack", "--hostname", "127.0.0.1", "-p", String(webPort)],
       {
         cwd: join(repo, "apps/web"),
         stdio: "inherit",

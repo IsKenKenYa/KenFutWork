@@ -7,13 +7,19 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useRef,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { useStore } from "zustand";
 import type { IBroadcastService } from "@zcode/services";
-import { createZCodeStore, type ZCodeStore, type ZCodeState } from "./index.js";
+import {
+  createZCodeStore,
+  mountZCodeStoreLifecycle,
+  type ZCodeStore,
+  type ZCodeState,
+} from "./index.js";
 import type { InterfaceMode } from "@zui/lib/interfaceMode.js";
 
 // 导出 Context 供测试直接注入已构造的 store 实例（如跨窗口广播抑制用例）。
@@ -39,7 +45,10 @@ export function StoreProvider({
     });
   }
 
-  return <StoreContext.Provider value={storeRef.current}>{children}</StoreContext.Provider>;
+  const store = storeRef.current;
+  useEffect(() => mountZCodeStoreLifecycle(store), [store]);
+
+  return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
 }
 
 /**

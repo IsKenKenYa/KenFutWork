@@ -4,7 +4,7 @@ import {
   HoverCard,
   HoverCardContent,
   HoverCardTrigger,
-} from "@zcode/ui/design-shared";
+} from "@zui/components/ui/hover-card.js";
 
 import { contextUsageView, type RunUsageSnapshot } from "@/lib/context-usage";
 

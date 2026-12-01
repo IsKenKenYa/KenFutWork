@@ -30,6 +30,7 @@ describe("静态 UI 托管：缓存头", () => {
     await writeFile(join(dir, "logo-mark.png"), "png-bytes");
     await writeFile(join(dir, "app-icon.png"), "png-bytes");
     await writeFile(join(dir, "app.js"), "console.log(1)");
+    await writeFile(join(dir, "pdf.worker.mjs"), "export default 1;");
     return dir;
   }
 
@@ -52,6 +53,15 @@ describe("静态 UI 托管：缓存头", () => {
     const script = await app.inject({ method: "GET", url: "/app.js" });
     expect(script.statusCode).toBe(200);
     expect(script.headers["cache-control"]).toBe("public, max-age=86400");
+
+    const workerModule = await app.inject({
+      method: "GET",
+      url: "/pdf.worker.mjs",
+    });
+    expect(workerModule.statusCode).toBe(200);
+    expect(workerModule.headers["content-type"]).toBe(
+      "application/javascript; charset=utf-8",
+    );
 
     const html = await app.inject({ method: "GET", url: "/" });
     expect(html.headers["cache-control"]).toBe("no-cache");

@@ -74,11 +74,11 @@
     "tailwindcss": "^4.3.3"
   },
   "scripts": {
-    "build:code-ui": "pnpm --filter \"@zcode/ui...\" build",
-    "prebuild": "pnpm run build:code-ui",
-    "predev": "pnpm run build:code-ui",
-    "build": "next build",
-    "dev": "next dev -p 3000",
+    "stage:assets": "node ../../scripts/stage-web-assets.mjs",
+    "prebuild": "pnpm run stage:assets",
+    "predev": "pnpm run stage:assets",
+    "build": "next build --webpack",
+    "dev": "next dev --webpack -p 3000",
     "test": "vitest run test",
     "typecheck": "next typegen && tsc -p tsconfig.json --noEmit"
   }
