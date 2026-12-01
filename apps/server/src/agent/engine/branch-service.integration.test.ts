@@ -8,12 +8,15 @@ import { createSnapshotReferenceCopy } from "../../features/computer-use/snapsho
 import { createTaskWorkDatabase } from "../../features/task-work/test-postgres-schema.js";
 import { png } from "../../providers/llm/test-http.js";
 import { ContentStorage } from "../persistence/content-storage.js";
-import { createFirstPartyContextBranchService } from "./branch-service.js";
+import {
+  createFirstPartyContextBranchService,
+  createFirstPartySessionBranchService,
+} from "./branch-service.js";
 import {
   decodeEngineReference,
   encodeEngineReference,
 } from "./context-reference.js";
-import { PgAgentEventStore } from "./event-store.js";
+import { BranchLookupError, PgAgentEventStore } from "./event-store.js";
 
 const user = (content: string) =>
   ({ type: "user_message", payload: { role: "user", content } }) as const;
@@ -460,6 +463,154 @@ it.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
     } finally {
       await pool.end();
       await secondPool.end();
+      await lockPool.end();
+      await db.close();
+    }
+  },
+  120_000,
+);
+
+it.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
+  "真实 PostgreSQL：分支树读取、标签、切换活跃分支与跨树拒绝",
+  async () => {
+    const db = await createTaskWorkDatabase();
+    const pool = new pg.Pool({ connectionString: db.connectionString });
+    const lockPool = new pg.Pool({ connectionString: db.connectionString });
+    try {
+      const { threadId } = await prepareHarnessTask(db);
+      const { instanceId } = db;
+      const blob = createLocalFsBlobStore({
+        rootDir: join(db.directory, "branch-tree-blobs"),
+        publicBaseUrl: "http://localhost",
+        signingSecret: "branch-tree-fixture",
+      });
+      const contentStore = new ContentStorage(pool, blob, lockPool);
+      const store = new PgAgentEventStore(pool, contentStore, instanceId);
+      const base = await store.appendBatch(threadId, [
+        user("一"),
+        user("二"),
+        { type: "turn_end", payload: { reason: "done" } },
+      ]);
+      const forkAt = async (
+        source: string,
+        headEventId: string | null,
+        target: string,
+      ) => {
+        await store.cloneBranch({ threadId: source, headEventId }, target, {
+          preparation: true,
+          boundaries: [],
+        });
+        await store.finishPreparation(
+          { threadId: target, headEventId },
+          "release",
+        );
+      };
+      await forkAt(threadId, base[1]?.id ?? null, "b1");
+      const branchOne = await store.append("b1", user("三"));
+      await forkAt("b1", branchOne.id, "b2");
+      await forkAt(threadId, base[2]?.id ?? null, "b3");
+      // 准备中的分支与子代理分支不进树。
+      await store.cloneBranch(
+        { threadId, headEventId: base[0]?.id ?? null },
+        "pending",
+        { preparation: true, boundaries: [] },
+      );
+      await store.cloneBranch(
+        { threadId, headEventId: base[0]?.id ?? null },
+        "child",
+        { child: true },
+      );
+      // 同实例的另一棵树：切换时不得跨树。
+      await store.appendBatch("other-root", [user("另一棵树")]);
+
+      const service = createFirstPartySessionBranchService({
+        eventStoreFor: async () => store,
+      });
+      const tree = await service.listBranchTree(instanceId, "b2");
+      expect(tree.rootBranchId).toBe(threadId);
+      expect(tree.activeBranchId).toBe(threadId);
+      expect(tree.branches.map((node) => node.branchId).sort()).toEqual(
+        [threadId, "b1", "b2", "b3"].sort(),
+      );
+      const node = (id: string) => {
+        const found = tree.branches.find((item) => item.branchId === id);
+        if (!found) throw new Error(`分支节点缺失：${id}`);
+        return found;
+      };
+      expect(node(threadId)).toMatchObject({
+        parentBranchId: null,
+        forkEventSeq: null,
+        headSeq: 3,
+        messageCount: 2,
+        active: true,
+      });
+      expect(node("b1")).toMatchObject({
+        parentBranchId: threadId,
+        forkEventSeq: 2,
+        headSeq: 1,
+        messageCount: 3,
+        active: false,
+      });
+      expect(node("b2")).toMatchObject({
+        parentBranchId: "b1",
+        forkEventSeq: 1,
+        headSeq: 1,
+        messageCount: 3,
+      });
+      expect(node("b3")).toMatchObject({
+        parentBranchId: threadId,
+        forkEventSeq: 3,
+        headSeq: 3,
+        messageCount: 2,
+      });
+
+      const renamed = await service.renameBranch(
+        instanceId,
+        "b1",
+        "b1",
+        "分支一",
+      );
+      expect(renamed.label).toBe("分支一");
+      const switched = await service.switchActiveBranch(instanceId, "b2", "b2");
+      expect(switched.activeBranchId).toBe("b2");
+      expect(
+        switched.branches.find((item) => item.branchId === "b2")?.active,
+      ).toBe(true);
+      const persisted = await service.listBranchTree(instanceId, threadId);
+      expect(persisted.activeBranchId).toBe("b2");
+      expect(
+        persisted.branches.find((item) => item.branchId === "b1")?.label,
+      ).toBe("分支一");
+
+      await expect(
+        service.switchActiveBranch(instanceId, threadId, "other-root"),
+      ).rejects.toThrow(BranchLookupError);
+      await expect(
+        service.switchActiveBranch(instanceId, threadId, "missing"),
+      ).rejects.toThrow(BranchLookupError);
+      await expect(
+        service.renameBranch(instanceId, threadId, "missing", "x"),
+      ).rejects.toThrow(BranchLookupError);
+
+      // 跨实例：同一数据库里的另一实例 ID 读不到这棵树。
+      const otherStore = new PgAgentEventStore(
+        pool,
+        contentStore,
+        randomUUID(),
+      );
+      const otherService = createFirstPartySessionBranchService({
+        eventStoreFor: async () => otherStore,
+      });
+      const hidden = await otherService.listBranchTree(threadId, "b2");
+      expect(hidden.branches).toEqual([]);
+      await expect(
+        otherService.switchActiveBranch(threadId, threadId, "b2"),
+      ).rejects.toThrow(BranchLookupError);
+      await expect(
+        otherService.renameBranch(threadId, threadId, "b2", "偷改"),
+      ).rejects.toThrow(BranchLookupError);
+    } finally {
+      await pool.end();
       await lockPool.end();
       await db.close();
     }

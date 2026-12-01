@@ -11,6 +11,9 @@
 import {
   agentRunActivityResponseSchema,
   agentRunLatestResponseSchema,
+  agentSessionBranchRenameRequestSchema,
+  agentSessionBranchRenameResponseSchema,
+  agentSessionBranchTreeResponseSchema,
   agentSubagentListResponseSchema,
   assetSignedUrlResponseSchema,
   brandKitAssetCreateRequestSchema,
@@ -62,10 +65,17 @@ import {
   codeGitStageRequestSchema,
   codeGitStageResponseSchema,
   codeGitStatusResponseSchema,
+  codeGitTaskWorktreeCreateRequestSchema,
+  codeGitWorktreeChangesQuerySchema,
+  codeGitWorktreeChangesResponseSchema,
   codeGitWorktreeCreateRequestSchema,
   codeGitWorktreeCreateResponseSchema,
   codeGitWorktreeDeleteRequestSchema,
   codeGitWorktreeListResponseSchema,
+  codeGitWorktreeMergeRequestSchema,
+  codeGitWorktreeMergeResponseSchema,
+  codeGitWorktreeRemoveRequestSchema,
+  codeGitWorktreeRemoveResponseSchema,
   codeShellsResponseSchema,
   codeTaskScopeResponseSchema,
   codeTaskScopeUpdateRequestSchema,
@@ -1529,6 +1539,54 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "删除工作树",
     description:
       "删除列表内登记的 git 工作树（主工作目录与未登记路径拒绝），返回最新 git 状态。",
+  },
+  {
+    method: "post",
+    path: "/api/code/git/worktrees/task",
+    tag: "code",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: codeGitTaskWorktreeCreateRequestSchema,
+    responseSchema: codeGitWorktreeCreateResponseSchema,
+    summary: "新建 Task 隔离工作树",
+    description:
+      "从基准分支为平行 Task 新建独立分支与工作树：路径必须位于 Task 主目录内部、分支名过白名单，非 git 仓库或基准分支不存在时返回可读原因。",
+  },
+  {
+    method: "get",
+    path: "/api/code/git/worktrees/task/changes",
+    tag: "code",
+    auth: "local",
+    successStatus: 200,
+    querySchema: codeGitWorktreeChangesQuerySchema,
+    responseSchema: codeGitWorktreeChangesResponseSchema,
+    summary: "对比隔离工作树改动",
+    description:
+      "按基准分支对比已登记工作树的文件改动与增删行数，未提交改动计入并标记脏态；未登记路径拒绝。",
+  },
+  {
+    method: "post",
+    path: "/api/code/git/worktrees/task/merge",
+    tag: "code",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: codeGitWorktreeMergeRequestSchema,
+    responseSchema: codeGitWorktreeMergeResponseSchema,
+    summary: "合回隔离工作树",
+    description:
+      "把工作树分支合回目标分支（快进或三方合并）；目标仓库已有未完成合并、目标分支未检出、工作树或目标有未提交改动、合并冲突时立即返回原因，冲突时仅中止本次合并并保留现场。",
+  },
+  {
+    method: "post",
+    path: "/api/code/git/worktrees/task/remove",
+    tag: "code",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: codeGitWorktreeRemoveRequestSchema,
+    responseSchema: codeGitWorktreeRemoveResponseSchema,
+    summary: "清理隔离工作树",
+    description:
+      "注销并删除已登记的隔离工作树并回收登记信息；有未提交改动时默认拒绝，仅 force=true 显式要求才强制移除。",
   },
   {
     method: "post",
@@ -3213,6 +3271,41 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "取消运行",
     description:
       "按 runId 取消进行中的运行，找不到返回 404，成功返回 202 与取消结果。",
+  },
+  // ---- 会话分支树（读取拓扑、重命名、切换活跃分支）----
+  {
+    method: "get",
+    path: "/api/agent/threads/:threadId/branches",
+    tag: "runs",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: agentSessionBranchTreeResponseSchema,
+    summary: "读取会话分支树",
+    description:
+      "按本机实例与会话树隔离返回全部已发布分支节点：分叉点事件序号、当前事件头序号、活跃标记、标签与可回放消息条数；分支不存在时返回空树，不伪造节点。",
+  },
+  {
+    method: "patch",
+    path: "/api/agent/threads/:threadId/branches/:branchId",
+    tag: "runs",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: agentSessionBranchRenameRequestSchema,
+    responseSchema: agentSessionBranchRenameResponseSchema,
+    summary: "重命名会话分支",
+    description:
+      "给分支设置可读标签（空串清除命名，上限 80 字）；分支不属于该实例或该会话树时返回 404。",
+  },
+  {
+    method: "post",
+    path: "/api/agent/threads/:threadId/branches/:branchId/activate",
+    tag: "runs",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: agentSessionBranchTreeResponseSchema,
+    summary: "切换会话活跃分支",
+    description:
+      "原子记录该会话树的活跃分支并返回最新分支树；只改指针，不复制、不删除任何事件，历史仍可回放。分支不存在或不属于该会话树时返回 404。",
   },
   // ---- settings.ts（实例设置）----
   {

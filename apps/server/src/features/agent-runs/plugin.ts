@@ -3,7 +3,10 @@ import {
   zcodeUiProtocol as protocol,
 } from "@kenfutwork/shared";
 import type { AgentContextBranchService } from "../../agent/context-history.js";
-import { createFirstPartyContextBranchService } from "../../agent/engine/branch-service.js";
+import {
+  createFirstPartyContextBranchService,
+  createFirstPartySessionBranchService,
+} from "../../agent/engine/branch-service.js";
 import {
   type AgentPersistenceService,
   collectHarnessGarbage,
@@ -17,6 +20,7 @@ import {
   createInstanceSkillsByInstanceLoader,
   createInstanceSkillsLoader,
 } from "../../agent/workspace-skills.js";
+import { registerAgentSessionBranchRoutes } from "../../http/agent-session-branches.js";
 import { registerRunRoutes } from "../../http/runs.js";
 import type {
   KernelEvents,
@@ -437,6 +441,14 @@ export function createAgentRunsPlugin(
         localInstance: ctx.get("localInstance"),
         // 平台池额度前置拦截（FORM-10）：走系统供应商且余额耗尽时拒绝启动
         modelProviders: ctx.get("modelProviders"),
+      });
+      // 会话分支树：只读查询、重命名与切换活跃分支，事件真相在同一实例存储。
+      void registerAgentSessionBranchRoutes(ctx.app, {
+        localAccess: ctx.get("localAccess"),
+        branches: createFirstPartySessionBranchService({
+          eventStoreFor: (instanceId) =>
+            ctx.get("agentPersistence").eventStoreFor(instanceId),
+        }),
       });
     },
   };

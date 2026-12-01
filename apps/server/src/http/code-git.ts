@@ -15,9 +15,17 @@ import {
   codeGitStageRequestSchema,
   codeGitStageResponseSchema,
   codeGitStatusResponseSchema,
+  codeGitTaskWorktreeCreateRequestSchema,
+  codeGitWorktreeChangesQuerySchema,
+  codeGitWorktreeChangesResponseSchema,
   codeGitWorktreeCreateRequestSchema,
+  codeGitWorktreeCreateResponseSchema,
   codeGitWorktreeDeleteRequestSchema,
   codeGitWorktreeListResponseSchema,
+  codeGitWorktreeMergeRequestSchema,
+  codeGitWorktreeMergeResponseSchema,
+  codeGitWorktreeRemoveRequestSchema,
+  codeGitWorktreeRemoveResponseSchema,
   codeShellsResponseSchema,
   codeTerminalRequestSchema,
   codeTerminalResponseSchema,
@@ -415,6 +423,90 @@ export async function registerCodeGitRoutes(
         payload.path,
       );
       return reply.code(200).send(codeGitStatusResponseSchema.parse({ git }));
+    } catch (error) {
+      return sendCodeGitError(error, reply);
+    }
+  });
+
+  // --- Task 级工作树隔离闭环：创建 / 差异摘要 / 安全合回 / 清理 ---
+
+  app.post("/api/code/git/worktrees/task", async (request, reply) => {
+    const user = await options.localAccess.authenticate(request);
+    if (!user) return sendUnauthorized(reply);
+    try {
+      const payload = codeGitTaskWorktreeCreateRequestSchema.parse(
+        request.body,
+      );
+      const worktree = await options.codeGitService.createTaskWorktree(
+        user,
+        payload.taskId,
+        {
+          path: payload.path,
+          branch: payload.branch,
+          baseBranch: payload.baseBranch,
+        },
+      );
+      return reply
+        .code(200)
+        .send(codeGitWorktreeCreateResponseSchema.parse({ worktree }));
+    } catch (error) {
+      return sendCodeGitError(error, reply);
+    }
+  });
+
+  app.get("/api/code/git/worktrees/task/changes", async (request, reply) => {
+    const user = await options.localAccess.authenticate(request);
+    if (!user) return sendUnauthorized(reply);
+    try {
+      const query = codeGitWorktreeChangesQuerySchema.parse(request.query);
+      const changes = await options.codeGitService.summarizeWorktreeChanges(
+        user,
+        query.taskId,
+        {
+          path: query.path,
+          baseBranch: query.baseBranch,
+          maxFiles: MAX_CHANGED_FILES,
+        },
+      );
+      return reply
+        .code(200)
+        .send(codeGitWorktreeChangesResponseSchema.parse({ changes }));
+    } catch (error) {
+      return sendCodeGitError(error, reply);
+    }
+  });
+
+  app.post("/api/code/git/worktrees/task/merge", async (request, reply) => {
+    const user = await options.localAccess.authenticate(request);
+    if (!user) return sendUnauthorized(reply);
+    try {
+      const payload = codeGitWorktreeMergeRequestSchema.parse(request.body);
+      const merge = await options.codeGitService.mergeTaskWorktree(
+        user,
+        payload.taskId,
+        { path: payload.path, targetBranch: payload.targetBranch },
+      );
+      return reply
+        .code(200)
+        .send(codeGitWorktreeMergeResponseSchema.parse({ merge }));
+    } catch (error) {
+      return sendCodeGitError(error, reply);
+    }
+  });
+
+  app.post("/api/code/git/worktrees/task/remove", async (request, reply) => {
+    const user = await options.localAccess.authenticate(request);
+    if (!user) return sendUnauthorized(reply);
+    try {
+      const payload = codeGitWorktreeRemoveRequestSchema.parse(request.body);
+      const result = await options.codeGitService.removeTaskWorktree(
+        user,
+        payload.taskId,
+        { path: payload.path, force: payload.force },
+      );
+      return reply
+        .code(200)
+        .send(codeGitWorktreeRemoveResponseSchema.parse(result));
     } catch (error) {
       return sendCodeGitError(error, reply);
     }

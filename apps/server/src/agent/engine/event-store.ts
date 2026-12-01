@@ -52,7 +52,51 @@ export type EngineBranchOptions =
       ) => EngineEventInput;
     }
   | { child: true };
+/** 会话分支树节点：分支 = 一条 thread，分叉共享祖先历史。 */
+export type EngineBranchNode = {
+  branchId: string;
+  parentBranchId: string | null;
+  /** 分叉点在父分支中的事件序号；根分支或空历史为 null。 */
+  forkEventSeq: number | null;
+  /** 当前事件头的序号；空分支为 null。 */
+  headSeq: number | null;
+  active: boolean;
+  label: string | null;
+  /** 可回放消息条数（压缩后从压缩快照起算）。 */
+  messageCount: number;
+  updatedAt: string;
+};
+export type EngineBranchTree = {
+  rootBranchId: string;
+  activeBranchId: string | null;
+  branches: EngineBranchNode[];
+};
+
+/** 分支不存在或不属于指定会话树；路由据此返回 404。 */
+export class BranchLookupError extends Error {
+  readonly branchId: string;
+
+  constructor(branchId: string) {
+    super("会话分支不存在或不属于该会话。");
+    this.name = "BranchLookupError";
+    this.branchId = branchId;
+  }
+}
+
 type BranchPreparation = { headEventId: string | null };
+type MemoryBranch = {
+  headEventId: string | null;
+  seq: number;
+  revoked?: boolean;
+  prepared?: BranchPreparation;
+  owner?: string;
+  sourceThreadId?: string;
+  forkEventSeq?: number | null;
+  label?: string | null;
+  /** 创建时间只用于稳定排序；重命名与追加不改它。 */
+  createdAt?: string;
+  updatedAt?: string;
+};
 const invalidPreparation =
   "目标不属于本次尚未发布的上下文分支，或目标已被继续使用。";
 export interface AgentEventStore {
@@ -88,6 +132,19 @@ export interface AgentEventStore {
     action: "discard" | "release",
   ): Promise<void>;
   revokeThread(threadId: string): Promise<void>;
+  /** 读取该会话所属的完整分支树（按分叉拓扑组织，含活跃分支标记）。 */
+  listBranchTree(threadId: string): Promise<EngineBranchTree>;
+  /** 更新分支可读标签；label 为 null 表示清除。 */
+  renameBranch(
+    threadId: string,
+    branchId: string,
+    label: string | null,
+  ): Promise<EngineBranchNode>;
+  /** 原子切换会话活跃分支；历史事件不复制、不删除。 */
+  switchActiveBranch(
+    threadId: string,
+    branchId: string,
+  ): Promise<EngineBranchTree>;
 }
 
 /** 回放及实时前缀共用投影规则；被拒绝的工具参数只保留在原始事件。 */
@@ -133,21 +190,18 @@ function checkExpectedHead(actual: string | null, expected?: string | null) {
 
 export class MemoryAgentEventStore implements AgentEventStore {
   private readonly events = new Map<string, EngineEvent>();
-  private readonly branches = new Map<
-    string,
-    {
-      headEventId: string | null;
-      seq: number;
-      revoked?: boolean;
-      prepared?: BranchPreparation;
-      owner?: string;
-    }
-  >();
+  private readonly branches = new Map<string, MemoryBranch>();
+  private readonly activeBranches = new Map<string, string>();
 
   private branch(threadId: string, create = false) {
     const current = this.branches.get(threadId);
     if (current?.revoked) throw new Error("会话已撤销。");
-    const branch = current ?? { headEventId: null, seq: 0 };
+    const branch = current ?? {
+      headEventId: null,
+      seq: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
     if (create && !current) this.branches.set(threadId, branch);
     return branch;
   }
@@ -160,6 +214,75 @@ export class MemoryAgentEventStore implements AgentEventStore {
       head = event.parentEventId;
     }
     return events.reverse();
+  }
+  /** 分支树根：沿 sourceThreadId 上溯到没有来源的分支；环按请求会话自身当根。 */
+  private treeRoot(threadId: string): string {
+    const seen = new Set<string>();
+    let current = threadId;
+    while (!seen.has(current)) {
+      seen.add(current);
+      const parent = this.branches.get(current)?.sourceThreadId;
+      if (!parent) return current;
+      current = parent;
+    }
+    return threadId;
+  }
+  /** 树内已发布分支；岗位副代理的分支与准备中的分支不进树。 */
+  private treeNodes(threadId: string): Map<string, MemoryBranch> {
+    const root = this.treeRoot(threadId);
+    const nodes = new Map<string, MemoryBranch>();
+    const pending = [root];
+    const visited = new Set<string>();
+    while (pending.length) {
+      const id = pending.pop();
+      if (!id || visited.has(id)) continue;
+      visited.add(id);
+      const branch = this.branches.get(id);
+      if (!branch) continue;
+      if (!branch.revoked && !branch.prepared && !branch.owner)
+        nodes.set(id, branch);
+      for (const [childId, child] of this.branches)
+        if (child.sourceThreadId === id) pending.push(childId);
+    }
+    return nodes;
+  }
+  /** 消息条数口径与 SQL 实现一致：压缩前的消息由压缩快照替代。 */
+  private messageCount(head: string | null): number {
+    const events = this.history(head);
+    let compaction = -1;
+    for (const [index, event] of events.entries())
+      if (event.type === "compaction") compaction = index;
+    const messages = (event: EngineEvent) =>
+      event.type === "user_message" ||
+      event.type === "assistant_message" ||
+      event.type === "tool_result" ||
+      event.type === "system_note";
+    if (compaction < 0) return events.filter(messages).length;
+    const snapshot = events[compaction];
+    if (snapshot?.type !== "compaction") return 0;
+    return (
+      snapshot.payload.messages.length +
+      events.slice(compaction + 1).filter(messages).length
+    );
+  }
+  private node(
+    branchId: string,
+    branch: MemoryBranch,
+    activeBranchId: string | null,
+  ): EngineBranchNode {
+    const head = branch.headEventId
+      ? this.events.get(branch.headEventId)
+      : undefined;
+    return {
+      branchId,
+      parentBranchId: branch.sourceThreadId ?? null,
+      forkEventSeq: branch.forkEventSeq ?? null,
+      headSeq: head?.seq ?? null,
+      active: branchId === activeBranchId,
+      label: branch.label ?? null,
+      messageCount: this.messageCount(branch.headEventId),
+      updatedAt: branch.updatedAt ?? new Date(0).toISOString(),
+    };
   }
   async append(
     threadId: string,
@@ -196,6 +319,7 @@ export class MemoryAgentEventStore implements AgentEventStore {
     for (const event of events) this.events.set(event.id, event);
     branch.seq += events.length;
     branch.headEventId = head;
+    branch.updatedAt = new Date().toISOString();
     return structuredClone(events);
   }
   async readOriginalHistory(
@@ -266,6 +390,12 @@ export class MemoryAgentEventStore implements AgentEventStore {
     this.branches.set(threadId, {
       headEventId: head,
       seq,
+      sourceThreadId: reference.threadId,
+      forkEventSeq: reference.headEventId
+        ? (this.events.get(reference.headEventId)?.seq ?? null)
+        : null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
       ...(options && "preparation" in options
         ? { prepared: { headEventId: head } }
         : {}),
@@ -292,13 +422,27 @@ export class MemoryAgentEventStore implements AgentEventStore {
     )
       throw new Error(invalidPreparation);
     if (action === "discard") await this.revokeThread(reference.threadId);
-    else delete branch.prepared;
+    else {
+      delete branch.prepared;
+      branch.updatedAt = new Date().toISOString();
+    }
   }
   async revokeThread(threadId: string) {
-    this.branches.set(threadId, { headEventId: null, seq: 0, revoked: true });
+    this.branches.set(threadId, {
+      headEventId: null,
+      seq: 0,
+      revoked: true,
+      updatedAt: new Date().toISOString(),
+    });
+    this.activeBranches.delete(threadId);
     for (const [id, branch] of this.branches) {
       if (branch.owner === threadId)
-        this.branches.set(id, { headEventId: null, seq: 0, revoked: true });
+        this.branches.set(id, {
+          headEventId: null,
+          seq: 0,
+          revoked: true,
+          updatedAt: new Date().toISOString(),
+        });
     }
     const retained = new Set(
       [...this.branches.values()].flatMap((branch) =>
@@ -307,6 +451,50 @@ export class MemoryAgentEventStore implements AgentEventStore {
     );
     for (const id of this.events.keys())
       if (!retained.has(id)) this.events.delete(id);
+  }
+  async listBranchTree(threadId: string): Promise<EngineBranchTree> {
+    const rootBranchId = this.treeRoot(threadId);
+    const nodes = this.treeNodes(threadId);
+    const ordered = [...nodes.entries()].sort(
+      ([leftId, left], [rightId, right]) =>
+        (left.createdAt ?? "").localeCompare(right.createdAt ?? "") ||
+        leftId.localeCompare(rightId),
+    );
+    const stored = this.activeBranches.get(rootBranchId);
+    const activeBranchId =
+      stored && nodes.has(stored)
+        ? stored
+        : nodes.has(rootBranchId)
+          ? rootBranchId
+          : (ordered[0]?.[0] ?? null);
+    const branches = ordered.map(([branchId, branch]) =>
+      this.node(branchId, branch, activeBranchId),
+    );
+    return { rootBranchId, activeBranchId, branches };
+  }
+  async renameBranch(
+    threadId: string,
+    branchId: string,
+    label: string | null,
+  ): Promise<EngineBranchNode> {
+    const tree = await this.listBranchTree(threadId);
+    const node = tree.branches.find((item) => item.branchId === branchId);
+    if (!node) throw new BranchLookupError(branchId);
+    const branch = this.branches.get(branchId);
+    if (!branch) throw new BranchLookupError(branchId);
+    branch.label = label;
+    branch.updatedAt = new Date().toISOString();
+    return this.node(branchId, branch, tree.activeBranchId);
+  }
+  async switchActiveBranch(
+    threadId: string,
+    branchId: string,
+  ): Promise<EngineBranchTree> {
+    const tree = await this.listBranchTree(threadId);
+    if (!tree.branches.some((item) => item.branchId === branchId))
+      throw new BranchLookupError(branchId);
+    this.activeBranches.set(tree.rootBranchId, branchId);
+    return this.listBranchTree(threadId);
   }
 }
 
@@ -324,6 +512,101 @@ const historySql = `WITH RECURSIVE history AS (
   SELECT e.*, 0 AS depth FROM public.agent_session_events e WHERE e.instance_id=$1 AND e.id=$2
   UNION ALL SELECT e.*,h.depth+1 FROM history h JOIN public.agent_session_events e ON e.instance_id=$1 AND e.id=h.parent_event_id
 ) SELECT * FROM history ORDER BY depth DESC OFFSET $3 LIMIT $4`;
+
+/**
+ * 分支树的作用域：先上溯到根，再向下展开。
+ * - `$1` = 实例，`$2` = 请求的会话（可以是树内任意分支）；
+ * - 上溯与下探都限制深度，来源列出现环时也不会无休止递归；
+ * - `tree` 只走来源拓扑，不在此过滤状态，节点过滤由调用方 SQL 负责。
+ */
+const branchScopeCte = `WITH RECURSIVE ancestry(thread_id, source_thread_id, depth) AS (
+  SELECT b.thread_id, b.source_thread_id, 0
+  FROM public.agent_session_branches b
+  WHERE b.instance_id=$1 AND b.thread_id=$2
+  UNION ALL
+  SELECT b.thread_id, b.source_thread_id, a.depth+1
+  FROM ancestry a
+  JOIN public.agent_session_branches b
+    ON b.instance_id=$1 AND b.thread_id=a.source_thread_id
+  WHERE a.depth < 64
+), root AS (
+  SELECT COALESCE(
+    (SELECT a.thread_id FROM ancestry a WHERE a.source_thread_id IS NULL
+      ORDER BY a.depth DESC LIMIT 1),
+    $2::text
+  ) AS root_thread_id
+), tree(thread_id, depth) AS (
+  SELECT r.root_thread_id, 0 FROM root r
+  UNION ALL
+  SELECT b.thread_id, t.depth+1
+  FROM tree t
+  JOIN public.agent_session_branches b
+    ON b.instance_id=$1 AND b.source_thread_id=t.thread_id
+  WHERE t.depth < 64
+), published AS (
+  SELECT b.thread_id
+  FROM public.agent_session_branches b
+  WHERE b.instance_id=$1 AND b.status='active' AND b.owner_thread_id IS NULL AND NOT b.prepared
+)`;
+
+const branchTreeSql = `${branchScopeCte}, nodes AS (
+  SELECT b.thread_id, b.source_thread_id, b.fork_event_seq, b.label, b.created_at,
+         b.updated_at, b.head_event_id, e.seq AS head_seq,
+         r.root_thread_id
+  FROM tree t
+  JOIN public.agent_session_branches b
+    ON b.instance_id=$1 AND b.thread_id=t.thread_id
+  CROSS JOIN root r
+  JOIN published p ON p.thread_id=b.thread_id
+  LEFT JOIN public.agent_session_events e
+    ON e.instance_id=$1 AND e.id=b.head_event_id
+), chain AS (
+  WITH RECURSIVE walk(thread_id, event_id, parent_event_id, event_type, payload, depth) AS (
+    SELECT n.thread_id, e.id, e.parent_event_id, e.event_type, e.payload, 0
+    FROM nodes n
+    JOIN public.agent_session_events e
+      ON e.instance_id=$1 AND e.id=n.head_event_id
+    UNION ALL
+    SELECT w.thread_id, e.id, e.parent_event_id, e.event_type, e.payload, w.depth+1
+    FROM walk w
+    JOIN public.agent_session_events e
+      ON e.instance_id=$1 AND e.id=w.parent_event_id
+  ) SELECT * FROM walk
+), counted AS (
+  SELECT thread_id,
+         COALESCE(SUM(CASE
+           WHEN event_type IN ('user_message','assistant_message','tool_result','system_note')
+            AND depth < COALESCE(compaction_depth, 1000000) THEN 1 ELSE 0 END), 0)
+         + COALESCE(MAX(CASE
+           WHEN event_type='compaction' AND depth = compaction_depth
+           THEN jsonb_array_length(payload->'messages') END), 0) AS message_count
+  FROM (
+    SELECT c.*,
+           MIN(c.depth) FILTER (WHERE c.event_type='compaction')
+             OVER (PARTITION BY c.thread_id) AS compaction_depth
+    FROM chain c
+  ) seeded
+ GROUP BY thread_id
+)
+SELECT n.thread_id, n.source_thread_id, n.fork_event_seq, n.label, n.updated_at,
+       n.head_seq, n.root_thread_id, COALESCE(c.message_count, 0) AS message_count
+FROM nodes n
+LEFT JOIN counted c ON c.thread_id=n.thread_id
+ORDER BY n.created_at, n.thread_id`;
+
+const activeBranchSql = `SELECT active_thread_id FROM public.agent_session_active_branches
+  WHERE instance_id=$1 AND root_thread_id=$2`;
+
+type BranchTreeRow = {
+  thread_id: string;
+  source_thread_id: string | null;
+  fork_event_seq: string | null;
+  label: string | null;
+  updated_at: Date | string;
+  head_seq: string | null;
+  root_thread_id: string;
+  message_count: string | number;
+};
 
 type ObjectReference = { slot: string; hash: string };
 // 仅对实际消息内容的图片解码；工具参数中类似的 JSON 对象必须保持原样。
@@ -690,10 +973,18 @@ export class PgAgentEventStore implements AgentEventStore {
             reference.headEventId,
             preparation.boundaries,
           );
+        // 分叉点只在此刻可确定：父分支后续继续追加也不影响这个序号。
+        const forkSeq = reference.headEventId
+          ? await client.query<{ seq: string }>(
+              "SELECT seq FROM public.agent_session_events WHERE instance_id=$1 AND id=$2",
+              [this.instanceId, reference.headEventId],
+            )
+          : undefined;
         await client.query(
-          `INSERT INTO public.agent_session_branches(instance_id,thread_id,head_event_id,source_thread_id,prepared,preparation_head_event_id,owner_thread_id)
+          `INSERT INTO public.agent_session_branches(instance_id,thread_id,head_event_id,source_thread_id,prepared,preparation_head_event_id,owner_thread_id,fork_event_seq)
          VALUES ($1,$2,$3::uuid,$4,$5,CASE WHEN $5 THEN $3::uuid ELSE NULL END,
-           CASE WHEN $6 THEN COALESCE((SELECT owner_thread_id FROM public.agent_session_branches WHERE instance_id=$1 AND thread_id=$4),$4) END)`,
+           CASE WHEN $6 THEN COALESCE((SELECT owner_thread_id FROM public.agent_session_branches WHERE instance_id=$1 AND thread_id=$4),$4) END,
+           $7)`,
           [
             this.instanceId,
             threadId,
@@ -701,6 +992,7 @@ export class PgAgentEventStore implements AgentEventStore {
             reference.threadId,
             !!preparation,
             !!options && "child" in options,
+            forkSeq?.rows[0] ? Number(forkSeq.rows[0].seq) : null,
           ],
         );
         if (prepared.length) {
@@ -770,6 +1062,97 @@ export class PgAgentEventStore implements AgentEventStore {
         "UPDATE public.agent_session_branches SET status='revoked',head_event_id=NULL,updated_at=now() WHERE instance_id=$1 AND owner_thread_id=$2 AND status='active'",
         [this.instanceId, threadId],
       );
+    });
+  }
+  private async readBranchTree(
+    client: pg.PoolClient,
+    threadId: string,
+  ): Promise<EngineBranchTree> {
+    const result = await client.query<BranchTreeRow>(branchTreeSql, [
+      this.instanceId,
+      threadId,
+    ]);
+    const rows = result.rows;
+    const rootBranchId = rows[0]?.root_thread_id ?? threadId;
+    const pointer = await client.query<{ active_thread_id: string }>(
+      activeBranchSql,
+      [this.instanceId, rootBranchId],
+    );
+    const stored = pointer.rows[0]?.active_thread_id;
+    const activeBranchId = rows.some((row) => row.thread_id === stored)
+      ? (stored ?? null)
+      : rows.some((row) => row.thread_id === rootBranchId)
+        ? rootBranchId
+        : (rows[0]?.thread_id ?? null);
+    return {
+      rootBranchId,
+      activeBranchId,
+      branches: rows.map((row) => ({
+        branchId: row.thread_id,
+        parentBranchId: row.source_thread_id,
+        forkEventSeq:
+          row.fork_event_seq === null ? null : Number(row.fork_event_seq),
+        headSeq: row.head_seq === null ? null : Number(row.head_seq),
+        active: row.thread_id === activeBranchId,
+        label: row.label,
+        messageCount: Number(row.message_count),
+        updatedAt: new Date(row.updated_at).toISOString(),
+      })),
+    };
+  }
+  async listBranchTree(threadId: string): Promise<EngineBranchTree> {
+    return this.transaction((client) => this.readBranchTree(client, threadId));
+  }
+  async renameBranch(
+    threadId: string,
+    branchId: string,
+    label: string | null,
+  ): Promise<EngineBranchNode> {
+    return this.transaction(async (client) => {
+      const result = await client.query(
+        `${branchScopeCte}
+        UPDATE public.agent_session_branches b
+        SET label=$3, updated_at=now()
+        WHERE b.instance_id=$1 AND b.thread_id=$4::text
+          AND EXISTS (SELECT 1 FROM published p WHERE p.thread_id=b.thread_id)`,
+        [this.instanceId, threadId, label, branchId],
+      );
+      if (!result.rowCount) throw new BranchLookupError(branchId);
+      const tree = await this.readBranchTree(client, threadId);
+      const node = tree.branches.find((item) => item.branchId === branchId);
+      if (!node) throw new BranchLookupError(branchId);
+      return node;
+    });
+  }
+  async switchActiveBranch(
+    threadId: string,
+    branchId: string,
+  ): Promise<EngineBranchTree> {
+    return this.transaction(async (client) => {
+      // 先锁目标分支行并确认它属于同一棵树且未撤销：并发撤销只能二选一，
+      // 不会出现「校验通过后被撤销，再把指针写成悬空值」。
+      const target = await client.query<{ root_thread_id: string }>(
+        `${branchScopeCte}
+        SELECT r.root_thread_id
+        FROM tree t
+        JOIN public.agent_session_branches b
+          ON b.instance_id=$1 AND b.thread_id=t.thread_id
+        CROSS JOIN root r
+        WHERE b.thread_id=$3::text
+          AND b.status='active' AND b.owner_thread_id IS NULL AND NOT b.prepared
+        FOR UPDATE OF b`,
+        [this.instanceId, threadId, branchId],
+      );
+      const rootThreadId = target.rows[0]?.root_thread_id;
+      if (!rootThreadId) throw new BranchLookupError(branchId);
+      await client.query(
+        `INSERT INTO public.agent_session_active_branches(instance_id,root_thread_id,active_thread_id)
+        VALUES ($1,$2,$3)
+        ON CONFLICT (instance_id, root_thread_id)
+        DO UPDATE SET active_thread_id=EXCLUDED.active_thread_id, updated_at=now()`,
+        [this.instanceId, rootThreadId, branchId],
+      );
+      return this.readBranchTree(client, threadId);
     });
   }
 }

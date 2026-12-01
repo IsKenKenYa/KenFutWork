@@ -1,6 +1,8 @@
+import { execFile } from "node:child_process";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import {
   AGENT_GOVERNANCE_DEFAULTS,
   type CodeExecutionScope,
@@ -15,7 +17,13 @@ import type {
   ProcessSandbox,
 } from "../process-sandbox/types.js";
 import { createCodeGitService } from "./code-git-service.js";
-import type { GitClient, GitRepoView } from "./git-client.js";
+import {
+  createGitClient,
+  type GitClient,
+  type GitRepoView,
+} from "./git-client.js";
+
+const exec = promisify(execFile);
 
 const INSTANCE_ID = "2cdb5c27-a1f7-4109-9927-40e0b0822956";
 const PROJECT_ID = "c15b75a5-b7ef-46b5-8b0c-d543dd7769d5";
@@ -31,6 +39,36 @@ const view: GitRepoView = {
   dirty: false,
 };
 const temporary: string[] = [];
+
+/** 真实仓库夹具：不 mock git CLI，命令与生产同一个 git 二进制。 */
+async function createRealRepo(root: string, init = true) {
+  const run = async (args: readonly string[], cwd: string = root) => {
+    try {
+      const { stdout, stderr } = await exec("git", [...args], { cwd });
+      return { code: 0, stdout, stderr };
+    } catch (error) {
+      const failure = error as {
+        code?: number;
+        stdout?: string;
+        stderr?: string;
+      };
+      return {
+        code: typeof failure.code === "number" ? failure.code : 1,
+        stdout: failure.stdout ?? "",
+        stderr: failure.stderr ?? "",
+      };
+    }
+  };
+  if (init) {
+    await run(["init", "-b", "main"]);
+    await run(["config", "user.email", "code-git@test.test"]);
+    await run(["config", "user.name", "code-git-test"]);
+    await writeFile(join(root, "README.md"), "base\n");
+    await run(["add", "-A"]);
+    await run(["commit", "-m", "init"]);
+  }
+  return { client: createGitClient({ exec: run }), run };
+}
 afterEach(async () => {
   await Promise.all(
     temporary
@@ -45,6 +83,10 @@ async function world(
     missingTask?: boolean;
     rangeEmpty?: boolean;
     patchMaxBytes?: number;
+    /** 用真实本地 git 与真实仓库（不 mock git CLI），用于隔离工作树闭环。 */
+    realGit?: boolean;
+    /** 真实客户端但不初始化仓库，用于验证非仓库的可读拒绝。 */
+    emptyGit?: boolean;
   } = {},
 ) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "kfw-git-scope-")));
@@ -79,7 +121,7 @@ async function world(
         options.patchMaxBytes ?? AGENT_GOVERNANCE_DEFAULTS.codePatchMaxBytes,
     }),
   });
-  const git: GitClient = {
+  const fakeGit: GitClient = {
     checkout: vi.fn(async () => {}),
     init: vi.fn(async () => {}),
     autoCommit: vi.fn(async () => false),
@@ -90,6 +132,20 @@ async function world(
       branch: input.branch,
     })),
     deleteWorktree: vi.fn(async () => {}),
+    summarizeWorktreeChanges: vi.fn(async (_cwd, input) => ({
+      baseBranch: input.baseBranch,
+      branch: "isolated",
+      files: [],
+      additions: 0,
+      deletions: 0,
+      dirty: false,
+      truncated: false,
+    })),
+    mergeWorktree: vi.fn(async () => ({
+      status: "up_to_date" as const,
+      strategy: null,
+      head: "0".repeat(40),
+    })),
     describe: vi.fn(async () => view),
     diffStat: vi.fn(async () => ({
       files: 0,
@@ -108,6 +164,10 @@ async function world(
     discardFile: vi.fn(async () => {}),
     discardAll: vi.fn(async () => {}),
   };
+  const real = options.realGit
+    ? await createRealRepo(root, options.emptyGit !== true)
+    : null;
+  const git = real?.client ?? fakeGit;
   const process = {
     id: "process",
     endStdin: vi.fn(async () => {}),
@@ -140,7 +200,17 @@ async function world(
     },
     availableShells: [{ id: "bash", label: "Bash", executable: "/bin/bash" }],
   });
-  return { root, extra, identity, scopes, git, sandbox, process, service };
+  return {
+    root,
+    extra,
+    identity,
+    scopes,
+    git,
+    sandbox,
+    process,
+    service,
+    run: real?.run,
+  };
 }
 describe("Code Git Task scope", () => {
   it("状态/图谱/提交使用 Task 创建时绑定目录，不引用 Canvas", async () => {
@@ -256,5 +326,83 @@ describe("Code Git Task scope", () => {
     await service.listFiles(ACTOR, TASK_ID, ".");
     await service.status(ACTOR, TASK_ID);
     expect(await readFile(path, "utf8")).toBe("unchanged");
+  });
+});
+
+describe("Task 级工作树隔离闭环", () => {
+  it("真实仓库：从基准分支建隔离树、改文件、摘要、快进合回与清理回收", async () => {
+    const { service, root, run } = await world({ realGit: true });
+    if (!run) throw new Error("真实仓库未初始化。");
+    const worktree = await service.createTaskWorktree(ACTOR, TASK_ID, {
+      path: "wt-task",
+      branch: "task-closure",
+      baseBranch: "main",
+    });
+    expect(worktree.branch).toBe("task-closure");
+    expect(worktree.path).toContain("wt-task");
+
+    await writeFile(join(worktree.path, "note.txt"), "任务改动\n");
+    await run(["add", "-A"], worktree.path);
+    await run(["commit", "-m", "task work"], worktree.path);
+
+    const changes = await service.summarizeWorktreeChanges(ACTOR, TASK_ID, {
+      path: worktree.path,
+      baseBranch: "main",
+      maxFiles: 20,
+    });
+    expect(changes.branch).toBe("task-closure");
+    expect(changes.files.map((file) => file.path)).toEqual(["note.txt"]);
+    expect(changes.additions).toBe(1);
+    expect(changes.dirty).toBe(false);
+
+    const merge = await service.mergeTaskWorktree(ACTOR, TASK_ID, {
+      path: worktree.path,
+      targetBranch: "main",
+    });
+    expect(merge).toMatchObject({
+      status: "merged",
+      strategy: "fast_forward",
+    });
+    expect(await readFile(join(root, "note.txt"), "utf8")).toBe("任务改动\n");
+
+    await service.removeTaskWorktree(ACTOR, TASK_ID, {
+      path: worktree.path,
+      force: false,
+    });
+    expect(
+      (await service.listWorktrees(ACTOR, TASK_ID)).some(
+        (entry) => entry.branch === "task-closure",
+      ),
+    ).toBe(false);
+  });
+
+  it("非仓库给出可读原因；只读 Scope 在下发 Git 前拒绝", async () => {
+    const noRepo = await world({ realGit: true, emptyGit: true });
+    await expect(
+      noRepo.service.createTaskWorktree(ACTOR, TASK_ID, {
+        path: "wt-task",
+        branch: "task-closure",
+        baseBranch: "main",
+      }),
+    ).rejects.toMatchObject({
+      code: "git_write_failed",
+      statusCode: 409,
+      message:
+        "该工作目录还不是 git 仓库（可先在对话里让 Agent 执行 git init）。",
+    });
+    const readOnly = await world({ realGit: true, readOnly: true });
+    await expect(
+      readOnly.service.createTaskWorktree(ACTOR, TASK_ID, {
+        path: "wt-task",
+        branch: "task-closure",
+        baseBranch: "main",
+      }),
+    ).rejects.toMatchObject({ code: "read_only" });
+    await expect(
+      readOnly.service.mergeTaskWorktree(ACTOR, TASK_ID, {
+        path: join(readOnly.root, "wt-task"),
+        targetBranch: "main",
+      }),
+    ).rejects.toMatchObject({ code: "read_only" });
   });
 });

@@ -258,6 +258,86 @@ export const codeGitChangesResponseSchema = z.object({
   }),
 });
 
+// --- Task 级工作树隔离（创建 / 变更摘要 / 安全合回 / 清理） ---
+
+export const codeGitTaskWorktreeCreateRequestSchema = z.object({
+  taskId: z.string().min(1),
+  /** 相对 Task 工作域的目录名；服务端解析并校验不越出主目录。 */
+  path: z.string().min(1).max(1000),
+  /** 为平行 Task 新建的隔离分支名。 */
+  branch: z.string().trim().min(1).max(200),
+  /** 隔离分支的基准分支（合回目标）。 */
+  baseBranch: z.string().trim().min(1).max(200),
+});
+
+export const codeGitWorktreeChangesQuerySchema = z.object({
+  taskId: z.string().min(1),
+  /** 已登记工作树的绝对路径。 */
+  path: z.string().min(1).max(1000),
+  baseBranch: z.string().trim().min(1).max(200),
+});
+
+export const codeGitWorktreeChangesResponseSchema = z.object({
+  changes: z.object({
+    baseBranch: z.string().min(1),
+    branch: z.string().min(1),
+    files: z.array(codeGitChangedFileSchema),
+    additions: z.number().int().nonnegative(),
+    deletions: z.number().int().nonnegative(),
+    /** 工作树有未提交改动（合回前必须先处理）。 */
+    dirty: z.boolean(),
+    truncated: z.boolean(),
+  }),
+});
+
+export const codeGitWorktreeMergeRequestSchema = z.object({
+  taskId: z.string().min(1),
+  path: z.string().min(1).max(1000),
+  targetBranch: z.string().trim().min(1).max(200),
+});
+
+/** 成功合回只带结果与策略；blocked 才需要原因、冲突清单与可读提示。 */
+export const codeGitWorktreeMergeResponseSchema = z.object({
+  merge: z.discriminatedUnion("status", [
+    z.object({
+      status: z.literal("merged"),
+      strategy: z.enum(["fast_forward", "three_way"]),
+      head: z.string().min(1),
+    }),
+    z.object({
+      status: z.literal("up_to_date"),
+      strategy: z.null(),
+      head: z.string().min(1),
+    }),
+    z.object({
+      status: z.literal("blocked"),
+      strategy: z.null(),
+      reason: z.enum([
+        "dirty_worktree",
+        "dirty_target",
+        "not_on_target_branch",
+        "merge_in_progress",
+        "conflict",
+      ]),
+      /** 冲突文件清单；合并中止后目标分支保持原样。 */
+      conflictFiles: z.array(z.string()),
+      head: z.string().nullable(),
+      message: z.string().min(1),
+    }),
+  ]),
+});
+
+export const codeGitWorktreeRemoveRequestSchema = z.object({
+  taskId: z.string().min(1),
+  path: z.string().min(1).max(1000),
+  /** 仅显式要求时强制移除；默认拒绝丢弃未提交改动。 */
+  force: z.boolean().default(false),
+});
+
+export const codeGitWorktreeRemoveResponseSchema = z.object({
+  removed: z.literal(true),
+});
+
 export const codeGitDiffResponseSchema = z.object({
   diff: z.object({
     path: z.string().min(1),
@@ -436,6 +516,38 @@ export const agentRunLatestResponseSchema = z.object({
 export type AgentRunLatestResponse = z.infer<
   typeof agentRunLatestResponseSchema
 >;
+
+// --- 会话分支树（读取分支拓扑、重命名与切换活跃分支） ---
+//
+// 分支 = 一条 thread；分叉共享祖先历史，切换活跃分支只改指针。
+// `forkEventSeq` 是创建时的父分支事件头序号，`headSeq` 是当前事件头序号（空分支为 null）。
+
+export const agentSessionBranchNodeSchema = z.object({
+  branchId: z.string().min(1),
+  parentBranchId: z.string().nullable(),
+  forkEventSeq: z.number().int().positive().nullable(),
+  headSeq: z.number().int().positive().nullable(),
+  active: z.boolean(),
+  label: z.string().nullable(),
+  /** 可回放消息条数（压缩后从压缩快照起算）。 */
+  messageCount: z.number().int().nonnegative(),
+  updatedAt: z.string().min(1),
+});
+
+export const agentSessionBranchTreeResponseSchema = z.object({
+  rootBranchId: z.string().min(1),
+  activeBranchId: z.string().nullable(),
+  branches: z.array(agentSessionBranchNodeSchema),
+});
+
+export const agentSessionBranchRenameResponseSchema = z.object({
+  branch: agentSessionBranchNodeSchema,
+});
+
+/** 标签为空串表示清除命名，非空时最长 80 字。 */
+export const agentSessionBranchRenameRequestSchema = z.object({
+  label: z.string().trim().max(80),
+});
 
 // --- 单轮运行时间线（事件日志投影 + Markdown 导出） ---
 
@@ -698,6 +810,8 @@ export const applicationErrorCodeSchema = z.enum([
   "toggle_failed",
   "system_plugin",
   "not_installed",
+  // 会话分支树：分支不存在或不属于该会话（404）。
+  "agent_branch_not_found",
   // Code 模式 git 写操作（R2-1：提交/推送/建分支）
   "git_unavailable",
   "git_write_failed",

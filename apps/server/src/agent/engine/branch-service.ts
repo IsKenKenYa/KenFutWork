@@ -18,6 +18,8 @@ import {
 } from "./context-reference.js";
 import type {
   AgentEventStore,
+  EngineBranchNode,
+  EngineBranchTree,
   EngineEventInput,
   EngineReference,
 } from "./event-store.js";
@@ -180,6 +182,62 @@ function resourceRebinder(
       default:
         return event;
     }
+  };
+}
+
+/**
+ * 会话分支树服务（第一方）：实例鉴权由调用方完成，这里只按实例选事件存储。
+ * 分支树的真相一直在这个实例的事件存储里，不另建索引或缓存。
+ */
+export interface AgentSessionBranchService {
+  listBranchTree(
+    instanceId: string,
+    threadId: string,
+  ): Promise<EngineBranchTree>;
+  renameBranch(
+    instanceId: string,
+    threadId: string,
+    branchId: string,
+    label: string | null,
+  ): Promise<EngineBranchNode>;
+  switchActiveBranch(
+    instanceId: string,
+    threadId: string,
+    branchId: string,
+  ): Promise<EngineBranchTree>;
+}
+
+export function createFirstPartySessionBranchService(options: {
+  eventStoreFor: (
+    instanceId: string,
+  ) => AgentEventStore | Promise<AgentEventStore>;
+}): AgentSessionBranchService {
+  const storeFor = async (instanceId: string) => {
+    if (!instanceId.trim()) throw new Error("会话分支缺少实例 ID。");
+    return options.eventStoreFor(instanceId);
+  };
+  return {
+    async listBranchTree(instanceId, threadId) {
+      if (!threadId.trim()) throw new Error("会话分支缺少会话 ID。");
+      return (await storeFor(instanceId)).listBranchTree(threadId);
+    },
+    async renameBranch(instanceId, threadId, branchId, label) {
+      if (!threadId.trim() || !branchId.trim())
+        throw new Error("会话分支缺少会话 ID 或分支 ID。");
+      return (await storeFor(instanceId)).renameBranch(
+        threadId,
+        branchId,
+        label,
+      );
+    },
+    async switchActiveBranch(instanceId, threadId, branchId) {
+      if (!threadId.trim() || !branchId.trim())
+        throw new Error("会话分支缺少会话 ID 或分支 ID。");
+      return (await storeFor(instanceId)).switchActiveBranch(
+        threadId,
+        branchId,
+      );
+    },
   };
 }
 

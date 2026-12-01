@@ -17,6 +17,8 @@ import type {
   GitDiffStat,
   GitGraph,
   GitRepoView,
+  GitWorktreeChanges,
+  GitWorktreeMergeResult,
   GitWorktreeView,
 } from "./git-client.js";
 import { patchTargetsOnly } from "./hunk-patch.js";
@@ -60,6 +62,10 @@ export interface CodeGitStatus {
 export type CodeGitDiffStat = GitDiffStat;
 
 export type CodeGitWorktreeView = GitWorktreeView;
+
+export type CodeGitWorktreeChanges = GitWorktreeChanges;
+
+export type CodeGitWorktreeMergeResult = GitWorktreeMergeResult;
 
 /** 图谱视图：多一个 `isRepo`，非仓库时前端显示初始化引导而不是空图。 */
 export type CodeGitGraph = GitGraph & { isRepo: boolean };
@@ -215,6 +221,33 @@ export type CodeGitService = {
     taskId: string,
     path: string,
   ): Promise<CodeGitStatus>;
+  /**
+   * Task 级隔离闭环：从基准分支新建独立工作树与分支。
+   * 路径与分支名由客户端层校验；非 git 仓库给可读原因。
+   */
+  createTaskWorktree(
+    user: LocalActor,
+    taskId: string,
+    input: { path: string; branch: string; baseBranch: string },
+  ): Promise<CodeGitWorktreeView>;
+  /** 工作树相对基准分支的差异摘要（只读）。 */
+  summarizeWorktreeChanges(
+    user: LocalActor,
+    taskId: string,
+    input: { path: string; baseBranch: string; maxFiles: number },
+  ): Promise<CodeGitWorktreeChanges>;
+  /** 合回目标分支；脏或冲突时返回 blocked 并保持现场。 */
+  mergeTaskWorktree(
+    user: LocalActor,
+    taskId: string,
+    input: { path: string; targetBranch: string },
+  ): Promise<CodeGitWorktreeMergeResult>;
+  /** 清理并注销工作树；force 仅在显式要求时使用。 */
+  removeTaskWorktree(
+    user: LocalActor,
+    taskId: string,
+    input: { path: string; force: boolean },
+  ): Promise<{ removed: true }>;
 };
 
 export class CodeGitError extends Error {
@@ -741,6 +774,86 @@ export function createCodeGitService(options: {
         );
       }
       return read(git, dir);
+    },
+
+    /** Task 级隔离工作树：从基准分支新建分支，便于平行 Task 各自改动。 */
+    async createTaskWorktree(user, taskId, input) {
+      requireGitForWrite();
+      const { dir, git } = await scopeFor(user, taskId, "write");
+      await requireRepo(git, dir);
+      try {
+        return await git.createWorktree(dir, {
+          path: input.path,
+          branch: input.branch,
+          createBranch: true,
+          baseBranch: input.baseBranch,
+        });
+      } catch (error) {
+        throw new CodeGitError(
+          "git_write_failed",
+          error instanceof Error && error.message
+            ? `新建隔离工作树失败：${error.message}`
+            : "新建隔离工作树失败。",
+          409,
+        );
+      }
+    },
+
+    async summarizeWorktreeChanges(user, taskId, input) {
+      const { dir, git } = await scopeFor(user, taskId);
+      const view = await git.describe(dir);
+      if (!view.isRepo)
+        throw new CodeGitError(
+          "git_write_failed",
+          "该工作目录还不是 git 仓库，无法对比隔离工作树。",
+          409,
+        );
+      try {
+        return await git.summarizeWorktreeChanges(dir, input);
+      } catch (error) {
+        throw new CodeGitError(
+          "git_write_failed",
+          error instanceof Error && error.message
+            ? `读取工作树差异失败：${error.message}`
+            : "读取工作树差异失败。",
+          409,
+        );
+      }
+    },
+
+    async mergeTaskWorktree(user, taskId, input) {
+      requireGitForWrite();
+      const { dir, git } = await scopeFor(user, taskId, "write");
+      await requireRepo(git, dir);
+      try {
+        return await git.mergeWorktree(dir, input);
+      } catch (error) {
+        throw new CodeGitError(
+          "git_write_failed",
+          error instanceof Error && error.message
+            ? `合回工作树失败：${error.message}`
+            : "合回工作树失败。",
+          409,
+        );
+      }
+    },
+
+    async removeTaskWorktree(user, taskId, input) {
+      requireGitForWrite();
+      const { dir, git } = await scopeFor(user, taskId, "write");
+      await requireRepo(git, dir);
+      try {
+        await git.deleteWorktree(dir, input.path, { force: input.force });
+      } catch (error) {
+        throw new CodeGitError(
+          "git_write_failed",
+          error instanceof Error && error.message
+            ? `清理工作树失败：${error.message}`
+            : "清理工作树失败。",
+          409,
+        );
+      }
+      return { removed: true };
     },
 
     async commit(user, taskId, message) {

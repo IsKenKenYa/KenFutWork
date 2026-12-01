@@ -86,14 +86,25 @@ export type ExecGit = (
   env?: Readonly<Record<string, string>>,
 ) => Promise<GitCommandResult>;
 
-/**
- * 分支名白名单：git 的 ref 名字符虽宽，但**以 `-` 开头会被当成选项**（参数注入面）。
+/** 分支名白名单：git 的 ref 名字符虽宽，但**以 `-` 开头会被当成选项**（参数注入面）。
  * 故这里只放行常规字符并显式拒绝前导 `-`。
  */
 export function isSafeBranchName(name: string): boolean {
   if (!name || name.startsWith("-")) return false;
   if (name.length > 200) return false;
   return /^[A-Za-z0-9._/-]+$/.test(name);
+}
+
+/** 路径归一化：已存在路径取真实路径（解软链），缺失路径保留词法路径；Windows 忽略大小写。 */
+function canonicalPath(value: string): string {
+  const absolutePath = resolve(value);
+  let canonical = absolutePath;
+  try {
+    canonical = realpathSync(absolutePath);
+  } catch {
+    // 未登记或已丢失路径仍用精确词法路径拒绝。
+  }
+  return process.platform === "win32" ? canonical.toLowerCase() : canonical;
 }
 
 /** 解析 `git branch --format=%(refname:short)%00%(HEAD)` 的输出（NUL 分隔）。 */
@@ -152,10 +163,30 @@ export interface GitClient {
   /** 新建工作树（G4/Q10）：路径必须相对且不越出主目录；分支名过白名单。 */
   createWorktree(
     cwd: string,
-    input: { path: string; branch: string; createBranch: boolean },
+    input: {
+      path: string;
+      branch: string;
+      createBranch: boolean;
+      /** createBranch 时的基准分支（缺省从当前 HEAD 新建）。 */
+      baseBranch?: string;
+    },
   ): Promise<GitWorktreeView>;
   /** 删除工作树（G4/Q10）：只允许删除列表里登记过的路径（防任意路径删除）。 */
-  deleteWorktree(cwd: string, path: string): Promise<void>;
+  deleteWorktree(
+    cwd: string,
+    path: string,
+    options?: { force?: boolean },
+  ): Promise<void>;
+  /** 工作树相对基准分支的差异摘要（只读；未登记路径拒绝）。 */
+  summarizeWorktreeChanges(
+    cwd: string,
+    input: { path: string; baseBranch: string; maxFiles: number },
+  ): Promise<GitWorktreeChanges>;
+  /** 把工作树分支安全合回目标分支；脏或冲突时中止并保留现场。 */
+  mergeWorktree(
+    cwd: string,
+    input: { path: string; targetBranch: string },
+  ): Promise<GitWorktreeMergeResult>;
   /**
    * Run 终态自动提交（G3/Q8）：非仓库 / 干净工作区返回 false（静默跳过，
    * 不自动 init）；有变更时按 `toAutoCommitMessage` 的统计信息 `add -A` + commit。
@@ -358,32 +389,8 @@ export function toChangedFiles(input: {
     });
   }
 
-  const files: GitChangedFile[] = [];
-  const seen = new Set<string>();
-
-  if (input.numstat.code === 0) {
-    for (const line of input.numstat.stdout.split("\n")) {
-      const trimmed = line.replace(/\s+$/, "");
-      if (!trimmed) continue;
-      const parts = trimmed.split("\t");
-      if (parts.length < 3) continue;
-      const [add = "", del = ""] = parts;
-      const rawPath = parts.slice(2).join("\t");
-      const path = rawPath.includes(" => ")
-        ? unfoldRenamePath(rawPath)
-        : rawPath;
-      seen.add(path);
-      const binary = add === "-" || del === "-";
-      files.push({
-        path,
-        additions: binary ? 0 : Number(add) || 0,
-        deletions: binary ? 0 : Number(del) || 0,
-        binary,
-        status: statusByPath.get(path)?.status ?? "modified",
-        staged: statusByPath.get(path)?.staged ?? false,
-      });
-    }
-  }
+  const files = parseNumstatFiles(input.numstat, statusByPath);
+  const seen = new Set(files.map((file) => file.path));
 
   // 未跟踪文件只在 porcelain 里出现：补到末尾（新增 0 行是诚实的——还没进索引，无从统计）
   for (const [path, entry] of statusByPath) {
@@ -402,6 +409,161 @@ export function toChangedFiles(input: {
   const truncated = files.length > input.maxFiles;
   return {
     files: truncated ? files.slice(0, input.maxFiles) : files,
+    truncated,
+  };
+}
+
+/** numstat 的行数事实 + 状态表 → 逐文件清单（未跟踪文件不在 numstat 里）。 */
+function parseNumstatFiles(
+  numstat: GitCommandResult,
+  statusByPath: ReadonlyMap<
+    string,
+    { status: GitChangedFile["status"]; staged: boolean }
+  >,
+): GitChangedFile[] {
+  const files: GitChangedFile[] = [];
+  if (numstat.code !== 0) return files;
+  for (const line of numstat.stdout.split("\n")) {
+    const trimmed = line.replace(/\s+$/, "");
+    if (!trimmed) continue;
+    const parts = trimmed.split("\t");
+    if (parts.length < 3) continue;
+    const [add = "", del = ""] = parts;
+    const rawPath = parts.slice(2).join("\t");
+    const path = rawPath.includes(" => ") ? unfoldRenamePath(rawPath) : rawPath;
+    const binary = add === "-" || del === "-";
+    files.push({
+      path,
+      additions: binary ? 0 : Number(add) || 0,
+      deletions: binary ? 0 : Number(del) || 0,
+      binary,
+      status: statusByPath.get(path)?.status ?? "modified",
+      staged: statusByPath.get(path)?.staged ?? false,
+    });
+  }
+  return files;
+}
+
+/** `diff --name-status` 的首字母 → 变更状态的枚举值（`T` 类型变更按修改算）。 */
+function diffStatus(code: string): GitChangedFile["status"] {
+  const marker = code[0] ?? "";
+  if (marker === "A") return "added";
+  if (marker === "D") return "deleted";
+  if (marker === "R" || marker === "C") return "renamed";
+  return "modified";
+}
+
+/** 工作树相对基准分支的差异摘要（`path` 必须是已登记的工作树）。 */
+export interface GitWorktreeChanges {
+  baseBranch: string;
+  branch: string;
+  files: GitChangedFile[];
+  additions: number;
+  deletions: number;
+  /** 工作树有未提交改动（含未跟踪）。 */
+  dirty: boolean;
+  truncated: boolean;
+}
+
+/** 合回结果：blocked 不表示失败；冲突会中止本次合并，其余情况保持现场。 */
+export type GitWorktreeMergeResult =
+  | { status: "merged"; strategy: "fast_forward" | "three_way"; head: string }
+  | { status: "up_to_date"; strategy: null; head: string }
+  | {
+      status: "blocked";
+      strategy: null;
+      reason:
+        | "dirty_worktree"
+        | "dirty_target"
+        | "not_on_target_branch"
+        | "merge_in_progress"
+        | "conflict";
+      conflictFiles: string[];
+      head: string | null;
+      message: string;
+    };
+
+/**
+ * 把「相对基准分支的 numstat」与「相对基准分支的 name-status」、工作树自身
+ * porcelain 拼成差异摘要（纯函数）。
+ *
+ * 状态取自 `name-status`（相对基准分支，能认出已提交的新增/删除），暂存标记
+ * 取自 porcelain（仅对同时进 numstat 的路径有效）。未跟踪文件补在末尾，行数计 0。
+ */
+export function toWorktreeChanges(input: {
+  baseBranch: string;
+  branch: string;
+  numstat: GitCommandResult;
+  nameStatus: GitCommandResult;
+  status: GitCommandResult;
+  maxFiles: number;
+}): GitWorktreeChanges {
+  const statusByPath = new Map<
+    string,
+    { status: GitChangedFile["status"]; staged: boolean }
+  >();
+  if (input.nameStatus.code === 0) {
+    for (const line of input.nameStatus.stdout.split("\n")) {
+      const trimmed = line.replace(/\s+$/, "");
+      if (!trimmed) continue;
+      const parts = trimmed.split("\t");
+      if (parts.length < 2) continue;
+      const code = (parts[0] ?? "").trim();
+      if (!code) continue;
+      const path = parts.length >= 3 ? (parts[2] ?? "") : (parts[1] ?? "");
+      if (!path || path.endsWith("/")) continue;
+      statusByPath.set(path, { status: diffStatus(code), staged: false });
+    }
+  }
+  // 暂存态：porcelain 的 X 位非空且不是未跟踪。
+  for (const line of input.status.stdout.split("\n")) {
+    const trimmed = line.replace(/\s+$/, "");
+    if (trimmed.length < 4) continue;
+    const code = trimmed.slice(0, 2);
+    let rest = trimmed.slice(3);
+    if (rest.includes(" -> ")) rest = rest.split(" -> ").pop() ?? rest;
+    if (rest.endsWith("/")) continue;
+    const entry = statusByPath.get(rest);
+    if (entry) entry.staged = code[0] !== " " && code[0] !== "?";
+  }
+
+  const files = parseNumstatFiles(input.numstat, statusByPath);
+  const seen = new Set(files.map((file) => file.path));
+  for (const line of input.status.stdout.split("\n")) {
+    const trimmed = line.replace(/\s+$/, "");
+    if (trimmed.length < 4) continue;
+    const code = trimmed.slice(0, 2);
+    if (code !== "??") continue;
+    let path = trimmed.slice(3);
+    if (path.includes(" -> ")) path = path.split(" -> ").pop() ?? path;
+    if (path.endsWith("/") || seen.has(path)) continue;
+    seen.add(path);
+    files.push({
+      path,
+      additions: 0,
+      deletions: 0,
+      binary: false,
+      status: "untracked",
+      staged: false,
+    });
+  }
+
+  files.sort((a, b) => a.path.localeCompare(b.path));
+  const truncated = files.length > input.maxFiles;
+  const listed = truncated ? files.slice(0, input.maxFiles) : files;
+  let additions = 0;
+  let deletions = 0;
+  for (const file of files) {
+    additions += file.additions;
+    deletions += file.deletions;
+  }
+  return {
+    baseBranch: input.baseBranch,
+    branch: input.branch,
+    files: listed,
+    additions,
+    deletions,
+    dirty: input.status.stdout.trim().length > 0,
     truncated,
   };
 }
@@ -674,15 +836,17 @@ export function createGitClient(deps: { exec: ExecGit }): GitClient {
     }
   };
 
-  /** 工作树路径校验：相对、不带前导 `-`、resolve 后不越出主目录且不等于主目录本身。 */
+  /** 工作树路径校验：规范化后不带前导 `-`、resolve 后不越出主目录且不等于主目录本身。 */
   function validateWorktreeRelativePath(cwd: string, input: string): string {
-    if (input.startsWith("-")) throw new Error("工作树路径无效。");
-    const resolved = resolve(cwd, input);
     const root = resolve(cwd);
+    const resolved = resolve(root, input);
     if (resolved === root || !resolved.startsWith(root + sep)) {
       throw new Error("工作树路径必须位于工作目录内部。");
     }
-    return relative(root, resolved);
+    // `./-evil` 规范化后是 `-evil`：去掉前导 `./` 再判定，避免被 git 当成选项。
+    const normalized = relative(root, resolved);
+    if (normalized.startsWith("-")) throw new Error("工作树路径无效。");
+    return normalized;
   }
 
   const listWorktrees = async (cwd: string): Promise<GitWorktreeView[]> => {
@@ -695,25 +859,53 @@ export function createGitClient(deps: { exec: ExecGit }): GitClient {
     return parseWorktreeList(result.stdout);
   };
 
+  /** 按列表核对工作树路径；未登记路径一律拒绝（不把用户输入当任意路径用）。 */
+  function findRegisteredWorktree(
+    listed: readonly GitWorktreeView[],
+    cwd: string,
+    path: string,
+  ): GitWorktreeView {
+    const target = listed.find(
+      (entry) =>
+        canonicalPath(entry.path) === canonicalPath(resolve(cwd, path)),
+    );
+    if (!target) throw new Error("工作树不存在或不在登记列表内。");
+    return target;
+  }
+
   const createWorktree = async (
     cwd: string,
-    input: { path: string; branch: string; createBranch: boolean },
+    input: {
+      path: string;
+      branch: string;
+      createBranch: boolean;
+      baseBranch?: string;
+    },
   ): Promise<GitWorktreeView> => {
     if (!isSafeBranchName(input.branch)) {
       throw new Error("分支名无效。");
     }
+    if (input.baseBranch !== undefined && !isSafeBranchName(input.baseBranch)) {
+      throw new Error("基准分支名无效。");
+    }
     const relativePath = validateWorktreeRelativePath(cwd, input.path);
     const args = ["worktree", "add"];
     if (input.createBranch) args.push("-b", input.branch);
-    args.push(relativePath);
+    // `--` 之后只按位置参数解析，路径即使带前导 `-` 也不会变成选项（上面已拒绝）。
+    args.push("--", relativePath);
     if (!input.createBranch) args.push(input.branch);
+    else if (input.baseBranch) args.push(input.baseBranch);
     const result = await exec(args, cwd);
     if (result.code !== 0) {
       const reason = result.stderr.trim() || result.stdout.trim();
       throw new Error(
         /already exists/i.test(reason)
           ? "该目录或分支已被工作树占用。"
-          : reason || "新建工作树失败。",
+          : /unknown revision|bad revision|ambiguous argument|invalid reference/i.test(
+                reason,
+              )
+            ? `基准分支不存在：${input.baseBranch ?? input.branch}`
+            : reason || "新建工作树失败。",
       );
     }
     const listed = await listWorktrees(cwd);
@@ -722,40 +914,218 @@ export function createGitClient(deps: { exec: ExecGit }): GitClient {
     return created;
   };
 
-  const deleteWorktree = async (cwd: string, path: string): Promise<void> => {
-    const normalize = (value: string) => {
-      const absolutePath = resolve(value);
-      let canonicalPath = absolutePath;
-      try {
-        canonicalPath = realpathSync(absolutePath);
-      } catch {
-        // 未登记或已丢失路径仍用精确词法路径拒绝。
-      }
-      return process.platform === "win32"
-        ? canonicalPath.toLowerCase()
-        : canonicalPath;
-    };
-    if (normalize(resolve(cwd, path)) === normalize(cwd)) {
+  const deleteWorktree = async (
+    cwd: string,
+    path: string,
+    options: { force?: boolean } = {},
+  ): Promise<void> => {
+    if (canonicalPath(resolve(cwd, path)) === canonicalPath(cwd)) {
       throw new Error("主工作目录不能删除。");
     }
     const listed = await listWorktrees(cwd);
     // git 在 Windows 上回正斜杠路径，resolve 回反斜杠——两侧都归一化再比。
-    const target = listed.find(
-      (entry) => normalize(entry.path) === normalize(resolve(cwd, path)),
-    );
-    if (!target) throw new Error("工作树不存在或不在登记列表内。");
-    if (normalize(target.path) === normalize(resolve(cwd))) {
+    const target = findRegisteredWorktree(listed, cwd, path);
+    if (canonicalPath(target.path) === canonicalPath(resolve(cwd))) {
       throw new Error("主工作目录不能删除。");
     }
-    const result = await exec(["worktree", "remove", target.path], cwd);
+    const result = await exec(
+      options.force
+        ? ["worktree", "remove", "--force", target.path]
+        : ["worktree", "remove", target.path],
+      cwd,
+    );
     if (result.code !== 0) {
       const reason = result.stderr.trim() || result.stdout.trim();
       throw new Error(
-        /dirty/i.test(reason)
-          ? "工作树有未提交改动，先提交或手动确认后再删。"
+        /dirty|modified or untracked|use --force/i.test(reason)
+          ? "工作树有未提交改动，先提交或明确要求强制移除后再删。"
           : reason || "删除工作树失败。",
       );
     }
+    // 回收登记信息：目录已被删除时，列表里不能留下悬空条目。
+    const pruned = await exec(["worktree", "prune"], cwd);
+    if (pruned.code !== 0) {
+      throw new Error(pruned.stderr.trim() || "回收工作树登记信息失败。");
+    }
+  };
+
+  const summarizeWorktreeChanges = async (
+    cwd: string,
+    input: { path: string; baseBranch: string; maxFiles: number },
+  ): Promise<GitWorktreeChanges> => {
+    if (!isSafeBranchName(input.baseBranch))
+      throw new Error("基准分支名无效。");
+    const target = findRegisteredWorktree(
+      await listWorktrees(cwd),
+      cwd,
+      input.path,
+    );
+    if (!target.branch)
+      throw new Error("工作树处于分离头状态，无法按分支对比。");
+    const verify = await exec(
+      ["rev-parse", "--verify", "--quiet", `refs/heads/${input.baseBranch}`],
+      cwd,
+    );
+    if (verify.code !== 0)
+      throw new Error(`基准分支不存在：${input.baseBranch}`);
+    const numstat = await exec(
+      ["diff", "--numstat", "-M", `refs/heads/${input.baseBranch}`],
+      target.path,
+    );
+    const nameStatus = await exec(
+      ["diff", "--name-status", "-M", `refs/heads/${input.baseBranch}`],
+      target.path,
+    );
+    const status = await exec(["status", "--porcelain", "-uall"], target.path);
+    if (numstat.code !== 0 || nameStatus.code !== 0 || status.code !== 0) {
+      const reason =
+        numstat.stderr.trim() ||
+        nameStatus.stderr.trim() ||
+        status.stderr.trim();
+      throw new Error(reason || "读取工作树差异失败。");
+    }
+    return toWorktreeChanges({
+      baseBranch: input.baseBranch,
+      branch: target.branch,
+      numstat,
+      nameStatus,
+      status,
+      maxFiles: input.maxFiles,
+    });
+  };
+
+  const mergeWorktree = async (
+    cwd: string,
+    input: { path: string; targetBranch: string },
+  ): Promise<GitWorktreeMergeResult> => {
+    if (!isSafeBranchName(input.targetBranch))
+      throw new Error("目标分支名无效。");
+    const target = findRegisteredWorktree(
+      await listWorktrees(cwd),
+      cwd,
+      input.path,
+    );
+    if (!target.branch) throw new Error("工作树处于分离头状态，无法合回。");
+    const current = await exec(["rev-parse", "--abbrev-ref", "HEAD"], cwd);
+    if (current.code !== 0)
+      throw new Error(current.stderr.trim() || "读取主工作目录分支失败。");
+    const currentBranch = current.stdout.trim();
+    if (currentBranch !== input.targetBranch) {
+      return {
+        status: "blocked",
+        strategy: null,
+        reason: "not_on_target_branch",
+        conflictFiles: [],
+        head: null,
+        message: `主工作目录当前在 ${currentBranch}，请先切到目标分支 ${input.targetBranch}。`,
+      };
+    }
+    const head = await exec(["rev-parse", "HEAD"], cwd);
+    const startHead = head.stdout.trim();
+    // 已有未完成合并时不能再开一次：返回 blocked，且绝不能把用户原有合并中止掉。
+    const mergeHeadBefore = await exec(
+      ["rev-parse", "-q", "--verify", "MERGE_HEAD"],
+      cwd,
+    );
+    if (mergeHeadBefore.code === 0) {
+      return {
+        status: "blocked",
+        strategy: null,
+        reason: "merge_in_progress",
+        conflictFiles: [],
+        head: startHead,
+        message: "目标仓库存在未完成的合并，先处理后再合回。",
+      };
+    }
+    // 目标工作区只看已跟踪改动：隔离工作树目录就建在主目录内，未跟踪不能算脏。
+    const targetStatus = await exec(
+      ["status", "--porcelain", "--untracked-files=no"],
+      cwd,
+    );
+    if (targetStatus.code !== 0)
+      throw new Error(targetStatus.stderr.trim() || "读取目标分支状态失败。");
+    if (targetStatus.stdout.trim()) {
+      return {
+        status: "blocked",
+        strategy: null,
+        reason: "dirty_target",
+        conflictFiles: [],
+        head: startHead,
+        message: "目标分支有未提交改动，先提交或处理后重新合回。",
+      };
+    }
+    const worktreeStatus = await exec(
+      ["status", "--porcelain", "-uall"],
+      target.path,
+    );
+    if (worktreeStatus.code !== 0)
+      throw new Error(worktreeStatus.stderr.trim() || "读取工作树状态失败。");
+    if (worktreeStatus.stdout.trim()) {
+      return {
+        status: "blocked",
+        strategy: null,
+        reason: "dirty_worktree",
+        conflictFiles: [],
+        head: startHead,
+        message: "工作树有未提交改动，先提交再合回。",
+      };
+    }
+    const tipResult = await exec(
+      ["rev-parse", `refs/heads/${target.branch}`],
+      cwd,
+    );
+    if (tipResult.code !== 0)
+      throw new Error(tipResult.stderr.trim() || "读取工作树分支失败。");
+    const tip = tipResult.stdout.trim();
+    if (startHead === tip)
+      return { status: "up_to_date", strategy: null, head: startHead };
+    const merged = await exec(
+      ["merge", "--no-edit", `refs/heads/${target.branch}`],
+      cwd,
+    );
+    if (merged.code !== 0) {
+      const conflicts = await exec(
+        ["diff", "--name-only", "--diff-filter=U"],
+        cwd,
+      );
+      const conflictFiles = conflicts.stdout
+        .split("\n")
+        .map((path) => path.trim())
+        .filter((path) => path.length > 0);
+      // 只有本次真的产生冲突（合并前无 MERGE_HEAD、现在有）才中止，保留用户原有合并。
+      if (conflictFiles.length && mergeHeadBefore.code !== 0) {
+        const inProgress = await exec(
+          ["rev-parse", "-q", "--verify", "MERGE_HEAD"],
+          cwd,
+        );
+        if (inProgress.code === 0) {
+          const aborted = await exec(["merge", "--abort"], cwd);
+          if (aborted.code !== 0)
+            throw new Error(
+              aborted.stderr.trim() || "合并冲突后中止失败，请手动检查工作区。",
+            );
+        }
+      }
+      if (conflictFiles.length)
+        return {
+          status: "blocked",
+          strategy: null,
+          reason: "conflict",
+          conflictFiles,
+          head: startHead,
+          message: `合回中止：${conflictFiles.length} 个文件冲突，目标分支与工作树保持原样。`,
+        };
+      throw new Error(
+        merged.stderr.trim() || merged.stdout.trim() || "合并失败。",
+      );
+    }
+    const after = await exec(["rev-parse", "HEAD"], cwd);
+    const mergedHead = after.stdout.trim();
+    return {
+      status: "merged",
+      strategy: mergedHead === tip ? "fast_forward" : "three_way",
+      head: mergedHead,
+    };
   };
 
   /**
@@ -867,6 +1237,8 @@ export function createGitClient(deps: { exec: ExecGit }): GitClient {
     listWorktrees,
     createWorktree,
     deleteWorktree,
+    summarizeWorktreeChanges,
+    mergeWorktree,
     autoCommit,
     graph,
     changedFiles,
