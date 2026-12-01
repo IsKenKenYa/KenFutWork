@@ -50,9 +50,9 @@ function Dialog({
     [open, registerKeepMounted],
   );
 
-  // 关闭状态的 keepMounted 对话框切为非模态，避免 Radix DialogContentModal 的 hideOthers 在未打开时给页面其余节点施加 aria-hidden 锁屏。
+  // keepMounted 对话框需跨开合保留内部 DOM（如插件 iframe），恒使用非模态避免 Radix 切 modal 时重建子树或关闭态施加 aria-hidden。
   const effectiveModal =
-    modalProp !== undefined ? modalProp : hasKeepMounted ? open : undefined;
+    modalProp !== undefined ? modalProp : hasKeepMounted ? false : undefined;
 
   return (
     <DialogContext.Provider value={contextValue}>
@@ -140,9 +140,34 @@ function DialogContent({
     }
   }, [keepMounted, registerKeepMounted]);
 
-  // 首次打开前不强制挂载 keepMounted 内容，避免未打开的常驻弹窗触发 Radix 模态隐藏或提前渲染。
+  // 首次打开前不强制挂载 keepMounted 内容，避免未打开的常驻弹窗触发模态隐藏或提前渲染。
   const shouldKeepMounted = Boolean(keepMounted && hasOpenedRef.current);
   const forceMount = shouldKeepMounted ? true : portalForceMount;
+  const [contentEl, setContentEl] = React.useState<HTMLDivElement | null>(null);
+
+  React.useLayoutEffect(() => {
+    if (
+      !shouldKeepMounted ||
+      !isOpen ||
+      !contentEl ||
+      typeof document === "undefined"
+    ) {
+      return;
+    }
+    const modified: Array<{ el: Element; previous: string | null }> = [];
+    for (const child of Array.from(document.body.children)) {
+      if (child === contentEl || child.contains(contentEl)) continue;
+      if (child.getAttribute("data-slot") === "dialog-overlay") continue;
+      modified.push({ el: child, previous: child.getAttribute("aria-hidden") });
+      child.setAttribute("aria-hidden", "true");
+    }
+    return () => {
+      for (const { el, previous } of modified) {
+        if (previous === null) el.removeAttribute("aria-hidden");
+        else el.setAttribute("aria-hidden", previous);
+      }
+    };
+  }, [shouldKeepMounted, isOpen, contentEl]);
 
   return (
     <DialogPortal {...restPortalProps} {...(forceMount ? { forceMount } : {})}>
@@ -155,6 +180,7 @@ function DialogContent({
         )}
       />
       <DialogPrimitive.Content
+        ref={setContentEl}
         data-slot="dialog-content"
         {...(shouldKeepMounted ? { forceMount: true as const } : {})}
         className={cn(
