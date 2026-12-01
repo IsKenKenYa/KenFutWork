@@ -15,6 +15,15 @@ export interface ManagementDocumentHostProps {
   onCreateTask?: (prompt: string, executionMode: ExecutionMode) => void;
 }
 
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    error.name === "AbortError"
+  );
+}
+
 /**
  * 同页直连版管理文档宿主组件（keep-alive 挂载在工作台同页覆盖层内，不再经 iframe 加载）。
  */
@@ -37,7 +46,7 @@ export function ManagementDocumentHost({
     setClient(nextClient);
     let disposed = false;
     void nextClient.connect().catch((error) => {
-      if (!disposed) {
+      if (!disposed && !isAbortError(error)) {
         console.error("管理文档连接失败", error);
       }
     });

@@ -264,6 +264,15 @@ function CodeHostTree({
   );
 }
 
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    error.name === "AbortError"
+  );
+}
+
 /**
  * 同页直连版 Code 工作台宿主组件（直接挂载进 Next.js React 树，不再通过 iframe 加载）。
  */
@@ -332,7 +341,7 @@ export function CodeWorkbenchHost({
         releaseWorkspaceServices = bindCodeWorkspaceServices(created.client);
         setBootState({ status: "ready", clientMode: hello.clientMode });
       } catch (error) {
-        if (disposed) return;
+        if (disposed || isAbortError(error)) return;
         console.error("Code 工作台启动失败", error);
         setBootState({
           status: "error",

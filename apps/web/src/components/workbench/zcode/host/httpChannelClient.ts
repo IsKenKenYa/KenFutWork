@@ -1318,6 +1318,14 @@ export class CodeHttpChannelClient implements IChannelClient {
                 { id: terminalId },
               ]).catch((error: unknown) => {
                 this.activatedTerminals.delete(terminalId);
+                if (
+                  this.controller.signal.aborted &&
+                  error &&
+                  typeof error === "object" &&
+                  "name" in error &&
+                  error.name === "AbortError"
+                )
+                  return;
                 console.error("Code终端输出激活失败", error);
               });
             });

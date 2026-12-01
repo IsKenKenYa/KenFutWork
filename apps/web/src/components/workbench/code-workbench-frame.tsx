@@ -174,7 +174,11 @@ export function CodeWorkbenchFrame({
   // 同页外观主题同步：next-themes 解析结果直接同步到 Code UI 主题系统，
   // 壳内切换也直接回写 next-themes。
   const { resolvedTheme, setTheme } = useTheme();
+  const setThemeRef = useRef(setTheme);
+  setThemeRef.current = setTheme;
+
   useEffect(() => {
+    if (resolvedTheme !== "dark" && resolvedTheme !== "light") return;
     const zcodeTheme = resolvedTheme === "dark" ? "zai-dark" : "zai-light";
     localStorage.setItem("zcode-theme", zcodeTheme);
     applyTheme(zcodeTheme);
@@ -193,7 +197,7 @@ export function CodeWorkbenchFrame({
         normalized === "zai-light" ||
         normalized === "system"
       ) {
-        setTheme(toNextTheme(normalized));
+        setThemeRef.current(toNextTheme(normalized));
       }
     };
     window.addEventListener(CODE_THEME_CHANGE_EVENT, handleCodeThemeChange);
@@ -207,7 +211,7 @@ export function CodeWorkbenchFrame({
         "theme-zai-dark",
       );
     };
-  }, [setTheme]);
+  }, []);
 
   const apiBase = useMemo(() => {
     const origin =

@@ -253,6 +253,7 @@ function RootInner({
   const [hasEnteredNativeThemeSyncSurface, setHasEnteredNativeThemeSyncSurface] = useState(false);
 
   useEffect(() => {
+    rootInnerMountedRef.current = true;
     return () => {
       rootInnerMountedRef.current = false;
     };

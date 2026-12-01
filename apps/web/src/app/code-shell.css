@@ -144,7 +144,8 @@
   opacity: 0.42;
 }
 
-/* Zai 浅色主题（同步底层变量与 --color-* 变量，保证与原 iframe 外观完全一致）。 */
+/* Zai 浅色主题（提升为 :root.theme-zai-light 保持高于 :root/.dark 的级联优先级，同时保留 .theme-zai-light 供局部预览容器使用）。 */
+:root.theme-zai-light,
 .theme-zai-light {
   --animated-gradient-text-strong: rgba(13, 13, 13, 1);
   --animated-gradient-text-soft: rgba(13, 13, 13, 0.22);
@@ -152,6 +153,7 @@
   --color-background: #f8f8f8;
   --color-background-win-alt: #ececee;
   --color-background-alt: color-mix(in oklab, var(--color-background) 70%, transparent);
+  --color-icon-blue: var(--color-terminal-bright-blue);
   --brand: #000000;
   --color-brand: #000000;
   --color-trajectory-user: #2563eb;
@@ -314,14 +316,15 @@
   --color-plugin-paid-plan-badge-foreground: #4b280f;
 }
 
-/* Zai 深色主题（同步底层变量与 --color-* 变量，保证与原 iframe 外观完全一致）。 */
-.theme-zai-dark {
+/* Zai 深色主题（提升为 :root.theme-zai-dark 保持高于 globals.css .dark 的级联优先级，确保与 main 原视觉一致）。 */
+:root.theme-zai-dark {
   --animated-gradient-text-strong: rgba(255, 255, 255, 1);
   --animated-gradient-text-soft: rgba(255, 255, 255, 0.22);
   --background: #161616;
   --color-background: #161616;
   --color-background-win-alt: #2b2b2b;
   --color-background-alt: color-mix(in oklab, var(--color-background-win-alt) 60%, transparent);
+  --color-icon-blue: var(--color-terminal-bright-blue);
   --brand: #ffffff;
   --color-brand: #ffffff;
   --color-trajectory-user: #60a5fa;
