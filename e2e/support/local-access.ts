@@ -59,7 +59,20 @@ export async function serverApi(
   });
 }
 
-/** Code 壳是 `/code-ui/index.html` iframe（title「Code 工作台」）。 */
-export function workbenchFrame(page: Page) {
-  return page.frameLocator('iframe[title="Code 工作台"]');
+export const WORKBENCH_HOST = '[data-testid="code-workbench-host"]';
+
+/**
+ * 等待 Code 壳宿主 `[data-testid="code-workbench-host"]` 可见后返回 `Page`
+ * 作为同页查询根，兼顾宿主内元素与挂在 `document.body` 的 Radix Portal 弹窗。
+ */
+export async function openWorkbenchFrame(page: Page): Promise<Page> {
+  await page
+    .locator(WORKBENCH_HOST)
+    .waitFor({ state: "visible", timeout: 90_000 });
+  return page;
+}
+
+/** Code 壳同页查询根：返回 `Page` 以兼顾宿主内元素与 Portal 弹窗。 */
+export function workbenchFrame(page: Page): Page {
+  return page;
 }

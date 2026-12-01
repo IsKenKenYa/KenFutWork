@@ -277,14 +277,18 @@ test.describe("设置页分区与控件", () => {
     ).toHaveCount(0);
   });
 
-  test("管理模式第二个 iframe 挂载且保持工作台外壳", async ({ page }) => {
+  test("管理模式同页挂载管理宿主且保持工作台外壳", async ({ page }) => {
     await openSettings(page);
-    await expect(page.locator('iframe[title="Code 工作台"]')).toBeVisible();
     await expect(
-      page.locator('iframe[src*="document=management"]'),
+      page.locator('[data-testid="code-workbench-host"]'),
     ).toBeVisible();
     await expect(
-      managementFrame(page).getByRole("navigation", { name: "主要项" }),
+      page.locator('[data-testid="management-document-host"]'),
+    ).toBeVisible();
+    await expect(
+      managementFrame(page)
+        .locator('[data-testid="management-document-host"]')
+        .getByRole("navigation", { name: "主要项" }),
     ).toBeVisible();
   });
 });

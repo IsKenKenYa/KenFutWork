@@ -1,12 +1,25 @@
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
-import { unauthenticatedErrorResponseSchema } from "@kenfutwork/shared";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import {
+  browserCdpAttachRequestSchema,
+  browserCdpAttachResponseSchema,
+  browserCdpTargetsQuerySchema,
+  browserCdpTargetsResponseSchema,
+  unauthenticatedErrorResponseSchema,
+} from "@kenfutwork/shared";
+import type {
+  FastifyInstance,
+  FastifyReply,
+  RouteHandlerMethod,
+} from "fastify";
 import { resolveDesktopDataDir } from "../../desktop/paths.js";
+import { registerBrowserCdpAttachRoutes } from "../../http/browser-cdp.js";
+import { describeZodIssues } from "../../http/zod-error.js";
 
 import type { PluginContext, PluginDefinition } from "../../kernel/types.js";
 import type { LocalAccessVerifier } from "../local-access/types.js";
 import type { LocalActor } from "../local-instance/types.js";
-import { listAvailableBrowsers } from "./cdp-client.js";
+import { listAvailableBrowsers, type ScrollDirection } from "./cdp-client.js";
 import { createCdpBrowserSession } from "./cdp-session.js";
 import { type BrowserService, createBrowserService } from "./fetch-page.js";
 import {
@@ -122,7 +135,7 @@ export function createBrowserPlugin(): PluginDefinition {
       ): Promise<Record<string, unknown>> => {
         if (!autoScreenshot()) return payload;
         try {
-          const shot = await cdp.screenshot();
+          const shot = await kernelCtx.get("browser").cdp.screenshot();
           return { ...payload, ...shot };
         } catch (error) {
           return {
@@ -191,7 +204,9 @@ export function createBrowserPlugin(): PluginDefinition {
           requireBrowserControl("browser_navigate");
           const url = String(args.url ?? "").trim();
           if (!url) throw new Error("browser_navigate 需要 url 参数");
-          return withShot({ ...(await cdp.navigate(url)) });
+          return withShot({
+            ...(await kernelCtx.get("browser").cdp.navigate(url)),
+          });
         },
       });
 
@@ -205,7 +220,9 @@ export function createBrowserPlugin(): PluginDefinition {
         parameters: { type: "object", properties: {} },
         execute: async () => {
           requireBrowserControl("browser_snapshot");
-          return withShot({ ...(await cdp.snapshot()) });
+          return withShot({
+            ...(await kernelCtx.get("browser").cdp.snapshot()),
+          });
         },
       });
 
@@ -219,8 +236,85 @@ export function createBrowserPlugin(): PluginDefinition {
         parameters: { type: "object", properties: {} },
         execute: async () => {
           requireBrowserControl("browser_screenshot");
-          const shot = await cdp.screenshot();
+          const shot = await kernelCtx.get("browser").cdp.screenshot();
           return { ...shot, title: "浏览器截图" };
+        },
+      });
+
+      tools.register({
+        name: "browser_attach",
+        description:
+          "探测并附着到用户本机已开启远程调试端口的浏览器（默认 9222 端口，直接复用现有登录态与标签页，断开时不关闭用户浏览器）。可先设 listOnly=true 列出可选标签页，再传入 targetId 或 urlMatch 附着。",
+        scope: "shared",
+        exposure: "deferred",
+        access: "execute",
+        parameters: {
+          type: "object",
+          properties: {
+            endpoint: {
+              type: "string",
+              description: "本机调试端点（如 http://127.0.0.1:9222）",
+            },
+            port: {
+              type: "number",
+              description: "本机调试端口（默认 9222）",
+            },
+            targetId: {
+              type: "string",
+              description: "要附着的目标页面 targetId（优先）",
+            },
+            urlMatch: {
+              type: "string",
+              description: "按 URL 或标题关键词匹配目标标签页",
+            },
+            listOnly: {
+              type: "boolean",
+              description: "仅探测并列出已打开的页面标签而不立即附着",
+            },
+          },
+        },
+        execute: async (args) => {
+          requireBrowserControl("browser_attach");
+          const session = kernelCtx.get("browser").cdp;
+          const endpoint =
+            typeof args.endpoint === "string" ? args.endpoint : undefined;
+          const port =
+            typeof args.port === "number" && Number.isFinite(args.port)
+              ? args.port
+              : undefined;
+          if (args.listOnly === true) {
+            const discovery = await session.discoverDebugBrowsers({
+              endpoint,
+              port,
+            });
+            return {
+              ok: true,
+              mode: "list",
+              endpoint: discovery.endpoint,
+              browser: discovery.version.browser,
+              targets: discovery.targets,
+            };
+          }
+          const status = await session.attach({
+            endpoint,
+            port,
+            targetId:
+              typeof args.targetId === "string" ? args.targetId : undefined,
+            urlMatch:
+              typeof args.urlMatch === "string" ? args.urlMatch : undefined,
+          });
+          if (status.status !== "connected") {
+            throw new Error(
+              status.status === "error"
+                ? status.message
+                : "附着已打开的调试浏览器失败。",
+            );
+          }
+          return {
+            ok: true,
+            mode: "attach",
+            cdp: status,
+          };
         },
       });
 
@@ -373,47 +467,206 @@ export function createBrowserPlugin(): PluginDefinition {
       tools.register({
         name: "browser_act",
         description:
-          "在受控浏览器里操作页面：click（点元素，给 selector 或坐标）/ type（向焦点输入文本）/ key（按键，如 Enter）。用完后建议 browser_snapshot 看结果。",
+          '在受控浏览器里操作页面：click（点元素或坐标）/ type（输入文本）/ key（按键，如 Enter）/ scroll（按 direction+amount 或 selector 滚动）/ hover（悬停在 selector 或坐标）/ wait（等待 selector、text 出现或固定短等待 ms）/ upload（向 input[type="file"] 上传授权目录内文件）。用完后返回当前页面 URL、标题与执行结果。',
         scope: "shared",
         exposure: "deferred",
         access: "execute",
         parameters: {
           type: "object",
           properties: {
-            action: { type: "string", description: "click / type / key" },
-            selector: { type: "string", description: "click 用：CSS 选择器" },
+            action: {
+              type: "string",
+              description:
+                "click / type / key / scroll / hover / wait / upload",
+            },
+            selector: {
+              type: "string",
+              description:
+                "click / scroll / hover / wait / upload 用：CSS 选择器",
+            },
             x: {
               type: "number",
-              description: "click 用：坐标（与 selector 二选一）",
+              description: "click / hover 用：坐标（与 selector 二选一）",
             },
-            y: { type: "number", description: "click 用：坐标" },
-            text: { type: "string", description: "type 用：要输入的文本" },
+            y: {
+              type: "number",
+              description: "click / hover 用：坐标",
+            },
+            text: {
+              type: "string",
+              description: "type 用：要输入的文本；wait 用：等待出现的文本",
+            },
             key: {
               type: "string",
               description: "key 用：如 Enter / Tab / Escape",
             },
+            direction: {
+              type: "string",
+              description: "scroll 用：up / down / left / right",
+            },
+            amount: {
+              type: "number",
+              description: "scroll 用：滚动像素距离（默认 400）",
+            },
+            ms: {
+              type: "number",
+              description:
+                "wait 用：等待毫秒数（或等待 selector/text 的超时上限，最大 30000ms）",
+            },
+            filePath: {
+              type: "string",
+              description:
+                "upload 用：要上传的单个文件路径（必须在当前 Task 授权工作目录内）",
+            },
+            files: {
+              type: "array",
+              items: { type: "string" },
+              description:
+                "upload 用：要上传的多个文件路径（必须在当前 Task 授权工作目录内）",
+            },
           },
           required: ["action"],
         },
-        execute: async (args) => {
+        execute: async (args, execCtx) => {
           requireBrowserControl("browser_act");
-          const action = String(args.action ?? "");
+          const session = kernelCtx.get("browser").cdp;
+          const action = String(args.action ?? "").trim();
+          const selector =
+            typeof args.selector === "string" && args.selector.trim()
+              ? args.selector.trim()
+              : undefined;
+          let result = "";
+
           if (action === "click") {
-            await cdp.click({
-              ...(typeof args.selector === "string" && args.selector
-                ? { selector: args.selector }
-                : {}),
+            await session.click({
+              ...(selector ? { selector } : {}),
               ...(typeof args.x === "number" ? { x: args.x } : {}),
               ...(typeof args.y === "number" ? { y: args.y } : {}),
             });
+            result = selector
+              ? `已点击元素 ${selector}`
+              : `已点击坐标 (${String(args.x)}, ${String(args.y)})`;
           } else if (action === "type") {
-            await cdp.type(String(args.text ?? ""));
+            const text = String(args.text ?? "");
+            await session.type(text);
+            result = `已输入 ${text.length} 个字符`;
           } else if (action === "key") {
-            await cdp.key(String(args.key ?? "Enter"));
+            const keyName = String(args.key ?? "Enter");
+            await session.key(keyName);
+            result = `已按下按键 ${keyName}`;
+          } else if (action === "scroll") {
+            const direction =
+              typeof args.direction === "string" && args.direction.trim()
+                ? (args.direction.trim() as ScrollDirection)
+                : undefined;
+            const amount =
+              typeof args.amount === "number" ? args.amount : undefined;
+            const scrolled = await session.scroll({
+              direction,
+              amount,
+              selector,
+            });
+            result = scrolled.detail;
+          } else if (action === "hover") {
+            const hovered = await session.hover({
+              selector,
+              x: typeof args.x === "number" ? args.x : undefined,
+              y: typeof args.y === "number" ? args.y : undefined,
+            });
+            result = selector
+              ? `已悬停在元素 ${selector}`
+              : `已悬停在坐标 (${hovered.x}, ${hovered.y})`;
+          } else if (action === "wait") {
+            const text =
+              typeof args.text === "string" && args.text.trim()
+                ? args.text
+                : undefined;
+            const ms = typeof args.ms === "number" ? args.ms : undefined;
+            const waited = await session.wait({ selector, text, ms });
+            result = waited.detail;
+          } else if (action === "upload") {
+            const rawFiles = Array.isArray(args.files)
+              ? args.files
+                  .map((item) => String(item ?? "").trim())
+                  .filter(Boolean)
+              : [];
+            const singlePath =
+              typeof args.filePath === "string"
+                ? args.filePath.trim()
+                : typeof args.file_path === "string"
+                  ? args.file_path.trim()
+                  : "";
+            if (singlePath && !rawFiles.includes(singlePath)) {
+              rawFiles.unshift(singlePath);
+            }
+            if (rawFiles.length === 0) {
+              throw new Error("upload 需要提供 filePath（或 files）参数。");
+            }
+            const scopeHandle = execCtx.scopeHandle;
+            if (!scopeHandle) {
+              throw new Error(
+                "浏览器文件上传必须绑定有效的 Task 执行作用域（scopeHandle），禁止上传未授权的本机文件。",
+              );
+            }
+            const resolvedFiles: string[] = [];
+            for (const rawPath of rawFiles) {
+              execCtx.signal?.throwIfAborted();
+              const resolved = await scopeHandle.resolvePath(rawPath, "read");
+              execCtx.signal?.throwIfAborted();
+              let fileStat: Awaited<ReturnType<typeof stat>>;
+              try {
+                fileStat = await stat(resolved);
+              } catch (error) {
+                if (
+                  error &&
+                  typeof error === "object" &&
+                  "code" in error &&
+                  error.code === "ENOENT"
+                ) {
+                  throw new Error(`找不到要上传的本地文件：${rawPath}`);
+                }
+                throw error;
+              }
+              if (!fileStat.isFile()) {
+                throw new Error(
+                  `上传目标必须是普通文件，不能是目录：${rawPath}`,
+                );
+              }
+              if (
+                (await scopeHandle.resolvePath(rawPath, "read")) !== resolved
+              ) {
+                throw new Error(`上传文件授权校验失败：${rawPath}`);
+              }
+              resolvedFiles.push(resolved);
+            }
+            const uploaded = await session.upload({
+              selector,
+              files: resolvedFiles,
+            });
+            result = `已向 ${uploaded.selector} 上传 ${uploaded.files.length} 个文件`;
           } else {
-            throw new Error("browser_act 的 action 只支持 click / type / key");
+            throw new Error(
+              "browser_act 的 action 只支持 click / type / key / scroll / hover / wait / upload",
+            );
           }
-          return withShot({ ok: true, action });
+
+          let summary = { url: "", title: "" };
+          if (typeof session.pageSummary === "function") {
+            summary = await session.pageSummary().catch(() => summary);
+          }
+          if (!summary.url && typeof session.status === "function") {
+            const current = session.status();
+            if (current.status === "connected") {
+              summary.url = current.currentUrl;
+            }
+          }
+          return withShot({
+            ok: true,
+            action,
+            url: summary.url,
+            title: summary.title,
+            result,
+          });
         },
       });
 
@@ -549,6 +802,77 @@ export function registerBrowserRoutes(
     return reply.code(200).send({ browsers: listAvailableBrowsers() });
   });
 
+  /** 探测用户本机已打开的远程调试浏览器与标签列表（默认 9222 端口）。 */
+  const getTargetsHandler: RouteHandlerMethod = async (request, reply) => {
+    const user = await authenticate(request, reply);
+    if (!user) return;
+    const parsedQuery = browserCdpTargetsQuerySchema.safeParse(
+      request.query ?? {},
+    );
+    if (!parsedQuery.success) {
+      return reply.code(400).send({
+        error: {
+          code: "invalid_request",
+          message: describeZodIssues(parsedQuery.error.issues),
+        },
+      });
+    }
+    try {
+      const discovery = await options.browser.cdp.discoverDebugBrowsers({
+        endpoint: parsedQuery.data.endpoint,
+        port: parsedQuery.data.port,
+      });
+      return reply.code(200).send(
+        browserCdpTargetsResponseSchema.parse({
+          endpoint: discovery.endpoint,
+          port: discovery.port,
+          browser: discovery.version.browser,
+          targets: discovery.targets,
+        }),
+      );
+    } catch (error) {
+      return reply.code(502).send({
+        error: {
+          code: "cdp_discover_failed",
+          message:
+            error instanceof Error
+              ? error.message
+              : "探测本机调试浏览器标签失败。",
+        },
+      });
+    }
+  };
+
+  /** 附着已打开的本机调试浏览器标签（保留用户已有登录态）。 */
+  const attachTargetHandler: RouteHandlerMethod = async (request, reply) => {
+    const user = await authenticate(request, reply);
+    if (!user) return;
+    const rawBody = request.body === undefined ? {} : request.body;
+    const parsedBody = browserCdpAttachRequestSchema.safeParse(rawBody);
+    if (!parsedBody.success) {
+      return reply.code(400).send({
+        error: {
+          code: "invalid_request",
+          message: describeZodIssues(parsedBody.error.issues),
+        },
+      });
+    }
+    const status = await options.browser.cdp.attach({
+      endpoint: parsedBody.data.endpoint,
+      port: parsedBody.data.port,
+      targetId: parsedBody.data.targetId,
+      urlMatch: parsedBody.data.urlMatch,
+    });
+    return reply
+      .code(status.status === "connected" ? 200 : 502)
+      .send(browserCdpAttachResponseSchema.parse({ cdp: status }));
+  };
+
+  registerBrowserCdpAttachRoutes(app, {
+    getTargets: getTargetsHandler,
+    attachTarget: attachTargetHandler,
+  });
+
   app.post("/api/browser/cdp/connect", async (request, reply) => {
     const user = await authenticate(request, reply);
     if (!user) return;
@@ -559,7 +883,30 @@ export function registerBrowserRoutes(
     const body = (request.body ?? {}) as {
       headless?: unknown;
       brand?: unknown;
+      mode?: unknown;
+      endpoint?: unknown;
+      port?: unknown;
+      targetId?: unknown;
+      urlMatch?: unknown;
     };
+    if (
+      body.mode === "attach" ||
+      typeof body.endpoint === "string" ||
+      typeof body.targetId === "string"
+    ) {
+      const status = await options.browser.cdp.attach({
+        endpoint: typeof body.endpoint === "string" ? body.endpoint : undefined,
+        port:
+          typeof body.port === "number" && Number.isFinite(body.port)
+            ? body.port
+            : undefined,
+        targetId: typeof body.targetId === "string" ? body.targetId : undefined,
+        urlMatch: typeof body.urlMatch === "string" ? body.urlMatch : undefined,
+      });
+      return reply
+        .code(status.status === "connected" ? 200 : 502)
+        .send({ cdp: status });
+    }
     const headless =
       typeof body.headless === "boolean"
         ? body.headless

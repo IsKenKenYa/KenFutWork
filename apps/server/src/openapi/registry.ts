@@ -20,6 +20,10 @@ import {
   brandKitDetailResponseSchema,
   brandKitListResponseSchema,
   brandKitUpdateRequestSchema,
+  browserCdpAttachRequestSchema,
+  browserCdpAttachResponseSchema,
+  browserCdpTargetsQuerySchema,
+  browserCdpTargetsResponseSchema,
   canvasAssetMoveRequestSchema,
   canvasAssetRestoreReceiptSchema,
   canvasAssetRevisionRequestSchema,
@@ -3458,6 +3462,31 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "从市场安装技能",
     description:
       "按包名从 npm registry 下载并解析技能，落库（含来源与包名元数据）后自动装进当前实例。已安装 409，市场故障 502。",
+  },
+  // ---- browser-cdp.ts（本机调试浏览器探测与附着；归 system 域）----
+  {
+    method: "get",
+    path: "/api/browser/cdp/targets",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    querySchema: browserCdpTargetsQuerySchema,
+    responseSchema: browserCdpTargetsResponseSchema,
+    summary: "探测本机调试浏览器标签列表",
+    description:
+      "探测本机回环地址上已开启远程调试端口的浏览器版本与可附着页面标签列表；仅允许 127.0.0.1/localhost/::1，端口或参数非法返回 400，未开启调试端口返回 502。",
+  },
+  {
+    method: "post",
+    path: "/api/browser/cdp/attach",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: browserCdpAttachRequestSchema,
+    responseSchema: browserCdpAttachResponseSchema,
+    summary: "附着已打开的调试浏览器标签",
+    description:
+      "按 targetId 或 urlMatch 附着到本机已开启远程调试端口的浏览器页面标签并复用现有登录态，断开连接时不关闭用户浏览器；请求体参数非法返回 400，连接失败返回 502。",
   },
   // ---- system.ts（系统能力）----
   {

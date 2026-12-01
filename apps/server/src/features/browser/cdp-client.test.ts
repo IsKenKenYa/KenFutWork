@@ -1,18 +1,28 @@
+import { once } from "node:events";
+import http from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
 
 import {
   ackScreencastFrame,
+  BROWSER_WAIT_MAX_MS,
   CdpError,
   connectCdpClient,
+  discoverDebugBrowser,
   dispatchKey,
   dispatchMouse,
   dispatchWheel,
   findBrowserExecutable,
+  hoverOn,
+  readPageSummary,
   readViewport,
+  resolveDebugEndpoint,
+  scrollPage,
   setViewportOverride,
   startScreencast,
+  uploadFiles,
   waitForDevtools,
+  waitForPage,
 } from "./cdp-client.js";
 
 /**
@@ -389,5 +399,395 @@ describe("浏览器可执行文件与调试端口探测", () => {
           new Response(JSON.stringify({ Browser: "x" }), { status: 200 }),
       }),
     ).rejects.toMatchObject({ code: "connect_failed" });
+  });
+});
+
+describe("附着已打开调试浏览器（discoverDebugBrowser + attachTarget）", () => {
+  const httpServers: http.Server[] = [];
+  const wsServers: WebSocketServer[] = [];
+
+  afterEach(async () => {
+    for (const server of wsServers.splice(0)) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+    for (const server of httpServers.splice(0)) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("真实本地 HTTP + WS：探测 /json/version 与 /json/list，并附着已有页面标签", async () => {
+    const wsServer = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    wsServers.push(wsServer);
+    await once(wsServer, "listening");
+    const wsAddress = wsServer.address();
+    const wsPort =
+      typeof wsAddress === "object" && wsAddress ? wsAddress.port : 0;
+    const receivedMethods: string[] = [];
+
+    wsServer.on("connection", (socket) => {
+      socket.on("message", (raw) => {
+        const message = JSON.parse(String(raw)) as {
+          id: number;
+          method: string;
+          params?: Record<string, unknown>;
+        };
+        receivedMethods.push(message.method);
+        if (message.method === "Target.attachToTarget") {
+          socket.send(
+            JSON.stringify({
+              id: message.id,
+              result: { sessionId: "ATTACHED-S1" },
+            }),
+          );
+          return;
+        }
+        socket.send(JSON.stringify({ id: message.id, result: {} }));
+      });
+    });
+
+    const httpServer = http.createServer((req, res) => {
+      if (req.url === "/json/version") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            Browser: "Chrome/146.0.0.0",
+            "Protocol-Version": "1.3",
+            webSocketDebuggerUrl: `ws://127.0.0.1:${wsPort}/devtools/browser/main`,
+          }),
+        );
+        return;
+      }
+      if (req.url === "/json/list") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify([
+            {
+              id: "TAB-LOGIN",
+              type: "page",
+              title: "已登录工作台",
+              url: "https://app.example.com/dashboard",
+            },
+            {
+              id: "DEVTOOLS-1",
+              type: "page",
+              title: "DevTools",
+              url: "devtools://devtools/bundled/inspector.html",
+            },
+            {
+              id: "SW-1",
+              type: "service_worker",
+              title: "sw",
+              url: "https://app.example.com/sw.js",
+            },
+          ]),
+        );
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    httpServers.push(httpServer);
+    await new Promise<void>((resolve) =>
+      httpServer.listen(0, "127.0.0.1", resolve),
+    );
+    const httpAddress = httpServer.address();
+    const httpPort =
+      typeof httpAddress === "object" && httpAddress ? httpAddress.port : 0;
+
+    const discovery = await discoverDebugBrowser({ port: httpPort });
+    expect(discovery.port).toBe(httpPort);
+    expect(discovery.version.browser).toBe("Chrome/146.0.0.0");
+    // 过滤掉 devtools:// 与 service_worker，保留用户真实页面标签
+    expect(discovery.targets).toEqual([
+      {
+        id: "TAB-LOGIN",
+        type: "page",
+        title: "已登录工作台",
+        url: "https://app.example.com/dashboard",
+      },
+    ]);
+
+    const client = connectCdpClient(discovery.version.webSocketDebuggerUrl);
+    const attached = await client.attachTarget("TAB-LOGIN");
+    expect(attached).toEqual({
+      targetId: "TAB-LOGIN",
+      sessionId: "ATTACHED-S1",
+    });
+    expect(receivedMethods).toEqual(["Target.attachToTarget"]);
+    client.close();
+  });
+
+  it("未开启调试端口时给出清晰的中文启动指引；非本机地址被拒绝", async () => {
+    await expect(
+      discoverDebugBrowser({ port: 9, timeoutMs: 250 }),
+    ).rejects.toThrow(/--remote-debugging-port=9/);
+
+    expect(() =>
+      resolveDebugEndpoint({ endpoint: "http://192.168.1.50:9222" }),
+    ).toThrow(/仅允许附着本机回环地址/);
+  });
+
+  it("拒绝 /json/version 与 /json/list 的 HTTP 重定向及非回环 webSocketDebuggerUrl", async () => {
+    const redirectServer = http.createServer((req, res) => {
+      if (req.url === "/json/version") {
+        res.writeHead(302, {
+          Location: "http://192.168.1.10:9222/json/version",
+        });
+        res.end();
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    httpServers.push(redirectServer);
+    await new Promise<void>((resolve) =>
+      redirectServer.listen(0, "127.0.0.1", resolve),
+    );
+    const redirectAddr = redirectServer.address();
+    const redirectPort =
+      typeof redirectAddr === "object" && redirectAddr ? redirectAddr.port : 0;
+
+    await expect(discoverDebugBrowser({ port: redirectPort })).rejects.toThrow(
+      CdpError,
+    );
+
+    const listRedirectServer = http.createServer((req, res) => {
+      if (req.url === "/json/version") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            Browser: "Chrome/146",
+            webSocketDebuggerUrl: "ws://localhost:9222/devtools/browser/1",
+          }),
+        );
+        return;
+      }
+      if (req.url === "/json/list") {
+        res.writeHead(302, { Location: "http://example.com/list" });
+        res.end();
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    httpServers.push(listRedirectServer);
+    await new Promise<void>((resolve) =>
+      listRedirectServer.listen(0, "127.0.0.1", resolve),
+    );
+    const listRedirectAddr = listRedirectServer.address();
+    const listRedirectPort =
+      typeof listRedirectAddr === "object" && listRedirectAddr
+        ? listRedirectAddr.port
+        : 0;
+
+    await expect(
+      discoverDebugBrowser({ port: listRedirectPort }),
+    ).rejects.toThrow(CdpError);
+
+    // /json/version 返回非回环 webSocketDebuggerUrl
+    await expect(
+      discoverDebugBrowser({
+        port: 9222,
+        fetchImpl: async (input) => {
+          const url = String(input);
+          if (url.endsWith("/json/version")) {
+            return new Response(
+              JSON.stringify({
+                Browser: "Chrome/146",
+                webSocketDebuggerUrl:
+                  "ws://192.168.1.50:9222/devtools/browser/1",
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response("[]", { status: 200 });
+        },
+      }),
+    ).rejects.toThrow(/非本机回环的调试 WebSocket 地址/);
+
+    // /json/list target 返回非回环 webSocketDebuggerUrl
+    await expect(
+      discoverDebugBrowser({
+        port: 9222,
+        fetchImpl: async (input, init) => {
+          expect(init?.redirect).toBe("error");
+          const url = String(input);
+          if (url.endsWith("/json/version")) {
+            return new Response(
+              JSON.stringify({
+                Browser: "Chrome/146",
+                webSocketDebuggerUrl: "ws://[::1]:9222/devtools/browser/1",
+              }),
+              { status: 200 },
+            );
+          }
+          return new Response(
+            JSON.stringify([
+              {
+                id: "T1",
+                type: "page",
+                title: "t",
+                url: "https://example.com",
+                webSocketDebuggerUrl:
+                  "ws://evil.example.com:9222/devtools/page/T1",
+              },
+            ]),
+            { status: 200 },
+          );
+        },
+      }),
+    ).rejects.toThrow(/非本机回环的调试 WebSocket 地址/);
+  });
+});
+
+describe("高频页面交互原语（scroll / hover / wait / upload / pageSummary）", () => {
+  const servers: WebSocketServer[] = [];
+  afterEach(async () => {
+    for (const server of servers.splice(0)) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  async function startInteractiveCdp(
+    handler: (
+      method: string,
+      params: Record<string, unknown>,
+      callCount: number,
+    ) => unknown,
+  ) {
+    const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    servers.push(server);
+    const commands: Array<{ method: string; params: Record<string, unknown> }> =
+      [];
+    let count = 0;
+    server.on("connection", (socket) => {
+      socket.on("message", (raw) => {
+        const message = JSON.parse(String(raw)) as {
+          id: number;
+          method: string;
+          params?: Record<string, unknown>;
+        };
+        count += 1;
+        commands.push({ method: message.method, params: message.params ?? {} });
+        const result = handler(message.method, message.params ?? {}, count);
+        socket.send(JSON.stringify({ id: message.id, result }));
+      });
+    });
+    await once(server, "listening");
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    return { url: `ws://127.0.0.1:${port}`, commands };
+  }
+
+  it("scrollPage 按方向滚动并支持 selector；找不到元素时给出中文错误", async () => {
+    const fake = await startInteractiveCdp((method, params) => {
+      if (method === "Runtime.evaluate") {
+        const expr = String(params.expression ?? "");
+        if (expr.includes("#missing")) {
+          return { result: { value: JSON.stringify({ found: false }) } };
+        }
+        return {
+          result: {
+            value: JSON.stringify({ found: true, scrollX: 0, scrollY: 450 }),
+          },
+        };
+      }
+      return {};
+    });
+    const client = connectCdpClient(fake.url);
+    const scrolled = await scrollPage(client, "S1", {
+      direction: "down",
+      amount: 450,
+    });
+    expect(scrolled.scrollY).toBe(450);
+    expect(scrolled.detail).toContain("down");
+
+    await expect(
+      scrollPage(client, "S1", { selector: "#missing" }),
+    ).rejects.toThrow(/找不到要滚动到的元素/);
+    client.close();
+  });
+
+  it("hoverOn 定位 selector 中心点并派发 mouseMoved", async () => {
+    const fake = await startInteractiveCdp((method) => {
+      if (method === "Runtime.evaluate") {
+        return {
+          result: { value: JSON.stringify({ x: 120.4, y: 80.6 }) },
+        };
+      }
+      return {};
+    });
+    const client = connectCdpClient(fake.url);
+    const pos = await hoverOn(client, "S1", { selector: ".dropdown-trigger" });
+    expect(pos).toEqual({ x: 120, y: 81 });
+    expect(fake.commands.at(-1)).toMatchObject({
+      method: "Input.dispatchMouseEvent",
+      params: { type: "mouseMoved", x: 120, y: 81, button: "none", buttons: 0 },
+    });
+    client.close();
+  });
+
+  it("waitForPage 支持轮询 selector/text 与短等待，并拦截超过上限的 ms", async () => {
+    let evalCalls = 0;
+    const fake = await startInteractiveCdp((method) => {
+      if (method === "Runtime.evaluate") {
+        evalCalls += 1;
+        return { result: { value: evalCalls >= 2 } };
+      }
+      return {};
+    });
+    const client = connectCdpClient(fake.url);
+    const waited = await waitForPage(client, "S1", {
+      selector: "#loaded",
+      text: "完成",
+      ms: 1_000,
+      pollIntervalMs: 10,
+    });
+    expect(waited.detail).toContain("#loaded");
+    expect(evalCalls).toBe(2);
+
+    await expect(
+      waitForPage(client, "S1", { ms: BROWSER_WAIT_MAX_MS + 1 }),
+    ).rejects.toThrow(/超过上限/);
+    client.close();
+  });
+
+  it("uploadFiles 校验 input[type=file] 并调用 DOM.setFileInputFiles", async () => {
+    const fake = await startInteractiveCdp((method, params) => {
+      if (method === "Runtime.evaluate") {
+        const expr = String(params.expression ?? "");
+        if (expr.includes("isFileInput")) {
+          return {
+            result: {
+              value: JSON.stringify({ found: true, isFileInput: true }),
+            },
+          };
+        }
+        return { result: { objectId: "OBJ-UPLOAD-1" } };
+      }
+      return {};
+    });
+    const client = connectCdpClient(fake.url);
+    const uploaded = await uploadFiles(client, "S1", {
+      selector: "#avatar",
+      files: ["/workspace/demo.png"],
+    });
+    expect(uploaded).toEqual({
+      selector: "#avatar",
+      files: ["/workspace/demo.png"],
+    });
+    expect(
+      fake.commands.find((c) => c.method === "DOM.setFileInputFiles")?.params,
+    ).toEqual({ files: ["/workspace/demo.png"], objectId: "OBJ-UPLOAD-1" });
+
+    const summaryClient = await startInteractiveCdp(() => ({
+      result: {
+        value: JSON.stringify({ url: "https://a.com", title: "示例页" }),
+      },
+    }));
+    const sClient = connectCdpClient(summaryClient.url);
+    expect(await readPageSummary(sClient, "S1")).toEqual({
+      url: "https://a.com",
+      title: "示例页",
+    });
+    sClient.close();
+    client.close();
   });
 });

@@ -270,7 +270,7 @@ test.describe("Code 运行记录与工具原文", () => {
 });
 
 async function expandToolCard(
-  shell: import("@playwright/test").FrameLocator,
+  shell: import("@playwright/test").Page,
   toolCallId: string,
 ) {
   const historyTrigger = shell.locator(

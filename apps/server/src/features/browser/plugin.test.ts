@@ -790,3 +790,175 @@ describe("工具选择提示段", () => {
     }
   });
 });
+
+describe("GET /api/browser/cdp/targets 与 POST /api/browser/cdp/attach", () => {
+  it("探测调试浏览器标签并附着指定标签；端口未开时返回 502 与中文指引", async () => {
+    const discoverDebugBrowsers = vi.fn(async () => ({
+      endpoint: "http://127.0.0.1:9222",
+      port: 9222,
+      version: {
+        browser: "Chrome/146",
+        protocolVersion: "1.3",
+        webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/browser/1",
+      },
+      targets: [
+        {
+          id: "TAB-1",
+          type: "page",
+          title: "后台管理",
+          url: "https://example.com/admin",
+        },
+      ],
+    }));
+    const attach = vi.fn(async () => ({
+      status: "connected" as const,
+      browser: "Chrome/146",
+      port: 9222,
+      tabs: 1,
+      currentUrl: "https://example.com/admin",
+      owned: false,
+      headless: false,
+    }));
+    const { app, headers } = await buildBrowserApp({
+      cdp: { discoverDebugBrowsers, attach },
+    });
+    try {
+      const targetsRes = await app.inject({
+        headers,
+        method: "GET",
+        url: "/api/browser/cdp/targets?port=9222",
+      });
+      expect(targetsRes.statusCode).toBe(200);
+      expect(discoverDebugBrowsers).toHaveBeenCalledWith({
+        endpoint: undefined,
+        port: 9222,
+      });
+      expect(targetsRes.json()).toMatchObject({
+        port: 9222,
+        browser: "Chrome/146",
+        targets: [{ id: "TAB-1", title: "后台管理" }],
+      });
+
+      const attachRes = await app.inject({
+        headers,
+        method: "POST",
+        url: "/api/browser/cdp/attach",
+        payload: { port: 9222, targetId: "TAB-1" },
+      });
+      expect(attachRes.statusCode).toBe(200);
+      expect(attach).toHaveBeenCalledWith({
+        endpoint: undefined,
+        port: 9222,
+        targetId: "TAB-1",
+        urlMatch: undefined,
+      });
+      expect(attachRes.json()).toMatchObject({
+        cdp: { status: "connected", owned: false },
+      });
+
+      const connectAttachRes = await app.inject({
+        headers,
+        method: "POST",
+        url: "/api/browser/cdp/connect",
+        payload: { mode: "attach", port: 9222, urlMatch: "admin" },
+      });
+      expect(connectAttachRes.statusCode).toBe(200);
+      expect(attach).toHaveBeenCalledWith({
+        endpoint: undefined,
+        port: 9222,
+        targetId: undefined,
+        urlMatch: "admin",
+      });
+    } finally {
+      await app.close();
+    }
+
+    const { app: failApp, headers: failHeaders } = await buildBrowserApp({
+      cdp: {
+        discoverDebugBrowsers: async () => {
+          throw new Error(
+            "未检测到开启远程调试端口的本机浏览器（127.0.0.1:9222 无响应）。",
+          );
+        },
+        attach: async () => ({
+          status: "error",
+          message: "未检测到开启远程调试端口的本机浏览器",
+        }),
+      },
+    });
+    try {
+      const failTargets = await failApp.inject({
+        headers: failHeaders,
+        method: "GET",
+        url: "/api/browser/cdp/targets",
+      });
+      expect(failTargets.statusCode).toBe(502);
+      expect(String(failTargets.json().error?.message)).toContain("9222");
+
+      const failAttach = await failApp.inject({
+        headers: failHeaders,
+        method: "POST",
+        url: "/api/browser/cdp/attach",
+        payload: {},
+      });
+      expect(failAttach.statusCode).toBe(502);
+    } finally {
+      await failApp.close();
+    }
+  });
+
+  it("严格校验 targets 查询参数与 attach 请求体，非法 targetId 或非字符串类型返回 400", async () => {
+    const discoverDebugBrowsers = vi.fn();
+    const attach = vi.fn();
+    const { app, headers } = await buildBrowserApp({
+      cdp: { discoverDebugBrowsers, attach },
+    });
+    try {
+      for (const badPayload of [
+        { targetId: 123 },
+        { targetId: true },
+        { targetId: null },
+        { targetId: {} },
+        { targetId: "" },
+        { targetId: "   " },
+        { port: "9222" },
+        { port: 0 },
+        { endpoint: 9222 },
+        { urlMatch: "" },
+      ]) {
+        const res = await app.inject({
+          headers,
+          method: "POST",
+          url: "/api/browser/cdp/attach",
+          payload: badPayload,
+        });
+        expect(res.statusCode, JSON.stringify(badPayload)).toBe(400);
+        expect(res.json()).toMatchObject({
+          error: { code: "invalid_request" },
+        });
+      }
+
+      for (const badQuery of [
+        "?port=abc",
+        "?port=0",
+        "?port=70000",
+        "?endpoint=%20%20",
+      ]) {
+        const res = await app.inject({
+          headers,
+          method: "GET",
+          url: `/api/browser/cdp/targets${badQuery}`,
+        });
+        expect(res.statusCode, badQuery).toBe(400);
+        expect(res.json()).toMatchObject({
+          error: { code: "invalid_request" },
+        });
+      }
+
+      expect(attach).not.toHaveBeenCalled();
+      expect(discoverDebugBrowsers).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
+});

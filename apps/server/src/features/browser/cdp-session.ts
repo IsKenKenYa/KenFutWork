@@ -14,21 +14,29 @@ import {
   captureScreenshotJpeg,
   clickOn,
   connectCdpClient,
+  type DebugBrowserDiscovery,
+  discoverDebugBrowser,
   dispatchKey,
   dispatchMouse,
   dispatchWheel,
   findBrowserExecutable,
+  hoverOn,
   killStaleProfileInstance,
   launchBrowserWithDebugPort,
   pressKey,
   readDom,
+  readPageSummary,
   readViewport,
+  type ScrollDirection,
+  scrollPage,
   setViewportOverride,
   startScreencast,
   stopScreencast,
   typeText,
+  uploadFiles,
   waitForDevtools,
   waitForLoad,
+  waitForPage,
 } from "./cdp-client.js";
 import {
   type ConsoleMessage,
@@ -159,6 +167,18 @@ export interface CdpBrowserSession {
     /** 按品牌启动（Edge / Chrome / Chromium）；省略则用找到的第一个。 */
     brand?: BrowserBrand | undefined;
   }): Promise<CdpStatus>;
+  /** 探测已打开的本机调试浏览器及页面标签列表（默认 9222 端口）。 */
+  discoverDebugBrowsers(options?: {
+    endpoint?: string | undefined;
+    port?: number | undefined;
+  }): Promise<DebugBrowserDiscovery>;
+  /** 附着已打开的本机调试浏览器标签页（复用用户登录态；disconnect 时不杀外部进程）。 */
+  attach(options?: {
+    endpoint?: string | undefined;
+    port?: number | undefined;
+    targetId?: string | undefined;
+    urlMatch?: string | undefined;
+  }): Promise<CdpStatus>;
   disconnect(): Promise<CdpStatus>;
   /**
    * 清理我们自己的浏览器 profile：
@@ -237,6 +257,27 @@ export interface CdpBrowserSession {
   click(target: { selector?: string; x?: number; y?: number }): Promise<void>;
   type(text: string): Promise<void>;
   key(key: string): Promise<void>;
+  scroll(options: {
+    direction?: ScrollDirection | undefined;
+    amount?: number | undefined;
+    selector?: string | undefined;
+  }): Promise<{ scrollX: number; scrollY: number; detail: string }>;
+  hover(target: {
+    selector?: string | undefined;
+    x?: number | undefined;
+    y?: number | undefined;
+  }): Promise<{ x: number; y: number }>;
+  wait(options: {
+    selector?: string | undefined;
+    text?: string | undefined;
+    ms?: number | undefined;
+    pollIntervalMs?: number | undefined;
+  }): Promise<{ waitedMs: number; detail: string }>;
+  upload(options: {
+    selector?: string | undefined;
+    files: string[];
+  }): Promise<{ selector: string; files: string[] }>;
+  pageSummary(): Promise<{ url: string; title: string }>;
   /**
    * **右栏面板的画面上屏**：把受控标签的画面以 JPEG 帧推给调用方，返回停止函数。
    *
@@ -328,6 +369,7 @@ export function createCdpBrowserSession(deps: {
   findExecutable?: typeof findBrowserExecutable;
   launch?: typeof launchBrowserWithDebugPort;
   waitDevtools?: typeof waitForDevtools;
+  discoverDebugBrowser?: typeof discoverDebugBrowser;
   connectClient?: typeof connectCdpClient;
   /** 测试注入：收掉「用着我们 profile 的残留实例」（默认按命令行匹配后 taskkill/pkill）。 */
   killStaleProfile?: typeof killStaleProfileInstance;
@@ -341,6 +383,7 @@ export function createCdpBrowserSession(deps: {
   const dataDir = deps.dataDir ?? join(tmpdir(), "kenfutwork-chrome-profile");
 
   let state: CdpStatus = { status: "disconnected" };
+  let sessionEpoch = 0;
   let client: CdpClient | null = null;
   let child: ChildProcess | null = null;
   let disconnecting: Promise<CdpStatus> | undefined;
@@ -398,6 +441,7 @@ export function createCdpBrowserSession(deps: {
    * 只动 `about:blank`：那上面不可能有用户内容；用户自己开的页面一律不碰。
    */
   const closeIdleBlanks = async (target: CdpClient): Promise<void> => {
+    if (state.status !== "connected" || !state.owned) return;
     try {
       const targets = await target.listTargets();
       const current = sessionId
@@ -647,8 +691,11 @@ export function createCdpBrowserSession(deps: {
     async connect(options = {}) {
       if (disconnecting) await disconnecting;
       if (state.status === "connected" && client) return state;
+      const epoch = ++sessionEpoch;
       state = { status: "connecting" };
       const headless = options.headless ?? false;
+      let nextChild: ChildProcess | null = null;
+      let nextClient: CdpClient | null = null;
       try {
         // 指定了品牌就按品牌找（用户选了 Edge 就不能悄悄起 Chrome）；
         // 只给路径时优先用路径。都没有才退回「找到的第一个」。
@@ -681,23 +728,45 @@ export function createCdpBrowserSession(deps: {
           profileDir,
           port,
         );
+        if (epoch !== sessionEpoch) return state;
         const launched = await (deps.launch ?? launchBrowserWithDebugPort)({
           executable,
           port,
           profileDir,
           headless,
         });
-        child = launched.child;
+        nextChild = launched.child;
+        if (epoch !== sessionEpoch) {
+          await stopOwnedBrowser(nextChild).catch(() => undefined);
+          return state;
+        }
         const version = await (deps.waitDevtools ?? waitForDevtools)(port);
-        client = (deps.connectClient ?? connectCdpClient)(
+        if (epoch !== sessionEpoch) {
+          await stopOwnedBrowser(nextChild).catch(() => undefined);
+          return state;
+        }
+        nextClient = (deps.connectClient ?? connectCdpClient)(
           version.webSocketDebuggerUrl,
         );
-        sessionId = null;
-        currentTargetId = null;
+        const opened = await nextClient.openTab("about:blank");
+        if (epoch !== sessionEpoch) {
+          nextClient.close();
+          await stopOwnedBrowser(nextChild).catch(() => undefined);
+          return state;
+        }
+        const tabs = await nextClient.listTargets();
+        if (epoch !== sessionEpoch) {
+          nextClient.close();
+          await stopOwnedBrowser(nextChild).catch(() => undefined);
+          return state;
+        }
+        child = nextChild;
+        client = nextClient;
+        sessionId = opened.sessionId;
+        currentTargetId = opened.targetId;
         // 新客户端：旧的订阅句柄作废（否则 attachPageTracking 会以为已经订阅过）
         detachPageTracking();
-        await ensureTab(client);
-        const tabs = await client.listTargets();
+        attachPageTracking(client, opened.sessionId);
         state = {
           status: "connected",
           browser: version.browser,
@@ -708,7 +777,8 @@ export function createCdpBrowserSession(deps: {
           headless,
         };
         // 进程若自己退了，把状态收回 disconnected（下次调用会给出可读原因）
-        child.once("exit", () => {
+        nextChild.once("exit", () => {
+          if (child !== nextChild) return;
           if (state.status === "connected") {
             state = {
               status: "error",
@@ -719,10 +789,134 @@ export function createCdpBrowserSession(deps: {
           client = null;
           child = null;
           sessionId = null;
+          currentTargetId = null;
         });
         return state;
       } catch (error) {
+        nextClient?.close();
+        if (nextChild) {
+          await stopOwnedBrowser(nextChild).catch(() => undefined);
+        }
+        if (epoch !== sessionEpoch) return state;
         await session.disconnect().catch(() => undefined);
+        state = {
+          status: "error",
+          message: error instanceof Error ? error.message : String(error),
+        };
+        return state;
+      }
+    },
+    async discoverDebugBrowsers(options = {}) {
+      return (deps.discoverDebugBrowser ?? discoverDebugBrowser)(options);
+    },
+    async attach(options = {}) {
+      if (disconnecting) await disconnecting;
+      await session.disconnect().catch(() => undefined);
+      const epoch = ++sessionEpoch;
+      state = { status: "connecting" };
+      let nextClient: CdpClient | null = null;
+      try {
+        const discovery = await (
+          deps.discoverDebugBrowser ?? discoverDebugBrowser
+        )({
+          endpoint: options.endpoint,
+          port: options.port,
+        });
+        if (epoch !== sessionEpoch) return state;
+        nextClient = (deps.connectClient ?? connectCdpClient)(
+          discovery.version.webSocketDebuggerUrl,
+        );
+        const requestedTargetId = options.targetId?.trim();
+        const urlMatch = options.urlMatch?.trim().toLowerCase();
+        const availableTargets =
+          discovery.targets.length > 0
+            ? discovery.targets
+            : (await nextClient.listTargets()).map((entry) => ({
+                id: entry.targetId,
+                type: "page",
+                title: entry.title,
+                url: entry.url,
+              }));
+        if (epoch !== sessionEpoch) {
+          nextClient.close();
+          return state;
+        }
+
+        let attached: { targetId: string; sessionId: string };
+        let initialUrl = "about:blank";
+        if (requestedTargetId) {
+          const matched = availableTargets.find(
+            (entry) => entry.id === requestedTargetId,
+          );
+          if (!matched) {
+            throw new CdpError(
+              "connect_failed",
+              `找不到指定的页面标签（targetId: ${requestedTargetId}），当前共发现 ${availableTargets.length} 个可用页面标签。`,
+            );
+          }
+          attached = await nextClient.attachTarget(matched.id);
+          initialUrl = matched.url || "about:blank";
+        } else if (urlMatch) {
+          const matched = availableTargets.find(
+            (entry) =>
+              entry.url.toLowerCase().includes(urlMatch) ||
+              entry.title.toLowerCase().includes(urlMatch),
+          );
+          if (!matched) {
+            throw new CdpError(
+              "connect_failed",
+              `没有匹配「${options.urlMatch}」的已打开页面标签（共 ${availableTargets.length} 个页面）。`,
+            );
+          }
+          attached = await nextClient.attachTarget(matched.id);
+          initialUrl = matched.url || "about:blank";
+        } else if (availableTargets.length > 0) {
+          const preferred =
+            availableTargets.find((entry) => entry.url !== "about:blank") ??
+            availableTargets[0];
+          if (!preferred) {
+            throw new CdpError("connect_failed", "未找到可附着的页面标签。");
+          }
+          attached = await nextClient.attachTarget(preferred.id);
+          initialUrl = preferred.url || "about:blank";
+        } else {
+          attached = await nextClient.openTab("about:blank");
+        }
+        if (epoch !== sessionEpoch) {
+          nextClient.close();
+          return state;
+        }
+
+        const liveTargets = await nextClient
+          .listTargets()
+          .catch(() => availableTargets);
+        if (epoch !== sessionEpoch) {
+          nextClient.close();
+          return state;
+        }
+
+        client = nextClient;
+        child = null;
+        sessionId = attached.sessionId;
+        currentTargetId = attached.targetId;
+        detachPageTracking();
+        attachPageTracking(client, attached.sessionId);
+        state = {
+          status: "connected",
+          browser: discovery.version.browser,
+          port: discovery.port,
+          tabs: liveTargets.length,
+          currentUrl: initialUrl,
+          owned: false,
+          headless: false,
+        };
+        return state;
+      } catch (error) {
+        nextClient?.close();
+        if (epoch !== sessionEpoch) return state;
+        client = null;
+        sessionId = null;
+        currentTargetId = null;
         state = {
           status: "error",
           message: error instanceof Error ? error.message : String(error),
@@ -810,7 +1004,9 @@ export function createCdpBrowserSession(deps: {
       if (!samePageUrl(current, url)) {
         await session.navigate(url);
       }
-      await closeIdleBlanks(cdp);
+      if (state.status === "connected" && state.owned) {
+        await closeIdleBlanks(cdp);
+      }
       const sessionId = requireConnected().sessionId;
       const script = await debugConsole.script();
       // 整段源码直投（含 UMD 分支修正与悬浮窗改造），见 debug-console 头注
@@ -1021,12 +1217,18 @@ export function createCdpBrowserSession(deps: {
       return { windowId, bounds };
     },
     async disconnect() {
+      sessionEpoch += 1;
       if (disconnecting) return await disconnecting;
       detachPageTracking();
+      consoleLog.clear();
+      networkLog.clear();
       networkStartedAt.clear();
+      movedTail = null;
+      movedInFlight = false;
       client?.close();
       client = null;
       sessionId = null;
+      currentTargetId = null;
       state = { status: "disconnected" };
       const owned = child;
       if (!owned) return state;
@@ -1066,8 +1268,10 @@ export function createCdpBrowserSession(deps: {
     async navigate(url) {
       const { client: cdp } = requireConnected();
       const id = await ensureTab(cdp, url);
-      // 已经导航到目标页了：顺手把连接时留下的空白标签收掉（否则窗口里会多一个 about:blank）
-      await closeIdleBlanks(cdp);
+      // 自建实例才清理连接时留下的空白标签；附着用户已有浏览器时不关闭用户的任何标签
+      if (state.status === "connected" && state.owned) {
+        await closeIdleBlanks(cdp);
+      }
       const dom = await readDom(cdp, id);
       // 视口尺寸用于截图元信息（拿不到就用默认）
       try {
@@ -1107,6 +1311,30 @@ export function createCdpBrowserSession(deps: {
     async key(key) {
       const { client: cdp, sessionId: id } = requireConnected();
       await pressKey(cdp, id, key);
+    },
+    async scroll(options) {
+      const { client: cdp, sessionId: id } = requireConnected();
+      return scrollPage(cdp, id, options);
+    },
+    async hover(target) {
+      const { client: cdp, sessionId: id } = requireConnected();
+      return hoverOn(cdp, id, target);
+    },
+    async wait(options) {
+      const { client: cdp, sessionId: id } = requireConnected();
+      return waitForPage(cdp, id, options);
+    },
+    async upload(options) {
+      const { client: cdp, sessionId: id } = requireConnected();
+      return uploadFiles(cdp, id, options);
+    },
+    async pageSummary() {
+      const { client: cdp, sessionId: id } = requireConnected();
+      const summary = await readPageSummary(cdp, id);
+      if (summary.url && state.status === "connected") {
+        state = { ...state, currentUrl: summary.url };
+      }
+      return summary;
     },
     async viewport() {
       const { client: cdp, sessionId: id } = requireConnected();

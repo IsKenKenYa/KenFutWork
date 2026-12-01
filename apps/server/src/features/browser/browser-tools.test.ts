@@ -1,9 +1,22 @@
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
-
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createRuntimeTestInstance } from "../../agent/runtime-test-fixtures.js";
 import { loadServerEnv } from "../../config/env.js";
-import type { ToolDefinition } from "../../kernel/types.js";
+import type {
+  ToolDefinition,
+  ToolExecutionContext,
+} from "../../kernel/types.js";
+import type { StoredExecutionScope } from "../execution/scope-repository.js";
+import { createExecutionScopes } from "../execution/scope-service.js";
 import { createBrowserPlugin } from "./plugin.js";
 
 /**
@@ -63,6 +76,53 @@ function buildPluginTools(options: {
       async () =>
         options.evalResult ?? { ok: true as const, value: 42, type: "number" },
     ),
+    click: vi.fn(async () => undefined),
+    type: vi.fn(async () => undefined),
+    key: vi.fn(async () => undefined),
+    scroll: vi.fn(async () => ({
+      scrollX: 0,
+      scrollY: 400,
+      detail: "已向 down 滚动 400px（当前位置 0, 400）",
+    })),
+    hover: vi.fn(async () => ({ x: 100, y: 200 })),
+    wait: vi.fn(async () => ({
+      waitedMs: 120,
+      detail: "已等到元素 #ready 出现（耗时 120ms）",
+    })),
+    upload: vi.fn(async (input: { selector?: string; files: string[] }) => ({
+      selector: input.selector ?? 'input[type="file"]',
+      files: input.files,
+    })),
+    pageSummary: vi.fn(async () => ({
+      url: "https://example.com/form",
+      title: "表单页",
+    })),
+    discoverDebugBrowsers: vi.fn(async () => ({
+      endpoint: "http://127.0.0.1:9222",
+      port: 9222,
+      version: {
+        browser: "Chrome/146",
+        protocolVersion: "1.3",
+        webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/browser/1",
+      },
+      targets: [
+        {
+          id: "T-LOGIN",
+          type: "page",
+          title: "已登录页面",
+          url: "https://example.com/home",
+        },
+      ],
+    })),
+    attach: vi.fn(async () => ({
+      status: "connected" as const,
+      browser: "Chrome/146",
+      port: 9222,
+      tabs: 1,
+      currentUrl: "https://example.com/home",
+      owned: false,
+      headless: false,
+    })),
   };
   const services = new Map<string, unknown>();
   // 插件挂载时注册浏览器提示段；这里只要一个能接收注册的替身。
@@ -111,10 +171,15 @@ function buildPluginTools(options: {
   return { tools, cdp, settings };
 }
 
-const call = (tools: Map<string, ToolDefinition>, name: string, args = {}) => {
+const call = (
+  tools: Map<string, ToolDefinition>,
+  name: string,
+  args = {},
+  execCtx: ToolExecutionContext = {},
+) => {
   const tool = tools.get(name);
   if (!tool) throw new Error(`没有注册 ${name}`);
-  return tool.execute(args, {} as never);
+  return tool.execute(args, execCtx);
 };
 
 const SAMPLE = [
@@ -368,5 +433,204 @@ describe("browser_eval", () => {
       call(tools, "browser_eval", { expression: "   " }),
     ).rejects.toThrow(/需要 expression/);
     expect(cdp.evaluateValue).not.toHaveBeenCalled();
+  });
+});
+
+describe("browser_act 高频动作面与上传安全红线", () => {
+  const cleanups: Array<() => Promise<void>> = [];
+  afterEach(async () => {
+    for (const cleanup of cleanups.splice(0)) {
+      await cleanup();
+    }
+  });
+
+  async function createTaskScope() {
+    const baseDir = await mkdtemp(join(tmpdir(), "kfw-browser-upload-"));
+    cleanups.push(() => rm(baseDir, { recursive: true, force: true }));
+    const workDir = join(baseDir, "work");
+    const outsideDir = join(baseDir, "outside");
+    await mkdir(workDir, { recursive: true });
+    await mkdir(outsideDir, { recursive: true });
+    const root = await realpath(workDir);
+    const outside = await realpath(outsideDir);
+    const stored: StoredExecutionScope = {
+      preset: "code",
+      state: "ready",
+      branchGeneration: 1,
+      scope: {
+        instanceId: "00000000-0000-4000-8000-000000000001",
+        projectId: "00000000-0000-4000-8000-000000000002",
+        taskId: "00000000-0000-4000-8000-000000000003",
+        generation: 1,
+        rootDirectory: root,
+        additionalDirectories: [],
+        sandboxMode: "workspace-write",
+      },
+    };
+    const scopes = createExecutionScopes({
+      repository: { load: async () => structuredClone(stored) },
+      localInstance: createRuntimeTestInstance(stored.scope.instanceId),
+    });
+    const scopeHandle = await scopes.openTask(
+      { instanceId: stored.scope.instanceId, accessClientId: null },
+      stored.scope.taskId,
+    );
+    return { root, outside, scopeHandle };
+  }
+
+  it("scroll / hover / wait / click 均返回页面 URL、标题与执行结果摘要", async () => {
+    const { tools, cdp } = buildPluginTools({});
+
+    const scrollRes = (await call(tools, "browser_act", {
+      action: "scroll",
+      direction: "down",
+      amount: 400,
+    })) as Record<string, unknown>;
+    expect(cdp.scroll).toHaveBeenCalledWith({
+      direction: "down",
+      amount: 400,
+      selector: undefined,
+    });
+    expect(scrollRes).toMatchObject({
+      ok: true,
+      action: "scroll",
+      url: "https://example.com/form",
+      title: "表单页",
+    });
+    expect(String(scrollRes.result)).toContain("down");
+
+    const hoverRes = (await call(tools, "browser_act", {
+      action: "hover",
+      selector: ".menu-btn",
+    })) as Record<string, unknown>;
+    expect(cdp.hover).toHaveBeenCalledWith({
+      selector: ".menu-btn",
+      x: undefined,
+      y: undefined,
+    });
+    expect(String(hoverRes.result)).toContain(".menu-btn");
+
+    const waitRes = (await call(tools, "browser_act", {
+      action: "wait",
+      selector: "#ready",
+      ms: 2_000,
+    })) as Record<string, unknown>;
+    expect(cdp.wait).toHaveBeenCalledWith({
+      selector: "#ready",
+      text: undefined,
+      ms: 2_000,
+    });
+    expect(String(waitRes.result)).toContain("#ready");
+  });
+
+  it("upload：允许上传 Task 授权目录内的普通文件；拒绝无 scopeHandle、越界路径、符号链接逃逸与目录", async () => {
+    const { tools, cdp } = buildPluginTools({});
+    const { root, outside, scopeHandle } = await createTaskScope();
+
+    const allowedFile = join(root, "avatar.png");
+    await writeFile(allowedFile, "png", "utf8");
+    const subDir = join(root, "subdir");
+    await mkdir(subDir, { recursive: true });
+    const secretFile = join(outside, "id_rsa");
+    await writeFile(secretFile, "SECRET", "utf8");
+    const escapeLink = join(root, "leak.txt");
+    await symlink(secretFile, escapeLink);
+
+    // 正常上传相对路径
+    const okRes = (await call(
+      tools,
+      "browser_act",
+      {
+        action: "upload",
+        selector: "#file-input",
+        filePath: "avatar.png",
+      },
+      { scopeHandle },
+    )) as Record<string, unknown>;
+    expect(cdp.upload).toHaveBeenCalledWith({
+      selector: "#file-input",
+      files: [allowedFile],
+    });
+    expect(String(okRes.result)).toContain("上传 1 个文件");
+
+    // 缺少 scopeHandle：直接拒绝
+    await expect(
+      call(tools, "browser_act", {
+        action: "upload",
+        filePath: "avatar.png",
+      }),
+    ).rejects.toThrow(/scopeHandle/);
+
+    // 越界路径（.. 与目录外绝对路径与符号链接）
+    await expect(
+      call(
+        tools,
+        "browser_act",
+        { action: "upload", filePath: "../outside/id_rsa" },
+        { scopeHandle },
+      ),
+    ).rejects.toThrow(/授权目录/);
+    await expect(
+      call(
+        tools,
+        "browser_act",
+        { action: "upload", filePath: secretFile },
+        { scopeHandle },
+      ),
+    ).rejects.toThrow(/授权目录/);
+    await expect(
+      call(
+        tools,
+        "browser_act",
+        { action: "upload", filePath: "leak.txt" },
+        { scopeHandle },
+      ),
+    ).rejects.toThrow(/授权目录/);
+
+    // 目录与不存在文件
+    await expect(
+      call(
+        tools,
+        "browser_act",
+        { action: "upload", filePath: "subdir" },
+        { scopeHandle },
+      ),
+    ).rejects.toThrow(/普通文件/);
+    await expect(
+      call(
+        tools,
+        "browser_act",
+        { action: "upload", filePath: "missing.txt" },
+        { scopeHandle },
+      ),
+    ).rejects.toThrow(/找不到要上传的本地文件/);
+  });
+
+  it("browser_attach 支持仅列举标签与附着指定端口浏览器", async () => {
+    const { tools, cdp } = buildPluginTools({});
+
+    const listed = (await call(tools, "browser_attach", {
+      port: 9222,
+      listOnly: true,
+    })) as { mode: string; targets: unknown[] };
+    expect(cdp.discoverDebugBrowsers).toHaveBeenCalledWith({
+      endpoint: undefined,
+      port: 9222,
+    });
+    expect(listed.mode).toBe("list");
+    expect(listed.targets).toHaveLength(1);
+
+    const attached = (await call(tools, "browser_attach", {
+      port: 9222,
+      targetId: "T-LOGIN",
+    })) as { mode: string; cdp: { owned: boolean } };
+    expect(cdp.attach).toHaveBeenCalledWith({
+      endpoint: undefined,
+      port: 9222,
+      targetId: "T-LOGIN",
+      urlMatch: undefined,
+    });
+    expect(attached.mode).toBe("attach");
+    expect(attached.cdp.owned).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
-import { expect, type FrameLocator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
-export const WORKBENCH_FRAME = 'iframe[title="Code 工作台"]';
-export const MANAGEMENT_FRAME = 'iframe[src*="document=management"]';
+export const WORKBENCH_FRAME = '[data-testid="code-workbench-host"]';
+export const MANAGEMENT_FRAME = '[data-testid="management-document-host"]';
 
 /** 设置导航在 Web 实例下实际出现的分区（命令、钩子保持隐藏）。 */
 export const SETTINGS_SECTIONS = [
@@ -20,48 +20,50 @@ export const SETTINGS_SECTIONS = [
   "关于",
 ] as const;
 
-export function workbenchFrame(page: Page): FrameLocator {
-  return page.frameLocator(WORKBENCH_FRAME);
+export function workbenchFrame(page: Page): Page {
+  return page;
 }
 
-export function managementFrame(page: Page): FrameLocator {
-  return page.frameLocator(MANAGEMENT_FRAME);
+export function managementFrame(page: Page): Page {
+  return page;
 }
 
-/** 点工作台侧栏的设置按钮，等新挂载的管理 iframe 出现导航。 */
-export async function openSettings(page: Page): Promise<FrameLocator> {
-  // 管理 iframe 在页面里预挂载但隐藏，必须点侧栏设置按钮才会显示。
-  await workbenchFrame(page)
-    .locator('[data-testid="task-settings-button"]')
-    .click();
-  const management = managementFrame(page);
+/** 点工作台侧栏的设置按钮，等待同页挂载的管理宿主出现导航后返回 `Page`（兼顾 Radix Portal）。 */
+export async function openSettingsFrame(page: Page): Promise<Page> {
+  // 管理宿主在页面里预挂载但隐藏，必须点侧栏设置按钮才会显示。
+  const workbench = page.locator(WORKBENCH_FRAME);
+  await workbench.waitFor({ state: "visible", timeout: 90_000 });
+  await workbench.locator('[data-testid="task-settings-button"]').click();
+  const management = page.locator(MANAGEMENT_FRAME);
+  await management.waitFor({ state: "visible", timeout: 90_000 });
   await management
     .getByRole("navigation", { name: "主要项" })
-    .waitFor({ timeout: 90_000 });
-  return management;
+    .waitFor({ state: "visible", timeout: 90_000 });
+  return page;
 }
+
+export const openSettings = openSettingsFrame;
 
 export async function openSettingsSection(
   page: Page,
   label: string,
-): Promise<FrameLocator> {
-  const management = await openSettings(page);
-  await management
+): Promise<Page> {
+  await openSettingsFrame(page);
+  await page
+    .locator(MANAGEMENT_FRAME)
     .getByRole("navigation", { name: "主要项" })
     .getByRole("button", { name: label, exact: true })
     .click();
-  return management;
+  return page;
 }
 
 /**
  * 设置行：标签在左、控件在右，行容器以 `border-t` 分隔。
  * 用标签文本取最近的 `border-t` 祖先，再在行内找控件，避免误点其他分组的同名按钮。
  */
-export function settingsRow(
-  management: FrameLocator,
-  label: string,
-): ReturnType<FrameLocator["locator"]> {
+export function settingsRow(management: Page, label: string): Locator {
   return management
+    .locator(MANAGEMENT_FRAME)
     .locator("main")
     .getByText(label, { exact: true })
     .first()
@@ -70,8 +72,9 @@ export function settingsRow(
     );
 }
 
-export function settingsNav(management: FrameLocator, label: string) {
+export function settingsNav(management: Page, label: string): Locator {
   return management
+    .locator(MANAGEMENT_FRAME)
     .getByRole("navigation", { name: "主要项" })
     .getByRole("button", { name: label, exact: true });
 }
@@ -82,9 +85,10 @@ export function settingsNav(management: FrameLocator, label: string) {
  */
 export async function clearMcpServers(page: Page): Promise<void> {
   const management = await openSettingsSection(page, "插件·MCP·技能");
-  await management.getByRole("tab", { name: /MCP/ }).first().click();
+  const host = management.locator(MANAGEMENT_FRAME);
+  await host.getByRole("tab", { name: /MCP/ }).first().click();
   for (let guard = 0; guard < 10; guard += 1) {
-    const rows = management
+    const rows = host
       .getByRole("tabpanel")
       .getByRole("button", { name: /stdio · |http · / });
     // MCP 列表由服务端异步返回；给首屏一次明确的等待窗口，空列表才结束清理。
@@ -94,9 +98,10 @@ export async function clearMcpServers(page: Page): Promise<void> {
       return;
     }
     await rows.first().click();
-    await management.getByRole("button", { name: "删除", exact: true }).click();
+    await host.getByRole("button", { name: "删除", exact: true }).click();
+    // 确认框经 Radix Portal 挂在 document.body，必须从 Page 根定位。
     await management.getByRole("button", { name: /确认删除/ }).click();
-    await management
+    await host
       .getByRole("tabpanel")
       .getByRole("button", { name: "刷新", exact: true })
       .waitFor({ state: "visible" });
@@ -105,11 +110,12 @@ export async function clearMcpServers(page: Page): Promise<void> {
 
 /** 等设置页自身渲染完成（主标题是分区名）。 */
 export async function expectSectionTitle(
-  management: FrameLocator,
+  management: Page,
   title: string,
 ): Promise<void> {
   await expect(
     management
+      .locator(MANAGEMENT_FRAME)
       .locator("main")
       .getByRole("heading", { name: title, exact: true }),
   ).toBeVisible();

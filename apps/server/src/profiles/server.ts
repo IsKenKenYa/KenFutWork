@@ -27,6 +27,7 @@ import { createTaskProjectMovePlugin } from "../features/code-ui/task-project-mo
 import { createComputerUsePlugin } from "../features/computer-use/plugin.js";
 import { createContextHistoryPlugin } from "../features/context-history/plugin.js";
 import { createContextInsightsPlugin } from "../features/context-insights/plugin.js";
+import { createDeliverablesPlugin } from "../features/deliverables/plugin.js";
 import { designReviewPlugin } from "../features/design-review/plugin.js";
 import { createDynamicUiPlugin } from "../features/dynamic-ui/plugin.js";
 import { createExecutionScopesPlugin } from "../features/execution/plugin.js";
@@ -277,6 +278,8 @@ export function serverProfile(deps: ServerProfileDeps): PluginDefinition[] {
     // 编辑器扩展包按需下载（W1 只登记注册表，不下载二进制）
     createWorkHostPlugin(),
     createBrowserPlugin(),
+    // 交付物呈现（Code / Design / Work 共用）：注册 present_deliverable 只读工具与提示段
+    createDeliverablesPlugin(),
     // 语音助手（内建插件，默认开启）：听/说走内置 sherpa 或 BYOK 实例端点
     createVoicePlugin(),
     // 动态 UI（对话流可视化）：只贡献提示段（mermaid / viz 两种块；渲染在两端）

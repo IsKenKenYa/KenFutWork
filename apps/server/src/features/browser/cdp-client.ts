@@ -17,10 +17,272 @@ import WebSocket from "ws";
  * `ws` 收发 CDP 消息（CDP 就是 JSON over WS）。
  */
 
+/** 用户本机已打开调试浏览器的默认端口（Chrome/Edge 通用 `--remote-debugging-port=9222`）。 */
+export const CDP_ATTACH_DEFAULT_PORT = 9222;
+/** 单次页面等待动作上限（毫秒）：防模型传入过大等待时间导致运行无限挂起。 */
+export const BROWSER_WAIT_MAX_MS = 30_000;
+/** 等待选择器或文本出现时的默认超时（毫秒）。 */
+export const BROWSER_WAIT_DEFAULT_MS = 10_000;
+/** 节点轮询页面状态的默认间隔（毫秒）。 */
+export const BROWSER_WAIT_POLL_MS = 100;
+
 export interface CdpVersion {
   browser: string;
   protocolVersion: string;
   webSocketDebuggerUrl: string;
+}
+
+export interface DebugBrowserTarget {
+  id: string;
+  type: string;
+  title: string;
+  url: string;
+  webSocketDebuggerUrl?: string | undefined;
+}
+
+export interface DebugBrowserDiscovery {
+  endpoint: string;
+  port: number;
+  version: CdpVersion;
+  targets: DebugBrowserTarget[];
+}
+
+export function formatRemoteDebuggingGuide(
+  port = CDP_ATTACH_DEFAULT_PORT,
+): string {
+  return [
+    `未检测到开启远程调试端口的本机浏览器（127.0.0.1:${port} 无响应）。`,
+    "请按当前系统用调试端口启动 Chrome / Edge 后重试：",
+    `- macOS："/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --remote-debugging-port=${port}（若 Chrome 136+ 提示默认目录受限，可附加 --user-data-dir="$HOME/Library/Application Support/Google/Chrome-Debug"）`,
+    `- Windows："C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" --remote-debugging-port=${port}`,
+    `- Linux：google-chrome --remote-debugging-port=${port}`,
+    "提示：若使用新版 Chrome，也可在地址栏打开 chrome://inspect/#remote-debugging 直接开启远程调试。",
+  ].join("\n");
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase();
+  return (
+    normalized === "127.0.0.1" ||
+    normalized === "localhost" ||
+    normalized === "::1" ||
+    normalized === "[::1]"
+  );
+}
+
+/** 校验调试 WebSocket 地址仅指向本机回环主机（127.0.0.1 / localhost / ::1）。 */
+function assertLoopbackWebSocketUrl(rawUrl: string, source: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new CdpError(
+      "connect_failed",
+      `调试 WebSocket 地址不是合法 URL（来源：${source}）：${rawUrl}`,
+    );
+  }
+  if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") {
+    throw new CdpError(
+      "connect_failed",
+      `调试 WebSocket 地址协议非法（来源：${source}）：${parsed.protocol}`,
+    );
+  }
+  if (!isLoopbackHost(parsed.hostname)) {
+    throw new CdpError(
+      "connect_failed",
+      `出于安全限制，拒绝非本机回环的调试 WebSocket 地址（来源：${source}）：${parsed.hostname}`,
+    );
+  }
+  return rawUrl;
+}
+
+/** 解析并校验本机调试端点（仅允许本机回环地址）。 */
+export function resolveDebugEndpoint(
+  input: { endpoint?: string | undefined; port?: number | undefined } = {},
+): { baseUrl: string; port: number } {
+  const rawEndpoint = input.endpoint?.trim();
+  if (rawEndpoint) {
+    if (/^\d+$/.test(rawEndpoint)) {
+      const port = Number(rawEndpoint);
+      if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+        throw new CdpError("connect_failed", `调试端口号无效：${rawEndpoint}`);
+      }
+      return { baseUrl: `http://127.0.0.1:${port}`, port };
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(
+        /^[a-z]+:\/\//i.test(rawEndpoint)
+          ? rawEndpoint
+          : `http://${rawEndpoint}`,
+      );
+    } catch {
+      throw new CdpError(
+        "connect_failed",
+        `调试地址不是合法 URL：${rawEndpoint}`,
+      );
+    }
+    if (!isLoopbackHost(parsed.hostname)) {
+      throw new CdpError(
+        "connect_failed",
+        `出于安全限制，仅允许附着本机回环地址（127.0.0.1 / localhost），收到：${parsed.hostname}`,
+      );
+    }
+    const port = parsed.port ? Number(parsed.port) : CDP_ATTACH_DEFAULT_PORT;
+    if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+      throw new CdpError("connect_failed", `调试端口号无效：${parsed.port}`);
+    }
+    const host =
+      parsed.hostname.includes(":") && !parsed.hostname.startsWith("[")
+        ? `[${parsed.hostname}]`
+        : parsed.hostname;
+    return { baseUrl: `http://${host}:${port}`, port };
+  }
+  const port = input.port ?? CDP_ATTACH_DEFAULT_PORT;
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new CdpError("connect_failed", `调试端口号无效：${String(port)}`);
+  }
+  return { baseUrl: `http://127.0.0.1:${port}`, port };
+}
+
+function parseCdpVersionPayload(raw: {
+  Browser?: string;
+  "Protocol-Version"?: string;
+  browser?: string;
+  protocolVersion?: string;
+  webSocketDebuggerUrl?: string;
+}): CdpVersion | null {
+  if (!raw.webSocketDebuggerUrl) return null;
+  return {
+    browser: raw.Browser ?? raw.browser ?? "未知浏览器",
+    protocolVersion: raw["Protocol-Version"] ?? raw.protocolVersion ?? "",
+    webSocketDebuggerUrl: raw.webSocketDebuggerUrl,
+  };
+}
+
+/**
+ * 探测已打开的本机调试浏览器（`/json/version` + `/json/list`）。
+ * 端口未监听或无法取得调试地址时抛出带中文启动指引的 CdpError。
+ */
+export async function discoverDebugBrowser(
+  options: {
+    endpoint?: string | undefined;
+    port?: number | undefined;
+    timeoutMs?: number | undefined;
+    fetchImpl?: typeof fetch | undefined;
+  } = {},
+): Promise<DebugBrowserDiscovery> {
+  const { baseUrl, port } = resolveDebugEndpoint({
+    endpoint: options.endpoint,
+    port: options.port,
+  });
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 3_000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    let versionResponse: Response;
+    try {
+      versionResponse = await fetchImpl(`${baseUrl}/json/version`, {
+        signal: controller.signal,
+        redirect: "error",
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new CdpError(
+        "connect_failed",
+        `${formatRemoteDebuggingGuide(port)}\n连接详情：${reason}`,
+      );
+    }
+    if (versionResponse.status >= 300 && versionResponse.status < 400) {
+      throw new CdpError(
+        "connect_failed",
+        `出于安全限制，拒绝调试端口 /json/version 重定向（HTTP ${versionResponse.status}）。`,
+      );
+    }
+    if (!versionResponse.ok) {
+      throw new CdpError(
+        "connect_failed",
+        `${formatRemoteDebuggingGuide(port)}\n连接详情：HTTP ${versionResponse.status}`,
+      );
+    }
+    const rawVersion = (await versionResponse.json()) as Parameters<
+      typeof parseCdpVersionPayload
+    >[0];
+    const version = parseCdpVersionPayload(rawVersion);
+    if (!version) {
+      throw new CdpError(
+        "connect_failed",
+        `${formatRemoteDebuggingGuide(port)}\n连接详情：/json/version 未返回 webSocketDebuggerUrl`,
+      );
+    }
+    assertLoopbackWebSocketUrl(version.webSocketDebuggerUrl, "/json/version");
+
+    let listResponse: Response;
+    try {
+      listResponse = await fetchImpl(`${baseUrl}/json/list`, {
+        signal: controller.signal,
+        redirect: "error",
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new CdpError(
+        "connect_failed",
+        `读取调试浏览器标签列表失败：${reason}`,
+      );
+    }
+    if (listResponse.status >= 300 && listResponse.status < 400) {
+      throw new CdpError(
+        "connect_failed",
+        `出于安全限制，拒绝调试端口 /json/list 重定向（HTTP ${listResponse.status}）。`,
+      );
+    }
+    let targets: DebugBrowserTarget[] = [];
+    if (listResponse.ok) {
+      const rawTargets = (await listResponse.json()) as Array<{
+        id?: unknown;
+        targetId?: unknown;
+        type?: unknown;
+        title?: unknown;
+        url?: unknown;
+        webSocketDebuggerUrl?: unknown;
+      }>;
+      if (Array.isArray(rawTargets)) {
+        targets = rawTargets
+          .filter(
+            (entry) =>
+              entry.type === "page" &&
+              typeof entry.url === "string" &&
+              !entry.url.startsWith("devtools://"),
+          )
+          .map((entry) => {
+            const wsUrl =
+              typeof entry.webSocketDebuggerUrl === "string"
+                ? assertLoopbackWebSocketUrl(
+                    entry.webSocketDebuggerUrl,
+                    "/json/list",
+                  )
+                : undefined;
+            return {
+              id:
+                typeof entry.id === "string"
+                  ? entry.id
+                  : typeof entry.targetId === "string"
+                    ? entry.targetId
+                    : "",
+              type: "page",
+              title: typeof entry.title === "string" ? entry.title : "",
+              url: typeof entry.url === "string" ? entry.url : "",
+              ...(wsUrl !== undefined ? { webSocketDebuggerUrl: wsUrl } : {}),
+            };
+          })
+          .filter((entry) => entry.id.length > 0);
+      }
+    }
+    return { endpoint: baseUrl, port, version, targets };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export class CdpError extends Error {
@@ -307,6 +569,8 @@ export interface CdpClient {
   ): () => void;
   /** 开一个标签并附着（返回可用的 sessionId）。 */
   openTab(url: string): Promise<CdpSessionTarget>;
+  /** 附着已存在的页面标签（保留标签内既有登录态与页面状态）。 */
+  attachTarget(targetId: string): Promise<CdpSessionTarget>;
   listTargets(): Promise<
     Array<{ targetId: string; url: string; title: string }>
   >;
@@ -419,6 +683,8 @@ export function connectCdpClient(
       );
     });
   });
+  // 防止在尚未触发任何 send() 前主动 close() 产生未捕获的 Promise rejection
+  waitOpen.catch(() => undefined);
 
   const send = async (
     method: string,
@@ -471,6 +737,19 @@ export function connectCdpClient(
         throw new CdpError("command_failed", "附着标签没有拿到 sessionId");
       }
       return { targetId: created.targetId, sessionId: attached.sessionId };
+    },
+    async attachTarget(targetId) {
+      const attached = (await send("Target.attachToTarget", {
+        targetId,
+        flatten: true,
+      })) as { sessionId?: string };
+      if (!attached.sessionId) {
+        throw new CdpError(
+          "command_failed",
+          `附着页面标签 ${targetId} 失败：未返回 sessionId`,
+        );
+      }
+      return { targetId, sessionId: attached.sessionId };
     },
     async listTargets() {
       const result = (await send("Target.getTargets")) as {
@@ -723,6 +1002,345 @@ export async function pressKey(
     code: isNamed ? key : `Key${key.toUpperCase()}`,
     windowsVirtualKeyCode: isNamed ? 0 : key.toUpperCase().charCodeAt(0),
   });
+}
+
+/** 读取当前页面 URL 与标题摘要（动作完成后的状态回执）。 */
+export async function readPageSummary(
+  client: CdpClient,
+  sessionId: string,
+): Promise<{ url: string; title: string }> {
+  const evaluated = (await client.send(
+    "Runtime.evaluate",
+    {
+      expression:
+        "JSON.stringify({ url: location.href || '', title: document.title || '' })",
+      returnByValue: true,
+    },
+    sessionId,
+  )) as { result?: { value?: unknown } };
+  if (typeof evaluated.result?.value === "string") {
+    try {
+      const parsed = JSON.parse(evaluated.result.value) as {
+        url?: unknown;
+        title?: unknown;
+      };
+      return {
+        url: typeof parsed.url === "string" ? parsed.url : "",
+        title: typeof parsed.title === "string" ? parsed.title : "",
+      };
+    } catch {
+      // 忽略异常回显，交给下方兜底
+    }
+  }
+  return { url: "", title: "" };
+}
+
+export type ScrollDirection = "up" | "down" | "left" | "right";
+
+/** 滚动页面或滚动到目标元素。 */
+export async function scrollPage(
+  client: CdpClient,
+  sessionId: string,
+  options: {
+    direction?: ScrollDirection | undefined;
+    amount?: number | undefined;
+    selector?: string | undefined;
+  },
+): Promise<{ scrollX: number; scrollY: number; detail: string }> {
+  const selector = options.selector?.trim();
+  const direction = options.direction;
+  if (!selector && !direction) {
+    throw new CdpError(
+      "command_failed",
+      "scroll 需要提供 direction（up/down/left/right）或 selector。",
+    );
+  }
+  if (
+    direction !== undefined &&
+    direction !== "up" &&
+    direction !== "down" &&
+    direction !== "left" &&
+    direction !== "right"
+  ) {
+    throw new CdpError(
+      "command_failed",
+      `scroll 的 direction 只支持 up / down / left / right，收到：${String(direction)}`,
+    );
+  }
+  const amount = options.amount ?? 400;
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new CdpError("command_failed", "scroll 的 amount 必须是正数。");
+  }
+  const distance = Math.round(amount);
+  const deltaX =
+    direction === "left" ? -distance : direction === "right" ? distance : 0;
+  const deltaY =
+    direction === "up" ? -distance : direction === "down" ? distance : 0;
+
+  const expression = selector
+    ? `(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el) return JSON.stringify({ found: false });
+        const hasDirection = ${JSON.stringify(Boolean(direction))};
+        if (hasDirection && (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth)) {
+          el.scrollBy({ left: ${deltaX}, top: ${deltaY}, behavior: "instant" });
+        } else {
+          el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+        }
+        return JSON.stringify({ found: true, scrollX: Math.round(window.scrollX), scrollY: Math.round(window.scrollY) });
+      })()`
+    : `(() => {
+        window.scrollBy({ left: ${deltaX}, top: ${deltaY}, behavior: "instant" });
+        return JSON.stringify({ found: true, scrollX: Math.round(window.scrollX), scrollY: Math.round(window.scrollY) });
+      })()`;
+
+  const evaluated = (await client.send(
+    "Runtime.evaluate",
+    { expression, returnByValue: true },
+    sessionId,
+  )) as { result?: { value?: unknown } };
+  const raw = evaluated.result?.value;
+  if (typeof raw !== "string") {
+    throw new CdpError("command_failed", "页面滚动执行失败。");
+  }
+  const parsed = JSON.parse(raw) as {
+    found?: boolean;
+    scrollX?: number;
+    scrollY?: number;
+  };
+  if (selector && !parsed.found) {
+    throw new CdpError(
+      "command_failed",
+      `页面上找不到要滚动到的元素：${selector}`,
+    );
+  }
+  const scrollX = parsed.scrollX ?? 0;
+  const scrollY = parsed.scrollY ?? 0;
+  const detail = selector
+    ? direction
+      ? `已在元素 ${selector} 内向 ${direction} 滚动 ${distance}px`
+      : `已滚动到元素 ${selector}`
+    : `已向 ${direction} 滚动 ${distance}px（当前位置 ${scrollX}, ${scrollY}）`;
+  return { scrollX, scrollY, detail };
+}
+
+/** 悬停到目标元素或坐标（触发下拉菜单、Tooltip 等 hover 态）。 */
+export async function hoverOn(
+  client: CdpClient,
+  sessionId: string,
+  target: {
+    selector?: string | undefined;
+    x?: number | undefined;
+    y?: number | undefined;
+  },
+): Promise<{ x: number; y: number }> {
+  let { x, y } = target;
+  if (typeof x !== "number" || typeof y !== "number") {
+    const selector = target.selector?.trim() ?? "";
+    if (!selector) {
+      throw new CdpError("command_failed", "hover 需要提供 selector 或坐标。");
+    }
+    const found = (await client.send(
+      "Runtime.evaluate",
+      {
+        expression: `(() => {
+          const el = document.querySelector(${JSON.stringify(selector)});
+          if (!el) return null;
+          el.scrollIntoView({ block: "center", inline: "center" });
+          const rect = el.getBoundingClientRect();
+          return JSON.stringify({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+        })()`,
+        returnByValue: true,
+      },
+      sessionId,
+    )) as { result?: { value?: string | null } };
+    if (!found.result?.value) {
+      throw new CdpError(
+        "command_failed",
+        `页面上找不到要悬停的元素：${selector}`,
+      );
+    }
+    ({ x, y } = JSON.parse(found.result.value) as { x: number; y: number });
+  }
+  await dispatchMouse(client, sessionId, {
+    type: "mouseMoved",
+    x,
+    y,
+    button: "none",
+    buttons: 0,
+  });
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
+/** 等待元素出现、文本出现或固定短等待（受上限护栏约束防无限挂起）。 */
+export async function waitForPage(
+  client: CdpClient,
+  sessionId: string,
+  options: {
+    selector?: string | undefined;
+    text?: string | undefined;
+    ms?: number | undefined;
+    pollIntervalMs?: number | undefined;
+  },
+): Promise<{ waitedMs: number; detail: string }> {
+  const selector = options.selector?.trim() || undefined;
+  const text = options.text?.trim() || undefined;
+  const hasMs = options.ms !== undefined;
+
+  if (!selector && !text && !hasMs) {
+    throw new CdpError(
+      "command_failed",
+      "wait 需要提供 selector、text 或 ms（等待毫秒数）之一。",
+    );
+  }
+  if (hasMs) {
+    const ms = Number(options.ms);
+    if (!Number.isFinite(ms) || ms <= 0) {
+      throw new CdpError("command_failed", "wait 的 ms 必须是大于 0 的数字。");
+    }
+    if (ms > BROWSER_WAIT_MAX_MS) {
+      throw new CdpError(
+        "command_failed",
+        `单次等待时间 ${ms}ms 超过上限（最大 ${BROWSER_WAIT_MAX_MS}ms），已拦截以防无限挂起。`,
+      );
+    }
+  }
+
+  const startedAt = Date.now();
+  if (!selector && !text) {
+    const waitMs = Math.round(options.ms as number);
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    return { waitedMs: waitMs, detail: `已等待 ${waitMs}ms` };
+  }
+
+  const timeoutMs =
+    options.ms !== undefined ? Math.round(options.ms) : BROWSER_WAIT_DEFAULT_MS;
+  const pollMs = Math.max(
+    10,
+    Math.min(500, options.pollIntervalMs ?? BROWSER_WAIT_POLL_MS),
+  );
+  const deadline = startedAt + timeoutMs;
+
+  const checkExpression = `(() => {
+    const selector = ${JSON.stringify(selector ?? null)};
+    const text = ${JSON.stringify(text ?? null)};
+    const el = selector ? document.querySelector(selector) : null;
+    if (selector && !el) return false;
+    if (text) {
+      const scopeText = el
+        ? (el.innerText || el.textContent || "")
+        : (document.body ? (document.body.innerText || document.body.textContent || "") : "");
+      if (!scopeText.includes(text)) return false;
+    }
+    return true;
+  })()`;
+
+  while (true) {
+    const evaluated = (await client.send(
+      "Runtime.evaluate",
+      { expression: checkExpression, returnByValue: true },
+      sessionId,
+    )) as { result?: { value?: unknown } };
+    if (evaluated.result?.value === true) {
+      const waitedMs = Date.now() - startedAt;
+      const targetDesc = [
+        selector ? `元素 ${selector}` : "",
+        text ? `文本「${text}」` : "",
+      ]
+        .filter(Boolean)
+        .join(" 且包含 ");
+      return {
+        waitedMs,
+        detail: `已等到${targetDesc}出现（耗时 ${waitedMs}ms）`,
+      };
+    }
+    if (Date.now() >= deadline) {
+      const targetDesc = [
+        selector ? `元素 ${selector}` : "",
+        text ? `文本「${text}」` : "",
+      ]
+        .filter(Boolean)
+        .join(" 且包含 ");
+      throw new CdpError(
+        "command_failed",
+        `等待超时（${timeoutMs}ms）：页面未出现${targetDesc}。`,
+      );
+    }
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(pollMs, Math.max(1, deadline - Date.now()))),
+    );
+  }
+}
+
+/** 向页面的 `input[type="file"]` 传入已校验通过的本地文件路径。 */
+export async function uploadFiles(
+  client: CdpClient,
+  sessionId: string,
+  options: { selector?: string | undefined; files: string[] },
+): Promise<{ selector: string; files: string[] }> {
+  if (options.files.length === 0) {
+    throw new CdpError("command_failed", "upload 至少需要一个文件路径。");
+  }
+  const selector = options.selector?.trim() || 'input[type="file"]';
+  const inspectResult = (await client.send(
+    "Runtime.evaluate",
+    {
+      expression: `(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el) return JSON.stringify({ found: false });
+        const isFileInput = el.tagName === "INPUT" && String(el.type || "").toLowerCase() === "file";
+        return JSON.stringify({ found: true, isFileInput });
+      })()`,
+      returnByValue: true,
+    },
+    sessionId,
+  )) as { result?: { value?: unknown } };
+  const raw = inspectResult.result?.value;
+  if (typeof raw !== "string") {
+    throw new CdpError("command_failed", `检查文件上传元素失败：${selector}`);
+  }
+  const inspected = JSON.parse(raw) as {
+    found?: boolean;
+    isFileInput?: boolean;
+  };
+  if (!inspected.found) {
+    throw new CdpError(
+      "command_failed",
+      `页面上找不到文件上传元素：${selector}`,
+    );
+  }
+  if (!inspected.isFileInput) {
+    throw new CdpError(
+      "command_failed",
+      `目标元素不是文件输入框（input[type="file"]）：${selector}`,
+    );
+  }
+
+  const remote = (await client.send(
+    "Runtime.evaluate",
+    {
+      expression: `document.querySelector(${JSON.stringify(selector)})`,
+      returnByValue: false,
+    },
+    sessionId,
+  )) as { result?: { objectId?: string } };
+  const objectId = remote.result?.objectId;
+  if (!objectId) {
+    throw new CdpError("command_failed", `无法获取文件输入框引用：${selector}`);
+  }
+  try {
+    await client.send("DOM.enable", {}, sessionId).catch(() => undefined);
+    await client.send(
+      "DOM.setFileInputFiles",
+      { files: options.files, objectId },
+      sessionId,
+    );
+    return { selector, files: options.files };
+  } finally {
+    await client
+      .send("Runtime.releaseObject", { objectId }, sessionId)
+      .catch(() => undefined);
+  }
 }
 
 async function sendKeyPress(

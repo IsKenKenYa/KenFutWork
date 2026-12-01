@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { WebSocketServer } from "ws";
 
 import type { CdpClient } from "./cdp-client.js";
 import { createCdpBrowserSession } from "./cdp-session.js";
@@ -85,6 +87,9 @@ function fakeClient() {
     },
     async openTab() {
       return { targetId: "T1", sessionId: "S1" };
+    },
+    async attachTarget(targetId) {
+      return { targetId, sessionId: "S1" };
     },
     async listTargets() {
       return [
@@ -919,5 +924,367 @@ describe("CDP 会话：清理自有浏览器 profile", () => {
     // 目录已不存在：再往里建文件再删会失败。
     await expect(rm(join(profileDir, "Default", "Cookies"))).rejects.toThrow();
     await rm(dataDir, { recursive: true, force: true });
+  });
+});
+
+describe("CDP 会话：附着已打开本机调试浏览器（复用登录态）", () => {
+  const httpServers: http.Server[] = [];
+  const wsServers: WebSocketServer[] = [];
+
+  afterEach(async () => {
+    for (const server of wsServers.splice(0)) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+    for (const server of httpServers.splice(0)) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  async function startMockRemoteChrome() {
+    const wsServer = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+    wsServers.push(wsServer);
+    await once(wsServer, "listening");
+    const wsAddr = wsServer.address();
+    const wsPort = typeof wsAddr === "object" && wsAddr ? wsAddr.port : 0;
+    const cdpMethods: string[] = [];
+
+    wsServer.on("connection", (socket) => {
+      socket.on("message", (raw) => {
+        const message = JSON.parse(String(raw)) as {
+          id: number;
+          method: string;
+          params?: Record<string, unknown>;
+        };
+        cdpMethods.push(message.method);
+        if (message.method === "Target.attachToTarget") {
+          socket.send(
+            JSON.stringify({
+              id: message.id,
+              result: {
+                sessionId: `ATTACH-${String(message.params?.targetId ?? "")}`,
+              },
+            }),
+          );
+          return;
+        }
+        if (message.method === "Target.getTargets") {
+          socket.send(
+            JSON.stringify({
+              id: message.id,
+              result: {
+                targetInfos: [
+                  {
+                    targetId: "TAB-1",
+                    type: "page",
+                    title: "首页",
+                    url: "https://example.com/",
+                  },
+                  {
+                    targetId: "TAB-AUTH",
+                    type: "page",
+                    title: "后台管理（已登录）",
+                    url: "https://console.example.com/orders",
+                  },
+                ],
+              },
+            }),
+          );
+          return;
+        }
+        if (message.method === "Runtime.evaluate") {
+          const expr = String(message.params?.expression ?? "");
+          if (expr.includes("location.href")) {
+            socket.send(
+              JSON.stringify({
+                id: message.id,
+                result: {
+                  result: {
+                    value: JSON.stringify({
+                      url: "https://console.example.com/orders",
+                      title: "后台管理（已登录）",
+                    }),
+                  },
+                },
+              }),
+            );
+            return;
+          }
+          if (expr.includes("scrollBy") || expr.includes("scrollIntoView")) {
+            socket.send(
+              JSON.stringify({
+                id: message.id,
+                result: {
+                  result: {
+                    value: JSON.stringify({
+                      found: true,
+                      scrollX: 0,
+                      scrollY: 300,
+                    }),
+                  },
+                },
+              }),
+            );
+            return;
+          }
+        }
+        socket.send(JSON.stringify({ id: message.id, result: {} }));
+      });
+    });
+
+    const httpServer = http.createServer((req, res) => {
+      if (req.url === "/json/version") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            Browser: "Chrome/146.0.0.0",
+            "Protocol-Version": "1.3",
+            webSocketDebuggerUrl: `ws://127.0.0.1:${wsPort}/devtools/browser/ext`,
+          }),
+        );
+        return;
+      }
+      if (req.url === "/json/list") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify([
+            {
+              id: "TAB-1",
+              type: "page",
+              title: "首页",
+              url: "https://example.com/",
+            },
+            {
+              id: "TAB-AUTH",
+              type: "page",
+              title: "后台管理（已登录）",
+              url: "https://console.example.com/orders",
+            },
+          ]),
+        );
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    httpServers.push(httpServer);
+    await new Promise<void>((resolve) =>
+      httpServer.listen(0, "127.0.0.1", resolve),
+    );
+    const httpAddr = httpServer.address();
+    const httpPort =
+      typeof httpAddr === "object" && httpAddr ? httpAddr.port : 0;
+    return { httpPort, cdpMethods };
+  }
+
+  it("按 urlMatch / targetId 附着已有页面标签，owned=false 且 disconnect 不关闭用户标签", async () => {
+    const { httpPort, cdpMethods } = await startMockRemoteChrome();
+    const session = createCdpBrowserSession({
+      dataDir: join(tmpdir(), "kfw-cdp-attach-test"),
+    });
+
+    const discovered = await session.discoverDebugBrowsers({ port: httpPort });
+    expect(discovered.targets).toHaveLength(2);
+
+    const status = await session.attach({
+      port: httpPort,
+      urlMatch: "console.example.com",
+    });
+    expect(status).toMatchObject({
+      status: "connected",
+      browser: "Chrome/146.0.0.0",
+      port: httpPort,
+      owned: false,
+      headless: false,
+      currentUrl: "https://console.example.com/orders",
+    });
+
+    // 不创建新空白页、不关闭用户的标签页
+    expect(cdpMethods).toContain("Target.attachToTarget");
+    expect(cdpMethods).not.toContain("Target.createTarget");
+
+    const scrolled = await session.scroll({ direction: "down", amount: 300 });
+    expect(scrolled.scrollY).toBe(300);
+    expect(await session.pageSummary()).toEqual({
+      url: "https://console.example.com/orders",
+      title: "后台管理（已登录）",
+    });
+
+    const afterDisconnect = await session.disconnect();
+    expect(afterDisconnect).toEqual({ status: "disconnected" });
+    expect(cdpMethods).not.toContain("Target.closeTarget");
+  });
+
+  it("targetId 不存在时状态置为 error 并给出可读中文提示", async () => {
+    const { httpPort } = await startMockRemoteChrome();
+    const session = createCdpBrowserSession({
+      dataDir: join(tmpdir(), "kfw-cdp-attach-miss"),
+    });
+    const status = await session.attach({
+      port: httpPort,
+      targetId: "NON-EXISTENT",
+    });
+    expect(status.status).toBe("error");
+    if (status.status === "error") {
+      expect(status.message).toContain("找不到指定的页面标签");
+    }
+  });
+
+  it("sessionEpoch 竞态防护：异步附着期间被 disconnect() 中断时立即关闭新建 client 且不写回状态", async () => {
+    let resolveAttach!: (value: {
+      targetId: string;
+      sessionId: string;
+    }) => void;
+    const attachStarted = new Promise<void>((resolve) => {
+      // 仅用于同步到 attachTarget 已发出
+      setImmediate(resolve);
+    });
+    let notifyAttachCalled!: () => void;
+    const attachCalled = new Promise<void>((resolve) => {
+      notifyAttachCalled = resolve;
+    });
+    const closedSpy = vi.fn();
+    const fakeCdp: CdpClient = {
+      send: async () => ({}),
+      on: () => () => {},
+      openTab: async () => ({ targetId: "T1", sessionId: "S1" }),
+      attachTarget: async () => {
+        notifyAttachCalled();
+        return new Promise((resolve) => {
+          resolveAttach = resolve;
+        });
+      },
+      listTargets: async () => [
+        { targetId: "TAB-1", url: "https://example.com", title: "示例" },
+      ],
+      closeTab: async () => {},
+      close: closedSpy,
+    };
+
+    const session = createCdpBrowserSession({
+      dataDir: join(tmpdir(), "kfw-cdp-epoch-race"),
+      discoverDebugBrowser: async () => ({
+        endpoint: "http://127.0.0.1:9222",
+        port: 9222,
+        version: {
+          browser: "Chrome/146",
+          protocolVersion: "1.3",
+          webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/browser/1",
+        },
+        targets: [
+          {
+            id: "TAB-1",
+            type: "page",
+            title: "示例",
+            url: "https://example.com",
+          },
+        ],
+      }),
+      connectClient: () => fakeCdp,
+    });
+
+    const attachPromise = session.attach({ port: 9222, targetId: "TAB-1" });
+    await attachCalled;
+    await attachStarted;
+    await session.disconnect();
+
+    resolveAttach({ targetId: "TAB-1", sessionId: "S-LATE" });
+    await attachPromise;
+
+    expect(closedSpy).toHaveBeenCalledTimes(1);
+    expect(session.status()).toEqual({ status: "disconnected" });
+    expect(session.isConnected()).toBe(false);
+  });
+
+  it("disconnect() 清空缓存的控制台与网络记录，且 owned=false 打开调试控制台时不关闭用户的 about:blank 标签", async () => {
+    const fake = fakeClient();
+    fake.setEvalResult({
+      result: {
+        type: "string",
+        value: JSON.stringify({
+          loaded: true,
+          initialized: true,
+          containers: 1,
+          error: null,
+        }),
+      },
+    });
+    const closeTabSpy = vi.spyOn(fake.client, "closeTab");
+    const listTargetsSpy = vi.spyOn(fake.client, "listTargets");
+    listTargetsSpy.mockResolvedValue([
+      {
+        targetId: "USER-TAB",
+        url: "https://console.example.com/orders",
+        title: "已登录后台",
+      },
+      {
+        targetId: "USER-BLANK",
+        url: "about:blank",
+        title: "New Tab",
+      },
+    ]);
+    fake.client.attachTarget = async (targetId: string) => ({
+      targetId,
+      sessionId: "ATTACHED-S1",
+    });
+
+    const session = createCdpBrowserSession({
+      dataDir: join(tmpdir(), "kfw-cdp-owned-false-clear"),
+      discoverDebugBrowser: async () => ({
+        endpoint: "http://127.0.0.1:9222",
+        port: 9222,
+        version: {
+          browser: "Chrome/146",
+          protocolVersion: "1.3",
+          webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/browser/1",
+        },
+        targets: [
+          {
+            id: "USER-TAB",
+            type: "page",
+            title: "已登录后台",
+            url: "https://console.example.com/orders",
+          },
+          {
+            id: "USER-BLANK",
+            type: "page",
+            title: "New Tab",
+            url: "about:blank",
+          },
+        ],
+      }),
+      connectClient: () => fake.client,
+      debugConsole: {
+        script: async () => "window.eruda = { init: () => {} };",
+      },
+    });
+
+    await session.attach({ port: 9222, targetId: "USER-TAB" });
+    fake.emit(
+      "Runtime.consoleAPICalled",
+      {
+        type: "log",
+        args: [{ type: "string", value: "token=secret-session-msg" }],
+      },
+      "ATTACHED-S1",
+    );
+    fake.emit(
+      "Network.requestWillBeSent",
+      {
+        requestId: "REQ-1",
+        timestamp: 100,
+        request: { method: "GET", url: "https://console.example.com/api/me" },
+      },
+      "ATTACHED-S1",
+    );
+    expect((await session.messages(0)).messages).toHaveLength(1);
+    expect((await session.requests(0)).requests).toHaveLength(1);
+
+    // owned=false 时注入调试控制台不应关闭用户的 about:blank 标签
+    await session.injectDebugConsole("https://console.example.com/orders");
+    expect(closeTabSpy).not.toHaveBeenCalled();
+
+    // disconnect 清空缓存的控制台与网络记录
+    await session.disconnect();
+    expect((await session.messages(0)).messages).toEqual([]);
+    expect((await session.requests(0)).requests).toEqual([]);
   });
 });
