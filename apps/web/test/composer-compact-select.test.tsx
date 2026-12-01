@@ -162,25 +162,27 @@ describe("ComposerCompactSelect", () => {
 });
 
 /**
- * 权限四档在编排器里要齐（第四档「自定义」是后加的，曾经漏在这一处：
- * 结果编排器显示原始值 `custom`、下拉里也选不到它）。
+ * 权限五档在编排器里要齐（第四档「自定义」与第五档「自动审查」都是后加的，曾经漏在
+ * 这一处：结果编排器显示原始值、下拉里也选不到）。
  *
  * 档名与图标都是用户口径：「描述也改一下：默认、自动审批、完全访问、自定义」
  * 「图标可以参考一下，不要全部都一样」。
  */
 describe("权限档位选项", () => {
-  it("四档齐全，档名就是那四个词", () => {
+  it("五档齐全，档名就是那五个词", () => {
     expect(TIER_OPTIONS.map((option) => option.value)).toEqual([
       "default",
       "auto-approve",
       "full-access",
       "custom",
+      "auto-review",
     ]);
     expect(TIER_OPTIONS.map((option) => option.label)).toEqual([
       "默认",
       "自动审批",
       "完全访问",
       "自定义",
+      "自动审查",
     ]);
   });
 
@@ -188,7 +190,7 @@ describe("权限档位选项", () => {
     expect(optionLabel(TIER_OPTIONS, "custom")).toBe("自定义");
   });
 
-  it("每档一个图标、四个都不一样（别退回一个通用盾牌）", () => {
+  it("每档一个图标、五个都不一样（别退回一个通用盾牌）", () => {
     const shapes = TIER_OPTIONS.map((option) => {
       const { container, unmount } = render(
         <ComposerCompactSelect

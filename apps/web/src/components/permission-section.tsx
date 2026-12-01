@@ -19,15 +19,16 @@ import {
 import { SETTINGS_SECTION_GAP, SETTINGS_TITLE } from "@/lib/settings-layout";
 
 /**
- * 权限设置（DEC-4；R5-3 补第 4 档与分场景）。
+ * 权限设置（DEC-4；R5-3 补第 4 档与分场景；T31 补第 5 档）。
  *
- * 四档：默认（危险操作 ask）/ 自动放行 / 完全访问 / **自定义配置**（按规则表判）。
+ * 五档：默认（危险操作 ask）/ 自动审批 / 完全访问 / **自定义配置**（按规则表判）/
+ * **自动审查**（需要人审的调用先交给审查模型按风险分级判）。
  * 分场景：**常规任务**与**自动化任务**（目标/循环这类无人值守轮次）各设一档——
  * 自动化档通常设得更严（批一次就一路跑，不会每一步都等人）。
  */
 /**
- * 四档的**档名与说明与编排器那份完全一致**（默认 / 自动审批 / 完全访问 / 自定义）：
- * 同一个东西在设置页叫「自动放行」、在编排器叫「自动审批」会让人以为是两回事。
+ * 五档的**档名与说明与编排器那份完全一致**（默认 / 自动审批 / 完全访问 / 自定义 /
+ * 自动审查）：同一个东西在设置页叫「自动放行」、在编排器叫「自动审批」会让人以为是两回事。
  * 文案只有 `composer-compact-select.tsx` 的 `TIER_OPTIONS` 一处来源，这里取来用。
  */
 const TIERS: Array<{ value: PermissionTier; label: string; hint: string }> =
@@ -38,7 +39,7 @@ function tierLabel(value: PermissionTier): string {
 }
 
 /**
- * 档位选择器：四个档**横排**（用户口径「能左右就别上下」），选中档的含义在下面给一行小字。
+ * 档位选择器：五个档**横排**（用户口径「能左右就别上下」），选中档的含义在下面给一行小字。
  * 常规任务与自动化任务共用这一份——此前是两段复制粘贴的四行列表，改一处忘一处。
  */
 function TierPicker({
@@ -58,7 +59,7 @@ function TierPicker({
   const selected = TIERS.find((tier) => tier.value === current);
   return (
     <fieldset aria-label={label} className="min-w-0">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         {TIERS.map((tier) => (
           <label
             key={tier.value}

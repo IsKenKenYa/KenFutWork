@@ -107,6 +107,18 @@ describe("permissions 缝（DEC-4）", () => {
     );
   });
 
+  it("auto-review 档：危险工具仍进审批，只读工具放行（不继承自动审批的放行）", () => {
+    const svc = createPermissionService();
+    svc.setTier(undefined, "auto-review");
+    expect(svc.evaluate({ toolName: "preview_file" }).decision).toBe("allow");
+    for (const toolName of ["Write", "Edit", "Bash", "mcp__fs__write"]) {
+      const decision = svc.evaluate({ toolName });
+      expect(decision.decision, toolName).toBe("deny");
+      // 非 Code 路径的拒绝原因要能让人看懂当前是哪一档。
+      expect(decision.reason).toMatch(/自动审查档/);
+    }
+  });
+
   it("isDangerousTool 覆盖 shell/MCP/写类模式", () => {
     expect(isDangerousTool("LocalShell_execute")).toBe(true);
     expect(isDangerousTool("mcp__anything")).toBe(true);

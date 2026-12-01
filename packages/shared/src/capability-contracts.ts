@@ -53,6 +53,12 @@ export const permissionTierSchema = z.enum([
    * 逐条判——`deny` 命中即拒、`allow` 命中即放，都没命中回落 default 档的规则。
    */
   "custom",
+  /**
+   * 第 5 档「自动审查」（T31，借鉴 deepseek-harness 的 Auto 预设）：需要进入人审的调用
+   * 先交给审查模型按低/中/高三档风险判一次；模型放行则直接执行，判回人工时仍弹同一份
+   * 确认请求（不中断任务）。未单独配置审查模型时回退当前会话模型。
+   */
+  "auto-review",
 ]);
 
 /**

@@ -24,9 +24,9 @@ import {
 } from "./tier-store.js";
 
 /**
- * permissions 策略缝（DEC-4，P6；R5-3 扩展）：
- * - 四档：default（危险操作 ask）/ auto-approve（命中已批准策略自动放行）/
- *   full-access / **custom**（按 `permissionRules` 逐条判）；
+ * permissions 策略缝（DEC-4，P6；R5-3 扩展；T31 补第 5 档）：
+ * - 五档：default（危险操作 ask）/ auto-approve（命中已批准策略自动放行）/
+ *   full-access / **custom**（按 `permissionRules` 逐条判）/ **auto-review**（进人审前先过审查模型）；
  * - **分场景**：常规任务与自动化任务（目标/循环）各设一档；
  * - 审批记忆粒度：本次（单次放行）/ 会话（thread 级）/ 永久（工具级）；
  * - agent 无「自我授权为永久」路径：approve 只能由外部（审批 UI）调用。
@@ -209,6 +209,7 @@ const TIER_LABELS: Record<PermissionTier, string> = {
   "auto-approve": "自动审批档",
   "full-access": "完全访问档",
   custom: "自定义档",
+  "auto-review": "自动审查档",
 };
 
 /** 文件操作 → 用户可见名（路径规则的理由里要能读出「管的是读还是写」）。 */

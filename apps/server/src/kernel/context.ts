@@ -555,6 +555,7 @@ export class ToolRegistryImpl implements ToolRegistry {
             : undefined;
         invocation = {
           preset: execCtx.workContext?.preset ?? execCtx.scopeHandle.preset,
+          ...(execCtx.goalId ? { goalId: execCtx.goalId } : {}),
           instanceId: scope.instanceId,
           taskId: scope.taskId,
           runId: execCtx.runId,
@@ -590,6 +591,9 @@ export class ToolRegistryImpl implements ToolRegistry {
                   maxCharacters:
                     execCtx.scopeHandle.backend.limits.codeReadPageCharacters,
                   requestModel: execCtx.requestModel,
+                  ...(execCtx.modelSpecifier
+                    ? { modelSpecifier: execCtx.modelSpecifier }
+                    : {}),
                 },
               }
             : {}),

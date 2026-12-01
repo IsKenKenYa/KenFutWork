@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify from "fastify";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import type { ServerEnv } from "../../config/env.js";
@@ -15,7 +15,12 @@ import { createConsumerLocalAccessService } from "../local-access/test-consumer-
 import { createLocalInstanceService } from "../local-instance/service.js";
 import type { LocalActor } from "../local-instance/types.js";
 import { loadCompatPlugin } from "../plugins/compat-context.js";
-import { approvalReviewEnabled, createPermissionsPlugin } from "./plugin.js";
+import type { PermissionInvocation } from "./approval-types.js";
+import {
+  approvalReviewEnabled,
+  createPermissionsPlugin,
+  shouldReviewInvocation,
+} from "./plugin.js";
 import { DEFAULT_PERMISSION_SETTINGS } from "./tier-store.js";
 
 /**
@@ -42,14 +47,16 @@ const fakeUser: LocalActor = {
 };
 
 /** 真实内核与权限策略；外部边界不启用模型审查。 */
-function assembly(options: { onReview?: () => void } = {}) {
+function assembly(
+  options: { onReview?: (input: PermissionInvocation) => void } = {},
+) {
   const app = Fastify({ logger: false });
   const kernel = composePlugins(testEnv, [createPermissionsPlugin({})], {
     app,
     overrides: {
       approvalReview: {
-        review: async () => {
-          options.onReview?.();
+        review: async (input) => {
+          options.onReview?.(input);
           return "manual";
         },
         invalidate() {},
@@ -278,27 +285,208 @@ describe("permissions 插件：插件工具 access 判据的整链", () => {
 
   it("AI 安全防护：审批模型审查默认关闭，显式打开才生效", () => {
     // 与 WorkBuddy 同口径：整组默认关闭
-    expect(approvalReviewEnabled(DEFAULT_PERMISSION_SETTINGS)).toBe(false);
+    expect(approvalReviewEnabled(DEFAULT_PERMISSION_SETTINGS, "default")).toBe(
+      false,
+    );
     expect(
-      approvalReviewEnabled({
-        ...DEFAULT_PERMISSION_SETTINGS,
-        policy: {
-          ...DEFAULT_PERMISSION_SETTINGS.policy,
-          aiSafety: { injectionGuard: false, approvalReview: true },
+      approvalReviewEnabled(
+        {
+          ...DEFAULT_PERMISSION_SETTINGS,
+          policy: {
+            ...DEFAULT_PERMISSION_SETTINGS.policy,
+            aiSafety: { injectionGuard: false, approvalReview: true },
+          },
         },
-      }),
+        "default",
+      ),
     ).toBe(true);
     expect(
-      approvalReviewEnabled({
+      approvalReviewEnabled(
+        {
+          ...DEFAULT_PERMISSION_SETTINGS,
+          policy: {
+            ...DEFAULT_PERMISSION_SETTINGS.policy,
+            aiSafety: { injectionGuard: false, approvalReview: false },
+          },
+        },
+        "default",
+      ),
+    ).toBe(false);
+  });
+
+  it("自动审查档：不靠安全防护开关也激活模型审查，并跳过命令审查字典", () => {
+    const autoReview = {
+      ...DEFAULT_PERMISSION_SETTINGS,
+      tier: "auto-review" as const,
+    };
+    expect(approvalReviewEnabled(autoReview, "auto-review")).toBe(true);
+    // 安全防护开关仍为 false：新档位自身就是启用条件。
+    expect(
+      approvalReviewEnabled(
+        {
+          ...autoReview,
+          policy: {
+            ...autoReview.policy,
+            aiSafety: { injectionGuard: false, approvalReview: false },
+          },
+        },
+        "auto-review",
+      ),
+    ).toBe(true);
+
+    // 不命中旧高危字典或字典为空也审（所有进入人审的调用都先过模型）。
+    for (const command of ["ls -la", "git status", null]) {
+      expect(shouldReviewInvocation(autoReview, "auto-review", command)).toBe(
+        true,
+      );
+    }
+    expect(
+      shouldReviewInvocation(
+        {
+          ...autoReview,
+          policy: {
+            ...autoReview.policy,
+            commandReview: "off",
+            commandReviewPatterns: [],
+          },
+        },
+        "auto-review",
+        "git status",
+      ),
+    ).toBe(true);
+  });
+
+  it("自动审查档把档位事实传给审查服务，普通档不因旧字典外的命令多审", async () => {
+    const captured: PermissionInvocation[] = [];
+    const { app, kernel } = assembly({
+      onReview: (input) => {
+        captured.push(input);
+      },
+    });
+    const permissions = kernel.get("permissions");
+    const instanceId = randomUUID();
+    const invocation: PermissionInvocation = {
+      instanceId,
+      taskId: randomUUID(),
+      runId: "run-auto-review",
+      toolCallId: "call-auto-review",
+      agentId: "main",
+      role: "main",
+      preset: "code",
+      scopeGeneration: 1,
+      branchGeneration: 1,
+      mode: "build",
+      approvalCeiling: "build",
+      access: "execute",
+      toolName: "Bash",
+      reviewKind: "command",
+      args: { command: "touch generated.txt" },
+    };
+    try {
+      permissions.applySettings({
         ...DEFAULT_PERMISSION_SETTINGS,
+        tier: "auto-review",
         policy: {
           ...DEFAULT_PERMISSION_SETTINGS.policy,
           aiSafety: { injectionGuard: false, approvalReview: false },
         },
-      }),
-    ).toBe(false);
+      });
+      const pending = permissions.admit(invocation);
+      await vi.waitFor(() => expect(captured).toHaveLength(1));
+      // 审查服务靠这个可信策略事实决定是否回退当前会话模型。
+      expect(captured[0]?.autoReviewTier).toBe(true);
+      await permissions.cancel(
+        { instanceId, taskId: invocation.taskId },
+        "测试结束",
+      );
+      await expect(pending).resolves.toMatchObject({ decision: "deny" });
+
+      // 普通档：不命中旧字典的命令不额外请求模型，照旧等人工。
+      captured.length = 0;
+      permissions.applySettings({ ...DEFAULT_PERMISSION_SETTINGS });
+      const secondTask = randomUUID();
+      const second = permissions.admit({
+        ...invocation,
+        taskId: secondTask,
+        runId: "run-default",
+        toolCallId: "call-default",
+        args: { command: "git status" },
+      });
+      await vi.waitFor(() =>
+        expect(permissions.listPending(instanceId, secondTask)).toHaveLength(1),
+      );
+      expect(captured).toHaveLength(0);
+      await permissions.cancel({ instanceId, taskId: secondTask }, "测试结束");
+      await expect(second).resolves.toMatchObject({ decision: "deny" });
+    } finally {
+      await app.close();
+      await kernel.dispose();
+    }
   });
 
+  it("自动化任务按 automationTier 判档：常规档不是自动审查也照样审", async () => {
+    const captured: PermissionInvocation[] = [];
+    const { app, kernel } = assembly({
+      onReview: (input) => {
+        captured.push(input);
+      },
+    });
+    const permissions = kernel.get("permissions");
+    const instanceId = randomUUID();
+    const base: PermissionInvocation = {
+      instanceId,
+      taskId: randomUUID(),
+      runId: "run-automation-tier",
+      toolCallId: "call-automation-tier",
+      agentId: "main",
+      role: "main",
+      preset: "code",
+      scopeGeneration: 1,
+      branchGeneration: 1,
+      mode: "build",
+      approvalCeiling: "build",
+      access: "execute",
+      toolName: "Bash",
+      reviewKind: "command",
+      args: { command: "git status" },
+    };
+    try {
+      permissions.applySettings({
+        ...DEFAULT_PERMISSION_SETTINGS,
+        tier: "default",
+        automationTier: "auto-review",
+        policy: {
+          ...DEFAULT_PERMISSION_SETTINGS.policy,
+          aiSafety: { injectionGuard: false, approvalReview: false },
+        },
+      });
+      // 自动化任务（带 goalId）用 automationTier：不命中旧高危字典也要先过模型。
+      const automation = permissions.admit({ ...base, goalId: "goal-1" });
+      await vi.waitFor(() => expect(captured).toHaveLength(1));
+      expect(captured[0]?.autoReviewTier).toBe(true);
+      await permissions.cancel({ instanceId, taskId: base.taskId }, "测试结束");
+      await expect(automation).resolves.toMatchObject({ decision: "deny" });
+
+      // 同一实例的交互式任务看 tier（default）：旧字典外的命令不请求模型。
+      captured.length = 0;
+      const taskId = randomUUID();
+      const interactive = permissions.admit({
+        ...base,
+        taskId,
+        runId: "run-interactive-tier",
+        toolCallId: "call-interactive-tier",
+      });
+      await vi.waitFor(() =>
+        expect(permissions.listPending(instanceId, taskId)).toHaveLength(1),
+      );
+      expect(captured).toHaveLength(0);
+      await permissions.cancel({ instanceId, taskId }, "测试结束");
+      await expect(interactive).resolves.toMatchObject({ decision: "deny" });
+    } finally {
+      await app.close();
+      await kernel.dispose();
+    }
+  });
   it("kernel Bash 调用在 build 模式放行严格只读命令，自定义拒绝/敏感保护优先拦截，非只读进入人审", async () => {
     const instanceId = randomUUID();
     const projectId = randomUUID();

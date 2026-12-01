@@ -1,3 +1,4 @@
+import type { PermissionTier } from "@kenfutwork/shared";
 import { registerPermissionRoutes } from "../../http/permissions.js";
 import type { KernelEvents, PluginDefinition } from "../../kernel/types.js";
 import type { ApprovalReviewer } from "./approval-types.js";
@@ -19,13 +20,33 @@ import { createPermissionSettingsStore } from "./tier-store.js";
  * - DeepAgents 原生工具不经过此事件，由 agent-runs 的工具权限检查控制。
  */
 /**
+ * 这次调用实际生效的档位：自动化任务（目标/循环）用 `automationTier`，其余用 `tier`。
+ *
+ * 审查开关与「要不要审」都按这个档位判：自动化任务选了「自动审查」而常规档不是时，
+ * 仍要请求审查模型；反过来常规档是自动审查也不该替自动化任务决定。
+ */
+export function invocationTier(
+  settings: PermissionSettings,
+  goalId: string | undefined,
+): PermissionTier {
+  return goalId ? settings.automationTier : settings.tier;
+}
+
+/**
  * AI 安全防护的「审批模型审查」是否开启。
  *
- * 与 WorkBuddy 同口径：**整组默认关闭**。旧数据里字段缺席时 `permissionPolicySchema`
- * 的缺省值补成 `false`，行为与「未开启」一致，需要自动审阅的用户在权限页显式打开。
+ * 两种启用方式：
+ * - 权限档「自动审查」：这是该档位的本体能力，选档即生效（不需要再打开安全防护开关）；
+ * - 安全防护里的 `approvalReview`：旧的按属主声明审查高风险调用的开关，默认关闭。
+ * 旧数据里字段缺席时 `permissionPolicySchema` 的缺省值补成 `false`，行为与「未开启」一致。
  */
-export function approvalReviewEnabled(settings: PermissionSettings): boolean {
-  return settings.policy.aiSafety.approvalReview === true;
+export function approvalReviewEnabled(
+  settings: PermissionSettings,
+  tier: PermissionTier,
+): boolean {
+  return (
+    tier === "auto-review" || settings.policy.aiSafety.approvalReview === true
+  );
 }
 
 /**
@@ -39,11 +60,16 @@ export function approvalReviewEnabled(settings: PermissionSettings): boolean {
  * 与 `aiSafety.approvalReview` 的关系：命令审查是三档里的「要不要审」，
  * 而 `approvalReview` 是这条审阅链路的总开关。两者都开才真的会请求模型；
  * 命令审查为 `off` 时即便总开关开着也跳过（用户明确说了不审）。
+ *
+ * 例外是「自动审查」档：该档位的定义就是所有进入人审的调用先由模型审一遍，
+ * 因此跳过旧的前缀字典与命令审查三档（用户选档就是表达了要审）。
  */
 export function shouldReviewInvocation(
   settings: PermissionSettings,
+  tier: PermissionTier,
   command: string | null | undefined,
 ): boolean {
+  if (tier === "auto-review") return true;
   const mode = settings.policy.commandReview ?? "auto";
   if (mode === "off") return false;
   if (mode === "strict") return true;
@@ -72,11 +98,23 @@ export function createPermissionsPlugin(_deps: {
        */
       const reviewIfEnabled: ApprovalReviewer = (input, signal) => {
         const settings = service.getSettings();
-        if (!approvalReviewEnabled(settings)) return Promise.resolve("manual");
-        if (!shouldReviewInvocation(settings, commandArgument(input.args))) {
+        // 自动化任务按 `automationTier` 判，交互式任务按 `tier` 判。
+        const tier = invocationTier(settings, input.goalId);
+        if (!approvalReviewEnabled(settings, tier)) {
           return Promise.resolve("manual");
         }
-        return ctx.get("approvalReview").review(input, signal);
+        if (
+          !shouldReviewInvocation(settings, tier, commandArgument(input.args))
+        ) {
+          return Promise.resolve("manual");
+        }
+        // 自动审查档把档位事实传给审查服务：未配独立审查模型时回退当前会话模型。
+        return ctx
+          .get("approvalReview")
+          .review(
+            tier === "auto-review" ? { ...input, autoReviewTier: true } : input,
+            signal,
+          );
       };
       // 先声明再赋值：上面的闭包要读 `service` 自己的设置（惰性调用，赋值已完成）。
       let service: PermissionService;

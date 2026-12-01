@@ -52,7 +52,7 @@ afterEach(() => {
 });
 
 /**
- * 权限设置 UI（DEC-4 + R5-3）：四档（含「自定义」）、常规/自动化两组、
+ * 权限设置 UI（DEC-4 + R5-3 + T31）：五档（含「自定义」与「自动审查」）、常规/自动化两组、
  * 自定义规则编辑、工具审批。这几条是「点了真的会写服务端」的界面契约。
  */
 describe("PermissionSection（权限设置 UI）", () => {
@@ -66,11 +66,14 @@ describe("PermissionSection（权限设置 UI）", () => {
       name: /^默认/,
     })) as HTMLInputElement;
     await waitFor(() => expect(regular.checked).toBe(true));
-    // 两组各四个档（含第 4 档「自定义」）
-    expect(within(regularGroup).getAllByRole("radio")).toHaveLength(4);
-    expect(within(autoGroup).getAllByRole("radio")).toHaveLength(4);
+    // 两组各五个档（含第 4 档「自定义」与第 5 档「自动审查」）
+    expect(within(regularGroup).getAllByRole("radio")).toHaveLength(5);
+    expect(within(autoGroup).getAllByRole("radio")).toHaveLength(5);
     expect(
       within(autoGroup).getByRole("radio", { name: /^自定义/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(regularGroup).getByRole("radio", { name: /^自动审查/ }),
     ).toBeInTheDocument();
     // 未选自定义档时不显示规则编辑区
     expect(screen.queryByLabelText("拒绝规则")).not.toBeInTheDocument();

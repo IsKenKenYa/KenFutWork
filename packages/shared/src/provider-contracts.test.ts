@@ -257,6 +257,7 @@ describe("capability-contracts（能力层共享契约）", () => {
   it("权限档位词汇表保持封闭", () => {
     expect(permissionTierSchema.safeParse("default").success).toBe(true);
     expect(permissionTierSchema.safeParse("full-access").success).toBe(true);
+    expect(permissionTierSchema.safeParse("auto-review").success).toBe(true);
     expect(permissionTierSchema.safeParse("unlimited").success).toBe(false);
   });
 

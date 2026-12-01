@@ -136,7 +136,7 @@ export const PLUGIN_CATALOG: PluginCatalogEntry[] = [
     name: "permissions",
     title: "权限策略",
     category: "Agent 能力",
-    description: "危险工具四档审批",
+    description: "危险工具五档审批",
     capabilities: ["tools"],
   },
   {

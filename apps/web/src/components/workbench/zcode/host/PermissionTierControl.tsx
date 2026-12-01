@@ -1,3 +1,9 @@
+import type {
+  ModelDefaults,
+  ModelReference,
+  ProviderInstanceResponse,
+} from "@kenfutwork/shared";
+import { modelDefaultsSchema } from "@kenfutwork/shared";
 import { cn } from "@zui/components/lib/utils.js";
 import { Button } from "@zui/components/ui/button.js";
 import {
@@ -65,7 +71,8 @@ const NETWORK_MODES: ReadonlyArray<{
 
 /**
  * 权限档（G7/T7/C1，KenFutWork 宿主件）：旧四档语义（默认/自动审批/完全访问/自定义）
- * 充当「新会话默认档」（Q12：不采用 ZCode build/edit/plan/yolo 作权限档）。
+ * 与 T31 新增的「自动审查」一起充当「新会话默认档」（Q12：不采用 ZCode build/edit/plan/yolo
+ * 作权限档）。
  *
  * 数据面：GET/PUT /api/permissions/tier（app_config 写穿 + 启动读回）。
  * 服务端 evaluate 已在 agent-runs toolGateFor 生效（内置工具 + 内核注册表工具两路）。
@@ -73,7 +80,12 @@ const NETWORK_MODES: ReadonlyArray<{
  * composer 的权限按钮只换档，自定义档选中即按已保存的自定义规则走。
  */
 
-type PermissionTier = "default" | "auto-approve" | "full-access" | "custom";
+type PermissionTier =
+  | "default"
+  | "auto-approve"
+  | "full-access"
+  | "custom"
+  | "auto-review";
 
 export type { PermissionTier };
 
@@ -90,12 +102,28 @@ const TIERS: ReadonlyArray<{
   { value: "auto-approve", label: "自动审批", hint: "已批准的调用自动通过" },
   { value: "full-access", label: "完全访问", hint: "不限制" },
   { value: "custom", label: "自定义", hint: "按下面的规则表判定" },
+  {
+    value: "auto-review",
+    label: "自动审查",
+    hint: "模型先审 · 高风险再问",
+  },
 ];
 
 /** 读取出错时给人看的一句话。 */
 function readableError(error: unknown): string {
   return error instanceof Error && error.message ? error.message : "保存失败";
 }
+
+/** 「自动审查模型」未单独配置时的选项值：服务端在自动审查档下回退当前会话模型。 */
+const APPROVAL_FOLLOW_VALUE = "follow";
+
+const referenceValue = (reference: ModelReference): string =>
+  JSON.stringify([reference.providerId, reference.modelId]);
+
+/** 下拉读取的供应商事实，用跨端 schema 的响应类型以凭证字段为准。 */
+type ProviderInstancesView = {
+  instances?: ProviderInstanceResponse[];
+};
 
 /**
  * 设置行里控件的宽度（用户口径 2026-11-23「按钮和输入框只要下拉框的一半」）。
@@ -169,6 +197,7 @@ export function tierToCodeMode(
       return "yolo";
     case "default":
     case "custom":
+    case "auto-review":
       return "build";
   }
 }
@@ -187,7 +216,174 @@ export const PERMISSION_MENU_TIERS: ReadonlyArray<{
   { value: "default", label: "变更前确认", hint: "人工或审批模型" },
   { value: "auto-approve", label: "自动编辑", hint: "自动修改文件" },
   { value: "full-access", label: "完全访问", hint: "访问本机文件与网络" },
+  {
+    value: "auto-review",
+    label: "自动审查",
+    hint: "模型先审 · 高风险再问",
+  },
 ];
+
+/**
+ * 权限页的「自动审查模型」行（`modelDefaults.approval`）。
+ *
+ * 首项「跟随当前模型」：未单独配置时服务端在自动审查档下回退当前会话模型，
+ * 不会因为没配审查模型而静默退回人工，也不会继承聊天模型到旧的安全防护路径。
+ * 选项只列已启用且已配凭据的 BYOK 对话模型；dify-engine 连接不能作为审查模型。
+ */
+function AutoReviewModelRow() {
+  const [defaults, setDefaults] = useState<ModelDefaults | null>(null);
+  const [choices, setChoices] = useState<
+    Array<{ reference: ModelReference; label: string }>
+  >([]);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([
+      surfaceJson<{ settings?: { modelDefaults?: unknown } }>(
+        "/api/instance/settings",
+      ),
+      surfaceJson<ProviderInstancesView>("/api/provider-instances"),
+    ])
+      .then(([settings, instances]) => {
+        if (cancelled) return;
+        const parsed = modelDefaultsSchema.safeParse(
+          settings.settings?.modelDefaults,
+        );
+        if (!parsed.success) return;
+        setDefaults(parsed.data);
+        setChoices(
+          (instances.instances ?? [])
+            .filter(
+              (instance) =>
+                instance.enabled &&
+                instance.hasCredential &&
+                instance.protocol !== "dify-engine",
+            )
+            .flatMap((instance) =>
+              instance.models
+                .filter((model) => model.capability === "chat")
+                .map((model) => ({
+                  reference: { providerId: instance.id, modelId: model.id },
+                  label: `${instance.name} / ${model.name}`,
+                })),
+            ),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /**
+   * 保存前先读回服务端最新的整份默认模型再只换 `approval`：
+   * 其他页面可能刚改过 chat / image / video，拿本次打开时的快照 PATCH 会把这些改动冲掉。
+   */
+  const save = async (reference: ModelReference | null) => {
+    if (!defaults) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      const latest = await surfaceJson<{
+        settings?: { modelDefaults?: unknown };
+      }>("/api/instance/settings");
+      const parsedLatest = modelDefaultsSchema.safeParse(
+        latest.settings?.modelDefaults,
+      );
+      if (!parsedLatest.success) throw new Error("默认模型读取失败，请重试");
+      const next = modelDefaultsSchema.parse({
+        ...parsedLatest.data,
+        approval: reference,
+      });
+      const saved = await surfaceJson<{
+        settings?: { modelDefaults?: unknown };
+      }>("/api/instance/settings", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ modelDefaults: next }),
+      });
+      const parsed = modelDefaultsSchema.safeParse(
+        saved.settings?.modelDefaults,
+      );
+      if (parsed.success) setDefaults(parsed.data);
+    } catch (error) {
+      setMessage(readableError(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const selected = defaults?.approval
+    ? referenceValue(defaults.approval)
+    : APPROVAL_FOLLOW_VALUE;
+  const configuredValue = defaults?.approval
+    ? referenceValue(defaults.approval)
+    : null;
+  const unavailable =
+    configuredValue &&
+    !choices.some(
+      (choice) => referenceValue(choice.reference) === configuredValue,
+    )
+      ? defaults?.approval
+      : null;
+
+  return (
+    <>
+      <SettingsRow
+        label="自动审查模型"
+        control={
+          <Select
+            value={defaults ? selected : ""}
+            disabled={saving || !defaults}
+            onValueChange={(value) => {
+              const reference =
+                choices.find(
+                  (choice) => referenceValue(choice.reference) === value,
+                )?.reference ?? null;
+              void save(reference);
+            }}
+          >
+            <SelectTrigger
+              size="lg"
+              aria-label="自动审查模型"
+              className="w-full"
+            >
+              <SelectValue placeholder="读取中" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={APPROVAL_FOLLOW_VALUE}>
+                跟随当前模型
+              </SelectItem>
+              {unavailable ? (
+                <SelectItem value={referenceValue(unavailable)} disabled>
+                  模型不可用
+                </SelectItem>
+              ) : null}
+              {choices.map((choice) => (
+                <SelectItem
+                  key={referenceValue(choice.reference)}
+                  value={referenceValue(choice.reference)}
+                >
+                  {choice.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        }
+      />
+      {/* 成功不弹行内提示（用户口径 2026-11-23）；只有失败才说明怎么处理。 */}
+      {message ? (
+        <div className="px-4 pb-3">
+          <span role="alert" className="text-ui-sm text-destructive">
+            {message}
+          </span>
+        </div>
+      ) : null}
+    </>
+  );
+}
 
 /**
  * 设置页「权限」分区：基础配置 + 规则与放行两组。
@@ -221,6 +417,7 @@ export function PermissionTierSection() {
               />
             }
           />
+          <AutoReviewModelRow />
           <SandboxSecuritySection />
           <DeleteModeSection />
           <CommandReviewSection />

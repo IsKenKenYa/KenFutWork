@@ -180,6 +180,104 @@ it.each([
   },
 );
 
+it.each([
+  { text: '{"risk":"low","decision":"allow"}', verdict: "allow" },
+  { text: '{"risk":"medium","decision":"allow"}', verdict: "allow" },
+  {
+    text: '{"risk":"medium","decision":"deny","reason":"需删除既有文件"}',
+    verdict: "manual",
+  },
+  {
+    text: '{"risk":"high","decision":"deny","reason":"凭据外发"}',
+    verdict: "manual",
+  },
+  { text: '{"risk":"low","decision":"deny"}', verdict: "manual" },
+])("三级风险协议：$text → $verdict", async ({ text, verdict }) => {
+  const f = fixture();
+  f.requestModel.mockResolvedValue({
+    text,
+    hasToolCalls: false,
+    usageObserved: true,
+    finishReason: "stop",
+  });
+  expect(await f.review()).toBe(verdict);
+});
+
+it("高风险即使模型回了 allow 也强制交回人工（绝不放行）", async () => {
+  const f = fixture();
+  f.requestModel.mockResolvedValue({
+    text: '{"risk":"high","decision":"allow"}',
+    hasToolCalls: false,
+    usageObserved: true,
+    finishReason: "stop",
+  });
+  expect(await f.review()).toBe("manual");
+});
+
+it("自动审查档未配独立审查模型时回退当前会话模型，旧开关路径仍人工审批", async () => {
+  const f = fixture();
+  f.defaults.approval = null;
+  f.defaults.chat = { providerId: f.provider.id, modelId: "review-model" };
+  f.invocation.autoReviewTier = true;
+  expect(await f.review()).toBe("allow");
+  expect(f.requestModel.mock.calls[0]?.[0].invocation).toMatchObject({
+    providerId: f.provider.id,
+    modelId: "review-model",
+  });
+
+  // 旧的安全防护开关路径（没有 auto-review 档标记）不能继承聊天模型。
+  f.requestModel.mockClear();
+  expect(
+    await f.service.review(
+      { ...f.invocation, autoReviewTier: false },
+      new AbortController().signal,
+    ),
+  ).toBe("manual");
+  expect(f.requestModel).not.toHaveBeenCalled();
+});
+
+it("自动审查档先用「跟随当前模型」的会话模型，聊天默认模型只作最后回退", async () => {
+  const f = fixture();
+  f.defaults.approval = null;
+  // 聊天默认模型指向不存在的供应商：旧路径会因此静默回人工，新路径应优先用会话模型。
+  f.defaults.chat = { providerId: randomUUID(), modelId: "missing" };
+  f.invocation.autoReviewTier = true;
+  const context = f.invocation.reviewContext;
+  if (!context) throw new Error("fixture 应提供 reviewContext");
+  context.modelSpecifier = `${f.provider.id}:review-model`;
+  expect(await f.review()).toBe("allow");
+  expect(f.requestModel.mock.calls[0]?.[0].invocation).toMatchObject({
+    providerId: f.provider.id,
+    modelId: "review-model",
+  });
+
+  f.requestModel.mockClear();
+  // 会话模型解析不出时才回退聊天默认模型。
+  context.modelSpecifier = "builtin:not-an-instance";
+  f.defaults.chat = { providerId: f.provider.id, modelId: "review-model" };
+  expect(await f.review()).toBe("allow");
+  expect(f.requestModel.mock.calls[0]?.[0].invocation).toMatchObject({
+    providerId: f.provider.id,
+    modelId: "review-model",
+  });
+});
+
+it("回退的审查许可绑定当前聊天模型：模型改变后迟到 allow 回人工", async () => {
+  const f = fixture();
+  f.defaults.approval = null;
+  f.defaults.chat = { providerId: f.provider.id, modelId: "review-model" };
+  const grant = await f.service.review(
+    { ...f.invocation, autoReviewTier: true },
+    new AbortController().signal,
+  );
+  expect(grant).not.toBe("manual");
+  if (grant === "manual") throw new Error("应取得真实模型审查许可");
+  expect(await grant.validate()).toBe(true);
+  f.defaults.chat = { providerId: f.provider.id, modelId: "other-chat" };
+  expect(await grant.validate()).toBe(false);
+  grant.release();
+});
+
 it("未配置、供应商停用、缺少可信上下文、未知工具与全权调用均不请求模型", async () => {
   const f = fixture();
   f.defaults.approval = null;

@@ -2,6 +2,7 @@
 
 import {
   Hand,
+  ScanEye,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
@@ -23,12 +24,12 @@ import {
 const TIER_ICON_CLASS = "h-3.5 w-3.5 shrink-0";
 
 /**
- * 权限四档：**档名与图标都不许重样**（用户口径「图标可以参考一下，不要全部都一样」，
+ * 权限五档：**档名与图标都不许重样**（用户口径「图标可以参考一下，不要全部都一样」，
  * 参考图里就是每档一个图标 + 一句说明）。
  *
- * 档名用产品口径的四个词：**默认 / 自动审批 / 完全访问 / 自定义**——其中「默认」的语义
- * 就是「改文件前先问我」：写类与命令类工具（`write_file` / `edit_file` / `execute` / `shell*`
- * / `mcp__*` / `diff_patch`，见服务端 `DANGEROUS_TOOL_PATTERNS`）在默认档下都要审批，
+ * 档名用产品口径的五个词：**默认 / 自动审批 / 完全访问 / 自定义 / 自动审查**——其中「默认」的
+ * 语义就是「改文件前先问我」：写类与命令类工具（`write_file` / `edit_file` / `execute` /
+ * `shell*` / `mcp__*` / `diff_patch`，见服务端 `DANGEROUS_TOOL_PATTERNS`）在默认档下都要审批，
  * 所以说明可以照实这么写，不是承诺更多。
  */
 export const TIER_OPTIONS = [
@@ -53,7 +54,7 @@ export const TIER_OPTIONS = [
   },
   /**
    * 第四档（自定义）：**少了这一条**时编排器只能显示原始值 `custom`，
-   * 而且在下拉里根本选不到它——四档已经在权限页落地了，这里必须跟着齐（实测发现）。
+   * 而且在下拉里根本选不到它——档位已经在权限页落地了，这里必须跟着齐（实测发现）。
    */
   {
     value: "custom",
@@ -61,9 +62,19 @@ export const TIER_OPTIONS = [
     hint: "按设置里的规则逐条判断",
     icon: <SlidersHorizontal className={TIER_ICON_CLASS} />,
   },
+  /**
+   * 第五档（自动审查，T31）：模型先按风险分级审一遍，高危才交回人工。
+   * 图标用眼睛扫描，与「自动审批」的盾牌区分开。
+   */
+  {
+    value: "auto-review",
+    label: "自动审查",
+    hint: "模型先审 · 高风险再问",
+    icon: <ScanEye className={TIER_ICON_CLASS} />,
+  },
 ] as const;
 
-/** 档位 → 图标：触发器显示的是**当前档位**的图标（四档各不相同，别退回一个通用盾牌）。 */
+/** 档位 → 图标：触发器显示的是**当前档位**的图标（五档各不相同，别退回一个通用盾牌）。 */
 export function tierIcon(value: string): ReactNode {
   return (
     TIER_OPTIONS.find((option) => option.value === value)?.icon ??
@@ -215,7 +226,7 @@ export function ComposerCompactSelect({
           {options.map((option) => (
             <SelectItem key={option.value} value={option.value}>
               {/*
-                带图标的档位（权限四档）拉成两行：图标 + 档名 + 一句说明（参考图口径）；
+                带图标的档位（权限五档）拉成两行：图标 + 档名 + 一句说明（参考图口径）；
                 没图标的（思考强度）保持单行——那里六档都是「哪一个更想得多」，加说明只是噪声。
               */}
               {option.icon ? (

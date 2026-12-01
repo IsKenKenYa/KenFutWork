@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -10,12 +11,21 @@ import type { ModelSelectionView } from "@zcode/services";
 import { useExecutionModeController } from "@zui/host/ExecutionModeChip.js";
 import {
   type PermissionTier,
+  PermissionTierSection,
   tierToCodeMode,
 } from "@zui/host/PermissionTierControl.js";
 import { createComposerSubmissionConfig } from "@zui/v4/composer/composerSubmissionConfig.js";
 import { useDraftConfigControl } from "@zui/v4/composer/useDraftConfigControl.js";
 import { useMemo } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+// jsdom 没有布局，Base UI 的 Select 滚动选中项时会调用 scrollIntoView。
+if (!Element.prototype.scrollIntoView) {
+  Object.defineProperty(Element.prototype, "scrollIntoView", {
+    configurable: true,
+    value() {},
+  });
+}
 
 const surfaceJson = vi.fn();
 
@@ -184,11 +194,186 @@ afterEach(() => {
   surfaceJson.mockReset();
 });
 
-it("tierToCodeMode 准确映射四种权限档", () => {
+it("tierToCodeMode 准确映射五种权限档", () => {
   expect(tierToCodeMode("default")).toBe("build");
   expect(tierToCodeMode("auto-approve")).toBe("edit");
   expect(tierToCodeMode("full-access")).toBe("yolo");
   expect(tierToCodeMode("custom")).toBe("build");
+  // 自动审查：写入与有副作用命令必须进入审批链，由模型先判，再弹人工请求。
+  expect(tierToCodeMode("auto-review")).toBe("build");
+});
+
+it("编排器选自动审查档保存到全局档位并保持 build", async () => {
+  const user = userEvent.setup();
+  const puts: PermissionTier[] = [];
+  surfaceJson.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === "/api/permissions/tier") {
+      if (init?.method === "PUT") {
+        const tier = JSON.parse(String(init.body)).tier as PermissionTier;
+        puts.push(tier);
+        return { tier };
+      }
+      return { tier: "default", automationTier: "default" };
+    }
+    if (path === "/api/execution-modes") return MODES;
+    return { mode: "agent" };
+  });
+  render(<DraftModeSyncProbe sessionId={null} onSubmission={() => {}} />);
+  await waitFor(() =>
+    expect(screen.getByTestId("draft-mode").textContent).toBe("build"),
+  );
+
+  await openMenu(user);
+  await user.click(screen.getByRole("menuitemradio", { name: /^自动审查/ }));
+  await waitFor(() => expect(puts).toEqual(["auto-review"]));
+  // 档位换了，审批模式仍是 build：写入 / 有副作用命令要进审批链。
+  expect(screen.getByTestId("draft-mode").textContent).toBe("build");
+});
+
+it("权限页的自动审查模型可跟随当前模型，也可选独立 BYOK 快模型", async () => {
+  const providerId = "c0a03eb2-d58c-4637-9fda-c796230a751a";
+  const unconfiguredId = "722f052b-fd06-458b-a231-e43bce5b6613";
+  const patches: Array<Record<string, unknown>> = [];
+  let settingsReads = 0;
+  surfaceJson.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === "/api/permissions/tier") {
+      return {
+        tier: "auto-review",
+        automationTier: "default",
+        rules: { allow: [], deny: [] },
+        policy: {},
+        approvedForever: [],
+      };
+    }
+    if (path === "/api/instance/settings") {
+      if (init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body)) as {
+          modelDefaults: Record<string, unknown>;
+        };
+        patches.push(body.modelDefaults);
+        return { settings: { modelDefaults: body.modelDefaults } };
+      }
+      settingsReads += 1;
+      return {
+        settings: {
+          modelDefaults: {
+            // 保存前重新读到的最新值：其他页面已把聊天默认模型改成了 chat-new。
+            chat: {
+              providerId,
+              modelId: settingsReads > 1 ? "chat-new" : "chat",
+            },
+            approval: null,
+            image: { mode: "auto" },
+            video: { mode: "auto" },
+          },
+        },
+      };
+    }
+    if (path === "/api/provider-instances") {
+      return {
+        instances: [
+          {
+            id: providerId,
+            name: "网关",
+            protocol: "openai-compatible",
+            enabled: true,
+            hasCredential: true,
+            models: [{ id: "fast", name: "快模型", capability: "chat" }],
+          },
+          {
+            id: unconfiguredId,
+            name: "未配凭据",
+            protocol: "openai-compatible",
+            enabled: true,
+            hasCredential: false,
+            models: [{ id: "ghost", name: "无凭据模型", capability: "chat" }],
+          },
+        ],
+      };
+    }
+    return {};
+  });
+  render(<PermissionTierSection />);
+
+  const select = await screen.findByRole("combobox", {
+    name: "自动审查模型",
+  });
+  await waitFor(() => expect(select).toHaveProperty("disabled", false));
+  expect(select.textContent).toContain("跟随当前模型");
+
+  act(() => select.focus());
+  await userEvent.keyboard("[Space]");
+  await screen.findByRole("option", { name: "网关 / 快模型" });
+  // 没有凭据的供应商下的对话模型不能当审查模型。
+  expect(
+    screen.queryByRole("option", { name: "未配凭据 / 无凭据模型" }),
+  ).toBeNull();
+  await userEvent.keyboard("[End][Enter]");
+  await waitFor(() => expect(patches).toHaveLength(1));
+  // 只改 approval；保存前重新读到的聊天默认模型不能被旧快照覆盖。
+  expect(patches[0]).toMatchObject({
+    approval: { providerId, modelId: "fast" },
+    chat: { providerId, modelId: "chat-new" },
+    image: { mode: "auto" },
+    video: { mode: "auto" },
+  });
+});
+
+it("已保存的审查模型不在可选列表时保留只读失效回显", async () => {
+  const unconfiguredId = "722f052b-fd06-458b-a231-e43bce5b6613";
+  const saved = { providerId: unconfiguredId, modelId: "ghost" };
+  surfaceJson.mockImplementation(async (path: string) => {
+    if (path === "/api/permissions/tier") {
+      return {
+        tier: "auto-review",
+        automationTier: "default",
+        rules: { allow: [], deny: [] },
+        policy: {},
+        approvedForever: [],
+      };
+    }
+    if (path === "/api/instance/settings") {
+      return {
+        settings: {
+          modelDefaults: {
+            chat: null,
+            approval: saved,
+            image: { mode: "auto" },
+            video: { mode: "auto" },
+          },
+        },
+      };
+    }
+    if (path === "/api/provider-instances") {
+      return {
+        instances: [
+          {
+            id: unconfiguredId,
+            name: "未配凭据",
+            protocol: "openai-compatible",
+            enabled: true,
+            hasCredential: false,
+            models: [{ id: "ghost", name: "无凭据模型", capability: "chat" }],
+          },
+        ],
+      };
+    }
+    return {};
+  });
+  render(<PermissionTierSection />);
+
+  const select = await screen.findByRole("combobox", {
+    name: "自动审查模型",
+  });
+  await waitFor(() => expect(select).toHaveProperty("disabled", false));
+  act(() => select.focus());
+  await userEvent.keyboard("[Space]");
+  expect(
+    await screen.findByRole("option", { name: "模型不可用" }),
+  ).toBeTruthy();
+  expect(
+    screen.queryByRole("option", { name: "未配凭据 / 无凭据模型" }),
+  ).toBeNull();
 });
 
 it("新建草稿首次读到 full-access 时立即同步 submission.mode 为 yolo", async () => {

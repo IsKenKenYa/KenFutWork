@@ -47,8 +47,15 @@ export type ApprovalReviewer = (
 
 /** All fields except args originate from the trusted host/tool owner. */
 export interface PermissionInvocation extends ApprovalIdentity {
+  /**
+   * 权限档是「自动审查」时由权限插件置位（默认只从策略侧传入，不来自模型或工具参数）。
+   * 审查模型未单独配置时，审查服务据此回退当前会话模型；旧的安全防护开关路径不置位。
+   */
+  autoReviewTier?: boolean | undefined;
   preset: "code" | "design";
   threadId?: string | undefined;
+  /** 自动化任务（目标/循环）的持久身份；权限插件据此按 `automationTier` 判审查档。 */
+  goalId?: string | undefined;
   mode: CodeApprovalMode;
   /** Immutable Run/child-dispatch ceiling, enforced for every scoped role. */
   approvalCeiling: CodeApprovalMode;
@@ -73,6 +80,8 @@ export interface PermissionInvocation extends ApprovalIdentity {
         scope: import("@kenfutwork/shared").CodeExecutionScope;
         maxCharacters: number;
         requestModel: ModelRequestPort;
+        /** 本次 Run 冻结的当前会话模型；自动审查档未配独立审查模型时优先用它。 */
+        modelSpecifier?: string | undefined;
       }
     | undefined;
   summary?: string | undefined;

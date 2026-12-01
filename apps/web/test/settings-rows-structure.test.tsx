@@ -169,7 +169,7 @@ describe("设置区结构：标签在左、控件在右（横排）", () => {
     );
   });
 
-  it("权限页：常规/自动化两组各四档**横排**（grid），不是一行一档的竖排", async () => {
+  it("权限页：常规/自动化两组各五档**横排**（grid），不是一行一档的竖排", async () => {
     stubApi();
     render(<PermissionSection accessToken="tok" />);
 
@@ -178,9 +178,9 @@ describe("设置区结构：标签在左、控件在右（横排）", () => {
       const grid = group.querySelector("div") as HTMLElement;
       expect(grid.className).toMatch(/\bgrid\b/);
       expect(grid.className).toMatch(/grid-cols-2/);
-      expect(grid.className).toMatch(/sm:grid-cols-4/);
+      expect(grid.className).toMatch(/sm:grid-cols-5/);
       const radios = group.querySelectorAll('input[type="radio"]');
-      expect(radios).toHaveLength(4);
+      expect(radios).toHaveLength(5);
       for (const radio of radios) {
         // 每个档位卡是横排（单选钮 + 档名一行），且卡本身在 grid 单元格里
         const card = radio.parentElement as HTMLElement;
