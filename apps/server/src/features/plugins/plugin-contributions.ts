@@ -1,14 +1,18 @@
 import { posix } from "node:path";
 
 import type { BundleFiles } from "./bundle-manifest.js";
+import { readBundleAgents } from "./plugin-agent-definitions.js";
 
 /**
  * 插件贡献面：从已安装 bundle 的文件里读技能之外的资源。
  *
- * 本仓内核早期只公开技能（`skills/**\/SKILL.md`）与可执行入口；zcode 官方插件还带
- * 三类**声明式**贡献：远程/本地 MCP server、斜杠命令 Markdown、会话钩子脚本。
+ * 本仓内核早期只公开技能（`skills/**\/SKILL.md`）与可执行入口；上游三类生态也带**声明式**贡献：
+ * - zcode 官方插件：远程/本地 MCP server、斜杠命令 Markdown、会话钩子脚本；
+ * - Pi 包：`prompts/*.md` 提示模板；
+ * - Claude Code 插件：`.claude-plugin/plugin.json` 下的标准资产目录。
+ *
  * 这里把它们归一化成宿主可消费的结构，安装/停用由 registry 统一裁决——文件格式保持
- * zcode 原样（`mcp.json`、`commands/*.md`、`hooks/hooks.json`），不要求改上游包。
+ * 上游原样（`mcp.json`、`.mcp.json`、`commands/*.md`、`hooks/hooks.json`），不要求改上游包。
  */
 
 export interface PluginMcpServerContribution {
@@ -36,19 +40,42 @@ export interface PluginCommandContribution {
 export interface PluginHookContribution {
   pluginId: string;
   pluginName: string;
-  event: "turn-start";
+  /**
+   * 生命周期事件的归一化名字：
+   * - `turn-start`：会话开始（zcode `SessionStart` / Claude Code `SessionStart`）；
+   * - `tool-pre`：工具执行前（Claude Code `PreToolUse`）；
+   * - `tool-post`：工具执行后（Claude Code `PostToolUse`）；
+   * - `turn-stop`：回合收尾（Claude Code `Stop`）。
+   */
+  event: "turn-start" | "tool-pre" | "tool-post" | "turn-stop";
   matcher: string;
   command: string;
   args: string[];
+  /**
+   * Claude Code 的钩子是整条 shell 命令（可含管道与引号），需经 shell 解释；
+   * zcode 的 `process` 钩子是 command + args，不开 shell。
+   */
+  shell?: boolean;
   timeoutMs: number;
   /** 已安装包根目录：运行时把参数里的 `${ZCODE_PLUGIN_ROOT}` 换成它。 */
   pluginRoot: string;
+}
+
+export interface PluginAgentContribution {
+  pluginId: string;
+  pluginName: string;
+  name: string;
+  description: string;
+  tools: string[];
+  model: string | null;
+  systemPrompt: string;
 }
 
 export interface PluginContributions {
   mcpServers: PluginMcpServerContribution[];
   commands: PluginCommandContribution[];
   hooks: PluginHookContribution[];
+  agents: PluginAgentContribution[];
   /** 被跳过的条目原因（坏 JSON、非法命令名等），供日志与测试。 */
   issues: string[];
 }
@@ -130,10 +157,15 @@ function parseMcpServers(input: {
   const { files, pkg, pluginId, pluginName, issues } = input;
   const defaults = userConfigDefaults(pkg);
   const fromPackage = asRecord(asRecord(pkg?.kenfutwork)?.mcpServers);
+  // 三类来源同形状：zcode `mcp.json`、Claude Code `.mcp.json`、包内 `kenfutwork.mcpServers`。
   const fromFile = asRecord(readJson(files, "mcp.json", issues)?.mcpServers);
+  const fromClaudeFile = asRecord(
+    readJson(files, ".mcp.json", issues)?.mcpServers,
+  );
   const merged = new Map<string, unknown>([
     ...Object.entries(fromPackage ?? {}),
     ...Object.entries(fromFile ?? {}),
+    ...Object.entries(fromClaudeFile ?? {}),
   ]);
   const servers: PluginMcpServerContribution[] = [];
   for (const [name, value] of merged) {
@@ -215,11 +247,14 @@ function parseCommands(input: {
   const { files, pluginId, pluginName, issues } = input;
   const commands: PluginCommandContribution[] = [];
   const seen = new Set<string>();
+  /** Claude Code 用 `commands/*.md`，Pi 用 `prompts/*.md`（提示模板，同样按 `/name` 触发）。 */
+  const roots = ["commands", "prompts"];
   for (const [path, content] of Object.entries(files).sort(([a], [b]) =>
     a.localeCompare(b),
   )) {
-    if (!path.startsWith("commands/") || !path.endsWith(".md")) continue;
-    if (posix.dirname(path) !== "commands") continue;
+    if (!path.endsWith(".md")) continue;
+    const parent = posix.dirname(path);
+    if (!roots.includes(parent)) continue;
     const name = posix.basename(path, ".md");
     if (!COMMAND_NAME.test(name)) {
       issues.push(`命令文件名不合法：${path}`);
@@ -247,6 +282,15 @@ function parseCommands(input: {
   return commands;
 }
 
+const HOOK_EVENT_ALIASES: Readonly<
+  Record<string, PluginHookContribution["event"]>
+> = {
+  SessionStart: "turn-start",
+  PreToolUse: "tool-pre",
+  PostToolUse: "tool-post",
+  Stop: "turn-stop",
+};
+
 function parseHooks(input: {
   files: BundleFiles;
   pluginId: string;
@@ -256,44 +300,60 @@ function parseHooks(input: {
 }): PluginHookContribution[] {
   const { files, pluginId, pluginName, pluginRoot, issues } = input;
   const raw = readJson(files, "hooks/hooks.json", issues);
-  const groups = asRecord(raw?.hooks)?.SessionStart;
-  if (!Array.isArray(groups)) return [];
+  const groups = asRecord(raw?.hooks);
+  if (!groups) return [];
   const hooks: PluginHookContribution[] = [];
-  for (const group of groups) {
-    const record = asRecord(group);
-    const entries = record?.hooks;
-    if (!Array.isArray(entries)) continue;
-    const matcher =
-      typeof record?.matcher === "string"
-        ? record.matcher
-        : "startup|clear|compact";
-    for (const entry of entries) {
-      const hook = asRecord(entry);
-      if (hook?.type !== "process") {
-        issues.push(`Hook 只支持 process：${String(hook?.type ?? "unknown")}`);
-        continue;
-      }
-      const command =
-        typeof hook.command === "string" ? hook.command.trim() : "";
-      if (!command) {
-        issues.push("Hook 缺少 command");
-        continue;
-      }
-      hooks.push({
-        pluginId,
-        pluginName,
-        event: "turn-start",
-        matcher,
-        command,
-        args: asStringArray(hook.args),
-        timeoutMs:
-          typeof hook.timeoutMs === "number" &&
+  for (const [eventName, value] of Object.entries(groups)) {
+    const mapped = HOOK_EVENT_ALIASES[eventName];
+    if (!mapped) {
+      issues.push(`Hook 事件不支持：${eventName}`);
+      continue;
+    }
+    if (!Array.isArray(value)) continue;
+    for (const group of value) {
+      const record = asRecord(group);
+      const entries = record?.hooks;
+      if (!Array.isArray(entries)) continue;
+      const matcher =
+        typeof record?.matcher === "string"
+          ? record.matcher
+          : eventName === "SessionStart"
+            ? "startup|clear|compact"
+            : "";
+      for (const entry of entries) {
+        const hook = asRecord(entry);
+        const command =
+          typeof hook?.command === "string" ? hook.command.trim() : "";
+        if (!command) {
+          issues.push(`${eventName} Hook 缺少 command`);
+          continue;
+        }
+        // zcode 用 `process` + command/args；Claude Code 用 `command` + 整条 shell 命令。
+        const kind = hook?.type;
+        if (kind !== "process" && kind !== "command") {
+          issues.push(
+            `Hook 只支持 process / command：${String(kind ?? "unknown")}`,
+          );
+          continue;
+        }
+        const timeout =
+          typeof hook?.timeoutMs === "number" &&
           Number.isFinite(hook.timeoutMs) &&
           hook.timeoutMs > 0
             ? hook.timeoutMs
-            : DEFAULT_HOOK_TIMEOUT_MS,
-        pluginRoot,
-      });
+            : DEFAULT_HOOK_TIMEOUT_MS;
+        hooks.push({
+          pluginId,
+          pluginName,
+          event: mapped,
+          matcher,
+          command,
+          args: kind === "process" ? asStringArray(hook?.args) : [],
+          ...(kind === "command" ? { shell: true } : {}),
+          timeoutMs: timeout,
+          pluginRoot,
+        });
+      }
     }
   }
   return hooks;
@@ -305,6 +365,10 @@ export function readPluginContributions(
 ): PluginContributions {
   const issues: string[] = [];
   const pkg = readJson(files, "package.json", issues);
+  const parsedAgents = readBundleAgents(files);
+  for (const issue of parsedAgents.issues) {
+    issues.push(`${issue.path}：${issue.message}`);
+  }
   return {
     mcpServers: parseMcpServers({
       files,
@@ -326,6 +390,11 @@ export function readPluginContributions(
       pluginRoot: input.pluginRoot,
       issues,
     }),
+    agents: parsedAgents.agents.map((agent) => ({
+      pluginId: input.pluginId,
+      pluginName: input.pluginName,
+      ...agent,
+    })),
     issues,
   };
 }

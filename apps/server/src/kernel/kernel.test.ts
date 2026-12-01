@@ -397,6 +397,33 @@ describe("agent-run 事件缝（DEC-1，只 3 个事件）", () => {
     kernel.dispose();
   });
 
+  it("waterfall 派发前拷贝监听器快照：监听器自退订不跳过后续监听器", async () => {
+    const order: string[] = [];
+    const kernel = composePlugins(makeEnv(), [
+      plugin("p", {
+        onApply(ctx) {
+          const disposeFirst = ctx.on("pre-step", async (payload, next) => {
+            order.push("first");
+            disposeFirst();
+            return next(payload);
+          });
+          ctx.on("pre-step", async (payload, next) => {
+            order.push("second");
+            return next(payload);
+          });
+          ctx.on("pre-step", async (payload, next) => {
+            order.push("third");
+            return next(payload);
+          });
+        },
+      }),
+    ]);
+    const result = await kernel.events.emitPreStep({ input: "x", runId: "r1" });
+    expect(order).toEqual(["first", "second", "third"]);
+    expect(result.input).toBe("x");
+    kernel.dispose();
+  });
+
   it("on 返回退订函数，退订后不再收到事件", async () => {
     const seen: string[] = [];
     const kernel = composePlugins(makeEnv(), [

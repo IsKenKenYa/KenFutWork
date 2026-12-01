@@ -74,3 +74,48 @@ it("超时被杀掉，输出仍然可见且不阻断后续钩子", async () => {
   expect(outcome.results[0]?.timedOut).toBe(true);
   expect(outcome.contexts).toEqual([]);
 });
+
+it("按事件筛选：只执行目标事件的钩子", async () => {
+  const hooks = [
+    hook({ event: "turn-start" }),
+    hook({ event: "tool-pre", matcher: "Bash" }),
+  ];
+  const outcome = await runPluginHooks({
+    hooks,
+    event: "tool-pre",
+    cwd: dir,
+    hookInput: { tool_name: "Bash", tool_input: { command: "ls" } },
+  });
+  expect(outcome.results).toHaveLength(1);
+  expect(outcome.results[0]?.event).toBe("tool-pre");
+});
+
+it("Claude Code 的整条 shell 命令钩子可执行并收到事件载荷", async () => {
+  await writeFile(
+    path.join(dir, "hook-pre.mjs"),
+    `let raw="";process.stdin.setEncoding("utf8");
+for await (const chunk of process.stdin) raw += chunk;
+const input = JSON.parse(raw);
+process.stdout.write(JSON.stringify({ hookSpecificOutput: {
+  hookEventName: input.hook_event_name,
+  additionalContext: "pre:" + input.tool_name,
+}}));`,
+    "utf8",
+  );
+  const outcome = await runPluginHooks({
+    hooks: [
+      hook({
+        event: "tool-pre",
+        matcher: "Bash",
+        command: `"${process.execPath}" "${path.join(dir, "hook-pre.mjs")}"`,
+        args: [],
+        shell: true,
+      }),
+    ],
+    event: "tool-pre",
+    cwd: dir,
+    hookInput: { tool_name: "Bash", tool_input: { command: "ls" } },
+  });
+  expect(outcome.results[0]?.exitCode).toBe(0);
+  expect(outcome.contexts).toEqual(["pre:Bash"]);
+});

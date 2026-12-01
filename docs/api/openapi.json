@@ -34454,8 +34454,8 @@
             "default": "dsh",
             "type": "string",
             "enum": [
-              "kenfutwork",
-              "dsh"
+              "dsh",
+              "kenfutwork"
             ]
           }
         },
@@ -34531,7 +34531,9 @@
                 "type": "string",
                 "enum": [
                   "kenfutwork",
-                  "dsh"
+                  "dsh",
+                  "pi",
+                  "claude-code"
                 ]
               },
               "patchPath": {
@@ -34547,6 +34549,56 @@
                   "string",
                   "null"
                 ]
+              },
+              "piExtensions": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "agents": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "description": {
+                      "default": "",
+                      "type": "string"
+                    },
+                    "tools": {
+                      "default": [],
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "model": {
+                      "default": null,
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "systemPrompt": {
+                      "default": "",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "description",
+                    "tools",
+                    "model",
+                    "systemPrompt"
+                  ],
+                  "additionalProperties": false
+                }
               },
               "requiredCapabilities": {
                 "default": [],
@@ -34769,6 +34821,8 @@
               "format",
               "patchPath",
               "entry",
+              "piExtensions",
+              "agents",
               "requiredCapabilities",
               "scope",
               "category",
@@ -34796,7 +34850,9 @@
                 "type": "string",
                 "enum": [
                   "kenfutwork",
-                  "dsh"
+                  "dsh",
+                  "pi",
+                  "claude-code"
                 ]
               },
               "name": {
@@ -35058,7 +35114,9 @@
                     "type": "string",
                     "enum": [
                       "kenfutwork",
-                      "dsh"
+                      "dsh",
+                      "pi",
+                      "claude-code"
                     ]
                   },
                   "patchPath": {
@@ -35074,6 +35132,56 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "piExtensions": {
+                    "default": [],
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "agents": {
+                    "default": [],
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "description": {
+                          "default": "",
+                          "type": "string"
+                        },
+                        "tools": {
+                          "default": [],
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "model": {
+                          "default": null,
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "systemPrompt": {
+                          "default": "",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "description",
+                        "tools",
+                        "model",
+                        "systemPrompt"
+                      ],
+                      "additionalProperties": false
+                    }
                   },
                   "requiredCapabilities": {
                     "default": [],
@@ -35296,6 +35404,8 @@
                   "format",
                   "patchPath",
                   "entry",
+                  "piExtensions",
+                  "agents",
                   "requiredCapabilities",
                   "scope",
                   "category",
@@ -35323,7 +35433,9 @@
                     "type": "string",
                     "enum": [
                       "kenfutwork",
-                      "dsh"
+                      "dsh",
+                      "pi",
+                      "claude-code"
                     ]
                   },
                   "name": {
@@ -35495,7 +35607,9 @@
                 "type": "string",
                 "enum": [
                   "kenfutwork",
-                  "dsh"
+                  "dsh",
+                  "pi",
+                  "claude-code"
                 ]
               },
               "name": {

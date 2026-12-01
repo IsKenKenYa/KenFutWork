@@ -112,6 +112,26 @@ function extractSubscribedEvents(source: string): string[] {
   return [...found];
 }
 
+/**
+ * Pi 扩展扫描：Pi 没有 dsh 式 `inject` 数组，能贡献什么由 API 调用面判定。
+ * 这里只看事实（调用了哪个注册接口、订阅了哪些生命周期事件、是否直连系统模块），
+ * 具体能力名与事件名到内核事件的翻译归 `capability-binding.ts` / `pi-compat-adapter.ts`。
+ */
+export function scanPiExtension(source: string): {
+  capabilities: string[];
+  events: string[];
+  unsafeModules: string[];
+} {
+  const capabilities = new Set<string>();
+  if (/registerTool\s*\(/u.test(source)) capabilities.add("tools");
+  if (/before_agent_start/u.test(source)) capabilities.add("systemPrompt");
+  return {
+    capabilities: [...capabilities],
+    events: extractSubscribedEvents(source),
+    unsafeModules: extractUnsafeModules(source),
+  };
+}
+
 export function scanPluginModule(source: string): ModuleScan {
   return {
     declaredInject: extractInjectArrays(source),

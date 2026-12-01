@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-
+import { subagentDefinitionFromPluginAgent } from "../../agent/subagent-definitions.js";
 import type { ServerEnv } from "../../config/env.js";
 import { composePlugins } from "../../kernel/compose.js";
 import {
@@ -900,6 +900,47 @@ describe("plugin-registry：门禁拦截", () => {
     }
   });
 
+  it("bundle 相对路径含反斜杠穿越时拒绝安装，不写出插件目录之外的文件", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "kenfutwork-path-"));
+    tempDirs.push(dir);
+    await writeFile(
+      path.join(dir, "package.json"),
+      JSON.stringify({
+        name: "path-escape-plugin",
+        version: "1.0.0",
+        type: "module",
+        main: "index.js",
+        dsh: { bundle: { patch: "./cordis.patch.yml" } },
+      }),
+      "utf8",
+    );
+    await writeFile(
+      path.join(dir, "cordis.patch.yml"),
+      "- insert:\n    - id: path-escape\n      name: path-escape-plugin\n      inject: [tools]\n",
+      "utf8",
+    );
+    await writeFile(
+      path.join(dir, "index.js"),
+      "export function apply(ctx) {}\n",
+      "utf8",
+    );
+    // 文件名里的反斜杠在打包前不是分隔符：先归一化再校验才能拦住穿越。
+    await writeFile(path.join(dir, "foo\\..\\..\\evil.json"), "{}", "utf8");
+    const { service } = makeService();
+    await expect(
+      service.install({ url: dir, allowLifecycleScripts: false }),
+    ).rejects.toMatchObject({ code: "install_failed" });
+    expect(await exists(path.join(pluginsDir, "evil.json"))).toBe(false);
+    expect(
+      await exists(path.join(pluginsDir, "local__path-escape-plugin")),
+    ).toBe(false);
+    expect(
+      (await service.list()).some(
+        (entry) => entry.name === "path-escape-plugin",
+      ),
+    ).toBe(false);
+  });
+
   it("inspect 只校验不安装（无副作用）", async () => {
     const { kernel, service } = makeService();
     const { manifest, report } = await service.inspect({ url: EXAMPLE_PLUGIN });
@@ -1344,5 +1385,171 @@ describe("插件贡献随启用态收敛", () => {
     await service.setEnabled(installed.id, true);
     await service.uninstall(installed.id);
     expect(await service.listCommands()).toEqual([]);
+  });
+});
+
+describe("plugin-registry：Pi 与 Claude Code 生态装载", () => {
+  it("Pi 包：真实扩展模块注册工具与命令，停用后全部收回", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "kenfutwork-pi-"));
+    tempDirs.push(dir);
+    await mkdir(path.join(dir, "extensions"), { recursive: true });
+    await writeFile(
+      path.join(dir, "package.json"),
+      JSON.stringify({
+        name: "pi-demo-extension",
+        version: "1.0.0",
+        type: "module",
+        pi: { extensions: ["./extensions/demo.mjs"] },
+      }),
+      "utf8",
+    );
+    await writeFile(
+      path.join(dir, "extensions", "demo.mjs"),
+      [
+        "export default function demo(pi) {",
+        "  pi.registerTool({",
+        '    name: "pi_demo_tool",',
+        '    description: "Pi 扩展工具",',
+        '    parameters: { type: "object", properties: {} },',
+        '    execute: async () => ({ content: [{ type: "text", text: "pi-ok" }] }),',
+        "  });",
+        '  pi.registerCommand("pi-hello", {',
+        '    description: "Pi 命令",',
+        "    handler: async () => {},",
+        "  });",
+        "}",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const { service, kernel } = makeService();
+    const { installed } = await service.install({
+      url: dir,
+      allowLifecycleScripts: false,
+    });
+    expect(installed.manifest.format).toBe("pi");
+    expect(installed.manifest.piExtensions).toEqual(["extensions/demo.mjs"]);
+    expect(
+      await kernel.get("tools").require("pi_demo_tool").execute({}, {}),
+    ).toBe("pi-ok");
+    expect(
+      (await service.listCommands()).map((command) => command.name),
+    ).toEqual(["pi-hello"]);
+
+    await service.setEnabled(installed.id, false);
+    expect(kernel.get("tools").get("pi_demo_tool")).toBeUndefined();
+    expect(await service.listCommands()).toEqual([]);
+
+    await service.setEnabled(installed.id, true);
+    expect(kernel.get("tools").get("pi_demo_tool")).toBeDefined();
+    await service.uninstall(installed.id);
+    expect(kernel.get("tools").get("pi_demo_tool")).toBeUndefined();
+  });
+
+  it("Claude Code 插件：声明式资产全部可读，停用后贡献归零", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "kenfutwork-claude-"));
+    tempDirs.push(dir);
+    await mkdir(path.join(dir, ".claude-plugin"), { recursive: true });
+    await mkdir(path.join(dir, "agents"), { recursive: true });
+    await mkdir(path.join(dir, "commands"), { recursive: true });
+    await mkdir(path.join(dir, "hooks"), { recursive: true });
+    await writeFile(
+      path.join(dir, ".claude-plugin", "plugin.json"),
+      JSON.stringify({
+        name: "claude-demo-plugin",
+        version: "0.1.0",
+        description: "Claude Code 声明式插件",
+      }),
+      "utf8",
+    );
+    await writeFile(
+      path.join(dir, "agents", "reviewer.md"),
+      "---\nname: reviewer\ndescription: 审查改动\ntools: Read, Grep, Glob\n---\n你只做只读审查。\n",
+      "utf8",
+    );
+    await writeFile(
+      path.join(dir, "commands", "check.md"),
+      "---\ndescription: 检查改动\n---\n检查当前改动。\n",
+      "utf8",
+    );
+    await writeFile(
+      path.join(dir, "hooks", "hooks.json"),
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: "Bash",
+              hooks: [{ type: "command", command: "node check.mjs" }],
+            },
+          ],
+        },
+      }),
+      "utf8",
+    );
+    await writeFile(
+      path.join(dir, ".mcp.json"),
+      JSON.stringify({
+        mcpServers: { demo: { command: "node", args: ["server.mjs"] } },
+      }),
+      "utf8",
+    );
+
+    const { service } = makeService();
+    const { installed } = await service.install({
+      url: dir,
+      allowLifecycleScripts: false,
+    });
+    expect(installed.manifest.format).toBe("claude-code");
+    expect(installed.manifest.entry).toBeNull();
+    expect(installed.manifest.agents.map((agent) => agent.name)).toEqual([
+      "reviewer",
+    ]);
+    expect(await service.listAgentDefinitions()).toEqual([
+      {
+        pluginId: installed.id,
+        pluginName: installed.name,
+        name: "reviewer",
+        description: "审查改动",
+        tools: ["Read", "Grep", "Glob"],
+        model: null,
+        systemPrompt: "你只做只读审查。",
+      },
+    ]);
+    expect(
+      (await service.listMcpServers()).map((server) => server.name),
+    ).toEqual(["demo"]);
+    expect(
+      (await service.listCommands()).map((command) => command.name),
+    ).toEqual(["check"]);
+    expect((await service.listHooks())[0]?.event).toBe("tool-pre");
+
+    await service.setEnabled(installed.id, false);
+    expect(await service.listAgentDefinitions()).toEqual([]);
+    expect(await service.listMcpServers()).toEqual([]);
+    expect(await service.listCommands()).toEqual([]);
+    expect(await service.listHooks()).toEqual([]);
+  });
+
+  it("插件子代理定义映射：只读工具进文件白名单，含写工具不算只读", () => {
+    const readonly = subagentDefinitionFromPluginAgent({
+      name: "reviewer",
+      description: "审查改动",
+      tools: ["Read", "Grep", "Glob"],
+      systemPrompt: "你是审查员。",
+    });
+    expect(readonly.preset).toBe("shared");
+    expect(readonly.readOnly).toBe(true);
+    expect(readonly.tools).toEqual([]);
+    expect(readonly.filesystemTools).toEqual(["read_file", "grep", "glob"]);
+
+    const writer = subagentDefinitionFromPluginAgent({
+      name: "deployer",
+      description: "发布",
+      tools: ["Bash", "Read"],
+      systemPrompt: "你负责发布。",
+    });
+    expect(writer.readOnly).toBe(false);
+    expect(writer.tools).toEqual(["Bash"]);
+    expect(writer.filesystemTools).toEqual(["read_file"]);
   });
 });

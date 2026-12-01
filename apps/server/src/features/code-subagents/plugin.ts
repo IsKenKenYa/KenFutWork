@@ -2,6 +2,7 @@ import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
 import { SUBAGENT_DEFINITIONS } from "../../agent/subagent-definitions.js";
 import type { PluginDefinition } from "../../kernel/types.js";
 import { CODE_UI_HOST_RPC_CAPABILITY } from "../code-ui/host-rpc-handler.js";
+import type { LocalInstanceService } from "../local-instance/types.js";
 import {
   SUBAGENT_USAGE_CAPABILITY,
   type SubagentUsageLookup,
@@ -10,6 +11,7 @@ import { createCodeUiSubagentsHost } from "./code-ui-host.js";
 import { createCodeChildHarness } from "./harness.js";
 import { readInstanceInstructions } from "./instance-instructions.js";
 import { createCodeSubagentTool } from "./task-tool.js";
+import type { CodeSubagentTarget } from "./types.js";
 import {
   findUserAgentByName,
   listUserAgents,
@@ -22,6 +24,52 @@ const BUILT_IN_ROLES = new Set(["explore", "review", "worker"]);
 /** 自定义智能体声明了写入/执行工具才算可写；纯读工具按只读作用域派发。 */
 const WRITE_TOOLS = new Set(["Write", "Edit", "ApplyPatch", "Bash"]);
 
+/** 插件子代理声明（`pluginRegistry.listAgentDefinitions` 的结果形状）。 */
+export interface PluginAgentSource {
+  listAgentDefinitions(mode?: "code" | "design"): Promise<
+    ReadonlyArray<{
+      name: string;
+      description: string;
+      tools: readonly string[];
+      systemPrompt: string;
+    }>
+  >;
+}
+
+/**
+ * 插件子代理 → Code Task 派发目标。
+ *
+ * 声明的工具保留上游原名（Claude Code 的 Read/Grep/Glob 与本内核 Code 工具同名）；
+ * 声明里没有写/执行工具才按只读 explore 派发，否则按 worker 受父权限上限约束。
+ */
+export function pluginAgentTarget(agent: {
+  name: string;
+  tools: readonly string[];
+  systemPrompt: string;
+}): CodeSubagentTarget {
+  const declared = agent.tools.map((tool) => tool.trim()).filter(Boolean);
+  const readOnly =
+    declared.length > 0 && declared.every((tool) => !WRITE_TOOLS.has(tool));
+  return {
+    role: readOnly ? "explore" : "worker",
+    label: agent.name,
+    systemPrompt: agent.systemPrompt,
+    ...(declared.length > 0 ? { toolAllowlist: declared } : {}),
+  };
+}
+
+/** 按名称从已启用插件里解析子代理；同名由调用方先行的内置/用户定义占据。 */
+export async function resolvePluginAgentTarget(
+  plugins: PluginAgentSource,
+  name: string,
+): Promise<CodeSubagentTarget | null> {
+  const definitions = await plugins.listAgentDefinitions("code");
+  const matched = definitions.find(
+    (agent) => agent.name.toLowerCase() === name.toLowerCase(),
+  );
+  return matched ? pluginAgentTarget(matched) : null;
+}
+
 function customAgentRole(agent: {
   permissionMode?: string;
   tools?: readonly string[];
@@ -32,11 +80,66 @@ function customAgentRole(agent: {
   return "worker";
 }
 
+/**
+ * 派发目标解析：内置角色 → 工作区/用户智能体 → 插件子代理。
+ * 前面命中即返回，同名插件定义不会覆盖内置或用户定义。
+ */
+export function createCodeSubagentTargetResolver(deps: {
+  localInstance: LocalInstanceService;
+  plugins: PluginAgentSource;
+}): NonNullable<Parameters<typeof createCodeSubagentTool>[0]["resolveTarget"]> {
+  return async ({ actor, name, handle }) => {
+    const owner = await deps.localInstance.resolve(actor);
+    if (BUILT_IN_ROLES.has(name)) {
+      const state = await readUserAgentState(owner.dataDir);
+      const selection = state.builtInModelSelectionOverrides[name];
+      return {
+        role: name as "explore" | "review" | "worker",
+        label: name,
+        ...(selection ? { modelSelection: selection } : {}),
+      };
+    }
+    const workspaceAgent = await findUserAgentByName({
+      dataDir: owner.dataDir,
+      directory: workspaceAgentsDirectory(handle.describe().rootDirectory),
+      scope: "workspace",
+      name,
+      enabledOnly: true,
+    });
+    const agent =
+      workspaceAgent ??
+      (await findUserAgentByName({
+        dataDir: owner.dataDir,
+        directory: userAgentsDirectory(owner.dataDir),
+        scope: "user",
+        name,
+        enabledOnly: true,
+      }));
+    if (!agent) {
+      // 插件子代理（Claude Code `agents/*.md`）在最后兜底。
+      return resolvePluginAgentTarget(deps.plugins, name);
+    }
+    return {
+      role: customAgentRole(agent),
+      label: agent.name,
+      systemPrompt: agent.systemPrompt,
+      ...(agent.tools ? { toolAllowlist: agent.tools } : {}),
+      ...(agent.disallowedTools
+        ? { disallowedTools: agent.disallowedTools }
+        : {}),
+      ...(agent.modelSelection ? { modelSelection: agent.modelSelection } : {}),
+      ...(agent.injectAgentsMd !== undefined
+        ? { injectAgentsMd: agent.injectAgentsMd }
+        : {}),
+    };
+  };
+}
+
 /** Code角色属于同一运行能力的工具贡献，无第二个Agent runtime。 */
 export function createCodeSubagentsPlugin(): PluginDefinition {
   return {
     name: "code-subagents",
-    inject: ["settings", "taskWork", "localInstance", "usage"],
+    inject: ["settings", "taskWork", "localInstance", "usage", "plugins"],
     apply(ctx) {
       let task: ReturnType<typeof createCodeSubagentTool> | undefined;
       ctx.get("tools").registerDynamic({
@@ -64,52 +167,10 @@ export function createCodeSubagentsPlugin(): PluginDefinition {
                 .get("usage")
                 .runSummary(context.scope.instanceId, childRunId);
             },
-            resolveTarget: async ({ actor, name, handle }) => {
-              const owner = await ctx.get("localInstance").resolve(actor);
-              if (BUILT_IN_ROLES.has(name)) {
-                const state = await readUserAgentState(owner.dataDir);
-                const selection = state.builtInModelSelectionOverrides[name];
-                return {
-                  role: name as "explore" | "review" | "worker",
-                  label: name,
-                  ...(selection ? { modelSelection: selection } : {}),
-                };
-              }
-              const workspaceAgent = await findUserAgentByName({
-                dataDir: owner.dataDir,
-                directory: workspaceAgentsDirectory(
-                  handle.describe().rootDirectory,
-                ),
-                scope: "workspace",
-                name,
-                enabledOnly: true,
-              });
-              const agent =
-                workspaceAgent ??
-                (await findUserAgentByName({
-                  dataDir: owner.dataDir,
-                  directory: userAgentsDirectory(owner.dataDir),
-                  scope: "user",
-                  name,
-                  enabledOnly: true,
-                }));
-              if (!agent) return null;
-              return {
-                role: customAgentRole(agent),
-                label: agent.name,
-                systemPrompt: agent.systemPrompt,
-                ...(agent.tools ? { toolAllowlist: agent.tools } : {}),
-                ...(agent.disallowedTools
-                  ? { disallowedTools: agent.disallowedTools }
-                  : {}),
-                ...(agent.modelSelection
-                  ? { modelSelection: agent.modelSelection }
-                  : {}),
-                ...(agent.injectAgentsMd !== undefined
-                  ? { injectAgentsMd: agent.injectAgentsMd }
-                  : {}),
-              };
-            },
+            resolveTarget: createCodeSubagentTargetResolver({
+              localInstance: ctx.get("localInstance"),
+              plugins: ctx.get("plugins"),
+            }),
             runChild: (request, signal) =>
               createCodeChildHarness({
                 runs: ctx.get("agentRuns"),
@@ -195,6 +256,19 @@ export function createCodeSubagentsPlugin(): PluginDefinition {
             if (disabled.has(agent.id)) continue;
             // 同名时工作区覆盖用户级，与派发解析顺序一致。
             byName.set(agent.name.toLowerCase(), agent);
+          }
+          // 插件子代理可被 Task 派发，同样列入清单；同名内置或用户定义优先。
+          const pluginAgents = await ctx
+            .get("plugins")
+            .listAgentDefinitions("code")
+            .catch(() => []);
+          for (const agent of pluginAgents) {
+            const key = agent.name.toLowerCase();
+            if (BUILT_IN_ROLES.has(key) || byName.has(key)) continue;
+            byName.set(key, {
+              name: agent.name,
+              description: `${agent.description}（插件）`,
+            });
           }
           if (byName.size === 0) return null;
           const lines = [...byName.values()].map(

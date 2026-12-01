@@ -124,4 +124,91 @@ describe("插件贡献解析", () => {
     expect(result.hooks).toEqual([]);
     expect(result.issues.length).toBeGreaterThanOrEqual(2);
   });
+
+  it("Claude Code 资产：.mcp.json、agents、PreToolUse/Stop 钩子与命令", () => {
+    const files = {
+      ".claude-plugin/plugin.json": JSON.stringify({
+        name: "claude-demo-plugin",
+        version: "0.3.0",
+      }),
+      ".mcp.json": JSON.stringify({
+        mcpServers: {
+          demo: { command: "node", args: ["server.mjs"] },
+        },
+      }),
+      "agents/reviewer.md":
+        "---\nname: reviewer\ndescription: 审查改动\ntools: Read, Grep, Glob\nmodel: inherit\n---\n你是代码审查员。\n",
+      "commands/check.md":
+        "---\ndescription: 检查改动\n---\n检查当前工作目录的改动。\n",
+      "hooks/hooks.json": JSON.stringify({
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: "Bash",
+              hooks: [{ type: "command", command: "node check-tool.mjs" }],
+            },
+          ],
+          Stop: [{ hooks: [{ type: "command", command: "node stop.mjs" }] }],
+          Notification: [{ hooks: [{ type: "command", command: "ignored" }] }],
+        },
+      }),
+    };
+    const result = readPluginContributions(files, BASE);
+    expect(result.mcpServers).toEqual([
+      {
+        pluginId: BASE.pluginId,
+        pluginName: BASE.pluginName,
+        name: "demo",
+        kind: "stdio",
+        command: "node",
+        args: ["server.mjs"],
+        url: null,
+        env: {},
+        headers: {},
+        timeoutMs: null,
+        enabled: true,
+      },
+    ]);
+    expect(result.agents).toEqual([
+      {
+        pluginId: BASE.pluginId,
+        pluginName: BASE.pluginName,
+        name: "reviewer",
+        description: "审查改动",
+        tools: ["Read", "Grep", "Glob"],
+        model: "inherit",
+        systemPrompt: "你是代码审查员。",
+      },
+    ]);
+    expect(result.commands).toEqual([
+      {
+        pluginId: BASE.pluginId,
+        pluginName: BASE.pluginName,
+        name: "check",
+        description: "检查改动",
+        prompt: "检查当前工作目录的改动。",
+      },
+    ]);
+    expect(result.hooks.map((hook) => hook.event)).toEqual([
+      "tool-pre",
+      "turn-stop",
+    ]);
+    // Claude Code 的 command 钩子是整条 shell 命令
+    expect(result.hooks[0]?.shell).toBe(true);
+    expect(result.issues.some((issue) => issue.includes("Notification"))).toBe(
+      true,
+    );
+  });
+
+  it("Pi 提示模板进命令贡献（prompts/*.md）", () => {
+    const files = {
+      "package.json": JSON.stringify({
+        name: "pi-demo",
+        pi: { prompts: ["./prompts"] },
+      }),
+      "prompts/review.md": "---\ndescription: 审查提示\n---\n按清单审查。\n",
+    };
+    const result = readPluginContributions(files, BASE);
+    expect(result.commands.map((command) => command.name)).toEqual(["review"]);
+  });
 });

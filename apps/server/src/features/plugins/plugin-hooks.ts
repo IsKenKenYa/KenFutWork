@@ -17,7 +17,7 @@ import type { PluginHookContribution } from "./plugin-contributions.js";
 export interface PluginHookRunResult {
   pluginId: string;
   pluginName: string;
-  event: "turn-start";
+  event: PluginHookContribution["event"];
   command: string;
   exitCode: number | null;
   timedOut: boolean;
@@ -37,10 +37,20 @@ function resolveCommand(command: string): string {
   return base === "node" || base === "node.exe" ? process.execPath : command;
 }
 
-function expandArgs(hook: PluginHookContribution): string[] {
-  return hook.args.map((arg) =>
-    arg.replaceAll("${ZCODE_PLUGIN_ROOT}", hook.pluginRoot),
+/** 上游插件根目录占位符（zcode 与 Claude Code 各一套写法，都指向已安装包根）。 */
+function expandPluginRoot(value: string, pluginRoot: string): string {
+  return (
+    value
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: 意图保留上游插值占位符
+      .replaceAll("${ZCODE_PLUGIN_ROOT}", pluginRoot)
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: 意图保留上游插值占位符
+      .replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot)
+      .replaceAll("$CLAUDE_PLUGIN_ROOT", pluginRoot)
   );
+}
+
+function expandArgs(hook: PluginHookContribution): string[] {
+  return hook.args.map((arg) => expandPluginRoot(arg, hook.pluginRoot));
 }
 
 function parseAdditionalContext(stdout: string): string | null {
@@ -64,8 +74,9 @@ async function runOne(input: {
   cwd: string;
   signal: AbortSignal | undefined;
   previewMaxChars: number;
+  hookInput: Record<string, unknown>;
 }): Promise<{ result: PluginHookRunResult; context: string | null }> {
-  const { hook, cwd, signal, previewMaxChars } = input;
+  const { hook, cwd, signal, previewMaxChars, hookInput } = input;
   const started = Date.now();
   return new Promise((resolve) => {
     let stdout = "";
@@ -73,12 +84,21 @@ async function runOne(input: {
     let timedOut = false;
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const child = spawn(resolveCommand(hook.command), expandArgs(hook), {
+    // Claude Code 的钩子是整条 shell 命令；zcode 的是 command + args，不开 shell。
+    const command = hook.shell
+      ? expandPluginRoot(hook.command, hook.pluginRoot)
+      : resolveCommand(hook.command);
+    const args = hook.shell ? [] : expandArgs(hook);
+    const child = spawn(command, args, {
       cwd,
-      shell: false,
+      shell: hook.shell === true,
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env },
+      env: {
+        ...process.env,
+        CLAUDE_PLUGIN_ROOT: hook.pluginRoot,
+        CLAUDE_PROJECT_DIR: cwd,
+      },
     });
     const finish = (exitCode: number | null, error?: string) => {
       if (settled) return;
@@ -115,13 +135,35 @@ async function runOne(input: {
     child.on("error", (error) => finish(null, error.message));
     child.on("close", (code) => finish(code));
     child.stdin.end(
-      JSON.stringify({ hook_event_name: "SessionStart", source: "startup" }),
+      JSON.stringify({
+        ...hookInput,
+        hook_event_name: hookEventName(hook.event),
+        cwd,
+      }),
     );
   });
 }
 
+/** 归一化事件名 → 上游钩子 stdin 里的事件名（zcode 与 Claude Code 共用一套）。 */
+function hookEventName(event: PluginHookContribution["event"]): string {
+  switch (event) {
+    case "turn-start":
+      return "SessionStart";
+    case "tool-pre":
+      return "PreToolUse";
+    case "tool-post":
+      return "PostToolUse";
+    case "turn-stop":
+      return "Stop";
+  }
+}
+
 export async function runPluginHooks(input: {
   hooks: readonly PluginHookContribution[];
+  /** 只执行该事件类的钩子；缺省执行全部（现有调用方按需收窄）。 */
+  event?: PluginHookContribution["event"] | undefined;
+  /** 传给钩子 stdin 的事件载荷（如工具名/参数）；归一化字段会覆盖同名键。 */
+  hookInput?: Record<string, unknown> | undefined;
   cwd: string;
   signal?: AbortSignal | undefined;
   previewMaxChars?: number | undefined;
@@ -129,12 +171,14 @@ export async function runPluginHooks(input: {
   const contexts: string[] = [];
   const results: PluginHookRunResult[] = [];
   for (const hook of input.hooks) {
+    if (input.event && hook.event !== input.event) continue;
     if (input.signal?.aborted) break;
     const { result, context } = await runOne({
       hook,
       cwd: input.cwd,
       signal: input.signal,
       previewMaxChars: input.previewMaxChars ?? 2_000,
+      hookInput: input.hookInput ?? { source: "startup" },
     });
     results.push(result);
     if (context) contexts.push(context);

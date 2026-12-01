@@ -15,6 +15,7 @@ import {
 } from "@kenfutwork/shared";
 import { afterEach, expect, it, vi } from "vitest";
 import { createLocalInstanceService } from "../local-instance/service.js";
+import { buildBundleManifest } from "../plugins/bundle-manifest.js";
 import {
   createScopedBundleSource,
   fetchBundleFiles,
@@ -128,6 +129,47 @@ it("Task候选覆盖主目录/只读附加目录，跳过隐藏/依赖/symlink�
   expect(
     (await listScopedSkillPackages(scope)).map((entry) => entry.name).sort(),
   ).toEqual(["reference", "skill"]);
+});
+
+it("本地Claude Code插件包保留 .claude-plugin 与根 .mcp.json，仍跳过其他隐藏项", async () => {
+  const { root, scope, put } = await fixture();
+  await put(
+    root,
+    "claude/.claude-plugin/plugin.json",
+    JSON.stringify({ name: "claude-local", version: "0.1.0" }),
+  );
+  await put(
+    root,
+    "claude/agents/reviewer.md",
+    "---\nname: reviewer\ndescription: 审查改动\ntools: Read, Grep\n---\n你是审查员。\n",
+  );
+  await put(
+    root,
+    "claude/commands/check.md",
+    "---\ndescription: 检查\n---\n检查。\n",
+  );
+  await put(
+    root,
+    "claude/.mcp.json",
+    JSON.stringify({ mcpServers: { demo: { command: "node" } } }),
+  );
+  await put(root, "claude/.env.local", "TOKEN=secret");
+  await put(root, "claude/.git/config", "[core]\n");
+  await put(root, "claude/.cache/data.json", "{}");
+  const files = (
+    await fetchBundleFiles(join(root, "claude"), {
+      localSource: createScopedBundleSource(scope),
+    })
+  ).files;
+  expect(Object.keys(files).sort()).toEqual([
+    ".claude-plugin/plugin.json",
+    ".mcp.json",
+    "agents/reviewer.md",
+    "commands/check.md",
+  ]);
+  const { manifest } = buildBundleManifest(files);
+  expect(manifest.format).toBe("claude-code");
+  expect(manifest.agents.map((agent) => agent.name)).toEqual(["reviewer"]);
 });
 
 it("导入保留包内文本但不提供模型覆盖观察，越界/manifest symlink拒绝", async () => {

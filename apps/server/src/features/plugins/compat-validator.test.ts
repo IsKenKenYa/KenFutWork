@@ -455,3 +455,76 @@ describe("compat-validator：清单与 patch 解析失败", () => {
     expect(report.checkedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 });
+
+describe("compat-validator：生态别名与多格式", () => {
+  it("ctx.uiPanels 归一为 ui 能力，pre-tool 映射为工具前置事件", () => {
+    const report = validate(
+      dshBundle({
+        entry: [
+          "export const name = 'alias-demo'",
+          "export function apply(ctx) {",
+          "  ctx.uiPanels.register({ id: 'panel', title: '面板', url: 'assets/panel.html' })",
+          "  ctx.on('pre-tool', async (exec, next) => next())",
+          "}",
+        ].join("\n"),
+      }),
+    );
+    expect(report.compatible).toBe(true);
+    expect(report.supportedCapabilities).toContain("ui");
+    expect(codes(report)).not.toContain("event_unsupported");
+  });
+
+  it("Pi 包：注册工具与 before_agent_start 的能力面通过门禁", () => {
+    const report = validate({
+      "package.json": JSON.stringify({
+        name: "pi-validator-demo",
+        version: "1.0.0",
+        pi: { extensions: ["./extensions/demo.mjs"] },
+      }),
+      "extensions/demo.mjs": [
+        "export default function demo(pi) {",
+        "  pi.registerTool({ name: 'demo_tool', execute: async () => 'ok' });",
+        "  pi.on('before_agent_start', async () => ({ systemPrompt: '提示' }));",
+        "}",
+      ].join("\n"),
+    });
+    expect(report.compatible).toBe(true);
+    expect(report.format).toBe("pi");
+    expect(report.supportedCapabilities).toEqual(["tools", "systemPrompt"]);
+  });
+
+  it("Pi 包订阅适配层不支持的事件时拒绝安装", () => {
+    const report = validate({
+      "package.json": JSON.stringify({
+        name: "pi-events-demo",
+        version: "1.0.0",
+        pi: { extensions: ["./extensions/demo.mjs"] },
+      }),
+      "extensions/demo.mjs": [
+        "export default function demo(pi) {",
+        "  pi.on('session_start', async () => {});",
+        "}",
+      ].join("\n"),
+    });
+    expect(report.compatible).toBe(false);
+    expect(codes(report)).toContain("event_unsupported");
+  });
+
+  it("Claude Code 插件：声明式资产不报未声明能力警告", () => {
+    const report = validate({
+      ".claude-plugin/plugin.json": JSON.stringify({
+        name: "claude-validator-demo",
+        version: "1.0.0",
+      }),
+      "agents/reviewer.md": "---\nname: reviewer\n---\n你是审查员。\n",
+      "hooks/hooks.json": JSON.stringify({
+        hooks: {
+          PreToolUse: [{ hooks: [{ type: "command", command: "echo x" }] }],
+        },
+      }),
+    });
+    expect(report.compatible).toBe(true);
+    expect(report.format).toBe("claude-code");
+    expect(codes(report)).not.toContain("capability_undeclared");
+  });
+});

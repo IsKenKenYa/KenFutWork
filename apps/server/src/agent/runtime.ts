@@ -62,6 +62,7 @@ import {
 } from "../features/model-providers/model-catalog-service.js";
 import { estimateModelCostUsd } from "../features/model-providers/model-cost.js";
 import type { ModelProviderService } from "../features/model-providers/model-provider-service.js";
+import type { PluginAgentContribution } from "../features/plugins/plugin-contributions.js";
 import type { PluginHookRunResult } from "../features/plugins/plugin-hooks.js";
 import type {
   ProcessLimits,
@@ -151,6 +152,10 @@ import type {
   AgentRunModelControl,
 } from "./run-extension.js";
 import { withBoundWorkDir } from "./sandbox-dir.js";
+import {
+  resolveSubagentDefinitions,
+  subagentDefinitionFromPluginAgent,
+} from "./subagent-definitions.js";
 import {
   createToolDenialTracker,
   type ToolDenialRecord,
@@ -563,6 +568,8 @@ type CreateAgentRuntimeOptions = {
   pluginCommands?: () => Promise<
     ReadonlyArray<{ name: string; description: string; prompt: string }>
   >;
+  /** 插件贡献的子代理定义（Claude Code `agents/*.md`；派发时与内置定义合并）。 */
+  pluginAgentDefinitions?: () => Promise<readonly PluginAgentContribution[]>;
   /** 插件 SessionStart 钩子（run 起始期执行，additionalContext 注入系统提示）。 */
   pluginHookRunner?: (input: { cwd: string; signal?: AbortSignal }) => Promise<{
     contexts: string[];
@@ -624,6 +631,26 @@ type CreateAgentRuntimeOptions = {
   runIdFactory?: () => string;
   localInstance: LocalInstanceService;
 };
+
+/**
+ * 插件钩子的归一化事件名 → 运行事件公开口径。
+ * 插件侧按上游生态分 turn/tool 的起点与收尾；这里映射到既有 `run.hook` 事件枚举，
+ * 不新增公开事件类型（客户端按现有枚举渲染）。
+ */
+function pluginHookEventName(
+  event: PluginHookRunResult["event"],
+): "tool-start" | "tool-end" | "turn-start" | "turn-end" {
+  switch (event) {
+    case "tool-pre":
+      return "tool-start";
+    case "tool-post":
+      return "tool-end";
+    case "turn-stop":
+      return "turn-end";
+    case "turn-start":
+      return "turn-start";
+  }
+}
 
 function copyRunInput(input: RunCreateRequest): RunCreateRequest {
   return {
@@ -1967,6 +1994,8 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                 type: "run.hook" as const,
                 runId,
                 ...hook,
+                // 插件钩子的事件名归一化到运行事件的公开口径（turn/tool 的起点与收尾）。
+                event: pluginHookEventName(hook.event),
                 timestamp: now(),
               };
             }
@@ -2568,13 +2597,31 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
           };
           const provider =
             options.runtimeProvider ??
-            createFirstPartyAgentProvider(() => {
+            createFirstPartyAgentProvider(async () => {
               if (!resolvedModel)
                 throw new ClientFacingRunError(
                   "请先配置并选择供应商与模型，再启动运行。",
                 );
+              // 插件子代理与内置定义合并；同名不覆盖内置定义（内置定义带模式与门禁语义）。
+              const pluginAgents = options.pluginAgentDefinitions
+                ? await options.pluginAgentDefinitions().catch(() => [])
+                : [];
+              const builtinDefinitions = resolveSubagentDefinitions(preset);
+              const builtinNames = new Set(
+                builtinDefinitions.map((definition) => definition.name),
+              );
+              const definitions =
+                pluginAgents.length > 0
+                  ? [
+                      ...builtinDefinitions,
+                      ...pluginAgents
+                        .filter((agent) => !builtinNames.has(agent.name))
+                        .map(subagentDefinitionFromPluginAgent),
+                    ]
+                  : undefined;
               return {
                 eventStore,
+                ...(definitions ? { definitions } : {}),
                 instanceId: run.actor.instanceId,
                 threadId: run.threadId ?? runId,
                 preset,

@@ -100,9 +100,13 @@ export class AgentRunEventBus {
     event: E,
     payload: AgentRunEventPayloads[E],
   ): Promise<AgentRunEventPayloads[E]> {
-    const chain = (this.listeners.get(event) ?? []) as unknown as Array<
-      WaterfallListener<E>
-    >;
+    // 派发前拷贝快照：监听器执行期间退订会 splice 实时数组，
+    // 按索引推进就会跳过后续监听器。
+    const chain = [
+      ...((this.listeners.get(event) ?? []) as unknown as Array<
+        WaterfallListener<E>
+      >),
+    ];
     const dispatch = (
       index: number,
       current: AgentRunEventPayloads[E],

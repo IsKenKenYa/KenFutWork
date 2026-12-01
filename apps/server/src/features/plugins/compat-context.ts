@@ -78,6 +78,11 @@ export interface CompatUiEntry {
   configurable?: boolean;
 }
 
+/** UI 入口注册面（`ctx.ui` 与别名 `ctx.uiPanels` 共用）。 */
+export interface CompatUiMembers {
+  register(entry: CompatUiEntry): () => void;
+}
+
 export interface CompatContext {
   readonly tools: {
     register(definition: CompatToolDefinition): () => void;
@@ -93,9 +98,12 @@ export interface CompatContext {
     register(spec: CompatRouteSpec): () => void;
   };
   /** UI 入口贡献（能力名 `ui`；清单里声明亦可）。 */
-  readonly ui: {
-    register(entry: CompatUiEntry): () => void;
-  };
+  readonly ui: CompatUiMembers;
+  /**
+   * `ui` 的生态别名：部分上游插件写 `ctx.uiPanels.register(...)`，
+   * 门禁已归一为 `ui` 能力（见 `bundle-manifest.ts` 的别名表），运行期必须同面可用。
+   */
+  readonly uiPanels: CompatUiMembers;
   /**
    * 存储贡献（能力名storage）：按实例隔离，值在本机明文持久保存，HTTP不回显。
    *
@@ -128,6 +136,7 @@ export type CompatLoadFailure =
   | "capability_unsupported"
   | "event_unsupported"
   | "tool_invalid"
+  | "command_unsupported"
   | "apply_failed";
 
 export class CompatLoadError extends Error {
@@ -142,7 +151,13 @@ export class CompatLoadError extends Error {
 
 export interface CompatHostDeps {
   tools: ToolRegistry;
-  /** 订阅我方 agent-run 事件（kernel 的 `ctx.on`）。 */
+  /**
+   * 订阅我方 agent-run 事件（kernel 的 `ctx.on`）。
+   *
+   * 监听器按内核原形状传给您；`tool-pre-execute` 额外支持两套上游返回值：
+   * - dsh：`{ kind: "deny", reason }`（本适配层翻译成内核的 deny 载荷）；
+   * - Pi：`{ block: true, reason }`（同理，由 `pi-compat-adapter.ts` 使用）。
+   */
   subscribe: (
     event: string,
     listener: (payload: unknown, next?: unknown) => unknown,
@@ -166,6 +181,8 @@ export interface CompatHostDeps {
   };
   /** 插件标识，用于日志前缀与错误信息。 */
   label: string;
+  /** 斜杠命令贡献（Pi 扩展 `registerCommand` 用；dsh 形状插件不消费）。 */
+  commands?: (command: CompatCommandContribution) => () => void;
 }
 
 export interface CompatLoadResult {
@@ -175,10 +192,130 @@ export interface CompatLoadResult {
   dispose(): Promise<void>;
 }
 
+/** 插件贡献的斜杠命令（提示词命令；与 `commands/*.md` 同一产物）。 */
+export interface CompatCommandContribution {
+  name: string;
+  description: string;
+  prompt: string;
+}
+
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null
     ? (value as Record<string, unknown>)
     : undefined;
+}
+
+interface ToolDecisionLike {
+  kind?: string;
+  reason?: string;
+  block?: boolean;
+}
+
+function asToolDecision(value: unknown): ToolDecisionLike | undefined {
+  const record = asRecord(value);
+  if (!record) return undefined;
+  if (typeof record.kind === "string") return record as ToolDecisionLike;
+  if (typeof record.block === "boolean") return record as ToolDecisionLike;
+  return undefined;
+}
+
+/**
+ * 上游工具前置决策 → 内核 `tool-pre-execute` 载荷。
+ *
+ * dsh 是 `{ kind: "allow" | "deny" | "cancel" | "ask" }`，Pi 是 `{ block, reason }`；
+ * 两者都在这一个缝里翻译，下游监听器只看见内核的 `decision/denyReason`。
+ */
+function toolDenialOf(
+  value: ToolDecisionLike,
+): { deny: true; reason: string } | undefined {
+  if (value.kind === "deny" || value.kind === "cancel") {
+    return {
+      deny: true,
+      reason:
+        value.reason ??
+        (value.kind === "cancel"
+          ? "插件取消了该工具调用。"
+          : "插件拒绝该工具调用。"),
+    };
+  }
+  if (value.block === true) {
+    return { deny: true, reason: value.reason ?? "插件拒绝该工具调用。" };
+  }
+  return undefined;
+}
+
+function decisionFromPayload(payload: unknown): ToolDecisionLike {
+  const record = asRecord(payload);
+  if (record?.decision === "deny") {
+    return {
+      kind: "deny",
+      reason: typeof record.denyReason === "string" ? record.denyReason : "",
+    };
+  }
+  return { kind: "allow" };
+}
+
+/**
+ * 把 `tool-pre-execute` 监听器包成上游可读形状：
+ * 插件拿到 dsh `ToolExecution` 投影（`{ callId, name, arguments }`），`next()` 返回决策；
+ * 返回值按 dsh/Pi 两种决策翻译。监听器若直接返回内核载荷则原样透传（本项目插件用法）。
+ */
+function adaptToolPreListener(
+  listener: (payload: unknown, next?: unknown) => unknown,
+): (payload: unknown, next: unknown) => Promise<unknown> {
+  return async (payload, next) => {
+    const record = asRecord(payload);
+    // 已有监听器（如权限裁决）已拒绝：不再交给插件，避免返回 allow 覆盖已有拒绝。
+    if (record?.decision === "deny") {
+      return payload;
+    }
+    if (!record || typeof record.toolName !== "string") {
+      return listener(payload, next);
+    }
+    const kernelNext =
+      typeof next === "function"
+        ? (next as (updated: unknown) => Promise<unknown>)
+        : undefined;
+    let chained = false;
+    let downstream: unknown;
+    const pluginNext = async () => {
+      chained = true;
+      downstream = kernelNext ? await kernelNext(payload) : payload;
+      return decisionFromPayload(downstream);
+    };
+    const result = await listener(
+      {
+        callId: record.runId,
+        name: record.toolName,
+        arguments: record.args,
+        signal: undefined,
+      },
+      pluginNext,
+    );
+    const decision = asToolDecision(result);
+    if (decision) {
+      const denial = toolDenialOf(decision);
+      if (denial) {
+        return {
+          ...record,
+          decision: "deny",
+          denyReason: denial.reason,
+        };
+      }
+      // 允许/要求审批：继续走下游链（审批由权限监听器独立裁决）。
+      if (chained) return downstream;
+      await pluginNext();
+      return downstream;
+    }
+    // 监听器直接返回内核载荷（本仓插件写法）：原样透传。
+    if (
+      asRecord(result) &&
+      typeof (result as Record<string, unknown>).decision === "string"
+    ) {
+      return result;
+    }
+    return chained ? downstream : payload;
+  };
 }
 
 /** 提取 dsh ContentBlock 数组里的文本（只认 text 块，其余忽略）。 */
@@ -336,10 +473,35 @@ export async function loadCompatPlugin(
   const effectDisposers: ResourceDisposer[] = [];
   const contributionDisposers: Array<() => void> = [];
   const toolNames: string[] = [];
+  /** 卸载后置真：插件继续持有 ctx 引用时的迟到注册一律拒绝，不进内核。 */
+  let disposed = false;
+  const ensureActive = (action: string) => {
+    if (disposed) {
+      throw new Error(`[plugin:${deps.label}] 插件已卸载，不能再${action}。`);
+    }
+  };
+
+  const uiMembers: CompatUiMembers = {
+    register(entry) {
+      ensureActive("登记界面入口");
+      const title = typeof entry?.title === "string" ? entry.title.trim() : "";
+      const url = typeof entry?.url === "string" ? entry.url.trim() : "";
+      if (!title || !url) {
+        throw new CompatLoadError(
+          `${deps.label}：ctx.ui.register 需要 title 与 url。`,
+          "tool_invalid",
+        );
+      }
+      const dispose = deps.ui({ ...entry, title, url });
+      contributionDisposers.push(dispose);
+      return dispose;
+    },
+  };
 
   const context: CompatContext = {
     tools: {
       register(definition) {
+        ensureActive("注册工具");
         const normalized = normalizeToolDefinition(definition, deps.label);
         const dispose = deps.tools.register(normalized);
         toolDisposers.push(dispose);
@@ -355,6 +517,7 @@ export async function loadCompatPlugin(
     },
     promptFragments: {
       register(fragment) {
+        ensureActive("登记提示段");
         const text = typeof fragment?.text === "string" ? fragment.text : "";
         if (!text.trim()) {
           throw new CompatLoadError(
@@ -369,6 +532,7 @@ export async function loadCompatPlugin(
     },
     routes: {
       register(spec) {
+        ensureActive("登记路由");
         const routePath =
           typeof spec?.path === "string" ? spec.path.trim() : "";
         if (!routePath || typeof spec?.handler !== "function") {
@@ -382,22 +546,9 @@ export async function loadCompatPlugin(
         return dispose;
       },
     },
-    ui: {
-      register(entry) {
-        const title =
-          typeof entry?.title === "string" ? entry.title.trim() : "";
-        const url = typeof entry?.url === "string" ? entry.url.trim() : "";
-        if (!title || !url) {
-          throw new CompatLoadError(
-            `${deps.label}：ctx.ui.register 需要 title 与 url。`,
-            "tool_invalid",
-          );
-        }
-        const dispose = deps.ui({ ...entry, title, url });
-        contributionDisposers.push(dispose);
-        return dispose;
-      },
-    },
+    ui: uiMembers,
+    // 门禁把 ctx.uiPanels 归一为 ui 能力，装载期必须同面可用。
+    uiPanels: uiMembers,
     storage: {
       get: (instanceId, key) => deps.storage.get(instanceId, key),
       set: (instanceId, key, value) => deps.storage.set(instanceId, key, value),
@@ -407,12 +558,14 @@ export async function loadCompatPlugin(
     // 副作用由本适配层自己调用并登记：不能同时委托给 kernel 的 effect，
     // 否则 fn 会被执行两次（kernel 的 effect 也会调用它）。
     effect(fn) {
+      ensureActive("登记副作用");
       const dispose = fn();
       if (typeof dispose === "function") {
         effectDisposers.push(dispose);
       }
     },
     on(event, listener) {
+      ensureActive("订阅事件");
       const bridged = EVENT_ALIASES[event];
       if (!bridged) {
         throw new CompatLoadError(
@@ -420,7 +573,16 @@ export async function loadCompatPlugin(
           "event_unsupported",
         );
       }
-      return deps.subscribe(bridged, listener);
+      // 工具前置拦截允许插件返回拒绝决策（dsh/Pi 两种形状），其余事件原样透传。
+      const dispose = deps.subscribe(
+        bridged,
+        bridged === "tool-pre-execute"
+          ? adaptToolPreListener(listener)
+          : listener,
+      );
+      // 卸载时退订：监听器留在总线里，会让已停用的插件继续拦截后续 run。
+      contributionDisposers.push(dispose);
+      return dispose;
     },
     inject(capabilities, fn) {
       const { unsupported: missing, unknown: unknownCaps } =
@@ -450,6 +612,7 @@ export async function loadCompatPlugin(
   const drain = createResourceDisposer(disposeStack);
   let prepared = false;
   const rollback = (): Promise<void> => {
+    disposed = true;
     if (!prepared) {
       prepared = true;
       disposeStack.push(

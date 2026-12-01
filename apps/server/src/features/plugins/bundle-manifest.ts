@@ -9,8 +9,13 @@ import {
   pluginCardDeclarationSchema,
 } from "@kenfutwork/shared";
 
-import { type ModuleScan, scanPluginModule } from "./module-scan.js";
+import {
+  type ModuleScan,
+  scanPiExtension,
+  scanPluginModule,
+} from "./module-scan.js";
 import { parsePatch } from "./patch-parser.js";
+import { readBundleAgents } from "./plugin-agent-definitions.js";
 
 /**
  * `ctx.<成员>` → 规范能力名的别名表（其余成员与能力名同名）。
@@ -20,15 +25,24 @@ import { parsePatch } from "./patch-parser.js";
  */
 const CTX_MEMBER_CAPABILITY_ALIASES: Record<string, string> = {
   promptFragments: "systemPrompt",
+  // 部分上游插件用 uiPanels 表示面板入口，与本项目 ui 能力同一语义。
+  uiPanels: "ui",
 };
 
 /**
  * bundle 清单归一化：把「一个插件的文件集合」收敛为 `PluginBundleManifest`。
  *
- * 同时支持两种声明（互操作的前提）：
+ * 支持四类生态产物（安装期统一归一化，运行差异只在加载入口）：
  * - dsh 原生：`package.json` 的 `dsh.bundle.patch` → `cordis.patch.yml`
  * - 本项目：`package.json` 的 `kenfutwork.bundle`（同形状，便于同一产物两端加载；
  *   旧名 `loomic.bundle` 仍接受）
+ * - Pi 包：`package.json` 的 `pi` 声明（`pi.extensions` / `pi.skills` / `pi.prompts`）
+ * - Claude Code 插件：`.claude-plugin/plugin.json` + 标准资产目录
+ *   （`skills/`、`commands/`、`agents/`、`hooks/hooks.json`、`.mcp.json`）
+ *
+ * 技能、命令、钩子与 MCP 配置**不复制进清单**：它们由 `plugin-contributions.ts`
+ * 从同一份文件集合读取，避免出现第二份解析规则。清单只保存装载必需的事实
+ * （模块入口 / Pi 扩展入口列表 / 子代理定义）。
  *
  * 只有 `profile` 声明、没有 `bundle` 声明的包不是插件（dsh 的 profile 是组合清单，
  * 本项目不支持从上游导入 profile），按 `bundle_declaration_missing` 拒绝。
@@ -140,6 +154,21 @@ function detectBundleDeclaration(pkg: Record<string, unknown>): {
   return null;
 }
 
+/** `package.json#pi` 声明：Pi 包可以只有技能/提示模板，也可以带多个扩展脚本。 */
+function detectPiDeclaration(pkg: Record<string, unknown>): {
+  extensions: string[];
+} | null {
+  const pi = asRecord(pkg.pi);
+  if (!pi) return null;
+  return {
+    extensions: Array.isArray(pi.extensions)
+      ? pi.extensions.filter(
+          (item): item is string => typeof item === "string" && !!item.trim(),
+        )
+      : [],
+  };
+}
+
 function asStringRecord(value: unknown): Record<string, string> {
   if (typeof value !== "object" || value === null) return {};
   const out: Record<string, string> = {};
@@ -157,85 +186,88 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-export function buildBundleManifest(files: BundleFiles): {
-  manifest: PluginBundleManifest;
-  scan: ModuleScan;
-} {
-  const rawManifest = findFile(files, "package.json");
-  if (rawManifest === undefined) {
-    throw new BundleManifestError(
-      "bundle 根目录缺少 package.json。",
-      "manifest_missing",
-    );
+/** 声明里的 `*` 只按单段通配（Pi 生态 `extensions/*.ts` 的常见写法）。 */
+function patternToRegExp(pattern: string): RegExp {
+  const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const withWildcards = escaped
+    .replace(/\\\*/gu, "[^/]*")
+    .replace(/\\\?/gu, "[^/]");
+  return new RegExp(`^${withWildcards}$`, "u");
+}
+
+/**
+ * 把 Pi 的扩展脚本声明展开成具体文件路径。
+ * 声明了但一个文件都匹配不到时 fail loud——否则装上的扩展实际一个都不会装载。
+ */
+function expandPiExtensions(
+  patterns: readonly string[],
+  files: BundleFiles,
+): string[] {
+  const includes: string[] = [];
+  const excludes: string[] = [];
+  for (const raw of patterns) {
+    const pattern = raw.replace(/^\.\//u, "").trim();
+    if (!pattern) continue;
+    if (pattern.startsWith("!")) {
+      excludes.push(pattern.slice(1));
+    } else {
+      includes.push(pattern);
+    }
   }
-
-  let pkg: Record<string, unknown>;
-  try {
-    pkg = JSON.parse(rawManifest) as Record<string, unknown>;
-  } catch (error) {
-    throw new BundleManifestError(
-      `package.json 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`,
-      "manifest_invalid",
-    );
+  const normalizedPaths = Object.keys(files).map((path) =>
+    path.replace(/^\.\//u, ""),
+  );
+  const matches = (pattern: string) => {
+    const regex = patternToRegExp(pattern);
+    return normalizedPaths.filter((path) => regex.test(path));
+  };
+  const selected = new Set<string>();
+  if (includes.length === 0) {
+    // 只有排除项时按 Pi 约定目录发现扩展脚本
+    for (const path of matches("extensions/*")) selected.add(path);
   }
-
-  const name = typeof pkg.name === "string" ? pkg.name.trim() : "";
-  if (!name) {
-    throw new BundleManifestError(
-      "package.json 缺少 name。",
-      "manifest_invalid",
-    );
+  for (const pattern of includes) {
+    const found = matches(pattern);
+    if (found.length === 0) {
+      throw new BundleManifestError(
+        `package.json 的 pi.extensions 声明了 ${pattern}，但包里没有匹配的扩展脚本。请检查 pi.extensions 路径。`,
+        "manifest_invalid",
+      );
+    }
+    for (const path of found) selected.add(path);
   }
-
-  const declaration = detectBundleDeclaration(pkg);
-  if (!declaration) {
-    throw new BundleManifestError(
-      "包未声明 `dsh.bundle.patch`（dsh 原生）或 `kenfutwork.bundle`（本项目；旧名 `loomic.bundle` 仍认），不是可安装的插件 bundle。",
-      "bundle_declaration_missing",
-    );
+  for (const pattern of excludes) {
+    for (const path of matches(pattern)) selected.delete(path);
   }
+  return [...selected].sort((a, b) => a.localeCompare(b));
+}
 
-  const patchSource = findFile(files, declaration.patchPath);
-  if (patchSource === undefined) {
-    throw new BundleManifestError(
-      `声明的配置层文件不存在：${declaration.patchPath}`,
-      "manifest_invalid",
-    );
+/** Pi 扩展源码扫描：能力面按注册接口判定，事件按 `pi.on` 判定，系统模块直连照旧拦截。 */
+function scanPiExtensions(sources: readonly string[]): ModuleScan {
+  const capabilities = new Set<string>();
+  const events = new Set<string>();
+  const unsafe = new Set<string>();
+  for (const source of sources) {
+    const scan = scanPiExtension(source);
+    for (const capability of scan.capabilities) capabilities.add(capability);
+    for (const event of scan.events) events.add(event);
+    for (const module of scan.unsafeModules) unsafe.add(module);
   }
-  // patch 非法时抛出 PatchParseError，由调用方转为门禁报告
-  const patch = parsePatch(patchSource);
+  return {
+    declaredInject: [...capabilities],
+    accessedMembers: [],
+    subscribedEvents: [...events],
+    hasDynamicAccess: false,
+    unsafeModules: [...unsafe],
+  };
+}
 
-  const entry = resolveEntry(pkg, files);
-  const entrySource = entry ? findFile(files, entry) : undefined;
-  const scan = entrySource ? scanPluginModule(entrySource) : emptyScan();
-
-  const scripts = asStringRecord(pkg.scripts);
-  const dependencies = asStringRecord(pkg.dependencies);
-  const peerDependencies = asStringRecord(pkg.peerDependencies);
-  const dshBaseDependencies = [
-    ...Object.keys(dependencies),
-    ...Object.keys(peerDependencies),
-  ].filter((dep) => dep.startsWith("@deepseek-ai/"));
-
-  const requirementNames = new Set<string>([
-    ...patch.rows.flatMap((row) => row.inject),
-    ...patch.overrides.flatMap((row) => row.inject),
-    ...scan.declaredInject,
-    // ctx 成员名 → 规范能力名：多数同名（tools/routes/ui），例外在此列一行
-    ...scan.accessedMembers.map(
-      (member) => CTX_MEMBER_CAPABILITY_ALIASES[member] ?? member,
-    ),
-  ]);
-
-  const engines = pkg.engines as Record<string, unknown> | undefined;
-
-  // UI 面板入口：`kenfutwork.ui`（本项目扩展；dsh 侧没有对应声明）。
-  // 刻意放在厂商键下一级而不是 bundle 里：UI 不属于「配置层 patch」的概念。
-  const kenfutworkBlock = asRecord(pkg.kenfutwork) ?? {};
+/** 清单里 UI 面板/卡片/品牌字段的归一化（四种格式共用一块声明层）。 */
+function readBrandDeclaration(kb: Record<string, unknown>) {
   /** 是否托管 bundle 目录为静态资源（`kenfutwork.assets`）。 */
-  const serveAssets = kenfutworkBlock.assets === true;
-  const declaredUi = Array.isArray(kenfutworkBlock.ui)
-    ? (kenfutworkBlock.ui as unknown[])
+  const serveAssets = kb.assets === true;
+  const declaredUi = Array.isArray(kb.ui)
+    ? (kb.ui as unknown[])
         .map((item) => asRecord(item))
         .filter((item): item is Record<string, unknown> => Boolean(item))
         .map((item) => {
@@ -254,10 +286,8 @@ export function buildBundleManifest(files: BundleFiles): {
         .filter((item) => item.id && item.title && item.url)
     : [];
   // 声明式卡片：只接受纯数据（工具名、标题、键值行、状态），逐条校验并给出改法。
-  const declaredCards: PluginCardDeclaration[] = Array.isArray(
-    kenfutworkBlock.cards,
-  )
-    ? kenfutworkBlock.cards.map((item, index) => {
+  const declaredCards: PluginCardDeclaration[] = Array.isArray(kb.cards)
+    ? kb.cards.map((item, index) => {
         const parsed = pluginCardDeclarationSchema.safeParse(item);
         if (!parsed.success) {
           const issue = parsed.error.issues[0];
@@ -277,52 +307,316 @@ export function buildBundleManifest(files: BundleFiles): {
         return parsed.data;
       })
     : [];
+  return {
+    serveAssets,
+    declaredUi,
+    declaredCards,
+    title: typeof kb.title === "string" && kb.title ? kb.title : null,
+    icon: typeof kb.icon === "string" && kb.icon ? kb.icon : null,
+  };
+}
 
-  const manifest = pluginBundleManifestSchema.parse({
-    name,
+/** 四种格式共用的包级事实（脚本、依赖、引擎、原生构建）。 */
+function readPackageFacts(pkg: Record<string, unknown>) {
+  const scripts = asStringRecord(pkg.scripts);
+  const dependencies = asStringRecord(pkg.dependencies);
+  const peerDependencies = asStringRecord(pkg.peerDependencies);
+  const engines = asRecord(pkg.engines);
+  return {
     version:
       typeof pkg.version === "string" && pkg.version ? pkg.version : "0.0.0",
     description: typeof pkg.description === "string" ? pkg.description : "",
     license: typeof pkg.license === "string" ? pkg.license : null,
     repositoryUrl: readRepositoryUrl(pkg),
     homepage: typeof pkg.homepage === "string" ? pkg.homepage : null,
+    enginesNode:
+      engines && typeof engines.node === "string" ? engines.node : null,
+    lifecycleScripts: LIFECYCLE_SCRIPT_NAMES.filter(
+      (script) => typeof scripts[script] === "string",
+    ),
+    dshBaseDependencies: [
+      ...Object.keys(dependencies),
+      ...Object.keys(peerDependencies),
+    ].filter((dep) => dep.startsWith("@deepseek-ai/")),
+    hasNativeBuild:
+      Boolean(pkg.gypfile) ||
+      Object.keys(dependencies).some((dep) => dep.startsWith("node-gyp")),
+    dependencies,
+    peerDependencies,
+  };
+}
+
+/**
+ * Pi 包 → 统一清单。
+ *
+ * 能力面从扩展源码判定（Pi 没有 dsh 式 `inject` 数组）：调用了 `pi.registerTool` 即声明
+ * `tools`，订阅 `before_agent_start` 即声明 `systemPrompt`。技能与提示模板由贡献层读取
+ * （`skills/**\/SKILL.md`、`prompts/*.md`）。
+ */
+function buildPiBundle(input: {
+  files: BundleFiles;
+  pkg: Record<string, unknown>;
+  name: string;
+  pi: { extensions: string[] };
+}): { manifest: PluginBundleManifest; scan: ModuleScan } {
+  const { files, pkg, name, pi } = input;
+  const extensions = expandPiExtensions(pi.extensions, files);
+  const sources = extensions.map((path) => findFile(files, path) ?? "");
+  if (sources.some((source) => !source.trim())) {
+    throw new BundleManifestError(
+      `Pi 扩展脚本内容是空的：${extensions.join("、")}`,
+      "manifest_invalid",
+    );
+  }
+  const scan = scanPiExtensions(sources);
+  const kb = asRecord(pkg.kenfutwork) ?? {};
+  const brand = readBrandDeclaration(kb);
+  const facts = readPackageFacts(pkg);
+
+  const manifest = pluginBundleManifestSchema.parse({
+    name,
+    ...facts,
+    format: "pi",
+    patchPath: null,
+    entry: extensions[0] ?? null,
+    piExtensions: extensions,
+    requiredCapabilities: scan.declaredInject,
+    scope: kb.scope ?? null,
+    category:
+      typeof kb.category === "string" && kb.category ? kb.category : null,
+    title: brand.title,
+    ui: brand.declaredUi,
+    cards: brand.declaredCards,
+    assets: brand.serveAssets,
+    icon: brand.icon,
+    hasClientUi: false,
+    agents: [],
+    // Pi 包里的 `@deepseek-ai/*` 依赖不被 Pi 运行时提供，保持与 dsh 同一拦截口径。
+    dshBaseDependencies: facts.dshBaseDependencies,
+    hasNativeBuild:
+      findFile(files, "binding.gyp") !== undefined ||
+      Boolean(pkg.gypfile) ||
+      Object.keys(facts.dependencies).some((dep) => dep.startsWith("node-gyp")),
+  });
+  return { manifest, scan };
+}
+
+/** `.claude-plugin/plugin.json` 的最小事实（其余资产由贡献层读取）。 */
+function readClaudePluginManifest(raw: string, fallbackName: string) {
+  let parsed: Record<string, unknown>;
+  try {
+    const value: unknown = JSON.parse(raw);
+    const record = asRecord(value);
+    if (!record) {
+      throw new BundleManifestError(
+        ".claude-plugin/plugin.json 不是 JSON 对象。",
+        "manifest_invalid",
+      );
+    }
+    parsed = record;
+  } catch (error) {
+    if (error instanceof BundleManifestError) throw error;
+    throw new BundleManifestError(
+      `.claude-plugin/plugin.json 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`,
+      "manifest_invalid",
+    );
+  }
+  const name =
+    typeof parsed.name === "string" && parsed.name.trim()
+      ? parsed.name.trim()
+      : fallbackName;
+  if (!name) {
+    throw new BundleManifestError(
+      ".claude-plugin/plugin.json 缺少 name。",
+      "manifest_invalid",
+    );
+  }
+  return {
+    name,
+    version: typeof parsed.version === "string" ? parsed.version : "",
+    description:
+      typeof parsed.description === "string" ? parsed.description : "",
+    license: typeof parsed.license === "string" ? parsed.license : null,
+    homepage: typeof parsed.homepage === "string" ? parsed.homepage : null,
+    repositoryUrl: readRepositoryUrl(parsed),
+  };
+}
+
+/**
+ * Claude Code 插件 → 统一清单。
+ *
+ * 该生态是纯声明式资产：没有可执行入口模块，技能/命令/子代理/钩子/MCP 全部从标准目录读取。
+ * 只把子代理定义放进清单（派发时按名字拾取），其余资产由 `plugin-contributions.ts` 单一来源读取。
+ */
+function buildClaudeCodeBundle(input: {
+  files: BundleFiles;
+  pkg: Record<string, unknown>;
+  pluginJson: string;
+}): { manifest: PluginBundleManifest; scan: ModuleScan } {
+  const { files, pkg, pluginJson } = input;
+  const facts = readPackageFacts(pkg);
+  const declared = readClaudePluginManifest(pluginJson, "");
+  const kb = asRecord(pkg.kenfutwork) ?? {};
+  const brand = readBrandDeclaration(kb);
+  const agents = readBundleAgents(files).agents;
+
+  const manifest = pluginBundleManifestSchema.parse({
+    name: declared.name,
+    version: declared.version || facts.version,
+    description: declared.description || facts.description,
+    license: declared.license ?? facts.license,
+    repositoryUrl: declared.repositoryUrl ?? facts.repositoryUrl,
+    homepage: declared.homepage ?? facts.homepage,
+    format: "claude-code",
+    patchPath: null,
+    entry: null,
+    piExtensions: [],
+    agents,
+    // Claude Code 的贡献全部是文件资产（技能/命令/子代理/钩子/MCP），不声明 ctx 能力面；
+    // 子代理定义随清单保存，派发时由 agent 运行时按名拾取。
+    requiredCapabilities: [],
+    scope: kb.scope ?? null,
+    category:
+      typeof kb.category === "string" && kb.category ? kb.category : null,
+    title: brand.title,
+    ui: brand.declaredUi,
+    cards: brand.declaredCards,
+    assets: brand.serveAssets,
+    icon: brand.icon,
+    enginesNode: facts.enginesNode,
+    hasClientUi: false,
+    lifecycleScripts: facts.lifecycleScripts,
+    dshBaseDependencies: facts.dshBaseDependencies,
+    hasNativeBuild:
+      facts.hasNativeBuild || findFile(files, "binding.gyp") !== undefined,
+    dependencies: facts.dependencies,
+    peerDependencies: facts.peerDependencies,
+  });
+  return { manifest, scan: emptyScan() };
+}
+
+export function buildBundleManifest(files: BundleFiles): {
+  manifest: PluginBundleManifest;
+  scan: ModuleScan;
+} {
+  const rawManifest = findFile(files, "package.json");
+  const claudePluginRaw = findFile(files, ".claude-plugin/plugin.json");
+  if (rawManifest === undefined && claudePluginRaw === undefined) {
+    throw new BundleManifestError(
+      "bundle 根目录缺少 package.json 或 .claude-plugin/plugin.json。",
+      "manifest_missing",
+    );
+  }
+
+  let pkg: Record<string, unknown> = {};
+  if (rawManifest !== undefined) {
+    try {
+      const parsed: unknown = JSON.parse(rawManifest);
+      if (!asRecord(parsed)) {
+        throw new BundleManifestError(
+          "package.json 不是 JSON 对象。",
+          "manifest_invalid",
+        );
+      }
+      pkg = parsed as Record<string, unknown>;
+    } catch (error) {
+      if (error instanceof BundleManifestError) throw error;
+      throw new BundleManifestError(
+        `package.json 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`,
+        "manifest_invalid",
+      );
+    }
+  }
+
+  const packageName = typeof pkg.name === "string" ? pkg.name.trim() : "";
+  if (rawManifest !== undefined && !packageName) {
+    throw new BundleManifestError(
+      "package.json 缺少 name。",
+      "manifest_invalid",
+    );
+  }
+
+  const declaration = detectBundleDeclaration(pkg);
+  if (!declaration) {
+    const pi = detectPiDeclaration(pkg);
+    if (pi) {
+      return buildPiBundle({ files, pkg, name: packageName, pi });
+    }
+    if (claudePluginRaw !== undefined) {
+      return buildClaudeCodeBundle({ files, pkg, pluginJson: claudePluginRaw });
+    }
+    throw new BundleManifestError(
+      "包未声明 `dsh.bundle.patch`（dsh 原生）、`kenfutwork.bundle`（本项目；旧名 `loomic.bundle` 仍认）、`package.json#pi`（Pi 包）或 `.claude-plugin/plugin.json`（Claude Code 插件），不是可安装的插件 bundle。",
+      "bundle_declaration_missing",
+    );
+  }
+
+  const patchSource = findFile(files, declaration.patchPath);
+  if (patchSource === undefined) {
+    throw new BundleManifestError(
+      `声明的配置层文件不存在：${declaration.patchPath}`,
+      "manifest_invalid",
+    );
+  }
+  // patch 非法时抛出 PatchParseError，由调用方转为门禁报告
+  const patch = parsePatch(patchSource);
+
+  const entry = resolveEntry(pkg, files);
+  const entrySource = entry ? findFile(files, entry) : undefined;
+  const scan = entrySource ? scanPluginModule(entrySource) : emptyScan();
+
+  const facts = readPackageFacts(pkg);
+
+  const requirementNames = new Set<string>([
+    ...patch.rows.flatMap((row) => row.inject),
+    ...patch.overrides.flatMap((row) => row.inject),
+    ...scan.declaredInject,
+    // ctx 成员名 → 规范能力名：多数同名（tools/routes/ui），例外在此列一行
+    ...scan.accessedMembers.map(
+      (member) => CTX_MEMBER_CAPABILITY_ALIASES[member] ?? member,
+    ),
+  ]);
+
+  // UI 面板入口：`kenfutwork.ui`（本项目扩展；dsh 侧没有对应声明）。
+  // 刻意放在厂商键下一级而不是 bundle 里：UI 不属于「配置层 patch」的概念。
+  const kenfutworkBlock = asRecord(pkg.kenfutwork) ?? {};
+  const brand = readBrandDeclaration(kenfutworkBlock);
+
+  const manifest = pluginBundleManifestSchema.parse({
+    name: packageName,
+    version: facts.version,
+    description: facts.description,
+    license: facts.license,
+    repositoryUrl: facts.repositoryUrl,
+    homepage: facts.homepage,
     format: declaration.format,
     patchPath: declaration.patchPath,
     entry,
+    piExtensions: [],
+    agents: [],
     requiredCapabilities: [...requirementNames],
     scope: kenfutworkBlock.scope ?? null,
     category:
       typeof kenfutworkBlock.category === "string" && kenfutworkBlock.category
         ? kenfutworkBlock.category
         : null,
-    title:
-      typeof kenfutworkBlock.title === "string" && kenfutworkBlock.title
-        ? kenfutworkBlock.title
-        : null,
-    enginesNode:
-      engines && typeof engines.node === "string" ? engines.node : null,
-    ui: declaredUi,
-    cards: declaredCards,
-    assets: serveAssets,
+    title: brand.title,
+    enginesNode: facts.enginesNode,
+    ui: brand.declaredUi,
+    cards: brand.declaredCards,
+    assets: brand.serveAssets,
     // 插件图标：与 `ui[].icon` 同口径（相对包根的静态资源路径），供没有面板的插件也能在市场里显示。
-    icon:
-      typeof kenfutworkBlock.icon === "string" && kenfutworkBlock.icon
-        ? kenfutworkBlock.icon
-        : null,
+    icon: brand.icon,
     hasClientUi:
       typeof pkg.dsh === "object" &&
       pkg.dsh !== null &&
       "client" in (pkg.dsh as object),
-    lifecycleScripts: LIFECYCLE_SCRIPT_NAMES.filter(
-      (script) => typeof scripts[script] === "string",
-    ),
-    dshBaseDependencies,
+    lifecycleScripts: facts.lifecycleScripts,
+    dshBaseDependencies: facts.dshBaseDependencies,
     hasNativeBuild:
-      findFile(files, "binding.gyp") !== undefined ||
-      Boolean(pkg.gypfile) ||
-      Object.keys(dependencies).some((dep) => dep.startsWith("node-gyp")),
-    dependencies,
-    peerDependencies,
+      facts.hasNativeBuild || findFile(files, "binding.gyp") !== undefined,
+    dependencies: facts.dependencies,
+    peerDependencies: facts.peerDependencies,
   });
 
   return { manifest, scan };

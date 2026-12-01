@@ -12,7 +12,7 @@ import {
 import {
   bindingOf,
   partitionCapabilities,
-  SUPPORTED_EVENTS,
+  supportedEventsFor,
 } from "./capability-binding.js";
 import type { ModuleScan } from "./module-scan.js";
 import { PatchParseError } from "./patch-parser.js";
@@ -179,7 +179,11 @@ export function validateBundleManifest(
   if (
     supported.length === 0 &&
     unsupported.length === 0 &&
-    unknown.length === 0
+    unknown.length === 0 &&
+    // Pi 与 Claude Code 用文件资产（技能/命令/钩子/MCP）表达贡献，不声明 ctx 能力，
+    // 「未声明能力」对它们不是缺陷，不发出误导性警告。
+    manifest.format !== "pi" &&
+    manifest.format !== "claude-code"
   ) {
     issues.push(
       issue(
@@ -191,8 +195,9 @@ export function validateBundleManifest(
   }
 
   // 7) 事件面判定：订阅了本内核不派发的事件
+  const allowedEvents = supportedEventsFor(manifest.format);
   const unsupportedEvents = scan.subscribedEvents.filter(
-    (event) => !SUPPORTED_EVENTS.includes(event),
+    (event) => !allowedEvents.includes(event),
   );
   if (unsupportedEvents.length > 0) {
     issues.push(
@@ -200,7 +205,7 @@ export function validateBundleManifest(
         "event_unsupported",
         "blocker",
         `该插件订阅了本内核不派发的 ${unsupportedEvents.length} 个事件：${unsupportedEvents.join("、")}`,
-        `本内核只派发：${SUPPORTED_EVENTS.join("、")}（DEC-1 最小事件缝）。订阅未派发的事件不会报错但永不触发，故拒绝安装。`,
+        `本内核只派发：${allowedEvents.join("、")}（DEC-1 最小事件缝）。订阅未派发的事件不会报错但永不触发，故拒绝安装。`,
       ),
     );
   }

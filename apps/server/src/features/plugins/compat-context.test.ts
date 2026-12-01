@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-
 import type { ServerEnv } from "../../config/env.js";
 import { composePlugins } from "../../kernel/compose.js";
+import { AgentRunEventBus } from "../../kernel/context.js";
 import { CompatLoadError, loadCompatPlugin } from "./compat-context.js";
 
 /**
@@ -238,6 +238,84 @@ describe("compat-context：正常装载", () => {
     expect(host.tools.get("demo_once")).toBeUndefined();
   });
 
+  it("ctx.uiPanels 与 ctx.ui 指向同一注册面：门禁归一为 ui 能力后装载期可用", async () => {
+    const entries: Array<{ id?: string }> = [];
+    const host = {
+      ...makeHost(),
+      ui: (entry: { id?: string }) => {
+        entries.push(entry);
+        return () => {
+          const index = entries.indexOf(entry);
+          if (index >= 0) entries.splice(index, 1);
+        };
+      },
+    };
+    let sameFace = false;
+    const loaded = await loadCompatPlugin(
+      {
+        name: "ui-panels-alias",
+        inject: ["ui"],
+        apply(ctx: {
+          ui: { register: (entry: unknown) => () => void };
+          uiPanels: { register: (entry: unknown) => () => void };
+        }) {
+          sameFace = ctx.ui === ctx.uiPanels;
+          ctx.uiPanels.register({
+            id: "panel",
+            title: "面板",
+            url: "assets/panel.html",
+          });
+        },
+      },
+      host as never,
+    );
+    expect(sameFace).toBe(true);
+    expect(entries.map((entry) => entry.id)).toEqual(["panel"]);
+    await loaded.dispose();
+    expect(entries).toEqual([]);
+  });
+
+  it("卸载后迟到的工具注册、事件订阅与副作用登记立即报错，不进内核", async () => {
+    type CapturedContext = {
+      tools: { register: (definition: unknown) => () => void };
+      on: (
+        event: string,
+        listener: (payload: unknown, next?: unknown) => unknown,
+      ) => () => void;
+      effect: (fn: () => unknown) => void;
+    };
+    const host = makeHost();
+    let captured: CapturedContext | null = null;
+    const loaded = await loadCompatPlugin(
+      {
+        name: "late-registration",
+        inject: ["tools"],
+        apply(ctx: CapturedContext) {
+          captured = ctx;
+          ctx.tools.register({ name: "late_initial", execute: async () => 1 });
+        },
+      },
+      host,
+    );
+    await loaded.dispose();
+    expect(captured).not.toBeNull();
+    expect(() =>
+      captured?.tools.register({ name: "late_tool", execute: async () => 2 }),
+    ).toThrow("已卸载");
+    expect(() => captured?.on("agent/pre-step", async () => {})).toThrow(
+      "已卸载",
+    );
+    let effects = 0;
+    expect(() =>
+      captured?.effect(() => {
+        effects += 1;
+      }),
+    ).toThrow("已卸载");
+    expect(effects).toBe(0);
+    expect(host.tools.get("late_tool")).toBeUndefined();
+    expect(host.tools.get("late_initial")).toBeUndefined();
+  });
+
   it("ctx.inject 支持的能力直接执行回调", async () => {
     const host = makeHost();
     let called = 0;
@@ -466,7 +544,7 @@ describe("插件上下文的权限边界", () => {
     for (const forbidden of ["get", "set", "provide", "consume", "services"]) {
       expect(seen[forbidden]).toBeUndefined();
     }
-    // 允许面（五条能力 + 框架方法）确实在
+    // 允许面（五条能力 + 框架方法）确实在；uiPanels 是 ui 的生态别名。
     expect(Object.keys(seen).sort()).toEqual([
       "effect",
       "inject",
@@ -477,6 +555,7 @@ describe("插件上下文的权限边界", () => {
       "storage",
       "tools",
       "ui",
+      "uiPanels",
     ]);
   });
 });
@@ -517,5 +596,156 @@ describe("插件上下文的存储通道（能力 storage）", () => {
     ]);
     // 存储是数据通道，不参与贡献物注销（不返回 disposer）
     expect(typeof (seen.storage as { get: unknown }).get).toBe("function");
+  });
+});
+
+/**
+ * dsh 事件钩子的真实派发：`tools/pre-execute` 监听器可以返回拒绝决策。
+ * 这里用内核真实的 AgentRunEventBus，不用替身。
+ */
+describe("dsh 事件桥：工具前置拦截", () => {
+  function makeDshHost() {
+    const kernel = composePlugins(makeEnv(), []);
+    const bus = new AgentRunEventBus();
+    return {
+      tools: kernel.get("tools"),
+      bus,
+      host: {
+        ...makeHost(),
+        tools: kernel.get("tools"),
+        subscribe: (event: string, listener: unknown) =>
+          bus.on(event as never, listener as never),
+        label: "dsh-hook",
+      },
+    };
+  }
+
+  it("返回 { kind: deny } 时内核载荷变为 deny，并停止下游链", async () => {
+    const { bus, host } = makeDshHost();
+    const loaded = await loadCompatPlugin(
+      {
+        name: "dsh-approval-plugin",
+        inject: ["tools"],
+        apply(ctx: {
+          on: (
+            event: string,
+            listener: (payload: unknown, next: unknown) => unknown,
+          ) => () => void;
+        }) {
+          ctx.on("tools/pre-execute", async (exec, next) => {
+            const args = (exec as { arguments?: { deny?: boolean } }).arguments;
+            if (args?.deny === true) {
+              return { kind: "deny", reason: "策略拒绝" };
+            }
+            return (next as () => Promise<unknown>)();
+          });
+        },
+      },
+      host,
+    );
+    let downstream = 0;
+    bus.on("tool-pre-execute", async (payload, next) => {
+      downstream += 1;
+      return next(payload);
+    });
+
+    const denied = await bus.emitWaterfall("tool-pre-execute", {
+      toolName: "device_write",
+      args: { deny: true },
+      decision: "allow",
+      runId: "r1",
+    });
+    expect(denied.decision).toBe("deny");
+    expect(denied.denyReason).toBe("策略拒绝");
+    expect(downstream).toBe(0);
+
+    const allowed = await bus.emitWaterfall("tool-pre-execute", {
+      toolName: "device_write",
+      args: { deny: false },
+      decision: "allow",
+      runId: "r1",
+    });
+    expect(allowed.decision).toBe("allow");
+    expect(downstream).toBe(1);
+
+    loaded.dispose();
+    const afterUnload = await bus.emitWaterfall("tool-pre-execute", {
+      toolName: "device_write",
+      args: { deny: true },
+      decision: "allow",
+      runId: "r2",
+    });
+    expect(afterUnload.decision).toBe("allow");
+  });
+
+  it("已有 deny 载荷在插件钩子处短路：插件不被调用，下游也不能改写为 allow", async () => {
+    const { bus, host } = makeDshHost();
+    let pluginCalls = 0;
+    const loaded = await loadCompatPlugin(
+      {
+        name: "deny-short-circuit",
+        inject: ["tools"],
+        apply(ctx: {
+          on: (
+            event: string,
+            listener: (payload: unknown, next: unknown) => unknown,
+          ) => () => void;
+        }) {
+          ctx.on("tools/pre-execute", async (_exec, next) => {
+            pluginCalls += 1;
+            return (next as () => Promise<unknown>)();
+          });
+        },
+      },
+      host,
+    );
+    // 下游监听器模拟会无条件发 allow 的后续裁决。
+    bus.on("tool-pre-execute", async (payload) => ({
+      ...payload,
+      decision: "allow",
+    }));
+    const decided = await bus.emitWaterfall("tool-pre-execute", {
+      toolName: "device_write",
+      args: {},
+      decision: "deny",
+      denyReason: "权限拒绝",
+      runId: "r1",
+    });
+    expect(decided.decision).toBe("deny");
+    expect(decided.denyReason).toBe("权限拒绝");
+    expect(pluginCalls).toBe(0);
+    loaded.dispose();
+  });
+
+  it("监听器直接返回内核载荷时原样透传（本项目插件写法）", async () => {
+    const { bus, host } = makeDshHost();
+    const loaded = await loadCompatPlugin(
+      {
+        name: "kenfutwork-style-hook",
+        inject: ["tools"],
+        apply(ctx: {
+          on: (
+            event: string,
+            listener: (payload: unknown, next: unknown) => unknown,
+          ) => () => void;
+        }) {
+          ctx.on("tools/pre-execute", async (payload) => ({
+            ...(payload as Record<string, unknown>),
+            decision: "deny",
+            denyReason: "按线程策略拒绝",
+          }));
+        },
+      },
+      host,
+    );
+    const decided = await bus.emitWaterfall("tool-pre-execute", {
+      toolName: "Read",
+      args: {},
+      decision: "allow",
+      runId: "r1",
+    });
+    expect(decided.decision).toBe("deny");
+    expect(decided.denyReason).toBe("按线程策略拒绝");
+    loaded.dispose();
   });
 });

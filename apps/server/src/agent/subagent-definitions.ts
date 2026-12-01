@@ -121,6 +121,63 @@ export function resolveSubagentDefinitions(
   );
 }
 
+/**
+ * 插件子代理定义 → 内核派发定义。
+ *
+ * Claude Code 的工具名与本内核宿主工具同名（Read/Grep/Glob/Bash），直属工具按名拾取；
+ * 只读文件工具映射到子代理文件白名单（childHostTools 两端都认）。
+ * `readOnly` 只在声明了工具且全部为只读工具时才为真：没有工具声明的子代理在 Claude Code 里
+ * 意味着「可用全部工具」，不能据此当只读代理放行。
+ */
+export function subagentDefinitionFromPluginAgent(agent: {
+  name: string;
+  description: string;
+  tools: readonly string[];
+  systemPrompt: string;
+}): SubagentDefinition {
+  const filesystemToolNames: Record<
+    string,
+    "ls" | "read_file" | "glob" | "grep"
+  > = {
+    ls: "ls",
+    list: "ls",
+    read: "read_file",
+    glob: "glob",
+    grep: "grep",
+  };
+  const writeToolNames = new Set([
+    "bash",
+    "write",
+    "edit",
+    "multiedit",
+    "notebookedit",
+  ]);
+  const declared = agent.tools.map((tool) => tool.trim()).filter(Boolean);
+  const filesystemTools: Array<"ls" | "read_file" | "glob" | "grep"> = [];
+  const hostTools: string[] = [];
+  for (const tool of declared) {
+    const mapped = filesystemToolNames[tool.toLowerCase()];
+    if (mapped) {
+      if (!filesystemTools.includes(mapped)) filesystemTools.push(mapped);
+      continue;
+    }
+    if (!hostTools.includes(tool)) hostTools.push(tool);
+  }
+  const readOnly =
+    declared.length > 0 &&
+    declared.every((tool) => !writeToolNames.has(tool.toLowerCase()));
+  return {
+    name: agent.name,
+    label: agent.name,
+    description: agent.description || `${agent.name}（插件子代理）`,
+    preset: "shared",
+    readOnly,
+    systemPrompt: agent.systemPrompt,
+    tools: hostTools,
+    ...(filesystemTools.length > 0 ? { filesystemTools } : {}),
+  };
+}
+
 export function findSubagentDefinition(
   preset: "design" | "code",
   name: string,

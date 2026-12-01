@@ -52,7 +52,21 @@ export const CANONICAL_CAPABILITIES = [
 export const canonicalCapabilitySchema = z.enum(CANONICAL_CAPABILITIES);
 export type CanonicalCapability = z.infer<typeof canonicalCapabilitySchema>;
 
-export const BUNDLE_FORMATS = ["kenfutwork", "dsh"] as const;
+/**
+ * 可安装产物的来源生态：
+ * - `kenfutwork`：本项目 bundle（`kenfutwork.bundle` + 配置层 patch）；
+ * - `dsh`：deepseek-harness bundle（`dsh.bundle.patch` + `cordis.patch.yml`）；
+ * - `pi`：Pi 扩展/包（`package.json#pi` 声明扩展脚本、技能与提示模板）；
+ * - `claude-code`：Claude Code 插件（`.claude-plugin/plugin.json` + 技能/命令/子代理/钩子/MCP 资产）。
+ *
+ * 四种格式在安装期统一归一化为同一种清单；运行差异只集中在加载入口。
+ */
+export const BUNDLE_FORMATS = [
+  "kenfutwork",
+  "dsh",
+  "pi",
+  "claude-code",
+] as const;
 export const bundleFormatSchema = z.enum(BUNDLE_FORMATS);
 export type BundleFormat = z.infer<typeof bundleFormatSchema>;
 
@@ -131,6 +145,21 @@ export const pluginCardDeclarationSchema = z.object({
 });
 export type PluginCardDeclaration = z.infer<typeof pluginCardDeclarationSchema>;
 
+/**
+ * 插件子代理定义（Claude Code `agents/*.md` 归一化结果）。
+ *
+ * `tools` 保留上游声明的工具名（Claude Code 的 Read/Grep/Glob 与本内核宿主工具同名），
+ * 派发时按名拾取；`model` 只作声明保留，实际模型仍由本次运行的模型目录裁决。
+ */
+export const pluginAgentDefinitionSchema = z.object({
+  name: z.string().min(1),
+  description: z.string().default(""),
+  tools: z.array(z.string()).default([]),
+  model: z.string().nullable().default(null),
+  systemPrompt: z.string().default(""),
+});
+export type PluginAgentDefinition = z.infer<typeof pluginAgentDefinitionSchema>;
+
 export const pluginBundleManifestSchema = z.object({
   /** 包名（npm 语义；也可作为插件稳定 id） */
   name: z.string().min(1),
@@ -141,12 +170,19 @@ export const pluginBundleManifestSchema = z.object({
   license: z.string().nullable().default(null),
   repositoryUrl: z.string().nullable().default(null),
   homepage: z.string().nullable().default(null),
-  /** 产物格式：dsh 原生 / 本项目 */
+  /** 产物格式：四类生态之一 */
   format: bundleFormatSchema,
   /** 配置层文件（相对包根）；dsh 为 `dsh.bundle.patch` 指向的文件 */
   patchPath: z.string().nullable().default(null),
   /** 插件模块入口（相对包根） */
   entry: z.string().nullable().default(null),
+  /**
+   * Pi 扩展脚本入口列表（`package.json#pi.extensions` 按文件集合展开后的相对路径）。
+   * Pi 一个包可以带多个扩展，故入口是列表；非 Pi 包为空。
+   */
+  piExtensions: z.array(z.string()).default([]),
+  /** 插件子代理定义（Claude Code `agents/*.md` 归一化；技能/命令/钩子/MCP 仍从文件读取）。 */
+  agents: z.array(pluginAgentDefinitionSchema).default([]),
   /**
    * 插件声明所需能力（**原始名**，取自 patch 行 inject 与模块静态扫描的并集）。
    * 可能含未知名——由门禁归入不支持并给出理由，故此处不做 canonical 收窄。
@@ -462,7 +498,8 @@ export type PluginInspectRequest = z.infer<typeof pluginInspectRequestSchema>;
 /** 导出的目标格式：dsh 原生 bundle 或本项目 bundle。 */
 export const pluginExportRequestSchema = z.object({
   name: z.string().trim().min(1),
-  format: bundleFormatSchema.default("dsh"),
+  // 导出只产出两种宿主可装的骨架；Pi / Claude Code 产物直接使用上游生态自己的工具链。
+  format: z.enum(["dsh", "kenfutwork"]).default("dsh"),
 });
 export type PluginExportRequest = z.infer<typeof pluginExportRequestSchema>;
 

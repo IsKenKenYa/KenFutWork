@@ -31,6 +31,7 @@ import type { ToolRegistry } from "../../kernel/types.js";
 import { type BundleFiles, buildBundleManifest } from "./bundle-manifest.js";
 import { fetchBundleFiles, type ScopedBundleSource } from "./bundle-source.js";
 import {
+  type CompatCommandContribution,
   CompatLoadError,
   type CompatLoadResult,
   loadCompatPlugin,
@@ -40,12 +41,14 @@ import {
   describeBundleFiles,
   readBundleSkills,
 } from "./package-description.js";
+import { loadPiExtension } from "./pi-compat-adapter.js";
 import {
   defaultPluginCardLimits,
   type PluginCardLimits,
   truncatePluginCards,
 } from "./plugin-cards.js";
 import {
+  type PluginAgentContribution,
   type PluginCommandContribution,
   type PluginHookContribution,
   type PluginMcpServerContribution,
@@ -164,9 +167,32 @@ export interface PluginRegistryDeps {
   };
 }
 
-/** 插件贡献物（提示段 / 路由 / UI 入口）——卸载或停用时一并收回。 */
+/** 运行时注册的路由/UI 入口的宽松入参（兼容层已做字段校验，这里只收窄类型）。 */
+type CompatRouteLike = {
+  method?: "GET" | "POST";
+  path: string;
+  public?: boolean;
+  handler: (request: {
+    method: string;
+    path: string;
+    query: Record<string, string>;
+    body: unknown;
+    headers: Record<string, string | undefined>;
+    instanceId?: string | undefined;
+  }) => unknown | Promise<unknown>;
+};
+type CompatUiLike = {
+  id?: string;
+  title: string;
+  slot?: string;
+  url: string;
+  icon?: string | null;
+};
+
+/** 插件贡献物（提示段 / 路由 / UI 入口 / 运行时命令）——卸载或停用时一并收回。 */
 interface PluginContributions {
   promptFragments: Array<{ pluginId: string; id: string; text: string }>;
+  commands: PluginCommandContribution[];
   routes: Array<{
     pluginId: string;
     method: "GET" | "POST";
@@ -214,8 +240,12 @@ export interface PluginRegistryService {
   listMcpServers(
     mode?: "code" | "design",
   ): Promise<PluginMcpServerContribution[]>;
-  /** 启用插件贡献的斜杠命令（`commands/*.md`）。 */
+  /** 启用插件贡献的斜杠命令（`commands/*.md` 与 Pi `registerCommand`）。 */
   listCommands(mode?: "code" | "design"): Promise<PluginCommandContribution[]>;
+  /** 启用插件贡献的子代理定义（Claude Code `agents/*.md`）。 */
+  listAgentDefinitions(
+    mode?: "code" | "design",
+  ): Promise<PluginAgentContribution[]>;
   /** 启用插件贡献的会话钩子（`hooks/hooks.json` 的 SessionStart → turn-start）。 */
   listHooks(mode?: "code" | "design"): Promise<PluginHookContribution[]>;
   /** 机器包库存读面；可安装bundle与profile feature分开，安装态仍由本registry持有。 */
@@ -334,6 +364,15 @@ function sanitizeId(raw: string): string {
   );
 }
 
+/** 需要装载的模块入口清单：Pi 可多入口，其余格式只有一个或零个。 */
+function entriesOf(manifest: PluginBundleManifest): string[] {
+  return manifest.format === "pi"
+    ? manifest.piExtensions
+    : manifest.entry
+      ? [manifest.entry]
+      : [];
+}
+
 /**
  * 校验失败时清单可能根本解析不出来（缺 package.json 等），
  * 但 UI 仍要展示「这是哪个来源、为什么不行」，故构造占位清单。
@@ -358,6 +397,8 @@ function manifestOrPlaceholder(
       format: report.format,
       patchPath: null,
       entry: null,
+      piExtensions: [],
+      agents: [],
       requiredCapabilities: [],
       scope: null,
       enginesNode: null,
@@ -519,9 +560,16 @@ export function createPluginRegistryService(
     const dir = bundleDirOf(id);
     await rm(dir, { recursive: true, force: true });
     for (const [relative, content] of Object.entries(files)) {
-      // 防目录穿越：相对路径里出现 .. 或绝对路径即拒绝
-      const normalized = path.normalize(relative).replace(/\\/g, "/");
-      if (normalized.startsWith("..") || path.isAbsolute(normalized)) {
+      // 防目录穿越：先把 Windows 分隔符统一成 `/`，再做路径归一化——顺序反了
+      // 会把 `foo\..\..\evil` 当成普通文件名放行（归一化时它还不是路径）。
+      const normalized = path.posix.normalize(relative.replace(/\\/g, "/"));
+      if (
+        !normalized ||
+        normalized === "." ||
+        path.posix.isAbsolute(normalized) ||
+        /^[A-Za-z]:/u.test(normalized) ||
+        normalized.split("/").includes("..")
+      ) {
         throw new PluginRegistryError(
           `bundle 包含非法路径：${relative}`,
           "install_failed",
@@ -538,94 +586,129 @@ export function createPluginRegistryService(
     record: InstalledPlugin,
   ): Promise<CompatLoadResult | undefined> {
     if (loaded.has(record.id)) return loaded.get(record.id);
-    const entry = record.manifest.entry;
-    if (!entry) {
-      log.warn(`[plugins] ${record.id} 未声明入口模块，跳过装载。`);
-      return undefined;
+    // Pi 包可以带多个扩展脚本；其余生态只有一个入口。
+    const entries = entriesOf(record.manifest);
+    if (entries.length === 0) {
+      // 纯声明式插件（Claude Code / 资源型 Pi 包）：没有可装载模块，
+      // 技能/命令/子代理/钩子/MCP 全部由贡献层从文件读取；仍记一个空句柄，
+      // 让安装、启用与重启装载都把「已可用」如实表达（而不是报装载失败）。
+      log.info(`[plugins] ${record.id} 未声明入口模块，按声明式插件装载。`);
+      const declarative: CompatLoadResult = {
+        pluginName: record.name,
+        toolNames: [],
+        dispose: async () => {},
+      };
+      loaded.set(record.id, declarative);
+      return declarative;
     }
     const runtimeDir = await snapshotBundleForImport(record);
-    const entryPath = path.join(runtimeDir, entry);
+    const loadDeps = {
+      tools: deps.tools,
+      subscribe: deps.subscribe,
+      label: record.id,
+      commands: (command: CompatCommandContribution) => {
+        const entry: PluginCommandContribution = {
+          pluginId: record.id,
+          pluginName: record.name,
+          name: command.name,
+          description: command.description,
+          prompt: command.prompt,
+        };
+        contributions.commands.push(entry);
+        return () => {
+          contributions.commands = contributions.commands.filter(
+            (item) => item !== entry,
+          );
+        };
+      },
+      // 贡献物统一记账：提示段进 system prompt、路由挂 /api/plugins/<id>/、UI 入口给前端
+      promptFragments: (fragment: { id?: string; text: string }) => {
+        const fragmentId =
+          fragment.id ??
+          `${record.id}:${contributions.promptFragments.length + 1}`;
+        const entry = {
+          pluginId: record.id,
+          id: fragmentId,
+          text: fragment.text,
+        };
+        contributions.promptFragments.push(entry);
+        return () => {
+          contributions.promptFragments = contributions.promptFragments.filter(
+            (item) => item !== entry,
+          );
+        };
+      },
+      routes: (spec: CompatRouteLike) => {
+        const entry = {
+          pluginId: record.id,
+          method: spec.method ?? ("GET" as const),
+          path: spec.path.replace(/^\/+/, ""),
+          publicRoute: spec.public ?? false,
+          handler: spec.handler,
+        };
+        contributions.routes.push(entry);
+        return () => {
+          contributions.routes = contributions.routes.filter(
+            (item) => item !== entry,
+          );
+        };
+      },
+      ui: (entry: CompatUiLike) => {
+        // 运行时注册的槽位同样收窄到四个（清单侧已由 schema 收窄，这里防插件写错）。
+        const slot = (PLUGIN_UI_SLOTS as readonly string[]).includes(
+          entry.slot ?? "",
+        )
+          ? (entry.slot as PluginUiSlot)
+          : "sidebar";
+        const item = {
+          pluginId: record.id,
+          id:
+            typeof entry.id === "string" && entry.id
+              ? entry.id
+              : `${record.id}-panel`,
+          title: entry.title,
+          slot,
+          url: entry.url,
+          icon:
+            typeof entry.icon === "string" && entry.icon ? entry.icon : null,
+        };
+        contributions.ui.push(item);
+        return () => {
+          contributions.ui = contributions.ui.filter((row) => row !== item);
+        };
+      },
+      // 存储：调用方（插件的路由/工具）显式传工作区，这里只把 pluginId 绑上，
+      // 插件拿不到「换个插件 id 读写别人数据」的口子。
+      storage: {
+        get: (instanceId: string, key: string) =>
+          deps.storage.get(instanceId, record.id, key),
+        set: (instanceId: string, key: string, value: string) =>
+          deps.storage.set(instanceId, record.id, key, value),
+        remove: (instanceId: string, key: string) =>
+          deps.storage.remove(instanceId, record.id, key),
+        keys: (instanceId: string) => deps.storage.keys(instanceId, record.id),
+      },
+    };
+    const loadedEntries: CompatLoadResult[] = [];
     try {
-      // 查询串绕过 ESM 模块缓存：重装同一路径必须拿到新代码
-      const moduleUrl = `${pathToFileURL(entryPath).href}?v=${encodeURIComponent(record.installedAt)}`;
-      const namespace: unknown = await import(/* @vite-ignore */ moduleUrl);
-      const result = await loadCompatPlugin(namespace, {
-        tools: deps.tools,
-        subscribe: deps.subscribe,
-        label: record.id,
-        // 贡献物统一记账：提示段进 system prompt、路由挂 /api/plugins/<id>/、UI 入口给前端
-        promptFragments: (fragment) => {
-          const fragmentId =
-            fragment.id ??
-            `${record.id}:${contributions.promptFragments.length + 1}`;
-          const entry = {
-            pluginId: record.id,
-            id: fragmentId,
-            text: fragment.text,
-          };
-          contributions.promptFragments.push(entry);
-          return () => {
-            contributions.promptFragments =
-              contributions.promptFragments.filter((item) => item !== entry);
-          };
-        },
-        routes: (spec) => {
-          const entry = {
-            pluginId: record.id,
-            method: spec.method ?? ("GET" as const),
-            path: spec.path.replace(/^\/+/, ""),
-            publicRoute: spec.public ?? false,
-            handler: spec.handler,
-          };
-          contributions.routes.push(entry);
-          return () => {
-            contributions.routes = contributions.routes.filter(
-              (item) => item !== entry,
-            );
-          };
-        },
-        ui: (entry) => {
-          // 运行时注册的槽位同样收窄到四个（清单侧已由 schema 收窄，这里防插件写错）。
-          const slot = (PLUGIN_UI_SLOTS as readonly string[]).includes(
-            entry.slot ?? "",
-          )
-            ? (entry.slot as PluginUiSlot)
-            : "sidebar";
-          const item = {
-            pluginId: record.id,
-            id:
-              typeof entry.id === "string" && entry.id
-                ? entry.id
-                : `${record.id}-panel`,
-            title: entry.title,
-            slot,
-            url: entry.url,
-            icon:
-              typeof entry.icon === "string" && entry.icon ? entry.icon : null,
-          };
-          contributions.ui.push(item);
-          return () => {
-            contributions.ui = contributions.ui.filter((row) => row !== item);
-          };
-        },
-        // 存储：调用方（插件的路由/工具）显式传工作区，这里只把 pluginId 绑上，
-        // 插件拿不到「换个插件 id 读写别人数据」的口子。
-        storage: {
-          get: (instanceId, key) =>
-            deps.storage.get(instanceId, record.id, key),
-          set: (instanceId, key, value) =>
-            deps.storage.set(instanceId, record.id, key, value),
-          remove: (instanceId, key) =>
-            deps.storage.remove(instanceId, record.id, key),
-          keys: (instanceId) => deps.storage.keys(instanceId, record.id),
-        },
-      });
-      loaded.set(record.id, result);
-      log.info(
-        `[plugins] ${record.id} 已装载，注册 ${result.toolNames.length} 个工具：${result.toolNames.join(", ") || "无"}`,
-      );
-      return result;
+      for (const entry of entries) {
+        const entryPath = path.join(runtimeDir, entry);
+        // 查询串绕过 ESM 模块缓存：重装同一路径必须拿到新代码
+        const moduleUrl = `${pathToFileURL(entryPath).href}?v=${encodeURIComponent(`${record.installedAt}:${entry}`)}`;
+        const namespace: unknown = await import(/* @vite-ignore */ moduleUrl);
+        const result =
+          record.manifest.format === "pi"
+            ? await loadPiExtension(namespace, loadDeps)
+            : await loadCompatPlugin(namespace, loadDeps);
+        loadedEntries.push(result);
+      }
     } catch (error) {
+      // 部分入口装载成功后失败：先把已装载的入口全部释放，不留孤儿注册。
+      for (const entry of loadedEntries) {
+        await entry.dispose().catch((disposeError: unknown) => {
+          log.warn(`[plugins] ${record.id} 回滚清理失败：`, disposeError);
+        });
+      }
       const message =
         error instanceof CompatLoadError
           ? `${error.reason}: ${error.message}`
@@ -635,6 +718,28 @@ export function createPluginRegistryService(
       log.warn(`[plugins] ${record.id} 装载失败：${message}`);
       return undefined;
     }
+    const result: CompatLoadResult = {
+      pluginName: loadedEntries[0]?.pluginName ?? record.name,
+      toolNames: loadedEntries.flatMap((item) => item.toolNames),
+      dispose: async () => {
+        const failures: unknown[] = [];
+        for (const item of loadedEntries) {
+          try {
+            await item.dispose();
+          } catch (error) {
+            failures.push(error);
+          }
+        }
+        if (failures.length > 0) {
+          throw new AggregateError(failures, "插件入口卸载未全部完成");
+        }
+      },
+    };
+    loaded.set(record.id, result);
+    log.info(
+      `[plugins] ${record.id} 已装载，注册 ${result.toolNames.length} 个工具：${result.toolNames.join(", ") || "无"}`,
+    );
+    return result;
   }
 
   /** 贡献物记账（每插件一组；卸载/停用时按 pluginId 收回）。 */
@@ -642,6 +747,7 @@ export function createPluginRegistryService(
     promptFragments: [],
     routes: [],
     ui: [],
+    commands: [],
   };
 
   function dropContributions(pluginId: string): void {
@@ -652,6 +758,9 @@ export function createPluginRegistryService(
       (item) => item.pluginId !== pluginId,
     );
     contributions.ui = contributions.ui.filter(
+      (item) => item.pluginId !== pluginId,
+    );
+    contributions.commands = contributions.commands.filter(
       (item) => item.pluginId !== pluginId,
     );
   }
@@ -824,7 +933,9 @@ export function createPluginRegistryService(
       const loadResult = record.enabled
         ? await loadInstalledPlugin(record)
         : undefined;
-      if (record.enabled && !loadResult)
+      // 纯声明式插件（Claude Code / 资源型 Pi 包）没有入口模块，不算装载失败。
+      const expectsModule = entriesOf(manifest).length > 0;
+      if (record.enabled && expectsModule && !loadResult)
         throw new PluginRegistryError(
           `插件装载失败：${manifest.name}`,
           "install_failed",
@@ -1018,7 +1129,18 @@ export function createPluginRegistryService(
     },
     async listCommands(mode) {
       const rows = await readContributionRows(mode);
-      return rows.flatMap(({ contributions }) => contributions.commands);
+      const enabled = new Set(rows.map(({ record }) => record.id));
+      return [
+        ...rows.flatMap(({ contributions }) => contributions.commands),
+        // 运行时注册（Pi `registerCommand`）与文件声明同一产物，同样按启用态过滤。
+        ...contributions.commands.filter((command) =>
+          enabled.has(command.pluginId),
+        ),
+      ];
+    },
+    async listAgentDefinitions(mode) {
+      const rows = await readContributionRows(mode);
+      return rows.flatMap(({ contributions }) => contributions.agents);
     },
     async listHooks(mode) {
       const rows = await readContributionRows(mode);

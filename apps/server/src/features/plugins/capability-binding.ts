@@ -1,4 +1,4 @@
-import type { CanonicalCapability } from "@kenfutwork/shared";
+import type { BundleFormat, CanonicalCapability } from "@kenfutwork/shared";
 
 import type { ServiceKey } from "../../kernel/types.js";
 
@@ -133,17 +133,42 @@ export const SUPPORTED_CAPABILITIES: readonly CanonicalCapability[] =
   );
 
 /**
- * 事件桥（互操作缝的事件面）：dsh 事件名 → 我方 agent-run 事件名。
+ * 事件桥（互操作缝的事件面）：上游生态事件名 → 我方 agent-run 事件名。
  * 本项目的「最小事件缝」只有三个事件（DEC-1）；未列出的 dsh 事件一律拒绝，
  * 因为订阅了也永不触发——静默无效比拒绝安装更糟。
+ *
+ * Pi 的 `tool_result` 不走 kernel 事件：它由 Pi 适配器在自己的工具包装层派发
+ * （见 `pi-compat-adapter.ts`），因此不出现在本表里。
  */
 export const EVENT_ALIASES: Readonly<Record<string, string>> = {
   "agent/pre-step": "pre-step",
   "tools/pre-execute": "tool-pre-execute",
+  // 部分 dsh 生态包用短名声明前置工具钩子（等价于 tools/pre-execute）。
+  "pre-tool": "tool-pre-execute",
   "agent/turn-stopping": "turn-stopping",
+  // Pi 生命周期事件：与内核事件同名语义，适配器再处理事件对象与返回值。
+  before_agent_start: "pre-step",
+  tool_call: "tool-pre-execute",
+  turn_end: "turn-stopping",
 };
 
 export const SUPPORTED_EVENTS: readonly string[] = Object.keys(EVENT_ALIASES);
+
+/**
+ * Pi 可订阅的生命周期事件全集（`pi.on` 的入参）。
+ * `tool_result` 由适配器在工具包装层派发，不经过 kernel 事件缝。
+ */
+export const PI_SUPPORTED_EVENTS: readonly string[] = [
+  "before_agent_start",
+  "tool_call",
+  "tool_result",
+  "turn_end",
+];
+
+/** 按产物格式取该生态可订阅的事件集合（门禁使用）。 */
+export function supportedEventsFor(format: BundleFormat): readonly string[] {
+  return format === "pi" ? PI_SUPPORTED_EVENTS : SUPPORTED_EVENTS;
+}
 
 /**
  * 解析插件声明所需能力 → 支持/不支持两组。

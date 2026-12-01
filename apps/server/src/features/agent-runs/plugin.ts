@@ -389,9 +389,13 @@ export function createAgentRunsPlugin(
           // 插件贡献：命令与实例命令合并（实例优先）；SessionStart 钩子在 run 起始期
           // 执行，additionalContext 经 promptCompositionContext 注入系统提示。
           pluginCommands: () => ctx.get("plugins").listCommands("code"),
+          pluginAgentDefinitions: () =>
+            ctx.get("plugins").listAgentDefinitions(),
           pluginHookRunner: async ({ cwd, signal }) =>
             runPluginHooks({
               hooks: await ctx.get("plugins").listHooks("code"),
+              // SessionStart 只跑会话起点钩子；工具前/后钩子属于各自的执行点。
+              event: "turn-start",
               cwd,
               ...(signal ? { signal } : {}),
             }),
