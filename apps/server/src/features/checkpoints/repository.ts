@@ -235,15 +235,13 @@ export function createCheckpointRepository(
           [taskId, Math.max(0, keep)],
         );
       if (removed.length === 0) return [];
-      await persistence
-        .forInstance(instanceId)
-        .execute(
-          `delete from public.project_checkpoints
+      await persistence.forInstance(instanceId).execute(
+        `delete from public.project_checkpoints
             where task_id = $1
               and instance_id = :instance
               and id in (${removed.map((_, index) => `$${index + 2}`).join(", ")})`,
-          [taskId, ...removed.map((row) => row.id)],
-        );
+        [taskId, ...removed.map((row) => row.id)],
+      );
       return removed.map(toDomain);
     },
   };

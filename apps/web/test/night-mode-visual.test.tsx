@@ -111,8 +111,10 @@ describe("夜间模式视觉", () => {
     expect(tsx).toContain('data-v4-draft-logo="outline"');
     expect(tsx).not.toContain('data-v4-draft-logo="dark"');
     expect(tsx).not.toContain("brightness-0 invert");
-    expect(tsx).toContain("feMorphology");
-    expect(tsx).toContain('floodColor="currentColor"');
+    // 线稿用矢量路径描边（用户口径：一笔常量宽度、粗细统一），不再走位图 + feMorphology 取环。
+    expect(tsx).toContain("MARK_LOGO_PATH");
+    expect(tsx).toContain('stroke="currentColor"');
+    expect(tsx).not.toContain("<feMorphology");
 
     const css = source("components/workbench/zcode/styles.css");
     expect(css).toContain('[data-v4-draft-logo="outline"]');

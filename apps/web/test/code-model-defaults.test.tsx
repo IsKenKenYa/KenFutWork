@@ -177,7 +177,7 @@ it("权限页只保留基础配置与规则与放行两组，必备项都在", a
   expect(screen.getByLabelText("命令执行前审查")).toBeTruthy();
   expect(screen.getByLabelText("备份保留上限")).toBeTruthy();
 
-  // 规则与放行：放行策略 + 四组规则「编辑」入口 + 网络组内的两个开关。
+  // 规则与放行：放行策略 + 四组规则「编辑」入口。
   expect(screen.getByLabelText("放行策略")).toBeTruthy();
   for (const label of [
     "编辑工具规则",
@@ -187,8 +187,9 @@ it("权限页只保留基础配置与规则与放行两组，必备项都在", a
   ]) {
     expect(screen.getByRole("button", { name: label })).toBeTruthy();
   }
-  expect(screen.getByRole("switch", { name: "HTTP 放行" })).toBeTruthy();
-  expect(screen.getByRole("switch", { name: "SSL 证书校验" })).toBeTruthy();
+  // 两个协议开关归到网络规则的编辑弹窗里（用户口径 2026-11-23），页面上不再铺开。
+  expect(screen.queryByRole("switch", { name: "HTTP 放行" })).toBeNull();
+  expect(screen.queryByRole("switch", { name: "SSL 证书校验" })).toBeNull();
   // 不再有「保存规则」按钮：各控件改完即提交。
   expect(screen.queryByRole("button", { name: "保存规则" })).toBeNull();
   expect(document.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);

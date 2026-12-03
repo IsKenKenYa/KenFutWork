@@ -460,9 +460,7 @@ export const instanceSettingsSchema = z.object({
   mcpMarketplaceFetchTimeoutMs: governanceSetting(
     "mcpMarketplaceFetchTimeoutMs",
   ),
-  mcpMarketplaceReadMaxBytes: governanceSetting(
-    "mcpMarketplaceReadMaxBytes",
-  ),
+  mcpMarketplaceReadMaxBytes: governanceSetting("mcpMarketplaceReadMaxBytes"),
   mcpMarketplaceCacheTtlMs: governanceSetting("mcpMarketplaceCacheTtlMs"),
   mcpMarketplaceFetchConcurrency: governanceSetting(
     "mcpMarketplaceFetchConcurrency",

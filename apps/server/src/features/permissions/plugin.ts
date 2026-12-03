@@ -3,8 +3,8 @@ import type { KernelEvents, PluginDefinition } from "../../kernel/types.js";
 import type { ApprovalReviewer } from "./approval-types.js";
 import { createPermissionAuditStore } from "./audit-store.js";
 import {
-  createPermissionService,
   commandArgument,
+  createPermissionService,
   type PermissionService,
 } from "./permission-service.js";
 import type { PermissionSettings } from "./tier-store.js";

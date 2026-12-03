@@ -1,8 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
 import type { SkillsListResult } from "@zcode/shared";
+import { afterEach, expect, it } from "vitest";
 import { CodeUiConnections } from "../code-ui/connections.js";
 import type { LocalActor } from "../local-instance/types.js";
 import { createCodeUiSkillsHost } from "./code-ui-host.js";

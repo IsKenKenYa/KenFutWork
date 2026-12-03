@@ -184,7 +184,8 @@ test("权限与执行方式并在同一个菜单里，权限只用文字不带�
   // 两组并列在同一面板：都能找到，且各自只列自己那一项。
   const permissions = screen.getByRole("group", { name: "权限" });
   const executionModes = screen.getByRole("group", { name: "执行方式" });
-  expect(screen.getByRole("menu").textContent).toContain("人工或审批模型");
+  // 用户口径（2026-11-22）：菜单只留档位名，不放选项说明。
+  expect(screen.getByRole("menu").textContent).not.toContain("人工或审批模型");
   expect(
     permissions.contains(
       screen.getByRole("menuitemradio", { name: /^变更前确认/ }),

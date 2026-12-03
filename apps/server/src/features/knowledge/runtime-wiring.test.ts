@@ -10,6 +10,7 @@ import type {
 import type { ServerEnv } from "../../config/env.js";
 import { composePlugins } from "../../kernel/compose.js";
 import { AgentRunEventBus, createKernelEvents } from "../../kernel/context.js";
+import { createExecutionModeService } from "../agent-modes/execution-mode-service.js";
 import { createAgentRunsPlugin } from "../agent-runs/plugin.js";
 import { createContextHistoryPlugin } from "../context-history/plugin.js";
 import { createKnowledgePlugin } from "../knowledge/plugin.js";
@@ -188,6 +189,8 @@ async function assembleKernel(
       events: bus,
       overrides: {
         permissions,
+        // agent-runs 声明依赖 agentModes（执行方式收窄），装配夹具须一并提供。
+        agentModes: createExecutionModeService(),
         plugins: registry as never,
         taskWork: createMemoryTaskWorkManager(),
         processSandbox: {} as never,

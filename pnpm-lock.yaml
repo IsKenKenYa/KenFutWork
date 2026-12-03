@@ -393,6 +393,9 @@ importers:
       '@xterm/xterm':
         specifier: ^6.0.0
         version: 6.0.0
+      '@zcode/services':
+        specifier: workspace:*
+        version: link:../../packages/zcode-services
       '@zcode/shared':
         specifier: workspace:*
         version: link:../../packages/zcode-shared

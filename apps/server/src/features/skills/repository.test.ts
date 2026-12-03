@@ -192,9 +192,10 @@ describe("实例技能仓储", () => {
       { ...base, id: "skill-2", slug: "reviewer", package_name: null },
     ]);
 
-    const listed = await createSkillCatalogRepository(persistence).listInstanceSkills(
-      INSTANCE_ID,
-    );
+    const listed =
+      await createSkillCatalogRepository(persistence).listInstanceSkills(
+        INSTANCE_ID,
+      );
 
     // 市场安装的包名可能在专门的列里，也可能只在 metadata JSON 里（早期安装），两处都取
     expect(calls[0]?.sql).toContain(
