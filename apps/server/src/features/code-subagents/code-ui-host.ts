@@ -3,6 +3,8 @@ import { basename, dirname, resolve } from "node:path";
 import {
   AGENT_GOVERNANCE_DEFAULTS,
   codeUiSubagentsListQuerySchema,
+  type InstanceSettings,
+  parseInstanceSpecifier,
 } from "@kenfutwork/shared";
 import {
   type AgentColor,
@@ -18,6 +20,7 @@ import {
   type CodeUiHostRpcHandler,
 } from "../code-ui/host-rpc-handler.js";
 import type { LocalInstanceService } from "../local-instance/types.js";
+import type { SettingsService } from "../settings/settings-service.js";
 import {
   ensureDefaultInstructionsFile,
   readDefaultInstructionsContent,
@@ -146,6 +149,10 @@ interface AgentTarget {
 export function createCodeUiSubagentsHost(deps: {
   localInstance: LocalInstanceService;
   definitions: () => readonly SubagentDefinition[];
+  settings?: Pick<
+    SettingsService,
+    "getInstanceSettings" | "updateInstanceSettings"
+  >;
 }): Record<string, CodeUiHostRpcHandler> {
   const target = async (
     actor: Parameters<CodeUiHostRpcHandler["call"]>[0],
@@ -202,9 +209,20 @@ export function createCodeUiSubagentsHost(deps: {
         const workspaceAgents = (workspace?.agents ?? []).map((agent) =>
           toAgentSummary(agent, disabled),
         );
+        const overrides = deps.settings
+          ? (await deps.settings.getInstanceSettings(actor, owner.instanceId))
+              .subagentModelOverrides
+          : undefined;
         const builtIns = deps
           .definitions()
-          .map((definition) => toBuiltInSummary(definition));
+          .map((definition) =>
+            toBuiltInSummary(
+              definition,
+              overrides
+                ? overrideToModelSelection(overrides[definition.name])
+                : user.state.builtInModelSelectionOverrides[definition.name],
+            ),
+          );
         return {
           agents:
             query.mode === "settingsUserOnly"
@@ -314,6 +332,30 @@ export function createCodeUiSubagentsHost(deps: {
       async call(actor, args) {
         const input = builtInOverrideParamsSchema.parse(args[0]);
         const owner = await deps.localInstance.resolve(actor);
+        if (deps.settings) {
+          const current = await deps.settings.getInstanceSettings(
+            actor,
+            owner.instanceId,
+          );
+          const next: InstanceSettings["subagentModelOverrides"] = {
+            ...current.subagentModelOverrides,
+          };
+          if (!input.modelSelection) {
+            delete next[input.agentName];
+          } else {
+            const reasoningLevel = input.modelSelection.options?.reasoningLevel;
+            next[input.agentName] = {
+              model: `${input.modelSelection.providerId}:${input.modelSelection.modelId}`,
+              ...(typeof reasoningLevel === "string" && reasoningLevel.trim()
+                ? { reasoningLevel: reasoningLevel.trim() }
+                : {}),
+            };
+          }
+          await deps.settings.updateInstanceSettings(actor, owner.instanceId, {
+            subagentModelOverrides: next,
+          });
+          return null;
+        }
         await setBuiltInModelOverride(
           owner.dataDir,
           input.agentName,
@@ -344,7 +386,25 @@ function scopeFromAgentId(agentId: string): UserAgentScope {
   return agentId.startsWith("user:workspace:") ? "workspace" : "user";
 }
 
-function toBuiltInSummary(definition: SubagentDefinition): AgentSummary {
+function overrideToModelSelection(
+  override: InstanceSettings["subagentModelOverrides"][string] | undefined,
+): z.infer<typeof modelSelectionSchema> | undefined {
+  if (!override?.model) return undefined;
+  const parsed = parseInstanceSpecifier(override.model);
+  if (!parsed) return undefined;
+  return {
+    providerId: parsed.instanceId,
+    modelId: parsed.model,
+    ...(override.reasoningLevel
+      ? { options: { reasoningLevel: override.reasoningLevel } }
+      : {}),
+  };
+}
+
+function toBuiltInSummary(
+  definition: SubagentDefinition,
+  modelSelection?: z.infer<typeof modelSelectionSchema>,
+): AgentSummary {
   return {
     id: `built-in:${definition.name}`,
     name: definition.label,
@@ -357,6 +417,7 @@ function toBuiltInSummary(definition: SubagentDefinition): AgentSummary {
     enabled: true,
     readOnly: definition.readOnly,
     injectAgentsMd: true,
+    ...(modelSelection ? { modelSelection } : {}),
   };
 }
 

@@ -711,6 +711,7 @@ export class CodeUiService {
     this.humanWorkspace = createHumanWorkspaceRpc({
       projects: deps.projects,
       preferences: deps.repository,
+      settings: deps.settings,
       instanceId: async (actor) =>
         (await deps.localInstance.resolve(actor)).instanceId,
       listWorkspaces: (actor) => this.listWorkspaces(actor),

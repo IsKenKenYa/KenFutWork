@@ -1,8 +1,12 @@
-import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
+import {
+  AGENT_GOVERNANCE_DEFAULTS,
+  parseInstanceSpecifier,
+} from "@kenfutwork/shared";
 import { SUBAGENT_DEFINITIONS } from "../../agent/subagent-definitions.js";
 import type { PluginDefinition } from "../../kernel/types.js";
 import { CODE_UI_HOST_RPC_CAPABILITY } from "../code-ui/host-rpc-handler.js";
 import type { LocalInstanceService } from "../local-instance/types.js";
+import type { SettingsService } from "../settings/settings-service.js";
 import {
   SUBAGENT_USAGE_CAPABILITY,
   type SubagentUsageLookup,
@@ -87,12 +91,40 @@ function customAgentRole(agent: {
 export function createCodeSubagentTargetResolver(deps: {
   localInstance: LocalInstanceService;
   plugins: PluginAgentSource;
+  settings?: Pick<SettingsService, "getInstanceSettings">;
 }): NonNullable<Parameters<typeof createCodeSubagentTool>[0]["resolveTarget"]> {
   return async ({ actor, name, handle }) => {
     const owner = await deps.localInstance.resolve(actor);
     if (BUILT_IN_ROLES.has(name)) {
-      const state = await readUserAgentState(owner.dataDir);
-      const selection = state.builtInModelSelectionOverrides[name];
+      let selection:
+        | {
+            providerId: string;
+            modelId: string;
+            options?: { reasoningLevel?: string | undefined } | undefined;
+          }
+        | undefined;
+      if (deps.settings) {
+        const settings = await deps.settings.getInstanceSettings(
+          actor,
+          owner.instanceId,
+        );
+        const override = settings.subagentModelOverrides[name];
+        const parsed = override?.model
+          ? parseInstanceSpecifier(override.model)
+          : null;
+        if (parsed) {
+          selection = {
+            providerId: parsed.instanceId,
+            modelId: parsed.model,
+            ...(override?.reasoningLevel
+              ? { options: { reasoningLevel: override.reasoningLevel } }
+              : {}),
+          };
+        }
+      } else {
+        const state = await readUserAgentState(owner.dataDir);
+        selection = state.builtInModelSelectionOverrides[name];
+      }
       return {
         role: name as "explore" | "review" | "worker",
         label: name,
@@ -170,6 +202,7 @@ export function createCodeSubagentsPlugin(): PluginDefinition {
             resolveTarget: createCodeSubagentTargetResolver({
               localInstance: ctx.get("localInstance"),
               plugins: ctx.get("plugins"),
+              settings: ctx.get("settings"),
             }),
             runChild: (request, signal) =>
               createCodeChildHarness({
@@ -284,6 +317,7 @@ export function createCodeSubagentsPlugin(): PluginDefinition {
         createCodeUiSubagentsHost({
           localInstance: ctx.get("localInstance"),
           definitions: () => SUBAGENT_DEFINITIONS,
+          settings: ctx.get("settings"),
         }),
       )) {
         ctx.effect(() =>

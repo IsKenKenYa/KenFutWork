@@ -17,6 +17,7 @@ import {
   ProjectServiceError,
 } from "../projects/project-service.js";
 import { validateWorkDir } from "../projects/work-dir.js";
+import type { SettingsService } from "../settings/settings-service.js";
 import type { CodeUiRepository } from "./repository.js";
 import { CodeUiRepositoryError } from "./repository.js";
 
@@ -89,6 +90,7 @@ const preferenceKeys = new Set([
   "onboardingOccupation",
   "terminalFontFamily",
   "terminalInheritSystemProfile",
+  "integratedTerminalShell",
   "computerUseComposerEntryHidden",
   "memoryEnabled",
   "httpProxy",
@@ -243,6 +245,10 @@ export function createHumanWorkspaceRpc(options: {
     taskId: string,
   ) => Promise<{ projectId: string; rootDirectory: string } | null>;
   maxEntries: (actor: LocalActor) => Promise<number>;
+  settings?: Pick<
+    SettingsService,
+    "getInstanceSettings" | "updateInstanceSettings"
+  >;
   /** 偏好保存后的消费通知（例如任务自动归档按新天数立刻扫描）。 */
   onPreferencesUpdated?: (
     instanceId: string,
@@ -461,11 +467,33 @@ export function createHumanWorkspaceRpc(options: {
   const settingsFor = async (
     actor: LocalActor,
   ): Promise<z.infer<typeof appSettingsSchema>> => {
-    const [workspaces, stored] = await Promise.all([
+    const instanceId = await options.instanceId(actor);
+    const [workspaces, stored, instanceSettings] = await Promise.all([
       options.listWorkspaces(actor),
-      options.preferences.readHumanPreferences(await options.instanceId(actor)),
+      options.preferences.readHumanPreferences(instanceId),
+      options.settings
+        ? options.settings.getInstanceSettings(actor, instanceId)
+        : Promise.resolve(null),
     ]);
     const settings = appSettingsSchema.parse(stored);
+    if (instanceSettings) {
+      const shellId = instanceSettings.terminalShell;
+      if (shellId === "auto") {
+        settings.integratedTerminalShell = { mode: "auto" };
+      } else if (
+        (shellId === "cmd" || shellId === "git-bash") &&
+        (settings.integratedTerminalShell?.mode !== "shell" ||
+          settings.integratedTerminalShell.dialect !== shellId)
+      ) {
+        settings.integratedTerminalShell = {
+          mode: "shell",
+          dialect: shellId,
+          id: shellId,
+          label: shellId === "git-bash" ? "Git Bash" : "Command Prompt",
+          path: shellId,
+        };
+      }
+    }
     const owners = await preferenceOwners(
       actor,
       workspaces,
@@ -742,8 +770,16 @@ export function createHumanWorkspaceRpc(options: {
           normalized.recentProjects = normalizeRecentProjects(
             parsed.recentProjects,
           );
+        const instanceId = await options.instanceId(actor);
+        if ("integratedTerminalShell" in normalized && options.settings) {
+          const selection = parsed.integratedTerminalShell;
+          await options.settings.updateInstanceSettings(actor, instanceId, {
+            terminalShell:
+              selection?.mode === "shell" ? selection.dialect : "auto",
+          });
+        }
         const saved = await options.preferences.updateHumanPreferences(
-          await options.instanceId(actor),
+          instanceId,
           normalized,
           {
             referencedProjectIds: [
