@@ -59,6 +59,8 @@ export interface CompatRouteSpec {
     query: Record<string, string>;
     body: unknown;
     headers: Record<string, string | undefined>;
+    /** 客户端断连时触发中止，供长连接/流式响应及时释放底层资源。 */
+    signal?: AbortSignal | undefined;
     /**
      * 已验证LocalActor的稳定实例；公共路由没有此上下文时为undefined。
      * ctx.storage需要显式实例，内核不代选默认值。

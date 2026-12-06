@@ -615,8 +615,8 @@ it("同一供应商按用途筛选和搜索模型，清空搜索恢复当前用�
       await screen.findByRole("tab", { name: "图片视频模型 2" }),
     );
     expect(screen.getByText("image-native")).toBeTruthy();
-    expect(screen.queryByText("chat-native")).toBeNull();
     expect(screen.getByText("video-native")).toBeTruthy();
+    expect(screen.queryByText("chat-native")).toBeNull();
     await userEvent.type(
       screen.getByRole("textbox", { name: "搜索模型" }),
       "not-found",

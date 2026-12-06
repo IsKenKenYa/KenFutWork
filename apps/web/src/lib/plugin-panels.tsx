@@ -363,6 +363,8 @@ export function PluginPanelOverlay({
               ref={frameRef}
               title={panel.title}
               src={resolvePanelUrl(panel.url, panel.pluginId)}
+              allow="fullscreen; autoplay"
+              allowFullScreen
               className="min-h-0 flex-1 border-0"
               onLoad={(event) => installPanelExternalLinks(event.currentTarget)}
             />

@@ -123,6 +123,34 @@ export function describeDevice(raw) {
   };
 }
 
+/** 根据规格服务与型号判定设备是否为可拉流的摄像机以及是否带云台能力。 */
+export function describeCameraCapability(spec, model) {
+  const services = Array.isArray(spec?.services) ? spec.services : [];
+  let hasP2pStream = false;
+  let hasCameraControl = false;
+  let hasPtz = false;
+  for (const service of services) {
+    const type = String(service?.type ?? "");
+    if (type.includes(":service:p2p-stream:")) hasP2pStream = true;
+    if (type.includes(":service:camera-control:")) {
+      hasCameraControl = true;
+      for (const prop of service?.properties ?? []) {
+        if (propertySlug(prop?.type) === "ptz-camera") hasPtz = true;
+      }
+    }
+  }
+  const modelLooksLikeCamera = String(model ?? "")
+    .toLowerCase()
+    .includes(".camera.");
+  const isCamera =
+    hasP2pStream ||
+    (modelLooksLikeCamera && (hasCameraControl || services.length === 0));
+  return {
+    isCamera,
+    hasPtz: hasPtz || (isCamera && modelLooksLikeCamera),
+  };
+}
+
 /**
  * 规格解析器：型号 → URN 索引（一次拉取，6 小时缓存）→ 单器件规格（成功按型号缓存、
  * 失败按型号负缓存 `failureTtlMs`）。规格库不可达时抛错，由调用方如实显示「仅在线状态」。

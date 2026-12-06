@@ -278,6 +278,7 @@ describe("浏览器分区（宿主适配）：外部浏览器（CDP）", () => {
       expect(calls).toContainEqual({
         path: "/api/browser/cdp/connect",
         method: "POST",
+        // 连哪个品牌由「外部浏览器」下拉决定，随请求一并提交。
         body: { brand: "chrome" },
       }),
     );

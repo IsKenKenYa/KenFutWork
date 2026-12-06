@@ -100,13 +100,16 @@
       .grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-        gap: 10px;
+        gap: 12px;
       }
       .device {
         background: var(--panel);
         border: 1px solid var(--line);
         border-radius: 10px;
-        padding: 10px 12px;
+        padding: 16px 14px 18px;
+        min-height: 220px;
+        display: flex;
+        flex-direction: column;
       }
       .device.offline {
         opacity: 0.6;
@@ -114,10 +117,15 @@
       .device h2 {
         font-size: 13px;
         font-weight: 600;
-        margin: 0 0 2px;
+        margin: 0 0 6px;
         display: flex;
         align-items: center;
+        flex-wrap: wrap;
         gap: 6px;
+      }
+      .device-name {
+        min-width: 0;
+        word-break: break-word;
       }
       .badge {
         font-size: 11px;
@@ -125,12 +133,26 @@
         border: 1px solid var(--line);
         border-radius: 999px;
         padding: 0 6px;
+        white-space: nowrap;
+        flex: none;
       }
       .row {
         display: flex;
         align-items: center;
         gap: 8px;
+        min-height: 28px;
+        margin-top: 10px;
+      }
+      .cam-entry-row {
         margin-top: 8px;
+        margin-bottom: 2px;
+      }
+      .cam-watch-btn {
+        width: 100%;
+        padding: 7px 12px;
+        font-weight: 500;
+        white-space: nowrap;
+        background: color-mix(in srgb, var(--accent) 12%, var(--panel));
       }
       .row .label {
         flex: 1;
@@ -186,6 +208,103 @@
       footer {
         margin-top: 12px;
       }
+      body.cam-modal-open {
+        overflow: hidden;
+      }
+      .cam-modal[hidden] {
+        display: none;
+      }
+      .cam-modal {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        background: rgba(10, 12, 18, 0.72);
+        backdrop-filter: blur(4px);
+      }
+      .cam-dialog {
+        width: min(100%, 820px);
+        max-height: 100%;
+        display: flex;
+        flex-direction: column;
+        overflow: auto;
+        box-shadow: 0 20px 56px rgba(0, 0, 0, 0.45);
+      }
+      .cam-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .cam-bar .grow {
+        flex: 1;
+      }
+      .cam-title {
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .cam-viewport {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        max-height: calc(100vh - 150px);
+        background: #0a0c10;
+        border-radius: 8px;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .cam-viewport canvas {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        display: block;
+      }
+      .cam-overlay {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 16px;
+        text-align: center;
+        background: rgba(10, 12, 16, 0.72);
+        color: #e7e9f2;
+      }
+      .cam-overlay[hidden] {
+        display: none;
+      }
+      .cam-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .cam-ptz {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .cam-ptz button {
+        min-width: 30px;
+        padding: 4px 8px;
+      }
+      .cam-note {
+        margin: 8px 0 0;
+      }
+      .btn-primary {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
     </style>
   </head>
   <body>
@@ -196,6 +315,52 @@
       <button id="refresh" type="button" hidden>刷新</button>
       <button id="disconnect" type="button" hidden>断开</button>
     </header>
+    <section
+      id="camera-stage"
+      class="cam-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cam-title"
+      hidden
+    >
+      <div class="card cam-dialog">
+        <div class="cam-bar">
+          <span id="cam-title" class="cam-title"></span>
+          <span id="cam-status" class="badge">准备中</span>
+          <span id="cam-stats" class="hint"></span>
+          <span class="grow"></span>
+          <button id="cam-fullscreen" type="button">全屏</button>
+          <button id="cam-close" type="button">关闭画面</button>
+        </div>
+        <div id="cam-viewport" class="cam-viewport">
+          <canvas id="cam-canvas"></canvas>
+          <div id="cam-overlay" class="cam-overlay">
+            <span id="cam-overlay-text" class="hint">正在连接中继服务器…</span>
+            <button id="cam-retry" type="button" hidden>重试</button>
+          </div>
+        </div>
+        <div class="cam-controls">
+          <div class="cam-ptz">
+            <label class="hint" for="cam-quality">画质</label>
+            <select id="cam-quality">
+              <option value="0">自动</option>
+              <option value="1">流畅</option>
+              <option value="2" selected>高清</option>
+              <option value="3">原画</option>
+            </select>
+            <button id="cam-audio" type="button">声音：关</button>
+          </div>
+          <div id="cam-ptz" class="cam-ptz" hidden>
+            <span class="hint">云台</span>
+            <button type="button" data-ptz="left" aria-label="向左">←</button>
+            <button type="button" data-ptz="up" aria-label="向上">↑</button>
+            <button type="button" data-ptz="down" aria-label="向下">↓</button>
+            <button type="button" data-ptz="right" aria-label="向右">→</button>
+          </div>
+        </div>
+        <p id="cam-note" class="error cam-note" hidden></p>
+      </div>
+    </section>
     <main id="body">
       <div class="card hint">正在获取登录态…</div>
     </main>
@@ -224,6 +389,7 @@
         };
         try {
           window.QRRefresh = await importText("./lib/qr-refresh.js");
+          window.WebPlayer = await importText("./lib/web-player.js");
         } catch (error) {
           const state = document.getElementById("state");
           if (state) {
