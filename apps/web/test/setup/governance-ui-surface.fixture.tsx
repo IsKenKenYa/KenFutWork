@@ -7,8 +7,8 @@ import {
 } from "@testing-library/react";
 import { useState } from "react";
 import { expect, vi } from "vitest";
+import { AgentGovernanceSettingsPanel } from "../../src/components/agent-governance-settings";
 import { CodeWorkbenchFrame } from "../../src/components/workbench/code-workbench-frame";
-import { SettingsModal } from "../../src/components/workbench/settings-modal";
 import { AGENT_GOVERNANCE_FIELDS } from "../../src/lib/agent-governance-settings";
 import {
   LocalInstanceProvider,
@@ -42,11 +42,14 @@ function DesignEntry() {
       <button type="button" onClick={() => setOpen(true)}>
         打开 Design 设置
       </button>
-      <SettingsModal
-        open={open}
-        initialTab="agentGovernance"
-        onClose={() => setOpen(false)}
-      />
+      {open ? (
+        <div role="dialog" aria-label="设置">
+          <AgentGovernanceSettingsPanel enabled={open} />
+          <button type="button" onClick={() => setOpen(false)}>
+            关闭
+          </button>
+        </div>
+      ) : null}
     </>
   );
 }

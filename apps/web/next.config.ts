@@ -60,9 +60,6 @@ const nextConfig: NextConfig = {
   experimental: {
     proxyTimeout: 12 * 60 * 1000,
   },
-  typescript: {
-    ignoreBuildErrors: true,
-  },
   turbopack: {
     resolveAlias: {
       "@zui": "./src/components/workbench/zcode",

@@ -32,6 +32,7 @@ import { useSettings } from "@zui/hooks/useSettingService.js";
 import { useUsageEntitlement } from "@zui/hooks/useUsageEntitlement.js";
 import { useBaseWorkspaceServices } from "@zui/hooks/useWorkspaceServices.js";
 import { HostAboutSection } from "@zui/host/AboutSection.js";
+import { HostAgentGovernanceSection } from "@zui/host/AgentGovernanceSection.js";
 import { PermissionTierSection } from "@zui/host/PermissionTierControl.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import {
@@ -1744,7 +1745,6 @@ export function SettingsPage({
                     );
                   })}
                 </div>
-
               </nav>
 
               <div className="max-lg:hidden">
@@ -2086,9 +2086,9 @@ export function SettingsPage({
                               memoryEnabled={memoryEnabled}
                               memoryService={localHostServices.memoryService}
                               onMemoryEnabledChange={handleMemoryEnabledChange}
-                              projectMemoryViewerAvailable={
-                                Boolean(localHostServices.memoryService)
-                              }
+                              projectMemoryViewerAvailable={Boolean(
+                                localHostServices.memoryService,
+                              )}
                               workspaceDisplayNames={
                                 memoryWorkspaceDisplayNames
                               }
@@ -2193,6 +2193,8 @@ export function SettingsPage({
                           <HostAboutSection isDesktop={Boolean(isDesktop)} />
                         ) : activeSection === "permissions" ? (
                           <PermissionTierSection />
+                        ) : activeSection === "agentGovernance" ? (
+                          <HostAgentGovernanceSection />
                         ) : null}
                       </div>
                     </div>

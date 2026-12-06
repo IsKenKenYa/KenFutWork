@@ -25,6 +25,7 @@ export type AgentGovernanceSettings = Pick<
   | "oscillationWarnThreshold"
   | "oscillationStopThreshold"
   | "agentMaxTurns"
+  | "taskAutoArchiveScanIntervalMs"
 >;
 type BooleanKey = "llmInfiniteRetry" | "harnessCaptureFullState";
 type NumericKey = Exclude<keyof AgentGovernanceSettings, BooleanKey>;
@@ -98,6 +99,10 @@ export const AGENT_GOVERNANCE_FIELDS = [
   {
     key: "agentMaxTurns",
     label: "单次运行轮次上限",
+  },
+  {
+    key: "taskAutoArchiveScanIntervalMs",
+    label: "自动归档扫描间隔（毫秒）",
   },
 ] as const satisfies readonly {
   key: NumericKey;

@@ -41,8 +41,8 @@ const HOOK_ENV_ALLOWLIST = [
   "COMSPEC",
 ] as const;
 
-function buildHookEnv(pluginRoot: string, cwd: string): Record<string, string> {
-  const env: Record<string, string> = {};
+function buildHookEnv(pluginRoot: string, cwd: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { NODE_ENV: process.env.NODE_ENV };
   for (const key of HOOK_ENV_ALLOWLIST) {
     const value = process.env[key];
     if (value !== undefined) env[key] = value;

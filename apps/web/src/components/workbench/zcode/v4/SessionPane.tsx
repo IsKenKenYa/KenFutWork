@@ -56,6 +56,7 @@ import {
   useWorkspaceServicesResolution,
 } from "@zui/hooks/useWorkspaceServices.js";
 import { SessionBranchTreePopover } from "@zui/host/SessionBranchTreePopover.js";
+import { SessionQueryControls } from "@zui/host/SessionQueryControls.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { AssistantPreviewCardsAutoOpenRequest } from "@zui/lib/assistantPreviewCards.js";
 import { isProviderNotReadyError } from "@zui/lib/chatPrepareError.js";
@@ -5323,13 +5324,16 @@ export function SessionPane({
         workspaceBadge={workspaceBadge}
         branchControl={
           !isDraft && sessionId ? (
-            <SessionBranchTreePopover
-              threadId={sessionId}
-              onBranchSwitched={() => {
-                void lease?.store.connect({ forceSnapshot: true });
-                onRefreshGit?.();
-              }}
-            />
+            <div className="inline-flex items-center gap-1">
+              <SessionBranchTreePopover
+                threadId={sessionId}
+                onBranchSwitched={() => {
+                  void lease?.store.connect({ forceSnapshot: true });
+                  onRefreshGit?.();
+                }}
+              />
+              <SessionQueryControls sessionId={sessionId} />
+            </div>
           ) : undefined
         }
       />

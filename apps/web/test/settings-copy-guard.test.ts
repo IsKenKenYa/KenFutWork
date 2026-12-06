@@ -46,11 +46,14 @@ const VOICE_UI_SRC = join(
   "voice-ui",
   "src",
 );
-/** ZCode 上游移植目录（`host/` 是我们的宿主适配层，仍受文案规则约束）。 */
+/** ZCode 上游移植目录（`host/` 与线上真实 `SettingsPage.tsx` 均受文案规则约束）。 */
 const ZCODE_UI_ROOT = join(COMPONENTS, "workbench", "zcode");
 const ZCODE_UI_HOST = join(ZCODE_UI_ROOT, "host");
+const ZCODE_SETTINGS_PAGE = join(ZCODE_UI_ROOT, "SettingsPage.tsx");
 const isPreservedSource = (file: string) =>
-  file.startsWith(ZCODE_UI_ROOT) && !file.startsWith(ZCODE_UI_HOST);
+  file.startsWith(ZCODE_UI_ROOT) &&
+  !file.startsWith(ZCODE_UI_HOST) &&
+  file !== ZCODE_SETTINGS_PAGE;
 const CJK = /[\u4e00-\u9fff]/;
 const CJK_GLOBAL = /[\u4e00-\u9fff]/g;
 

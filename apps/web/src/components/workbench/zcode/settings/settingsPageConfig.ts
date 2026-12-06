@@ -23,6 +23,7 @@ import {
   type Settings,
   Settings2,
   ShieldCheck,
+  SlidersHorizontal,
   Sun,
   Terminal,
 } from "lucide-react";
@@ -96,6 +97,13 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     id: "permissions",
     icon: ShieldCheck,
     titleId: "settings.permissions.title",
+    groupId: "agentCapabilities",
+  },
+  // KenFutWork 宿主分区：运行时治理数值与会话存储容量观测。
+  {
+    id: "agentGovernance",
+    icon: SlidersHorizontal,
+    titleId: "settings.agentGovernance.title",
     groupId: "agentCapabilities",
   },
   {

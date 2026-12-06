@@ -14,11 +14,10 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const source = (rel: string) =>
   readFileSync(path.join(ROOT, "src", rel), "utf8");
 
-/** 各自定义一份「logo + 转圈」的两个构建世界，加壳预渲染 HTML。 */
+/** 各自定义一份「logo + 转圈」的两个组件定义点。 */
 const DEFINING = {
   "web 加载屏": "components/loading-screen.tsx",
   "zcode 启动屏": "components/workbench/zcode/root/RootStartupLoading.tsx",
-  "壳预渲染 HTML": "components/workbench/zcode/index.html",
 } as const;
 
 /** 复用定义点的加载屏，不得自带一份动画。 */
@@ -64,19 +63,7 @@ describe("全站唯一加载动画", () => {
     );
   });
 
-  it("启动链路不再串第二屏：预渲染层常驻 #root 之外，父页盖到壳层挂载为止", () => {
-    const shell = source("components/workbench/zcode/index.html");
-    expect(shell.indexOf('<div id="root">')).toBeLessThan(
-      shell.indexOf('id="zcode-boot"'),
-    );
-    expect(shell).toContain("position: fixed");
-    // 壳层入口不再渲染 React 版启动屏（那正是「换屏=重播动画」的那一跳）
-    expect(source("components/workbench/zcode/host/main.tsx")).not.toContain(
-      'label="加载 Code 工作台"',
-    );
-    expect(source("components/workbench/zcode/host/main.tsx")).toContain(
-      "dismissStartupOverlay",
-    );
+  it("启动链路不再串第二屏：同页宿主挂载后收起父页加载屏", () => {
     const hostSource = source(
       "components/workbench/zcode/host/CodeWorkbenchHost.tsx",
     );
@@ -97,13 +84,6 @@ describe("全站唯一加载动画", () => {
         "dark:border-t-brand",
       );
     }
-    const shell = source(DEFINING["壳预渲染 HTML"]);
-    const spinnerRule = shell.slice(
-      shell.indexOf(".zcode-boot-loading__spinner"),
-      shell.indexOf("@keyframes"),
-    );
-    expect(spinnerRule).toContain("border-top-color: rgba(245, 245, 245");
-    expect(spinnerRule).not.toContain("brand");
   });
 
   it("渲染出的加载屏是黑色 logo + 一个旋转圈，无底板", () => {
