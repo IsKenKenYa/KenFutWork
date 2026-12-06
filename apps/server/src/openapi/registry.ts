@@ -3777,7 +3777,6 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     tag: "system",
     auth: "local",
     successStatus: 200,
-    responseContentType: "text/event-stream",
     summary: "订阅受控浏览器实时画面流",
     description: "通过 SSE 持续推送受控浏览器页面帧、控制台事件与状态变更。",
   },
@@ -3827,7 +3826,6 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     tag: "system",
     auth: "local",
     successStatus: 200,
-    responseContentType: "application/javascript",
     summary: "获取浏览器调试控制台注入脚本",
     description:
       "返回桌面端 WebView 调试面板注入使用的 JavaScript 源码（no-store）。",
