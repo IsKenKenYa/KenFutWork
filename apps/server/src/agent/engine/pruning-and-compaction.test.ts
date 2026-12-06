@@ -3,7 +3,10 @@ import { png } from "../../providers/llm/test-http.js";
 import { fixtureLlm } from "../llm-test-fixture.js";
 import { MemoryAgentEventStore } from "./event-store.js";
 import { runEngineTurn } from "./loop.js";
-import { createPruningAndCompactionPlugin } from "./plugins/pruning-and-compaction.js";
+import {
+  createPruningAndCompactionPlugin,
+  estimateTextTokens,
+} from "./plugins/pruning-and-compaction.js";
 import { calls, modelFixture, reply, summary } from "./test-llm.js";
 import type { EngineMessage } from "./types.js";
 
@@ -169,6 +172,37 @@ it("修剪不足时调用当前 LlmClient.complete 摘要并记录 compaction，
       (event) => event.type === "compaction",
     ),
   ).toHaveLength(2);
+});
+
+it("autoCompactEnabled=false 时保留工具结果修剪，仅禁用自动摘要压缩", async () => {
+  const model = await modelFixture((_, res) => reply(res));
+  const store = new MemoryAgentEventStore();
+  await seed(store);
+  const result = await runEngineTurn({
+    ...base,
+    eventStore: store,
+    llm: model.llm,
+    plugins: [
+      createPruningAndCompactionPlugin({
+        contextWindow: 1000,
+        autoCompactEnabled: false,
+        toolResultPruneThresholdChars: 512,
+        toolResultPruneKeepRecent: 1,
+      }),
+    ],
+  });
+  expect(model.hits).toHaveLength(1);
+  expect(JSON.stringify(result.messages)).toContain("较早的工具结果已折叠");
+  const history = await store.readOriginalHistory(base.threadId, 0, 100);
+  expect(history.filter((event) => event.type === "prune")).toHaveLength(1);
+  expect(history.some((event) => event.type === "compaction")).toBe(false);
+});
+
+it("多语种 Token 估算对中文字符按约 1.2 token/字加权，避免延迟触发修剪", () => {
+  const ascii = "a".repeat(100);
+  const cjk = "中".repeat(100);
+  expect(estimateTextTokens(ascii)).toBe(25);
+  expect(estimateTextTokens(cjk)).toBe(120);
 });
 
 it.each(["not-reduced", "append-failure", "revoked"] as const)(

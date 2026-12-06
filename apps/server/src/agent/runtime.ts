@@ -2688,6 +2688,13 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                         .map(subagentDefinitionFromPluginAgent),
                     ]
                   : undefined;
+              const subagentBudgets = new WeakMap<
+                LlmClient,
+                {
+                  contextWindow: number | null;
+                  inputTokenLimit: number | null;
+                }
+              >();
               return {
                 eventStore,
                 ...(definitions ? { definitions } : {}),
@@ -2742,7 +2749,14 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                   : {}),
                 executeTimeoutMs: governanceExecuteTimeoutMs,
                 autoCompactEnabled,
-                inputTokenLimit: () => contextBudget.inputTokenLimit,
+                inputTokenLimit: (llm) => {
+                  if (llm && subagentBudgets.has(llm)) {
+                    return subagentBudgets.get(llm)?.inputTokenLimit ?? null;
+                  }
+                  return contextBudget.inputTokenLimit;
+                },
+                modelContextWindow: (llm) =>
+                  subagentBudgets.get(llm)?.contextWindow ?? null,
                 ...(settingsForRun
                   ? {
                       subagentModelOverrides:
@@ -2791,19 +2805,38 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                       },
                     });
                   }
-                  return (
-                    await resolveInstanceModelExecution({
-                      actor: run.actor,
-                      specifier: selected,
-                      invocation,
-                      providers: options.modelProviders,
-                      catalog: options.modelCatalog,
-                      headers: {
-                        sessionId: run.sessionId,
-                        threadId: run.threadId,
-                      },
-                    })
-                  ).model;
+                  const resolved = await resolveInstanceModelExecution({
+                    actor: run.actor,
+                    specifier: selected,
+                    invocation,
+                    providers: options.modelProviders,
+                    catalog: options.modelCatalog,
+                    headers: {
+                      sessionId: run.sessionId,
+                      threadId: run.threadId,
+                    },
+                  });
+                  const entries = await options.modelCatalog?.listCatalog(
+                    run.actor,
+                  );
+                  const entry = entries?.find(
+                    (candidate) => toInstanceSpecifier(candidate) === selected,
+                  );
+                  const contextWindow =
+                    invocation?.contextWindow !== undefined
+                      ? invocation.contextWindow
+                      : resolveContextWindow(
+                          entry?.model.contextWindow,
+                          selected,
+                        );
+                  subagentBudgets.set(resolved.model, {
+                    contextWindow,
+                    inputTokenLimit: resolveInputTokenLimit({
+                      contextWindow,
+                      maxOutputTokens: resolved.effectiveOutputTokens,
+                    }),
+                  });
+                  return resolved.model;
                 },
               };
             });

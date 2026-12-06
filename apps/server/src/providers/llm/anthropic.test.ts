@@ -246,6 +246,58 @@ it("filters invalid thinking replay, preserves native signatures and caches dyna
     ],
   });
 });
+it("merges consecutive toolResult messages into a single user message with multiple tool_result blocks", async () => {
+  const server = await stub((_, res) =>
+    json(res, {
+      content: [{ type: "text", text: "done" }],
+      usage,
+      stop_reason: "end_turn",
+    }),
+  );
+  const client = createFirstPartyLlmClient({
+    protocol: "anthropic",
+    model: "test",
+    credentials: { apiKey: "key", baseUrl: server.baseUrl },
+  });
+  await client.complete({
+    ...request,
+    messages: [
+      { role: "user", content: "run two tools" },
+      {
+        role: "assistant",
+        content: [
+          { type: "toolCall", id: "c1", name: "search", arguments: { q: "a" } },
+          { type: "toolCall", id: "c2", name: "search", arguments: { q: "b" } },
+        ],
+      },
+      { role: "toolResult", toolCallId: "c1", name: "search", content: "res1" },
+      {
+        role: "toolResult",
+        toolCallId: "c2",
+        name: "search",
+        content: "res2",
+        isError: true,
+      },
+    ],
+  });
+  const body = server.hits[0]?.body as
+    | { messages: Array<{ role: string; content: unknown[] }> }
+    | undefined;
+  const sentMessages = body?.messages ?? [];
+  expect(sentMessages).toHaveLength(3);
+  expect(sentMessages[2]).toMatchObject({
+    role: "user",
+    content: [
+      { type: "tool_result", tool_use_id: "c1", content: "res1" },
+      {
+        type: "tool_result",
+        tool_use_id: "c2",
+        content: "res2",
+        is_error: true,
+      },
+    ],
+  });
+});
 it("retries once without unsupported tool cache breakpoint, then uses non-streaming", async () => {
   let calls = 0;
   const server = await stub((_, res) => {

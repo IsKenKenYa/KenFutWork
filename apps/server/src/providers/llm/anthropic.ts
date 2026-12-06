@@ -4,6 +4,9 @@ import type { InstanceCredentials } from "../types.js";
 import { bodyFor, client, Output, parts } from "./common.js";
 import type { LlmContentPart, LlmRequest } from "./types.js";
 
+/** Anthropic `/v1/messages` 缺省最大输出 token 上限，与 `model-execution.ts` 保持单一真源。 */
+export const DEFAULT_ANTHROPIC_MAX_TOKENS = 16384;
+
 function block(
   part: LlmContentPart,
 ): Anthropic.Messages.ContentBlockParam | undefined {
@@ -81,29 +84,38 @@ export function createAnthropicClient(
               ? { ttl: "1h" as const }
               : {}),
           };
-    const messages: Anthropic.Messages.MessageParam[] = request.messages.map(
-      (message) =>
-        message.role === "toolResult"
-          ? {
-              role: "user",
-              content: [
-                {
-                  type: "tool_result",
-                  tool_use_id: message.toolCallId,
-                  content:
-                    typeof message.content === "string"
-                      ? message.content
-                      : (blocks(message.content) as NonNullable<
-                          Anthropic.Messages.ToolResultBlockParam["content"]
-                        >),
-                  ...(message.isError !== undefined
-                    ? { is_error: message.isError }
-                    : {}),
-                },
-              ],
-            }
-          : { role: message.role, content: blocks(parts(message.content)) },
-    );
+    const messages: Anthropic.Messages.MessageParam[] = [];
+    let pendingToolResults: Anthropic.Messages.ToolResultBlockParam[] | null =
+      null;
+    for (const message of request.messages) {
+      if (message.role === "toolResult") {
+        const block: Anthropic.Messages.ToolResultBlockParam = {
+          type: "tool_result",
+          tool_use_id: message.toolCallId,
+          content:
+            typeof message.content === "string"
+              ? message.content
+              : (blocks(message.content) as NonNullable<
+                  Anthropic.Messages.ToolResultBlockParam["content"]
+                >),
+          ...(message.isError !== undefined
+            ? { is_error: message.isError }
+            : {}),
+        };
+        if (pendingToolResults) {
+          pendingToolResults.push(block);
+        } else {
+          pendingToolResults = [block];
+          messages.push({ role: "user", content: pendingToolResults });
+        }
+      } else {
+        pendingToolResults = null;
+        messages.push({
+          role: message.role,
+          content: blocks(parts(message.content)),
+        });
+      }
+    }
     const last = [...messages]
       .reverse()
       .find((message) => message.role === "user");
@@ -128,7 +140,7 @@ export function createAnthropicClient(
     const body = mergeInvocationParameters(
       {
         model,
-        max_tokens: 16384,
+        max_tokens: DEFAULT_ANTHROPIC_MAX_TOKENS,
         system: [
           {
             type: "text",

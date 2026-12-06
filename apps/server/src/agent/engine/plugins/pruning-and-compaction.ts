@@ -1,5 +1,6 @@
 import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
-import type { LlmRequest } from "../../../providers/llm/types.js";
+import type { LlmClient, LlmRequest } from "../../../providers/llm/types.js";
+import { resolveCompactionPlan } from "../../auto-compact.js";
 import { pruneToolResultText } from "../../tool-result-prune-text.js";
 import {
   encodeEngineReference,
@@ -13,23 +14,47 @@ import type {
 
 type Options = {
   contextWindow?: number;
+  resolveContextWindow?: (llm: LlmClient) => number | null;
   archiveUri?: boolean;
   triggerTokens?: number;
+  autoCompactEnabled?: boolean;
   keepMessages?: number;
   toolResultPruneKeepRecent?: number;
   toolResultPruneThresholdChars?: number;
   contextKeepRecentImages?: number;
 };
-function estimate(request: LlmRequest) {
-  return Math.ceil(
-    (request.systemPrompt.length +
-      (request.dynamicSystemContext?.length ?? 0) +
-      JSON.stringify(request.messages).length +
+
+/**
+ * 多语种 Token 粗估：ASCII 按 0.25 token/字符，CJK 表意文字及全角字符按 1.2 token/字符，
+ * 其余非 ASCII 按 0.6 token/字符，避免中文语境下延迟 4 倍才触发修剪与压缩。
+ */
+export function estimateTextTokens(text: string): number {
+  // 以 1/20 token 为整数单位避免浮点累计误差：ASCII=5/20(0.25), CJK=24/20(1.2), 其余非 ASCII=12/20(0.6)
+  let units = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code <= 0x7f) {
+      units += 5;
+    } else if (code >= 0x2e80) {
+      units += 24;
+    } else {
+      units += 12;
+    }
+  }
+  return Math.ceil(units / 20);
+}
+
+export function estimateRequestTokens(request: LlmRequest): number {
+  return (
+    estimateTextTokens(request.systemPrompt) +
+    estimateTextTokens(request.dynamicSystemContext ?? "") +
+    estimateTextTokens(JSON.stringify(request.messages)) +
+    estimateTextTokens(
       JSON.stringify([
         ...(request.tools ?? []),
         ...(request.dynamicTools ?? []),
-      ]).length) /
-      4,
+      ]),
+    )
   );
 }
 function prune(messages: readonly EngineMessage[], options: Options) {
@@ -125,14 +150,23 @@ export function createPruningAndCompactionPlugin(options: Options = {}) {
   const plugin: EnginePlugin & { compactNow: typeof compactNow } = {
     compactNow,
     async beforeModelRequest(request, context) {
+      const dynamicWindow = options.resolveContextWindow?.(context.llm) ?? null;
       const pressure =
-        options.triggerTokens ?? (options.contextWindow ?? Infinity) * 0.75; // 缺省压力修剪比例属于局部算法，无需治理配置。
-      if (estimate(request) < pressure) return;
+        options.triggerTokens ??
+        (dynamicWindow && dynamicWindow > 0
+          ? resolveCompactionPlan({ contextWindow: dynamicWindow }).trigger
+              .value
+          : (options.contextWindow ?? Infinity) * 0.75); // 缺省压力修剪比例属于局部算法，无需治理配置。
+      if (estimateRequestTokens(request) < pressure) return;
       const replacements = prune(context.messages, options);
       if (replacements.length)
         await context.append({ type: "prune", payload: { replacements } });
       request.messages = context.messages;
-      if (estimate(request) >= pressure) {
+      // 关闭自动压缩时仅禁用摘要压缩，保留工具大结果修剪能力。
+      if (
+        options.autoCompactEnabled !== false &&
+        estimateRequestTokens(request) >= pressure
+      ) {
         await compactNow(context, "automatic-compaction");
         request.messages = context.messages;
       }

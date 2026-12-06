@@ -7,12 +7,12 @@ import {
   type HeaderRenderContext,
   instanceHeadersOption,
 } from "../providers/instance-headers.js";
+import { DEFAULT_ANTHROPIC_MAX_TOKENS } from "../providers/llm/anthropic.js";
 import type { LlmClient } from "../providers/llm/types.js";
 import { resolveInstanceLlmClient } from "../providers/resolve.js";
 import type { ModelInvocationSnapshot } from "../providers/types.js";
 import { ClientFacingRunError } from "../utils/error-sanitizer.js";
 import type { ModelUsageOwner } from "./model-call-usage.js";
-
 import type { AgentRunModelControl } from "./run-extension.js";
 
 const responsesFallback = new WeakMap<object, Map<string, number>>();
@@ -36,7 +36,8 @@ function resolveEffectiveOutputTokens(
     body?.max_output_tokens,
     generation?.maxOutputTokens,
   ].filter((value) => value !== undefined && value !== null);
-  if (!values.length) return protocol === "anthropic" ? 4096 : null;
+  if (!values.length)
+    return protocol === "anthropic" ? DEFAULT_ANTHROPIC_MAX_TOKENS : null;
   if (
     values.some(
       (value) =>

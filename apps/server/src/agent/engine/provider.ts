@@ -35,7 +35,10 @@ import type { AgentEventStore } from "./event-store.js";
 import { runEngineTurn } from "./loop.js";
 import { createObservationPlugin } from "./plugins/observation.js";
 import { createOscillationGuard } from "./plugins/oscillation-guard.js";
-import { createPruningAndCompactionPlugin } from "./plugins/pruning-and-compaction.js";
+import {
+  createPruningAndCompactionPlugin,
+  estimateRequestTokens,
+} from "./plugins/pruning-and-compaction.js";
 import { createRetryPlugin } from "./plugins/retry.js";
 import { createToolGuardsPlugin } from "./plugins/tool-guards.js";
 import {
@@ -60,7 +63,8 @@ export interface FirstPartyProviderBinding extends FirstPartySubagentOptions {
   backendTools?: readonly EngineTool[];
   autoCompactEnabled?: boolean;
   subagentMaxContinuations?: number;
-  inputTokenLimit?: () => number | null;
+  inputTokenLimit?: (llm?: LlmClient) => number | null;
+  modelContextWindow?: (llm: LlmClient) => number | null;
   instanceId: string;
   threadId: string;
   preset: "code" | "design";
@@ -123,13 +127,19 @@ export function createFirstPartyAgentProvider(
   return provider;
 }
 
-function compaction(binding: FirstPartyProviderBinding, plan: CompactionPlan) {
+function compaction(
+  binding: FirstPartyProviderBinding,
+  plan: CompactionPlan,
+  routed = false,
+) {
   return createPruningAndCompactionPlugin({
     ...binding.pruning,
     archiveUri: binding.scoped === true,
     keepMessages: plan.keep.value,
-    triggerTokens:
-      binding.autoCompactEnabled === false ? Infinity : plan.trigger.value,
+    autoCompactEnabled: binding.autoCompactEnabled !== false,
+    ...(routed && binding.modelContextWindow
+      ? { resolveContextWindow: binding.modelContextWindow }
+      : { triggerTokens: plan.trigger.value }),
   });
 }
 
@@ -321,23 +331,15 @@ function openSession(
           ...(!agent && binding.taskWork
             ? [createTaskWorkEnginePlugin(binding.taskWork)]
             : []),
-          compaction(binding, routed ? resolveCompactionPlan({}) : plan),
+          compaction(
+            binding,
+            routed ? resolveCompactionPlan({}) : plan,
+            routed === true,
+          ),
           {
-            beforeModelRequest(request) {
-              const limit = !routed ? binding.inputTokenLimit?.() : null;
-              if (
-                limit != null &&
-                Math.ceil(
-                  (request.systemPrompt.length +
-                    (request.dynamicSystemContext?.length ?? 0) +
-                    JSON.stringify(request.messages).length +
-                    JSON.stringify([
-                      ...(request.tools ?? []),
-                      ...(request.dynamicTools ?? []),
-                    ]).length) /
-                    4,
-                ) > limit
-              )
+            beforeModelRequest(request, engine) {
+              const limit = binding.inputTokenLimit?.(engine.llm);
+              if (limit != null && estimateRequestTokens(request) > limit)
                 throw new Error(
                   "上下文估算超出模型输入预算，请调整模型或保留设置。",
                 );
