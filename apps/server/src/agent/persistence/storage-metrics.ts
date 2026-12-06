@@ -39,8 +39,10 @@ export function createHarnessStorageMetrics(persistence: PersistenceService) {
       const [row] = await scoped.query<ContentCounts>(`
         SELECT (SELECT count(*) FROM langgraph.content_objects WHERE instance_id=:instance) AS object_count,
           (SELECT coalesce(sum(byte_length),0) FROM langgraph.content_objects WHERE instance_id=:instance) AS object_bytes,
-          (SELECT count(*) FROM langgraph.value_nodes WHERE instance_id=:instance) AS node_count,
-          (SELECT coalesce(sum(octet_length(payload)),0) FROM langgraph.value_nodes WHERE instance_id=:instance) AS node_bytes`);
+          (SELECT count(*) FROM langgraph.value_nodes WHERE instance_id=:instance)
+            + (SELECT count(*) FROM public.agent_session_events WHERE instance_id=:instance) AS node_count,
+          (SELECT coalesce(sum(octet_length(payload)),0) FROM langgraph.value_nodes WHERE instance_id=:instance)
+            + (SELECT coalesce(sum(octet_length(convert_to(payload::text,'UTF8'))),0) FROM public.agent_session_events WHERE instance_id=:instance) AS node_bytes`);
       if (!row) throw new Error("无法读取实例内容容量。");
       const relations = await persistence.query<{
         relation: string;
@@ -48,7 +50,10 @@ export function createHarnessStorageMetrics(persistence: PersistenceService) {
       }>(`
         SELECT c.relname AS relation,pg_total_relation_size(c.oid) AS physical_bytes FROM pg_class c
         JOIN pg_namespace n ON n.oid=c.relnamespace
-        WHERE n.nspname='langgraph' AND c.relkind='r' ORDER BY c.relname`);
+        WHERE c.relkind='r' AND (
+          n.nspname='langgraph'
+          OR (n.nspname='public' AND c.relname IN ('agent_session_events','agent_session_branches','agent_event_content_refs'))
+        ) ORDER BY c.relname`);
       return {
         instance: counts(row),
         pgRelations: relations.map((relation) => ({
@@ -73,11 +78,16 @@ export function createHarnessStorageMetrics(persistence: PersistenceService) {
           SELECT e.object_sha256 FROM reachable r JOIN langgraph.value_node_edges e
             ON e.instance_id=:instance AND e.parent_hash=r.hash WHERE e.object_sha256 IS NOT NULL
           UNION SELECT object_sha256 FROM langgraph.snapshot_references WHERE instance_id=:instance AND root_task_id=$1
+          UNION SELECT r.object_sha256 FROM public.agent_event_content_refs r
+            JOIN public.agent_session_events e ON e.instance_id=r.instance_id AND e.id=r.event_id
+            WHERE r.instance_id=:instance AND e.thread_id IN (SELECT thread_id FROM owned)
         ), inline_values AS (
           SELECT type,blob FROM langgraph.checkpoint_blobs WHERE thread_id IN (SELECT thread_id FROM owned) AND type<>'kfw-value-v1'
           UNION SELECT type,blob FROM langgraph.checkpoint_writes WHERE thread_id IN (SELECT thread_id FROM owned) AND type<>'kfw-value-v1'
           UNION SELECT 'checkpoint-json',convert_to(checkpoint::text,'UTF8') FROM langgraph.checkpoints WHERE thread_id IN (SELECT thread_id FROM owned)
           UNION SELECT 'metadata-json',convert_to(metadata::text,'UTF8') FROM langgraph.checkpoints WHERE thread_id IN (SELECT thread_id FROM owned)
+          UNION SELECT 'engine-event',convert_to(payload::text,'UTF8') FROM public.agent_session_events
+            WHERE instance_id=:instance AND thread_id IN (SELECT thread_id FROM owned)
         ) SELECT
           (SELECT count(*) FROM objects) AS object_count,
           (SELECT coalesce(sum(byte_length),0) FROM langgraph.content_objects WHERE instance_id=:instance AND sha256 IN (SELECT hash FROM objects)) AS object_bytes,

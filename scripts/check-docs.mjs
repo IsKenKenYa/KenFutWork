@@ -237,6 +237,22 @@ export async function checkDocs({ rootDir }) {
     }
   }
 
+  // 3b) 文档地图第一列登记的反引号路径（.md/.json/.html）必须在 docs/ 下存在
+  for (const line of docMapText.split("\n")) {
+    const mapRow = line.match(/^\|\s*`([^`]+\.(?:md|json|html))`\s*\|/);
+    if (!mapRow) continue;
+    const rawRel = mapRow[1].startsWith(`${docsDir}/`)
+      ? mapRow[1]
+      : `${docsDir}/${mapRow[1]}`;
+    const exists = await stat(path.join(rootDir, rawRel)).then(
+      () => true,
+      () => false,
+    );
+    if (!exists) {
+      errors.push(`${MAP_FILE}: 文档地图登记的路径不存在 → \`${mapRow[1]}\``);
+    }
+  }
+
   // 4) ctx key 清单只允许一处
   const ctxKeyTables = [];
   for (const file of files) {

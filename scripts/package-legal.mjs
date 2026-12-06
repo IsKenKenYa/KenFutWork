@@ -22,7 +22,6 @@ const LEGAL_UPSTREAM = [
     "apps/web/src/components/workbench/zcode/public/material-icons/LICENSE",
     "material-icon-theme-LICENSE.txt",
   ],
-  ["patches/LICENSE-langchain.txt", "langchain-LICENSE.txt"],
   ["patches/LICENSE-sandbox-runtime.txt", "sandbox-runtime-LICENSE.txt"],
   ["licenses/tauri-dialog-MIT.txt", "tauri-dialog-MIT.txt"],
   ["licenses/rfd-MIT.txt", "rfd-MIT.txt"],

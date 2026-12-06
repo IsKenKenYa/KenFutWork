@@ -3730,6 +3730,137 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     description:
       "按 targetId 或 urlMatch 附着到本机已开启远程调试端口的浏览器页面标签并复用现有登录态，断开连接时不关闭用户浏览器；请求体参数非法返回 400，连接失败返回 502。",
   },
+  // ---- features/browser/plugin.ts（CDP 会话控制与实时画面）----
+  {
+    method: "get",
+    path: "/api/browser/cdp/status",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    summary: "查询浏览器 CDP 会话状态",
+    description:
+      "返回当前受控浏览器 CDP 会话的连接状态、当前页面 URL、标题与可用控制能力。",
+  },
+  {
+    method: "get",
+    path: "/api/browser/cdp/browsers",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    summary: "枚举本机可用浏览器列表",
+    description:
+      "探测本机已安装的 Chromium 系浏览器（Chrome/Edge/Brave 等）路径、品牌与可用状态，供连接面板选择。",
+  },
+  {
+    method: "post",
+    path: "/api/browser/cdp/connect",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    summary: "启动或连接受控浏览器",
+    description:
+      "按所选浏览器品牌或远程调试端点建立受控 CDP 会话，用于页面操控、自动截图与元素拾取。",
+  },
+  {
+    method: "post",
+    path: "/api/browser/cdp/view",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    summary: "导航或刷新受控浏览器页面",
+    description:
+      "控制受控浏览器执行导航、前进、后退、刷新或调整视口尺寸等视图操作。",
+  },
+  {
+    method: "get",
+    path: "/api/browser/cdp/stream",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    responseContentType: "text/event-stream",
+    summary: "订阅受控浏览器实时画面流",
+    description: "通过 SSE 持续推送受控浏览器页面帧、控制台事件与状态变更。",
+  },
+  {
+    method: "post",
+    path: "/api/browser/cdp/input",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    summary: "向受控浏览器派发键鼠输入",
+    description:
+      "将点击、滚轮、键盘按键或文本输入事件透传到当前受控浏览器页面。",
+  },
+  {
+    method: "post",
+    path: "/api/browser/cdp/console",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    summary: "在受控浏览器控制台执行或管理日志",
+    description:
+      "读取、清空受控浏览器控制台日志或执行调试表达式，结果返回至工作台面板。",
+  },
+  {
+    method: "post",
+    path: "/api/browser/cdp/screenshot",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    summary: "截取受控浏览器当前画面",
+    description:
+      "对当前受控浏览器页面执行截图并返回图片数据，用于预览或附着到会话。",
+  },
+  {
+    method: "post",
+    path: "/api/browser/cdp/picker",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    summary: "启停受控浏览器页面元素拾取器",
+    description:
+      "开启或关闭页面元素拾取模式，并返回用户选中元素的选择器与文本摘要。",
+  },
+  {
+    method: "get",
+    path: "/api/browser/debug-console.js",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    responseContentType: "application/javascript",
+    summary: "获取浏览器调试控制台注入脚本",
+    description:
+      "返回桌面端 WebView 调试面板注入使用的 JavaScript 源码（no-store）。",
+  },
+  {
+    method: "post",
+    path: "/api/browser/cdp/devtools",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    summary: "打开受控浏览器独立 DevTools 窗口",
+    description: "为当前受控浏览器标签页唤起独立的 Chromium 开发者工具窗口。",
+  },
+  {
+    method: "post",
+    path: "/api/browser/cdp/disconnect",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    summary: "断开受控浏览器 CDP 连接",
+    description:
+      "断开当前 CDP 会话并清理服务端缓存状态；附着外部浏览器时不关闭用户原有窗口。",
+  },
+  {
+    method: "post",
+    path: "/api/browser/cdp/clear-data",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    summary: "清理受控浏览器隔离配置数据",
+    description:
+      "清除受控浏览器独立 profile 的缓存与站点数据，仅影响受控实例不影响用户日常浏览器。",
+  },
   // ---- system.ts（系统能力）----
   {
     method: "get",

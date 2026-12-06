@@ -52,17 +52,35 @@ const CLOSED_TAGS = [
 
 const SPEC_PATH = "docs/api/openapi.json";
 
-// 源码里注册 HTTP 路由的全部位置：http/ 目录（含 infra 聚合的 health/fonts/image-proxy）
-// 加 app.ts。WS 路由字面量在 src/ws/handler.ts（不在扫描范围，WS 不入 HTTP spec）；
+function walkTsFiles(dir) {
+  const result = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      result.push(...walkTsFiles(full));
+    } else if (
+      entry.name.endsWith(".ts") &&
+      !entry.name.endsWith(".test.ts") &&
+      !entry.name.endsWith(".fixture.ts")
+    ) {
+      result.push(full);
+    }
+  }
+  return result;
+}
+
+// 源码里注册 HTTP 路由的全部位置：http/ 目录 + app.ts + features/**/*.ts（排除测试文件）。
+// WS 路由字面量在 src/ws/handler.ts（不在扫描范围，WS 不入 HTTP spec）；
 // static-web 的 SPA catch-all 经 setNotFoundHandler 注册（不会命中正则，也不属 API）。
 function enumerateSourceRoutes() {
   const httpDir = path.join(rootDir, "apps/server/src/http");
+  const featuresDir = path.join(rootDir, "apps/server/src/features");
   const files = [
     ...readdirSync(httpDir)
-      .filter((name) => name.endsWith(".ts"))
+      .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
       .map((name) => path.join(httpDir, name)),
     path.join(rootDir, "apps/server/src/app.ts"),
-    path.join(rootDir, "apps/server/src/features/local-access/routes.ts"),
+    ...walkTsFiles(featuresDir),
   ];
   const routePattern =
     /app\.(get|post|put|patch|delete)(?:<[^>]*>)?\(\s*"(\/api\/[^"]+)"/g;

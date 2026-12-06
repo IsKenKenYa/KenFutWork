@@ -256,13 +256,11 @@ KenFutWork 站在开源社区的肩膀上，特别感谢：
 
 | 项目 | 许可 | 用在哪 |
 | --- | --- | --- |
-| [DeepAgents](https://github.com/langchain-ai/deepagents) | MIT | agent 运行时（规划 / 子代理 / 文件系统工具），Code/Design 共用 |
-| [LangChain](https://github.com/langchain-ai/langchainjs) / [LangGraph](https://github.com/langchain-ai/langgraph) | MIT | 模型接入、agent 编排与 checkpoint 持久化 |
 | [Next.js](https://github.com/vercel/next.js) / [React](https://github.com/facebook/react) | MIT | 前端框架（App Router + React 19） |
 | [Fastify](https://github.com/fastify/fastify) | MIT | 后端 HTTP 框架 |
 | [Excalidraw](https://github.com/excalidraw/excalidraw) | MIT | Design 模式无限画布 |
 | [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) | MIT | 样式系统 |
-| [Base UI](https://github.com/mui/base-ui)（`@base-ui/react`） | MIT | 无头组件库 |
+| [Radix UI](https://github.com/radix-ui/primitives) | MIT | 无头组件原语 |
 | [lucide-react](https://github.com/lucide-icons/lucide) | ISC | 图标库（随 ZCode UI 引入） |
 | [zod](https://github.com/colinhacks/zod) | MIT | 跨端契约（`packages/shared`） |
 
