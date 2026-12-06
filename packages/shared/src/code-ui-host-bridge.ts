@@ -47,6 +47,7 @@ export const managementTargetSchema = z.discriminatedUnion("page", [
           "voice",
           "memory",
           "permissions",
+          "agentGovernance",
           "plugin",
           "mcp",
           "skill",

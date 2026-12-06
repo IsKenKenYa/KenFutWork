@@ -31,7 +31,10 @@ const CODE_VOICE_BINDING = readFileSync(
   join(ZCODE, "voice", "binding.tsx"),
   "utf-8",
 );
-const CODE_HOST_MAIN = readFileSync(join(ZCODE, "host", "main.tsx"), "utf-8");
+const CODE_HOST_MAIN = readFileSync(
+  join(ZCODE, "host", "CodeWorkbenchHost.tsx"),
+  "utf-8",
+);
 const CODE_HTTP_CLIENT = readFileSync(
   join(ZCODE, "host", "httpChannelClient.ts"),
   "utf-8",
