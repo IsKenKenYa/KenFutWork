@@ -68,7 +68,7 @@ function fixture() {
     requirementsVersion: "request-1",
   };
   const requestModel = vi.fn<ModelRequestPort>(async () => ({
-    text: '{"decision":"allow"}',
+    text: '{"risk":"low","decision":"allow"}',
     hasToolCalls: false,
     usageObserved: true,
     finishReason: "stop",
@@ -157,10 +157,11 @@ it("独立BYOK审批请求冻结真实配置，复用tool-free Run端口且没�
 
 it.each([
   { text: '{"decision":"deny"}' },
+  { text: '{"decision":"allow"}' },
   { text: '{"decision":"manual"}' },
   { text: "allow" },
-  { text: '```json\n{"decision":"allow"}\n```' },
-  { text: '{"decision":"allow","command":"different"}' },
+  { text: '```json\n{"risk":"low","decision":"allow"}\n```' },
+  { text: '{"risk":"low","decision":"allow","command":"different"}' },
   { finishReason: "length" },
   { finishReason: undefined },
   { hasToolCalls: true },
@@ -170,7 +171,7 @@ it.each([
   async (result) => {
     const f = fixture();
     f.requestModel.mockResolvedValue({
-      text: '{"decision":"allow"}',
+      text: '{"risk":"low","decision":"allow"}',
       hasToolCalls: false,
       usageObserved: true,
       finishReason: "stop",

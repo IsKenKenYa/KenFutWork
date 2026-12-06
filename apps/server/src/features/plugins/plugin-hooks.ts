@@ -21,7 +21,36 @@ import type { PluginHookContribution } from "./plugin-contributions.js";
 
 /** 钩子进程被杀后的收尾等待上限：后代可能还握着 stdout/stderr，不能无限等 close。 */
 const KILL_SETTLE_GRACE_MS = 300;
+/** 钩子单次执行超时上限（毫秒）：避免恶意或错误配置无限占住主运行。 */
+const MAX_HOOK_TIMEOUT_MS = 60_000;
 const IS_WINDOWS = process.platform === "win32";
+
+/** 钩子子进程可继承的最小环境变量白名单：禁止透传供应商 API key 与数据库凭据。 */
+const HOOK_ENV_ALLOWLIST = [
+  "PATH",
+  "PATHEXT",
+  "HOME",
+  "USERPROFILE",
+  "LANG",
+  "LC_ALL",
+  "TERM",
+  "TMPDIR",
+  "TEMP",
+  "TMP",
+  "SystemRoot",
+  "COMSPEC",
+] as const;
+
+function buildHookEnv(pluginRoot: string, cwd: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const key of HOOK_ENV_ALLOWLIST) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
+  env.CLAUDE_PLUGIN_ROOT = pluginRoot;
+  env.CLAUDE_PROJECT_DIR = cwd;
+  return env;
+}
 
 export interface PluginHookRunResult {
   pluginId: string;
@@ -215,11 +244,7 @@ async function runOne(input: {
       stdio: ["pipe", "pipe", "pipe"],
       // POSIX：独立进程组，超时与取消能整组结束（含后代）。
       detached: !IS_WINDOWS,
-      env: {
-        ...process.env,
-        CLAUDE_PLUGIN_ROOT: hook.pluginRoot,
-        CLAUDE_PROJECT_DIR: cwd,
-      },
+      env: buildHookEnv(hook.pluginRoot, cwd),
     });
     const finish = (exitCode: number | null, error?: string) => {
       if (settled) return;
@@ -263,7 +288,11 @@ async function runOne(input: {
     };
     const abort = () => terminate("abort");
     signal?.addEventListener("abort", abort, { once: true });
-    timer = setTimeout(() => terminate("timeout"), hook.timeoutMs);
+    const effectiveTimeoutMs = Math.min(
+      Math.max(100, hook.timeoutMs),
+      MAX_HOOK_TIMEOUT_MS,
+    );
+    timer = setTimeout(() => terminate("timeout"), effectiveTimeoutMs);
     child.stdout.on("data", (chunk: Buffer) => {
       stdout += chunk.toString("utf8");
     });

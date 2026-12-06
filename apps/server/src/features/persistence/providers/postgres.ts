@@ -14,6 +14,10 @@ import type {
 export const INSTANCE_MARKER = ":instance";
 
 const DEFAULT_POOL_MAX = 10;
+/** 连接池借出超时（毫秒）：避免池耗尽时无限挂起。 */
+const DEFAULT_CONNECTION_TIMEOUT_MS = 10_000;
+/** 数据库级锁等待超时（毫秒）：防止咨询锁或行锁意外死等。 */
+const DEFAULT_LOCK_TIMEOUT_MS = 30_000;
 const PING_SQL = "select 1 as ok";
 
 /** `timestamptz` 的 OID。 */
@@ -87,10 +91,18 @@ type Queryable = {
 export function createPostgresPersistence(options: {
   databaseUrl: string;
   maxConnections?: number;
+  connectionTimeoutMillis?: number;
+  lockTimeoutMs?: number;
 }): PersistenceService {
+  const lockTimeoutMs = options.lockTimeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS;
   const pool = new Pool({
     connectionString: options.databaseUrl,
     max: options.maxConnections ?? DEFAULT_POOL_MAX,
+    connectionTimeoutMillis:
+      options.connectionTimeoutMillis ?? DEFAULT_CONNECTION_TIMEOUT_MS,
+    ...(lockTimeoutMs > 0
+      ? { options: `-c lock_timeout=${lockTimeoutMs}` }
+      : {}),
   });
   // 空闲连接被服务端掐断（PG 重启 / pg_ctl stop -m fast）会以 error 事件抛出；
   // 不接住它就是未捕获异常，会把优雅退出变成崩溃退出。

@@ -220,4 +220,48 @@ describe("网络安全整链（permissions → browser 服务出口）", () => {
     ).resolves.toMatchObject({ title: "通" });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
+
+  it("3xx 重定向到云元数据或拒绝域名时在跳转前拦截", async () => {
+    const permissions = withPolicy({
+      policy: {
+        ...DEFAULT_PERMISSION_SETTINGS.policy,
+        domainRules: [{ domain: "blocked.example", action: "deny" }],
+      },
+    });
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const target = String(input);
+      if (target === "https://start.example/to-meta") {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "http://169.254.169.254/latest/meta-data/" },
+        });
+      }
+      if (target === "https://start.example/to-blocked") {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://blocked.example/secret" },
+        });
+      }
+      return new Response("<html><title>ok</title></html>");
+    });
+    const browser = createBrowserService({} as never, (url) => {
+      const decision = permissions.checkUrlPolicy(url.toString());
+      if (!decision) return undefined;
+      return decision.decision === "allow"
+        ? { decision: "allow" }
+        : { decision: "deny", reason: decision.reason ?? "域名被拒绝" };
+    });
+
+    await expect(
+      browser.snapshot("https://start.example/to-meta", {
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow(/云元数据/);
+    await expect(
+      browser.snapshot("https://start.example/to-blocked", {
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow(/blocked\.example/);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
 });

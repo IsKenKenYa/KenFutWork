@@ -106,11 +106,12 @@ async function executeLsp(
   const targetError = requireTarget(input);
   if (targetError) return failure(targetError.message, "invalid_arguments");
   const signal = context.signal;
+  const allowWorkspaceBin = canUseWorkspaceBin(context);
   try {
     switch (input.action) {
       case "definition": {
         const locations = await service.definition(
-          fileTarget(handle, input),
+          fileTarget(handle, input, allowWorkspaceBin),
           position(input),
           signal,
         );
@@ -121,7 +122,7 @@ async function executeLsp(
       }
       case "references": {
         const locations = await service.references(
-          fileTarget(handle, input),
+          fileTarget(handle, input, allowWorkspaceBin),
           position(input),
           signal,
         );
@@ -132,7 +133,7 @@ async function executeLsp(
       }
       case "hover": {
         const hover = await service.hover(
-          fileTarget(handle, input),
+          fileTarget(handle, input, allowWorkspaceBin),
           position(input),
           signal,
         );
@@ -148,7 +149,7 @@ async function executeLsp(
       }
       case "document_symbols": {
         const symbols = await service.documentSymbols(
-          fileTarget(handle, input),
+          fileTarget(handle, input, allowWorkspaceBin),
           signal,
         );
         return success(formatSymbols("文档符号", symbols, handle), {
@@ -158,7 +159,7 @@ async function executeLsp(
       }
       case "workspace_symbols": {
         const symbols = await service.workspaceSymbols(
-          { scopeHandle: handle },
+          { scopeHandle: handle, allowWorkspaceBin },
           input.query ?? "",
           signal,
         );
@@ -169,7 +170,7 @@ async function executeLsp(
       }
       case "diagnostics": {
         const result = await service.diagnostics(
-          fileTarget(handle, input),
+          fileTarget(handle, input, allowWorkspaceBin),
           signal,
         );
         return success(formatDiagnostics(result, handle), {
@@ -206,11 +207,24 @@ function requireTarget(input: LspToolInput): LspToolInputError | null {
   return null;
 }
 
+function canUseWorkspaceBin(context: ToolExecutionContext): boolean {
+  if (context.executionMode === "plan") return false;
+  if (context.approvedExecutionMode === "plan") return false;
+  if (context.codeApproval?.ceiling === "plan") return false;
+  if (context.scopeHandle?.describe().sandboxMode === "read-only") return false;
+  return true;
+}
+
 function fileTarget(
   handle: ExecutionScopeHandle,
   input: LspToolInput,
+  allowWorkspaceBin: boolean,
 ): LspFileTarget {
-  return { scopeHandle: handle, filePath: input.file_path ?? "" };
+  return {
+    scopeHandle: handle,
+    filePath: input.file_path ?? "",
+    allowWorkspaceBin,
+  };
 }
 
 function position(input: LspToolInput) {

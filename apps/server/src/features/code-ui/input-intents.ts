@@ -12,6 +12,8 @@ export interface CodeAdmittedInput {
   runId: string;
   /** 接纳时冻结的执行方式；run 启动按它注入引导与工具策略。 */
   executionMode?: ExecutionMode;
+  /** 受信任服务端宿主（如定时任务）注入的自动化归属标识，供权限引擎切换至 automationTier。 */
+  automationId?: string;
   modelInvocation: ModelInvocationSnapshot;
   frozenContributions?: ToolContributionSnapshot;
   /** 本次用户输入待消费的物理权限选择；历史重试不得重新签发。 */

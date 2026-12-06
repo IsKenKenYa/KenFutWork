@@ -795,10 +795,21 @@ export function createPluginRegistryService(
     };
     const loadedEntries: CompatLoadResult[] = [];
     try {
+      const resolvedRuntimeRoot = path.resolve(runtimeDir);
       for (const entry of entries) {
-        const entryPath = path.join(runtimeDir, entry);
+        const normalizedEntry = path.posix.normalize(
+          entry.replace(/^\.\//, ""),
+        );
+        const entryPath = path.resolve(resolvedRuntimeRoot, normalizedEntry);
+        const rel = path.relative(resolvedRuntimeRoot, entryPath);
+        if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+          throw new CompatLoadError(
+            `插件入口路径越界：${entry}`,
+            "not_a_plugin",
+          );
+        }
         // 查询串绕过 ESM 模块缓存：重装同一路径必须拿到新代码
-        const moduleUrl = `${pathToFileURL(entryPath).href}?v=${encodeURIComponent(`${record.installedAt}:${entry}`)}`;
+        const moduleUrl = `${pathToFileURL(entryPath).href}?v=${encodeURIComponent(`${record.installedAt}:${normalizedEntry}`)}`;
         const namespace: unknown = await import(/* @vite-ignore */ moduleUrl);
         const result =
           record.manifest.format === "pi"

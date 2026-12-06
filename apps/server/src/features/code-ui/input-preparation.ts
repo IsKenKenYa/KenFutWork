@@ -57,6 +57,8 @@ interface CodeInputPreparation {
   execution: ReturnType<typeof resolveExecutionState>;
   /** 本次输入冻结的执行方式（自主/计划/对话/目标/创造）。 */
   executionMode?: ExecutionMode;
+  /** 受信任服务端宿主（如定时任务）注入的自动化归属标识。 */
+  automationId?: string;
   workContext: protocol.ConversationWorkContext;
   modelInvocation: ModelInvocationSnapshot;
   frozenContributions?: ToolContributionSnapshot;
@@ -123,6 +125,7 @@ export function prepareCodeInputRecord(
     },
     runId: input.runId,
     ...(input.executionMode ? { executionMode: input.executionMode } : {}),
+    ...(input.automationId ? { automationId: input.automationId } : {}),
     modelInvocation: input.modelInvocation,
     ...(input.frozenContributions
       ? { frozenContributions: structuredClone(input.frozenContributions) }

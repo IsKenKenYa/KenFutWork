@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { runWithHeldSharedHarnessLock } from "../../agent/persistence/content-lock.js";
 import {
   type ContentStorage,
   contentHash,
@@ -64,9 +65,14 @@ export function createCuSnapshotArchive(deps: {
           .digest("hex");
         const bytes = Buffer.from(item.data, "base64");
         const hash = contentHash(bytes);
-        await deps.contentStore.withSharedLock(scope.instanceId, () =>
-          deps.persistence.transaction(async (tx) => {
-            const scoped = tx.forInstance(scope.instanceId);
+        await deps.persistence.transaction(async (tx) => {
+          const scoped = tx.forInstance(scope.instanceId);
+          // 统一锁顺序：先占 persistence 事务连接，再在同一连接拿事务级共享咨询锁，
+          // 彻底消除 lockPool ↔ persistence 跨连接池死锁。
+          await scoped.query(
+            "SELECT pg_advisory_xact_lock_shared(hashtextextended('harness-instance:' || :instance::text,0))",
+          );
+          await runWithHeldSharedHarnessLock(scope.instanceId, async () => {
             const task = await scoped.queryOne(
               `SELECT id FROM public.code_ui_sessions WHERE instance_id=:instance AND id=$1
              AND root_session_id=id AND deleted_at IS NULL AND execution_state='ready'
@@ -99,8 +105,8 @@ export function createCuSnapshotArchive(deps: {
                VALUES (:instance,$1,$2,decode($3,'hex'),'image/png',$4)`,
                 [scope.taskId, digest, hash, bytes.byteLength],
               );
-          }),
-        );
+          });
+        });
         const uri: string = `/api/computer-use/snapshots?taskId=${scope.taskId}&digest=${digest}`;
         replacements.set(item.data, uri);
         media.push({ mimeType: item.mimeType, artifactUri: uri });
@@ -138,39 +144,44 @@ export function createCuSnapshotArchive(deps: {
     },
     async read(actor, taskId, digest, maxBytes) {
       if (!/^[a-f0-9]{64}$/u.test(digest)) return undefined;
-      return deps.contentStore.withSharedLock(actor.instanceId, async () => {
-        const scoped = deps.persistence.forInstance(actor.instanceId);
-        const liveTask = () =>
-          scoped.queryOne(
-            "select id from public.code_ui_sessions where instance_id=:instance and id=$1 and deleted_at is null and execution_state<>'revoking'",
-            [taskId],
-          );
-        if (!(await liveTask())) return undefined;
-        const reference = await scoped.queryOne<{
-          hash: string;
-          byte_length: string;
-        }>(
-          `SELECT encode(object_sha256,'hex') AS hash,byte_length FROM langgraph.snapshot_references
-         WHERE instance_id=:instance AND root_task_id=$1 AND snapshot_id=$2`,
-          [taskId, digest],
+      return deps.persistence.transaction(async (tx) => {
+        const scoped = tx.forInstance(actor.instanceId);
+        await scoped.query(
+          "SELECT pg_advisory_xact_lock_shared(hashtextextended('harness-instance:' || :instance::text,0))",
         );
-        try {
-          if (reference && Number(reference.byte_length) > maxBytes)
+        return runWithHeldSharedHarnessLock(actor.instanceId, async () => {
+          const liveTask = () =>
+            scoped.queryOne(
+              "select id from public.code_ui_sessions where instance_id=:instance and id=$1 and deleted_at is null and execution_state<>'revoking'",
+              [taskId],
+            );
+          if (!(await liveTask())) return undefined;
+          const reference = await scoped.queryOne<{
+            hash: string;
+            byte_length: string;
+          }>(
+            `SELECT encode(object_sha256,'hex') AS hash,byte_length FROM langgraph.snapshot_references
+         WHERE instance_id=:instance AND root_task_id=$1 AND snapshot_id=$2`,
+            [taskId, digest],
+          );
+          try {
+            if (reference && Number(reference.byte_length) > maxBytes)
+              return undefined;
+            const bytes = reference
+              ? await deps.contentStore.getObject(
+                  actor.instanceId,
+                  reference.hash,
+                )
+              : await bucket.download(path(actor.instanceId, taskId, digest), {
+                  maxBytes,
+                });
+            if (reference && bytes.byteLength !== Number(reference.byte_length))
+              return undefined;
+            return (await liveTask()) ? bytes : undefined;
+          } catch {
             return undefined;
-          const bytes = reference
-            ? await deps.contentStore.getObject(
-                actor.instanceId,
-                reference.hash,
-              )
-            : await bucket.download(path(actor.instanceId, taskId, digest), {
-                maxBytes,
-              });
-          if (reference && bytes.byteLength !== Number(reference.byte_length))
-            return undefined;
-          return (await liveTask()) ? bytes : undefined;
-        } catch {
-          return undefined;
-        }
+          }
+        });
       });
     },
   };

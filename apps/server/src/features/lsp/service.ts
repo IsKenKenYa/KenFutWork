@@ -243,7 +243,8 @@ export class StdioLspService implements LspService {
       throw new LspError("invalid_query", "工作区符号查询词不能为空。");
     const scope = target.scopeHandle.describe();
     const rootDirectory = scope.rootDirectory;
-    const allowWorkspaceBin = scope.sandboxMode !== "read-only";
+    const allowWorkspaceBin =
+      target.allowWorkspaceBin !== false && scope.sandboxMode !== "read-only";
     return this.runWithRetry(
       () => this.workspaceSession(rootDirectory, allowWorkspaceBin, signal),
       signal,
@@ -333,7 +334,8 @@ export class StdioLspService implements LspService {
     const match = this.providerForPath(absolutePath);
     const scope = target.scopeHandle.describe();
     const rootDirectory = resolveWorkspaceRoot(scope, absolutePath);
-    const allowWorkspaceBin = scope.sandboxMode !== "read-only";
+    const allowWorkspaceBin =
+      target.allowWorkspaceBin !== false && scope.sandboxMode !== "read-only";
     const text = await readDocument(
       absolutePath,
       target.scopeHandle.backend.limits.codeReadMaxBytes,

@@ -1,3 +1,4 @@
+import path from "node:path";
 import {
   AGENT_GOVERNANCE_LIMITS,
   type BundleFormat,
@@ -73,10 +74,35 @@ const LIFECYCLE_SCRIPT_NAMES = [
   "prepublishOnly",
 ];
 
+function normalizeBundleEntry(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes("\\") || trimmed.includes("\0")) {
+    throw new BundleManifestError(
+      `插件入口路径不合法：${raw}`,
+      "manifest_invalid",
+    );
+  }
+  const normalized = path.posix.normalize(trimmed.replace(/^\.\//, ""));
+  if (
+    !normalized ||
+    normalized === "." ||
+    normalized === ".." ||
+    normalized.startsWith("../") ||
+    normalized.startsWith("/")
+  ) {
+    throw new BundleManifestError(
+      `插件入口路径越界：${raw}`,
+      "manifest_invalid",
+    );
+  }
+  return normalized;
+}
+
 function findFile(files: BundleFiles, target: string): string | undefined {
-  const normalized = target.replace(/^\.\//, "");
-  for (const [path, content] of Object.entries(files)) {
-    if (path.replace(/^\.\//, "") === normalized) return content;
+  const normalized = path.posix.normalize(target.replace(/^\.\//, ""));
+  for (const [filePath, content] of Object.entries(files)) {
+    if (path.posix.normalize(filePath.replace(/^\.\//, "")) === normalized)
+      return content;
   }
   return undefined;
 }
@@ -86,18 +112,18 @@ function resolveEntry(
   files: BundleFiles,
 ): string | null {
   const main = typeof pkg.main === "string" ? pkg.main : undefined;
-  if (main) return main.replace(/^\.\//, "");
+  if (main) return normalizeBundleEntry(main);
 
   const exportsField = pkg.exports;
   if (typeof exportsField === "string")
-    return exportsField.replace(/^\.\//, "");
+    return normalizeBundleEntry(exportsField);
   if (typeof exportsField === "object" && exportsField !== null) {
     const root = (exportsField as Record<string, unknown>)["."];
-    if (typeof root === "string") return root.replace(/^\.\//, "");
+    if (typeof root === "string") return normalizeBundleEntry(root);
     if (typeof root === "object" && root !== null) {
       const record = root as Record<string, unknown>;
       const candidate = record.import ?? record.default ?? record.require;
-      if (typeof candidate === "string") return candidate.replace(/^\.\//, "");
+      if (typeof candidate === "string") return normalizeBundleEntry(candidate);
     }
   }
 

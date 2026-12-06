@@ -139,11 +139,15 @@ export interface LspFileTarget {
   scopeHandle: ExecutionScopeHandle;
   /** 相对 Task 主目录的路径或授权目录内的绝对路径。 */
   filePath: string;
+  /** 是否允许执行工作区内的语言服务器二进制；plan / 只读模式必须为 false。 */
+  allowWorkspaceBin?: boolean;
 }
 
 /** 以 Task 主目录为工作区，不绑定单个文件。 */
 export interface LspWorkspaceTarget {
   scopeHandle: ExecutionScopeHandle;
+  /** 是否允许执行工作区内的语言服务器二进制；plan / 只读模式必须为 false。 */
+  allowWorkspaceBin?: boolean;
 }
 
 /**

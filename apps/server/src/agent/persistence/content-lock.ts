@@ -4,9 +4,29 @@ import type pg from "pg";
 const heldLock = new AsyncLocalStorage<{
   instanceId: string;
   exclusive: boolean;
-  client: pg.PoolClient;
+  client?: pg.PoolClient;
   signal: AbortSignal;
 }>();
+
+/**
+ * 声明当前异步上下文已在外部事务连接（如 `persistence.transaction` 的
+ * `pg_advisory_xact_lock_shared`）中持有 `harness-instance:<instanceId>` 共享咨询锁。
+ * 供内层 `withSharedLock` 可重入复用，避免再从 `lockPool` 跨池申请锁造成锁顺序倒置死锁。
+ */
+export function runWithHeldSharedHarnessLock<T>(
+  instanceId: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const held = heldLock.getStore();
+  if (held?.instanceId === instanceId) {
+    return operation();
+  }
+  const abortController = new AbortController();
+  return heldLock.run(
+    { instanceId, exclusive: false, signal: abortController.signal },
+    operation,
+  );
+}
 
 export function currentHarnessInstanceLockSignal(
   instanceId: string,
@@ -49,7 +69,7 @@ export async function withHarnessInstanceLock<T>(
       throw held.signal.reason instanceof Error
         ? held.signal.reason
         : new Error("Harness 回收锁连接已断开。");
-    return operation(held.client);
+    return operation(held.client as pg.PoolClient);
   }
   const client = await pool.connect();
   const key = `harness-instance:${instanceId}`;

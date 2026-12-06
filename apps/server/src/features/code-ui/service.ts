@@ -888,6 +888,7 @@ export class CodeUiService {
     inputCommandId: string,
     text: string,
     request?: RunCreateRequest,
+    hostOptions?: { automationId?: string },
   ) {
     const scope = scopeHandle.describe();
     const taskControl = {
@@ -955,7 +956,14 @@ export class CodeUiService {
       },
       issuedAt: Date.now(),
     };
-    const admitted = await this.admitText(actor, loaded.project.path, envelope);
+    const admitted = await this.admitText(
+      actor,
+      loaded.project.path,
+      envelope,
+      undefined,
+      undefined,
+      hostOptions?.automationId,
+    );
     if (!["accepted", "duplicate"].includes(admitted.result.status))
       throw new CodeUiRepositoryError(
         "command_conflict",
@@ -2165,6 +2173,7 @@ export class CodeUiService {
     envelope: protocol.CommandEnvelope,
     goalControl?: CodeGoalControl,
     requestedMode?: ExecutionMode,
+    automationId?: string,
   ) {
     if (!envelope.sessionId)
       throw new CodeUiRepositoryError("not_found", "发送命令缺少会话");
@@ -2203,6 +2212,7 @@ export class CodeUiService {
         loaded,
         goalControl,
         requestedMode,
+        automationId,
       );
     } catch (error) {
       // A concurrent copy may commit while this copy prepares resources. Return
@@ -2251,6 +2261,7 @@ export class CodeUiService {
     loaded: Awaited<ReturnType<CodeUiService["loadConversation"]>>,
     goalControl?: CodeGoalControl,
     requestedMode?: ExecutionMode,
+    automationId?: string,
   ) {
     const compact = envelope.type === "compact";
     if (compact) protocol.commandPayloadSchemas.compact.parse(envelope.payload);
@@ -2437,6 +2448,7 @@ export class CodeUiService {
           selection,
           execution,
           executionMode,
+          ...(automationId ? { automationId } : {}),
           workContext,
           delivery,
           admissionSeq:
@@ -3078,7 +3090,9 @@ export class CodeUiService {
                 (member) => member.runId === runId,
               )
                 ? { goalId: root.state.goalRecord.goalId }
-                : {}),
+                : currentInput?.automationId
+                  ? { goalId: currentInput.automationId }
+                  : {}),
               workContext,
               ...(frozenContributions ? { frozenContributions } : {}),
               actor: user,

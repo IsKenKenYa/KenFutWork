@@ -83,21 +83,22 @@ function extractCtxMembers(source: string): string[] {
 
 function extractUnsafeModules(source: string): string[] {
   const found = new Set<string>();
-  for (const match of source.matchAll(
+  const patterns = [
     /(?:require\s*\(\s*|from\s+)["'`]([^"'`]+)["'`]/g,
-  )) {
-    const [, rawSpecifier = ""] = match;
-    const specifier = rawSpecifier.trim();
-    if (UNSAFE_MODULES.includes(specifier)) {
-      found.add(specifier);
-    }
-    // `import { x } from "node:fs/promises"` 类前缀匹配
-    if (
-      UNSAFE_MODULES.some(
-        (mod) => specifier === mod || specifier.startsWith(`${mod}/`),
-      )
-    ) {
-      found.add(specifier);
+    /\bimport\s*\(\s*["'`]([^"'`]+)["'`]\s*\)/g,
+    /\bimport\s+["'`]([^"'`]+)["'`]/g,
+  ];
+  for (const pattern of patterns) {
+    for (const match of source.matchAll(pattern)) {
+      const [, rawSpecifier = ""] = match;
+      const specifier = rawSpecifier.trim();
+      if (
+        UNSAFE_MODULES.some(
+          (mod) => specifier === mod || specifier.startsWith(`${mod}/`),
+        )
+      ) {
+        found.add(specifier);
+      }
     }
   }
   return [...found];

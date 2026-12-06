@@ -1,5 +1,5 @@
 import { access, constants, stat } from "node:fs/promises";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import type { LspServerCommand, LspServerProvider } from "./types.js";
 
 /**
@@ -168,6 +168,7 @@ export async function resolveLanguageServer(
     const executable = await probeCommand(
       command.command,
       workspaceRoot,
+      allowWorkspaceBin,
       command.preferWorkspaceBin === true && allowWorkspaceBin,
       ambient,
     );
@@ -176,20 +177,39 @@ export async function resolveLanguageServer(
   return null;
 }
 
+function isInsideWorkspace(
+  candidatePath: string,
+  workspaceRoot: string,
+): boolean {
+  const rel = relative(resolve(workspaceRoot), resolve(candidatePath));
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
 async function probeCommand(
   command: string,
   workspaceRoot: string,
+  allowWorkspaceBin: boolean,
   preferWorkspaceBin: boolean,
   ambient: NodeJS.ProcessEnv,
 ): Promise<string | null> {
-  if (isAbsolute(command) || command.includes("/") || command.includes("\\")) {
-    const target = isAbsolute(command)
-      ? command
-      : resolve(workspaceRoot, command);
+  if (isAbsolute(command)) {
+    if (!allowWorkspaceBin && isInsideWorkspace(command, workspaceRoot)) {
+      return null;
+    }
+    return (await isExecutable(command)) ? command : null;
+  }
+  if (command.includes("/") || command.includes("\\")) {
+    if (!allowWorkspaceBin || !preferWorkspaceBin) return null;
+    const target = resolve(workspaceRoot, command);
     return (await isExecutable(target)) ? target : null;
   }
   const names = executableNames(command, ambient);
-  const pathHit = await firstExecutable(directoriesOnPath(ambient.PATH), names);
+  const pathDirs = directoriesOnPath(ambient.PATH).filter(
+    (dir) =>
+      allowWorkspaceBin ||
+      (isAbsolute(dir) && !isInsideWorkspace(dir, workspaceRoot)),
+  );
+  const pathHit = await firstExecutable(pathDirs, names);
   if (pathHit) return pathHit;
   if (!preferWorkspaceBin) return null;
   return firstExecutable([join(workspaceRoot, "node_modules", ".bin")], names);

@@ -77,6 +77,7 @@ export function createCodeUiScheduleRunner(deps: {
             prompt: schedule.prompt,
             preset: "code",
           },
+          { automationId: `schedule:${schedule.id}` },
         );
       } catch (error) {
         throw new ScheduleError(

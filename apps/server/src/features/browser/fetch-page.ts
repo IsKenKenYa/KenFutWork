@@ -304,20 +304,7 @@ async function insecureTlsDispatcher(): Promise<unknown> {
   return insecureDispatcher;
 }
 
-/**
- * 抓取一个 http/https 页面并给出快照（标题 + 正文文本 + 可交互元素）。
- * 失败一律抛 {@link BrowserFetchError}（可读原因，不返回半截结果）。
- */
-export async function fetchPageSnapshot(
-  rawUrl: string,
-  options: FetchPageOptions = {},
-): Promise<PageSnapshot> {
-  let url: URL;
-  try {
-    url = new URL(rawUrl.trim());
-  } catch {
-    throw new BrowserFetchError("invalid_url", "地址不是合法 URL。");
-  }
+function validateFetchTarget(url: URL, options: FetchPageOptions): void {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new BrowserFetchError("invalid_url", "只支持 http / https 地址。");
   }
@@ -332,6 +319,23 @@ export async function fetchPageSnapshot(
   if (policy?.decision === "deny") {
     throw new BrowserPolicyError(policy.reason);
   }
+}
+
+/**
+ * 抓取一个 http/https 页面并给出快照（标题 + 正文文本 + 可交互元素）。
+ * 失败一律抛 {@link BrowserFetchError}（可读原因，不返回半截结果）。
+ */
+export async function fetchPageSnapshot(
+  rawUrl: string,
+  options: FetchPageOptions = {},
+): Promise<PageSnapshot> {
+  let currentUrl: URL;
+  try {
+    currentUrl = new URL(rawUrl.trim());
+  } catch {
+    throw new BrowserFetchError("invalid_url", "地址不是合法 URL。");
+  }
+  validateFetchTarget(currentUrl, options);
 
   const fetchImpl = options.fetchImpl ?? fetch;
   const controller = new AbortController();
@@ -339,22 +343,58 @@ export async function fetchPageSnapshot(
     () => controller.abort(),
     options.timeoutMs ?? BROWSER_FETCH_TIMEOUT_MS,
   );
+  const dispatcher =
+    options.tlsVerification === false && !options.fetchImpl
+      ? await insecureTlsDispatcher()
+      : undefined;
   let response: Response;
   try {
-    response = await fetchImpl(url.toString(), {
-      redirect: "follow",
-      signal: controller.signal,
-      ...(options.tlsVerification === false && !options.fetchImpl
-        ? { dispatcher: await insecureTlsDispatcher() }
-        : {}),
-      headers: {
-        // 明确的 UA：不少站点对无 UA 的请求直接回兜底页
-        "user-agent": BROWSER_FETCH_USER_AGENT,
-        accept: "text/html,application/xhtml+xml",
-      },
-    } as RequestInit);
+    let redirects = 0;
+    while (true) {
+      response = await fetchImpl(currentUrl.toString(), {
+        redirect: "manual",
+        signal: controller.signal,
+        ...(dispatcher ? { dispatcher } : {}),
+        headers: {
+          // 明确的 UA：不少站点对无 UA 的请求直接回兜底页
+          "user-agent": BROWSER_FETCH_USER_AGENT,
+          accept: "text/html,application/xhtml+xml",
+        },
+      } as RequestInit);
+      const isRedirect =
+        response.status === 301 ||
+        response.status === 302 ||
+        response.status === 303 ||
+        response.status === 307 ||
+        response.status === 308;
+      if (!isRedirect) break;
+      const location = response.headers.get("location");
+      if (!location) break;
+      if (redirects >= BROWSER_FETCH_MAX_REDIRECTS) {
+        throw new BrowserFetchError(
+          "fetch_failed",
+          `重定向次数过多（> ${BROWSER_FETCH_MAX_REDIRECTS} 次）。`,
+        );
+      }
+      let nextUrl: URL;
+      try {
+        nextUrl = new URL(location, currentUrl);
+      } catch {
+        throw new BrowserFetchError("invalid_url", "重定向目标不是合法 URL。");
+      }
+      // 每次 3xx 跳转都重新执行协议、云元数据与域名策略校验，防止重定向绕过。
+      validateFetchTarget(nextUrl, options);
+      currentUrl = nextUrl;
+      redirects += 1;
+    }
   } catch (error) {
     clearTimeout(timer);
+    if (
+      error instanceof BrowserFetchError ||
+      error instanceof BrowserPolicyError
+    ) {
+      throw error;
+    }
     const reason =
       error instanceof Error && error.name === "AbortError"
         ? `抓取超时（> ${options.timeoutMs ?? BROWSER_FETCH_TIMEOUT_MS}ms）`
@@ -365,7 +405,7 @@ export async function fetchPageSnapshot(
   }
   clearTimeout(timer);
 
-  const finalUrl = response.url || url.toString();
+  const finalUrl = response.url || currentUrl.toString();
   if (!response.ok) {
     throw new BrowserFetchError(
       "fetch_failed",

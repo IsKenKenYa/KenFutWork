@@ -486,8 +486,9 @@ it("语言服务器停止读 stdin 时 close() 仍在有界时间内强杀回收
 it("语言服务器探测先 PATH 后项目 node_modules/.bin，只读模式只用 PATH", async () => {
   const parent = await realpath(await mkdtemp(join(tmpdir(), "kfw-lsp-bin-")));
   try {
+    const workspaceRoot = join(parent, "workspace");
     const globalDir = join(parent, "global-bin");
-    const bin = join(parent, "node_modules", ".bin");
+    const bin = join(workspaceRoot, "node_modules", ".bin");
     await mkdir(globalDir, { recursive: true });
     await mkdir(bin, { recursive: true });
     const globalScript = join(globalDir, "typescript-language-server");
@@ -506,7 +507,7 @@ it("语言服务器探测先 PATH 后项目 node_modules/.bin，只读模式只�
       (
         await resolveLanguageServer(
           typescript as LspServerProvider,
-          parent,
+          workspaceRoot,
           globalPathEnv,
         )
       )?.executable,
@@ -516,7 +517,7 @@ it("语言服务器探测先 PATH 后项目 node_modules/.bin，只读模式只�
       (
         await resolveLanguageServer(
           typescript as LspServerProvider,
-          parent,
+          workspaceRoot,
           EMPTY_PATH_ENV,
         )
       )?.executable,
@@ -525,7 +526,7 @@ it("语言服务器探测先 PATH 后项目 node_modules/.bin，只读模式只�
     expect(
       await resolveLanguageServer(
         typescript as LspServerProvider,
-        parent,
+        workspaceRoot,
         EMPTY_PATH_ENV,
         { allowWorkspaceBin: false },
       ),
@@ -534,12 +535,39 @@ it("语言服务器探测先 PATH 后项目 node_modules/.bin，只读模式只�
       (
         await resolveLanguageServer(
           typescript as LspServerProvider,
-          parent,
+          workspaceRoot,
           globalPathEnv,
           { allowWorkspaceBin: false },
         )
       )?.executable,
     ).toBe(globalScript);
+    // 相对路径与指向工作区内部的绝对路径在 allowWorkspaceBin=false 时一律拒绝。
+    expect(
+      await resolveLanguageServer(
+        {
+          id: "rel-provider",
+          languageId: "typescript",
+          displayName: "Rel",
+          extensionToLanguage: { ".ts": "typescript" },
+          commands: [
+            {
+              command: "./node_modules/.bin/typescript-language-server",
+              args: [],
+              installHint: "",
+              preferWorkspaceBin: true,
+            },
+            {
+              command: workspaceScript,
+              args: [],
+              installHint: "",
+            },
+          ],
+        },
+        workspaceRoot,
+        EMPTY_PATH_ENV,
+        { allowWorkspaceBin: false },
+      ),
+    ).toBeNull();
     // 非 npm 安装的服务器不信任工作目录里的同名程序，只查 PATH。
     await writeFile(join(bin, "gopls"), "#!/bin/sh\nexit 0\n");
     await chmod(join(bin, "gopls"), 0o755);
@@ -550,7 +578,7 @@ it("语言服务器探测先 PATH 后项目 node_modules/.bin，只读模式只�
     expect(
       await resolveLanguageServer(
         go as LspServerProvider,
-        parent,
+        workspaceRoot,
         EMPTY_PATH_ENV,
       ),
     ).toBeNull();
