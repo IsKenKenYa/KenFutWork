@@ -38,6 +38,8 @@ export type MigrationFile = {
   path: string;
   sql: string;
   checksum: string;
+  /** 经幂等前向修复迁移补齐的历史等价校验和白名单（仅允许在 superseded.json 显式声明）。 */
+  acceptedChecksums?: string[];
   retirement?: {
     byVersion: string;
     absentRelation: string;
@@ -91,25 +93,57 @@ export function checksumSql(sql: string): string {
   return createHash("sha256").update(normalized, "utf8").digest("hex");
 }
 
+type SupersededEntry =
+  | NonNullable<MigrationFile["retirement"]>
+  | {
+      byVersion: string;
+      acceptedChecksums: string[];
+    };
+
 export function loadMigrationFiles(dir: string): MigrationFile[] {
   const metadataPath = join(dir, "superseded.json");
+  const rawMetadata: Record<string, SupersededEntry> = existsSync(metadataPath)
+    ? JSON.parse(readFileSync(metadataPath, "utf8"))
+    : {};
   const retirements: Record<
     string,
     NonNullable<MigrationFile["retirement"]>
-  > = existsSync(metadataPath)
-    ? JSON.parse(readFileSync(metadataPath, "utf8"))
-    : {};
-  for (const [version, rule] of Object.entries(retirements)) {
+  > = {};
+  const acceptedChecksumsByVersion: Record<string, string[]> = {};
+  for (const [version, rule] of Object.entries(rawMetadata)) {
     if (
       !/^\d{14}$/.test(version) ||
       !/^\d{14}$/.test(rule.byVersion) ||
-      rule.byVersion <= version ||
+      rule.byVersion <= version
+    ) {
+      throw new MigrationError(
+        "迁移退役声明无效：必须声明合法的源版本与更晚的替代版本。",
+      );
+    }
+    if ("acceptedChecksums" in rule) {
+      if (
+        !Array.isArray(rule.acceptedChecksums) ||
+        rule.acceptedChecksums.length === 0 ||
+        !rule.acceptedChecksums.every(
+          (sum) => typeof sum === "string" && /^[0-9a-f]{64}$/.test(sum),
+        )
+      ) {
+        throw new MigrationError(
+          "迁移历史校验和白名单声明无效：必须提供非空 64 位小写 SHA-256 列表。",
+        );
+      }
+      acceptedChecksumsByVersion[version] = [...rule.acceptedChecksums];
+      continue;
+    }
+    if (
       !/^[a-z_]+\.[a-z_]+$/.test(rule.absentRelation) ||
       !/^[a-z_]+\.[a-z_]+$/.test(rule.presentRelation)
-    )
+    ) {
       throw new MigrationError(
         "迁移退役声明无效：必须声明版本和可核对的数据库关系。",
       );
+    }
+    retirements[version] = rule;
   }
   const files = readdirSync(dir)
     .filter((entry) => entry.endsWith(".sql"))
@@ -123,13 +157,16 @@ export function loadMigrationFiles(dir: string): MigrationFile[] {
         path,
         sql,
         version,
+        ...(acceptedChecksumsByVersion[version]
+          ? { acceptedChecksums: acceptedChecksumsByVersion[version] }
+          : {}),
         ...(retirements[version] ? { retirement: retirements[version] } : {}),
       };
     });
 
   files.sort((a, b) => a.version.localeCompare(b.version));
   const versions = new Set(files.map((file) => file.version));
-  for (const [version, rule] of Object.entries(retirements)) {
+  for (const [version, rule] of Object.entries(rawMetadata)) {
     if (!versions.has(version) || !versions.has(rule.byVersion))
       throw new MigrationError(
         "迁移退役声明引用了不存在的版本，保留数据并停止。",
@@ -279,7 +316,10 @@ export function planMigrations(
       pending.push(file);
       continue;
     }
-    if (recorded.checksum !== file.checksum) {
+    const matchesChecksum =
+      recorded.checksum === file.checksum ||
+      (file.acceptedChecksums?.includes(recorded.checksum) ?? false);
+    if (!matchesChecksum) {
       checksumDrift.push({ file, recorded: recorded.checksum });
     }
   }

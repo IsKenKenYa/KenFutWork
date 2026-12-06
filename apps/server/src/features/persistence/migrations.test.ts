@@ -232,6 +232,50 @@ describe("漂移门禁（禁止改已执行的迁移）", () => {
       /20260323000000_gone/,
     );
   });
+
+  it("superseded.json 声明的历史等价校验和允许通过漂移校验，未登记的校验和仍拒绝", async () => {
+    const dir = writeMigrations([
+      ["20261115085024_context_request_inspection.sql", "select 1;\n"],
+      ["20261128071326_forward_fix.sql", "select 2;\n"],
+    ]);
+    const extendedChecksum = checksumSql("select 1;\nselect 2;\n");
+    writeFileSync(
+      join(dir, "superseded.json"),
+      JSON.stringify({
+        "20261115085024": {
+          byVersion: "20261128071326",
+          acceptedChecksums: [extendedChecksum],
+        },
+      }),
+    );
+
+    const files = loadMigrationFiles(dir);
+    const { db: pushedDb } = dbWithLedger([
+      {
+        applied_at: "2026-11-15T09:00:00.000Z",
+        checksum: extendedChecksum,
+        name: "context_request_inspection",
+        version: "20261115085024",
+      },
+    ]);
+    const plan = await assertNoDrift(pushedDb, files);
+    expect(plan.checksumDrift).toHaveLength(0);
+    expect(plan.pending.map((file) => file.version)).toEqual([
+      "20261128071326",
+    ]);
+
+    const { db: tamperedDb } = dbWithLedger([
+      {
+        applied_at: "2026-11-15T09:00:00.000Z",
+        checksum: "f".repeat(64),
+        name: "context_request_inspection",
+        version: "20261115085024",
+      },
+    ]);
+    await expect(assertNoDrift(tamperedDb, files)).rejects.toThrow(
+      /20261115085024_context_request_inspection/,
+    );
+  });
 });
 
 describe("执行迁移", () => {

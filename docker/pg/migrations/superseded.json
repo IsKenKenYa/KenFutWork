@@ -8,5 +8,11 @@
     "byVersion": "20261004195331",
     "absentRelation": "public.workspace_settings",
     "presentRelation": "public.instance_settings"
+  },
+  "20261115085024": {
+    "byVersion": "20261128071326",
+    "acceptedChecksums": [
+      "1c60e08acfc2ecb358a9665c52237de72171a28403f785995e18344cfd4607bb"
+    ]
   }
 }

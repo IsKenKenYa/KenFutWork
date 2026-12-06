@@ -7,7 +7,7 @@
 
 ## 项目结构与模块组织
 本仓库是 **pnpm@10 workspace + Turborepo 的 monorepo**（KenFutWork：BYOK Work 平台——用户自定义供应商/模型的 AI 工作台，**design（画布创作）/ code（编码 agent）双模式**；多端形态：Tauri 桌面端（内嵌服务端 + 沙箱）为主，服务端 Docker 自托管，Web 与移动端为客户端；GPL-3.0 系开源）。产品与架构计划见 `docs/方案设计/改造计划.md`（服务端插件内核 + BYOK 供应商缝 + design/code 双模式）与 `docs/方案设计/多端产品设计.md`（桌面/自托管/Web/移动形态；本期本地免账户，未来官方服务仅写规格）。主要模块如下：
-- `apps/web` — 前端：Next.js 16（App Router，Turbopack）+ React 19 + Tailwind 4 + Base UI + Excalidraw 画布。路由在 `src/app/`，组件在 `src/components/`，客户端纯逻辑在 `src/lib/`；测试在 `test/*.test.ts(x)`。
+- `apps/web` — 前端：Next.js 16（App Router，Turbopack）+ React 19 + Tailwind 4 + Radix UI + Excalidraw 画布。路由在 `src/app/`，组件在 `src/components/`，客户端纯逻辑在 `src/lib/`；测试在 `test/*.test.ts(x)`。
 - `apps/server` — 后端：Fastify 5 + 第一方自研 Agent Harness 运行时 + PGMQ 队列 worker。装配层在 `src/app.ts` 与 `src/worker.ts`；agent 相关在 `src/agent/`（engine / backends / prompts / persistence）；领域服务在 `src/features/`；四协议流式 LLM 适配在 `src/providers/llm/`，生成 provider 在 `src/generation/providers/`；HTTP 路由在 `src/http/`；WS 在 `src/ws/`；队列在 `src/queue/`；环境变量解析在 `src/config/env.ts`。
 - `packages/shared` — 跨端 zod 接口定义（HTTP API、WS 协议、job 事件、usage、skills 等），构建到 `dist/` 后被前后端引用；修改接口定义先修改这里，两端跟着编译器走。
 - `packages/ui`、`packages/config` — 内部共享组件与 TS 配置。
@@ -76,6 +76,13 @@ vitest 按 app 配置（`apps/web/vitest.config.mjs`、`apps/server/vitest.confi
 5. **单元测试**：运行改动所在包的测试（如 `pnpm --filter @kenfutwork/web test`）。
 6. **集成测试**：运行 `pnpm test` 与 `pnpm typecheck` 覆盖跨模块影响；需要真实数据库/中间件的场景按上条标注 integration。
 
+### 交付门禁、真实可达性与反过度防御原则（硬约束）
+1. **标准交付闭环**：`编码实现 → 真实入口可达性核验（拒绝在无调用方死树上修补） → pnpm typecheck --force / pnpm lint / pnpm test / pnpm api:spec / pnpm build → 独立审查清零 P1/P2 真实缺陷`。
+2. **拒绝缓存假绿灯**：阶段性交付必须执行无缓存或强制重跑验证（如 `pnpm typecheck --force`），禁止以局部单测或缓存命中代替全仓验证。
+3. **主路径极简（Fast-Path First）**：每个功能保持最干净、直接的确定性主路径；避免为极少数边缘场景层层堆砌备选方案、冗余预检或深拷贝，防止后端计算冗长。
+4. **前端响应不阻塞**：点击、切换、列表加载与面板打开须即时给出视觉响应；严禁在 UI 交互路径前置冗长的同步校验或阻塞主线程。
+5. **独立审查过滤器**：仅修复真实缺陷（崩溃、并发死锁、权限绕过、主流程断路），不为极端小概率挑刺增加多重备选方案或拖慢热路径。
+
 ## API 文档与 Apifox 同步（硬约束）
 API 文档是单源链，任何一环脱节都会腐烂，纪律如下：
 
@@ -137,7 +144,7 @@ API 文档是单源链，任何一环脱节都会腐烂，纪律如下：
 - 硬约束：`/init` 表示在编码前从仓库实时状态刷新本指南。
 - 若 `.codegraph/` 存在，定位符号、追踪调用或评估影响时，优先使用 codegraph 而非 grep/find 或源码读取。
 - 历史上下文核对：上下文压缩或新会话开始时，先核对近期对话与仓库当前状态，避免重答、重做或颠覆已确认结论。自行判断用户的中途消息是补充还是改令，不要机械中断。
-- 框架与文档优先：对 LangChain / LangGraph / deepagents（先看 https://docs.langchain.com/llms.txt 索引）、Next.js、Excalidraw 等不熟悉的点，先看官方文档或源码再动手。
+- 框架与文档优先：对 Next.js、Excalidraw、Fastify 等不熟悉的点，先看官方文档或源码再动手。
 - 参考项目使用：`references/` 下的项目可作方向参考，但**复刻/移植必须结合本项目实际**，不得直接复制代码、schema、字段名或专有结构。
 
 ### 多 Agent 分类与配置同步
