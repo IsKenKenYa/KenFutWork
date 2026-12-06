@@ -26,6 +26,8 @@ export interface ContextRequestFinish {
   status: "completed" | "failed" | "cancelled";
   httpStatus?: number;
   fullStateSha256?: string;
+  /** 在同一事务共享咨询锁内发布完整调用状态对象并返回 SHA-256，防止并发 GC 误删与跨池死锁。 */
+  publishFullState?: () => Promise<string>;
   output: unknown;
   usage: {
     inputTokens: number;

@@ -8,6 +8,7 @@ import {
   contextRequestReadInputSchema,
   modelCallPurposeSchema,
 } from "@kenfutwork/shared";
+import { runWithHeldSharedHarnessLock } from "../../agent/persistence/content-lock.js";
 import { CodeUiHostRpcError } from "../code-ui/host-rpc-handler.js";
 import type {
   LocalActor,
@@ -128,6 +129,11 @@ export function createContextInspectionService(deps: {
       });
       await deps.persistence.transaction(async (tx) => {
         const sql = tx.forInstance(input.owner.instanceId);
+        if (input.publishFullState) {
+          await sql.query(
+            "SELECT pg_advisory_xact_lock_shared(hashtextextended('harness-instance:' || :instance::text,0))",
+          );
+        }
         const row = await sql.queryOne<
           SqlRow & { output_fingerprint: string | null }
         >(
@@ -146,6 +152,12 @@ export function createContextInspectionService(deps: {
             );
           return;
         }
+        const fullStateSha256 = input.publishFullState
+          ? await runWithHeldSharedHarnessLock(
+              input.owner.instanceId,
+              input.publishFullState,
+            )
+          : (input.fullStateSha256 ?? null);
         await sql.execute(
           `update public.context_model_requests set ended_at=$4,status=$5,output_text=$6,
              output_fingerprint=$7,output_characters=$8,usage=$9::jsonb,http_status=$10,full_state_sha256=decode($11,'hex')
@@ -161,7 +173,7 @@ export function createContextInspectionService(deps: {
             text.length,
             input.usage === null ? null : JSON.stringify(input.usage),
             httpStatus,
-            input.fullStateSha256 ?? null,
+            fullStateSha256,
           ],
         );
       });

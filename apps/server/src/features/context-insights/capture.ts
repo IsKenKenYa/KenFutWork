@@ -136,10 +136,10 @@ export function createContextRequestEnginePlugin(
       const completedId = id;
       id = undefined;
       if (!completedId) return;
-      const finish = (fullStateSha256?: string) =>
+      const finish = (publishFullState?: () => Promise<string>) =>
         writeCapture(() =>
           writer.finish({
-            ...(fullStateSha256 ? { fullStateSha256 } : {}),
+            ...(publishFullState ? { publishFullState } : {}),
             id: completedId,
             owner,
             endedAt: new Date().toISOString(),
@@ -177,28 +177,22 @@ export function createContextRequestEnginePlugin(
         );
       const storage = request.captureFullState ? await fullState?.() : null;
       if (storage) {
-        // 先在内容库连接池写入对象（仅持 lockPool 共享锁，不嵌套 persistence 池），
-        // 再释放锁后写 context_model_requests，消除 lockPool ↔ persistence 跨池锁顺序倒置；
-        // 新写入对象受 harnessOrphanGraceMs 宽限期保护，不会被并发 GC 误删。
-        const hash = await storage.putObject(
-          owner.instanceId,
-          Buffer.from(
-            JSON.stringify({
-              rawRequest: result.rawRequest ?? null,
-              rawResponse: result.rawResponse ?? null,
-              contextSnapshot: {
-                systemPrompt: request.systemPrompt,
-                dynamicSystemContext: request.dynamicSystemContext,
-                messages: request.messages,
-                tools: [
-                  ...(request.tools ?? []),
-                  ...(request.dynamicTools ?? []),
-                ],
-              },
-            }),
-          ),
+        const bytes = Buffer.from(
+          JSON.stringify({
+            rawRequest: result.rawRequest ?? null,
+            rawResponse: result.rawResponse ?? null,
+            contextSnapshot: {
+              systemPrompt: request.systemPrompt,
+              dynamicSystemContext: request.dynamicSystemContext,
+              messages: request.messages,
+              tools: [
+                ...(request.tools ?? []),
+                ...(request.dynamicTools ?? []),
+              ],
+            },
+          }),
         );
-        await finish(hash);
+        await finish(() => storage.putObject(owner.instanceId, bytes));
       } else await finish();
     },
   };
