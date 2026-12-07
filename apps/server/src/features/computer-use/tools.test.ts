@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import type { ToolDefinition } from "../../kernel/types.js";
 import type { PermissionInvocation } from "../permissions/approval-types.js";
 import { createCodeApprovalService } from "../permissions/code-approval.js";
@@ -24,7 +23,7 @@ function buildTools(gate: { ok: boolean; message?: string }) {
 }
 
 describe("createComputerUseTools（工具面装配）", () => {
-  it("变更前确认允许只读发现，实际输入仍必须逐调用审批", async () => {
+  it("变更前确认允许只读发现与确定性验证，实际输入仍逐调用审批", async () => {
     const tools = buildTools({ ok: true });
     const approvals = createCodeApprovalService();
     const requested: string[] = [];
@@ -46,11 +45,17 @@ describe("createComputerUseTools（工具面装配）", () => {
       "list_apps",
       "list_windows",
       "list_displays",
+      "zoom",
+      "verify_state",
+      "clipboard_read",
       "type",
       "key",
       "focus_window",
       "get_app_state",
-      "clipboard_read",
+      "set_value",
+      "invoke_menu",
+      "run_steps",
+      "run_script",
       "clipboard_write",
     ]) {
       const tool = tools.find(
@@ -78,6 +83,8 @@ describe("createComputerUseTools（工具面装配）", () => {
         "list_apps",
         "list_windows",
         "list_displays",
+        "zoom",
+        "verify_state",
         "clipboard_read",
       ].includes(action);
       expect(await approvals.admit(input), action).toMatchObject({
@@ -88,15 +95,23 @@ describe("createComputerUseTools（工具面装配）", () => {
       });
     }
     expect(requested).toEqual(
-      ["type", "key", "focus_window", "get_app_state", "clipboard_write"].map(
-        (action) => `${CU_TOOL_PREFIX}${action}`,
-      ),
+      [
+        "type",
+        "key",
+        "focus_window",
+        "get_app_state",
+        "set_value",
+        "invoke_menu",
+        "run_steps",
+        "run_script",
+        "clipboard_write",
+      ].map((action) => `${CU_TOOL_PREFIX}${action}`),
     );
   });
 
-  it("16 个工具全部 mcp__computer-use__ 前缀 + scope:shared", () => {
+  it("23 个工具全部 mcp__computer-use__ 前缀 + scope:shared", () => {
     const tools = buildTools({ ok: true });
-    expect(tools).toHaveLength(16);
+    expect(tools).toHaveLength(23);
     for (const tool of tools) {
       expect(tool.name.startsWith(CU_TOOL_PREFIX)).toBe(true);
       expect(tool.scope).toBe("shared");
@@ -119,6 +134,13 @@ describe("createComputerUseTools（工具面装配）", () => {
       "mcp__computer-use__scroll",
       "mcp__computer-use__key",
       "mcp__computer-use__focus_window",
+      "mcp__computer-use__set_value",
+      "mcp__computer-use__invoke_menu",
+      "mcp__computer-use__zoom",
+      "mcp__computer-use__verify_state",
+      "mcp__computer-use__run_steps",
+      "mcp__computer-use__run_script",
+      "mcp__computer-use__set_agent_cursor",
     ]);
   });
 

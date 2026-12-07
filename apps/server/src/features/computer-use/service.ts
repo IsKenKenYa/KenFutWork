@@ -20,6 +20,8 @@ import {
 } from "./ax-tree.js";
 import type {
   ComputerUseExecutor,
+  CuActionResult,
+  CuDeliveryMode,
   CuInputAction,
   CuOperationContext,
   CuRaster,
@@ -82,6 +84,10 @@ export interface CuRequestContext {
   signal?: AbortSignal | undefined;
   taskId?: string | undefined;
   instanceId?: string | undefined;
+  deliveryMode?: CuDeliveryMode | undefined;
+  elementToken?: string | undefined;
+  uiTreeRevision?: number | undefined;
+  fromZoom?: boolean | undefined;
 }
 
 export interface RawTarget {
@@ -90,6 +96,7 @@ export interface RawTarget {
   x?: unknown;
   y?: unknown;
   frameId?: unknown;
+  element_token?: unknown;
 }
 
 export interface CuControlResult {
@@ -125,6 +132,17 @@ const SUGGESTED_ACTIONS: Record<string, string> = {
   session_expired: "控制会话超时，让用户重新发起。",
   timeout: "动作超时：先重新观察确认现场，再决定是否重试。",
   cancelled: "桌面控制已由用户取消或中止，停止后续桌面动作。",
+  stale_revision:
+    "界面树已变化，请先重新调用 get_app_state 获取最新 snapshot 与元素索引。",
+  background_unavailable:
+    '该控件或应用不支持后台静默投递，可按需传 delivery_mode="foreground" 重试。',
+  target_focus_unconfirmed:
+    "未能确认控件键盘焦点，请先 click 激活输入框或改用 set_value。",
+  screenshot_context_missing:
+    "缺少有效截图上下文，请先带截图调用 get_app_state。",
+  zoom_context_missing:
+    "局部放大上下文已失效，请重新调用 zoom 后使用 from_zoom。",
+  refused: "驱动拒绝执行该动作，请检查 hint 与 next_call 后再试。",
 };
 
 function errorResult(
@@ -156,6 +174,53 @@ function okResult(
   };
 }
 
+function toDriverOutcomeStructured(
+  result: CuActionResult,
+  latest?: LatestObservation,
+): Record<string, unknown> {
+  return {
+    actionSent: result.actionSent,
+    ...(latest?.binding ? { app: latest.app } : {}),
+    ...(result.effect ? { effect: result.effect } : {}),
+    ...(result.route ? { route: result.route } : {}),
+    ...(result.delivery ? { delivery: result.delivery } : {}),
+    ...(result.committed ? { committed: result.committed } : {}),
+    ...(result.evidence?.length ? { evidence: result.evidence } : {}),
+    ...(result.escalation ? { escalation: result.escalation } : {}),
+    ...(result.hint ? { hint: result.hint } : {}),
+    ...(result.nextCall ? { next_call: result.nextCall } : {}),
+    ...(result.refusal ? { refusal: result.refusal } : {}),
+    ...(result.structured ? { driver: result.structured } : {}),
+  };
+}
+
+function toDriverActionToolResult(
+  result: CuActionResult,
+  label: string,
+  latest?: LatestObservation,
+): CuToolResult {
+  const structured = toDriverOutcomeStructured(result, latest);
+  if (result.effect === "refused" && !result.actionSent) {
+    const code = result.refusal?.code ?? "refused";
+    return errorResult(code, result.refusal?.message ?? result.detail, {
+      ...structured,
+      ...(result.hint ? { suggested_action: result.hint } : {}),
+    });
+  }
+  const extraContent: CuContentBlock[] = (result.images ?? []).map((img) => ({
+    type: "image",
+    mimeType: img.mimeType,
+    data: img.data,
+  }));
+  const suffix =
+    result.effect && result.effect !== "confirmed" && result.hint
+      ? `（effect=${result.effect}；提示：${result.hint}）`
+      : label === "click" || label === "type"
+        ? `（actionSent=${result.actionSent}）`
+        : "";
+  return okResult(`${result.detail}${suffix}`, structured, extraContent);
+}
+
 interface LatestObservation {
   runId?: string | undefined;
   binding?: string | undefined;
@@ -165,6 +230,9 @@ interface LatestObservation {
   elementIndexes: Set<number>;
   elementNodes: Map<number, AxNode>;
   raster?: CuRaster;
+  snapshotId?: string | undefined;
+  hasDiff?: boolean | undefined;
+  zoomActive?: boolean | undefined;
   treeLimits?: import("./executor.js").CuTreeLimits | undefined;
 }
 
@@ -180,7 +248,14 @@ export function createComputerUseService(options: {
   ): Promise<CuToolResult>;
   getState(
     appRef: unknown,
-    input: { includeScreenshot?: boolean },
+    input: {
+      includeScreenshot?: boolean | undefined;
+      query?: string | undefined;
+      since?: string | undefined;
+      maxElements?: number | undefined;
+      maxDepth?: number | undefined;
+      maxDimension?: number | undefined;
+    },
     context?: CuRequestContext,
   ): Promise<CuToolResult>;
   screenshot(
@@ -197,6 +272,64 @@ export function createComputerUseService(options: {
     appRef: unknown,
     text: string,
     rawTarget: RawTarget | undefined,
+    runId: string,
+    context?: CuRequestContext,
+  ): Promise<CuToolResult>;
+  setValue?(
+    appRef: unknown,
+    params: {
+      target?: RawTarget | undefined;
+      elementToken?: string | undefined;
+      value: string;
+      uiTreeRevision?: number | undefined;
+    },
+    runId: string,
+    context?: CuRequestContext,
+  ): Promise<CuToolResult>;
+  invokeMenu?(
+    appRef: unknown,
+    params: { path: string[]; deliveryMode?: CuDeliveryMode | undefined },
+    runId: string,
+    context?: CuRequestContext,
+  ): Promise<CuToolResult>;
+  zoom?(
+    appRef: unknown,
+    params: { x1: number; y1: number; x2: number; y2: number },
+    runId: string,
+    context?: CuRequestContext,
+  ): Promise<CuToolResult>;
+  verifyState?(
+    appRef: unknown,
+    params: {
+      expect: Array<Record<string, unknown>>;
+      includeScreenshot?: boolean | undefined;
+    },
+    runId: string,
+    context?: CuRequestContext,
+  ): Promise<CuToolResult>;
+  runSteps?(
+    appRef: unknown | undefined,
+    params: {
+      steps: Array<Record<string, unknown>>;
+      delayMs?: number | undefined;
+      deliveryMode?: CuDeliveryMode | undefined;
+      foregroundFallback?: boolean | undefined;
+      observe?: Record<string, unknown> | undefined;
+    },
+    runId: string,
+    context?: CuRequestContext,
+  ): Promise<CuToolResult>;
+  runScript?(
+    params: {
+      script: string;
+      maxCalls?: number | undefined;
+      timeoutMs?: number | undefined;
+    },
+    runId: string,
+    context?: CuRequestContext,
+  ): Promise<CuToolResult>;
+  setCursorOverlay?(
+    params: { enabled: boolean },
     runId: string,
     context?: CuRequestContext,
   ): Promise<CuToolResult>;
@@ -701,6 +834,19 @@ export function createComputerUseService(options: {
         inputDelayMs:
           governance().inputDelayMs ??
           AGENT_GOVERNANCE_DEFAULTS.computerUseInputDelayMs,
+        ...(context?.runId ? { sessionId: context.runId } : {}),
+        ...(context?.deliveryMode
+          ? { deliveryMode: context.deliveryMode }
+          : {}),
+        ...(context?.elementToken
+          ? { elementToken: context.elementToken }
+          : {}),
+        ...(context?.uiTreeRevision !== undefined
+          ? { uiTreeRevision: context.uiTreeRevision }
+          : {}),
+        ...(context?.fromZoom !== undefined
+          ? { fromZoom: context.fromZoom }
+          : {}),
       });
       controller.signal.throwIfAborted();
       return result;
@@ -746,6 +892,7 @@ export function createComputerUseService(options: {
   const resolveActionTarget = (
     rawTarget: RawTarget | undefined,
     latest: LatestObservation | undefined,
+    context?: CuRequestContext,
   ): {
     target?: ReturnType<typeof parseTarget> | undefined;
     error?: CuToolResult;
@@ -762,6 +909,9 @@ export function createComputerUseService(options: {
       };
     }
     if (!parsed) return {};
+    if (parsed.kind === "element" && context?.elementToken) {
+      return { target: parsed };
+    }
     if (!latest) {
       return {
         error: errorResult(
@@ -769,6 +919,16 @@ export function createComputerUseService(options: {
           "尚无观察基准：先调用 mcp__computer-use__get_app_state 建立观察树。",
         ),
       };
+    }
+    if (parsed.kind === "element" && latest.hasDiff) {
+      return { target: parsed };
+    }
+    if (
+      parsed.kind === "coordinate" &&
+      context?.fromZoom &&
+      latest.zoomActive
+    ) {
+      return { target: parsed };
     }
     if (
       parsed.kind === "element" &&
@@ -941,7 +1101,14 @@ export function createComputerUseService(options: {
 
     async getState(
       appRefRaw: unknown,
-      input: { includeScreenshot?: boolean },
+      input: {
+        includeScreenshot?: boolean | undefined;
+        query?: string | undefined;
+        since?: string | undefined;
+        maxElements?: number | undefined;
+        maxDepth?: number | undefined;
+        maxDimension?: number | undefined;
+      },
       context,
     ) {
       const unavailable = ensureAvailable();
@@ -960,7 +1127,18 @@ export function createComputerUseService(options: {
         await waitIfPaused(context?.runId, context?.signal);
         const observation = await withTimeout(
           "get_app_state",
-          (operation) => executor.observe(appRef, operation),
+          (operation) =>
+            executor.observe(appRef, {
+              ...operation,
+              ...(input.query ? { query: input.query } : {}),
+              ...(input.since ? { since: input.since } : {}),
+              ...(input.maxElements !== undefined
+                ? { maxElements: input.maxElements }
+                : {}),
+              ...(input.maxDepth !== undefined
+                ? { maxDepth: input.maxDepth }
+                : {}),
+            }),
           context,
         );
         stateSeq += 1;
@@ -968,9 +1146,18 @@ export function createComputerUseService(options: {
           app: observation.app,
           window: observation.window,
           root: observation.root,
-          stateId: `s-${stateSeq}`,
+          stateId: observation.snapshotId ?? `s-${stateSeq}`,
           maxBytes: governance().observeMaxBytes,
         });
+        const flat = observation.accessibility
+          ? []
+          : flattenAxTree(observation.root);
+        const previous = observations.get(observationKey(appRef, context));
+        const hasDiff = Boolean(observation.treeDiff);
+        const indexSet = new Set(flat.map((row) => row.index));
+        if (hasDiff && previous) {
+          for (const idx of previous.elementIndexes) indexSet.add(idx);
+        }
         const latest: LatestObservation = {
           runId: context?.runId,
           stateId: formatted.structuredContent.state_id,
@@ -978,14 +1165,11 @@ export function createComputerUseService(options: {
           window: observation.window,
           treeLimits: observation.treeLimits,
           binding: observation.binding,
-          elementIndexes: new Set(
-            observation.accessibility
-              ? []
-              : flattenAxTree(observation.root).map((row) => row.index),
-          ),
-          elementNodes: new Map(
-            flattenAxTree(observation.root).map((row) => [row.index, row.node]),
-          ),
+          snapshotId: observation.snapshotId,
+          hasDiff,
+          elementIndexes: indexSet,
+          elementNodes: new Map(flat.map((row) => [row.index, row.node])),
+          ...(previous?.raster && hasDiff ? { raster: previous.raster } : {}),
         };
         observations.set(observationKey(appRef, context), latest);
         let structured: Record<string, unknown> = {
@@ -993,6 +1177,30 @@ export function createComputerUseService(options: {
           elements: formatted.rows,
           ...(observation.accessibility
             ? { accessibility: observation.accessibility }
+            : {}),
+          ...(observation.snapshotId
+            ? { snapshot_id: observation.snapshotId }
+            : {}),
+          ...(observation.uiTreeRevision !== undefined
+            ? { ui_tree_revision: observation.uiTreeRevision }
+            : {}),
+          ...(observation.treeMarkdown
+            ? { tree_markdown: observation.treeMarkdown }
+            : {}),
+          ...(observation.treeDiff ? { tree_diff: observation.treeDiff } : {}),
+          ...(observation.sinceStatus
+            ? { since_status: observation.sinceStatus }
+            : {}),
+          ...(observation.query ? { query: observation.query } : {}),
+          ...(observation.elementCount !== undefined
+            ? { element_count: observation.elementCount }
+            : {}),
+          ...(observation.filteredElementCount !== undefined
+            ? { filtered_element_count: observation.filteredElementCount }
+            : {}),
+          ...(observation.truncated ? { truncated: true } : {}),
+          ...(observation.observations
+            ? { observations: observation.observations }
             : {}),
         };
         let extraContent: CuContentBlock[] = [];
@@ -1005,7 +1213,12 @@ export function createComputerUseService(options: {
               "screenshot",
               async (operation) =>
                 fitRasterPreview(
-                  await executor.capture(appRef, operation),
+                  await executor.capture(appRef, {
+                    ...operation,
+                    ...(input.maxDimension !== undefined
+                      ? { maxDimension: input.maxDimension }
+                      : {}),
+                  }),
                   governance().screenshotMaxBytes,
                 ),
               context,
@@ -1031,11 +1244,10 @@ export function createComputerUseService(options: {
             suffix = `（${error instanceof Error ? error.message : String(error)}；本次仅返回无障碍树。）`;
           }
         }
-        return okResult(
-          `${formatted.text}\n${suffix}`,
-          structured,
-          extraContent,
-        );
+        const bodyText = observation.treeDiff
+          ? `[diff${observation.snapshotId ? ` snapshot=${observation.snapshotId}` : ""}]\n${observation.treeDiff}`
+          : formatted.text;
+        return okResult(`${bodyText}\n${suffix}`, structured, extraContent);
       } catch (error) {
         return failureOf(error);
       }
@@ -1122,7 +1334,18 @@ export function createComputerUseService(options: {
         );
       }
       const latest = observations.get(observationKey(appRef, context));
-      const { target, error } = resolveActionTarget(rawTarget, latest);
+      const resolvedContext: CuRequestContext = {
+        ...context,
+        runId,
+        ...(typeof rawTarget?.element_token === "string"
+          ? { elementToken: rawTarget.element_token }
+          : {}),
+      };
+      const { target, error } = resolveActionTarget(
+        rawTarget,
+        latest,
+        resolvedContext,
+      );
       if (error) return error;
       if (!target)
         return errorResult("invalid_target", "click 需要有效的目标参数。");
@@ -1146,7 +1369,7 @@ export function createComputerUseService(options: {
         const result = await withTimeout(
           "click",
           (operation) => executor.click(appRef, target, operation),
-          { ...context, runId },
+          resolvedContext,
           latest?.raster,
           true,
           latest?.binding,
@@ -1154,10 +1377,7 @@ export function createComputerUseService(options: {
             ? latest?.elementNodes.get(target.index)
             : undefined,
         );
-        return okResult(`${result.detail}（actionSent=${result.actionSent}）`, {
-          actionSent: result.actionSent,
-          ...(latest?.binding ? { app: latest.app } : {}),
-        });
+        return toDriverActionToolResult(result, "click", latest);
       } catch (error) {
         return failureOf(error);
       } finally {
@@ -1190,7 +1410,18 @@ export function createComputerUseService(options: {
         );
       }
       const latest = observations.get(observationKey(appRef, context));
-      const { target, error } = resolveActionTarget(rawTarget, latest);
+      const resolvedContext: CuRequestContext = {
+        ...context,
+        runId,
+        ...(typeof rawTarget?.element_token === "string"
+          ? { elementToken: rawTarget.element_token }
+          : {}),
+      };
+      const { target, error } = resolveActionTarget(
+        rawTarget,
+        latest,
+        resolvedContext,
+      );
       if (error) return error;
       if (acting)
         return errorResult("controller_busy", "另一个桌面动作尚未结束");
@@ -1212,7 +1443,7 @@ export function createComputerUseService(options: {
         const result = await withTimeout(
           "type",
           (operation) => executor.typeText(appRef, text, target, operation),
-          { ...context, runId },
+          resolvedContext,
           latest?.raster,
           true,
           latest?.binding,
@@ -1220,10 +1451,7 @@ export function createComputerUseService(options: {
             ? latest?.elementNodes.get(target.index)
             : undefined,
         );
-        return okResult(`${result.detail}（actionSent=${result.actionSent}）`, {
-          actionSent: result.actionSent,
-          ...(latest?.binding ? { app: latest.app } : {}),
-        });
+        return toDriverActionToolResult(result, "type", latest);
       } catch (error) {
         return failureOf(error);
       } finally {
@@ -1343,6 +1571,16 @@ export function createComputerUseService(options: {
           : "target" in action && action.target
             ? [action.target]
             : [];
+      const resolvedContext: CuRequestContext = {
+        ...context,
+        runId,
+        ...(action.kind !== "focus" && action.deliveryMode
+          ? { deliveryMode: action.deliveryMode }
+          : {}),
+        ...("fromZoom" in action && action.fromZoom !== undefined
+          ? { fromZoom: action.fromZoom }
+          : {}),
+      };
       for (const target of targets) {
         const raw =
           target.kind === "element"
@@ -1353,7 +1591,7 @@ export function createComputerUseService(options: {
                 y: target.y,
                 frameId: target.frameId,
               };
-        const resolved = resolveActionTarget(raw, latest);
+        const resolved = resolveActionTarget(raw, latest, resolvedContext);
         if (resolved.error) return resolved.error;
       }
       if (acting)
@@ -1376,19 +1614,314 @@ export function createComputerUseService(options: {
         const result = await withTimeout(
           action.kind,
           (operation) => executor.perform!(app, action, operation),
-          { ...context, runId },
+          resolvedContext,
           latest?.raster,
           true,
           latest?.binding,
         );
-        return okResult(result.detail, {
-          actionSent: result.actionSent,
-          ...(latest?.binding ? { app: latest.app } : {}),
-        });
+        return toDriverActionToolResult(result, action.kind, latest);
       } catch (error) {
         return failureOf(error);
       } finally {
         acting = false;
+      }
+    },
+
+    async setValue(appRefRaw, params, runId, context) {
+      const unavailable = ensureAvailable();
+      if (unavailable) return unavailable;
+      if (!executor.setValue)
+        return errorResult("unavailable", "此后端不提供 set_value");
+      if (cancelledRuns.has(runId))
+        return errorResult("cancelled", "桌面控制已由用户取消。", {
+          actionSent: false,
+          retry: "never",
+        });
+      bindMetaFromContext(runId, context);
+      let appRef: ParsedAppRef;
+      try {
+        appRef = parseAppRefSafe(appRefRaw);
+      } catch (error) {
+        return errorResult(
+          "invalid_target",
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+      const latest = observations.get(observationKey(appRef, context));
+      const resolvedContext: CuRequestContext = {
+        ...context,
+        runId,
+        ...(params.elementToken ? { elementToken: params.elementToken } : {}),
+        ...(params.uiTreeRevision !== undefined
+          ? { uiTreeRevision: params.uiTreeRevision }
+          : {}),
+      };
+      const resolved = params.target
+        ? resolveActionTarget(params.target, latest, resolvedContext)
+        : {};
+      if (resolved.error) return resolved.error;
+      if (acting)
+        return errorResult("controller_busy", "另一个桌面动作尚未结束");
+      const governed = governAction(runId);
+      if (governed) return governed;
+      try {
+        await waitIfPaused(runId, context?.signal);
+      } catch (pauseError) {
+        return failureOf(pauseError);
+      }
+      const limited = bumpActionCount(runId);
+      if (limited) return limited;
+      acting = true;
+      try {
+        const result = await withTimeout(
+          "set_value",
+          (operation) =>
+            executor.setValue!(
+              appRef,
+              {
+                target: resolved.target,
+                elementToken: params.elementToken,
+                value: params.value,
+                uiTreeRevision: params.uiTreeRevision,
+              },
+              operation,
+            ),
+          resolvedContext,
+          latest?.raster,
+          true,
+          latest?.binding,
+        );
+        return toDriverActionToolResult(result, "set_value", latest);
+      } catch (error) {
+        return failureOf(error);
+      } finally {
+        acting = false;
+      }
+    },
+
+    async invokeMenu(appRefRaw, params, runId, context) {
+      const unavailable = ensureAvailable();
+      if (unavailable) return unavailable;
+      if (!executor.invokeMenu)
+        return errorResult("unavailable", "此后端不提供 invoke_menu");
+      if (cancelledRuns.has(runId))
+        return errorResult("cancelled", "桌面控制已由用户取消。", {
+          actionSent: false,
+          retry: "never",
+        });
+      bindMetaFromContext(runId, context);
+      let appRef: ParsedAppRef;
+      try {
+        appRef = parseAppRefSafe(appRefRaw);
+      } catch (error) {
+        return errorResult(
+          "invalid_target",
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+      const latest = observations.get(observationKey(appRef, context));
+      if (acting)
+        return errorResult("controller_busy", "另一个桌面动作尚未结束");
+      const governed = governAction(runId);
+      if (governed) return governed;
+      try {
+        await waitIfPaused(runId, context?.signal);
+      } catch (pauseError) {
+        return failureOf(pauseError);
+      }
+      const limited = bumpActionCount(runId);
+      if (limited) return limited;
+      acting = true;
+      try {
+        const result = await withTimeout(
+          "invoke_menu",
+          (operation) => executor.invokeMenu!(appRef, params, operation),
+          { ...context, runId, deliveryMode: params.deliveryMode },
+          latest?.raster,
+          true,
+          latest?.binding,
+        );
+        return toDriverActionToolResult(result, "invoke_menu", latest);
+      } catch (error) {
+        return failureOf(error);
+      } finally {
+        acting = false;
+      }
+    },
+
+    async zoom(appRefRaw, params, runId, context) {
+      const unavailable = ensureAvailable();
+      if (unavailable) return unavailable;
+      if (!executor.zoom)
+        return errorResult("unavailable", "此后端不提供 zoom");
+      bindMetaFromContext(runId, context);
+      let appRef: ParsedAppRef;
+      try {
+        appRef = parseAppRefSafe(appRefRaw);
+      } catch (error) {
+        return errorResult(
+          "invalid_target",
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+      const key = observationKey(appRef, context);
+      const latest = observations.get(key);
+      try {
+        await waitIfPaused(runId, context?.signal);
+        const result = await withTimeout(
+          "zoom",
+          (operation) => executor.zoom!(appRef, params, operation),
+          { ...context, runId },
+          latest?.raster,
+          false,
+          latest?.binding,
+        );
+        if (latest) latest.zoomActive = true;
+        return toDriverActionToolResult(result, "zoom", latest);
+      } catch (error) {
+        return failureOf(error);
+      }
+    },
+
+    async verifyState(appRefRaw, params, runId, context) {
+      const unavailable = ensureAvailable();
+      if (unavailable) return unavailable;
+      if (!executor.verifyState)
+        return errorResult("unavailable", "此后端不提供 verify_state");
+      bindMetaFromContext(runId, context);
+      let appRef: ParsedAppRef;
+      try {
+        appRef = parseAppRefSafe(appRefRaw);
+      } catch (error) {
+        return errorResult(
+          "invalid_target",
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+      const latest = observations.get(observationKey(appRef, context));
+      try {
+        await waitIfPaused(runId, context?.signal);
+        const result = await withTimeout(
+          "verify_state",
+          (operation) => executor.verifyState!(appRef, params, operation),
+          { ...context, runId },
+          latest?.raster,
+          false,
+          latest?.binding,
+        );
+        return toDriverActionToolResult(result, "verify_state", latest);
+      } catch (error) {
+        return failureOf(error);
+      }
+    },
+
+    async runSteps(appRefRaw, params, runId, context) {
+      const unavailable = ensureAvailable();
+      if (unavailable) return unavailable;
+      if (!executor.runSteps)
+        return errorResult("unavailable", "此后端不提供 run_steps");
+      if (cancelledRuns.has(runId))
+        return errorResult("cancelled", "桌面控制已由用户取消。", {
+          actionSent: false,
+          retry: "never",
+        });
+      bindMetaFromContext(runId, context);
+      let appRef: ParsedAppRef | undefined;
+      if (appRefRaw !== undefined) {
+        try {
+          appRef = parseAppRefSafe(appRefRaw);
+        } catch (error) {
+          return errorResult(
+            "invalid_target",
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+      }
+      if (acting)
+        return errorResult("controller_busy", "另一个桌面动作尚未结束");
+      const governed = governAction(runId);
+      if (governed) return governed;
+      try {
+        await waitIfPaused(runId, context?.signal);
+      } catch (pauseError) {
+        return failureOf(pauseError);
+      }
+      const limited = bumpActionCount(runId);
+      if (limited) return limited;
+      const latest = appRef
+        ? observations.get(observationKey(appRef, context))
+        : undefined;
+      acting = true;
+      try {
+        const result = await withTimeout(
+          "run_steps",
+          (operation) => executor.runSteps!(appRef, params, operation),
+          { ...context, runId, deliveryMode: params.deliveryMode },
+          latest?.raster,
+          true,
+          latest?.binding,
+        );
+        return toDriverActionToolResult(result, "run_steps", latest);
+      } catch (error) {
+        return failureOf(error);
+      } finally {
+        acting = false;
+      }
+    },
+
+    async runScript(params, runId, context) {
+      const unavailable = ensureAvailable();
+      if (unavailable) return unavailable;
+      if (!executor.runScript)
+        return errorResult("unavailable", "此后端不提供 run_script");
+      if (cancelledRuns.has(runId))
+        return errorResult("cancelled", "桌面控制已由用户取消。", {
+          actionSent: false,
+          retry: "never",
+        });
+      bindMetaFromContext(runId, context);
+      if (acting)
+        return errorResult("controller_busy", "另一个桌面动作尚未结束");
+      const governed = governAction(runId);
+      if (governed) return governed;
+      try {
+        await waitIfPaused(runId, context?.signal);
+      } catch (pauseError) {
+        return failureOf(pauseError);
+      }
+      const limited = bumpActionCount(runId);
+      if (limited) return limited;
+      acting = true;
+      try {
+        const result = await withTimeout(
+          "run_script",
+          (operation) => executor.runScript!(params, operation),
+          { ...context, runId },
+          undefined,
+          true,
+        );
+        return toDriverActionToolResult(result, "run_script");
+      } catch (error) {
+        return failureOf(error);
+      } finally {
+        acting = false;
+      }
+    },
+
+    async setCursorOverlay(params, runId, context) {
+      const unavailable = ensureAvailable();
+      if (unavailable) return unavailable;
+      if (!executor.setCursorOverlay)
+        return errorResult("unavailable", "此后端不提供光标覆盖层控制");
+      try {
+        const result = await withTimeout(
+          "set_agent_cursor",
+          (operation) => executor.setCursorOverlay!(params, operation),
+          { ...context, runId },
+        );
+        return toDriverActionToolResult(result, "set_agent_cursor");
+      } catch (error) {
+        return failureOf(error);
       }
     },
 

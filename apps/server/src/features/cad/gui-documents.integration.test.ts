@@ -15,14 +15,13 @@ import type {
   ToolDefinition,
   ToolExecutionContext,
 } from "../../kernel/types.js";
-import { runJxa } from "../computer-use/jxa.js";
 import type { PluginStateRevokingEvent } from "../plugins/state-lifecycle.js";
 import { createProcessSandbox } from "../process-sandbox/service.js";
 import type { CadGuiApplication } from "./gui-document-contracts.js";
 import { cadGuiOperationReceiptSchema } from "./gui-operation-contracts.js";
 import { buildCadGuiOperationMacro } from "./gui-operation-controller.js";
 import { createCadGuiOperationStore } from "./gui-operation-store.js";
-import { createMacosCadGuiProbe } from "./gui-probe.js";
+import { createMacosCadGuiProbe, runJxa } from "./gui-probe.js";
 import { verifyGuiSaveOperations } from "./gui-save-native-fixture.js";
 import { createMacosCadGuiTransport } from "./gui-transport.js";
 import { detectFreeCadRuntime } from "./runtime.js";

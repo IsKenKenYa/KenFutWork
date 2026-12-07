@@ -12,6 +12,7 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
+import { join } from "node:path";
 import {
   AGENT_GOVERNANCE_DEFAULTS,
   clampComputerUseActionTimeoutMs,
@@ -37,20 +38,22 @@ import {
 import { createActiveComputerUseRuns } from "./active-runs.js";
 import { createMacosApplicationIconResolver } from "./application-icon.js";
 import { cuContextDenial } from "./context-guard.js";
+import {
+  resolveCuaDriverBinary,
+  resolveCuaDriverEndpoint,
+  resolveCuaHostBundleId,
+} from "./cua-driver-location.js";
+import { CuaDriverManager } from "./cua-driver-manager.js";
+import {
+  type CuaDriverRuntime,
+  createCuaDriverOverlayRpc,
+  createCuaDriverPermissionRequestRpc,
+  createCuaDriverPermissionRpc,
+  createCuaDriverRestartRpc,
+} from "./cua-driver-permission-rpc.js";
 import type { ComputerUseExecutor } from "./executor.js";
 import { createUnavailableExecutor } from "./executor.js";
-import { createHelperExecutor } from "./executor-helper.js";
-import {
-  resolveComputerUseHelperLocation,
-  shouldEagerStartComputerUseHelper,
-} from "./helper-location.js";
-import { HelperProcessManager } from "./helper-manager.js";
-import {
-  type ComputerUseHelperRuntime,
-  createHelperPermissionRequestRpc,
-  createHelperPermissionRpc,
-  createHelperRestartRpc,
-} from "./helper-permission-rpc.js";
+import { createCuaDriverExecutor } from "./executor-cua-driver.js";
 import {
   type ComputerUseMcpSource,
   createMcpComputerUseExecutor,
@@ -217,7 +220,7 @@ export function createComputerUsePlugin(options?: {
       let disposed = false;
       let selected = "native";
       let native = createUnavailableExecutor("平台执行器装配中。");
-      let helperRuntimeProvider: (() => ComputerUseHelperRuntime) | null = null;
+      let driverRuntimeProvider: (() => CuaDriverRuntime) | null = null;
       const service = createComputerUseService({
         executor: createUnavailableExecutor("平台执行器装配中。"),
         governance: () =>
@@ -227,62 +230,63 @@ export function createComputerUsePlugin(options?: {
       const gate = createBundleGate(
         () => ctx.tryGet("plugins") as PluginsServiceLike | undefined,
       );
-      if ((options?.platform ?? process.platform) === "darwin") {
-        let helperManager: HelperProcessManager | null = null;
-        let helperFailure: string | null = null;
-        const helperRuntime = (): ComputerUseHelperRuntime => {
-          if (helperManager) return { available: true, manager: helperManager };
-          if (helperFailure) return { available: false, reason: helperFailure };
-          try {
-            const location = resolveComputerUseHelperLocation({
-              env: process.env,
-              ...(options?.platform !== undefined
-                ? { platform: options.platform }
-                : {}),
-              ...(ctx.env.desktopDataDir
-                ? { dataDir: ctx.env.desktopDataDir }
-                : {}),
-            });
-            if (!location) {
-              helperFailure = "Computer Use Helper 仅支持 macOS。";
-              return { available: false, reason: helperFailure };
-            }
-            helperManager = new HelperProcessManager({
-              appPath: location.appPath,
-              socketPath: location.socketPath,
-              clientVersion: ctx.env.version,
-              actionTimeoutMs: () =>
-                (runGovernance.getStore() ?? resolveGovernance(ctx.env))
-                  .actionTimeoutMs,
-            });
-            return { available: true, manager: helperManager };
-          } catch (error) {
-            helperFailure = `Computer Use Helper 配置无效：${
-              error instanceof Error ? error.message : String(error)
-            }`;
-            return { available: false, reason: helperFailure };
+      const targetPlatform = options?.platform ?? process.platform;
+      if (
+        targetPlatform === "darwin" ||
+        targetPlatform === "win32" ||
+        targetPlatform === "linux"
+      ) {
+        let driverManager: CuaDriverManager | null = null;
+        let driverFailure: string | null = null;
+        const driverRuntime = (): CuaDriverRuntime => {
+          if (driverManager) return { available: true, manager: driverManager };
+          if (driverFailure) return { available: false, reason: driverFailure };
+          const resolution = resolveCuaDriverBinary({
+            platform: targetPlatform,
+          });
+          if (!resolution.available) {
+            driverFailure = resolution.reason;
+            return { available: false, reason: driverFailure };
           }
+          const dataDir = ctx.env.desktopDataDir ?? process.cwd();
+          driverManager = new CuaDriverManager({
+            binaryPath: resolution.binaryPath,
+            endpoint: resolveCuaDriverEndpoint(dataDir, targetPlatform),
+            hostBundleId: resolveCuaHostBundleId(),
+            overlayStateFile: join(dataDir, "cua-cursor-overlay.json"),
+            requestTimeoutMs: () =>
+              (runGovernance.getStore() ?? resolveGovernance(ctx.env))
+                .actionTimeoutMs,
+          });
+          return { available: true, manager: driverManager };
         };
-        const permissionRpc = createHelperPermissionRpc({
+        const permissionRpc = createCuaDriverPermissionRpc({
           gate,
-          helper: helperRuntime,
+          driver: driverRuntime,
+          platform: targetPlatform,
         });
-        const restartRpc = createHelperRestartRpc({
+        const restartRpc = createCuaDriverRestartRpc({
           gate,
-          helper: helperRuntime,
+          driver: driverRuntime,
+          platform: targetPlatform,
         });
-        const permissionRequestRpc = createHelperPermissionRequestRpc({
+        const permissionRequestRpc = createCuaDriverPermissionRequestRpc({
           gate,
-          helper: helperRuntime,
+          driver: driverRuntime,
+          platform: targetPlatform,
         });
-        helperRuntimeProvider = helperRuntime;
-        // 桌面形态随壳启动 Helper，退出时由插件清理；非桌面保持按需启动。
-        if (shouldEagerStartComputerUseHelper(process.env)) {
-          const runtime = helperRuntime();
+        const overlayRpc = createCuaDriverOverlayRpc({
+          gate,
+          driver: driverRuntime,
+        });
+        driverRuntimeProvider = driverRuntime;
+        // 桌面壳环境随主服务预拉起内嵌 cua-driver；开发/无桌面环境按需启动。
+        if (ctx.env.desktopDataDir) {
+          const runtime = driverRuntime();
           if (runtime.available) {
             void runtime.manager.start().catch((error: unknown) => {
               console.warn(
-                "[computer-use] Helper 预启动失败：",
+                "[computer-use] cua-driver 预启动失败：",
                 error instanceof Error ? error.message : String(error),
               );
             });
@@ -308,9 +312,15 @@ export function createComputerUsePlugin(options?: {
             value: permissionRequestRpc,
           }),
         );
+        ctx.effect(() =>
+          ctx.get("capabilities").register(CODE_UI_HOST_RPC_CAPABILITY, {
+            id: "cua-permission.setOverlayEnabled",
+            value: overlayRpc,
+          }),
+        );
         ctx.effect(() => async () => {
-          await helperManager?.close();
-          helperManager = null;
+          await driverManager?.close();
+          driverManager = null;
         });
       }
       const tools = ctx.get("tools");
@@ -484,21 +494,22 @@ export function createComputerUsePlugin(options?: {
         );
       }
 
-      // 执行器异步装配：macOS 只走 Helper；其他平台沿用各自实现。
+      // 执行器异步装配：全平台统一接入内嵌 cua-driver。
       const cuGovernance = resolveGovernance(ctx.env);
       void (async (): Promise<ComputerUseExecutor> => {
-        if ((options?.platform ?? process.platform) === "darwin") {
-          const runtime = helperRuntimeProvider?.();
-          if (runtime?.available)
-            return createHelperExecutor({ manager: runtime.manager });
-          return createUnavailableExecutor(
-            runtime?.reason ?? "Computer Use Helper 未装配",
-          );
+        const runtime = driverRuntimeProvider?.();
+        if (runtime) {
+          return runtime.available
+            ? createCuaDriverExecutor({ manager: runtime.manager })
+            : createUnavailableExecutor(runtime.reason);
         }
         const { createExecutorForPlatform } = await import("./executor.js");
         return await createExecutorForPlatform({
           ...(options?.platform !== undefined
             ? { platform: options.platform }
+            : {}),
+          ...(ctx.env.desktopDataDir
+            ? { dataDir: ctx.env.desktopDataDir }
             : {}),
           actionTimeoutMs: cuGovernance.actionTimeoutMs,
           log: (message) => console.warn(message),

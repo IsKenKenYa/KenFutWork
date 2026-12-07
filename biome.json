@@ -34,6 +34,7 @@
       "!**/logs",
       "!**/runtime",
       "!flow",
+      "!apps/cua-driver",
       "!**/docs/api/openapi.json",
       "!**/dist-types",
       "!**/dist-host",

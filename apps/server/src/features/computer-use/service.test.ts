@@ -389,4 +389,149 @@ describe("ComputerUseService：动作", () => {
     expect(result.isError).toBeUndefined();
     expect(calls).toContain("type:hello");
   });
+
+  it("透传 query/since 观察参数与 effect/hint/next_call 结果契约", async () => {
+    const observeParams: unknown[] = [];
+    const { executor } = fakeExecutor({
+      async observe(_app, context) {
+        observeParams.push({
+          query: context?.query,
+          since: context?.since,
+          maxElements: context?.maxElements,
+        });
+        return {
+          binding: "pid:1:win:6363",
+          app: { pid: 1, bundleId: "com.apple.calculator", name: "计算器" },
+          window: { windowId: 6363, title: "计算器" },
+          root: tree,
+          snapshotId: "s00000010",
+          uiTreeRevision: 3,
+          treeDiff: '+ [7] button "等于"',
+          sinceStatus: "diff",
+        };
+      },
+      async setValue(_app, params) {
+        return {
+          actionSent: true,
+          detail: `set_value=${params.value}`,
+          effect: "confirmed",
+          route: "accessibility",
+          committed: "committed",
+        };
+      },
+      async invokeMenu(_app, params) {
+        return {
+          actionSent: false,
+          detail: `menu=${params.path.join(">")}`,
+          effect: "refused",
+          route: "accessibility",
+          refusal: {
+            code: "background_unavailable",
+            message: "需前景激活菜单",
+          },
+          hint: "重试 foreground",
+          nextCall: {
+            tool: "invoke_menu",
+            arguments: { delivery_mode: "foreground" },
+          },
+        };
+      },
+      async verifyState() {
+        return {
+          actionSent: true,
+          detail: "断言通过",
+          effect: "confirmed",
+          evidence: [{ kind: "value_readback", detail: "42" }],
+        };
+      },
+      async runSteps(_app, params) {
+        return {
+          actionSent: true,
+          detail: `ran ${params.steps.length} steps`,
+          effect: "confirmed",
+          delivery: {
+            mode: params.deliveryMode ?? "background",
+            deliveredCount: 1,
+          },
+        };
+      },
+      async runScript() {
+        return {
+          actionSent: true,
+          detail: "42",
+          effect: "confirmed",
+        };
+      },
+    });
+    const service = createComputerUseService({
+      executor,
+      governance: () => ({ ...governance, maxActionsPerRun: 10 }),
+    });
+    const obs = await service.getState(APP, {
+      query: "等于",
+      since: "latest",
+      maxElements: 100,
+    });
+    expect(observeParams[0]).toEqual({
+      query: "等于",
+      since: "latest",
+      maxElements: 100,
+    });
+    expect(obs.structuredContent).toMatchObject({
+      snapshot_id: "s00000010",
+      ui_tree_revision: 3,
+      since_status: "diff",
+    });
+
+    const sv = await service.setValue!(
+      APP,
+      { target: { type: "element", index: 1 }, value: "99" },
+      "run-A",
+    );
+    expect(sv.structuredContent).toMatchObject({
+      effect: "confirmed",
+      route: "accessibility",
+      committed: "committed",
+    });
+
+    const menu = await service.invokeMenu!(
+      APP,
+      { path: ["文件", "保存"], deliveryMode: "background" },
+      "run-A",
+    );
+    expect(menu.isError).toBe(true);
+    expect(menu.structuredContent?.error).toMatchObject({
+      code: "background_unavailable",
+      next_call: {
+        tool: "invoke_menu",
+        arguments: { delivery_mode: "foreground" },
+      },
+    });
+
+    const vs = await service.verifyState!(
+      APP,
+      { expect: [{ element: { selector: { role: "button" }, exists: true } }] },
+      "run-A",
+    );
+    expect(vs.structuredContent).toMatchObject({
+      effect: "confirmed",
+      evidence: [{ kind: "value_readback", detail: "42" }],
+    });
+
+    const rs = await service.runSteps!(
+      APP,
+      { steps: [{ tool: "click", args: { role: "button", name: "7" } }] },
+      "run-A",
+    );
+    expect(rs.structuredContent).toMatchObject({
+      effect: "confirmed",
+      delivery: { mode: "background", deliveredCount: 1 },
+    });
+
+    const scriptRes = await service.runScript!(
+      { script: "return 42;" },
+      "run-A",
+    );
+    expect(scriptRes.structuredContent).toMatchObject({ effect: "confirmed" });
+  });
 });

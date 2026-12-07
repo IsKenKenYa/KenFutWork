@@ -1,14 +1,50 @@
+import { execFile } from "node:child_process";
 import { constants, type Stats } from "node:fs";
 import { access, realpath, stat } from "node:fs/promises";
 import { posix } from "node:path";
+import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
 import { z } from "zod";
-import { runJxa } from "../computer-use/jxa.js";
 import {
   cadGuiApplicationSchema as applicationSchema,
   type CadGuiApplication,
   cadGuiProcessBirthSchema,
 } from "./gui-document-contracts.js";
 import { readCadGuiProcessIdentity } from "./gui-native.js";
+
+/** CAD 原生探针所需的轻量 JXA 执行器（osascript -l JavaScript）。 */
+export async function runJxa(
+  script: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+  maxOutputBytes: number = AGENT_GOVERNANCE_DEFAULTS.processMaxOutputBytes,
+): Promise<unknown> {
+  const stdout = await new Promise<string>((resolve, reject) => {
+    const child = execFile(
+      "osascript",
+      ["-l", "JavaScript", "-"],
+      {
+        timeout: timeoutMs,
+        maxBuffer: maxOutputBytes,
+        ...(signal ? { signal } : {}),
+      },
+      (error, output, stderr) => {
+        if (error) {
+          reject(
+            Object.assign(
+              new Error(stderr?.trim() || error.message || "osascript 失败"),
+              { code: signal?.aborted ? "cancelled" : "internal" },
+            ),
+          );
+        } else {
+          resolve(output);
+        }
+      },
+    );
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(script);
+  });
+  return JSON.parse(stdout.trim());
+}
 
 export type { CadGuiApplication } from "./gui-document-contracts.js";
 

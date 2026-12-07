@@ -1,7 +1,34 @@
+import { execFile } from "node:child_process";
 import type { ApplicationIconInfo } from "@zcode/shared";
 import { z } from "zod";
 import { readPngWithinBudget } from "./budget.js";
-import { runJxa } from "./jxa.js";
+
+async function runOsascriptJson(
+  script: string,
+  timeoutMs: number,
+  signal: AbortSignal,
+  maxBytes: number,
+): Promise<unknown> {
+  const stdout = await new Promise<string>((resolve, reject) => {
+    const child = execFile(
+      "osascript",
+      ["-l", "JavaScript", "-"],
+      { timeout: timeoutMs, maxBuffer: maxBytes, signal },
+      (error, output, stderr) => {
+        if (error) {
+          reject(
+            new Error(stderr?.trim() || error.message || "osascript 执行失败"),
+          );
+        } else {
+          resolve(output);
+        }
+      },
+    );
+    child.stdin?.on("error", () => {});
+    child.stdin?.end(script);
+  });
+  return JSON.parse(stdout.trim());
+}
 
 const bundleId = z
   .string()
@@ -48,7 +75,7 @@ export function createMacosApplicationIconResolver(): ApplicationIconResolver {
         .filter((locator) => locator.kind === "darwin-bundle-id")
         .map((locator) => locator.value);
       if (!ids.length) return null;
-      const raw = await runJxa(
+      const raw = await runOsascriptJson(
         `ObjC.import('AppKit');
 const workspace=$.NSWorkspace.sharedWorkspace, ids=${JSON.stringify(ids)};
 let result=null;

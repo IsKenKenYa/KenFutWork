@@ -19,7 +19,12 @@ import type {
   ToolExecutionContext,
 } from "../../kernel/types.js";
 import type { CuInputAction } from "./executor.js";
-import type { CuRequestContext, CuToolResult } from "./service.js";
+import type {
+  CuRequestContext,
+  CuToolResult,
+  createComputerUseService,
+  RawTarget,
+} from "./service.js";
 import { parseTarget } from "./target.js";
 
 export const CU_TOOL_PREFIX = "mcp__computer-use__";
@@ -37,50 +42,28 @@ export interface CuToolDeps {
     list(context: ToolExecutionContext): Promise<CuToolResult>;
     select(id: string, context: ToolExecutionContext): Promise<CuToolResult>;
   };
-  service: {
-    requestAccess(context?: CuRequestContext): Promise<CuToolResult>;
-    listApps(context?: CuRequestContext): Promise<CuToolResult>;
-    listWindows(
-      appRef: unknown,
-      context?: CuRequestContext,
-    ): Promise<CuToolResult>;
-    getState(
-      appRef: unknown,
-      input: { includeScreenshot?: boolean },
-      context?: CuRequestContext,
-    ): Promise<CuToolResult>;
-    screenshot(
-      appRef: unknown,
-      context?: CuRequestContext,
-    ): Promise<CuToolResult>;
-    click(
-      appRef: unknown,
-      rawTarget: unknown,
-      runId: string,
-      context?: CuRequestContext,
-    ): Promise<CuToolResult>;
-    typeText(
-      appRef: unknown,
-      text: string,
-      rawTarget: unknown,
-      runId: string,
-      context?: CuRequestContext,
-    ): Promise<CuToolResult>;
-    readClipboard(context?: CuRequestContext): Promise<CuToolResult>;
-    writeClipboard(
-      text: string,
-      runId: string,
-      context?: CuRequestContext,
-    ): Promise<CuToolResult>;
-    stop(runId: string): Promise<CuToolResult>;
-    listDisplays?(context?: CuRequestContext): Promise<CuToolResult>;
-    perform?(
-      appRef: unknown,
-      action: CuInputAction,
-      runId: string,
-      context?: CuRequestContext,
-    ): Promise<CuToolResult>;
-  };
+  service: Pick<
+    ReturnType<typeof createComputerUseService>,
+    | "requestAccess"
+    | "listApps"
+    | "listWindows"
+    | "getState"
+    | "screenshot"
+    | "click"
+    | "typeText"
+    | "readClipboard"
+    | "writeClipboard"
+    | "stop"
+    | "listDisplays"
+    | "perform"
+    | "setValue"
+    | "invokeMenu"
+    | "zoom"
+    | "verifyState"
+    | "runSteps"
+    | "runScript"
+    | "setCursorOverlay"
+  >;
   /** 安装态门控（市场 bundle 未安装/停用时拒绝并指路，不摆空壳）。 */
   gate: () => Promise<CuGateVerdict>;
 }
@@ -155,8 +138,22 @@ function projectResult(name: string, result: CuToolResult): CuToolResult {
         .filter((block) => block.type === "image")
         .map((block) => ({ mimeType: block.mimeType, data: block.data })),
       ...(typeof error?.code === "string" ? { errorCode: error.code } : {}),
-      ...(typeof error?.suggested_action === "string"
+      ...(error?.suggested_action && typeof error.suggested_action === "string"
         ? { suggestedAction: error.suggested_action }
+        : typeof structured.hint === "string"
+          ? { suggestedAction: structured.hint }
+          : {}),
+      ...(typeof structured.effect === "string"
+        ? { effect: structured.effect }
+        : {}),
+      ...(typeof structured.route === "string"
+        ? { route: structured.route }
+        : {}),
+      ...(typeof (structured.delivery as { mode?: unknown } | undefined)
+        ?.mode === "string"
+        ? {
+            deliveryMode: (structured.delivery as { mode: string }).mode,
+          }
         : {}),
     },
   };
@@ -274,13 +271,25 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
     {
       name: `${CU_TOOL_PREFIX}get_app_state`,
       description:
-        "观察应用的无障碍树（首选观察方式，纯文本、不需要截图）。返回元素行 [index] 角色 标题 (状态) actions=[…]；后续动作用元素索引寻址。绑定未运行的应用会自动拉起它。include_screenshot=true 时附带当前窗口截图（坐标动作需先有帧）。",
+        '观察应用的无障碍树与快照（首选纯文本观察，返回 element_index、snapshot_id 与 ui_tree_revision）。支持 query 关键词过滤与 since 差量对比（如 since:"latest"），include_screenshot=true 时附带窗口截图。',
       scope: "shared",
       parameters: {
         type: "object",
         properties: {
           app: APP_REF_SCHEMA,
           include_screenshot: { type: "boolean" },
+          query: {
+            type: "string",
+            description: "按标签/值过滤元素（不区分大小写，可用 a|b 匹配多词）",
+          },
+          since: {
+            type: "string",
+            description:
+              '差量对比：传 "latest" 或上次 snapshot_id，只返回变化行',
+          },
+          max_elements: { type: "integer", minimum: 1 },
+          max_depth: { type: "integer", minimum: 1 },
+          max_dimension: { type: "integer", minimum: 1 },
         },
         required: ["app"],
       },
@@ -290,6 +299,17 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
             args.app,
             {
               includeScreenshot: args.include_screenshot === true,
+              ...(typeof args.query === "string" ? { query: args.query } : {}),
+              ...(typeof args.since === "string" ? { since: args.since } : {}),
+              ...(typeof args.max_elements === "number"
+                ? { maxElements: args.max_elements }
+                : {}),
+              ...(typeof args.max_depth === "number"
+                ? { maxDepth: args.max_depth }
+                : {}),
+              ...(typeof args.max_dimension === "number"
+                ? { maxDimension: args.max_dimension }
+                : {}),
             },
             execCtx,
           ),
@@ -311,7 +331,7 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
     {
       name: `${CU_TOOL_PREFIX}click`,
       description:
-        "点击元素（首选索引寻址）或屏幕坐标（兜底，须引用最近截图帧）。动作后重新观察确认效果——成功下发≠界面已变化。",
+        '点击元素（首选索引寻址或 element_token）或坐标。默认后台静默投递（delivery_mode="background"），不抢占用户焦点；确认界面忽略后台输入时才显式切到 "foreground"。返回 effect 与 hint 提示。',
       scope: "shared",
       parameters: {
         type: "object",
@@ -324,14 +344,48 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
             description: "默认 1；2=双击",
           },
           button: { type: "string", enum: ["left", "right", "middle"] },
+          delivery_mode: {
+            type: "string",
+            enum: ["background", "foreground"],
+            description: "默认 background（后台静默不抢焦点）",
+          },
+          from_zoom: {
+            type: "boolean",
+            description: "坐标来自最近 zoom 放大截图时设为 true",
+          },
+          element_token: { type: "string" },
+          ui_tree_revision: { type: "integer", minimum: 0 },
+          modifier: { type: "array", items: { type: "string" } },
         },
         required: ["app", "target"],
       },
       execute: async (args, execCtx) =>
-        guarded(deps, () =>
-          args.click_count === 2 ||
-          args.button === "right" ||
-          args.button === "middle"
+        guarded(deps, () => {
+          const deliveryMode =
+            args.delivery_mode === "foreground" ||
+            args.delivery_mode === "background"
+              ? args.delivery_mode
+              : "background";
+          const fromZoom = args.from_zoom === true;
+          const modifiers = Array.isArray(args.modifier)
+            ? args.modifier.filter((v): v is string => typeof v === "string")
+            : undefined;
+          const clickCtx: CuRequestContext = {
+            ...execCtx,
+            deliveryMode,
+            ...(fromZoom ? { fromZoom } : {}),
+            ...(typeof args.element_token === "string"
+              ? { elementToken: args.element_token }
+              : {}),
+            ...(typeof args.ui_tree_revision === "number"
+              ? { uiTreeRevision: args.ui_tree_revision }
+              : {}),
+          };
+          return args.click_count === 2 ||
+            args.button === "right" ||
+            args.button === "middle" ||
+            fromZoom ||
+            modifiers?.length
             ? deps.service.perform!(
                 args.app,
                 {
@@ -342,22 +396,25 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
                       ? args.button
                       : "left",
                   count: args.click_count === 2 ? 2 : 1,
+                  deliveryMode,
+                  ...(fromZoom ? { fromZoom } : {}),
+                  ...(modifiers?.length ? { modifiers } : {}),
                 },
                 runIdOf(execCtx),
-                execCtx,
+                clickCtx,
               )
             : deps.service.click(
                 args.app,
-                args.target,
+                args.target as RawTarget,
                 runIdOf(execCtx),
-                execCtx,
-              ),
-        ),
+                clickCtx,
+              );
+        }),
     },
     {
       name: `${CU_TOOL_PREFIX}type`,
       description:
-        "向目标输入文本（可带元素索引定位输入框；缺省打到当前焦点）。Unicode/中文走系统剪贴板通道，输入完成后恢复原剪贴板内容。",
+        '向目标输入文本（优先通过无障碍选中文本插入，默认 delivery_mode="background" 不抢焦点）。需在输入框整段替换值时优先使用 set_value。',
       scope: "shared",
       parameters: {
         type: "object",
@@ -365,6 +422,12 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
           app: APP_REF_SCHEMA,
           text: { type: "string" },
           target: TARGET_SCHEMA,
+          delivery_mode: {
+            type: "string",
+            enum: ["background", "foreground"],
+          },
+          element_token: { type: "string" },
+          ui_tree_revision: { type: "integer", minimum: 0 },
         },
         required: ["app", "text"],
       },
@@ -373,9 +436,22 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
           deps.service.typeText(
             args.app,
             String(args.text ?? ""),
-            args.target,
+            args.target as RawTarget | undefined,
             runIdOf(execCtx),
-            execCtx,
+            {
+              ...execCtx,
+              deliveryMode:
+                args.delivery_mode === "foreground" ||
+                args.delivery_mode === "background"
+                  ? args.delivery_mode
+                  : "background",
+              ...(typeof args.element_token === "string"
+                ? { elementToken: args.element_token }
+                : {}),
+              ...(typeof args.ui_tree_revision === "number"
+                ? { uiTreeRevision: args.ui_tree_revision }
+                : {}),
+            },
           ),
         ),
     },
@@ -456,33 +532,50 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
   tools.push(
     inputTool(
       "mouse_move",
-      "把鼠标移动到最近截图中的坐标。",
-      { target: TARGET_SCHEMA },
+      "把代理或系统指针移动到目标坐标。",
+      {
+        target: TARGET_SCHEMA,
+        delivery_mode: { type: "string", enum: ["background", "foreground"] },
+      },
       ["target"],
-      (args) => ({ kind: "move", target: parseTarget(args.target) }),
+      (args) => ({
+        kind: "move",
+        target: parseTarget(args.target),
+        deliveryMode:
+          args.delivery_mode === "foreground" ? "foreground" : "background",
+      }),
     ),
   );
   tools.push(
     inputTool(
       "drag",
-      "在最近截图中的两个坐标间拖拽；完成或取消时释放按钮。",
-      { from: TARGET_SCHEMA, to: TARGET_SCHEMA },
+      "在两个坐标间拖拽；完成或取消时释放按钮。",
+      {
+        from: TARGET_SCHEMA,
+        to: TARGET_SCHEMA,
+        delivery_mode: { type: "string", enum: ["background", "foreground"] },
+        from_zoom: { type: "boolean" },
+      },
       ["from", "to"],
       (args) => ({
         kind: "drag",
         from: parseTarget(args.from),
         to: parseTarget(args.to),
+        deliveryMode:
+          args.delivery_mode === "foreground" ? "foreground" : "background",
+        ...(args.from_zoom === true ? { fromZoom: true } : {}),
       }),
     ),
   );
   tools.push(
     inputTool(
       "scroll",
-      "滚动目标窗口；amount 为系统滚轮步数，实际距离由系统决定。",
+      "滚动目标窗口；默认后台投递不抢焦点。",
       {
         direction: { type: "string", enum: ["up", "down", "left", "right"] },
         amount: { type: "integer", minimum: 1 },
         target: TARGET_SCHEMA,
+        delivery_mode: { type: "string", enum: ["background", "foreground"] },
       },
       ["direction", "amount"],
       (args) => {
@@ -497,6 +590,8 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
           direction: args.direction as "up" | "down" | "left" | "right",
           amount: Number(args.amount),
           ...(args.target ? { target: parseTarget(args.target) } : {}),
+          deliveryMode:
+            args.delivery_mode === "foreground" ? "foreground" : "background",
         };
       },
     ),
@@ -504,13 +599,14 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
   tools.push(
     inputTool(
       "key",
-      "按下并释放组合键；例如 [command, a]、[ctrl, shift, s]、[Enter]。",
+      "按下并释放按键或组合键；例如 [cmd, a]、[ctrl, shift, s]、[return]。",
       {
         keys: {
           type: "array",
           items: { type: "string", minLength: 1 },
           minItems: 1,
         },
+        delivery_mode: { type: "string", enum: ["background", "foreground"] },
       },
       ["keys"],
       (args) => {
@@ -520,7 +616,12 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
           !args.keys.every((key) => typeof key === "string" && key.length)
         )
           throw new Error("keys 必须是非空按键列表");
-        return { kind: "keys", keys: args.keys };
+        return {
+          kind: "keys",
+          keys: args.keys,
+          deliveryMode:
+            args.delivery_mode === "foreground" ? "foreground" : "background",
+        };
       },
     ),
   );
@@ -533,6 +634,259 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
       () => ({ kind: "focus" }),
     ),
   );
+  tools.push({
+    name: `${CU_TOOL_PREFIX}set_value`,
+    description:
+      "直接设置表单控件值（文本框、下拉选择器、滑块等），并通过回读区分已提交（committed）与未验证状态。",
+    scope: "shared",
+    parameters: {
+      type: "object",
+      properties: {
+        app: APP_REF_SCHEMA,
+        target: TARGET_SCHEMA,
+        element_token: { type: "string" },
+        value: { type: "string" },
+        ui_tree_revision: { type: "integer", minimum: 0 },
+      },
+      required: ["app", "value"],
+    },
+    execute: async (args, context) =>
+      guarded(deps, () => {
+        if (!deps.service.setValue) throw new Error("后端不支持 set_value");
+        return deps.service.setValue(
+          args.app,
+          {
+            target: args.target as RawTarget | undefined,
+            ...(typeof args.element_token === "string"
+              ? { elementToken: args.element_token }
+              : {}),
+            value: String(args.value ?? ""),
+            ...(typeof args.ui_tree_revision === "number"
+              ? { uiTreeRevision: args.ui_tree_revision }
+              : {}),
+          },
+          runIdOf(context),
+          context,
+        );
+      }),
+  });
+  tools.push({
+    name: `${CU_TOOL_PREFIX}invoke_menu`,
+    description:
+      '逐级解析并触发原生应用菜单项（如 ["文件", "另存为..."]），不猜屏幕像素坐标。',
+    scope: "shared",
+    parameters: {
+      type: "object",
+      properties: {
+        app: APP_REF_SCHEMA,
+        path: {
+          type: "array",
+          items: { type: "string", minLength: 1 },
+          minItems: 1,
+          maxItems: 16,
+        },
+        delivery_mode: { type: "string", enum: ["background", "foreground"] },
+      },
+      required: ["app", "path"],
+    },
+    execute: async (args, context) =>
+      guarded(deps, () => {
+        if (!deps.service.invokeMenu) throw new Error("后端不支持 invoke_menu");
+        if (
+          !Array.isArray(args.path) ||
+          !args.path.length ||
+          !args.path.every((s) => typeof s === "string" && s.length > 0)
+        ) {
+          throw new Error("path 必须是非空菜单标签数组");
+        }
+        return deps.service.invokeMenu(
+          args.app,
+          {
+            path: args.path,
+            deliveryMode:
+              args.delivery_mode === "foreground" ? "foreground" : "background",
+          },
+          runIdOf(context),
+          context,
+        );
+      }),
+  });
+  tools.push({
+    name: `${CU_TOOL_PREFIX}zoom`,
+    access: "read",
+    description:
+      "对窗口局部区域 (x1,y1)-(x2,y2) 进行放大裁切截图，便于精准识别小按钮后再用 from_zoom=true 点击。",
+    scope: "shared",
+    parameters: {
+      type: "object",
+      properties: {
+        app: APP_REF_SCHEMA,
+        x1: { type: "number" },
+        y1: { type: "number" },
+        x2: { type: "number" },
+        y2: { type: "number" },
+      },
+      required: ["app", "x1", "y1", "x2", "y2"],
+    },
+    execute: async (args, context) =>
+      guarded(deps, () => {
+        if (!deps.service.zoom) throw new Error("后端不支持 zoom");
+        return deps.service.zoom(
+          args.app,
+          {
+            x1: Number(args.x1),
+            y1: Number(args.y1),
+            x2: Number(args.x2),
+            y2: Number(args.y2),
+          },
+          runIdOf(context),
+          context,
+        );
+      }),
+  });
+  tools.push({
+    name: `${CU_TOOL_PREFIX}verify_state`,
+    access: "read",
+    description:
+      "基于确定性断言（窗口标题/边界、控件存在/启用/值匹配等）校验目标窗口状态，并返回结构化证据。",
+    scope: "shared",
+    parameters: {
+      type: "object",
+      properties: {
+        app: APP_REF_SCHEMA,
+        expect: {
+          type: "array",
+          items: { type: "object" },
+          minItems: 1,
+          maxItems: 8,
+        },
+        include_screenshot: { type: "boolean" },
+      },
+      required: ["app", "expect"],
+    },
+    execute: async (args, context) =>
+      guarded(deps, () => {
+        if (!deps.service.verifyState)
+          throw new Error("后端不支持 verify_state");
+        if (!Array.isArray(args.expect) || !args.expect.length) {
+          throw new Error("expect 至少需要一条状态断言");
+        }
+        return deps.service.verifyState(
+          args.app,
+          {
+            expect: args.expect as Array<Record<string, unknown>>,
+            ...(typeof args.include_screenshot === "boolean"
+              ? { includeScreenshot: args.include_screenshot }
+              : {}),
+          },
+          runIdOf(context),
+          context,
+        );
+      }),
+  });
+  tools.push({
+    name: `${CU_TOOL_PREFIX}run_steps`,
+    description:
+      "在单次调用内按顺序执行多步连续动作（支持 wait_for/expect 检查及 observe 末尾差量观察），减少多轮往返延迟。",
+    scope: "shared",
+    parameters: {
+      type: "object",
+      properties: {
+        app: APP_REF_SCHEMA,
+        steps: {
+          type: "array",
+          items: { type: "object" },
+          minItems: 1,
+          maxItems: 64,
+        },
+        delay_ms: { type: "integer", minimum: 0, maximum: 2000 },
+        delivery_mode: { type: "string", enum: ["background", "foreground"] },
+        foreground_fallback: { type: "boolean" },
+        observe: { type: "object" },
+      },
+      required: ["steps"],
+    },
+    execute: async (args, context) =>
+      guarded(deps, () => {
+        if (!deps.service.runSteps) throw new Error("后端不支持 run_steps");
+        if (!Array.isArray(args.steps) || !args.steps.length) {
+          throw new Error("steps 至少需要一个动作步骤");
+        }
+        return deps.service.runSteps(
+          args.app,
+          {
+            steps: args.steps as Array<Record<string, unknown>>,
+            ...(typeof args.delay_ms === "number"
+              ? { delayMs: args.delay_ms }
+              : {}),
+            deliveryMode:
+              args.delivery_mode === "foreground" ? "foreground" : "background",
+            ...(typeof args.foreground_fallback === "boolean"
+              ? { foregroundFallback: args.foreground_fallback }
+              : {}),
+            ...(args.observe && typeof args.observe === "object"
+              ? { observe: args.observe as Record<string, unknown> }
+              : {}),
+          },
+          runIdOf(context),
+          context,
+        );
+      }),
+  });
+  tools.push({
+    name: `${CU_TOOL_PREFIX}run_script`,
+    description:
+      "在沙箱 JS 引擎内单次运行包含循环、条件与状态校验的自动化脚本（通过内置 cua API 驱动窗口）。",
+    scope: "shared",
+    parameters: {
+      type: "object",
+      properties: {
+        script: { type: "string", minLength: 1 },
+        max_calls: { type: "integer", minimum: 1, maximum: 500 },
+        timeout_ms: { type: "integer", minimum: 100, maximum: 120000 },
+      },
+      required: ["script"],
+    },
+    execute: async (args, context) =>
+      guarded(deps, () => {
+        if (!deps.service.runScript) throw new Error("后端不支持 run_script");
+        return deps.service.runScript(
+          {
+            script: String(args.script ?? ""),
+            ...(typeof args.max_calls === "number"
+              ? { maxCalls: args.max_calls }
+              : {}),
+            ...(typeof args.timeout_ms === "number"
+              ? { timeoutMs: args.timeout_ms }
+              : {}),
+          },
+          runIdOf(context),
+          context,
+        );
+      }),
+  });
+  tools.push({
+    name: `${CU_TOOL_PREFIX}set_agent_cursor`,
+    description: "开启或隐藏当前会话的桌面 Agent 光标指示叠加层。",
+    scope: "shared",
+    parameters: {
+      type: "object",
+      properties: {
+        enabled: { type: "boolean" },
+      },
+      required: ["enabled"],
+    },
+    execute: async (args, context) =>
+      guarded(deps, () => {
+        if (!deps.service.setCursorOverlay)
+          throw new Error("后端不支持光标控制");
+        return deps.service.setCursorOverlay(
+          { enabled: args.enabled === true },
+          runIdOf(context),
+          context,
+        );
+      }),
+  });
   const backends = deps.backends;
   if (backends) {
     tools.push({
