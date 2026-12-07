@@ -459,6 +459,7 @@ pub fn run() {
             desktop_system::open_external,
             desktop_system::cua_permission_owner,
             desktop_system::open_cua_permission_settings,
+            desktop_system::request_cua_accessibility_access,
             desktop_system::request_cua_screen_recording_access,
             directory_picker::select_directory,
             directory_picker::select_directories,

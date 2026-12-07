@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, sep } from "node:path";
+import { dirname, join } from "node:path";
 import process from "node:process";
 import {
   packageCodeNativeRuntime,
@@ -197,6 +197,19 @@ function main() {
       "apps/server/src/features/process-sandbox/native/target/release/kenfutwork-process-broker.exe",
     ),
   ]);
+  run("构建嵌入式 cua-driver 原生执行核心", "cargo", [
+    "build",
+    "--release",
+    "--manifest-path",
+    join(ROOT, "apps", "cua-driver", "Cargo.toml"),
+    "-p",
+    "cua-driver",
+  ]);
+  mkdirSync(join(RELEASE, "cua-driver"), { recursive: true });
+  copyFileSync(
+    join(ROOT, "apps", "cua-driver", "target", "release", "cua-driver.exe"),
+    join(RELEASE, "cua-driver", "cua-driver.exe"),
+  );
 
   // 2) esbuild 打包服务端为单文件 CJS（SEA 要求 CommonJS）
   //
@@ -367,18 +380,11 @@ function main() {
     "[package] 捆绑 OpenDesign 伴随容器资源（open-design/：compose）",
   );
 
-  // 4b-3) 自带插件 bundle（plugins/：flow / mihome 等）：壳以应用目录为服务端 cwd 拉起
+  // 4b-3) 自带插件 bundle（plugins/：computer-use / flow / mihome 等）：壳以应用目录为服务端 cwd 拉起
   //       （src/lib.rs 的 packaged_spawn_config），插件加载器的 `<cwd>/plugins` 候选即命中这里；
-  //       不拷则市场里「自带插件」永远是空的。
-  //       computer-use 除外：Windows 打包形态是 Node SEA（import.meta.url 为空），执行原语
-  //       windows-native.ps1 既未随包、也无法按入口定位——装了也用不了，不发半成品；
-  //       macOS 侧由 computer-use/build-helper.mjs 复制并由 tauri.macos.conf.json 映射。
-  const computerUseBundle = join(ROOT, "plugins", "computer-use");
+  //       Windows 与 macOS 均已随包分发 `cua-driver` 原生二进制，全平台内置可用。
   cpSync(join(ROOT, "plugins"), join(RELEASE, "plugins"), {
     recursive: true,
-    filter: (source) =>
-      source !== computerUseBundle &&
-      !source.startsWith(`${computerUseBundle}${sep}`),
   });
   console.log("[package] 捆绑自带插件（plugins/：市场「内置」一键安装）");
 

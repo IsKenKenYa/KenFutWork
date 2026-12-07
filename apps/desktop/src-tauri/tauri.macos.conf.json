@@ -5,8 +5,7 @@
     "icon": ["icons/icon.png", "icons/icon.icns"],
     "resources": {
       "../../../release/server": "app/server",
-      "../../../release/computer-use": "app/computer-use",
-      "../../../release/cua-helper": "app/cua-helper",
+      "../../../release/cua-driver": "app/cua-driver",
       "../../../release/web": "app/web",
       "../../../release/pg": "app/pg",
       "../../../release/runtime": "app/runtime",

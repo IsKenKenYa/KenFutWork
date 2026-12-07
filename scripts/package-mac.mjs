@@ -177,22 +177,22 @@ function main() {
     join(RELEASE, "process-helper"),
   ]);
 
-  run("构建macOS桌面控制输入helper", process.execPath, [
-    "apps/server/src/features/computer-use/build-helper.mjs",
-    join(RELEASE, "computer-use"),
+  run("构建嵌入式 cua-driver 原生执行核心", "cargo", [
+    "build",
+    "--release",
+    "--manifest-path",
+    join(ROOT, "apps", "cua-driver", "Cargo.toml"),
+    "-p",
+    "cua-driver",
   ]);
-  const packageVersion = JSON.parse(
-    readFileSync(join(ROOT, "package.json"), "utf8"),
-  ).version;
-  run("构建原生 Computer Use Helper.app", process.execPath, [
-    "apps/computer-use-helper/scripts/build-helper.mjs",
-    "--out",
-    join(RELEASE, "cua-helper"),
-    "--configuration",
-    "production",
-    "--version",
-    packageVersion,
-  ]);
+  const cuaDriverDir = join(RELEASE, "cua-driver");
+  mkdirSync(cuaDriverDir, { recursive: true });
+  const cuaDriverDest = join(cuaDriverDir, "cua-driver");
+  copyFileSync(
+    join(ROOT, "apps", "cua-driver", "target", "release", "cua-driver"),
+    cuaDriverDest,
+  );
+  run("确保 cua-driver 可执行权限", "chmod", ["755", cuaDriverDest]);
 
   // 2) esbuild 打包服务端为单文件 CJS（external 口径与 Windows 一致；多一个
   //    KFW_PACKAGED_CJS define：entry-root 据此把资源根定位到 server.cjs 的父目录）

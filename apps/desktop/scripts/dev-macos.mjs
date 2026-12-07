@@ -15,7 +15,6 @@ import {
 import net from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveBundleDescriptor } from "../../computer-use-helper/scripts/bundle-config.mjs";
 import { ensureMacosAppSeal } from "./macos-signing.mjs";
 
 const repo = join(import.meta.dirname, "..", "..", "..");
@@ -90,19 +89,16 @@ export function buildSourceArtifacts(runCommand = command) {
   ]);
 }
 
-/** 开发 Helper 与发布 Helper 使用同一条打包脚本，只换输出目录。 */
-export function buildCuaHelper(runCommand = command) {
-  const descriptor = resolveBundleDescriptor({
-    configuration: "dev",
-    version: "0.1.0",
-  });
-  const out = join(stateRoot, "cua-helper", "dev");
-  runCommand("node", [
-    join(repo, "apps/computer-use-helper/scripts/build-helper.mjs"),
-    "--out",
-    out,
+/** 开发态与发布态共用同一套 Rust cua-driver 核心，按工作区产物路径透传。 */
+export function buildCuaDriver(runCommand = command) {
+  runCommand("cargo", [
+    "build",
+    "--manifest-path",
+    join(repo, "apps/cua-driver/Cargo.toml"),
+    "-p",
+    "cua-driver",
   ]);
-  return join(out, descriptor.appName);
+  return join(repo, "apps/cua-driver/target/debug/cua-driver");
 }
 
 async function shellHash() {
@@ -323,7 +319,7 @@ async function run() {
     }
     buildSourceArtifacts();
     stageWebAssets();
-    const cuaHelperPath = buildCuaHelper();
+    const cuaDriverPath = buildCuaDriver();
     const apiPort = await freePort(3301, 3301),
       webPort = await freePort(3400, 3400);
     const webUrl = `http://127.0.0.1:${webPort}`;
@@ -362,7 +358,7 @@ async function run() {
       KENFUTWORK_SERVER_PORT: String(apiPort),
       KENFUTWORK_WEB_ORIGIN: webUrl,
       KENFUTWORK_DESKTOP_WEB_URL: webUrl,
-      KENFUTWORK_CUA_HELPER_PATH: cuaHelperPath,
+      KENFUTWORK_CUA_DRIVER_PATH: cuaDriverPath,
     };
     if (process.env.KENFUTWORK_DATA_DIR)
       values.KENFUTWORK_DATA_DIR = process.env.KENFUTWORK_DATA_DIR;
