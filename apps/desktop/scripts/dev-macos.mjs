@@ -15,6 +15,7 @@ import {
 import net from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildCuaHelperApp } from "./cua-helper-app.mjs";
 import { ensureMacosAppSeal } from "./macos-signing.mjs";
 
 const repo = join(import.meta.dirname, "..", "..", "..");
@@ -89,7 +90,7 @@ export function buildSourceArtifacts(runCommand = command) {
   ]);
 }
 
-/** 开发态与发布态共用同一套 Rust cua-driver 核心，按工作区产物路径透传。 */
+/** 开发态与发布态共用同一套 Rust cua-driver 核心，并打包为独立开发态 Helper .app。 */
 export function buildCuaDriver(runCommand = command) {
   runCommand("cargo", [
     "build",
@@ -98,7 +99,12 @@ export function buildCuaDriver(runCommand = command) {
     "-p",
     "cua-driver",
   ]);
-  return join(repo, "apps/cua-driver/target/debug/cua-driver");
+  const built = buildCuaHelperApp({
+    binaryPath: join(repo, "apps/cua-driver/target/debug/cua-driver"),
+    outDir: join(stateRoot, "cua-helper", "dev"),
+    dev: true,
+  });
+  return built.executablePath;
 }
 
 async function shellHash() {

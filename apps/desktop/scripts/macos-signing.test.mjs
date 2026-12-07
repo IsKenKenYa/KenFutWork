@@ -235,3 +235,29 @@ test("嵌套二进制签不动时报错到具体文件，不假装封印完成",
     await current.close();
   }
 });
+
+test(
+  "Resources 下的嵌套 .app 在外层封包之前先完成自身束签名",
+  options,
+  async () => {
+    const helperBin =
+      "Contents/Resources/app/cua-driver/KenFutWork Computer Use.app/Contents/MacOS/cua-driver";
+    const helperApp =
+      "Contents/Resources/app/cua-driver/KenFutWork Computer Use.app";
+    const current = await fixture(
+      { kind: "adhoc", sealed: false },
+      { nested: [helperBin] },
+    );
+    try {
+      const result = ensureMacosAppSeal(current.app, current.command);
+      assert.equal(result.repaired, true);
+      const calls = (await current.read()).calls;
+      const binIdx = calls.indexOf(`sign:${helperBin}`);
+      const bundleIdx = calls.indexOf(`sign:${helperApp}`);
+      const outerIdx = calls.indexOf("sign");
+      assert.ok(binIdx >= 0 && bundleIdx > binIdx && outerIdx > bundleIdx);
+    } finally {
+      await current.close();
+    }
+  },
+);

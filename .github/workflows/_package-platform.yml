@@ -112,8 +112,8 @@ jobs:
               missing=1
             fi
           done
-          if [ "$RUNNER_OS" = "macOS" ] && [ ! -e release/cua-driver/cua-driver ]; then
-            echo "· 缺 release/cua-driver/cua-driver（内嵌桌面驱动）"
+          if [ "$RUNNER_OS" = "macOS" ] && [ ! -e "release/cua-driver/KenFutWork Computer Use.app/Contents/MacOS/cua-driver" ]; then
+            echo "· 缺 release/cua-driver/KenFutWork Computer Use.app/Contents/MacOS/cua-driver（独立 macOS CUA Helper 包）"
             missing=1
           fi
           if [ "$RUNNER_OS" = "Windows" ] && [ ! -e release/cua-driver/cua-driver.exe ]; then

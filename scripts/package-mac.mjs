@@ -39,6 +39,7 @@ import {
 import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
+import { buildCuaHelperApp } from "../apps/desktop/scripts/cua-helper-app.mjs";
 import {
   packageCodeNativeRuntime,
   packageRipgrepRuntime,
@@ -186,13 +187,19 @@ function main() {
     "cua-driver",
   ]);
   const cuaDriverDir = join(RELEASE, "cua-driver");
-  mkdirSync(cuaDriverDir, { recursive: true });
-  const cuaDriverDest = join(cuaDriverDir, "cua-driver");
-  copyFileSync(
-    join(ROOT, "apps", "cua-driver", "target", "release", "cua-driver"),
-    cuaDriverDest,
-  );
-  run("确保 cua-driver 可执行权限", "chmod", ["755", cuaDriverDest]);
+  const helper = buildCuaHelperApp({
+    binaryPath: join(
+      ROOT,
+      "apps",
+      "cua-driver",
+      "target",
+      "release",
+      "cua-driver",
+    ),
+    outDir: cuaDriverDir,
+    dev: false,
+  });
+  console.log(`[package-mac] 独立 CUA Helper 包已生成：${helper.appPath}`);
 
   // 2) esbuild 打包服务端为单文件 CJS（external 口径与 Windows 一致；多一个
   //    KFW_PACKAGED_CJS define：entry-root 据此把资源根定位到 server.cjs 的父目录）

@@ -1,5 +1,23 @@
 import { spawnSync } from "node:child_process";
+import { relative, resolve } from "node:path";
 import { findMachOFiles, verifyMachOFiles } from "./dist-manifest.mjs";
+
+function collectNestedAppBundles(appPath, files) {
+  const bundles = new Set();
+  for (const file of files) {
+    const rel = relative(appPath, file);
+    if (!rel || rel.startsWith("..")) continue;
+    const parts = rel.split(/[/\\]/u);
+    for (let index = 0; index < parts.length; index += 1) {
+      if (parts[index].endsWith(".app")) {
+        bundles.add(resolve(appPath, ...parts.slice(0, index + 1)));
+      }
+    }
+  }
+  return [...bundles].sort(
+    (a, b) => b.split(/[/\\]/u).length - a.split(/[/\\]/u).length,
+  );
+}
 
 /** 独立CLI边界供收集器调用；测试可提供外部codesign进程，不替换本模块。 */
 export function ensureMacosAppSeal(appPath, codesign = "/usr/bin/codesign") {
@@ -44,6 +62,10 @@ export function ensureMacosAppSeal(appPath, codesign = "/usr/bin/codesign") {
   for (const file of nested) {
     if (runOn(file, ["--force", "--sign", "-"]).status !== 0)
       throw new Error(`嵌套二进制封印失败：${file}`);
+  }
+  for (const nestedBundle of collectNestedAppBundles(appPath, nested)) {
+    if (runOn(nestedBundle, ["--force", "--sign", "-"]).status !== 0)
+      throw new Error(`嵌套应用包封印失败：${nestedBundle}`);
   }
   if (run(["--force", "--deep", "--sign", "-"]).status !== 0)
     throw new Error("应用资源封印失败。");
