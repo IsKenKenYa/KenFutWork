@@ -36,6 +36,7 @@ export function buildCuaHelperApp(options: {
   sign?: boolean;
   codesign?: string;
   signIdentity?: string;
+  verifyBundle?: (appPath: string) => boolean;
 }): BuiltCuaHelperApp;
 
 export function verifyCuaHelperBundle(
@@ -47,6 +48,7 @@ export function ensureDevCuaHelperApp(options: {
   stateRoot: string;
   repoRoot?: string;
   iconPath?: string;
+  codesign?: string;
   runCommand: (program: string, args: string[]) => unknown;
   buildHelper?: typeof buildCuaHelperApp;
   resolveSignIdentity?: () => string;

@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  accessSync,
   chmodSync,
+  constants,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -35,12 +37,21 @@ const IGNORED_CUA_SUBDIRS = new Set([
   "fixtures",
 ]);
 const IGNORED_CUA_FILES = new Set([
-  "README.md",
   "LICENSE",
   "LICENSE.md",
   "THIRD_PARTY_NOTICES.md",
   ".DS_Store",
 ]);
+
+function isExecutableFile(filePath) {
+  if (!existsSync(filePath) || !statSync(filePath).isFile()) return false;
+  try {
+    accessSync(filePath, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function hashRelativeFile(hash, rootDir, filePath) {
   if (!existsSync(filePath) || !statSync(filePath).isFile()) return;
@@ -88,7 +99,13 @@ export function resolveDevCuaSignIdentity(security = "/usr/bin/security") {
     ["find-identity", "-v", "-p", "codesigning"],
     { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } },
   );
-  if (result.error || result.status !== 0) return "-";
+  if (result.error || result.status !== 0) {
+    const detail =
+      result.stderr?.trim() ||
+      result.error?.message ||
+      `exit=${String(result.status)}`;
+    throw new Error(`查询 macOS 代码签名身份失败：${detail}`);
+  }
   return parseSingleAppleDevelopmentIdentity(result.stdout);
 }
 
@@ -111,6 +128,13 @@ export function computeCuaDriverInputHash(options = {}) {
     if (entry.isDirectory()) return !IGNORED_CUA_SUBDIRS.has(entry.name);
     return !IGNORED_CUA_FILES.has(entry.name) && !entry.name.endsWith(".md");
   });
+  // mcp_skills.rs 通过 include_str! 把 Skills/cua-driver 下的指南编入二进制。
+  hashDirectoryFiles(
+    hash,
+    repoRoot,
+    join(cuaRoot, "Skills", "cua-driver"),
+    (entry) => !IGNORED_CUA_FILES.has(entry.name),
+  );
 
   const cratesDir = join(cuaRoot, "crates");
   if (existsSync(cratesDir) && statSync(cratesDir).isDirectory()) {
@@ -126,11 +150,11 @@ export function computeCuaDriverInputHash(options = {}) {
         join(cratesDir, crateEntry.name),
         (entry) => {
           if (entry.isDirectory()) return !IGNORED_CUA_SUBDIRS.has(entry.name);
-          return (
-            !IGNORED_CUA_FILES.has(entry.name) &&
-            !entry.name.endsWith(".md") &&
-            !entry.name.endsWith(".py")
-          );
+          if (IGNORED_CUA_FILES.has(entry.name) || entry.name.endsWith(".py")) {
+            return false;
+          }
+          // cua-cursor-motion 通过 include_str!("../README.md") 嵌入说明文档。
+          return !entry.name.endsWith(".md") || entry.name === "README.md";
         },
       );
     }
@@ -222,8 +246,8 @@ export function renderCuaHelperInfoPlist(descriptor) {
   ].join("\n");
 }
 
-/** 将原生 cua-driver 二进制封装为独立 macOS .app，并完成签名，使 TCC 仅重启 Helper。 */
-export function buildCuaHelperApp(options) {
+/** 在暂存目录内完成组装、签名与校验，成功后再暴露 commit() 原子替换目标 `.app`。 */
+function prepareStagedCuaHelperApp(options) {
   const binaryPath = resolve(options.binaryPath);
   if (!existsSync(binaryPath) || !statSync(binaryPath).isFile()) {
     throw new Error(`找不到 cua-driver 可执行文件：${binaryPath}`);
@@ -253,47 +277,65 @@ export function buildCuaHelperApp(options) {
   mkdirSync(macOsDir, { recursive: true });
   mkdirSync(resourcesDir, { recursive: true });
 
-  copyFileSync(binaryPath, stagedExecutablePath);
-  chmodSync(stagedExecutablePath, 0o755);
-  copyFileSync(iconPath, join(resourcesDir, "icon.icns"));
-  writeFileSync(
-    join(contentsDir, "Info.plist"),
-    renderCuaHelperInfoPlist(descriptor),
-    "utf8",
-  );
-
-  rmSync(appPath, { recursive: true, force: true });
-  mkdirSync(dirname(appPath), { recursive: true });
-  const moveResult = spawnSync("/bin/mv", [stagingPath, appPath], {
-    encoding: "utf8",
-  });
-  if (moveResult.status !== 0) {
-    rmSync(stagingPath, { recursive: true, force: true });
-    throw new Error(
-      `安装 cua-helper bundle 失败：${moveResult.stderr?.trim() || moveResult.status}`,
+  try {
+    copyFileSync(binaryPath, stagedExecutablePath);
+    chmodSync(stagedExecutablePath, 0o755);
+    copyFileSync(iconPath, join(resourcesDir, "icon.icns"));
+    writeFileSync(
+      join(contentsDir, "Info.plist"),
+      renderCuaHelperInfoPlist(descriptor),
+      "utf8",
     );
-  }
 
-  if (options.sign !== false) {
-    const codesign = options.codesign ?? "/usr/bin/codesign";
-    const identity = options.signIdentity ?? "-";
-    const signResult = spawnSync(
-      codesign,
-      ["--force", "--deep", "--sign", identity, appPath],
-      { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } },
-    );
-    if (signResult.error || signResult.status !== 0) {
-      throw new Error(
-        `cua-helper bundle 签名失败：${signResult.stderr?.trim() || signResult.error?.message || signResult.status}`,
+    if (options.sign !== false) {
+      const codesign = options.codesign ?? "/usr/bin/codesign";
+      const identity = options.signIdentity ?? "-";
+      const signResult = spawnSync(
+        codesign,
+        ["--force", "--deep", "--sign", identity, stagingPath],
+        { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } },
       );
+      if (signResult.error || signResult.status !== 0) {
+        throw new Error(
+          `cua-helper bundle 签名失败：${signResult.stderr?.trim() || signResult.error?.message || signResult.status}`,
+        );
+      }
+      const verify =
+        options.verifyBundle ??
+        ((targetPath) => verifyCuaHelperBundle(targetPath, codesign));
+      if (!verify(stagingPath)) {
+        throw new Error("开发态 cua-helper 签名验证失败。");
+      }
     }
+  } catch (error) {
+    rmSync(stagingPath, { recursive: true, force: true });
+    throw error;
   }
 
   return {
     ...descriptor,
     appPath,
     executablePath,
+    commit() {
+      rmSync(appPath, { recursive: true, force: true });
+      mkdirSync(dirname(appPath), { recursive: true });
+      const moveResult = spawnSync("/bin/mv", [stagingPath, appPath], {
+        encoding: "utf8",
+      });
+      if (moveResult.status !== 0) {
+        rmSync(stagingPath, { recursive: true, force: true });
+        throw new Error(
+          `安装 cua-helper bundle 失败：${moveResult.stderr?.trim() || moveResult.status}`,
+        );
+      }
+      return { ...descriptor, appPath, executablePath };
+    },
   };
+}
+
+/** 将原生 cua-driver 二进制封装为独立 macOS .app，并完成签名，使 TCC 仅重启 Helper。 */
+export function buildCuaHelperApp(options) {
+  return prepareStagedCuaHelperApp(options).commit();
 }
 
 export function verifyCuaHelperBundle(appPath, codesign = "/usr/bin/codesign") {
@@ -308,7 +350,7 @@ export function verifyCuaHelperBundle(appPath, codesign = "/usr/bin/codesign") {
   return result.status === 0;
 }
 
-/** 仅当 CUA 驱动源码、封装脚本或签名身份变化（或现有包损坏）时才重新编译与重签。 */
+/** 仅当 CUA 驱动源码、封装脚本或签名身份变化（或现有包损坏/不可执行）时才重新编译与重签。 */
 export async function ensureDevCuaHelperApp(options) {
   const repoRoot = resolve(options.repoRoot ?? REPO_ROOT);
   const stateRoot = resolve(options.stateRoot);
@@ -328,8 +370,9 @@ export async function ensureDevCuaHelperApp(options) {
   );
   const resolveSignIdentity =
     options.resolveSignIdentity ?? resolveDevCuaSignIdentity;
-  const verifyBundle = options.verifyBundle ?? verifyCuaHelperBundle;
-  const buildHelper = options.buildHelper ?? buildCuaHelperApp;
+  const verifyBundle =
+    options.verifyBundle ??
+    ((targetPath) => verifyCuaHelperBundle(targetPath, options.codesign));
   const signIdentity = resolveSignIdentity();
   const hash = computeCuaDriverInputHash({ repoRoot, signIdentity, iconPath });
 
@@ -339,14 +382,12 @@ export async function ensureDevCuaHelperApp(options) {
   } catch (error) {
     if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
   }
-  const executableReady =
-    existsSync(executablePath) && statSync(executablePath).isFile();
   if (
     previous?.hash === hash &&
     previous?.signIdentity === signIdentity &&
     previous?.app === helperAppPath &&
     previous?.executablePath === executablePath &&
-    executableReady &&
+    isExecutableFile(executablePath) &&
     verifyBundle(helperAppPath)
   ) {
     return {
@@ -364,24 +405,42 @@ export async function ensureDevCuaHelperApp(options) {
     "-p",
     "cua-driver",
   ]);
-  await options.beforeReplace?.(executablePath);
-  mkdirSync(stateRoot, { recursive: true });
-  const built = buildHelper({
-    binaryPath: join(
-      repoRoot,
-      "apps",
-      "cua-driver",
-      "target",
-      "debug",
-      "cua-driver",
-    ),
-    outDir,
-    dev: true,
-    iconPath,
-    signIdentity,
-  });
-  if (!verifyBundle(built.appPath)) {
-    throw new Error("开发态 cua-helper 签名验证失败。");
+  const binaryPath = join(
+    repoRoot,
+    "apps",
+    "cua-driver",
+    "target",
+    "debug",
+    "cua-driver",
+  );
+  let built;
+  if (options.buildHelper) {
+    await options.beforeReplace?.(executablePath);
+    mkdirSync(stateRoot, { recursive: true });
+    built = options.buildHelper({
+      binaryPath,
+      outDir,
+      dev: true,
+      iconPath,
+      signIdentity,
+    });
+    if (!verifyBundle(built.appPath)) {
+      throw new Error("开发态 cua-helper 签名验证失败。");
+    }
+  } else {
+    // 先在 staging 完成签名和严格验证，再终止旧进程并替换正式目录，防止签名失败破坏可用旧包。
+    const staged = prepareStagedCuaHelperApp({
+      binaryPath,
+      outDir,
+      dev: true,
+      iconPath,
+      signIdentity,
+      codesign: options.codesign,
+      verifyBundle,
+    });
+    await options.beforeReplace?.(executablePath);
+    mkdirSync(stateRoot, { recursive: true });
+    built = staged.commit();
   }
   writeFileSync(
     stamp,

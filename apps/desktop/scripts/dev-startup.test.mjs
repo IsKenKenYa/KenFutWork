@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -240,6 +240,7 @@ test("buildCuaDriver 缓存命中时跳过 cargo 与进程终止，状态损坏�
         const executablePath = join(appPath, "Contents", "MacOS", "cua-driver");
         mkdirSync(dirname(executablePath), { recursive: true });
         writeFileSync(executablePath, `bin-${helperBuilds}`);
+        chmodSync(executablePath, 0o755);
         return {
           bundleName: "KenFutWork Computer Use Dev.app",
           displayName: "KenFutWork Computer Use Dev",

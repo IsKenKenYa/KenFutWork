@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -18,6 +19,7 @@ import {
   ensureDevCuaHelperApp,
   parseSingleAppleDevelopmentIdentity,
   resolveCuaHelperBundleDescriptor,
+  resolveDevCuaSignIdentity,
   verifyCuaHelperBundle,
 } from "./cua-helper-app.mjs";
 
@@ -143,6 +145,7 @@ test("computeCuaDriverInputHash 忽略 Git 元数据、测试与非 macOS 平台
     write("apps/cua-driver/include/cua_driver_abi.h", "#define ABI 1\n");
     write("apps/cua-driver/crates/cua-driver/src/main.rs", "fn main() {}\n");
     write("apps/cua-driver/crates/cua-driver/tests/it.rs", "assert!(true);\n");
+    write("apps/cua-driver/crates/cua-cursor-motion/README.md", "motion v1\n");
     write(
       "apps/cua-driver/crates/platform-macos/src/lib.rs",
       "pub fn ok() {}\n",
@@ -161,11 +164,10 @@ test("computeCuaDriverInputHash 忽略 Git 元数据、测试与非 macOS 平台
 
     const baseHash = computeCuaDriverInputHash({ repoRoot, signIdentity: "-" });
 
-    // 修改 Git、Web、文档、测试、target 与 Windows 平台源码，哈希必须完全保持一致。
+    // 修改 Git、Web、顶层说明、测试、target 与 Windows 平台源码，哈希必须完全保持一致。
     write(".git/HEAD", "0123456789abcdef\n");
     write("apps/web/index.ts", "export const v = 2;\n");
     write("apps/cua-driver/README.md", "docs v2\n");
-    write("apps/cua-driver/Skills/cua-driver/SKILL.md", "skill v2\n");
     write("apps/cua-driver/crates/cua-driver/tests/it.rs", "assert!(false);\n");
     write(
       "apps/cua-driver/crates/platform-windows/src/lib.rs",
@@ -177,7 +179,21 @@ test("computeCuaDriverInputHash 忽略 Git 元数据、测试与非 macOS 平台
       baseHash,
     );
 
-    // 任意影响 macOS cua-driver 产物或签名身份的输入改动都必须使哈希失效。
+    // 任意影响 macOS cua-driver 产物（含嵌入指南与文档）或签名身份的输入改动都必须使哈希失效。
+    write("apps/cua-driver/Skills/cua-driver/SKILL.md", "skill v2\n");
+    const afterSkill = computeCuaDriverInputHash({
+      repoRoot,
+      signIdentity: "-",
+    });
+    assert.notEqual(afterSkill, baseHash);
+
+    write("apps/cua-driver/crates/cua-cursor-motion/README.md", "motion v2\n");
+    const afterCrateReadme = computeCuaDriverInputHash({
+      repoRoot,
+      signIdentity: "-",
+    });
+    assert.notEqual(afterCrateReadme, afterSkill);
+
     write(
       "apps/cua-driver/crates/platform-macos/src/lib.rs",
       "pub fn ok() { let _ = 1; }\n",
@@ -186,7 +202,7 @@ test("computeCuaDriverInputHash 忽略 Git 元数据、测试与非 macOS 平台
       repoRoot,
       signIdentity: "-",
     });
-    assert.notEqual(afterRust, baseHash);
+    assert.notEqual(afterRust, afterCrateReadme);
 
     write(
       "apps/cua-driver/crates/cursor-overlay/assets/cua.default.cua-theme",
@@ -300,7 +316,50 @@ test("ensureDevCuaHelperApp 在未改动源码时跳过真实 codesign 重签，
     assert.equal(second.executablePath, first.executablePath);
     assert.equal(cargoCalls, 1);
 
-    // 真实改动 cua-driver 源码后再次运行：重新触发构建与签名。
+    // 真实改动嵌入指南或源码后再次运行：重新触发构建与签名。
+    mkdirSync(join(repoRoot, "apps", "cua-driver", "Skills", "cua-driver"), {
+      recursive: true,
+    });
+    writeFileSync(
+      join(repoRoot, "apps", "cua-driver", "Skills", "cua-driver", "SKILL.md"),
+      "skill v2\n",
+    );
+    const third = await ensureDevCuaHelperApp({
+      repoRoot,
+      stateRoot,
+      runCommand,
+      resolveSignIdentity: () => "-",
+    });
+    assert.equal(third.rebuilt, true);
+    assert.equal(cargoCalls, 2);
+
+    // 现有可执行文件失去执行位时不得复用，须重建恢复可执行性。
+    chmodSync(third.executablePath, 0o644);
+    const fourth = await ensureDevCuaHelperApp({
+      repoRoot,
+      stateRoot,
+      runCommand,
+      resolveSignIdentity: () => "-",
+    });
+    assert.equal(fourth.rebuilt, true);
+    assert.equal(cargoCalls, 3);
+    assert.equal(
+      spawnSync(fourth.executablePath, ["--version"], { encoding: "utf8" })
+        .status,
+      0,
+    );
+
+    // 新包在 staging 签名失败时：不得停止旧进程，也不得覆盖旧版可用 Helper 与邮戳。
+    const stampBeforeFailure = readFileSync(
+      join(stateRoot, "cua-helper.json"),
+      "utf8",
+    );
+    const failingCodesign = join(workDir, "fail-codesign.sh");
+    writeFileSync(
+      failingCodesign,
+      "#!/bin/sh\necho 'User interaction is not allowed' >&2\nexit 1\n",
+    );
+    chmodSync(failingCodesign, 0o755);
     writeFileSync(
       join(
         repoRoot,
@@ -311,16 +370,64 @@ test("ensureDevCuaHelperApp 在未改动源码时跳过真实 codesign 重签，
         "src",
         "main.rs",
       ),
-      "fn main() { let _ = 42; }\n",
+      "fn main() { let _ = 99; }\n",
     );
-    const third = await ensureDevCuaHelperApp({
-      repoRoot,
-      stateRoot,
-      runCommand,
-      resolveSignIdentity: () => "-",
-    });
-    assert.equal(third.rebuilt, true);
-    assert.equal(cargoCalls, 2);
+    let stoppedBeforeFailure = false;
+    await assert.rejects(
+      () =>
+        ensureDevCuaHelperApp({
+          repoRoot,
+          stateRoot,
+          runCommand,
+          resolveSignIdentity: () => "-",
+          codesign: failingCodesign,
+          beforeReplace: () => {
+            stoppedBeforeFailure = true;
+          },
+        }),
+      /签名失败/u,
+    );
+    assert.equal(stoppedBeforeFailure, false);
+    assert.equal(verifyCuaHelperBundle(fourth.appPath), true);
+    assert.equal(
+      readFileSync(join(stateRoot, "cua-helper.json"), "utf8"),
+      stampBeforeFailure,
+    );
+    assert.equal(
+      existsSync(
+        join(
+          stateRoot,
+          "cua-helper",
+          "dev",
+          ".staging-KenFutWork Computer Use Dev.app",
+        ),
+      ),
+      false,
+    );
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test("resolveDevCuaSignIdentity 在 security 查询失败时显式报错而不静默回退 ad-hoc", {
+  skip: process.platform !== "darwin",
+}, () => {
+  const workDir = mkdtempSync(join(tmpdir(), "kfw-security-fail-"));
+  try {
+    const failScript = join(workDir, "security-fail.sh");
+    writeFileSync(
+      failScript,
+      "#!/bin/sh\necho 'keychain locked' >&2\nexit 1\n",
+    );
+    chmodSync(failScript, 0o755);
+    assert.throws(
+      () => resolveDevCuaSignIdentity(failScript),
+      /查询 macOS 代码签名身份失败/u,
+    );
+    assert.throws(
+      () => resolveDevCuaSignIdentity(join(workDir, "missing-security")),
+      /查询 macOS 代码签名身份失败/u,
+    );
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }
