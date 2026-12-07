@@ -207,6 +207,7 @@ export interface CuAccessSource {
   hostBundleId?: string | null | undefined;
   responsibleBundleId?: string | null | undefined;
   responsibleExecutable?: string | null | undefined;
+  executable?: string | null | undefined;
   responsiblePid?: number | null | undefined;
   note?: string | undefined;
 }

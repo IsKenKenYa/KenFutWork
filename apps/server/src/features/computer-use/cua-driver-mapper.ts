@@ -368,6 +368,10 @@ export function mapPermissionStatus(
           typeof sourceRaw.responsible_executable === "string"
             ? sourceRaw.responsible_executable
             : null,
+        executable:
+          typeof sourceRaw.executable === "string"
+            ? sourceRaw.executable
+            : null,
         responsiblePid:
           typeof sourceRaw.responsible_pid === "number"
             ? sourceRaw.responsible_pid
