@@ -901,7 +901,7 @@ export function createGitClient(deps: { exec: ExecGit }): GitClient {
       throw new Error(
         /already exists/i.test(reason)
           ? "该目录或分支已被工作树占用。"
-          : /unknown revision|bad revision|ambiguous argument|invalid reference/i.test(
+          : /unknown revision|bad revision|ambiguous argument|invalid reference|not a valid object name/i.test(
                 reason,
               )
             ? `基准分支不存在：${input.baseBranch ?? input.branch}`

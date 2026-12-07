@@ -45,7 +45,11 @@ async function openModeMenu(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole("menu");
 }
 
-afterEach(() => {
+afterEach(async () => {
+  // 排空 React 19 调度器与 Radix 菜单的异步宏任务，避免 jsdom 销毁后残余 setImmediate 触发 window is not defined。
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   cleanup();
   // JSDOM移除焦点节点后把Document保留为旧焦点；下次focus会发出伪window.blur。
   // 通过公开focus/blur清理本例的焦点，不修改Radix真实的窗口失焦关层行为。

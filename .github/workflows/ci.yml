@@ -326,8 +326,9 @@ jobs:
               --exclude "src/features/process-sandbox/**" \
               --exclude "src/features/task-work/command-tools.test.ts" \
               --exclude "src/features/task-work/service.test.ts" \
-              --exclude "src/features/code-ui/file-rewind.test.ts"
-            echo "· 沙箱依赖用例已排除（runner 降级轮）：process-sandbox/**、task-work/command-tools、task-work/service、code-ui/file-rewind——blocked 不计通过。"
+              --exclude "src/features/code-ui/file-rewind.test.ts" \
+              --exclude "src/features/codemode/codemode.test.ts"
+            echo "· 沙箱依赖用例已排除（runner 降级轮）：process-sandbox/**、task-work/command-tools、task-work/service、code-ui/file-rewind、codemode/codemode——blocked 不计通过。"
           else
             pnpm exec turbo run test --filter=@kenfutwork/server --concurrency=1
           fi

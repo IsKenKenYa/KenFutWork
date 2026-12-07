@@ -176,7 +176,8 @@ export function createPruningAndCompactionPlugin(options: Options = {}) {
       messages: [{ role: "user", content: prefix }],
       ...(context.signal ? { signal: context.signal } : {}),
     };
-    const maxAttempts = Math.max(1, (options.compactionRetries ?? 1) + 1);
+    // 默认不叠加第二层重试，重试次数统一由外层模型治理策略控制；仅当调用方显式传入 compactionRetries 时生效。
+    const maxAttempts = Math.max(1, (options.compactionRetries ?? 0) + 1);
     let result: Awaited<ReturnType<EngineRunContext["complete"]>> | undefined;
     let lastError: unknown;
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
