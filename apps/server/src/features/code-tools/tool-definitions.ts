@@ -9,7 +9,12 @@ import type { ApprovalReviewKind } from "../permissions/approval-review-context.
 import { diffLines, summarizeDiff } from "./diff.js";
 import { fileDiffDisplay, fileDiffsDisplay } from "./file-display.js";
 import type { FileModelCapabilities } from "./file-types.js";
-import { loadCodeDirectoryInstructions } from "./project-instructions.js";
+import {
+  createInstructionVersionTracker,
+  detectRootInstructionChangeNotice,
+  type InstructionVersionTracker,
+  loadCodeDirectoryInstructions,
+} from "./project-instructions.js";
 import {
   deleteSchema,
   diffSchema,
@@ -38,6 +43,8 @@ export interface CodeFileToolsDeps {
    * Design 模式带真实 Task 时系统提示词不含该段，由插件传 false 以便首次 Read 注入一次并去重。
    */
   skipRootInstructions?: boolean;
+  /** 主工作区根目录，用于在 Run 启动时采样主根 AGENTS.md 基线版本以感知中途变更。 */
+  rootDirectory?: string;
 }
 const mediaExtensions = new Set([
   ".png",
@@ -98,7 +105,7 @@ async function withDirectoryInstructions<
   path: string,
   context: ToolExecutionContext,
   backend: ScopedBackend,
-  seenPaths: Set<string>,
+  tracker: InstructionVersionTracker,
   skipRoot: boolean,
 ) {
   if (!context.scopeHandle) return output;
@@ -112,12 +119,20 @@ async function withDirectoryInstructions<
       maxEntries: backend.limits.codeSearchMaxResults,
     },
     context.signal,
-    { skipRoot, seenPaths },
+    { skipRoot, seenPaths: tracker.seenPaths },
   );
   const fragments = rules.instructions.map(
     (entry) =>
       `只适用于 ${entry.scopeDirectory} 及其子目录的规则（来源 ${entry.path}${entry.truncated ? "；已截断，请继续 Read 原文件" : ""}）：\n${entry.content}`,
   );
+  if (skipRoot) {
+    const changeNotice = await detectRootInstructionChangeNotice(
+      context.scopeHandle,
+      path,
+      tracker,
+    );
+    if (changeNotice) fragments.push(changeNotice);
+  }
   if (rules.truncated)
     fragments.push(
       "目录规则受读取预算限制，当前上下文不是完整规则集。请使用 Read 继续读取原规则文件。",
@@ -144,7 +159,7 @@ async function withDirectoryInstructions<
 
 function createRead(
   deps: CodeFileToolsDeps,
-  seenInstructionPaths: Set<string>,
+  tracker: InstructionVersionTracker,
 ): ToolDefinition {
   return tool(
     "Read",
@@ -174,7 +189,7 @@ function createRead(
           media.filePath,
           context,
           deps.backend,
-          seenInstructionPaths,
+          tracker,
           deps.skipRootInstructions ?? true,
         );
       }
@@ -205,7 +220,7 @@ function createRead(
         page.filePath,
         context,
         deps.backend,
-        seenInstructionPaths,
+        tracker,
         deps.skipRootInstructions ?? true,
       );
     },
@@ -457,9 +472,9 @@ function createDelete(deps: CodeFileToolsDeps): ToolDefinition {
 
 function createPreview(
   deps: CodeFileToolsDeps,
-  seenInstructionPaths: Set<string>,
+  tracker: InstructionVersionTracker,
 ): ToolDefinition {
-  const read = createRead(deps, seenInstructionPaths);
+  const read = createRead(deps, tracker);
   return tool(
     "preview_file",
     previewSchema,
@@ -517,16 +532,16 @@ function createDiff(deps: CodeFileToolsDeps): ToolDefinition {
 }
 
 export function createCodeFileTools(deps: CodeFileToolsDeps): ToolDefinition[] {
-  const seenInstructionPaths = new Set<string>();
+  const tracker = createInstructionVersionTracker(deps.rootDirectory);
   return [
-    createRead(deps, seenInstructionPaths),
+    createRead(deps, tracker),
     createGlob(deps),
     createGrep(deps),
     createWrite(deps),
     createEdit(deps),
     createPatch(deps),
     createDelete(deps),
-    createPreview(deps, seenInstructionPaths),
+    createPreview(deps, tracker),
     createDiff(deps),
   ];
 }

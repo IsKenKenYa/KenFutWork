@@ -304,6 +304,62 @@ it("连续多次 Read 时不重复注入主根 AGENTS.md，子目录与附加目
   expect(d2.modelContent[0]?.text).not.toContain("主根唯一系统提示规则");
 });
 
+it("Run 中途主根 AGENTS.md 变更时，下一次 Read 附带一次性轻量重读提示，且直读 AGENTS.md 本身不重复提示", async () => {
+  const { root, handle } = await fixture();
+  await writeFile(join(root, "AGENTS.md"), "初始主根规则");
+  await writeFile(join(root, "a.txt"), "file-a");
+  await writeFile(join(root, "b.txt"), "file-b");
+  const read = createCodeFileTools({
+    backend: handle.backend,
+    modelCapabilities: { image: false, pdf: false },
+    skipRootInstructions: true,
+    rootDirectory: root,
+  }).find((tool) => tool.name === "Read");
+  if (!read) throw new Error("缺少 Read 工具");
+
+  // 1. 规则未变更时，不附加提示
+  const r1 = (await read.execute(
+    { file_path: "a.txt" },
+    { scopeHandle: handle },
+  )) as { modelContent: Array<{ text?: string }> };
+  expect(r1.modelContent[0]?.text).not.toContain("[项目规则已更新]");
+
+  // 2. Run 中途更新主根 AGENTS.md，下一次 Read 附带一次性重读指引
+  await writeFile(
+    join(root, "AGENTS.md"),
+    "初始主根规则\n新增铁律：先查 references/",
+  );
+  const r2 = (await read.execute(
+    { file_path: "a.txt" },
+    { scopeHandle: handle },
+  )) as { modelContent: Array<{ text?: string }> };
+  expect(r2.modelContent[0]?.text).toContain("[项目规则已更新]");
+  expect(r2.modelContent[0]?.text).toContain("AGENTS.md");
+
+  // 3. 未再次变更时，后续 Read 不再重复提示
+  const r3 = (await read.execute(
+    { file_path: "b.txt" },
+    { scopeHandle: handle },
+  )) as { modelContent: Array<{ text?: string }> };
+  expect(r3.modelContent[0]?.text).not.toContain("[项目规则已更新]");
+
+  // 4. 再次变更后若直接 Read AGENTS.md 本身，刷新基线且不附加多余提示
+  await writeFile(
+    join(root, "AGENTS.md"),
+    "初始主根规则\n新增铁律：先查 references/\n第二条变更",
+  );
+  const rSelf = (await read.execute(
+    { file_path: "AGENTS.md" },
+    { scopeHandle: handle },
+  )) as { modelContent: Array<{ text?: string }> };
+  expect(rSelf.modelContent[0]?.text).not.toContain("[项目规则已更新]");
+  const rAfterSelf = (await read.execute(
+    { file_path: "a.txt" },
+    { scopeHandle: handle },
+  )) as { modelContent: Array<{ text?: string }> };
+  expect(rAfterSelf.modelContent[0]?.text).not.toContain("[项目规则已更新]");
+});
+
 it("metadata加载不能把未向模型披露的Skill正文记成当前agent已Read", async () => {
   const { root, handle } = await fixture();
   const path = join(root, ".agents", "skills", "review", "SKILL.md");

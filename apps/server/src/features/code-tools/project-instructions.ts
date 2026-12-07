@@ -1,3 +1,5 @@
+import { statSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { dirname, join, parse, sep } from "node:path";
 import type { ExecutionScopeHandle } from "../execution/scope-service.js";
 import { parseSkillManifest } from "../skills/skill-import-service.js";
@@ -164,6 +166,58 @@ async function readMetadata(
       return { text: bounded, truncated: true };
     continuation = page.continuation;
   }
+}
+
+export interface InstructionVersionTracker {
+  /** 本次运行已注入的规则文件规范路径集合（去重用）。 */
+  seenPaths: Set<string>;
+  /** 主根 AGENTS.md 最近观察到的版本指纹（`${mtimeMs}:${size}`，null 表示不存在，undefined 表示未采样）。 */
+  rootSignature: string | null | undefined;
+}
+
+export function createInstructionVersionTracker(
+  rootDirectory?: string,
+): InstructionVersionTracker {
+  let rootSignature: string | null | undefined;
+  if (rootDirectory) {
+    try {
+      const info = statSync(join(rootDirectory, "AGENTS.md"));
+      rootSignature = `${info.mtimeMs}:${info.size}`;
+    } catch (error) {
+      rootSignature = missing(error) ? null : undefined;
+    }
+  }
+  return { seenPaths: new Set<string>(), rootSignature };
+}
+
+/**
+ * 轻量检测主根 AGENTS.md 在当前 Run 期间是否发生变更（单次 stat，不读文件内容）。
+ * 仅在版本指纹变化时返回一次重读提示；若本次 Read 的就是 AGENTS.md 本身，则只刷新基线不重复提示。
+ */
+export async function detectRootInstructionChangeNotice(
+  scope: ExecutionScopeHandle,
+  targetFilePath: string,
+  tracker: InstructionVersionTracker,
+): Promise<string | null> {
+  const rootAgentsPath = join(scope.describe().rootDirectory, "AGENTS.md");
+  let info: { mtimeMs: number; size: number } | null = null;
+  try {
+    info = await stat(rootAgentsPath);
+  } catch (error) {
+    if (!missing(error)) throw error;
+  }
+  const current = info ? `${info.mtimeMs}:${info.size}` : null;
+  if (tracker.rootSignature === undefined) {
+    tracker.rootSignature = current;
+    return null;
+  }
+  if (current === tracker.rootSignature) return null;
+  tracker.rootSignature = current;
+  if (targetFilePath === rootAgentsPath) return null;
+  if (current === null) {
+    return `[项目规则已移除] ${rootAgentsPath} 在本轮运行期间已被删除。`;
+  }
+  return `[项目规则已更新] ${rootAgentsPath} 在本轮运行期间发生变更（${info?.size ?? 0} 字节），请使用 Read 重新完整阅读后再继续修改代码。`;
 }
 
 export interface LoadCodeDirectoryInstructionsOptions {
