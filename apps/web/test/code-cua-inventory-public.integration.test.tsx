@@ -16,8 +16,23 @@ const fixturePath = fileURLToPath(
   ),
 );
 let releaseDom: (() => void) | undefined;
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  const { usePluginManagementStore } = await import(
+    "@zui/store/pluginManagementStore.js"
+  );
+  usePluginManagementStore.setState({
+    plugins: [],
+    availablePlugins: [],
+    installedPlugins: [],
+    restorableBuiltins: [],
+    diagnostics: [],
+    loading: false,
+    operationId: null,
+    togglingPluginId: null,
+    lastFailedPluginId: null,
+    error: null,
+  });
   releaseDom?.();
   releaseDom = undefined;
   vi.unstubAllGlobals();
@@ -30,7 +45,7 @@ async function withInstalledComputerUse(
     target: { workspacePath: string; workspaceIdentity: string };
     view: ReturnType<typeof render>;
   }) => Promise<void>,
-  options: { withoutWorkspace?: boolean } = {},
+  options: { withoutWorkspace?: boolean; skipInstall?: boolean } = {},
 ) {
   const fixtureLoading: Promise<{
     createCodeUiHttpFixture(options: {
@@ -80,21 +95,25 @@ async function withInstalledComputerUse(
       projectDirectory,
     ]);
     const target = { workspacePath: projectDirectory, workspaceIdentity };
-    const installed =
-      await client.services.pluginManagementService.installPlugin({
+    let pluginId = "bundled__kenfutwork-computer-use";
+    if (!options.skipInstall) {
+      const installed =
+        await client.services.pluginManagementService.installPlugin({
+          ...target,
+          pluginName: "kenfutwork-computer-use",
+          marketplace: "kenfutwork-bundled",
+        });
+      const plugin = installed.installedPlugins.find(
+        (entry) => entry.name === "kenfutwork-computer-use",
+      );
+      if (!plugin) throw new Error("真实安装结果缺少 Computer Use 插件");
+      pluginId = plugin.id;
+      await client.services.pluginManagementService.setPluginEnabled({
         ...target,
-        pluginName: "kenfutwork-computer-use",
-        marketplace: "kenfutwork-bundled",
+        pluginId: plugin.id,
+        enabled: true,
       });
-    const plugin = installed.installedPlugins.find(
-      (entry) => entry.name === "kenfutwork-computer-use",
-    );
-    if (!plugin) throw new Error("真实安装结果缺少 Computer Use 插件");
-    await client.services.pluginManagementService.setPluginEnabled({
-      ...target,
-      pluginId: plugin.id,
-      enabled: true,
-    });
+    }
 
     // Windows 分支只读取插件状态，不查询 Helper 或更改任何系统权限。
     const view = render(
@@ -108,7 +127,7 @@ async function withInstalledComputerUse(
         />
       </Providers>,
     );
-    await check({ client, pluginId: plugin.id, target, view });
+    await check({ client, pluginId, target, view });
   } finally {
     cleanup();
     disposeClient?.();
@@ -184,7 +203,42 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         await waitFor(() =>
           expect(toggle.getAttribute("aria-checked")).toBe("true"),
         );
+        // 等待禁用 toast 自动退出完成，避免清理 DOM 后定时器仍在 Node 全局触发
+        await waitFor(
+          () =>
+            expect(
+              document.getElementById("zcode-toast-host")?.textContent ?? "",
+            ).toBe(""),
+          { timeout: 5000 },
+        );
       });
+    }, 90_000);
+
+    it("自带 Computer Use 尚未安装时点击启用电脑控制会完成真实安装与启用", async () => {
+      await withInstalledComputerUse(
+        async ({ client, pluginId, target, view }) => {
+          const toggle = view.getByRole("switch", { name: "启用电脑控制" });
+          await waitFor(() => expect(toggle).toHaveProperty("disabled", false));
+          expect(toggle.getAttribute("aria-checked")).toBe("false");
+
+          fireEvent.click(toggle);
+
+          await waitFor(async () => {
+            const inventory =
+              await client.services.pluginManagementService.getPluginsOverview(
+                target,
+              );
+            const installed = inventory.installedPlugins.find(
+              (plugin) => plugin.id === pluginId,
+            );
+            expect(installed?.enabled).toBe(true);
+          });
+          await waitFor(() =>
+            expect(toggle.getAttribute("aria-checked")).toBe("true"),
+          );
+        },
+        { skipInstall: true },
+      );
     }, 90_000);
   },
 );

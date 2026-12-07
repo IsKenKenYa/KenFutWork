@@ -254,7 +254,9 @@ export function ComputerUsePermissionCard({
     <div className="space-y-6">
       {effectiveOwnerPath ? (
         <div className="space-y-2.5">
-          <SettingsSubheading>授权与权限</SettingsSubheading>
+          <SettingsSubheading>
+            {intl.formatMessage({ id: "cuaPermission.group.owner" })}
+          </SettingsSubheading>
           <SettingsGroupCard>
             <SettingsRow
               controlLayout="wide"
@@ -352,7 +354,9 @@ export function ComputerUsePermissionCard({
           </div>
         ) : (
           <div className="space-y-2.5">
-            <SettingsSubheading>macOS 系统权限</SettingsSubheading>
+            <SettingsSubheading>
+              {intl.formatMessage({ id: "cuaPermission.group.macos" })}
+            </SettingsSubheading>
             <SettingsGroupCard>
               <SettingsRow
                 controlLayout="wide"
@@ -428,7 +432,7 @@ export function ComputerUsePermissionCard({
               />
               <SettingsRow
                 controlLayout="wide"
-                label="状态同步"
+                label={intl.formatMessage({ id: "cuaPermission.syncLabel" })}
                 control={
                   <>
                     <Button
@@ -438,7 +442,7 @@ export function ComputerUsePermissionCard({
                       className="whitespace-nowrap"
                       onClick={onRefreshStatus}
                     >
-                      刷新状态
+                      {intl.formatMessage({ id: "cuaPermission.syncRefresh" })}
                     </Button>
                     {hasPermissionService ? (
                       <Button
@@ -449,7 +453,13 @@ export function ComputerUsePermissionCard({
                         disabled={restarting}
                         onClick={onManualRestart}
                       >
-                        {restarting ? "重启中…" : "重启驱动"}
+                        {restarting
+                          ? intl.formatMessage({
+                              id: "cuaPermission.modal.restarting",
+                            })
+                          : intl.formatMessage({
+                              id: "cuaPermission.syncRestart",
+                            })}
                       </Button>
                     ) : null}
                     {verifyTimedOut && !standaloneHelperOwned ? (

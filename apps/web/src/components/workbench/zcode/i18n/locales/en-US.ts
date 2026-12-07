@@ -7410,11 +7410,16 @@ const enUS: Record<string, string> = {
   "cuaPermission.live.confirm": "Authorize",
   "cuaPermission.live.cancel": "Not now",
   "cuaPermission.modal.restartButton": "Restart Helper",
-  "cuaPermission.modal.restarting": "Restarting Helper…",
+  "cuaPermission.modal.restarting": "Restarting driver…",
   "cuaPermission.modal.restartFailed": "Couldn't restart Helper: {error}",
   "cuaPermission.modal.relaunchAppButton": "Restart KenFutWork",
   "cuaPermission.modal.relaunchAppHint":
     "Still not working after restarting Helper? Restart KenFutWork to fully reload the Helper process.",
+  "cuaPermission.group.owner": "Authorized App",
+  "cuaPermission.group.macos": "macOS Permissions",
+  "cuaPermission.syncLabel": "Status Sync",
+  "cuaPermission.syncRefresh": "Refresh",
+  "cuaPermission.syncRestart": "Restart driver",
   "cuaPermission.status.granted": "Granted",
   "cuaPermission.status.missing": "Missing",
   "cuaPermission.status.unknown": "Unknown",
@@ -7443,6 +7448,7 @@ const enUS: Record<string, string> = {
   "cuaPermission.ready.sessionValidationHint":
     "KenFutWork will verify the Computer Use tools against the exact session when your first session starts.",
   "settings.computerUse.title": "Computer Use",
+  "settings.computerUse.group.toggles": "Feature Toggles",
   "settings.computerUse.toggleLabel": "Enable Computer Use",
   "settings.computerUse.toggleDescription":
     "Allow the agent to observe the screen and control mouse and keyboard.",

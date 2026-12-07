@@ -13,7 +13,7 @@ import {
   SettingsRow,
   SettingsSubheading,
 } from "@zui/settings/SettingsPageParts.js";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ComputerUseGovernanceCard } from "./ComputerUseGovernanceCard.js";
 import {
   CUA_BADGE_LABELS,
@@ -34,6 +34,10 @@ import {
   CUA_TOGGLE_LABELS,
   type CuaDriverConfig,
   type CuaDriverConfigPatch,
+  DEFAULT_DRIVER_NUMERIC_INPUTS,
+  type DriverNumericInputs,
+  type DriverNumericKey,
+  formatDriverNumericInputs,
 } from "./cuaDriverConfig.js";
 
 function ConfigSelectRow<T extends string>({
@@ -104,76 +108,74 @@ export function ComputerUseConfigCards({
   const maxElementsCap = isMacDesktop ? 2000 : isWindowsDesktop ? 5000 : 2000;
   const disabled = !driverAvailable || driverSaving;
 
-  const [maxImageDimInput, setMaxImageDimInput] = useState("");
-  const [maxElementsInput, setMaxElementsInput] = useState("0");
-  const [maxDepthInput, setMaxDepthInput] = useState("0");
-  const [keepAwakeInput, setKeepAwakeInput] = useState("600");
+  const [numericInputs, setNumericInputs] = useState<DriverNumericInputs>(
+    DEFAULT_DRIVER_NUMERIC_INPUTS,
+  );
   const [driverNumericFeedback, setDriverNumericFeedback] = useState<
     string | null
   >(null);
   const [driverNumericError, setDriverNumericError] = useState<string | null>(
     null,
   );
+  const lastSyncedNumericsRef = useRef<DriverNumericInputs | null>(null);
+  const latestInputsRef = useRef(numericInputs);
+  latestInputsRef.current = numericInputs;
+  const forceSyncNumericsRef = useRef(false);
 
   useEffect(() => {
     if (!cfg) return;
-    setMaxImageDimInput(
-      cfg.maxImageDimension === null ? "" : String(cfg.maxImageDimension),
-    );
-    setMaxElementsInput(String(cfg.maxElements));
-    setMaxDepthInput(String(cfg.maxDepth));
-    setKeepAwakeInput(String(cfg.keepDisplayAwakeSec));
+    const nextSynced = formatDriverNumericInputs(cfg);
+    const prevSynced = lastSyncedNumericsRef.current;
+    const latest = latestInputsRef.current;
+    const isDirty =
+      prevSynced !== null &&
+      (Object.keys(nextSynced) as DriverNumericKey[]).some(
+        (key) => latest[key] !== prevSynced[key],
+      );
+    if (!forceSyncNumericsRef.current && isDirty) return;
+    forceSyncNumericsRef.current = false;
+    lastSyncedNumericsRef.current = nextSynced;
+    setNumericInputs(nextSynced);
   }, [cfg]);
 
   const numericFields = useMemo(
     () => [
       {
-        key: "maxImageDimension",
+        key: "maxImageDimension" as const,
         label: "截图最大边长 (px)",
-        value: maxImageDimInput,
-        setValue: setMaxImageDimInput,
+        value: numericInputs.maxImageDimension,
         min: 0,
         max: 16384,
         allowEmpty: true,
         placeholder: isMacDesktop ? "默认 (1366)" : "默认 (1568)",
       },
       {
-        key: "maxElements",
+        key: "maxElements" as const,
         label: "单次元素上限",
-        value: maxElementsInput,
-        setValue: setMaxElementsInput,
+        value: numericInputs.maxElements,
         min: 0,
         max: maxElementsCap,
       },
       {
-        key: "maxDepth",
+        key: "maxDepth" as const,
         label: "遍历深度上限",
-        value: maxDepthInput,
-        setValue: setMaxDepthInput,
+        value: numericInputs.maxDepth,
         min: 0,
         max: 25,
       },
       ...(isMacDesktop
         ? [
             {
-              key: "keepDisplayAwakeSec",
+              key: "keepDisplayAwakeSec" as const,
               label: "防休眠唤醒时长 (秒)",
-              value: keepAwakeInput,
-              setValue: setKeepAwakeInput,
+              value: numericInputs.keepDisplayAwakeSec,
               min: 0,
               max: 86400,
             },
           ]
         : []),
     ],
-    [
-      maxImageDimInput,
-      maxElementsInput,
-      maxDepthInput,
-      keepAwakeInput,
-      maxElementsCap,
-      isMacDesktop,
-    ],
+    [numericInputs, maxElementsCap, isMacDesktop],
   );
 
   const driverNumericValidationError = useMemo(() => {
@@ -195,18 +197,24 @@ export function ComputerUseConfigCards({
       return;
     setDriverNumericFeedback(null);
     setDriverNumericError(null);
-    const trimmedMaxDim = maxImageDimInput.trim();
+    const trimmedMaxDim = numericInputs.maxImageDimension.trim();
     try {
+      forceSyncNumericsRef.current = true;
       await onUpdateDriverConfig({
         maxImageDimension: trimmedMaxDim === "" ? null : Number(trimmedMaxDim),
-        maxElements: Number(maxElementsInput.trim()),
-        maxDepth: Number(maxDepthInput.trim()),
+        maxElements: Number(numericInputs.maxElements.trim()),
+        maxDepth: Number(numericInputs.maxDepth.trim()),
         ...(isMacDesktop
-          ? { keepDisplayAwakeSec: Number(keepAwakeInput.trim()) }
+          ? {
+              keepDisplayAwakeSec: Number(
+                numericInputs.keepDisplayAwakeSec.trim(),
+              ),
+            }
           : {}),
       });
       setDriverNumericFeedback("驱动数值参数已生效");
     } catch (error) {
+      forceSyncNumericsRef.current = false;
       setDriverNumericError(
         error instanceof Error ? error.message : String(error),
       );
@@ -407,7 +415,12 @@ export function ComputerUseConfigCards({
                   value={field.value}
                   placeholder={field.placeholder}
                   disabled={disabled}
-                  onChange={(e) => field.setValue(e.target.value)}
+                  onChange={(e) =>
+                    setNumericInputs((prev) => ({
+                      ...prev,
+                      [field.key]: e.target.value,
+                    }))
+                  }
                   className="h-8 w-36 rounded-md border border-border bg-background px-2.5 text-sm text-foreground"
                 />
               }
@@ -423,9 +436,14 @@ export function ComputerUseConfigCards({
                   variant="outline"
                   size="sm"
                   disabled={disabled}
-                  onClick={() =>
-                    void onUpdateDriverConfig({ resetDefaults: true })
-                  }
+                  onClick={() => {
+                    forceSyncNumericsRef.current = true;
+                    void onUpdateDriverConfig({ resetDefaults: true }).catch(
+                      () => {
+                        forceSyncNumericsRef.current = false;
+                      },
+                    );
+                  }}
                 >
                   恢复全部默认
                 </Button>

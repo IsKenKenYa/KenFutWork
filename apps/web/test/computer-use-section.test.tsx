@@ -827,6 +827,179 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
     expect(authorizeButtons.length).toBeGreaterThanOrEqual(2);
   });
 
+  it("英文界面重启驱动时按钮展示本地化重启文案", async () => {
+    const h = createHarness({
+      pluginEnabled: true,
+      desktopAccessibility: true,
+      desktopScreenRecording: true,
+    });
+    let releaseRestart: (() => void) | undefined;
+    h.services.cuaPermissionService.restartHelper = vi.fn(
+      () =>
+        new Promise<{ ok: boolean }>((resolve) => {
+          releaseRestart = () => resolve({ ok: true });
+        }),
+    );
+
+    render(
+      <ZCodeIntlProvider initialLocale="en-US">
+        <ServiceProvider services={h.services as never}>
+          <PlatformProvider platform={h.platform as never}>
+            <TooltipProvider>
+              <ComputerUseSection
+                isDesktop
+                isMacDesktop
+                workspacePath="/repo"
+              />
+            </TooltipProvider>
+          </PlatformProvider>
+        </ServiceProvider>
+      </ZCodeIntlProvider>,
+    );
+
+    const restartBtn = await screen.findByRole("button", {
+      name: "Restart driver",
+    });
+    fireEvent.click(restartBtn);
+    expect(await screen.findByText("Restarting driver…")).toBeInTheDocument();
+    releaseRestart?.();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Restart driver" }),
+      ).not.toBeDisabled();
+    });
+  });
+
+  it("首次安装期间若另一窗口已停用电脑控制，不会在刷新后强行重新启用", async () => {
+    const h = createHarness({
+      pluginInstalled: false,
+      pluginEnabled: false,
+      desktopAccessibility: true,
+      desktopScreenRecording: true,
+    });
+    let currentEnabled = false;
+    let isInstalled = false;
+    h.services.pluginManagementService.listPlugins = vi.fn(async () => ({
+      plugins: isInstalled
+        ? [
+            {
+              id: "bundled__kenfutwork-computer-use",
+              name: "kenfutwork-computer-use",
+              enabled: currentEnabled,
+            },
+          ]
+        : [],
+      diagnostics: [],
+    })) as never;
+    h.services.pluginManagementService.getPluginsOverview = vi.fn(async () => ({
+      plugins: isInstalled
+        ? [
+            {
+              id: "bundled__kenfutwork-computer-use",
+              name: "kenfutwork-computer-use",
+              enabled: currentEnabled,
+            },
+          ]
+        : [],
+      marketplaces: [],
+      availablePlugins: !isInstalled
+        ? [
+            {
+              id: "bundled__kenfutwork-computer-use",
+              name: "kenfutwork-computer-use",
+              marketplace: "kenfutwork-bundled",
+              installed: false,
+            },
+          ]
+        : [],
+      installedPlugins: [],
+      restorableBuiltins: [],
+      diagnostics: [],
+    })) as never;
+    h.services.pluginManagementService.installPlugin = vi.fn(async (params) => {
+      h.installPluginCalls.push(params);
+      isInstalled = true;
+      // 模拟安装完成后，刷新库存前另一窗口已将该插件关闭
+      currentEnabled = false;
+      return {
+        installedPlugins: [
+          {
+            id: "bundled__kenfutwork-computer-use",
+            name: params.pluginName,
+            marketplace: params.marketplace,
+            enabled: true,
+          },
+        ],
+        dependencyClosure: [],
+        diagnostics: [],
+      };
+    }) as never;
+
+    render(
+      <ZCodeIntlProvider initialLocale="zh-CN">
+        <ServiceProvider services={h.services as never}>
+          <PlatformProvider platform={h.platform as never}>
+            <TooltipProvider>
+              <ComputerUseSection
+                isDesktop
+                isMacDesktop
+                workspacePath="/repo"
+              />
+            </TooltipProvider>
+          </PlatformProvider>
+        </ServiceProvider>
+      </ZCodeIntlProvider>,
+    );
+
+    const masterSwitch = await screen.findByRole("switch", {
+      name: "启用电脑控制",
+    });
+    await waitFor(() => expect(masterSwitch).not.toBeDisabled());
+    fireEvent.click(masterSwitch);
+    await waitFor(() => {
+      expect(h.installPluginCalls).toHaveLength(1);
+    });
+    expect(h.setPluginEnabledCalls).toEqual([]);
+  });
+
+  it("后台刷新驱动配置时保留用户尚未保存的数字输入", async () => {
+    const h = createHarness({
+      pluginEnabled: true,
+      desktopAccessibility: true,
+      desktopScreenRecording: true,
+    });
+
+    render(
+      <ZCodeIntlProvider initialLocale="zh-CN">
+        <ServiceProvider services={h.services as never}>
+          <PlatformProvider platform={h.platform as never}>
+            <TooltipProvider>
+              <ComputerUseSection
+                isDesktop
+                isMacDesktop
+                workspacePath="/repo"
+              />
+            </TooltipProvider>
+          </PlatformProvider>
+        </ServiceProvider>
+      </ZCodeIntlProvider>,
+    );
+
+    const maxImageInput = (await screen.findByRole("spinbutton", {
+      name: "截图最大边长 (px)",
+    })) as HTMLInputElement;
+    fireEvent.change(maxImageInput, { target: { value: "2048" } });
+    expect(maxImageInput.value).toBe("2048");
+
+    fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
+    await waitFor(() => {
+      expect(
+        h.services.cuaPermissionService.getConfig.mock.calls.length,
+      ).toBeGreaterThanOrEqual(2);
+    });
+    expect(maxImageInput.value).toBe("2048");
+  });
+
   it("独立 Helper 实采探测失败或断连时不回退调用宿主实采", async () => {
     const helperAppPath =
       "/Applications/KenFutWork.app/Contents/Resources/app/cua-driver/KenFutWork Computer Use.app";

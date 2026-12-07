@@ -404,7 +404,9 @@ export function ComputerUseSection({
       {permissionCard}
 
       <div className="space-y-2.5">
-        <SettingsSubheading>功能开关</SettingsSubheading>
+        <SettingsSubheading>
+          {intl.formatMessage({ id: "settings.computerUse.group.toggles" })}
+        </SettingsSubheading>
         <SettingsGroupCard>
           <SettingsRow
             label={intl.formatMessage({
@@ -420,9 +422,7 @@ export function ComputerUseSection({
                 })}
                 checked={cuaEnabled}
                 disabled={
-                  cuaToggling ||
-                  (pluginsLoading && !cuaPlugin) ||
-                  !pluginManagementService
+                  cuaToggling || pluginsLoading || !pluginManagementService
                 }
                 onCheckedChange={(checked) => void onTogglePlugin(checked)}
               />

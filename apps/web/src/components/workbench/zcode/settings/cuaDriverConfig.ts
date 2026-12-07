@@ -321,6 +321,32 @@ export const CUA_EFFECT_LABELS: Record<CuaCursorEffectName, string> = {
   squish: "按压形变",
 };
 
+export type DriverNumericKey =
+  | "maxImageDimension"
+  | "maxElements"
+  | "maxDepth"
+  | "keepDisplayAwakeSec";
+export type DriverNumericInputs = Record<DriverNumericKey, string>;
+
+export const DEFAULT_DRIVER_NUMERIC_INPUTS: DriverNumericInputs = {
+  maxImageDimension: "",
+  maxElements: "0",
+  maxDepth: "0",
+  keepDisplayAwakeSec: "600",
+};
+
+export function formatDriverNumericInputs(
+  cfg: CuaDriverConfig,
+): DriverNumericInputs {
+  return {
+    maxImageDimension:
+      cfg.maxImageDimension === null ? "" : String(cfg.maxImageDimension),
+    maxElements: String(cfg.maxElements),
+    maxDepth: String(cfg.maxDepth),
+    keepDisplayAwakeSec: String(cfg.keepDisplayAwakeSec),
+  };
+}
+
 /** 切换电脑控制官方插件：已安装直接启停，未安装时自动从内置清单安装或恢复并启用。 */
 export async function submitCuaOfficialPluginToggle(params: {
   nextEnabled: boolean;
@@ -349,9 +375,8 @@ export async function submitCuaOfficialPluginToggle(params: {
       "user",
     );
   }
-  const newlyInstalled = findCuaOfficialPlugin(getStore().plugins);
-  if (!newlyInstalled) return false;
-  return newlyInstalled.enabled
-    ? true
-    : getStore().setEnabled(newlyInstalled.id, true, pluginService);
+  const storeAfter = getStore();
+  return (
+    !storeAfter.error && Boolean(findCuaOfficialPlugin(storeAfter.plugins))
+  );
 }
