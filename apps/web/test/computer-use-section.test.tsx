@@ -1021,6 +1021,7 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
             id: "bundled__kenfutwork-computer-use",
             name: params.pluginName,
             marketplace: params.marketplace,
+            scope: params.scope ?? "user",
             enabled: false,
           },
         ],
@@ -1084,12 +1085,14 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
       desktopAccessibility: true,
       desktopScreenRecording: true,
     });
+    let maxImageOnServer: number | null = null;
     let depthOnServer = 0;
     h.services.cuaPermissionService.getConfig = vi.fn(async () => ({
       available: true,
       pluginEnabled: true,
       config: {
         ...DEFAULT_CUA_DRIVER_CONFIG,
+        maxImageDimension: maxImageOnServer,
         maxDepth: depthOnServer,
         cursorEffects: { ...DEFAULT_CUA_DRIVER_CONFIG.cursorEffects },
       },
@@ -1120,10 +1123,20 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
     fireEvent.change(maxImageInput, { target: { value: "2048" } });
     expect(maxImageInput.value).toBe("2048");
 
+    // 服务端先返回与本地草稿碰巧同值的 2048，再改为 1024；未保存草稿的原始比较值不应被提前推进。
+    maxImageOnServer = 2048;
     depthOnServer = 12;
     fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
     await waitFor(() => {
       expect(maxDepthInput.value).toBe("12");
+    });
+    expect(maxImageInput.value).toBe("2048");
+
+    maxImageOnServer = 1024;
+    depthOnServer = 15;
+    fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
+    await waitFor(() => {
+      expect(maxDepthInput.value).toBe("15");
     });
     expect(maxImageInput.value).toBe("2048");
   });
@@ -1134,11 +1147,23 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
       desktopAccessibility: true,
       desktopScreenRecording: true,
     });
-    let failCount = 0;
-    h.services.cuaPermissionService.updateConfig = vi.fn(async () => {
-      failCount += 1;
-      throw new Error(`写入失败 ${failCount}`);
-    }) as never;
+    let maxElementsOnServer = DEFAULT_CUA_DRIVER_CONFIG.maxElements;
+    h.services.cuaPermissionService.getConfig = vi.fn(async () => ({
+      available: true,
+      pluginEnabled: true,
+      config: {
+        ...DEFAULT_CUA_DRIVER_CONFIG,
+        maxElements: maxElementsOnServer,
+        cursorEffects: { ...DEFAULT_CUA_DRIVER_CONFIG.cursorEffects },
+      },
+    }));
+    let rejectSave!: (error: Error) => void;
+    h.services.cuaPermissionService.updateConfig = vi.fn(
+      () =>
+        new Promise((_, reject) => {
+          rejectSave = reject as (error: Error) => void;
+        }),
+    ) as never;
 
     render(
       <ZCodeIntlProvider initialLocale="zh-CN">
@@ -1159,17 +1184,24 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
     const maxImageInput = (await screen.findByRole("spinbutton", {
       name: "截图最大边长 (px)",
     })) as HTMLInputElement;
+    const maxElementsInput = screen.getByRole("spinbutton", {
+      name: "单次元素上限",
+    }) as HTMLInputElement;
     fireEvent.change(maxImageInput, { target: { value: "2048" } });
     fireEvent.click(screen.getByRole("button", { name: "保存参数" }));
-    fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
 
-    expect(await screen.findByText("写入失败 1")).toBeInTheDocument();
+    maxElementsOnServer = 999;
+    fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
     await waitFor(() => {
-      expect(
-        h.services.cuaPermissionService.getConfig.mock.calls.length,
-      ).toBeGreaterThanOrEqual(2);
+      expect(maxElementsInput.value).toBe("999");
     });
+
+    rejectSave(new Error("写入失败 1"));
+    expect(
+      (await screen.findAllByText("写入失败 1")).length,
+    ).toBeGreaterThanOrEqual(1);
     expect(maxImageInput.value).toBe("2048");
+    expect(maxElementsInput.value).toBe("999");
   });
 
   it("独立 Helper 实采探测失败或断连时不回退调用宿主实采", async () => {

@@ -85,16 +85,20 @@ export function ComputerUseConfigCards({
     const prevSynced = lastSyncedNumericsRef.current;
     const latest = latestInputsRef.current;
     const merged: DriverNumericInputs = { ...latest };
+    const nextBaseline: DriverNumericInputs = prevSynced
+      ? { ...prevSynced }
+      : { ...nextSynced };
     let changed = false;
     for (const key of Object.keys(nextSynced) as DriverNumericKey[]) {
       if (prevSynced === null || latest[key] === prevSynced[key]) {
+        nextBaseline[key] = nextSynced[key];
         if (merged[key] !== nextSynced[key]) {
           merged[key] = nextSynced[key];
           changed = true;
         }
       }
     }
-    lastSyncedNumericsRef.current = nextSynced;
+    lastSyncedNumericsRef.current = nextBaseline;
     if (changed) {
       setNumericInputs(merged);
     }
