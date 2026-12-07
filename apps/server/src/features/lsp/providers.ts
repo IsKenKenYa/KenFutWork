@@ -146,8 +146,8 @@ export const BUILTIN_LSP_SERVER_PROVIDERS: readonly LspServerProvider[] = [
 
 export interface ResolveLanguageServerOptions {
   /**
-   * 是否允许回退项目 `node_modules/.bin`；只读 Task 只能使用 PATH 中的
-   * 系统语言服务器，避免只读分析运行项目目录内的未知脚本。默认允许。
+   * 是否允许回退项目 `node_modules/.bin`；默认关闭（Secure-by-Default），
+   * 仅非只读写入模式下显式开启，避免只读分析或未声明调用方运行项目目录内的未知脚本。
    */
   allowWorkspaceBin?: boolean;
 }
@@ -163,7 +163,7 @@ export async function resolveLanguageServer(
   ambient: NodeJS.ProcessEnv = process.env,
   options: ResolveLanguageServerOptions = {},
 ): Promise<ResolvedLanguageServer | null> {
-  const allowWorkspaceBin = options.allowWorkspaceBin ?? true;
+  const allowWorkspaceBin = options.allowWorkspaceBin ?? false;
   for (const command of provider.commands) {
     const executable = await probeCommand(
       command.command,

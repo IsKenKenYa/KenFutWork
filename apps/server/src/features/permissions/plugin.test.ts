@@ -15,6 +15,7 @@ import { createConsumerLocalAccessService } from "../local-access/test-consumer-
 import { createLocalInstanceService } from "../local-instance/service.js";
 import type { LocalActor } from "../local-instance/types.js";
 import { loadCompatPlugin } from "../plugins/compat-context.js";
+import { createCodeUiScheduleRunner } from "../schedules/runner.js";
 import type { PermissionInvocation } from "./approval-types.js";
 import {
   approvalReviewEnabled,
@@ -639,6 +640,99 @@ describe("permissions 插件：插件工具 access 判据的整链", () => {
       await app.close();
       await kernel.dispose();
       await rm(workRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("定时任务经 runner 透传 automationId 后映射为 goalId 并受 automationTier 约束", async () => {
+    let capturedAutomationId: string | undefined;
+    const runner = createCodeUiScheduleRunner({
+      localInstance: {
+        serviceActor: async () => fakeUser,
+      },
+      executionScopes: {
+        openTask: async () =>
+          ({
+            describe: () => ({
+              instanceId: fakeUser.instanceId,
+              taskId: "task-sched-1",
+            }),
+          }) as never,
+      },
+      codeUi: {
+        createSession: async () => ({
+          commandId: "cmd-1",
+          status: "accepted",
+          revisionAtDecision: 1,
+          result: { type: "createSession", sessionId: "task-sched-1" },
+        }),
+        admitExternalRun: async (
+          _actor,
+          _handle,
+          _commandId,
+          _prompt,
+          _input,
+          options,
+        ) => {
+          capturedAutomationId = options?.automationId;
+          return {
+            runId: "run-sched-1",
+            commandId: "cmd-2",
+            status: "accepted",
+            publish: async () => {},
+          } as never;
+        },
+      },
+    });
+
+    await runner.run({
+      schedule: {
+        id: "sched-42",
+        projectId: "proj-1",
+        prompt: "检查仓库状态",
+      } as never,
+      triggerKey: "sched-42:2026-12-07T00:00:00Z",
+      scheduledFor: "2026-12-07T00:00:00.000Z",
+    });
+
+    expect(capturedAutomationId).toBe("schedule:sched-42");
+
+    // 常规档位为 full-access，自动化档位为 default：携带 schedule:<id> 映射的 goalId 时必须走 automationTier（default 拦截写工具）
+    const { app, kernel, tools } = assembly();
+    try {
+      await registerBundleTools(tools);
+      const permissions = kernel.get("permissions");
+      permissions.applySettings({
+        ...DEFAULT_PERMISSION_SETTINGS,
+        tier: "full-access",
+        automationTier: "default",
+      });
+
+      await expect(
+        tools.execute(
+          "device_write",
+          { target: "lamp" },
+          {
+            actor: fakeUser,
+            goalId: capturedAutomationId,
+            toolCallId: "call-sched-write",
+          },
+        ),
+      ).rejects.toThrow(ToolDeniedError);
+
+      // 对照：不带 goalId 的常规调用按 tier=full-access 直接放行
+      await expect(
+        tools.execute(
+          "device_write",
+          { target: "lamp" },
+          {
+            actor: fakeUser,
+            toolCallId: "call-regular-write",
+          },
+        ),
+      ).resolves.toBe("written");
+    } finally {
+      await app.close();
+      await kernel.dispose();
     }
   });
 });

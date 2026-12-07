@@ -47,6 +47,7 @@ import {
   windowsProcessTreeKillArgs,
 } from "./providers.js";
 import { createStdioLspService, type StdioLspTimings } from "./service.js";
+import { canUseWorkspaceBin } from "./tool.js";
 import {
   LSP_LANGUAGE_PROVIDER_CAPABILITY,
   LSP_SERVICE_CAPABILITY,
@@ -512,13 +513,22 @@ it("语言服务器探测先 PATH 后项目 node_modules/.bin，只读模式只�
         )
       )?.executable,
     ).toBe(globalScript);
-    // PATH 找不到时才回退项目 node_modules/.bin（写入模式的体验）。
+    // 默认关闭 allowWorkspaceBin（Secure-by-Default），不传参数时不得执行项目 node_modules/.bin。
+    expect(
+      await resolveLanguageServer(
+        typescript as LspServerProvider,
+        workspaceRoot,
+        EMPTY_PATH_ENV,
+      ),
+    ).toBeNull();
+    // 显式允许 allowWorkspaceBin=true 时，PATH 找不到才回退项目 node_modules/.bin（写入模式的体验）。
     expect(
       (
         await resolveLanguageServer(
           typescript as LspServerProvider,
           workspaceRoot,
           EMPTY_PATH_ENV,
+          { allowWorkspaceBin: true },
         )
       )?.executable,
     ).toBe(workspaceScript);
@@ -1470,4 +1480,44 @@ it("诊断块只保留错误与警告，并受字符上限约束", () => {
     files: [{ filePath: "src/many.ts", diagnostics: many }],
   });
   expect(truncated === null || truncated.length <= 160).toBe(true);
+});
+
+it("canUseWorkspaceBin 在 plan 或只读沙箱的任一条件下返回 false，普通写入模式返回 true", () => {
+  const makeScope = (sandboxMode: "read-only" | "workspace-write") =>
+    ({
+      describe: () => ({ sandboxMode }),
+    }) as never;
+
+  expect(
+    canUseWorkspaceBin({
+      executionMode: "plan",
+      scopeHandle: makeScope("workspace-write"),
+    }),
+  ).toBe(false);
+  expect(
+    canUseWorkspaceBin({
+      approvedExecutionMode: "plan",
+      scopeHandle: makeScope("workspace-write"),
+    }),
+  ).toBe(false);
+  expect(
+    canUseWorkspaceBin({
+      codeApproval: { ceiling: "plan" },
+      scopeHandle: makeScope("workspace-write"),
+    } as never),
+  ).toBe(false);
+  expect(
+    canUseWorkspaceBin({
+      executionMode: "agent",
+      scopeHandle: makeScope("read-only"),
+    }),
+  ).toBe(false);
+  expect(
+    canUseWorkspaceBin({
+      executionMode: "agent",
+      approvedExecutionMode: "agent",
+      codeApproval: { ceiling: "agent" },
+      scopeHandle: makeScope("workspace-write"),
+    } as never),
+  ).toBe(true);
 });

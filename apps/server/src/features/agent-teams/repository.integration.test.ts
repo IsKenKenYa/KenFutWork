@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { createCodeUiRepository } from "../code-ui/repository.js";
 import { createLocalInstanceRepository } from "../local-instance/repository.js";
 import { createTaskWorkDatabase } from "../task-work/test-postgres-schema.js";
 import { createAgentTeamRepository } from "./repository.js";
@@ -56,12 +57,11 @@ describe.skipIf(process.env.KENFUTWORK_PERSISTENCE_TEST_PG !== "1")(
         expect(inbox).toHaveLength(1);
         expect(inbox[0]?.body).toBe("请复核");
 
-        // 任务删除后迟到更新不得复活记录
-        await scoped.execute(
-          `DELETE FROM public.agent_team_tasks WHERE instance_id = :instance AND root_task_id = $1`,
-          [rootTaskId],
-        );
+        // 走真实根任务软删除路径（同步级联清理 agent_team_tasks / agent_team_messages），迟到更新不得复活记录
+        const codeUiRepo = createCodeUiRepository(persistence);
+        await codeUiRepo.delete(instanceId, rootTaskId);
         expect(await repo.listTasks(scope)).toHaveLength(0);
+        expect(await repo.listInbox(scope, "agent-b", 10)).toHaveLength(0);
         expect(
           await repo.updateTask(scope, task.id, { status: "completed" }),
         ).toBeNull();

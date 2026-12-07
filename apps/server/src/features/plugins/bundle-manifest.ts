@@ -76,7 +76,12 @@ const LIFECYCLE_SCRIPT_NAMES = [
 
 function normalizeBundleEntry(raw: string): string {
   const trimmed = raw.trim();
-  if (!trimmed || trimmed.includes("\\") || trimmed.includes("\0")) {
+  if (
+    !trimmed ||
+    trimmed.includes("\\") ||
+    trimmed.includes("\0") ||
+    trimmed.split("/").includes("..")
+  ) {
     throw new BundleManifestError(
       `插件入口路径不合法：${raw}`,
       "manifest_invalid",

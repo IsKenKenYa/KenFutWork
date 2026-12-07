@@ -230,4 +230,24 @@ describe("bundle-manifest：Claude Code 插件", () => {
       expect((error as BundleManifestError).reason).toBe("manifest_missing");
     }
   });
+
+  it.each(["sub/../index.js", "sub\\index.js", "../escape.js", "/etc/passwd"])(
+    "插件入口 %s 含路径穿越或反斜杠时按 manifest_invalid 拒绝",
+    (main) => {
+      const files = kenfutworkFiles();
+      files["package.json"] = JSON.stringify({
+        name: "kenfutwork-bad-entry",
+        version: "1.0.0",
+        main,
+        kenfutwork: { bundle: { patch: "./cordis.patch.yml" } },
+      });
+      try {
+        buildBundleManifest(files);
+        throw new Error("应当抛出 BundleManifestError");
+      } catch (error) {
+        expect(error).toBeInstanceOf(BundleManifestError);
+        expect((error as BundleManifestError).reason).toBe("manifest_invalid");
+      }
+    },
+  );
 });

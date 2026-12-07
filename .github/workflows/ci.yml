@@ -385,6 +385,18 @@ jobs:
       - name: 空库全量重放 + 二次 no-op
         run: pnpm --filter @kenfutwork/server exec node --import tsx src/migrate.ts replay
 
+      - name: 真实 PostgreSQL 集成测试（schedules / agent-teams / session-query / event-store）
+        env:
+          KENFUTWORK_PERSISTENCE_TEST_PG: "1"
+          RUN_CODE_UI_INTEGRATION: "1"
+        run: |
+          set -euo pipefail
+          pnpm --filter @kenfutwork/server exec vitest run --maxWorkers=1 \
+            src/features/schedules/repository.integration.test.ts \
+            src/features/agent-teams/repository.integration.test.ts \
+            src/features/session-query/service.integration.test.ts \
+            src/agent/engine/event-store.integration.test.ts
+
       # 「一个永远 PASS 的检查等于没有检查」：改一个已记账迁移的字节，`status` 必须红。
       # 不这么做的话，SHA-256 账本校验坏成「静默通过」也没人发现。
       - name: 篡改历史迁移必须被拦（自检）

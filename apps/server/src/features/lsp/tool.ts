@@ -207,7 +207,7 @@ function requireTarget(input: LspToolInput): LspToolInputError | null {
   return null;
 }
 
-function canUseWorkspaceBin(context: ToolExecutionContext): boolean {
+export function canUseWorkspaceBin(context: ToolExecutionContext): boolean {
   if (context.executionMode === "plan") return false;
   if (context.approvedExecutionMode === "plan") return false;
   if (context.codeApproval?.ceiling === "plan") return false;
