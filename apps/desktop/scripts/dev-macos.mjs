@@ -121,6 +121,7 @@ async function shellHash() {
     "build.rs",
     "Cargo.toml",
     "Cargo.lock",
+    "Info.plist",
     "tauri.conf.json",
     "tauri.macos.conf.json",
   ])

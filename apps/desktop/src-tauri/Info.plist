@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>KenFutWork 需要使用系统自动化控制目标桌面应用以完成用户授权的操作任务。</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>KenFutWork 需要屏幕录制权限以读取当前窗口画面、辅助识别控件并验证电脑操作效果。</string>
+</dict>
+</plist>

@@ -7,6 +7,8 @@ commands.allow = [
   "reveal_path",
   "open_external",
   "cua_permission_owner",
+  "cua_permission_status",
+  "probe_cua_screen_capture",
   "open_cua_permission_settings",
   "request_cua_accessibility_access",
   "request_cua_screen_recording_access",

@@ -217,8 +217,9 @@ fn should_probe_direct_capture(
     should_prompt: bool,
     screen_recording: bool,
     probe_direct_capture: bool,
+    verify_direct_capture: bool,
 ) -> bool {
-    should_prompt && screen_recording && probe_direct_capture
+    screen_recording && (verify_direct_capture || (should_prompt && probe_direct_capture))
 }
 
 fn should_prompt_permissions(requested: bool, host_owns_permission_ux: bool) -> bool {
@@ -454,6 +455,11 @@ fn def() -> &'static ToolDef {
                 "probe_direct_capture": {
                     "type": "boolean",
                     "description": "When prompting and Screen Recording is granted, also run the live ScreenCaptureKit probe that may raise Tahoe's direct-capture consent. Default true. Set false for a staged Accessibility/Screen Recording request.",
+                },
+                "verify_direct_capture": {
+                    "type": "boolean",
+                    "description": "Embedded-host opt-in: run the live ScreenCaptureKit direct-capture probe without raising Accessibility/Screen Recording TCC prompts. Default false.",
+                    "default": false,
                 }
             },
             "additionalProperties": false,
@@ -501,6 +507,7 @@ impl Tool for CheckPermissionsTool {
             self.state.host_owns_permission_ux,
         );
         let probe_direct_capture = args.bool_or("probe_direct_capture", true);
+        let verify_direct_capture = args.bool_or("verify_direct_capture", false);
         if should_prompt {
             // One permission per call, Accessibility first. Asking for both
             // at once made macOS drop the Screen Recording prompt, leaving
@@ -514,16 +521,26 @@ impl Tool for CheckPermissionsTool {
         // The probe's capture raises Tahoe's separate private-window-picker
         // bypass consent. A status/read-only call must therefore never
         // execute it. The explicit grant path opts in with
-        // `prompt:true`, explains the dialog first, and verifies the result.
-        let direct_capture_probe =
-            if should_probe_direct_capture(should_prompt, screen_recording, probe_direct_capture) {
-                Some(bounded_screen_recording_capturable().await)
-            } else {
-                None
-            };
+        // `prompt:true` (standalone) or `verify_direct_capture:true` (host-driven).
+        let run_direct_capture_probe = should_probe_direct_capture(
+            should_prompt,
+            screen_recording,
+            probe_direct_capture,
+            verify_direct_capture,
+        );
+        let direct_capture_probe = if run_direct_capture_probe {
+            Some(bounded_screen_recording_capturable().await)
+        } else {
+            None
+        };
         let (screen_recording_capturable, direct_capture_status, direct_capture_error) =
-            if !should_prompt || (screen_recording && !probe_direct_capture) {
-                (None, "not_checked", None)
+            if !verify_direct_capture && (!should_prompt || (screen_recording && !probe_direct_capture))
+            {
+                if screen_recording && crate::capture_consent::direct_capture_consented() {
+                    (None, "consented", None)
+                } else {
+                    (None, "not_checked", None)
+                }
             } else if !screen_recording {
                 (None, "blocked_by_screen_recording", None)
             } else {
@@ -537,14 +554,19 @@ impl Tool for CheckPermissionsTool {
             self.state.host_bundle_id.as_deref(),
         );
         let evidence_store = current_direct_capture_evidence_store(&source);
+        let host_attributed = source.get("attribution").and_then(Value::as_str) == Some("host");
         let (direct_capture_verification, direct_capture_verification_error) =
-            match resolve_direct_capture_verification(
-                evidence_store.as_ref(),
-                direct_capture_probe,
-                probe_raised_own_consent_alert(),
-            ) {
-                Ok(verification) => (verification, None),
-                Err(error) => (None, Some(error)),
+            if host_attributed {
+                (None, None)
+            } else {
+                match resolve_direct_capture_verification(
+                    evidence_store.as_ref(),
+                    direct_capture_probe,
+                    probe_raised_own_consent_alert(),
+                ) {
+                    Ok(verification) => (verification, None),
+                    Err(error) => (None, Some(error)),
+                }
             };
         let is_caller = source.get("attribution").and_then(|v| v.as_str()) == Some("caller");
 
@@ -790,10 +812,12 @@ mod tests {
 
     #[test]
     fn read_only_checks_never_run_the_prompt_capable_direct_capture_probe() {
-        assert!(!should_probe_direct_capture(false, false, true));
-        assert!(!should_probe_direct_capture(false, true, true));
-        assert!(!should_probe_direct_capture(true, false, true));
-        assert!(should_probe_direct_capture(true, true, true));
+        assert!(!should_probe_direct_capture(false, false, true, false));
+        assert!(!should_probe_direct_capture(false, true, true, false));
+        assert!(!should_probe_direct_capture(true, false, true, false));
+        assert!(should_probe_direct_capture(true, true, true, false));
+        assert!(!should_probe_direct_capture(false, false, false, true));
+        assert!(should_probe_direct_capture(false, true, false, true));
     }
 
     #[test]
@@ -843,8 +867,8 @@ mod tests {
 
     #[test]
     fn staged_prompt_never_runs_the_direct_capture_probe() {
-        assert!(!should_probe_direct_capture(true, false, false));
-        assert!(!should_probe_direct_capture(true, true, false));
+        assert!(!should_probe_direct_capture(true, false, false, false));
+        assert!(!should_probe_direct_capture(true, true, false, false));
     }
 
     #[tokio::test]
@@ -1003,5 +1027,13 @@ mod tests {
             "only CUA_DRIVER_EMBEDDED=1 may enable embedded mode"
         );
         restore_env(cua_driver_core::EMBEDDED_ENV, embedded);
+    }
+
+    #[test]
+    fn embedded_verify_direct_capture_opt_in_runs_probe_only_when_screen_recording_granted() {
+        assert!(!should_probe_direct_capture(false, false, false, false));
+        assert!(!should_probe_direct_capture(false, true, true, false));
+        assert!(!should_probe_direct_capture(false, false, false, true));
+        assert!(should_probe_direct_capture(false, true, false, true));
     }
 }

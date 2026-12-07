@@ -7,6 +7,7 @@
 pub mod browser_embed;
 pub mod data_location;
 pub mod desktop_access;
+pub mod desktop_cua_permissions;
 pub mod desktop_system;
 pub mod directory_picker;
 pub mod server_handle;
@@ -457,10 +458,12 @@ pub fn run() {
             desktop_system::save_file,
             desktop_system::reveal_path,
             desktop_system::open_external,
-            desktop_system::cua_permission_owner,
-            desktop_system::open_cua_permission_settings,
-            desktop_system::request_cua_accessibility_access,
-            desktop_system::request_cua_screen_recording_access,
+            desktop_cua_permissions::cua_permission_owner,
+            desktop_cua_permissions::cua_permission_status,
+            desktop_cua_permissions::probe_cua_screen_capture,
+            desktop_cua_permissions::open_cua_permission_settings,
+            desktop_cua_permissions::request_cua_accessibility_access,
+            desktop_cua_permissions::request_cua_screen_recording_access,
             directory_picker::select_directory,
             directory_picker::select_directories,
             data_location::open_in_browser,
