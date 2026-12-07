@@ -80,7 +80,12 @@ async function queryCurrentPermissionStatus(
   });
   const mapped = mapPermissionStatus(raw, platform);
   if (platform === "darwin") {
-    const execPath = mapped.source?.responsibleExecutable ?? process.execPath;
+    const execPath =
+      mapped.source?.attribution === "driver-daemon"
+        ? (mapped.source.responsibleExecutable ??
+          mapped.source.executable ??
+          process.execPath)
+        : (mapped.source?.responsibleExecutable ?? process.execPath);
     const owner = resolveGrantOwner(execPath);
     const view = buildPermissionStatus({
       accessibility: mapped.accessibility,

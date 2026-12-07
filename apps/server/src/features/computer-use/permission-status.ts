@@ -45,7 +45,14 @@ export function resolveGrantOwner(
 ): CuPermissionOwner | null {
   if (!execPath.startsWith("/")) return null;
   const segments = execPath.split("/");
-  const index = segments.findIndex((segment) => segment.endsWith(".app"));
+  // 发布包把独立 Helper .app 放在主应用 Contents/Resources/... 内部；取最内层 .app 以精确指向实际授权包。
+  let index = -1;
+  for (let i = segments.length - 1; i >= 0; i -= 1) {
+    if (segments[i]?.endsWith(".app")) {
+      index = i;
+      break;
+    }
+  }
   if (index < 0) return null;
   const appPath = segments.slice(0, index + 1).join("/");
   const appName = (segments[index] ?? "").replace(/\.app$/u, "");

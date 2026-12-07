@@ -30,6 +30,18 @@ describe("resolveGrantOwner（授权主体）", () => {
     });
   });
 
+  it("打包形态内嵌独立 Helper .app 时提取最内层 Helper 应用包而非外层宿主", () => {
+    expect(
+      resolveGrantOwner(
+        "/Applications/KenFutWork.app/Contents/Resources/app/cua-driver/KenFutWork Computer Use.app/Contents/MacOS/cua-driver",
+      ),
+    ).toEqual({
+      appPath:
+        "/Applications/KenFutWork.app/Contents/Resources/app/cua-driver/KenFutWork Computer Use.app",
+      displayName: "KenFutWork Computer Use",
+    });
+  });
+
   it("开发形态（node 可执行文件）与相对路径都返回 null", () => {
     expect(resolveGrantOwner("/usr/local/bin/node")).toBeNull();
     expect(resolveGrantOwner("node")).toBeNull();

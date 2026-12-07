@@ -254,6 +254,8 @@ describe("cua-driver 权限与配置宿主 RPC", () => {
   });
 
   it("独立 Helper 归属为 driver-daemon 时请求权限直调守护进程并返回 hostManaged=false", async () => {
+    const nestedHelperExe =
+      "/Applications/KenFutWork.app/Contents/Resources/app/cua-driver/KenFutWork Computer Use.app/Contents/MacOS/cua-driver";
     const manager = fakeManager({
       call: vi.fn(async () => ({
         content: [{ type: "text", text: "ok" }],
@@ -265,8 +267,7 @@ describe("cua-driver 权限与配置宿主 RPC", () => {
             attribution: "driver-daemon",
             embedded: false,
             bundle_id: "com.kenfutwork.cua-helper",
-            responsible_executable:
-              "/Applications/KenFutWork Computer Use.app/Contents/MacOS/cua-driver",
+            responsible_executable: nestedHelperExe,
           },
         },
       })),
@@ -285,7 +286,8 @@ describe("cua-driver 权限与配置宿主 RPC", () => {
       kind: "screen_recording",
       accessibility: "granted",
       screenRecording: "denied",
-      grantOwner: "/Applications/KenFutWork Computer Use.app",
+      grantOwner:
+        "/Applications/KenFutWork.app/Contents/Resources/app/cua-driver/KenFutWork Computer Use.app",
       grantOwnerDisplayName: "KenFutWork Computer Use",
     });
   });

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,7 +47,22 @@ function binaryFileName(platform = process.platform): string {
   return platform === "win32" ? "cua-driver.exe" : "cua-driver";
 }
 
-/** 从 `.app` 目录或 `.app/Contents/MacOS/cua-driver` 提取独立 Helper `.app` 根路径。 */
+function readBundleExecutable(infoPlistPath: string): string | undefined {
+  try {
+    if (!isExistingFile(infoPlistPath)) return undefined;
+    const xml = readFileSync(infoPlistPath, "utf8");
+    const match =
+      /<key>\s*CFBundleExecutable\s*<\/key>\s*<string>\s*([^<]+?)\s*<\/string>/u.exec(
+        xml,
+      );
+    const executable = match?.[1]?.trim();
+    return executable && executable.length > 0 ? executable : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 从 `.app` 目录或 `.app/Contents/MacOS/<CFBundleExecutable>` 提取独立 Helper `.app` 根路径。 */
 export function resolveCuaDriverAppBundle(
   targetPath: string,
   platform: NodeJS.Platform = process.platform,
@@ -55,7 +70,16 @@ export function resolveCuaDriverAppBundle(
   if (platform !== "darwin" || !targetPath.trim()) return undefined;
   const resolved = resolve(targetPath);
   if (resolved.endsWith(".app") && isExistingDirectory(resolved)) {
-    return resolved;
+    const bundleExecutable = readBundleExecutable(
+      join(resolved, "Contents", "Info.plist"),
+    );
+    if (
+      bundleExecutable &&
+      isExistingFile(join(resolved, "Contents", "MacOS", bundleExecutable))
+    ) {
+      return resolved;
+    }
+    return undefined;
   }
   const macOsDir = dirname(resolved);
   const contentsDir = dirname(macOsDir);
@@ -66,7 +90,12 @@ export function resolveCuaDriverAppBundle(
     appDir.endsWith(".app") &&
     isExistingDirectory(appDir)
   ) {
-    return appDir;
+    const bundleExecutable = readBundleExecutable(
+      join(contentsDir, "Info.plist"),
+    );
+    if (bundleExecutable && bundleExecutable === basename(resolved)) {
+      return appDir;
+    }
   }
   return undefined;
 }
@@ -149,8 +178,13 @@ export function resolveCuaDriverBinary(options?: {
       resolved.endsWith(".app") &&
       isExistingDirectory(resolved)
     ) {
-      const inner = join(resolved, "Contents", "MacOS", binName);
-      if (isExistingFile(inner)) {
+      const bundleExecutable = readBundleExecutable(
+        join(resolved, "Contents", "Info.plist"),
+      );
+      const inner = bundleExecutable
+        ? join(resolved, "Contents", "MacOS", bundleExecutable)
+        : join(resolved, "Contents", "MacOS", binName);
+      if (bundleExecutable && isExistingFile(inner)) {
         return {
           available: true,
           binaryPath: inner,
@@ -158,6 +192,10 @@ export function resolveCuaDriverBinary(options?: {
           helperAppPath: resolved,
         };
       }
+      return {
+        available: false,
+        reason: `KENFUTWORK_CUA_DRIVER_PATH 指向的 .app 缺少有效 CFBundleExecutable：${resolved}`,
+      };
     }
     if (!isExistingFile(resolved)) {
       return {

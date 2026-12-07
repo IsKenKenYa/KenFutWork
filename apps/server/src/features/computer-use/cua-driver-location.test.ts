@@ -121,10 +121,16 @@ describe("cua-driver 路径与端点解析", () => {
     const macOsDir = join(appBundle, "Contents", "MacOS");
     mkdirSync(nodeExecDir, { recursive: true });
     mkdirSync(macOsDir, { recursive: true });
+    writeFileSync(
+      join(appBundle, "Contents", "Info.plist"),
+      `<plist><dict><key>CFBundleExecutable</key><string>cua-driver</string></dict></plist>`,
+    );
     const execPath = join(nodeExecDir, "node");
     const bin = join(macOsDir, "cua-driver");
+    const auxBin = join(macOsDir, "custom-driver");
     writeFileSync(execPath, "");
     writeFileSync(bin, "");
+    writeFileSync(auxBin, "");
 
     expect(
       resolveCuaDriverBinary({
@@ -152,7 +158,20 @@ describe("cua-driver 路径与端点解析", () => {
       source: "env",
     });
 
+    // 非 CFBundleExecutable 的辅助二进制必须按显式可执行文件直接启动，不误按 LaunchServices 拉起外层主程序。
+    expect(
+      resolveCuaDriverBinary({
+        envPath: auxBin,
+        platform: "darwin",
+      }),
+    ).toEqual({
+      available: true,
+      binaryPath: auxBin,
+      source: "env",
+    });
+
     expect(resolveCuaDriverAppBundle(bin, "darwin")).toBe(appBundle);
+    expect(resolveCuaDriverAppBundle(auxBin, "darwin")).toBeUndefined();
     expect(resolveCuaDriverAppBundle(bin, "win32")).toBeUndefined();
   });
 });
