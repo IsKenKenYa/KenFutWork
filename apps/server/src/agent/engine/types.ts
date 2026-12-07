@@ -102,6 +102,11 @@ export interface EnginePlugin {
     request: LlmRequest,
     context: EngineRunContext,
   ): Promise<void> | void;
+  /** 上游模型返回上下文长度溢出错误时触发恢复（如强制修剪/压缩）；返回 true 表示已更新 request.messages 可重试一次。 */
+  onContextOverflow?(
+    request: LlmRequest,
+    context: EngineRunContext,
+  ): Promise<boolean> | boolean;
 }
 export type EngineStreamEvent =
   | LlmStreamEvent

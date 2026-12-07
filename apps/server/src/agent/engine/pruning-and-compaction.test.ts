@@ -6,6 +6,7 @@ import { runEngineTurn } from "./loop.js";
 import {
   createPruningAndCompactionPlugin,
   estimateTextTokens,
+  findSafeCompactionSplit,
 } from "./plugins/pruning-and-compaction.js";
 import { calls, modelFixture, reply, summary } from "./test-llm.js";
 import type { EngineMessage } from "./types.js";
@@ -264,3 +265,81 @@ it.each(["not-reduced", "append-failure", "revoked"] as const)(
     ).toBe(false);
   },
 );
+
+it("findSafeCompactionSplit 保持工具调用与结果配对平衡，不把交错调用切碎", () => {
+  const messages: EngineMessage[] = [
+    { role: "user", content: "start" },
+    {
+      role: "assistant",
+      content: [
+        { type: "toolCall", id: "c1", name: "read", arguments: {} },
+        { type: "toolCall", id: "c2", name: "read", arguments: {} },
+      ],
+    },
+    { role: "toolResult", toolCallId: "c1", name: "read", content: "r1" },
+    { role: "user", content: "mid-note" },
+    { role: "toolResult", toolCallId: "c2", name: "read", content: "r2" },
+    { role: "assistant", content: [{ type: "text", text: "done" }] },
+  ];
+  // keepMessages=3 时 target=3（指向 mid-note），但此时 c2 仍未闭合，必须回退到索引 1（assistant 之前）
+  expect(findSafeCompactionSplit(messages, 3)).toBe(1);
+  // keepMessages=1 时 target=5（指向最后一条 assistant），此时 c1/c2 均已闭合，可安全切在 5
+  expect(findSafeCompactionSplit(messages, 1)).toBe(5);
+});
+
+it("上游返回 context_length_exceeded 时自动触发 overflow 压缩并重试成功", async () => {
+  const store = new MemoryAgentEventStore();
+  await seed(store);
+  let streamCalls = 0;
+  let completeCalls = 0;
+  const llm = {
+    protocol: "openai-compatible" as const,
+    model: "test-model",
+    async *stream() {
+      streamCalls += 1;
+      if (streamCalls === 1) {
+        throw new Error("400 context_length_exceeded: prompt is too long");
+      }
+      yield { type: "text_delta" as const, delta: "recovered" };
+      yield {
+        type: "done" as const,
+        assistantMessage: {
+          role: "assistant" as const,
+          content: [{ type: "text" as const, text: "recovered" }],
+        },
+        stopReason: "stop" as const,
+        usage: { inputTokens: 20, outputTokens: 5 },
+      };
+    },
+    async complete() {
+      completeCalls += 1;
+      // 首次摘要瞬时失败，验证 compactionRetries=1 自动重试成功
+      if (completeCalls === 1) throw new Error("temporary 503");
+      return {
+        assistantMessage: {
+          role: "assistant" as const,
+          content: [{ type: "text" as const, text: "精简摘要" }],
+        },
+        stopReason: "stop" as const,
+        usage: { inputTokens: 10, outputTokens: 4 },
+      };
+    },
+  };
+  const result = await runEngineTurn({
+    ...base,
+    eventStore: store,
+    llm,
+    plugins: [
+      createPruningAndCompactionPlugin({
+        contextWindow: 1_000_000, // 故意给超大窗口确保不会走事前阈值，专测 overflow 恢复
+        keepMessages: 0,
+        compactionRetries: 1,
+      }),
+    ],
+  });
+  expect(result.reason).toBe("stop");
+  expect(streamCalls).toBe(2);
+  expect(completeCalls).toBe(2);
+  const history = await store.readOriginalHistory(base.threadId, 0, 100);
+  expect(history.some((event) => event.type === "compaction")).toBe(true);
+});

@@ -18,6 +18,7 @@ import {
   type EngineEventInput,
 } from "./event-store.js";
 import { OscillationStop } from "./plugins/oscillation-guard.js";
+import { isContextOverflowError } from "./plugins/pruning-and-compaction.js";
 import { createToolGuardsPlugin } from "./plugins/tool-guards.js";
 import type {
   EngineMessage,
@@ -330,7 +331,21 @@ async function createTurnExecution(options: EngineTurnOptions) {
         (tool) => tool.name,
       ),
     );
-    const { done, invalid } = await stream(request);
+    let outcome: Awaited<ReturnType<typeof stream>>;
+    try {
+      outcome = await stream(request);
+    } catch (error) {
+      if (signal?.aborted || !isContextOverflowError(error)) throw error;
+      let recovered = false;
+      for (const plugin of plugins) {
+        if (await plugin.onContextOverflow?.(request, context))
+          recovered = true;
+      }
+      if (!recovered) throw error;
+      signal?.throwIfAborted();
+      outcome = await stream(request);
+    }
+    const { done, invalid } = outcome;
     await observe(done, request);
     const {
       rawRequest: _rawRequest,

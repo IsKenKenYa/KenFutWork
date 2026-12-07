@@ -22,7 +22,64 @@ type Options = {
   toolResultPruneKeepRecent?: number;
   toolResultPruneThresholdChars?: number;
   contextKeepRecentImages?: number;
+  /** 摘要模型瞬时失败时的最大重试次数（吸收 references/deepseek-harness compaction-basic）。 */
+  compactionRetries?: number;
 };
+
+const CONTEXT_OVERFLOW_PATTERNS = [
+  /context[_ ]length[_ ]exceeded/i,
+  /maximum context length/i,
+  /prompt is too long/i,
+  /input is too long/i,
+  /context window/i,
+  /too many tokens/i,
+  /request_too_large/i,
+  /exceeds the maximum number of tokens/i,
+];
+
+/** 识别上游 LLM 返回的上下文长度溢出错误（吸收 references/deepseek-harness compaction-basic）。 */
+export function isContextOverflowError(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? `${error.name} ${error.message}`
+      : typeof error === "string"
+        ? error
+        : "";
+  if (!message) return false;
+  return CONTEXT_OVERFLOW_PATTERNS.some((pattern) => pattern.test(message));
+}
+
+/**
+ * 计算保持工具调用与工具结果配对平衡的安全压缩切点
+ * （吸收 references/deepseek-harness/packages/compaction/compaction/src/tool-pairing.ts）。
+ * 保证切点之前不存在未闭合的 toolCall，且切点处不是孤立的 toolResult。
+ */
+export function findSafeCompactionSplit(
+  messages: readonly EngineMessage[],
+  keepMessages: number,
+): number {
+  const target = Math.max(0, messages.length - Math.max(0, keepMessages));
+  const openToolCalls = new Set<string>();
+  const cutBalanced: boolean[] = [true];
+  for (const message of messages) {
+    if (message.role === "assistant") {
+      for (const part of message.content) {
+        if (part.type === "toolCall") openToolCalls.add(part.id);
+      }
+    } else if (message.role === "toolResult") {
+      openToolCalls.delete(message.toolCallId);
+    }
+    cutBalanced.push(openToolCalls.size === 0);
+  }
+  let split = target;
+  while (
+    split > 0 &&
+    (!cutBalanced[split] || messages[split]?.role === "toolResult")
+  ) {
+    split--;
+  }
+  return split;
+}
 
 /**
  * 多语种 Token 粗估：ASCII 按 0.25 token/字符，CJK 表意文字及全角字符按 1.2 token/字符，
@@ -105,12 +162,10 @@ export function createPruningAndCompactionPlugin(options: Options = {}) {
     context: EngineRunContext,
     purpose?: "automatic-compaction" | "manual-compaction",
   ): Promise<"applied" | "insufficient_history" | "not_reduced"> {
-    let split = Math.max(
-      0,
-      context.messages.length - (options.keepMessages ?? 0),
+    const split = findSafeCompactionSplit(
+      context.messages,
+      options.keepMessages ?? 0,
     );
-    // 保留的工具结果必须同时保留其原始助手调用。
-    while (split > 0 && context.messages[split]?.role === "toolResult") split--;
     if (split <= 1) return "insufficient_history";
     const prefix = JSON.stringify(context.messages.slice(0, split));
     await context.beforeCompaction();
@@ -121,7 +176,20 @@ export function createPruningAndCompactionPlugin(options: Options = {}) {
       messages: [{ role: "user", content: prefix }],
       ...(context.signal ? { signal: context.signal } : {}),
     };
-    const result = await context.complete(request, purpose);
+    const maxAttempts = Math.max(1, (options.compactionRetries ?? 1) + 1);
+    let result: Awaited<ReturnType<EngineRunContext["complete"]>> | undefined;
+    let lastError: unknown;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      context.signal?.throwIfAborted();
+      try {
+        result = await context.complete(request, purpose);
+        break;
+      } catch (error) {
+        lastError = error;
+        if (context.signal?.aborted || attempt + 1 >= maxAttempts) throw error;
+      }
+    }
+    if (!result) throw lastError ?? new Error("会话摘要未正常完成。");
     if (result.stopReason !== "stop") throw new Error("会话摘要未正常完成。");
     const summary = result.assistantMessage.content
       .flatMap((part) => (part.type === "text" ? [part.text] : []))
@@ -170,6 +238,20 @@ export function createPruningAndCompactionPlugin(options: Options = {}) {
         await compactNow(context, "automatic-compaction");
         request.messages = context.messages;
       }
+    },
+    async onContextOverflow(request, context) {
+      let changed = false;
+      const replacements = prune(context.messages, options);
+      if (replacements.length) {
+        await context.append({ type: "prune", payload: { replacements } });
+        changed = true;
+      }
+      if (options.autoCompactEnabled !== false) {
+        const compacted = await compactNow(context, "automatic-compaction");
+        if (compacted === "applied") changed = true;
+      }
+      if (changed) request.messages = context.messages;
+      return changed;
     },
   };
   return plugin;
