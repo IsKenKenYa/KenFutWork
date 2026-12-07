@@ -178,18 +178,42 @@ export function createCuaPermissionOnboarding(
       try {
         for (const permission of required) {
           controller.signal.throwIfAborted();
-          const driverRequest = onboardingOptions?.requestDriverPermission
-            ? await onboardingOptions
-                .requestDriverPermission(permission)
-                .catch(() => undefined)
-            : undefined;
           let granted = false;
-          if (driverRequest?.requested && driverRequest.hostManaged === false) {
-            // 独立 Helper .app 守护进程已自行触发原生授权弹窗，不再污染主应用的系统设置列表。
-            granted =
-              permission === "accessibility"
-                ? driverRequest.accessibility === "granted"
-                : driverRequest.screenRecording === "granted";
+          if (onboardingOptions?.requestDriverPermission) {
+            const driverRequest =
+              await onboardingOptions.requestDriverPermission(permission);
+            if (!driverRequest?.requested) {
+              throw new Error(
+                driverRequest?.reason ??
+                  "电脑控制后台驱动未就绪，无法发起系统权限授权。",
+              );
+            }
+            if (driverRequest.hostManaged === false) {
+              // 独立 Helper .app 守护进程已自行触发原生授权弹窗，不再污染主应用的系统设置列表。
+              granted =
+                permission === "accessibility"
+                  ? driverRequest.accessibility === "granted"
+                  : driverRequest.screenRecording === "granted";
+            } else if (driverRequest.hostManaged === true) {
+              if (permission === "accessibility") {
+                granted = Boolean(
+                  await invoke("request_cua_accessibility_access").catch(
+                    () => false,
+                  ),
+                );
+              } else if (permission === "screen_recording") {
+                granted = Boolean(
+                  await invoke("request_cua_screen_recording_access").catch(
+                    () => false,
+                  ),
+                );
+              }
+            } else {
+              throw new Error(
+                driverRequest.reason ??
+                  "无法确认电脑控制权限归属，已中止宿主弹窗。",
+              );
+            }
           } else if (permission === "accessibility") {
             granted = Boolean(
               await invoke("request_cua_accessibility_access").catch(

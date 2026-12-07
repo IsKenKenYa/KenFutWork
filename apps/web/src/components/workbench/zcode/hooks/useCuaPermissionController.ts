@@ -440,9 +440,14 @@ export function useCuaPermissionController({
     if (probingDirectCapture) return;
     setProbingDirectCapture(true);
     setDirectCaptureNote(null);
+    const standaloneHelperOwned = isStandaloneCuaHelperOwned(
+      availableStatus,
+      owner?.appPath ?? desktopPermission?.appPath,
+    );
     try {
       const note = await executeDirectCaptureProbe({
         cuaPermissionService,
+        standaloneHelperOwned,
         onRefreshDesktopPermission: refreshDesktopPermission,
         onRefreshStatus: refresh,
       });
@@ -459,6 +464,9 @@ export function useCuaPermissionController({
     }
   }, [
     probingDirectCapture,
+    availableStatus,
+    owner,
+    desktopPermission,
     cuaPermissionService,
     refresh,
     refreshDesktopPermission,

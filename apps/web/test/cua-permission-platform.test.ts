@@ -261,3 +261,50 @@ it("driver-daemon 返回该权限已授予时跳过打开系统设置面板", as
     restartHelperAfterReturn: true,
   });
 });
+
+it("驱动权限请求失败或超时时绝不回落触发宿主原生授权弹窗", async () => {
+  const desktopCalls: string[] = [];
+  const onboarding = createCuaPermissionOnboarding(
+    async (command) => {
+      desktopCalls.push(command);
+      return true;
+    },
+    {
+      requestDriverPermission: async () => {
+        throw new Error("Helper 启动失败：socket 超时");
+      },
+    },
+  );
+
+  const failedThrow = await onboarding.openCuaPermissionOnboarding({
+    operationId: "daemon-fail-1",
+    requiredPermissions: ["accessibility"],
+  });
+  expect(failedThrow).toEqual({
+    success: false,
+    error: "Helper 启动失败：socket 超时",
+  });
+  expect(desktopCalls).toEqual([]);
+
+  const onboardingUnavailable = createCuaPermissionOnboarding(
+    async (command) => {
+      desktopCalls.push(command);
+      return true;
+    },
+    {
+      requestDriverPermission: async () => ({
+        requested: false,
+        reason: "cua-driver 不可用",
+      }),
+    },
+  );
+  const failedFlag = await onboardingUnavailable.openCuaPermissionOnboarding({
+    operationId: "daemon-fail-2",
+    requiredPermissions: ["screen_recording"],
+  });
+  expect(failedFlag).toEqual({
+    success: false,
+    error: "cua-driver 不可用",
+  });
+  expect(desktopCalls).toEqual([]);
+});

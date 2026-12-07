@@ -491,4 +491,51 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
     ).toBeInTheDocument();
     expect(h.probeCalls).not.toContain("tauri_probe");
   });
+
+  it("独立 Helper 实采探测失败或断连时不回退调用宿主实采", async () => {
+    const helperAppPath =
+      "/Applications/KenFutWork.app/Contents/Resources/app/cua-driver/KenFutWork Computer Use.app";
+    const h = createHarness({
+      pluginEnabled: true,
+      desktopAccessibility: true,
+      desktopScreenRecording: true,
+      driverGrantOwner: helperAppPath,
+      driverAttribution: "driver-daemon",
+      driverAccessibility: "granted",
+      driverScreenRecording: "granted",
+      probeDirectCapture: vi.fn(async () => ({
+        ok: false,
+        capturable: false,
+        directCaptureStatus: "unknown",
+        reason: "cua-driver 在重启后尚未重连",
+      })),
+    });
+
+    render(
+      <ZCodeIntlProvider initialLocale="zh-CN">
+        <ServiceProvider services={h.services as never}>
+          <PlatformProvider platform={h.platform as never}>
+            <TooltipProvider>
+              <ComputerUseSection
+                isDesktop
+                isMacDesktop
+                workspacePath="/repo"
+              />
+            </TooltipProvider>
+          </PlatformProvider>
+        </ServiceProvider>
+      </ZCodeIntlProvider>,
+    );
+
+    const probeBtn = await screen.findByRole("button", {
+      name: "验证实采权限",
+    });
+    fireEvent.click(probeBtn);
+    expect(
+      await screen.findByText(
+        "cua-driver 实采权限未通过：cua-driver 在重启后尚未重连",
+      ),
+    ).toBeInTheDocument();
+    expect(h.probeCalls).toEqual([]);
+  });
 });

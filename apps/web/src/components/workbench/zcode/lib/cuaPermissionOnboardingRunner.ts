@@ -207,6 +207,7 @@ export async function runCuaPermissionOnboardingStep(params: {
 
 export async function executeDirectCaptureProbe(params: {
   cuaPermissionService?: ICuaPermissionService | undefined;
+  standaloneHelperOwned?: boolean | undefined;
   onRefreshDesktopPermission: () => void;
   onRefreshStatus: (opts: { includeFunctionalProbes: boolean }) => void;
 }): Promise<{ ok: boolean; message: string }> {
@@ -232,8 +233,15 @@ export async function executeDirectCaptureProbe(params: {
       : undefined;
   const shouldProbeDesktopHost =
     !params.cuaPermissionService ||
-    attribution === "host" ||
-    attribution === undefined;
+    (!params.standaloneHelperOwned &&
+      driverProbe?.ok === true &&
+      (attribution === "host" ||
+        (attribution === undefined &&
+          !isStandaloneCuaHelperOwned(
+            isCuaPermissionStatusAvailable(driverProbe.status)
+              ? driverProbe.status
+              : null,
+          ))));
   const desktopProbe = shouldProbeDesktopHost
     ? await probeLocalCuaScreenCapture().catch(() => null)
     : null;
