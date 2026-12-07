@@ -1,5 +1,6 @@
 import {
   type CuaPermissionRestartOptions,
+  type CuaPermissionStatus,
   type ICuaPermissionService,
   isCuaPermissionStatusAvailable,
 } from "@zcode/services";
@@ -14,6 +15,25 @@ import {
   readLocalCuaDesktopPermissionStatus,
 } from "../host/cuaPermissionPlatform.js";
 import { probeCuaDriverDirectCapture } from "../settings/cuaDriverConfig.js";
+
+/** 判定当前权限是否由独立 Helper `.app`（而非宿主桌面壳）独立持有。 */
+export function isStandaloneCuaHelperOwned(
+  status:
+    | Pick<CuaPermissionStatus, "driverSource" | "grantOwner">
+    | null
+    | undefined,
+  desktopOwnerPath?: string | undefined,
+): boolean {
+  if (!status) return false;
+  const attribution = status.driverSource?.attribution;
+  if (attribution === "driver-daemon") return true;
+  if (attribution === "host") return false;
+  return Boolean(
+    status.grantOwner &&
+      desktopOwnerPath &&
+      status.grantOwner !== desktopOwnerPath,
+  );
+}
 
 export interface CuaPermissionResolutionResult {
   cancelled: boolean;
@@ -190,12 +210,9 @@ export async function executeDirectCaptureProbe(params: {
   onRefreshDesktopPermission: () => void;
   onRefreshStatus: (opts: { includeFunctionalProbes: boolean }) => void;
 }): Promise<{ ok: boolean; message: string }> {
-  const desktopProbe = await probeLocalCuaScreenCapture().catch(() => null);
-  let driverProbe: {
-    ok: boolean;
-    capturable?: boolean;
-    reason?: string;
-  } | null = null;
+  let driverProbe: Awaited<
+    ReturnType<typeof probeCuaDriverDirectCapture>
+  > | null = null;
   if (params.cuaPermissionService) {
     try {
       driverProbe = await probeCuaDriverDirectCapture(
@@ -209,6 +226,17 @@ export async function executeDirectCaptureProbe(params: {
       };
     }
   }
+  const attribution =
+    driverProbe?.status && "driverSource" in driverProbe.status
+      ? driverProbe.status.driverSource?.attribution
+      : undefined;
+  const shouldProbeDesktopHost =
+    !params.cuaPermissionService ||
+    attribution === "host" ||
+    attribution === undefined;
+  const desktopProbe = shouldProbeDesktopHost
+    ? await probeLocalCuaScreenCapture().catch(() => null)
+    : null;
   params.onRefreshDesktopPermission();
   params.onRefreshStatus({ includeFunctionalProbes: true });
   return resolveDirectCaptureProbeNote({ desktopProbe, driverProbe });

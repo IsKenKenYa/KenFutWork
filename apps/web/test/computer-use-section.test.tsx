@@ -40,12 +40,17 @@ function createHarness(
     pluginEnabled?: boolean;
     desktopAccessibility?: boolean;
     desktopScreenRecording?: boolean;
+    driverGrantOwner?: string;
+    driverAttribution?: "driver-daemon" | "host";
+    driverAccessibility?: "granted" | "denied";
+    driverScreenRecording?: "granted" | "denied";
     driverConfig?: Partial<CuaDriverConfig>;
     probeDirectCapture?: () => Promise<{
       ok: boolean;
       capturable: boolean;
       directCaptureStatus: string;
       reason?: string;
+      status?: Record<string, unknown>;
     }>;
   } = {},
 ) {
@@ -58,36 +63,42 @@ function createHarness(
   const onboardingCalls: unknown[] = [];
   const updateConfigCalls: unknown[] = [];
   const probeCalls: string[] = [];
+  const revealPaths: string[] = [];
   const patchCalls: Array<Record<string, unknown>> = [];
 
-  const desktopInvoke = vi.fn(async (command: string) => {
-    if (command === "cua_permission_owner") {
-      return {
-        appPath: "/Applications/KenFutWork.app",
-        displayName: "KenFutWork",
-      };
-    }
-    if (command === "cua_permission_status") {
-      return {
-        inAppBundle: true,
-        appPath: "/Applications/KenFutWork.app",
-        displayName: "KenFutWork",
-        bundleId: "com.kenfutwork.desktop",
-        accessibility: options.desktopAccessibility ?? false,
-        screenRecording: options.desktopScreenRecording ?? false,
-        reason: null,
-      };
-    }
-    if (command === "probe_cua_screen_capture") {
-      probeCalls.push("tauri_probe");
-      return {
-        screenRecording: true,
-        capturable: true,
-        message: "屏幕录制与实采权限验证通过。",
-      };
-    }
-    return null;
-  });
+  const desktopInvoke = vi.fn(
+    async (command: string, args?: Record<string, unknown>) => {
+      if (command === "cua_permission_owner") {
+        return {
+          appPath: "/Applications/KenFutWork.app",
+          displayName: "KenFutWork",
+        };
+      }
+      if (command === "cua_permission_status") {
+        return {
+          inAppBundle: true,
+          appPath: "/Applications/KenFutWork.app",
+          displayName: "KenFutWork",
+          bundleId: "com.kenfutwork.desktop",
+          accessibility: options.desktopAccessibility ?? false,
+          screenRecording: options.desktopScreenRecording ?? false,
+          reason: null,
+        };
+      }
+      if (command === "probe_cua_screen_capture") {
+        probeCalls.push("tauri_probe");
+        return {
+          screenRecording: true,
+          capturable: true,
+          message: "屏幕录制与实采权限验证通过。",
+        };
+      }
+      if (command === "reveal_path" && typeof args?.path === "string") {
+        revealPaths.push(args.path);
+      }
+      return null;
+    },
+  );
   (
     window as Window & {
       __TAURI_INTERNALS__?: { invoke: typeof desktopInvoke };
@@ -127,23 +138,31 @@ function createHarness(
     diagnostics: [],
   });
 
+  const resolvedAccessibility =
+    options.driverAccessibility ??
+    (options.desktopAccessibility === true ? "granted" : "denied");
+  const resolvedScreenRecording =
+    options.driverScreenRecording ??
+    (options.desktopScreenRecording === true ? "granted" : "denied");
+  const resolvedGrantOwner =
+    options.driverGrantOwner ?? "/Applications/KenFutWork.app";
+  const resolvedDriverSource = options.driverAttribution
+    ? { attribution: options.driverAttribution }
+    : undefined;
+
   const cuaPermissionService = {
     getStatus: vi.fn(async () => ({
       available: true as const,
       platform: "darwin",
-      grantOwner: "/Applications/KenFutWork.app",
-      accessibility:
-        options.desktopAccessibility === true
-          ? ("granted" as const)
-          : ("denied" as const),
-      screenRecording:
-        options.desktopScreenRecording === true
-          ? ("granted" as const)
-          : ("denied" as const),
+      grantOwner: resolvedGrantOwner,
+      accessibility: resolvedAccessibility,
+      screenRecording: resolvedScreenRecording,
       pending: !(
-        options.desktopAccessibility && options.desktopScreenRecording
+        resolvedAccessibility === "granted" &&
+        resolvedScreenRecording === "granted"
       ),
       overlayEnabled: driverConfig.overlayEnabled,
+      ...(resolvedDriverSource ? { driverSource: resolvedDriverSource } : {}),
     })),
     restartHelper: vi.fn(async () => ({ ok: true })),
     probeDirectCapture:
@@ -154,6 +173,9 @@ function createHarness(
           ok: true,
           capturable: true,
           directCaptureStatus: "ready",
+          ...(resolvedDriverSource
+            ? { status: { driverSource: resolvedDriverSource } }
+            : {}),
         };
       }),
     getConfig: vi.fn(async () => ({
@@ -233,6 +255,7 @@ function createHarness(
     onboardingCalls,
     updateConfigCalls,
     probeCalls,
+    revealPaths,
     patchCalls,
     desktopInvoke,
   };
@@ -312,7 +335,7 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
     const probeBtn = screen.getByRole("button", { name: "验证实采权限" });
     fireEvent.click(probeBtn);
     await waitFor(() => {
-      expect(h.probeCalls).toEqual(["tauri_probe", "driver_probe"]);
+      expect(h.probeCalls).toEqual(["driver_probe", "tauri_probe"]);
     });
     expect(
       await screen.findByText("宿主应用与 cua-driver 实采权限均已验证通过。"),
@@ -418,5 +441,54 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/实采权限.*已验证通过/)).not.toBeInTheDocument();
+  });
+
+  it("独立 Helper .app 归属为 driver-daemon 时展示 Helper 路径、不混入主应用状态且实采不触碰宿主", async () => {
+    const helperAppPath =
+      "/Applications/KenFutWork.app/Contents/Resources/app/cua-driver/KenFutWork Computer Use.app";
+    const h = createHarness({
+      pluginEnabled: true,
+      desktopAccessibility: true,
+      desktopScreenRecording: true,
+      driverGrantOwner: helperAppPath,
+      driverAttribution: "driver-daemon",
+      driverAccessibility: "denied",
+      driverScreenRecording: "granted",
+    });
+
+    render(
+      <ZCodeIntlProvider initialLocale="zh-CN">
+        <ServiceProvider services={h.services as never}>
+          <PlatformProvider platform={h.platform as never}>
+            <TooltipProvider>
+              <ComputerUseSection
+                isDesktop
+                isMacDesktop
+                workspacePath="/repo"
+              />
+            </TooltipProvider>
+          </PlatformProvider>
+        </ServiceProvider>
+      </ZCodeIntlProvider>,
+    );
+
+    expect(await screen.findByText(helperAppPath)).toBeInTheDocument();
+    expect(
+      screen.getByText(/独立后台驱动承接系统权限，授权后仅需重启驱动/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("未授权")).toBeInTheDocument();
+    expect(screen.getByText("已授权")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "在访达中显示" }));
+    expect(h.revealPaths).toEqual([helperAppPath]);
+
+    fireEvent.click(screen.getByRole("button", { name: "验证实采权限" }));
+    await waitFor(() => {
+      expect(h.probeCalls).toEqual(["driver_probe"]);
+    });
+    expect(
+      await screen.findByText("cua-driver 实采权限验证通过。"),
+    ).toBeInTheDocument();
+    expect(h.probeCalls).not.toContain("tauri_probe");
   });
 });

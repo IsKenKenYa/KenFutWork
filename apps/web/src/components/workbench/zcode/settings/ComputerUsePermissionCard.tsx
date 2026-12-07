@@ -11,6 +11,7 @@ import { StatusDot, type StatusDotTone } from "@zui/settings/StatusDot.js";
 import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
 import type { LocalCuaDesktopPermissionStatus } from "../host/cuaPermissionPlatform.js";
+import { isStandaloneCuaHelperOwned } from "../lib/cuaPermissionOnboardingRunner.js";
 
 export type EffectivePermissionState =
   | "granted"
@@ -105,16 +106,20 @@ export function ComputerUsePermissionCard({
     };
   };
 
+  const desktopOwnerPath = owner?.appPath ?? desktopPermission?.appPath;
+  const standaloneHelperOwned = isStandaloneCuaHelperOwned(
+    availableStatus,
+    desktopOwnerPath,
+  );
+  const useHostDesktopBooleans =
+    !standaloneHelperOwned && Boolean(desktopPermission?.inAppBundle);
+
   const accState = resolveEffectiveMacPermissionState(
-    desktopPermission?.inAppBundle
-      ? desktopPermission.accessibility
-      : undefined,
+    useHostDesktopBooleans ? desktopPermission?.accessibility : undefined,
     availableStatus?.accessibility,
   );
   const screenState = resolveEffectiveMacPermissionState(
-    desktopPermission?.inAppBundle
-      ? desktopPermission.screenRecording
-      : undefined,
+    useHostDesktopBooleans ? desktopPermission?.screenRecording : undefined,
     availableStatus?.screenRecording,
   );
   const accView = statusView(accState);
@@ -132,8 +137,12 @@ export function ComputerUsePermissionCard({
   const driverDirectCaptureStatus = (
     availableStatus as { directCaptureStatus?: string } | null
   )?.directCaptureStatus;
-  const effectiveOwnerPath = owner?.appPath ?? desktopPermission?.appPath;
-  const notInAppBundle = desktopPermission?.inAppBundle === false;
+  const effectiveOwnerPath = standaloneHelperOwned
+    ? (availableStatus?.grantOwner ?? desktopOwnerPath)
+    : (desktopOwnerPath ?? availableStatus?.grantOwner);
+  const canRevealOwner = Boolean(owner && effectiveOwnerPath);
+  const notInAppBundle =
+    !standaloneHelperOwned && desktopPermission?.inAppBundle === false;
 
   const ownerBadge = (() => {
     if (notInAppBundle) {
@@ -252,7 +261,7 @@ export function ComputerUsePermissionCard({
                     一键授权缺失项
                   </Button>
                 ) : null}
-                {owner ? (
+                {canRevealOwner ? (
                   <Button
                     type="button"
                     variant="outline"
@@ -266,6 +275,12 @@ export function ComputerUsePermissionCard({
             }
             detail={
               <div className="space-y-1">
+                {standaloneHelperOwned ? (
+                  <div className="text-ui-xs text-foreground-subtle">
+                    独立后台驱动承接系统权限，授权后仅需重启驱动，无需重启
+                    KenFutWork 主程序。
+                  </div>
+                ) : null}
                 <div className="break-all text-ui-sm text-foreground-subtle">
                   {effectiveOwnerPath}
                 </div>
@@ -418,7 +433,7 @@ export function ComputerUsePermissionCard({
                         : "重启驱动刷新权限"}
                     </Button>
                   ) : null}
-                  {verifyTimedOut ? (
+                  {verifyTimedOut && !standaloneHelperOwned ? (
                     <Button
                       type="button"
                       variant="secondary"
@@ -435,9 +450,11 @@ export function ComputerUsePermissionCard({
               detail={
                 verifyTimedOut && !restarting ? (
                   <div className="text-ui-xs text-foreground-subtle">
-                    {intl.formatMessage({
-                      id: "cuaPermission.modal.relaunchAppHint",
-                    })}
+                    {standaloneHelperOwned
+                      ? "请确认已在系统设置中开启独立后台驱动开关，然后点击「重启驱动刷新权限」。"
+                      : intl.formatMessage({
+                          id: "cuaPermission.modal.relaunchAppHint",
+                        })}
                   </div>
                 ) : undefined
               }

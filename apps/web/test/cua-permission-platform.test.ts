@@ -185,3 +185,79 @@ it("可直接从桌面壳读取实时 TCC 状态并触发屏幕实采验证", as
     delete host.__TAURI_INTERNALS__;
   }
 });
+
+it("driver-daemon 独立 Helper 归属时直接向驱动请求原生权限，不再调用宿主 Tauri 授权弹窗", async () => {
+  const desktopCalls: Array<{ command: string; permission?: unknown }> = [];
+  const driverCalls: string[] = [];
+  const onboarding = createCuaPermissionOnboarding(
+    async (command, args) => {
+      desktopCalls.push({ command, permission: args?.permission });
+      if (command === "open_cua_permission_settings") {
+        window.dispatchEvent(new Event("blur"));
+        window.dispatchEvent(new Event("focus"));
+      }
+      return false;
+    },
+    {
+      requestDriverPermission: async (kind) => {
+        driverCalls.push(kind);
+        return {
+          requested: true,
+          hostManaged: false,
+          accessibility: "denied",
+          screenRecording: "denied",
+          grantOwner: "/Applications/KenFutWork Computer Use.app",
+          driverSource: { attribution: "driver-daemon" },
+        };
+      },
+    },
+  );
+
+  const result = await onboarding.openCuaPermissionOnboarding({
+    operationId: "daemon-1",
+    requiredPermissions: ["accessibility", "screen_recording"],
+  });
+
+  expect(driverCalls).toEqual(["accessibility", "screen_recording"]);
+  expect(desktopCalls).toEqual([
+    { command: "open_cua_permission_settings", permission: "accessibility" },
+    { command: "open_cua_permission_settings", permission: "screen_recording" },
+  ]);
+  expect(result).toEqual({
+    success: true,
+    sessionId: "daemon-1",
+    returnedFromSettings: true,
+    restartHelperAfterReturn: true,
+  });
+});
+
+it("driver-daemon 返回该权限已授予时跳过打开系统设置面板", async () => {
+  const desktopCalls: string[] = [];
+  const onboarding = createCuaPermissionOnboarding(
+    async (command) => {
+      desktopCalls.push(command);
+      return false;
+    },
+    {
+      requestDriverPermission: async () => ({
+        requested: true,
+        hostManaged: false,
+        accessibility: "granted",
+        screenRecording: "granted",
+      }),
+    },
+  );
+
+  const result = await onboarding.openCuaPermissionOnboarding({
+    operationId: "daemon-granted",
+    requiredPermissions: ["accessibility"],
+  });
+
+  expect(desktopCalls).toEqual([]);
+  expect(result).toEqual({
+    success: true,
+    sessionId: "daemon-granted",
+    returnedFromSettings: true,
+    restartHelperAfterReturn: true,
+  });
+});

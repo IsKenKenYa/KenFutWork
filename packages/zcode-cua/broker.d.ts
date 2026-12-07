@@ -12,14 +12,34 @@ export declare class CuaHelperError extends Error {
   constructor(message?: string, options?: { code?: string });
 }
 
-export declare function isCuaHelperError(value: unknown): value is CuaHelperError;
+export declare function isCuaHelperError(
+  value: unknown,
+): value is CuaHelperError;
 
-export declare const notAuthorized: (message?: string, details?: unknown) => BrokerError;
-export declare const notSelectable: (message?: string, details?: unknown) => BrokerError;
-export declare const notSettable: (message?: string, details?: unknown) => BrokerError;
-export declare const elementUnavailable: (message?: string, details?: unknown) => BrokerError;
-export declare const actionUnavailable: (message?: string, details?: unknown) => BrokerError;
-export declare const foregroundRequired: (message?: string, details?: unknown) => BrokerError;
+export declare const notAuthorized: (
+  message?: string,
+  details?: unknown,
+) => BrokerError;
+export declare const notSelectable: (
+  message?: string,
+  details?: unknown,
+) => BrokerError;
+export declare const notSettable: (
+  message?: string,
+  details?: unknown,
+) => BrokerError;
+export declare const elementUnavailable: (
+  message?: string,
+  details?: unknown,
+) => BrokerError;
+export declare const actionUnavailable: (
+  message?: string,
+  details?: unknown,
+) => BrokerError;
+export declare const foregroundRequired: (
+  message?: string,
+  details?: unknown,
+) => BrokerError;
 
 export interface HelperHealth {
   bundleId: string | null;
@@ -33,7 +53,9 @@ export interface CallBrokerMethodArgs {
   timeoutMs?: number;
 }
 
-export declare function callBrokerMethod<T = unknown>(args: CallBrokerMethodArgs): Promise<T>;
+export declare function callBrokerMethod<T = unknown>(
+  args: CallBrokerMethodArgs,
+): Promise<T>;
 
 export interface ProbeHelperHealthOptions {
   timeoutMs?: number;
@@ -51,8 +73,12 @@ export interface SocketPathOptions {
   env?: Record<string, string | undefined>;
 }
 
-export declare function mintBrokerSocketPath(options?: SocketPathOptions): string;
-export declare function resolveBrokerSocketPath(options?: SocketPathOptions): string;
+export declare function mintBrokerSocketPath(
+  options?: SocketPathOptions,
+): string;
+export declare function resolveBrokerSocketPath(
+  options?: SocketPathOptions,
+): string;
 
 export interface BrokerRequest {
   id?: string | null;
@@ -65,10 +91,17 @@ export interface BrokerResponse {
   [key: string]: unknown;
 }
 
-export declare function parseRequestLine(line: string): BrokerRequest | undefined;
+export declare function parseRequestLine(
+  line: string,
+): BrokerRequest | undefined;
 export declare function okResponse(result: unknown): BrokerResponse;
-export declare function errorResponse(message: string, options?: { code?: string }): BrokerResponse;
-export declare function errorResponseFromException(error: unknown): BrokerResponse;
+export declare function errorResponse(
+  message: string,
+  options?: { code?: string },
+): BrokerResponse;
+export declare function errorResponseFromException(
+  error: unknown,
+): BrokerResponse;
 export declare function serializeResponse(response: BrokerResponse): string;
 
 export type BrokerErrorCode = string;
@@ -76,9 +109,10 @@ export type BrokerMethod = string;
 export type CuaHelperErrorCode = string;
 export type NativeAutomationBackend = Record<string, unknown>;
 
-export interface BrokerHandler {
-  (params: unknown, context?: unknown): Promise<unknown>;
-}
+export type BrokerHandler = (
+  params: unknown,
+  context?: unknown,
+) => Promise<unknown>;
 
 export declare function dispatchRequest(
   backend: NativeAutomationBackend,
@@ -94,6 +128,13 @@ export declare function isReadOnlyBrokerMethod(method: string): boolean;
 
 export type CuaPermissionState = "granted" | "stale" | "denied" | "unknown";
 
+export interface CuaPermissionDriverSource {
+  attribution?: string;
+  bundleId?: string;
+  responsibleExecutable?: string;
+  [key: string]: unknown;
+}
+
 export interface CuaPermissionStatus {
   available?: true;
   platform?: string;
@@ -103,6 +144,7 @@ export interface CuaPermissionStatus {
   accessibility_probe_ok?: boolean;
   accessibilityProbeOk?: boolean;
   grantOwnerDisplayName?: string | null;
+  driverSource?: CuaPermissionDriverSource | undefined;
   screenRecording: CuaPermissionState;
   screenCaptureProbeOk?: boolean;
   idle?: boolean;
@@ -116,7 +158,9 @@ export interface CuaPermissionStatusUnavailable {
   grantOwnerDisplayName?: string | null;
 }
 
-export type CuaPermissionStatusResult = CuaPermissionStatus | CuaPermissionStatusUnavailable;
+export type CuaPermissionStatusResult =
+  | CuaPermissionStatus
+  | CuaPermissionStatusUnavailable;
 
 export interface CuaPermissionStatusQueryOptions {
   probeScreenCapture?: boolean;

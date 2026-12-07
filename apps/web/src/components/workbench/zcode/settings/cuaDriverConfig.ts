@@ -165,6 +165,7 @@ export async function probeCuaDriverDirectCapture(service: unknown): Promise<{
   directCaptureStatus?: string;
   capturable?: boolean;
   reason?: string;
+  status?: CuaPermissionStatusResult;
 }> {
   const rpc = service as CuaDriverRpcExtension | undefined;
   if (!rpc || typeof rpc.probeDirectCapture !== "function") {
@@ -180,6 +181,7 @@ export async function probeCuaDriverDirectCapture(service: unknown): Promise<{
       ? { capturable: res.capturable }
       : {}),
     ...(res?.reason ? { reason: res.reason } : {}),
+    ...(res?.status ? { status: res.status } : {}),
   };
 }
 

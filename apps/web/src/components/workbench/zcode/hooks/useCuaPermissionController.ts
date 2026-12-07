@@ -31,6 +31,7 @@ import {
 import {
   executeCuaHelperRestartWithVerify,
   executeDirectCaptureProbe,
+  isStandaloneCuaHelperOwned,
   runCuaPermissionOnboardingStep,
 } from "../lib/cuaPermissionOnboardingRunner.js";
 
@@ -421,12 +422,19 @@ export function useCuaPermissionController({
   }, [platform]);
 
   const onRevealOwner = useCallback(() => {
-    const revealTarget = owner?.appPath ?? desktopPermission?.appPath;
+    const desktopOwner = owner?.appPath ?? desktopPermission?.appPath;
+    const standaloneHelper = isStandaloneCuaHelperOwned(
+      availableStatus,
+      desktopOwner,
+    );
+    const revealTarget = standaloneHelper
+      ? (availableStatus?.grantOwner ?? desktopOwner)
+      : (desktopOwner ?? availableStatus?.grantOwner);
     if (!revealTarget) return;
     void localCuaDesktopInvoke()?.("reveal_path", {
       path: revealTarget,
     }).catch((error) => setOwnerError(String(error)));
-  }, [owner, desktopPermission]);
+  }, [availableStatus, owner, desktopPermission]);
 
   const handleProbeDirectCapture = useCallback(async () => {
     if (probingDirectCapture) return;

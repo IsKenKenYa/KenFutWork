@@ -21,10 +21,10 @@
  * 因此缓存最坏的后果是首屏多显示一瞬正确性未知的状态，随即被下一次事件驱动的查询覆盖。
  */
 import {
-  isCuaPermissionStatusAvailable,
   type CuaPermissionState,
   type CuaPermissionStatus,
   type CuaPermissionStatusResult,
+  isCuaPermissionStatusAvailable,
 } from "@zcode/services";
 
 interface StorageLike {
@@ -41,7 +41,12 @@ const CUA_PERMISSION_STATUS_CACHE_KEY = "zcode-cua-permission-status";
  */
 const CUA_PERMISSION_STATUS_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-const PERMISSION_STATES: readonly CuaPermissionState[] = ["granted", "stale", "denied", "unknown"];
+const PERMISSION_STATES: readonly CuaPermissionState[] = [
+  "granted",
+  "stale",
+  "denied",
+  "unknown",
+];
 
 interface CachedEnvelope {
   savedAt: number;
@@ -94,6 +99,14 @@ function parseCachedStatus(value: unknown): CuaPermissionStatus | null {
   if (typeof candidate.grantOwnerDisplayName === "string") {
     parsed.grantOwnerDisplayName = candidate.grantOwnerDisplayName;
   }
+  if (
+    candidate.driverSource &&
+    typeof candidate.driverSource === "object" &&
+    !Array.isArray(candidate.driverSource)
+  ) {
+    parsed.driverSource =
+      candidate.driverSource as CuaPermissionStatus["driverSource"];
+  }
   return parsed;
 }
 
@@ -116,7 +129,8 @@ export function readCachedCuaPermissionStatus(
   } catch {
     return null;
   }
-  if (!envelope || typeof envelope !== "object" || Array.isArray(envelope)) return null;
+  if (!envelope || typeof envelope !== "object" || Array.isArray(envelope))
+    return null;
 
   const { savedAt, status } = envelope as Partial<CachedEnvelope>;
   if (typeof savedAt !== "number" || !Number.isFinite(savedAt)) return null;

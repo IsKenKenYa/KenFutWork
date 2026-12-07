@@ -142,8 +142,26 @@ export async function probeLocalCuaScreenCapture(): Promise<LocalCuaScreenCaptur
   )) as LocalCuaScreenCaptureProbeResult;
 }
 
+export interface CuaDriverPermissionRequestResult {
+  requested: boolean;
+  hostManaged?: boolean;
+  accessibility?: "granted" | "stale" | "denied" | "unknown";
+  screenRecording?: "granted" | "stale" | "denied" | "unknown";
+  grantOwner?: string | null;
+  grantOwnerDisplayName?: string | null;
+  driverSource?: { attribution?: string; [key: string]: unknown };
+  reason?: string;
+}
+
+export interface CreateCuaPermissionOnboardingOptions {
+  requestDriverPermission?: (
+    kind: CuaPermissionKind,
+  ) => Promise<CuaDriverPermissionRequestResult | undefined>;
+}
+
 export function createCuaPermissionOnboarding(
   invoke: NonNullable<ReturnType<typeof localCuaDesktopInvoke>>,
+  onboardingOptions?: CreateCuaPermissionOnboardingOptions,
 ) {
   const operations = new Map<string, AbortController>();
   return {
@@ -160,8 +178,19 @@ export function createCuaPermissionOnboarding(
       try {
         for (const permission of required) {
           controller.signal.throwIfAborted();
+          const driverRequest = onboardingOptions?.requestDriverPermission
+            ? await onboardingOptions
+                .requestDriverPermission(permission)
+                .catch(() => undefined)
+            : undefined;
           let granted = false;
-          if (permission === "accessibility") {
+          if (driverRequest?.requested && driverRequest.hostManaged === false) {
+            // 独立 Helper .app 守护进程已自行触发原生授权弹窗，不再污染主应用的系统设置列表。
+            granted =
+              permission === "accessibility"
+                ? driverRequest.accessibility === "granted"
+                : driverRequest.screenRecording === "granted";
+          } else if (permission === "accessibility") {
             granted = Boolean(
               await invoke("request_cua_accessibility_access").catch(
                 () => false,
@@ -191,7 +220,7 @@ export function createCuaPermissionOnboarding(
             ),
           ]);
         }
-        // 嵌入式 cua-driver 会缓存进程级 TCC 状态，授权返回后重启守护以刷新权限。
+        // Standalone Helper .app 与嵌入式守护均缓存进程级 TCC 状态，返回后重启驱动进程即可生效。
         return {
           success: true,
           sessionId: id,

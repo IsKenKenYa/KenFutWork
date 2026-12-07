@@ -4,15 +4,17 @@ import {
   type PluginMarketEntry,
   projectPluginPanels,
 } from "@kenfutwork/shared";
-import type {
-  ApplicationIconInfo,
-  HostMcpMarketplaceSnapshot,
-  HostSkillImportSource,
-  HostSkillMarketplaceSearchResult,
-  HostWorkbenchNavigation,
-  IPlatformService,
+import {
+  type ApplicationIconInfo,
+  type HostMcpMarketplaceSnapshot,
+  type HostSkillImportSource,
+  type HostSkillMarketplaceSearchResult,
+  type HostWorkbenchNavigation,
+  type IPlatformService,
+  ServiceChannels,
 } from "@zcode/shared";
 import {
+  type CuaDriverPermissionRequestResult,
   createCuaPermissionOnboarding,
   localCuaDesktopInvoke,
 } from "./cuaPermissionPlatform.js";
@@ -93,7 +95,16 @@ export function createCodePlatform(
     // supportsEmbeddedBrowser={false} 单独关闭（App/Root 只消费自己的 prop）。
     supportsEmbeddedBrowser: true,
     supportsComputerUse: Boolean(macDesktop || windowsDesktop),
-    ...(macDesktop ? createCuaPermissionOnboarding(desktop) : {}),
+    ...(macDesktop
+      ? createCuaPermissionOnboarding(desktop, {
+          requestDriverPermission: (kind) =>
+            client
+              .getChannel(ServiceChannels.CuaPermission)
+              .call<CuaDriverPermissionRequestResult>("requestPermission", [
+                { kind },
+              ]),
+        })
+      : {}),
     ...(macDesktop || windowsDesktop
       ? {
           executeDesktopCommand: async (command: string) => {
