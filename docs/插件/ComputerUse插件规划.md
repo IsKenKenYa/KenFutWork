@@ -29,10 +29,10 @@
 │  工具组:观察 3 + 动作 8 + 会话 2(§3)                    │
 └──────────────┬───────────────────────────────┘
 ┌─ 执行层缝(ComputerUseExecutor,§5)────────────────┐
-│  A 档:nut-js(截屏+输入)+ JXA(AX 树)─ 服务进程身份     │
-│  B 档:独立 helper 进程 + unix socket broker(目标态)    │
+│  统一核心:apps/cua-driver(MIT Rust 二进制)          │
+│  serve --embedded + Unix socket/Named Pipe RPC   │
 └──────────────┬───────────────────────────────┘
-   OS:AX API / CGEvent / ScreenCapture / TCC
+   OS:macOS AX/SCKit/CGEvent · Win UIA/SendInput · Linux AT-SPI/Input
 ```
 
 事件/呈现侧:工具事件沿既有 WS 流,`display: kind:"cua"` 投影 + 截图走 ToolArtifact(§7),点亮 web 端已照搬的 12 个 cua renderer 与贴底操作组。
@@ -47,12 +47,17 @@
 | --- | --- | --- | --- |
 | 观察 | `list_apps` ★ | `{}` | 应用清单 {pid,name,bundle_id,active} |
 | 观察 | `list_windows` ★ | `{app_ref}` | 窗口行(window_id/title/subrole/bounds) |
-| 观察 | `get_app_state` ★ | `{app_ref, include_screenshot?, disable_diffing?}` | a11y 树 + 可选 raster;绑定即透明拉起 |
-| 观察 | `screenshot` ★ | `{app_ref}` | 窗口级 raster(独立工具,UI 有专属渲染) |
-| 动作 | `left_click` ★ | `{target, mouse_button?, click_count?, modifiers?, app_ref?, return_state?}` | target=元素索引或坐标(§4) |
-| 动作 | `type` ★ | `{text, target?, app_ref?, return_state?}` | Unicode 走剪贴板通道 |
-| 动作 | `key` / `scroll` / `left_click_drag` | 见 cua 形状 | P1 |
-| 动作 | `set_value` / `select_text` / `perform_action` / `paste` / `hold_key` / `mouse_move` / `read_clipboard` / `write_clipboard` / `wait` / `zoom` | — | P2(zoom 与剪贴板属能力扩展,先声明后实现,fail loud 报 unavailable) |
+| 观察 | `get_app_state` ★ | `{app_ref, include_screenshot?, query?, since?, max_elements?, max_depth?}` | a11y 树/tree_diff/检索过滤 + 可选 raster |
+| 观察 | `screenshot` ★ | `{app_ref}` | 窗口或桌面级 raster |
+| 观察 | `zoom` | `{app_ref, x?, y?, element_index?, width?, height?}` | 高分局部放大裁剪，`from_zoom` 坐标复用 |
+| 观察 | `verify_state` | `{app_ref, expect, include_screenshot?, max_elements?}` | 原生状态断言校验 |
+| 动作 | `left_click` ★ | `{target, mouse_button?, click_count?, modifiers?, delivery_mode?, from_zoom?}` | 默认 `delivery_mode="background"` |
+| 动作 | `type` ★ | `{text, target?, app_ref?, delivery_mode?}` | 文本输入（支持元素直写与后台投递） |
+| 动作 | `set_value` | `{value, target?, element_token?, ui_tree_revision?}` | 原生值直写，校验树修订版本 |
+| 动作 | `invoke_menu` | `{app_ref, path, delivery_mode?}` | 按菜单路径触发原生菜单项 |
+| 动作 | `key` / `scroll` / `left_click_drag` | 支持 `delivery_mode` | 键盘、滚动与拖拽 |
+| 动作 | `run_steps` / `run_script` | `{steps}` / `{script, max_calls?, timeout_ms?}` | 批量步骤与异步执行脚本 |
+| 辅助 | `select_text` / `perform_action` / `paste` / `hold_key` / `mouse_move` / `read_clipboard` / `write_clipboard` / `wait` / `set_agent_cursor` | — | 剪贴板、悬停、等待与运行光标开关 |
 | 会话 | `request_access` ★ | `{capabilities?}` | TCC 状态 + 引导;结果内嵌 permissionStatus |
 | 会话 | `stop_computer_control` ★ | `{reason?}` | 释放 lease/停止注入 |
 
@@ -84,17 +89,12 @@ interface ComputerUseExecutor {
 }
 ```
 
-| 档 | 组成 | a11y | 身份/TCC | 阶段 |
-| --- | --- | --- | --- | --- |
-| A-1 | `@computer-use/nut-js`(截屏 82ms 实测 + CGEvent 注入 + node-mac-permissions 引导) | 无(降级视觉) | 服务进程;辅助功能+屏幕录制两项授权 | P1 |
-| A-2 | + JXA 桥(`osascript -l JavaScript` 读 System Events AX 树,零原生代码) | 有(秒级,够用) | 同上(同一 TCC 主体) | P1(与 A-1 同 PR 或紧随) |
-| B | 独立 Swift Helper.app + unix socket JSON-RPC;AX 读取/截屏/注入/枚举全进 helper | 有(原生性能) | 独立可验签身份;TCC 主体是 Helper;授权后只重启 Helper | 本期目标(2026-10-26 用户确认);实施规格见 §12 |
+### 5.1 演进结果（2026-12 方案 A：`cua-driver` MIT Rust 核心）
 
-**A→B 不换协议**:工具面、观察协议、事件形状全不变,executor 是纯内部缝——这正是 UI-TARS Operator 抽象(《07》§2.2)的教训。
-
-**Windows 执行器**(`executor-windows.ts`):UIAutomation + User32 SendInput,进程以当前用户权限运行,受 UIPI 限制;后端 `windows-native.ps1`/`.cs` 以 `-Serve` 常驻,按行读写 JSON 请求/结果,C# 只编译一次,后续动作不再重启 PowerShell(真机验收场景 59.5s → 8.8s)。客户端 `windows-host.ts` 负责子进程复用、请求串行、单请求超时与取消;超时或取消即结束进程,下次调用重新拉起,启动探针失败只重试一次。
-
-**A 档强制护栏**(实测教训,《07》§7-B):①截屏后做黑帧检测,全黑即报 `permission_denied` 并附引导,**不信 `getAuthStatus` 单边结论**;②`screen.width()` 等 AX 依赖调用包上 fail loud 封装,禁静默降级;③输入注入前自检辅助功能状态。
+- 原先独立的 `apps/computer-use-helper`（Swift `.app`）、`executor-helper.ts`、`executor-macos.ts`、`executor-windows.ts`（PowerShell/C#）以及 `executor-linux.ts`/`executor-wayland.ts` 已整体退役删除。
+- 全平台统一通过 `executor-cua-driver.ts` + `cua-driver-manager.ts` 拉起内嵌 `apps/cua-driver` Rust 二进制（`serve --embedded --socket <endpoint> --no-permissions-gate --no-automation-prompts --dangerously-bypass-approvals`，环境变量 `CUA_DRIVER_EMBEDDED=1`、`CUA_DRIVER_PARENT_LIVENESS_STDIN=1`，遥测默认关闭）。
+- 权限链路收口为单应用授权：macOS 桌面端由 Tauri 主壳进程继承 TCC 责任链，`desktop_system.rs` 提供 `request_cua_accessibility_access` 与 `request_cua_screen_recording_access` 原生权限申请，返回后重启嵌入式 `cua-driver` 刷新缓存权限状态；Windows 打包同步纳入 `release/cua-driver/` 与 `plugins/computer-use`。
+- 工具返回透出 `effect`（`confirmed` / `suspected_noop` / `unverifiable` / `refused`）、`delivery`（`background` / `foreground`）、`committed`、`evidence`、`hint`、`next_call`，由 Web 端 `cua.tsx` / `cua-group.tsx` 渲染展示，并在群组头部提供实时暂停、恢复与终止控制条。
 
 ## 6. 权限、会话与安全
 
