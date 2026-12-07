@@ -8,11 +8,59 @@ import type { SettingsDirectoryLocation } from "./settings-source.js";
 import type { McpServerFailureKind } from "./zcode-protocol/index.js";
 
 // CUA official plugin 身份常量（UI 设置面板 + bootstrap 复用以避免字面量漂移）。
-// KenFutWork 的电脑控制插件随仓分发，安装后注册表 id 形如 `local__<包名>`。
-export const ZCODE_CUA_OFFICIAL_PLUGIN_ID = "local__kenfutwork-computer-use";
+// KenFutWork 随仓内嵌构建时以 `bundled__kenfutwork-computer-use` 落位，本地目录安装为 `local__kenfutwork-computer-use`。
+export const ZCODE_CUA_OFFICIAL_PLUGIN_NAME = "kenfutwork-computer-use";
+export const ZCODE_CUA_BUNDLED_PLUGIN_ID = `bundled__${ZCODE_CUA_OFFICIAL_PLUGIN_NAME}`;
+export const ZCODE_CUA_OFFICIAL_PLUGIN_ID = `local__${ZCODE_CUA_OFFICIAL_PLUGIN_NAME}`;
+
+export function isCuaOfficialPluginIdentity(
+  pluginOrId:
+    | string
+    | { id?: string | null; name?: string | null }
+    | null
+    | undefined,
+): boolean {
+  if (!pluginOrId) return false;
+  if (typeof pluginOrId === "string") {
+    return (
+      pluginOrId === ZCODE_CUA_BUNDLED_PLUGIN_ID ||
+      pluginOrId === ZCODE_CUA_OFFICIAL_PLUGIN_ID ||
+      pluginOrId === ZCODE_CUA_OFFICIAL_PLUGIN_NAME
+    );
+  }
+  return (
+    pluginOrId.id === ZCODE_CUA_BUNDLED_PLUGIN_ID ||
+    pluginOrId.id === ZCODE_CUA_OFFICIAL_PLUGIN_ID ||
+    pluginOrId.name === ZCODE_CUA_OFFICIAL_PLUGIN_NAME
+  );
+}
+
+export function findCuaOfficialPlugin<
+  T extends { id?: string | null; name?: string | null; enabled?: boolean },
+>(plugins: readonly T[]): T | undefined {
+  const matches = plugins.filter((plugin) =>
+    isCuaOfficialPluginIdentity(plugin),
+  );
+  if (matches.length === 0) return undefined;
+  return (
+    matches.find(
+      (plugin) =>
+        plugin.enabled === true && plugin.id === ZCODE_CUA_BUNDLED_PLUGIN_ID,
+    ) ??
+    matches.find(
+      (plugin) =>
+        plugin.enabled === true && plugin.id === ZCODE_CUA_OFFICIAL_PLUGIN_ID,
+    ) ??
+    matches.find((plugin) => plugin.enabled === true) ??
+    matches.find((plugin) => plugin.id === ZCODE_CUA_BUNDLED_PLUGIN_ID) ??
+    matches.find((plugin) => plugin.id === ZCODE_CUA_OFFICIAL_PLUGIN_ID) ??
+    matches[0]
+  );
+}
 // CUA server 身份串（port 自 feat mcp.ts）：server key = 模型可见工具前缀段（刻意不带 zcode-）；
 // namespace name = official plugin 运行时命名空间 plugin:<pluginId>:<serverKey>。
-export const ZCODE_CUA_OFFICIAL_MCP_NAMESPACE_NAME = "plugin:computer-use:computer-use";
+export const ZCODE_CUA_OFFICIAL_MCP_NAMESPACE_NAME =
+  "plugin:computer-use:computer-use";
 // 插件身份 env key：resolver（adapters/src/plugins/mcp.ts）权威写入 loaded.id，manifest/user env 不可覆盖。
 // bootstrap + cli/plugin-host-command.ts 复用此常量识别 official zcode-cua plugin server，避免字面量漂移。
 export const ZCODE_PLUGIN_ID_ENV_KEY = "ZCODE_PLUGIN_ID";
@@ -49,7 +97,12 @@ export interface McpServerConfig {
   [key: string]: any;
 }
 
-export type McpServerStatus = "connected" | "disconnected" | "error" | "connecting" | "unknown";
+export type McpServerStatus =
+  | "connected"
+  | "disconnected"
+  | "error"
+  | "connecting"
+  | "unknown";
 
 export interface CliMcpConfig {
   mcpServers: Record<string, McpServerConfig>;
@@ -212,7 +265,9 @@ export interface McpAuthorizationCodeOAuthConfig {
   scope?: string;
 }
 
-export type McpOAuthConfig = McpAuthorizationCodeOAuthConfig | McpClientCredentialsOAuthConfig;
+export type McpOAuthConfig =
+  | McpAuthorizationCodeOAuthConfig
+  | McpClientCredentialsOAuthConfig;
 
 export function getMcpServerRequestHeaders(
   config: McpServerConfig,
@@ -229,7 +284,8 @@ function zcodeCuaArgLeaf(value: string): string {
   let end = value.length;
   while (end > 0 && (value[end - 1] === "/" || value[end - 1] === "\\")) end--;
   let start = end;
-  while (start > 0 && value[start - 1] !== "/" && value[start - 1] !== "\\") start--;
+  while (start > 0 && value[start - 1] !== "/" && value[start - 1] !== "\\")
+    start--;
   return value.slice(start, end);
 }
 
@@ -255,7 +311,10 @@ function matchesZCodeCuaSpec(candidate: string): boolean {
  * （`zcode-cua@1.2.3` 等）。对 fail-closed 边界宁可过判也不漏判。
  */
 export function isZCodeCuaMcpCommand(command: string): boolean {
-  return matchesZCodeCuaSpec(command) || matchesZCodeCuaSpec(zcodeCuaArgLeaf(command));
+  return (
+    matchesZCodeCuaSpec(command) ||
+    matchesZCodeCuaSpec(zcodeCuaArgLeaf(command))
+  );
 }
 
 /**
@@ -264,7 +323,9 @@ export function isZCodeCuaMcpCommand(command: string): boolean {
  * `git+https://.../zcode-cua.git@v1`）。同时比对原始值与路径叶子，覆盖 `--from <path>`、`--from <git-url>`。
  */
 export function isZCodeCuaMcpPackageArg(value: string): boolean {
-  return matchesZCodeCuaSpec(value) || matchesZCodeCuaSpec(zcodeCuaArgLeaf(value));
+  return (
+    matchesZCodeCuaSpec(value) || matchesZCodeCuaSpec(zcodeCuaArgLeaf(value))
+  );
 }
 
 export function convertToZCodeAgentMcpServer(
@@ -291,7 +352,11 @@ export function convertToZCodeAgentMcpServer(
     if (isWin32) {
       const lowerCmd = command.toLowerCase();
       const unwrappedCommand = args[1];
-      if ((lowerCmd === "cmd" || lowerCmd === "cmd.exe") && args[0] === "/c" && unwrappedCommand) {
+      if (
+        (lowerCmd === "cmd" || lowerCmd === "cmd.exe") &&
+        args[0] === "/c" &&
+        unwrappedCommand
+      ) {
         // noUncheckedIndexedAccess 下 args[1] 即使经过 length 判断也仍是 string | undefined。
         // 先显式取值并判空，既满足类型收窄，也避免把空命令传给 ZCode Agent。
         command = unwrappedCommand;
@@ -310,14 +375,19 @@ export function convertToZCodeAgentMcpServer(
         : [],
       // MCP 设置页会把 timeoutMs 写入 config；session/create 走协议 DTO 时
       // 只能透传正整数，否则 strict protocol schema 会把存量非法配置从“忽略”变成“创建失败”。
-      ...(isValidMcpTimeoutMs(config.timeoutMs) ? { timeoutMs: config.timeoutMs } : {}),
-      ...(isMcpIsolation(config.isolation) ? { isolation: config.isolation } : {}),
+      ...(isValidMcpTimeoutMs(config.timeoutMs)
+        ? { timeoutMs: config.timeoutMs }
+        : {}),
+      ...(isMcpIsolation(config.isolation)
+        ? { isolation: config.isolation }
+        : {}),
       ...(isMcpProtocolVersion(config.protocolVersion)
         ? { protocolVersion: config.protocolVersion }
         : {}),
     };
   } else if (config.url && inferredType) {
-    const normalizedType: "http" | "sse" = inferredType === "sse" ? "sse" : "http";
+    const normalizedType: "http" | "sse" =
+      inferredType === "sse" ? "sse" : "http";
     const headers = getMcpServerRequestHeaders(config);
     return {
       name,
@@ -331,8 +401,12 @@ export function convertToZCodeAgentMcpServer(
         : [],
       ...(isValidMcpOAuthConfig(config.oauth) ? { oauth: config.oauth } : {}),
       // HTTP/SSE MCP 与 stdio 一样需要保留超时配置，避免 UI 保存后真实 session 丢字段。
-      ...(isValidMcpTimeoutMs(config.timeoutMs) ? { timeoutMs: config.timeoutMs } : {}),
-      ...(isMcpIsolation(config.isolation) ? { isolation: config.isolation } : {}),
+      ...(isValidMcpTimeoutMs(config.timeoutMs)
+        ? { timeoutMs: config.timeoutMs }
+        : {}),
+      ...(isMcpIsolation(config.isolation)
+        ? { isolation: config.isolation }
+        : {}),
       ...(isMcpProtocolVersion(config.protocolVersion)
         ? { protocolVersion: config.protocolVersion }
         : {}),
@@ -349,7 +423,9 @@ function isMcpIsolation(value: unknown): value is "session" | "workspace" {
   return value === "session" || value === "workspace";
 }
 
-function isMcpProtocolVersion(value: unknown): value is "legacy" | "auto" | "2026-07-28" {
+function isMcpProtocolVersion(
+  value: unknown,
+): value is "legacy" | "auto" | "2026-07-28" {
   return value === "legacy" || value === "auto" || value === "2026-07-28";
 }
 
@@ -363,16 +439,20 @@ function isValidMcpOAuthConfig(value: unknown): value is McpOAuthConfig {
     value.clientSecret.trim().length > 0
   ) {
     return (
-      (value.clientName === undefined || typeof value.clientName === "string") &&
+      (value.clientName === undefined ||
+        typeof value.clientName === "string") &&
       (value.scope === undefined || typeof value.scope === "string")
     );
   }
   if (value.type === "authorization_code") {
     return (
       (value.clientId === undefined || typeof value.clientId === "string") &&
-      (value.clientSecret === undefined || typeof value.clientSecret === "string") &&
-      (value.clientName === undefined || typeof value.clientName === "string") &&
-      (value.redirectPath === undefined || typeof value.redirectPath === "string") &&
+      (value.clientSecret === undefined ||
+        typeof value.clientSecret === "string") &&
+      (value.clientName === undefined ||
+        typeof value.clientName === "string") &&
+      (value.redirectPath === undefined ||
+        typeof value.redirectPath === "string") &&
       (value.scope === undefined || typeof value.scope === "string")
     );
   }
