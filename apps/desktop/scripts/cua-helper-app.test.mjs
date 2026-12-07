@@ -392,14 +392,31 @@ test("macOS 全新工作区用真实 codesign 验证签名失败或停进程失�
       stampBefore,
     );
 
-    // 2. 源码改动后在 staging 完成真实 ad-hoc 签名，但停止旧进程失败：必须清理暂存目录且保留旧包。
+    // 2. 源码改动后在 staging 完成真实 ad-hoc 签名（替换为不同 Mach-O），但停止旧进程失败：必须清理暂存目录且保留旧版。
+    const firstSignedBytes = readFileSync(first.executablePath);
+    assert.equal(
+      spawnSync(first.executablePath, [], { encoding: "utf8" }).status,
+      0,
+    );
     writeFileSync(mainRs, "fn main() { let _ = 2; }\n");
     await assert.rejects(
       () =>
         ensureDevCuaHelperApp({
           repoRoot,
           stateRoot,
-          runCommand: () => {},
+          runCommand: () => {
+            copyFileSync(
+              "/usr/bin/false",
+              join(
+                repoRoot,
+                "apps",
+                "cua-driver",
+                "target",
+                "debug",
+                "cua-driver",
+              ),
+            );
+          },
           resolveSignIdentity: () => "-",
           beforeReplace: () => {
             throw new Error("stop failed");
@@ -409,6 +426,14 @@ test("macOS 全新工作区用真实 codesign 验证签名失败或停进程失�
     );
     assert.equal(existsSync(stagingPath), false);
     assert.equal(verifyCuaHelperBundle(first.appPath), true);
+    assert.equal(
+      readFileSync(first.executablePath).equals(firstSignedBytes),
+      true,
+    );
+    assert.equal(
+      spawnSync(first.executablePath, [], { encoding: "utf8" }).status,
+      0,
+    );
     assert.equal(
       readFileSync(join(stateRoot, "cua-helper.json"), "utf8"),
       stampBefore,
