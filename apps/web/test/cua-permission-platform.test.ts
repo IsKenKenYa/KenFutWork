@@ -3,6 +3,8 @@ import {
   createCuaPermissionOnboarding,
   localCuaDesktopInvoke,
   prepareCuaSettingsReturn,
+  probeLocalCuaScreenCapture,
+  readLocalCuaDesktopPermissionStatus,
 } from "../src/components/workbench/zcode/host/cuaPermissionPlatform.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -121,4 +123,65 @@ it("关闭权限页取消精确操作，设置打开失败不能报告成功", a
     success: false,
     error: "系统设置打不开",
   });
+});
+
+it("系统已授权或原生弹框直接允许时不重复打开系统设置", async () => {
+  const calls: string[] = [];
+  const onboarding = createCuaPermissionOnboarding(async (command) => {
+    calls.push(command);
+    return true;
+  });
+  const result = await onboarding.openCuaPermissionOnboarding({
+    operationId: "already-granted",
+    requiredPermissions: ["accessibility", "screen_recording"],
+  });
+  expect(calls).toEqual([
+    "request_cua_accessibility_access",
+    "request_cua_screen_recording_access",
+  ]);
+  expect(result).toEqual({
+    success: true,
+    sessionId: "already-granted",
+    returnedFromSettings: true,
+    restartHelperAfterReturn: true,
+  });
+});
+
+it("可直接从桌面壳读取实时 TCC 状态并触发屏幕实采验证", async () => {
+  const invoke = vi.fn(async (command: string) => {
+    if (command === "cua_permission_status") {
+      return {
+        inAppBundle: true,
+        appPath: "/Applications/KenFutWork.app",
+        displayName: "KenFutWork",
+        bundleId: "com.kenfutwork.desktop",
+        accessibility: true,
+        screenRecording: false,
+      };
+    }
+    if (command === "probe_cua_screen_capture") {
+      return {
+        screenRecording: true,
+        capturable: true,
+        message: "屏幕录制与实采权限验证通过。",
+      };
+    }
+    return null;
+  });
+  const host = window as Window & {
+    __TAURI_INTERNALS__?: { invoke: typeof invoke };
+  };
+  host.__TAURI_INTERNALS__ = { invoke };
+  try {
+    expect(await readLocalCuaDesktopPermissionStatus()).toMatchObject({
+      accessibility: true,
+      screenRecording: false,
+      bundleId: "com.kenfutwork.desktop",
+    });
+    expect(await probeLocalCuaScreenCapture()).toMatchObject({
+      capturable: true,
+    });
+  } finally {
+    delete host.__TAURI_INTERNALS__;
+  }
 });

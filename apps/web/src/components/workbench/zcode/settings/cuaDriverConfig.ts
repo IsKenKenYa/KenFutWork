@@ -1,0 +1,315 @@
+import {
+  AGENT_GOVERNANCE_DEFAULTS,
+  AGENT_GOVERNANCE_LIMITS,
+  type InstanceSettings,
+} from "@kenfutwork/shared";
+import type { CuaPermissionStatusResult } from "@zcode/services";
+
+export const CUA_CURSOR_BADGE_MODES = ["minimal", "verbose", "off"] as const;
+export const CUA_CURSOR_TOGGLE_MODES = ["on", "off", "default"] as const;
+export const CUA_CURSOR_ROTATE_MODES = [
+  "heading",
+  "lean",
+  "off",
+  "default",
+] as const;
+export const CUA_CURSOR_MOTION_STYLES = [
+  "default",
+  "signature_arc",
+  "spring_settle",
+  "magnetic",
+  "comet_swoop",
+  "adaptive",
+  "classic",
+] as const;
+export const CUA_CURSOR_MOTION_TIMINGS = [
+  "default",
+  "native",
+  "fitts",
+  "fixed",
+  "relaxed",
+  "steady",
+  "calm",
+  "deliberate",
+] as const;
+export const CUA_FAST_PATH_MODES = ["off", "shadow", "guard", "on"] as const;
+export const CUA_DELIVERY_MODES = ["background", "foreground"] as const;
+export const CUA_CURSOR_EFFECT_NAMES = [
+  "trail",
+  "glow",
+  "magnet",
+  "ripple",
+  "squish",
+] as const;
+
+export type CuaCursorBadgeMode = (typeof CUA_CURSOR_BADGE_MODES)[number];
+export type CuaCursorToggleMode = (typeof CUA_CURSOR_TOGGLE_MODES)[number];
+export type CuaCursorRotateMode = (typeof CUA_CURSOR_ROTATE_MODES)[number];
+export type CuaCursorMotionStyle = (typeof CUA_CURSOR_MOTION_STYLES)[number];
+export type CuaCursorMotionTiming = (typeof CUA_CURSOR_MOTION_TIMINGS)[number];
+export type CuaFastPathMode = (typeof CUA_FAST_PATH_MODES)[number];
+export type CuaDeliveryMode = (typeof CUA_DELIVERY_MODES)[number];
+export type CuaCursorEffectName = (typeof CUA_CURSOR_EFFECT_NAMES)[number];
+
+export interface CuaDriverConfig {
+  overlayEnabled: boolean;
+  cursorBadges: CuaCursorBadgeMode;
+  cursorFloat: CuaCursorToggleMode;
+  cursorHalo: CuaCursorToggleMode;
+  cursorRotate: CuaCursorRotateMode;
+  cursorMotionStyle: CuaCursorMotionStyle;
+  cursorMotionTiming: CuaCursorMotionTiming;
+  cursorEffects: Record<CuaCursorEffectName, CuaCursorToggleMode>;
+  maxImageDimension: number;
+  maxElements: number;
+  maxDepth: number;
+  fastPath: CuaFastPathMode;
+  defaultDeliveryMode: CuaDeliveryMode;
+  allowScreencaptureFallback: boolean;
+  keyFocusGuardEnabled: boolean;
+  keepDisplayAwakeSec: number;
+}
+
+export type CuaDriverConfigPatch = Partial<
+  Omit<CuaDriverConfig, "cursorEffects">
+> & {
+  cursorEffects?: Partial<CuaDriverConfig["cursorEffects"]>;
+  resetCursorMotion?: boolean;
+  resetDefaults?: boolean;
+};
+
+export const DEFAULT_CUA_DRIVER_CONFIG: CuaDriverConfig = {
+  overlayEnabled: true,
+  cursorBadges: "minimal",
+  cursorFloat: "default",
+  cursorHalo: "default",
+  cursorRotate: "default",
+  cursorMotionStyle: "default",
+  cursorMotionTiming: "default",
+  cursorEffects: {
+    trail: "default",
+    glow: "default",
+    magnet: "default",
+    ripple: "default",
+    squish: "default",
+  },
+  maxImageDimension: 0,
+  maxElements: 0,
+  maxDepth: 0,
+  fastPath: "off",
+  defaultDeliveryMode: "background",
+  allowScreencaptureFallback: false,
+  keyFocusGuardEnabled: true,
+  keepDisplayAwakeSec: 600,
+};
+
+type CuaDriverRpcExtension = {
+  getConfig?: (options?: { live?: boolean }) => Promise<{
+    available?: boolean;
+    config?: CuaDriverConfig;
+    reason?: string;
+  }>;
+  updateConfig?: (patch: CuaDriverConfigPatch) => Promise<{
+    ok?: boolean;
+    config?: CuaDriverConfig;
+    reason?: string;
+  }>;
+  probeDirectCapture?: () => Promise<{
+    ok?: boolean;
+    directCaptureStatus?: string;
+    capturable?: boolean;
+    reason?: string;
+    status?: CuaPermissionStatusResult;
+  }>;
+};
+
+export async function fetchCuaDriverConfig(
+  service: unknown,
+  options?: { live?: boolean },
+): Promise<{
+  available: boolean;
+  config?: CuaDriverConfig;
+  reason?: string;
+}> {
+  const rpc = service as CuaDriverRpcExtension | undefined;
+  if (!rpc || typeof rpc.getConfig !== "function") {
+    return { available: false, reason: "当前宿主未接入驱动配置接口。" };
+  }
+  const res = await rpc.getConfig(options);
+  if (!res || res.available === false || !res.config) {
+    return {
+      available: false,
+      reason: res?.reason ?? "驱动配置暂不可用。",
+    };
+  }
+  return { available: true, config: res.config };
+}
+
+export async function saveCuaDriverConfig(
+  service: unknown,
+  patch: CuaDriverConfigPatch,
+): Promise<CuaDriverConfig> {
+  const rpc = service as CuaDriverRpcExtension | undefined;
+  if (!rpc || typeof rpc.updateConfig !== "function") {
+    throw new Error("当前宿主不支持更新驱动配置。");
+  }
+  const res = await rpc.updateConfig(patch);
+  if (!res || res.ok === false || !res.config) {
+    throw new Error(res?.reason ?? "更新驱动配置失败。");
+  }
+  return res.config;
+}
+
+export async function probeCuaDriverDirectCapture(service: unknown): Promise<{
+  ok: boolean;
+  directCaptureStatus?: string;
+  capturable?: boolean;
+  reason?: string;
+}> {
+  const rpc = service as CuaDriverRpcExtension | undefined;
+  if (!rpc || typeof rpc.probeDirectCapture !== "function") {
+    return { ok: false, reason: "当前宿主不支持驱动实采探测。" };
+  }
+  const res = await rpc.probeDirectCapture();
+  return {
+    ok: res?.ok === true,
+    ...(res?.directCaptureStatus
+      ? { directCaptureStatus: res.directCaptureStatus }
+      : {}),
+    ...(typeof res?.capturable === "boolean"
+      ? { capturable: res.capturable }
+      : {}),
+    ...(res?.reason ? { reason: res.reason } : {}),
+  };
+}
+
+export type CuaGovernanceNumericKey =
+  | "computerUseMaxActionsPerRun"
+  | "computerUseSessionMaxMs"
+  | "computerUseActionTimeoutMs"
+  | "computerUseInputDelayMs"
+  | "computerUseObserveMaxBytes"
+  | "computerUseScreenshotMaxBytes"
+  | "computerUseAxMaxDepth"
+  | "computerUseAxMaxChildren"
+  | "computerUseAxTitleMaxChars"
+  | "computerUseAxValueMaxChars"
+  | "computerUseAxMaxActions"
+  | "computerUseMcpKeepAliveMs";
+
+export const CUA_GOVERNANCE_FIELDS: ReadonlyArray<{
+  key: CuaGovernanceNumericKey;
+  label: string;
+}> = [
+  { key: "computerUseMaxActionsPerRun", label: "单轮动作上限" },
+  { key: "computerUseSessionMaxMs", label: "控制会话时长上限 (ms)" },
+  { key: "computerUseActionTimeoutMs", label: "单个动作超时 (ms)" },
+  { key: "computerUseInputDelayMs", label: "输入事件间隔 (ms)" },
+  { key: "computerUseObserveMaxBytes", label: "观察文本上限 (bytes)" },
+  { key: "computerUseScreenshotMaxBytes", label: "截图内联上限 (bytes)" },
+  { key: "computerUseAxMaxDepth", label: "AX 遍历深度上限" },
+  { key: "computerUseAxMaxChildren", label: "AX 单节点子项上限" },
+  { key: "computerUseAxTitleMaxChars", label: "AX 标题截断长度" },
+  { key: "computerUseAxValueMaxChars", label: "AX 值截断长度" },
+  { key: "computerUseAxMaxActions", label: "AX 动作列表上限" },
+  { key: "computerUseMcpKeepAliveMs", label: "MCP SSE 心跳 (ms)" },
+];
+
+export type CuaGovernanceInputs = Record<CuaGovernanceNumericKey, string>;
+
+export function readCuaGovernanceInputs(
+  settings: Partial<InstanceSettings> | null | undefined,
+): CuaGovernanceInputs {
+  return Object.fromEntries(
+    CUA_GOVERNANCE_FIELDS.map(({ key }) => {
+      const value = settings?.[key] ?? AGENT_GOVERNANCE_DEFAULTS[key];
+      return [key, String(value)];
+    }),
+  ) as CuaGovernanceInputs;
+}
+
+export function validateCuaGovernanceInputs(
+  inputs: CuaGovernanceInputs,
+): string | null {
+  for (const field of CUA_GOVERNANCE_FIELDS) {
+    const raw = inputs[field.key].trim();
+    if (!/^\d+$/u.test(raw)) {
+      return `${field.label}须为整数。`;
+    }
+    const value = Number(raw);
+    const { min, max } = AGENT_GOVERNANCE_LIMITS[field.key];
+    if (!Number.isSafeInteger(value) || value < min || value > max) {
+      return `${field.label}需在 ${min} 到 ${max} 之间。`;
+    }
+  }
+  return null;
+}
+
+export function parseCuaGovernanceInputs(
+  inputs: CuaGovernanceInputs,
+): Record<CuaGovernanceNumericKey, number> | null {
+  if (validateCuaGovernanceInputs(inputs)) return null;
+  return Object.fromEntries(
+    CUA_GOVERNANCE_FIELDS.map(({ key }) => [key, Number(inputs[key].trim())]),
+  ) as Record<CuaGovernanceNumericKey, number>;
+}
+
+export const CUA_TOGGLE_LABELS = {
+  default: "跟随系统默认",
+  on: "开启",
+  off: "关闭",
+} as const;
+
+export const CUA_BADGE_LABELS = {
+  minimal: "极简",
+  verbose: "详细",
+  off: "隐藏",
+} as const;
+
+export const CUA_ROTATE_LABELS = {
+  default: "跟随默认",
+  heading: "随路径指向",
+  lean: "移动倾斜",
+  off: "保持端正",
+} as const;
+
+export const CUA_MOTION_STYLE_LABELS = {
+  default: "跟随默认",
+  signature_arc: "招牌弧线",
+  spring_settle: "弹性落位",
+  magnetic: "磁吸追踪",
+  comet_swoop: "彗星掠过",
+  adaptive: "自适应",
+  classic: "经典直线",
+} as const;
+
+export const CUA_MOTION_TIMING_LABELS = {
+  default: "跟随默认",
+  native: "原生节奏",
+  fitts: "费茨定律",
+  fixed: "固定时长",
+  relaxed: "舒缓",
+  steady: "平稳",
+  calm: "沉静",
+  deliberate: "审慎",
+} as const;
+
+export const CUA_FAST_PATH_LABELS = {
+  off: "关闭",
+  shadow: "影子观测",
+  guard: "安全校验",
+  on: "全量启用",
+} as const;
+
+export const CUA_DELIVERY_LABELS = {
+  background: "后台静默",
+  foreground: "前景激活",
+} as const;
+
+export const CUA_EFFECT_LABELS: Record<CuaCursorEffectName, string> = {
+  trail: "轨迹拖尾 (trail)",
+  glow: "柔光 (glow)",
+  magnet: "磁吸提示 (magnet)",
+  ripple: "点击涟漪 (ripple)",
+  squish: "按压形变 (squish)",
+};

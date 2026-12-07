@@ -106,6 +106,42 @@ export async function prepareCuaSettingsReturn(
   return { returned };
 }
 
+export interface LocalCuaDesktopPermissionStatus {
+  inAppBundle: boolean;
+  appPath: string;
+  displayName: string;
+  bundleId: string;
+  accessibility: boolean;
+  screenRecording: boolean;
+  reason?: string | null;
+}
+
+export interface LocalCuaScreenCaptureProbeResult {
+  screenRecording: boolean;
+  capturable: boolean;
+  message: string;
+}
+
+export async function readLocalCuaDesktopPermissionStatus(): Promise<LocalCuaDesktopPermissionStatus | null> {
+  const invoke = localCuaDesktopInvoke();
+  if (!invoke) return null;
+  try {
+    return (await invoke(
+      "cua_permission_status",
+    )) as LocalCuaDesktopPermissionStatus;
+  } catch {
+    return null;
+  }
+}
+
+export async function probeLocalCuaScreenCapture(): Promise<LocalCuaScreenCaptureProbeResult | null> {
+  const invoke = localCuaDesktopInvoke();
+  if (!invoke) return null;
+  return (await invoke(
+    "probe_cua_screen_capture",
+  )) as LocalCuaScreenCaptureProbeResult;
+}
+
 export function createCuaPermissionOnboarding(
   invoke: NonNullable<ReturnType<typeof localCuaDesktopInvoke>>,
 ) {
@@ -124,13 +160,22 @@ export function createCuaPermissionOnboarding(
       try {
         for (const permission of required) {
           controller.signal.throwIfAborted();
+          let granted = false;
           if (permission === "accessibility") {
-            await invoke("request_cua_accessibility_access").catch(() => false);
+            granted = Boolean(
+              await invoke("request_cua_accessibility_access").catch(
+                () => false,
+              ),
+            );
           } else if (permission === "screen_recording") {
-            await invoke("request_cua_screen_recording_access").catch(
-              () => false,
+            granted = Boolean(
+              await invoke("request_cua_screen_recording_access").catch(
+                () => false,
+              ),
             );
           }
+          // OS 已直接信任或用户在原生弹窗中当场批准时无需强开系统设置并挂等切回。
+          if (granted) continue;
           const { returned } = await prepareCuaSettingsReturn(
             window,
             controller.signal,
