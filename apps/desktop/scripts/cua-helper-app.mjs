@@ -1,14 +1,17 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..");
 const DEFAULT_ICON_PATH = join(
@@ -19,6 +22,128 @@ const DEFAULT_ICON_PATH = join(
   "icons",
   "icon.icns",
 );
+const IGNORED_CUA_CRATES = new Set([
+  "platform-linux",
+  "platform-windows",
+  "cua-driver-uia",
+  "cua-driver-testkit",
+]);
+const IGNORED_CUA_SUBDIRS = new Set([
+  "target",
+  "tests",
+  "examples",
+  "fixtures",
+]);
+const IGNORED_CUA_FILES = new Set([
+  "README.md",
+  "LICENSE",
+  "LICENSE.md",
+  "THIRD_PARTY_NOTICES.md",
+  ".DS_Store",
+]);
+
+function hashRelativeFile(hash, rootDir, filePath) {
+  if (!existsSync(filePath) || !statSync(filePath).isFile()) return;
+  hash.update(relative(rootDir, filePath));
+  hash.update("\0");
+  hash.update(readFileSync(filePath));
+  hash.update("\0");
+}
+
+function hashDirectoryFiles(hash, rootDir, dirPath, filterEntry) {
+  if (!existsSync(dirPath) || !statSync(dirPath).isDirectory()) return;
+  const entries = readdirSync(dirPath, { withFileTypes: true }).sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+  for (const entry of entries) {
+    if (filterEntry && !filterEntry(entry)) continue;
+    const fullPath = join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      hashDirectoryFiles(hash, rootDir, fullPath, filterEntry);
+    } else if (entry.isFile()) {
+      hashRelativeFile(hash, rootDir, fullPath);
+    }
+  }
+}
+
+export function parseSingleAppleDevelopmentIdentity(output) {
+  const matches = [];
+  for (const line of String(output ?? "").split(/\r?\n/u)) {
+    const match = /^\s*\d+\)\s+([0-9A-Fa-f]{40})\s+"Apple Development:/u.exec(
+      line,
+    );
+    if (match?.[1]) {
+      matches.push(match[1].toUpperCase());
+    }
+  }
+  const unique = [...new Set(matches)];
+  return unique.length === 1 ? unique[0] : "-";
+}
+
+/** 开发态仅当本机存在唯一有效 Apple Development 证书时自动选用，否则回退 ad-hoc 签名。 */
+export function resolveDevCuaSignIdentity(security = "/usr/bin/security") {
+  if (process.platform !== "darwin") return "-";
+  const result = spawnSync(
+    security,
+    ["find-identity", "-v", "-p", "codesigning"],
+    { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } },
+  );
+  if (result.error || result.status !== 0) return "-";
+  return parseSingleAppleDevelopmentIdentity(result.stdout);
+}
+
+/** 计算 macOS 开发态 cua-driver 编译与 Helper `.app` 封装的确定性输入哈希，避免无关提交重复编译重签。 */
+export function computeCuaDriverInputHash(options = {}) {
+  const repoRoot = resolve(options.repoRoot ?? REPO_ROOT);
+  const cuaRoot = join(repoRoot, "apps", "cua-driver");
+  const signIdentity = options.signIdentity ?? "-";
+  const iconPath = resolve(
+    options.iconPath ??
+      join(repoRoot, "apps", "desktop", "src-tauri", "icons", "icon.icns"),
+  );
+  const hash = createHash("sha256");
+  hash.update(`signIdentity:${signIdentity}\0`);
+
+  for (const rootFile of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]) {
+    hashRelativeFile(hash, repoRoot, join(cuaRoot, rootFile));
+  }
+  hashDirectoryFiles(hash, repoRoot, join(cuaRoot, "include"), (entry) => {
+    if (entry.isDirectory()) return !IGNORED_CUA_SUBDIRS.has(entry.name);
+    return !IGNORED_CUA_FILES.has(entry.name) && !entry.name.endsWith(".md");
+  });
+
+  const cratesDir = join(cuaRoot, "crates");
+  if (existsSync(cratesDir) && statSync(cratesDir).isDirectory()) {
+    const crates = readdirSync(cratesDir, { withFileTypes: true })
+      .filter(
+        (entry) => entry.isDirectory() && !IGNORED_CUA_CRATES.has(entry.name),
+      )
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const crateEntry of crates) {
+      hashDirectoryFiles(
+        hash,
+        repoRoot,
+        join(cratesDir, crateEntry.name),
+        (entry) => {
+          if (entry.isDirectory()) return !IGNORED_CUA_SUBDIRS.has(entry.name);
+          return (
+            !IGNORED_CUA_FILES.has(entry.name) &&
+            !entry.name.endsWith(".md") &&
+            !entry.name.endsWith(".py")
+          );
+        },
+      );
+    }
+  }
+
+  hashRelativeFile(
+    hash,
+    repoRoot,
+    join(repoRoot, "apps", "desktop", "scripts", "cua-helper-app.mjs"),
+  );
+  hashRelativeFile(hash, repoRoot, iconPath);
+  return hash.digest("hex");
+}
 
 export function resolveCuaHelperBundleDescriptor(options = {}) {
   const dev = options.dev === true;
@@ -168,5 +293,109 @@ export function buildCuaHelperApp(options) {
     ...descriptor,
     appPath,
     executablePath,
+  };
+}
+
+export function verifyCuaHelperBundle(appPath, codesign = "/usr/bin/codesign") {
+  const result = spawnSync(
+    codesign,
+    ["--verify", "--deep", "--strict", appPath],
+    {
+      encoding: "utf8",
+      env: { ...process.env, LC_ALL: "C" },
+    },
+  );
+  return result.status === 0;
+}
+
+/** 仅当 CUA 驱动源码、封装脚本或签名身份变化（或现有包损坏）时才重新编译与重签。 */
+export async function ensureDevCuaHelperApp(options) {
+  const repoRoot = resolve(options.repoRoot ?? REPO_ROOT);
+  const stateRoot = resolve(options.stateRoot);
+  const outDir = join(stateRoot, "cua-helper", "dev");
+  const stamp = join(stateRoot, "cua-helper.json");
+  const iconPath = resolve(
+    options.iconPath ??
+      join(repoRoot, "apps", "desktop", "src-tauri", "icons", "icon.icns"),
+  );
+  const descriptor = resolveCuaHelperBundleDescriptor({ dev: true });
+  const helperAppPath = join(outDir, descriptor.bundleName);
+  const executablePath = join(
+    helperAppPath,
+    "Contents",
+    "MacOS",
+    descriptor.executableName,
+  );
+  const resolveSignIdentity =
+    options.resolveSignIdentity ?? resolveDevCuaSignIdentity;
+  const verifyBundle = options.verifyBundle ?? verifyCuaHelperBundle;
+  const buildHelper = options.buildHelper ?? buildCuaHelperApp;
+  const signIdentity = resolveSignIdentity();
+  const hash = computeCuaDriverInputHash({ repoRoot, signIdentity, iconPath });
+
+  let previous;
+  try {
+    previous = JSON.parse(readFileSync(stamp, "utf8"));
+  } catch (error) {
+    if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+  }
+  const executableReady =
+    existsSync(executablePath) && statSync(executablePath).isFile();
+  if (
+    previous?.hash === hash &&
+    previous?.signIdentity === signIdentity &&
+    previous?.app === helperAppPath &&
+    previous?.executablePath === executablePath &&
+    executableReady &&
+    verifyBundle(helperAppPath)
+  ) {
+    return {
+      rebuilt: false,
+      signIdentity,
+      appPath: helperAppPath,
+      executablePath,
+    };
+  }
+
+  options.runCommand("cargo", [
+    "build",
+    "--manifest-path",
+    join(repoRoot, "apps", "cua-driver", "Cargo.toml"),
+    "-p",
+    "cua-driver",
+  ]);
+  await options.beforeReplace?.(executablePath);
+  mkdirSync(stateRoot, { recursive: true });
+  const built = buildHelper({
+    binaryPath: join(
+      repoRoot,
+      "apps",
+      "cua-driver",
+      "target",
+      "debug",
+      "cua-driver",
+    ),
+    outDir,
+    dev: true,
+    iconPath,
+    signIdentity,
+  });
+  if (!verifyBundle(built.appPath)) {
+    throw new Error("开发态 cua-helper 签名验证失败。");
+  }
+  writeFileSync(
+    stamp,
+    JSON.stringify({
+      hash,
+      signIdentity,
+      app: built.appPath,
+      executablePath: built.executablePath,
+    }),
+  );
+  return {
+    rebuilt: true,
+    signIdentity,
+    appPath: built.appPath,
+    executablePath: built.executablePath,
   };
 }

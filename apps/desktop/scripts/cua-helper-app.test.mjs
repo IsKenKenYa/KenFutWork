@@ -1,12 +1,24 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import {
   buildCuaHelperApp,
+  computeCuaDriverInputHash,
+  ensureDevCuaHelperApp,
+  parseSingleAppleDevelopmentIdentity,
   resolveCuaHelperBundleDescriptor,
+  verifyCuaHelperBundle,
 } from "./cua-helper-app.mjs";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..", "..", "..");
@@ -80,6 +92,235 @@ test("buildCuaHelperApp 生成带图标、LSUIElement 与有效签名的独立 .
       { encoding: "utf8" },
     );
     assert.equal(verify.status, 0, `codesign verify 失败：${verify.stderr}`);
+    assert.equal(verifyCuaHelperBundle(built.appPath), true);
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test("parseSingleAppleDevelopmentIdentity 仅在存在唯一有效证书时返回指纹，其余回退 ad-hoc", () => {
+  const singleOutput = [
+    '  1) 1111222233334444555566667777888899990000 "Developer ID Application: Example Corp (TEAM01)"',
+    '  2) aabbccddeeff00112233445566778899aabbccdd "Apple Development: Example User (TEAM01)"',
+    "     2 valid identities found",
+  ].join("\n");
+  assert.equal(
+    parseSingleAppleDevelopmentIdentity(singleOutput),
+    "AABBCCDDEEFF00112233445566778899AABBCCDD",
+  );
+
+  const duplicateSame = `${singleOutput}\n  3) AABBCCDDEEFF00112233445566778899AABBCCDD "Apple Development: Example User (TEAM01)"`;
+  assert.equal(
+    parseSingleAppleDevelopmentIdentity(duplicateSame),
+    "AABBCCDDEEFF00112233445566778899AABBCCDD",
+  );
+
+  const twoDistinct = [
+    '  1) aabbccddeeff00112233445566778899aabbccdd "Apple Development: User A (TEAM01)"',
+    '  2) 00112233445566778899aabbccddeeff00112233 "Apple Development: User B (TEAM02)"',
+  ].join("\n");
+  assert.equal(parseSingleAppleDevelopmentIdentity(twoDistinct), "-");
+  assert.equal(
+    parseSingleAppleDevelopmentIdentity("0 valid identities found"),
+    "-",
+  );
+});
+
+test("computeCuaDriverInputHash 忽略 Git 元数据、测试与非 macOS 平台文件，仅随真实构造输入变化", () => {
+  const repoRoot = mkdtempSync(join(tmpdir(), "kfw-cua-hash-"));
+  const write = (relPath, content) => {
+    const abs = join(repoRoot, relPath);
+    mkdirSync(join(abs, ".."), { recursive: true });
+    writeFileSync(abs, content);
+  };
+  try {
+    write(".git/HEAD", "ref: refs/heads/main\n");
+    write("apps/web/index.ts", "export const v = 1;\n");
+    write("apps/cua-driver/Cargo.toml", "[workspace]\n");
+    write("apps/cua-driver/Cargo.lock", "# lock v1\n");
+    write("apps/cua-driver/README.md", "docs\n");
+    write("apps/cua-driver/Skills/cua-driver/SKILL.md", "skill\n");
+    write("apps/cua-driver/include/cua_driver_abi.h", "#define ABI 1\n");
+    write("apps/cua-driver/crates/cua-driver/src/main.rs", "fn main() {}\n");
+    write("apps/cua-driver/crates/cua-driver/tests/it.rs", "assert!(true);\n");
+    write(
+      "apps/cua-driver/crates/platform-macos/src/lib.rs",
+      "pub fn ok() {}\n",
+    );
+    write(
+      "apps/cua-driver/crates/platform-windows/src/lib.rs",
+      "pub fn win() {}\n",
+    );
+    write(
+      "apps/cua-driver/crates/cursor-overlay/assets/cua.default.cua-theme",
+      "{}\n",
+    );
+    write("apps/cua-driver/target/debug/cua-driver", "bin1");
+    write("apps/desktop/scripts/cua-helper-app.mjs", "// script 1\n");
+    write("apps/desktop/src-tauri/icons/icon.icns", "icns1");
+
+    const baseHash = computeCuaDriverInputHash({ repoRoot, signIdentity: "-" });
+
+    // 修改 Git、Web、文档、测试、target 与 Windows 平台源码，哈希必须完全保持一致。
+    write(".git/HEAD", "0123456789abcdef\n");
+    write("apps/web/index.ts", "export const v = 2;\n");
+    write("apps/cua-driver/README.md", "docs v2\n");
+    write("apps/cua-driver/Skills/cua-driver/SKILL.md", "skill v2\n");
+    write("apps/cua-driver/crates/cua-driver/tests/it.rs", "assert!(false);\n");
+    write(
+      "apps/cua-driver/crates/platform-windows/src/lib.rs",
+      "pub fn win2() {}\n",
+    );
+    write("apps/cua-driver/target/debug/cua-driver", "bin2");
+    assert.equal(
+      computeCuaDriverInputHash({ repoRoot, signIdentity: "-" }),
+      baseHash,
+    );
+
+    // 任意影响 macOS cua-driver 产物或签名身份的输入改动都必须使哈希失效。
+    write(
+      "apps/cua-driver/crates/platform-macos/src/lib.rs",
+      "pub fn ok() { let _ = 1; }\n",
+    );
+    const afterRust = computeCuaDriverInputHash({
+      repoRoot,
+      signIdentity: "-",
+    });
+    assert.notEqual(afterRust, baseHash);
+
+    write(
+      "apps/cua-driver/crates/cursor-overlay/assets/cua.default.cua-theme",
+      '{"v":2}\n',
+    );
+    const afterAsset = computeCuaDriverInputHash({
+      repoRoot,
+      signIdentity: "-",
+    });
+    assert.notEqual(afterAsset, afterRust);
+
+    const afterSign = computeCuaDriverInputHash({
+      repoRoot,
+      signIdentity: "AABBCCDDEEFF00112233445566778899AABBCCDD",
+    });
+    assert.notEqual(afterSign, afterAsset);
+  } finally {
+    rmSync(repoRoot, { recursive: true, force: true });
+  }
+});
+
+test("ensureDevCuaHelperApp 在未改动源码时跳过真实 codesign 重签，源码变化时重新构建", {
+  skip: process.platform !== "darwin" || !existsSync(DEBUG_BINARY),
+}, async () => {
+  const workDir = mkdtempSync(join(tmpdir(), "kfw-helper-reuse-"));
+  const repoRoot = join(workDir, "repo");
+  const stateRoot = join(workDir, "state");
+  const iconSrc = resolve(
+    REPO_ROOT,
+    "apps",
+    "desktop",
+    "src-tauri",
+    "icons",
+    "icon.icns",
+  );
+  const helperScriptSrc = resolve(
+    REPO_ROOT,
+    "apps",
+    "desktop",
+    "scripts",
+    "cua-helper-app.mjs",
+  );
+  try {
+    mkdirSync(
+      join(repoRoot, "apps", "cua-driver", "crates", "cua-driver", "src"),
+      {
+        recursive: true,
+      },
+    );
+    mkdirSync(join(repoRoot, "apps", "cua-driver", "target", "debug"), {
+      recursive: true,
+    });
+    mkdirSync(join(repoRoot, "apps", "desktop", "scripts"), {
+      recursive: true,
+    });
+    mkdirSync(join(repoRoot, "apps", "desktop", "src-tauri", "icons"), {
+      recursive: true,
+    });
+    writeFileSync(
+      join(repoRoot, "apps", "cua-driver", "Cargo.toml"),
+      "[package]\n",
+    );
+    writeFileSync(
+      join(
+        repoRoot,
+        "apps",
+        "cua-driver",
+        "crates",
+        "cua-driver",
+        "src",
+        "main.rs",
+      ),
+      "fn main() {}\n",
+    );
+    copyFileSync(
+      DEBUG_BINARY,
+      join(repoRoot, "apps", "cua-driver", "target", "debug", "cua-driver"),
+    );
+    copyFileSync(
+      helperScriptSrc,
+      join(repoRoot, "apps", "desktop", "scripts", "cua-helper-app.mjs"),
+    );
+    copyFileSync(
+      iconSrc,
+      join(repoRoot, "apps", "desktop", "src-tauri", "icons", "icon.icns"),
+    );
+
+    let cargoCalls = 0;
+    const runCommand = () => {
+      cargoCalls += 1;
+    };
+
+    const first = await ensureDevCuaHelperApp({
+      repoRoot,
+      stateRoot,
+      runCommand,
+      resolveSignIdentity: () => "-",
+    });
+    assert.equal(first.rebuilt, true);
+    assert.equal(cargoCalls, 1);
+    assert.equal(verifyCuaHelperBundle(first.appPath), true);
+
+    // 二次运行且源码未动：不触发 cargo 与 codesign 重建。
+    const second = await ensureDevCuaHelperApp({
+      repoRoot,
+      stateRoot,
+      runCommand,
+      resolveSignIdentity: () => "-",
+    });
+    assert.equal(second.rebuilt, false);
+    assert.equal(second.executablePath, first.executablePath);
+    assert.equal(cargoCalls, 1);
+
+    // 真实改动 cua-driver 源码后再次运行：重新触发构建与签名。
+    writeFileSync(
+      join(
+        repoRoot,
+        "apps",
+        "cua-driver",
+        "crates",
+        "cua-driver",
+        "src",
+        "main.rs",
+      ),
+      "fn main() { let _ = 42; }\n",
+    );
+    const third = await ensureDevCuaHelperApp({
+      repoRoot,
+      stateRoot,
+      runCommand,
+      resolveSignIdentity: () => "-",
+    });
+    assert.equal(third.rebuilt, true);
+    assert.equal(cargoCalls, 2);
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }

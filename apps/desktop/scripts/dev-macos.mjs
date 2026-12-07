@@ -15,7 +15,7 @@ import {
 import net from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildCuaHelperApp } from "./cua-helper-app.mjs";
+import { ensureDevCuaHelperApp } from "./cua-helper-app.mjs";
 import { ensureMacosAppSeal } from "./macos-signing.mjs";
 
 const repo = join(import.meta.dirname, "..", "..", "..");
@@ -90,21 +90,63 @@ export function buildSourceArtifacts(runCommand = command) {
   ]);
 }
 
-/** 开发态与发布态共用同一套 Rust cua-driver 核心，并打包为独立开发态 Helper .app。 */
-export function buildCuaDriver(runCommand = command) {
-  runCommand("cargo", [
-    "build",
-    "--manifest-path",
-    join(repo, "apps/cua-driver/Cargo.toml"),
-    "-p",
-    "cua-driver",
-  ]);
-  const built = buildCuaHelperApp({
-    binaryPath: join(repo, "apps/cua-driver/target/debug/cua-driver"),
-    outDir: join(stateRoot, "cua-helper", "dev"),
-    dev: true,
+function findPidsForExecutable(executable) {
+  const result = spawnSync("ps", ["-axo", "pid=,comm="], { encoding: "utf8" });
+  if (result.status !== 0) throw new Error("无法确认固定应用是否正在运行。");
+  return result.stdout
+    .split("\n")
+    .map((line) => line.trim().match(/^(\d+)\s+(.+)$/u))
+    .filter((row) => row?.[2] === executable)
+    .map((row) => row[1]);
+}
+
+async function stopExecutableProcesses(
+  executable,
+  findProcessIds = findPidsForExecutable,
+  killProcess = (pid, signal) => process.kill(Number(pid), signal),
+) {
+  if (findProcessIds(executable).length === 0) return;
+  for (const pid of findProcessIds(executable)) {
+    try {
+      killProcess(pid, "SIGTERM");
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  }
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    if (findProcessIds(executable).length === 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`开发态 CUA 驱动未能在更新前退出：${executable}`);
+}
+
+/** 仅在 cua-driver 源码或封装输入变化时重建并重签独立 Helper `.app`，避免无关启动重置 TCC 授权。 */
+export async function buildCuaDriver(options = {}) {
+  const config =
+    typeof options === "function" ? { runCommand: options } : options;
+  const result = await ensureDevCuaHelperApp({
+    repoRoot: config.repoRoot ?? repo,
+    stateRoot: config.stateRoot ?? stateRoot,
+    iconPath: config.iconPath,
+    runCommand: config.runCommand ?? command,
+    buildHelper: config.buildHelper,
+    resolveSignIdentity: config.resolveSignIdentity,
+    verifyBundle: config.verifyBundle,
+    beforeReplace: (executablePath) =>
+      stopExecutableProcesses(
+        executablePath,
+        config.findProcessIds ?? findPidsForExecutable,
+        config.killProcess ??
+          ((pid, signal) => process.kill(Number(pid), signal)),
+      ),
   });
-  return built.executablePath;
+  console.log(
+    result.rebuilt
+      ? `开发态 CUA 驱动已更新（签名：${result.signIdentity === "-" ? "ad-hoc" : "Apple Development"}）。`
+      : "CUA 驱动源码未变化，复用现有权限宿主。",
+  );
+  return result.executablePath;
 }
 
 async function shellHash() {
@@ -137,13 +179,9 @@ async function shellHash() {
 }
 
 function appPid() {
-  const result = spawnSync("ps", ["-axo", "pid=,comm="], { encoding: "utf8" });
-  if (result.status !== 0) throw new Error("无法确认固定应用是否正在运行。");
-  const executable = join(app, "Contents/MacOS/kenfutwork-desktop");
-  return result.stdout
-    .split("\n")
-    .map((line) => line.trim().match(/^(\d+)\s+(.+)$/u))
-    .find((row) => row?.[2] === executable)?.[1];
+  return findPidsForExecutable(
+    join(app, "Contents/MacOS/kenfutwork-desktop"),
+  )[0];
 }
 
 export function isSourceDevelopmentLaunch(environment) {
@@ -326,7 +364,7 @@ async function run() {
     }
     buildSourceArtifacts();
     stageWebAssets();
-    const cuaDriverPath = buildCuaDriver();
+    const cuaDriverPath = await buildCuaDriver();
     const apiPort = await freePort(3301, 3301),
       webPort = await freePort(3400, 3400);
     const webUrl = `http://127.0.0.1:${webPort}`;

@@ -18,6 +18,16 @@ export function renderCuaHelperInfoPlist(
   descriptor: CuaHelperBundleDescriptor,
 ): string;
 
+export function parseSingleAppleDevelopmentIdentity(output: string): string;
+
+export function resolveDevCuaSignIdentity(security?: string): string;
+
+export function computeCuaDriverInputHash(options?: {
+  repoRoot?: string;
+  signIdentity?: string;
+  iconPath?: string;
+}): string;
+
 export function buildCuaHelperApp(options: {
   binaryPath: string;
   outDir: string;
@@ -27,3 +37,24 @@ export function buildCuaHelperApp(options: {
   codesign?: string;
   signIdentity?: string;
 }): BuiltCuaHelperApp;
+
+export function verifyCuaHelperBundle(
+  appPath: string,
+  codesign?: string,
+): boolean;
+
+export function ensureDevCuaHelperApp(options: {
+  stateRoot: string;
+  repoRoot?: string;
+  iconPath?: string;
+  runCommand: (program: string, args: string[]) => unknown;
+  buildHelper?: typeof buildCuaHelperApp;
+  resolveSignIdentity?: () => string;
+  verifyBundle?: (appPath: string) => boolean;
+  beforeReplace?: (executablePath: string) => Promise<void> | void;
+}): Promise<{
+  rebuilt: boolean;
+  signIdentity: string;
+  appPath: string;
+  executablePath: string;
+}>;

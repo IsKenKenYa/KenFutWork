@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import {
   acquireLauncherLock,
+  buildCuaDriver,
   buildSourceArtifacts,
   freePort,
   isSourceDevelopmentLaunch,
@@ -188,5 +190,104 @@ test("桌面回环探活直接到达本机服务，不向环境代理发送请�
           }),
       ),
     );
+  }
+});
+
+test("buildCuaDriver 缓存命中时跳过 cargo 与进程终止，状态损坏或源码改动时停进程后重建", async () => {
+  const root = await mkdtemp(join(tmpdir(), "kfw-build-cua-driver-"));
+  const repoRoot = join(root, "repo");
+  const stateRoot = join(root, "state");
+  const write = async (relPath, content) => {
+    const abs = join(repoRoot, relPath);
+    await mkdir(dirname(abs), { recursive: true });
+    await writeFile(abs, content);
+  };
+  try {
+    await write("apps/cua-driver/Cargo.toml", "[workspace]\n");
+    await write(
+      "apps/cua-driver/crates/cua-driver/src/main.rs",
+      "fn main() {}\n",
+    );
+    await write("apps/desktop/scripts/cua-helper-app.mjs", "// script\n");
+    await write("apps/desktop/src-tauri/icons/icon.icns", "icns");
+    const stampPath = join(stateRoot, "cua-helper.json");
+    await write("apps/cua-driver/target/debug/cua-driver", "bin");
+    let cargoRuns = 0;
+    let helperBuilds = 0;
+    let verifyPass = true;
+    let signIdentity = "-";
+    let runningPids = ["51001"];
+    const events = [];
+
+    const opts = {
+      repoRoot,
+      stateRoot,
+      resolveSignIdentity: () => signIdentity,
+      verifyBundle: () => verifyPass,
+      findProcessIds: () => runningPids,
+      killProcess: (pid, signal) => {
+        events.push(`kill:${pid}:${signal}`);
+        runningPids = [];
+      },
+      runCommand: (program, args) => {
+        cargoRuns += 1;
+        events.push(`cargo:${program}:${args.at(-1)}`);
+      },
+      buildHelper: ({ outDir }) => {
+        helperBuilds += 1;
+        events.push(`helper:${helperBuilds}`);
+        const appPath = join(outDir, "KenFutWork Computer Use Dev.app");
+        const executablePath = join(appPath, "Contents", "MacOS", "cua-driver");
+        mkdirSync(dirname(executablePath), { recursive: true });
+        writeFileSync(executablePath, `bin-${helperBuilds}`);
+        return {
+          bundleName: "KenFutWork Computer Use Dev.app",
+          displayName: "KenFutWork Computer Use Dev",
+          bundleId: "com.kenfutwork.cua-helper.dev",
+          executableName: "cua-driver",
+          appPath,
+          executablePath,
+        };
+      },
+    };
+
+    // 1. 首次运行（无 cua-helper.json）：触发 cargo + 先停旧进程 + 重建 helper。
+    const firstExe = await buildCuaDriver(opts);
+    assert.equal(cargoRuns, 1);
+    assert.equal(helperBuilds, 1);
+    assert.deepEqual(events, [
+      "cargo:cargo:cua-driver",
+      "kill:51001:SIGTERM",
+      "helper:1",
+    ]);
+    const stamp = JSON.parse(await readFile(stampPath, "utf8"));
+    assert.equal(stamp.executablePath, firstExe);
+
+    // 2. 二次运行（无改动，有在跑进程）：缓存命中，绝不触发 cargo、kill 或 buildHelper。
+    runningPids = ["51002"];
+    await write(".git/HEAD", "999999\n");
+    const secondExe = await buildCuaDriver(opts);
+    assert.equal(secondExe, firstExe);
+    assert.equal(cargoRuns, 1);
+    assert.equal(helperBuilds, 1);
+    assert.equal(events.length, 3);
+
+    // 3. 签名校验失败或邮戳损坏：停掉旧进程后重编译并更新邮戳。
+    verifyPass = false;
+    await assert.rejects(() => buildCuaDriver(opts), /签名验证失败/u);
+    assert.equal(cargoRuns, 2);
+    assert.equal(helperBuilds, 2);
+    assert.equal(events.includes("kill:51002:SIGTERM"), true);
+
+    // 4. 切换签名身份后恢复校验通过：更新到新签名身份。
+    verifyPass = true;
+    signIdentity = "AABBCCDDEEFF00112233445566778899AABBCCDD";
+    await buildCuaDriver(opts);
+    assert.equal(cargoRuns, 3);
+    assert.equal(helperBuilds, 3);
+    const updatedStamp = JSON.parse(await readFile(stampPath, "utf8"));
+    assert.equal(updatedStamp.signIdentity, signIdentity);
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
