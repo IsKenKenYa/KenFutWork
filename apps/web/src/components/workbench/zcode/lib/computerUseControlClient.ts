@@ -28,32 +28,54 @@ export function fetchComputerUseControlStatus() {
   );
 }
 
-export function pauseComputerUseControl(reason = "用户在界面暂停接管") {
+export function pauseComputerUseControl(options?: {
+  runId?: string;
+  taskId?: string;
+  reason?: string;
+}) {
   return requestJson<ComputerUseControlStatusResponse>(
     "/api/computer-use/control/pause",
     {
       method: "POST",
-      body: JSON.stringify({ reason }),
+      body: JSON.stringify({
+        reason: options?.reason ?? "用户在界面暂停接管",
+        ...(options?.runId ? { runId: options.runId } : {}),
+        ...(options?.taskId ? { taskId: options.taskId } : {}),
+      }),
     },
   );
 }
 
-export function resumeComputerUseControl() {
+export function resumeComputerUseControl(options?: {
+  runId?: string;
+  taskId?: string;
+}) {
   return requestJson<ComputerUseControlStatusResponse>(
     "/api/computer-use/control/resume",
     {
       method: "POST",
-      body: JSON.stringify({}),
+      body: JSON.stringify({
+        ...(options?.runId ? { runId: options.runId } : {}),
+        ...(options?.taskId ? { taskId: options.taskId } : {}),
+      }),
     },
   );
 }
 
-export function cancelComputerUseControl(reason = "用户在界面停止桌面控制") {
+export function cancelComputerUseControl(options?: {
+  runId?: string;
+  taskId?: string;
+  reason?: string;
+}) {
   return requestJson<{
     cancelled?: boolean;
     state?: ComputerUseControlStatusResponse;
   }>("/api/computer-use/control/cancel", {
     method: "POST",
-    body: JSON.stringify({ reason }),
+    body: JSON.stringify({
+      reason: options?.reason ?? "用户在界面停止桌面控制",
+      ...(options?.runId ? { runId: options.runId } : {}),
+      ...(options?.taskId ? { taskId: options.taskId } : {}),
+    }),
   });
 }

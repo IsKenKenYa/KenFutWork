@@ -407,8 +407,9 @@ export function createCuaDriverExecutor(
             ...(params.delayMs !== undefined
               ? { delay_ms: params.delayMs }
               : {}),
-            delivery_mode:
-              params.deliveryMode ?? context.deliveryMode ?? "background",
+            ...(params.deliveryMode
+              ? { delivery_mode: params.deliveryMode }
+              : {}),
             ...(params.foregroundFallback !== undefined
               ? { foreground_fallback: params.foregroundFallback }
               : {}),
@@ -467,6 +468,16 @@ export function createCuaDriverExecutor(
           context,
         ),
       );
+    },
+
+    async releaseRun(runId, releaseOptions) {
+      const active = state.sessionIds.has(runId);
+      state.releaseSession(runId);
+      if (releaseOptions?.aborted && active && manager.isRunning) {
+        await manager.restart().catch(() => {});
+        return;
+      }
+      await manager.endSession(runId);
     },
 
     async stop() {

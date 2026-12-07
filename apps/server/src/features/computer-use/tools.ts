@@ -703,8 +703,10 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
           args.app,
           {
             path: args.path,
-            deliveryMode:
-              args.delivery_mode === "foreground" ? "foreground" : "background",
+            ...(args.delivery_mode === "foreground" ||
+            args.delivery_mode === "background"
+              ? { deliveryMode: args.delivery_mode }
+              : {}),
           },
           runIdOf(context),
           context,
@@ -819,8 +821,10 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
             ...(typeof args.delay_ms === "number"
               ? { delayMs: args.delay_ms }
               : {}),
-            deliveryMode:
-              args.delivery_mode === "foreground" ? "foreground" : "background",
+            ...(args.delivery_mode === "foreground" ||
+            args.delivery_mode === "background"
+              ? { deliveryMode: args.delivery_mode }
+              : {}),
             ...(typeof args.foreground_fallback === "boolean"
               ? { foregroundFallback: args.foreground_fallback }
               : {}),

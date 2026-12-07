@@ -194,14 +194,24 @@ function toDriverOutcomeStructured(
   };
 }
 
+function capObserveText(text: string, maxBytes: number): string {
+  if (Buffer.byteLength(text, "utf8") <= maxBytes) return text;
+  const suffix = "\n...[truncated]";
+  const budget = Math.max(0, maxBytes - Buffer.byteLength(suffix, "utf8"));
+  const cut = Buffer.from(text, "utf8").subarray(0, budget).toString("utf8");
+  return `${cut.replace(/\uFFFD+$/u, "")}${suffix}`;
+}
+
 function toDriverActionToolResult(
   result: CuActionResult,
   label: string,
   latest?: LatestObservation,
 ): CuToolResult {
   const structured = toDriverOutcomeStructured(result, latest);
-  if (result.effect === "refused" && !result.actionSent) {
-    const code = result.refusal?.code ?? "refused";
+  if (result.isError || (result.effect === "refused" && !result.actionSent)) {
+    const code =
+      result.refusal?.code ??
+      (result.effect === "refused" ? "refused" : "action_failed");
     return errorResult(code, result.refusal?.message ?? result.detail, {
       ...structured,
       ...(result.hint ? { suggested_action: result.hint } : {}),
@@ -687,6 +697,7 @@ export function createComputerUseService(options: {
       .then(async () => {
         await joinRun(runId);
         if (stopBackend) await executor.stop();
+        else await executor.releaseRun?.(runId, { aborted: !finished });
         clearRun(runId, finished);
       })
       .finally(() => stoppingRuns.delete(runId));
@@ -1172,6 +1183,13 @@ export function createComputerUseService(options: {
           ...(previous?.raster && hasDiff ? { raster: previous.raster } : {}),
         };
         observations.set(observationKey(appRef, context), latest);
+        const observeBudget = governance().observeMaxBytes;
+        const cappedTreeMarkdown = observation.treeMarkdown
+          ? capObserveText(observation.treeMarkdown, observeBudget)
+          : undefined;
+        const cappedTreeDiff = observation.treeDiff
+          ? capObserveText(observation.treeDiff, observeBudget)
+          : undefined;
         let structured: Record<string, unknown> = {
           ...formatted.structuredContent,
           elements: formatted.rows,
@@ -1184,10 +1202,8 @@ export function createComputerUseService(options: {
           ...(observation.uiTreeRevision !== undefined
             ? { ui_tree_revision: observation.uiTreeRevision }
             : {}),
-          ...(observation.treeMarkdown
-            ? { tree_markdown: observation.treeMarkdown }
-            : {}),
-          ...(observation.treeDiff ? { tree_diff: observation.treeDiff } : {}),
+          ...(cappedTreeMarkdown ? { tree_markdown: cappedTreeMarkdown } : {}),
+          ...(cappedTreeDiff ? { tree_diff: cappedTreeDiff } : {}),
           ...(observation.sinceStatus
             ? { since_status: observation.sinceStatus }
             : {}),
@@ -1244,8 +1260,11 @@ export function createComputerUseService(options: {
             suffix = `（${error instanceof Error ? error.message : String(error)}；本次仅返回无障碍树。）`;
           }
         }
-        const bodyText = observation.treeDiff
-          ? `[diff${observation.snapshotId ? ` snapshot=${observation.snapshotId}` : ""}]\n${observation.treeDiff}`
+        const bodyText = cappedTreeDiff
+          ? capObserveText(
+              `[diff${observation.snapshotId ? ` snapshot=${observation.snapshotId}` : ""}]\n${cappedTreeDiff}`,
+              observeBudget,
+            )
           : formatted.text;
         return okResult(`${bodyText}\n${suffix}`, structured, extraContent);
       } catch (error) {

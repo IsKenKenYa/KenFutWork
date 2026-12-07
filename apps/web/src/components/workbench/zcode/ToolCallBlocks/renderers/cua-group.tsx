@@ -1,6 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComputerUseControlStatusResponse } from "@kenfutwork/shared";
-import { Pause, Play, Square } from "lucide-react";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import {
   cancelComputerUseControl,
@@ -14,17 +12,28 @@ import {
   resolveVerticalScrollMaskState,
   type ScrollMaskState,
 } from "@zui/mentions/components/scrollMask.js";
-import { ToolCallBlock } from "@zui/ToolCallBlocks.js";
-import { ToolLayout } from "@zui/ToolCallBlocks/ToolLayout.js";
 import { buildCuaSummaryPresentation } from "@zui/ToolCallBlocks/renderers/cua.js";
 import { CUA_TOOL_ICON } from "@zui/ToolCallBlocks/renderers/cuaIcon.js";
 import type { ToolCallBlockRenderContext } from "@zui/ToolCallBlocks/shared.js";
+import { ToolLayout } from "@zui/ToolCallBlocks/ToolLayout.js";
+import { ToolCallBlock } from "@zui/ToolCallBlocks.js";
 import type { ConversationCuaGroupEvent } from "@zui/v4/conversationCuaGroups.js";
+import { Pause, Play, Square } from "lucide-react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 const TERMINAL_CUA_STATUSES = new Set(["completed", "failed", "stopped"]);
 const STICK_TO_BOTTOM_THRESHOLD_PX = 8;
 
-function scrollCuaGroupToBottom(viewport: Pick<HTMLElement, "scrollHeight" | "scrollTop">) {
+function scrollCuaGroupToBottom(
+  viewport: Pick<HTMLElement, "scrollHeight" | "scrollTop">,
+) {
   viewport.scrollTop = viewport.scrollHeight;
 }
 
@@ -42,7 +51,9 @@ interface CuaGroupRenderProps extends ToolCallBlockRenderContext {
   renderAssistantMessage?: (
     event: Extract<ConversationCuaGroupEvent, { kind: "assistantMessage" }>,
   ) => ReactNode;
-  renderReasoning?: (event: Extract<ConversationCuaGroupEvent, { kind: "reasoning" }>) => ReactNode;
+  renderReasoning?: (
+    event: Extract<ConversationCuaGroupEvent, { kind: "reasoning" }>,
+  ) => ReactNode;
 }
 
 function CuaGroupChildren({
@@ -59,7 +70,9 @@ function CuaGroupChildren({
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const shouldStickToBottomRef = useRef(true);
-  const [scrollMaskState, setScrollMaskState] = useState<ScrollMaskState>(EMPTY_SCROLL_MASK_STATE);
+  const [scrollMaskState, setScrollMaskState] = useState<ScrollMaskState>(
+    EMPTY_SCROLL_MASK_STATE,
+  );
   const updateScrollState = useCallback(() => {
     const viewport = viewportRef.current;
     if (!viewport) {
@@ -118,7 +131,10 @@ function CuaGroupChildren({
       onScroll={updateScrollState}
       style={getVerticalScrollMaskStyle(scrollMaskState)}
     >
-      <div ref={contentRef} className="ml-2 space-y-2 border-border border-l pl-3.5">
+      <div
+        ref={contentRef}
+        className="ml-2 space-y-2 border-border border-l pl-3.5"
+      >
         {events.map((event) =>
           event.kind === "tool" ? (
             <ToolCallBlock
@@ -142,14 +158,18 @@ function CuaGroupChildren({
             >
               <div className="min-w-0">
                 {renderAssistantMessage?.(event) ?? (
-                  <span className="whitespace-pre-wrap break-words">{event.row.text}</span>
+                  <span className="whitespace-pre-wrap break-words">
+                    {event.row.text}
+                  </span>
                 )}
               </div>
             </div>
           ) : (
             <div key={`reasoning:${event.row.rowId}`} className="min-w-0 py-1">
               {renderReasoning?.(event) ?? (
-                <span className="whitespace-pre-wrap break-words">{event.row.text}</span>
+                <span className="whitespace-pre-wrap break-words">
+                  {event.row.text}
+                </span>
               )}
             </div>
           ),
@@ -161,7 +181,8 @@ function CuaGroupChildren({
 
 function CuaLiveControlStrip({ isRunning }: { isRunning: boolean }) {
   const { intl } = useZCodeIntl();
-  const [control, setControl] = useState<ComputerUseControlStatusResponse | null>(null);
+  const [control, setControl] =
+    useState<ComputerUseControlStatusResponse | null>(null);
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
@@ -186,10 +207,15 @@ function CuaLiveControlStrip({ isRunning }: { isRunning: boolean }) {
   if (!isRunning) return null;
   const paused = control?.status === "paused";
 
+  const targetIdentity = {
+    ...(control?.runId ? { runId: control.runId } : {}),
+    ...(control?.taskId ? { taskId: control.taskId } : {}),
+  };
+
   const onPause = async () => {
     setPending(true);
     try {
-      const next = await pauseComputerUseControl();
+      const next = await pauseComputerUseControl(targetIdentity);
       if (next) setControl(next);
     } finally {
       setPending(false);
@@ -198,7 +224,7 @@ function CuaLiveControlStrip({ isRunning }: { isRunning: boolean }) {
   const onResume = async () => {
     setPending(true);
     try {
-      const next = await resumeComputerUseControl();
+      const next = await resumeComputerUseControl(targetIdentity);
       if (next) setControl(next);
     } finally {
       setPending(false);
@@ -207,7 +233,7 @@ function CuaLiveControlStrip({ isRunning }: { isRunning: boolean }) {
   const onStop = async () => {
     setPending(true);
     try {
-      const res = await cancelComputerUseControl();
+      const res = await cancelComputerUseControl(targetIdentity);
       if (res?.state) setControl(res.state);
     } finally {
       setPending(false);
@@ -218,7 +244,9 @@ function CuaLiveControlStrip({ isRunning }: { isRunning: boolean }) {
     <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-border bg-surface/60 px-2.5 py-1.5 text-xs">
       <span className="font-medium text-foreground-subtle">
         {intl.formatMessage({
-          id: paused ? "chat.toolCall.cua.control.paused" : "chat.toolCall.cua.control.active",
+          id: paused
+            ? "chat.toolCall.cua.control.paused"
+            : "chat.toolCall.cua.control.active",
         })}
       </span>
       <span className="inline-flex items-center gap-1.5">
@@ -271,7 +299,8 @@ export function CuaGroupToolCallBlock(context: CuaGroupRenderProps) {
         createdAtSeq: 0,
         kind: "toolCall" as const,
         toolCallId: node.toolCall.toolId,
-        toolName: node.toolCall.toolName ?? node.toolCall.kind ?? "Computer Use",
+        toolName:
+          node.toolCall.toolName ?? node.toolCall.kind ?? "Computer Use",
         status: "success" as const,
         input: node.toolCall.input,
         inputText: "",
@@ -280,7 +309,8 @@ export function CuaGroupToolCallBlock(context: CuaGroupRenderProps) {
     }));
   const latestSummaryEvent = events.findLast(
     (event): event is Extract<ConversationCuaGroupEvent, { kind: "tool" }> =>
-      event.kind === "tool" && TERMINAL_CUA_STATUSES.has(event.node.toolCall.status),
+      event.kind === "tool" &&
+      TERMINAL_CUA_STATUSES.has(event.node.toolCall.status),
   );
   const latestToolSummary =
     latestSummaryEvent !== undefined
@@ -290,7 +320,9 @@ export function CuaGroupToolCallBlock(context: CuaGroupRenderProps) {
       : null;
   const isRunning = context.isRunning || toolCall.status === "in_progress";
   const eventCount = events.length;
-  const messageCount = events.filter((event) => event.kind === "assistantMessage").length;
+  const messageCount = events.filter(
+    (event) => event.kind === "assistantMessage",
+  ).length;
   const eventCountText = intl.formatMessage(
     {
       id:
@@ -323,8 +355,12 @@ export function CuaGroupToolCallBlock(context: CuaGroupRenderProps) {
       <span className={animatedTextClass}>
         {latestToolSummary ? (
           <span className="inline-flex min-w-0 items-center gap-1.5">
-            <span className="shrink-0 font-medium">{latestToolSummary.appName}</span>
-            <span className="min-w-0 truncate">{latestToolSummary.primaryText}</span>
+            <span className="shrink-0 font-medium">
+              {latestToolSummary.appName}
+            </span>
+            <span className="min-w-0 truncate">
+              {latestToolSummary.primaryText}
+            </span>
           </span>
         ) : null}
       </span>
@@ -367,7 +403,9 @@ export function CuaGroupToolCallBlock(context: CuaGroupRenderProps) {
       canToggle={context.canToggle ?? true}
       forceOpen={!isRunning && (context.forceOpen ?? false)}
       kindLabel={
-        isRunning ? null : intl.formatMessage({ id: "chat.toolCall.cua.group.completedLabel" })
+        isRunning
+          ? null
+          : intl.formatMessage({ id: "chat.toolCall.cua.group.completedLabel" })
       }
       primaryText={isRunning ? primaryText : null}
       prioritizePrimaryText

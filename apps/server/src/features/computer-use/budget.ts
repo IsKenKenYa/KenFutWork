@@ -44,7 +44,11 @@ export function isBlackFrame(rgb: Uint8Array, channels = 3): boolean {
 }
 
 /** PNG声明尺寸先过实例资源预算；Adam7路径也先做有界inflate，避免库的无界分支。 */
-export function readPngWithinBudget(bytes: Buffer, maxBytes: number) {
+export function readPngWithinBudget(
+  bytes: Buffer,
+  maxBytes: number,
+  maxDecodedBytes = maxBytes,
+) {
   const invalid = () =>
     Object.assign(new Error("截图不是完整、合法的PNG"), {
       code: "image_invalid",
@@ -59,7 +63,7 @@ export function readPngWithinBudget(bytes: Buffer, maxBytes: number) {
   const width = bytes.readUInt32BE(16),
     height = bytes.readUInt32BE(20);
   if (!width || !height) throw invalid();
-  if (bytes.length > maxBytes || width * height * 4 > maxBytes)
+  if (bytes.length > maxBytes || width * height * 4 > maxDecodedBytes)
     throw Object.assign(
       new Error("截图解码超出当前processMaxOutputBytes设置，请调整实例设置"),
       { code: "image_budget_exceeded", actionSent: false },
@@ -77,7 +81,9 @@ export function readPngWithinBudget(bytes: Buffer, maxBytes: number) {
       offset = end;
     }
     try {
-      inflateSync(Buffer.concat(parts), { maxOutputLength: maxBytes });
+      inflateSync(Buffer.concat(parts), {
+        maxOutputLength: Math.max(maxBytes, maxDecodedBytes),
+      });
     } catch {
       throw invalid();
     }

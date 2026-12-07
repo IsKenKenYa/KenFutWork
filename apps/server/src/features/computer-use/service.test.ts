@@ -533,5 +533,39 @@ describe("ComputerUseService：动作", () => {
       "run-A",
     );
     expect(scriptRes.structuredContent).toMatchObject({ effect: "confirmed" });
+
+    // 验证 isError: true（即便无 effect: "refused"）仍透出错误状态，且 observeMaxBytes 约束 treeDiff。
+    executor.observe = async () => ({
+      binding: "pid:42:win:7",
+      app: { pid: 42, bundleId: APP.bundleId, name: "Calc" },
+      window: { windowId: 7, title: "Calc" },
+      root: { role: "AXWindow", title: "Calc", children: [] },
+      treeMarkdown: "M".repeat(governance.observeMaxBytes + 4096),
+      treeDiff: "D".repeat(governance.observeMaxBytes + 4096),
+    });
+    executor.zoom = async () => ({
+      actionSent: false,
+      isError: true,
+      detail: "zoom region out of bounds",
+    });
+    const zoomErr = await service.zoom!(
+      APP,
+      { x1: 0, y1: 0, x2: 10, y2: 10 },
+      "run-A",
+    );
+    expect(zoomErr.isError).toBe(true);
+    const cappedObs = await service.getState(APP, {}, { runId: "run-A" });
+    expect(
+      Buffer.byteLength(
+        String(cappedObs.structuredContent?.tree_diff ?? ""),
+        "utf8",
+      ),
+    ).toBeLessThanOrEqual(governance.observeMaxBytes);
+    expect(
+      Buffer.byteLength(
+        String(cappedObs.structuredContent?.tree_markdown ?? ""),
+        "utf8",
+      ),
+    ).toBeLessThanOrEqual(governance.observeMaxBytes);
   });
 });

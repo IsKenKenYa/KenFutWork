@@ -21,6 +21,19 @@ const READY_POLL_MS = AGENT_GOVERNANCE_DEFAULTS.computerUseInputDelayMs;
 const HANDSHAKE_PROBE_TIMEOUT_MS =
   AGENT_GOVERNANCE_DEFAULTS.localServiceStartupPollMs;
 const SHUTDOWN_RPC_TIMEOUT_MS = AGENT_GOVERNANCE_DEFAULTS.processYieldMs;
+const READ_ONLY_RETRY_TOOLS = new Set([
+  "metadata",
+  "check_permissions",
+  "list_apps",
+  "list_windows",
+  "get_window_state",
+  "get_desktop_state",
+  "get_screen_size",
+  "clipboard_read",
+  "verify_state",
+  "zoom",
+  "end_session",
+]);
 
 export interface CuaDriverManagerOptions {
   binaryPath: string;
@@ -167,7 +180,38 @@ export class CuaDriverManager {
     } catch (error) {
       if (
         error instanceof CuaDriverClientError &&
-        (error.code === "unavailable" || error.code === "disconnected") &&
+        error.code === "aborted" &&
+        !this.disposed
+      ) {
+        if (name === "run_steps" || name === "run_script") {
+          await this.restart().catch(() => {});
+        } else if (sessionId) {
+          await this.endSession(sessionId).catch(() => {});
+        }
+        throw error;
+      }
+      if (
+        error instanceof CuaDriverClientError &&
+        error.code === "disconnected"
+      ) {
+        await this.stopChild();
+        if (
+          READ_ONLY_RETRY_TOOLS.has(name) &&
+          !options?.signal?.aborted &&
+          !this.disposed
+        ) {
+          await this.ensureStarted(options?.signal);
+          return this.client.call(name, args, {
+            sessionId,
+            timeoutMs: options?.timeoutMs ?? this.requestTimeoutMs(),
+            signal: options?.signal,
+          });
+        }
+        throw error;
+      }
+      if (
+        error instanceof CuaDriverClientError &&
+        error.code === "unavailable" &&
         !options?.signal?.aborted &&
         !this.disposed
       ) {

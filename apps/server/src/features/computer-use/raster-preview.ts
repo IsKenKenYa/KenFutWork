@@ -19,7 +19,14 @@ export async function fitRasterPreview(
       .toBuffer({ resolveWithObject: true });
     const base64 = data.toString("base64");
     if (base64.length <= maxBase64Bytes)
-      return { ...raster, width: info.width, height: info.height, base64 };
+      return {
+        ...raster,
+        sourceWidth: raster.sourceWidth ?? raster.width,
+        sourceHeight: raster.sourceHeight ?? raster.height,
+        width: info.width,
+        height: info.height,
+        base64,
+      };
     if (width === 1 && height === 1)
       throw Object.assign(new Error("截图预算不足，请调整电脑控制截图上限。"), {
         code: "image_budget_exceeded",

@@ -77,6 +77,8 @@ export interface CuRaster {
   mimeType: "image/png";
   width: number;
   height: number;
+  sourceWidth?: number | undefined;
+  sourceHeight?: number | undefined;
   base64: string;
   /** 捕获内容黑帧检测结果（内容判定，不信权限查询单边结论）。 */
   blackFrame: boolean;
@@ -175,6 +177,7 @@ export interface CuActionResult {
   /** 动作是否已（可能已）到达目标 app。 */
   actionSent: boolean;
   detail: string;
+  isError?: boolean | undefined;
   effect?: CuEffectStatus | undefined;
   route?: string | undefined;
   delivery?:
@@ -318,6 +321,10 @@ export interface ComputerUseExecutor {
     },
     context?: CuOperationContext,
   ): Promise<CuActionResult>;
+  releaseRun?(
+    runId: string,
+    options?: { aborted?: boolean | undefined },
+  ): Promise<void>;
   stop(): Promise<void>;
 }
 

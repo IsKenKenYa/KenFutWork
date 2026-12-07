@@ -102,9 +102,9 @@ jobs:
         run: |
           set -euo pipefail
           missing=0
-          need="web pg runtime process-helper node_modules db"
+          need="web pg runtime process-helper node_modules db cua-driver plugins/computer-use"
           if [ "$RUNNER_OS" = "macOS" ]; then
-            need="$need server computer-use plugins/computer-use"
+            need="$need server"
           fi
           for item in $need; do
             if [ ! -e "release/$item" ]; then
@@ -112,6 +112,14 @@ jobs:
               missing=1
             fi
           done
+          if [ "$RUNNER_OS" = "macOS" ] && [ ! -e release/cua-driver/cua-driver ]; then
+            echo "· 缺 release/cua-driver/cua-driver（内嵌桌面驱动）"
+            missing=1
+          fi
+          if [ "$RUNNER_OS" = "Windows" ] && [ ! -e release/cua-driver/cua-driver.exe ]; then
+            echo "· 缺 release/cua-driver/cua-driver.exe（内嵌桌面驱动）"
+            missing=1
+          fi
           if [ "$RUNNER_OS" = "Windows" ] && [ ! -e release/KenFutWork-server.exe ]; then
             echo "· 缺 release/KenFutWork-server.exe（SEA 单文件服务端）"
             missing=1

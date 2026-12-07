@@ -247,8 +247,24 @@ export function createDriverSessionState(manager: CuaDriverManager) {
       const rev = context?.uiTreeRevision ?? snap?.uiTreeRevision;
       if (rev !== undefined) args.ui_tree_revision = rev;
     } else if (target?.kind === "coordinate") {
-      args.x = target.x;
-      args.y = target.y;
+      const raster = context?.raster;
+      const shouldRescale =
+        !options?.includeFromZoom || !context?.fromZoom
+          ? Boolean(
+              raster?.sourceWidth &&
+                raster?.sourceHeight &&
+                raster.width > 0 &&
+                raster.height > 0 &&
+                (raster.sourceWidth !== raster.width ||
+                  raster.sourceHeight !== raster.height),
+            )
+          : false;
+      args.x = shouldRescale
+        ? Math.round(target.x * (raster!.sourceWidth! / raster!.width))
+        : target.x;
+      args.y = shouldRescale
+        ? Math.round(target.y * (raster!.sourceHeight! / raster!.height))
+        : target.y;
       if (options?.includeFromZoom && context?.fromZoom) {
         args.from_zoom = true;
       } else if (options?.includeCaptureId) {
@@ -274,9 +290,11 @@ export function createDriverSessionState(manager: CuaDriverManager) {
   } => {
     const image = extractImageBlocks(raw.content)[0];
     if (!image) throw new Error(missingError);
+    const buf = Buffer.from(image.data, "base64");
     const parsed = readPngWithinBudget(
-      Buffer.from(image.data, "base64"),
-      maxBytes,
+      buf,
+      Math.max(maxBytes, 16 * 1024 * 1024),
+      64 * 1024 * 1024,
     );
     const sc = asRecord(raw.structuredContent) ?? {};
     const captureId =
@@ -473,11 +491,20 @@ export function createDriverSessionState(manager: CuaDriverManager) {
     };
   };
 
+  const releaseSession = (session: string) => {
+    sessionIds.delete(session);
+    const prefix = `${session}:`;
+    for (const key of snapshots.keys()) {
+      if (key.startsWith(prefix)) snapshots.delete(key);
+    }
+  };
+
   return {
     sessionIds,
     snapshots,
     saveSnapshot,
     getSnapshot,
+    releaseSession,
     callDriver,
     resolveApp,
     buildTargetArgs,

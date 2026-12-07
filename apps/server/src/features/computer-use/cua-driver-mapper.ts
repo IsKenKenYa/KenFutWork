@@ -324,6 +324,7 @@ export function mapActionResult(
   return {
     actionSent,
     detail,
+    ...(raw.isError === true ? { isError: true } : {}),
     ...(effect ? { effect } : {}),
     ...(typeof sc.route === "string" ? { route: sc.route } : {}),
     ...(delivery ? { delivery } : {}),
