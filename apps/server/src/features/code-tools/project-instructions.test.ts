@@ -274,6 +274,34 @@ it("连续多次 Read 时不重复注入主根 AGENTS.md，子目录与附加目
   };
   expect(rExtra2.canonicalOutput.instructions).toEqual([]);
   expect(rExtra2.modelContent[0]?.text).not.toContain("附加目录规则");
+
+  // 5. Design 模式带真实 Task（skipRootInstructions=false）：主根 AGENTS.md 首次注入一次，二次读取跳过
+  const designRead = createCodeFileTools({
+    backend: handle.backend,
+    modelCapabilities: { image: false, pdf: false },
+    skipRootInstructions: false,
+  }).find((tool) => tool.name === "Read");
+  if (!designRead) throw new Error("缺少 Design Read 工具");
+  const d1 = (await designRead.execute(
+    { file_path: "root.txt" },
+    { scopeHandle: handle },
+  )) as {
+    modelContent: Array<{ text?: string }>;
+    canonicalOutput: { instructions: Array<{ path: string }> };
+  };
+  expect(d1.canonicalOutput.instructions.map((i) => i.path)).toEqual([
+    join(root, "AGENTS.md"),
+  ]);
+  expect(d1.modelContent[0]?.text).toContain("主根唯一系统提示规则");
+  const d2 = (await designRead.execute(
+    { file_path: "root.txt" },
+    { scopeHandle: handle },
+  )) as {
+    modelContent: Array<{ text?: string }>;
+    canonicalOutput: { instructions: unknown[] };
+  };
+  expect(d2.canonicalOutput.instructions).toEqual([]);
+  expect(d2.modelContent[0]?.text).not.toContain("主根唯一系统提示规则");
 });
 
 it("metadata加载不能把未向模型披露的Skill正文记成当前agent已Read", async () => {

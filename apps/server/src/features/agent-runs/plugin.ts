@@ -68,6 +68,8 @@ export interface AgentRunsPluginDeps {
     },
   ) => Promise<{ input: unknown }>;
   runtimeProvider?: AgentRuntimeProvider;
+  /** 默认选用的可插拔 Harness 驱动标识（经 AGENT_HARNESS_PROVIDER_CAPABILITY 解析）。 */
+  defaultHarnessId?: string;
   contextBranchProvider?: AgentContextBranchService;
   agentModel?: LlmClient;
   mockEventDelayMs?: number;
@@ -398,6 +400,9 @@ export function createAgentRunsPlugin(
             }),
           ...(deps.runtimeProvider
             ? { runtimeProvider: deps.runtimeProvider }
+            : {}),
+          ...(deps.defaultHarnessId
+            ? { defaultHarnessId: deps.defaultHarnessId }
             : {}),
           resolveHarnessProvider: (harnessId) => {
             const registered = ctx

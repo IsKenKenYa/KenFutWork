@@ -57,6 +57,8 @@ export function createCodeToolsPlugin(): PluginDefinition {
           trashFirst:
             ctx.tryGet("permissions")?.getSettings().policy.deleteMode ===
             "trash",
+          // 仅 Code 模式由 code.project-rules 系统提示段承载主根 AGENTS.md；Design 带真实 Task 时放开首次 Read 注入并去重。
+          skipRootInstructions: run.preset === "code",
         })
           .filter((tool) => !readonly || tool.access === "read")
           .map((tool) => ({ ...tool, scope: "shared" as const }));

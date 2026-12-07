@@ -32,6 +32,12 @@ export interface CodeFileToolsDeps {
    * `.kenfutwork-trash/<时间戳>/`，`false` 时按系统删除。
    */
   trashFirst?: boolean;
+  /**
+   * 是否在 Read/preview_file 输出中跳过主工作区根目录的 AGENTS.md。
+   * Code 模式默认 true（已由系统提示词 code.project-rules 唯一承载）；
+   * Design 模式带真实 Task 时系统提示词不含该段，由插件传 false 以便首次 Read 注入一次并去重。
+   */
+  skipRootInstructions?: boolean;
 }
 const mediaExtensions = new Set([
   ".png",
@@ -93,10 +99,11 @@ async function withDirectoryInstructions<
   context: ToolExecutionContext,
   backend: ScopedBackend,
   seenPaths: Set<string>,
+  skipRoot: boolean,
 ) {
   if (!context.scopeHandle) return output;
-  // 对标 references/pi 与 references/deepseek-harness：主根 AGENTS.md 仅在系统提示词提供一次，
-  // 子目录与附加目录 AGENTS.md 按本次运行已注入路径集合去重，避免重复塞进 tool_result。
+  // 对标 references/pi 与 references/deepseek-harness：Code 模式下主根 AGENTS.md 仅在系统提示词提供一次，
+  // 子目录与附加目录（以及 Design 模式主根）AGENTS.md 按本次运行已注入路径集合去重，避免重复塞进 tool_result。
   const rules = await loadCodeDirectoryInstructions(
     context.scopeHandle,
     dirname(path),
@@ -105,7 +112,7 @@ async function withDirectoryInstructions<
       maxEntries: backend.limits.codeSearchMaxResults,
     },
     context.signal,
-    { skipRoot: true, seenPaths },
+    { skipRoot, seenPaths },
   );
   const fragments = rules.instructions.map(
     (entry) =>
@@ -168,6 +175,7 @@ function createRead(
           context,
           deps.backend,
           seenInstructionPaths,
+          deps.skipRootInstructions ?? true,
         );
       }
       if (input.pages || input.pdf_continuation)
@@ -198,6 +206,7 @@ function createRead(
         context,
         deps.backend,
         seenInstructionPaths,
+        deps.skipRootInstructions ?? true,
       );
     },
   );
