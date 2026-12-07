@@ -20,23 +20,31 @@ import {
   type CuaDriverConfig,
   DEFAULT_CUA_DRIVER_CONFIG,
 } from "../src/components/workbench/zcode/settings/cuaDriverConfig.js";
+import { V4ComposerCuaEntry } from "../src/components/workbench/zcode/v4/composer/V4ComposerCuaEntry.js";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   usePluginManagementStore.setState({
     plugins: [],
     availablePlugins: [],
     installedPlugins: [],
+    restorableBuiltins: [],
     diagnostics: [],
+    loading: false,
+    operationId: null,
     togglingPluginId: null,
+    lastFailedPluginId: null,
     error: null,
   });
 });
 
 function createHarness(
   options: {
+    pluginId?: string;
+    pluginInstalled?: boolean;
     pluginEnabled?: boolean;
     desktopAccessibility?: boolean;
     desktopScreenRecording?: boolean;
@@ -44,6 +52,7 @@ function createHarness(
     driverAttribution?: "driver-daemon" | "host";
     driverAccessibility?: "granted" | "denied";
     driverScreenRecording?: "granted" | "denied";
+    driverDirectCaptureStatus?: string;
     driverConfig?: Partial<CuaDriverConfig>;
     probeDirectCapture?: () => Promise<{
       ok: boolean;
@@ -127,14 +136,36 @@ function createHarness(
     }),
   );
 
+  let pluginId = options.pluginId ?? "bundled__kenfutwork-computer-use";
+  let pluginEnabled = options.pluginEnabled ?? false;
+  let installed = options.pluginInstalled ?? true;
+  const setPluginEnabledCalls: Array<{ pluginId: string; enabled: boolean }> =
+    [];
+  const installPluginCalls: Array<{
+    pluginName: string;
+    marketplace: string;
+  }> = [];
+
   usePluginManagementStore.setState({
-    plugins: [
-      {
-        id: "zcode-cua",
-        name: "zcode-cua",
-        enabled: options.pluginEnabled ?? false,
-      } as never,
-    ],
+    plugins: installed
+      ? [
+          {
+            id: pluginId,
+            name: "kenfutwork-computer-use",
+            enabled: pluginEnabled,
+          } as never,
+        ]
+      : [],
+    availablePlugins: !installed
+      ? [
+          {
+            id: "bundled__kenfutwork-computer-use",
+            name: "kenfutwork-computer-use",
+            marketplace: "kenfutwork-bundled",
+            installed: false,
+          } as never,
+        ]
+      : [],
     diagnostics: [],
   });
 
@@ -162,6 +193,9 @@ function createHarness(
         resolvedScreenRecording === "granted"
       ),
       overlayEnabled: driverConfig.overlayEnabled,
+      ...(options.driverDirectCaptureStatus
+        ? { directCaptureStatus: options.driverDirectCaptureStatus }
+        : {}),
       ...(resolvedDriverSource ? { driverSource: resolvedDriverSource } : {}),
     })),
     restartHelper: vi.fn(async () => ({ ok: true })),
@@ -205,30 +239,79 @@ function createHarness(
     cuaPermissionService,
     pluginManagementService: {
       listPlugins: vi.fn(async () => ({
-        plugins: [
-          {
-            id: "zcode-cua",
-            name: "zcode-cua",
-            enabled: options.pluginEnabled ?? false,
-          },
-        ],
+        plugins: installed
+          ? [
+              {
+                id: pluginId,
+                name: "kenfutwork-computer-use",
+                enabled: pluginEnabled,
+              },
+            ]
+          : [],
         diagnostics: [],
       })),
       getPluginsOverview: vi.fn(async () => ({
-        plugins: [
-          {
-            id: "zcode-cua",
-            name: "zcode-cua",
-            enabled: options.pluginEnabled ?? false,
-          },
-        ],
+        plugins: installed
+          ? [
+              {
+                id: pluginId,
+                name: "kenfutwork-computer-use",
+                enabled: pluginEnabled,
+              },
+            ]
+          : [],
         marketplaces: [],
-        availablePlugins: [],
+        availablePlugins: !installed
+          ? [
+              {
+                id: "bundled__kenfutwork-computer-use",
+                name: "kenfutwork-computer-use",
+                marketplace: "kenfutwork-bundled",
+                installed: false,
+              },
+            ]
+          : [],
         installedPlugins: [],
         restorableBuiltins: [],
         diagnostics: [],
       })),
-      setPluginEnabled: vi.fn(async () => undefined),
+      installPlugin: vi.fn(
+        async (params: { pluginName: string; marketplace: string }) => {
+          installPluginCalls.push(params);
+          installed = true;
+          pluginId = "bundled__kenfutwork-computer-use";
+          pluginEnabled = true;
+          return {
+            installedPlugins: [
+              {
+                id: pluginId,
+                name: params.pluginName,
+                marketplace: params.marketplace,
+                enabled: true,
+              },
+            ],
+            dependencyClosure: [],
+            diagnostics: [],
+          };
+        },
+      ),
+      setPluginEnabled: vi.fn(
+        async (params: { pluginId: string; enabled: boolean }) => {
+          setPluginEnabledCalls.push({
+            pluginId: params.pluginId,
+            enabled: params.enabled,
+          });
+          pluginEnabled = params.enabled;
+          return {
+            enabled: params.enabled,
+            plugin: {
+              id: params.pluginId,
+              name: "kenfutwork-computer-use",
+              enabled: params.enabled,
+            },
+          };
+        },
+      ),
     },
     settingService: {
       get: vi.fn(async () => ({ computerUseComposerEntryHidden: true })),
@@ -257,6 +340,8 @@ function createHarness(
     probeCalls,
     revealPaths,
     patchCalls,
+    setPluginEnabledCalls,
+    installPluginCalls,
     desktopInvoke,
   };
 }
@@ -289,7 +374,7 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
     expect(screen.getByText("屏幕录制 (Screen Recording)")).toBeInTheDocument();
 
     const grantAll = await screen.findByRole("button", {
-      name: "一键授权缺失项",
+      name: "一键授权",
     });
     fireEvent.click(grantAll);
 
@@ -486,10 +571,260 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
     await waitFor(() => {
       expect(h.probeCalls).toEqual(["driver_probe"]);
     });
-    expect(
-      await screen.findByText("cua-driver 实采权限验证通过。"),
-    ).toBeInTheDocument();
+    const probeDetail = await screen.findByText(
+      "cua-driver 实采权限验证通过。",
+    );
+    expect(probeDetail).toBeInTheDocument();
     expect(h.probeCalls).not.toContain("tauri_probe");
+
+    // 回归：detail 必须独立成行放在控制区下方，不能被塞进右侧按钮容器一起挤压换行。
+    const probeButton = screen.getByRole("button", { name: "验证实采权限" });
+    expect(probeButton.parentElement?.contains(probeDetail)).toBe(false);
+    expect(
+      screen.getByText("需系统授权").closest("span.rounded-md")?.className,
+    ).toContain("whitespace-nowrap");
+  });
+
+  it("内置 bundled__kenfutwork-computer-use 插件启用后同步点亮总开关与输入框入口开关", async () => {
+    const h = createHarness({
+      pluginId: "bundled__kenfutwork-computer-use",
+      pluginEnabled: true,
+      desktopAccessibility: true,
+      desktopScreenRecording: true,
+    });
+
+    render(
+      <ZCodeIntlProvider initialLocale="zh-CN">
+        <ServiceProvider services={h.services as never}>
+          <PlatformProvider platform={h.platform as never}>
+            <TooltipProvider>
+              <ComputerUseSection
+                isDesktop
+                isMacDesktop
+                workspacePath="/repo"
+              />
+            </TooltipProvider>
+          </PlatformProvider>
+        </ServiceProvider>
+      </ZCodeIntlProvider>,
+    );
+
+    const masterSwitch = await screen.findByRole("switch", {
+      name: "启用电脑控制",
+    });
+    const composerSwitch = screen.getByRole("switch", {
+      name: "在输入框显示电脑操作按钮",
+    });
+    await waitFor(() => {
+      expect(masterSwitch).toHaveAttribute("aria-checked", "true");
+    });
+    expect(composerSwitch).not.toBeDisabled();
+    expect(
+      screen.getByText("权限已就绪").closest("span.rounded-md")?.className,
+    ).toContain("whitespace-nowrap");
+
+    fireEvent.click(masterSwitch);
+    await waitFor(() => {
+      expect(h.setPluginEnabledCalls).toContainEqual({
+        pluginId: "bundled__kenfutwork-computer-use",
+        enabled: false,
+      });
+    });
+  });
+
+  it("内置 bundled__kenfutwork-computer-use 启用时输入框电脑操作入口可见", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)",
+    );
+    const h = createHarness({
+      pluginId: "bundled__kenfutwork-computer-use",
+      pluginEnabled: true,
+      desktopAccessibility: true,
+      desktopScreenRecording: true,
+    });
+    h.services.settingService.get = vi.fn(async () => ({
+      computerUseComposerEntryHidden: false,
+    }));
+
+    render(
+      <ZCodeIntlProvider initialLocale="zh-CN">
+        <ServiceProvider services={h.services as never}>
+          <PlatformProvider platform={h.platform as never}>
+            <TooltipProvider>
+              <V4ComposerCuaEntry workspacePath="/repo" />
+            </TooltipProvider>
+          </PlatformProvider>
+        </ServiceProvider>
+      </ZCodeIntlProvider>,
+    );
+
+    expect(
+      await screen.findByTestId("v4-composer-cua-entry"),
+    ).toBeInTheDocument();
+  });
+
+  it("插件尚未安装时开启总开关会自动安装并启用内置电脑控制插件", async () => {
+    const h = createHarness({
+      pluginInstalled: false,
+      pluginEnabled: false,
+      desktopAccessibility: true,
+      desktopScreenRecording: true,
+    });
+
+    render(
+      <ZCodeIntlProvider initialLocale="zh-CN">
+        <ServiceProvider services={h.services as never}>
+          <PlatformProvider platform={h.platform as never}>
+            <TooltipProvider>
+              <ComputerUseSection
+                isDesktop
+                isMacDesktop
+                workspacePath="/repo"
+              />
+            </TooltipProvider>
+          </PlatformProvider>
+        </ServiceProvider>
+      </ZCodeIntlProvider>,
+    );
+
+    const masterSwitch = await screen.findByRole("switch", {
+      name: "启用电脑控制",
+    });
+    expect(masterSwitch).toHaveAttribute("aria-checked", "false");
+    await waitFor(() => {
+      expect(masterSwitch).not.toBeDisabled();
+    });
+
+    fireEvent.click(masterSwitch);
+    await waitFor(() => {
+      expect(h.installPluginCalls).toContainEqual(
+        expect.objectContaining({
+          pluginName: "kenfutwork-computer-use",
+          marketplace: "kenfutwork-bundled",
+          scope: "user",
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(masterSwitch).toHaveAttribute("aria-checked", "true");
+    });
+  });
+
+  it("插件清单加载中且未缓存插件时禁用电脑控制总开关，加载完成后恢复可点击", async () => {
+    const h = createHarness({
+      pluginInstalled: false,
+      pluginEnabled: false,
+      desktopAccessibility: true,
+      desktopScreenRecording: true,
+    });
+    let releaseOverview: (() => void) | undefined;
+    h.services.pluginManagementService.getPluginsOverview = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          releaseOverview = () =>
+            resolve({
+              plugins: [],
+              marketplaces: [],
+              availablePlugins: [
+                {
+                  id: "bundled__kenfutwork-computer-use",
+                  name: "kenfutwork-computer-use",
+                  marketplace: "kenfutwork-bundled",
+                  installed: false,
+                },
+              ],
+              installedPlugins: [],
+              restorableBuiltins: [],
+              diagnostics: [],
+            });
+        }),
+    ) as never;
+
+    render(
+      <ZCodeIntlProvider initialLocale="zh-CN">
+        <ServiceProvider services={h.services as never}>
+          <PlatformProvider platform={h.platform as never}>
+            <TooltipProvider>
+              <ComputerUseSection
+                isDesktop
+                isMacDesktop
+                workspacePath="/repo"
+              />
+            </TooltipProvider>
+          </PlatformProvider>
+        </ServiceProvider>
+      </ZCodeIntlProvider>,
+    );
+
+    const masterSwitch = await screen.findByRole("switch", {
+      name: "启用电脑控制",
+    });
+    expect(masterSwitch).toBeDisabled();
+
+    releaseOverview?.();
+    await waitFor(() => {
+      expect(masterSwitch).not.toBeDisabled();
+    });
+  });
+
+  it("驱动上报实采尚未验证 (not_checked) 时展示待验证实采而不是误判为已确认", async () => {
+    const helperAppPath =
+      "/Applications/KenFutWork.app/Contents/Resources/app/cua-driver/KenFutWork Computer Use.app";
+    const h = createHarness({
+      pluginEnabled: true,
+      desktopAccessibility: true,
+      desktopScreenRecording: true,
+      driverGrantOwner: helperAppPath,
+      driverAttribution: "driver-daemon",
+      driverAccessibility: "granted",
+      driverScreenRecording: "granted",
+      driverDirectCaptureStatus: "not_checked",
+    });
+
+    render(
+      <ZCodeIntlProvider initialLocale="zh-CN">
+        <ServiceProvider services={h.services as never}>
+          <PlatformProvider platform={h.platform as never}>
+            <TooltipProvider>
+              <ComputerUseSection
+                isDesktop
+                isMacDesktop
+                workspacePath="/repo"
+              />
+            </TooltipProvider>
+          </PlatformProvider>
+        </ServiceProvider>
+      </ZCodeIntlProvider>,
+    );
+
+    expect(await screen.findByText("待验证实采")).toBeInTheDocument();
+  });
+
+  it("英文界面下缺失权限按钮文本随 locale 切换", async () => {
+    const h = createHarness({
+      pluginEnabled: false,
+      desktopAccessibility: false,
+      desktopScreenRecording: false,
+    });
+
+    render(
+      <ZCodeIntlProvider initialLocale="en-US">
+        <ServiceProvider services={h.services as never}>
+          <PlatformProvider platform={h.platform as never}>
+            <TooltipProvider>
+              <ComputerUseSection
+                isDesktop
+                isMacDesktop
+                workspacePath="/repo"
+              />
+            </TooltipProvider>
+          </PlatformProvider>
+        </ServiceProvider>
+      </ZCodeIntlProvider>,
+    );
+
+    const authorizeButtons = await screen.findAllByText("Authorize");
+    expect(authorizeButtons.length).toBeGreaterThanOrEqual(2);
   });
 
   it("独立 Helper 实采探测失败或断连时不回退调用宿主实采", async () => {

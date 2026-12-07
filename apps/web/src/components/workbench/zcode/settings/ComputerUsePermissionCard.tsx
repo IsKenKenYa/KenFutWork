@@ -6,6 +6,7 @@ import {
   SettingsBadge,
   SettingsGroupCard,
   SettingsRow,
+  SettingsSubheading,
 } from "@zui/settings/SettingsPageParts.js";
 import { StatusDot, type StatusDotTone } from "@zui/settings/StatusDot.js";
 import { ExternalLink } from "lucide-react";
@@ -28,6 +29,33 @@ export function resolveEffectiveMacPermissionState(
   if (desktopGranted === true || driverState === "granted") return "granted";
   if (desktopGranted === false || driverState === "denied") return "denied";
   return "unknown";
+}
+
+const PERMISSION_STATUS_VIEW: Record<
+  EffectivePermissionState,
+  { tone: StatusDotTone; messageId: string }
+> = {
+  granted: { tone: "green", messageId: "cuaPermission.status.granted" },
+  stale: { tone: "amber", messageId: "cuaPermission.status.stale" },
+  denied: { tone: "red", messageId: "cuaPermission.status.missing" },
+  unknown: { tone: "muted", messageId: "cuaPermission.status.unknown" },
+};
+
+function PermissionStatusPill({
+  tone,
+  text,
+}: {
+  tone: StatusDotTone;
+  text: string;
+}) {
+  return (
+    <SettingsBadge>
+      <span className="inline-flex items-center gap-1.5">
+        <StatusDot tone={tone} />
+        {text}
+      </span>
+    </SettingsBadge>
+  );
 }
 
 interface ComputerUsePermissionCardProps {
@@ -79,32 +107,10 @@ export function ComputerUsePermissionCard({
 }: ComputerUsePermissionCardProps) {
   const { intl } = useZCodeIntl();
 
-  const statusView = (
-    state: EffectivePermissionState,
-  ): { tone: StatusDotTone; text: string } => {
-    if (state === "granted") {
-      return {
-        tone: "green",
-        text: intl.formatMessage({ id: "cuaPermission.status.granted" }),
-      };
-    }
-    if (state === "stale") {
-      return {
-        tone: "amber",
-        text: intl.formatMessage({ id: "cuaPermission.status.stale" }),
-      };
-    }
-    if (state === "denied") {
-      return {
-        tone: "red",
-        text: intl.formatMessage({ id: "cuaPermission.status.missing" }),
-      };
-    }
-    return {
-      tone: "muted",
-      text: intl.formatMessage({ id: "cuaPermission.status.unknown" }),
-    };
-  };
+  const statusView = (state: EffectivePermissionState) => ({
+    tone: PERMISSION_STATUS_VIEW[state].tone,
+    text: intl.formatMessage({ id: PERMISSION_STATUS_VIEW[state].messageId }),
+  });
 
   const desktopOwnerPath = owner?.appPath ?? desktopPermission?.appPath;
   const standaloneHelperOwned = isStandaloneCuaHelperOwned(
@@ -169,14 +175,7 @@ export function ComputerUsePermissionCard({
     state: EffectivePermissionState,
   ): ReactNode => {
     const clickable = state === "denied" || state === "stale";
-    const badge = (
-      <SettingsBadge>
-        <span className="inline-flex items-center gap-1.5">
-          <StatusDot tone={view.tone} />
-          {view.text}
-        </span>
-      </SettingsBadge>
-    );
+    const badge = <PermissionStatusPill tone={view.tone} text={view.text} />;
     if (!clickable) return badge;
     return (
       <button
@@ -193,106 +192,122 @@ export function ComputerUsePermissionCard({
   const renderGrantButton = (
     kind: CuaPermissionKind,
     labelId: string,
+    granted: boolean,
   ): ReactNode => {
     if (!hasOnboarding) return null;
     const readyToClick = settled || desktopPermission !== null;
+    const labelText = intl.formatMessage({ id: labelId });
     return (
       <Button
         type="button"
-        variant="link"
-        size="sm"
-        className="h-auto px-1 text-sky-500 hover:text-sky-600 dark:text-sky-400 dark:hover:text-sky-300"
-        aria-label={intl.formatMessage({ id: labelId })}
-        title={intl.formatMessage({ id: labelId })}
+        variant={granted ? "ghost" : "outline"}
+        size={granted ? "icon-sm" : "sm"}
+        className={
+          granted
+            ? "text-foreground-subtle hover:text-foreground"
+            : "whitespace-nowrap"
+        }
+        aria-label={labelText}
+        title={labelText}
         disabled={!readyToClick}
         onClick={() => onOpenPermissionSettings(kind)}
       >
-        <ExternalLink className="size-4" aria-hidden="true" />
-        <span className="hidden sm:inline">
-          {intl.formatMessage({
-            id: readyToClick ? labelId : "cuaPermission.status.verifying",
-          })}
-        </span>
+        <ExternalLink className="size-3.5" aria-hidden="true" />
+        {granted ? null : (
+          <span>
+            {intl.formatMessage({
+              id: readyToClick
+                ? "cuaPermission.live.confirm"
+                : "cuaPermission.status.verifying",
+            })}
+          </span>
+        )}
       </Button>
     );
   };
 
-  const directCaptureBadgeText = (() => {
+  const directCaptureFailed =
+    directCaptureNote?.ok === false ||
+    driverDirectCaptureStatus === "denied" ||
+    driverDirectCaptureStatus === "unavailable" ||
+    driverDirectCaptureStatus === "probe_failed" ||
+    driverDirectCaptureStatus === "timed_out";
+
+  const screenBadge = (() => {
+    if (screenState !== "granted") return screenView;
     if (directCaptureNote?.ok || driverDirectCaptureStatus === "ready") {
       return { tone: "green" as const, text: "实采已确认" };
+    }
+    if (directCaptureFailed) {
+      return { tone: "red" as const, text: "实采未通过" };
     }
     if (driverDirectCaptureStatus === "consented") {
       return { tone: "green" as const, text: "系统已记录" };
     }
-    if (
-      directCaptureNote?.ok === false ||
-      driverDirectCaptureStatus === "unavailable" ||
-      driverDirectCaptureStatus === "probe_failed" ||
-      driverDirectCaptureStatus === "timed_out"
-    ) {
-      return { tone: "red" as const, text: "实采未通过" };
+    if (driverDirectCaptureStatus === "not_checked") {
+      return { tone: "amber" as const, text: "待验证实采" };
     }
-    return { tone: "amber" as const, text: "待验证实采" };
+    return screenView;
   })();
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {effectiveOwnerPath ? (
-        <SettingsGroupCard>
-          <SettingsRow
-            controlLayout="wide"
-            label="授权应用"
-            control={
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                <SettingsBadge>
-                  <span className="inline-flex items-center gap-1.5">
-                    <StatusDot tone={ownerBadge.tone} />
-                    {ownerBadge.text}
-                  </span>
-                </SettingsBadge>
-                {missingPermissions.length > 0 && hasOnboarding ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() =>
-                      onGrantMissingPermissions(missingPermissions)
-                    }
-                  >
-                    一键授权缺失项
-                  </Button>
-                ) : null}
-                {canRevealOwner ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={onRevealOwner}
-                  >
-                    在访达中显示
-                  </Button>
-                ) : null}
-              </div>
-            }
-            detail={
-              <div className="space-y-1">
-                {standaloneHelperOwned ? (
-                  <div className="text-ui-xs text-foreground-subtle">
-                    独立后台驱动承接系统权限，授权后仅需重启驱动，无需重启
-                    KenFutWork 主程序。
+        <div className="space-y-2.5">
+          <SettingsSubheading>授权与权限</SettingsSubheading>
+          <SettingsGroupCard>
+            <SettingsRow
+              controlLayout="wide"
+              label="授权应用"
+              description={
+                <div className="space-y-1">
+                  {standaloneHelperOwned ? (
+                    <div>独立后台驱动承接系统权限，授权后仅需重启驱动</div>
+                  ) : null}
+                  <div className="break-all font-mono text-ui-xs text-foreground-subtle/90">
+                    {effectiveOwnerPath}
                   </div>
-                ) : null}
-                <div className="break-all text-ui-sm text-foreground-subtle">
-                  {effectiveOwnerPath}
+                  {notInAppBundle && desktopPermission?.reason ? (
+                    <div className="text-ui-xs text-destructive">
+                      {desktopPermission.reason}
+                    </div>
+                  ) : null}
                 </div>
-                {notInAppBundle && desktopPermission?.reason ? (
-                  <div className="text-ui-xs text-destructive">
-                    {desktopPermission.reason}
-                  </div>
-                ) : null}
-              </div>
-            }
-          />
-        </SettingsGroupCard>
+              }
+              control={
+                <>
+                  <PermissionStatusPill
+                    tone={ownerBadge.tone}
+                    text={ownerBadge.text}
+                  />
+                  {missingPermissions.length > 0 && hasOnboarding ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="whitespace-nowrap"
+                      onClick={() =>
+                        onGrantMissingPermissions(missingPermissions)
+                      }
+                    >
+                      一键授权
+                    </Button>
+                  ) : null}
+                  {canRevealOwner ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="whitespace-nowrap"
+                      onClick={onRevealOwner}
+                    >
+                      在访达中显示
+                    </Button>
+                  ) : null}
+                </>
+              }
+            />
+          </SettingsGroupCard>
+        </div>
       ) : null}
 
       {ownerError ? (
@@ -308,14 +323,12 @@ export function ComputerUsePermissionCard({
               id: "settings.computerUse.windows.backendLabel",
             })}
             control={
-              <SettingsBadge>
-                <span className="inline-flex items-center gap-1.5">
-                  <StatusDot tone="green" />
-                  {intl.formatMessage({
-                    id: "settings.computerUse.windows.ready",
-                  })}
-                </span>
-              </SettingsBadge>
+              <PermissionStatusPill
+                tone="green"
+                text={intl.formatMessage({
+                  id: "settings.computerUse.windows.ready",
+                })}
+              />
             }
           />
         </SettingsGroupCard>
@@ -338,128 +351,136 @@ export function ComputerUsePermissionCard({
             </p>
           </div>
         ) : (
-          <SettingsGroupCard>
-            <SettingsRow
-              controlLayout="wide"
-              label={intl.formatMessage({
-                id: "cuaPermission.perm.accessibility",
-              })}
-              control={
-                <div className="flex items-center justify-end gap-2">
-                  {renderGrantButton(
-                    "accessibility",
-                    "chat.cuaPermission.openAccessibility",
-                  )}
-                  {renderPermissionBadge("accessibility", accView, accState)}
-                </div>
-              }
-            />
-            <SettingsRow
-              controlLayout="wide"
-              label={intl.formatMessage({
-                id: "cuaPermission.perm.screenRecording",
-              })}
-              control={
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  {screenState === "granted" ? (
-                    <>
-                      <SettingsBadge>
-                        <span className="inline-flex items-center gap-1.5">
-                          <StatusDot tone={directCaptureBadgeText.tone} />
-                          {directCaptureBadgeText.text}
-                        </span>
-                      </SettingsBadge>
+          <div className="space-y-2.5">
+            <SettingsSubheading>macOS 系统权限</SettingsSubheading>
+            <SettingsGroupCard>
+              <SettingsRow
+                controlLayout="wide"
+                label={intl.formatMessage({
+                  id: "cuaPermission.perm.accessibility",
+                })}
+                description={
+                  accState === "granted"
+                    ? undefined
+                    : "用于读取界面元素并模拟键鼠操作"
+                }
+                control={
+                  <>
+                    {renderGrantButton(
+                      "accessibility",
+                      "chat.cuaPermission.openAccessibility",
+                      accState === "granted",
+                    )}
+                    {renderPermissionBadge("accessibility", accView, accState)}
+                  </>
+                }
+              />
+              <SettingsRow
+                controlLayout="wide"
+                label={intl.formatMessage({
+                  id: "cuaPermission.perm.screenRecording",
+                })}
+                description={
+                  screenState === "granted"
+                    ? undefined
+                    : "用于截取桌面与窗口画面"
+                }
+                control={
+                  <>
+                    {renderGrantButton(
+                      "screen_recording",
+                      "chat.cuaPermission.openScreenRecording",
+                      screenState === "granted",
+                    )}
+                    {screenState === "granted" ? (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
+                        className="whitespace-nowrap"
+                        aria-label="验证实采权限"
                         disabled={probingDirectCapture}
                         onClick={onProbeDirectCapture}
                       >
-                        {probingDirectCapture ? "验证中…" : "验证实采权限"}
+                        {probingDirectCapture ? "验证中…" : "验证实采"}
                       </Button>
-                    </>
-                  ) : null}
-                  {renderGrantButton(
-                    "screen_recording",
-                    "chat.cuaPermission.openScreenRecording",
-                  )}
-                  {renderPermissionBadge(
-                    "screen_recording",
-                    screenView,
-                    screenState,
-                  )}
-                </div>
-              }
-              detail={
-                directCaptureNote ? (
-                  <div
-                    className={`text-ui-xs ${
-                      directCaptureNote.ok
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-destructive"
-                    }`}
-                  >
-                    {directCaptureNote.message}
-                  </div>
-                ) : undefined
-              }
-            />
-            <SettingsRow
-              controlLayout="wide"
-              label="权限状态维护"
-              control={
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={onRefreshStatus}
-                  >
-                    刷新权限
-                  </Button>
-                  {hasPermissionService ? (
+                    ) : null}
+                    {renderPermissionBadge(
+                      "screen_recording",
+                      screenBadge,
+                      screenState,
+                    )}
+                  </>
+                }
+                detail={
+                  directCaptureNote ? (
+                    <div
+                      className={`text-ui-xs ${
+                        directCaptureNote.ok
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-destructive"
+                      }`}
+                    >
+                      {directCaptureNote.message}
+                    </div>
+                  ) : undefined
+                }
+              />
+              <SettingsRow
+                controlLayout="wide"
+                label="状态同步"
+                control={
+                  <>
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      disabled={restarting}
-                      onClick={onManualRestart}
+                      className="whitespace-nowrap"
+                      onClick={onRefreshStatus}
                     >
-                      {restarting
-                        ? intl.formatMessage({
-                            id: "cuaPermission.modal.restarting",
-                          })
-                        : "重启驱动刷新权限"}
+                      刷新状态
                     </Button>
-                  ) : null}
-                  {verifyTimedOut && !standaloneHelperOwned ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      onClick={onRelaunchApp}
-                    >
-                      {intl.formatMessage({
-                        id: "cuaPermission.modal.relaunchAppButton",
-                      })}
-                    </Button>
-                  ) : null}
-                </div>
-              }
-              detail={
-                verifyTimedOut && !restarting ? (
-                  <div className="text-ui-xs text-foreground-subtle">
-                    {standaloneHelperOwned
-                      ? "请确认已在系统设置中开启独立后台驱动开关，然后点击「重启驱动刷新权限」。"
-                      : intl.formatMessage({
-                          id: "cuaPermission.modal.relaunchAppHint",
+                    {hasPermissionService ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="whitespace-nowrap"
+                        disabled={restarting}
+                        onClick={onManualRestart}
+                      >
+                        {restarting ? "重启中…" : "重启驱动"}
+                      </Button>
+                    ) : null}
+                    {verifyTimedOut && !standaloneHelperOwned ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="whitespace-nowrap"
+                        onClick={onRelaunchApp}
+                      >
+                        {intl.formatMessage({
+                          id: "cuaPermission.modal.relaunchAppButton",
                         })}
-                  </div>
-                ) : undefined
-              }
-            />
-          </SettingsGroupCard>
+                      </Button>
+                    ) : null}
+                  </>
+                }
+                detail={
+                  verifyTimedOut && !restarting ? (
+                    <div className="text-ui-xs text-foreground-subtle">
+                      {standaloneHelperOwned
+                        ? "未生效？确认系统设置中已开启独立后台驱动开关，然后点击「重启驱动」。"
+                        : intl.formatMessage({
+                            id: "cuaPermission.modal.relaunchAppHint",
+                          })}
+                    </div>
+                  ) : undefined
+                }
+              />
+            </SettingsGroupCard>
+          </div>
         )
       ) : null}
     </div>

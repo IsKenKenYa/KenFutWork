@@ -7445,13 +7445,13 @@ const enUS: Record<string, string> = {
   "settings.computerUse.title": "Computer Use",
   "settings.computerUse.toggleLabel": "Enable Computer Use",
   "settings.computerUse.toggleDescription":
-    "Turning this on enables Computer Use — its MCP server and skills.",
+    "Allow the agent to observe the screen and control mouse and keyboard.",
   "settings.computerUse.composerEntry.label":
     "Show Computer Use button in the composer",
   "settings.computerUse.composerEntry.description":
     "When off, the composer button is hidden.",
   "settings.computerUse.composerEntry.requiresEnabled":
-    "Turn on Computer Use first to show this button in the composer.",
+    "Enable Computer Use first.",
   "settings.computerUse.composerEntry.saveFailed": "Failed to save: {error}",
   "settings.computerUse.pluginDisabledHint":
     "The Computer Use plugin is not enabled. Enable it in Plugins to use Computer Use.",

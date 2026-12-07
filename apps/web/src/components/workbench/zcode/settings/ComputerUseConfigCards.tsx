@@ -392,7 +392,7 @@ export function ComputerUseConfigCards({
         className="space-y-2.5"
         onSubmit={(event) => void handleSaveDriverNumerics(event)}
       >
-        <SettingsSubheading>视觉采集与窗口遍历默认</SettingsSubheading>
+        <SettingsSubheading>视觉采集与窗口遍历</SettingsSubheading>
         <SettingsGroupCard>
           {numericFields.map((field) => (
             <SettingsRow

@@ -5,6 +5,8 @@
 
 import type { RemoteTarget } from "@zcode/shared";
 import {
+  findCuaOfficialPlugin,
+  isCuaOfficialPluginIdentity,
   isRemoteWorkspaceIdentity,
   ZCODE_CUA_OFFICIAL_PLUGIN_ID,
 } from "@zcode/shared";
@@ -27,6 +29,7 @@ import { runAfterSuccessfulPluginEnabledChange } from "@zui/settings/pluginEnabl
 import {
   SettingsGroupCard,
   SettingsRow,
+  SettingsSubheading,
 } from "@zui/settings/SettingsPageParts.js";
 import { usePluginManagementStore } from "@zui/store/pluginManagementStore.js";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -37,6 +40,7 @@ import {
   type CuaDriverConfigPatch,
   fetchCuaDriverConfig,
   saveCuaDriverConfig,
+  submitCuaOfficialPluginToggle,
 } from "./cuaDriverConfig.js";
 
 interface ComputerUseSectionProps {
@@ -106,20 +110,24 @@ export function ComputerUseSection({
   });
 
   const plugins = usePluginManagementStore((state) => state.plugins);
-  const setPluginEnabled = usePluginManagementStore(
-    (state) => state.setEnabled,
-  );
+  const pluginsLoading = usePluginManagementStore((state) => state.loading);
   const initializePlugins = usePluginManagementStore(
     (state) => state.initialize,
   );
   const togglingPluginId = usePluginManagementStore(
     (state) => state.togglingPluginId,
   );
-  const cuaPlugin = plugins.find(
-    (plugin) => plugin.id === ZCODE_CUA_OFFICIAL_PLUGIN_ID,
-  );
+  const operationId = usePluginManagementStore((state) => state.operationId);
+  const cuaPlugin = findCuaOfficialPlugin(plugins);
+  const cuaPluginId = cuaPlugin?.id ?? ZCODE_CUA_OFFICIAL_PLUGIN_ID;
   const cuaEnabled = cuaPlugin?.enabled ?? false;
-  const cuaToggling = togglingPluginId === ZCODE_CUA_OFFICIAL_PLUGIN_ID;
+  const cuaToggling =
+    isCuaOfficialPluginIdentity(togglingPluginId) ||
+    Boolean(
+      operationId &&
+        (operationId.includes("kenfutwork-computer-use") ||
+          operationId.includes(cuaPluginId)),
+    );
 
   const initRef = useRef(false);
   useEffect(() => {
@@ -130,9 +138,12 @@ export function ComputerUseSection({
     )
       return;
     initRef.current = true;
+    const effectiveWorkspacePath = workspacePath ?? localWorkspacePath ?? "";
     void initializePlugins({
-      workspacePath: workspacePath ?? localWorkspacePath ?? "",
-      ...(workspaceIdentity !== undefined ? { workspaceIdentity } : {}),
+      workspacePath: effectiveWorkspacePath,
+      ...(effectiveWorkspacePath && workspaceIdentity !== undefined
+        ? { workspaceIdentity }
+        : {}),
       pluginService: pluginManagementService,
     });
   }, [
@@ -162,48 +173,6 @@ export function ComputerUseSection({
       pluginToggleGenerationRef.current += 1;
     };
   }, []);
-
-  const onTogglePlugin = useCallback(
-    async (next: boolean) => {
-      if (!pluginManagementService) return;
-      const operationGeneration = ++pluginToggleGenerationRef.current;
-      const operationContextKey = pluginToggleContextKey;
-      const completed = await runAfterSuccessfulPluginEnabledChange({
-        submit: () =>
-          setPluginEnabled(
-            ZCODE_CUA_OFFICIAL_PLUGIN_ID,
-            next,
-            pluginManagementService,
-          ),
-        isCurrent: () =>
-          mountedRef.current &&
-          pluginToggleGenerationRef.current === operationGeneration &&
-          pluginToggleContextKeyRef.current === operationContextKey,
-        onSuccess: () => {
-          if (supportsLocalMacWorkspace) {
-            perm.refresh();
-          }
-          if (!next) {
-            toast(
-              intl.formatMessage({ id: "settings.computerUse.disabledToast" }),
-            );
-          }
-        },
-      });
-      if (!completed && mountedRef.current) {
-        const message = usePluginManagementStore.getState().error;
-        if (message) toast(message);
-      }
-    },
-    [
-      pluginManagementService,
-      pluginToggleContextKey,
-      perm,
-      setPluginEnabled,
-      supportsLocalMacWorkspace,
-      intl,
-    ],
-  );
 
   const [driverConfig, setDriverConfig] = useState<CuaDriverConfig | null>(
     null,
@@ -235,11 +204,72 @@ export function ComputerUseSection({
     }
   }, [cuaPermissionService]);
 
+  const onTogglePlugin = useCallback(
+    async (next: boolean) => {
+      if (!pluginManagementService) return;
+      const operationGeneration = ++pluginToggleGenerationRef.current;
+      const operationContextKey = pluginToggleContextKey;
+      const completed = await runAfterSuccessfulPluginEnabledChange({
+        submit: () =>
+          submitCuaOfficialPluginToggle({
+            nextEnabled: next,
+            fallbackPluginId: cuaPluginId,
+            pluginService: pluginManagementService,
+            getStore: usePluginManagementStore.getState,
+          }),
+        isCurrent: () =>
+          mountedRef.current &&
+          pluginToggleGenerationRef.current === operationGeneration &&
+          pluginToggleContextKeyRef.current === operationContextKey,
+        onSuccess: () => {
+          if (supportsLocalMacWorkspace) {
+            perm.refresh();
+          }
+          void loadDriverConfig();
+          if (!next) {
+            toast(
+              intl.formatMessage({ id: "settings.computerUse.disabledToast" }),
+            );
+          }
+        },
+      });
+      if (!completed && mountedRef.current) {
+        const message = usePluginManagementStore.getState().error;
+        if (message) toast(message);
+      }
+    },
+    [
+      pluginManagementService,
+      pluginToggleContextKey,
+      cuaPluginId,
+      perm,
+      supportsLocalMacWorkspace,
+      loadDriverConfig,
+      intl,
+    ],
+  );
+
   useEffect(() => {
     if (supportsComputerUseSettings) {
       void loadDriverConfig();
     }
   }, [supportsComputerUseSettings, loadDriverConfig]);
+
+  const prevRestartingRef = useRef(false);
+  useEffect(() => {
+    const restarted = prevRestartingRef.current && !perm.restarting;
+    prevRestartingRef.current = perm.restarting;
+    if (!supportsComputerUseSettings) return;
+    if (restarted || (!driverAvailable && perm.availableStatus?.available)) {
+      void loadDriverConfig();
+    }
+  }, [
+    supportsComputerUseSettings,
+    perm.restarting,
+    perm.availableStatus?.available,
+    driverAvailable,
+    loadDriverConfig,
+  ]);
 
   const handleUpdateDriverConfig = useCallback(
     async (patch: CuaDriverConfigPatch) => {
@@ -373,44 +403,57 @@ export function ComputerUseSection({
     <div className="space-y-6">
       {permissionCard}
 
-      <SettingsGroupCard>
-        <SettingsRow
-          label={intl.formatMessage({ id: "settings.computerUse.toggleLabel" })}
-          description={intl.formatMessage({
-            id: "settings.computerUse.toggleDescription",
-          })}
-          control={
-            <Switch
-              aria-label={intl.formatMessage({
-                id: "settings.computerUse.toggleLabel",
-              })}
-              checked={cuaEnabled}
-              disabled={cuaToggling || !pluginManagementService}
-              onCheckedChange={(checked) => void onTogglePlugin(checked)}
-            />
-          }
-        />
-        <SettingsRow
-          label={intl.formatMessage({
-            id: "settings.computerUse.composerEntry.label",
-          })}
-          description={intl.formatMessage({
-            id: cuaEnabled
-              ? "settings.computerUse.composerEntry.description"
-              : "settings.computerUse.composerEntry.requiresEnabled",
-          })}
-          control={
-            <Switch
-              aria-label={intl.formatMessage({
-                id: "settings.computerUse.composerEntry.label",
-              })}
-              checked={composerEntryVisible}
-              disabled={composerEntrySaving || !cuaEnabled}
-              onCheckedChange={(checked) => void onToggleComposerEntry(checked)}
-            />
-          }
-        />
-      </SettingsGroupCard>
+      <div className="space-y-2.5">
+        <SettingsSubheading>功能开关</SettingsSubheading>
+        <SettingsGroupCard>
+          <SettingsRow
+            label={intl.formatMessage({
+              id: "settings.computerUse.toggleLabel",
+            })}
+            description={intl.formatMessage({
+              id: "settings.computerUse.toggleDescription",
+            })}
+            control={
+              <Switch
+                aria-label={intl.formatMessage({
+                  id: "settings.computerUse.toggleLabel",
+                })}
+                checked={cuaEnabled}
+                disabled={
+                  cuaToggling ||
+                  (pluginsLoading && !cuaPlugin) ||
+                  !pluginManagementService
+                }
+                onCheckedChange={(checked) => void onTogglePlugin(checked)}
+              />
+            }
+          />
+          <SettingsRow
+            label={intl.formatMessage({
+              id: "settings.computerUse.composerEntry.label",
+            })}
+            description={
+              cuaEnabled
+                ? undefined
+                : intl.formatMessage({
+                    id: "settings.computerUse.composerEntry.requiresEnabled",
+                  })
+            }
+            control={
+              <Switch
+                aria-label={intl.formatMessage({
+                  id: "settings.computerUse.composerEntry.label",
+                })}
+                checked={composerEntryVisible}
+                disabled={composerEntrySaving || !cuaEnabled}
+                onCheckedChange={(checked) =>
+                  void onToggleComposerEntry(checked)
+                }
+              />
+            }
+          />
+        </SettingsGroupCard>
+      </div>
 
       <ComputerUseConfigCards
         isMacDesktop={supportsLocalMacWorkspace}

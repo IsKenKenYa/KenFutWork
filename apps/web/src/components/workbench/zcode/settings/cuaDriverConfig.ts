@@ -3,7 +3,12 @@ import {
   AGENT_GOVERNANCE_LIMITS,
   type InstanceSettings,
 } from "@kenfutwork/shared";
-import type { CuaPermissionStatusResult } from "@zcode/services";
+import type {
+  CuaPermissionStatusResult,
+  IPluginManagementService,
+} from "@zcode/services";
+import { findCuaOfficialPlugin } from "@zcode/shared";
+import type { PluginManagementState } from "@zui/store/pluginManagementStore.js";
 
 export const CUA_CURSOR_BADGE_MODES = ["minimal", "verbose", "off"] as const;
 export const CUA_CURSOR_TOGGLE_MODES = ["on", "off", "default"] as const;
@@ -309,9 +314,44 @@ export const CUA_DELIVERY_LABELS = {
 } as const;
 
 export const CUA_EFFECT_LABELS: Record<CuaCursorEffectName, string> = {
-  trail: "轨迹拖尾 (trail)",
-  glow: "柔光 (glow)",
-  magnet: "磁吸提示 (magnet)",
-  ripple: "点击涟漪 (ripple)",
-  squish: "按压形变 (squish)",
+  trail: "轨迹拖尾",
+  glow: "柔光",
+  magnet: "磁吸提示",
+  ripple: "点击涟漪",
+  squish: "按压形变",
 };
+
+/** 切换电脑控制官方插件：已安装直接启停，未安装时自动从内置清单安装或恢复并启用。 */
+export async function submitCuaOfficialPluginToggle(params: {
+  nextEnabled: boolean;
+  fallbackPluginId: string;
+  pluginService: IPluginManagementService;
+  getStore: () => PluginManagementState;
+}): Promise<boolean> {
+  const { nextEnabled, fallbackPluginId, pluginService, getStore } = params;
+  const current = findCuaOfficialPlugin(getStore().plugins);
+  if (current) {
+    return getStore().setEnabled(current.id, nextEnabled, pluginService);
+  }
+  if (!nextEnabled) return false;
+  const restorable = findCuaOfficialPlugin(getStore().restorableBuiltins);
+  if (restorable) {
+    await getStore().restoreBuiltin(restorable.id, pluginService);
+  } else {
+    const available = findCuaOfficialPlugin(getStore().availablePlugins);
+    if (!available) {
+      return getStore().setEnabled(fallbackPluginId, true, pluginService);
+    }
+    await getStore().installPlugin(
+      available.name,
+      available.marketplace,
+      pluginService,
+      "user",
+    );
+  }
+  const newlyInstalled = findCuaOfficialPlugin(getStore().plugins);
+  if (!newlyInstalled) return false;
+  return newlyInstalled.enabled
+    ? true
+    : getStore().setEnabled(newlyInstalled.id, true, pluginService);
+}

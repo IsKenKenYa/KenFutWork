@@ -138,7 +138,7 @@ export function SettingsRow({
         className={cn(
           "grid items-center gap-4",
           controlLayout === "wide"
-            ? "grid-cols-1 sm:grid-cols-[minmax(0,1fr)_280px]"
+            ? "grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto]"
             : "grid-cols-[minmax(0,1fr)_192px]",
         )}
       >
@@ -147,19 +147,16 @@ export function SettingsRow({
             {label}
           </div>
           {description ? (
-            <div className="mt-1 text-ui-base leading-6 text-foreground-subtle">
+            <div className="mt-1 text-ui-sm leading-5 text-foreground-subtle">
               {description}
             </div>
           ) : null}
         </div>
-        <div className="flex w-full flex-nowrap items-center justify-end gap-2">
-          {controlLayout === "wide" ? detail : null}
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
           {control}
         </div>
       </div>
-      {detail && controlLayout !== "wide" ? (
-        <div className="mt-3">{detail}</div>
-      ) : null}
+      {detail ? <div className="mt-2.5">{detail}</div> : null}
     </div>
   );
 }
@@ -188,7 +185,7 @@ export function SettingsGroupCard({ children }: { children: ReactNode }) {
 
 export function SettingsBadge({ children }: { children: ReactNode }) {
   return (
-    <span className="rounded-md border border-border bg-card px-2.5 py-1 text-ui-base font-medium text-foreground-subtle">
+    <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-border bg-card px-2.5 py-1 text-ui-sm font-medium text-foreground-subtle">
       {children}
     </span>
   );

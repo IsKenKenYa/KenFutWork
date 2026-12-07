@@ -7107,13 +7107,11 @@ const zhCN: Record<string, string> = {
     "首个会话启动时，KenFutWork 会针对该会话精确验证电脑控制工具。",
   "settings.computerUse.title": "电脑控制",
   "settings.computerUse.toggleLabel": "启用电脑控制",
-  "settings.computerUse.toggleDescription":
-    "开启后将启用电脑控制及其 MCP 与技能。",
+  "settings.computerUse.toggleDescription": "允许代理观察屏幕与操作桌面",
   "settings.computerUse.composerEntry.label": "在输入框显示电脑操作按钮",
   "settings.computerUse.composerEntry.description":
     "关闭后输入框不再显示电脑操作按钮。",
-  "settings.computerUse.composerEntry.requiresEnabled":
-    "需先开启电脑控制，才能在输入框显示该按钮。",
+  "settings.computerUse.composerEntry.requiresEnabled": "需先开启电脑控制",
   "settings.computerUse.composerEntry.saveFailed": "保存失败：{error}",
   "settings.computerUse.pluginDisabledHint":
     "电脑控制插件未启用。前往插件开启后即可使用电脑控制。",
