@@ -50,7 +50,7 @@
     "tar": "^7.5.22",
     "undici": "^8.12.3",
     "xlsx": "^0.18.5",
-    "zod": "^4.6.7"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@kenfutwork/config": "workspace:*",
