@@ -76,24 +76,31 @@ it("普通focus不能冒充系统设置返回，取消会解除监听", async ()
   await expect(waiting).rejects.toMatchObject({ name: "AbortError" });
 });
 
-it("按权限依次进入系统设置，返回只声明流程完成并要求刷新真实状态", async () => {
-  const panes: string[] = [];
+it("按权限依次申请并进入系统设置，返回后标记需重启驱动以刷新状态", async () => {
+  const calls: Array<{ command: string; permission?: unknown }> = [];
   const onboarding = createCuaPermissionOnboarding(async (command, args) => {
-    expect(command).toBe("open_cua_permission_settings");
-    panes.push(String(args?.permission));
-    window.dispatchEvent(new Event("blur"));
-    window.dispatchEvent(new Event("focus"));
+    calls.push({ command, permission: args?.permission });
+    if (command === "open_cua_permission_settings") {
+      window.dispatchEvent(new Event("blur"));
+      window.dispatchEvent(new Event("focus"));
+    }
+    return false;
   });
   const result = await onboarding.openCuaPermissionOnboarding({
     operationId: "manual-1",
     requiredPermissions: ["accessibility", "screen_recording"],
   });
-  expect(panes).toEqual(["accessibility", "screen_recording"]);
+  expect(calls).toEqual([
+    { command: "request_cua_accessibility_access", permission: undefined },
+    { command: "open_cua_permission_settings", permission: "accessibility" },
+    { command: "request_cua_screen_recording_access", permission: undefined },
+    { command: "open_cua_permission_settings", permission: "screen_recording" },
+  ]);
   expect(result).toEqual({
     success: true,
     sessionId: "manual-1",
     returnedFromSettings: true,
-    restartHelperAfterReturn: false,
+    restartHelperAfterReturn: true,
   });
   expect(result).not.toHaveProperty("permissionStatus");
 });

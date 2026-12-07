@@ -45,8 +45,36 @@ export function readCuaActionDetail(toolName: string | null, input: unknown): st
   const record = asRecord(input);
   if (toolName === "open_application") return readOpenTarget(input);
   if (toolName === "key" || toolName === "hold_key") {
+    const keys = Array.isArray(record?.keys)
+      ? record.keys.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+      : null;
+    if (keys?.length) return formatShortcut(keys.join("+"));
     const shortcut = readText(record, "key") ?? readText(record, "text");
     return shortcut ? formatShortcut(shortcut) : null;
+  }
+  if (toolName === "invoke_menu" && Array.isArray(record?.path)) {
+    const segments = record.path.filter(
+      (v): v is string => typeof v === "string" && v.trim().length > 0,
+    );
+    return segments.length ? segments.join(" › ") : null;
+  }
+  if (toolName === "set_value") {
+    return readText(record, "value");
+  }
+  if (toolName === "get_app_state") {
+    const query = readText(record, "query");
+    if (query) return query;
+    const since = readText(record, "since");
+    if (since) return `since:${since}`;
+  }
+  if (toolName === "run_steps" && Array.isArray(record?.steps)) {
+    return `${record.steps.length} steps`;
+  }
+  if (toolName === "run_script") {
+    const script = readText(record, "script");
+    if (!script) return null;
+    const firstLine = script.split(/\r?\n/u).find((line) => line.trim().length > 0);
+    return firstLine ? firstLine.slice(0, 64) : null;
   }
   return null;
 }

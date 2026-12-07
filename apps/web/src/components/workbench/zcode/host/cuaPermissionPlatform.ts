@@ -124,6 +124,13 @@ export function createCuaPermissionOnboarding(
       try {
         for (const permission of required) {
           controller.signal.throwIfAborted();
+          if (permission === "accessibility") {
+            await invoke("request_cua_accessibility_access").catch(() => false);
+          } else if (permission === "screen_recording") {
+            await invoke("request_cua_screen_recording_access").catch(
+              () => false,
+            );
+          }
           const { returned } = await prepareCuaSettingsReturn(
             window,
             controller.signal,
@@ -139,12 +146,12 @@ export function createCuaPermissionOnboarding(
             ),
           ]);
         }
-        // 本后端每次查询拉起新的只读探针，没有需重启的持久Helper。
+        // 嵌入式 cua-driver 会缓存进程级 TCC 状态，授权返回后重启守护以刷新权限。
         return {
           success: true,
           sessionId: id,
           returnedFromSettings: true,
-          restartHelperAfterReturn: false,
+          restartHelperAfterReturn: true,
         };
       } catch (error) {
         return controller.signal.aborted &&

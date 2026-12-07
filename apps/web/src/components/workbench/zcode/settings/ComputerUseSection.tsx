@@ -788,6 +788,56 @@ export function ComputerUseSection({
   const acc = statusView(availableStatus?.accessibility);
   const screenPerm = statusView(availableStatus?.screenRecording);
 
+  const serverOverlayEnabled = (
+    availableStatus as { overlayEnabled?: boolean } | null
+  )?.overlayEnabled;
+  const [overlayOverride, setOverlayOverride] = useState<boolean | null>(null);
+  const [overlaySaving, setOverlaySaving] = useState(false);
+  const overlayEnabled = overlayOverride ?? serverOverlayEnabled ?? true;
+  useEffect(() => {
+    if (
+      overlayOverride !== null &&
+      typeof serverOverlayEnabled === "boolean" &&
+      serverOverlayEnabled === overlayOverride
+    ) {
+      setOverlayOverride(null);
+    }
+  }, [overlayOverride, serverOverlayEnabled]);
+  const onToggleCursorOverlay = useCallback(
+    async (next: boolean) => {
+      const rpc = cuaPermissionService as
+        | (typeof cuaPermissionService & {
+            setOverlayEnabled?: (input: {
+              enabled: boolean;
+            }) => Promise<{ ok?: boolean; reason?: string }>;
+          })
+        | undefined;
+      if (!rpc?.setOverlayEnabled) return;
+      setOverlayOverride(next);
+      setOverlaySaving(true);
+      try {
+        const res = await rpc.setOverlayEnabled({ enabled: next });
+        if (res && res.ok === false) {
+          throw new Error(res.reason ?? "unknown error");
+        }
+        refresh();
+      } catch (error) {
+        if (mountedRef.current) {
+          setOverlayOverride(null);
+          toast(
+            intl.formatMessage(
+              { id: "settings.computerUse.cursorOverlay.saveFailed" },
+              { error: error instanceof Error ? error.message : String(error) },
+            ),
+          );
+        }
+      } finally {
+        if (mountedRef.current) setOverlaySaving(false);
+      }
+    },
+    [cuaPermissionService, intl, refresh],
+  );
+
   // 输入框常驻入口的显隐。隐藏开关用 useSettings().update 写入
   // （直连 settingService 只落盘不刷新共享 snapshot，输入框按钮读不到新值）。
   // 乐观更新本地开关，失败回滚并提示。
@@ -931,6 +981,24 @@ export function ComputerUseSection({
               checked={composerEntryVisible}
               disabled={composerEntrySaving || !cuaEnabled}
               onCheckedChange={(checked) => void onToggleComposerEntry(checked)}
+            />
+          }
+        />
+        <SettingsRow
+          label={intl.formatMessage({
+            id: "settings.computerUse.cursorOverlay.label",
+          })}
+          description={intl.formatMessage({
+            id: "settings.computerUse.cursorOverlay.description",
+          })}
+          control={
+            <Switch
+              aria-label={intl.formatMessage({
+                id: "settings.computerUse.cursorOverlay.label",
+              })}
+              checked={overlayEnabled}
+              disabled={overlaySaving || !cuaEnabled}
+              onCheckedChange={(checked) => void onToggleCursorOverlay(checked)}
             />
           }
         />

@@ -118,6 +118,13 @@ interface CuaDetailRow {
   status?: boolean;
 }
 
+export interface CuaStepItem {
+  index: number;
+  label: string;
+  ok: boolean;
+  detail?: string;
+}
+
 export interface CuaDetailsModel {
   actionRows: CuaDetailRow[];
   resultId: string;
@@ -132,6 +139,13 @@ export interface CuaDetailsModel {
   failureReason?: string;
   suggestedActionId?: string;
   suggestedAction?: string;
+  deliveryMode?: "background" | "foreground";
+  effect?: "confirmed" | "partial" | "unverifiable" | "suspected_noop" | "refused";
+  route?: string;
+  evidenceLines?: string[];
+  diffText?: string;
+  stepItems?: CuaStepItem[];
+  scriptSource?: string;
 }
 
 function readTargetDescription(
@@ -223,10 +237,58 @@ function buildCuaDetailsModel(
     });
   }
 
-  const stateId = readText(result, "state_id");
+  const stateId = readText(result, "snapshot_id") ?? readText(result, "state_id");
   const windowTitle = readText(asRecord(result?.window), "title");
   const focusedElement = result?.focused_element;
   const changes = asRecord(result?.changes);
+  const diffText = readText(result, "tree_diff") ?? undefined;
+  const rawDeliveryMode =
+    readText(asRecord(result?.delivery), "mode") ?? readText(input, "delivery_mode");
+  const deliveryMode =
+    rawDeliveryMode === "background" || rawDeliveryMode === "foreground"
+      ? rawDeliveryMode
+      : undefined;
+  const rawEffect = readText(result, "effect");
+  const effect =
+    rawEffect === "confirmed" ||
+    rawEffect === "partial" ||
+    rawEffect === "unverifiable" ||
+    rawEffect === "suspected_noop" ||
+    rawEffect === "refused"
+      ? rawEffect
+      : undefined;
+  const route = readText(result, "route") ?? undefined;
+  const driverInner = asRecord(result?.driver);
+  const rawStepsResult = Array.isArray(driverInner?.steps)
+    ? driverInner.steps
+    : Array.isArray(result?.steps)
+      ? result.steps
+      : null;
+  const stepItems: CuaStepItem[] | undefined = rawStepsResult
+    ? rawStepsResult
+        .map((item, idx) => {
+          const rec = asRecord(item);
+          if (!rec) return null;
+          const label =
+            readText(rec, "tool") ?? readText(rec, "step") ?? `#${idx + 1}`;
+          const ok = rec.ok !== false && rec.status !== "failed";
+          const detail = readText(rec, "error") ?? readText(rec, "summary") ?? undefined;
+          return { index: idx + 1, label, ok, ...(detail ? { detail } : {}) };
+        })
+        .filter((item): item is CuaStepItem => Boolean(item))
+    : undefined;
+  const rawEvidence = Array.isArray(result?.evidence) ? result.evidence : null;
+  const evidenceLines = rawEvidence
+    ?.map((item) => {
+      const rec = asRecord(item);
+      if (!rec) return null;
+      const kind = readText(rec, "kind");
+      const detail = readText(rec, "detail");
+      return detail ?? kind;
+    })
+    .filter((v): v is string => Boolean(v));
+  const scriptSource =
+    toolName === "run_script" ? readText(input, "script") ?? undefined : undefined;
   if (!stateId && error?.stateId)
     stateRows.push({
       labelId: "chat.toolCall.cua.details.stateId",
@@ -237,6 +299,12 @@ function buildCuaDetailsModel(
     stateRows.push({
       labelId: "chat.toolCall.cua.details.stateId",
       value: stateId,
+      code: true,
+    });
+  if (route)
+    stateRows.push({
+      labelId: "chat.toolCall.cua.details.route",
+      value: route,
       code: true,
     });
   if (windowTitle)
@@ -298,15 +366,25 @@ function buildCuaDetailsModel(
                   ? "chat.toolCall.cua.details.waited"
                   : toolName === "zoom"
                     ? "chat.toolCall.cua.details.zoomed"
-                    : toolName === "list_apps"
-                      ? list?.items.length
-                        ? "chat.toolCall.cua.details.appsFound"
-                        : "chat.toolCall.cua.details.noApps"
-                      : toolName === "list_windows"
-                        ? list?.items.length
-                          ? "chat.toolCall.cua.details.windowsFound"
-                          : "chat.toolCall.cua.details.noWindows"
-                        : "chat.toolCall.cua.details.completed";
+              : toolName === "invoke_menu"
+                ? "chat.toolCall.cua.details.menuInvoked"
+                : toolName === "set_value"
+                  ? "chat.toolCall.cua.details.valueSet"
+                  : toolName === "verify_state"
+                    ? "chat.toolCall.cua.details.verified"
+                    : toolName === "run_steps"
+                      ? "chat.toolCall.cua.details.stepsCompleted"
+                      : toolName === "run_script"
+                        ? "chat.toolCall.cua.details.scriptCompleted"
+                        : toolName === "list_apps"
+                          ? list?.items.length
+                            ? "chat.toolCall.cua.details.appsFound"
+                            : "chat.toolCall.cua.details.noApps"
+                          : toolName === "list_windows"
+                            ? list?.items.length
+                              ? "chat.toolCall.cua.details.windowsFound"
+                              : "chat.toolCall.cua.details.noWindows"
+                            : "chat.toolCall.cua.details.completed";
   return {
     actionRows,
     resultId,
@@ -325,7 +403,17 @@ function buildCuaDetailsModel(
         : undefined,
     suggestedActionId:
       errorCode === "element_stale" ? "chat.toolCall.cua.details.elementStaleAction" : undefined,
-    suggestedAction: errorCode !== "element_stale" ? cuaDisplay?.suggestedAction : undefined,
+    suggestedAction:
+      errorCode !== "element_stale"
+        ? (readText(result, "hint") ?? cuaDisplay?.suggestedAction)
+        : undefined,
+    ...(deliveryMode ? { deliveryMode } : {}),
+    ...(effect ? { effect } : {}),
+    ...(route ? { route } : {}),
+    ...(evidenceLines?.length ? { evidenceLines } : {}),
+    ...(diffText ? { diffText } : {}),
+    ...(stepItems?.length ? { stepItems } : {}),
+    ...(scriptSource ? { scriptSource } : {}),
   };
 }
 
@@ -376,7 +464,12 @@ export function buildCuaSummaryPresentation(
     readText(rawCuaApp, "bundleId") ??
     undefined;
   const rawActionTarget =
-    toolName === "left_click" || toolName === "right_click" || toolName === "type"
+    toolName === "left_click" ||
+    toolName === "click" ||
+    toolName === "double_click" ||
+    toolName === "right_click" ||
+    toolName === "type" ||
+    toolName === "set_value"
       ? readCuaActionTargetName(toolCall)
       : null;
   // CUA 无法解析元素可读名称时会返回纯数字 index；直接把 `57` 放进 tag
@@ -389,6 +482,7 @@ export function buildCuaSummaryPresentation(
     toolName === "key" || toolName === "hold_key"
       ? readCuaActionDetail(toolName, toolCall.input)
       : null;
+  const detailTag = keyName ? null : readCuaActionDetail(toolName, toolCall.input);
   const authoredDescription = toolName === "get_app_state" ? readCuaUserTitle(toolCall) : null;
   const listCount = toolName === "list_windows" ? readCuaResultListCount(toolCall) : null;
   const actionId =
@@ -396,7 +490,11 @@ export function buildCuaSummaryPresentation(
       ? "chat.toolCall.cua.type"
       : toolName === "right_click"
         ? "chat.toolCall.cua.rightClick"
-        : "chat.toolCall.cua.leftClick";
+        : toolName === "double_click"
+          ? "chat.toolCall.cua.doubleClick"
+          : toolName === "set_value"
+            ? "chat.toolCall.cua.setValue"
+            : "chat.toolCall.cua.leftClick";
   const description =
     authoredDescription ??
     (actionTarget
@@ -413,7 +511,7 @@ export function buildCuaSummaryPresentation(
           : intl.formatMessage({
               id: CUA_TOOL_SUMMARY_IDS[toolName ?? ""] ?? "chat.toolCall.cua.default",
             }));
-  const taggedTarget = actionTarget ?? keyName;
+  const taggedTarget = actionTarget ?? keyName ?? detailTag;
   const primaryText =
     taggedTarget && !authoredDescription ? (
       <span className="inline-flex min-w-0 items-center gap-1">
@@ -472,6 +570,17 @@ export function CuaToolCallBlock(context: ToolCallBlockRenderContext) {
     [detailsModel, toolCall],
   );
 
+  const statusLabel = detailsModel?.effect
+    ? intl.formatMessage({ id: `chat.toolCall.cua.effect.${detailsModel.effect}` })
+    : summary.isFailed
+      ? intl.formatMessage({ id: "chat.toolCall.status.failed" })
+      : undefined;
+  const deliveryChip = detailsModel?.deliveryMode ? (
+    <span className="rounded-full border border-border px-1.5 py-0.5 text-ui-xs text-foreground-subtlest">
+      {intl.formatMessage({ id: `chat.toolCall.cua.delivery.${detailsModel.deliveryMode}` })}
+    </span>
+  ) : undefined;
+
   return (
     <ToolLayout
       toolId={toolCall.toolId}
@@ -491,11 +600,10 @@ export function CuaToolCallBlock(context: ToolCallBlockRenderContext) {
       }
       kindLabel={summary.appName}
       primaryText={summary.primaryText}
-      statusLabel={
-        summary.isFailed ? intl.formatMessage({ id: "chat.toolCall.status.failed" }) : undefined
-      }
-      statusTooltip={summary.isFailed ? summary.failureText : undefined}
-      showFailureStatus={summary.isFailed}
+      diffCount={deliveryChip}
+      statusLabel={statusLabel}
+      statusTooltip={summary.isFailed ? summary.failureText : detailsModel?.suggestedAction}
+      showFailureStatus={summary.isFailed || detailsModel?.effect === "suspected_noop"}
       isRunning={context.isRunning}
       title={summary.title}
       renderContent={renderContent}

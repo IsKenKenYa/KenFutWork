@@ -1,5 +1,13 @@
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ComputerUseControlStatusResponse } from "@kenfutwork/shared";
+import { Pause, Play, Square } from "lucide-react";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import {
+  cancelComputerUseControl,
+  fetchComputerUseControlStatus,
+  pauseComputerUseControl,
+  resumeComputerUseControl,
+} from "@zui/lib/computerUseControlClient.js";
 import {
   EMPTY_SCROLL_MASK_STATE,
   getVerticalScrollMaskStyle,
@@ -151,6 +159,104 @@ function CuaGroupChildren({
   );
 }
 
+function CuaLiveControlStrip({ isRunning }: { isRunning: boolean }) {
+  const { intl } = useZCodeIntl();
+  const [control, setControl] = useState<ComputerUseControlStatusResponse | null>(null);
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    if (!isRunning) {
+      setControl(null);
+      return;
+    }
+    let cancelled = false;
+    const sync = () => {
+      void fetchComputerUseControlStatus().then((next) => {
+        if (!cancelled && next) setControl(next);
+      });
+    };
+    sync();
+    const timer = setInterval(sync, 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [isRunning]);
+
+  if (!isRunning) return null;
+  const paused = control?.status === "paused";
+
+  const onPause = async () => {
+    setPending(true);
+    try {
+      const next = await pauseComputerUseControl();
+      if (next) setControl(next);
+    } finally {
+      setPending(false);
+    }
+  };
+  const onResume = async () => {
+    setPending(true);
+    try {
+      const next = await resumeComputerUseControl();
+      if (next) setControl(next);
+    } finally {
+      setPending(false);
+    }
+  };
+  const onStop = async () => {
+    setPending(true);
+    try {
+      const res = await cancelComputerUseControl();
+      if (res?.state) setControl(res.state);
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-border bg-surface/60 px-2.5 py-1.5 text-xs">
+      <span className="font-medium text-foreground-subtle">
+        {intl.formatMessage({
+          id: paused ? "chat.toolCall.cua.control.paused" : "chat.toolCall.cua.control.active",
+        })}
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        {paused ? (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => void onResume()}
+            className="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-foreground hover:bg-surface-muted disabled:opacity-50"
+          >
+            <Play className="size-3" />
+            {intl.formatMessage({ id: "chat.toolCall.cua.control.resume" })}
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => void onPause()}
+            className="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-foreground hover:bg-surface-muted disabled:opacity-50"
+          >
+            <Pause className="size-3" />
+            {intl.formatMessage({ id: "chat.toolCall.cua.control.pause" })}
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => void onStop()}
+          className="inline-flex items-center gap-1 rounded border border-destructive/40 px-2 py-0.5 text-destructive hover:bg-destructive/10 disabled:opacity-50"
+        >
+          <Square className="size-3" />
+          {intl.formatMessage({ id: "chat.toolCall.cua.control.stop" })}
+        </button>
+      </span>
+    </div>
+  );
+}
+
 export function CuaGroupToolCallBlock(context: CuaGroupRenderProps) {
   const { intl } = useZCodeIntl();
   const { toolCall, childToolCalls } = context.toolCallNode;
@@ -240,14 +346,17 @@ export function CuaGroupToolCallBlock(context: CuaGroupRenderProps) {
   );
   const renderContent = useCallback(
     () => (
-      <CuaGroupChildren
-        events={events}
-        context={context}
-        renderAssistantMessage={context.renderAssistantMessage}
-        renderReasoning={context.renderReasoning}
-      />
+      <div>
+        <CuaLiveControlStrip isRunning={isRunning} />
+        <CuaGroupChildren
+          events={events}
+          context={context}
+          renderAssistantMessage={context.renderAssistantMessage}
+          renderReasoning={context.renderReasoning}
+        />
+      </div>
     ),
-    [context, events],
+    [context, events, isRunning],
   );
 
   return (

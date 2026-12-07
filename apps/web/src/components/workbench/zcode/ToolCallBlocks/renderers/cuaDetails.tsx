@@ -106,8 +106,82 @@ export function CuaToolCallDetails({
               model.resultValues ?? { count: String(typedCount) },
             )}
           </span>
+          {model.deliveryMode ? (
+            <span className="rounded-full border border-border px-2 py-0.5 text-ui-xs text-foreground-subtle">
+              {intl.formatMessage({ id: `chat.toolCall.cua.delivery.${model.deliveryMode}` })}
+            </span>
+          ) : null}
+          {model.effect ? (
+            <span
+              className={
+                model.effect === "confirmed"
+                  ? "rounded-full border border-success/30 bg-success/10 px-2 py-0.5 text-ui-xs text-success"
+                  : model.effect === "refused"
+                    ? "rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-ui-xs text-destructive"
+                    : "rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-ui-xs text-warning"
+              }
+            >
+              {intl.formatMessage({ id: `chat.toolCall.cua.effect.${model.effect}` })}
+            </span>
+          ) : null}
         </div>
       </section>
+      {model.evidenceLines?.length ? (
+        <section className="space-y-1.5 border-t border-border pt-3">
+          <h4 className="text-sm text-foreground-subtle">
+            {intl.formatMessage({ id: "chat.toolCall.cua.details.evidence" })}
+          </h4>
+          <ul className="space-y-1 text-sm text-foreground">
+            {model.evidenceLines.map((line, idx) => (
+              <li key={`${idx}:${line}`} className="font-mono text-xs text-foreground-subtle">
+                {line}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {model.stepItems?.length ? (
+        <section className="space-y-2 border-t border-border pt-3">
+          <h4 className="text-sm text-foreground-subtle">
+            {intl.formatMessage({ id: "chat.toolCall.cua.details.steps" })}
+          </h4>
+          <ol className="space-y-1 text-sm">
+            {model.stepItems.map((step) => (
+              <li key={step.index} className="flex items-start gap-2">
+                {step.ok ? (
+                  <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-success" />
+                ) : (
+                  <XCircle className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+                )}
+                <span className="font-mono text-xs text-foreground">
+                  {step.index}. {step.label}
+                  {step.detail ? ` — ${step.detail}` : ""}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
+      {model.diffText ? (
+        <section className="space-y-1.5 border-t border-border pt-3">
+          <h4 className="text-sm text-foreground-subtle">
+            {intl.formatMessage({ id: "chat.toolCall.cua.details.diffSummary" })}
+          </h4>
+          <pre className="max-h-40 overflow-auto rounded-lg border border-border bg-surface-muted p-2 font-mono text-xs text-foreground">
+            {model.diffText}
+          </pre>
+        </section>
+      ) : null}
+      {model.scriptSource ? (
+        <section className="space-y-1.5 border-t border-border pt-3">
+          <h4 className="text-sm text-foreground-subtle">
+            {intl.formatMessage({ id: "chat.toolCall.cua.runScript" })}
+          </h4>
+          <pre className="max-h-40 overflow-auto rounded-lg border border-border bg-surface-muted p-2 font-mono text-xs text-foreground">
+            {model.scriptSource}
+          </pre>
+        </section>
+      ) : null}
       {model.failureReasonId || model.failureReason ? (
         <section className="space-y-2 border-t border-border pt-3">
           <h4 className="text-sm text-foreground-subtle">
