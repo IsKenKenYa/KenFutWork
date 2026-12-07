@@ -40,50 +40,6 @@ import {
   formatDriverNumericInputs,
 } from "./cuaDriverConfig.js";
 
-function ConfigSelectRow<T extends string>({
-  label,
-  value,
-  keys,
-  labels,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  keys: readonly T[];
-  labels: Record<T, string>;
-  disabled: boolean;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <SettingsRow
-      label={label}
-      control={
-        <Select
-          value={value}
-          disabled={disabled}
-          onValueChange={(next) => onChange(next as T)}
-        >
-          <SelectTrigger
-            aria-label={label}
-            size="lg"
-            className="w-44 justify-between"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {keys.map((key) => (
-              <SelectItem key={key} value={key}>
-                {labels[key]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      }
-    />
-  );
-}
-
 interface ComputerUseConfigCardsProps {
   isMacDesktop: boolean;
   isWindowsDesktop: boolean;
@@ -91,7 +47,9 @@ interface ComputerUseConfigCardsProps {
   driverAvailable: boolean;
   driverSaving: boolean;
   driverError: string | null;
-  onUpdateDriverConfig: (patch: CuaDriverConfigPatch) => Promise<void>;
+  onUpdateDriverConfig: (
+    patch: CuaDriverConfigPatch,
+  ) => Promise<CuaDriverConfig | undefined>;
 }
 
 export function ComputerUseConfigCards({
@@ -120,22 +78,26 @@ export function ComputerUseConfigCards({
   const lastSyncedNumericsRef = useRef<DriverNumericInputs | null>(null);
   const latestInputsRef = useRef(numericInputs);
   latestInputsRef.current = numericInputs;
-  const forceSyncNumericsRef = useRef(false);
 
   useEffect(() => {
     if (!cfg) return;
     const nextSynced = formatDriverNumericInputs(cfg);
     const prevSynced = lastSyncedNumericsRef.current;
     const latest = latestInputsRef.current;
-    const isDirty =
-      prevSynced !== null &&
-      (Object.keys(nextSynced) as DriverNumericKey[]).some(
-        (key) => latest[key] !== prevSynced[key],
-      );
-    if (!forceSyncNumericsRef.current && isDirty) return;
-    forceSyncNumericsRef.current = false;
+    const merged: DriverNumericInputs = { ...latest };
+    let changed = false;
+    for (const key of Object.keys(nextSynced) as DriverNumericKey[]) {
+      if (prevSynced === null || latest[key] === prevSynced[key]) {
+        if (merged[key] !== nextSynced[key]) {
+          merged[key] = nextSynced[key];
+          changed = true;
+        }
+      }
+    }
     lastSyncedNumericsRef.current = nextSynced;
-    setNumericInputs(nextSynced);
+    if (changed) {
+      setNumericInputs(merged);
+    }
   }, [cfg]);
 
   const numericFields = useMemo(
@@ -191,6 +153,11 @@ export function ComputerUseConfigCards({
     return null;
   }, [numericFields]);
 
+  const syncNumericState = (next: DriverNumericInputs) => {
+    lastSyncedNumericsRef.current = next;
+    setNumericInputs(next);
+  };
+
   const handleSaveDriverNumerics = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!driverAvailable || driverNumericValidationError || driverSaving)
@@ -199,8 +166,7 @@ export function ComputerUseConfigCards({
     setDriverNumericError(null);
     const trimmedMaxDim = numericInputs.maxImageDimension.trim();
     try {
-      forceSyncNumericsRef.current = true;
-      await onUpdateDriverConfig({
+      const saved = await onUpdateDriverConfig({
         maxImageDimension: trimmedMaxDim === "" ? null : Number(trimmedMaxDim),
         maxElements: Number(numericInputs.maxElements.trim()),
         maxDepth: Number(numericInputs.maxDepth.trim()),
@@ -212,70 +178,124 @@ export function ComputerUseConfigCards({
             }
           : {}),
       });
+      const syncedAfterSave = saved
+        ? formatDriverNumericInputs(saved)
+        : {
+            maxImageDimension: trimmedMaxDim,
+            maxElements: numericInputs.maxElements.trim(),
+            maxDepth: numericInputs.maxDepth.trim(),
+            keepDisplayAwakeSec: isMacDesktop
+              ? numericInputs.keepDisplayAwakeSec.trim()
+              : (lastSyncedNumericsRef.current?.keepDisplayAwakeSec ??
+                DEFAULT_DRIVER_NUMERIC_INPUTS.keepDisplayAwakeSec),
+          };
+      syncNumericState(syncedAfterSave);
       setDriverNumericFeedback("驱动数值参数已生效");
     } catch (error) {
-      forceSyncNumericsRef.current = false;
       setDriverNumericError(
         error instanceof Error ? error.message : String(error),
       );
     }
   };
 
+  const patchConfig = (patch: CuaDriverConfigPatch) => {
+    void onUpdateDriverConfig(patch).catch(() => {});
+  };
+
+  const renderSelectRow = <T extends string>(
+    label: string,
+    value: T,
+    keys: readonly T[],
+    labels: Record<T, string>,
+    onChange: (value: T) => void,
+  ) => (
+    <SettingsRow
+      key={label}
+      label={label}
+      control={
+        <Select
+          value={value}
+          disabled={disabled}
+          onValueChange={(next) => onChange(next as T)}
+        >
+          <SelectTrigger
+            aria-label={label}
+            size="lg"
+            className="w-44 justify-between"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {keys.map((key) => (
+              <SelectItem key={key} value={key}>
+                {labels[key]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      }
+    />
+  );
+
+  const renderSwitchRow = (
+    label: string,
+    checked: boolean,
+    onCheckedChange: (checked: boolean) => void,
+  ) => (
+    <SettingsRow
+      label={label}
+      control={
+        <Switch
+          aria-label={label}
+          checked={checked}
+          disabled={disabled}
+          onCheckedChange={onCheckedChange}
+        />
+      }
+    />
+  );
+
+  const cursorOverlayLabel = intl.formatMessage({
+    id: "settings.computerUse.cursorOverlay.label",
+  });
+  const numericStatusMessage =
+    driverNumericValidationError ?? driverNumericError ?? driverNumericFeedback;
+  const numericStatusIsError = Boolean(
+    driverNumericValidationError || driverNumericError,
+  );
+
   return (
     <div className="space-y-6">
       <div className="space-y-2.5">
         <SettingsSubheading>执行引擎与投递策略</SettingsSubheading>
         <SettingsGroupCard>
-          <ConfigSelectRow
-            label="默认输入投递方式"
-            value={cfg?.defaultDeliveryMode ?? "background"}
-            keys={CUA_DELIVERY_MODES}
-            labels={CUA_DELIVERY_LABELS}
-            disabled={disabled}
-            onChange={(defaultDeliveryMode) =>
-              void onUpdateDriverConfig({ defaultDeliveryMode })
-            }
-          />
-          <ConfigSelectRow
-            label="快路径保护 (Fast Path)"
-            value={cfg?.fastPath ?? "off"}
-            keys={CUA_FAST_PATH_MODES}
-            labels={CUA_FAST_PATH_LABELS}
-            disabled={disabled}
-            onChange={(fastPath) => void onUpdateDriverConfig({ fastPath })}
-          />
+          {renderSelectRow(
+            "默认输入投递方式",
+            cfg?.defaultDeliveryMode ?? "background",
+            CUA_DELIVERY_MODES,
+            CUA_DELIVERY_LABELS,
+            (defaultDeliveryMode) => patchConfig({ defaultDeliveryMode }),
+          )}
+          {renderSelectRow(
+            "快路径保护 (Fast Path)",
+            cfg?.fastPath ?? "off",
+            CUA_FAST_PATH_MODES,
+            CUA_FAST_PATH_LABELS,
+            (fastPath) => patchConfig({ fastPath }),
+          )}
           {isMacDesktop ? (
             <>
-              <SettingsRow
-                label="后台按键焦点保护"
-                control={
-                  <Switch
-                    aria-label="后台按键焦点保护"
-                    checked={cfg?.keyFocusGuardEnabled ?? true}
-                    disabled={disabled}
-                    onCheckedChange={(checked) =>
-                      void onUpdateDriverConfig({
-                        keyFocusGuardEnabled: checked,
-                      })
-                    }
-                  />
-                }
-              />
-              <SettingsRow
-                label="允许 screencapture 兜底"
-                control={
-                  <Switch
-                    aria-label="允许 screencapture 兜底"
-                    checked={cfg?.allowScreencaptureFallback ?? false}
-                    disabled={disabled}
-                    onCheckedChange={(checked) =>
-                      void onUpdateDriverConfig({
-                        allowScreencaptureFallback: checked,
-                      })
-                    }
-                  />
-                }
-              />
+              {renderSwitchRow(
+                "后台按键焦点保护",
+                cfg?.keyFocusGuardEnabled ?? true,
+                (keyFocusGuardEnabled) => patchConfig({ keyFocusGuardEnabled }),
+              )}
+              {renderSwitchRow(
+                "允许 screencapture 兜底",
+                cfg?.allowScreencaptureFallback ?? false,
+                (allowScreencaptureFallback) =>
+                  patchConfig({ allowScreencaptureFallback }),
+              )}
             </>
           ) : null}
         </SettingsGroupCard>
@@ -287,96 +307,62 @@ export function ComputerUseConfigCards({
       <div className="space-y-2.5">
         <SettingsSubheading>代理光标与动效</SettingsSubheading>
         <SettingsGroupCard>
-          <SettingsRow
-            label={intl.formatMessage({
-              id: "settings.computerUse.cursorOverlay.label",
-            })}
-            control={
-              <Switch
-                aria-label={intl.formatMessage({
-                  id: "settings.computerUse.cursorOverlay.label",
-                })}
-                checked={cfg?.overlayEnabled ?? true}
-                disabled={disabled}
-                onCheckedChange={(checked) =>
-                  void onUpdateDriverConfig({ overlayEnabled: checked })
-                }
-              />
-            }
-          />
-          <ConfigSelectRow
-            label="光标徽标显示"
-            value={cfg?.cursorBadges ?? "minimal"}
-            keys={CUA_CURSOR_BADGE_MODES}
-            labels={CUA_BADGE_LABELS}
-            disabled={disabled}
-            onChange={(cursorBadges) =>
-              void onUpdateDriverConfig({ cursorBadges })
-            }
-          />
-          <ConfigSelectRow
-            label="移动轨迹风格"
-            value={cfg?.cursorMotionStyle ?? "default"}
-            keys={CUA_CURSOR_MOTION_STYLES}
-            labels={CUA_MOTION_STYLE_LABELS}
-            disabled={disabled}
-            onChange={(cursorMotionStyle) =>
-              void onUpdateDriverConfig({ cursorMotionStyle })
-            }
-          />
-          <ConfigSelectRow
-            label="移动节奏曲线"
-            value={cfg?.cursorMotionTiming ?? "default"}
-            keys={CUA_CURSOR_MOTION_TIMINGS}
-            labels={CUA_MOTION_TIMING_LABELS}
-            disabled={disabled}
-            onChange={(cursorMotionTiming) =>
-              void onUpdateDriverConfig({ cursorMotionTiming })
-            }
-          />
-          <ConfigSelectRow
-            label="静止悬浮"
-            value={cfg?.cursorFloat ?? "default"}
-            keys={CUA_CURSOR_TOGGLE_MODES}
-            labels={CUA_TOGGLE_LABELS}
-            disabled={disabled}
-            onChange={(cursorFloat) =>
-              void onUpdateDriverConfig({ cursorFloat })
-            }
-          />
-          <ConfigSelectRow
-            label="光标光晕"
-            value={cfg?.cursorHalo ?? "default"}
-            keys={CUA_CURSOR_TOGGLE_MODES}
-            labels={CUA_TOGGLE_LABELS}
-            disabled={disabled}
-            onChange={(cursorHalo) => void onUpdateDriverConfig({ cursorHalo })}
-          />
-          <ConfigSelectRow
-            label="移动转向"
-            value={cfg?.cursorRotate ?? "default"}
-            keys={CUA_CURSOR_ROTATE_MODES}
-            labels={CUA_ROTATE_LABELS}
-            disabled={disabled}
-            onChange={(cursorRotate) =>
-              void onUpdateDriverConfig({ cursorRotate })
-            }
-          />
-          {CUA_CURSOR_EFFECT_NAMES.map((effect) => (
-            <ConfigSelectRow
-              key={effect}
-              label={CUA_EFFECT_LABELS[effect]}
-              value={cfg?.cursorEffects?.[effect] ?? "default"}
-              keys={CUA_CURSOR_TOGGLE_MODES}
-              labels={CUA_TOGGLE_LABELS}
-              disabled={disabled}
-              onChange={(nextValue) =>
-                void onUpdateDriverConfig({
-                  cursorEffects: { [effect]: nextValue },
-                })
-              }
-            />
-          ))}
+          {renderSwitchRow(
+            cursorOverlayLabel,
+            cfg?.overlayEnabled ?? true,
+            (overlayEnabled) => patchConfig({ overlayEnabled }),
+          )}
+          {renderSelectRow(
+            "光标徽标显示",
+            cfg?.cursorBadges ?? "minimal",
+            CUA_CURSOR_BADGE_MODES,
+            CUA_BADGE_LABELS,
+            (cursorBadges) => patchConfig({ cursorBadges }),
+          )}
+          {renderSelectRow(
+            "移动轨迹风格",
+            cfg?.cursorMotionStyle ?? "default",
+            CUA_CURSOR_MOTION_STYLES,
+            CUA_MOTION_STYLE_LABELS,
+            (cursorMotionStyle) => patchConfig({ cursorMotionStyle }),
+          )}
+          {renderSelectRow(
+            "移动节奏曲线",
+            cfg?.cursorMotionTiming ?? "default",
+            CUA_CURSOR_MOTION_TIMINGS,
+            CUA_MOTION_TIMING_LABELS,
+            (cursorMotionTiming) => patchConfig({ cursorMotionTiming }),
+          )}
+          {renderSelectRow(
+            "静止悬浮",
+            cfg?.cursorFloat ?? "default",
+            CUA_CURSOR_TOGGLE_MODES,
+            CUA_TOGGLE_LABELS,
+            (cursorFloat) => patchConfig({ cursorFloat }),
+          )}
+          {renderSelectRow(
+            "光标光晕",
+            cfg?.cursorHalo ?? "default",
+            CUA_CURSOR_TOGGLE_MODES,
+            CUA_TOGGLE_LABELS,
+            (cursorHalo) => patchConfig({ cursorHalo }),
+          )}
+          {renderSelectRow(
+            "移动转向",
+            cfg?.cursorRotate ?? "default",
+            CUA_CURSOR_ROTATE_MODES,
+            CUA_ROTATE_LABELS,
+            (cursorRotate) => patchConfig({ cursorRotate }),
+          )}
+          {CUA_CURSOR_EFFECT_NAMES.map((effect) =>
+            renderSelectRow(
+              CUA_EFFECT_LABELS[effect],
+              cfg?.cursorEffects?.[effect] ?? "default",
+              CUA_CURSOR_TOGGLE_MODES,
+              CUA_TOGGLE_LABELS,
+              (val) => patchConfig({ cursorEffects: { [effect]: val } }),
+            ),
+          )}
           <SettingsRow
             label="重置光标动效"
             control={
@@ -385,9 +371,7 @@ export function ComputerUseConfigCards({
                 variant="outline"
                 size="sm"
                 disabled={disabled}
-                onClick={() =>
-                  void onUpdateDriverConfig({ resetCursorMotion: true })
-                }
+                onClick={() => patchConfig({ resetCursorMotion: true })}
               >
                 恢复默认动效
               </Button>
@@ -437,12 +421,13 @@ export function ComputerUseConfigCards({
                   size="sm"
                   disabled={disabled}
                   onClick={() => {
-                    forceSyncNumericsRef.current = true;
-                    void onUpdateDriverConfig({ resetDefaults: true }).catch(
-                      () => {
-                        forceSyncNumericsRef.current = false;
-                      },
-                    );
+                    void onUpdateDriverConfig({ resetDefaults: true })
+                      .then((reset) => {
+                        if (reset) {
+                          syncNumericState(formatDriverNumericInputs(reset));
+                        }
+                      })
+                      .catch(() => {});
                   }}
                 >
                   恢复全部默认
@@ -457,19 +442,15 @@ export function ComputerUseConfigCards({
               </div>
             }
             detail={
-              driverNumericValidationError ||
-              driverNumericError ||
-              driverNumericFeedback ? (
+              numericStatusMessage ? (
                 <div
                   className={`text-ui-xs ${
-                    driverNumericValidationError || driverNumericError
+                    numericStatusIsError
                       ? "text-destructive"
                       : "text-emerald-600 dark:text-emerald-400"
                   }`}
                 >
-                  {driverNumericValidationError ??
-                    driverNumericError ??
-                    driverNumericFeedback}
+                  {numericStatusMessage}
                 </div>
               ) : undefined
             }

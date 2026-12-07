@@ -283,6 +283,7 @@ export function ComputerUseSection({
           setDriverAvailable(true);
           perm.refresh();
         }
+        return next;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (mountedRef.current) {

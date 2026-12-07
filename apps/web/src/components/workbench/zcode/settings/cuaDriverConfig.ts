@@ -361,22 +361,37 @@ export async function submitCuaOfficialPluginToggle(params: {
   }
   if (!nextEnabled) return false;
   const restorable = findCuaOfficialPlugin(getStore().restorableBuiltins);
+  let installedEntry:
+    | { id?: string | null; name?: string | null; enabled?: boolean }
+    | undefined;
   if (restorable) {
     await getStore().restoreBuiltin(restorable.id, pluginService);
+    installedEntry = findCuaOfficialPlugin(getStore().plugins);
   } else {
     const available = findCuaOfficialPlugin(getStore().availablePlugins);
     if (!available) {
       return getStore().setEnabled(fallbackPluginId, true, pluginService);
     }
-    await getStore().installPlugin(
+    const installResult = await getStore().installPlugin(
       available.name,
       available.marketplace,
       pluginService,
       "user",
     );
+    installedEntry = installResult?.installedPlugins
+      ? findCuaOfficialPlugin(installResult.installedPlugins)
+      : findCuaOfficialPlugin(getStore().plugins);
   }
   const storeAfter = getStore();
-  return (
-    !storeAfter.error && Boolean(findCuaOfficialPlugin(storeAfter.plugins))
-  );
+  if (storeAfter.error) return false;
+  // 服务端 activation="preserve" 在重装已有停用记录时会返回 enabled=false，需补发显式启用；
+  // 若安装结果已是启用态而刷新后变为停用，说明安装后被并发停用，仅如实返回未启用，不覆盖新状态。
+  if (installedEntry?.enabled === false) {
+    const targetId =
+      installedEntry.id ?? findCuaOfficialPlugin(storeAfter.plugins)?.id;
+    return targetId
+      ? getStore().setEnabled(targetId, true, pluginService)
+      : false;
+  }
+  return Boolean(findCuaOfficialPlugin(storeAfter.plugins)?.enabled);
 }
