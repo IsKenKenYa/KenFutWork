@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CodeUiHostRpcHandler } from "../code-ui/host-rpc-handler.js";
+import { cuaDriverConfigPatchSchema } from "./cua-driver-config.js";
 import type { CuaDriverManager } from "./cua-driver-manager.js";
 import { mapPermissionStatus } from "./cua-driver-mapper.js";
 import {
@@ -12,6 +13,24 @@ export type CuaDriverRuntime =
   | { available: true; manager: CuaDriverManager }
   | { available: false; reason: string };
 
+const statusQueryArgsSchema = z
+  .tuple([
+    z
+      .object({
+        includeFunctionalProbes: z.boolean().optional(),
+      })
+      .optional(),
+  ])
+  .or(z.tuple([]))
+  .or(z.tuple([z.string().optional()]))
+  .or(
+    z.tuple([
+      z.string().optional(),
+      z.string().optional(),
+      z.object({ includeFunctionalProbes: z.boolean().optional() }).optional(),
+    ]),
+  );
+
 const requestPermissionArgsSchema = z.tuple([
   z.object({
     kind: z.enum(["accessibility", "screen_recording"]).optional(),
@@ -23,6 +42,18 @@ const setOverlayArgsSchema = z.tuple([
     enabled: z.boolean(),
   }),
 ]);
+
+const getConfigArgsSchema = z
+  .tuple([
+    z
+      .object({
+        live: z.boolean().optional(),
+      })
+      .optional(),
+  ])
+  .or(z.tuple([]));
+
+const updateConfigArgsSchema = z.tuple([cuaDriverConfigPatchSchema]);
 
 function summarizeAccessHint(
   accessibility: "granted" | "denied" | "not_determined",
@@ -41,8 +72,12 @@ function summarizeAccessHint(
 async function queryCurrentPermissionStatus(
   manager: CuaDriverManager,
   platform: NodeJS.Platform,
+  options?: { verifyDirectCapture?: boolean; pluginEnabled?: boolean },
 ) {
-  const raw = await manager.call("check_permissions", { prompt: false });
+  const raw = await manager.call("check_permissions", {
+    prompt: false,
+    ...(options?.verifyDirectCapture ? { verify_direct_capture: true } : {}),
+  });
   const mapped = mapPermissionStatus(raw, platform);
   if (platform === "darwin") {
     const execPath = mapped.source?.responsibleExecutable ?? process.execPath;
@@ -61,6 +96,9 @@ async function queryCurrentPermissionStatus(
     });
     return {
       ...view,
+      ...(options?.pluginEnabled !== undefined
+        ? { pluginEnabled: options.pluginEnabled }
+        : {}),
       overlayEnabled: manager.isOverlayEnabled,
       directCaptureStatus: mapped.directCaptureStatus,
       driverSource: mapped.source,
@@ -84,9 +122,28 @@ async function queryCurrentPermissionStatus(
         : ("unknown" as const),
     pending,
     reason: mapped.hint,
+    ...(options?.pluginEnabled !== undefined
+      ? { pluginEnabled: options.pluginEnabled }
+      : {}),
     overlayEnabled: manager.isOverlayEnabled,
     driverSource: mapped.source,
   };
+}
+
+function readFunctionalProbeOption(args: unknown[]): boolean {
+  const parsed = statusQueryArgsSchema.safeParse(args);
+  if (!parsed.success) return false;
+  for (const item of parsed.data) {
+    if (
+      item &&
+      typeof item === "object" &&
+      "includeFunctionalProbes" in item &&
+      item.includeFunctionalProbes === true
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function createCuaDriverPermissionRpc(deps: {
@@ -96,20 +153,21 @@ export function createCuaDriverPermissionRpc(deps: {
 }): CodeUiHostRpcHandler {
   const platform = deps.platform ?? process.platform;
   return {
-    async call() {
+    async call(_actor, args) {
       const gate = await deps.gate();
-      if (!gate.ok) {
-        return {
-          available: false,
-          reason: gate.message ?? "Computer Use 插件当前不可用。",
-        };
-      }
       const runtime = deps.driver();
       if (!runtime.available) {
-        return { available: false, reason: runtime.reason };
+        return {
+          available: false,
+          reason: gate.ok ? runtime.reason : (gate.message ?? runtime.reason),
+        };
       }
+      const verifyDirectCapture = readFunctionalProbeOption(args);
       try {
-        return await queryCurrentPermissionStatus(runtime.manager, platform);
+        return await queryCurrentPermissionStatus(runtime.manager, platform, {
+          verifyDirectCapture,
+          pluginEnabled: gate.ok,
+        });
       } catch (error) {
         return {
           available: false,
@@ -132,21 +190,19 @@ export function createCuaDriverRestartRpc(deps: {
   return {
     async call() {
       const gate = await deps.gate();
-      if (!gate.ok) {
-        return {
-          ok: false,
-          reason: gate.message ?? "Computer Use 插件当前不可用。",
-        };
-      }
       const runtime = deps.driver();
       if (!runtime.available) {
-        return { ok: false, reason: runtime.reason };
+        return {
+          ok: false,
+          reason: gate.ok ? runtime.reason : (gate.message ?? runtime.reason),
+        };
       }
       try {
         await runtime.manager.restart();
         const status = await queryCurrentPermissionStatus(
           runtime.manager,
           platform,
+          { pluginEnabled: gate.ok },
         );
         return { ok: true, status };
       } catch (error) {
@@ -172,20 +228,18 @@ export function createCuaDriverPermissionRequestRpc(deps: {
     async call(_actor, args) {
       const [input] = requestPermissionArgsSchema.parse(args);
       const gate = await deps.gate();
-      if (!gate.ok) {
-        return {
-          requested: false,
-          reason: gate.message ?? "Computer Use 插件当前不可用。",
-        };
-      }
       const runtime = deps.driver();
       if (!runtime.available) {
-        return { requested: false, reason: runtime.reason };
+        return {
+          requested: false,
+          reason: gate.ok ? runtime.reason : (gate.message ?? runtime.reason),
+        };
       }
       try {
         const status = await queryCurrentPermissionStatus(
           runtime.manager,
           platform,
+          { pluginEnabled: gate.ok },
         );
         return {
           requested: true,
@@ -209,6 +263,50 @@ export function createCuaDriverPermissionRequestRpc(deps: {
   };
 }
 
+export function createCuaDriverDirectCaptureProbeRpc(deps: {
+  gate: () => Promise<CuGateVerdict>;
+  driver: () => CuaDriverRuntime;
+  platform?: NodeJS.Platform;
+}): CodeUiHostRpcHandler {
+  const platform = deps.platform ?? process.platform;
+  return {
+    async call() {
+      const gate = await deps.gate();
+      const runtime = deps.driver();
+      if (!runtime.available) {
+        return { ok: false, reason: runtime.reason };
+      }
+      try {
+        const status = await queryCurrentPermissionStatus(
+          runtime.manager,
+          platform,
+          { verifyDirectCapture: true, pluginEnabled: gate.ok },
+        );
+        const directCaptureStatus =
+          "directCaptureStatus" in status
+            ? status.directCaptureStatus
+            : undefined;
+        return {
+          ok:
+            directCaptureStatus === "ready" ||
+            status.screenRecording === "granted",
+          directCaptureStatus: directCaptureStatus ?? "unknown",
+          capturable: directCaptureStatus === "ready",
+          status,
+        };
+      } catch (error) {
+        return {
+          ok: false,
+          reason:
+            error instanceof Error
+              ? error.message
+              : `实采权限验证失败：${String(error)}`,
+        };
+      }
+    },
+  };
+}
+
 export function createCuaDriverOverlayRpc(deps: {
   gate: () => Promise<CuGateVerdict>;
   driver: () => CuaDriverRuntime;
@@ -216,22 +314,19 @@ export function createCuaDriverOverlayRpc(deps: {
   return {
     async call(_actor, args) {
       const [input] = setOverlayArgsSchema.parse(args);
-      const gate = await deps.gate();
-      if (!gate.ok) {
-        return {
-          ok: false,
-          reason: gate.message ?? "Computer Use 插件当前不可用。",
-        };
-      }
+      await deps.gate();
       const runtime = deps.driver();
       if (!runtime.available) {
         return { ok: false, reason: runtime.reason };
       }
       try {
-        await runtime.manager.setOverlayEnabled(input.enabled);
+        const config = await runtime.manager.updateConfig({
+          overlayEnabled: input.enabled,
+        });
         return {
           ok: true,
-          overlayEnabled: runtime.manager.isOverlayEnabled,
+          overlayEnabled: config.overlayEnabled,
+          config,
         };
       } catch (error) {
         return {
@@ -240,6 +335,73 @@ export function createCuaDriverOverlayRpc(deps: {
             error instanceof Error
               ? error.message
               : `切换 Agent 光标失败：${String(error)}`,
+        };
+      }
+    },
+  };
+}
+
+export function createCuaDriverConfigGetRpc(deps: {
+  gate: () => Promise<CuGateVerdict>;
+  driver: () => CuaDriverRuntime;
+}): CodeUiHostRpcHandler {
+  return {
+    async call(_actor, args) {
+      const [options] = getConfigArgsSchema.parse(args);
+      const gate = await deps.gate();
+      const runtime = deps.driver();
+      if (!runtime.available) {
+        return { available: false, reason: runtime.reason };
+      }
+      try {
+        const config = await runtime.manager.getConfig({
+          live: options?.live === true,
+        });
+        return {
+          available: true,
+          pluginEnabled: gate.ok,
+          config,
+        };
+      } catch (error) {
+        return {
+          available: false,
+          reason:
+            error instanceof Error
+              ? error.message
+              : `读取 CUA 驱动配置失败：${String(error)}`,
+        };
+      }
+    },
+  };
+}
+
+export function createCuaDriverConfigUpdateRpc(deps: {
+  gate: () => Promise<CuGateVerdict>;
+  driver: () => CuaDriverRuntime;
+}): CodeUiHostRpcHandler {
+  return {
+    async call(_actor, args) {
+      const [patch] = updateConfigArgsSchema.parse(args);
+      const gate = await deps.gate();
+      const runtime = deps.driver();
+      if (!runtime.available) {
+        return { ok: false, reason: runtime.reason };
+      }
+      try {
+        const config = await runtime.manager.updateConfig(patch);
+        return {
+          ok: true,
+          pluginEnabled: gate.ok,
+          config,
+          overlayEnabled: config.overlayEnabled,
+        };
+      } catch (error) {
+        return {
+          ok: false,
+          reason:
+            error instanceof Error
+              ? error.message
+              : `更新 CUA 驱动配置失败：${String(error)}`,
         };
       }
     },

@@ -179,4 +179,51 @@ describe("createComputerUseTools（工具面装配）", () => {
       expect(typeof tool.execute).toBe("function");
     }
   });
+
+  it("未传 delivery_mode 时采用配置的默认投递方式，显式传参优先", async () => {
+    const receivedModes: Array<string | undefined> = [];
+    const baseService = createComputerUseService({
+      executor: createUnavailableExecutor("未使用"),
+      governance,
+    });
+    const tools = createComputerUseTools({
+      gate: async () => ({ ok: true }),
+      defaultDeliveryMode: () => "foreground",
+      service: {
+        ...baseService,
+        click: async (_app, _target, _runId, ctx) => {
+          receivedModes.push(ctx?.deliveryMode);
+          return { content: [{ type: "text", text: "ok" }] };
+        },
+        runSteps: async (_app, params) => {
+          receivedModes.push(params.deliveryMode);
+          return { content: [{ type: "text", text: "ok" }] };
+        },
+      },
+    });
+    const clickTool = tools.find((t) => t.name === `${CU_TOOL_PREFIX}click`);
+    const runStepsTool = tools.find(
+      (t) => t.name === `${CU_TOOL_PREFIX}run_steps`,
+    );
+    if (!clickTool || !runStepsTool) {
+      throw new Error("缺少 click 或 run_steps 工具");
+    }
+    await clickTool.execute(
+      { app: "com.example.App", target: { type: "point", x: 1, y: 2 } },
+      { runId: "r1" },
+    );
+    await clickTool.execute(
+      {
+        app: "com.example.App",
+        target: { type: "point", x: 1, y: 2 },
+        delivery_mode: "background",
+      },
+      { runId: "r1" },
+    );
+    await runStepsTool.execute(
+      { steps: [{ tool: "click", args: {} }] },
+      { runId: "r1" },
+    );
+    expect(receivedModes).toEqual(["foreground", "background", "foreground"]);
+  });
 });

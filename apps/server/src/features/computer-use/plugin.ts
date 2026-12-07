@@ -46,6 +46,9 @@ import {
 import { CuaDriverManager } from "./cua-driver-manager.js";
 import {
   type CuaDriverRuntime,
+  createCuaDriverConfigGetRpc,
+  createCuaDriverConfigUpdateRpc,
+  createCuaDriverDirectCaptureProbeRpc,
   createCuaDriverOverlayRpc,
   createCuaDriverPermissionRequestRpc,
   createCuaDriverPermissionRpc,
@@ -125,6 +128,7 @@ function createBundleGate(
     if (!plugins) {
       return {
         ok: false,
+        code: "plugins_unavailable",
         message:
           "插件注册表不可用：无法确认 Computer Use 安装状态（fail closed）。",
       };
@@ -135,15 +139,17 @@ function createBundleGate(
         (candidate) =>
           candidate.id === CU_BUNDLE_ID || candidate.name === CU_BUNDLE_ID,
       );
-      if (!entry || !entry.installed) {
+      if (!entry?.installed) {
         return {
           ok: false,
+          code: "not_installed",
           message: `Computer Use 插件未安装：请在工作台「插件市场」安装 ${CU_BUNDLE_ID} 后重试。`,
         };
       }
       if (entry.enabled === false) {
         return {
           ok: false,
+          code: "disabled",
           message: "Computer Use 插件已停用：请在「插件市场」重新启用后重试。",
         };
       }
@@ -151,6 +157,7 @@ function createBundleGate(
     } catch (error) {
       return {
         ok: false,
+        code: "error",
         message: `插件状态查询失败：${
           error instanceof Error ? error.message : String(error)
         }`,
@@ -279,6 +286,19 @@ export function createComputerUsePlugin(options?: {
           gate,
           driver: driverRuntime,
         });
+        const probeRpc = createCuaDriverDirectCaptureProbeRpc({
+          gate,
+          driver: driverRuntime,
+          platform: targetPlatform,
+        });
+        const getConfigRpc = createCuaDriverConfigGetRpc({
+          gate,
+          driver: driverRuntime,
+        });
+        const updateConfigRpc = createCuaDriverConfigUpdateRpc({
+          gate,
+          driver: driverRuntime,
+        });
         driverRuntimeProvider = driverRuntime;
         // 桌面壳环境随主服务预拉起内嵌 cua-driver；开发/无桌面环境按需启动。
         if (ctx.env.desktopDataDir) {
@@ -316,6 +336,24 @@ export function createComputerUsePlugin(options?: {
           ctx.get("capabilities").register(CODE_UI_HOST_RPC_CAPABILITY, {
             id: "cua-permission.setOverlayEnabled",
             value: overlayRpc,
+          }),
+        );
+        ctx.effect(() =>
+          ctx.get("capabilities").register(CODE_UI_HOST_RPC_CAPABILITY, {
+            id: "cua-permission.probeDirectCapture",
+            value: probeRpc,
+          }),
+        );
+        ctx.effect(() =>
+          ctx.get("capabilities").register(CODE_UI_HOST_RPC_CAPABILITY, {
+            id: "cua-permission.getConfig",
+            value: getConfigRpc,
+          }),
+        );
+        ctx.effect(() =>
+          ctx.get("capabilities").register(CODE_UI_HOST_RPC_CAPABILITY, {
+            id: "cua-permission.updateConfig",
+            value: updateConfigRpc,
           }),
         );
         ctx.effect(() => async () => {
@@ -431,6 +469,12 @@ export function createComputerUsePlugin(options?: {
         service,
         gate,
         backends,
+        defaultDeliveryMode: () => {
+          const runtime = driverRuntimeProvider?.();
+          return runtime?.available
+            ? runtime.manager.currentConfig.defaultDeliveryMode
+            : "background";
+        },
       })) {
         ctx.effect(() =>
           tools.register({

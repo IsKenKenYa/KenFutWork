@@ -1,11 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
 import {
@@ -14,6 +8,19 @@ import {
   type CuaDriverMetadata,
   type CuaRawToolResult,
 } from "./cua-driver-client.js";
+import {
+  applyCuaDriverConfigPatch,
+  applyCuaDriverEnvConfig,
+  buildDriverSetConfigArgs,
+  type CuaDriverConfig,
+  type CuaDriverConfigPatch,
+  hasDriverSetConfigOverrides,
+  loadPersistedCuaDriverConfig,
+  mergeLiveDriverConfigSnapshot,
+  requiresDriverRestartForConfigPatch,
+  resolveCuaDriverConfigFile,
+  savePersistedCuaDriverConfig,
+} from "./cua-driver-config.js";
 import { resolveCuaHostBundleId } from "./cua-driver-location.js";
 
 const STDERR_RING_LIMIT = 32;
@@ -43,22 +50,8 @@ export interface CuaDriverManagerOptions {
   startupTimeoutMs?: number | undefined;
   overlayEnabled?: boolean | undefined;
   overlayStateFile?: string | undefined;
+  configStateFile?: string | undefined;
   onExit?: ((reason: string) => void) | undefined;
-}
-
-function readPersistedOverlay(
-  stateFile: string | undefined,
-): boolean | undefined {
-  if (!stateFile) return undefined;
-  try {
-    if (!existsSync(stateFile)) return undefined;
-    const raw = JSON.parse(readFileSync(stateFile, "utf8")) as {
-      enabled?: unknown;
-    };
-    return typeof raw.enabled === "boolean" ? raw.enabled : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 export class CuaDriverManager {
@@ -68,8 +61,8 @@ export class CuaDriverManager {
   private readonly hostBundleId: string;
   private readonly requestTimeoutMs: () => number;
   private readonly startupTimeoutMs: number;
-  private overlayEnabled: boolean;
-  private readonly overlayStateFile?: string | undefined;
+  private config: CuaDriverConfig;
+  private readonly configStateFile?: string | undefined;
   private readonly onExit?: ((reason: string) => void) | undefined;
 
   private child: ChildProcess | null = null;
@@ -93,11 +86,21 @@ export class CuaDriverManager {
     this.startupTimeoutMs =
       options.startupTimeoutMs ??
       AGENT_GOVERNANCE_DEFAULTS.computerUseActionTimeoutMs;
-    this.overlayStateFile = options.overlayStateFile;
-    this.overlayEnabled =
-      options.overlayEnabled ??
-      readPersistedOverlay(options.overlayStateFile) ??
-      true;
+    this.configStateFile =
+      options.configStateFile ??
+      (options.overlayStateFile
+        ? resolveCuaDriverConfigFile(options.overlayStateFile)
+        : undefined);
+    const loaded = loadPersistedCuaDriverConfig(
+      this.configStateFile,
+      options.overlayStateFile,
+    );
+    this.config =
+      options.overlayEnabled !== undefined
+        ? applyCuaDriverConfigPatch(loaded, {
+            overlayEnabled: options.overlayEnabled,
+          })
+        : loaded;
     this.onExit = options.onExit;
     this.client = new CuaDriverClient(this.endpoint);
   }
@@ -109,7 +112,75 @@ export class CuaDriverManager {
   }
 
   get isOverlayEnabled(): boolean {
-    return this.overlayEnabled;
+    return this.config.overlayEnabled;
+  }
+
+  get currentConfig(): CuaDriverConfig {
+    return {
+      ...this.config,
+      cursorEffects: { ...this.config.cursorEffects },
+    };
+  }
+
+  async getConfig(options?: { live?: boolean }): Promise<CuaDriverConfig> {
+    if (options?.live !== false && this.isRunning) {
+      try {
+        const raw = await this.call(
+          "get_config",
+          {},
+          { timeoutMs: this.requestTimeoutMs() },
+        );
+        return mergeLiveDriverConfigSnapshot(
+          this.currentConfig,
+          raw.structuredContent,
+        );
+      } catch {
+        // 读取活配置失败时退回已持久化的配置视图。
+      }
+    }
+    return this.currentConfig;
+  }
+
+  private async notifyCursorOverlay(enabled: boolean): Promise<void> {
+    for (const session of this.activeSessionIds) {
+      await this.client
+        .call(
+          "set_agent_cursor_enabled",
+          { session, enabled },
+          { sessionId: session, timeoutMs: this.requestTimeoutMs() },
+        )
+        .catch(() => {
+          // 个别会话已结束时跳过。
+        });
+    }
+  }
+
+  async updateConfig(patch: CuaDriverConfigPatch): Promise<CuaDriverConfig> {
+    const previous = this.currentConfig;
+    const next = applyCuaDriverConfigPatch(previous, patch, process.platform);
+    savePersistedCuaDriverConfig(this.configStateFile, next);
+    const needsRestart =
+      this.isRunning && requiresDriverRestartForConfigPatch(previous, next);
+    if (!next.overlayEnabled && previous.overlayEnabled && this.isRunning) {
+      await this.notifyCursorOverlay(false);
+    }
+    this.config = next;
+    if (!this.isRunning) return this.currentConfig;
+    if (needsRestart) {
+      await this.restart();
+      if (next.overlayEnabled && !previous.overlayEnabled) {
+        await this.notifyCursorOverlay(true);
+      }
+      return this.currentConfig;
+    }
+    await this.call(
+      "set_config",
+      buildDriverSetConfigArgs(next, process.platform, {
+        resetMotion: Boolean(patch.resetCursorMotion || patch.resetDefaults),
+      }),
+      { timeoutMs: this.requestTimeoutMs() },
+    );
+    return this.currentConfig;
   }
 
   get generation(): number {
@@ -117,12 +188,7 @@ export class CuaDriverManager {
   }
 
   async ensureStarted(signal?: AbortSignal): Promise<CuaDriverMetadata> {
-    if (this.disposed) {
-      throw new CuaDriverClientError(
-        "unavailable",
-        "cua-driver 管理器已关闭。",
-      );
-    }
+    this.assertNotDisposed();
     if (this.closePromise) {
       await this.closePromise;
     }
@@ -192,14 +258,14 @@ export class CuaDriverManager {
       }
       if (
         error instanceof CuaDriverClientError &&
-        error.code === "disconnected"
+        (error.code === "disconnected" || error.code === "unavailable")
       ) {
-        await this.stopChild();
-        if (
-          READ_ONLY_RETRY_TOOLS.has(name) &&
+        const shouldRetry =
           !options?.signal?.aborted &&
-          !this.disposed
-        ) {
+          !this.disposed &&
+          (error.code === "unavailable" || READ_ONLY_RETRY_TOOLS.has(name));
+        await this.stopChild();
+        if (shouldRetry) {
           await this.ensureStarted(options?.signal);
           return this.client.call(name, args, {
             sessionId,
@@ -208,20 +274,6 @@ export class CuaDriverManager {
           });
         }
         throw error;
-      }
-      if (
-        error instanceof CuaDriverClientError &&
-        error.code === "unavailable" &&
-        !options?.signal?.aborted &&
-        !this.disposed
-      ) {
-        await this.stopChild();
-        await this.ensureStarted(options?.signal);
-        return this.client.call(name, args, {
-          sessionId,
-          timeoutMs: options?.timeoutMs ?? this.requestTimeoutMs(),
-          signal: options?.signal,
-        });
       }
       throw error;
     }
@@ -242,51 +294,7 @@ export class CuaDriverManager {
   }
 
   async setOverlayEnabled(enabled: boolean): Promise<void> {
-    if (this.overlayStateFile) {
-      try {
-        mkdirSync(dirname(this.overlayStateFile), { recursive: true });
-        writeFileSync(
-          this.overlayStateFile,
-          JSON.stringify({ enabled }, null, 2),
-          "utf8",
-        );
-      } catch {
-        // 持久化失败不影响运行期切换。
-      }
-    }
-    if (this.overlayEnabled === enabled && this.isRunning) return;
-    const wasEnabled = this.overlayEnabled;
-    this.overlayEnabled = enabled;
-    if (!this.isRunning) return;
-    if (!enabled && wasEnabled) {
-      for (const session of this.activeSessionIds) {
-        try {
-          await this.client.call(
-            "set_agent_cursor_enabled",
-            { session, enabled: false },
-            { sessionId: session, timeoutMs: this.requestTimeoutMs() },
-          );
-        } catch {
-          // 个别会话已结束时跳过。
-        }
-      }
-    }
-    // `serve` 的 --no-overlay 在进程级生效，切换默认态时重启进程确保后续会话同步一致。
-    // 关闭时带 `--no-overlay` 重启，不能再对已禁用悬浮的守护进程调用 `set_agent_cursor_enabled`。
-    await this.restart();
-    if (enabled) {
-      for (const session of this.activeSessionIds) {
-        try {
-          await this.client.call(
-            "set_agent_cursor_enabled",
-            { session, enabled: true },
-            { sessionId: session, timeoutMs: this.requestTimeoutMs() },
-          );
-        } catch {
-          // 个别会话已结束时跳过。
-        }
-      }
-    }
+    await this.updateConfig({ overlayEnabled: enabled });
   }
 
   async close(): Promise<void> {
@@ -299,13 +307,17 @@ export class CuaDriverManager {
     }
   }
 
-  private async launchDaemon(): Promise<CuaDriverMetadata> {
+  private assertNotDisposed(): void {
     if (this.disposed) {
       throw new CuaDriverClientError(
         "unavailable",
         "cua-driver 管理器已关闭。",
       );
     }
+  }
+
+  private async launchDaemon(): Promise<CuaDriverMetadata> {
+    this.assertNotDisposed();
     if (process.platform !== "win32") {
       mkdirSync(dirname(this.endpoint), { recursive: true });
       if (existsSync(this.endpoint)) {
@@ -322,12 +334,7 @@ export class CuaDriverManager {
       }
     }
 
-    if (this.disposed) {
-      throw new CuaDriverClientError(
-        "unavailable",
-        "cua-driver 管理器已关闭。",
-      );
-    }
+    this.assertNotDisposed();
     this.restartGeneration += 1;
     this.stderrLines = [];
     const args = [
@@ -340,19 +347,22 @@ export class CuaDriverManager {
       "--dangerously-bypass-approvals",
       "--host-bundle-id",
       this.hostBundleId,
-      ...(this.overlayEnabled ? [] : ["--no-overlay"]),
+      ...(this.config.overlayEnabled ? [] : ["--no-overlay"]),
     ];
 
     const child = spawn(this.binaryPath, args, {
-      env: {
-        ...process.env,
-        CUA_DRIVER_EMBEDDED: "1",
-        CUA_DRIVER_PARENT_LIVENESS_STDIN: "1",
-        CUA_DRIVER_NO_TELEMETRY: "1",
-        CUA_TELEMETRY: "0",
-        DO_NOT_TRACK: "1",
-        CUA_DRIVER_HOST_BUNDLE_ID: this.hostBundleId,
-      },
+      env: applyCuaDriverEnvConfig(
+        {
+          ...process.env,
+          CUA_DRIVER_EMBEDDED: "1",
+          CUA_DRIVER_PARENT_LIVENESS_STDIN: "1",
+          CUA_DRIVER_NO_TELEMETRY: "1",
+          CUA_TELEMETRY: "0",
+          DO_NOT_TRACK: "1",
+          CUA_DRIVER_HOST_BUNDLE_ID: this.hostBundleId,
+        },
+        this.config,
+      ),
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     });
@@ -393,10 +403,7 @@ export class CuaDriverManager {
     while (Date.now() < deadline) {
       if (this.disposed) {
         await this.stopChild();
-        throw new CuaDriverClientError(
-          "unavailable",
-          "cua-driver 管理器已关闭。",
-        );
+        this.assertNotDisposed();
       }
       if (earlyExitMessage) {
         throw new CuaDriverClientError("unavailable", earlyExitMessage);
@@ -405,6 +412,15 @@ export class CuaDriverManager {
         const meta = await this.client.metadata({
           timeoutMs: HANDSHAKE_PROBE_TIMEOUT_MS,
         });
+        if (hasDriverSetConfigOverrides(this.config)) {
+          await this.client
+            .call(
+              "set_config",
+              buildDriverSetConfigArgs(this.config, process.platform),
+              { timeoutMs: this.requestTimeoutMs() },
+            )
+            .catch(() => {});
+        }
         return meta;
       } catch {
         await new Promise((resolve) => setTimeout(resolve, READY_POLL_MS));

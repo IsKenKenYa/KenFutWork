@@ -18,7 +18,7 @@ import type {
   ToolDefinition,
   ToolExecutionContext,
 } from "../../kernel/types.js";
-import type { CuInputAction } from "./executor.js";
+import type { CuDeliveryMode, CuInputAction } from "./executor.js";
 import type {
   CuRequestContext,
   CuToolResult,
@@ -34,6 +34,7 @@ export const CU_BUNDLE_ID = "kenfutwork-computer-use";
 
 export interface CuGateVerdict {
   ok: boolean;
+  code?: "plugins_unavailable" | "not_installed" | "disabled" | "error";
   message?: string;
 }
 
@@ -42,6 +43,7 @@ export interface CuToolDeps {
     list(context: ToolExecutionContext): Promise<CuToolResult>;
     select(id: string, context: ToolExecutionContext): Promise<CuToolResult>;
   };
+  defaultDeliveryMode?: () => CuDeliveryMode;
   service: Pick<
     ReturnType<typeof createComputerUseService>,
     | "requestAccess"
@@ -233,6 +235,13 @@ const TARGET_SCHEMA = {
 };
 
 export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
+  const defaultDeliveryMode = (): CuDeliveryMode =>
+    deps.defaultDeliveryMode?.() ?? "background";
+  const resolveDeliveryMode = (value: unknown): CuDeliveryMode =>
+    value === "foreground" || value === "background"
+      ? value
+      : defaultDeliveryMode();
+
   const tools: ToolDefinition[] = [
     {
       name: `${CU_TOOL_PREFIX}request_access`,
@@ -361,11 +370,7 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
       },
       execute: async (args, execCtx) =>
         guarded(deps, () => {
-          const deliveryMode =
-            args.delivery_mode === "foreground" ||
-            args.delivery_mode === "background"
-              ? args.delivery_mode
-              : "background";
+          const deliveryMode = resolveDeliveryMode(args.delivery_mode);
           const fromZoom = args.from_zoom === true;
           const modifiers = Array.isArray(args.modifier)
             ? args.modifier.filter((v): v is string => typeof v === "string")
@@ -440,11 +445,7 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
             runIdOf(execCtx),
             {
               ...execCtx,
-              deliveryMode:
-                args.delivery_mode === "foreground" ||
-                args.delivery_mode === "background"
-                  ? args.delivery_mode
-                  : "background",
+              deliveryMode: resolveDeliveryMode(args.delivery_mode),
               ...(typeof args.element_token === "string"
                 ? { elementToken: args.element_token }
                 : {}),
@@ -541,8 +542,7 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
       (args) => ({
         kind: "move",
         target: parseTarget(args.target),
-        deliveryMode:
-          args.delivery_mode === "foreground" ? "foreground" : "background",
+        deliveryMode: resolveDeliveryMode(args.delivery_mode),
       }),
     ),
   );
@@ -561,8 +561,7 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
         kind: "drag",
         from: parseTarget(args.from),
         to: parseTarget(args.to),
-        deliveryMode:
-          args.delivery_mode === "foreground" ? "foreground" : "background",
+        deliveryMode: resolveDeliveryMode(args.delivery_mode),
         ...(args.from_zoom === true ? { fromZoom: true } : {}),
       }),
     ),
@@ -590,8 +589,7 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
           direction: args.direction as "up" | "down" | "left" | "right",
           amount: Number(args.amount),
           ...(args.target ? { target: parseTarget(args.target) } : {}),
-          deliveryMode:
-            args.delivery_mode === "foreground" ? "foreground" : "background",
+          deliveryMode: resolveDeliveryMode(args.delivery_mode),
         };
       },
     ),
@@ -619,8 +617,7 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
         return {
           kind: "keys",
           keys: args.keys,
-          deliveryMode:
-            args.delivery_mode === "foreground" ? "foreground" : "background",
+          deliveryMode: resolveDeliveryMode(args.delivery_mode),
         };
       },
     ),
@@ -706,7 +703,9 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
             ...(args.delivery_mode === "foreground" ||
             args.delivery_mode === "background"
               ? { deliveryMode: args.delivery_mode }
-              : {}),
+              : defaultDeliveryMode() !== "background"
+                ? { deliveryMode: defaultDeliveryMode() }
+                : {}),
           },
           runIdOf(context),
           context,
@@ -824,7 +823,9 @@ export function createComputerUseTools(deps: CuToolDeps): ToolDefinition[] {
             ...(args.delivery_mode === "foreground" ||
             args.delivery_mode === "background"
               ? { deliveryMode: args.delivery_mode }
-              : {}),
+              : defaultDeliveryMode() !== "background"
+                ? { deliveryMode: defaultDeliveryMode() }
+                : {}),
             ...(typeof args.foreground_fallback === "boolean"
               ? { foregroundFallback: args.foreground_fallback }
               : {}),
