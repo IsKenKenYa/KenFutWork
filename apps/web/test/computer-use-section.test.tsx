@@ -1123,7 +1123,7 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
     fireEvent.change(maxImageInput, { target: { value: "2048" } });
     expect(maxImageInput.value).toBe("2048");
 
-    // 先修改为 2048 遇到同值刷新，再改回空白默认值并用另一客户端的 1024 刷新，均须保留未保存输入。
+    // 两次刷新之间不再编辑，先遇到与草稿碰巧同值的 2048，再遇到 1024，均须保留未保存输入 2048。
     maxImageOnServer = 2048;
     depthOnServer = 12;
     fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
@@ -1132,14 +1132,78 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
     });
     expect(maxImageInput.value).toBe("2048");
 
-    fireEvent.change(maxImageInput, { target: { value: "" } });
-    expect(maxImageInput.value).toBe("");
+    maxImageOnServer = 1024;
+    depthOnServer = 15;
+    fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
+    await waitFor(() => {
+      expect(maxDepthInput.value).toBe("15");
+    });
+    expect(maxImageInput.value).toBe("2048");
+  });
+
+  it("用户主动改回当前服务端值或跨值清空后，后台刷新按预期同步或保留", async () => {
+    const h = createHarness({
+      pluginEnabled: true,
+      desktopAccessibility: true,
+      desktopScreenRecording: true,
+    });
+    let maxImageOnServer: number | null = null;
+    let depthOnServer = 10;
+    h.services.cuaPermissionService.getConfig = vi.fn(async () => ({
+      available: true,
+      pluginEnabled: true,
+      config: {
+        ...DEFAULT_CUA_DRIVER_CONFIG,
+        maxImageDimension: maxImageOnServer,
+        maxDepth: depthOnServer,
+        cursorEffects: { ...DEFAULT_CUA_DRIVER_CONFIG.cursorEffects },
+      },
+    }));
+
+    render(
+      <ZCodeIntlProvider initialLocale="zh-CN">
+        <ServiceProvider services={h.services as never}>
+          <PlatformProvider platform={h.platform as never}>
+            <TooltipProvider>
+              <ComputerUseSection
+                isDesktop
+                isMacDesktop
+                workspacePath="/repo"
+              />
+            </TooltipProvider>
+          </PlatformProvider>
+        </ServiceProvider>
+      </ZCodeIntlProvider>,
+    );
+
+    const maxImageInput = (await screen.findByRole("spinbutton", {
+      name: "截图最大边长 (px)",
+    })) as HTMLInputElement;
+    const maxDepthInput = screen.getByRole("spinbutton", {
+      name: "遍历深度上限",
+    }) as HTMLInputElement;
+
+    // 1. 先改为 12 又主动改回当前服务端值 10，清除脏标记后应跟随其他客户端更新到 15。
+    fireEvent.change(maxDepthInput, { target: { value: "12" } });
+    fireEvent.change(maxDepthInput, { target: { value: "10" } });
+    // 2. 同时将空白截图上限改为 2048；服务端改为 1024 后再主动清空，仍与服务端 1024 不同，须保留空白。
+    fireEvent.change(maxImageInput, { target: { value: "2048" } });
 
     maxImageOnServer = 1024;
     depthOnServer = 15;
     fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
     await waitFor(() => {
       expect(maxDepthInput.value).toBe("15");
+    });
+    expect(maxImageInput.value).toBe("2048");
+
+    fireEvent.change(maxImageInput, { target: { value: "" } });
+    expect(maxImageInput.value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
+    await waitFor(() => {
+      expect(
+        h.services.cuaPermissionService.getConfig.mock.calls.length,
+      ).toBeGreaterThanOrEqual(3);
     });
     expect(maxImageInput.value).toBe("");
   });

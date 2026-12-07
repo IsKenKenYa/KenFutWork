@@ -76,23 +76,29 @@ export function ComputerUseConfigCards({
     null,
   );
   const dirtyNumericsRef = useRef(new Set<DriverNumericKey>());
+  const serverNumericValues = useMemo(
+    () =>
+      cfg ? formatDriverNumericInputs(cfg) : DEFAULT_DRIVER_NUMERIC_INPUTS,
+    [cfg],
+  );
 
   useEffect(() => {
     if (!cfg) return;
-    const nextSynced = formatDriverNumericInputs(cfg);
     const dirty = dirtyNumericsRef.current;
     setNumericInputs((prev) => {
       const next = { ...prev };
       let changed = false;
-      for (const key of Object.keys(nextSynced) as DriverNumericKey[]) {
-        if (!dirty.has(key) && next[key] !== nextSynced[key]) {
-          next[key] = nextSynced[key];
+      for (const key of Object.keys(
+        serverNumericValues,
+      ) as DriverNumericKey[]) {
+        if (!dirty.has(key) && next[key] !== serverNumericValues[key]) {
+          next[key] = serverNumericValues[key];
           changed = true;
         }
       }
       return changed ? next : prev;
     });
-  }, [cfg]);
+  }, [cfg, serverNumericValues]);
 
   const numericFields = useMemo(
     () => [
@@ -180,9 +186,7 @@ export function ComputerUseConfigCards({
             maxDepth: numericInputs.maxDepth.trim(),
             keepDisplayAwakeSec: isMacDesktop
               ? numericInputs.keepDisplayAwakeSec.trim()
-              : cfg
-                ? formatDriverNumericInputs(cfg).keepDisplayAwakeSec
-                : DEFAULT_DRIVER_NUMERIC_INPUTS.keepDisplayAwakeSec,
+              : serverNumericValues.keepDisplayAwakeSec,
           };
       syncNumericState(syncedAfterSave);
       setDriverNumericFeedback("驱动数值参数已生效");
@@ -395,10 +399,15 @@ export function ComputerUseConfigCards({
                   placeholder={field.placeholder}
                   disabled={disabled}
                   onChange={(e) => {
-                    dirtyNumericsRef.current.add(field.key);
+                    const nextValue = e.target.value;
+                    if (nextValue === serverNumericValues[field.key]) {
+                      dirtyNumericsRef.current.delete(field.key);
+                    } else {
+                      dirtyNumericsRef.current.add(field.key);
+                    }
                     setNumericInputs((prev) => ({
                       ...prev,
-                      [field.key]: e.target.value,
+                      [field.key]: nextValue,
                     }));
                   }}
                   className="h-8 w-36 rounded-md border border-border bg-background px-2.5 text-sm text-foreground"
