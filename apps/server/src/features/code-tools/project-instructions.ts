@@ -166,18 +166,27 @@ async function readMetadata(
   }
 }
 
+export interface LoadCodeDirectoryInstructionsOptions {
+  /** 跳过主工作区根目录的 AGENTS.md（已由系统提示词唯一承载，避免工具输出重复注入）。 */
+  skipRoot?: boolean;
+  /** 本次运行已注入的规则文件规范路径集合；命中时跳过，新注入路径自动写入。 */
+  seenPaths?: Set<string>;
+}
+
 /** Rules apply only beneath their source directory, including explicitly read extra roots. */
 export async function loadCodeDirectoryInstructions(
   scope: ExecutionScopeHandle,
   directory: string,
   limits: CodeProjectContextLimits,
   signal?: AbortSignal,
+  options: LoadCodeDirectoryInstructionsOptions = {},
 ): Promise<CodeProjectInstructions> {
   validateLimits(limits);
   scope = scope.derive("explore", `project-context:${scope.agentId}`);
   const target = await scope.resolvePath(directory, "read");
   const facts = scope.describe();
-  const root = within(facts.rootDirectory, target)
+  const inMainRoot = within(facts.rootDirectory, target);
+  const root = inMainRoot
     ? facts.rootDirectory
     : facts.additionalDirectories
         .filter((entry) => within(entry.path, target))
@@ -194,18 +203,26 @@ export async function loadCodeDirectoryInstructions(
     truncated: false,
   };
   let remainingBytes = limits.maxTextBytes;
-  for (const path of ancestry.reverse()) {
+  for (const dirPath of ancestry.reverse()) {
+    // 主根 AGENTS.md 已在系统提示词段中提供一次，跳过以命中 Prompt Cache 并避免重复注入。
+    if (options.skipRoot && inMainRoot && dirPath === facts.rootDirectory)
+      continue;
+    const candidatePath = join(dirPath, "AGENTS.md");
+    if (options.seenPaths?.has(candidatePath)) continue;
     const instruction = await readInstruction(
       scope,
-      path,
+      dirPath,
       remainingBytes,
       signal,
     );
     if (!instruction) continue;
+    if (options.seenPaths?.has(instruction.path)) continue;
     if (result.instructions.length >= limits.maxEntries) {
       result.truncated = true;
       break;
     }
+    options.seenPaths?.add(candidatePath);
+    options.seenPaths?.add(instruction.path);
     result.instructions.push(instruction);
     remainingBytes -= Buffer.byteLength(instruction.content);
     result.truncated ||= instruction.truncated;

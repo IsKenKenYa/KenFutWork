@@ -92,8 +92,11 @@ async function withDirectoryInstructions<
   path: string,
   context: ToolExecutionContext,
   backend: ScopedBackend,
+  seenPaths: Set<string>,
 ) {
   if (!context.scopeHandle) return output;
+  // 对标 references/pi 与 references/deepseek-harness：主根 AGENTS.md 仅在系统提示词提供一次，
+  // 子目录与附加目录 AGENTS.md 按本次运行已注入路径集合去重，避免重复塞进 tool_result。
   const rules = await loadCodeDirectoryInstructions(
     context.scopeHandle,
     dirname(path),
@@ -102,6 +105,7 @@ async function withDirectoryInstructions<
       maxEntries: backend.limits.codeSearchMaxResults,
     },
     context.signal,
+    { skipRoot: true, seenPaths },
   );
   const fragments = rules.instructions.map(
     (entry) =>
@@ -131,7 +135,10 @@ async function withDirectoryInstructions<
   };
 }
 
-function createRead(deps: CodeFileToolsDeps): ToolDefinition {
+function createRead(
+  deps: CodeFileToolsDeps,
+  seenInstructionPaths: Set<string>,
+): ToolDefinition {
   return tool(
     "Read",
     readSchema,
@@ -160,6 +167,7 @@ function createRead(deps: CodeFileToolsDeps): ToolDefinition {
           media.filePath,
           context,
           deps.backend,
+          seenInstructionPaths,
         );
       }
       if (input.pages || input.pdf_continuation)
@@ -189,6 +197,7 @@ function createRead(deps: CodeFileToolsDeps): ToolDefinition {
         page.filePath,
         context,
         deps.backend,
+        seenInstructionPaths,
       );
     },
   );
@@ -437,14 +446,18 @@ function createDelete(deps: CodeFileToolsDeps): ToolDefinition {
   );
 }
 
-function createPreview(deps: CodeFileToolsDeps): ToolDefinition {
+function createPreview(
+  deps: CodeFileToolsDeps,
+  seenInstructionPaths: Set<string>,
+): ToolDefinition {
+  const read = createRead(deps, seenInstructionPaths);
   return tool(
     "preview_file",
     previewSchema,
     "Preview an authorized file through the same scoped reader as Read; returns metadata and a recoverable text page or supported media projection.",
     async (args, context) => {
       const input = previewSchema.parse(args);
-      return createRead(deps).execute(
+      return read.execute(
         {
           file_path: input.path,
           ...(input.continuation ? { continuation: input.continuation } : {}),
@@ -495,15 +508,16 @@ function createDiff(deps: CodeFileToolsDeps): ToolDefinition {
 }
 
 export function createCodeFileTools(deps: CodeFileToolsDeps): ToolDefinition[] {
+  const seenInstructionPaths = new Set<string>();
   return [
-    createRead(deps),
+    createRead(deps, seenInstructionPaths),
     createGlob(deps),
     createGrep(deps),
     createWrite(deps),
     createEdit(deps),
     createPatch(deps),
     createDelete(deps),
-    createPreview(deps),
+    createPreview(deps, seenInstructionPaths),
     createDiff(deps),
   ];
 }

@@ -145,7 +145,7 @@ API 文档是单源链，任何一环脱节都会腐烂，纪律如下：
 - 若 `.codegraph/` 存在，定位符号、追踪调用或评估影响时，优先使用 codegraph 而非 grep/find 或源码读取。
 - 历史上下文核对：上下文压缩或新会话开始时，先核对近期对话与仓库当前状态，避免重答、重做或颠覆已确认结论。自行判断用户的中途消息是补充还是改令，不要机械中断。
 - 框架与文档优先：对 Next.js、Excalidraw、Fastify 等不熟悉的点，先看官方文档或源码再动手。
-- 参考项目使用：`references/` 下的项目可作方向参考，但**复刻/移植必须结合本项目实际**，不得直接复制代码、schema、字段名或专有结构。
+- 参考项目使用（先查 `references/`，严禁重复造轮子）：在设计或修改 Agent 循环、上下文压缩/修剪、规则发现、工具协议、外部 Agent 桥接或工作台 UI 前，**必须先检索** `references/pi`、`references/deepseek-harness`、`references/dsh-context`、`references/codex`、`references/kimi-code`、`references/zcode`、`references/system-prompts-and-models-of-ai-tools` 中的既有实现并吸收最优模式，禁止脱离参考库拍脑袋自造轮子；复刻或移植必须结合本项目实际，并在提交说明与文档中标注吸收来源，同时遵守开源许可边界。
 
 ### 多 Agent 分类与配置同步
 本项目同时使用多个 coding Agent，下表说明各自适用场景：

@@ -199,6 +199,83 @@ it("Read 的真实输出带局部适用规则，附加目录规则不提升为�
   });
 });
 
+it("连续多次 Read 时不重复注入主根 AGENTS.md，子目录与附加目录 AGENTS.md 仅首次注入一次", async () => {
+  const { root, extra, handle } = await fixture();
+  await mkdir(join(root, "src", "nested"), { recursive: true });
+  await writeFile(join(root, "AGENTS.md"), "主根唯一系统提示规则");
+  await writeFile(join(root, "root.txt"), "根目录文件");
+  await writeFile(join(root, "src", "AGENTS.md"), "src子目录规则");
+  await writeFile(join(root, "src", "a.ts"), "export const a = 1;");
+  await writeFile(join(root, "src", "nested", "b.ts"), "export const b = 2;");
+  await writeFile(join(extra, "AGENTS.md"), "附加目录规则");
+  await writeFile(join(extra, "e1.txt"), "附加文件1");
+  await writeFile(join(extra, "e2.txt"), "附加文件2");
+
+  const read = createCodeFileTools({
+    backend: handle.backend,
+    modelCapabilities: { image: false, pdf: false },
+  }).find((tool) => tool.name === "Read");
+  if (!read) throw new Error("缺少 Read 工具");
+
+  // 1. 读取主根目录文件：主根 AGENTS.md 已在系统提示词，不再注入到 Read 结果
+  const rRoot = (await read.execute(
+    { file_path: "root.txt" },
+    { scopeHandle: handle },
+  )) as {
+    modelContent: Array<{ text?: string }>;
+    canonicalOutput: { instructions: unknown[] };
+  };
+  expect(rRoot.canonicalOutput.instructions).toEqual([]);
+  expect(rRoot.modelContent[0]?.text).not.toContain("主根唯一系统提示规则");
+
+  // 2. 首次读取 src/a.ts：只注入 src/AGENTS.md，不注入主根 AGENTS.md
+  const rSrc1 = (await read.execute(
+    { file_path: "src/a.ts" },
+    { scopeHandle: handle },
+  )) as {
+    modelContent: Array<{ text?: string }>;
+    canonicalOutput: { instructions: Array<{ path: string }> };
+  };
+  expect(rSrc1.canonicalOutput.instructions.map((i) => i.path)).toEqual([
+    join(root, "src", "AGENTS.md"),
+  ]);
+  expect(rSrc1.modelContent[0]?.text).toContain("src子目录规则");
+  expect(rSrc1.modelContent[0]?.text).not.toContain("主根唯一系统提示规则");
+
+  // 3. 再次读取 src/nested/b.ts：src/AGENTS.md 已注入过，跳过不重复
+  const rSrc2 = (await read.execute(
+    { file_path: "src/nested/b.ts" },
+    { scopeHandle: handle },
+  )) as {
+    modelContent: Array<{ text?: string }>;
+    canonicalOutput: { instructions: unknown[] };
+  };
+  expect(rSrc2.canonicalOutput.instructions).toEqual([]);
+  expect(rSrc2.modelContent[0]?.text).not.toContain("src子目录规则");
+  expect(rSrc2.modelContent[0]?.text).not.toContain("主根唯一系统提示规则");
+
+  // 4. 连续两次读取附加目录文件：仅首次注入 extra/AGENTS.md，第二次跳过
+  const rExtra1 = (await read.execute(
+    { file_path: join(extra, "e1.txt") },
+    { scopeHandle: handle },
+  )) as {
+    modelContent: Array<{ text?: string }>;
+    canonicalOutput: { instructions: Array<{ path: string }> };
+  };
+  expect(rExtra1.canonicalOutput.instructions.map((i) => i.path)).toEqual([
+    join(extra, "AGENTS.md"),
+  ]);
+  const rExtra2 = (await read.execute(
+    { file_path: join(extra, "e2.txt") },
+    { scopeHandle: handle },
+  )) as {
+    modelContent: Array<{ text?: string }>;
+    canonicalOutput: { instructions: unknown[] };
+  };
+  expect(rExtra2.canonicalOutput.instructions).toEqual([]);
+  expect(rExtra2.modelContent[0]?.text).not.toContain("附加目录规则");
+});
+
 it("metadata加载不能把未向模型披露的Skill正文记成当前agent已Read", async () => {
   const { root, handle } = await fixture();
   const path = join(root, ".agents", "skills", "review", "SKILL.md");
