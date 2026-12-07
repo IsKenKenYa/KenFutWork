@@ -75,3 +75,7 @@
 	path = references/pi
 	url = https://github.com/earendil-works/pi.git
 	shallow = true
+[submodule "references/cua"]
+	path = references/cua
+	url = https://github.com/trycua/cua.git
+	shallow = true
