@@ -214,6 +214,8 @@ export function HostAgentGovernanceSection() {
           <input
             id="zcode-gov-infinite-retry"
             type="checkbox"
+            role="switch"
+            aria-checked={infiniteRetry}
             checked={infiniteRetry}
             disabled={saving}
             onChange={(e) => setInfiniteRetry(e.target.checked)}
@@ -225,11 +227,13 @@ export function HostAgentGovernanceSection() {
             htmlFor="zcode-gov-capture-full-state"
             className="text-sm text-foreground"
           >
-            记录完整调用状态
+            保存完整调用状态
           </label>
           <input
             id="zcode-gov-capture-full-state"
             type="checkbox"
+            role="switch"
+            aria-checked={captureFullState}
             checked={captureFullState}
             disabled={saving}
             onChange={(e) => setCaptureFullState(e.target.checked)}
@@ -247,7 +251,7 @@ export function HostAgentGovernanceSection() {
 
       <div className="flex justify-end pt-2">
         <Button type="submit" disabled={saving || Boolean(validationError)}>
-          保存设置
+          保存
         </Button>
       </div>
     </form>
