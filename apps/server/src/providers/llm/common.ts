@@ -105,8 +105,10 @@ export class Output {
   }
   signature(signature: string) {
     const last = this.content.at(-1);
-    if (last?.type === "thinking" || last?.type === "toolCall")
+    if (last?.type === "thinking" || last?.type === "toolCall") {
       last.signature = (last.signature ?? "") + signature;
+      if (this.protocol && !last.protocol) last.protocol = this.protocol;
+    }
   }
   tool(index: number, id = "", name = "", delta = ""): LlmStreamEvent {
     let tool = this.tools.get(index);

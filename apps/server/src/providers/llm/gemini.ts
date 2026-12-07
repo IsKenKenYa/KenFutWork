@@ -16,11 +16,12 @@ import {
 } from "./common.js";
 import type { LlmContentPart, LlmMessage, LlmRequest } from "./types.js";
 
-function part(value: LlmContentPart): Part {
+function part(value: LlmContentPart): Part | undefined {
   switch (value.type) {
     case "text":
       return { text: value.text };
     case "thinking":
+      if (value.redacted || value.protocol !== "gemini") return undefined;
       return {
         text: value.text,
         thought: true,
@@ -35,7 +36,9 @@ function part(value: LlmContentPart): Part {
     case "toolCall":
       return {
         functionCall: { id: value.id, name: value.name, args: value.arguments },
-        ...(value.signature ? { thoughtSignature: value.signature } : {}),
+        ...(value.signature && value.protocol === "gemini"
+          ? { thoughtSignature: value.signature }
+          : {}),
       };
   }
 }
@@ -54,13 +57,17 @@ function message(value: LlmMessage): Content {
           },
         },
         ...parts(value.content)
-          .filter((part) => part.type === "image" || part.type === "document")
-          .map(part),
+          .filter((item) => item.type === "image" || item.type === "document")
+          .map(part)
+          .filter((item): item is Part => item !== undefined),
       ],
     };
+  const mapped = parts(value.content)
+    .map(part)
+    .filter((item): item is Part => item !== undefined);
   return {
     role: value.role === "assistant" ? "model" : "user",
-    parts: parts(value.content).map(part),
+    parts: mapped.length ? mapped : [{ text: " " }],
   };
 }
 export function createGeminiClient(

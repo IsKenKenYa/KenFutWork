@@ -344,3 +344,83 @@ it("pre-aborted signal sends no request and complete uses non-streaming", async 
   });
   expect(server.hits[0]?.url).toContain(":generateContent");
 });
+it("drops foreign thinking and signatures when replaying cross-protocol history to Gemini", async () => {
+  const server = await stub((_, res) =>
+    sse(res, [{ candidates: [{ finishReason: "STOP" }] }]),
+  );
+  const client = createFirstPartyLlmClient({
+    protocol: "gemini",
+    model: "test",
+    credentials: { apiKey: "key", baseUrl: server.baseUrl },
+  });
+  const { dynamicSystemContext: _, ...baseRequest } = request;
+  await collect(client, {
+    ...baseRequest,
+    messages: [
+      { role: "user", content: "plan" },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "thinking",
+            text: "claude reasoning",
+            signature: "claude-sig",
+            protocol: "anthropic",
+          },
+          {
+            type: "thinking",
+            text: "gemini reasoning",
+            signature: "gemini-sig",
+            protocol: "gemini",
+          },
+          {
+            type: "toolCall",
+            id: "call-1",
+            name: "search",
+            arguments: { q: "a" },
+            signature: "claude-tool-sig",
+            protocol: "anthropic",
+          },
+          {
+            type: "toolCall",
+            id: "call-2",
+            name: "search",
+            arguments: { q: "b" },
+            signature: "gemini-tool-sig",
+            protocol: "gemini",
+          },
+        ],
+      },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "thinking",
+            text: "only foreign thinking",
+            signature: "claude-sig-2",
+            protocol: "anthropic",
+          },
+        ],
+      },
+    ],
+  });
+  expect(server.hits[0]?.body.contents).toEqual([
+    { role: "user", parts: [{ text: "plan" }] },
+    {
+      role: "model",
+      parts: [
+        {
+          text: "gemini reasoning",
+          thought: true,
+          thoughtSignature: "gemini-sig",
+        },
+        { functionCall: { id: "call-1", name: "search", args: { q: "a" } } },
+        {
+          functionCall: { id: "call-2", name: "search", args: { q: "b" } },
+          thoughtSignature: "gemini-tool-sig",
+        },
+      ],
+    },
+    { role: "model", parts: [{ text: " " }] },
+  ]);
+});

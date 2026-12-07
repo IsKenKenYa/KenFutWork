@@ -8,6 +8,7 @@ export type LlmToolCall = {
   arguments: Record<string, unknown>;
   rawArguments?: string;
   signature?: string;
+  protocol?: LlmProtocol;
 };
 export type LlmProtocol = ProviderProtocol;
 export type LlmContentPart =

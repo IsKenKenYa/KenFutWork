@@ -56,12 +56,17 @@ function message(message: LlmMessage): OpenAI.Chat.ChatCompletionMessageParam {
         : [],
     );
     const text = textContent(message.content);
-    const thinking = message.content.filter((part) => part.type === "thinking");
+    const thinking = message.content.filter(
+      (part): part is Extract<LlmContentPart, { type: "thinking" }> =>
+        part.type === "thinking" &&
+        !part.redacted &&
+        (!part.protocol || part.protocol === "openai-compatible"),
+    );
     const assistant: OpenAI.Chat.ChatCompletionAssistantMessageParam & {
       reasoning_content?: string;
     } = {
       role: "assistant",
-      content: text,
+      content: text || (calls.length ? "" : " "),
       ...(calls.length ? { tool_calls: calls } : {}),
       ...(thinking.length && (calls.length || text)
         ? { reasoning_content: thinking.map((part) => part.text).join("") }

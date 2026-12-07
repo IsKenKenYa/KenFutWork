@@ -296,3 +296,62 @@ it("aborts the active HTTP stream", async () => {
   await expect(run()).rejects.toThrow();
   expect(server.hits).toHaveLength(1);
 });
+it("drops foreign-protocol thinking and preserves valid assistant shape on thinking-only turns", async () => {
+  const server = await stub((_, res) => sse(res, [chunk({}, "stop")]));
+  const client = createFirstPartyLlmClient({
+    protocol: "openai-compatible",
+    model: "test",
+    credentials: { apiKey: "key", baseUrl: server.baseUrl },
+  });
+  const { dynamicSystemContext: _, ...baseRequest } = request;
+  await collect(client, {
+    ...baseRequest,
+    messages: [
+      { role: "user", content: "plan" },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "thinking",
+            text: "claude reasoning",
+            signature: "claude-sig",
+            protocol: "anthropic",
+          },
+          { type: "text", text: "done" },
+        ],
+      },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "thinking",
+            text: "only thinking",
+            protocol: "openai-compatible",
+          },
+        ],
+      },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "thinking",
+            text: "compatible reasoning",
+            protocol: "openai-compatible",
+          },
+          { type: "text", text: "answer" },
+        ],
+      },
+    ],
+  });
+  expect(server.hits[0]?.body.messages).toEqual([
+    { role: "system", content: "stable" },
+    { role: "user", content: [{ type: "text", text: "plan" }] },
+    { role: "assistant", content: "done" },
+    { role: "assistant", content: " " },
+    {
+      role: "assistant",
+      content: "answer",
+      reasoning_content: "compatible reasoning",
+    },
+  ]);
+});
