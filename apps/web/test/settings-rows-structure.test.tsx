@@ -46,6 +46,34 @@ function stubApi(
           settings: { terminalShell: "auto", defaultModel: "", ...overrides },
         });
       }
+      if (path.includes("/api/instance/harness-providers")) {
+        return json({
+          providers: [
+            {
+              id: "first-party",
+              displayName: "内置引擎",
+              capabilities: {
+                context: "host",
+                compaction: true,
+                branch: true,
+                subagents: true,
+                nativeTools: false,
+              },
+            },
+            {
+              id: "pi-rpc",
+              displayName: "Pi RPC",
+              capabilities: {
+                context: "host",
+                compaction: false,
+                branch: true,
+                subagents: false,
+                nativeTools: false,
+              },
+            },
+          ],
+        });
+      }
       if (path.includes("/api/permissions/tier")) {
         return json({
           tier: "default",
@@ -148,6 +176,12 @@ describe("设置区结构：标签在左、控件在右（横排）", () => {
     stubApi(instanceSettingsSchema.parse({ defaultModel: "" }));
     const { container } = render(<HostAgentGovernanceSection />);
     await screen.findByRole("spinbutton", { name: "画布导出上限（字节）" });
+    const harness = screen.getByRole("combobox", { name: "Harness 驱动" });
+    expect(harness).toHaveValue("first-party");
+    expect(
+      screen.getByRole("option", { name: "内置引擎" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Pi RPC" })).toBeInTheDocument();
     for (const field of AGENT_GOVERNANCE_FIELDS) {
       const input = screen.getByRole("spinbutton", { name: field.label });
       expectControlRight(input, field.label);

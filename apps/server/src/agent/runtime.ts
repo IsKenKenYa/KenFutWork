@@ -1680,22 +1680,9 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
         let denialTracker:
           | ReturnType<typeof createToolDenialTracker>
           | undefined;
+        let requestedHarnessId: string | undefined;
+        let pluggedProvider: AgentRuntimeProvider | undefined;
         try {
-          const requestedHarnessId =
-            options.defaultHarnessId?.trim() || undefined;
-          const pluggedProvider = options.runtimeProvider
-            ? undefined
-            : options.resolveHarnessProvider?.(requestedHarnessId);
-          if (
-            !options.runtimeProvider &&
-            requestedHarnessId &&
-            requestedHarnessId !== "first-party" &&
-            !pluggedProvider
-          ) {
-            throw new ClientFacingRunError(
-              `未找到已注册的 Harness 驱动：${requestedHarnessId}。`,
-            );
-          }
           let resolvedModel = options.model;
           if (
             run.modelOverride &&
@@ -1724,10 +1711,6 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
               provider: resolvedModel.protocol,
               model: resolvedModel.model,
             };
-          } else if (!options.runtimeProvider && !pluggedProvider) {
-            throw new ClientFacingRunError(
-              "请先配置并选择供应商与模型，再启动运行。",
-            );
           }
           // Build persistImage closure over the blob seam. 上传发生在真正生成图片时。
           let persistImage:
@@ -2003,6 +1986,23 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                 AGENT_GOVERNANCE_DEFAULTS.toolResultPruneKeepRecent,
             };
           }
+
+          requestedHarnessId =
+            options.defaultHarnessId?.trim() ||
+            settingsForRun?.defaultHarnessId?.trim() ||
+            undefined;
+          pluggedProvider = options.runtimeProvider
+            ? undefined
+            : options.resolveHarnessProvider?.(requestedHarnessId);
+          if (
+            !options.runtimeProvider &&
+            requestedHarnessId &&
+            requestedHarnessId !== "first-party" &&
+            !pluggedProvider
+          )
+            throw new ClientFacingRunError(
+              `未找到已注册的 Harness 驱动：${requestedHarnessId}。`,
+            );
 
           // 统一后台任务注册表（DEC-15）：每 run 一个（状态随 run 生命周期，
           // 纯内存——run 结束即无意义）；并发上限来自治理设置
@@ -2648,6 +2648,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                   : {}),
               }
             : undefined;
+          const harnessThreadId = run.threadId;
           providerContext = {
             systemPrompt,
             instanceId: run.actor.instanceId,
@@ -2664,6 +2665,61 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
               autoCompactEnabled: settingsForRun?.autoCompactEnabled !== false,
               executeTimeoutMs: governanceExecuteTimeoutMs,
             },
+            ...(harnessThreadId
+              ? {
+                  context: {
+                    async append(message) {
+                      if (message.role === "toolResult") {
+                        if (!message.toolCallId || !message.name)
+                          throw new Error("工具结果缺少真实调用身份。");
+                        await eventStore.append(harnessThreadId, {
+                          type: "tool_result",
+                          payload: {
+                            role: "toolResult",
+                            toolCallId: message.toolCallId,
+                            name: message.name,
+                            content: message.content as never,
+                            ...(message.isError ? { isError: true } : {}),
+                          },
+                        });
+                        return;
+                      }
+                      if (message.role === "user") {
+                        await eventStore.append(harnessThreadId, {
+                          type: "user_message",
+                          payload: {
+                            role: "user",
+                            content: message.content as never,
+                          },
+                        });
+                        return;
+                      }
+                      await eventStore.append(harnessThreadId, {
+                        type: "assistant_message",
+                        payload: {
+                          role: "assistant",
+                          content: message.content as never,
+                        },
+                      });
+                    },
+                    async readMessages() {
+                      const messages =
+                        await eventStore.readMessages(harnessThreadId);
+                      return messages.map((message) => ({
+                        role: message.role,
+                        content: message.content as never,
+                        ...(message.role === "toolResult"
+                          ? {
+                              toolCallId: message.toolCallId,
+                              name: message.name,
+                              ...(message.isError ? { isError: true } : {}),
+                            }
+                          : {}),
+                      }));
+                    },
+                  },
+                }
+              : {}),
             tools: kernelToolRegistry
               ? createAgentProviderTools(
                   kernelToolRegistry,

@@ -93,6 +93,7 @@ export type InstanceSettingsPatch = Partial<
   llmInfiniteRetry?: boolean | undefined;
   executeTimeoutMs?: number | undefined;
   harnessCaptureFullState?: boolean | undefined;
+  defaultHarnessId?: string | undefined;
   subagentModelOverrides?:
     | InstanceSettings["subagentModelOverrides"]
     | undefined;
@@ -367,6 +368,11 @@ export function createSettingsService(options: {
       codeIndexAutoNewFolder: storedIndexAutoNewFolder ?? true,
       // 缺省 true：不压缩时超长会话直接撞上游上限失败，用户只能看到通用报错
       autoCompactEnabled: storedAutoCompact ?? true,
+      defaultHarnessId:
+        typeof runtimeValues.defaultHarnessId === "string" &&
+        runtimeValues.defaultHarnessId.trim()
+          ? runtimeValues.defaultHarnessId.trim()
+          : "first-party",
       // run 终态自动提交（G3/Q8）：默认值属主是 shared 的 CODE_AUTO_COMMIT_ENABLED_DEFAULT
       codeAutoCommitEnabled:
         storedCodeAutoCommit ?? CODE_AUTO_COMMIT_ENABLED_DEFAULT,

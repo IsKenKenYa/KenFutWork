@@ -317,6 +317,11 @@ export const instanceSettingsSchema = z
      * 用户转录不变、原文 offload 到工作区 /conversation_history/）。关掉时中间件不挂。
      */
     autoCompactEnabled: z.boolean().default(true),
+    /**
+     * 实例级 Harness 驱动选择：缺省使用第一方内置引擎；可选值来自运行时注册的
+     * `RegisteredHarnessProvider` 清单。切换只影响后续 Run，不改变当前 Run。
+     */
+    defaultHarnessId: z.string().trim().min(1).max(100).default("first-party"),
     /** 摘要后近期原始消息的保留目标；工具配对和溢出恢复可能调整实际数量。 */
     compactKeepMessages: governanceSetting("compactKeepMessages"),
     /** 窗口未知时的保留目标；自动与手动维护共用，独立于自动压缩开关。 */

@@ -3,10 +3,12 @@ import {
   AGENT_GOVERNANCE_LIMITS,
   type AgentGovernanceInputs,
   governanceInputValues,
+  harnessProviderListResponseSchema,
   harnessStorageMetricsResponseSchema,
   type InstanceSettings,
   instanceSettingsSchema,
   parseAgentGovernanceInputs,
+  type RegisteredHarnessProviderSummary,
   selectAgentGovernanceSettings,
   validateAgentGovernanceInputs,
 } from "@kenfutwork/shared";
@@ -17,6 +19,18 @@ import { surfaceFetch } from "./surfaceApi.js";
 type StorageMetrics = ReturnType<
   typeof harnessStorageMetricsResponseSchema.parse
 >;
+
+const BUILT_IN_HARNESS: RegisteredHarnessProviderSummary = {
+  id: "first-party",
+  displayName: "内置引擎",
+  capabilities: {
+    context: "host",
+    compaction: true,
+    branch: true,
+    subagents: true,
+    nativeTools: false,
+  },
+};
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -40,6 +54,10 @@ export function HostAgentGovernanceSection() {
   );
   const [infiniteRetry, setInfiniteRetry] = useState(false);
   const [captureFullState, setCaptureFullState] = useState(false);
+  const [harnessId, setHarnessId] = useState("first-party");
+  const [harnessProviders, setHarnessProviders] = useState<
+    RegisteredHarnessProviderSummary[]
+  >([BUILT_IN_HARNESS]);
   const [metrics, setMetrics] = useState<StorageMetrics | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -50,9 +68,10 @@ export function HostAgentGovernanceSection() {
     setLoading(true);
     setError(null);
     try {
-      const [settingsRes, metricsRes] = await Promise.all([
+      const [settingsRes, metricsRes, providersRes] = await Promise.all([
         surfaceFetch("/api/instance/settings"),
         surfaceFetch("/api/instance/harness-storage-metrics").catch(() => null),
+        surfaceFetch("/api/instance/harness-providers").catch(() => null),
       ]);
       if (!settingsRes.ok) {
         setError("加载治理设置失败");
@@ -69,6 +88,14 @@ export function HostAgentGovernanceSection() {
       setInputs(governanceInputValues(selected));
       setInfiniteRetry(selected.llmInfiniteRetry);
       setCaptureFullState(selected.harnessCaptureFullState);
+      setHarnessId(parsed.data.defaultHarnessId);
+      if (providersRes?.ok) {
+        const parsedProviders = harnessProviderListResponseSchema.safeParse(
+          await providersRes.json(),
+        );
+        if (parsedProviders.success && parsedProviders.data.providers.length)
+          setHarnessProviders(parsedProviders.data.providers);
+      }
       if (metricsRes?.ok) {
         const parsedMetrics = harnessStorageMetricsResponseSchema.safeParse(
           await metricsRes.json(),
@@ -114,7 +141,7 @@ export function HostAgentGovernanceSection() {
       const response = await surfaceFetch("/api/instance/settings", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(patch),
+        body: JSON.stringify({ ...patch, defaultHarnessId: harnessId }),
       });
       if (!response.ok) {
         setError("保存失败");
@@ -124,6 +151,7 @@ export function HostAgentGovernanceSection() {
       const parsed = instanceSettingsSchema.safeParse(body.settings);
       if (parsed.success) {
         setSettings(parsed.data);
+        setHarnessId(parsed.data.defaultHarnessId);
       }
       setFeedback("已保存");
     } catch {
@@ -172,6 +200,33 @@ export function HostAgentGovernanceSection() {
       ) : null}
 
       <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-4">
+          <label
+            htmlFor="zcode-gov-default-harness"
+            className="text-sm text-foreground"
+          >
+            Harness 驱动
+          </label>
+          <select
+            id="zcode-gov-default-harness"
+            value={harnessId}
+            disabled={saving}
+            onChange={(e) => setHarnessId(e.target.value)}
+            className="h-8 w-44 rounded-md border border-border bg-background px-2.5 text-sm text-foreground"
+          >
+            {harnessProviders.map((provider) => (
+              <option key={provider.id} value={provider.id}>
+                {provider.displayName}
+              </option>
+            ))}
+            {!harnessProviders.some((provider) => provider.id === harnessId) ? (
+              <option value={harnessId} disabled>
+                {`${harnessId}（未注册）`}
+              </option>
+            ) : null}
+          </select>
+        </div>
+
         {AGENT_GOVERNANCE_FIELDS.map((field) => {
           const { min, max } = AGENT_GOVERNANCE_LIMITS[field.key];
           return (

@@ -7,6 +7,7 @@ import {
   createFirstPartyContextBranchService,
   createFirstPartySessionBranchService,
 } from "../../agent/engine/branch-service.js";
+import { FIRST_PARTY_HARNESS_CAPABILITIES } from "../../agent/engine/provider.js";
 import {
   type AgentPersistenceService,
   collectHarnessGarbage,
@@ -25,6 +26,7 @@ import {
   createInstanceSkillsLoader,
 } from "../../agent/workspace-skills.js";
 import { registerAgentSessionBranchRoutes } from "../../http/agent-session-branches.js";
+import { registerHarnessProviderRoutes } from "../../http/harness-providers.js";
 import { registerRunRoutes } from "../../http/runs.js";
 import type {
   KernelEvents,
@@ -524,6 +526,31 @@ export function createAgentRunsPlugin(
       };
     },
     mounted(ctx) {
+      void registerHarnessProviderRoutes(ctx.app, {
+        localAccess: ctx.get("localAccess"),
+        list: () => {
+          const registered = ctx
+            .get("capabilities")
+            .list<RegisteredHarnessProvider>(AGENT_HARNESS_PROVIDER_CAPABILITY)
+            .map((entry) => entry.value);
+          const builtIn: RegisteredHarnessProvider = {
+            id: "first-party",
+            displayName: "内置引擎",
+            capabilities: FIRST_PARTY_HARNESS_CAPABILITIES,
+            provider: {
+              id: "first-party",
+              capabilities: FIRST_PARTY_HARNESS_CAPABILITIES,
+              open: () => {
+                throw new Error("内置引擎由运行时直接装配，不通过扩展点。");
+              },
+            },
+          };
+          return [
+            builtIn,
+            ...registered.filter((entry) => entry.id !== builtIn.id),
+          ];
+        },
+      });
       void registerRunRoutes(ctx.app, ctx.get("agentRuns"), {
         // 活动查询：mounted 与 apply 是两段作用域，这里按需新建一个仓储包装
         // （仓储是无状态包装，重建不引入额外连接/状态）

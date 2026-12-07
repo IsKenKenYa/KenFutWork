@@ -24,6 +24,7 @@ export * from "./flow-host.js";
 export * from "./flow-project-control-contracts.js";
 export * from "./flow-project-file-contracts.js";
 export * from "./governance.js";
+export * from "./harness-contracts.js";
 export * from "./http.js";
 export * from "./instance-contracts.js";
 export * from "./job-contracts.js";

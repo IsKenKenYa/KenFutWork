@@ -891,10 +891,12 @@ describe("实例归属与本机访问治理", () => {
   });
 
   it("ticket/session 治理从 env 兜底并可保存，库值优先且部分 JSON 更新不覆盖其他键", async () => {
-    const stored: Record<string, number | boolean> = { codeReadMaxBytes: 8192 };
+    const stored: Record<string, string | number | boolean> = {
+      codeReadMaxBytes: 8192,
+    };
     const writes: Array<{
       instanceId: string;
-      patch: Record<string, number | boolean>;
+      patch: Record<string, string | number | boolean>;
     }> = [];
     const service = createSettingsService({
       localInstance,
@@ -972,5 +974,30 @@ describe("实例归属与本机访问治理", () => {
       dispose();
       warn.mockRestore();
     }
+  });
+
+  it("Harness 选择从 runtime_governance 读取，并在部分保存时写回同一 JSON 键", async () => {
+    const stored: Record<string, string | number | boolean> = {
+      defaultHarnessId: "pi-rpc",
+    };
+    const writes: Array<Record<string, string | number | boolean>> = [];
+    const service = createSettingsService({
+      localInstance,
+      repository: createRepositoryFake({
+        findRuntimeGovernance: async () => ({ ...stored }),
+        upsertRuntimeGovernance: async (_instanceId, patch) => {
+          writes.push(patch);
+          Object.assign(stored, patch);
+        },
+      }),
+    });
+    expect(
+      (await service.getInstanceSettings(ACTOR, INSTANCE_ID)).defaultHarnessId,
+    ).toBe("pi-rpc");
+    const updated = await service.updateInstanceSettings(ACTOR, INSTANCE_ID, {
+      defaultHarnessId: "first-party",
+    });
+    expect(updated.defaultHarnessId).toBe("first-party");
+    expect(writes).toContainEqual({ defaultHarnessId: "first-party" });
   });
 });

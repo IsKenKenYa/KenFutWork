@@ -67,6 +67,24 @@ export interface AgentProviderTools {
     toolCallId: string,
   ): Promise<unknown>;
 }
+
+/**
+ * 宿主事件存储的可选端口。声明 `capabilities.context: "host"` 的 Harness
+ * 用它写入真实 user/assistant/tool_result 事件；分支、checkpoint 与历史读取
+ * 因此仍以宿主事件存储为唯一真相。
+ */
+export interface HarnessContextMessage {
+  role: "user" | "assistant" | "toolResult";
+  content: string | Array<Record<string, unknown>>;
+  toolCallId?: string;
+  name?: string;
+  isError?: boolean;
+}
+
+export interface HarnessContextPort {
+  append(message: HarnessContextMessage): Promise<void>;
+  readMessages?(): Promise<HarnessContextMessage[]>;
+}
 export interface AgentProviderContext {
   /** Composed product prompt; adapters receive the same role/project/plugin instructions. */
   systemPrompt: string;
@@ -82,6 +100,8 @@ export interface AgentProviderContext {
   modelRoute?: HarnessModelRoute;
   /** 宿主运行时治理限制，确保不同 Harness 共享同一套实例设置。 */
   limits?: HarnessLimits;
+  /** 可选宿主事件存储端口；声明 context=host 的驱动必须写入真实消息事件。 */
+  context?: HarnessContextPort;
   tools: AgentProviderTools;
   signal?: AbortSignal;
   now?: () => string;

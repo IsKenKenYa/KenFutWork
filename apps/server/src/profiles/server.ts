@@ -66,6 +66,7 @@ import { createOpenDesignHostPlugin } from "../features/open-design/plugin.js";
 import { createApprovalReviewPlugin } from "../features/permissions/approval-review-plugin.js";
 import { createPermissionsPlugin } from "../features/permissions/plugin.js";
 import { persistencePlugin } from "../features/persistence/plugin.js";
+import { createPiRpcHarnessPlugin } from "../features/pi-harness/plugin.js";
 import {
   createPluginsPlugin,
   type PluginCatalogEntry,
@@ -325,6 +326,7 @@ export function serverProfile(deps: ServerProfileDeps): PluginDefinition[] {
         ? {}
         : { mockEventDelayMs: deps.mockEventDelayMs }),
     }),
+    createPiRpcHarnessPlugin(),
     createCodeUiPlugin(),
     createProjectEditorPlugin(),
     createTaskOrganizationPlugin(),

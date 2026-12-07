@@ -175,6 +175,9 @@ function governanceWrites({
     ...RUNTIME_GOVERNANCE_BOOL_KEYS.flatMap((key) =>
       patch[key] === undefined ? [] : [[key, patch[key] === true]],
     ),
+    ...(patch.defaultHarnessId === undefined
+      ? []
+      : [["defaultHarnessId", patch.defaultHarnessId]]),
   ]);
   if (Object.keys(runtimePatch).length > 0) {
     writes.push(writer.upsertRuntimeGovernance(instanceId, runtimePatch));
