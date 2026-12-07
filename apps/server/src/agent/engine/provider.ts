@@ -24,6 +24,7 @@ import type {
   AgentProviderContext,
   AgentProviderSession,
   AgentRuntimeProvider,
+  HarnessCapabilities,
 } from "../provider-contract.js";
 import type { AgentEngineExtension } from "../run-extension.js";
 import {
@@ -97,6 +98,14 @@ type PrivateOpen = (
 ) => Promise<AgentProviderSession>;
 const firstPartyOpen = new WeakMap<AgentRuntimeProvider, PrivateOpen>();
 
+export const FIRST_PARTY_HARNESS_CAPABILITIES: HarnessCapabilities = {
+  context: "host",
+  compaction: true,
+  branch: true,
+  subagents: true,
+  nativeTools: false,
+};
+
 /** 仅由此工厂创建的供应商接收宿主的内置工具观察器。 */
 export function bindFirstPartyToolReceipts(
   provider: AgentRuntimeProvider,
@@ -107,6 +116,7 @@ export function bindFirstPartyToolReceipts(
   return open
     ? {
         id: provider.id,
+        capabilities: provider.capabilities ?? FIRST_PARTY_HARNESS_CAPABILITIES,
         open: (context) => open(context, observe, authorizeTool),
       }
     : provider;
@@ -119,8 +129,9 @@ export function createFirstPartyAgentProvider(
 ): AgentRuntimeProvider {
   const open: PrivateOpen = async (context, observe, authorizeTool) =>
     openSession(await bind(context), context, observe, authorizeTool);
-  const provider = {
+  const provider: AgentRuntimeProvider = {
     id: FIRST_PARTY_ENGINE_ID,
+    capabilities: FIRST_PARTY_HARNESS_CAPABILITIES,
     open: (context: AgentProviderContext) => open(context),
   };
   firstPartyOpen.set(provider, open);

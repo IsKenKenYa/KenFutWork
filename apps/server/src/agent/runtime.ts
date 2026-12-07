@@ -527,6 +527,12 @@ type CreateAgentRuntimeOptions = {
   agentPersistenceService?: AgentPersistenceService;
   contextBranchProvider?: AgentContextBranchService;
   runtimeProvider?: AgentRuntimeProvider;
+  /** 默认选用的 Harness 驱动标识；未指定时走内置第一方驱动。 */
+  defaultHarnessId?: string;
+  /** 可插拔 Harness 驱动解析器：由插件扩展点提供，按 harnessId 返回外部或自定义 Harness 驱动。 */
+  resolveHarnessProvider?: (
+    harnessId?: string,
+  ) => AgentRuntimeProvider | undefined;
   agentRunMetadataService?: AgentRunMetadataService;
   /** 画布数据访问（实例作用域）：run 启动时读画布摘要、解析 brandKitId。 */
   canvasRepository?: CanvasRepository;
@@ -1675,6 +1681,21 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
           | ReturnType<typeof createToolDenialTracker>
           | undefined;
         try {
+          const requestedHarnessId =
+            options.defaultHarnessId?.trim() || undefined;
+          const pluggedProvider = options.runtimeProvider
+            ? undefined
+            : options.resolveHarnessProvider?.(requestedHarnessId);
+          if (
+            !options.runtimeProvider &&
+            requestedHarnessId &&
+            requestedHarnessId !== "first-party" &&
+            !pluggedProvider
+          ) {
+            throw new ClientFacingRunError(
+              `未找到已注册的 Harness 驱动：${requestedHarnessId}。`,
+            );
+          }
           let resolvedModel = options.model;
           if (
             run.modelOverride &&
@@ -1703,7 +1724,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
               provider: resolvedModel.protocol,
               model: resolvedModel.model,
             };
-          } else if (!options.runtimeProvider) {
+          } else if (!options.runtimeProvider && !pluggedProvider) {
             throw new ClientFacingRunError(
               "请先配置并选择供应商与模型，再启动运行。",
             );
@@ -2598,6 +2619,35 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                 promptCompositionContext,
               )
             : "";
+          const governanceMaxTurns = resolveGovernanceNumber(
+            "agentMaxTurns",
+            settingsForRun?.agentMaxTurns,
+            options.env.agentGovernance,
+          );
+          const resolvedModelFacts = resolvedModel
+            ? getModelExecutionFacts(resolvedModel)
+            : undefined;
+          const modelRoute = resolvedModel
+            ? {
+                model: resolvedModel.model,
+                protocol: resolvedModel.protocol,
+                ...(resolvedModelFacts?.owner?.provider
+                  ? { provider: resolvedModelFacts.owner.provider }
+                  : {}),
+                ...(resolvedModelFacts?.owner?.providerInstanceId
+                  ? {
+                      providerInstanceId:
+                        resolvedModelFacts.owner.providerInstanceId,
+                    }
+                  : {}),
+                ...(resolvedModelFacts?.owner?.contextWindowTokens
+                  ? {
+                      contextWindow:
+                        resolvedModelFacts.owner.contextWindowTokens,
+                    }
+                  : {}),
+              }
+            : undefined;
           providerContext = {
             systemPrompt,
             instanceId: run.actor.instanceId,
@@ -2606,6 +2656,14 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             runId,
             sessionId: run.sessionId,
             conversationId: run.conversationId,
+            ...(requestedHarnessId ? { harnessId: requestedHarnessId } : {}),
+            ...(modelRoute ? { modelRoute } : {}),
+            limits: {
+              maxTurns: governanceMaxTurns,
+              streamIdleTimeoutMs: governanceStreamIdleTimeoutMs,
+              autoCompactEnabled: settingsForRun?.autoCompactEnabled !== false,
+              executeTimeoutMs: governanceExecuteTimeoutMs,
+            },
             tools: kernelToolRegistry
               ? createAgentProviderTools(
                   kernelToolRegistry,
@@ -2666,6 +2724,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
           };
           const provider =
             options.runtimeProvider ??
+            pluggedProvider ??
             createFirstPartyAgentProvider(async () => {
               if (!resolvedModel)
                 throw new ClientFacingRunError(

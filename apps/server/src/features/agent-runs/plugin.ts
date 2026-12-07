@@ -12,7 +12,11 @@ import {
   collectHarnessGarbage,
   createAgentPersistenceService,
 } from "../../agent/persistence/index.js";
-import type { AgentRuntimeProvider } from "../../agent/provider-contract.js";
+import {
+  AGENT_HARNESS_PROVIDER_CAPABILITY,
+  type AgentRuntimeProvider,
+  type RegisteredHarnessProvider,
+} from "../../agent/provider-contract.js";
 import type { AgentRunExtension } from "../../agent/run-extension.js";
 import { createAgentRunService } from "../../agent/runtime.js";
 import type { ToolGate } from "../../agent/tool-gate.js";
@@ -395,6 +399,16 @@ export function createAgentRunsPlugin(
           ...(deps.runtimeProvider
             ? { runtimeProvider: deps.runtimeProvider }
             : {}),
+          resolveHarnessProvider: (harnessId) => {
+            const registered = ctx
+              .get("capabilities")
+              .list<RegisteredHarnessProvider>(
+                AGENT_HARNESS_PROVIDER_CAPABILITY,
+              )
+              .map((entry) => entry.value);
+            if (!harnessId) return undefined;
+            return registered.find((entry) => entry.id === harnessId)?.provider;
+          },
           agentRunMetadataService: d.get("agentRunMetadata"),
           canvasRepository,
           canvasService: d.get("canvas"),

@@ -1500,3 +1500,152 @@ it.each(["deny", "cancel"] as const)(
     }
   },
 );
+
+it("可插拔 Harness 驱动经 resolveHarnessProvider 接入时接收宿主 limits 与工具端口，未注册驱动立即报错", async () => {
+  const f = await fixture();
+  const workContext = {
+    instanceId: f.task.actor.instanceId,
+    taskId: f.task.identity.taskId,
+    rootTaskId: f.task.identity.taskId,
+    agentId: f.task.handle.agentId,
+    runId: "initial-run",
+    scope: f.task.handle.describe(),
+    branchGeneration: 1,
+  };
+  const work = createTaskWorkManager({
+    store: createMemoryTaskWorkStore([workContext]),
+    executionHostId: f.task.identity.rootDirectory,
+    resolveMaxConcurrent: async () => 4,
+  });
+  try {
+    await writeFile(
+      join(f.task.identity.rootDirectory, "evidence.txt"),
+      "evidence content",
+    );
+    let observedContext: AgentProviderContext | undefined;
+    const piProvider: AgentRuntimeProvider = {
+      id: "pi-harness",
+      capabilities: {
+        context: "native",
+        compaction: true,
+        branch: false,
+        subagents: true,
+        nativeTools: false,
+      },
+      async open(context) {
+        observedContext = context;
+        return {
+          async *stream() {
+            yield {
+              type: "run.started",
+              runId: context.runId,
+              sessionId: context.sessionId,
+              conversationId: context.conversationId,
+              timestamp: new Date().toISOString(),
+            };
+            const readRes = await context.tools.execute(
+              "Read",
+              { file_path: "evidence.txt" },
+              "pi-call-1",
+            );
+            yield {
+              type: "message.delta",
+              runId: context.runId,
+              messageId: "pi-msg-1",
+              delta: String(
+                (readRes as { modelContent?: Array<{ text?: string }> })
+                  ?.modelContent?.[0]?.text ?? "",
+              ),
+              timestamp: new Date().toISOString(),
+            };
+            yield {
+              type: "run.completed",
+              runId: context.runId,
+              timestamp: new Date().toISOString(),
+            };
+          },
+        };
+      },
+    };
+
+    const baseOpts = {
+      localInstance: createRuntimeTestInstance(f.task.actor.instanceId),
+      blob: {} as never,
+      env: loadServerEnv({
+        agentBackendMode: "filesystem",
+        agentFilesRoot: f.task.identity.rootDirectory,
+      }),
+      agentPersistenceService: createAgentPersistenceService({}),
+      tools: f.registry,
+      taskWork: work,
+      resolveTaskWorkContext: async (
+        _actor: unknown,
+        handle: { describe(): typeof workContext.scope },
+        runId: string,
+      ) => ({
+        ...workContext,
+        scope: handle.describe(),
+        runId,
+      }),
+      resolveCodeApprovalMode: async () => ({
+        mode: "build" as const,
+        scopeGeneration: 0,
+        branchGeneration: 1,
+      }),
+    };
+
+    const runtime = createAgentRunService({
+      ...baseOpts,
+      defaultHarnessId: "pi-harness",
+      resolveHarnessProvider: (id) =>
+        id === "pi-harness" ? piProvider : undefined,
+    });
+
+    const created = runtime.createRun(
+      {
+        sessionId: f.task.identity.taskId,
+        conversationId: f.task.identity.taskId,
+        prompt: "hi",
+        preset: "code",
+        taskId: f.task.identity.taskId,
+      },
+      { actor: f.task.actor, scopeHandle: f.task.handle },
+    );
+    const seen = await collect(runtime.streamRun(created.runId));
+    expect(seen.at(-1)?.type).toBe("run.completed");
+    expect(observedContext?.harnessId).toBe("pi-harness");
+    expect(observedContext?.limits?.maxTurns).toBeGreaterThan(0);
+    expect(observedContext?.limits?.streamIdleTimeoutMs).toBeGreaterThan(0);
+    expect(
+      seen.some(
+        (event) =>
+          event.type === "message.delta" &&
+          event.delta.includes("evidence content"),
+      ),
+    ).toBe(true);
+
+    // 未注册的外部 Harness 标识必须 Fail-Fast，不静默回退
+    const missingRuntime = createAgentRunService({
+      ...baseOpts,
+      defaultHarnessId: "unknown-harness",
+      resolveHarnessProvider: () => undefined,
+    });
+    const missing = missingRuntime.createRun(
+      {
+        sessionId: f.task.identity.taskId,
+        conversationId: f.task.identity.taskId,
+        prompt: "hi",
+        preset: "code",
+        taskId: f.task.identity.taskId,
+      },
+      { actor: f.task.actor, scopeHandle: f.task.handle },
+    );
+    const failedEvents = await collect(missingRuntime.streamRun(missing.runId));
+    expect(failedEvents.at(-1)).toMatchObject({
+      type: "run.failed",
+      error: { message: expect.stringContaining("unknown-harness") },
+    });
+  } finally {
+    await f.cleanup();
+  }
+});

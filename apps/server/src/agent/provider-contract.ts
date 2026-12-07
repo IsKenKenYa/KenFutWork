@@ -8,6 +8,42 @@ import type { CompositionPart } from "./prompt-composition.js";
 import { withStreamIdleGuard } from "./stream-idle-guard.js";
 import type { ProviderToolReceiptGate } from "./tool-execution-receipts.js";
 
+/**
+ * 可插拔 Harness 驱动的 capability 扩展点标识。
+ * 外部 Harness 插件（Pi / DSH / Claude Code / Codex 等）在 apply(ctx) 中通过
+ * `ctx.get("capabilities").register(AGENT_HARNESS_PROVIDER_CAPABILITY, ...)` 挂载，
+ * 宿主自动通过该扩展点解析驱动，同时强制复用宿主五档权限与工具执行边界。
+ */
+export const AGENT_HARNESS_PROVIDER_CAPABILITY = "agent-harness-provider";
+
+/** Harness 驱动声明的能力边界，供宿主决定分支、压缩与原生工具代理策略。 */
+export interface HarnessCapabilities {
+  /** 会话上下文存储归属：host 由宿主 eventStore 管理，native 由外部 Harness 自管。 */
+  context: "host" | "native";
+  compaction: boolean;
+  branch: boolean;
+  subagents: boolean;
+  /** 外部 Harness 是否声明原生工具；宿主安全边界要求工具执行仍须经由 AgentProviderTools.execute。 */
+  nativeTools: boolean;
+}
+
+/** 宿主解析的模型路由元信息（只读且不含原始 API Key 凭据）。 */
+export interface HarnessModelRoute {
+  model: string;
+  provider?: string;
+  providerInstanceId?: string;
+  protocol?: string;
+  contextWindow?: number;
+}
+
+/** 宿主透传给 Harness 驱动的运行时治理限制（统一来自 instance_settings）。 */
+export interface HarnessLimits {
+  maxTurns: number;
+  streamIdleTimeoutMs: number;
+  autoCompactEnabled: boolean;
+  executeTimeoutMs?: number;
+}
+
 /** Product input data; conversion to SDK messages belongs solely to an adapter. */
 export interface AgentProviderMessage {
   id?: string;
@@ -40,6 +76,12 @@ export interface AgentProviderContext {
   runId: string;
   sessionId: string;
   conversationId: string;
+  /** 选用的 Harness 驱动标识；未指定时走内置第一方驱动。 */
+  harnessId?: string;
+  /** 宿主解析的只读模型路由元信息，供外部 Harness 对齐模型与上下文窗口。 */
+  modelRoute?: HarnessModelRoute;
+  /** 宿主运行时治理限制，确保不同 Harness 共享同一套实例设置。 */
+  limits?: HarnessLimits;
   tools: AgentProviderTools;
   signal?: AbortSignal;
   now?: () => string;
@@ -57,10 +99,24 @@ export interface AgentProviderSession {
 }
 export interface AgentRuntimeProvider {
   id: string;
+  capabilities?: HarnessCapabilities;
   open(
     context: AgentProviderContext,
   ): AgentProviderSession | Promise<AgentProviderSession>;
 }
+
+/** 注册到 capabilities 扩展点的可插拔 Harness 驱动描述。 */
+export interface RegisteredHarnessProvider {
+  id: string;
+  displayName: string;
+  capabilities: HarnessCapabilities;
+  provider: AgentRuntimeProvider;
+}
+
+export type HarnessProvider = AgentRuntimeProvider;
+export type HarnessSession = AgentProviderSession;
+export type HarnessContext = AgentProviderContext;
+export type HarnessToolPort = AgentProviderTools;
 class EmptyProviderResultError extends Error {
   readonly exposeToClient = true;
   constructor() {
