@@ -104,7 +104,7 @@ export function ComputerUseConfigCards({
   const maxElementsCap = isMacDesktop ? 2000 : isWindowsDesktop ? 5000 : 2000;
   const disabled = !driverAvailable || driverSaving;
 
-  const [maxImageDimInput, setMaxImageDimInput] = useState("0");
+  const [maxImageDimInput, setMaxImageDimInput] = useState("");
   const [maxElementsInput, setMaxElementsInput] = useState("0");
   const [maxDepthInput, setMaxDepthInput] = useState("0");
   const [keepAwakeInput, setKeepAwakeInput] = useState("600");
@@ -117,7 +117,9 @@ export function ComputerUseConfigCards({
 
   useEffect(() => {
     if (!cfg) return;
-    setMaxImageDimInput(String(cfg.maxImageDimension));
+    setMaxImageDimInput(
+      cfg.maxImageDimension === null ? "" : String(cfg.maxImageDimension),
+    );
     setMaxElementsInput(String(cfg.maxElements));
     setMaxDepthInput(String(cfg.maxDepth));
     setKeepAwakeInput(String(cfg.keepDisplayAwakeSec));
@@ -132,6 +134,8 @@ export function ComputerUseConfigCards({
         setValue: setMaxImageDimInput,
         min: 0,
         max: 16384,
+        allowEmpty: true,
+        placeholder: isMacDesktop ? "默认 (1366)" : "默认 (1568)",
       },
       {
         key: "maxElements",
@@ -174,8 +178,10 @@ export function ComputerUseConfigCards({
 
   const driverNumericValidationError = useMemo(() => {
     for (const field of numericFields) {
-      if (!/^\d+$/u.test(field.value.trim())) return `${field.label}须为整数。`;
-      const val = Number(field.value.trim());
+      const trimmed = field.value.trim();
+      if (field.allowEmpty && trimmed === "") continue;
+      if (!/^\d+$/u.test(trimmed)) return `${field.label}须为整数。`;
+      const val = Number(trimmed);
       if (val < field.min || val > field.max) {
         return `${field.label}需在 ${field.min} 到 ${field.max} 之间。`;
       }
@@ -189,9 +195,10 @@ export function ComputerUseConfigCards({
       return;
     setDriverNumericFeedback(null);
     setDriverNumericError(null);
+    const trimmedMaxDim = maxImageDimInput.trim();
     try {
       await onUpdateDriverConfig({
-        maxImageDimension: Number(maxImageDimInput.trim()),
+        maxImageDimension: trimmedMaxDim === "" ? null : Number(trimmedMaxDim),
         maxElements: Number(maxElementsInput.trim()),
         maxDepth: Number(maxDepthInput.trim()),
         ...(isMacDesktop
@@ -398,6 +405,7 @@ export function ComputerUseConfigCards({
                   min={field.min}
                   max={field.max}
                   value={field.value}
+                  placeholder={field.placeholder}
                   disabled={disabled}
                   onChange={(e) => field.setValue(e.target.value)}
                   className="h-8 w-36 rounded-md border border-border bg-background px-2.5 text-sm text-foreground"

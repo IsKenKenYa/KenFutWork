@@ -191,11 +191,24 @@ export async function executeDirectCaptureProbe(params: {
   onRefreshStatus: (opts: { includeFunctionalProbes: boolean }) => void;
 }): Promise<{ ok: boolean; message: string }> {
   const desktopProbe = await probeLocalCuaScreenCapture().catch(() => null);
-  const driverProbe = params.cuaPermissionService
-    ? await probeCuaDriverDirectCapture(params.cuaPermissionService).catch(
-        () => null,
-      )
-    : null;
+  let driverProbe: {
+    ok: boolean;
+    capturable?: boolean;
+    reason?: string;
+  } | null = null;
+  if (params.cuaPermissionService) {
+    try {
+      driverProbe = await probeCuaDriverDirectCapture(
+        params.cuaPermissionService,
+      );
+    } catch (error) {
+      driverProbe = {
+        ok: false,
+        capturable: false,
+        reason: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
   params.onRefreshDesktopPermission();
   params.onRefreshStatus({ includeFunctionalProbes: true });
   return resolveDirectCaptureProbeNote({ desktopProbe, driverProbe });
@@ -242,20 +255,36 @@ export function resolveDirectCaptureProbeNote(params: {
 }): { ok: boolean; message: string } {
   const { desktopProbe, driverProbe } = params;
   if (desktopProbe && !desktopProbe.capturable) {
-    return { ok: false, message: desktopProbe.message };
+    const driverSuffix =
+      driverProbe?.capturable === false && driverProbe.reason
+        ? `（驱动：${driverProbe.reason}）`
+        : "";
+    return { ok: false, message: `${desktopProbe.message}${driverSuffix}` };
   }
   if (driverProbe?.capturable) {
-    return { ok: true, message: "屏幕录制与驱动实采权限验证通过。" };
+    return {
+      ok: true,
+      message: desktopProbe?.capturable
+        ? "宿主应用与 cua-driver 实采权限均已验证通过。"
+        : "cua-driver 实采权限验证通过。",
+    };
+  }
+  if (driverProbe && !driverProbe.capturable) {
+    const detail = driverProbe.reason
+      ? `：${driverProbe.reason}`
+      : "，请授权或重启应用后重试。";
+    return {
+      ok: false,
+      message: desktopProbe?.capturable
+        ? `宿主应用可采屏，但 cua-driver 实采未通过${detail}`
+        : `cua-driver 实采权限未通过${detail}`,
+    };
   }
   if (desktopProbe?.capturable) {
     return {
-      ok: true,
-      message:
-        driverProbe?.reason ?? desktopProbe.message ?? "桌面实采验证通过。",
+      ok: false,
+      message: "宿主应用可采屏，但尚未连接 cua-driver 确认驱动实采能力。",
     };
-  }
-  if (driverProbe?.reason) {
-    return { ok: false, message: driverProbe.reason };
   }
   return {
     ok: false,

@@ -41,6 +41,12 @@ function createHarness(
     desktopAccessibility?: boolean;
     desktopScreenRecording?: boolean;
     driverConfig?: Partial<CuaDriverConfig>;
+    probeDirectCapture?: () => Promise<{
+      ok: boolean;
+      capturable: boolean;
+      directCaptureStatus: string;
+      reason?: string;
+    }>;
   } = {},
 ) {
   let driverConfig: CuaDriverConfig = {
@@ -140,14 +146,16 @@ function createHarness(
       overlayEnabled: driverConfig.overlayEnabled,
     })),
     restartHelper: vi.fn(async () => ({ ok: true })),
-    probeDirectCapture: vi.fn(async () => {
-      probeCalls.push("driver_probe");
-      return {
-        ok: true,
-        capturable: true,
-        directCaptureStatus: "ready",
-      };
-    }),
+    probeDirectCapture:
+      options.probeDirectCapture ??
+      vi.fn(async () => {
+        probeCalls.push("driver_probe");
+        return {
+          ok: true,
+          capturable: true,
+          directCaptureStatus: "ready",
+        };
+      }),
     getConfig: vi.fn(async () => ({
       available: true,
       pluginEnabled: options.pluginEnabled ?? false,
@@ -296,12 +304,19 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
     await waitFor(() => {
       expect(screen.getByText("权限已就绪")).toBeInTheDocument();
     });
+    expect(h.services.cuaPermissionService.getConfig).toHaveBeenCalledWith();
+    expect(
+      h.services.cuaPermissionService.getConfig.mock.calls[0]?.length,
+    ).toBe(0);
 
     const probeBtn = screen.getByRole("button", { name: "验证实采权限" });
     fireEvent.click(probeBtn);
     await waitFor(() => {
       expect(h.probeCalls).toEqual(["tauri_probe", "driver_probe"]);
     });
+    expect(
+      await screen.findByText("宿主应用与 cua-driver 实采权限均已验证通过。"),
+    ).toBeInTheDocument();
 
     const [firstSwitch] = screen.getAllByRole("switch", {
       name: "桌面代理光标",
@@ -351,5 +366,57 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
       expect(h.patchCalls).toHaveLength(1);
     });
     expect(h.patchCalls[0]?.computerUseMaxActionsPerRun).toBe(350);
+
+    fireEvent.change(maxImageInput, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存参数" }));
+    await waitFor(() => {
+      expect(h.updateConfigCalls).toContainEqual({
+        maxImageDimension: null,
+        maxElements: 0,
+        maxDepth: 0,
+        keepDisplayAwakeSec: 600,
+      });
+    });
+  });
+
+  it("宿主可采屏但驱动 ScreenCaptureKit 未通过时不得判定实采可用", async () => {
+    const h = createHarness({
+      pluginEnabled: true,
+      desktopAccessibility: true,
+      desktopScreenRecording: true,
+      probeDirectCapture: vi.fn(async () => ({
+        ok: true,
+        capturable: false,
+        directCaptureStatus: "denied",
+        reason: "请在屏幕录制列表重新勾选授权后重启应用。",
+      })),
+    });
+
+    render(
+      <ZCodeIntlProvider initialLocale="zh-CN">
+        <ServiceProvider services={h.services as never}>
+          <PlatformProvider platform={h.platform as never}>
+            <TooltipProvider>
+              <ComputerUseSection
+                isDesktop
+                isMacDesktop
+                workspacePath="/repo"
+              />
+            </TooltipProvider>
+          </PlatformProvider>
+        </ServiceProvider>
+      </ZCodeIntlProvider>,
+    );
+
+    const probeBtn = await screen.findByRole("button", {
+      name: "验证实采权限",
+    });
+    fireEvent.click(probeBtn);
+    expect(
+      await screen.findByText(
+        "宿主应用可采屏，但 cua-driver 实采未通过：请在屏幕录制列表重新勾选授权后重启应用。",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/实采权限.*已验证通过/)).not.toBeInTheDocument();
   });
 });

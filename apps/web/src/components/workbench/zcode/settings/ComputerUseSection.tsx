@@ -217,17 +217,21 @@ export function ComputerUseSection({
       setDriverAvailable(false);
       return;
     }
-    const res = await fetchCuaDriverConfig(cuaPermissionService).catch(
-      () => null,
-    );
-    if (!mountedRef.current) return;
-    if (res?.available && res.config) {
-      setDriverConfig(res.config);
-      setDriverAvailable(true);
-      setDriverError(null);
-    } else {
+    try {
+      const res = await fetchCuaDriverConfig(cuaPermissionService);
+      if (!mountedRef.current) return;
+      if (res.available && res.config) {
+        setDriverConfig(res.config);
+        setDriverAvailable(true);
+        setDriverError(null);
+      } else {
+        setDriverAvailable(false);
+        setDriverError(res.reason ?? null);
+      }
+    } catch (error) {
+      if (!mountedRef.current) return;
       setDriverAvailable(false);
-      setDriverError(res?.reason ?? null);
+      setDriverError(error instanceof Error ? error.message : String(error));
     }
   }, [cuaPermissionService]);
 

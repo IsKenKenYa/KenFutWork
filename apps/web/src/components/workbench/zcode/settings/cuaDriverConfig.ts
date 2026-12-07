@@ -60,7 +60,7 @@ export interface CuaDriverConfig {
   cursorMotionStyle: CuaCursorMotionStyle;
   cursorMotionTiming: CuaCursorMotionTiming;
   cursorEffects: Record<CuaCursorEffectName, CuaCursorToggleMode>;
-  maxImageDimension: number;
+  maxImageDimension: number | null;
   maxElements: number;
   maxDepth: number;
   fastPath: CuaFastPathMode;
@@ -93,7 +93,7 @@ export const DEFAULT_CUA_DRIVER_CONFIG: CuaDriverConfig = {
     ripple: "default",
     squish: "default",
   },
-  maxImageDimension: 0,
+  maxImageDimension: null,
   maxElements: 0,
   maxDepth: 0,
   fastPath: "off",
@@ -135,7 +135,7 @@ export async function fetchCuaDriverConfig(
   if (!rpc || typeof rpc.getConfig !== "function") {
     return { available: false, reason: "当前宿主未接入驱动配置接口。" };
   }
-  const res = await rpc.getConfig(options);
+  const res = options ? await rpc.getConfig(options) : await rpc.getConfig();
   if (!res || res.available === false || !res.config) {
     return {
       available: false,
