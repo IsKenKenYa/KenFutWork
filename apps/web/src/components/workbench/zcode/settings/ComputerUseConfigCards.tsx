@@ -75,33 +75,23 @@ export function ComputerUseConfigCards({
   const [driverNumericError, setDriverNumericError] = useState<string | null>(
     null,
   );
-  const lastSyncedNumericsRef = useRef<DriverNumericInputs | null>(null);
-  const latestInputsRef = useRef(numericInputs);
-  latestInputsRef.current = numericInputs;
+  const dirtyNumericsRef = useRef(new Set<DriverNumericKey>());
 
   useEffect(() => {
     if (!cfg) return;
     const nextSynced = formatDriverNumericInputs(cfg);
-    const prevSynced = lastSyncedNumericsRef.current;
-    const latest = latestInputsRef.current;
-    const merged: DriverNumericInputs = { ...latest };
-    const nextBaseline: DriverNumericInputs = prevSynced
-      ? { ...prevSynced }
-      : { ...nextSynced };
-    let changed = false;
-    for (const key of Object.keys(nextSynced) as DriverNumericKey[]) {
-      if (prevSynced === null || latest[key] === prevSynced[key]) {
-        nextBaseline[key] = nextSynced[key];
-        if (merged[key] !== nextSynced[key]) {
-          merged[key] = nextSynced[key];
+    const dirty = dirtyNumericsRef.current;
+    setNumericInputs((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const key of Object.keys(nextSynced) as DriverNumericKey[]) {
+        if (!dirty.has(key) && next[key] !== nextSynced[key]) {
+          next[key] = nextSynced[key];
           changed = true;
         }
       }
-    }
-    lastSyncedNumericsRef.current = nextBaseline;
-    if (changed) {
-      setNumericInputs(merged);
-    }
+      return changed ? next : prev;
+    });
   }, [cfg]);
 
   const numericFields = useMemo(
@@ -158,7 +148,7 @@ export function ComputerUseConfigCards({
   }, [numericFields]);
 
   const syncNumericState = (next: DriverNumericInputs) => {
-    lastSyncedNumericsRef.current = next;
+    dirtyNumericsRef.current.clear();
     setNumericInputs(next);
   };
 
@@ -190,8 +180,9 @@ export function ComputerUseConfigCards({
             maxDepth: numericInputs.maxDepth.trim(),
             keepDisplayAwakeSec: isMacDesktop
               ? numericInputs.keepDisplayAwakeSec.trim()
-              : (lastSyncedNumericsRef.current?.keepDisplayAwakeSec ??
-                DEFAULT_DRIVER_NUMERIC_INPUTS.keepDisplayAwakeSec),
+              : cfg
+                ? formatDriverNumericInputs(cfg).keepDisplayAwakeSec
+                : DEFAULT_DRIVER_NUMERIC_INPUTS.keepDisplayAwakeSec,
           };
       syncNumericState(syncedAfterSave);
       setDriverNumericFeedback("驱动数值参数已生效");
@@ -403,12 +394,13 @@ export function ComputerUseConfigCards({
                   value={field.value}
                   placeholder={field.placeholder}
                   disabled={disabled}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    dirtyNumericsRef.current.add(field.key);
                     setNumericInputs((prev) => ({
                       ...prev,
                       [field.key]: e.target.value,
-                    }))
-                  }
+                    }));
+                  }}
                   className="h-8 w-36 rounded-md border border-border bg-background px-2.5 text-sm text-foreground"
                 />
               }

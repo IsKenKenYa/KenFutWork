@@ -1123,7 +1123,7 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
     fireEvent.change(maxImageInput, { target: { value: "2048" } });
     expect(maxImageInput.value).toBe("2048");
 
-    // 服务端先返回与本地草稿碰巧同值的 2048，再改为 1024；未保存草稿的原始比较值不应被提前推进。
+    // 先修改为 2048 遇到同值刷新，再改回空白默认值并用另一客户端的 1024 刷新，均须保留未保存输入。
     maxImageOnServer = 2048;
     depthOnServer = 12;
     fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
@@ -1132,13 +1132,16 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
     });
     expect(maxImageInput.value).toBe("2048");
 
+    fireEvent.change(maxImageInput, { target: { value: "" } });
+    expect(maxImageInput.value).toBe("");
+
     maxImageOnServer = 1024;
     depthOnServer = 15;
     fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
     await waitFor(() => {
       expect(maxDepthInput.value).toBe("15");
     });
-    expect(maxImageInput.value).toBe("2048");
+    expect(maxImageInput.value).toBe("");
   });
 
   it("保存驱动参数失败时即使并发完成刷新仍保留用户输入草稿", async () => {
@@ -1157,11 +1160,14 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
         cursorEffects: { ...DEFAULT_CUA_DRIVER_CONFIG.cursorEffects },
       },
     }));
-    let rejectSave!: (error: Error) => void;
+    let resolveSave!: (result: { ok: false; reason: string }) => void;
     h.services.cuaPermissionService.updateConfig = vi.fn(
       () =>
-        new Promise((_, reject) => {
-          rejectSave = reject as (error: Error) => void;
+        new Promise((resolve) => {
+          resolveSave = resolve as (result: {
+            ok: false;
+            reason: string;
+          }) => void;
         }),
     ) as never;
 
@@ -1196,7 +1202,7 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
       expect(maxElementsInput.value).toBe("999");
     });
 
-    rejectSave(new Error("写入失败 1"));
+    resolveSave({ ok: false, reason: "写入失败 1" });
     expect(
       (await screen.findAllByText("写入失败 1")).length,
     ).toBeGreaterThanOrEqual(1);
