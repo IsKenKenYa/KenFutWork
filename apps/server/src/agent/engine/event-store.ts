@@ -521,6 +521,11 @@ const historySql = `WITH RECURSIVE history AS (
   SELECT e.*, 0 AS depth FROM public.agent_session_events e WHERE e.instance_id=$1 AND e.id=$2
   UNION ALL SELECT e.*,h.depth+1 FROM history h JOIN public.agent_session_events e ON e.instance_id=$1 AND e.id=h.parent_event_id
 ) SELECT * FROM history ORDER BY depth DESC OFFSET $3 LIMIT $4`;
+const compactedHistorySql = `WITH RECURSIVE history AS (
+  SELECT e.*, 0 AS depth FROM public.agent_session_events e WHERE e.instance_id=$1 AND e.id=$2
+  UNION ALL SELECT e.*,h.depth+1 FROM history h JOIN public.agent_session_events e ON e.instance_id=$1 AND e.id=h.parent_event_id
+  WHERE h.event_type <> 'compaction'
+) SELECT * FROM history ORDER BY depth DESC OFFSET $3 LIMIT $4`;
 
 /**
  * 分支树的作用域：先上溯到根，再向下展开。
@@ -646,12 +651,28 @@ function imageSlots(event: EngineEventInput): Set<string> {
   return slots;
 }
 // 引用路径由关系表决定，工具参数中同名 JSON 字段不能被当作引用解释。
+function isExternalContentRef(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  return (
+    keys.length === 3 &&
+    record.version === 1 &&
+    typeof record.sha256 === "string" &&
+    /^[0-9a-f]{64}$/.test(record.sha256) &&
+    (record.encoding === "base64" || record.encoding === "utf8")
+  );
+}
 async function transform(
   value: unknown,
-  visit: (value: unknown, slot: string) => Promise<unknown>,
+  visit: (
+    value: unknown,
+    slot: string,
+    path: readonly string[],
+  ) => Promise<unknown>,
   path: string[] = [],
 ): Promise<unknown> {
-  const next = await visit(value, JSON.stringify(path));
+  const next = await visit(value, JSON.stringify(path), path);
   if (next !== value) return next;
   if (Array.isArray(value)) {
     const items: unknown[] = [];
@@ -871,18 +892,17 @@ export class PgAgentEventStore implements AgentEventStore {
     offset: number,
     limit: number | null,
     at?: { headEventId: string },
+    stopAtCompaction = false,
   ) {
     // 回放时先读定分支游标及引用，再释放事务连接；文件读取继续持有共享 GC 锁。
     return this.contentStore.withSharedLock(this.instanceId, async () => {
       const { rows, refs } = await this.transaction(async (client) => {
         const current = await this.branch(client, threadId);
         if (at) await this.validateAncestors(client, current, [at.headEventId]);
-        const result = await client.query<EventRow>(historySql, [
-          this.instanceId,
-          at?.headEventId ?? current,
-          offset,
-          limit,
-        ]);
+        const result = await client.query<EventRow>(
+          stopAtCompaction ? compactedHistorySql : historySql,
+          [this.instanceId, at?.headEventId ?? current, offset, limit],
+        );
         const refs = await client.query<{
           event_id: string;
           slot: string;
@@ -909,19 +929,29 @@ export class PgAgentEventStore implements AgentEventStore {
               parentEventId: row.parent_event_id,
               createdAt: new Date(row.created_at).toISOString(),
               type: row.event_type,
-              payload: await transform(row.payload, async (value, slot) => {
-                const hash = bySlot.get(`${row.id}:${slot}`);
-                if (!hash) return value;
-                const ref = value as {
-                  version: number;
-                  sha256: string;
-                  encoding: "base64" | "utf8";
-                };
-                const bytes = objects.get(hash);
-                if (!bytes || ref.version !== 1 || ref.sha256 !== hash)
-                  throw new Error("会话内容引用无效。");
-                return Buffer.from(bytes).toString(ref.encoding);
-              }),
+              payload: await transform(
+                row.payload,
+                async (value, slot, path) => {
+                  const hash = bySlot.get(`${row.id}:${slot}`);
+                  if (!hash) {
+                    if (
+                      !path.includes("arguments") &&
+                      isExternalContentRef(value)
+                    )
+                      throw new Error("会话内容引用无效。");
+                    return value;
+                  }
+                  const ref = value as {
+                    version: number;
+                    sha256: string;
+                    encoding: "base64" | "utf8";
+                  };
+                  const bytes = objects.get(hash);
+                  if (!bytes || ref.version !== 1 || ref.sha256 !== hash)
+                    throw new Error("会话内容引用无效。");
+                  return Buffer.from(bytes).toString(ref.encoding);
+                },
+              ),
             }) as EngineEvent,
         ),
       );
@@ -938,10 +968,11 @@ export class PgAgentEventStore implements AgentEventStore {
       offset,
       limit === Infinity ? null : limit,
       at,
+      false,
     );
   }
   async readMessages(threadId: string, at?: { headEventId: string }) {
-    return project(await this.history(threadId, 0, null, at));
+    return project(await this.history(threadId, 0, null, at, true));
   }
   async captureReference(threadId: string) {
     return this.transaction(async (client) => ({

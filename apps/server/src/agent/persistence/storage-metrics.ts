@@ -74,26 +74,29 @@ export function createHarnessStorageMetrics(persistence: PersistenceService) {
           SELECT node_hash FROM langgraph.checkpoint_storage_roots WHERE instance_id=:instance AND thread_id IN (SELECT thread_id FROM owned)
           UNION SELECT e.child_hash FROM reachable r JOIN langgraph.value_node_edges e
             ON e.instance_id=:instance AND e.parent_hash=r.hash WHERE e.child_hash IS NOT NULL
+        ), events AS MATERIALIZED (
+          SELECT id, octet_length(convert_to(payload::text,'UTF8')) AS payload_bytes
+          FROM public.agent_session_events
+          WHERE instance_id=:instance AND thread_id IN (SELECT thread_id FROM owned)
         ), objects(hash) AS (
           SELECT e.object_sha256 FROM reachable r JOIN langgraph.value_node_edges e
             ON e.instance_id=:instance AND e.parent_hash=r.hash WHERE e.object_sha256 IS NOT NULL
           UNION SELECT object_sha256 FROM langgraph.snapshot_references WHERE instance_id=:instance AND root_task_id=$1
           UNION SELECT r.object_sha256 FROM public.agent_event_content_refs r
-            JOIN public.agent_session_events e ON e.instance_id=r.instance_id AND e.id=r.event_id
-            WHERE r.instance_id=:instance AND e.thread_id IN (SELECT thread_id FROM owned)
+            JOIN events e ON e.id=r.event_id
+            WHERE r.instance_id=:instance
         ), inline_values AS (
-          SELECT type,blob FROM langgraph.checkpoint_blobs WHERE thread_id IN (SELECT thread_id FROM owned) AND type<>'kfw-value-v1'
-          UNION SELECT type,blob FROM langgraph.checkpoint_writes WHERE thread_id IN (SELECT thread_id FROM owned) AND type<>'kfw-value-v1'
-          UNION SELECT 'checkpoint-json',convert_to(checkpoint::text,'UTF8') FROM langgraph.checkpoints WHERE thread_id IN (SELECT thread_id FROM owned)
-          UNION SELECT 'metadata-json',convert_to(metadata::text,'UTF8') FROM langgraph.checkpoints WHERE thread_id IN (SELECT thread_id FROM owned)
-          UNION SELECT 'engine-event',convert_to(payload::text,'UTF8') FROM public.agent_session_events
-            WHERE instance_id=:instance AND thread_id IN (SELECT thread_id FROM owned)
+          SELECT octet_length(blob) AS bytes FROM langgraph.checkpoint_blobs WHERE thread_id IN (SELECT thread_id FROM owned) AND type<>'kfw-value-v1'
+          UNION ALL SELECT octet_length(blob) AS bytes FROM langgraph.checkpoint_writes WHERE thread_id IN (SELECT thread_id FROM owned) AND type<>'kfw-value-v1'
+          UNION ALL SELECT octet_length(convert_to(checkpoint::text,'UTF8')) AS bytes FROM langgraph.checkpoints WHERE thread_id IN (SELECT thread_id FROM owned)
+          UNION ALL SELECT octet_length(convert_to(metadata::text,'UTF8')) AS bytes FROM langgraph.checkpoints WHERE thread_id IN (SELECT thread_id FROM owned)
+          UNION ALL SELECT payload_bytes AS bytes FROM events
         ) SELECT
           (SELECT count(*) FROM objects) AS object_count,
           (SELECT coalesce(sum(byte_length),0) FROM langgraph.content_objects WHERE instance_id=:instance AND sha256 IN (SELECT hash FROM objects)) AS object_bytes,
           (SELECT count(*) FROM reachable) AS node_count,
           (SELECT coalesce(sum(octet_length(payload)),0) FROM langgraph.value_nodes WHERE instance_id=:instance AND node_hash IN (SELECT hash FROM reachable)) AS node_bytes,
-          (SELECT coalesce(sum(octet_length(blob)),0) FROM inline_values) AS inline_bytes
+          (SELECT coalesce(sum(bytes),0) FROM inline_values) AS inline_bytes
         WHERE EXISTS (SELECT 1 FROM public.code_ui_sessions WHERE instance_id=:instance AND id=$1 AND root_session_id=id AND deleted_at IS NULL)`,
           [rootTaskId],
         );

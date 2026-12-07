@@ -3,7 +3,7 @@ import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
 import pg from "pg";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { prepareHarnessTask } from "../../features/agent-runs/test-harness.js";
 import { createLocalFsBlobStore } from "../../features/blob/providers/local-fs.js";
 import { HARNESS_CONTENT_BUCKET } from "../../features/blob/types.js";
@@ -13,6 +13,7 @@ import { createTaskWorkDatabase } from "../../features/task-work/test-postgres-s
 import { png } from "../../providers/llm/test-http.js";
 import { ContentGc } from "../persistence/content-gc.js";
 import { ContentStorage, contentHash } from "../persistence/content-storage.js";
+import { createHarnessStorageMetrics } from "../persistence/storage-metrics.js";
 import { type EngineEventInput, PgAgentEventStore } from "./event-store.js";
 import { runEngineTurn } from "./loop.js";
 import { modelFixture, reply } from "./test-llm.js";
@@ -334,6 +335,152 @@ it.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
     } finally {
       await pool.end();
       await restartPool.end();
+      await lockPool.end();
+      await db.close();
+    }
+  },
+  120_000,
+);
+
+it.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
+  "压缩屏障截断旧对象读取、缺失外置引用抛错、prepared分支免于GC、重复事件载荷不被容量统计折叠",
+  async () => {
+    const db = await createTaskWorkDatabase();
+    const pool = new pg.Pool({ connectionString: db.connectionString, max: 2 });
+    const lockPool = new pg.Pool({ connectionString: db.connectionString });
+    try {
+      const { instanceId } = db;
+      const { threadId, scope } = await prepareHarnessTask(db);
+      const blob = createLocalFsBlobStore({
+        rootDir: join(db.directory, "phase2-blobs"),
+        publicBaseUrl: "http://localhost",
+        signingSecret: "phase2-fixture",
+      });
+      const contentStore = new ContentStorage(pool, blob, lockPool);
+      const store = new PgAgentEventStore(pool, contentStore, instanceId, 512);
+
+      // A.1: 压缩前写入外置大文本，压缩后 readMessages 不应再拉取压缩前的 content_objects
+      const oldLarge = "历史大文本".repeat(400);
+      const oldHash = contentHash(Buffer.from(oldLarge));
+      const firstEv = await store.append(threadId, {
+        type: "user_message",
+        payload: { role: "user", content: oldLarge },
+      });
+      // 工具参数里放一个与外置引用同形的对象，确认不会被误拦
+      const fakeRefArg = {
+        version: 1,
+        sha256: "b".repeat(64),
+        encoding: "utf8",
+      };
+      await store.append(threadId, {
+        type: "assistant_message",
+        payload: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "call-1",
+              name: "inspect",
+              arguments: { payload: fakeRefArg },
+            },
+          ],
+        },
+      });
+      await store.append(threadId, {
+        type: "compaction",
+        payload: {
+          messages: [{ role: "user", content: "压缩摘要" }],
+        },
+      });
+      const afterText = "压缩后大文本".repeat(400);
+      const afterHash = contentHash(Buffer.from(afterText));
+      const afterEv = await store.append(threadId, {
+        type: "user_message",
+        payload: { role: "user", content: afterText },
+      });
+
+      const getObjectsSpy = vi.spyOn(contentStore, "getObjects");
+      const messages = await store.readMessages(threadId);
+      expect(messages).toEqual([
+        { role: "user", content: "压缩摘要" },
+        { role: "user", content: afterText },
+      ]);
+      const requestedHashes = getObjectsSpy.mock.calls.flatMap(
+        ([, hashes]) => hashes,
+      );
+      expect(requestedHashes).toContain(afterHash);
+      expect(requestedHashes).not.toContain(oldHash);
+      getObjectsSpy.mockRestore();
+
+      // readOriginalHistory 仍保持完整祖先链，且不误拦 arguments 中的同形 JSON
+      const original = await store.readOriginalHistory(threadId, 0, 100);
+      expect(original).toHaveLength(4);
+      expect(original[0]?.id).toBe(firstEv.id);
+      expect(original[1]?.payload).toMatchObject({
+        content: [{ arguments: { payload: fakeRefArg } }],
+      });
+
+      // A.2: prepared 分支在 finishPreparation 前执行 GC，preparation_head_event_id 指向的事件必须存活
+      const ref = await store.captureReference(threadId);
+      const preparedThread = `prepared-${randomUUID()}`;
+      await store.cloneBranch(ref, preparedThread, {
+        preparation: true,
+        boundaries: [afterEv.id],
+      });
+      const prepState = await store.preparation(preparedThread);
+      expect(prepState?.headEventId).toBeTruthy();
+
+      const gc = new ContentGc({
+        pool,
+        lockPool,
+        blob,
+        deleteThread: async () => {},
+      });
+      await gc.collect(instanceId, {
+        ...AGENT_GOVERNANCE_DEFAULTS,
+        harnessGcBatchSize: 256,
+      });
+      const stillExists = await pool.query<{ id: string }>(
+        "SELECT id FROM public.agent_session_events WHERE instance_id=$1 AND id=$2",
+        [instanceId, prepState?.headEventId],
+      );
+      expect(stillExists.rowCount).toBe(1);
+      await store.finishPreparation(
+        {
+          threadId: preparedThread,
+          headEventId: prepState?.headEventId ?? null,
+        },
+        "release",
+      );
+
+      // A.4: 连续写入两条载荷完全相同的 turn_end，storage-metrics 的 inlineBytes 必须严格增加
+      const metrics = createHarnessStorageMetrics(db.persistence);
+      await store.append(threadId, {
+        type: "turn_end",
+        payload: { reason: "completed" },
+      });
+      const cap1 = await metrics.task(instanceId, scope.taskId, 1024 * 1024);
+      await store.append(threadId, {
+        type: "turn_end",
+        payload: { reason: "completed" },
+      });
+      const cap2 = await metrics.task(instanceId, scope.taskId, 1024 * 1024);
+      expect(cap1).toBeDefined();
+      expect(cap2).toBeDefined();
+      expect(
+        (cap2?.inlineBytes ?? 0) - (cap1?.inlineBytes ?? 0),
+      ).toBeGreaterThan(0);
+
+      // A.3: 删除 agent_event_content_refs 中 afterEv 的引用行后，readMessages 必须抛错而不是透出外置引用对象
+      await pool.query(
+        "DELETE FROM public.agent_event_content_refs WHERE instance_id=$1 AND event_id=$2",
+        [instanceId, afterEv.id],
+      );
+      await expect(store.readMessages(threadId)).rejects.toThrow(
+        "会话内容引用无效",
+      );
+    } finally {
+      await pool.end();
       await lockPool.end();
       await db.close();
     }

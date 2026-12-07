@@ -145,6 +145,7 @@ export class ContentGc {
     const result = await client.query(
       `WITH RECURSIVE reachable(id) AS (
       SELECT head_event_id FROM public.agent_session_branches WHERE instance_id=$1 AND head_event_id IS NOT NULL
+      UNION SELECT preparation_head_event_id FROM public.agent_session_branches WHERE instance_id=$1 AND preparation_head_event_id IS NOT NULL
       UNION SELECT e.parent_event_id FROM reachable r JOIN public.agent_session_events e ON e.instance_id=$1 AND e.id=r.id WHERE e.parent_event_id IS NOT NULL
     ), dead(id,depth) AS (
       SELECT e.id,0 FROM public.agent_session_events e WHERE e.instance_id=$1

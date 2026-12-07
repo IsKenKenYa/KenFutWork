@@ -73,11 +73,17 @@ describe("ContentGc 锁安全与失败不阻塞回归", () => {
     } as unknown as BlobStore;
   }
 
-  it("汇报仅事件删除的批次", async () => {
-    const { pool } = createFakeLockPool(async (sql) => ({
-      rows: [],
-      rowCount: sql.includes("DELETE FROM public.agent_session_events") ? 3 : 0,
-    }));
+  it("汇报仅事件删除的批次且可达根包含 preparation_head_event_id", async () => {
+    const seenSql: string[] = [];
+    const { pool } = createFakeLockPool(async (sql) => {
+      seenSql.push(sql);
+      return {
+        rows: [],
+        rowCount: sql.includes("DELETE FROM public.agent_session_events")
+          ? 3
+          : 0,
+      };
+    });
     const gc = new ContentGc({
       pool,
       lockPool: pool,
@@ -90,6 +96,10 @@ describe("ContentGc 锁安全与失败不阻塞回归", () => {
         harnessGcBatchSize: 3,
       }),
     ).toEqual({ threads: 0, nodes: 0, objects: 0, orphans: 0, events: 3 });
+    const eventGcSql = seenSql.find((sql) =>
+      sql.includes("DELETE FROM public.agent_session_events"),
+    );
+    expect(eventGcSql).toContain("preparation_head_event_id");
   });
 
   it("锁连接断开时立即中止对象物理删除，绝不删除可能被复活的文件", async () => {
