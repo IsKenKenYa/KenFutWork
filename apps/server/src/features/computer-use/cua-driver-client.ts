@@ -53,6 +53,15 @@ export interface CuaRawToolResult {
   isError?: boolean;
 }
 
+export interface CuaDaemonPermissionPromptResult {
+  prompted: boolean;
+  embedded?: boolean;
+  permission?: string | null;
+  accessibility: boolean;
+  screen_recording: boolean;
+  source?: Record<string, unknown>;
+}
+
 interface DaemonWireResponse {
   ok: boolean;
   result?: unknown;
@@ -264,6 +273,24 @@ export class CuaDriverClient {
     return sendCuaDaemonRequest<unknown>(
       this.endpoint,
       { method: "shutdown" },
+      options?.timeoutMs !== undefined
+        ? { timeoutMs: options.timeoutMs }
+        : undefined,
+    );
+  }
+
+  requestPermissions(options?: {
+    permission?: "accessibility" | "screen_recording";
+    timeoutMs?: number;
+  }) {
+    return sendCuaDaemonRequest<CuaDaemonPermissionPromptResult>(
+      this.endpoint,
+      {
+        method: "request_permissions",
+        ...(options?.permission
+          ? { args: { permission: options.permission } }
+          : {}),
+      },
       options?.timeoutMs !== undefined
         ? { timeoutMs: options.timeoutMs }
         : undefined,

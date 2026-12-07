@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  resolveCuaDriverAppBundle,
   resolveCuaDriverBinary,
   resolveCuaDriverEndpoint,
 } from "./cua-driver-location.js";
@@ -105,5 +106,53 @@ describe("cua-driver 路径与端点解析", () => {
       "win32",
     );
     expect(pipe).toMatch(/^\\\\\.\\pipe\\kenfutwork-cua-driver-[a-f0-9]{12}$/u);
+  });
+
+  it("macOS 解析 KenFutWork Computer Use(.Dev).app 时同时返回 binaryPath 与 helperAppPath", () => {
+    const dir = createTempDir();
+    const resources = join(dir, "KenFutWork.app", "Contents", "Resources");
+    const nodeExecDir = join(resources, "app", "runtime", "node", "bin");
+    const appBundle = join(
+      resources,
+      "app",
+      "cua-driver",
+      "KenFutWork Computer Use.app",
+    );
+    const macOsDir = join(appBundle, "Contents", "MacOS");
+    mkdirSync(nodeExecDir, { recursive: true });
+    mkdirSync(macOsDir, { recursive: true });
+    const execPath = join(nodeExecDir, "node");
+    const bin = join(macOsDir, "cua-driver");
+    writeFileSync(execPath, "");
+    writeFileSync(bin, "");
+
+    expect(
+      resolveCuaDriverBinary({
+        envPath: "",
+        execPath,
+        cwd: dir,
+        platform: "darwin",
+      }),
+    ).toEqual({
+      available: true,
+      binaryPath: bin,
+      helperAppPath: appBundle,
+      source: "bundle",
+    });
+
+    expect(
+      resolveCuaDriverBinary({
+        envPath: appBundle,
+        platform: "darwin",
+      }),
+    ).toEqual({
+      available: true,
+      binaryPath: bin,
+      helperAppPath: appBundle,
+      source: "env",
+    });
+
+    expect(resolveCuaDriverAppBundle(bin, "darwin")).toBe(appBundle);
+    expect(resolveCuaDriverAppBundle(bin, "win32")).toBeUndefined();
   });
 });

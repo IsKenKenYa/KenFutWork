@@ -52,6 +52,11 @@ function fakeManager(
       return { content: [], structuredContent: {} };
     }),
     restart: vi.fn(async () => ({ name: "cua-driver", version: "0.73.3" })),
+    requestPermissions: vi.fn(async () => ({
+      prompted: true,
+      accessibility: true,
+      screen_recording: false,
+    })),
     getConfig: vi.fn(async () => config),
     updateConfig: vi.fn(async (patch) => {
       config = { ...config, ...patch };
@@ -246,5 +251,42 @@ describe("cua-driver 权限与配置宿主 RPC", () => {
       cfgRpc.call(ACTOR, [{ fastPath: "invalid_mode" }], CONTEXT),
     ).rejects.toThrow();
     expect(touched).toBe(false);
+  });
+
+  it("独立 Helper 归属为 driver-daemon 时请求权限直调守护进程并返回 hostManaged=false", async () => {
+    const manager = fakeManager({
+      call: vi.fn(async () => ({
+        content: [{ type: "text", text: "ok" }],
+        structuredContent: {
+          accessibility: true,
+          screen_recording: false,
+          direct_capture_status: "not_checked",
+          source: {
+            attribution: "driver-daemon",
+            embedded: false,
+            bundle_id: "com.kenfutwork.cua-helper",
+            responsible_executable:
+              "/Applications/KenFutWork Computer Use.app/Contents/MacOS/cua-driver",
+          },
+        },
+      })),
+    });
+
+    const res = await createCuaDriverPermissionRequestRpc({
+      gate: async () => ({ ok: false, code: "disabled", message: "off" }),
+      driver: () => ({ available: true, manager }),
+      platform: "darwin",
+    }).call(ACTOR, [{ kind: "screen_recording" }], CONTEXT);
+
+    expect(manager.requestPermissions).toHaveBeenCalledWith("screen_recording");
+    expect(res).toMatchObject({
+      requested: true,
+      hostManaged: false,
+      kind: "screen_recording",
+      accessibility: "granted",
+      screenRecording: "denied",
+      grantOwner: "/Applications/KenFutWork Computer Use.app",
+      grantOwnerDisplayName: "KenFutWork Computer Use",
+    });
   });
 });

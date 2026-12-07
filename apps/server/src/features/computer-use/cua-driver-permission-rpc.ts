@@ -236,19 +236,47 @@ export function createCuaDriverPermissionRequestRpc(deps: {
         };
       }
       try {
-        const status = await queryCurrentPermissionStatus(
+        const before = await queryCurrentPermissionStatus(
           runtime.manager,
           platform,
           { pluginEnabled: gate.ok },
         );
+        const driverOwned =
+          platform === "darwin" && before.driverSource?.attribution !== "host";
+        if (driverOwned) {
+          await runtime.manager.requestPermissions(input.kind);
+          const refreshed = await queryCurrentPermissionStatus(
+            runtime.manager,
+            platform,
+            { pluginEnabled: gate.ok },
+          );
+          return {
+            requested: true,
+            hostManaged: false,
+            ...(input.kind ? { kind: input.kind } : {}),
+            accessibility: refreshed.accessibility,
+            screenRecording: refreshed.screenRecording,
+            pending: refreshed.pending,
+            grantOwner: refreshed.grantOwner,
+            ...("grantOwnerDisplayName" in refreshed &&
+            refreshed.grantOwnerDisplayName
+              ? { grantOwnerDisplayName: refreshed.grantOwnerDisplayName }
+              : {}),
+            driverSource: refreshed.driverSource,
+          };
+        }
         return {
           requested: true,
           hostManaged: true,
           ...(input.kind ? { kind: input.kind } : {}),
-          accessibility: status.accessibility,
-          screenRecording: status.screenRecording,
-          pending: status.pending,
-          grantOwner: status.grantOwner,
+          accessibility: before.accessibility,
+          screenRecording: before.screenRecording,
+          pending: before.pending,
+          grantOwner: before.grantOwner,
+          ...("grantOwnerDisplayName" in before && before.grantOwnerDisplayName
+            ? { grantOwnerDisplayName: before.grantOwnerDisplayName }
+            : {}),
+          driverSource: before.driverSource,
         };
       } catch (error) {
         return {

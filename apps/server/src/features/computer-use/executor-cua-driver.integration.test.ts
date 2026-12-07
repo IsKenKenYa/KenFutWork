@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { buildCuaHelperApp } from "../../../../desktop/scripts/cua-helper-app.mjs";
 import {
   resolveCuaDriverBinary,
   resolveCuaDriverEndpoint,
@@ -80,6 +81,46 @@ describe("cua-driver 真实进程执行集成验证", () => {
       } finally {
         await executor.stop();
       }
+    },
+  );
+
+  it.skipIf(!resolved.available || process.platform !== "darwin")(
+    "macOS 通过独立 Helper .app 启动时归属为 driver-daemon 并完成停机清理",
+    async () => {
+      if (!resolved.available || process.platform !== "darwin") return;
+      const workDir = mkdtempSync(join(tmpdir(), "kfw-cua-app-int-"));
+      tempDirs.push(workDir);
+      const built = buildCuaHelperApp({
+        binaryPath: resolved.binaryPath,
+        outDir: workDir,
+        dev: true,
+      });
+      const dataDir = join(workDir, "data");
+      const manager = new CuaDriverManager({
+        binaryPath: built.executablePath,
+        helperAppPath: built.appPath,
+        endpoint: resolveCuaDriverEndpoint(dataDir, "darwin"),
+      });
+      try {
+        const meta = await manager.start();
+        expect(meta.embedded).toBe(false);
+        expect(meta.pid).toBeGreaterThan(1);
+        expect(manager.isStandaloneHelperApp).toBe(true);
+        expect(manager.isRunning).toBe(true);
+
+        const raw = await manager.call("check_permissions", { prompt: false });
+        const source = raw.structuredContent?.source as
+          | Record<string, unknown>
+          | undefined;
+        expect(source?.attribution).toBe("driver-daemon");
+        expect(source?.bundle_id).toBe("com.kenfutwork.cua-helper.dev");
+        expect(String(source?.responsible_executable ?? "")).toContain(
+          "KenFutWork Computer Use Dev.app/Contents/MacOS/cua-driver",
+        );
+      } finally {
+        await manager.close();
+      }
+      expect(manager.isRunning).toBe(false);
     },
   );
 });

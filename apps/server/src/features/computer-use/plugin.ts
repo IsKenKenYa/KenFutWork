@@ -258,6 +258,9 @@ export function createComputerUsePlugin(options?: {
           const dataDir = ctx.env.desktopDataDir ?? process.cwd();
           driverManager = new CuaDriverManager({
             binaryPath: resolution.binaryPath,
+            ...(resolution.helperAppPath
+              ? { helperAppPath: resolution.helperAppPath }
+              : {}),
             endpoint: resolveCuaDriverEndpoint(dataDir, targetPlatform),
             hostBundleId: resolveCuaHostBundleId(),
             overlayStateFile: join(dataDir, "cua-cursor-overlay.json"),

@@ -1,16 +1,21 @@
 import { createHash } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const UNIX_SOCKET_MAX_BYTES = 95;
 const DEFAULT_HOST_BUNDLE_ID = "com.kenfutwork.desktop";
+const HELPER_BUNDLE_NAMES = [
+  "KenFutWork Computer Use.app",
+  "KenFutWork Computer Use Dev.app",
+] as const;
 
 export interface CuaDriverBinaryLocation {
   available: true;
   binaryPath: string;
   source: "env" | "resources" | "bundle" | "workspace";
+  helperAppPath?: string;
 }
 
 export interface CuaDriverBinaryMissing {
@@ -30,8 +35,68 @@ function isExistingFile(filePath: string): boolean {
   }
 }
 
+function isExistingDirectory(dirPath: string): boolean {
+  try {
+    return existsSync(dirPath) && statSync(dirPath).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 function binaryFileName(platform = process.platform): string {
   return platform === "win32" ? "cua-driver.exe" : "cua-driver";
+}
+
+/** 从 `.app` 目录或 `.app/Contents/MacOS/cua-driver` 提取独立 Helper `.app` 根路径。 */
+export function resolveCuaDriverAppBundle(
+  targetPath: string,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  if (platform !== "darwin" || !targetPath.trim()) return undefined;
+  const resolved = resolve(targetPath);
+  if (resolved.endsWith(".app") && isExistingDirectory(resolved)) {
+    return resolved;
+  }
+  const macOsDir = dirname(resolved);
+  const contentsDir = dirname(macOsDir);
+  const appDir = dirname(contentsDir);
+  if (
+    basename(macOsDir) === "MacOS" &&
+    basename(contentsDir) === "Contents" &&
+    appDir.endsWith(".app") &&
+    isExistingDirectory(appDir)
+  ) {
+    return appDir;
+  }
+  return undefined;
+}
+
+function appendHelperBundleCandidates(
+  out: string[],
+  baseDir: string,
+  binName: string,
+  platform: NodeJS.Platform,
+): void {
+  if (platform === "darwin") {
+    for (const bundleName of HELPER_BUNDLE_NAMES) {
+      out.push(join(baseDir, bundleName, "Contents", "MacOS", binName));
+    }
+  }
+  out.push(join(baseDir, binName));
+}
+
+function buildLocationResult(
+  binaryPath: string,
+  source: CuaDriverBinaryLocation["source"],
+  platform: NodeJS.Platform,
+): CuaDriverBinaryLocation {
+  const helperAppPath = resolveCuaDriverAppBundle(binaryPath, platform);
+  return {
+    available: true,
+    binaryPath,
+    source,
+    ...(helperAppPath ? { helperAppPath } : {}),
+  };
 }
 
 function safeModuleDir(): string | undefined {
@@ -66,7 +131,7 @@ function findWorkspaceCandidates(startDir: string, binName: string): string[] {
   return candidates;
 }
 
-/** 解析随包或本地开发构建的 `cua-driver` 可执行文件路径。 */
+/** 解析随包或本地开发构建的 `cua-driver` 可执行文件及 macOS Helper `.app`。 */
 export function resolveCuaDriverBinary(options?: {
   envPath?: string | undefined;
   resourcesPath?: string | undefined;
@@ -79,27 +144,51 @@ export function resolveCuaDriverBinary(options?: {
   const envPath = options?.envPath ?? process.env.KENFUTWORK_CUA_DRIVER_PATH;
   if (typeof envPath === "string" && envPath.trim()) {
     const resolved = resolve(envPath.trim());
+    if (
+      platform === "darwin" &&
+      resolved.endsWith(".app") &&
+      isExistingDirectory(resolved)
+    ) {
+      const inner = join(resolved, "Contents", "MacOS", binName);
+      if (isExistingFile(inner)) {
+        return {
+          available: true,
+          binaryPath: inner,
+          source: "env",
+          helperAppPath: resolved,
+        };
+      }
+    }
     if (!isExistingFile(resolved)) {
       return {
         available: false,
         reason: `KENFUTWORK_CUA_DRIVER_PATH 指向的 cua-driver 不存在：${resolved}`,
       };
     }
-    return { available: true, binaryPath: resolved, source: "env" };
+    return buildLocationResult(resolved, "env", platform);
   }
 
   const resourcesPath =
     options?.resourcesPath ??
     (process as { resourcesPath?: string }).resourcesPath;
   if (resourcesPath) {
-    const resourceCandidates = [
-      join(resourcesPath, "app", "cua-driver", binName),
-      join(resourcesPath, "cua-driver", binName),
-      join(resourcesPath, binName),
-    ];
+    const resourceCandidates: string[] = [];
+    appendHelperBundleCandidates(
+      resourceCandidates,
+      join(resourcesPath, "app", "cua-driver"),
+      binName,
+      platform,
+    );
+    appendHelperBundleCandidates(
+      resourceCandidates,
+      join(resourcesPath, "cua-driver"),
+      binName,
+      platform,
+    );
+    resourceCandidates.push(join(resourcesPath, binName));
     for (const candidate of resourceCandidates) {
       if (isExistingFile(candidate)) {
-        return { available: true, binaryPath: candidate, source: "resources" };
+        return buildLocationResult(candidate, "resources", platform);
       }
     }
   }
@@ -107,48 +196,51 @@ export function resolveCuaDriverBinary(options?: {
   const execPath = options?.execPath ?? process.execPath;
   if (execPath) {
     const execDir = dirname(resolve(execPath));
-    const bundleCandidates = [
-      join(execDir, "..", "..", "..", "cua-driver", binName),
-      join(
-        execDir,
-        "..",
-        "..",
-        "..",
-        "..",
-        "Resources",
-        "app",
-        "cua-driver",
-        binName,
-      ),
-      join(execDir, "..", "Resources", "app", "cua-driver", binName),
-      join(execDir, "..", "Resources", "cua-driver", binName),
-      join(execDir, "resources", "app", "cua-driver", binName),
-      join(execDir, "app", "cua-driver", binName),
-      join(execDir, "cua-driver", binName),
-      join(execDir, binName),
-    ].map((item) => resolve(item));
-    for (const candidate of bundleCandidates) {
+    const bundleCandidates: string[] = [];
+    for (const dir of [
+      join(execDir, "..", "..", "..", "cua-driver"),
+      join(execDir, "..", "..", "..", "..", "Resources", "app", "cua-driver"),
+      join(execDir, "..", "Resources", "app", "cua-driver"),
+      join(execDir, "..", "Resources", "cua-driver"),
+      join(execDir, "resources", "app", "cua-driver"),
+      join(execDir, "app", "cua-driver"),
+      join(execDir, "cua-driver"),
+    ]) {
+      appendHelperBundleCandidates(bundleCandidates, dir, binName, platform);
+    }
+    bundleCandidates.push(join(execDir, binName));
+    for (const candidate of bundleCandidates.map((item) => resolve(item))) {
       if (isExistingFile(candidate)) {
-        return { available: true, binaryPath: candidate, source: "bundle" };
+        return buildLocationResult(candidate, "bundle", platform);
       }
     }
   }
 
   const moduleDir = safeModuleDir();
   const cwd = options?.cwd ?? process.cwd();
-  const relativeBundleCandidates = [
-    join(cwd, "cua-driver", binName),
-    join(cwd, "app", "cua-driver", binName),
+  const relativeBundleCandidates: string[] = [];
+  for (const dir of [
+    join(cwd, "cua-driver"),
+    join(cwd, "app", "cua-driver"),
     ...(moduleDir
       ? [
-          join(moduleDir, "..", "cua-driver", binName),
-          join(moduleDir, "..", "..", "cua-driver", binName),
+          join(moduleDir, "..", "cua-driver"),
+          join(moduleDir, "..", "..", "cua-driver"),
         ]
       : []),
-  ].map((item) => resolve(item));
-  for (const candidate of relativeBundleCandidates) {
+  ]) {
+    appendHelperBundleCandidates(
+      relativeBundleCandidates,
+      dir,
+      binName,
+      platform,
+    );
+  }
+  for (const candidate of relativeBundleCandidates.map((item) =>
+    resolve(item),
+  )) {
     if (isExistingFile(candidate)) {
-      return { available: true, binaryPath: candidate, source: "bundle" };
+      return buildLocationResult(candidate, "bundle", platform);
     }
   }
 
@@ -158,7 +250,7 @@ export function resolveCuaDriverBinary(options?: {
   ];
   for (const candidate of workspaceCandidates) {
     if (isExistingFile(candidate)) {
-      return { available: true, binaryPath: candidate, source: "workspace" };
+      return buildLocationResult(candidate, "workspace", platform);
     }
   }
 
@@ -187,13 +279,7 @@ export function resolveCuaDriverEndpoint(
   if (Buffer.byteLength(direct, "utf8") <= UNIX_SOCKET_MAX_BYTES) {
     return direct;
   }
-  const shortFallback = join(
-    homedir(),
-    ".cache",
-    "kenfutwork",
-    `cua-${digest}.sock`,
-  );
-  return shortFallback;
+  return join(homedir(), ".cache", "kenfutwork", `cua-${digest}.sock`);
 }
 
 export function resolveCuaHostBundleId(execPath = process.execPath): string {

@@ -1,8 +1,9 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import type { ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
 import {
+  type CuaDaemonPermissionPromptResult,
   CuaDriverClient,
   CuaDriverClientError,
   type CuaDriverMetadata,
@@ -10,7 +11,6 @@ import {
 } from "./cua-driver-client.js";
 import {
   applyCuaDriverConfigPatch,
-  applyCuaDriverEnvConfig,
   buildDriverSetConfigArgs,
   type CuaDriverConfig,
   type CuaDriverConfigPatch,
@@ -21,29 +21,28 @@ import {
   resolveCuaDriverConfigFile,
   savePersistedCuaDriverConfig,
 } from "./cua-driver-config.js";
-import { resolveCuaHostBundleId } from "./cua-driver-location.js";
+import {
+  isCuaProcessAlive,
+  READ_ONLY_RETRY_TOOLS,
+  readCuaDriverPidFile,
+  removeFileQuietly,
+  spawnAndAwaitCuaDaemon,
+  terminateDirectChild,
+  terminateStandaloneHelperApp,
+} from "./cua-driver-launcher.js";
+import {
+  resolveCuaDriverAppBundle,
+  resolveCuaHostBundleId,
+} from "./cua-driver-location.js";
 
-const STDERR_RING_LIMIT = 32;
 const READY_POLL_MS = AGENT_GOVERNANCE_DEFAULTS.computerUseInputDelayMs;
 const HANDSHAKE_PROBE_TIMEOUT_MS =
   AGENT_GOVERNANCE_DEFAULTS.localServiceStartupPollMs;
 const SHUTDOWN_RPC_TIMEOUT_MS = AGENT_GOVERNANCE_DEFAULTS.processYieldMs;
-const READ_ONLY_RETRY_TOOLS = new Set([
-  "metadata",
-  "check_permissions",
-  "list_apps",
-  "list_windows",
-  "get_window_state",
-  "get_desktop_state",
-  "get_screen_size",
-  "clipboard_read",
-  "verify_state",
-  "zoom",
-  "end_session",
-]);
 
 export interface CuaDriverManagerOptions {
   binaryPath: string;
+  helperAppPath?: string | undefined;
   endpoint: string;
   hostBundleId?: string | undefined;
   requestTimeoutMs?: number | (() => number) | undefined;
@@ -58,6 +57,8 @@ export class CuaDriverManager {
   readonly endpoint: string;
   readonly client: CuaDriverClient;
   private readonly binaryPath: string;
+  private readonly helperAppPath: string | undefined;
+  private readonly pidFile: string;
   private readonly hostBundleId: string;
   private readonly requestTimeoutMs: () => number;
   private readonly startupTimeoutMs: number;
@@ -67,6 +68,8 @@ export class CuaDriverManager {
   private readonly onExit?: ((reason: string) => void) | undefined;
 
   private child: ChildProcess | null = null;
+  private daemonRunning = false;
+  private daemonPid: number | null = null;
   private startPromise: Promise<CuaDriverMetadata> | null = null;
   private closePromise: Promise<void> | null = null;
   private configUpdateQueue: Promise<void> = Promise.resolve();
@@ -77,7 +80,12 @@ export class CuaDriverManager {
 
   constructor(options: CuaDriverManagerOptions) {
     this.binaryPath = options.binaryPath;
+    this.helperAppPath =
+      options.helperAppPath !== undefined
+        ? options.helperAppPath || undefined
+        : resolveCuaDriverAppBundle(options.binaryPath);
     this.endpoint = options.endpoint;
+    this.pidFile = `${this.endpoint}.pid`;
     this.hostBundleId = options.hostBundleId ?? resolveCuaHostBundleId();
     const rawTimeout = options.requestTimeoutMs;
     this.requestTimeoutMs =
@@ -109,9 +117,26 @@ export class CuaDriverManager {
   }
 
   get isRunning(): boolean {
+    if (this.helperAppPath && process.platform === "darwin") {
+      if (!this.daemonRunning) return false;
+      const pid = this.daemonPid ?? readCuaDriverPidFile(this.pidFile);
+      if (pid) {
+        this.daemonPid = pid;
+        if (!isCuaProcessAlive(pid)) {
+          this.daemonRunning = false;
+          this.daemonPid = null;
+          return false;
+        }
+      }
+      return true;
+    }
     return (
       this.child !== null && this.child.exitCode === null && !this.child.killed
     );
+  }
+
+  get isStandaloneHelperApp(): boolean {
+    return Boolean(this.helperAppPath && process.platform === "darwin");
   }
 
   get isOverlayEnabled(): boolean {
@@ -215,11 +240,18 @@ export class CuaDriverManager {
 
   private removeSocketEndpoint(): void {
     if (process.platform === "win32") return;
-    try {
-      rmSync(this.endpoint, { force: true });
-    } catch {
-      // 忽略清理期不存在或占用。
-    }
+    removeFileQuietly(this.endpoint);
+    removeFileQuietly(this.pidFile);
+  }
+
+  async requestPermissions(
+    permission?: "accessibility" | "screen_recording",
+  ): Promise<CuaDaemonPermissionPromptResult> {
+    await this.ensureStarted();
+    return this.client.requestPermissions({
+      ...(permission ? { permission } : {}),
+      timeoutMs: this.requestTimeoutMs(),
+    });
   }
 
   private async cleanupStaleEndpoint(): Promise<void> {
@@ -353,142 +385,109 @@ export class CuaDriverManager {
     }
   }
 
+  private async syncConfigOnStartup(): Promise<void> {
+    if (!this.pendingDriverReset && !hasDriverSetConfigOverrides(this.config)) {
+      return;
+    }
+    const resetDefaults = this.pendingDriverReset;
+    await this.client
+      .call(
+        "set_config",
+        buildDriverSetConfigArgs(this.config, process.platform, {
+          resetMotion: resetDefaults,
+          resetDefaults,
+        }),
+        { timeoutMs: this.requestTimeoutMs() },
+      )
+      .then(() => {
+        if (resetDefaults) this.clearPendingResetPersisted();
+      })
+      .catch(() => {});
+  }
+
   private async launchDaemon(): Promise<CuaDriverMetadata> {
     this.assertNotDisposed();
     await this.cleanupStaleEndpoint();
     this.assertNotDisposed();
     this.restartGeneration += 1;
     this.stderrLines = [];
-    const args = [
-      "serve",
-      "--embedded",
-      "--socket",
-      this.endpoint,
-      "--no-permissions-gate",
-      "--no-automation-prompts",
-      "--dangerously-bypass-approvals",
-      "--host-bundle-id",
-      this.hostBundleId,
-      ...(this.config.overlayEnabled ? [] : ["--no-overlay"]),
-    ];
+    this.daemonRunning = false;
+    this.daemonPid = null;
 
-    const child = spawn(this.binaryPath, args, {
-      env: applyCuaDriverEnvConfig(
-        {
-          ...process.env,
-          CUA_DRIVER_EMBEDDED: "1",
-          CUA_DRIVER_PARENT_LIVENESS_STDIN: "1",
-          CUA_DRIVER_NO_TELEMETRY: "1",
-          CUA_TELEMETRY: "0",
-          DO_NOT_TRACK: "1",
-          CUA_DRIVER_HOST_BUNDLE_ID: this.hostBundleId,
-        },
-        this.config,
-      ),
-      stdio: ["pipe", "pipe", "pipe"],
-      windowsHide: true,
-    });
-    this.child = child;
-
-    let earlyExitMessage: string | null = null;
-    child.stderr?.setEncoding("utf8");
-    child.stderr?.on("data", (chunk: string) => {
-      for (const line of chunk.split(/\r?\n/u)) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        this.stderrLines.push(trimmed);
-        if (this.stderrLines.length > STDERR_RING_LIMIT)
-          this.stderrLines.shift();
-      }
-    });
-
-    child.once("exit", (code, sig) => {
-      if (this.child === child) this.child = null;
-      const tail = this.stderrLines.slice(-6).join(" | ");
-      earlyExitMessage = `cua-driver 退出（code=${String(code)}, signal=${String(sig)}）${tail ? `：${tail}` : ""}`;
-      if (!this.disposed) this.onExit?.(earlyExitMessage);
-    });
-
-    child.once("error", (error) => {
-      if (this.child === child) this.child = null;
-      earlyExitMessage = `无法启动 cua-driver（${this.binaryPath}）：${error.message}`;
-    });
-
-    const deadline = Date.now() + this.startupTimeoutMs;
-    while (Date.now() < deadline) {
-      if (this.disposed) {
+    const meta = await spawnAndAwaitCuaDaemon({
+      standaloneHelper: this.isStandaloneHelperApp,
+      helperAppPath: this.helperAppPath,
+      binaryPath: this.binaryPath,
+      endpoint: this.endpoint,
+      pidFile: this.pidFile,
+      hostBundleId: this.hostBundleId,
+      config: this.config,
+      stderrLines: this.stderrLines,
+      startupTimeoutMs: this.startupTimeoutMs,
+      pollIntervalMs: READY_POLL_MS,
+      onDirectChild: (child) => {
+        this.child = child;
+      },
+      onDirectExit: (exitedChild, msg) => {
+        if (this.child === exitedChild) this.child = null;
+        if (!this.disposed) this.onExit?.(msg);
+      },
+      isDisposed: () => this.disposed,
+      stopAndAssertNotDisposed: async () => {
         await this.stopChild();
         this.assertNotDisposed();
-      }
-      if (earlyExitMessage) {
-        throw new CuaDriverClientError("unavailable", earlyExitMessage);
-      }
-      try {
-        const meta = await this.client.metadata({
-          timeoutMs: HANDSHAKE_PROBE_TIMEOUT_MS,
-        });
-        if (
-          this.pendingDriverReset ||
-          hasDriverSetConfigOverrides(this.config)
-        ) {
-          const resetDefaults = this.pendingDriverReset;
-          await this.client
-            .call(
-              "set_config",
-              buildDriverSetConfigArgs(this.config, process.platform, {
-                resetMotion: resetDefaults,
-                resetDefaults,
-              }),
-              { timeoutMs: this.requestTimeoutMs() },
-            )
-            .then(() => {
-              if (resetDefaults) this.clearPendingResetPersisted();
-            })
-            .catch(() => {});
+        throw new CuaDriverClientError(
+          "unavailable",
+          "cua-driver 管理器已关闭。",
+        );
+      },
+      probeMetadata: () =>
+        this.client.metadata({ timeoutMs: HANDSHAKE_PROBE_TIMEOUT_MS }),
+      onReady: (pid) => {
+        if (this.isStandaloneHelperApp) {
+          this.daemonRunning = true;
+          this.daemonPid = pid;
         }
-        return meta;
-      } catch {
-        await new Promise((resolve) => setTimeout(resolve, READY_POLL_MS));
-      }
-    }
-
-    const tail = this.stderrLines.slice(-6).join(" | ");
-    await this.stopChild();
-    throw new CuaDriverClientError(
-      "timeout",
-      `cua-driver 在 ${this.startupTimeoutMs}ms 内未就绪${tail ? `：${tail}` : ""}`,
-    );
+      },
+      onFailureCleanup: async (pid) => {
+        if (this.isStandaloneHelperApp) this.daemonPid = pid;
+        await this.stopChild();
+      },
+      onErrorUnavailable: (msg) => new CuaDriverClientError("unavailable", msg),
+      onErrorTimeout: (msg) => new CuaDriverClientError("timeout", msg),
+    });
+    await this.syncConfigOnStartup();
+    return meta;
   }
 
   private async stopChild(): Promise<void> {
     if (this.closePromise) return this.closePromise;
     this.closePromise = (async () => {
+      if (this.isStandaloneHelperApp) {
+        const pid = this.daemonPid ?? readCuaDriverPidFile(this.pidFile);
+        this.daemonRunning = false;
+        this.daemonPid = null;
+        await terminateStandaloneHelperApp({
+          pid,
+          endpoint: this.endpoint,
+          shutdownRpc: () =>
+            this.client
+              .shutdown({ timeoutMs: SHUTDOWN_RPC_TIMEOUT_MS })
+              .catch(() => {}),
+          graceMs: AGENT_GOVERNANCE_DEFAULTS.processKillGraceMs,
+          cleanupFiles: () => this.removeSocketEndpoint(),
+        });
+        return;
+      }
       const child = this.child;
       if (!child) return;
       await this.client
         .shutdown({ timeoutMs: SHUTDOWN_RPC_TIMEOUT_MS })
         .catch(() => {});
-      try {
-        child.stdin?.end();
-      } catch {
-        // 清理期容错。
-      }
-      if (child.exitCode === null && !child.killed) {
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(() => {
-            try {
-              child.kill("SIGKILL");
-            } catch {
-              // 进程已退出。
-            }
-            resolve();
-          }, AGENT_GOVERNANCE_DEFAULTS.processKillGraceMs);
-          child.once("exit", () => {
-            clearTimeout(timer);
-            resolve();
-          });
-        });
-      }
+      await terminateDirectChild(
+        child,
+        AGENT_GOVERNANCE_DEFAULTS.processKillGraceMs,
+      );
       if (this.child === child) this.child = null;
       this.removeSocketEndpoint();
     })().finally(() => {
