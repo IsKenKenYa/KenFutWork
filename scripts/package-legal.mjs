@@ -25,6 +25,11 @@ const LEGAL_UPSTREAM = [
   ["patches/LICENSE-sandbox-runtime.txt", "sandbox-runtime-LICENSE.txt"],
   ["licenses/tauri-dialog-MIT.txt", "tauri-dialog-MIT.txt"],
   ["licenses/rfd-MIT.txt", "rfd-MIT.txt"],
+  ["licenses/cua-MIT.txt", "cua-MIT.txt"],
+  [
+    "apps/cua-driver/THIRD_PARTY_NOTICES.md",
+    "cua-driver-THIRD-PARTY-NOTICES.md",
+  ],
   [
     "packages/context-insights-ui/vendor/dsh-context/LICENSE",
     "dsh-context-LICENSE.txt",

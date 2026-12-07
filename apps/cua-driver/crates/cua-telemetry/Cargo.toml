@@ -1,0 +1,11 @@
+[package]
+name = "cua-telemetry"
+version = "0.31.16"
+edition = "2021"
+license = "MIT"
+
+[features]
+default = []
+http = []
+
+[dependencies]

@@ -1,0 +1,7 @@
+[package]
+name = "cua-agent-setup"
+version = "0.31.16"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
