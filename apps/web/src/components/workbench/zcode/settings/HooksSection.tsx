@@ -11,13 +11,13 @@ import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { invalidateDeferredDraftSessionForRuntimeChange } from "@zui/lib/zcodeDraftSkillInvalidation.js";
 import { useHooksStore } from "@zui/store/hooksStore.js";
 import { usePluginManagementStore } from "@zui/store/pluginManagementStore.js";
-import { HookForm } from "./HookForm.js";
+import { HookForm } from "./HookForm";
 import { SettingsBreadcrumbReporter } from "@zui/settings/SettingsHeaderBreadcrumb.js";
 import { SettingsSearchInput } from "@zui/settings/SettingsSearchInput.js";
 import { SettingsResourceHeaderActions } from "@zui/settings/SettingsResourceHeaderActions.js";
 import { getWorkspaceKey } from "@zui/lib/workspaceKey.js";
-import { HooksList, type HookScope, type PluginHookRow } from "./HooksList.js";
-import { useWorkspaceHookInlineTrust } from "./useWorkspaceHookInlineTrust.js";
+import { HooksList, type HookScope, type PluginHookRow } from "./HooksList";
+import { useWorkspaceHookInlineTrust } from "./useWorkspaceHookInlineTrust";
 import { useWorkspaceHookReviewStore } from "@zui/store/workspaceHookReviewStore.js";
 import {
   PluginScopeMenu,

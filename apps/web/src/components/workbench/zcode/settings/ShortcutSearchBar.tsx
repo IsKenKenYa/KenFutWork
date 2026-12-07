@@ -3,7 +3,7 @@ import { Keyboard, Search, X } from "lucide-react";
 import { Input } from "@zui/components/ui/input.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { formatShortcutBindingLabel } from "@zui/shortcuts/label.js";
-import type { ShortcutKeySearch } from "./useShortcutKeySearch.js";
+import type { ShortcutKeySearch } from "./useShortcutKeySearch";
 
 interface ShortcutSearchBarProps {
   query: string;

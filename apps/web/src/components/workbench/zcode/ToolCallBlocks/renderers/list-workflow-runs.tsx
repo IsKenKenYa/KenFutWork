@@ -15,8 +15,8 @@ import {
 } from "@zui/lib/workflowObservationFormat.js";
 import { ToolSnapshotFieldNotice } from "@zui/ToolCallBlocks/ToolSnapshotFieldNotice.js";
 import { readToolResultDisplay } from "@zui/ToolCallBlocks/toolResultDisplay.js";
-import { ToolLayout } from "../ToolLayout.js";
-import type { ToolCallBlockRenderContext } from "../shared.js";
+import { ToolLayout } from "../ToolLayout";
+import type { ToolCallBlockRenderContext } from "../shared";
 
 const LIST_WORKFLOW_RUNS_TOOL_ICON = <History className="size-4 shrink-0 text-foreground-subtle" />;
 

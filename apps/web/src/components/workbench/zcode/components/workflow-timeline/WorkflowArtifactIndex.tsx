@@ -10,8 +10,8 @@ import {
 import type { PresetLabels } from "@zui/app-shell/workflow-artifacts/presets/index.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import type { WorkflowCompletionArtifact } from "./WorkflowArtifactTile.js";
-import { PILL_STAGGER_MS } from "./WorkflowTimeline.js";
+import type { WorkflowCompletionArtifact } from "./WorkflowArtifactTile";
+import { PILL_STAGGER_MS } from "./WorkflowTimeline";
 
 /**
  * 产物索引（侧板）：交付物行之后的**其余产物**，一件一行。

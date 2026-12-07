@@ -9,7 +9,7 @@ import type { WorkflowSettingsAmendMeta } from "@zcode/shared/zcode-protocol-v4"
 import {
   describeWorkflowSubagentModel,
   type WorkflowSubagentModelDeps,
-} from "./subagent-model-label.js";
+} from "./subagent-model-label";
 
 /** 模型的屏幕名：只要名字（档位留给 tooltip），与 run 卡上的模型段同一个词。 */
 function modelName(canonical: string, deps: WorkflowSubagentModelDeps): string {

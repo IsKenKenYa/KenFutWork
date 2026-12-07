@@ -5,8 +5,8 @@ import { ToolCallBody } from "@zui/ToolCallBlocks/ToolCallBody.js";
 import { ToolSnapshotFieldNotice } from "@zui/ToolCallBlocks/ToolSnapshotFieldNotice.js";
 import { getFileDisplayPath } from "@zui/lib/fileDisplay.js";
 import type { ToolInlinePreview } from "@zui/lib/toolDisplay.js";
-import { ToolLayout } from "../ToolLayout.js";
-import type { ToolCallBlockRenderContext } from "../shared.js";
+import { ToolLayout } from "../ToolLayout";
+import type { ToolCallBlockRenderContext } from "../shared";
 import { EditInlineDiffContent } from "@zui/ToolCallBlocks/renderers/EditInlineDiffContent.js";
 import {
   getEditKindLabelMessageId,
@@ -15,7 +15,7 @@ import {
   renderJoinedFileChips,
   renderFileChip,
   type EditKindSource,
-} from "../shared.js";
+} from "../shared";
 import type { CodeViewerSource } from "@zui/lib/codeViewer.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 

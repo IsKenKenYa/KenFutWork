@@ -7,7 +7,7 @@ import {
 } from "@zui/app-shell/workflow-artifacts/artifactPresentation.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import type { ArtifactPillData } from "./WorkflowArtifactPill.js";
+import type { ArtifactPillData } from "./WorkflowArtifactPill";
 
 /**
  * 产物瓦片：一件产物 = 预览区 + 说明行。

@@ -17,14 +17,14 @@ import {
   type StepRunStatus,
   type WorkflowCausalityGraphData,
 } from "@zui/components/workflow-graph/types.js";
-import { sharedTimelineModel } from "./timeline-cache.js";
+import { sharedTimelineModel } from "./timeline-cache";
 import {
   observePhase,
   phaseEntryFor,
   siteIdsOf,
   stationUnlisted,
   type StationUnlisted,
-} from "./station-observation.js";
+} from "./station-observation";
 import {
   assignAirLanes,
   bandOf,
@@ -33,7 +33,7 @@ import {
   trackOf,
   type RailSpec,
   type TimelineRailKind,
-} from "./timeline-bands.js";
+} from "./timeline-bands";
 
 /**
  * 时间线模型。
@@ -48,9 +48,9 @@ import {
  */
 
 export type TimelineInk = "faint" | "strong" | "march";
-export type { TimelineRailKind } from "./timeline-bands.js";
+export type { TimelineRailKind } from "./timeline-bands";
 // 弧的分道是纯下标的组合学，与带的折叠同住 timeline-bands.ts；这里转出去，渲染层的入口不变。
-export { arcLaneCount, assignArcLanes } from "./timeline-bands.js";
+export { arcLaneCount, assignArcLanes } from "./timeline-bands";
 
 export interface TimelinePill {
   /** 拆分后的参与者 id（实例卡 `${participant}@${ordinal}`）；React key 与打开实例的抓手。 */

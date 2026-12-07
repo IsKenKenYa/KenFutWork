@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { resolvePrimaryArtifact } from "@zui/app-shell/workflow-artifacts/artifactPresentation.js";
 import type { PresetLabels } from "@zui/app-shell/workflow-artifacts/presets/index.js";
-import { WorkflowArtifactIndex } from "./WorkflowArtifactIndex.js";
-import { WorkflowArtifactRow } from "./WorkflowArtifactRow.js";
-import { ArtifactSheetGlyph, type WorkflowCompletionArtifact } from "./WorkflowArtifactTile.js";
-import { PILL_STAGGER_MS } from "./WorkflowTimeline.js";
+import { WorkflowArtifactIndex } from "./WorkflowArtifactIndex";
+import { WorkflowArtifactRow } from "./WorkflowArtifactRow";
+import { ArtifactSheetGlyph, type WorkflowCompletionArtifact } from "./WorkflowArtifactTile";
+import { PILL_STAGGER_MS } from "./WorkflowTimeline";
 
 /**
  * 完成卡的产物区。

@@ -10,32 +10,32 @@
 // Script 三节已从产品里撤走，对应的三个组件随之删除，这里的条目也一并去掉。事件行的纯
 // 格式化器 `workflowRunEventLines` 与它那批 i18n 键**保留**：它不是被撤掉的那块 UI，
 // 而是 journal 事件的展示规则，浏览器端回放仍在静态数据上用它。
-export { SessionPane, type SessionPaneProps } from "./v4/SessionPane.js";
+export { SessionPane, type SessionPaneProps } from "./v4/SessionPane";
 export {
   V4ConversationContext,
   type V4ConversationContextValue,
-} from "./v4/V4ConversationContext.js";
-export { SessionDataLayer, type SessionLease } from "./v4/sessionDataLayer.js";
-export type { ConversationTransport, ConversationAttachmentReadParams } from "./v4/transport.js";
-export { WorkflowRunPhaseList } from "./app-shell/WorkflowRunPhaseList.js";
-export { WorkflowRunSectionToggle } from "./app-shell/WorkflowRunSectionToggle.js";
+} from "./v4/V4ConversationContext";
+export { SessionDataLayer, type SessionLease } from "./v4/sessionDataLayer";
+export type { ConversationTransport, ConversationAttachmentReadParams } from "./v4/transport";
+export { WorkflowRunPhaseList } from "./app-shell/WorkflowRunPhaseList";
+export { WorkflowRunSectionToggle } from "./app-shell/WorkflowRunSectionToggle";
 export {
   workflowRunEventLines,
   workflowRunResultView,
   type WorkflowActorInstance,
   type WorkflowRunEventItem,
   type WorkflowRunEventLine,
-} from "./app-shell/workflowRunPanel.js";
-export { WorkflowTimeline } from "./components/workflow-timeline/WorkflowTimeline.js";
-export { buildWorkflowTimeline } from "./components/workflow-timeline/timeline-model.js";
-export type { WorkflowCausalityGraphData } from "./components/workflow-graph/types.js";
-export { workflowRunOverlay } from "./components/workflow-graph/run-status.js";
-export { TooltipProvider } from "./components/ui/tooltip.js";
-export { ServiceProvider } from "./hooks/useServices.js";
-export { PlatformProvider } from "./hooks/usePlatform.js";
-export { StoreProvider, useZCodeStore } from "./store/StoreProvider.js";
-export { TabStoreProvider } from "./store/TabStoreProvider.js";
-export { DiffsWorkerPoolProvider } from "./root/DiffsWorkerPoolProvider.js";
-export { ZCodeIntlProvider, useZCodeIntl } from "./i18n/IntlProvider.js";
-export { Button } from "./components/ui/button.js";
-export { cn } from "./components/lib/utils.js";
+} from "./app-shell/workflowRunPanel";
+export { WorkflowTimeline } from "./components/workflow-timeline/WorkflowTimeline";
+export { buildWorkflowTimeline } from "./components/workflow-timeline/timeline-model";
+export type { WorkflowCausalityGraphData } from "./components/workflow-graph/types";
+export { workflowRunOverlay } from "./components/workflow-graph/run-status";
+export { TooltipProvider } from "./components/ui/tooltip";
+export { ServiceProvider } from "./hooks/useServices";
+export { PlatformProvider } from "./hooks/usePlatform";
+export { StoreProvider, useZCodeStore } from "./store/StoreProvider";
+export { TabStoreProvider } from "./store/TabStoreProvider";
+export { DiffsWorkerPoolProvider } from "./root/DiffsWorkerPoolProvider";
+export { ZCodeIntlProvider, useZCodeIntl } from "./i18n/IntlProvider";
+export { Button } from "./components/ui/button";
+export { cn } from "./components/lib/utils";

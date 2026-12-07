@@ -1,7 +1,7 @@
 import { Button } from "@zui/components/ui/button.js";
 import { useZCodeSessionStore } from "@zui/store/zcodeSessionStore.js";
 import { useCallback, useState } from "react";
-import { surfaceJson } from "./surfaceApi.js";
+import { surfaceJson } from "./surfaceApi";
 
 /**
  * GitPane 非仓库空态的「初始化仓库」动作（宿主适配件）。

@@ -21,9 +21,9 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { requestCanvasDocumentOpen } from "./conversationWorkContext.js";
-import type { CodeHttpChannelClient } from "./httpChannelClient.js";
-import { surfaceJson, surfaceRequest } from "./surfaceApi.js";
+import { requestCanvasDocumentOpen } from "./conversationWorkContext";
+import type { CodeHttpChannelClient } from "./httpChannelClient";
+import { surfaceJson, surfaceRequest } from "./surfaceApi";
 
 type Preset = "code" | "design";
 type ProjectHost = Pick<

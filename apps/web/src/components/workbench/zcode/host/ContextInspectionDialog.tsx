@@ -1,14 +1,14 @@
 import { Modal } from "@kenfutwork/context-insights-ui";
 import type { ContextRequestSummary } from "@kenfutwork/shared";
 import { type RefObject, useId, useLayoutEffect, useMemo } from "react";
-import { mountContextInspectionIcons } from "./contextInspectionIcons.js";
+import { mountContextInspectionIcons } from "./contextInspectionIcons";
 import {
   buildContextTimeline,
   contextRequestPurposeLabels,
-} from "./contextInspectionModel.js";
-import type { InspectionCall } from "./contextInspectionReader.js";
-import { ContextInspectionViews } from "./contextInspectionViews.js";
-import { useContextInspection } from "./useContextInspection.js";
+} from "./contextInspectionModel";
+import type { InspectionCall } from "./contextInspectionReader";
+import { ContextInspectionViews } from "./contextInspectionViews";
+import { useContextInspection } from "./useContextInspection";
 import "@kenfutwork/context-insights-ui/styles.css";
 import "./contextInspection.css";
 

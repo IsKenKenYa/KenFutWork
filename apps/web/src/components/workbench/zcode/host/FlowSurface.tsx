@@ -43,18 +43,15 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useCanvasProjectDirectory } from "./canvasProjectDirectories.js";
-import {
-  refreshFlowProjects,
-  useFlowProjectsSnapshot,
-} from "./flowProjects.js";
+import { useCanvasProjectDirectory } from "./canvasProjectDirectories";
+import { refreshFlowProjects, useFlowProjectsSnapshot } from "./flowProjects";
 import {
   getFlowSurfaceView,
   registerFlowNavigate,
   setFlowSurfaceView,
   subscribeFlowSurface,
-} from "./flowSurfaceState.js";
-import { surfaceFetch, surfaceJson } from "./surfaceApi.js";
+} from "./flowSurfaceState";
+import { surfaceFetch, surfaceJson } from "./surfaceApi";
 
 /** 引擎安装状态（与 shared 的 flowEngineInstallStatusSchema.state 同一枚举）。 */
 type FlowEngineInstallState = "idle" | "installing" | "ready" | "error";

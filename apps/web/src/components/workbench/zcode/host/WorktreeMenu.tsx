@@ -28,7 +28,7 @@ import {
   type TaskWorktreeChanges,
   type TaskWorktreeItem,
   type WorktreeMergeFeedback,
-} from "./taskWorktree.js";
+} from "./taskWorktree";
 
 function readableError(error: unknown): string {
   return error instanceof Error && error.message ? error.message : "操作失败";

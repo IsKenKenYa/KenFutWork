@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   contextInspectionErrorMessage,
   type InspectionCall,
-} from "./contextInspectionReader.js";
+} from "./contextInspectionReader";
 
 async function readPages(
   call: InspectionCall,

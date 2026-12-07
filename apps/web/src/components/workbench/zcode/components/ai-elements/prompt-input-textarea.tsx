@@ -6,8 +6,8 @@
  */
 "use client";
 
-import { InputGroupTextarea } from "../ui/input-group.js";
-import { cn } from "../lib/utils.js";
+import { InputGroupTextarea } from "../ui/input-group";
+import { cn } from "../lib/utils";
 import type {
   ChangeEvent,
   ClipboardEventHandler,
@@ -15,7 +15,7 @@ import type {
   KeyboardEventHandler,
 } from "react";
 import { useCallback, useState } from "react";
-import { usePromptInputAttachments, useOptionalPromptInputController } from "./prompt-input.js";
+import { usePromptInputAttachments, useOptionalPromptInputController } from "./prompt-input";
 
 export type PromptInputTextareaProps = ComponentProps<typeof InputGroupTextarea>;
 

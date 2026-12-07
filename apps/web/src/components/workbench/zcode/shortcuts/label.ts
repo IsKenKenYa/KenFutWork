@@ -7,7 +7,7 @@ import { parseShortcutBinding } from "@zcode/shared";
 import {
   isAppleKeyboardPlatform,
   type KeyboardShortcutPlatformInfo,
-} from "../lib/keyboardShortcuts.js";
+} from "../lib/keyboardShortcuts";
 
 /**
  * 绑定串 → 逐键 token（设置页键帽渲染用）：macOS ["⇧","⌘","P"]、

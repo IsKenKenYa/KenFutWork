@@ -4,33 +4,33 @@ export {
   HoverCard,
   HoverCardContent,
   HoverCardTrigger,
-} from "./components/ui/hover-card.js";
-export { TooltipProvider } from "./components/ui/tooltip.js";
-export { PlatformProvider } from "./hooks/usePlatform.js";
-export { ServiceProvider } from "./hooks/useServices.js";
-export { DesktopWorkbenchTitlebar } from "./host/DesktopWorkbenchTitlebar.js";
+} from "./components/ui/hover-card";
+export { TooltipProvider } from "./components/ui/tooltip";
+export { PlatformProvider } from "./hooks/usePlatform";
+export { ServiceProvider } from "./hooks/useServices";
+export { DesktopWorkbenchTitlebar } from "./host/DesktopWorkbenchTitlebar";
 export {
   createMacDesktopChrome,
   installDesktopTitlebarDrag,
-} from "./host/desktopChrome.js";
-export { CodeHttpChannelClient } from "./host/httpChannelClient.js";
-export { MediaModelPreferencePopover } from "./host/media/MediaModelPreferencePopover.js";
+} from "./host/desktopChrome";
+export { CodeHttpChannelClient } from "./host/httpChannelClient";
+export { MediaModelPreferencePopover } from "./host/media/MediaModelPreferencePopover";
 export {
   type MediaModelPreference,
   toggleMediaModel,
-} from "./host/media/mediaModelPreference.js";
+} from "./host/media/mediaModelPreference";
 export {
   type ImageModelPreference,
   readImageModelPreference,
   useImageModelPreference,
-} from "./host/media/useImageModelPreference.js";
+} from "./host/media/useImageModelPreference";
 export {
   readVideoModelPreference,
   useVideoModelPreference,
   type VideoModelPreference,
-} from "./host/media/useVideoModelPreference.js";
-export { createWebPlatform } from "./host/upstream/browserPlatform.js";
-export { WorkbenchModeNavigation } from "./host/WorkbenchModeNavigation.js";
-export { ZCodeIntlProvider } from "./i18n/IntlProvider.js";
-export { ChatPromptEditor } from "./prompt-editor/ChatPromptEditor.js";
-export { TabStoreProvider } from "./store/TabStoreProvider.js";
+} from "./host/media/useVideoModelPreference";
+export { createWebPlatform } from "./host/upstream/browserPlatform";
+export { WorkbenchModeNavigation } from "./host/WorkbenchModeNavigation";
+export { ZCodeIntlProvider } from "./i18n/IntlProvider";
+export { ChatPromptEditor } from "./prompt-editor/ChatPromptEditor";
+export { TabStoreProvider } from "./store/TabStoreProvider";

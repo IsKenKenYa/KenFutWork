@@ -2,8 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useImageModelPreference } from "./useImageModelPreference.js";
-import { useVideoModelPreference } from "./useVideoModelPreference.js";
+import { useImageModelPreference } from "./useImageModelPreference";
+import { useVideoModelPreference } from "./useVideoModelPreference";
 export interface MediaModelInfo {
   id: string;
   displayName: string;
@@ -18,7 +18,7 @@ type LoadModels = () => Promise<{ models: MediaModelInfo[] }>;
 import {
   type MediaModelPreference,
   toggleMediaModel,
-} from "./mediaModelPreference.js";
+} from "./mediaModelPreference";
 
 export function MediaModelPreferencePopover({
   open,

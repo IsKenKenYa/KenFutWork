@@ -1,7 +1,7 @@
 // 修改说明：本文件基于 ZCode 源码修改（KenFutWork）。电脑控制分区改为按宿主原生权限入口是否可用而打开，不再由构建插件改写源码。
 /* eslint-disable max-lines -- 设置导航意图集中管理 sessionStorage、事件桥接和解析校验，拆分会让一次性意图消费顺序更难保证。 */
 import { logger } from "@zui/logger.js";
-import { localCuaDesktopInvoke } from "../host/cuaPermissionPlatform.js";
+import { localCuaDesktopInvoke } from "../host/cuaPermissionPlatform";
 
 export type SettingsSectionId =
   | "general"

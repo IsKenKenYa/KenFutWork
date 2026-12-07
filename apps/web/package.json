@@ -76,8 +76,8 @@
     "stage:assets": "node ../../scripts/stage-web-assets.mjs",
     "prebuild": "pnpm run stage:assets",
     "predev": "pnpm run stage:assets",
-    "build": "next build --webpack",
-    "dev": "next dev --webpack -p 3000",
+    "build": "next build --turbopack",
+    "dev": "next dev --turbopack -p 3000",
     "test": "vitest run test",
     "typecheck": "next typegen && tsc -p tsconfig.json --noEmit"
   }

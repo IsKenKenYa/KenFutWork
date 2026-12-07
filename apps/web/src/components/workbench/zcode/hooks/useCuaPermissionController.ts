@@ -27,13 +27,13 @@ import {
   localCuaDesktopInvoke,
   nativeCuaFocusSubscription,
   readLocalCuaDesktopPermissionStatus,
-} from "../host/cuaPermissionPlatform.js";
+} from "../host/cuaPermissionPlatform";
 import {
   executeCuaHelperRestartWithVerify,
   executeDirectCaptureProbe,
   isStandaloneCuaHelperOwned,
   runCuaPermissionOnboardingStep,
-} from "../lib/cuaPermissionOnboardingRunner.js";
+} from "../lib/cuaPermissionOnboardingRunner";
 
 export function useCuaPermissionController({
   supportsLocalMacWorkspace,

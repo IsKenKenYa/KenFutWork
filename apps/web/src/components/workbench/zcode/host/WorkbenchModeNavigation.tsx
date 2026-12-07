@@ -10,7 +10,7 @@ import {
   Workflow,
 } from "lucide-react";
 import { type ReactNode, useSyncExternalStore } from "react";
-import { ProjectDirectoryRecovery } from "./ProjectDirectoryRecovery.js";
+import { ProjectDirectoryRecovery } from "./ProjectDirectoryRecovery";
 
 // 与 AboutSection 同一边界：Code 宿主的 Vite PNG 导入在运行时为 URL 字符串。
 const logoSrc = appLogoUrl as unknown as string;

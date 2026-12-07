@@ -2,10 +2,10 @@ import { useEffect, useState, useRef } from "react";
 import type { IServiceAccessor } from "@zcode/services";
 import type { FileEntry } from "@zcode/shared";
 import { FolderIcon, FolderSymlinkIcon } from "lucide-react";
-import { Button } from "./components/ui/button.js";
-import { Input } from "./components/ui/input.js";
-import { useZCodeIntl } from "./i18n/IntlProvider.js";
-import { logger } from "./logger.js";
+import { Button } from "./components/ui/button";
+import { Input } from "./components/ui/input";
+import { useZCodeIntl } from "./i18n/IntlProvider";
+import { logger } from "./logger";
 
 function createDirectoryBrowserReadParams(
   path: string,

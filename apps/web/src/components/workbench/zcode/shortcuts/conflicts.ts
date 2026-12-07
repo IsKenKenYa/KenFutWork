@@ -9,8 +9,8 @@ import { parseShortcutBinding, SHORTCUT_COMMANDS, type ShortcutCommandId } from 
 import {
   isAppleKeyboardPlatform,
   type KeyboardShortcutPlatformInfo,
-} from "../lib/keyboardShortcuts.js";
-import { resolveEffectiveShortcutBindings } from "./bindings.js";
+} from "../lib/keyboardShortcuts";
+import { resolveEffectiveShortcutBindings } from "./bindings";
 
 /**
  * 保留键黑名单：浏览器/编辑原生行为、刷新与开发工具、功能键整段、

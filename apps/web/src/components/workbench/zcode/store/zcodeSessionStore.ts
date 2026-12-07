@@ -6,11 +6,11 @@
  */
 import { create } from "zustand";
 import { shouldExposeE2EStoreBridge } from "@zui/lib/e2eStoreBridge.js";
-import { type ZCodeSessionStoreState } from "./zcodeSessionStoreTypes.js";
-import { getWorkspaceState } from "./zcodeSessionStoreSelectors.js";
-import { createNavigationSlice } from "./zcodeSessionStoreNavigation.js";
-import { createTaskSlice } from "./zcodeSessionStoreTaskSlice.js";
-import { createWorkspaceSlice } from "./zcodeSessionStoreWorkspaceSlice.js";
+import { type ZCodeSessionStoreState } from "./zcodeSessionStoreTypes";
+import { getWorkspaceState } from "./zcodeSessionStoreSelectors";
+import { createNavigationSlice } from "./zcodeSessionStoreNavigation";
+import { createTaskSlice } from "./zcodeSessionStoreTaskSlice";
+import { createWorkspaceSlice } from "./zcodeSessionStoreWorkspaceSlice";
 import { uiMemoryDiagnosticsRegistry } from "@zui/lib/memoryDiagnostics.js";
 
 export const useZCodeSessionStore = create<ZCodeSessionStoreState>()((set, get) => ({
@@ -38,8 +38,8 @@ if (shouldExposeE2EStoreBridge()) {
 // ────────────────────────────────────────────
 // Re-exports: 保持外部 `from '@zui/store/zcodeSessionStore'` 的导入路径继续工作
 // ────────────────────────────────────────────
-export * from "./zcodeSessionStoreTypes.js";
-export * from "./zcodeSessionStoreSelectors.js";
+export * from "./zcodeSessionStoreTypes";
+export * from "./zcodeSessionStoreSelectors";
 // Re-export navigation types used externally:
 export type {
   TaskNavigationHistory,

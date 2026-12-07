@@ -4,8 +4,8 @@ import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { ToolSnapshotFieldNotice } from "@zui/ToolCallBlocks/ToolSnapshotFieldNotice.js";
 import { FallbackToolCallBlock } from "@zui/ToolCallBlocks/renderers/fallback.js";
 import { readToolResultDisplay } from "@zui/ToolCallBlocks/toolResultDisplay.js";
-import { ToolLayout } from "../ToolLayout.js";
-import type { ToolCallBlockRenderContext } from "../shared.js";
+import { ToolLayout } from "../ToolLayout";
+import type { ToolCallBlockRenderContext } from "../shared";
 
 const LIST_SAVED_WORKFLOWS_TOOL_ICON = (
   <Library className="size-4 shrink-0 text-foreground-subtle" />

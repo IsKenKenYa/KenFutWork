@@ -5,7 +5,7 @@
 import { ChevronRight } from "lucide-react";
 import type { ResourceUsageProcess } from "@zcode/shared";
 import { cn } from "@zui/components/lib/utils.js";
-import { formatBytes, formatPercent, type ResourceUsageGroupView } from "./resourceUsageView.js";
+import { formatBytes, formatPercent, type ResourceUsageGroupView } from "./resourceUsageView";
 
 export const UNSAMPLED_PLACEHOLDER = "—";
 

@@ -119,6 +119,20 @@ for (const appName of appNames) {
   });
 }
 
+test("web 与 desktop 强制使用 Turbopack，禁止回退 Webpack", async () => {
+  const webManifest = await readJson("apps/web/package.json");
+  const nextConfig = await readText("apps/web/next.config.ts");
+  const devMacos = await readText("apps/desktop/scripts/dev-macos.mjs");
+
+  assert.match(webManifest.scripts.dev, /--turbopack/);
+  assert.match(webManifest.scripts.build, /--turbopack/);
+  assert.doesNotMatch(webManifest.scripts.dev, /--webpack/);
+  assert.doesNotMatch(webManifest.scripts.build, /--webpack/);
+  assert.doesNotMatch(nextConfig, /\bwebpack\s*:/);
+  assert.doesNotMatch(devMacos, /--webpack/);
+  assert.match(devMacos, /--turbopack/);
+});
+
 test("@kenfutwork/config exports a single low-drift package contract", async () => {
   const source = await readText("packages/config/src/index.ts");
 

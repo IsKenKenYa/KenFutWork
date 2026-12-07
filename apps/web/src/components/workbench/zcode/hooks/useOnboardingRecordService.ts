@@ -1,5 +1,5 @@
-import { useOptionalPlatform } from "./usePlatform.js";
-import { useServices } from "./useServices.js";
+import { useOptionalPlatform } from "./usePlatform";
+import { useServices } from "./useServices";
 
 /**
  * Onboarding 完成记录服务（本地持久化，后续上传服务器）。

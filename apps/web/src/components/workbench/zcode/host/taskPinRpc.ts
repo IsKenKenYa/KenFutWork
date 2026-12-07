@@ -4,7 +4,7 @@ import {
   codeTaskPinControllerArgsSchema,
   codeTaskPinMetaSchema,
 } from "@kenfutwork/shared";
-import { assertTaskOperationResult } from "./taskOperationObservation.js";
+import { assertTaskOperationResult } from "./taskOperationObservation";
 
 interface TaskPinCall {
   args: unknown[];

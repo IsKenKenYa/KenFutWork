@@ -4,9 +4,9 @@ import {
 } from "@kenfutwork/shared";
 import { Pencil } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { CANVAS_DOCUMENT_UPDATED_EVENT } from "./canvasDocumentNavigation.js";
-import { requestCanvasDocumentOpen } from "./conversationWorkContext.js";
-import { surfaceJson } from "./surfaceApi.js";
+import { CANVAS_DOCUMENT_UPDATED_EVENT } from "./canvasDocumentNavigation";
+import { requestCanvasDocumentOpen } from "./conversationWorkContext";
+import { surfaceJson } from "./surfaceApi";
 
 type CanvasSummary = { id: string; name: string; isPrimary: boolean };
 

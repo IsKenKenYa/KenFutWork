@@ -6,9 +6,9 @@
  */
 "use client";
 
-import { Badge } from "../ui/badge.js";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible.js";
-import { cn } from "../lib/utils.js";
+import { Badge } from "../ui/badge";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible";
+import { cn } from "../lib/utils";
 import {
   CheckCircle2Icon,
   ChevronRightIcon,

@@ -1,4 +1,4 @@
-import type { TimelineStation, WorkflowTimelineModel } from "./timeline-model.js";
+import type { TimelineStation, WorkflowTimelineModel } from "./timeline-model";
 
 /**
  * 流式草稿：模型还在写

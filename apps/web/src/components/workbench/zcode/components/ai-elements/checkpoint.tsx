@@ -6,10 +6,10 @@
  */
 "use client";
 
-import { Button } from "../ui/button.js";
-import { Separator } from "../ui/separator.js";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip.js";
-import { cn } from "../lib/utils.js";
+import { Button } from "../ui/button";
+import { Separator } from "../ui/separator";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
+import { cn } from "../lib/utils";
 import type { LucideProps } from "lucide-react";
 import { BookmarkIcon } from "lucide-react";
 import type { ComponentProps, HTMLAttributes } from "react";

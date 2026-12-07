@@ -1,7 +1,7 @@
 import { workflowRunStepCounts, type WorkflowRunState } from "@zcode/shared/zcode-protocol-v4";
 import type { WorkflowCausalityGraphData } from "@zui/components/workflow-graph/types.js";
-import { workflowSubagentModelCardLabel } from "./subagent-model-label.js";
-import type { WorkflowTimelineModel } from "./timeline-model.js";
+import { workflowSubagentModelCardLabel } from "./subagent-model-label";
+import type { WorkflowTimelineModel } from "./timeline-model";
 
 /**
  * 卡片表头细节与页脚摘要行的文案素材。侧栏状态头的摘要行也读这里——同一个 run 在两个面上必须说同一句话。

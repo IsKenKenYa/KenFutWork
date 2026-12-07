@@ -1,5 +1,5 @@
 import type { ZCodeTaskMeta, ZCodeTaskPinObservation } from "@zcode/shared";
-import { captureTaskRevisionObservation } from "./taskOperationObservation.js";
+import { captureTaskRevisionObservation } from "./taskOperationObservation";
 
 type TaskPinSnapshot = Pick<ZCodeTaskMeta, "taskControl" | "pinRevision">;
 

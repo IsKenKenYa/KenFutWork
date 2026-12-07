@@ -17,7 +17,7 @@ import { Textarea } from "@zui/components/ui/textarea.js";
 import { InteractionRequestOriginBadge } from "@zui/InteractionRequestOriginBadge.js";
 import { isImeComposingKeyEvent } from "@zui/lib/imeComposition.js";
 import type { ElicitationFormDraft } from "@zui/store/zcodeSessionStoreTypes.js";
-import { useZCodeIntl } from "./i18n/IntlProvider.js";
+import { useZCodeIntl } from "./i18n/IntlProvider";
 
 interface ElicitationDialogProps {
   request: ZCodeElicitationRequest;

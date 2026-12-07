@@ -12,7 +12,7 @@ import {
   readV4ComposerDraft,
   V4_DRAFT_SCOPE_ROOT,
 } from "@zui/v4/composer/composerDraftStore.js";
-import type { TaskWorkspaceRegistry } from "./taskWorkspaceRegistry.js";
+import type { TaskWorkspaceRegistry } from "./taskWorkspaceRegistry";
 
 function relocateAttachmentScopes(
   previousScopes: ReturnType<

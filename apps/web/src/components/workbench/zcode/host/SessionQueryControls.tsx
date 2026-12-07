@@ -3,7 +3,7 @@
 import { sessionSearchResponseSchema } from "@kenfutwork/shared";
 import { Download, Search } from "lucide-react";
 import { useCallback, useState } from "react";
-import { surfaceFetch } from "./surfaceApi.js";
+import { surfaceFetch } from "./surfaceApi";
 
 type SearchHit = ReturnType<
   typeof sessionSearchResponseSchema.parse

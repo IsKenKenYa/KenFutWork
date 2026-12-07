@@ -3,8 +3,8 @@
  * LexicalChatInput 的键盘行为插件；useAppKeyboard / 菜单 / Web 回退监听对
  * composer 命令零感知。只依赖内核匹配器，不依赖 DOM / React，可独立单测。
  */
-import type { ShortcutBindingEvent } from "./bindings.js";
-import { matchesShortcutBinding } from "./bindings.js";
+import type { ShortcutBindingEvent } from "./bindings";
+import { matchesShortcutBinding } from "./bindings";
 
 /** composer 作用域命令在生效表中的切片（只关心这两条，避免拉全量表的类型依赖）。 */
 interface ComposerEffectiveBindings {

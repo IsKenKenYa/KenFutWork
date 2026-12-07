@@ -7,7 +7,7 @@
 import { useState, useEffect, useCallback } from "react";
 import type { FileEntry } from "@zcode/shared";
 import type { IDisposable } from "@zcode/rpc";
-import { useServices } from "./useServices.js";
+import { useServices } from "./useServices";
 import { logger } from "@zui/logger.js";
 
 /**

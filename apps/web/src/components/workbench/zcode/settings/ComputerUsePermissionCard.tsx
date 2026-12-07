@@ -11,8 +11,8 @@ import {
 import { StatusDot, type StatusDotTone } from "@zui/settings/StatusDot.js";
 import { ExternalLink } from "lucide-react";
 import type { ReactNode } from "react";
-import type { LocalCuaDesktopPermissionStatus } from "../host/cuaPermissionPlatform.js";
-import { isStandaloneCuaHelperOwned } from "../lib/cuaPermissionOnboardingRunner.js";
+import type { LocalCuaDesktopPermissionStatus } from "../host/cuaPermissionPlatform";
+import { isStandaloneCuaHelperOwned } from "../lib/cuaPermissionOnboardingRunner";
 
 export type EffectivePermissionState =
   | "granted"

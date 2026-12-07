@@ -3,7 +3,7 @@ import { Button } from "@zui/components/ui/button.js";
 import { useDesktopUpdateMenu } from "@zui/hooks/useDesktopUpdateMenu.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { useEffect, useState } from "react";
-import { getSurfaceApiBase, surfaceJson } from "./surfaceApi.js";
+import { getSurfaceApiBase, surfaceJson } from "./surfaceApi";
 
 // png 的环境声明有两套：zcode 构建里是 vite/client 的 string，
 // web 工程里是 next 的 StaticImageData——运行时（code-ui vite 构建）恒为 string。

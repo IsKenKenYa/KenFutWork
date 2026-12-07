@@ -1,5 +1,5 @@
 import type { ProjectSummary } from "@kenfutwork/shared";
-import { surfaceJson } from "./surfaceApi.js";
+import { surfaceJson } from "./surfaceApi";
 
 const PROJECT_KINDS = ["flow", "code", "design", "work"] as const;
 

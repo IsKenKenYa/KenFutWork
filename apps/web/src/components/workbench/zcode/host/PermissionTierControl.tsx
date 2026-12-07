@@ -32,7 +32,7 @@ import {
 import { SettingsSearchInput } from "@zui/settings/SettingsSearchInput.js";
 import { Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { surfaceJson } from "./surfaceApi.js";
+import { surfaceJson } from "./surfaceApi";
 
 /** 一条三态规则的界面形状（与服务端 `permissionPolicySchema` 对齐）。 */
 type PolicyRule = { pattern: string; action: "allow" | "ask" | "deny" };

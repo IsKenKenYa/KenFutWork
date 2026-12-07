@@ -12,8 +12,8 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
-} from "../ui/card.js";
-import { cn } from "../lib/utils.js";
+} from "../ui/card";
+import { cn } from "../lib/utils";
 import { Handle, Position } from "@xyflow/react";
 import type { ComponentProps } from "react";
 

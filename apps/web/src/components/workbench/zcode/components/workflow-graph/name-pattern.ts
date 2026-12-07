@@ -1,4 +1,4 @@
-import type { WorkflowCausalityGraphData } from "./types.js";
+import type { WorkflowCausalityGraphData } from "./types";
 
 /**
  * 「名字只在运行时才成形」这件事的唯一渲染点。

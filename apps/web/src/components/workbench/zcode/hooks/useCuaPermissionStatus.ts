@@ -18,7 +18,7 @@ import {
   getCuaPermissionStatusSnapshot,
   subscribeCuaPermissionStatus,
 } from "@zui/lib/cuaPermissionStatusStore.js";
-import { useOptionalServices } from "./useServices.js";
+import { useOptionalServices } from "./useServices";
 
 export function useCuaPermissionStatus(
   workspacePath: string | null,

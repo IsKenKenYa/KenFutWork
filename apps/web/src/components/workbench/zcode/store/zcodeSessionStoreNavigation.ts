@@ -14,7 +14,7 @@ import {
   type AutomationsNavigationTab,
   type WorkspaceNavEntry,
 } from "@zui/lib/taskNavigationHistory.js";
-import type { ZCodeSessionStoreState } from "./zcodeSessionStoreTypes.js";
+import type { ZCodeSessionStoreState } from "./zcodeSessionStoreTypes";
 
 type SetFn = (
   partial:

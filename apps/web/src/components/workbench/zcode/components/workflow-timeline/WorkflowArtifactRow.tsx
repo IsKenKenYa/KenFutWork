@@ -10,7 +10,7 @@ import {
 import type { PresetLabels } from "@zui/app-shell/workflow-artifacts/presets/index.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import type { WorkflowCompletionArtifact } from "./WorkflowArtifactTile.js";
+import type { WorkflowCompletionArtifact } from "./WorkflowArtifactTile";
 
 /**
  * 交付物行（侧板）：run 的 primary 产物在完成卡与 run 侧板上的样子。

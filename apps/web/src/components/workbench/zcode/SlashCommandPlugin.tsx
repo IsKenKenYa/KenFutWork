@@ -26,9 +26,9 @@ import { useSubagents } from "@zui/hooks/useSubagents.js";
 import { useSkills } from "@zui/hooks/useSkills.js";
 import { buildSlashApplyMentionPayload } from "@zui/lib/slashApplyMentionPayload.js";
 import { filterSkillsForProvider } from "@zui/lib/skillSourceFilter.js";
-import { useZCodeIntl } from "./i18n/IntlProvider.js";
-import { useSlashCommands } from "./hooks/useSlashCommands.js";
-import { $createPromptMentionNode } from "./mentions/nodes/PromptMentionNode.js";
+import { useZCodeIntl } from "./i18n/IntlProvider";
+import { useSlashCommands } from "./hooks/useSlashCommands";
+import { $createPromptMentionNode } from "./mentions/nodes/PromptMentionNode";
 import {
   extractActivePromptInputTrigger,
   filterPromptInputSuggestions,
@@ -37,8 +37,8 @@ import {
   getPromptInputTriggerSignature,
   type ActivePromptInputTrigger,
   type PromptInputSuggestionItem,
-} from "./lib/promptInputTriggers.js";
-import { MentionPanel } from "./mentions/components/MentionPanel.js";
+} from "./lib/promptInputTriggers";
+import { MentionPanel } from "./mentions/components/MentionPanel";
 import {
   buildAppSlashCommandSuggestions,
   buildSkillSuggestions,
@@ -48,15 +48,15 @@ import {
   isAppSlashCommandSuggestion,
   normalizeSlashCommandValue,
   type SlashCommandPluginProps,
-} from "./slashCommandHelpers.js";
-import { useSlashCommandMentionPanelSections } from "./slashCommandPanelSections.js";
-import { getCurrentTextNodeSelection } from "./mentions/mentionHelpers.js";
+} from "./slashCommandHelpers";
+import { useSlashCommandMentionPanelSections } from "./slashCommandPanelSections";
+import { getCurrentTextNodeSelection } from "./mentions/mentionHelpers";
 import {
   getActivePromptInputTokenReplacementRange,
   reconcileActivePromptInputTokenSnapshot,
   type ActivePromptInputTokenSnapshot,
-} from "./mentions/activePromptInputToken.js";
-import { shouldSlashPanelProcessUpdate } from "./lib/slashPanelUpdateFilter.js";
+} from "./mentions/activePromptInputToken";
+import { shouldSlashPanelProcessUpdate } from "./lib/slashPanelUpdateFilter";
 
 export function SlashCommandPlugin({
   workspacePath,

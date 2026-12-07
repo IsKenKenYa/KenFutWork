@@ -114,13 +114,13 @@ import {
   useMemo,
   useState,
 } from "react";
-import { type VoiceDataClient, VoiceSection } from "./settings/VoiceSection.js";
-import { AppearanceSectionContent } from "./settingsCodePreview.js";
+import { type VoiceDataClient, VoiceSection } from "./settings/VoiceSection";
+import { AppearanceSectionContent } from "./settingsCodePreview";
 import {
   createSettingsPageConfig,
   GeneralSectionContent,
   resolveSettingsSectionForPlatform,
-} from "./settingsPageHelpers.js";
+} from "./settingsPageHelpers";
 
 function runSettingsActionAsync<T>(options: {
   featureId: SettingsUserActionFeatureId;

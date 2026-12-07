@@ -2,7 +2,7 @@ import { CodingPlanEntryButton } from "@zui/settings/CodingPlanEntryButton.js";
 import { ArrowLeftIcon, Loader2Icon, RocketIcon } from "lucide-react";
 import { Button } from "@zui/components/ui/button.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import type { CodingPlanLoginOptions } from "./codingPlanPricingCards.js";
+import type { CodingPlanLoginOptions } from "./codingPlanPricingCards";
 
 export function CodingPlanStatusActions({
   providerName,

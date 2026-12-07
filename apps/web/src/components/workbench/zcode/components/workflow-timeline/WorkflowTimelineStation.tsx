@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@zui/components/lib/utils.js";
-import type { TimelineRail, TimelineStation } from "./timeline-model.js";
+import type { TimelineRail, TimelineStation } from "./timeline-model";
 import {
   CAPTION_X,
   PLATFORM_ROW,
@@ -9,11 +9,11 @@ import {
   STATION_WIDTH,
   stationX,
   type TimelineLayout,
-} from "./timeline-geometry.js";
-import { railKey } from "./timeline-ledge.js";
-import type { TypewriterState } from "./use-typewriter.js";
-import { StationMeta } from "./WorkflowStationMeta.js";
-import { stationLampClass } from "./WorkflowTimelineLedge.js";
+} from "./timeline-geometry";
+import { railKey } from "./timeline-ledge";
+import type { TypewriterState } from "./use-typewriter";
+import { StationMeta } from "./WorkflowStationMeta";
+import { stationLampClass } from "./WorkflowTimelineLedge";
 
 /**
  * 站头：名字 + 元数据，一枚没有背景的

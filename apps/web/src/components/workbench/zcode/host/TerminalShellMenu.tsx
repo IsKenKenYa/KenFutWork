@@ -8,7 +8,7 @@ import {
 } from "@zui/components/ui/dropdown-menu.js";
 import { ChevronDown } from "lucide-react";
 import { useEffect, useState } from "react";
-import { surfaceJson } from "./surfaceApi.js";
+import { surfaceJson } from "./surfaceApi";
 
 export interface TerminalShellMenuOption {
   id: string;

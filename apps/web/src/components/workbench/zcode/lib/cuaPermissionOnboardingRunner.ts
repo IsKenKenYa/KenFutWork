@@ -13,8 +13,8 @@ import {
   type LocalCuaDesktopPermissionStatus,
   probeLocalCuaScreenCapture,
   readLocalCuaDesktopPermissionStatus,
-} from "../host/cuaPermissionPlatform.js";
-import { probeCuaDriverDirectCapture } from "../settings/cuaDriverConfig.js";
+} from "../host/cuaPermissionPlatform";
+import { probeCuaDriverDirectCapture } from "../settings/cuaDriverConfig";
 
 /** 判定当前权限是否由独立 Helper `.app`（而非宿主桌面壳）独立持有。 */
 export function isStandaloneCuaHelperOwned(

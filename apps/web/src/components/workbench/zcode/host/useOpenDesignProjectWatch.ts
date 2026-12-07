@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { surfaceJson } from "./surfaceApi.js";
+import { surfaceJson } from "./surfaceApi";
 
 /** 项目槽位来自本地文件，没有推送通道；轮询间隔只需跟手，不必实时。 */
 const POLL_INTERVAL_MS = 4_000;

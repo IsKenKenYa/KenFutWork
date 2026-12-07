@@ -12,8 +12,8 @@ import {
   InputGroupButton,
   InputGroupInput,
   InputGroupText,
-} from "../ui/input-group.js";
-import { cn } from "../lib/utils.js";
+} from "../ui/input-group";
+import { cn } from "../lib/utils";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import {

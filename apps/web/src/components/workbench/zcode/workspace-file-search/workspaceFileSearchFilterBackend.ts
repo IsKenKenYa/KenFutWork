@@ -5,7 +5,7 @@ import {
   filterWorkspaceFileSearchCandidates,
   mapWorkspaceFileEntriesToSearchCandidates,
   type FilterWorkspaceFileSearchCandidatesOptions,
-} from "./workspaceFileSearch.js";
+} from "./workspaceFileSearch";
 
 /**
  * 工作区文件搜索过滤后端抽象：候选打分+top-K 排序的执行位置。

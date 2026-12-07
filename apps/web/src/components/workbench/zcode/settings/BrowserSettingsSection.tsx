@@ -15,7 +15,7 @@ import {
   SettingsRow,
 } from "@zui/settings/SettingsPageParts.js";
 import { useEffect, useState } from "react";
-import { surfaceJson } from "../host/surfaceApi.js";
+import { surfaceJson } from "../host/surfaceApi";
 
 /**
  * 浏览器设置分区（KenFutWork 口径）。

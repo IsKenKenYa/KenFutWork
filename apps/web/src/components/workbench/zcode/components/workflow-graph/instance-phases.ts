@@ -1,6 +1,6 @@
 import type { WorkflowRunState } from "@zcode/shared/zcode-protocol-v4";
-import { phaseNameMatches } from "./phase-name.js";
-import type { WorkflowCausalityGraphData } from "./types.js";
+import { phaseNameMatches } from "./phase-name";
+import type { WorkflowCausalityGraphData } from "./types";
 
 /**
  * 运行时实例的归属阶段。

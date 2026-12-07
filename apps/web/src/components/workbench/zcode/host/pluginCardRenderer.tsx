@@ -7,7 +7,7 @@ import { FallbackToolCallBlock } from "@zui/ToolCallBlocks/renderers/fallback.js
 import type { ToolCallBlockRenderContext } from "@zui/ToolCallBlocks/shared.js";
 import { ToolLayout } from "@zui/ToolCallBlocks/ToolLayout.js";
 import { List } from "lucide-react";
-import { findPluginCard } from "./pluginCards.js";
+import { findPluginCard } from "./pluginCards";
 
 const STATUS_LABELS: Record<PluginCardStatus, string> = {
   success: "成功",

@@ -2,7 +2,7 @@ import { CircleCheckIcon, CircleXIcon, LoaderCircleIcon } from "lucide-react";
 import { cn } from "@zui/components/lib/utils.js";
 import type { StepRunStatus } from "@zui/components/workflow-graph/types.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import type { RosterCounts } from "./roster-model.js";
+import type { RosterCounts } from "./roster-model";
 
 /**
  * 阶段名册的两件小零件：计数行与量条。

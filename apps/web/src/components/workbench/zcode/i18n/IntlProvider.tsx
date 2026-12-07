@@ -20,8 +20,8 @@ import {
   useRef,
   useState,
 } from "react";
-import enUS from "./locales/en-US.js";
-import zhCN from "./locales/zh-CN.js";
+import enUS from "./locales/en-US";
+import zhCN from "./locales/zh-CN";
 
 /** 语言 → 翻译消息映射 */
 const MESSAGES: Record<Locale, Record<string, string>> = {

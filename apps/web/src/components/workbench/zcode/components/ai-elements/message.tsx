@@ -6,9 +6,9 @@
  */
 "use client";
 
-import { Button } from "../ui/button.js";
-import { ButtonGroup, ButtonGroupText } from "../ui/button-group.js";
-import { cn } from "../lib/utils.js";
+import { Button } from "../ui/button";
+import { ButtonGroup, ButtonGroupText } from "../ui/button-group";
+import { cn } from "../lib/utils";
 import { cjk } from "@streamdown/cjk";
 import { code } from "@streamdown/code";
 import { createMathPlugin } from "@streamdown/math";

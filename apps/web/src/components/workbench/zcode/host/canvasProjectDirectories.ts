@@ -11,8 +11,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { createTauriDirectoryPicker } from "./directoryPicker.js";
-import { surfaceFetch, surfaceJson } from "./surfaceApi.js";
+import { createTauriDirectoryPicker } from "./directoryPicker";
+import { surfaceFetch, surfaceJson } from "./surfaceApi";
 
 export async function pickCanvasProjectDirectory(): Promise<string | null> {
   const nativePicker = createTauriDirectoryPicker();

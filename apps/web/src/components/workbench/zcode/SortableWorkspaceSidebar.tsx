@@ -1,7 +1,7 @@
 import { memo, useCallback, useMemo, type CSSProperties } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { WorkspaceSidebarItem, type SortableBindings } from "./WorkspaceSidebarItem.js";
+import { WorkspaceSidebarItem, type SortableBindings } from "./WorkspaceSidebarItem";
 import type { WorkspaceTabState } from "@zui/store/tabStore.js";
 import type { RemoteConnectionLogEntry } from "@zui/hooks/useRemoteConnectionLogs.js";
 import type { ZCodeTaskMeta } from "@zcode/shared";

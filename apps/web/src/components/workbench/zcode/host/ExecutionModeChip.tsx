@@ -19,7 +19,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { surfaceJson } from "./surfaceApi.js";
+import { surfaceJson } from "./surfaceApi";
 
 type ModeOption = { id: ExecutionMode; label: string };
 /** 执行方式 → 图标（composer 合并菜单与独立 chip 共用一张表）。 */

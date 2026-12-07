@@ -2,8 +2,8 @@ import { Loader2Icon } from "lucide-react";
 import type { UsageEntitlementSubscriptionDetail, UsageQuotaLimit } from "@zcode/shared";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { formatStartPlanBucketResetTime } from "@zui/lib/codingPlanQuotaPresentation.js";
-import { formatStartPlanExpireDate } from "./CodingPlanStatusMeta.js";
-import { formatQuotaModelDisplayName } from "./quotaModelDisplayName.js";
+import { formatStartPlanExpireDate } from "./CodingPlanStatusMeta";
+import { formatQuotaModelDisplayName } from "./quotaModelDisplayName";
 
 export function StartPlanBalanceCard({
   isChecking,

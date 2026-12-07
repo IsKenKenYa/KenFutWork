@@ -23,7 +23,7 @@ import {
   serverToForm,
   type FormState,
   type McpEditorMode,
-} from "./mcpSettingsShared.js";
+} from "./mcpSettingsShared";
 
 function McpFormFieldLabel({ children }: { children: import("react").ReactNode }) {
   return (

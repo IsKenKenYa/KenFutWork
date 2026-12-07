@@ -2,12 +2,12 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import { ARTIFACT_CHIP_MAX_VISIBLE } from "@zui/app-shell/workflow-artifacts/artifactPresentation.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import { PILL_STAGGER_MS } from "./WorkflowTimeline.js";
+import { PILL_STAGGER_MS } from "./WorkflowTimeline";
 import {
   WorkflowArtifactPill,
   type ArtifactPillData,
   type ArtifactPillSize,
-} from "./WorkflowArtifactPill.js";
+} from "./WorkflowArtifactPill";
 
 /**
  * 产物条：一行产物药丸，至多三枚，

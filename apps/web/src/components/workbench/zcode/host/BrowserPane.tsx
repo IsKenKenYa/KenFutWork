@@ -30,7 +30,7 @@ import {
   SquareTerminal,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getSurfaceApiBase, surfaceJson } from "./surfaceApi.js";
+import { getSurfaceApiBase, surfaceJson } from "./surfaceApi";
 
 /**
  * 内嵌浏览器面板（G1/Q3-Q5，KenFutWork 宿主件）：旧 panel-browser-view/live 的

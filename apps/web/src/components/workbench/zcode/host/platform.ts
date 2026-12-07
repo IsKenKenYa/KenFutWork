@@ -17,15 +17,15 @@ import {
   type CuaDriverPermissionRequestResult,
   createCuaPermissionOnboarding,
   localCuaDesktopInvoke,
-} from "./cuaPermissionPlatform.js";
-import { createMacDesktopChrome } from "./desktopChrome.js";
+} from "./cuaPermissionPlatform";
+import { createMacDesktopChrome } from "./desktopChrome";
 import {
   CodeHostHttpError,
   type CodeHttpChannelClient,
-} from "./httpChannelClient.js";
-import { readManagementSettingsTarget } from "./managementNavigation.js";
-import { openPluginPanel } from "./parentBridge.js";
-import { createWebPlatform } from "./upstream/browserPlatform.js";
+} from "./httpChannelClient";
+import { readManagementSettingsTarget } from "./managementNavigation";
+import { openPluginPanel } from "./parentBridge";
+import { createWebPlatform } from "./upstream/browserPlatform";
 
 /** 宿主管理入口带显式目标；`IPlatformService` 的声明保持无参兼容。 */
 export type CodePlatform = IPlatformService & {

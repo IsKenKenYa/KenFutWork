@@ -11,14 +11,14 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "../ui/dropdown-menu.js";
-import { cn } from "../lib/utils.js";
+} from "../ui/dropdown-menu";
+import { cn } from "../lib/utils";
 import { ImageIcon, Monitor, PlusIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useCallback } from "react";
-import { usePromptInputAttachments } from "./prompt-input.js";
-import { PromptInputButton } from "./prompt-input-buttons.js";
-import type { PromptInputButtonProps } from "./prompt-input-buttons.js";
+import { usePromptInputAttachments } from "./prompt-input";
+import { PromptInputButton } from "./prompt-input-buttons";
+import type { PromptInputButtonProps } from "./prompt-input-buttons";
 
 // ============================================================================
 // Helpers

@@ -35,14 +35,14 @@ import {
   useMemo,
   useState,
 } from "react";
-import { useTaskGroupPort } from "./TaskGroupPort.js";
+import { useTaskGroupPort } from "./TaskGroupPort";
 import {
   groupMembersInOrder,
   groupsInOrder,
   parseTaskGroupStructure,
   rootTasksInOrder,
   toGroupedTaskViewStructure,
-} from "./taskGroupStructure.js";
+} from "./taskGroupStructure";
 
 type GroupViewState =
   | { status: "loading" }

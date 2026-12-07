@@ -1,6 +1,6 @@
 import { Button } from "@zui/components/ui/button.js";
 import { useState } from "react";
-import type { OpenDesignHit } from "./openDesignRuntime.js";
+import type { OpenDesignHit } from "./openDesignRuntime";
 
 /** 保存出去的编辑意图：源文本上的改动由调用方落笔（面板持有正文）。 */
 export interface OpenDesignEditDraft {

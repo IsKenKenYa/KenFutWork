@@ -4,7 +4,7 @@ import {
   codeTaskUnreadControllerArgsSchema,
   codeTaskUnreadMetaSchema,
 } from "@kenfutwork/shared";
-import { assertTaskOperationResult } from "./taskOperationObservation.js";
+import { assertTaskOperationResult } from "./taskOperationObservation";
 
 interface TaskUnreadCall {
   args: unknown[];

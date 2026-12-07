@@ -19,8 +19,8 @@ import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { SettingsGroupCard, SettingsRow } from "@zui/settings/SettingsPageParts.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { logger } from "@zui/logger.js";
-import type { BindCodeState, FeishuRegistrationState, WeixinRegistrationState } from "./shared.js";
-import { TELEGRAM_BOTFATHER_URL, formatBindCountdown } from "./shared.js";
+import type { BindCodeState, FeishuRegistrationState, WeixinRegistrationState } from "./shared";
+import { TELEGRAM_BOTFATHER_URL, formatBindCountdown } from "./shared";
 
 function DetailPanel({ children }: { children: ReactNode }) {
   return <div className="rounded-lg bg-background p-3">{children}</div>;

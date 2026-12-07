@@ -1,18 +1,18 @@
-export { App } from "./App.js";
-export { AppErrorBoundary, ScopedErrorBoundary } from "./ErrorBoundary.js";
-export type { ScopedErrorBoundaryVariant } from "./ErrorBoundary.js";
-export { Button, buttonVariants } from "./components/ui/button.js";
-export { DesktopWindowFrame } from "./DesktopWindowFrame.js";
+export { App } from "./App";
+export { AppErrorBoundary, ScopedErrorBoundary } from "./ErrorBoundary";
+export type { ScopedErrorBoundaryVariant } from "./ErrorBoundary";
+export { Button, buttonVariants } from "./components/ui/button";
+export { DesktopWindowFrame } from "./DesktopWindowFrame";
 export {
   AssistantCodeCommentFeatureProvider,
   useAssistantCodeCommentFeatureEnabled,
-} from "./AssistantCodeCommentFeatureProvider.js";
-export { Root } from "./Root.js";
-export { UpdateStatusWindowRoot } from "./UpdateStatusWindowRoot.js";
-export { ConfirmDialogHost } from "./ConfirmDialog.js";
-export { Terminal } from "./Terminal.js";
-export { GitGraphPane } from "./git-graph/GitGraphPane.js";
-export { layoutGitGraph } from "./git-graph/layout.js";
+} from "./AssistantCodeCommentFeatureProvider";
+export { Root } from "./Root";
+export { UpdateStatusWindowRoot } from "./UpdateStatusWindowRoot";
+export { ConfirmDialogHost } from "./ConfirmDialog";
+export { Terminal } from "./Terminal";
+export { GitGraphPane } from "./git-graph/GitGraphPane";
+export { layoutGitGraph } from "./git-graph/layout";
 export type {
   GitGraphCommit,
   GitGraphLayout,
@@ -21,14 +21,14 @@ export type {
   GitGraphLayoutRow,
   GitGraphRef,
   GitGraphRefKind,
-} from "./git-graph/layout.js";
-export { SSHDialog, RemoteConnectionDialog } from "./SSHDialog.js";
-export { useTheme } from "./useTheme.js";
-export type { Theme } from "./useTheme.js";
-export { useTestActions } from "./test-actions.js";
-export type { TestActions } from "./test-actions.js";
-export { StoreProvider, useZCodeStore } from "./store/StoreProvider.js";
-export type { ZCodeState } from "./store/index.js";
+} from "./git-graph/layout";
+export { SSHDialog, RemoteConnectionDialog } from "./SSHDialog";
+export { useTheme } from "./useTheme";
+export type { Theme } from "./useTheme";
+export { useTestActions } from "./test-actions";
+export type { TestActions } from "./test-actions";
+export { StoreProvider, useZCodeStore } from "./store/StoreProvider";
+export type { ZCodeState } from "./store/index";
 export {
   bindRemoteWorkspacePath,
   getRemoteWorkspaceSession,
@@ -37,11 +37,11 @@ export {
   unbindRemoteWorkspacePath,
   unregisterRemoteWorkspaceSession,
   useRemoteWorkspaceSessionStore,
-} from "./store/remoteWorkspaceSessionStore.js";
+} from "./store/remoteWorkspaceSessionStore";
 export {
   REMOTE_WORKSPACE_DISCONNECTED_ERROR_CODE,
   createRemoteWorkspaceDisconnectedError,
-} from "./lib/remoteWorkspaceServiceError.js";
+} from "./lib/remoteWorkspaceServiceError";
 
 // Hooks —— 统一的服务和平台操作访问层
 export {
@@ -63,45 +63,45 @@ export {
   useAuthToken,
   useGitRepository,
   useGitActions,
-} from "./hooks/index.js";
+} from "./hooks/index";
 
-export { ZCodeIntlProvider, useZCodeIntl, LocaleSwitcher } from "./i18n/index.js";
-export { ResourceManagerApp } from "./resource-manager/ResourceManagerApp.js";
+export { ZCodeIntlProvider, useZCodeIntl, LocaleSwitcher } from "./i18n/index";
+export { ResourceManagerApp } from "./resource-manager/ResourceManagerApp";
 export type {
   ResourceManagerAppProps,
   ResourceManagerTab,
-} from "./resource-manager/ResourceManagerApp.js";
-export type { IntlInstance } from "./i18n/index.js";
+} from "./resource-manager/ResourceManagerApp";
+export type { IntlInstance } from "./i18n/index";
 export {
   FileDisplayInline,
   createFileDisplayDom,
   getFileDisplayPath,
   resolveFileDisplayDescriptor,
   setDefaultFileDisplayBasePath,
-} from "./lib/fileDisplay.js";
-export type { FileDisplayDescriptor, FileDisplayOptions } from "./lib/fileDisplay.js";
-export { playTaskNotificationSound } from "./lib/taskNotificationSound.js";
+} from "./lib/fileDisplay";
+export type { FileDisplayDescriptor, FileDisplayOptions } from "./lib/fileDisplay";
+export { playTaskNotificationSound } from "./lib/taskNotificationSound";
 export {
   applyUiFontSizePx,
   loadUiFontSizePx,
   subscribeToUiFontSizeStorageChanges,
-} from "./lib/uiFontSize.js";
-export { reportUiLaunchToInput } from "./lib/uiPerfArmsTelemetry.js";
+} from "./lib/uiFontSize";
+export { reportUiLaunchToInput } from "./lib/uiPerfArmsTelemetry";
 export {
   RendererUserActionTelemetry,
   runUserAction,
   runUserActionAsync,
   setUserActionTelemetry,
   startUserAction,
-} from "./lib/userActionTelemetry.js";
+} from "./lib/userActionTelemetry";
 export {
   CORE_USER_ACTION_FEATURES,
   SETTINGS_USER_ACTION_FEATURES,
   USER_ACTION_CATALOG,
-} from "./lib/userActionTraceCatalog.js";
-export { setReactErrorArmsReporter } from "./lib/reactErrorArmsTelemetry.js";
-export { recordArmsCustomEventForE2E } from "./lib/armsCustomEventObservability.js";
-export { generateMobileDeviceFingerprint, setStreamClientId } from "./lib/streamClientId.js";
-export { GlobalDatabaseStartupLoading } from "./root/GlobalDatabaseStartupLoading.js";
+} from "./lib/userActionTraceCatalog";
+export { setReactErrorArmsReporter } from "./lib/reactErrorArmsTelemetry";
+export { recordArmsCustomEventForE2E } from "./lib/armsCustomEventObservability";
+export { generateMobileDeviceFingerprint, setStreamClientId } from "./lib/streamClientId";
+export { GlobalDatabaseStartupLoading } from "./root/GlobalDatabaseStartupLoading";
 
 export { LocalTtftObserver, setLocalTtftObserver } from "@zui/v4/telemetry/localTtftObserver.js";

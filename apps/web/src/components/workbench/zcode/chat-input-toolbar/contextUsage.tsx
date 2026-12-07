@@ -18,7 +18,7 @@ import {
   HoverCardTrigger,
 } from "@zui/components/ui/hover-card.js";
 import { useState } from "react";
-import { useOpenContextInspection } from "../host/ContextInspectionProvider.js";
+import { useOpenContextInspection } from "../host/ContextInspectionProvider";
 
 interface AdapterTaskUsage {
   used: number;

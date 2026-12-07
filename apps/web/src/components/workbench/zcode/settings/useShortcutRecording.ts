@@ -5,7 +5,7 @@ import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { checkShortcutBindingConflict, isSamePhysicalBinding } from "@zui/shortcuts/conflicts.js";
 import { formatShortcutBindingLabel } from "@zui/shortcuts/label.js";
 import { recordShortcutBinding, type EffectiveShortcutBindings } from "@zui/shortcuts/bindings.js";
-import type { RecordingState } from "./ShortcutBindingRow.js";
+import type { RecordingState } from "./ShortcutBindingRow";
 
 interface UseShortcutRecordingOptions {
   recording: RecordingState | null;

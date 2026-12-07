@@ -16,7 +16,7 @@ import {
   type WorkspaceInitState,
   type TaskRuntimeState,
   type WorkspaceZCodeUIState,
-} from "./zcodeSessionStoreTypes.js";
+} from "./zcodeSessionStoreTypes";
 
 // ────────────────────────────────────────────
 // Internal helpers（store 本体也需要使用）

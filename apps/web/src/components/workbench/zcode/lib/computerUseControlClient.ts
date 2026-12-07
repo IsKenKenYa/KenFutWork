@@ -1,5 +1,5 @@
 import type { ComputerUseControlStatusResponse } from "@kenfutwork/shared";
-import { getSurfaceApiBase } from "../host/surfaceApi.js";
+import { getSurfaceApiBase } from "../host/surfaceApi";
 
 async function requestJson<T>(
   path: string,

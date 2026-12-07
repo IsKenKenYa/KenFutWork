@@ -6,13 +6,13 @@ import { McpToolCallBlock } from "@zui/ToolCallBlocks/renderers/mcp.js";
 import type { ToolCallBlockRenderContext } from "@zui/ToolCallBlocks/shared.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { z } from "zod";
-import type { CodeHttpChannelClient } from "./httpChannelClient.js";
+import type { CodeHttpChannelClient } from "./httpChannelClient";
 import {
   type McpAppCatalogs,
   McpAppFrame,
   mcpAppCatalogSchema,
   mcpAppPageSchema,
-} from "./McpAppFrame.js";
+} from "./McpAppFrame";
 
 const expiredMessage = "插件页面已失效，请重新运行工具。";
 const retryMessage = "插件页面打不开，请重新打开。";

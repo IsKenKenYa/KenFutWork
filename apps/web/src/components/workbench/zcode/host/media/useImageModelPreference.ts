@@ -2,7 +2,7 @@
 
 import type { ImageGenerationPreference } from "@kenfutwork/shared";
 import { useCallback, useSyncExternalStore } from "react";
-import { toggleMediaModel } from "./mediaModelPreference.js";
+import { toggleMediaModel } from "./mediaModelPreference";
 
 const STORAGE_KEY = "kenfutwork:image-model-preference";
 

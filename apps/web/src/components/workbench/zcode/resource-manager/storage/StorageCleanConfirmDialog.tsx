@@ -17,7 +17,7 @@ import {
 } from "@zui/components/ui/alert-dialog.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { formatBytes } from "@zui/resource-manager/resourceUsageView.js";
-import { storageCategoryTitleId } from "./storageCategoryPresentation.js";
+import { storageCategoryTitleId } from "./storageCategoryPresentation";
 
 export interface StorageCleanConfirmTarget {
   categoryId: StorageCategoryId;

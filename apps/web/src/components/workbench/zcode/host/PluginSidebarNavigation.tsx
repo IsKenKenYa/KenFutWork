@@ -4,7 +4,7 @@ import { PluginIcon } from "@zui/components/PluginIcon.js";
 import { useOptionalPlatform } from "@zui/hooks/usePlatform.js";
 import { RotateCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { SidebarNavButton } from "./SidebarNavButton.js";
+import { SidebarNavButton } from "./SidebarNavButton";
 
 /**
  * 只扩展原侧栏导航槽，沿用原 Button 和 PluginIcon。

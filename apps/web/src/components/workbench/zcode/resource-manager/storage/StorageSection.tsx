@@ -18,19 +18,19 @@ import {
 } from "@zcode/shared";
 import { Button } from "@zui/components/ui/button.js";
 import { toast } from "@zui/components/ui/toast.js";
-import { useStorageUsage } from "./useStorageUsage.js";
+import { useStorageUsage } from "./useStorageUsage";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { logger } from "@zui/logger.js";
 import { formatBytes } from "@zui/resource-manager/resourceUsageView.js";
 import { formatDateTime } from "@zui/settings/automationFormat.js";
-import { StorageCategoryDetail } from "./StorageCategoryDetail.js";
-import { StorageCategoryList } from "./StorageCategoryList.js";
+import { StorageCategoryDetail } from "./StorageCategoryDetail";
+import { StorageCategoryList } from "./StorageCategoryList";
 import {
   StorageCleanConfirmDialog,
   type StorageCleanConfirmTarget,
-} from "./StorageCleanConfirmDialog.js";
-import { StorageDiskCard } from "./StorageDiskCard.js";
-import { buildStorageLegend, sumCategoriesAcrossRoots } from "./storageCategoryPresentation.js";
+} from "./StorageCleanConfirmDialog";
+import { StorageDiskCard } from "./StorageDiskCard";
+import { buildStorageLegend, sumCategoriesAcrossRoots } from "./storageCategoryPresentation";
 
 export function StorageSection({
   bridge,

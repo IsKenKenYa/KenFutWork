@@ -10,14 +10,14 @@ import {
   SettingsSubheading,
 } from "@zui/settings/SettingsPageParts.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { surfaceFetch } from "../host/surfaceApi.js";
+import { surfaceFetch } from "../host/surfaceApi";
 import {
   CUA_GOVERNANCE_FIELDS,
   type CuaGovernanceInputs,
   parseCuaGovernanceInputs,
   readCuaGovernanceInputs,
   validateCuaGovernanceInputs,
-} from "./cuaDriverConfig.js";
+} from "./cuaDriverConfig";
 
 export function ComputerUseGovernanceCard() {
   const [govSettings, setGovSettings] = useState<InstanceSettings | null>(null);

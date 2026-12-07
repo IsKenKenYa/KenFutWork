@@ -41,9 +41,9 @@ import {
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { useServices } from "@zui/hooks/useServices.js";
 import { TECHNICAL_INPUT_ATTRIBUTES } from "@zui/lib/technicalInputAttributes.js";
-import { ApiKeyInput } from "./ApiKeyInput.js";
-import { ModelRowInput } from "./ProviderFormControls.js";
-import { PresetProviderApiKeyBanner } from "./PresetProviderApiKeyBanner.js";
+import { ApiKeyInput } from "./ApiKeyInput";
+import { ModelRowInput } from "./ProviderFormControls";
+import { PresetProviderApiKeyBanner } from "./PresetProviderApiKeyBanner";
 import { type ProviderModelDraftValues } from "@zui/settings/model-provider-section/ProviderModelMetadata.js";
 import { ProviderModelMetadataDialog } from "@zui/settings/model-provider-section/ProviderModelMetadataDialog.js";
 import {

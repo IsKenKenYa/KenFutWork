@@ -18,20 +18,20 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { fontFamilies } from "./fontFamilies.js";
-import { hasWorkSaveHandler, requestWorkSave } from "./hostBridge.js";
-import { getSurfaceApiBase, surfaceFetch, surfaceJson } from "./surfaceApi.js";
+import { fontFamilies } from "./fontFamilies";
+import { hasWorkSaveHandler, requestWorkSave } from "./hostBridge";
+import { getSurfaceApiBase, surfaceFetch, surfaceJson } from "./surfaceApi";
 import {
   chooseWorkDirectory,
   getWorkDirectory,
   refreshWorkDirectory,
-} from "./workProjectDirectory.js";
+} from "./workProjectDirectory";
 import {
   getWorkSurfaceView,
   openWorkEditor,
   openWorkEditors,
   subscribeWorkSurface,
-} from "./workSurfaceState.js";
+} from "./workSurfaceState";
 
 /** 编辑器类别（与 shared workEditorCategorySchema 同一封闭集）。 */
 type WorkEditorCategory =

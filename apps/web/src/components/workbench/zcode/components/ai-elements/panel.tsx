@@ -4,7 +4,7 @@
  * Modified by ZCode: local integration, formatting and adaptations.
  * See THIRD-PARTY-NOTICES.md in the repository root for license and provenance.
  */
-import { cn } from "../lib/utils.js";
+import { cn } from "../lib/utils";
 import { Panel as PanelPrimitive } from "@xyflow/react";
 import type { ComponentProps } from "react";
 

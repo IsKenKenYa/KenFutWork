@@ -379,7 +379,7 @@ async function run() {
       .join(" ");
     web = spawn(
       join(repo, "apps/web/node_modules/.bin/next"),
-      ["dev", "--webpack", "--hostname", "127.0.0.1", "-p", String(webPort)],
+      ["dev", "--turbopack", "--hostname", "127.0.0.1", "-p", String(webPort)],
       {
         cwd: join(repo, "apps/web"),
         stdio: "inherit",

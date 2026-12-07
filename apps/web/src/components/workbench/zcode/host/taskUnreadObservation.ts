@@ -1,5 +1,5 @@
 import type { ZCodeTaskMeta, ZCodeTaskUnreadObservation } from "@zcode/shared";
-import { captureTaskRevisionObservation } from "./taskOperationObservation.js";
+import { captureTaskRevisionObservation } from "./taskOperationObservation";
 
 type TaskUnreadSnapshot = Pick<ZCodeTaskMeta, "taskControl" | "lastUnreadAt">;
 

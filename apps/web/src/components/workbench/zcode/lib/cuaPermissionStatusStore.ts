@@ -21,7 +21,7 @@ import type {
 import {
   persistCuaPermissionStatus,
   readCachedCuaPermissionStatus,
-} from "./cuaPermissionStatusCache.js";
+} from "./cuaPermissionStatusCache";
 
 interface CuaPermissionStatusSnapshot {
   /** 上次成功查询的结果；null = 该 workspace 尚未拿到过任何状态。 */

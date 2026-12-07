@@ -1,7 +1,7 @@
 import type { ProjectSummary } from "@kenfutwork/shared";
 import { useEffect, useSyncExternalStore } from "react";
-import { listAllProjects } from "./projects.js";
-import { surfaceJson, surfaceRequest } from "./surfaceApi.js";
+import { listAllProjects } from "./projects";
+import { surfaceJson, surfaceRequest } from "./surfaceApi";
 
 /** 未选项目时自动绑定的默认工作流项目名（同一实例只建一个）。 */
 const DEFAULT_FLOW_PROJECT_NAME = "默认工作流";

@@ -10,21 +10,21 @@ import { useOptionalPlatform } from "@zui/hooks/usePlatform.js";
 import { Cpu, Layers, ListChecks, Pencil, Plus, Workflow } from "lucide-react";
 import type { ReactNode } from "react";
 import { useRef, useState, useSyncExternalStore } from "react";
-import { localCuaDesktopInvoke } from "./cuaPermissionPlatform.js";
+import { localCuaDesktopInvoke } from "./cuaPermissionPlatform";
 import {
   createFlowProject,
   renameProject,
   selectFlowProject,
   useFlowProjectsController,
   useFlowProjectsSnapshot,
-} from "./flowProjects.js";
+} from "./flowProjects";
 import {
   getFlowSurfaceView,
   navigateFlowSurface,
   setFlowSurfaceView,
   subscribeFlowSurface,
-} from "./flowSurfaceState.js";
-import { SharedProjectNavigation } from "./SharedProjectNavigation.js";
+} from "./flowSurfaceState";
+import { SharedProjectNavigation } from "./SharedProjectNavigation";
 
 const NOOP_SUBSCRIBE = () => () => {};
 const CODE_SNAPSHOT = {

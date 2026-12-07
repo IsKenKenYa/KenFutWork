@@ -16,7 +16,7 @@ import {
 import { useZCodeSessionStore } from "@zui/store/zcodeSessionStore.js";
 import { HistoryIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { getSurfaceApiBase, surfaceJson } from "./surfaceApi.js";
+import { getSurfaceApiBase, surfaceJson } from "./surfaceApi";
 
 /**
  * 运行记录回看（宿主件）：先按 Task 列出历史轮次，点选某一轮再进入单轮时间线。

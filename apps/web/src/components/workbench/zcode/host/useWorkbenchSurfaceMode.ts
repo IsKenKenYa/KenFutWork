@@ -1,7 +1,7 @@
 import type { WorkspaceMainView } from "@zui/app-shell/types.js";
 import { useOptionalPlatform } from "@zui/hooks/usePlatform.js";
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { admitProjectMode } from "./SharedProjectNavigation.js";
+import { admitProjectMode } from "./SharedProjectNavigation";
 
 const EMPTY_SNAPSHOT = {
   mode: "code" as const,

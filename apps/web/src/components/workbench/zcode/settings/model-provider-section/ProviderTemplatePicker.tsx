@@ -12,8 +12,8 @@ import { Button } from "@zui/components/ui/button.js";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { logger } from "@zui/logger.js";
-import { ProviderLogo } from "./ProviderLogo.js";
-import { useProviderDetailFeedback } from "./ProviderDetailFeedback.js";
+import { ProviderLogo } from "./ProviderLogo";
+import { useProviderDetailFeedback } from "./ProviderDetailFeedback";
 
 type ProviderTemplateCreate = (templateId: string) => Promise<void>;
 type CustomProviderCreate = (label: string) => Promise<void>;

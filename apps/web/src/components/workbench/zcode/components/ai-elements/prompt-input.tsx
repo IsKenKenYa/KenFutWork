@@ -6,8 +6,8 @@
  */
 "use client";
 
-import { InputGroup, InputGroupAddon } from "../ui/input-group.js";
-import { cn } from "../lib/utils.js";
+import { InputGroup, InputGroupAddon } from "../ui/input-group";
+import { cn } from "../lib/utils";
 import type { FileUIPart, SourceDocumentUIPart } from "ai";
 import { nanoid } from "nanoid";
 import type {
@@ -741,13 +741,13 @@ export const PromptInputTools = ({ className, ...props }: PromptInputToolsProps)
 );
 
 // 从 prompt-input-buttons 重新导出 Button / Submit 组件
-export * from "./prompt-input-buttons.js";
+export * from "./prompt-input-buttons";
 
 // 从 prompt-input-actions 重新导出 Action 系列组件
-export * from "./prompt-input-actions.js";
+export * from "./prompt-input-actions";
 
 // 从 prompt-input-textarea 重新导出 Textarea 组件
-export * from "./prompt-input-textarea.js";
+export * from "./prompt-input-textarea";
 
 // 从 prompt-input-primitives 重新导出 Select / HoverCard / Tabs / Command 系列组件
-export * from "./prompt-input-primitives.js";
+export * from "./prompt-input-primitives";

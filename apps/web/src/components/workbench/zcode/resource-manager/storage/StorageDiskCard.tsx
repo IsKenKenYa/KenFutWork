@@ -8,7 +8,7 @@ import {
 import { cn } from "@zui/components/lib/utils.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { formatBytes } from "@zui/resource-manager/resourceUsageView.js";
-import { storageCategoryTitleId, type StorageLegendItem } from "./storageCategoryPresentation.js";
+import { storageCategoryTitleId, type StorageLegendItem } from "./storageCategoryPresentation";
 
 export function StorageDiskCard({
   group,

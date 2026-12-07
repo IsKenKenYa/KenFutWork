@@ -36,16 +36,6 @@ function loadRootEnvLocal(): void {
 
 loadRootEnvLocal();
 
-const zcodeRoot = path.resolve(process.cwd(), "src/components/workbench/zcode");
-const docxWasmPath = path.resolve(
-  zcodeRoot,
-  "node_modules/@extend-ai/react-docx/dist/docx_wasm_bg.wasm",
-);
-const xlsxWasmPath = path.resolve(
-  zcodeRoot,
-  "node_modules/@extend-ai/react-xlsx/dist/duke_sheets_wasm_bg.wasm",
-);
-
 const nextConfig: NextConfig = {
   output: "export",
   // zcode 源码中的图片静态导入按 URL 字符串消费（与 Vite 行为一致）。
@@ -64,14 +54,24 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     proxyTimeout: 12 * 60 * 1000,
-    // 显著降低 Webpack 模式下的堆内存峰值。
-    webpackMemoryOptimizations: true,
+    // 强制 Turbopack 激进回收非活跃编译图内存并定期清理持久化缓存中的不可达任务。
+    turbopackMemoryEviction: "full",
+    turbopackGc: true,
     // 启动时不预编译未访问的路由，减少冷启动卡顿与初始内存占用。
     preloadEntriesOnStart: false,
   },
   turbopack: {
     resolveAlias: {
       "@zui": "./src/components/workbench/zcode",
+      "@zui/*.js": [
+        "./src/components/workbench/zcode/*.ts",
+        "./src/components/workbench/zcode/*.tsx",
+        "./src/components/workbench/zcode/*.js",
+      ],
+      "@zui/*.jsx": [
+        "./src/components/workbench/zcode/*.tsx",
+        "./src/components/workbench/zcode/*.jsx",
+      ],
       "@zui/*": "./src/components/workbench/zcode/*",
       "@extend-ai/react-docx/docx_wasm_bg.wasm":
         "./src/components/workbench/zcode/node_modules/@extend-ai/react-docx/dist/docx_wasm_bg.wasm",
@@ -117,56 +117,8 @@ const nextConfig: NextConfig = {
       },
     },
   },
-  webpack: (config, { dev }) => {
-    if (dev) {
-      // 限制 watch 范围，避免扫描 monorepo 根下的 references/target/数据目录导致内存与句柄暴涨。
-      config.watchOptions = {
-        ...(config.watchOptions ?? {}),
-        ignored: [
-          "**/.git/**",
-          "**/node_modules/**",
-          "**/references/**",
-          "**/target/**",
-          "**/.kenfutwork-data/**",
-          "**/release/**",
-        ],
-      };
-      // 超过 5000 模块（zcode + excalidraw + shiki + mermaid）下默认 cheap-module-source-map 会占用数 GB 堆内存。
-      // 关闭开发态全量 source map 后可把 next-server 内存显著压低并减少 desktop 卡顿。
-      config.devtool = false;
-    }
-    config.resolve ??= {};
-    config.resolve.alias = {
-      ...(config.resolve.alias ?? {}),
-      "@zui": zcodeRoot,
-      "@extend-ai/react-docx/docx_wasm_bg.wasm": docxWasmPath,
-      "@extend-ai/react-xlsx/duke_sheets_wasm_bg.wasm": xlsxWasmPath,
-    };
-    config.resolve.extensionAlias = {
-      ...(config.resolve.extensionAlias ?? {}),
-      ".js": [".ts", ".tsx", ".js"],
-      ".jsx": [".tsx", ".jsx"],
-    };
-    config.module ??= {};
-    config.module.rules ??= [];
-    config.module.rules.push(
-      {
-        test: /@pierre[\\/]diffs[\\/]dist[\\/]worker[\\/]worker(-portable)?\.js$/,
-        sideEffects: true,
-      },
-      {
-        resourceQuery: /url/,
-        type: "asset/resource",
-      },
-      {
-        test: /\.(png|svg|jpg|jpeg|webp|gif|wasm|mp3|wav|ogg|woff2?|ttf|eot)$/i,
-        type: "asset/resource",
-      },
-    );
-    return config;
-  },
   env: {
-    // 显式 env 白名单（webpack DefinePlugin 的唯一来源）。
+    // 显式 env 白名单。
     NEXT_PUBLIC_SERVER_BASE_URL: process.env.NEXT_PUBLIC_SERVER_BASE_URL,
   },
 };

@@ -5,8 +5,8 @@
  * 监听全局的 401 事件，调用 oauthService.refreshToken 刷新 token。
  */
 import { useCallback } from "react";
-import { logger } from "../logger.js";
-import { useServices } from "./useServices.js";
+import { logger } from "../logger";
+import { useServices } from "./useServices";
 
 export function useTokenRefresh() {
   const { oauthService } = useServices();

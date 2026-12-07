@@ -6,18 +6,18 @@ import {
 import type { ConversationWorkContext } from "@zcode/shared/zcode-protocol-v4";
 import { Button } from "@zui/components/ui/button.js";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { installCanvasDocumentBridge } from "./canvasDocumentBridge.js";
+import { installCanvasDocumentBridge } from "./canvasDocumentBridge";
 import {
   CANVAS_DOCUMENT_DELETED_EVENT,
   CANVAS_DOCUMENT_UPDATED_EVENT,
-} from "./canvasDocumentNavigation.js";
+} from "./canvasDocumentNavigation";
 import {
   clearCanvasConversationContext,
   requestCanvasDocumentOpen,
   setCanvasConversationContext,
-} from "./conversationWorkContext.js";
-import type { DocumentPaneRendererProps } from "./DocumentPane.js";
-import { surfaceJson } from "./surfaceApi.js";
+} from "./conversationWorkContext";
+import type { DocumentPaneRendererProps } from "./DocumentPane";
+import { surfaceJson } from "./surfaceApi";
 
 /** 画布 iframe 里的「三条杠」菜单请求宿主建/删画布（数据与保存版本只有宿主拿得到）。 */
 export const CANVAS_CREATE_REQUEST_EVENT = "kenfutwork:canvas-create";

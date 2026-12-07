@@ -6,9 +6,9 @@
  */
 "use client";
 
-import { Alert, AlertDescription } from "../ui/alert.js";
-import { Button } from "../ui/button.js";
-import { cn } from "../lib/utils.js";
+import { Alert, AlertDescription } from "../ui/alert";
+import { Button } from "../ui/button";
+import { cn } from "../lib/utils";
 import type { ToolUIPart } from "ai";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, useContext, useMemo } from "react";

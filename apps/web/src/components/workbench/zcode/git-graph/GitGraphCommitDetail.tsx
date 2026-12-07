@@ -1,7 +1,7 @@
 import { cn } from "@zui/components/lib/utils.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import { formatCommitTime, getRefIcon, getShortHash } from "./GitGraphDisplay.js";
-import type { GitGraphCommit } from "./layout.js";
+import { formatCommitTime, getRefIcon, getShortHash } from "./GitGraphDisplay";
+import type { GitGraphCommit } from "./layout";
 
 interface GitGraphCommitDetailProps {
   commit: GitGraphCommit;

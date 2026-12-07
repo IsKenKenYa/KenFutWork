@@ -1,5 +1,5 @@
-import { IMPLICIT_PHASE_ID, UNPHASED_PHASE_ID } from "./types.js";
-import type { LaneNameFormatter } from "./lane-name.js";
+import { IMPLICIT_PHASE_ID, UNPHASED_PHASE_ID } from "./types";
+import type { LaneNameFormatter } from "./lane-name";
 
 /**
  * 阶段显示名的唯一策略点，与 lane-name.ts 逐条同构（同一件事只有一套规则）：

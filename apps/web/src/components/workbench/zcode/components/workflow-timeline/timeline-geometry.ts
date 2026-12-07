@@ -1,5 +1,5 @@
-import { arcLaneCount } from "./timeline-bands.js";
-import type { TimelineArc, TimelineBand, TimelineStation } from "./timeline-model.js";
+import { arcLaneCount } from "./timeline-bands";
+import type { TimelineArc, TimelineBand, TimelineStation } from "./timeline-model";
 
 /**
  * 横向时间线的几何常量。与设计画布逐字相同：

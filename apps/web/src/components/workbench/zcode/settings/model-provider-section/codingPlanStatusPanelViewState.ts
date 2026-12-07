@@ -1,4 +1,4 @@
-import type { CodingPlanStatus } from "./constants.js";
+import type { CodingPlanStatus } from "./constants";
 
 export interface CodingPlanStatusPanelViewState {
   displayStatus: CodingPlanStatus;

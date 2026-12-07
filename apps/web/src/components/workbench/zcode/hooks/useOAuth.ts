@@ -16,9 +16,9 @@ import { reportAppTelemetryEvent } from "@zui/lib/appTelemetry.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { LoginEntryPurpose } from "@zui/store/index.js";
 import { useZCodeStore } from "@zui/store/StoreProvider.js";
-import { logger } from "../logger.js";
-import { usePlatform } from "./usePlatform.js";
-import { useServices } from "./useServices.js";
+import { logger } from "../logger";
+import { usePlatform } from "./usePlatform";
+import { useServices } from "./useServices";
 
 type OAuthStatus = "idle" | "waiting" | "error";
 

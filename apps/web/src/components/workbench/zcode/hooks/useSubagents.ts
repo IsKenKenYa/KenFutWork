@@ -1,7 +1,7 @@
 import type { ZCodeProvider } from "@zcode/shared";
 import { useCallback, useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { useServices } from "./useServices.js";
+import { useServices } from "./useServices";
 import { useResolvedRemoteWorkspaceSessionId } from "@zui/hooks/useResolvedRemoteWorkspaceSessionId.js";
 import { shouldEnableWorkspaceRpc } from "@zui/lib/workspaceRpcAvailability.js";
 import { useTabStore } from "@zui/store/TabStoreProvider.js";

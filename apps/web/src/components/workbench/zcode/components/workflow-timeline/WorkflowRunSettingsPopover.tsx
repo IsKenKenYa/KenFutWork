@@ -24,11 +24,11 @@ import { encodeCustomModelValue } from "@zui/lib/zcodeCustomModelValue.js";
 import { parseModelPickerValue } from "@zui/lib/zcodeSessionProjection.js";
 import { logger } from "@zui/logger.js";
 import { formatProviderModelLabel } from "@zui/v4/composer/modelTriggerDisplay.js";
-import { describeWorkflowSubagentModel } from "./subagent-model-label.js";
+import { describeWorkflowSubagentModel } from "./subagent-model-label";
 import {
   WorkflowRunSettingsBoundField,
   WorkflowRunSettingsModelField,
-} from "./WorkflowRunSettingsFields.js";
+} from "./WorkflowRunSettingsFields";
 import {
   describeWorkflowRunSettingsRejection,
   initialWorkflowRunSettingsDraft,
@@ -41,7 +41,7 @@ import {
   type WorkflowRunSettingsChange,
   type WorkflowRunSettingsDraft,
   type WorkflowRunSettingsRejection,
-} from "./workflowRunSettings.js";
+} from "./workflowRunSettings";
 
 /** 菜单里「会话模型」那一项的值：落在 encodeCustomModelValue 的值域之外，不会与真实模型相撞。 */
 const SESSION_MODEL_VALUE = "workflow-settings:session-model";

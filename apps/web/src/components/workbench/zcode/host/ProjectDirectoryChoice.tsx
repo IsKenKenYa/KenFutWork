@@ -6,7 +6,7 @@ import {
   DialogTitle,
 } from "@zui/components/ui/dialog.js";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { surfaceFetch, surfaceJson } from "./surfaceApi.js";
+import { surfaceFetch, surfaceJson } from "./surfaceApi";
 
 export interface DirectoryProject {
   id: string;

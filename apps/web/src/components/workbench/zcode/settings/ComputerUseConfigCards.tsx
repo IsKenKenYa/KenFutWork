@@ -14,7 +14,7 @@ import {
   SettingsSubheading,
 } from "@zui/settings/SettingsPageParts.js";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ComputerUseGovernanceCard } from "./ComputerUseGovernanceCard.js";
+import { ComputerUseGovernanceCard } from "./ComputerUseGovernanceCard";
 import {
   CUA_BADGE_LABELS,
   CUA_CURSOR_BADGE_MODES,
@@ -38,7 +38,7 @@ import {
   type DriverNumericInputs,
   type DriverNumericKey,
   formatDriverNumericInputs,
-} from "./cuaDriverConfig.js";
+} from "./cuaDriverConfig";
 
 interface ComputerUseConfigCardsProps {
   isMacDesktop: boolean;

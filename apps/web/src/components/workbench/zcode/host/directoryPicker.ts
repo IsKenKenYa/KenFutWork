@@ -2,8 +2,8 @@ import type {
   DirectoryPickerStatus,
   PickDirectoryResponse,
 } from "@kenfutwork/shared";
-import { localCuaDesktopInvoke } from "./cuaPermissionPlatform.js";
-import { surfaceJson } from "./surfaceApi.js";
+import { localCuaDesktopInvoke } from "./cuaPermissionPlatform";
+import { surfaceJson } from "./surfaceApi";
 
 /** 仅桌面壳提供原生目录选择；普通浏览器返回 null，由调用方保留目录浏览器。 */
 export function createTauriDirectoryPicker():

@@ -9,7 +9,7 @@ import type {
   SystemInfo,
 } from "@zcode/shared";
 import { logger } from "@zui/logger.js";
-import { useServices } from "./useServices.js";
+import { useServices } from "./useServices";
 
 const DEFAULT_PROBE_TIMEOUT_MS = 800;
 const DEFAULT_PROBE_ATTEMPTS = 2;

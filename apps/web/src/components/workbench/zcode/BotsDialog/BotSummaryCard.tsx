@@ -24,7 +24,7 @@ import {
   getBotReplyGranularityEntryForProvider,
 } from "@zui/botsUi.js";
 import { cn } from "@zui/components/lib/utils.js";
-import { ProviderIcon, runtimeDot, runtimeText } from "./shared.js";
+import { ProviderIcon, runtimeDot, runtimeText } from "./shared";
 
 export function BotSummaryCard({
   bot,

@@ -9,9 +9,9 @@ import {
   normalizedToOverlay,
   type OverlayBox,
   overlayToNormalized,
-} from "./openDesignMarkupGeometry.js";
-import type { OpenDesignHit } from "./openDesignRuntime.js";
-import type { OpenDesignMovePosition } from "./openDesignSourceEdit.js";
+} from "./openDesignMarkupGeometry";
+import type { OpenDesignHit } from "./openDesignRuntime";
+import type { OpenDesignMovePosition } from "./openDesignSourceEdit";
 
 /** 一条新标注落笔后的最小信息（作用域由面板补齐）。 */
 export interface OpenDesignDraftAnnotation {

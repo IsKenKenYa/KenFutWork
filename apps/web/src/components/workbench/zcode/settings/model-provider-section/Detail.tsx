@@ -24,35 +24,35 @@ import {
   type CodingPlanStatus,
   type CodingPlanProviderId,
   type ModelProviderNavItem,
-} from "./constants.js";
-import { InlineEditableProviderCard } from "./InlineEditableProviderCard.js";
+} from "./constants";
+import { InlineEditableProviderCard } from "./InlineEditableProviderCard";
 import {
   ModelProviderLoadingCard,
   PresetProviderPlaceholderCard,
   CodingPlanStatusPanel,
-} from "./StatusCards.js";
+} from "./StatusCards";
 import {
   resolveCodingPlanUpgradeProductsProviderId,
   type CodingPlanLoginOptions,
-} from "./codingPlanPricingCards.js";
+} from "./codingPlanPricingCards";
 import {
   type EnterpriseCodingPlanProductGroup,
   type PurchaseAudience,
-} from "./codingPlanEnterpriseTiers.js";
-import { resolveCodingPlanStatusPanelViewState } from "./codingPlanStatusPanelViewState.js";
+} from "./codingPlanEnterpriseTiers";
+import { resolveCodingPlanStatusPanelViewState } from "./codingPlanStatusPanelViewState";
 import {
   formatCodingPlanAmount,
   pickProductPrice,
   type CodingPlanProductDisplay,
-} from "./codingPlanProductPresentation.js";
+} from "./codingPlanProductPresentation";
 import {
   ProviderFamilyDetailShell,
   ProviderFamilyHeader,
   ProviderFamilyPlanModeSwitch,
-} from "./ProviderFamilyModeHeader.js";
-import { resolveStartPlanEntitlementSummary } from "./StartPlanCard.js";
-import { useCodingPlanProducts } from "./useCodingPlanProducts.js";
-import { useEnterpriseCodingPlanProducts } from "./useEnterpriseCodingPlanProducts.js";
+} from "./ProviderFamilyModeHeader";
+import { resolveStartPlanEntitlementSummary } from "./StartPlanCard";
+import { useCodingPlanProducts } from "./useCodingPlanProducts";
+import { useEnterpriseCodingPlanProducts } from "./useEnterpriseCodingPlanProducts";
 import { useUsageEntitlement } from "@zui/hooks/useUsageEntitlement.js";
 import {
   createCodingPlanFunnelContext,

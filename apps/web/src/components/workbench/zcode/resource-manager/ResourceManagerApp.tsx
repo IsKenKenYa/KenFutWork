@@ -8,15 +8,15 @@ import {
 } from "@zcode/shared";
 import { Tabs, TabsList, TabsTrigger } from "@zui/components/ui/tabs.js";
 import { useZCodeIntl } from "@zui/i18n/index.js";
-import { StorageSection } from "./storage/StorageSection.js";
-import { UNSAMPLED_PLACEHOLDER, UsageGroup, UsageMeter } from "./resourceUsageParts.js";
+import { StorageSection } from "./storage/StorageSection";
+import { UNSAMPLED_PLACEHOLDER, UsageGroup, UsageMeter } from "./resourceUsageParts";
 import {
   clampPercent,
   formatBytes,
   formatPercent,
   groupResourceUsage,
   type ResourceUsageGroupView,
-} from "./resourceUsageView.js";
+} from "./resourceUsageView";
 
 export interface ResourceManagerAppProps {
   /** 缺省表示桥接不可用（例如非桌面环境） */

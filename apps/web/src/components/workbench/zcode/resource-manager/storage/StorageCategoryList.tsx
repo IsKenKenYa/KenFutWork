@@ -14,7 +14,7 @@ import {
   storageCategoryDescriptionId,
   storageCategoryTitleId,
   type StorageCategoryTotal,
-} from "./storageCategoryPresentation.js";
+} from "./storageCategoryPresentation";
 
 export function StorageCategoryList({
   categories,

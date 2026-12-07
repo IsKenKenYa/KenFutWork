@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { TimelineArc, TimelineBand, TimelineInk, TimelineStation } from "./timeline-model.js";
+import type { TimelineArc, TimelineBand, TimelineInk, TimelineStation } from "./timeline-model";
 import {
   ARC_BASE,
   ARC_LANE,
@@ -10,8 +10,8 @@ import {
   bandMergeX,
   lampX,
   type TimelineLayout,
-} from "./timeline-geometry.js";
-import { MarchLight } from "./WorkflowMarchLight.js";
+} from "./timeline-geometry";
+import { MarchLight } from "./WorkflowMarchLight";
 
 /**
  * 弧层：时间线唯一的一层 SVG，只画

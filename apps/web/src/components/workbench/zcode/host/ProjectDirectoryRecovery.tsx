@@ -15,11 +15,11 @@ import {
 import {
   DIRECTORY_RETRY_MAX,
   DIRECTORY_RETRY_MS,
-} from "./canvasProjectDirectories.js";
-import { applyDirectoryRelinkStores } from "./directoryRelinkStores.js";
-import type { CodeHttpChannelClient } from "./httpChannelClient.js";
-import { DirectoryChoiceCancelledError } from "./ProjectDirectoryChoice.js";
-import { ProjectDirectoryRecoveryDialog } from "./ProjectDirectoryRecoveryDialog.js";
+} from "./canvasProjectDirectories";
+import { applyDirectoryRelinkStores } from "./directoryRelinkStores";
+import type { CodeHttpChannelClient } from "./httpChannelClient";
+import { DirectoryChoiceCancelledError } from "./ProjectDirectoryChoice";
+import { ProjectDirectoryRecoveryDialog } from "./ProjectDirectoryRecoveryDialog";
 
 const ClientContext = createContext<CodeHttpChannelClient | null>(null);
 export function CodeDirectoryRecoveryProvider({

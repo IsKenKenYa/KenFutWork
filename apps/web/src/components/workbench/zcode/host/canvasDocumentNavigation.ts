@@ -7,7 +7,7 @@ import type {
   OpenDocumentSidePaneRequest,
   WorkspaceSidePaneState,
 } from "@zui/lib/workspaceSidePane.js";
-import { surfaceJson } from "./surfaceApi.js";
+import { surfaceJson } from "./surfaceApi";
 
 export const CANVAS_DOCUMENT_UPDATED_EVENT = "kenfutwork:document-updated";
 export const CANVAS_DOCUMENT_DELETED_EVENT = "kenfutwork:document-deleted";

@@ -54,8 +54,8 @@ import {
   WorkflowFeedbackContent,
 } from "@zui/ToolCallBlocks/renderers/workflow-draft-row.js";
 import { ToolSnapshotFieldNotice } from "@zui/ToolCallBlocks/ToolSnapshotFieldNotice.js";
-import { ToolLayout } from "../ToolLayout.js";
-import type { ToolCallBlockRenderContext } from "../shared.js";
+import { ToolLayout } from "../ToolLayout";
+import type { ToolCallBlockRenderContext } from "../shared";
 
 /** 没有 display 时交给草稿槽位的空诊断：模块级常量，免得每次渲染一个新数组打穿记忆。 */
 const NO_DIAGNOSTICS: readonly never[] = [];

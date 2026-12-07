@@ -6,9 +6,9 @@
  */
 "use client";
 
-import { Button } from "../ui/button.js";
-import { ScrollArea, ScrollBar } from "../ui/scroll-area.js";
-import { cn } from "../lib/utils.js";
+import { Button } from "../ui/button";
+import { ScrollArea, ScrollBar } from "../ui/scroll-area";
+import { cn } from "../lib/utils";
 import type { ComponentProps } from "react";
 import { useCallback } from "react";
 

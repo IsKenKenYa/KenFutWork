@@ -7,8 +7,8 @@
 import { useMemo } from "react";
 import { type ShortcutCommandId } from "@zcode/shared";
 import { useSettings } from "@zui/hooks/useSettingService.js";
-import { resolveEffectiveShortcutBindings, type EffectiveShortcutBindings } from "./bindings.js";
-import { formatShortcutBindingLabel } from "./label.js";
+import { resolveEffectiveShortcutBindings, type EffectiveShortcutBindings } from "./bindings";
+import { formatShortcutBindingLabel } from "./label";
 
 /** 当前生效的快捷键表（默认 + 用户覆盖合并后的只读视图）。 */
 export function useEffectiveShortcutBindings(): EffectiveShortcutBindings {

@@ -8,13 +8,13 @@ import { z } from "zod";
 import {
   type InspectedRequest,
   inspectionStream,
-} from "./contextInspectionModel.js";
+} from "./contextInspectionModel";
 import {
   contextInspectionErrorMessage,
   type InspectionCall,
   readContextPart,
-} from "./contextInspectionReader.js";
-import { useContextRequestList } from "./useContextRequestList.js";
+} from "./contextInspectionReader";
+import { useContextRequestList } from "./useContextRequestList";
 
 interface InspectedContent extends InspectedRequest {
   output: string;

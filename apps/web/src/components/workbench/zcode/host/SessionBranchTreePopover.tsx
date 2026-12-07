@@ -23,7 +23,7 @@ import {
   fetchSessionBranchTree,
   renameSessionBranch,
   type SessionBranchTree,
-} from "./sessionBranchTree.js";
+} from "./sessionBranchTree";
 
 function readableError(error: unknown): string {
   return error instanceof Error && error.message ? error.message : "操作失败";

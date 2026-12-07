@@ -17,45 +17,45 @@ import {
   KEY_ESCAPE_COMMAND,
   KEY_TAB_COMMAND,
 } from "lexical";
-import { useZCodeIntl } from "../i18n/IntlProvider.js";
+import { useZCodeIntl } from "../i18n/IntlProvider";
 import {
   extractActivePromptInputTrigger,
   getActivePromptInputTokenTailLength,
   getPromptInputTriggerSignature,
   type ActivePromptInputTrigger,
-} from "../lib/promptInputTriggers.js";
+} from "../lib/promptInputTriggers";
 import { ContextMentionOptionContent } from "@zui/mentions/components/ContextMentionOptionContent.js";
 import { PluginMentionOptionContent } from "@zui/mentions/components/PluginMentionOptionContent.js";
 import {
   MentionPanel,
   type MentionPanelOption,
   type MentionPanelSection,
-} from "./components/MentionPanel.js";
+} from "./components/MentionPanel";
 import {
   buildVisibleMentionGroups,
   hasMentionQuery,
   MENTION_DEFAULT_GROUP_PREVIEW_LIMIT,
   MENTION_FILES_ONLY_DEFAULT_PREVIEW_LIMIT,
   type MentionResultGroup,
-} from "./mentionSearch.js";
+} from "./mentionSearch";
 import {
   getMentionPanelGroupOrder,
   getSessionMentionWorkspaceScope,
   type MentionPanelGroupId,
-} from "./mentionPanelRouting.js";
-import { $createPromptMentionNode } from "./nodes/PromptMentionNode.js";
-import { useFileMentionProvider } from "./providers/fileMentionProvider.js";
-import { usePluginsMentionProvider } from "./providers/pluginsMentionProvider.js";
-import { useSessionsMentionProvider } from "./providers/sessionsMentionProvider.js";
-import { useSkillsMentionProvider } from "./providers/skillsMentionProvider.js";
-import { useWhiteboardMentionProvider } from "./providers/whiteboardMentionProvider.js";
-import type { MentionItem } from "./mentionTypes.js";
+} from "./mentionPanelRouting";
+import { $createPromptMentionNode } from "./nodes/PromptMentionNode";
+import { useFileMentionProvider } from "./providers/fileMentionProvider";
+import { usePluginsMentionProvider } from "./providers/pluginsMentionProvider";
+import { useSessionsMentionProvider } from "./providers/sessionsMentionProvider";
+import { useSkillsMentionProvider } from "./providers/skillsMentionProvider";
+import { useWhiteboardMentionProvider } from "./providers/whiteboardMentionProvider";
+import type { MentionItem } from "./mentionTypes";
 import {
   getActivePromptInputTokenReplacementRange,
   reconcileActivePromptInputTokenSnapshot,
   type ActivePromptInputTokenSnapshot,
-} from "./activePromptInputToken.js";
-import { getCurrentTextNodeSelection } from "./mentionHelpers.js";
+} from "./activePromptInputToken";
+import { getCurrentTextNodeSelection } from "./mentionHelpers";
 
 interface MentionPluginProps {
   container?: HTMLElement | null;

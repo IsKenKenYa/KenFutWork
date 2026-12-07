@@ -15,7 +15,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import type { CodeHttpChannelClient } from "./httpChannelClient.js";
+import type { CodeHttpChannelClient } from "./httpChannelClient";
 
 export const mcpAppCatalogSchema = z.object({
   tools: z.int().nonnegative().optional(),

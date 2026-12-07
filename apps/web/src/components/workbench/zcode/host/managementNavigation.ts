@@ -12,7 +12,7 @@ import {
   consumePendingSettingsPluginTab,
   consumePendingSettingsUsageTab,
 } from "@zui/lib/settingsNavigation.js";
-import { dispatchOpenManagement } from "./hostBridge.js";
+import { dispatchOpenManagement } from "./hostBridge";
 
 /** 原导航解析器承接意图；宿主只转换其合法结果，不另存设置。 */
 export function readManagementSettingsTarget(): ManagementTarget {

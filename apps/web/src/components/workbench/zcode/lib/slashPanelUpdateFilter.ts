@@ -1,4 +1,4 @@
-import { HISTORY_NAVIGATION_UPDATE_TAG } from "./editorUpdateTags.js";
+import { HISTORY_NAVIGATION_UPDATE_TAG } from "./editorUpdateTags";
 
 /**
  * 判断 SlashCommandPlugin 的 update listener 是否应处理本次编辑器更新。

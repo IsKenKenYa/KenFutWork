@@ -11,12 +11,12 @@ import {
   findWorkspaceHookReviewBinding,
   useWorkspaceHookReviewStore,
 } from "@zui/store/workspaceHookReviewStore.js";
-import { trustWorkspaceHookWithReview } from "./workspaceHookReviewCommands.js";
+import { trustWorkspaceHookWithReview } from "./workspaceHookReviewCommands";
 import {
   didWorkspaceHookReviewSettle,
   resolveWorkspaceHookReasonCodeMessageId,
   shouldSilenceStaleRejection,
-} from "./workspaceHookTrustState.js";
+} from "./workspaceHookTrustState";
 
 export function useWorkspaceHookInlineTrust(input: {
   workspacePath?: string | null;

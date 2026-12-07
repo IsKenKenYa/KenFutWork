@@ -27,10 +27,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type RecordingState,
   ShortcutBindingRow,
-} from "./ShortcutBindingRow.js";
-import { ShortcutSearchBar } from "./ShortcutSearchBar.js";
-import { useShortcutKeySearch } from "./useShortcutKeySearch.js";
-import { useShortcutRecording } from "./useShortcutRecording.js";
+} from "./ShortcutBindingRow";
+import { ShortcutSearchBar } from "./ShortcutSearchBar";
+import { useShortcutKeySearch } from "./useShortcutKeySearch";
+import { useShortcutRecording } from "./useShortcutRecording";
 
 /**
  * 快捷键设置分区：命令表只读展示 + 键盘录入 + 冲突处理。

@@ -36,7 +36,7 @@ import {
   persistTaskNotificationEnabled,
   persistTaskNotificationSoundEnabled,
 } from "@zui/lib/taskNotificationPreferences.js";
-import type { Theme } from "../useTheme.js";
+import type { Theme } from "../useTheme";
 import {
   applyTheme,
   isTheme,
@@ -44,7 +44,7 @@ import {
   notifyThemePreferenceChange,
   resolveTheme,
   THEME_PREFERENCE_EVENT,
-} from "../useTheme.js";
+} from "../useTheme";
 
 import {
   INTERFACE_MODE_STORAGE_KEY,

@@ -9,10 +9,10 @@ import { useSubagentsContextStore } from "@zui/store/subagentsContextStore.js";
 import { useSubagentsStore } from "@zui/store/subagentsStore.js";
 import { ToolCallBlock } from "@zui/ToolCallBlocks.js";
 import { ToolSnapshotFieldNotice } from "@zui/ToolCallBlocks/ToolSnapshotFieldNotice.js";
-import { ToolLayout } from "../ToolLayout.js";
-import type { ToolCallBlockRenderContext } from "../shared.js";
-import { getLatestExploreChildSummaryFromChildren } from "./explore.js";
-import { AgentPromptSection } from "./agentPromptSection.js";
+import { ToolLayout } from "../ToolLayout";
+import type { ToolCallBlockRenderContext } from "../shared";
+import { getLatestExploreChildSummaryFromChildren } from "./explore";
+import { AgentPromptSection } from "./agentPromptSection";
 import {
   formatAgentMessage,
   getAgentColor,
@@ -21,7 +21,7 @@ import {
   getAgentPrimaryText,
   getAgentPrompt,
   readBackgroundAgentInfo,
-} from "./agentHelpers.js";
+} from "./agentHelpers";
 
 const AGENT_TOOL_ICON = <BotIcon className="size-4 shrink-0 text-foreground-subtle" />;
 

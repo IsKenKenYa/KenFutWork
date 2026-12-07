@@ -14,10 +14,10 @@ import {
   CommandItem,
   CommandList,
   CommandSeparator,
-} from "../ui/command.js";
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "../ui/hover-card.js";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select.js";
-import { cn } from "../lib/utils.js";
+} from "../ui/command";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "../ui/hover-card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { cn } from "../lib/utils";
 import type { ComponentProps, HTMLAttributes } from "react";
 
 // ============================================================================

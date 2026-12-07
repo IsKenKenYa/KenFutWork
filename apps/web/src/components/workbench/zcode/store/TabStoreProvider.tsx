@@ -11,7 +11,7 @@ import {
   type SettingsOpenTarget,
   type TabStore,
   type TabStoreState,
-} from "./tabStore.js";
+} from "./tabStore";
 
 declare global {
   interface Window {

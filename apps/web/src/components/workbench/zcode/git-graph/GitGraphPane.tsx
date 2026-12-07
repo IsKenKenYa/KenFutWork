@@ -3,9 +3,9 @@ import { useCallback, useMemo, useState, type UIEvent } from "react";
 import { cn } from "@zui/components/lib/utils.js";
 import { Button } from "@zui/components/ui/button.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import { GitGraphCommitDetail } from "./GitGraphCommitDetail.js";
-import { formatCommitTime, getRefIcon, getShortHash } from "./GitGraphDisplay.js";
-import { type GitGraphCommit, type GitGraphLayoutPath, layoutGitGraph } from "./layout.js";
+import { GitGraphCommitDetail } from "./GitGraphCommitDetail";
+import { formatCommitTime, getRefIcon, getShortHash } from "./GitGraphDisplay";
+import { type GitGraphCommit, type GitGraphLayoutPath, layoutGitGraph } from "./layout";
 
 interface GitGraphPaneProps {
   commits: readonly GitGraphCommit[];

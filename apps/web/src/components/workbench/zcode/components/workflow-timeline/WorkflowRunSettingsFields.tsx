@@ -22,7 +22,7 @@ import {
   type ModelSelectGroup,
   type ModelSelectGroupItem,
 } from "@zui/ModelConfigSelect.js";
-import { clampWorkflowRunSettingsBound } from "./workflowRunSettings.js";
+import { clampWorkflowRunSettingsBound } from "./workflowRunSettings";
 
 const MODEL_ITEM_NEVER_LOCKED = () => false;
 

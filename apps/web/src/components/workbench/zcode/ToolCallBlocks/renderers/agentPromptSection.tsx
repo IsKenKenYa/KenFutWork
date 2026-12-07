@@ -1,7 +1,7 @@
 import { MessageResponse } from "@zui/components/ai-elements/message.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import type { ToolCallBlockRenderContext } from "../shared.js";
-import { formatAgentMessage } from "./agentHelpers.js";
+import type { ToolCallBlockRenderContext } from "../shared";
+import { formatAgentMessage } from "./agentHelpers";
 
 export function AgentPromptSection({
   prompt,

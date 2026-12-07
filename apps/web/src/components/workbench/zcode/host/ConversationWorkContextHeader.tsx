@@ -5,19 +5,19 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   CANVAS_DOCUMENT_DELETED_EVENT,
   type CanvasDocumentDeleted,
-} from "./canvasDocumentNavigation.js";
+} from "./canvasDocumentNavigation";
 import {
   canvasConversationContextRevision,
   getCanvasConversationContext,
   subscribeCanvasConversationContext,
   withoutCanvasContext,
-} from "./conversationWorkContext.js";
+} from "./conversationWorkContext";
 import {
   type MediaModelInfo,
   MediaModelPreferencePopover,
-} from "./media/MediaModelPreferencePopover.js";
-import type { MediaModelPreference } from "./media/mediaModelPreference.js";
-import { surfaceJson } from "./surfaceApi.js";
+} from "./media/MediaModelPreferencePopover";
+import type { MediaModelPreference } from "./media/mediaModelPreference";
+import { surfaceJson } from "./surfaceApi";
 
 const loadImages: () => Promise<{ models: MediaModelInfo[] }> = () =>
   surfaceJson("/api/image-models");

@@ -5,7 +5,7 @@ import type {
   TimelineInk,
   TimelineStation,
   WorkflowTimelineModel,
-} from "./timeline-model.js";
+} from "./timeline-model";
 import {
   bandAt,
   bandForkX,
@@ -14,9 +14,9 @@ import {
   STUB,
   TAIL,
   type TimelineLayout,
-} from "./timeline-geometry.js";
-import { MarchLight } from "./WorkflowMarchLight.js";
-import { stationLampClass } from "./WorkflowTimelineLedge.js";
+} from "./timeline-geometry";
+import { MarchLight } from "./WorkflowMarchLight";
+import { stationLampClass } from "./WorkflowTimelineLedge";
 
 /**
  * 轨道层。

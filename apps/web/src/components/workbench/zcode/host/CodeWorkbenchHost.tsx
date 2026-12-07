@@ -28,42 +28,42 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { CanvasDocumentView } from "./CanvasDocumentView.js";
-import { ContextInspectionProvider } from "./ContextInspectionProvider.js";
-import { ConversationWorkContextHeader } from "./ConversationWorkContextHeader.js";
-import { conversationWorkContext } from "./conversationWorkContext.js";
+import { CanvasDocumentView } from "./CanvasDocumentView";
+import { ContextInspectionProvider } from "./ContextInspectionProvider";
+import { ConversationWorkContextHeader } from "./ConversationWorkContextHeader";
+import { conversationWorkContext } from "./conversationWorkContext";
 import {
   type DocumentPaneRendererDefinition,
   DocumentPaneRendererProvider,
-} from "./DocumentPane.js";
+} from "./DocumentPane";
 import {
   createMacDesktopChrome,
   installDesktopTitlebarDrag,
-} from "./desktopChrome.js";
+} from "./desktopChrome";
 import {
   createServerDirectoryPicker,
   createTauriDirectoryPicker,
-} from "./directoryPicker.js";
-import { generatedMediaRenderer } from "./GeneratedMediaRenderer.js";
-import { dispatchHostNewTask } from "./hostNewTask.js";
-import { CodeHttpChannelClient } from "./httpChannelClient.js";
-import { createMcpAppRenderer } from "./mcpAppRenderer.js";
-import { ProjectDirectoryChoiceProvider } from "./ProjectDirectoryChoice.js";
-import { CodeDirectoryRecoveryProvider } from "./ProjectDirectoryRecovery.js";
-import { createCodePlatform } from "./platform.js";
+} from "./directoryPicker";
+import { generatedMediaRenderer } from "./GeneratedMediaRenderer";
+import { dispatchHostNewTask } from "./hostNewTask";
+import { CodeHttpChannelClient } from "./httpChannelClient";
+import { createMcpAppRenderer } from "./mcpAppRenderer";
+import { ProjectDirectoryChoiceProvider } from "./ProjectDirectoryChoice";
+import { CodeDirectoryRecoveryProvider } from "./ProjectDirectoryRecovery";
+import { createCodePlatform } from "./platform";
 import {
   admitProjectMode,
   SharedProjectNavigationProvider,
-} from "./SharedProjectNavigation.js";
-import { setSurfaceApiBase } from "./surfaceApi.js";
-import { TaskGroupPortProvider } from "./TaskGroupPort.js";
+} from "./SharedProjectNavigation";
+import { setSurfaceApiBase } from "./surfaceApi";
+import { TaskGroupPortProvider } from "./TaskGroupPort";
 import {
   createHostWorkbenchNavigation,
   type HostWorkbenchNavigationSyncInput,
-} from "./workbenchNavigation.js";
-import { applyContainerWorkspaceActivity } from "./workspaceActivity.js";
-import { createCodeWorkspaceContextResolver } from "./workspaceServiceController.js";
-import { bindCodeWorkspaceServices } from "./workspaceServices.js";
+} from "./workbenchNavigation";
+import { applyContainerWorkspaceActivity } from "./workspaceActivity";
+import { createCodeWorkspaceContextResolver } from "./workspaceServiceController";
+import { bindCodeWorkspaceServices } from "./workspaceServices";
 import "./workbenchNavigation.css";
 
 const DOCUMENT_RENDERERS: readonly DocumentPaneRendererDefinition[] = [

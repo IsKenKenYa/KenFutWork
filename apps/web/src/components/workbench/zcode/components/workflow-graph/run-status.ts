@@ -3,13 +3,13 @@ import type {
   WorkflowRunNode,
   WorkflowRunState,
 } from "@zcode/shared/zcode-protocol-v4";
-import { phaseBinder } from "./instance-phases.js";
+import { phaseBinder } from "./instance-phases";
 import {
   isSyntheticLaneId,
   type StepRunStatus,
   type StepStatusTable,
   type WorkflowCausalityGraphData,
-} from "./types.js";
+} from "./types";
 
 /**
  * 实时叠加视图（live view v1）的纯选择器。

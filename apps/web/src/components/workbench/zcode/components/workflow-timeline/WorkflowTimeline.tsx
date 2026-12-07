@@ -12,11 +12,11 @@ import { cn } from "@zui/components/lib/utils.js";
 import { laneDisplayName } from "@zui/components/workflow-graph/lane-name.js";
 import { phaseDisplayName } from "@zui/components/workflow-graph/phase-name.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import type { TimelinePill, TimelineStation, WorkflowTimelineModel } from "./timeline-model.js";
-import { ROSTER_PINS_CARD, rosterMore, stationRosterOf } from "./roster-model.js";
-import { useTypewriter } from "./use-typewriter.js";
-import { WorkflowAgentPill } from "./WorkflowAgentPill.js";
-import { WorkflowMoreRow } from "./WorkflowMoreRow.js";
+import type { TimelinePill, TimelineStation, WorkflowTimelineModel } from "./timeline-model";
+import { ROSTER_PINS_CARD, rosterMore, stationRosterOf } from "./roster-model";
+import { useTypewriter } from "./use-typewriter";
+import { WorkflowAgentPill } from "./WorkflowAgentPill";
+import { WorkflowMoreRow } from "./WorkflowMoreRow";
 import {
   PILL_GAP,
   PILL_HEIGHT,
@@ -26,10 +26,10 @@ import {
   stationX,
   timelineLayout,
   timelineWidth,
-} from "./timeline-geometry.js";
-import { WorkflowTimelineArcs } from "./WorkflowTimelineArcs.js";
-import { WorkflowStationPlatform, WorkflowStationRow } from "./WorkflowTimelineStation.js";
-import { WorkflowTimelineLamps, WorkflowTimelineTracks } from "./WorkflowTimelineTracks.js";
+} from "./timeline-geometry";
+import { WorkflowTimelineArcs } from "./WorkflowTimelineArcs";
+import { WorkflowStationPlatform, WorkflowStationRow } from "./WorkflowTimelineStation";
+import { WorkflowTimelineLamps, WorkflowTimelineTracks } from "./WorkflowTimelineTracks";
 import {
   NO_FOLD,
   flightAfterScroll,
@@ -39,15 +39,15 @@ import {
   stationCameraLeft,
   timelineMaskStyle,
   type CameraFlight,
-} from "./timeline-ledge.js";
-import { useTimelineViewport } from "./use-timeline-viewport.js";
+} from "./timeline-ledge";
+import { useTimelineViewport } from "./use-timeline-viewport";
 import {
   WorkflowLedge,
   WorkflowTimelineScrollbar,
   prefersReducedMotion,
-} from "./WorkflowTimelineLedge.js";
+} from "./WorkflowTimelineLedge";
 
-export { STATION_GAP, STATION_PITCH, STATION_WIDTH, timelineWidth } from "./timeline-geometry.js";
+export { STATION_GAP, STATION_PITCH, STATION_WIDTH, timelineWidth } from "./timeline-geometry";
 
 /**
  * 横向时间线：一根轨道、站在轨道上、

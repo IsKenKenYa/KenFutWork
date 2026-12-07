@@ -8,7 +8,7 @@ import type { ToolCallBlockRenderContext } from "@zui/ToolCallBlocks/shared.js";
 import { ToolLayout } from "@zui/ToolCallBlocks/ToolLayout.js";
 import { FilmIcon, ImageIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { getSurfaceApiBase, surfaceJson } from "./surfaceApi.js";
+import { getSurfaceApiBase, surfaceJson } from "./surfaceApi";
 
 const pendingUrls = new Map<string, Promise<string>>();
 const mediaPreviewErrorMessage = "预览无法加载，请重试";

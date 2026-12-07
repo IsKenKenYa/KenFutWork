@@ -1,5 +1,5 @@
 import { GitBranchIcon, TagIcon } from "lucide-react";
-import type { GitGraphRef } from "./layout.js";
+import type { GitGraphRef } from "./layout";
 
 export function getShortHash(hash: string): string {
   return hash.slice(0, 7);

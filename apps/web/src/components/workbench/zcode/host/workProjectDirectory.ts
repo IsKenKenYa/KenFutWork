@@ -1,7 +1,7 @@
 import type { ProjectSummary } from "@kenfutwork/shared";
 import { useSyncExternalStore } from "react";
-import { listAllProjects } from "./projects.js";
-import { surfaceJson } from "./surfaceApi.js";
+import { listAllProjects } from "./projects";
+import { surfaceJson } from "./surfaceApi";
 
 /**
  * Work 面的目录绑定，与 Flow 同款「模式自带项目存储」：走 `/api/projects`，

@@ -6,7 +6,7 @@ import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { getToolCallErrorText } from "@zui/lib/toolError.js";
 import { extractPlanToolCallContent, getPlanFileLabel } from "@zui/lib/planToolCall.js";
 import { ToolSnapshotFieldNotice } from "@zui/ToolCallBlocks/ToolSnapshotFieldNotice.js";
-import type { ToolCallBlockRenderContext } from "../shared.js";
+import type { ToolCallBlockRenderContext } from "../shared";
 import { ArrowRightIcon, CheckIcon, CopyIcon, NotepadTextIcon } from "lucide-react";
 
 function isInteractiveDescendant(target: EventTarget | null, card: HTMLElement): boolean {

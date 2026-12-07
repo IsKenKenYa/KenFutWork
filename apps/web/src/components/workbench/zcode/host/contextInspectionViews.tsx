@@ -9,7 +9,7 @@ import {
   makeViewKit,
 } from "@kenfutwork/context-insights-ui";
 import { useState } from "react";
-import type { buildContextTimeline } from "./contextInspectionModel.js";
+import type { buildContextTimeline } from "./contextInspectionModel";
 
 const dictionary: Record<string, string> = {
   ...DICT_ZH,

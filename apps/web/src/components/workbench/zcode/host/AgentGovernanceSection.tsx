@@ -14,7 +14,7 @@ import {
 } from "@kenfutwork/shared";
 import { Button } from "@zui/components/ui/button.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { surfaceFetch } from "./surfaceApi.js";
+import { surfaceFetch } from "./surfaceApi";
 
 type StorageMetrics = ReturnType<
   typeof harnessStorageMetricsResponseSchema.parse

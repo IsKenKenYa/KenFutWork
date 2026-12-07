@@ -14,18 +14,18 @@ import {
   TID_CHAT_ERROR_HOOK_ICON,
 } from "@zcode/shared";
 import { AnchorIcon, CopyIcon, InfoIcon, RocketIcon, SettingsIcon, X } from "lucide-react";
-import { useZCodeIntl } from "./i18n/IntlProvider.js";
-import type { IntlInstance } from "./i18n/IntlProvider.js";
-import { Button } from "./components/ui/button.js";
+import { useZCodeIntl } from "./i18n/IntlProvider";
+import type { IntlInstance } from "./i18n/IntlProvider";
+import { Button } from "./components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from "./components/ui/dialog.js";
-import { cn } from "./components/lib/utils.js";
-import { toast } from "./components/ui/toast.js";
+} from "./components/ui/dialog";
+import { cn } from "./components/lib/utils";
+import { toast } from "./components/ui/toast";
 import { useFeedbackStore } from "@zui/feedback/feedbackStore.js";
 import { getProviderBusinessErrorMessageId } from "@zui/lib/providerBusinessError.js";
 import { buildErrorFeedbackDescription } from "@zui/lib/errorFeedbackDraft.js";

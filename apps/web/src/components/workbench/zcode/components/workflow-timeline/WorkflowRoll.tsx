@@ -3,8 +3,8 @@ import { CircleCheckIcon, CircleXIcon, LoaderCircleIcon } from "lucide-react";
 import { cn } from "@zui/components/lib/utils.js";
 import type { StepRunStatus } from "@zui/components/workflow-graph/types.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import type { RollGroup } from "./roster-model.js";
-import type { TimelinePill } from "./timeline-model.js";
+import type { RollGroup } from "./roster-model";
+import type { TimelinePill } from "./timeline-model";
 
 /**
  * 门后的名单：侧板名册站里没被钉住

@@ -1,5 +1,5 @@
 import type { StepRunStatus } from "@zui/components/workflow-graph/types.js";
-import type { TimelinePill, TimelineStation } from "./timeline-model.js";
+import type { TimelinePill, TimelineStation } from "./timeline-model";
 
 /**
  * 阶段名册：一站的参与者过了阈值，药丸列

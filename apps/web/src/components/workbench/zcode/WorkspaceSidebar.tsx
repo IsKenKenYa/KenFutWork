@@ -141,23 +141,23 @@ import {
   useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
-import { HostModeSidebarContent } from "./host/ModeSidebarContent.js";
-import { PluginSidebarNavigation } from "./host/PluginSidebarNavigation.js";
-import { ProjectCreateDialog } from "./host/ProjectCreateDialog.js";
+import { HostModeSidebarContent } from "./host/ModeSidebarContent";
+import { PluginSidebarNavigation } from "./host/PluginSidebarNavigation";
+import { ProjectCreateDialog } from "./host/ProjectCreateDialog";
 import {
   useSharedProjectNavigation,
   useSharedProjectTabs,
-} from "./host/SharedProjectNavigation.js";
-import { SidebarCanvasSection } from "./host/SidebarCanvasSection.js";
-import { SidebarNavButton } from "./host/SidebarNavButton.js";
+} from "./host/SharedProjectNavigation";
+import { SidebarCanvasSection } from "./host/SidebarCanvasSection";
+import { SidebarNavButton } from "./host/SidebarNavButton";
 import {
   HostSidebarRail,
   HostWorkbenchModeNavigation,
-} from "./host/WorkbenchModeNavigation.js";
+} from "./host/WorkbenchModeNavigation";
 import {
   restrictVerticalDragWithinContainer,
   SortableWorkspaceSidebarItem,
-} from "./SortableWorkspaceSidebar.js";
+} from "./SortableWorkspaceSidebar";
 
 function WorkspaceNewTaskTooltip({
   children,

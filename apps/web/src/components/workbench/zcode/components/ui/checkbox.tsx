@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Check, Minus } from "lucide-react";
 import { Checkbox as CheckboxPrimitive } from "radix-ui";
-import { cn } from "../lib/utils.js";
+import { cn } from "../lib/utils";
 
 type CheckboxProps = React.ComponentProps<typeof CheckboxPrimitive.Root> & {
   checkIconStrokeWidth?: number;

@@ -9,8 +9,8 @@ import { buildReadSummary, ReadFileChip } from "@zui/ToolCallBlocks/renderers/re
 import { getSearchPrimaryText } from "@zui/ToolCallBlocks/renderers/search.js";
 import { renderFilePath } from "@zui/ToolCallBlocks/shared.js";
 import { resolveToolCallIdentity } from "@zui/lib/toolIdentity.js";
-import { ToolLayout } from "../ToolLayout.js";
-import type { ToolCallBlockRenderContext } from "../shared.js";
+import { ToolLayout } from "../ToolLayout";
+import type { ToolCallBlockRenderContext } from "../shared";
 import { useCallback, type ReactNode } from "react";
 import type { TaskChatToolCallTreeNode } from "@zui/lib/toolCallTree.js";
 import type { ZCodePlanStep } from "@zcode/shared";

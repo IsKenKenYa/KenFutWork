@@ -3,7 +3,7 @@ import type { WorkspaceFileEntry } from "@zcode/shared";
 import {
   createWorkerWorkspaceFileSearchFilterBackend,
   type WorkspaceFileSearchFilterBackend,
-} from "./workspaceFileSearchFilterBackend.js";
+} from "./workspaceFileSearchFilterBackend";
 
 interface UseWorkspaceFileSearchFilterOptions {
   requireQuery?: boolean;

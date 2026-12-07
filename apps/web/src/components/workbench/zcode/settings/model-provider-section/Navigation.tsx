@@ -18,7 +18,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Loader2Icon } from "lucide-react";
-import { ProviderStatusIndicator } from "./ProviderStatusIndicator.js";
+import { ProviderStatusIndicator } from "./ProviderStatusIndicator";
 
 import {
   resolveModelProviderFamilySpecByProviderId,
@@ -30,9 +30,9 @@ import { ProviderNavigationSummary } from "@zui/host/ModelSettingsSummary.js";
 import { Input } from "@zui/components/ui/input.js";
 import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
-import type { ModelProviderNavGroup, ModelProviderNavItem } from "./constants.js";
-import { useOptimisticReorder } from "./useOptimisticReorder.js";
-import { renderModelProviderNavIcon } from "./utils.js";
+import type { ModelProviderNavGroup, ModelProviderNavItem } from "./constants";
+import { useOptimisticReorder } from "./useOptimisticReorder";
+import { renderModelProviderNavIcon } from "./utils";
 
 // 侧栏会裁切水平溢出；排序只改变纵向位置，拖动时也必须保持 x=0。
 const restrictToVerticalAxis: Modifier = ({ transform }) => ({ ...transform, x: 0 });

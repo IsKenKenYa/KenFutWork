@@ -6,7 +6,7 @@ import type { AgentSummary, Locale, SkillSummary, ZCodeSlashCommand } from "@zco
 import type { MentionItem } from "@zui/mentions/mentionTypes.js";
 import { mapSubagentsToMentionItemsForTest } from "@zui/mentions/providers/subagentsMentionProvider.js";
 import { mapSkillsToMentionItemsForTest } from "@zui/mentions/providers/skillsMentionProvider.js";
-import type { PromptInputSuggestionItem } from "./lib/promptInputTriggers.js";
+import type { PromptInputSuggestionItem } from "./lib/promptInputTriggers";
 
 export interface SlashCommandPluginProps {
   container?: HTMLElement | null;

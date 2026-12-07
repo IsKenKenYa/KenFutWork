@@ -1,8 +1,8 @@
 import { registerBaseWorkspaceServices } from "@zui/store/remoteWorkspaceSessionStore.js";
 import { sidePaneTerminalSessionRegistry } from "@zui/terminal/sidePaneTerminalSessionRegistry.js";
 import { bumpTaskListMembershipVersion } from "@zui/v4/taskListMembershipVersion.js";
-import type { CodeHttpChannelClient } from "./httpChannelClient.js";
-import { bindCodeWorkspaceServiceController } from "./workspaceServiceController.js";
+import type { CodeHttpChannelClient } from "./httpChannelClient";
+import { bindCodeWorkspaceServiceController } from "./workspaceServiceController";
 
 /** 将连接服务快照交回原工作区注册链。 */
 export function bindCodeWorkspaceServices(client: CodeHttpChannelClient) {

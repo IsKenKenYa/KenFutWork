@@ -17,7 +17,7 @@ import {
   joinStoragePath,
   storageCategoryDescriptionId,
   storageCategoryTitleId,
-} from "./storageCategoryPresentation.js";
+} from "./storageCategoryPresentation";
 
 export function StorageCategoryDetail({
   categoryId,

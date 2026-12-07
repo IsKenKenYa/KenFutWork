@@ -46,7 +46,7 @@ import { SaveWorkflowPermissionBlock } from "@zui/SaveWorkflowPermissionBlock.js
 import { isSaveWorkflowToolCall } from "@zui/lib/workflowToolNames.js";
 import { useZCodeStoreWithDefault } from "@zui/store/StoreProvider.js";
 import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@zui/lib/codePreviewSettings.js";
-import { useZCodeIntl } from "./i18n/IntlProvider.js";
+import { useZCodeIntl } from "./i18n/IntlProvider";
 import { Info, LoaderIcon, WrenchIcon } from "lucide-react";
 
 const MCP_PERMISSION_TOOL_ICON = <WrenchIcon className="size-4 shrink-0 text-foreground-subtle" />;

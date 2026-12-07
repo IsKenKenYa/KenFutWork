@@ -3,10 +3,10 @@ import { ArrowUpRightIcon, ChevronDownIcon, CircleXIcon } from "lucide-react";
 import { cn } from "@zui/components/lib/utils.js";
 import { laneDisplayName } from "@zui/components/workflow-graph/lane-name.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import type { RosterCounts, RosterMore } from "./roster-model.js";
-import type { TimelinePill } from "./timeline-model.js";
-import { LaneGlyph } from "./WorkflowAgentPill.js";
-import { RosterTally } from "./WorkflowRosterParts.js";
+import type { RosterCounts, RosterMore } from "./roster-model";
+import type { TimelinePill } from "./timeline-model";
+import { LaneGlyph } from "./WorkflowAgentPill";
+import { RosterTally } from "./WorkflowRosterParts";
 
 /**
  * 「还有 n 个」那一行：卡上名册站

@@ -9,10 +9,10 @@ import {
   useRef,
   useState,
 } from "react";
-import type { InspectionCall } from "./contextInspectionReader.js";
-import type { CodeHttpChannelClient } from "./httpChannelClient.js";
+import type { InspectionCall } from "./contextInspectionReader";
+import type { CodeHttpChannelClient } from "./httpChannelClient";
 
-const Inspector = lazy(() => import("./ContextInspectionDialog.js"));
+const Inspector = lazy(() => import("./ContextInspectionDialog"));
 const OpenContext = createContext<((taskId: string) => void) | null>(null);
 export const useOpenContextInspection = () => useContext(OpenContext);
 

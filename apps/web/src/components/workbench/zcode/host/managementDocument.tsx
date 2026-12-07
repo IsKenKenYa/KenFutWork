@@ -25,9 +25,9 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { Root } from "react-dom/client";
-import { createMacDesktopChrome } from "./desktopChrome.js";
-import type { CodeHttpChannelClient } from "./httpChannelClient.js";
-import { createCodePlatform } from "./platform.js";
+import { createMacDesktopChrome } from "./desktopChrome";
+import type { CodeHttpChannelClient } from "./httpChannelClient";
+import { createCodePlatform } from "./platform";
 
 function prepareTarget(target: ManagementTarget) {
   if (target.page === "settings" && target.section)

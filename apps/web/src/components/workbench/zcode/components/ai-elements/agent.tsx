@@ -6,15 +6,15 @@
  */
 "use client";
 
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "../ui/accordion.js";
-import { Badge } from "../ui/badge.js";
-import { cn } from "../lib/utils.js";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "../ui/accordion";
+import { Badge } from "../ui/badge";
+import { cn } from "../lib/utils";
 import type { Tool } from "ai";
 import { BotIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { memo } from "react";
 
-import { CodeBlock } from "./code-block.js";
+import { CodeBlock } from "./code-block";
 
 export type AgentProps = ComponentProps<"div">;
 

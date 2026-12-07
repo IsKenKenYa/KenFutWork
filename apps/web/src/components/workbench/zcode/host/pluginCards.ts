@@ -3,7 +3,7 @@ import {
   type PluginMarketEntry,
   pluginMarketListResponseSchema,
 } from "@kenfutwork/shared";
-import type { CodeHttpChannelClient } from "./httpChannelClient.js";
+import type { CodeHttpChannelClient } from "./httpChannelClient";
 
 /**
  * 插件声明式卡片的宿主持有处：启动时读取插件列表，只收集已安装且已启用条目的卡片；

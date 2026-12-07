@@ -3,8 +3,8 @@
 import type { ExecutionMode, ManagementTarget } from "@kenfutwork/shared";
 import type { UserInfo } from "@zcode/shared";
 import { useEffect, useRef, useState } from "react";
-import { CodeHttpChannelClient } from "./httpChannelClient.js";
-import { ManagementDocument } from "./managementDocument.js";
+import { CodeHttpChannelClient } from "./httpChannelClient";
+import { ManagementDocument } from "./managementDocument";
 
 export interface ManagementDocumentHostProps {
   apiBase: string;

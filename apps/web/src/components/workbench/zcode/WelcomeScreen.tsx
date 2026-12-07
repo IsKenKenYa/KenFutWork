@@ -16,15 +16,15 @@ import {
   ZAI_PROVIDER_ID,
   testId,
 } from "@zcode/shared";
-import { Alert, AlertDescription } from "./components/ui/alert.js";
-import { Button } from "./components/ui/button.js";
+import { Alert, AlertDescription } from "./components/ui/alert";
+import { Button } from "./components/ui/button";
 import { ZCodeAboutLogo } from "@zui/components/ui/ZCodeAboutLogo.js";
-import { useOAuth } from "./hooks/useOAuth.js";
-import { useZCodeIntl } from "./i18n/IntlProvider.js";
-import { LoginApiKeyForm } from "./login/LoginApiKeyForm.js";
-import { renderOAuthProviderIcon } from "./lib/oauthProviderIcon.js";
-import { ThemeHeroVisual } from "./openWorkspacePageThemeHero.js";
-import { useZCodeStore } from "./store/StoreProvider.js";
+import { useOAuth } from "./hooks/useOAuth";
+import { useZCodeIntl } from "./i18n/IntlProvider";
+import { LoginApiKeyForm } from "./login/LoginApiKeyForm";
+import { renderOAuthProviderIcon } from "./lib/oauthProviderIcon";
+import { ThemeHeroVisual } from "./openWorkspacePageThemeHero";
+import { useZCodeStore } from "./store/StoreProvider";
 
 interface WelcomeScreenProps {
   onComplete: (reason: LoginCompleteReason) => void | Promise<void>;

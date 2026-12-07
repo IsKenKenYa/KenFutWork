@@ -46,18 +46,18 @@ import {
   type EditorState,
   type LexicalEditor,
 } from "lexical";
-import { SlashCommandPlugin } from "./SlashCommandPlugin.js";
-import type { AppSlashCommand } from "./slashCommandHelpers.js";
-import { MentionPlugin } from "./mentions/MentionPlugin.js";
+import { SlashCommandPlugin } from "./SlashCommandPlugin";
+import type { AppSlashCommand } from "./slashCommandHelpers";
+import { MentionPlugin } from "./mentions/MentionPlugin";
 import { useChatViewActiveTaskProvider } from "@zui/v4/activeTaskProvider.js";
 import {
   $createPromptMentionNode,
   $isPromptMentionNode,
   PromptMentionNode,
-} from "./mentions/nodes/PromptMentionNode.js";
-import { logger } from "./logger.js";
-import { recordInputLag } from "./lib/uiPerfArmsTelemetry.js";
-import { navigatePromptHistory } from "./lib/promptHistory.js";
+} from "./mentions/nodes/PromptMentionNode";
+import { logger } from "./logger";
+import { recordInputLag } from "./lib/uiPerfArmsTelemetry";
+import { navigatePromptHistory } from "./lib/promptHistory";
 import type { MentionItemData } from "@zui/mentions/mentionTypes.js";
 import type { ComposerMentionPrefill } from "@zui/store/zcodeSessionStoreTypes.js";
 
@@ -124,7 +124,7 @@ interface LeadingChineseSlashAliasInputOptions {
 const CHINESE_SLASH_ALIAS = "、";
 const STANDARD_SLASH_TRIGGER = "/";
 
-import { HISTORY_NAVIGATION_UPDATE_TAG, PROGRAMMATIC_UPDATE_TAG } from "./lib/editorUpdateTags.js";
+import { HISTORY_NAVIGATION_UPDATE_TAG, PROGRAMMATIC_UPDATE_TAG } from "./lib/editorUpdateTags";
 
 function shouldSubmitLexicalEnter({
   allowSubmitWhenEmpty = false,

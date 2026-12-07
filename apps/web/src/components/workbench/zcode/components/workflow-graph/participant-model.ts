@@ -1,6 +1,6 @@
 import type { WorkflowRunState } from "@zcode/shared/zcode-protocol-v4";
-import { phaseBinder } from "./instance-phases.js";
-import { aggregateRunStatuses, statusOfRunNode } from "./run-status.js";
+import { phaseBinder } from "./instance-phases";
+import { aggregateRunStatuses, statusOfRunNode } from "./run-status";
 import {
   IMPLICIT_PHASE_ID,
   type StepRunStatus,
@@ -9,7 +9,7 @@ import {
   type WorkflowHandoffData,
   type WorkflowParticipantData,
   type WorkflowPhaseData,
-} from "./types.js";
+} from "./types";
 
 /**
  * 参与者层的纯选择器。

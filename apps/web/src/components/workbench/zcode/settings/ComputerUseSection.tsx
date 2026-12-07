@@ -33,15 +33,15 @@ import {
 } from "@zui/settings/SettingsPageParts.js";
 import { usePluginManagementStore } from "@zui/store/pluginManagementStore.js";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ComputerUseConfigCards } from "./ComputerUseConfigCards.js";
-import { ComputerUsePermissionCard } from "./ComputerUsePermissionCard.js";
+import { ComputerUseConfigCards } from "./ComputerUseConfigCards";
+import { ComputerUsePermissionCard } from "./ComputerUsePermissionCard";
 import {
   type CuaDriverConfig,
   type CuaDriverConfigPatch,
   fetchCuaDriverConfig,
   saveCuaDriverConfig,
   submitCuaOfficialPluginToggle,
-} from "./cuaDriverConfig.js";
+} from "./cuaDriverConfig";
 
 interface ComputerUseSectionProps {
   isDesktop?: boolean;

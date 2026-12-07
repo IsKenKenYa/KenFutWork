@@ -1,4 +1,4 @@
-import { surfaceJson } from "./surfaceApi.js";
+import { surfaceJson } from "./surfaceApi";
 
 export interface TaskWorktreeItem {
   path: string;

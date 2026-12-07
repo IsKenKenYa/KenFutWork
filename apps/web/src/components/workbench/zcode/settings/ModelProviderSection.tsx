@@ -35,28 +35,28 @@ import {
   BIGMODEL_REGISTRATION_URL,
   type CodingPlanStatus,
   type ModelProviderNavGroup,
-} from "./model-provider-section/constants.js";
-import { ModelProviderSectionDetail } from "./model-provider-section/Detail.js";
-import { ModelProviderEmptyState } from "./model-provider-section/EmptyState.js";
-import { ModelProviderSectionLayout } from "./model-provider-section/SectionLayout.js";
-import { ProviderTemplatePicker } from "./model-provider-section/ProviderTemplatePicker.js";
-import type { CodingPlanLoginOptions } from "./model-provider-section/codingPlanPricingCards.js";
-import { useModelProviderNavigation } from "./model-provider-section/useModelProviderNavigation.js";
-import { reportPresetSubscriptionSuccess } from "./model-provider-section/oauthActions.js";
+} from "./model-provider-section/constants";
+import { ModelProviderSectionDetail } from "./model-provider-section/Detail";
+import { ModelProviderEmptyState } from "./model-provider-section/EmptyState";
+import { ModelProviderSectionLayout } from "./model-provider-section/SectionLayout";
+import { ProviderTemplatePicker } from "./model-provider-section/ProviderTemplatePicker";
+import type { CodingPlanLoginOptions } from "./model-provider-section/codingPlanPricingCards";
+import { useModelProviderNavigation } from "./model-provider-section/useModelProviderNavigation";
+import { reportPresetSubscriptionSuccess } from "./model-provider-section/oauthActions";
 import {
   createCodingPlanProviderNodeKey,
   createCustomProviderNodeKey,
   createPresetProviderNodeKey,
-} from "./model-provider-section/utils.js";
+} from "./model-provider-section/utils";
 import {
   confirmAndDeleteModelProvider,
   refreshModelProviderSection,
   refreshProviderPanelAfterAuthChange as refreshModelProviderPanelAfterAuthChange,
-} from "./model-provider-section/modelProviderActions.js";
+} from "./model-provider-section/modelProviderActions";
 import {
   useCodingPlanAccessRefresh,
   useCodingPlanEntitlements,
-} from "./model-provider-section/useCodingPlanEntitlements.js";
+} from "./model-provider-section/useCodingPlanEntitlements";
 import { sortModelProvidersForDisplay } from "@zui/lib/modelProviderOrdering.js";
 import { useSettings } from "@zui/hooks/useSettingService.js";
 import { resolveLogoutProviderFamilyDomain } from "@zui/lib/providerFamilyDomainSettings.js";
@@ -71,7 +71,7 @@ export {
   fuzzyMatch,
   handleEndpointSuggestionPopoverOpenAutoFocus,
   resolveEndpointSuggestionOpenRequest,
-} from "./model-provider-section/utils.js";
+} from "./model-provider-section/utils";
 
 type CodingPlanConnectionNavItem = Extract<
   ModelProviderNavGroup["items"][number],

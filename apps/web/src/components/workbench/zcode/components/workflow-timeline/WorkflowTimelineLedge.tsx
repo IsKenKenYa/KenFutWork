@@ -9,9 +9,9 @@ import { cn } from "@zui/components/lib/utils.js";
 import { STATUS_DOT } from "@zui/components/workflow-graph/run-status-presentation.js";
 import type { StepRunStatus } from "@zui/components/workflow-graph/types.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import type { TimelineRail, TimelineStation } from "./timeline-model.js";
-import { LEDGE_PITCH, LEDGE_LAMP, ledgeLamps, railKey, scrollbarThumb } from "./timeline-ledge.js";
-import type { TimelineViewport } from "./use-timeline-viewport.js";
+import type { TimelineRail, TimelineStation } from "./timeline-model";
+import { LEDGE_PITCH, LEDGE_LAMP, ledgeLamps, railKey, scrollbarThumb } from "./timeline-ledge";
+import type { TimelineViewport } from "./use-timeline-viewport";
 
 /**
  * 边檐与滚动条。

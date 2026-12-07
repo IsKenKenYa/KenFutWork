@@ -1,11 +1,11 @@
-import { collapseStatuses, hasPhaseVocabulary } from "./participant-model.js";
+import { collapseStatuses, hasPhaseVocabulary } from "./participant-model";
 import type {
   StepRunStatus,
   StepStatusTable,
   WorkflowCausalityGraphData,
   WorkflowPhaseData,
   WorkflowStepData,
-} from "./types.js";
+} from "./types";
 
 /**
  * 阶段层的纯选择器。阶段是图**上面的一层商**：

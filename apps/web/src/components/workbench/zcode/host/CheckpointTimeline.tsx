@@ -18,7 +18,7 @@ import { toast } from "@zui/components/ui/toast.js";
 import { useZCodeSessionStore } from "@zui/store/zcodeSessionStore.js";
 import { HistoryIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { surfaceJson } from "./surfaceApi.js";
+import { surfaceJson } from "./surfaceApi";
 
 /**
  * 检查点多轮时间线回滚（G8/Q15，KenFutWork 宿主件）：恢复旧版

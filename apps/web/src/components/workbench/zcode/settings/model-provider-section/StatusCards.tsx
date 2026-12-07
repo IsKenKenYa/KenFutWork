@@ -37,21 +37,21 @@ import {
   type CodingPlanStatus,
   type CodingPlanProviderId,
   type TeamPlanAvailabilityReason,
-} from "./constants.js";
-import type { CodingPlanStatusPanelViewState } from "./codingPlanStatusPanelViewState.js";
-import { CodingPlanStatusMeta, StartPlanStatusMeta } from "./CodingPlanStatusMeta.js";
-import { CodingPlanStatusActions, CodingPlanUpgradeAction } from "./CodingPlanStatusActions.js";
-import type { CodingPlanLoginOptions } from "./codingPlanPricingCards.js";
-import type { PurchaseAudience } from "./codingPlanEnterpriseTiers.js";
-import { StartPlanCard } from "./StartPlanCard.js";
-import { StartPlanQuotaStatusCard } from "./StartPlanQuotaStatusCard.js";
-import { resolveStartPlanQuotaCardEntries } from "./StartPlanBalanceCard.js";
-import { useStartPlanPreview } from "./useStartPlanPreview.js";
+} from "./constants";
+import type { CodingPlanStatusPanelViewState } from "./codingPlanStatusPanelViewState";
+import { CodingPlanStatusMeta, StartPlanStatusMeta } from "./CodingPlanStatusMeta";
+import { CodingPlanStatusActions, CodingPlanUpgradeAction } from "./CodingPlanStatusActions";
+import type { CodingPlanLoginOptions } from "./codingPlanPricingCards";
+import type { PurchaseAudience } from "./codingPlanEnterpriseTiers";
+import { StartPlanCard } from "./StartPlanCard";
+import { StartPlanQuotaStatusCard } from "./StartPlanQuotaStatusCard";
+import { resolveStartPlanQuotaCardEntries } from "./StartPlanBalanceCard";
+import { useStartPlanPreview } from "./useStartPlanPreview";
 import {
   BigModelRegistrationHint,
   isBigModelUnregisteredAuthError,
-} from "./BigModelRegistrationHint.js";
-import { formatQuotaModelDisplayName } from "./quotaModelDisplayName.js";
+} from "./BigModelRegistrationHint";
+import { formatQuotaModelDisplayName } from "./quotaModelDisplayName";
 
 const CODING_PLAN_USAGE_SUMMARY_COLORS = [
   "var(--color-usage-chart-1)",

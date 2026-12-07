@@ -13,21 +13,21 @@ import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import type { WorkflowCausalityGraphData } from "@zui/components/workflow-graph/types.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { WorkflowRunCardSummary } from "@zui/ToolCallBlocks/fileSummaryTypes.js";
-import { buildWorkflowTimeline, type TimelinePill } from "./timeline-model.js";
-import { workflowCardDetail } from "./timeline-summary.js";
+import { buildWorkflowTimeline, type TimelinePill } from "./timeline-model";
+import { workflowCardDetail } from "./timeline-summary";
 import {
   WORKFLOW_RUN_ENDED_KIND_ID,
   WorkflowCardHeader,
   workflowRunKindMessageId,
-} from "./WorkflowCardChrome.js";
-import { WorkflowArtifactStrip } from "./WorkflowArtifactStrip.js";
+} from "./WorkflowCardChrome";
+import { WorkflowArtifactStrip } from "./WorkflowArtifactStrip";
 import {
   useWorkflowRunSettingsPopoverState,
   WorkflowRunSettingsPopover,
   type WorkflowRunSettingsHost,
-} from "./WorkflowRunSettingsPopover.js";
-import { timelineHeight, WorkflowTimeline } from "./WorkflowTimeline.js";
-import { WorkflowTruncatedNotice } from "./WorkflowTruncatedNotice.js";
+} from "./WorkflowRunSettingsPopover";
+import { timelineHeight, WorkflowTimeline } from "./WorkflowTimeline";
+import { WorkflowTruncatedNotice } from "./WorkflowTruncatedNotice";
 
 /** 下方运行卡默认展开，无箭头但仍可收起；状态由标题表达。 */
 export interface WorkflowRunDigestProps {

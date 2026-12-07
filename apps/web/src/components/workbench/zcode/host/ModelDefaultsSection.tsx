@@ -21,7 +21,7 @@ import {
   SettingsSubheading,
 } from "@zui/settings/SettingsPageParts.js";
 import { useEffect, useRef, useState } from "react";
-import { modelKind } from "./ModelSettingsSummary.js";
+import { modelKind } from "./ModelSettingsSummary";
 
 const MODEL_DEFAULT_LABELS = {
   chat: "对话",

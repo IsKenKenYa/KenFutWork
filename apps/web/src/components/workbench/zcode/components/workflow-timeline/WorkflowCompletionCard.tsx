@@ -3,20 +3,20 @@ import { buildPresetLabels } from "@zui/app-shell/workflow-artifacts/artifactPre
 import { cn } from "@zui/components/lib/utils.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { workDurationParts, workDurationUnitSeparator } from "@zui/lib/workDuration.js";
-import type { WorkflowCompletionArtifact } from "./WorkflowArtifactTile.js";
+import type { WorkflowCompletionArtifact } from "./WorkflowArtifactTile";
 import {
   WORKFLOW_RUN_KIND_ID,
   WorkflowCardHeader,
   WorkflowRunStatus,
-} from "./WorkflowCardChrome.js";
+} from "./WorkflowCardChrome";
 import {
   completionArtifactCellCount,
   completionArtifactLayout,
   WorkflowCompletionArtifacts,
-} from "./WorkflowCompletionArtifacts.js";
-import { PILL_STAGGER_MS } from "./WorkflowTimeline.js";
+} from "./WorkflowCompletionArtifacts";
+import { PILL_STAGGER_MS } from "./WorkflowTimeline";
 
-export { COMPLETION_INDEX_MAX } from "./WorkflowCompletionArtifacts.js";
+export { COMPLETION_INDEX_MAX } from "./WorkflowCompletionArtifacts";
 
 /**
  * 完成卡：主代理消化一条 **completed** 工作流通知的那一轮，

@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { lampX, stationX, STATION_WIDTH } from "./timeline-geometry.js";
+import { lampX, stationX, STATION_WIDTH } from "./timeline-geometry";
 
 /**
  * 边檐的纯几何：一根轨道两端压缩。

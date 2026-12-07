@@ -8,9 +8,9 @@ import {
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { ToolSnapshotFieldNotice } from "@zui/ToolCallBlocks/ToolSnapshotFieldNotice.js";
 import { readToolResultDisplay } from "@zui/ToolCallBlocks/toolResultDisplay.js";
-import { ToolLayout } from "../ToolLayout.js";
-import { WorkflowRunCompactCard } from "./workflow-run-compact-card.js";
-import type { ToolCallBlockRenderContext } from "../shared.js";
+import { ToolLayout } from "../ToolLayout";
+import { WorkflowRunCompactCard } from "./workflow-run-compact-card";
+import type { ToolCallBlockRenderContext } from "../shared";
 
 /** 紧凑 run 态卡的图标与 CreateWorkflow 同一枚（族内一致）；折叠态保留 RotateCcw 讲「恢复」。 */
 const RESUME_WORKFLOW_RUN_TOOL_ICON = (

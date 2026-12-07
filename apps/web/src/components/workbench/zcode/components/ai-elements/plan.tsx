@@ -6,7 +6,7 @@
  */
 "use client";
 
-import { Button } from "../ui/button.js";
+import { Button } from "../ui/button";
 import {
   Card,
   CardAction,
@@ -15,14 +15,14 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
-} from "../ui/card.js";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible.js";
-import { cn } from "../lib/utils.js";
+} from "../ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible";
+import { cn } from "../lib/utils";
 import { ChevronsUpDownIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { createContext, useContext, useMemo } from "react";
 
-import { Shimmer } from "./shimmer.js";
+import { Shimmer } from "./shimmer";
 
 interface PlanContextValue {
   isStreaming: boolean;

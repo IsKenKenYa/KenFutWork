@@ -35,12 +35,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   OpenDesignCommentComposer,
   OpenDesignCommentSidebar,
-} from "./OpenDesignCommentSidebar.js";
+} from "./OpenDesignCommentSidebar";
 import {
   type OpenDesignEditDraft,
   OpenDesignEditInspector,
-} from "./OpenDesignEditInspector.js";
-import { OpenDesignMarkup } from "./OpenDesignMarkup.js";
+} from "./OpenDesignEditInspector";
+import { OpenDesignMarkup } from "./OpenDesignMarkup";
 import {
   FigmaMark,
   type OpenDesignTool,
@@ -48,26 +48,23 @@ import {
   type OpenDesignVersionSummary,
   type OpenDesignViewMode,
   type OpenDesignViewport,
-} from "./OpenDesignToolbar.js";
-import { rasterizeDesignHtml } from "./openDesignCapture.js";
+} from "./OpenDesignToolbar";
+import { rasterizeDesignHtml } from "./openDesignCapture";
 import {
   OpenDesignDeleteDialog,
   OpenDesignRenameDialog,
-} from "./openDesignFileDialogs.js";
-import { useOpenDesignEntry } from "./openDesignHost.js";
-import { OpenDesignMarkdownPreview } from "./openDesignMarkdownPreview.js";
-import type { OverlayBox } from "./openDesignMarkupGeometry.js";
-import {
-  buildCanvasDocument,
-  type OpenDesignHit,
-} from "./openDesignRuntime.js";
+} from "./openDesignFileDialogs";
+import { useOpenDesignEntry } from "./openDesignHost";
+import { OpenDesignMarkdownPreview } from "./openDesignMarkdownPreview";
+import type { OverlayBox } from "./openDesignMarkupGeometry";
+import { buildCanvasDocument, type OpenDesignHit } from "./openDesignRuntime";
 import {
   applyElementEdit,
   moveElement,
   type OpenDesignMovePosition,
-} from "./openDesignSourceEdit.js";
-import { surfaceJson, surfaceRequest } from "./surfaceApi.js";
-import { useOpenDesignBridge } from "./useOpenDesignBridge.js";
+} from "./openDesignSourceEdit";
+import { surfaceJson, surfaceRequest } from "./surfaceApi";
+import { useOpenDesignBridge } from "./useOpenDesignBridge";
 
 /** 文档标题取第一个一级标题；没有就回退文件名。 */
 function markdownTitle(text: string): string | null {

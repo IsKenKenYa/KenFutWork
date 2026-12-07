@@ -2,7 +2,7 @@
  * useCredentials —— 凭据服务 hooks
  */
 import { useCallback } from "react";
-import { useServices } from "./useServices.js";
+import { useServices } from "./useServices";
 
 /** 凭据管理的基础 hook */
 export function useCredentials() {

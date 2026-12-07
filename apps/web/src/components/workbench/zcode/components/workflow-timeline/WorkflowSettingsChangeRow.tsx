@@ -9,7 +9,7 @@ import { Fragment } from "react";
 import { SlidersHorizontalIcon } from "lucide-react";
 import type { WorkflowSettingsAmendMeta } from "@zcode/shared/zcode-protocol-v4";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import { workflowSettingsChangeSegments } from "./workflowSettingsChange.js";
+import { workflowSettingsChangeSegments } from "./workflowSettingsChange";
 
 export function WorkflowSettingsChangeRow({
   amend,

@@ -1,5 +1,5 @@
-import { laneClassOf, type LaneClass, type WorkflowLaneData } from "./types.js";
-import { formatNamePattern, type NamePattern } from "./name-pattern.js";
+import { laneClassOf, type LaneClass, type WorkflowLaneData } from "./types";
+import { formatNamePattern, type NamePattern } from "./name-pattern";
 
 /**
  * 车道显示名的唯一策略点。

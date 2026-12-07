@@ -1,6 +1,6 @@
 import { toast } from "@zui/components/ui/toast.js";
 import { logger } from "@zui/logger.js";
-import { NativeDirectoryPickerUnavailableError } from "../host/directoryPicker.js";
+import { NativeDirectoryPickerUnavailableError } from "../host/directoryPicker";
 
 export async function openFolderFromWorkspaceEntry({
   selectDirectory,

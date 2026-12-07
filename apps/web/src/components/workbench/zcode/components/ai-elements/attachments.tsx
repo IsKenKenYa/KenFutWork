@@ -6,9 +6,9 @@
  */
 "use client";
 
-import { Button } from "../ui/button.js";
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "../ui/hover-card.js";
-import { cn } from "../lib/utils.js";
+import { Button } from "../ui/button";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "../ui/hover-card";
+import { cn } from "../lib/utils";
 import type { FileUIPart, SourceDocumentUIPart } from "ai";
 import {
   FileTextIcon,

@@ -11,7 +11,7 @@ import {
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { SettingsRow } from "@zui/settings/SettingsPageParts.js";
 import { cn } from "@zui/components/lib/utils.js";
-import { isAllWorkspacesAllowed } from "./shared.js";
+import { isAllWorkspacesAllowed } from "./shared";
 
 export function WorkspaceAccessCard({
   bot,

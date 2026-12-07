@@ -5,7 +5,7 @@ import {
 import {
   dispatchOpenPluginPanel,
   notifyHostPluginInventoryChanged,
-} from "./hostBridge.js";
+} from "./hostBridge";
 
 /** 独立 Code 文档从父宿主取得身份，凭证只留在内存。 */
 export function requestParentBootstrap(

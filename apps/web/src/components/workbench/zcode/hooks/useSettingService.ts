@@ -4,8 +4,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { APP_RUNTIME_PREFERENCES_CHANGED_BROADCAST_CHANNEL, type AppSettings } from "@zcode/shared";
 import type { ISettingService } from "@zcode/services";
-import { useServices } from "./useServices.js";
-import { usePlatform } from "./usePlatform.js";
+import { useServices } from "./useServices";
+import { usePlatform } from "./usePlatform";
 
 type SettingsSnapshot = {
   settings: AppSettings | null;

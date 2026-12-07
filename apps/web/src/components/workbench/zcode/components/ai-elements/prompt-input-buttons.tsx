@@ -6,10 +6,10 @@
  */
 "use client";
 
-import { InputGroupButton } from "../ui/input-group.js";
-import { Spinner } from "../ui/spinner.js";
-import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip.js";
-import { cn } from "../lib/utils.js";
+import { InputGroupButton } from "../ui/input-group";
+import { Spinner } from "../ui/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
+import { cn } from "../lib/utils";
 import type { ChatStatus } from "ai";
 import { CornerDownLeftIcon, SquareIcon, XIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";

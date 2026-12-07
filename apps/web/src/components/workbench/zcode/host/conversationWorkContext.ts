@@ -1,6 +1,6 @@
 import type { ConversationWorkContext } from "@zcode/shared/zcode-protocol-v4";
-import { readImageModelPreference } from "./media/useImageModelPreference.js";
-import { readVideoModelPreference } from "./media/useVideoModelPreference.js";
+import { readImageModelPreference } from "./media/useImageModelPreference";
+import { readVideoModelPreference } from "./media/useVideoModelPreference";
 
 type CanvasContext = Pick<
   ConversationWorkContext,

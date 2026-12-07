@@ -3,7 +3,7 @@ import {
   filterWorkspaceFileSearchCandidates,
   mapWorkspaceFileEntriesToSearchCandidates,
   type FilterWorkspaceFileSearchCandidatesOptions,
-} from "./workspaceFileSearch.js";
+} from "./workspaceFileSearch";
 import { unpackWorkspaceFileEntries } from "@zcode/shared/workspaceFileEntriesCodec";
 
 /**

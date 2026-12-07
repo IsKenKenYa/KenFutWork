@@ -6,10 +6,10 @@ import {
   resolveFileDisplayDescriptor,
 } from "@zui/lib/fileDisplay.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import { ToolLayout } from "../ToolLayout.js";
+import { ToolLayout } from "../ToolLayout";
 import { ToolSnapshotFieldNotice } from "@zui/ToolCallBlocks/ToolSnapshotFieldNotice.js";
-import type { ToolCallBlockRenderContext } from "../shared.js";
-import { renderFilePath } from "../shared.js";
+import type { ToolCallBlockRenderContext } from "../shared";
+import { renderFilePath } from "../shared";
 
 const READ_TOOL_ICON = <SearchIcon className="size-4 shrink-0 text-foreground-subtle" />;
 

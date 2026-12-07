@@ -18,17 +18,17 @@ import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { Switch } from "@zui/components/ui/switch.js";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import { isImeComposingKeyEvent } from "@zui/lib/imeComposition.js";
-import { resolvePendingProviderDraftSave, type ProviderDraftValues } from "./ProviderDraftSave.js";
+import { resolvePendingProviderDraftSave, type ProviderDraftValues } from "./ProviderDraftSave";
 import {
   ProviderApiKeySection,
   ProviderCardHeader,
   ProviderConnectionSection,
   ProviderModelsSection,
-} from "./ProviderCardSections.js";
-import { resolveModelProviderDisplayName } from "./constants.js";
-import { useProviderDetailFeedback } from "./ProviderDetailFeedback.js";
-import { useIdleTrigger } from "./useIdleTrigger.js";
-import { useOptimisticReorder } from "./useOptimisticReorder.js";
+} from "./ProviderCardSections";
+import { resolveModelProviderDisplayName } from "./constants";
+import { useProviderDetailFeedback } from "./ProviderDetailFeedback";
+import { useIdleTrigger } from "./useIdleTrigger";
+import { useOptimisticReorder } from "./useOptimisticReorder";
 
 type ProviderNameEditKeyAction = "commit" | "cancel";
 type ProviderDraftCleanupAction = "commit" | "skip-delete";

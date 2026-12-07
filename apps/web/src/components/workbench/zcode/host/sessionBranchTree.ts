@@ -1,4 +1,4 @@
-import { surfaceJson } from "./surfaceApi.js";
+import { surfaceJson } from "./surfaceApi";
 
 /** 会话分支树节点（与 `/api/agent/threads/:threadId/branches` 响应一致）。 */
 export interface SessionBranchNode {

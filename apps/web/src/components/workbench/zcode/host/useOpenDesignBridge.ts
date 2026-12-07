@@ -4,7 +4,7 @@ import {
   OPEN_DESIGN_BRIDGE_SOURCE,
   type OpenDesignHit,
   type OpenDesignRects,
-} from "./openDesignRuntime.js";
+} from "./openDesignRuntime";
 
 /**
  * 与画布 iframe 里那块桥脚本说话。

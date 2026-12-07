@@ -4,7 +4,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { IDisposable } from "@zcode/rpc";
 import { logger } from "@zui/logger.js";
-import { useServices } from "./useServices.js";
+import { useServices } from "./useServices";
 
 /**
  * 终端生命周期管理 hook

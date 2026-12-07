@@ -5,7 +5,7 @@ import {
   SettingsRow,
 } from "@zui/settings/SettingsPageParts.js";
 import { useEffect, useState } from "react";
-import { surfaceJson } from "./surfaceApi.js";
+import { surfaceJson } from "./surfaceApi";
 
 /**
  * 上下文自动压缩开关（宿主件，T4）。

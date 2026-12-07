@@ -6,10 +6,10 @@
  */
 "use client";
 
-import { Button } from "../ui/button.js";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible.js";
-import { ScrollArea } from "../ui/scroll-area.js";
-import { cn } from "../lib/utils.js";
+import { Button } from "../ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible";
+import { ScrollArea } from "../ui/scroll-area";
+import { cn } from "../lib/utils";
 import {
   CheckCircle2Icon,
   ChevronDownIcon,

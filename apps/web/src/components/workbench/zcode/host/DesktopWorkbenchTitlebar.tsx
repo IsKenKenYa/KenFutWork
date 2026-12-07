@@ -2,8 +2,8 @@ import { TooltipProvider } from "@zui/components/ui/tooltip.js";
 import { DesktopTopOverlay } from "@zui/DesktopTopOverlay.js";
 import { ZCodeIntlProvider } from "@zui/i18n/IntlProvider.js";
 import { useEffect, useMemo, useState } from "react";
-import { createMacDesktopChrome } from "./desktopChrome.js";
-import { createWebPlatform } from "./upstream/browserPlatform.js";
+import { createMacDesktopChrome } from "./desktopChrome";
+import { createWebPlatform } from "./upstream/browserPlatform";
 
 /** Design／Flow只复用原窗口工具层，不装配Code的工作区或会话。 */
 export function DesktopWorkbenchTitlebar({

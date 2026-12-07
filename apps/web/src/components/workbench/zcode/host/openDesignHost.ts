@@ -5,7 +5,7 @@ import {
   resolveOpenDesignEntry,
 } from "@kenfutwork/shared";
 import { useEffect, useSyncExternalStore } from "react";
-import { surfaceJson } from "./surfaceApi.js";
+import { surfaceJson } from "./surfaceApi";
 
 /**
  * OpenDesign 右侧栏入口的门控（**壳内**）。

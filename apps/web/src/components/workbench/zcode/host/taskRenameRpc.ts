@@ -17,7 +17,7 @@ import { createCommandEnvelope } from "@zui/v4/commandFactory.js";
 import { pendingCommandRegistry } from "@zui/v4/pendingCommandRegistry.js";
 import { acquireWorkspaceConnection } from "@zui/v4/workspaceConnectionRegistry.js";
 import { z } from "zod";
-import { assertTaskOperationResult } from "./taskOperationObservation.js";
+import { assertTaskOperationResult } from "./taskOperationObservation";
 
 const renameArgsSchema = z.tuple([
   codeTaskOrganizationTargetSchema.extend({ title: z.string() }),

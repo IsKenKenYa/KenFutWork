@@ -34,15 +34,15 @@ import {
   getPluginInventoryChangeSourceClientId,
   notifyCodeAccessLost,
   PLUGIN_INVENTORY_CHANGED_EVENT_NAME,
-} from "./hostBridge.js";
+} from "./hostBridge";
 import {
   chooseDirectoryProject,
   confirmDirectoryRelink,
   DirectoryChoiceCancelledError,
-} from "./ProjectDirectoryChoice.js";
-import { notifyPluginInventoryChanged } from "./parentBridge.js";
-import { TaskWorkspaceRegistry } from "./taskWorkspaceRegistry.js";
-import { RemoteServiceAccess } from "./upstream/remoteServiceAccess.js";
+} from "./ProjectDirectoryChoice";
+import { notifyPluginInventoryChanged } from "./parentBridge";
+import { TaskWorkspaceRegistry } from "./taskWorkspaceRegistry";
+import { RemoteServiceAccess } from "./upstream/remoteServiceAccess";
 
 export interface CodeHostConfig {
   apiBase: string;

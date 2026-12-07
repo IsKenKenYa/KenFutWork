@@ -18,8 +18,8 @@ import {
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { connectionSelectionMatchesNavigationItem } from "@zui/settings/model-provider-section/useModelProviderNavigation.js";
 import { resolveModelProviderNavLogo } from "@zui/settings/model-provider-section/utils.js";
-import { ProviderLogo } from "./ProviderLogo.js";
-import type { ModelProviderNavItem } from "./constants.js";
+import { ProviderLogo } from "./ProviderLogo";
+import type { ModelProviderNavItem } from "./constants";
 
 type ProviderFamilyConnectionOption = {
   key: string;
