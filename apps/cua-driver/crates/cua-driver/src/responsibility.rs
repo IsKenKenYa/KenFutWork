@@ -253,12 +253,24 @@ fn unbundled_warning(embedded: bool, inside_bundle: bool) -> Option<&'static str
     )
 }
 
+fn is_executable_inside_kenfutwork_helper_app() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| std::fs::canonicalize(path).ok())
+        .and_then(|path| path.to_str().map(str::to_owned))
+        .is_some_and(|exe| {
+            exe.contains("/KenFutWork Computer Use.app/Contents/MacOS/")
+                || exe.contains("/KenFutWork Computer Use Dev.app/Contents/MacOS/")
+        })
+}
+
 /// Print the unbundled warning once at daemon startup.
 #[cfg(target_os = "macos")]
 pub fn warn_if_unbundled() {
     if let Some(message) = unbundled_warning(
         cua_driver_core::embedded_mode(),
-        crate::bundle::is_executable_inside_cuadriver_app(),
+        crate::bundle::is_executable_inside_cuadriver_app()
+            || is_executable_inside_kenfutwork_helper_app(),
     ) {
         eprintln!("cua-driver: {message}");
         tracing::warn!("{message}");

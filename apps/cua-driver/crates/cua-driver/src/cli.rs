@@ -878,6 +878,18 @@ pub fn parse_command() -> Command {
     let mut pos = positionals.into_iter();
     match pos.next() {
         None => {
+            // KenFutWork Computer Use(.Dev).app 在“退出并重新打开”时不带子命令被 LaunchServices 拉起，直接干净退出避免卡在 stdio MCP。
+            let inside_kenfutwork_helper_app = std::env::current_exe()
+                .ok()
+                .and_then(|path| std::fs::canonicalize(path).ok())
+                .and_then(|path| path.to_str().map(str::to_owned))
+                .is_some_and(|exe| {
+                    exe.contains("/KenFutWork Computer Use.app/Contents/MacOS/")
+                        || exe.contains("/KenFutWork Computer Use Dev.app/Contents/MacOS/")
+                });
+            if inside_kenfutwork_helper_app {
+                std::process::exit(0);
+            }
             // Bare `cua-driver` defaults to MCP, which reads JSON-RPC from
             // stdin forever. From a terminal that looks like a hang. If
             // stdin is a TTY (i.e. interactive shell, no client piping

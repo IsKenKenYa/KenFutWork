@@ -47,7 +47,11 @@ pub async fn request_from_launchservices_host(
 }
 
 fn driver_bundle_id_for_executable(executable: &str) -> Option<&'static str> {
-    if executable.contains("/CuaDriverLocal.app/Contents/MacOS/") {
+    if executable.contains("/KenFutWork Computer Use Dev.app/Contents/MacOS/") {
+        Some("com.kenfutwork.cua-helper.dev")
+    } else if executable.contains("/KenFutWork Computer Use.app/Contents/MacOS/") {
+        Some("com.kenfutwork.cua-helper")
+    } else if executable.contains("/CuaDriverLocal.app/Contents/MacOS/") {
         Some("com.trycua.driver.local")
     } else if executable.contains("/CuaDriver.app/Contents/MacOS/") {
         Some("com.trycua.driver")
@@ -74,6 +78,8 @@ fn direct_capture_evidence_store_for_identity(
     }
     let bundle_id = driver_bundle_id_for_executable(executable)?;
     let state_directory = match bundle_id {
+        "com.kenfutwork.cua-helper.dev" => ".kenfutwork-cua-helper-dev",
+        "com.kenfutwork.cua-helper" => ".kenfutwork-cua-helper",
         "com.trycua.driver.local" => ".cua-driver-local",
         "com.trycua.driver" => ".cua-driver",
         _ => return None,
@@ -151,6 +157,45 @@ pub(crate) fn driver_daemon_direct_capture_evidence_store() -> Option<DirectCapt
 /// the consent then appears during this explicit grant, not over the user's
 /// window during later background work (CUA-1792). The probe wakes a display
 /// that is off before it lists content, since an off display is not listed.
+/// 供可信宿主控制在独立 Helper 守护进程内发起原生 macOS TCC 权限请求。
+pub async fn request_permission_prompt_for_host(permission: Option<&str>) -> Value {
+    let embedded = cua_driver_core::embedded_mode();
+    let requested = match permission {
+        Some("accessibility") => Some("accessibility"),
+        Some("screen_recording") => Some("screen_recording"),
+        _ => None,
+    };
+    let prompted = if !embedded {
+        let selected = requested.map(str::to_owned);
+        tokio::task::spawn_blocking(move || match selected.as_deref() {
+            Some("accessibility") => {
+                let _ = crate::permissions::status::request_accessibility();
+                true
+            }
+            Some("screen_recording") => {
+                let _ = crate::permissions::status::request_screen_recording();
+                true
+            }
+            _ => request_next_missing(current_status()).is_some(),
+        })
+        .await
+        .unwrap_or(false)
+    } else {
+        false
+    };
+    let accessibility = accessibility_granted();
+    let screen_recording = screen_recording_granted();
+    let source = permission_source(false, None);
+    serde_json::json!({
+        "prompted": prompted,
+        "embedded": embedded,
+        "permission": requested,
+        "accessibility": accessibility,
+        "screen_recording": screen_recording,
+        "source": source,
+    })
+}
+
 fn screen_recording_capturable() -> bool {
     crate::capture::capture_probe_frame()
 }
@@ -697,9 +742,32 @@ mod tests {
             Some("com.trycua.driver.local")
         );
         assert_eq!(
+            driver_bundle_id_for_executable(
+                "/Applications/KenFutWork Computer Use.app/Contents/MacOS/cua-driver"
+            ),
+            Some("com.kenfutwork.cua-helper")
+        );
+        assert_eq!(
+            driver_bundle_id_for_executable(
+                "/tmp/KenFutWork Computer Use Dev.app/Contents/MacOS/cua-driver"
+            ),
+            Some("com.kenfutwork.cua-helper.dev")
+        );
+        assert_eq!(
             driver_bundle_id_for_executable("/Users/test/.local/bin/cua-driver-local"),
             None
         );
+    }
+
+    #[tokio::test]
+    async fn embedded_mode_blocks_host_permission_prompt_dispatch() {
+        let _guard = env_lock();
+        let embedded = swap_env(cua_driver_core::EMBEDDED_ENV, Some("1"));
+        let result = request_permission_prompt_for_host(Some("accessibility")).await;
+        assert_eq!(result["prompted"], Value::Bool(false));
+        assert_eq!(result["embedded"], Value::Bool(true));
+        assert_eq!(result["source"]["attribution"], Value::String("host".into()));
+        restore_env(cua_driver_core::EMBEDDED_ENV, embedded);
     }
 
     #[test]

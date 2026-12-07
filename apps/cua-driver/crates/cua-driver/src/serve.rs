@@ -855,6 +855,35 @@ fn shutdown_response(request: &DaemonRequest) -> (DaemonResponse, bool) {
     )
 }
 
+const PARENT_PID_ENV: &str = "CUA_DRIVER_PARENT_PID";
+
+#[cfg(unix)]
+fn configured_parent_pid() -> Option<libc::pid_t> {
+    std::env::var(PARENT_PID_ENV)
+        .ok()
+        .and_then(|value| value.trim().parse::<libc::pid_t>().ok())
+        .filter(|&pid| pid > 1)
+}
+
+#[cfg(unix)]
+fn parent_pid_is_alive(parent_pid: libc::pid_t) -> bool {
+    if unsafe { libc::kill(parent_pid, 0) } == 0 {
+        return true;
+    }
+    std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
+#[cfg(unix)]
+async fn wait_for_parent_pid_exit(parent_pid: libc::pid_t) {
+    let mut interval = tokio::time::interval(std::time::Duration::from_secs(2));
+    loop {
+        interval.tick().await;
+        if !parent_pid_is_alive(parent_pid) {
+            return;
+        }
+    }
+}
+
 async fn wait_for_parent_stdin_eof() {
     use tokio::io::AsyncReadExt as _;
 
@@ -1152,10 +1181,19 @@ async fn serve_claimed_socket(
         std::sync::Arc::new(tokio::sync::Mutex::new(HashMap::new()));
     let mut connection_tasks = tokio::task::JoinSet::new();
     let parent_liveness = async {
-        if cua_driver_core::parent_liveness_stdin_enabled() {
-            wait_for_parent_stdin_eof().await;
-        } else {
-            std::future::pending::<()>().await;
+        match (
+            cua_driver_core::parent_liveness_stdin_enabled(),
+            configured_parent_pid(),
+        ) {
+            (true, Some(ppid)) => {
+                tokio::select! {
+                    () = wait_for_parent_stdin_eof() => {}
+                    () = wait_for_parent_pid_exit(ppid) => {}
+                }
+            }
+            (true, None) => wait_for_parent_stdin_eof().await,
+            (false, Some(ppid)) => wait_for_parent_pid_exit(ppid).await,
+            (false, None) => std::future::pending::<()>().await,
         }
     };
     tokio::pin!(parent_liveness);
@@ -1265,6 +1303,22 @@ async fn serve_claimed_socket(
                                     let _ = tx.send(());
                                 }
                                 return;
+                            }
+                            #[cfg(target_os = "macos")]
+                            "request_permissions" => {
+                                let permission = req
+                                    .args
+                                    .as_ref()
+                                    .and_then(|value| value.get("permission"))
+                                    .and_then(serde_json::Value::as_str);
+                                let result = platform_macos::tools::request_permission_prompt_for_host(
+                                    permission,
+                                )
+                                .await;
+                                let resp = DaemonResponse::ok(result);
+                                let _ = writer.write_all(
+                                    (serde_json::to_string(&resp).unwrap() + "\n").as_bytes()
+                                ).await;
                             }
                             "list" => {
                                 // Include full ToolDef (input_schema + annotation
@@ -4802,5 +4856,27 @@ mod session_boundary_tests {
         inject_browser_approvals("browser_download", &mut proxy_download, Some(session));
         active_proxy_sessions().lock().unwrap().remove(session);
         assert_eq!(proxy_download[MCP_HOST_DOWNLOAD_APPROVAL_ARG], true);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod parent_pid_liveness_tests {
+    use super::{configured_parent_pid, parent_pid_is_alive, PARENT_PID_ENV};
+
+    #[test]
+    fn configured_parent_pid_ignores_invalid_and_init_pids() {
+        let _guard = crate::test_runtime_lock().blocking_lock();
+        let previous = std::env::var_os(PARENT_PID_ENV);
+        for invalid in ["", "abc", "0", "1", "-5"] {
+            std::env::set_var(PARENT_PID_ENV, invalid);
+            assert_eq!(configured_parent_pid(), None);
+        }
+        std::env::set_var(PARENT_PID_ENV, "424242");
+        assert_eq!(configured_parent_pid(), Some(424_242));
+        match previous {
+            Some(value) => std::env::set_var(PARENT_PID_ENV, value),
+            None => std::env::remove_var(PARENT_PID_ENV),
+        }
+        assert!(parent_pid_is_alive(unsafe { libc::getpid() }));
     }
 }
