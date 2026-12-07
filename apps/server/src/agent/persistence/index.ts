@@ -80,6 +80,7 @@ export function createAgentPersistenceService(
     max: 3,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
+    options: "-c lock_timeout=30000",
   };
   const pool = new pg.Pool(poolOptions);
   const lockPool = new pg.Pool(poolOptions);

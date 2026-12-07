@@ -202,8 +202,6 @@ export function createComputerUsePlugin(options?: {
         blob,
         persistence: ctx.get("persistence"),
         contentStore: {
-          withSharedLock: async (instanceId, operation) =>
-            (await readContentStore()).withSharedLock(instanceId, operation),
           putObject: async (instanceId, bytes) =>
             (await readContentStore()).putObject(instanceId, bytes),
           getObject: async (instanceId, hash) =>

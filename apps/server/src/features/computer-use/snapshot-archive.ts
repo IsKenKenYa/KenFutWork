@@ -27,10 +27,7 @@ export interface CuSnapshotArchive {
 export function createCuSnapshotArchive(deps: {
   blob: BlobStore;
   persistence: PersistenceService;
-  contentStore: Pick<
-    ContentStorage,
-    "putObject" | "getObject" | "withSharedLock"
-  >;
+  contentStore: Pick<ContentStorage, "putObject" | "getObject">;
 }): CuSnapshotArchive {
   const bucket = deps.blob.bucket("computer-use-snapshots");
   const path = (instanceId: string, taskId: string, digest: string) =>

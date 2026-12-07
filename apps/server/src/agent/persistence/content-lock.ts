@@ -69,7 +69,14 @@ export async function withHarnessInstanceLock<T>(
       throw held.signal.reason instanceof Error
         ? held.signal.reason
         : new Error("Harness 回收锁连接已断开。");
-    return operation(held.client as pg.PoolClient);
+    if (!held.client) {
+      if (exclusive || operation.length > 0)
+        throw new Error(
+          "外层事务共享锁未绑定独立锁连接，禁止在内层消费锁连接。",
+        );
+      return (operation as () => Promise<T>)();
+    }
+    return operation(held.client);
   }
   const client = await pool.connect();
   const key = `harness-instance:${instanceId}`;
