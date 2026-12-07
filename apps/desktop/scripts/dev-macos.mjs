@@ -84,6 +84,7 @@ export function buildSourceArtifacts(runCommand = command) {
     "turbo",
     "run",
     "build",
+    "--filter=@kenfutwork/shared",
     "--filter=@zcode/ui",
     "--filter=@zcode/window-controller",
     "--concurrency=1",
@@ -368,6 +369,14 @@ async function run() {
     const apiPort = await freePort(3301, 3301),
       webPort = await freePort(3400, 3400);
     const webUrl = `http://127.0.0.1:${webPort}`;
+    const nextNodeOptions = [
+      process.env.NODE_OPTIONS?.trim(),
+      !process.env.NODE_OPTIONS?.includes("--max-old-space-size")
+        ? "--max-old-space-size=3072"
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
     web = spawn(
       join(repo, "apps/web/node_modules/.bin/next"),
       ["dev", "--webpack", "--hostname", "127.0.0.1", "-p", String(webPort)],
@@ -376,6 +385,7 @@ async function run() {
         stdio: "inherit",
         env: {
           ...process.env,
+          ...(nextNodeOptions ? { NODE_OPTIONS: nextNodeOptions } : {}),
           NEXT_PUBLIC_SERVER_BASE_URL: `http://127.0.0.1:${apiPort}`,
         },
       },

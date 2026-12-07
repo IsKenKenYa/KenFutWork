@@ -64,6 +64,10 @@ test("桌面源码启动按依赖图重建宿主与服务端协议，先于界�
   const host = tasks.get("@zcode/ui#build");
   const controller = tasks.get("@zcode/window-controller#build");
   assert.ok(host && controller, "启动需同时构建界面与服务端宿主协议");
+  assert.ok(
+    tasks.has("@kenfutwork/shared#build"),
+    "启动需同步构建跨端共享协议包 @kenfutwork/shared",
+  );
   for (const dependency of ["@zcode/shared#build", "@zcode/services#build"]) {
     assert.ok(tasks.has(dependency), `缺少协议依赖 ${dependency}`);
     assert.ok(host.dependencies.includes(dependency));

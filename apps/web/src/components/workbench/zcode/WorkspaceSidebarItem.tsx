@@ -294,9 +294,12 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       // 这里把职责拆开：展开时只走草稿导航；收起时只做 toggle，避免两条状态更新互相抵消。
       if (nextOpen) {
         if (!isExpanded) {
-          // workspace 行表达“打开这个 workspace”，不是恢复它上次选中的 session。
-          // 统一走上层草稿导航事务，让 workspace identity、group/pane 清理和 draft 聚焦一起收口。
-          onStartDraftInWorkspace(tab.workspacePath, tab.workspaceIdentity);
+          // 无论目标 workspace 是否只读或导航被提前拦截，先直接写入展开态，
+          // 再执行草稿导航（ensureWorkspaceExpanded 幂等，不会反向折回）。
+          toggleWorkspaceExpanded(tab.workspacePath);
+          if (!readOnlyReason) {
+            onStartDraftInWorkspace(tab.workspacePath, tab.workspaceIdentity);
+          }
         }
       } else if (isExpanded) {
         toggleWorkspaceExpanded(tab.workspacePath);
@@ -306,6 +309,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       isDisconnectedRemoteWorkspace,
       isExpanded,
       onStartDraftInWorkspace,
+      readOnlyReason,
       tab.workspaceIdentity,
       tab.workspacePath,
       toggleWorkspaceExpanded,

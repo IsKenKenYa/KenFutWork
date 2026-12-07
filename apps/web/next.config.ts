@@ -57,8 +57,17 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["127.0.0.1"],
   // 开发代理下的 SSE 必须不压缩：`/api/code-ui/events` 是长连接事件流。
   compress: false,
+  // 开发期只保留最近活跃的少量页面在内存里，避免长期运行后旧路由堆积。
+  onDemandEntries: {
+    maxInactiveAge: 25 * 1000,
+    pagesBufferLength: 2,
+  },
   experimental: {
     proxyTimeout: 12 * 60 * 1000,
+    // 显著降低 Webpack 模式下的堆内存峰值。
+    webpackMemoryOptimizations: true,
+    // 启动时不预编译未访问的路由，减少冷启动卡顿与初始内存占用。
+    preloadEntriesOnStart: false,
   },
   turbopack: {
     resolveAlias: {
@@ -108,7 +117,24 @@ const nextConfig: NextConfig = {
       },
     },
   },
-  webpack: (config) => {
+  webpack: (config, { dev }) => {
+    if (dev) {
+      // 限制 watch 范围，避免扫描 monorepo 根下的 references/target/数据目录导致内存与句柄暴涨。
+      config.watchOptions = {
+        ...(config.watchOptions ?? {}),
+        ignored: [
+          "**/.git/**",
+          "**/node_modules/**",
+          "**/references/**",
+          "**/target/**",
+          "**/.kenfutwork-data/**",
+          "**/release/**",
+        ],
+      };
+      // 超过 5000 模块（zcode + excalidraw + shiki + mermaid）下默认 cheap-module-source-map 会占用数 GB 堆内存。
+      // 关闭开发态全量 source map 后可把 next-server 内存显著压低并减少 desktop 卡顿。
+      config.devtool = false;
+    }
     config.resolve ??= {};
     config.resolve.alias = {
       ...(config.resolve.alias ?? {}),
