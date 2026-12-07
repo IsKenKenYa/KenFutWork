@@ -54,15 +54,29 @@ describe("cua-driver 真实进程执行集成验证", () => {
         expect(Array.isArray(apps)).toBe(true);
         expect(apps.length).toBeGreaterThan(0);
 
-        const displays = await executor.listDisplays!(op);
-        expect(displays.length).toBeGreaterThan(0);
-        expect(displays[0]?.bounds[2]).toBeGreaterThan(0);
+        const displays = await executor.listDisplays?.(op);
+        expect(displays?.length ?? 0).toBeGreaterThan(0);
+        expect(displays?.[0]?.bounds[2]).toBeGreaterThan(0);
 
         const windows = await executor.listWindows({}, op);
         expect(Array.isArray(windows)).toBe(true);
 
-        await manager.setOverlayEnabled(false);
+        await Promise.all([
+          manager.updateConfig({ overlayEnabled: false }),
+          manager.updateConfig({ fastPath: "guard" }),
+        ]);
         expect(manager.isOverlayEnabled).toBe(false);
+        expect(manager.currentConfig.fastPath).toBe("guard");
+        const liveAfterUpdate = await manager.getConfig({ live: true });
+        expect(liveAfterUpdate.overlayEnabled).toBe(false);
+        expect(liveAfterUpdate.fastPath).toBe("guard");
+
+        const resetConfig = await manager.updateConfig({ resetDefaults: true });
+        expect(resetConfig.overlayEnabled).toBe(true);
+        expect(resetConfig.fastPath).toBe("off");
+        const liveAfterReset = await manager.getConfig({ live: true });
+        expect(liveAfterReset.overlayEnabled).toBe(true);
+        expect(liveAfterReset.fastPath).toBe("off");
       } finally {
         await executor.stop();
       }

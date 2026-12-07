@@ -121,6 +121,12 @@ describe("cua-driver 权限与配置宿主 RPC", () => {
       pluginEnabled: false,
     });
 
+    const serializedNull = await createCuaDriverConfigGetRpc({
+      gate,
+      driver,
+    }).call(ACTOR, JSON.parse(JSON.stringify([undefined])), CONTEXT);
+    expect(serializedNull).toMatchObject({ available: true });
+
     const cfgAfter = await createCuaDriverConfigUpdateRpc({
       gate,
       driver,

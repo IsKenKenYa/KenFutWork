@@ -15,7 +15,7 @@ import {
   type CuaDriverConfig,
   type CuaDriverConfigPatch,
   hasDriverSetConfigOverrides,
-  loadPersistedCuaDriverConfig,
+  loadPersistedCuaDriverState,
   mergeLiveDriverConfigSnapshot,
   requiresDriverRestartForConfigPatch,
   resolveCuaDriverConfigFile,
@@ -62,12 +62,14 @@ export class CuaDriverManager {
   private readonly requestTimeoutMs: () => number;
   private readonly startupTimeoutMs: number;
   private config: CuaDriverConfig;
+  private pendingDriverReset = false;
   private readonly configStateFile?: string | undefined;
   private readonly onExit?: ((reason: string) => void) | undefined;
 
   private child: ChildProcess | null = null;
   private startPromise: Promise<CuaDriverMetadata> | null = null;
   private closePromise: Promise<void> | null = null;
+  private configUpdateQueue: Promise<void> = Promise.resolve();
   private stderrLines: string[] = [];
   private activeSessionIds = new Set<string>();
   private restartGeneration = 0;
@@ -91,16 +93,17 @@ export class CuaDriverManager {
       (options.overlayStateFile
         ? resolveCuaDriverConfigFile(options.overlayStateFile)
         : undefined);
-    const loaded = loadPersistedCuaDriverConfig(
+    const loadedState = loadPersistedCuaDriverState(
       this.configStateFile,
       options.overlayStateFile,
     );
+    this.pendingDriverReset = loadedState.pendingDriverReset;
     this.config =
       options.overlayEnabled !== undefined
-        ? applyCuaDriverConfigPatch(loaded, {
+        ? applyCuaDriverConfigPatch(loadedState.config, {
             overlayEnabled: options.overlayEnabled,
           })
-        : loaded;
+        : loadedState.config;
     this.onExit = options.onExit;
     this.client = new CuaDriverClient(this.endpoint);
   }
@@ -156,16 +159,31 @@ export class CuaDriverManager {
   }
 
   async updateConfig(patch: CuaDriverConfigPatch): Promise<CuaDriverConfig> {
+    let updated!: CuaDriverConfig;
+    const task = this.configUpdateQueue.then(async () => {
+      updated = await this.applyConfigUpdate(patch);
+    });
+    this.configUpdateQueue = task.catch(() => {});
+    await task;
+    return updated;
+  }
+
+  private async applyConfigUpdate(
+    patch: CuaDriverConfigPatch,
+  ): Promise<CuaDriverConfig> {
     const previous = this.currentConfig;
     const next = applyCuaDriverConfigPatch(previous, patch, process.platform);
-    savePersistedCuaDriverConfig(this.configStateFile, next);
+    const shouldResetDriver =
+      Boolean(patch.resetDefaults) || this.pendingDriverReset;
+    savePersistedCuaDriverConfig(this.configStateFile, next, shouldResetDriver);
     const needsRestart =
       this.isRunning && requiresDriverRestartForConfigPatch(previous, next);
-    if (!next.overlayEnabled && previous.overlayEnabled && this.isRunning) {
+    this.config = next;
+    this.pendingDriverReset = shouldResetDriver;
+    if (!this.isRunning) return this.currentConfig;
+    if (!next.overlayEnabled && previous.overlayEnabled) {
       await this.notifyCursorOverlay(false);
     }
-    this.config = next;
-    if (!this.isRunning) return this.currentConfig;
     if (needsRestart) {
       await this.restart();
       if (next.overlayEnabled && !previous.overlayEnabled) {
@@ -177,10 +195,41 @@ export class CuaDriverManager {
       "set_config",
       buildDriverSetConfigArgs(next, process.platform, {
         resetMotion: Boolean(patch.resetCursorMotion || patch.resetDefaults),
+        resetDefaults: shouldResetDriver,
       }),
       { timeoutMs: this.requestTimeoutMs() },
     );
+    this.clearPendingResetPersisted();
     return this.currentConfig;
+  }
+
+  private clearPendingResetPersisted(): void {
+    if (!this.pendingDriverReset) return;
+    this.pendingDriverReset = false;
+    try {
+      savePersistedCuaDriverConfig(this.configStateFile, this.config, false);
+    } catch {
+      // ignore
+    }
+  }
+
+  private removeSocketEndpoint(): void {
+    if (process.platform === "win32") return;
+    try {
+      rmSync(this.endpoint, { force: true });
+    } catch {
+      // 忽略清理期不存在或占用。
+    }
+  }
+
+  private async cleanupStaleEndpoint(): Promise<void> {
+    if (process.platform === "win32") return;
+    mkdirSync(dirname(this.endpoint), { recursive: true });
+    if (!existsSync(this.endpoint)) return;
+    await this.client
+      .shutdown({ timeoutMs: HANDSHAKE_PROBE_TIMEOUT_MS })
+      .catch(() => {});
+    this.removeSocketEndpoint();
   }
 
   get generation(): number {
@@ -234,21 +283,17 @@ export class CuaDriverManager {
       (typeof args.session === "string" && args.session
         ? args.session
         : undefined);
-    if (sessionId) {
-      this.activeSessionIds.add(sessionId);
-    }
+    if (sessionId) this.activeSessionIds.add(sessionId);
+    const invokeOpts = {
+      sessionId,
+      timeoutMs: options?.timeoutMs ?? this.requestTimeoutMs(),
+      signal: options?.signal,
+    };
     try {
-      return await this.client.call(name, args, {
-        sessionId,
-        timeoutMs: options?.timeoutMs ?? this.requestTimeoutMs(),
-        signal: options?.signal,
-      });
+      return await this.client.call(name, args, invokeOpts);
     } catch (error) {
-      if (
-        error instanceof CuaDriverClientError &&
-        error.code === "aborted" &&
-        !this.disposed
-      ) {
+      if (!(error instanceof CuaDriverClientError)) throw error;
+      if (error.code === "aborted" && !this.disposed) {
         if (name === "run_steps" || name === "run_script") {
           await this.restart().catch(() => {});
         } else if (sessionId) {
@@ -256,24 +301,16 @@ export class CuaDriverManager {
         }
         throw error;
       }
-      if (
-        error instanceof CuaDriverClientError &&
-        (error.code === "disconnected" || error.code === "unavailable")
-      ) {
-        const shouldRetry =
+      if (error.code === "disconnected" || error.code === "unavailable") {
+        const canRetry =
           !options?.signal?.aborted &&
           !this.disposed &&
           (error.code === "unavailable" || READ_ONLY_RETRY_TOOLS.has(name));
         await this.stopChild();
-        if (shouldRetry) {
+        if (canRetry) {
           await this.ensureStarted(options?.signal);
-          return this.client.call(name, args, {
-            sessionId,
-            timeoutMs: options?.timeoutMs ?? this.requestTimeoutMs(),
-            signal: options?.signal,
-          });
+          return this.client.call(name, args, invokeOpts);
         }
-        throw error;
       }
       throw error;
     }
@@ -318,22 +355,7 @@ export class CuaDriverManager {
 
   private async launchDaemon(): Promise<CuaDriverMetadata> {
     this.assertNotDisposed();
-    if (process.platform !== "win32") {
-      mkdirSync(dirname(this.endpoint), { recursive: true });
-      if (existsSync(this.endpoint)) {
-        try {
-          await this.client.shutdown({ timeoutMs: HANDSHAKE_PROBE_TIMEOUT_MS });
-        } catch {
-          // 清理遗留陈旧 socket 文件。
-        }
-        try {
-          rmSync(this.endpoint, { force: true });
-        } catch {
-          // 忽略无法移除。
-        }
-      }
-    }
-
+    await this.cleanupStaleEndpoint();
     this.assertNotDisposed();
     this.restartGeneration += 1;
     this.stderrLines = [];
@@ -375,27 +397,20 @@ export class CuaDriverManager {
         const trimmed = line.trim();
         if (!trimmed) continue;
         this.stderrLines.push(trimmed);
-        if (this.stderrLines.length > STDERR_RING_LIMIT) {
+        if (this.stderrLines.length > STDERR_RING_LIMIT)
           this.stderrLines.shift();
-        }
       }
     });
 
     child.once("exit", (code, sig) => {
-      if (this.child === child) {
-        this.child = null;
-      }
+      if (this.child === child) this.child = null;
       const tail = this.stderrLines.slice(-6).join(" | ");
       earlyExitMessage = `cua-driver 退出（code=${String(code)}, signal=${String(sig)}）${tail ? `：${tail}` : ""}`;
-      if (!this.disposed) {
-        this.onExit?.(earlyExitMessage);
-      }
+      if (!this.disposed) this.onExit?.(earlyExitMessage);
     });
 
     child.once("error", (error) => {
-      if (this.child === child) {
-        this.child = null;
-      }
+      if (this.child === child) this.child = null;
       earlyExitMessage = `无法启动 cua-driver（${this.binaryPath}）：${error.message}`;
     });
 
@@ -412,13 +427,23 @@ export class CuaDriverManager {
         const meta = await this.client.metadata({
           timeoutMs: HANDSHAKE_PROBE_TIMEOUT_MS,
         });
-        if (hasDriverSetConfigOverrides(this.config)) {
+        if (
+          this.pendingDriverReset ||
+          hasDriverSetConfigOverrides(this.config)
+        ) {
+          const resetDefaults = this.pendingDriverReset;
           await this.client
             .call(
               "set_config",
-              buildDriverSetConfigArgs(this.config, process.platform),
+              buildDriverSetConfigArgs(this.config, process.platform, {
+                resetMotion: resetDefaults,
+                resetDefaults,
+              }),
               { timeoutMs: this.requestTimeoutMs() },
             )
+            .then(() => {
+              if (resetDefaults) this.clearPendingResetPersisted();
+            })
             .catch(() => {});
         }
         return meta;
@@ -436,21 +461,17 @@ export class CuaDriverManager {
   }
 
   private async stopChild(): Promise<void> {
-    if (this.closePromise) {
-      return this.closePromise;
-    }
+    if (this.closePromise) return this.closePromise;
     this.closePromise = (async () => {
       const child = this.child;
       if (!child) return;
-      try {
-        await this.client.shutdown({ timeoutMs: SHUTDOWN_RPC_TIMEOUT_MS });
-      } catch {
-        // 忽略关闭握手错误，改为关闭 stdin 通道触发宿主机存活退出。
-      }
+      await this.client
+        .shutdown({ timeoutMs: SHUTDOWN_RPC_TIMEOUT_MS })
+        .catch(() => {});
       try {
         child.stdin?.end();
       } catch {
-        // ignore
+        // 清理期容错。
       }
       if (child.exitCode === null && !child.killed) {
         await new Promise<void>((resolve) => {
@@ -458,7 +479,7 @@ export class CuaDriverManager {
             try {
               child.kill("SIGKILL");
             } catch {
-              // ignore
+              // 进程已退出。
             }
             resolve();
           }, AGENT_GOVERNANCE_DEFAULTS.processKillGraceMs);
@@ -468,16 +489,8 @@ export class CuaDriverManager {
           });
         });
       }
-      if (this.child === child) {
-        this.child = null;
-      }
-      if (process.platform !== "win32") {
-        try {
-          rmSync(this.endpoint, { force: true });
-        } catch {
-          // ignore
-        }
-      }
+      if (this.child === child) this.child = null;
+      this.removeSocketEndpoint();
     })().finally(() => {
       this.closePromise = null;
     });

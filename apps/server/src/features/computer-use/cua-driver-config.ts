@@ -39,19 +39,31 @@ export const CUA_CURSOR_EFFECT_NAMES = [
   "squish",
 ] as const;
 
+const cursorToggleEnum = z.enum(CUA_CURSOR_TOGGLE_MODES);
+
 export const cuaCursorEffectsSchema = z.object({
-  trail: z.enum(CUA_CURSOR_TOGGLE_MODES).default("default"),
-  glow: z.enum(CUA_CURSOR_TOGGLE_MODES).default("default"),
-  magnet: z.enum(CUA_CURSOR_TOGGLE_MODES).default("default"),
-  ripple: z.enum(CUA_CURSOR_TOGGLE_MODES).default("default"),
-  squish: z.enum(CUA_CURSOR_TOGGLE_MODES).default("default"),
+  trail: cursorToggleEnum.default("default"),
+  glow: cursorToggleEnum.default("default"),
+  magnet: cursorToggleEnum.default("default"),
+  ripple: cursorToggleEnum.default("default"),
+  squish: cursorToggleEnum.default("default"),
 });
+
+export const cuaCursorEffectsPatchSchema = z
+  .object({
+    trail: cursorToggleEnum.optional(),
+    glow: cursorToggleEnum.optional(),
+    magnet: cursorToggleEnum.optional(),
+    ripple: cursorToggleEnum.optional(),
+    squish: cursorToggleEnum.optional(),
+  })
+  .strict();
 
 export const cuaDriverConfigSchema = z.object({
   overlayEnabled: z.boolean().default(true),
   cursorBadges: z.enum(CUA_CURSOR_BADGE_MODES).default("minimal"),
-  cursorFloat: z.enum(CUA_CURSOR_TOGGLE_MODES).default("default"),
-  cursorHalo: z.enum(CUA_CURSOR_TOGGLE_MODES).default("default"),
+  cursorFloat: cursorToggleEnum.default("default"),
+  cursorHalo: cursorToggleEnum.default("default"),
   cursorRotate: z.enum(CUA_CURSOR_ROTATE_MODES).default("default"),
   cursorMotionStyle: z.enum(CUA_CURSOR_MOTION_STYLES).default("default"),
   cursorMotionTiming: z.enum(CUA_CURSOR_MOTION_TIMINGS).default("default"),
@@ -62,7 +74,13 @@ export const cuaDriverConfigSchema = z.object({
     ripple: "default",
     squish: "default",
   }),
-  maxImageDimension: z.number().int().min(0).max(16384).default(0),
+  maxImageDimension: z
+    .number()
+    .int()
+    .min(0)
+    .max(16384)
+    .nullable()
+    .default(null),
   maxElements: z.number().int().min(0).max(5000).default(0),
   maxDepth: z.number().int().min(0).max(25).default(0),
   fastPath: z.enum(CUA_FAST_PATH_MODES).default("off"),
@@ -78,13 +96,13 @@ export const cuaDriverConfigPatchSchema = z
   .object({
     overlayEnabled: z.boolean().optional(),
     cursorBadges: z.enum(CUA_CURSOR_BADGE_MODES).optional(),
-    cursorFloat: z.enum(CUA_CURSOR_TOGGLE_MODES).optional(),
-    cursorHalo: z.enum(CUA_CURSOR_TOGGLE_MODES).optional(),
+    cursorFloat: cursorToggleEnum.optional(),
+    cursorHalo: cursorToggleEnum.optional(),
     cursorRotate: z.enum(CUA_CURSOR_ROTATE_MODES).optional(),
     cursorMotionStyle: z.enum(CUA_CURSOR_MOTION_STYLES).optional(),
     cursorMotionTiming: z.enum(CUA_CURSOR_MOTION_TIMINGS).optional(),
-    cursorEffects: cuaCursorEffectsSchema.partial().optional(),
-    maxImageDimension: z.number().int().min(0).max(16384).optional(),
+    cursorEffects: cuaCursorEffectsPatchSchema.optional(),
+    maxImageDimension: z.number().int().min(0).max(16384).nullable().optional(),
     maxElements: z.number().int().min(0).max(5000).optional(),
     maxDepth: z.number().int().min(0).max(25).optional(),
     fastPath: z.enum(CUA_FAST_PATH_MODES).optional(),
@@ -118,16 +136,29 @@ export function resolveCuaDriverConfigFile(stateFile: string): string {
   return stateFile;
 }
 
-export function loadPersistedCuaDriverConfig(
+export function defaultMaxImageDimensionForPlatform(
+  platform: NodeJS.Platform = process.platform,
+): number {
+  return platform === "darwin" ? 1366 : 1568;
+}
+
+export function loadPersistedCuaDriverState(
   stateFile: string | undefined,
   legacyOverlayFile?: string | undefined,
-): CuaDriverConfig {
+): { config: CuaDriverConfig; pendingDriverReset: boolean } {
   if (stateFile && existsSync(stateFile)) {
     try {
-      const parsed = cuaDriverConfigSchema.safeParse(
-        JSON.parse(readFileSync(stateFile, "utf8")),
-      );
-      if (parsed.success) return parsed.data;
+      const rawJson = JSON.parse(readFileSync(stateFile, "utf8")) as Record<
+        string,
+        unknown
+      >;
+      const parsed = cuaDriverConfigSchema.safeParse(rawJson);
+      if (parsed.success) {
+        return {
+          config: parsed.data,
+          pendingDriverReset: rawJson.pendingDriverReset === true,
+        };
+      }
     } catch {
       // 配置文件损坏时回退默认值。
     }
@@ -138,26 +169,42 @@ export function loadPersistedCuaDriverConfig(
         enabled?: unknown;
       };
       if (typeof raw.enabled === "boolean") {
-        return cuaDriverConfigSchema.parse({ overlayEnabled: raw.enabled });
+        return {
+          config: cuaDriverConfigSchema.parse({ overlayEnabled: raw.enabled }),
+          pendingDriverReset: false,
+        };
       }
     } catch {
       // ignore
     }
   }
-  return { ...DEFAULT_CUA_DRIVER_CONFIG };
+  return {
+    config: {
+      ...DEFAULT_CUA_DRIVER_CONFIG,
+      cursorEffects: { ...DEFAULT_CUA_DRIVER_CONFIG.cursorEffects },
+    },
+    pendingDriverReset: false,
+  };
+}
+
+export function loadPersistedCuaDriverConfig(
+  stateFile: string | undefined,
+  legacyOverlayFile?: string | undefined,
+): CuaDriverConfig {
+  return loadPersistedCuaDriverState(stateFile, legacyOverlayFile).config;
 }
 
 export function savePersistedCuaDriverConfig(
   stateFile: string | undefined,
   config: CuaDriverConfig,
+  pendingDriverReset = false,
 ): void {
   if (!stateFile) return;
-  try {
-    mkdirSync(dirname(stateFile), { recursive: true });
-    writeFileSync(stateFile, JSON.stringify(config, null, 2), "utf8");
-  } catch {
-    // 持久化失败不阻断运行期配置生效。
-  }
+  mkdirSync(dirname(stateFile), { recursive: true });
+  const payload = pendingDriverReset
+    ? { ...config, pendingDriverReset: true }
+    : config;
+  writeFileSync(stateFile, JSON.stringify(payload, null, 2), "utf8");
 }
 
 export function applyCuaDriverConfigPatch(
@@ -202,7 +249,10 @@ export function applyCuaDriverConfigPatch(
       ? DEFAULT_CUA_DRIVER_CONFIG.cursorMotionTiming
       : (patch.cursorMotionTiming ?? current.cursorMotionTiming),
     cursorEffects: mergedEffects,
-    maxImageDimension: patch.maxImageDimension ?? current.maxImageDimension,
+    maxImageDimension:
+      patch.maxImageDimension !== undefined
+        ? patch.maxImageDimension
+        : current.maxImageDimension,
     maxElements: clampMaxElementsForPlatform(
       patch.maxElements ?? current.maxElements,
       platform,
@@ -225,14 +275,13 @@ export function applyCuaDriverConfigPatch(
 export function buildDriverSetConfigArgs(
   config: CuaDriverConfig,
   platform: NodeJS.Platform = process.platform,
-  options?: { resetMotion?: boolean },
+  options?: { resetMotion?: boolean; resetDefaults?: boolean },
 ): Record<string, unknown> {
   const args: Record<string, unknown> = {
     "cursor.badges": config.cursorBadges,
     "cursor.float": config.cursorFloat,
     "cursor.halo": config.cursorHalo,
     "cursor.rotate": config.cursorRotate,
-    max_image_dimension: config.maxImageDimension,
     "get_window_state.max_elements": clampMaxElementsForPlatform(
       config.maxElements,
       platform,
@@ -240,7 +289,12 @@ export function buildDriverSetConfigArgs(
     "get_window_state.max_depth": config.maxDepth,
     fast_path: config.fastPath,
   };
-  if (options?.resetMotion) {
+  if (config.maxImageDimension !== null) {
+    args.max_image_dimension = config.maxImageDimension;
+  } else if (options?.resetDefaults) {
+    args.max_image_dimension = defaultMaxImageDimensionForPlatform(platform);
+  }
+  if (options?.resetMotion || options?.resetDefaults) {
     args["cursor.motion"] = "default";
     return args;
   }
@@ -318,6 +372,7 @@ export function hasDriverSetConfigOverrides(config: CuaDriverConfig): boolean {
 export function mergeLiveDriverConfigSnapshot(
   saved: CuaDriverConfig,
   structured: unknown,
+  platform: NodeJS.Platform = process.platform,
 ): CuaDriverConfig {
   const rec = asRecord(structured);
   if (!rec) return saved;
@@ -328,7 +383,7 @@ export function mergeLiveDriverConfigSnapshot(
   const walk = asRecord(rec.get_window_state);
   const walkSaved = asRecord(walk?.saved);
   const patch: CuaDriverConfigPatch = {};
-  if (typeof agentCursor?.enabled === "boolean") {
+  if (typeof agentCursor?.enabled === "boolean" && saved.overlayEnabled) {
     patch.overlayEnabled = agentCursor.enabled;
   }
   if (
@@ -383,7 +438,13 @@ export function mergeLiveDriverConfigSnapshot(
     }
   }
   if (typeof rec.max_image_dimension === "number") {
-    patch.maxImageDimension = Math.max(0, Math.trunc(rec.max_image_dimension));
+    const liveDim = Math.max(0, Math.trunc(rec.max_image_dimension));
+    if (
+      saved.maxImageDimension !== null ||
+      liveDim !== defaultMaxImageDimensionForPlatform(platform)
+    ) {
+      patch.maxImageDimension = liveDim;
+    }
   }
   if (typeof walkSaved?.max_elements === "number") {
     patch.maxElements = Math.max(0, Math.trunc(walkSaved.max_elements));

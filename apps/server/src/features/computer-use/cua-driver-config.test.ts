@@ -6,9 +6,11 @@ import {
   applyCuaDriverConfigPatch,
   applyCuaDriverEnvConfig,
   buildDriverSetConfigArgs,
+  cuaDriverConfigPatchSchema,
   DEFAULT_CUA_DRIVER_CONFIG,
   hasDriverSetConfigOverrides,
   loadPersistedCuaDriverConfig,
+  loadPersistedCuaDriverState,
   mergeLiveDriverConfigSnapshot,
   requiresDriverRestartForConfigPatch,
   savePersistedCuaDriverConfig,
@@ -35,6 +37,33 @@ describe("cua-driver 配置映射与持久化", () => {
       false,
     );
 
+    const parsedPatch = cuaDriverConfigPatchSchema.parse({
+      cursorEffects: { trail: "on" },
+    });
+    expect(parsedPatch.cursorEffects).toEqual({ trail: "on" });
+    const withGlowOff = applyCuaDriverConfigPatch(DEFAULT_CUA_DRIVER_CONFIG, {
+      cursorEffects: { glow: "off" },
+    });
+    const afterTrail = applyCuaDriverConfigPatch(withGlowOff, parsedPatch);
+    expect(afterTrail.cursorEffects).toEqual({
+      trail: "on",
+      glow: "off",
+      magnet: "default",
+      ripple: "default",
+      squish: "default",
+    });
+
+    const argsDefaultDim = buildDriverSetConfigArgs(afterTrail, "darwin");
+    expect("max_image_dimension" in argsDefaultDim).toBe(false);
+
+    const darwinReset = buildDriverSetConfigArgs(
+      DEFAULT_CUA_DRIVER_CONFIG,
+      "darwin",
+      { resetDefaults: true },
+    );
+    expect(darwinReset.max_image_dimension).toBe(1366);
+    expect(darwinReset["cursor.motion"]).toBe("default");
+
     const updated = applyCuaDriverConfigPatch(DEFAULT_CUA_DRIVER_CONFIG, {
       overlayEnabled: true,
       cursorBadges: "verbose",
@@ -50,8 +79,19 @@ describe("cua-driver 配置映射与持久化", () => {
       keyFocusGuardEnabled: false,
       keepDisplayAwakeSec: 300,
     });
-    savePersistedCuaDriverConfig(target, updated);
+    savePersistedCuaDriverConfig(target, updated, true);
+    expect(loadPersistedCuaDriverState(target, legacy)).toEqual({
+      config: updated,
+      pendingDriverReset: true,
+    });
+    savePersistedCuaDriverConfig(target, updated, false);
     expect(loadPersistedCuaDriverConfig(target, legacy)).toEqual(updated);
+    expect(() =>
+      savePersistedCuaDriverConfig(
+        join("/dev/null", "nested", "cua-driver-config.json"),
+        updated,
+      ),
+    ).toThrow();
   });
 
   it("按平台上限裁剪 walk 默认值并生成精确 set_config 参数与重启判定", () => {
@@ -149,5 +189,12 @@ describe("cua-driver 配置映射与持久化", () => {
       maxDepth: 9,
       fastPath: "guard",
     });
+
+    const preserveNullDim = mergeLiveDriverConfigSnapshot(
+      { ...DEFAULT_CUA_DRIVER_CONFIG, maxImageDimension: null },
+      { max_image_dimension: 1366 },
+      "darwin",
+    );
+    expect(preserveNullDim.maxImageDimension).toBeNull();
   });
 });

@@ -58,14 +58,17 @@ impl Tool for GetConfigTool {
         // cursor tools use (cursor_id > _session_id > "default"); fall back to
         // the seeded "default" cursor when this session hasn't materialised its
         // own cursor yet, and finally to `true` (the overlay default).
-        let cursor_key = super::cursor_tools::resolve_cursor_key(&args);
-        let cursor_enabled = self
-            .state
-            .cursor_registry
-            .get(&cursor_key)
-            .or_else(|| self.state.cursor_registry.get("default"))
-            .map(|s| s.config.enabled)
-            .unwrap_or(true);
+        let cursor_enabled = if !self.state.cursor_overlay_available {
+            false
+        } else {
+            let cursor_key = super::cursor_tools::resolve_cursor_key(&args);
+            self.state
+                .cursor_registry
+                .get(&cursor_key)
+                .or_else(|| self.state.cursor_registry.get("default"))
+                .map(|s| s.config.enabled)
+                .unwrap_or(true)
+        };
         ToolResult::text("cua-driver-rs configuration").with_structured(serde_json::json!({
             "version": env!("CARGO_PKG_VERSION"),
             // Maintainer E2E builds set this at compile time so the

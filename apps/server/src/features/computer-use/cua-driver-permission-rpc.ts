@@ -49,7 +49,7 @@ const getConfigArgsSchema = z
       .object({
         live: z.boolean().optional(),
       })
-      .optional(),
+      .nullish(),
   ])
   .or(z.tuple([]));
 
@@ -286,12 +286,14 @@ export function createCuaDriverDirectCaptureProbeRpc(deps: {
           "directCaptureStatus" in status
             ? status.directCaptureStatus
             : undefined;
+        const capturable = directCaptureStatus === "ready";
         return {
-          ok:
-            directCaptureStatus === "ready" ||
-            status.screenRecording === "granted",
+          ok: capturable || status.screenRecording === "granted",
           directCaptureStatus: directCaptureStatus ?? "unknown",
-          capturable: directCaptureStatus === "ready",
+          capturable,
+          ...(!capturable && "hint" in status && status.hint
+            ? { reason: status.hint }
+            : {}),
           status,
         };
       } catch (error) {
