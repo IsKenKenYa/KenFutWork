@@ -53,7 +53,7 @@
 命令必须是可直接复制执行的完整调用，包含 flags——「运行测试」这类模糊表述留给 Agent 自由发挥，是常见失败模式。
 
 ## 编码风格与命名规范
-TypeScript 严格类型 + React 函数组件；lint 与格式化统一走 Biome 2（`biome check .`，两空格缩进、双引号、分号）。`camelCase` 函数/变量、`PascalCase` 组件/类型；路由/API 名反映产品工作流。ESM everywhere（`"type": "module"`，包内相对 import 带 `.js` 后缀）。非 UI 特定的共享逻辑：服务端进 `apps/server/src/features/<域>/`，客户端进 `apps/web/src/lib/`，跨端接口定义进 `packages/shared/src/`。代码中的变量、类、函数等所有 identifier 保持英文原名，禁止翻译；注释使用中文，专用名词保留英文，按需要编写注释。Python 文件开头禁止添加 docstring 与 shebang。
+TypeScript 严格类型 + React 函数组件；lint 与格式化统一走 Biome 2（`biome check .`，两空格缩进、双引号、分号）。`camelCase` 函数/变量、`PascalCase` 组件/类型；路由/API 名反映产品工作流。ESM everywhere（`"type": "module"`；`apps/server` 与 `packages/*` 采用 `NodeNext`，包内相对 import 带 `.js` 后缀；`apps/web` 与 `@zcode/ui` 采用 `Bundler` 与强制 Turbopack，相对 import 不加 `.js` 后缀）。非 UI 特定的共享逻辑：服务端进 `apps/server/src/features/<域>/`，客户端进 `apps/web/src/lib/`，跨端接口定义进 `packages/shared/src/`。代码中的变量、类、函数等所有 identifier 保持英文原名，禁止翻译；注释使用中文，专用名词保留英文，按需要编写注释。Python 文件开头禁止添加 docstring 与 shebang。
 
 ## 测试指南
 vitest 按 app 配置（`apps/web/vitest.config.mjs`、`apps/server/vitest.config.mjs`、`packages/shared/vitest.config.mjs`）：web 用 jsdom + Testing Library，server/shared 用 Node 环境。服务端测试 `*.test.ts`，组件测试 `*.test.tsx`，放各自包的 `test/`（web）或与源码同目录（server/shared）。根 `tests/workspace.test.mjs` 用 `node --test` 校验仓库级门禁。bug 修复需附带针对性回归测试，交付前运行 `pnpm test` 与 `pnpm typecheck`。
