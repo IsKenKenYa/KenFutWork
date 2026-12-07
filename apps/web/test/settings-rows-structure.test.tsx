@@ -4,7 +4,6 @@ import "@testing-library/jest-dom/vitest";
 import { instanceSettingsSchema } from "@kenfutwork/shared";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentGovernanceSection } from "../src/components/agent-governance-section";
 import { PermissionSection } from "../src/components/permission-section";
 import { BrowserSettingsSection } from "../src/components/workbench/browser-settings-section";
 import { CommandsSection } from "../src/components/workbench/commands-section";
@@ -14,10 +13,8 @@ import { OnboardingSection } from "../src/components/workbench/onboarding-sectio
 import { RulesMemorySection } from "../src/components/workbench/rules-memory-section";
 import { TerminalSettingsSection } from "../src/components/workbench/terminal-settings-section";
 import { VoiceSettingsSection } from "../src/components/workbench/voice-settings-section";
-import {
-  AGENT_GOVERNANCE_FIELDS,
-  selectAgentGovernanceSettings,
-} from "../src/lib/agent-governance-settings";
+import { HostAgentGovernanceSection } from "../src/components/workbench/zcode/host/AgentGovernanceSection";
+import { AGENT_GOVERNANCE_FIELDS } from "../src/lib/agent-governance-settings";
 
 /**
  * 设置区「能左右就别说上下」的**结构性核对**（用户口径 2026-09-27）。
@@ -147,15 +144,10 @@ function expectControlRight(
 }
 
 describe("设置区结构：标签在左、控件在右（横排）", () => {
-  it("治理数字项与画布导出预算同行，控件固定宽度且不重复副标题", () => {
-    const { container } = render(
-      <AgentGovernanceSection
-        initial={selectAgentGovernanceSettings(
-          instanceSettingsSchema.parse({ defaultModel: "" }),
-        )}
-        onSave={async () => undefined}
-      />,
-    );
+  it("治理数字项与画布导出预算同行，控件固定宽度且不重复副标题", async () => {
+    stubApi(instanceSettingsSchema.parse({ defaultModel: "" }));
+    const { container } = render(<HostAgentGovernanceSection />);
+    await screen.findByRole("spinbutton", { name: "画布导出上限（字节）" });
     for (const field of AGENT_GOVERNANCE_FIELDS) {
       const input = screen.getByRole("spinbutton", { name: field.label });
       expectControlRight(input, field.label);

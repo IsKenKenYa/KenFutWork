@@ -1,57 +1,18 @@
 import {
+  AGENT_GOVERNANCE_FIELDS,
   AGENT_GOVERNANCE_LIMITS,
+  type AgentGovernanceInputs,
+  governanceInputValues,
   harnessStorageMetricsResponseSchema,
   type InstanceSettings,
   instanceSettingsSchema,
-  isValidOscillationThresholds,
+  parseAgentGovernanceInputs,
+  selectAgentGovernanceSettings,
+  validateAgentGovernanceInputs,
 } from "@kenfutwork/shared";
 import { Button } from "@zui/components/ui/button.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { surfaceFetch } from "./surfaceApi.js";
-
-type GovernanceNumericKey =
-  | "subagentMaxDepth"
-  | "subagentMaxConcurrency"
-  | "llmRequestMaxRetries"
-  | "executeTimeoutMs"
-  | "agentStreamIdleTimeoutMs"
-  | "subagentMaxContinuations"
-  | "compactKeepMessages"
-  | "compactFallbackKeepMessages"
-  | "canvasExportMaxBytes"
-  | "harnessContentOffloadBytes"
-  | "harnessSessionWarnBytes"
-  | "harnessOrphanGraceMs"
-  | "harnessGcBatchSize"
-  | "harnessGcIntervalMs"
-  | "oscillationWarnThreshold"
-  | "oscillationStopThreshold"
-  | "agentMaxTurns"
-  | "taskAutoArchiveScanIntervalMs";
-
-const GOVERNANCE_FIELDS: readonly {
-  key: GovernanceNumericKey;
-  label: string;
-}[] = [
-  { key: "subagentMaxDepth", label: "子代理派生深度" },
-  { key: "subagentMaxConcurrency", label: "后台任务并发上限" },
-  { key: "llmRequestMaxRetries", label: "模型请求重试次数" },
-  { key: "executeTimeoutMs", label: "命令超时（毫秒）" },
-  { key: "agentStreamIdleTimeoutMs", label: "模型流无输出超时（毫秒）" },
-  { key: "subagentMaxContinuations", label: "后台任务等待轮数上限" },
-  { key: "compactKeepMessages", label: "压缩保留目标（窗口已知）" },
-  { key: "compactFallbackKeepMessages", label: "压缩保留目标（窗口未知）" },
-  { key: "canvasExportMaxBytes", label: "画布导出上限（字节）" },
-  { key: "harnessContentOffloadBytes", label: "大内容外置阈值（字节）" },
-  { key: "harnessSessionWarnBytes", label: "会话容量告警（字节）" },
-  { key: "harnessOrphanGraceMs", label: "孤儿保留时间（毫秒）" },
-  { key: "harnessGcBatchSize", label: "单批回收上限" },
-  { key: "harnessGcIntervalMs", label: "回收扫描间隔（毫秒）" },
-  { key: "oscillationWarnThreshold", label: "重复震荡提示次数" },
-  { key: "oscillationStopThreshold", label: "重复震荡停止次数" },
-  { key: "agentMaxTurns", label: "单次运行轮次上限" },
-  { key: "taskAutoArchiveScanIntervalMs", label: "自动归档扫描间隔（毫秒）" },
-];
 
 type StorageMetrics = ReturnType<
   typeof harnessStorageMetricsResponseSchema.parse
@@ -65,22 +26,17 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-function validNumber(key: GovernanceNumericKey, value: number): boolean {
-  const { min, max } = AGENT_GOVERNANCE_LIMITS[key];
-  return Number.isInteger(value) && value >= min && value <= max;
-}
-
 /**
  * 线上设置页「运行治理」宿主分区：
  * 直接对接 `GET/PATCH /api/instance/settings` 与 `GET /api/instance/harness-storage-metrics`。
  */
 export function HostAgentGovernanceSection() {
   const [settings, setSettings] = useState<InstanceSettings | null>(null);
-  const [inputs, setInputs] = useState<Record<GovernanceNumericKey, string>>(
+  const [inputs, setInputs] = useState<AgentGovernanceInputs>(
     () =>
       Object.fromEntries(
-        GOVERNANCE_FIELDS.map(({ key }) => [key, ""]),
-      ) as Record<GovernanceNumericKey, string>,
+        AGENT_GOVERNANCE_FIELDS.map(({ key }) => [key, ""]),
+      ) as AgentGovernanceInputs,
   );
   const [infiniteRetry, setInfiniteRetry] = useState(false);
   const [captureFullState, setCaptureFullState] = useState(false);
@@ -108,14 +64,11 @@ export function HostAgentGovernanceSection() {
         setError("治理设置格式异常");
         return;
       }
+      const selected = selectAgentGovernanceSettings(parsed.data);
       setSettings(parsed.data);
-      setInputs(
-        Object.fromEntries(
-          GOVERNANCE_FIELDS.map(({ key }) => [key, String(parsed.data[key])]),
-        ) as Record<GovernanceNumericKey, string>,
-      );
-      setInfiniteRetry(parsed.data.llmInfiniteRetry);
-      setCaptureFullState(parsed.data.harnessCaptureFullState);
+      setInputs(governanceInputValues(selected));
+      setInfiniteRetry(selected.llmInfiniteRetry);
+      setCaptureFullState(selected.harnessCaptureFullState);
       if (metricsRes?.ok) {
         const parsedMetrics = harnessStorageMetricsResponseSchema.safeParse(
           await metricsRes.json(),
@@ -133,27 +86,10 @@ export function HostAgentGovernanceSection() {
     void loadAll();
   }, [loadAll]);
 
-  const validationError = useMemo(() => {
-    if (!settings) return null;
-    for (const field of GOVERNANCE_FIELDS) {
-      const num = inputs[field.key].trim()
-        ? Number(inputs[field.key])
-        : Number.NaN;
-      if (!validNumber(field.key, num)) {
-        const { min, max } = AGENT_GOVERNANCE_LIMITS[field.key];
-        return `${field.label}需为 ${min}–${max} 整数`;
-      }
-    }
-    if (
-      !isValidOscillationThresholds(
-        Number(inputs.oscillationWarnThreshold),
-        Number(inputs.oscillationStopThreshold),
-      )
-    ) {
-      return "重复震荡提示次数须小于停止次数";
-    }
-    return null;
-  }, [inputs, settings]);
+  const validationError = useMemo(
+    () => (settings ? validateAgentGovernanceInputs(inputs) : null),
+    [inputs, settings],
+  );
 
   const pgBytes = useMemo(
     () =>
@@ -165,17 +101,16 @@ export function HostAgentGovernanceSection() {
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!settings || validationError || saving) return;
+    const patch = parseAgentGovernanceInputs(
+      inputs,
+      infiniteRetry,
+      captureFullState,
+    );
+    if (!patch) return;
     setSaving(true);
     setFeedback(null);
     setError(null);
     try {
-      const patch = {
-        ...Object.fromEntries(
-          GOVERNANCE_FIELDS.map(({ key }) => [key, Number(inputs[key])]),
-        ),
-        llmInfiniteRetry: infiniteRetry,
-        harnessCaptureFullState: captureFullState,
-      };
       const response = await surfaceFetch("/api/instance/settings", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
@@ -237,7 +172,7 @@ export function HostAgentGovernanceSection() {
       ) : null}
 
       <div className="space-y-2.5">
-        {GOVERNANCE_FIELDS.map((field) => {
+        {AGENT_GOVERNANCE_FIELDS.map((field) => {
           const { min, max } = AGENT_GOVERNANCE_LIMITS[field.key];
           return (
             <div

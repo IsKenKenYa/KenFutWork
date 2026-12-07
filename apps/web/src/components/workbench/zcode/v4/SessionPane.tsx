@@ -5332,7 +5332,10 @@ export function SessionPane({
                   onRefreshGit?.();
                 }}
               />
-              <SessionQueryControls sessionId={sessionId} />
+              <SessionQueryControls
+                sessionId={sessionId}
+                onSelectSession={onSessionCreated}
+              />
             </div>
           ) : undefined
         }

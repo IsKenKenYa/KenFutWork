@@ -11,13 +11,17 @@ type SearchHit = ReturnType<
 
 interface SessionQueryControlsProps {
   sessionId: string;
+  onSelectSession?: (sessionId: string) => void;
 }
 
 /**
  * 跨会话全文搜索与会话导出入口（Phase B3 前端接线）。
  * 挂载在 `SessionPane` 顶栏，与分支树控件并排，点击即开不阻塞主线程。
  */
-export function SessionQueryControls({ sessionId }: SessionQueryControlsProps) {
+export function SessionQueryControls({
+  sessionId,
+  onSelectSession,
+}: SessionQueryControlsProps) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -149,9 +153,14 @@ export function SessionQueryControls({ sessionId }: SessionQueryControlsProps) {
           ) : null}
           <div className="mt-2 max-h-60 space-y-1 overflow-y-auto">
             {hits.map((hit) => (
-              <div
+              <button
                 key={`${hit.sessionId}-${hit.seq ?? hit.eventId ?? hit.matchedField}`}
-                className="rounded-md border border-border/50 px-2 py-1.5 text-xs"
+                type="button"
+                onClick={() => {
+                  onSelectSession?.(hit.sessionId);
+                  setSearchOpen(false);
+                }}
+                className="block w-full rounded-md border border-border/50 px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent"
               >
                 <div className="truncate font-medium text-foreground">
                   {hit.title || hit.sessionId}
@@ -159,7 +168,7 @@ export function SessionQueryControls({ sessionId }: SessionQueryControlsProps) {
                 <div className="mt-0.5 line-clamp-2 text-muted-foreground">
                   {hit.snippet}
                 </div>
-              </div>
+              </button>
             ))}
             {!searching && !searchError && query.trim() && hits.length === 0 ? (
               <div className="py-2 text-center text-xs text-muted-foreground">
