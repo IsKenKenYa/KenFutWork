@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   cp,
   mkdir,
@@ -9,14 +10,60 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { Client } from "pg";
 import {
   resolvePgBinDir,
   runCapture,
   startEmbeddedPostgres,
 } from "../../desktop/postgres.js";
 
-/** 显式集成回归使用全新临时集群；不解析 .env，也不连接现存数据库。 */
+async function createIsolatedDatabaseOnExternalPostgres(adminUrl: string) {
+  const directory = await realpath(
+    await mkdtemp(join(tmpdir(), "kfw-task-work-pg-")),
+  );
+  const dbName = `kfw_it_${randomUUID().replace(/-/g, "")}`;
+  const admin = new Client({ connectionString: adminUrl });
+  await admin.connect();
+  try {
+    await admin.query(`CREATE DATABASE "${dbName}"`);
+  } finally {
+    await admin.end();
+  }
+  const target = new URL(adminUrl);
+  target.pathname = `/${dbName}`;
+  let closed = false;
+  const drop = async () => {
+    if (closed) return;
+    closed = true;
+    const cleanup = new Client({ connectionString: adminUrl });
+    await cleanup.connect();
+    try {
+      await cleanup.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
+    } finally {
+      await cleanup.end();
+    }
+  };
+  return {
+    directory,
+    binDir: "",
+    connectionString: target.toString(),
+    stop: drop,
+    async close() {
+      await drop();
+      await rm(directory, { recursive: true, force: true });
+    },
+  };
+}
+
+/** 显式集成回归使用全新临时库：CI 提供真实 Postgres 时按库隔离，否则启动独立内嵌集群。 */
 export async function createTemporaryPostgres() {
+  const externalAdminUrl =
+    process.env.KENFUTWORK_PERSISTENCE_TEST_PG === "1"
+      ? process.env.KENFUTWORK_DATABASE_URL?.trim()
+      : undefined;
+  if (externalAdminUrl) {
+    return createIsolatedDatabaseOnExternalPostgres(externalAdminUrl);
+  }
   const directory = await realpath(
     await mkdtemp(join(tmpdir(), "kfw-task-work-pg-")),
   );
