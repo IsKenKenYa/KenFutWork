@@ -128,12 +128,17 @@ export function computeCuaDriverInputHash(options = {}) {
     if (entry.isDirectory()) return !IGNORED_CUA_SUBDIRS.has(entry.name);
     return !IGNORED_CUA_FILES.has(entry.name) && !entry.name.endsWith(".md");
   });
-  // mcp_skills.rs 通过 include_str! 把 Skills/cua-driver 下的指南编入二进制。
+  // mcp_skills.rs 与 cua-cursor-motion 通过 include_str! 把以下说明文档编入二进制。
   hashDirectoryFiles(
     hash,
     repoRoot,
     join(cuaRoot, "Skills", "cua-driver"),
     (entry) => !IGNORED_CUA_FILES.has(entry.name),
+  );
+  hashRelativeFile(
+    hash,
+    repoRoot,
+    join(cuaRoot, "crates", "cua-cursor-motion", "README.md"),
   );
 
   const cratesDir = join(cuaRoot, "crates");
@@ -150,11 +155,11 @@ export function computeCuaDriverInputHash(options = {}) {
         join(cratesDir, crateEntry.name),
         (entry) => {
           if (entry.isDirectory()) return !IGNORED_CUA_SUBDIRS.has(entry.name);
-          if (IGNORED_CUA_FILES.has(entry.name) || entry.name.endsWith(".py")) {
-            return false;
-          }
-          // cua-cursor-motion 通过 include_str!("../README.md") 嵌入说明文档。
-          return !entry.name.endsWith(".md") || entry.name === "README.md";
+          return (
+            !IGNORED_CUA_FILES.has(entry.name) &&
+            !entry.name.endsWith(".md") &&
+            !entry.name.endsWith(".py")
+          );
         },
       );
     }
@@ -316,6 +321,9 @@ function prepareStagedCuaHelperApp(options) {
     ...descriptor,
     appPath,
     executablePath,
+    cleanup() {
+      rmSync(stagingPath, { recursive: true, force: true });
+    },
     commit() {
       rmSync(appPath, { recursive: true, force: true });
       mkdirSync(dirname(appPath), { recursive: true });
@@ -428,7 +436,7 @@ export async function ensureDevCuaHelperApp(options) {
       throw new Error("开发态 cua-helper 签名验证失败。");
     }
   } else {
-    // 先在 staging 完成签名和严格验证，再终止旧进程并替换正式目录，防止签名失败破坏可用旧包。
+    // 先在 staging 完成签名和严格验证，再终止旧进程并替换正式目录，防止签名失败或停进程失败破坏旧包或残留暂存目录。
     const staged = prepareStagedCuaHelperApp({
       binaryPath,
       outDir,
@@ -438,9 +446,14 @@ export async function ensureDevCuaHelperApp(options) {
       codesign: options.codesign,
       verifyBundle,
     });
-    await options.beforeReplace?.(executablePath);
-    mkdirSync(stateRoot, { recursive: true });
-    built = staged.commit();
+    try {
+      await options.beforeReplace?.(executablePath);
+      mkdirSync(stateRoot, { recursive: true });
+      built = staged.commit();
+    } catch (error) {
+      staged.cleanup();
+      throw error;
+    }
   }
   writeFileSync(
     stamp,

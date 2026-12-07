@@ -159,15 +159,20 @@ test("computeCuaDriverInputHash 忽略 Git 元数据、测试与非 macOS 平台
       "{}\n",
     );
     write("apps/cua-driver/target/debug/cua-driver", "bin1");
+    write("apps/cua-driver/crates/cursor-overlay/assets/README.md", "theme\n");
     write("apps/desktop/scripts/cua-helper-app.mjs", "// script 1\n");
     write("apps/desktop/src-tauri/icons/icon.icns", "icns1");
 
     const baseHash = computeCuaDriverInputHash({ repoRoot, signIdentity: "-" });
 
-    // 修改 Git、Web、顶层说明、测试、target 与 Windows 平台源码，哈希必须完全保持一致。
+    // 修改 Git、Web、非嵌入说明、测试、target 与 Windows 平台源码，哈希必须完全保持一致。
     write(".git/HEAD", "0123456789abcdef\n");
     write("apps/web/index.ts", "export const v = 2;\n");
     write("apps/cua-driver/README.md", "docs v2\n");
+    write(
+      "apps/cua-driver/crates/cursor-overlay/assets/README.md",
+      "theme v2\n",
+    );
     write("apps/cua-driver/crates/cua-driver/tests/it.rs", "assert!(false);\n");
     write(
       "apps/cua-driver/crates/platform-windows/src/lib.rs",
@@ -224,72 +229,55 @@ test("computeCuaDriverInputHash 忽略 Git 元数据、测试与非 macOS 平台
   }
 });
 
+function createHelperRepoFixture(prefix, binarySource) {
+  const workDir = mkdtempSync(join(tmpdir(), prefix));
+  const repoRoot = join(workDir, "repo");
+  const stateRoot = join(workDir, "state");
+  const mainRs = join(
+    repoRoot,
+    "apps",
+    "cua-driver",
+    "crates",
+    "cua-driver",
+    "src",
+    "main.rs",
+  );
+  for (const rel of [
+    "apps/cua-driver/crates/cua-driver/src",
+    "apps/cua-driver/target/debug",
+    "apps/desktop/scripts",
+    "apps/desktop/src-tauri/icons",
+  ]) {
+    mkdirSync(join(repoRoot, rel), { recursive: true });
+  }
+  writeFileSync(
+    join(repoRoot, "apps", "cua-driver", "Cargo.toml"),
+    "[package]\n",
+  );
+  writeFileSync(mainRs, "fn main() {}\n");
+  copyFileSync(
+    binarySource,
+    join(repoRoot, "apps", "cua-driver", "target", "debug", "cua-driver"),
+  );
+  copyFileSync(
+    resolve(REPO_ROOT, "apps", "desktop", "scripts", "cua-helper-app.mjs"),
+    join(repoRoot, "apps", "desktop", "scripts", "cua-helper-app.mjs"),
+  );
+  copyFileSync(
+    resolve(REPO_ROOT, "apps", "desktop", "src-tauri", "icons", "icon.icns"),
+    join(repoRoot, "apps", "desktop", "src-tauri", "icons", "icon.icns"),
+  );
+  return { workDir, repoRoot, stateRoot, mainRs };
+}
+
 test("ensureDevCuaHelperApp 在未改动源码时跳过真实 codesign 重签，源码变化时重新构建", {
   skip: process.platform !== "darwin" || !existsSync(DEBUG_BINARY),
 }, async () => {
-  const workDir = mkdtempSync(join(tmpdir(), "kfw-helper-reuse-"));
-  const repoRoot = join(workDir, "repo");
-  const stateRoot = join(workDir, "state");
-  const iconSrc = resolve(
-    REPO_ROOT,
-    "apps",
-    "desktop",
-    "src-tauri",
-    "icons",
-    "icon.icns",
-  );
-  const helperScriptSrc = resolve(
-    REPO_ROOT,
-    "apps",
-    "desktop",
-    "scripts",
-    "cua-helper-app.mjs",
+  const { workDir, repoRoot, stateRoot } = createHelperRepoFixture(
+    "kfw-helper-reuse-",
+    DEBUG_BINARY,
   );
   try {
-    mkdirSync(
-      join(repoRoot, "apps", "cua-driver", "crates", "cua-driver", "src"),
-      {
-        recursive: true,
-      },
-    );
-    mkdirSync(join(repoRoot, "apps", "cua-driver", "target", "debug"), {
-      recursive: true,
-    });
-    mkdirSync(join(repoRoot, "apps", "desktop", "scripts"), {
-      recursive: true,
-    });
-    mkdirSync(join(repoRoot, "apps", "desktop", "src-tauri", "icons"), {
-      recursive: true,
-    });
-    writeFileSync(
-      join(repoRoot, "apps", "cua-driver", "Cargo.toml"),
-      "[package]\n",
-    );
-    writeFileSync(
-      join(
-        repoRoot,
-        "apps",
-        "cua-driver",
-        "crates",
-        "cua-driver",
-        "src",
-        "main.rs",
-      ),
-      "fn main() {}\n",
-    );
-    copyFileSync(
-      DEBUG_BINARY,
-      join(repoRoot, "apps", "cua-driver", "target", "debug", "cua-driver"),
-    );
-    copyFileSync(
-      helperScriptSrc,
-      join(repoRoot, "apps", "desktop", "scripts", "cua-helper-app.mjs"),
-    );
-    copyFileSync(
-      iconSrc,
-      join(repoRoot, "apps", "desktop", "src-tauri", "icons", "icon.icns"),
-    );
-
     let cargoCalls = 0;
     const runCommand = () => {
       cargoCalls += 1;
@@ -348,61 +336,82 @@ test("ensureDevCuaHelperApp 在未改动源码时跳过真实 codesign 重签，
         .status,
       0,
     );
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+});
 
-    // 新包在 staging 签名失败时：不得停止旧进程，也不得覆盖旧版可用 Helper 与邮戳。
-    const stampBeforeFailure = readFileSync(
+test("macOS 全新工作区用真实 codesign 验证签名失败或停进程失败时保留旧包并清理暂存目录", {
+  skip: process.platform !== "darwin",
+}, async () => {
+  const { workDir, repoRoot, stateRoot, mainRs } = createHelperRepoFixture(
+    "kfw-helper-staging-",
+    "/usr/bin/true",
+  );
+  try {
+    const first = await ensureDevCuaHelperApp({
+      repoRoot,
+      stateRoot,
+      runCommand: () => {},
+      resolveSignIdentity: () => "-",
+    });
+    assert.equal(first.rebuilt, true);
+    assert.equal(verifyCuaHelperBundle(first.appPath), true);
+
+    const stampBefore = readFileSync(
       join(stateRoot, "cua-helper.json"),
       "utf8",
     );
-    const failingCodesign = join(workDir, "fail-codesign.sh");
-    writeFileSync(
-      failingCodesign,
-      "#!/bin/sh\necho 'User interaction is not allowed' >&2\nexit 1\n",
+    const stagingPath = join(
+      stateRoot,
+      "cua-helper",
+      "dev",
+      ".staging-KenFutWork Computer Use Dev.app",
     );
-    chmodSync(failingCodesign, 0o755);
-    writeFileSync(
-      join(
-        repoRoot,
-        "apps",
-        "cua-driver",
-        "crates",
-        "cua-driver",
-        "src",
-        "main.rs",
-      ),
-      "fn main() { let _ = 99; }\n",
-    );
-    let stoppedBeforeFailure = false;
+
+    // 1. 真实 codesign 因不存在的签名身份失败：不得调用 beforeReplace，旧包与邮戳保持不变。
+    let stoppedOnSignFail = false;
     await assert.rejects(
       () =>
         ensureDevCuaHelperApp({
           repoRoot,
           stateRoot,
-          runCommand,
-          resolveSignIdentity: () => "-",
-          codesign: failingCodesign,
+          runCommand: () => {},
+          resolveSignIdentity: () => "NONEXISTENT_SIGN_IDENTITY_FOR_TEST",
           beforeReplace: () => {
-            stoppedBeforeFailure = true;
+            stoppedOnSignFail = true;
           },
         }),
-      /签名失败/u,
+      /cua-helper bundle 签名失败/u,
     );
-    assert.equal(stoppedBeforeFailure, false);
-    assert.equal(verifyCuaHelperBundle(fourth.appPath), true);
+    assert.equal(stoppedOnSignFail, false);
+    assert.equal(existsSync(stagingPath), false);
+    assert.equal(verifyCuaHelperBundle(first.appPath), true);
     assert.equal(
       readFileSync(join(stateRoot, "cua-helper.json"), "utf8"),
-      stampBeforeFailure,
+      stampBefore,
     );
-    assert.equal(
-      existsSync(
-        join(
+
+    // 2. 源码改动后在 staging 完成真实 ad-hoc 签名，但停止旧进程失败：必须清理暂存目录且保留旧包。
+    writeFileSync(mainRs, "fn main() { let _ = 2; }\n");
+    await assert.rejects(
+      () =>
+        ensureDevCuaHelperApp({
+          repoRoot,
           stateRoot,
-          "cua-helper",
-          "dev",
-          ".staging-KenFutWork Computer Use Dev.app",
-        ),
-      ),
-      false,
+          runCommand: () => {},
+          resolveSignIdentity: () => "-",
+          beforeReplace: () => {
+            throw new Error("stop failed");
+          },
+        }),
+      /stop failed/u,
+    );
+    assert.equal(existsSync(stagingPath), false);
+    assert.equal(verifyCuaHelperBundle(first.appPath), true);
+    assert.equal(
+      readFileSync(join(stateRoot, "cua-helper.json"), "utf8"),
+      stampBefore,
     );
   } finally {
     rmSync(workDir, { recursive: true, force: true });
