@@ -394,7 +394,7 @@ jobs:
           pnpm --filter @kenfutwork/server exec vitest run --maxWorkers=1 \
             src/features/schedules/repository.integration.test.ts \
             src/features/agent-teams/repository.integration.test.ts \
-            src/features/session-query/service.integration.test.ts \
+            src/features/session-query/repository.integration.test.ts \
             src/agent/engine/event-store.integration.test.ts
 
       # 「一个永远 PASS 的检查等于没有检查」：改一个已记账迁移的字节，`status` 必须红。
