@@ -1199,11 +1199,10 @@ describe("ComputerUseSection 权限展示与全量配置", () => {
 
     fireEvent.change(maxImageInput, { target: { value: "" } });
     expect(maxImageInput.value).toBe("");
+    depthOnServer = 18;
     fireEvent.click(screen.getByRole("button", { name: "刷新状态" }));
     await waitFor(() => {
-      expect(
-        h.services.cuaPermissionService.getConfig.mock.calls.length,
-      ).toBeGreaterThanOrEqual(3);
+      expect(maxDepthInput.value).toBe("18");
     });
     expect(maxImageInput.value).toBe("");
   });
