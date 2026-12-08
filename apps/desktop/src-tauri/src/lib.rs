@@ -229,18 +229,19 @@ fn launch_packaged_server(
             return Err(LifecycleError::Stopped.to_string());
         }
         let port = SERVER_PORT + offset;
-        if probe_health(port, Duration::from_millis(300)).is_ok() {
-            if probe_serves_ui(port, Duration::from_secs(2)) {
-                log_line(data_dir, &format!("端口 {port} 已有本工作台服务端，复用"));
-                return Ok((port, None));
-            }
-            log_line(
-                data_dir,
-                &format!("端口 {port} 被别的服务占用（没有托管界面），换端口"),
-            );
-            continue;
-        }
+        // 先判断端口是否空闲（本地绑定耗时不足 1ms），空闲时直接拉起服务端，避免先空等探活超时。
         if !port_is_free(port) {
+            if probe_health(port, Duration::from_millis(300)).is_ok() {
+                if probe_serves_ui(port, Duration::from_secs(2)) {
+                    log_line(data_dir, &format!("端口 {port} 已有本工作台服务端，复用"));
+                    return Ok((port, None));
+                }
+                log_line(
+                    data_dir,
+                    &format!("端口 {port} 被别的服务占用（没有托管界面），换端口"),
+                );
+                continue;
+            }
             // 在听但还没健康：可能正在启动，给一小段宽限
             if probe_health(port, Duration::from_secs(3)).is_ok()
                 && probe_serves_ui(port, Duration::from_secs(2))

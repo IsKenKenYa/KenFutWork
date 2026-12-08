@@ -17,7 +17,21 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 const HEALTH_PATH: &str = "/api/health";
-const PROBE_INTERVAL: Duration = Duration::from_millis(250);
+// 启动探活使用渐进退避：初期 15ms 快速感知监听就绪，最高 50ms 封顶以控制轮询开销。
+const PROBE_INITIAL_INTERVAL: Duration = Duration::from_millis(15);
+const PROBE_MAX_INTERVAL: Duration = Duration::from_millis(50);
+const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(100);
+
+fn next_probe_interval(current: Duration) -> Duration {
+    current.saturating_mul(2).min(PROBE_MAX_INTERVAL)
+}
+
+fn sleep_until_deadline(interval: Duration, deadline: Instant) {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if !remaining.is_zero() {
+        std::thread::sleep(interval.min(remaining));
+    }
+}
 
 /// `CREATE_NO_WINDOW`：子进程不分配控制台（否则 GUI 壳拉起控制台程序会弹黑框）。
 #[cfg(windows)]
@@ -160,6 +174,7 @@ impl std::error::Error for ProbeError {}
  */
 pub fn probe_health(port: u16, timeout: Duration) -> Result<HealthStatus, ProbeError> {
     let deadline = Instant::now() + timeout;
+    let mut interval = PROBE_INITIAL_INTERVAL;
     loop {
         if health_once(port) {
             return Ok(HealthStatus { healthy: true });
@@ -167,7 +182,8 @@ pub fn probe_health(port: u16, timeout: Duration) -> Result<HealthStatus, ProbeE
         if Instant::now() >= deadline {
             return Err(ProbeError { port, timeout });
         }
-        std::thread::sleep(PROBE_INTERVAL);
+        sleep_until_deadline(interval, deadline);
+        interval = next_probe_interval(interval);
     }
 }
 
@@ -204,6 +220,7 @@ pub fn port_is_free(port: u16) -> bool {
  */
 pub fn probe_serves_ui(port: u16, timeout: Duration) -> bool {
     let deadline = Instant::now() + timeout;
+    let mut interval = PROBE_INITIAL_INTERVAL;
     loop {
         if ui_once(port) {
             return true;
@@ -211,7 +228,8 @@ pub fn probe_serves_ui(port: u16, timeout: Duration) -> bool {
         if Instant::now() >= deadline {
             return false;
         }
-        std::thread::sleep(PROBE_INTERVAL);
+        sleep_until_deadline(interval, deadline);
+        interval = next_probe_interval(interval);
     }
 }
 
@@ -476,6 +494,7 @@ impl ServerLifecycle {
             pid
         };
         let deadline = Instant::now() + config.health_timeout;
+        let mut interval = PROBE_INITIAL_INTERVAL;
         loop {
             if self.is_stopping() {
                 return Err(LifecycleError::Stopped);
@@ -499,7 +518,8 @@ impl ServerLifecycle {
                     },
                 ));
             }
-            std::thread::sleep(PROBE_INTERVAL);
+            sleep_until_deadline(interval, deadline);
+            interval = next_probe_interval(interval);
         }
     }
 
@@ -540,7 +560,7 @@ impl ServerLifecycle {
             }
             // 保留句柄但不跨wait持锁，移动目录的正常停库等待不能阻塞应用退出。
             drop(state);
-            std::thread::sleep(PROBE_INTERVAL);
+            std::thread::sleep(EXIT_POLL_INTERVAL);
         }
     }
 }
@@ -651,5 +671,39 @@ impl Drop for ServerHandle {
         // 孤儿防护：句柄消失而子进程未退（panic/早退路径）→ 连后代一起强杀
         self.reap_descendants();
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn probe_interval_ramps_up_and_caps_at_max() {
+        let mut interval = PROBE_INITIAL_INTERVAL;
+        assert_eq!(interval, Duration::from_millis(15));
+        interval = next_probe_interval(interval);
+        assert_eq!(interval, Duration::from_millis(30));
+        interval = next_probe_interval(interval);
+        assert_eq!(interval, Duration::from_millis(50));
+        interval = next_probe_interval(interval);
+        assert_eq!(interval, Duration::from_millis(50));
+    }
+
+    #[test]
+    fn probe_health_timeout_respects_deadline_without_long_overshoot() {
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+            listener.local_addr().expect("local_addr").port()
+        };
+        let started = Instant::now();
+        let result = probe_health(port, Duration::from_millis(80));
+        let elapsed = started.elapsed();
+        assert!(result.is_err());
+        assert!(
+            elapsed < Duration::from_millis(220),
+            "探活超时不应大幅超过截止时间，实际耗时 {:?}",
+            elapsed
+        );
     }
 }

@@ -74,6 +74,10 @@ pub fn connection_url(data_dir: &Path, port: u16, ui_base: &str) -> Result<Strin
     {
         return Err("连接票据格式无效。".into());
     }
+    if url.path().is_empty() || url.path() == "/" {
+        // 桌面端与外部浏览器打开默认直达工作台，避免先加载根路径再做客户端跳转。
+        url.set_path("/workbench");
+    }
     url.set_fragment(Some(&format!("connect={ticket}")));
     Ok(url.to_string())
 }
@@ -145,8 +149,57 @@ mod tests {
             stream.write_all(format!("HTTP/1.0 201 Created\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).unwrap();
         });
         let url = connection_url(&directory, port, &format!("http://127.0.0.1:{port}/")).unwrap();
-        assert!(url.ends_with(&format!("#connect={}", "B".repeat(43))));
+        assert_eq!(
+            url,
+            format!("http://127.0.0.1:{port}/workbench#connect={}", "B".repeat(43))
+        );
         assert!(!url.contains(&"A".repeat(43)));
+        worker.join().unwrap();
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn connection_url_preserves_explicit_non_root_path_and_query() {
+        let directory = data_dir();
+        let token = "C".repeat(43);
+        let ticket = "D".repeat(43);
+        std::fs::write(directory.join("local-access/desktop-token"), &token).unwrap();
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let worker = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            loop {
+                let mut buffer = [0u8; 1024];
+                let count = stream.read(&mut buffer).unwrap();
+                request.extend_from_slice(&buffer[..count]);
+                if request.ends_with(b"\r\n\r\n{}") {
+                    break;
+                }
+                assert!(count > 0, "请求提前断开");
+            }
+            let body = serde_json::json!({ "ticket": ticket, "expiresAt": "2026-10-05T00:01:00Z" })
+                .to_string();
+            stream
+                .write_all(
+                    format!(
+                        "HTTP/1.0 201 Created\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                )
+                .unwrap();
+        });
+        let url = connection_url(
+            &directory,
+            port,
+            &format!("http://127.0.0.1:{port}/canvas?id=demo"),
+        )
+        .unwrap();
+        assert_eq!(
+            url,
+            format!("http://127.0.0.1:{port}/canvas?id=demo#connect={}", "D".repeat(43))
+        );
         worker.join().unwrap();
         std::fs::remove_dir_all(directory).unwrap();
     }
