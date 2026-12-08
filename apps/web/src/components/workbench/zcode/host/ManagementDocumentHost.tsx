@@ -2,9 +2,14 @@
 
 import type { ExecutionMode, ManagementTarget } from "@kenfutwork/shared";
 import type { UserInfo } from "@zcode/shared";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { CodeHttpChannelClient } from "./httpChannelClient";
-import { ManagementDocument } from "./managementDocument";
+
+const LazyManagementDocument = lazy(() =>
+  import("./managementDocument").then((module) => ({
+    default: module.ManagementDocument,
+  })),
+);
 
 export interface ManagementDocumentHostProps {
   apiBase: string;
@@ -35,6 +40,9 @@ export function ManagementDocumentHost({
   onClose,
   onCreateTask,
 }: ManagementDocumentHostProps) {
+  // 首次打开前不建立第二条 SSE 事件流与隐藏设置页树，避免工作台冷启动期间抢占浏览器并发连接与 CPU。
+  // 一旦打开即保持挂载（keep-alive），重复切换设置页仍无重载延迟。
+  const [activated, setActivated] = useState(visible);
   const [client, setClient] = useState<CodeHttpChannelClient | null>(null);
   const onCloseRef = useRef(onClose);
   const onCreateTaskRef = useRef(onCreateTask);
@@ -42,6 +50,13 @@ export function ManagementDocumentHost({
   onCreateTaskRef.current = onCreateTask;
 
   useEffect(() => {
+    if (visible) {
+      setActivated(true);
+    }
+  }, [visible]);
+
+  useEffect(() => {
+    if (!activated) return;
     const nextClient = new CodeHttpChannelClient({ apiBase });
     setClient(nextClient);
     let disposed = false;
@@ -52,9 +67,10 @@ export function ManagementDocumentHost({
     });
     return () => {
       disposed = true;
+      setClient((current) => (current === nextClient ? null : current));
       nextClient.dispose();
     };
-  }, [apiBase]);
+  }, [apiBase, activated]);
 
   return (
     <section
@@ -63,17 +79,19 @@ export function ManagementDocumentHost({
       hidden={!visible}
       className="kenfutwork-code-shell fixed inset-0 z-40 h-dvh w-full overflow-hidden bg-background"
     >
-      {client ? (
-        <ManagementDocument
-          client={client}
-          initialTarget={target}
-          user={user}
-          visible={visible}
-          onClose={() => onCloseRef.current()}
-          onCreateTask={(prompt, executionMode) =>
-            onCreateTaskRef.current?.(prompt, executionMode)
-          }
-        />
+      {activated && client ? (
+        <Suspense fallback={null}>
+          <LazyManagementDocument
+            client={client}
+            initialTarget={target}
+            user={user}
+            visible={visible}
+            onClose={() => onCloseRef.current()}
+            onCreateTask={(prompt, executionMode) =>
+              onCreateTaskRef.current?.(prompt, executionMode)
+            }
+          />
+        </Suspense>
       ) : null}
     </section>
   );

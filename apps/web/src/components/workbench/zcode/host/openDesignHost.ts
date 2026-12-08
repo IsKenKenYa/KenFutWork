@@ -5,24 +5,77 @@ import {
   resolveOpenDesignEntry,
 } from "@kenfutwork/shared";
 import { useEffect, useSyncExternalStore } from "react";
-import { surfaceJson } from "./surfaceApi";
+import { PLUGIN_INVENTORY_CHANGED_EVENT_NAME } from "./hostBridge";
+import { getSurfaceApiBase, surfaceJson } from "./surfaceApi";
 
 /**
- * OpenDesign 右侧栏入口的门控（**壳内**）。
+ * OpenDesign 右侧栏入口的门控（壳内）。
  *
- * 为什么不在 `@/hooks`：右侧栏与启动卡都住在 code-ui 壳里（iframe 中的 zcode 包），
- * 它只经 `surfaceApi` 直接打宿主 HTTP，拿不到外层 Next.js 的 `@/hooks`
- * （`useFlowHostEntry` 的消费方是外层 `workbench.tsx`，两者不是同一层）。
- *
- * 两路探针（插件安装态 + 宿主就绪）**都落定后一次性发布**：中途的「插件已答、状态未答」
- * 会被判定函数读成不可用，入口一闪就没（flow 模式真机踩过）。
+ * 两路探针（插件安装态 + 宿主就绪）都完成后一次性发布；同时与外层工作台共享
+ * 插件清单短缓存与在途去重，避免多个面板挂载时重复请求 `/api/plugins` 与状态接口。
  */
 let snapshot: OpenDesignEntry | null = null;
+let snapshotUpdatedAt = 0;
+let snapshotFetchRef: typeof globalThis.fetch | null = null;
+let inflightRefresh: Promise<void> | null = null;
+let inflightFetchRef: typeof globalThis.fetch | null = null;
 let readGeneration = 0;
 const listeners = new Set<() => void>();
 
+// 局部去重窗口（非治理项）：合并启动期多个侧栏组件同时挂载触发的重复状态探针。
+const OPEN_DESIGN_ENTRY_TTL_MS = 2_000;
+const SHARED_PLUGIN_CACHE_KEY = Symbol.for("kenfutwork.pluginInventoryCache");
+
+interface SharedPluginListEntry {
+  name: string;
+  installed: boolean;
+  enabled: boolean;
+}
+
+interface SharedPluginCache {
+  entries: Map<
+    string,
+    {
+      plugins: SharedPluginListEntry[];
+      expiresAt: number;
+      fetchRef: typeof globalThis.fetch;
+    }
+  >;
+  inflight: Map<
+    string,
+    {
+      promise: Promise<SharedPluginListEntry[]>;
+      fetchRef: typeof globalThis.fetch;
+    }
+  >;
+  listenerBound: boolean;
+}
+
+function getSharedPluginCache(): SharedPluginCache {
+  const holder = globalThis as Record<symbol, unknown>;
+  let cache = holder[SHARED_PLUGIN_CACHE_KEY] as SharedPluginCache | undefined;
+  if (!cache) {
+    cache = {
+      entries: new Map(),
+      inflight: new Map(),
+      listenerBound: false,
+    };
+    holder[SHARED_PLUGIN_CACHE_KEY] = cache;
+  }
+  if (!cache.listenerBound && typeof window !== "undefined") {
+    cache.listenerBound = true;
+    window.addEventListener(PLUGIN_INVENTORY_CHANGED_EVENT_NAME, () => {
+      cache?.entries.clear();
+      snapshotUpdatedAt = 0;
+    });
+  }
+  return cache;
+}
+
 function publish(next: OpenDesignEntry | null) {
   snapshot = next;
+  snapshotUpdatedAt = Date.now();
+  snapshotFetchRef = globalThis.fetch;
   for (const listener of listeners) listener();
 }
 
@@ -33,18 +86,54 @@ function subscribe(listener: () => void) {
   };
 }
 
+async function readPluginListShared(): Promise<SharedPluginListEntry[]> {
+  const cache = getSharedPluginCache();
+  const base = getSurfaceApiBase().replace(/\/$/u, "");
+  const key = `${base}/api/plugins|`;
+  const currentFetch = globalThis.fetch;
+  const cached = cache.entries.get(key);
+  if (
+    cached &&
+    cached.fetchRef === currentFetch &&
+    cached.expiresAt > Date.now()
+  ) {
+    return cached.plugins;
+  }
+  const pending = cache.inflight.get(key);
+  if (pending && pending.fetchRef === currentFetch) {
+    return pending.promise;
+  }
+  const promise = surfaceJson<{ plugins?: SharedPluginListEntry[] }>(
+    "/api/plugins",
+  )
+    .then((data) => {
+      const plugins = Array.isArray(data.plugins) ? data.plugins : [];
+      cache.entries.set(key, {
+        plugins,
+        expiresAt: Date.now() + OPEN_DESIGN_ENTRY_TTL_MS,
+        fetchRef: currentFetch,
+      });
+      return plugins;
+    })
+    .finally(() => {
+      const active = cache.inflight.get(key);
+      if (active?.promise === promise) {
+        cache.inflight.delete(key);
+      }
+    });
+  cache.inflight.set(key, { promise, fetchRef: currentFetch });
+  return promise;
+}
+
 async function readPluginInstallState(): Promise<{
   installed: boolean;
   enabled: boolean;
 }> {
   try {
-    const data = await surfaceJson<{
-      plugins?: Array<{ name: string; installed: boolean; enabled: boolean }>;
-    }>("/api/plugins");
-    const matches =
-      data.plugins?.filter(
-        (candidate) => candidate.name === OPEN_DESIGN_PLUGIN_BUNDLE_NAME,
-      ) ?? [];
+    const plugins = await readPluginListShared();
+    const matches = plugins.filter(
+      (candidate) => candidate.name === OPEN_DESIGN_PLUGIN_BUNDLE_NAME,
+    );
     return {
       installed: matches.some((candidate) => candidate.installed === true),
       enabled: matches.some(
@@ -67,30 +156,49 @@ async function readHostStatus(): Promise<OpenDesignHostStatusResponse | null> {
   }
 }
 
-/** 重新探活并发布（两路都落定后才写快照）。 */
+/** 重新探活并发布（两路都完成后才写快照）。 */
 export async function refreshOpenDesignEntry(): Promise<void> {
+  const currentFetch = globalThis.fetch;
+  if (inflightRefresh && inflightFetchRef === currentFetch) {
+    return inflightRefresh;
+  }
   const generation = ++readGeneration;
-  const [plugin, status] = await Promise.all([
-    readPluginInstallState(),
-    readHostStatus(),
-  ]);
-  if (generation !== readGeneration) return;
-  publish(
-    resolveOpenDesignEntry({
-      pluginInstalled: plugin.installed,
-      pluginEnabled: plugin.enabled,
-      status,
-    }),
-  );
+  const task = (async () => {
+    const [plugin, status] = await Promise.all([
+      readPluginInstallState(),
+      readHostStatus(),
+    ]);
+    if (generation !== readGeneration) return;
+    publish(
+      resolveOpenDesignEntry({
+        pluginInstalled: plugin.installed,
+        pluginEnabled: plugin.enabled,
+        status,
+      }),
+    );
+  })().finally(() => {
+    if (inflightRefresh === task) {
+      inflightRefresh = null;
+      inflightFetchRef = null;
+    }
+  });
+  inflightRefresh = task;
+  inflightFetchRef = currentFetch;
+  return task;
 }
 
 /**
- * 入口状态。`null` = 两路探针尚未全部落定——调用方先不渲染入口也不报错
- * （与 flow 的发布纪律一致）。
+ * 入口状态。`null` 表示两路探针尚未全部完成；已有 2 秒内的新鲜快照时直接复用，避免重复请求。
  */
 export function useOpenDesignEntry(): OpenDesignEntry | null {
   useEffect(() => {
-    void refreshOpenDesignEntry();
+    const isFresh =
+      snapshot !== null &&
+      snapshotFetchRef === globalThis.fetch &&
+      Date.now() - snapshotUpdatedAt < OPEN_DESIGN_ENTRY_TTL_MS;
+    if (!isFresh) {
+      void refreshOpenDesignEntry();
+    }
   }, []);
   return useSyncExternalStore(subscribe, () => snapshot);
 }

@@ -46,7 +46,6 @@ import { WorkflowArtifactSidePane } from "@zui/app-shell/WorkflowArtifactSidePan
 import { WorkflowRunDirectorySidePane } from "@zui/app-shell/WorkflowRunDirectorySidePane.js";
 import { WorkflowRunSidePane } from "@zui/app-shell/WorkflowRunSidePane.js";
 import { WorkflowWorkspaceSidePane } from "@zui/app-shell/WorkflowWorkspaceSidePane.js";
-import { BrowserUseSidePaneContent } from "@zui/browser-use/BrowserUseSidePaneContent.js";
 import { findScreenshotSurfaceTabForRender } from "@zui/browser-use/useBrowserScreenshotSurfaceRequest.js";
 import type { MessageFileLinkTarget } from "@zui/components/ai-elements/message.js";
 import { cn } from "@zui/components/lib/utils.js";
@@ -63,9 +62,7 @@ import {
 } from "@zui/components/ui/resizable.js";
 import { Tabs, TabsContent, TabsList } from "@zui/components/ui/tabs.js";
 import { DesktopWindowControls } from "@zui/DesktopWindowControls.js";
-import { DeveloperToolsPane } from "@zui/DeveloperToolsPane.js";
 import { ScopedErrorBoundary } from "@zui/ErrorBoundary.js";
-import { GitPane } from "@zui/GitPane.js";
 import type {
   BrowserNavigationRequest,
   RecentClosedSidePaneTab,
@@ -74,10 +71,7 @@ import { useDeveloperToolsVisibility } from "@zui/hooks/useDeveloperToolsVisibil
 import { useIsOfficeMode } from "@zui/hooks/useInterfaceMode.js";
 import { usePlatform } from "@zui/hooks/usePlatform.js";
 import { ServiceProvider } from "@zui/hooks/useServices.js";
-// KenFutWork 宿主件（G1/Q4）：内嵌浏览器页签内容换 CDP MJPEG 面板（Web 宿主无主进程 BrowserView；HumanBrowserView 随之不再被本文件消费）。
-import { BrowserPane } from "@zui/host/BrowserPane.js";
 import { DocumentSidePaneContent } from "@zui/host/DocumentPane.js";
-import { OpenDesignPane } from "@zui/host/OpenDesignPane.js";
 import { useOpenDesignEntry } from "@zui/host/openDesignHost.js";
 import { useOpenDesignProjectWatch } from "@zui/host/useOpenDesignProjectWatch.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
@@ -103,11 +97,6 @@ import {
   type WorkspaceSidePaneState,
 } from "@zui/lib/workspaceSidePane.js";
 import { logger } from "@zui/logger.js";
-import { ModelTrajectoryPane } from "@zui/ModelTrajectoryPane.js";
-import { PreviewPane } from "@zui/PreviewPane.js";
-import { SidePaneTerminalPane } from "@zui/SidePaneTerminalPane.js";
-import { TreemappingPane } from "@zui/TreemappingPane.js";
-import { WhiteboardPane } from "@zui/WhiteboardPane.js";
 import { WorkspaceSidePaneToggleButton } from "@zui/WorkspaceSidePaneToggleButton.js";
 import {
   BugIcon,
@@ -121,7 +110,9 @@ import {
 } from "lucide-react";
 import {
   type CSSProperties,
+  lazy,
   type RefObject,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -129,6 +120,58 @@ import {
   useState,
 } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
+
+// 侧栏重型内容面板按页签类型延迟加载，避免工作台冷启动时提前解析终端、画布、代码预览、白板与浏览器代码。
+const LazyBrowserUseSidePaneContent = lazy(() =>
+  import("@zui/browser-use/BrowserUseSidePaneContent.js").then((module) => ({
+    default: module.BrowserUseSidePaneContent,
+  })),
+);
+const LazyDeveloperToolsPane = lazy(() =>
+  import("@zui/DeveloperToolsPane.js").then((module) => ({
+    default: module.DeveloperToolsPane,
+  })),
+);
+const LazyGitPane = lazy(() =>
+  import("@zui/GitPane.js").then((module) => ({
+    default: module.GitPane,
+  })),
+);
+const LazyBrowserPane = lazy(() =>
+  import("@zui/host/BrowserPane.js").then((module) => ({
+    default: module.BrowserPane,
+  })),
+);
+const LazyOpenDesignPane = lazy(() =>
+  import("@zui/host/OpenDesignPane.js").then((module) => ({
+    default: module.OpenDesignPane,
+  })),
+);
+const LazyModelTrajectoryPane = lazy(() =>
+  import("@zui/ModelTrajectoryPane.js").then((module) => ({
+    default: module.ModelTrajectoryPane,
+  })),
+);
+const LazyPreviewPane = lazy(() =>
+  import("@zui/PreviewPane.js").then((module) => ({
+    default: module.PreviewPane,
+  })),
+);
+const LazySidePaneTerminalPane = lazy(() =>
+  import("@zui/SidePaneTerminalPane.js").then((module) => ({
+    default: module.SidePaneTerminalPane,
+  })),
+);
+const LazyTreemappingPane = lazy(() =>
+  import("@zui/TreemappingPane.js").then((module) => ({
+    default: module.TreemappingPane,
+  })),
+);
+const LazyWhiteboardPane = lazy(() =>
+  import("@zui/WhiteboardPane.js").then((module) => ({
+    default: module.WhiteboardPane,
+  })),
+);
 
 const SIDE_PANE_CONTENT_WIDTH_LOCK_DURATION_MS = 200;
 const PREVIEW_PANE_RESIZE_SETTLE_DELAY_MS = 220;
@@ -1223,32 +1266,33 @@ export function AnimatedSidePanePanel({
                     }
                     if (tab.type === "browser-use") {
                       return (
-                        <BrowserUseSidePaneContent
-                          key={tab.id}
-                          tab={tab}
-                          isPanelVisible={isVisible}
-                          isSelected={tab.id === visibleActiveTabId}
-                          isCurrentTask={tab.sessionId === sidePaneOwnerId}
-                          screenshotSurfaceRequest={
-                            screenshotSurfaceTab?.id === tab.id
-                              ? screenshotSurfaceRequest
-                              : null
-                          }
-                          // restoring guest 的完整 history 由 main 在 did-attach 后写入；
-                          // renderer 同时消费 initialUrl 会抢先提交导航，使 Chromium 拒绝 restore。
-                          initialUrl={
-                            tab.residency === "restoring"
-                              ? undefined
-                              : browserRestoreUrls[tab.id]
-                          }
-                          workspacePath={workspaceAbsPath}
-                          workspaceIdentity={workspaceIdentity}
-                          residencyGeneration={tab.residencyGeneration}
-                          onUrlChange={(url) => onBrowserUrlChange(tab.id, url)}
-                          onPageMetadataChange={(metadata) =>
-                            onBrowserPageMetadataChange(tab.id, metadata)
-                          }
-                        />
+                        <Suspense key={tab.id} fallback={null}>
+                          <LazyBrowserUseSidePaneContent
+                            tab={tab}
+                            isPanelVisible={isVisible}
+                            isSelected={tab.id === visibleActiveTabId}
+                            isCurrentTask={tab.sessionId === sidePaneOwnerId}
+                            screenshotSurfaceRequest={
+                              screenshotSurfaceTab?.id === tab.id
+                                ? screenshotSurfaceRequest
+                                : null
+                            }
+                            // restoring guest 的完整 history 由 main 在 did-attach 后写入；
+                            // renderer 同时消费 initialUrl 会抢先提交导航，使 Chromium 拒绝 restore。
+                            initialUrl={
+                              tab.residency === "restoring"
+                                ? undefined
+                                : browserRestoreUrls[tab.id]
+                            }
+                            workspacePath={workspaceAbsPath}
+                            workspaceIdentity={workspaceIdentity}
+                            residencyGeneration={tab.residencyGeneration}
+                            onUrlChange={(url) => onBrowserUrlChange(tab.id, url)}
+                            onPageMetadataChange={(metadata) =>
+                              onBrowserPageMetadataChange(tab.id, metadata)
+                            }
+                          />
+                        </Suspense>
                       );
                     }
                     return (
@@ -1346,130 +1390,148 @@ export function AnimatedSidePanePanel({
                               : { onRevealFileInTree: onRevealGitFileInTree })}
                           />
                         ) : tab.type === "code-viewer" ? (
-                          <PreviewPane
-                            markdownSelectionTarget={{
-                              sessionId: activeTaskId,
-                              workspaceKey,
-                            }}
-                            source={tab.source}
-                            onClose={onCloseCodeViewer}
-                            workspacePath={workspaceAbsPath}
-                            onOpenBrowserUrl={onOpenBrowserUrl}
-                            onOpenCodeViewer={onOpenCodeViewer}
-                            // inactive/窄条/resize 中的 code preview 不应继续让
-                            // @pierre/diffs 的千行 Shadow DOM 参与布局；这里只裁剪 body，保留 tab/source/file state。
-                            renderHeavyContent={shouldRenderPreviewPaneHeavyContent(
-                              {
-                                isActiveTab: tab.id === visibleActiveTabId,
-                                // video/audio 原生全屏会触发 resize，resize settling
-                                // 期间必须保持当前媒体节点挂载，否则浏览器会立即退出全屏。
-                                isMediaPreview:
-                                  tab.source.type === "media" ||
-                                  (tab.source.type === "file" &&
-                                    inferMediaPreview(tab.source.path) !==
-                                      null),
-                                isResizeSettling: isWindowResizeSettling,
-                                isSidePaneVisible: isVisible,
-                                visibleInlineSizePx:
-                                  sidePaneVisibleInlineSizePx,
-                              },
-                            )}
-                          />
+                          <Suspense fallback={null}>
+                            <LazyPreviewPane
+                              markdownSelectionTarget={{
+                                sessionId: activeTaskId,
+                                workspaceKey,
+                              }}
+                              source={tab.source}
+                              onClose={onCloseCodeViewer}
+                              workspacePath={workspaceAbsPath}
+                              onOpenBrowserUrl={onOpenBrowserUrl}
+                              onOpenCodeViewer={onOpenCodeViewer}
+                              // inactive/窄条/resize 中的 code preview 不应继续让
+                              // @pierre/diffs 的千行 Shadow DOM 参与布局；这里只裁剪 body，保留 tab/source/file state。
+                              renderHeavyContent={shouldRenderPreviewPaneHeavyContent(
+                                {
+                                  isActiveTab: tab.id === visibleActiveTabId,
+                                  // video/audio 原生全屏会触发 resize，resize settling
+                                  // 期间必须保持当前媒体节点挂载，否则浏览器会立即退出全屏。
+                                  isMediaPreview:
+                                    tab.source.type === "media" ||
+                                    (tab.source.type === "file" &&
+                                      inferMediaPreview(tab.source.path) !==
+                                        null),
+                                  isResizeSettling: isWindowResizeSettling,
+                                  isSidePaneVisible: isVisible,
+                                  visibleInlineSizePx:
+                                    sidePaneVisibleInlineSizePx,
+                                },
+                              )}
+                            />
+                          </Suspense>
                         ) : tab.type === "git" ? (
-                          <GitPane
-                            workspacePath={workspaceAbsPath}
-                            workspaceIdentity={workspaceIdentity}
-                            workspaceRemoteSessionId={workspaceRemoteSessionId}
-                            gitState={gitState}
-                            isDesktop={isDesktop}
-                            selectedSourceId={activeGitSourceId}
-                            fileChangeFindActiveIndex={
-                              fileChangeFindActiveIndex
-                            }
-                            fileChangeFindNavigationRequestId={
-                              fileChangeFindNavigationRequestId
-                            }
-                            fileChangeFindQuery={fileChangeFindQuery}
-                            onFileChangeFindMatchCountChange={
-                              onFileChangeFindMatchCountChange
-                            }
-                            onSelectSource={onSelectGitSource}
-                            onClose={onCloseGit}
-                            onRefresh={onRefreshGit}
-                            onRevealFileInTree={onRevealGitFileInTree}
-                          />
-                        ) : tab.type === "treemapping" ? (
-                          <TreemappingPane
-                            activeTaskId={activeTaskId}
-                            workspacePath={workspaceAbsPath}
-                            workspaceIdentity={workspaceIdentity}
-                            source={tab.source ?? { kind: "current" }}
-                          />
-                        ) : tab.type === "whiteboard" ? (
-                          <WhiteboardPane
-                            workspacePath={workspaceAbsPath}
-                            workspaceIdentity={workspaceIdentity}
-                            boardId={tab.boardId}
-                          />
-                        ) : tab.type === "model-trajectory" ? (
-                          <ModelTrajectoryPane
-                            taskId={tab.taskId}
-                            title={tab.title}
-                            workspacePath={workspaceAbsPath}
-                            workspaceIdentity={workspaceIdentity}
-                            onClose={() => onCloseTab(tab.id)}
-                          />
-                        ) : tab.type === "developer-tools" ? (
-                          <ServiceProvider services={services}>
-                            <DeveloperToolsPane
+                          <Suspense fallback={null}>
+                            <LazyGitPane
                               workspacePath={workspaceAbsPath}
                               workspaceIdentity={workspaceIdentity}
-                              taskId={activeTaskId}
-                              enabled={
-                                isVisible && tab.id === visibleActiveTabId
+                              workspaceRemoteSessionId={workspaceRemoteSessionId}
+                              gitState={gitState}
+                              isDesktop={isDesktop}
+                              selectedSourceId={activeGitSourceId}
+                              fileChangeFindActiveIndex={
+                                fileChangeFindActiveIndex
                               }
+                              fileChangeFindNavigationRequestId={
+                                fileChangeFindNavigationRequestId
+                              }
+                              fileChangeFindQuery={fileChangeFindQuery}
+                              onFileChangeFindMatchCountChange={
+                                onFileChangeFindMatchCountChange
+                              }
+                              onSelectSource={onSelectGitSource}
+                              onClose={onCloseGit}
+                              onRefresh={onRefreshGit}
+                              onRevealFileInTree={onRevealGitFileInTree}
                             />
+                          </Suspense>
+                        ) : tab.type === "treemapping" ? (
+                          <Suspense fallback={null}>
+                            <LazyTreemappingPane
+                              activeTaskId={activeTaskId}
+                              workspacePath={workspaceAbsPath}
+                              workspaceIdentity={workspaceIdentity}
+                              source={tab.source ?? { kind: "current" }}
+                            />
+                          </Suspense>
+                        ) : tab.type === "whiteboard" ? (
+                          <Suspense fallback={null}>
+                            <LazyWhiteboardPane
+                              workspacePath={workspaceAbsPath}
+                              workspaceIdentity={workspaceIdentity}
+                              boardId={tab.boardId}
+                            />
+                          </Suspense>
+                        ) : tab.type === "model-trajectory" ? (
+                          <Suspense fallback={null}>
+                            <LazyModelTrajectoryPane
+                              taskId={tab.taskId}
+                              title={tab.title}
+                              workspacePath={workspaceAbsPath}
+                              workspaceIdentity={workspaceIdentity}
+                              onClose={() => onCloseTab(tab.id)}
+                            />
+                          </Suspense>
+                        ) : tab.type === "developer-tools" ? (
+                          <ServiceProvider services={services}>
+                            <Suspense fallback={null}>
+                              <LazyDeveloperToolsPane
+                                workspacePath={workspaceAbsPath}
+                                workspaceIdentity={workspaceIdentity}
+                                taskId={activeTaskId}
+                                enabled={
+                                  isVisible && tab.id === visibleActiveTabId
+                                }
+                              />
+                            </Suspense>
                           </ServiceProvider>
                         ) : tab.type === "terminal" ? (
-                          <SidePaneTerminalPane
-                            services={services}
-                            sessionId={tab.id}
-                            workspaceKey={workspaceKey}
-                            cwd={tab.cwd ?? workspaceAbsPath}
-                            isVisible={
-                              isVisible && tab.id === visibleActiveTabId
-                            }
-                            isWindowsDesktop={isWindowsDesktop}
-                            onOpenBrowserUrl={onOpenBrowserUrl}
-                          />
+                          <Suspense fallback={null}>
+                            <LazySidePaneTerminalPane
+                              services={services}
+                              sessionId={tab.id}
+                              workspaceKey={workspaceKey}
+                              cwd={tab.cwd ?? workspaceAbsPath}
+                              isVisible={
+                                isVisible && tab.id === visibleActiveTabId
+                              }
+                              isWindowsDesktop={isWindowsDesktop}
+                              onOpenBrowserUrl={onOpenBrowserUrl}
+                            />
+                          </Suspense>
                         ) : tab.type === "open-design" ? (
-                          <OpenDesignPane
-                            tabId={tab.id}
-                            projectId={tab.projectId ?? null}
-                            workspaceProjectId={projectId ?? null}
-                            workspaceName={
-                              workspaceAbsPath
-                                .split(/[\\/]+/u)
-                                .filter(Boolean)
-                                .at(-1) ?? null
-                            }
-                            onMeta={onOpenDesignMetaChange}
-                            workspacePath={workspaceAbsPath}
-                            onOpenBrowserTab={onOpenBrowserTab}
-                            {...(workspaceIdentity
-                              ? { workspaceIdentity }
-                              : {})}
-                          />
+                          <Suspense fallback={null}>
+                            <LazyOpenDesignPane
+                              tabId={tab.id}
+                              projectId={tab.projectId ?? null}
+                              workspaceProjectId={projectId ?? null}
+                              workspaceName={
+                                workspaceAbsPath
+                                  .split(/[\\/]+/u)
+                                  .filter(Boolean)
+                                  .at(-1) ?? null
+                              }
+                              onMeta={onOpenDesignMetaChange}
+                              workspacePath={workspaceAbsPath}
+                              onOpenBrowserTab={onOpenBrowserTab}
+                              {...(workspaceIdentity
+                                ? { workspaceIdentity }
+                                : {})}
+                            />
+                          </Suspense>
                         ) : (
-                          <BrowserPane
-                            initialUrl={
-                              browserRestoreUrls[tab.id] ??
-                              tab.initialUrl ??
-                              undefined
-                            }
-                            workspacePath={workspaceAbsPath}
-                            workspaceIdentity={workspaceIdentity}
-                          />
+                          <Suspense fallback={null}>
+                            <LazyBrowserPane
+                              initialUrl={
+                                browserRestoreUrls[tab.id] ??
+                                tab.initialUrl ??
+                                undefined
+                              }
+                              workspacePath={workspaceAbsPath}
+                              workspaceIdentity={workspaceIdentity}
+                            />
+                          </Suspense>
                         )}
                       </TabsContent>
                     );

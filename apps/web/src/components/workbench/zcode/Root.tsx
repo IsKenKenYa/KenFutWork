@@ -12,15 +12,12 @@ import { Button } from "@zui/components/ui/button.js";
 import { PlatformProvider } from "@zui/hooks/usePlatform.js";
 import { ServiceProvider } from "@zui/hooks/useServices.js";
 import { useDynamicWorkflowAvailabilityLoader } from "@zui/hooks/useDynamicWorkflowAvailability.js";
-import { DirectoryBrowser } from "@zui/DirectoryBrowser.js";
 import { useTabPersistence } from "@zui/hooks/useTabPersistence.js";
 import { useTokenRefresh } from "@zui/hooks/useTokenRefresh.js";
 import { useWorkspaceServices } from "@zui/hooks/useWorkspaceServices.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import { SSHDialog } from "@zui/SSHDialog.js";
-import { SettingsPage } from "@zui/SettingsPage.js";
 import { CodingPlanUpgradeDialogProvider } from "@zui/settings/CodingPlanUpgradeDialogProvider.js";
-import { WelcomeScreen, type LoginCompleteReason } from "@zui/WelcomeScreen.js";
+import type { LoginCompleteReason } from "@zui/WelcomeScreen.js";
 import { setDefaultFileDisplayBasePath } from "@zui/lib/fileDisplay.js";
 import { readRendererLaunchTimings, shouldReportLaunchToInput } from "@zui/lib/launchToInputReport.js";
 import { reportUiLaunchToInput } from "@zui/lib/uiPerfArmsTelemetry.js";
@@ -83,6 +80,28 @@ import {
 } from "@zui/v4/telemetry/ConversationTelemetryAttachment.js";
 
 const DEFAULT_LUCIDE_STROKE_WIDTH = 1.5;
+
+// 非首屏设置页、远程弹窗、目录选择器与欢迎页按需加载，减少工作台冷启动脚本解析与编译开销。
+const LazyDirectoryBrowser = lazy(() =>
+  import("@zui/DirectoryBrowser.js").then((module) => ({
+    default: module.DirectoryBrowser,
+  })),
+);
+const LazySSHDialog = lazy(() =>
+  import("@zui/SSHDialog.js").then((module) => ({
+    default: module.SSHDialog,
+  })),
+);
+const LazySettingsPage = lazy(() =>
+  import("@zui/SettingsPage.js").then((module) => ({
+    default: module.SettingsPage,
+  })),
+);
+const LazyWelcomeScreen = lazy(() =>
+  import("@zui/WelcomeScreen.js").then((module) => ({
+    default: module.WelcomeScreen,
+  })),
+);
 interface RemoteConnectionOpenPreference {
   preferredKind?: RemoteTarget["kind"];
   preferredWslDistro?: string;
@@ -928,21 +947,23 @@ function RootInner({
   }, []);
 
   const remoteConnectionDialog = allowRemoteWorkspace ? (
-    <SSHDialog
-      onConnect={handleConnectRemote}
-      onSelectProject={handleSelectRemoteProject}
-      onCancelSession={handleCancelRemoteProject}
-      localWorkspacePath={localWorkspacePathForRemoteConnection}
-      isWindowsDesktop={isWindowsDesktop}
-      remoteWorkspaceSessions={remoteWorkspaceSessions}
-      open={remoteConnectionDialogOpen}
-      onOpenChange={handleRemoteConnectionDialogOpenChange}
-      onFlowActiveChange={setRemoteConnectionInProgress}
-      onFlowRequestIdChange={setRemoteConnectionRequestId}
-      preferredKind={remoteConnectionOpenPreference?.preferredKind}
-      preferredWslDistro={remoteConnectionOpenPreference?.preferredWslDistro}
-      hideTriggerWhenClosed
-    />
+    <Suspense fallback={null}>
+      <LazySSHDialog
+        onConnect={handleConnectRemote}
+        onSelectProject={handleSelectRemoteProject}
+        onCancelSession={handleCancelRemoteProject}
+        localWorkspacePath={localWorkspacePathForRemoteConnection}
+        isWindowsDesktop={isWindowsDesktop}
+        remoteWorkspaceSessions={remoteWorkspaceSessions}
+        open={remoteConnectionDialogOpen}
+        onOpenChange={handleRemoteConnectionDialogOpenChange}
+        onFlowActiveChange={setRemoteConnectionInProgress}
+        onFlowRequestIdChange={setRemoteConnectionRequestId}
+        preferredKind={remoteConnectionOpenPreference?.preferredKind}
+        preferredWslDistro={remoteConnectionOpenPreference?.preferredWslDistro}
+        hideTriggerWhenClosed
+      />
+    </Suspense>
   ) : null;
   const directoryBrowserDialog = directoryBrowserOpen ? (
     <ScopedErrorBoundary
@@ -950,14 +971,16 @@ function RootInner({
       resetKeys={["directory-browser"]}
       variant="silent"
     >
-      <DirectoryBrowser
-        services={directoryServices ?? services}
-        onCancel={() => setDirectoryBrowserOpen(false)}
-        onSelect={async (path) => {
-          await handleSelectProject(path, (error) => { throw error; });
-          setDirectoryBrowserOpen(false);
-        }}
-      />
+      <Suspense fallback={null}>
+        <LazyDirectoryBrowser
+          services={directoryServices ?? services}
+          onCancel={() => setDirectoryBrowserOpen(false)}
+          onSelect={async (path) => {
+            await handleSelectProject(path, (error) => { throw error; });
+            setDirectoryBrowserOpen(false);
+          }}
+        />
+      </Suspense>
     </ScopedErrorBoundary>
   ) : null;
 
@@ -1004,7 +1027,9 @@ function RootInner({
         {rootModelSelectionErrorNode}
         {remoteConnectionDialog}
         {directoryBrowserDialog}
-        <WelcomeScreen onComplete={handleWelcomeScreenComplete} />
+        <Suspense fallback={null}>
+          <LazyWelcomeScreen onComplete={handleWelcomeScreenComplete} />
+        </Suspense>
       </RootShell>
     );
   }
@@ -1039,7 +1064,9 @@ function RootInner({
               variant="panel"
               className="h-full"
             >
-              <SettingsPage {...settingsLayerProps} />
+              <Suspense fallback={null}>
+                <LazySettingsPage {...settingsLayerProps} />
+              </Suspense>
             </ScopedErrorBoundary>
           ) : null
         ) : (

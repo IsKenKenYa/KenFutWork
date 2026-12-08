@@ -1,15 +1,19 @@
-import { memo, useEffect } from "react";
+import { lazy, memo, Suspense, useEffect } from "react";
 import { App } from "@zui/App.js";
 import { ScopedErrorBoundary } from "@zui/ErrorBoundary.js";
 import { ServiceProvider } from "@zui/hooks/useServices.js";
 import { logger } from "@zui/logger.js";
-import { WorkspaceSettingsLayer } from "@zui/root/WorkspaceSettingsLayer.js";
 import type { AppProps } from "@zui/app-shell/types.js";
 import type { RootProps } from "@zui/root/types.js";
 import type { IFeedbackService, IServiceAccessor } from "@zcode/services";
 import { ConversationTelemetryWorkspaceAttachment } from "@zui/v4/telemetry/ConversationTelemetryAttachment.js";
 
 const StableWorkspaceApp = memo(App);
+const LazyWorkspaceSettingsLayer = lazy(() =>
+  import("@zui/root/WorkspaceSettingsLayer.js").then((module) => ({
+    default: module.WorkspaceSettingsLayer,
+  })),
+);
 
 interface RootWorkspaceContentProps {
   workspaceScopedServices: IServiceAccessor;
@@ -185,21 +189,23 @@ export function RootWorkspaceContent({
           variant="panel"
           className="absolute inset-0 z-10"
         >
-          <WorkspaceSettingsLayer
-            workspaceScopedServices={workspaceScopedServices}
-            isDesktop={isDesktop}
-            isMacDesktop={isMacDesktop}
-            isWindowsDesktop={isWindowsDesktop}
-            windowsWindowControlsRightPaddingPx={windowsWindowControlsRightPaddingPx}
-            captionWorkspacePath={activeWorkspacePath}
-            onBack={activeWorkspacePath ? handleBackFromSettings : undefined}
-            onCreateTask={handleCreateTask}
-            onOpenWorkspace={handleOpenWorkspace}
-            allowOpenWorkspace={allowOpenWorkspace}
-            onLogin={onLogin}
-            onLogout={handleLogout}
-            user={user}
-          />
+          <Suspense fallback={null}>
+            <LazyWorkspaceSettingsLayer
+              workspaceScopedServices={workspaceScopedServices}
+              isDesktop={isDesktop}
+              isMacDesktop={isMacDesktop}
+              isWindowsDesktop={isWindowsDesktop}
+              windowsWindowControlsRightPaddingPx={windowsWindowControlsRightPaddingPx}
+              captionWorkspacePath={activeWorkspacePath}
+              onBack={activeWorkspacePath ? handleBackFromSettings : undefined}
+              onCreateTask={handleCreateTask}
+              onOpenWorkspace={handleOpenWorkspace}
+              allowOpenWorkspace={allowOpenWorkspace}
+              onLogin={onLogin}
+              onLogout={handleLogout}
+              user={user}
+            />
+          </Suspense>
         </ScopedErrorBoundary>
       ) : null}
     </>

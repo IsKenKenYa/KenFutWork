@@ -61,7 +61,7 @@ describe("插件面板请求宿主预览", () => {
 
     await waitFor(() => expect(screen.getByText("项目说明.md")).toBeTruthy());
     // 正文进来了，且 `#` 被 markdown 消费掉（原样显示说明没走渲染器）
-    expect(screen.getByText(/标题/u)).toBeTruthy();
+    expect(await screen.findByText(/标题/u)).toBeTruthy();
     expect(screen.queryByText(/# 标题/u)).toBeNull();
   });
 

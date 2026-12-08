@@ -34,8 +34,6 @@ import { useBaseWorkspaceServices } from "@zui/hooks/useWorkspaceServices.js";
 import { parseLocalWorkspaceIdentity } from "@zcode/shared";
 import { OPEN_DOCUMENT_EVENT, takeCanvasDocumentOpen, type OpenCanvasDocumentRequest } from "@zui/host/conversationWorkContext.js";
 import { CANVAS_DOCUMENT_DELETED_EVENT, designCanvasReferenceReplaced, ensureDesignCanvasEntry, hasPendingDocumentWorkspaceRestore, resolveDesignDocumentEntry, type CanvasDocumentDeleted } from "@zui/host/canvasDocumentNavigation.js";
-import { HostFlowSurface } from "@zui/host/FlowSurface.js";
-import { HostWorkSurface } from "@zui/host/WorkSurface.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { shouldOpenAssistantHtmlInBrowser } from "@zui/lib/assistantPreviewCards.js";
 import { getPathLeaf, toFileUrl } from "@zui/lib/path.js";
@@ -55,11 +53,6 @@ import { getActiveSelectionSideChatTab } from "@zui/lib/workspaceSidePane.js";
 import { logger } from "@zui/logger.js";
 import { TaskFindDialog } from "@zui/quickpick/TaskFindDialog.js";
 import { AutomationsMainBreadcrumbFrame } from "@zui/settings/AutomationsMainBreadcrumbFrame.js";
-import {
-  AUTOMATIONS_TOAST_ANCHOR_ID,
-  AutomationsSection,
-} from "@zui/settings/AutomationsSection.js";
-import { PluginStorePage } from "@zui/settings/PluginStorePage.js";
 import type {
   SavedWorkflowLaunchTarget,
   SavedWorkflowsOpenArtifactParams,
@@ -105,8 +98,40 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
 } from "react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
+
+// 与 AutomationsSection 中的通知容器编号保持一致，避免首屏静态拉入整个定时任务页面代码。
+const AUTOMATIONS_TOAST_ANCHOR_ID = "automations-main-toast-anchor";
+const LazyHostFlowSurface = lazy(() =>
+  import("@zui/host/FlowSurface.js").then((module) => ({
+    default: module.HostFlowSurface,
+  })),
+);
+const LazyHostWorkSurface = lazy(() =>
+  import("@zui/host/WorkSurface.js").then((module) => ({
+    default: module.HostWorkSurface,
+  })),
+);
+const LazyAutomationsSection = lazy(() =>
+  import("@zui/settings/AutomationsSection.js").then((module) => ({
+    default: module.AutomationsSection,
+  })),
+);
+const LazyPluginStorePage = lazy(() =>
+  import("@zui/settings/PluginStorePage.js").then((module) => ({
+    default: module.PluginStorePage,
+  })),
+);
 
 const WORKSPACE_SIDEBAR_DEFAULT_WIDTH_PX = 240;
 const WORKSPACE_SIDEBAR_MIN_WIDTH_PX = 216;
@@ -2072,9 +2097,11 @@ export const WorkspaceShellLayout = memo(
                               workspaceMainView !== "flow" ? true : undefined
                             }
                           >
-                            <HostFlowSurface
-                              active={workspaceMainView === "flow"}
-                            />
+                            <Suspense fallback={null}>
+                              <LazyHostFlowSurface
+                                active={workspaceMainView === "flow"}
+                              />
+                            </Suspense>
                           </div>
                         ) : null}
                         {visitedEmbeddedSurfaces.has("work") ? (
@@ -2086,10 +2113,12 @@ export const WorkspaceShellLayout = memo(
                               workspaceMainView !== "work" ? true : undefined
                             }
                           >
-                            <HostWorkSurface
-                              active={workspaceMainView === "work"}
-                              onBack={() => onWorkspaceMainViewChange("chat")}
-                            />
+                            <Suspense fallback={null}>
+                              <LazyHostWorkSurface
+                                active={workspaceMainView === "work"}
+                                onBack={() => onWorkspaceMainViewChange("chat")}
+                              />
+                            </Suspense>
                           </div>
                         ) : null}
                         {isEmbeddedSurfaceView ? null : workspaceMainView ===
@@ -2119,38 +2148,40 @@ export const WorkspaceShellLayout = memo(
                                   className="min-h-full"
                                 >
                                   <div className="mx-auto flex w-full max-w-5xl flex-col px-4 py-4 md:px-6 md:py-6">
-                                    <AutomationsSection
-                                      workspacePath={workspaceAbsPath}
-                                      workspaceIdentity={workspaceIdentity}
-                                      onCreateViaChat={
-                                        handleCreateAutomationInChat
-                                      }
-                                      onNavigateToLaunchedRun={
-                                        handleNavigateToLaunchedRun
-                                      }
-                                      onOpenWorkflowRun={
-                                        handleOpenSavedWorkflowRun
-                                      }
-                                      onOpenWorkflowArtifact={
-                                        handleOpenSavedWorkflowArtifact
-                                      }
-                                      openAutomationId={openAutomationId}
-                                      openAutomationTab={openAutomationTab}
-                                      onOpenAutomationConsumed={
-                                        onOpenAutomationConsumed
-                                      }
-                                      onOpenSession={({
-                                        sessionId,
-                                        workspacePath,
-                                        workspaceIdentity,
-                                      }) =>
-                                        handleSelectTaskInChat(
-                                          workspacePath,
+                                    <Suspense fallback={null}>
+                                      <LazyAutomationsSection
+                                        workspacePath={workspaceAbsPath}
+                                        workspaceIdentity={workspaceIdentity}
+                                        onCreateViaChat={
+                                          handleCreateAutomationInChat
+                                        }
+                                        onNavigateToLaunchedRun={
+                                          handleNavigateToLaunchedRun
+                                        }
+                                        onOpenWorkflowRun={
+                                          handleOpenSavedWorkflowRun
+                                        }
+                                        onOpenWorkflowArtifact={
+                                          handleOpenSavedWorkflowArtifact
+                                        }
+                                        openAutomationId={openAutomationId}
+                                        openAutomationTab={openAutomationTab}
+                                        onOpenAutomationConsumed={
+                                          onOpenAutomationConsumed
+                                        }
+                                        onOpenSession={({
                                           sessionId,
+                                          workspacePath,
                                           workspaceIdentity,
-                                        )
-                                      }
-                                    />
+                                        }) =>
+                                          handleSelectTaskInChat(
+                                            workspacePath,
+                                            sessionId,
+                                            workspaceIdentity,
+                                          )
+                                        }
+                                      />
+                                    </Suspense>
                                   </div>
                                 </ScopedErrorBoundary>
                               </div>
@@ -2169,15 +2200,17 @@ export const WorkspaceShellLayout = memo(
                             >
                               <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
                                 <div className="mx-auto flex w-full max-w-4xl flex-col px-4 py-4 md:px-6 md:py-6">
-                                  <PluginStorePage
-                                    key={`plugin-store:${pluginStoreOpenVersion}`}
-                                    workspacePath={workspaceAbsPath}
-                                    workspaceIdentity={workspaceIdentity}
-                                    onCreateTask={handleCreateTaskInChat}
-                                    onManageInstalled={
-                                      handleManageInstalledPlugins
-                                    }
-                                  />
+                                  <Suspense fallback={null}>
+                                    <LazyPluginStorePage
+                                      key={`plugin-store:${pluginStoreOpenVersion}`}
+                                      workspacePath={workspaceAbsPath}
+                                      workspaceIdentity={workspaceIdentity}
+                                      onCreateTask={handleCreateTaskInChat}
+                                      onManageInstalled={
+                                        handleManageInstalledPlugins
+                                      }
+                                    />
+                                  </Suspense>
                                 </div>
                               </div>
                             </AutomationsMainBreadcrumbFrame>

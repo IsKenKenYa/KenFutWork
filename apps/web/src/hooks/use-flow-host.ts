@@ -9,7 +9,10 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { getServerBaseUrl } from "@/lib/env";
 import { loadLocalInstance, serverFetch } from "@/lib/local-access";
-import { PLUGIN_INVENTORY_CHANGED_EVENT } from "@/lib/plugin-panels";
+import {
+  fetchPluginInventory,
+  PLUGIN_INVENTORY_CHANGED_EVENT,
+} from "@/lib/plugin-inventory";
 
 /**
  * Flow 模式入口的接线层：插件安装态 + 宿主适配层探针 → `resolveFlowEntry`。
@@ -70,30 +73,16 @@ export function useFlowHostEntry(enabled = true): {
       const [plugin, status] = await Promise.all([
         (async () => {
           try {
-            const response = await serverFetch(
-              `${getServerBaseUrl()}/api/plugins`,
-              { headers: {} },
-            );
-            if (!response.ok) return { installed: false, enabled: false };
-            const body = (await response.json()) as {
-              plugins?: Array<{
-                name: string;
-                installed: boolean;
-                enabled: boolean;
-              }>;
-            };
-            const flow = body.plugins?.filter(
+            const plugins = await fetchPluginInventory();
+            const flow = plugins.filter(
               (candidate) => candidate.name === FLOW_PLUGIN_BUNDLE_NAME,
             );
             return {
-              installed:
-                flow?.some((candidate) => candidate.installed === true) ??
-                false,
-              enabled:
-                flow?.some(
-                  (candidate) =>
-                    candidate.installed === true && candidate.enabled === true,
-                ) ?? false,
+              installed: flow.some((candidate) => candidate.installed === true),
+              enabled: flow.some(
+                (candidate) =>
+                  candidate.installed === true && candidate.enabled === true,
+              ),
             };
           } catch {
             return { installed: false, enabled: false };

@@ -11,6 +11,12 @@ import { CanvasLayersPanel } from "./canvas-layers-panel";
 /** 画布自己的图层与素材控件；与会话状态无关。 */
 export function CanvasInspector(props: Omit<CanvasFilesPanelProps, "active">) {
   const [tab, setTab] = useState<"layers" | "files" | null>(null);
+  // 首次点开前不挂载隐藏的图层与素材面板，减少画布初始渲染开销；打开后保持挂载避免切换抖动。
+  const [hasOpened, setHasOpened] = useState(false);
+  const toggleTab = (next: "layers" | "files") => {
+    setHasOpened(true);
+    setTab((current) => (current === next ? null : next));
+  };
   return (
     <>
       <div className="absolute top-3 right-3 z-20 flex gap-1 rounded-lg border border-border bg-card p-1 shadow-sm">
@@ -20,9 +26,7 @@ export function CanvasInspector(props: Omit<CanvasFilesPanelProps, "active">) {
           aria-pressed={tab === "layers"}
           aria-controls="canvas-inspector"
           className="rounded-md p-1.5 hover:bg-muted aria-pressed:bg-muted"
-          onClick={() =>
-            setTab((current) => (current === "layers" ? null : "layers"))
-          }
+          onClick={() => toggleTab("layers")}
         >
           <Layers className="size-4" />
         </button>
@@ -32,9 +36,7 @@ export function CanvasInspector(props: Omit<CanvasFilesPanelProps, "active">) {
           aria-pressed={tab === "files"}
           aria-controls="canvas-inspector"
           className="rounded-md p-1.5 hover:bg-muted aria-pressed:bg-muted"
-          onClick={() =>
-            setTab((current) => (current === "files" ? null : "files"))
-          }
+          onClick={() => toggleTab("files")}
         >
           <FolderOpen className="size-4" />
         </button>
@@ -49,31 +51,33 @@ export function CanvasInspector(props: Omit<CanvasFilesPanelProps, "active">) {
           </button>
         )}
       </div>
-      <aside
-        id="canvas-inspector"
-        aria-label={tab === "layers" ? "图层" : "素材"}
-        hidden={tab === null}
-        inert={tab === null}
-        className="absolute inset-y-0 right-0 z-10 flex w-72 max-w-[80vw] flex-col border-l border-border bg-card pt-14 shadow-sm [&[hidden]]:hidden"
-      >
-        <div
-          hidden={tab !== "layers"}
-          inert={tab !== "layers"}
-          className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden"
+      {hasOpened ? (
+        <aside
+          id="canvas-inspector"
+          aria-label={tab === "layers" ? "图层" : "素材"}
+          hidden={tab === null}
+          inert={tab === null}
+          className="absolute inset-y-0 right-0 z-10 flex w-72 max-w-[80vw] flex-col border-l border-border bg-card pt-14 shadow-sm [&[hidden]]:hidden"
         >
-          <CanvasLayersPanel
-            excalidrawApi={props.excalidrawApi}
-            active={tab === "layers"}
-          />
-        </div>
-        <div
-          hidden={tab !== "files"}
-          inert={tab !== "files"}
-          className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden"
-        >
-          <CanvasFilesPanel {...props} active={tab === "files"} />
-        </div>
-      </aside>
+          <div
+            hidden={tab !== "layers"}
+            inert={tab !== "layers"}
+            className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden"
+          >
+            <CanvasLayersPanel
+              excalidrawApi={props.excalidrawApi}
+              active={tab === "layers"}
+            />
+          </div>
+          <div
+            hidden={tab !== "files"}
+            inert={tab !== "files"}
+            className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden"
+          >
+            <CanvasFilesPanel {...props} active={tab === "files"} />
+          </div>
+        </aside>
+      ) : null}
     </>
   );
 }

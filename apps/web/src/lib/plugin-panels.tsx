@@ -1,16 +1,15 @@
 "use client";
 
-import {
-  type PluginMarketEntry,
-  type PluginPanelEntry,
-  projectPluginPanels,
-} from "@kenfutwork/shared";
-import DOMPurify from "dompurify";
+import { type PluginPanelEntry, projectPluginPanels } from "@kenfutwork/shared";
 import { PanelsTopLeft, Square, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { defaultRemarkPlugins, Streamdown } from "streamdown";
-import type { Plugin } from "unified";
-import * as XLSX from "xlsx";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   Dialog,
   DialogClose,
@@ -21,11 +20,17 @@ import {
 import { isDesktopShell } from "@/lib/desktop-embed";
 import { openExternal } from "@/lib/desktop-system";
 import { getServerBaseUrl } from "@/lib/env";
-import { bearerHeaders, serverFetch } from "@/lib/local-access";
+import {
+  fetchPluginInventory,
+  PLUGIN_INVENTORY_CHANGED_EVENT,
+} from "@/lib/plugin-inventory";
 
 export type { PluginPanelEntry } from "@kenfutwork/shared";
-export const PLUGIN_INVENTORY_CHANGED_EVENT =
-  "kenfutwork:plugin-inventory-changed";
+export { PLUGIN_INVENTORY_CHANGED_EVENT };
+
+const LazyKnowledgeMarkdownView = lazy(
+  () => import("./knowledge-markdown-view"),
+);
 
 /**
  * 插件 UI 面板（能力 `ui`）的**共享前端**：入口按钮 + 面板弹层。
@@ -53,17 +58,8 @@ export function usePluginPanels(
   const refresh = useCallback(async () => {
     const current = ++generation.current;
     try {
-      const response = await serverFetch(`${getServerBaseUrl()}/api/plugins`, {
-        headers: bearerHeaders(accessToken),
-      });
-      const data = await response.json();
-      if (!response.ok)
-        throw new Error(data.error?.message ?? "插件入口读取失败");
-      const next = projectPluginPanels(
-        (data as { plugins: PluginMarketEntry[] }).plugins,
-        slot,
-        mode,
-      );
+      const plugins = await fetchPluginInventory({ accessToken });
+      const next = projectPluginPanels(plugins, slot, mode);
       if (current !== generation.current) return null;
       setPanels(next);
       setError(null);
@@ -262,6 +258,10 @@ export function PluginPanelOverlay({
   } | null>(null);
   useEffect(() => {
     if (!active) return;
+    // 打开插件面板覆盖层后再后台预热 Markdown 预览器，不拖慢冷启动首屏。
+    if (panel) {
+      void import("./knowledge-markdown-view");
+    }
     const receive = (event: MessageEvent) => {
       const frame = frameRef.current;
       if (!frame || event.source !== frame.contentWindow) return;
@@ -282,7 +282,7 @@ export function PluginPanelOverlay({
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [active]);
+  }, [active, panel]);
   if (!panel) return null;
   return (
     <>
@@ -463,47 +463,18 @@ function KnowledgePreviewDialog({
           ) : isPptx && fileUrl ? (
             <PptxView url={fileUrl} />
           ) : isMarkdown ? (
-            <div className="space-y-3 px-5 py-4 text-sm leading-6 [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_h1]:text-lg [&_h1]:font-semibold [&_h2]:text-base [&_h2]:font-semibold [&_h3]:font-medium [&_img]:max-w-full [&_img]:rounded-md [&_li]:ml-5 [&_li]:list-disc [&_pre]:overflow-auto [&_pre]:rounded-md [&_pre]:bg-muted [&_pre]:p-3 [&_table]:w-full [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-muted [&_th]:px-2 [&_th]:py-1">
-              <Streamdown
-                // 预览是完成态文档：流式补全与正文动画都不需要。
-                mode="static"
-                parseIncompleteMarkdown={false}
-                animated={false}
-                isAnimating={false}
-                // 工具条、行号、链接确认与高度上限是对话流形态，预览保持文档原貌。
-                controls={false}
-                linkSafety={{ enabled: false }}
-                lineNumbers={false}
-                tableMaxHeight={0}
-                codeBlockMaxHeight={0}
-                // Streamdown 默认的 harden 在自定义 img 渲染前就拦截裸相对地址
-                // （只放行 `/`、`./`、`../` 开头或绝对地址），所以图片改写必须
-                // 放在 markdown 语法树阶段。
-                remarkPlugins={[
-                  ...Object.values(defaultRemarkPlugins),
-                  [rewriteKnowledgeImageUrls, { filePath: target?.path ?? "" }],
-                ]}
-                components={{
-                  // 默认图片组件带对话流的下载/预览控件；预览保持纯图片。
-                  img: ({ node: _node, src, alt }) => (
-                    <img src={src} alt={alt ?? ""} />
-                  ),
-                  // 去掉 Streamdown 为对话流加的表格卡片、操作栏与代码块卡片：
-                  // 外层容器已经按文档排版写了表格与代码块样式。
-                  table: ({ node: _node, children, ...tableProps }) => (
-                    <table {...tableProps}>{children}</table>
-                  ),
-                  code: ({ node: _node, ...codeProps }) => (
-                    <code {...codeProps} />
-                  ),
-                  a: ({ node: _node, children, ...anchorProps }) => (
-                    <a {...anchorProps}>{children}</a>
-                  ),
-                }}
-              >
-                {target?.content ?? ""}
-              </Streamdown>
-            </div>
+            <Suspense
+              fallback={
+                <p className="px-5 py-4 text-sm text-muted-foreground">
+                  解析中…
+                </p>
+              }
+            >
+              <LazyKnowledgeMarkdownView
+                content={target?.content ?? ""}
+                filePath={target?.path ?? ""}
+              />
+            </Suspense>
           ) : (
             // 支持范围只到 文档/表格/演示/图片；代码等其它类型不提供预览
             <p className="px-5 py-4 text-sm text-muted-foreground">
@@ -514,51 +485,6 @@ function KnowledgePreviewDialog({
       </DialogContent>
     </Dialog>
   );
-}
-
-type MarkdownTreeNode = {
-  type?: string;
-  url?: string;
-  children?: MarkdownTreeNode[];
-};
-
-/**
- * 把知识库正文里的相对图片地址改写成字节路由。
- *
- * 改写发生在 markdown 语法树阶段：Streamdown 默认的 harden 会在自定义 img 渲染
- * 之前把裸相对地址（`封面.png`）判为不安全，转到 hast 后已经无法补救。这里复用
- * `resolveAssetUrl` 的同一套解析规则，绝对地址原样保留。
- */
-const rewriteKnowledgeImageUrls: Plugin<[{ filePath: string }]> = (options) => {
-  return (tree: MarkdownTreeNode) => {
-    const visitNode = (node: MarkdownTreeNode) => {
-      if (node.type === "image" && node.url) {
-        node.url = resolveAssetUrl(node.url, options.filePath);
-      }
-      for (const child of node.children ?? []) visitNode(child);
-    };
-    visitNode(tree);
-  };
-};
-
-/** md 里的相对图片按所在目录解析成字节路由；绝对 URL 原样返回。 */
-function resolveAssetUrl(src: string, filePath: string): string {
-  if (!src) return src;
-  if (/^(?:https?:|data:|blob:)/iu.test(src)) return src;
-  // markdown 渲染器会先把 URL 编码一次（封面.png → %E5%B0%81…），
-  // 这里先还原，否则再 encode 一遍会变成 %25E5… 导致服务端找不到文件。
-  let decoded = src;
-  try {
-    decoded = decodeURIComponent(src);
-  } catch {
-    // 非法百分号序列就按原样用
-  }
-  const base = filePath.replace(/[\\/][^\\/]*$/u, "");
-  const target =
-    decoded.startsWith("/") || /^[a-zA-Z]:[\\/]/u.test(decoded)
-      ? decoded
-      : `${base}/${decoded.replace(/^\.\//u, "")}`;
-  return `/api/knowledge/file?path=${encodeURIComponent(target)}`;
 }
 
 /** pptx：pptx-preview 纯前端渲染（每页按幻灯片画布绘制）。 */
@@ -631,21 +557,24 @@ function DocxView({ url }: { url: string }) {
       const res = await fetch(url, { credentials: "include" });
       if (!res.ok) throw new Error(`读取失败 HTTP ${res.status}`);
       const buf = await res.arrayBuffer();
-      const mod = (await import("mammoth")) as unknown as {
-        convertToHtml?: (o: {
-          arrayBuffer: ArrayBuffer;
-        }) => Promise<{ value: string }>;
-        default?: {
-          convertToHtml: (o: {
+      const [mod, domPurifyMod] = await Promise.all([
+        import("mammoth") as unknown as Promise<{
+          convertToHtml?: (o: {
             arrayBuffer: ArrayBuffer;
           }) => Promise<{ value: string }>;
-        };
-      };
+          default?: {
+            convertToHtml: (o: {
+              arrayBuffer: ArrayBuffer;
+            }) => Promise<{ value: string }>;
+          };
+        }>,
+        import("dompurify"),
+      ]);
       const convert = mod.convertToHtml ?? mod.default?.convertToHtml;
       if (!convert) throw new Error("docx 解析器不可用");
       const out = await convert({ arrayBuffer: buf });
       // 文档 HTML 交给 DOMPurify 统一清洗（脚本、内联事件、javascript: 地址全部剔除）。
-      return DOMPurify.sanitize(out.value);
+      return domPurifyMod.default.sanitize(out.value);
     })()
       .then((value) => {
         if (!cancelled) setHtml(value);
@@ -684,7 +613,9 @@ function SheetTable({ url }: { url: string }) {
         if (!res.ok) throw new Error(`读取失败 HTTP ${res.status}`);
         return res.arrayBuffer();
       })
-      .then((buf) => {
+      .then(async (buf) => {
+        if (cancelled) return;
+        const XLSX = await import("xlsx");
         if (cancelled) return;
         const wb = XLSX.read(buf, { type: "array" });
         const first = wb.SheetNames[0];
