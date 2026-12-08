@@ -223,9 +223,17 @@ function CanvasPageContent() {
       if (
         ack.payload.status !== "rejected" &&
         ack.payload.canvasId === targetId
-      )
+      ) {
+        // 服务端在恢复确认里携带当前权威修订号且与已加载快照一致时，跳过重复全量拉取。
+        if (
+          typeof ack.payload.revision === "string" &&
+          ack.payload.revision.length > 0 &&
+          ack.payload.revision === canvasRevisionRef.current
+        ) {
+          return;
+        }
         refresh();
-      else setSyncError("画布订阅失败，请重新打开");
+      } else setSyncError("画布订阅失败，请重新打开");
     });
     return () => {
       active = false;

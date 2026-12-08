@@ -58,6 +58,37 @@ export class CanvasFileStoreError extends Error {
 }
 
 const locks = new Map<string, Promise<unknown>>();
+// 局部内存上限常量（非治理项）：按文件路径与 SHA-256 版本缓存已校验的画布快照，跳过重复 JSON 解析与 Zod 校验。
+const SNAPSHOT_CACHE_MAX_ENTRIES = 64;
+const snapshotCache = new Map<
+  string,
+  { revision: string; snapshot: CanvasFileSnapshot }
+>();
+
+function getCachedSnapshot(
+  path: string,
+  revision: string,
+): CanvasFileSnapshot | null {
+  const entry = snapshotCache.get(path);
+  if (!entry || entry.revision !== revision) return null;
+  // 刷新最近访问顺序，维持有界 LRU。
+  snapshotCache.delete(path);
+  snapshotCache.set(path, entry);
+  return structuredClone(entry.snapshot);
+}
+
+function putCachedSnapshot(path: string, snapshot: CanvasFileSnapshot): void {
+  snapshotCache.delete(path);
+  snapshotCache.set(path, {
+    revision: snapshot.revision,
+    snapshot: structuredClone(snapshot),
+  });
+  while (snapshotCache.size > SNAPSHOT_CACHE_MAX_ENTRIES) {
+    const oldest = snapshotCache.keys().next().value;
+    if (oldest === undefined) break;
+    snapshotCache.delete(oldest);
+  }
+}
 const missing = (error: unknown) =>
   (error as NodeJS.ErrnoException).code === "ENOENT";
 const hash = (bytes: Uint8Array) =>
@@ -118,11 +149,16 @@ async function readPath(path: string): Promise<CanvasFileSnapshot | null> {
     file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
     if (!(await file.stat()).isFile()) throw invalidPath();
     const bytes = await file.readFile();
+    const revision = hash(bytes);
+    const cached = getCachedSnapshot(path, revision);
+    if (cached) return cached;
     try {
-      return {
+      const snapshot: CanvasFileSnapshot = {
         content: canvasContentSchema.parse(JSON.parse(bytes.toString("utf8"))),
-        revision: hash(bytes),
+        revision,
       };
+      putCachedSnapshot(path, snapshot);
+      return snapshot;
     } catch {
       throw new CanvasFileStoreError(
         "invalid_content",
@@ -227,6 +263,7 @@ export function createCanvasFileStore(options: {
               throw error;
             }
           } else await rename(temporary, path);
+          putCachedSnapshot(path, result);
           return result;
         } finally {
           // link/rename决定发布结果；临时清理失败保留副本，不改写成功回执或原始拒绝。

@@ -341,11 +341,26 @@ function CanvasEditorSession({
   const [initialFilesHydrated, setInitialFilesHydrated] = useState(
     () => pendingUrls.length === 0,
   );
+  const [prefetchedFiles, setPrefetchedFiles] = useState<{
+    pendingRef: typeof pendingUrls;
+    files: BinaryFileData[];
+    done: boolean;
+  }>(() => ({
+    pendingRef: pendingUrls,
+    files: [],
+    done: pendingUrls.length === 0,
+  }));
 
-  // Lazily resolve storage URLs and inject into Excalidraw
+  // 立即并行预取云端/本地存储图片，不再等待 Excalidraw 动态包下载挂载完成，消除图片串行瀑布。
   useEffect(() => {
-    if (!excalidrawApi || pendingUrls.length === 0) return;
+    if (pendingUrls.length === 0) {
+      setPrefetchedFiles({ pendingRef: pendingUrls, files: [], done: true });
+      setInitialFilesHydrated(true);
+      return;
+    }
     let cancelled = false;
+    setPrefetchedFiles({ pendingRef: pendingUrls, files: [], done: false });
+    setInitialFilesHydrated(false);
 
     async function resolveFiles() {
       const resolved: Record<string, BinaryFileData> = {};
@@ -388,20 +403,38 @@ function CanvasEditorSession({
           }
         }),
       );
-      if (!cancelled && Object.keys(resolved).length > 0 && excalidrawApi) {
-        excalidrawApi.addFiles(Object.values(resolved));
-        console.log(
-          `[canvas-editor] Resolved ${Object.keys(resolved).length} storage files`,
-        );
+      if (!cancelled) {
+        setPrefetchedFiles({
+          pendingRef: pendingUrls,
+          files: Object.values(resolved),
+          done: true,
+        });
       }
-      if (!cancelled) setInitialFilesHydrated(true);
     }
 
-    resolveFiles();
+    void resolveFiles();
     return () => {
       cancelled = true;
     };
-  }, [excalidrawApi, pendingUrls]);
+  }, [pendingUrls]);
+
+  // Excalidraw 实例与预取素材均就绪后立即批量注入一次。
+  useEffect(() => {
+    if (
+      !excalidrawApi ||
+      !prefetchedFiles.done ||
+      prefetchedFiles.pendingRef !== pendingUrls
+    ) {
+      return;
+    }
+    if (prefetchedFiles.files.length > 0) {
+      excalidrawApi.addFiles(prefetchedFiles.files);
+      console.log(
+        `[canvas-editor] Resolved ${prefetchedFiles.files.length} storage files`,
+      );
+    }
+    setInitialFilesHydrated(true);
+  }, [excalidrawApi, pendingUrls, prefetchedFiles]);
 
   const handledRemoteRevisionRef = useRef<string | null>(null);
   useEffect(() => {

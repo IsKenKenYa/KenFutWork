@@ -5,6 +5,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { WebSocket } from "ws";
 import type { AgentRunService } from "../agent/runtime.js";
 import type { AgentRunMetadataService } from "../features/agent-runs/agent-run-service.js";
+import type { CanvasService } from "../features/canvas/canvas-service.js";
 import type { ChatService } from "../features/chat/chat-service.js";
 import type { ThreadService } from "../features/chat/thread-service.js";
 import { chunkForFrames } from "../features/code-git/terminal-session.js";
@@ -38,6 +39,7 @@ type RegisterWsOptions = {
   agentRunMetadataService?: AgentRunMetadataService;
   localAccess?: LocalAccessVerifier &
     Partial<Pick<LocalAccessService, "onRevoked">>;
+  canvasService?: Pick<CanvasService, "readCanvasRevision">;
   chatService?: ChatService;
   codeTerminal?: CodeTerminalService;
   connectionManager: ConnectionManager;
@@ -505,6 +507,11 @@ async function authenticateAndBind(
         const missed =
           options.eventBuffer?.getAfter(p.canvasId, p.lastSeq) ?? [];
         const activeRun = connectionManager.getActiveRun(p.canvasId);
+        const revision = options.canvasService?.readCanvasRevision
+          ? await options.canvasService
+              .readCanvasRevision(authenticatedUser, p.canvasId)
+              .catch(() => null)
+          : null;
 
         // IMPORTANT: Send ACK FIRST so client registers event listener
         // BEFORE replay events arrive. Otherwise replayed events have no handler.
@@ -517,6 +524,7 @@ async function authenticateAndBind(
             latestSeq: options.eventBuffer?.getLatestSeq(p.canvasId) ?? 0,
             activeRunId: activeRun?.runId ?? null,
             replayed: missed.length,
+            ...(revision ? { revision } : {}),
           },
         });
 

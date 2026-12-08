@@ -925,3 +925,39 @@ test("断线时删除画布，恢复ACK后的权威404清理旧编辑器与宿�
   });
   expect(mocks.fetchCanvas).toHaveBeenCalledTimes(count);
 });
+
+test("WS恢复ACK携带一致revision时跳过重复GET，版本不同时仍立即对账", async () => {
+  mocks.connected = true;
+  mocks.resumeCanvas.mockImplementation(
+    (id: string, ack: Parameters<WebSocketHandle["resumeCanvas"]>[1]) =>
+      ack?.({
+        type: "command.ack",
+        action: "canvas.resume",
+        payload: { canvasId: id, revision: "revision-1" },
+      }),
+  );
+  const view = render(<CanvasPage />);
+  await view.findByTestId("editor");
+  await waitFor(() => expect(mocks.resumeCanvas).toHaveBeenCalledOnce());
+  // 首屏快照修订号与恢复确认一致，不再发第二次 GET
+  expect(mocks.fetchCanvas).toHaveBeenCalledOnce();
+
+  // 断线重连后服务端版本已前进，必须拉取并应用新快照
+  mocks.connected = false;
+  view.rerender(<CanvasPage />);
+  mocks.fetchCanvas.mockResolvedValueOnce(canvas("revision-2"));
+  mocks.resumeCanvas.mockImplementation(
+    (id: string, ack: Parameters<WebSocketHandle["resumeCanvas"]>[1]) =>
+      ack?.({
+        type: "command.ack",
+        action: "canvas.resume",
+        payload: { canvasId: id, revision: "revision-2" },
+      }),
+  );
+  mocks.connected = true;
+  view.rerender(<CanvasPage />);
+  await waitFor(() => expect(mocks.fetchCanvas).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect(view.getByTestId("editor").textContent).toContain("revision-2"),
+  );
+});

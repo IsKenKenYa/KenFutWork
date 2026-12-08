@@ -88,6 +88,22 @@ export async function publishImmutableBlob(
   await syncDirectory(dirname(root));
 }
 
+// 局部签名时间桶常量（非治理项）：对有效期大于等于 1 小时的签名链接向上取整到 30 分钟边界，
+// 保证同一时间桶内重复加载画布生成完全一致的 URL，使浏览器磁盘缓存得以命中且不缩短有效时长。
+const SIGNED_URL_CACHE_BUCKET_SECONDS = 1800;
+
+export function quantizeSignedExpiry(
+  nowSeconds: number,
+  expiresInSeconds: number,
+): number {
+  const raw = nowSeconds + expiresInSeconds;
+  if (expiresInSeconds < 3600) return raw;
+  return (
+    Math.ceil(raw / SIGNED_URL_CACHE_BUCKET_SECONDS) *
+    SIGNED_URL_CACHE_BUCKET_SECONDS
+  );
+}
+
 /**
  * blob 缝的**桌面 Provider**：本地文件系统（FORM-2 的「本地 blob」）。
  *
@@ -349,7 +365,10 @@ function createBucket(options: {
     },
 
     async createSignedUrl(path, expiresInSeconds) {
-      const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
+      const expiresAt = quantizeSignedExpiry(
+        Math.floor(Date.now() / 1000),
+        expiresInSeconds,
+      );
       const signature = signBlobUrl({
         bucket,
         expiresAt,
@@ -360,11 +379,14 @@ function createBucket(options: {
     },
 
     async createSignedUrls(paths, expiresInSeconds) {
+      const expiresAt = quantizeSignedExpiry(
+        Math.floor(Date.now() / 1000),
+        expiresInSeconds,
+      );
       // 逐条独立成败（与 Supabase 同形）
       return Promise.all(
         paths.map(async (path) => {
           try {
-            const expiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
             const signature = signBlobUrl({
               bucket,
               expiresAt,

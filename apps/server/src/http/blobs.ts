@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readFile, stat } from "node:fs/promises";
 import { extname } from "node:path";
 
 import type { FastifyInstance } from "fastify";
@@ -60,7 +61,10 @@ export async function registerBlobRoutes(
     if (bucket === HARNESS_CONTENT_BUCKET || namespace?.internalOnly) {
       return reply.code(404).send({ error: "Object not found." });
     }
-    if (namespace ? !namespace.publicRead : !LOCAL_PUBLIC_BUCKETS.has(bucket)) {
+    const isPublic = namespace
+      ? namespace.publicRead
+      : LOCAL_PUBLIC_BUCKETS.has(bucket);
+    if (!isPublic) {
       const query = request.query as Record<string, string>;
       const authorized = verifyBlobUrlSignature({
         bucket,
@@ -74,13 +78,29 @@ export async function registerBlobRoutes(
       }
     }
 
+    // 局部缓存时长常量（非治理项）：项目素材与签名链接在同一时间桶内稳定，允许浏览器复用缓存并支持 ETag 协商。
+    const cacheControl = isPublic
+      ? "public, max-age=3600"
+      : "private, max-age=3600";
+    const ifNoneMatch = request.headers["if-none-match"];
+
     if (namespace) {
       try {
-        const body = await namespace.provider.download(objectPath);
+        const body = Buffer.from(await namespace.provider.download(objectPath));
+        const etag = `W/"${body.byteLength}-${createHash("sha256").update(body).digest("hex").slice(0, 16)}"`;
+        if (ifNoneMatch === etag) {
+          return reply
+            .code(304)
+            .header("etag", etag)
+            .header("cache-control", cacheControl)
+            .send();
+        }
         const contentType = await namespace.provider.contentType?.(objectPath);
         return reply
           .header("content-type", contentType ?? "application/octet-stream")
-          .send(Buffer.from(body));
+          .header("etag", etag)
+          .header("cache-control", cacheControl)
+          .send(body);
       } catch {
         return reply.code(404).send({ error: "Object not found." });
       }
@@ -95,6 +115,15 @@ export async function registerBlobRoutes(
     }
 
     try {
+      const info = await stat(absolute);
+      const etag = `W/"${info.size}-${Math.trunc(info.mtimeMs)}"`;
+      if (ifNoneMatch === etag) {
+        return reply
+          .code(304)
+          .header("etag", etag)
+          .header("cache-control", cacheControl)
+          .send();
+      }
       const body = await readFile(absolute);
       return reply
         .header(
@@ -102,6 +131,8 @@ export async function registerBlobRoutes(
           CONTENT_TYPES[extname(absolute).toLowerCase()] ??
             "application/octet-stream",
         )
+        .header("etag", etag)
+        .header("cache-control", cacheControl)
         .send(body);
     } catch {
       return reply.code(404).send({ error: "Object not found." });

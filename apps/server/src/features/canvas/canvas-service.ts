@@ -105,6 +105,11 @@ export type CanvasService = {
     canvasId: string,
     beforePublish?: () => Promise<void>,
   ): Promise<CanvasDetail>;
+  /** 只读轻量获取当前权威文件修订号（供 WS 恢复订阅核对版本，避免无变更时重复全量拉取）。 */
+  readCanvasRevision?(
+    actor: LocalActor,
+    canvasId: string,
+  ): Promise<string | null>;
   saveCanvasContent(
     actor: LocalActor,
     canvasId: string,
@@ -156,7 +161,11 @@ export function createCanvasService(options: {
   projectFiles: ProjectFileService;
 }): CanvasService {
   const { repository, localInstance, projects } = options;
-  const owned = async (actor: LocalActor, canvasId: string) => {
+  const owned = async (
+    actor: LocalActor,
+    canvasId: string,
+    readOnly = false,
+  ) => {
     const instance = await localInstance.resolve(actor);
     const row = await repository.findById(instance.instanceId, canvasId);
     if (!row)
@@ -166,18 +175,71 @@ export function createCanvasService(options: {
         404,
       );
     const project = await projects.getProject(actor, row.project_id);
+    const resolveDefault = (workDir: string | null) =>
+      resolveProjectWorkDirectory({
+        instanceId: instance.instanceId,
+        projectId: row.project_id,
+        sandboxRoot: join(instance.dataDir, "sandbox"),
+        workDir,
+      });
+    // 只读快速路径：画布已绑定稳定根目录且项目模式合法时直接核验目录，跳过写入型 SELECT FOR UPDATE 事务。
+    if (
+      readOnly &&
+      typeof row.root_directory === "string" &&
+      row.root_directory.length > 0 &&
+      (project.enabled_modes.includes("design") ||
+        project.enabled_modes.includes("flow"))
+    ) {
+      try {
+        const resolvedRoot = await resolveDefault(project.work_dir ?? null);
+        if (
+          (!project.work_dir || project.work_dir === resolvedRoot) &&
+          row.root_directory === resolvedRoot
+        ) {
+          return {
+            instanceId: instance.instanceId,
+            row,
+            project,
+            projectRoot: resolvedRoot,
+          };
+        }
+      } catch {
+        // 交由 claimRoot 统一产出既有错误口径。
+      }
+    }
     const projectRoot = await repository.claimRoot(
       instance.instanceId,
       canvasId,
-      (workDir) =>
-        resolveProjectWorkDirectory({
-          instanceId: instance.instanceId,
-          projectId: row.project_id,
-          sandboxRoot: join(instance.dataDir, "sandbox"),
-          workDir,
-        }),
+      resolveDefault,
     );
     return { instanceId: instance.instanceId, row, project, projectRoot };
+  };
+  /**
+   * 无锁只读快照路径：已登记到项目文件且所有素材引用都已是规范结构时，
+   * 原子发布的磁盘文件自身构成完整只读快照，无需加数据库顾问锁或执行回写迁移。
+   * 仅在未登记或检测到旧格式需要迁移时返回 null，交由加锁路径升级执行。
+   */
+  const tryReadCleanSnapshot = async (
+    actor: LocalActor,
+    canvasId: string,
+    beforePublish?: () => Promise<void>,
+  ) => {
+    await beforePublish?.();
+    const location = await owned(actor, canvasId, true);
+    const indexed =
+      (location.row.content as { storage?: string } | null)?.storage ===
+      "project-files";
+    if (!indexed) return null;
+    const store = createCanvasFileStore({ projectRoot: location.projectRoot });
+    const snapshot = await store.read(canvasId);
+    if (!snapshot)
+      throw new CanvasServiceError(
+        "canvas_file_missing",
+        "画布文件缺失，请恢复项目中的画布文件。",
+        409,
+      );
+    if (needsLoadMigration(snapshot.content)) return null;
+    return { ...location, snapshot };
   };
   const load = async (
     actor: LocalActor,
@@ -509,14 +571,41 @@ export function createCanvasService(options: {
     );
   return {
     ...service,
-    readCanvasContent: (actor, id, guard) =>
-      locked(actor, id, guard, (authorize) =>
+    readCanvasContent: async (actor, id, guard) => {
+      const fast = await tryReadCleanSnapshot(actor, id, guard);
+      if (fast) return fast.snapshot.content;
+      return locked(actor, id, guard, (authorize) =>
         service.readCanvasContent(actor, id, authorize),
-      ),
-    getCanvas: (actor, id, guard) =>
-      locked(actor, id, guard, (authorize) =>
+      );
+    },
+    getCanvas: async (actor, id, guard) => {
+      const fast = await tryReadCleanSnapshot(actor, id, guard);
+      if (fast) {
+        return {
+          id: fast.row.id,
+          name: fast.row.name,
+          projectId: fast.row.project_id,
+          content: await resolveFilesFromStorage(
+            options.blob,
+            options.projectFiles,
+            actor,
+            fast.snapshot.content,
+          ),
+          revision: fast.snapshot.revision,
+        };
+      }
+      return locked(actor, id, guard, (authorize) =>
         service.getCanvas(actor, id, authorize),
-      ),
+      );
+    },
+    readCanvasRevision: async (actor, id) => {
+      try {
+        const fast = await tryReadCleanSnapshot(actor, id);
+        return fast?.snapshot.revision ?? null;
+      } catch {
+        return null;
+      }
+    },
     createCanvas: (actor, projectId, input, guard) => {
       const request = { ...input, requestId: input.requestId ?? randomUUID() };
       return locked(actor, request.requestId, guard, async (authorize) => {
@@ -699,6 +788,44 @@ function canonicalReference(file: Record<string, unknown>): file is Record<
     typeof file.relativePath === "string" &&
     typeof file.version === "string"
   );
+}
+
+/** 判断画布快照是否仍含未规范化的旧素材或内联 base64 引用，决定读取时是否需升级加锁迁移。 */
+function needsLoadMigration(content: CanvasContent): boolean {
+  const files = (content as { files?: CanvasFileRecord }).files;
+  if (files) {
+    for (const fileData of Object.values(files)) {
+      if (canonicalReference(fileData)) continue;
+      if (typeof fileData.assetId === "string") return true;
+      if (
+        typeof fileData.storageRef === "string" &&
+        fileData.storageRef.startsWith(OSS_MARKER_PREFIX)
+      )
+        return true;
+      if (
+        typeof fileData.dataURL === "string" &&
+        (fileData.dataURL.startsWith(OSS_MARKER_PREFIX) ||
+          fileData.dataURL.startsWith("data:"))
+      )
+        return true;
+    }
+  }
+  for (const element of content.elements) {
+    const custom = element.customData;
+    if (
+      custom &&
+      typeof custom === "object" &&
+      !Array.isArray(custom) &&
+      "isVideo" in custom &&
+      custom.isVideo === true &&
+      "assetId" in custom &&
+      typeof custom.assetId === "string" &&
+      !canonicalReference(custom)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 async function extractFilesToStorage(
@@ -975,12 +1102,24 @@ async function resolveFilesFromStorage(
   content: CanvasContent,
 ): Promise<CanvasContent> {
   const files = (content as { files?: CanvasFileRecord }).files;
-  const updatedFiles: CanvasFileRecord = {};
+  // 同一次画布读取内复用相同素材编号的查询结果，避免重复查库与文件系统探测。
+  const describeCache = new Map<
+    string,
+    Promise<Awaited<ReturnType<ProjectFileService["describe"]>>>
+  >();
+  const describeAsset = (assetId: string) => {
+    let pending = describeCache.get(assetId);
+    if (!pending) {
+      pending = projectFiles.describe(actor, assetId);
+      describeCache.set(assetId, pending);
+    }
+    return pending;
+  };
   async function matches(file: Record<string, unknown>): Promise<boolean> {
     if (!canonicalReference(file)) return true;
     if (!PROJECT_FILE_ASSET_ID.test(file.assetId)) return false;
     try {
-      const receipt = await projectFiles.describe(actor, String(file.assetId));
+      const receipt = await describeAsset(String(file.assetId));
       return (
         receipt.assetId === file.assetId &&
         receipt.bucket === PROJECT_FILE_BUCKET &&
@@ -997,51 +1136,61 @@ async function resolveFilesFromStorage(
       throw error;
     }
   }
-  for (const [fileId, fileData] of Object.entries(files ?? {})) {
-    if (!(await matches(fileData))) {
-      const { storageUrl: _url, ...reference } = fileData;
-      updatedFiles[fileId] = { ...reference, assetError: "请恢复素材索引" };
-      continue;
-    }
-    const storageRef =
-      typeof fileData.storageRef === "string"
-        ? fileData.storageRef
-        : typeof fileData.dataURL === "string" &&
-            fileData.dataURL.startsWith(OSS_MARKER_PREFIX)
-          ? fileData.dataURL
-          : undefined;
-    if (!storageRef) {
-      updatedFiles[fileId] = fileData;
-      continue;
-    }
-    const { bucket, objectPath } = parseStorageRef(storageRef);
-    const storageUrl = await blob.bucket(bucket).resolveUrl(objectPath);
-    updatedFiles[fileId] = {
-      ...fileData,
-      dataURL: undefined,
-      storageUrl,
-      storageRef,
-    };
-  }
-  const elements = await Promise.all(
-    content.elements.map(async (element) => {
-      const custom = element.customData;
-      if (
-        !custom ||
-        typeof custom !== "object" ||
-        Array.isArray(custom) ||
-        !("isVideo" in custom) ||
-        custom.isVideo !== true ||
-        (await matches(custom))
-      )
-        return element;
-      return {
-        ...element,
-        link: null,
-        customData: { ...custom, assetError: "请恢复素材索引" },
-      };
-    }),
-  );
+  const [resolvedEntries, elements] = await Promise.all([
+    Promise.all(
+      Object.entries(files ?? {}).map(
+        async ([fileId, fileData]): Promise<
+          [string, Record<string, unknown>]
+        > => {
+          if (!(await matches(fileData))) {
+            const { storageUrl: _url, ...reference } = fileData;
+            return [fileId, { ...reference, assetError: "请恢复素材索引" }];
+          }
+          const storageRef =
+            typeof fileData.storageRef === "string"
+              ? fileData.storageRef
+              : typeof fileData.dataURL === "string" &&
+                  fileData.dataURL.startsWith(OSS_MARKER_PREFIX)
+                ? fileData.dataURL
+                : undefined;
+          if (!storageRef) {
+            return [fileId, fileData];
+          }
+          const { bucket, objectPath } = parseStorageRef(storageRef);
+          const storageUrl = await blob.bucket(bucket).resolveUrl(objectPath);
+          return [
+            fileId,
+            {
+              ...fileData,
+              dataURL: undefined,
+              storageUrl,
+              storageRef,
+            },
+          ];
+        },
+      ),
+    ),
+    Promise.all(
+      content.elements.map(async (element) => {
+        const custom = element.customData;
+        if (
+          !custom ||
+          typeof custom !== "object" ||
+          Array.isArray(custom) ||
+          !("isVideo" in custom) ||
+          custom.isVideo !== true ||
+          (await matches(custom))
+        )
+          return element;
+        return {
+          ...element,
+          link: null,
+          customData: { ...custom, assetError: "请恢复素材索引" },
+        };
+      }),
+    ),
+  ]);
+  const updatedFiles: CanvasFileRecord = Object.fromEntries(resolvedEntries);
   return { ...content, files: updatedFiles, elements } as CanvasContent;
 }
 
