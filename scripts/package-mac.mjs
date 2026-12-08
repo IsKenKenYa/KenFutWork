@@ -210,6 +210,7 @@ function main() {
     "esbuild",
     "apps/server/src/server.ts",
     "--bundle",
+    "--minify",
     "--platform=node",
     "--format=cjs",
     "--define:import.meta.url=__filename",
@@ -225,7 +226,16 @@ function main() {
 
   // 4) 组装 release/：二进制 + 静态 UI + 内嵌 Postgres + 迁移 SQL
   const releaseWeb = join(RELEASE, "web");
-  cpSync(webOut, releaseWeb, { recursive: true });
+  cpSync(webOut, releaseWeb, {
+    recursive: true,
+    filter: (source) => {
+      if (source.endsWith(".map")) return false;
+      const normalized = source.replace(/\\/gu, "/");
+      return (
+        !normalized.endsWith("/code-ui") && !normalized.includes("/code-ui/")
+      );
+    },
+  });
 
   // 4a) 内嵌 Postgres：<exe>/pg/bin 是运行时第一解析目标（desktop/postgres.ts）。
   const pgNative = resolvePgNativeDir();

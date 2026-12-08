@@ -11,6 +11,7 @@ import {
   isClusterInitialised,
   parsePostmasterPid,
   resolvePgBinDir,
+  resolvePgTemplateDir,
   startEmbeddedPostgres,
 } from "./postgres.js";
 
@@ -352,5 +353,46 @@ describe("内嵌 Postgres：接管上次崩溃留下的集群", () => {
     await startEmbeddedPostgres(baseOptions, deps);
 
     expect(commands.map((c) => c.command)).toEqual([PG_CTL]);
+  });
+});
+
+describe("内嵌 Postgres：预烘焙模板快速初始化与口令轮换", () => {
+  it("存在有效模板目录时直接复制并轮换随机口令，跳过 initdb", async () => {
+    const TEMPLATE_DIR = join("/pg", "template");
+    const { commands, deps } = withBinaries({
+      [join(TEMPLATE_DIR, "PG_VERSION")]: "17",
+      [join(TEMPLATE_DIR, ".template-password")]: "build-time-secret",
+    });
+    const copied: Array<{ from: string; to: string }> = [];
+    const rotated: Array<{ admin: string; user: string; next: string }> = [];
+    deps.copyTemplate = async (from, to) => {
+      copied.push({ from, to });
+    };
+    deps.rotatePassword = async (admin, user, next) => {
+      rotated.push({ admin, user, next });
+    };
+
+    expect(
+      resolvePgTemplateDir({
+        exeDir: "/",
+        exists: deps.fs.exists,
+      }),
+    ).toBe(TEMPLATE_DIR);
+
+    await startEmbeddedPostgres(
+      { ...baseOptions, templateDir: TEMPLATE_DIR },
+      deps,
+    );
+
+    expect(copied).toEqual([{ from: TEMPLATE_DIR, to: DATA_DIR }]);
+    expect(commands.map((c) => c.command)).toEqual([PG_CTL]);
+    expect(rotated).toEqual([
+      {
+        admin:
+          "postgres://kenfutwork:build-time-secret@127.0.0.1:55432/postgres",
+        user: "kenfutwork",
+        next: "generated-password",
+      },
+    ]);
   });
 });

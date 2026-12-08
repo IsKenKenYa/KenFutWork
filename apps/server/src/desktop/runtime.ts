@@ -13,6 +13,7 @@ import { ensurePgmqAvailable, resolvePgmqShimDir } from "./pgmq-shim.js";
 import {
   type EmbeddedPostgresHandle,
   resolvePgBinDir,
+  resolvePgTemplateDir,
   startEmbeddedPostgres,
 } from "./postgres.js";
 import { acquireDesktopServerOwner } from "./server-owner.js";
@@ -133,12 +134,17 @@ export async function prepareDesktopRuntime(options: {
 
   try {
     const binDir = env.pgBinDir ?? resolvePgBinDir({ env: processEnv, exeDir });
+    const templateDir = resolvePgTemplateDir({
+      exists,
+      exeDir,
+    });
     postgres = await startEmbeddedPostgres({
       binDir,
       dataDir: paths.pgDataDir,
       logFile: paths.pgLogFile,
       onLog: log,
       passwordFile: paths.pgPasswordFile,
+      ...(templateDir ? { templateDir } : {}),
       ...(env.embeddedPostgresPort ? { port: env.embeddedPostgresPort } : {}),
     });
     const shimDir = resolvePgmqShimDir({ env: processEnv, exeDir, repoRoot });

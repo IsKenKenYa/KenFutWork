@@ -89,7 +89,7 @@ export function parseMigrationFileName(fileName: string): {
  * 归一到 LF 也让历史账本（当年按 LF 记的）继续成立。
  */
 export function checksumSql(sql: string): string {
-  const normalized = sql.replace(/\r\n/g, "\n");
+  const normalized = sql.includes("\r") ? sql.replace(/\r\n/g, "\n") : sql;
   return createHash("sha256").update(normalized, "utf8").digest("hex");
 }
 
@@ -331,14 +331,11 @@ export function planMigrations(
   return { checksumDrift, missingFiles, pending };
 }
 
-/**
- * 校验账本与文件一致（只读）。漂移即抛错——这是「禁止改已执行迁移」的门禁。
- */
-export async function assertNoDrift(
-  db: SqlQueryable,
+function verifyNoDrift(
   files: readonly MigrationFile[],
-): Promise<MigrationPlan> {
-  const plan = planMigrations(files, await readLedger(db));
+  ledger: readonly LedgerRecord[],
+): MigrationPlan {
+  const plan = planMigrations(files, ledger);
 
   if (plan.checksumDrift.length > 0) {
     const detail = plan.checksumDrift
@@ -359,6 +356,16 @@ export async function assertNoDrift(
   }
 
   return plan;
+}
+
+/**
+ * 校验账本与文件一致（只读）。漂移即抛错——这是「禁止改已执行迁移」的门禁。
+ */
+export async function assertNoDrift(
+  db: SqlQueryable,
+  files: readonly MigrationFile[],
+): Promise<MigrationPlan> {
+  return verifyNoDrift(files, await readLedger(db));
 }
 
 /** 把一条迁移写入账本。 */
@@ -408,11 +415,37 @@ export async function applyMigrations(
 ): Promise<{ applied: string[]; superseded: string[] }> {
   const now = options.now ?? (() => Date.now());
 
-  await ensureLedger(db);
-  const plan = await assertNoDrift(db, files);
+  // 温启动快速路径：账本表已存在且无待执行迁移时只做一次只读 SELECT 与全量 SHA-256 校验，
+  // 省去每次启动执行 3 条账本表 DDL（含排他锁）和第二次重复读账本。
+  let ledger: LedgerRecord[] | null = null;
+  try {
+    ledger = await readLedger(db);
+  } catch (error) {
+    // 仅在账本表尚不存在（Postgres 42P01）时走建表路径；其余错误照常抛出。
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? String((error as { code?: unknown }).code)
+        : "";
+    if (code !== "42P01") {
+      throw error;
+    }
+  }
+
+  let plan: MigrationPlan;
+  if (ledger !== null) {
+    plan = verifyNoDrift(files, ledger);
+    if (plan.pending.length === 0) {
+      return { applied: [], superseded: [] };
+    }
+    await ensureLedger(db);
+  } else {
+    await ensureLedger(db);
+    ledger = await readLedger(db);
+    plan = verifyNoDrift(files, ledger);
+  }
+
   const applied: string[] = [];
   const superseded: string[] = [];
-  const ledger = await readLedger(db);
 
   for (const file of plan.pending) {
     const startedAt = now();

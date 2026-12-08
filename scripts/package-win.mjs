@@ -278,6 +278,7 @@ function main() {
     [
       "apps/server/src/server.ts",
       "--bundle",
+      "--minify",
       "--platform=node",
       "--format=cjs",
       // ESM-only 依赖（sharp 等）在模块顶层用 createRequire(import.meta.url) 定位自身；
@@ -310,6 +311,8 @@ function main() {
         main: join(BUILD, "server.cjs"),
         output: join(BUILD, "sea-prep.blob"),
         disableExperimentalSEAWarning: true,
+        // 启用 V8 预编译字节码缓存，显著降低桌面版单文件服务端的冷启动解析编译耗时。
+        useCodeCache: true,
       },
       null,
       2,
@@ -338,7 +341,17 @@ function main() {
 
   // 4) 组装 release/：exe + 静态 UI + 内嵌 Postgres + 迁移 SQL + 启动脚本 + 说明
   const releaseWeb = join(RELEASE, "web");
-  cpSync(webOut, releaseWeb, { recursive: true });
+  cpSync(webOut, releaseWeb, {
+    recursive: true,
+    // 剔除调试映射文件与已退役的旧 code-ui 静态产物，缩减安装体积与磁盘读取开销。
+    filter: (source) => {
+      if (source.endsWith(".map")) return false;
+      const normalized = source.replace(/\\/gu, "/");
+      return (
+        !normalized.endsWith("/code-ui") && !normalized.includes("/code-ui/")
+      );
+    },
+  });
 
   // 4a) 内嵌 Postgres 二进制：<exe>/pg/bin 是运行时的第一解析目标（desktop/postgres.ts）。
   //     share/ 不能省——initdb 需要 postgres.bki / 时区 / 内置扩展。
@@ -348,7 +361,10 @@ function main() {
       recursive: true,
     });
   }
+  const pgExtensionDir = join(RELEASE, "pg", "share", "extension");
+  mkdirSync(pgExtensionDir, { recursive: true });
   for (const file of ["pgmq.control", "pgmq--1.0.sql"]) {
+    copyFileSync(join(SHIM_DIR, file), join(pgExtensionDir, file));
     cpSync(join(SHIM_DIR, file), join(RELEASE, "pg", "shim", file));
   }
 

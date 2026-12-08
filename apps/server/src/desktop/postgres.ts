@@ -1,9 +1,9 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { Client } from "pg";
 
@@ -32,6 +32,8 @@ export type EmbeddedPostgresOptions = {
   passwordFile: string;
   /** 端口；缺省自动挑一个当前空闲的端口（避免与用户自装 Postgres 撞端口）。 */
   port?: number;
+  /** 可选预烘焙 Postgres 模板目录（含 PG_VERSION 与 .template-password），存在时首启动复制并轮换随机口令。 */
+  templateDir?: string;
   /** 超级用户名，默认 `kenfutwork`。 */
   user?: string;
   onLog?: (message: string) => void;
@@ -48,7 +50,13 @@ export type EmbeddedPostgresHandle = {
 
 export type EmbeddedPostgresDeps = {
   allocatePort(): Promise<number>;
+  copyTemplate?: (templateDir: string, dataDir: string) => Promise<void>;
   ensureDatabase(connectionString: string, database: string): Promise<void>;
+  rotatePassword?: (
+    adminConnectionString: string,
+    user: string,
+    nextPassword: string,
+  ) => Promise<void>;
   fs: {
     exists(path: string): boolean;
     readFile(path: string): Promise<string>;
@@ -65,6 +73,7 @@ export type EmbeddedPostgresDeps = {
 const DEFAULT_USER = "kenfutwork";
 const DEFAULT_DATABASE = "kenfutwork";
 const CLUSTER_MARKER = "PG_VERSION";
+const TEMPLATE_PASSWORD_FILE = ".template-password";
 /** Postgres 运行时写入集群目录的进程信息文件。 */
 const POSTMASTER_PID = "postmaster.pid";
 /** 单条 pg 命令的上限（initdb 在慢盘上最久，60s 足够；超时即 fail loud 而非挂死）。 */
@@ -244,6 +253,24 @@ export function isClusterInitialised(
   return exists(join(dataDir, CLUSTER_MARKER));
 }
 
+/** 查找随包预烘焙的 Postgres 模板目录（<exe>/pg/template）。缺失时返回 undefined，回退 initdb。 */
+export function resolvePgTemplateDir(input: {
+  exists?: (path: string) => boolean;
+  exeDir?: string;
+  execPath?: string;
+}): string | undefined {
+  const exists = input.exists ?? existsSync;
+  const candidates = [
+    ...(input.exeDir ? [join(input.exeDir, "pg", "template")] : []),
+    join(dirname(input.execPath ?? process.execPath), "pg", "template"),
+  ];
+  return candidates.find(
+    (dir) =>
+      exists(join(dir, CLUSTER_MARKER)) &&
+      exists(join(dir, TEMPLATE_PASSWORD_FILE)),
+  );
+}
+
 /**
  * 解析 `postmaster.pid`（Postgres 的格式，行序固定）：
  * 1 行 pid、2 行数据目录、3 行启动时间、4 行端口、5 行 socket 目录、6 行监听地址……
@@ -320,19 +347,45 @@ export async function startEmbeddedPostgres(
     );
   }
 
+  let templatePasswordToRotate: string | null = null;
   if (!isClusterInitialised(options.dataDir, deps.fs.exists)) {
-    // initdb 从文件读口令（命令行带明文会进进程列表）；文件本身是后续每次启动的凭据
-    await runOrThrow(
-      deps,
-      initdb,
-      buildInitdbArgs({
-        dataDir: options.dataDir,
-        passwordFile: options.passwordFile,
-        user,
-      }),
-      "初始化 Postgres 集群",
-    );
-    options.onLog?.(`已初始化内嵌 Postgres 集群：${options.dataDir}`);
+    const canUseTemplate =
+      Boolean(options.templateDir) &&
+      deps.fs.exists(join(options.templateDir as string, CLUSTER_MARKER)) &&
+      deps.fs.exists(
+        join(options.templateDir as string, TEMPLATE_PASSWORD_FILE),
+      );
+    if (canUseTemplate && options.templateDir) {
+      const templatePassword = (
+        await deps.fs.readFile(
+          join(options.templateDir, TEMPLATE_PASSWORD_FILE),
+        )
+      ).trim();
+      if (templatePassword) {
+        await (deps.copyTemplate ?? defaultCopyTemplate)(
+          options.templateDir,
+          options.dataDir,
+        );
+        templatePasswordToRotate = templatePassword;
+        options.onLog?.(
+          `已从预烘焙模板初始化内嵌 Postgres 集群：${options.dataDir}`,
+        );
+      }
+    }
+    if (!templatePasswordToRotate) {
+      // initdb 从文件读口令（命令行带明文会进进程列表）；文件本身是后续每次启动的凭据
+      await runOrThrow(
+        deps,
+        initdb,
+        buildInitdbArgs({
+          dataDir: options.dataDir,
+          passwordFile: options.passwordFile,
+          user,
+        }),
+        "初始化 Postgres 集群",
+      );
+      options.onLog?.(`已初始化内嵌 Postgres 集群：${options.dataDir}`);
+    }
   }
 
   const running = await readRunningCluster(options.dataDir, deps);
@@ -359,6 +412,20 @@ export async function startEmbeddedPostgres(
       "启动内嵌 Postgres",
     );
     port = port2;
+  }
+
+  if (templatePasswordToRotate) {
+    // 模板复制后立刻将超级用户口令轮换为当前安装生成的独立随机口令，避免任何两台机器共享模板口令。
+    await (deps.rotatePassword ?? defaultRotatePassword)(
+      buildConnectionString({
+        database: "postgres",
+        password: templatePasswordToRotate,
+        port,
+        user,
+      }),
+      user,
+      password,
+    );
   }
 
   const connectionString = buildConnectionString({
@@ -528,4 +595,41 @@ const defaultDeps: EmbeddedPostgresDeps = {
 /** 数据库名只来自本模块常量，这里仅作安全拼接口径（标识符不做参数化）。 */
 function quoteIdentifier(value: string): string {
   return `"${value.replace(/"/g, '""')}"`;
+}
+
+function quoteLiteral(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
+}
+
+async function defaultCopyTemplate(
+  templateDir: string,
+  dataDir: string,
+): Promise<void> {
+  await cp(templateDir, dataDir, {
+    recursive: true,
+    filter: (source) => {
+      const name = basename(source);
+      return (
+        name !== TEMPLATE_PASSWORD_FILE &&
+        name !== POSTMASTER_PID &&
+        name !== "postmaster.opts"
+      );
+    },
+  });
+}
+
+async function defaultRotatePassword(
+  adminConnectionString: string,
+  user: string,
+  nextPassword: string,
+): Promise<void> {
+  const client = new Client({ connectionString: adminConnectionString });
+  await client.connect();
+  try {
+    await client.query(
+      `alter role ${quoteIdentifier(user)} with password ${quoteLiteral(nextPassword)}`,
+    );
+  } finally {
+    await client.end();
+  }
 }

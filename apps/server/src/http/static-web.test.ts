@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify from "fastify";
@@ -65,6 +65,75 @@ describe("静态 UI 托管：缓存头", () => {
 
     const html = await app.inject({ method: "GET", url: "/" });
     expect(html.headers["cache-control"]).toBe("no-cache");
+
+    await app.close();
+  });
+
+  it("/_next/static 走一年 immutable 缓存并支持 ETag/304；no-cache 资源改写后立即失效", async () => {
+    const dir = await makeDist();
+    await mkdir(join(dir, "_next", "static", "chunks"), { recursive: true });
+    await writeFile(
+      join(dir, "_next", "static", "chunks", "app-123456.js"),
+      "console.log('chunk');",
+    );
+
+    const app = Fastify();
+    registerStaticWebRoutes(app, { distDir: dir });
+
+    const chunk = await app.inject({
+      method: "GET",
+      url: "/_next/static/chunks/app-123456.js",
+    });
+    expect(chunk.statusCode).toBe(200);
+    expect(chunk.headers["cache-control"]).toBe(
+      "public, max-age=31536000, immutable",
+    );
+    expect(chunk.headers.etag).toBeTruthy();
+
+    const chunk304 = await app.inject({
+      method: "GET",
+      url: "/_next/static/chunks/app-123456.js",
+      headers: { "if-none-match": String(chunk.headers.etag) },
+    });
+    expect(chunk304.statusCode).toBe(304);
+    expect(chunk304.rawPayload.byteLength).toBe(0);
+
+    const headChunk = await app.inject({
+      method: "HEAD",
+      url: "/_next/static/chunks/app-123456.js",
+    });
+    expect(headChunk.statusCode).toBe(200);
+    expect(headChunk.rawPayload.byteLength).toBe(0);
+
+    const firstLogo = await app.inject({
+      method: "GET",
+      url: "/logo-mark.png",
+    });
+    expect(firstLogo.statusCode).toBe(200);
+    const logo304 = await app.inject({
+      method: "GET",
+      url: "/logo-mark.png",
+      headers: { "if-none-match": String(firstLogo.headers.etag) },
+    });
+    expect(logo304.statusCode).toBe(304);
+
+    // 换标后磁盘内容改变，no-cache 立即返回 200 与新内容
+    await writeFile(join(dir, "logo-mark.png"), "updated-brand-logo-bytes");
+    const updatedLogo = await app.inject({
+      method: "GET",
+      url: "/logo-mark.png",
+      headers: { "if-none-match": String(firstLogo.headers.etag) },
+    });
+    expect(updatedLogo.statusCode).toBe(200);
+    expect(updatedLogo.body).toBe("updated-brand-logo-bytes");
+    expect(updatedLogo.headers.etag).not.toBe(firstLogo.headers.etag);
+
+    // 路径穿越仍被拒绝
+    const traversal = await app.inject({
+      method: "GET",
+      url: "/../secret.txt",
+    });
+    expect(traversal.statusCode).toBe(404);
 
     await app.close();
   });

@@ -1,6 +1,15 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
-import { basename, extname, isAbsolute, join, normalize, sep } from "node:path";
-import type { FastifyInstance, FastifyReply } from "fastify";
+import { readFile, stat } from "node:fs/promises";
+import {
+  basename,
+  extname,
+  isAbsolute,
+  join,
+  normalize,
+  relative,
+  sep,
+} from "node:path";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
 /**
  * 静态 UI 托管（自托管/桌面包形态）：KENFUTWORK_WEB_DIST 指向 Next 静态导出目录时，
@@ -28,9 +37,72 @@ const MIME_TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
+// 局部内存上限常量（非治理项）：静态导出单文件不超过 2 MiB 且总内存预算 32 MiB，
+// 避免冷启动首屏数十个静态分片反复触发同步文件系统调用与磁盘读取。
+const STATIC_CACHE_MAX_FILE_BYTES = 2 * 1024 * 1024;
+const STATIC_CACHE_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
+const RESOLVED_PATH_CACHE_MAX_ENTRIES = 512;
+
+type CachedStaticFile = {
+  body: Buffer;
+  contentType: string;
+  etag: string;
+  immutable: boolean;
+  mtimeMs: number;
+  size: number;
+};
+
 function isPrefix(parent: string, child: string): boolean {
   const rel = normalize(child).slice(parent.length);
   return normalize(child).startsWith(parent) && rel.startsWith(sep);
+}
+
+function isImmutableNextAsset(distDir: string, file: string): boolean {
+  const rel = relative(distDir, file).split(sep).join("/");
+  return rel.startsWith("_next/static/");
+}
+
+function resolveCacheControl(
+  distDir: string,
+  file: string,
+): {
+  cacheControl: string;
+  immutable: boolean;
+} {
+  const isHtml = extname(file) === ".html";
+  // HTML 与品牌图必须 no-cache：WebView2 对 max-age 的图缓存一天且跨重装保留，
+  // 换标后应用里一直渲染老图。两次真实事故：
+  //   2026-09-20 favicon（exe 图标换了，任务栏还是老图）；
+  //   2026-09-26 logo-mark（安装包与向导都已是新标，应用内侧栏/加载页还是旧裁边大图，
+  //   用户看到「只有向导是对的」）。
+  // 这些文件由 apps/desktop/scripts/icons.mjs 换标链统一重出：文件名稳定、内容会变，
+  // 长缓存必然踩坑；no-cache 配合 ETag 协商返回 304，既保证换标立刻生效又省去正文传输。
+  const base = basename(file).toLowerCase();
+  const noCache =
+    isHtml ||
+    base.startsWith("favicon.") ||
+    base.startsWith("logo-mark.") ||
+    base.startsWith("logo.") ||
+    base.startsWith("app-icon.") ||
+    base.startsWith("apple-touch-icon.");
+  if (noCache) {
+    return { cacheControl: "no-cache", immutable: false };
+  }
+  if (isImmutableNextAsset(distDir, file)) {
+    return {
+      cacheControl: "public, max-age=31536000, immutable",
+      immutable: true,
+    };
+  }
+  return { cacheControl: "public, max-age=86400", immutable: false };
+}
+
+async function isRegularFile(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isFile();
+  } catch {
+    return false;
+  }
 }
 
 export function registerStaticWebRoutes(
@@ -48,46 +120,172 @@ export function registerStaticWebRoutes(
     );
   }
 
-  const resolveFile = (urlPath: string): string | null => {
-    const clean = normalize(decodeURIComponent(urlPath)).replace(/^[/\\]+/, "");
+  const indexFile = join(distDir, "index.html");
+  const notFoundHtml = join(distDir, "404.html");
+  const pathCache = new Map<string, string>();
+  const fileCache = new Map<string, CachedStaticFile>();
+  let fileCacheBytes = 0;
+
+  const rememberPath = (urlPath: string, file: string) => {
+    pathCache.delete(urlPath);
+    pathCache.set(urlPath, file);
+    while (pathCache.size > RESOLVED_PATH_CACHE_MAX_ENTRIES) {
+      const oldest = pathCache.keys().next().value;
+      if (oldest === undefined) break;
+      pathCache.delete(oldest);
+    }
+  };
+
+  const rememberFile = (file: string, entry: CachedStaticFile) => {
+    const previous = fileCache.get(file);
+    if (previous) {
+      fileCacheBytes -= previous.body.byteLength;
+      fileCache.delete(file);
+    }
+    fileCache.set(file, entry);
+    fileCacheBytes += entry.body.byteLength;
+    while (
+      fileCacheBytes > STATIC_CACHE_MAX_TOTAL_BYTES &&
+      fileCache.size > 1
+    ) {
+      const oldestKey = fileCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = fileCache.get(oldestKey);
+      fileCache.delete(oldestKey);
+      if (oldest) fileCacheBytes -= oldest.body.byteLength;
+    }
+  };
+
+  const resolveFile = async (urlPath: string): Promise<string | null> => {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(urlPath);
+    } catch {
+      return null;
+    }
+    const clean = normalize(decoded).replace(/^[/\\]+/, "");
     const abs = join(distDir, clean);
     if (!isPrefix(distDir, abs)) return null; // 路径穿越防护
-    if (existsSync(abs) && statSync(abs).isFile()) return abs;
+
+    const cached = pathCache.get(urlPath);
+    if (cached) {
+      if (fileCache.get(cached)?.immutable || (await isRegularFile(cached))) {
+        return cached;
+      }
+      pathCache.delete(urlPath);
+    }
+
+    if (await isRegularFile(abs)) {
+      rememberPath(urlPath, abs);
+      return abs;
+    }
     const withHtml = `${abs}.html`;
-    if (existsSync(withHtml) && statSync(withHtml).isFile()) return withHtml;
-    const indexHtml = join(abs, "index.html");
-    if (existsSync(indexHtml)) return indexHtml;
+    if (await isRegularFile(withHtml)) {
+      rememberPath(urlPath, withHtml);
+      return withHtml;
+    }
+    const nestedIndex = join(abs, "index.html");
+    if (await isRegularFile(nestedIndex)) {
+      rememberPath(urlPath, nestedIndex);
+      return nestedIndex;
+    }
     return null;
   };
 
-  const sendFile = (reply: FastifyReply, file: string, code = 200) => {
-    const isHtml = extname(file) === ".html";
-    // HTML 与品牌图必须 no-cache：WebView2 对 max-age 的图缓存一天且跨重装保留，
-    // 换标后应用里一直渲染老图。两次真实事故：
-    //   2026-09-20 favicon（exe 图标换了，任务栏还是老图）；
-    //   2026-09-26 logo-mark（安装包与向导都已是新标，应用内侧栏/加载页还是旧裁边大图，
-    //   用户看到「只有向导是对的」）。
-    // 这些文件由 apps/desktop/scripts/icons.mjs 换标链统一重出：文件名稳定、内容会变，
-    // 长缓存必然踩坑；no-cache 只是协商请求，图小量少，代价可忽略。其余照旧长缓存。
-    const base = basename(file).toLowerCase();
-    const noCache =
-      isHtml ||
-      base.startsWith("favicon.") ||
-      base.startsWith("logo-mark.") ||
-      base.startsWith("logo.") ||
-      base.startsWith("app-icon.") ||
-      base.startsWith("apple-touch-icon.");
+  const sendFile = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    file: string,
+    code = 200,
+  ) => {
+    const { cacheControl, immutable } = resolveCacheControl(distDir, file);
+    const ifNoneMatch = request.headers["if-none-match"];
+    const cached = fileCache.get(file);
+
+    // 内容哈希静态资源命中内存缓存时直接零磁盘系统调用返回。
+    if (cached && immutable) {
+      // 刷新 LRU 顺序
+      fileCache.delete(file);
+      fileCache.set(file, cached);
+      if (code === 200 && ifNoneMatch === cached.etag) {
+        return reply
+          .code(304)
+          .header("etag", cached.etag)
+          .header("cache-control", cacheControl)
+          .send();
+      }
+      reply
+        .code(code)
+        .header("content-type", cached.contentType)
+        .header("etag", cached.etag)
+        .header("cache-control", cacheControl);
+      return request.method === "HEAD" ? reply.send() : reply.send(cached.body);
+    }
+
+    let info: Awaited<ReturnType<typeof stat>>;
+    try {
+      info = await stat(file);
+      if (!info.isFile()) {
+        return reply.code(404).send({
+          error: { code: "not_found", message: "Route not found." },
+        });
+      }
+    } catch {
+      fileCache.delete(file);
+      return reply.code(404).send({
+        error: { code: "not_found", message: "Route not found." },
+      });
+    }
+
+    const etag = `W/"${info.size}-${Math.trunc(info.mtimeMs)}"`;
+    const contentType =
+      MIME_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
+
+    if (code === 200 && ifNoneMatch === etag) {
+      return reply
+        .code(304)
+        .header("etag", etag)
+        .header("cache-control", cacheControl)
+        .send();
+    }
+
     reply
       .code(code)
-      .header(
-        "content-type",
-        MIME_TYPES[extname(file)] ?? "application/octet-stream",
-      )
-      .header("cache-control", noCache ? "no-cache" : "public, max-age=86400");
+      .header("content-type", contentType)
+      .header("etag", etag)
+      .header("cache-control", cacheControl);
+
+    if (request.method === "HEAD") {
+      return reply.send();
+    }
+
+    if (
+      cached &&
+      cached.size === info.size &&
+      cached.mtimeMs === info.mtimeMs
+    ) {
+      fileCache.delete(file);
+      fileCache.set(file, cached);
+      return reply.send(cached.body);
+    }
+
+    if (info.size <= STATIC_CACHE_MAX_FILE_BYTES) {
+      const body = await readFile(file);
+      rememberFile(file, {
+        body,
+        contentType,
+        etag,
+        immutable,
+        mtimeMs: info.mtimeMs,
+        size: info.size,
+      });
+      return reply.send(body);
+    }
+
     return reply.send(createReadStream(file));
   };
 
-  app.setNotFoundHandler((request, reply) => {
+  app.setNotFoundHandler(async (request, reply) => {
     const url = request.raw.url ?? "/";
     const pathOnly = url.split("?")[0] ?? "/";
     const isApi = pathOnly === "/api" || pathOnly.startsWith("/api/");
@@ -97,19 +295,17 @@ export function registerStaticWebRoutes(
         error: { code: "not_found", message: "Route not found." },
       });
     }
-    if (isApi || !existsSync(join(distDir, "index.html"))) {
+    if (isApi || !(await isRegularFile(indexFile))) {
       return reply.code(404).send({
         error: { code: "not_found", message: "Route not found." },
       });
     }
 
-    const resolved =
-      pathOnly === "/" ? join(distDir, "index.html") : resolveFile(pathOnly);
-    if (resolved) return sendFile(reply, resolved);
+    const resolved = pathOnly === "/" ? indexFile : await resolveFile(pathOnly);
+    if (resolved) return sendFile(request, reply, resolved);
 
-    const notFoundHtml = join(distDir, "404.html");
-    if (existsSync(notFoundHtml)) {
-      return sendFile(reply, notFoundHtml, 404);
+    if (await isRegularFile(notFoundHtml)) {
+      return sendFile(request, reply, notFoundHtml, 404);
     }
     return reply.code(404).send({
       error: { code: "not_found", message: "Route not found." },

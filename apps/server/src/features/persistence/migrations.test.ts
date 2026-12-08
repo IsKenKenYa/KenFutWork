@@ -345,7 +345,7 @@ describe("执行迁移", () => {
     expect(executable.some((sql) => sql.startsWith("insert into"))).toBe(false);
   });
 
-  it("账本已齐时二次执行是 no-op", async () => {
+  it("账本已齐时二次执行是 no-op，温启动只做单次只读校验、不重复建表 DDL", async () => {
     const a = migrationFile("20260323000001", "a");
     const dir = writeMigrations([["20260323000001_a.sql", a.sql]]);
     const { calls, db } = dbWithLedger([ledgerRecord(a)]);
@@ -353,9 +353,46 @@ describe("执行迁移", () => {
     const result = await applyMigrations(db, loadMigrationFiles(dir));
 
     expect(result.applied).toEqual([]);
-    expect(calls.filter((sql) => sql !== "<ledger-select>")).not.toContain(
-      "begin",
-    );
+    expect(calls).toEqual(["<ledger-select>"]);
+  });
+
+  it("首次空库尚无账本表（42P01）时自动建账本并执行全部待执行迁移", async () => {
+    const a = migrationFile("20260323000001", "a", "create table t1 ()");
+    const dir = writeMigrations([["20260323000001_a.sql", a.sql]]);
+    const calls: string[] = [];
+    let ledgerCreated = false;
+    const db: SqlQueryable = {
+      async query<T>(text: string) {
+        const normalized = text.replace(/\s+/g, " ").trim();
+        calls.push(normalized);
+        if (
+          normalized.includes(
+            "create table if not exists public.schema_migrations",
+          )
+        ) {
+          ledgerCreated = true;
+          return { rowCount: 0, rows: [] as T[] };
+        }
+        if (normalized.includes("from public.schema_migrations")) {
+          if (!ledgerCreated) {
+            const err = new Error("relation does not exist") as Error & {
+              code?: string;
+            };
+            err.code = "42P01";
+            throw err;
+          }
+          return { rowCount: 0, rows: [] as T[] };
+        }
+        return { rowCount: 0, rows: [] as T[] };
+      },
+    };
+
+    const result = await applyMigrations(db, loadMigrationFiles(dir));
+    expect(result.applied).toEqual(["20260323000001"]);
+    expect(
+      calls.some((sql) => sql.includes("create table if not exists")),
+    ).toBe(true);
+    expect(calls).toContain("create table t1 ()");
   });
 });
 
