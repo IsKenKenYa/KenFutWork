@@ -1,8 +1,10 @@
 import { useEffect, useRef } from "react";
 import { surfaceJson } from "./surfaceApi";
 
-/** 项目槽位来自本地文件，没有推送通道；轮询间隔只需跟手，不必实时。 */
+/** 优先吃服务端 SSE 即时推送；兜底轮询间隔用于未连 SSE 或外部写入场景。 */
 const POLL_INTERVAL_MS = 4_000;
+export const OPEN_DESIGN_PROJECT_CREATED_EVENT =
+  "kenfutwork:open-design-project-created";
 
 interface LastProjectResponse {
   project?: { projectId?: string; name?: string };
@@ -24,6 +26,14 @@ export function useOpenDesignProjectWatch(
     let cancelled = false;
     let seen: string | null | undefined;
     let primed = false;
+
+    const notifyProject = (projectId: string, name: string | null) => {
+      if (cancelled || !projectId) return;
+      primed = true;
+      if (projectId === seen) return;
+      seen = projectId;
+      created.current?.(projectId, name);
+    };
 
     const tick = async () => {
       try {
@@ -49,11 +59,29 @@ export function useOpenDesignProjectWatch(
       }
     };
 
+    const onPush = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ projectId?: unknown; name?: unknown }>
+      ).detail;
+      if (typeof detail?.projectId === "string" && detail.projectId.trim()) {
+        notifyProject(
+          detail.projectId,
+          typeof detail.name === "string" ? detail.name : null,
+        );
+      }
+    };
+
+    if (typeof window !== "undefined") {
+      window.addEventListener(OPEN_DESIGN_PROJECT_CREATED_EVENT, onPush);
+    }
     void tick();
     const timer = setInterval(() => void tick(), POLL_INTERVAL_MS);
     return () => {
       cancelled = true;
       clearInterval(timer);
+      if (typeof window !== "undefined") {
+        window.removeEventListener(OPEN_DESIGN_PROJECT_CREATED_EVENT, onPush);
+      }
     };
   }, [enabled]);
 }

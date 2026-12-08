@@ -52,6 +52,19 @@ export function readOpenDesignLastProject(input: {
   }
 }
 
+type OpenDesignLastProjectListener = (project: OpenDesignLastProject) => void;
+const lastProjectListeners = new Set<OpenDesignLastProjectListener>();
+
+/** 订阅最近创建的 OpenDesign 项目变更，供服务端通过既有 SSE 连接即时推送给前端。 */
+export function subscribeOpenDesignLastProject(
+  listener: OpenDesignLastProjectListener,
+): () => void {
+  lastProjectListeners.add(listener);
+  return () => {
+    lastProjectListeners.delete(listener);
+  };
+}
+
 export function writeOpenDesignLastProject(input: {
   dataDir: string;
   project: { projectId: string; name: string };
@@ -68,4 +81,11 @@ export function writeOpenDesignLastProject(input: {
   (input.writeImpl ?? writeFileSync)(file, `${JSON.stringify(value)}\n`, {
     mode: 0o600,
   });
+  for (const listener of lastProjectListeners) {
+    try {
+      listener(value);
+    } catch {
+      // 单个监听方异常不能影响项目槽位落盘。
+    }
+  }
 }

@@ -45,6 +45,31 @@ describe("buildCanvasDocument", () => {
     expect(doc).toContain('data-kfw-od="base"');
     expect(doc).toContain('data-kfw-od="bridge"');
   });
+
+  test("标准 HTML 走零 DOMParser 字符串快速拼接，且桥脚本在 DOMContentLoaded 即派发 ready", () => {
+    const originalDomParser = globalThis.DOMParser;
+    let parserCalls = 0;
+    globalThis.DOMParser = class TrackingDOMParser {
+      parseFromString(...args: Parameters<DOMParser["parseFromString"]>) {
+        parserCalls += 1;
+        return new originalDomParser().parseFromString(...args);
+      }
+    } as typeof DOMParser;
+    try {
+      const doc = buildCanvasDocument(
+        SOURCE,
+        'http://127.0.0.1:7456/api/projects/p-1/preview/tok/?a=1&b="2"',
+      );
+      expect(parserCalls).toBe(0);
+      expect(doc).toContain(
+        '<base data-kfw-od="base" href="http://127.0.0.1:7456/api/projects/p-1/preview/tok/?a=1&amp;b=&quot;2&quot;">',
+      );
+      expect(doc).toContain("DOMContentLoaded");
+      expect(doc).toContain("</body>");
+    } finally {
+      globalThis.DOMParser = originalDomParser;
+    }
+  });
 });
 
 describe("源文本上的元素编辑", () => {

@@ -226,9 +226,10 @@ export function OpenDesignPane({
     if (!activeText || !assetBaseUrl) return null;
     return buildCanvasDocument(activeText, assetBaseUrl);
   }, [activeText, assetBaseUrl]);
+  // 去掉 pending/doc 后缀且在 documentHtml 未就绪前不挂空 iframe，避免每次打开销毁重建多次 iframe。
   const documentKey = `${activeVersion?.id ?? "current"}:${frameKey}:${
     canvas?.entryFile ?? ""
-  }:${documentHtml ? "doc" : "pending"}`;
+  }`;
 
   const onPickHit = useCallback((hit: OpenDesignHit) => {
     // 评论与编辑共用一次拾取，落点不同：评论进落笔卡片，编辑进检视器。
@@ -615,7 +616,11 @@ export function OpenDesignPane({
               };
               entryFile: string | null;
               files: Array<{ name: string; kind: string }>;
-            }>(`/api/open-design/host/canvas/${encodeURIComponent(projectId)}`)
+              preview?: { url: string; iframeSandbox: string };
+              entryText?: string;
+            }>(
+              `/api/open-design/host/canvas/${encodeURIComponent(projectId)}?include=entry`,
+            )
           : workspaceProjectId
             ? await surfaceJson<{
                 project: {
@@ -626,6 +631,8 @@ export function OpenDesignPane({
                 entryFile: string | null;
                 files: Array<{ name: string; kind: string }>;
                 created: boolean;
+                preview?: { url: string; iframeSandbox: string };
+                entryText?: string;
               }>("/api/open-design/host/workspace-project", {
                 method: "POST",
                 headers: { "content-type": "application/json" },
@@ -650,19 +657,39 @@ export function OpenDesignPane({
           designSystemId: data.project.designSystemId ?? null,
         });
         setFiles(data.files ?? []);
-        setPhase("ready");
         if (entryFile) {
           // 显式 projectId（agent/深链）仍直接打开设计文件；默认项目入口停在资源页。
           setResourceView(false);
-          await loadPreview(data.project.projectId, entryFile);
+          if (typeof data.entryText === "string") {
+            setCurrentText(data.entryText);
+          }
+          if (data.preview) {
+            setPreview(data.preview);
+            setDirectPreview(
+              !/\.html?$/iu.test(entryFile) && !/\.md$/iu.test(entryFile),
+            );
+            setFrameLoaded(false);
+            setFrameKey((key) => key + 1);
+            setPhase("ready");
+          } else {
+            setPhase("ready");
+            await loadPreview(data.project.projectId, entryFile);
+          }
         } else {
+          setPhase("ready");
           setResourceView(true);
           setDirectPreview(false);
         }
+        const mdHeading =
+          entryFile &&
+          /\.md$/iu.test(entryFile) &&
+          typeof data.entryText === "string"
+            ? markdownTitle(data.entryText)
+            : null;
         reportMeta({
-          title: projectId
-            ? data.project.name
-            : resolvedName || data.project.name,
+          title:
+            mdHeading ||
+            (projectId ? data.project.name : resolvedName || data.project.name),
         });
       } catch (bindError) {
         if (cancelled) return;
@@ -762,13 +789,42 @@ export function OpenDesignPane({
       setActiveVersion(null);
       setCurrentText(null);
       setVersions(null);
-      const opened = await loadPreview(boundProjectId, file);
+      let opened = false;
+      let loadedText: string | null = null;
+      if (/\.(html?|md)$/iu.test(file)) {
+        try {
+          const bundled = await surfaceJson<{
+            text: string;
+            preview?: { url: string; iframeSandbox: string };
+          }>(
+            `/api/open-design/host/file-text?projectId=${encodeURIComponent(boundProjectId)}&file=${encodeURIComponent(file)}&includePreview=1`,
+          );
+          loadedText = bundled.text;
+          setCurrentText(bundled.text);
+          if (bundled.preview) {
+            setPreview(bundled.preview);
+            setDirectPreview(false);
+            setFrameLoaded(false);
+            setFrameKey((key) => key + 1);
+            setPhase("ready");
+            opened = true;
+          }
+        } catch {
+          // 聚合读取失败时回退至既有预览读取路径，保持错误提示口径一致。
+        }
+      }
+      if (!opened) {
+        opened = await loadPreview(boundProjectId, file);
+      }
       if (opened) {
         setCanvas((current) =>
           current ? { ...current, entryFile: file } : current,
         );
         setResourceView(false);
         reportMeta({ title: resourceTitle(file) });
+        const heading =
+          /\.md$/iu.test(file) && loadedText ? markdownTitle(loadedText) : null;
+        if (heading) reportMeta({ title: heading });
       }
       setBusy(false);
     },
@@ -2250,21 +2306,23 @@ export function OpenDesignPane({
                 ...(scale !== 1 ? { zoom: scale } : {}),
               }}
             >
-              <iframe
-                key={documentKey}
-                ref={frameRef}
-                srcDoc={documentHtml ?? ""}
-                sandbox="allow-scripts allow-forms"
-                title="OpenDesign"
-                data-od-version={activeVersion?.id ?? undefined}
-                style={{ width: "100%", height: "100%" }}
-                className={`border-0 bg-white transition-opacity duration-300 ${
-                  frameLoaded ? "opacity-100" : "opacity-0"
-                }`}
-                onLoad={() => setFrameLoaded(true)}
-              />
+              {documentHtml ? (
+                <iframe
+                  key={documentKey}
+                  ref={frameRef}
+                  srcDoc={documentHtml}
+                  sandbox="allow-scripts allow-forms"
+                  title="OpenDesign"
+                  data-od-version={activeVersion?.id ?? undefined}
+                  style={{ width: "100%", height: "100%" }}
+                  className={`border-0 bg-white ${
+                    frameLoaded || bridgeReady ? "opacity-100" : "opacity-0"
+                  }`}
+                  onLoad={() => setFrameLoaded(true)}
+                />
+              ) : null}
             </div>
-            {!frameLoaded ? (
+            {!documentHtml || !(frameLoaded || bridgeReady) ? (
               <div
                 role="status"
                 className="absolute inset-0 flex flex-col items-center justify-center gap-5 bg-background"

@@ -134,6 +134,20 @@ export type OpenDesignHostCreateCanvasRequest = z.infer<
  * 画布（= 上游一个 project）概要：面板拿它当标签标题与预览目标。
  * `entryFile` 是画布要展示的文件（上游 artifactManifest.entry 优先，退第一个 html）。
  */
+/**
+ * 预览地址（`GET /api/open-design/host/preview-url`）：原样透出上游三件事——
+ * 相对 URL（宿主 origin 拼接后进 iframe src）、iframe sandbox 取值、是否不透明 origin。
+ * `expiresAt` 由上游给；过期应重取而不是继续吃 403。
+ */
+export const openDesignHostPreviewUrlResponseSchema = z.object({
+  url: z.string().min(1),
+  iframeSandbox: z.string(),
+  opaqueOrigin: z.boolean(),
+});
+export type OpenDesignHostPreviewUrlResponse = z.infer<
+  typeof openDesignHostPreviewUrlResponseSchema
+>;
+
 export const openDesignHostCanvasResponseSchema = z.object({
   project: z.object({
     projectId: z.string().min(1),
@@ -150,23 +164,12 @@ export const openDesignHostCanvasResponseSchema = z.object({
       }),
     )
     .max(500),
+  /** 可选随包返回入口预览地址与正文（`?include=entry` 时由服务端单次往返聚合，减少客户端串行请求）。 */
+  preview: openDesignHostPreviewUrlResponseSchema.optional(),
+  entryText: z.string().optional(),
 });
 export type OpenDesignHostCanvasResponse = z.infer<
   typeof openDesignHostCanvasResponseSchema
->;
-
-/**
- * 预览地址（`GET /api/open-design/host/preview-url`）：原样透出上游三件事——
- * 相对 URL（宿主 origin 拼接后进 iframe src）、iframe sandbox 取值、是否不透明 origin。
- * `expiresAt` 由上游给；过期应重取而不是继续吃 403。
- */
-export const openDesignHostPreviewUrlResponseSchema = z.object({
-  url: z.string().min(1),
-  iframeSandbox: z.string(),
-  opaqueOrigin: z.boolean(),
-});
-export type OpenDesignHostPreviewUrlResponse = z.infer<
-  typeof openDesignHostPreviewUrlResponseSchema
 >;
 
 /** 版本历史列表：上游每个文件的历史版本元数据（只读）。 */
@@ -206,6 +209,8 @@ export type OpenDesignHostVersionContentResponse = z.infer<
 export const openDesignHostFileTextResponseSchema = z.object({
   name: z.string().min(1),
   text: z.string(),
+  /** 可选一并返回预览地址（`?includePreview=1` 时复用同一次上游解析结果，省去二次请求）。 */
+  preview: openDesignHostPreviewUrlResponseSchema.optional(),
 });
 export type OpenDesignHostFileTextResponse = z.infer<
   typeof openDesignHostFileTextResponseSchema

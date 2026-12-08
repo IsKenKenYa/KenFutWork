@@ -43,6 +43,8 @@ const canvasRef = {
     };
     entryFile: string | null;
     files: Array<{ name: string; kind: string }>;
+    preview?: { url: string; iframeSandbox: string };
+    entryText?: string;
   },
 };
 const previewRef = {
@@ -1474,4 +1476,26 @@ test("工具栏设计体系：已绑定时显示体系名，点开选择器换�
       screen.getByRole("button", { name: "设计体系：Agentic" }),
     ).toBeTruthy();
   });
+});
+
+test("单次聚合接口返回 preview 与 entryText 时跳过 preview-url/file-text 且只挂载一次 iframe", async () => {
+  availableEntry();
+  canvasRef.current = {
+    project: { projectId: "p-fast", name: "聚合画布" },
+    entryFile: "index.html",
+    files: [{ name: "index.html", kind: "html" }],
+    preview: {
+      url: "/api/projects/p-fast/preview/tok/index.html",
+      iframeSandbox: "allow-scripts allow-forms",
+    },
+    entryText:
+      "<!DOCTYPE html><html><head><title>快</title></head><body><h1>一次到达</h1></body></html>",
+  };
+  mount({ projectId: "p-fast" });
+  const frame = (await screen.findByTitle("OpenDesign")) as HTMLIFrameElement;
+  expect(frame.getAttribute("srcdoc")).toContain("一次到达");
+  expect(frame.className).not.toContain("duration-300");
+  expect(fetched.some((path) => path.includes("include=entry"))).toBe(true);
+  expect(fetched.some((path) => path.includes("preview-url"))).toBe(false);
+  expect(fetched.some((path) => path.includes("file-text"))).toBe(false);
 });

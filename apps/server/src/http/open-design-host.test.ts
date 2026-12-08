@@ -1872,4 +1872,77 @@ describe("浏览器页面同步到画布（PR-4）", () => {
     expect(rejected.json().error.message).toContain("画布");
     await noSlot.close();
   });
+
+  it("GET /api/open-design/host/canvas/:projectId?include=entry 单次聚合预览与正文，不重复解析 preview-url", async () => {
+    let previewUrlCalls = 0;
+    const app = canvasFixture({
+      frontendUrl: "http://127.0.0.1:7456",
+      fetchImpl: (async (input: string | URL) => {
+        const url = String(input);
+        if (url.endsWith("/api/projects/p-fast")) {
+          return jsonResponse({
+            project: {
+              id: "p-fast",
+              name: "聚合设计",
+              artifactManifest: { entry: "index.html" },
+            },
+          });
+        }
+        if (url.endsWith("/api/projects/p-fast/files")) {
+          return jsonResponse({
+            files: [{ name: "index.html", kind: "html" }],
+          });
+        }
+        if (url.includes("/preview-url")) {
+          previewUrlCalls += 1;
+          return jsonResponse({
+            url: "/api/projects/p-fast/preview/tok/index.html",
+            iframeSandbox: "allow-scripts allow-forms",
+            opaqueOrigin: true,
+          });
+        }
+        if (url.endsWith("/api/projects/p-fast/preview/tok/index.html")) {
+          return new Response(
+            "<!DOCTYPE html><html><head></head><body><h1>快</h1></body></html>",
+          );
+        }
+        return jsonResponse({}, 404);
+      }) as typeof fetch,
+    });
+    try {
+      const bundled = await app.inject({
+        method: "GET",
+        url: "/api/open-design/host/canvas/p-fast?include=entry",
+      });
+      expect(bundled.statusCode).toBe(200);
+      expect(previewUrlCalls).toBe(1);
+      expect(bundled.json()).toMatchObject({
+        project: { projectId: "p-fast", name: "聚合设计" },
+        entryFile: "index.html",
+        preview: {
+          url: "/api/projects/p-fast/preview/tok/index.html",
+          iframeSandbox: "allow-scripts allow-forms",
+          opaqueOrigin: true,
+        },
+        entryText:
+          "<!DOCTYPE html><html><head></head><body><h1>快</h1></body></html>",
+      });
+
+      previewUrlCalls = 0;
+      const fileText = await app.inject({
+        method: "GET",
+        url: "/api/open-design/host/file-text?projectId=p-fast&file=index.html&includePreview=1",
+      });
+      expect(fileText.statusCode).toBe(200);
+      expect(previewUrlCalls).toBe(1);
+      expect(fileText.json()).toMatchObject({
+        name: "index.html",
+        preview: {
+          url: "/api/projects/p-fast/preview/tok/index.html",
+        },
+      });
+    } finally {
+      await app.close();
+    }
+  });
 });

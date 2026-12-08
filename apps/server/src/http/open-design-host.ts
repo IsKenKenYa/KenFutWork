@@ -1691,6 +1691,7 @@ export async function registerOpenDesignHostRoutes(
   });
 
   // 读画布：项目名 + 文件表 + 入口文件（面板据此取标题与预览目标）。
+  // 支持 `?include=entry` 在单次请求内并行带上入口预览地址与正文，消除前端 3 跳串行瀑布与服务端重复 preview-url 解析。
   app.get("/api/open-design/host/canvas/:projectId", async (request, reply) => {
     if (!(await options.localAccess.authenticate(request)))
       return unauthorized(reply, "本机接入凭据缺失或无效。");
@@ -1701,18 +1702,52 @@ export async function registerOpenDesignHostRoutes(
     ).projectId?.trim();
     if (!projectId)
       return error(reply, 400, "application_error", "缺少画布 id。");
+    const query = (request.query ?? {}) as { include?: string };
     const canvas = await readCanvas(base, projectId);
     if (!canvas.ok)
       return error(reply, canvas.status, "service_unavailable", canvas.message);
+    const entryFile = pickEntryFile(canvas.files);
+    let preview:
+      | { url: string; iframeSandbox: string; opaqueOrigin: boolean }
+      | undefined;
+    let entryText: string | undefined;
+    if (query.include === "entry" && entryFile) {
+      const resolved = await resolvePreviewUrl(base, projectId, entryFile);
+      if (resolved.ok) {
+        preview = {
+          url: resolved.url,
+          iframeSandbox: resolved.iframeSandbox,
+          opaqueOrigin: resolved.opaqueOrigin,
+        };
+        if (/\.(html?|md)$/iu.test(entryFile)) {
+          const fetchImpl = options.fetchImpl ?? fetch;
+          try {
+            const response = await fetchImpl(`${base}${resolved.url}`, {
+              signal: AbortSignal.timeout(OPEN_DESIGN_CANVAS_TIMEOUT_MS),
+            });
+            if (response.ok) {
+              const text = await response.text();
+              if (text.length <= OPEN_DESIGN_DESIGN_TEXT_MAX_LENGTH) {
+                entryText = text;
+              }
+            }
+          } catch {
+            // 聚合预取失败不阻断画布概要返回，客户端会按既有路径回退重拉正文。
+          }
+        }
+      }
+    }
     return reply.send(
       openDesignHostCanvasResponseSchema.parse({
         project: canvas.project,
-        entryFile: pickEntryFile(canvas.files),
+        entryFile,
         files: canvas.files
           .filter((file): file is { name: string } & DaemonProjectFile =>
             Boolean(file.name),
           )
           .map((file) => ({ name: file.name, kind: file.kind ?? "file" })),
+        ...(preview ? { preview } : {}),
+        ...(entryText !== undefined ? { entryText } : {}),
       }),
     );
   });
@@ -1947,7 +1982,11 @@ export async function registerOpenDesignHostRoutes(
       return unauthorized(reply, "本机接入凭据缺失或无效。");
     const base = canvasBaseUrl(reply);
     if (!base) return reply;
-    const query = request.query as { projectId?: string; file?: string };
+    const query = request.query as {
+      projectId?: string;
+      file?: string;
+      includePreview?: string;
+    };
     const projectId = query.projectId?.trim();
     const file = query.file?.trim();
     if (!projectId || !file)
@@ -1982,8 +2021,22 @@ export async function registerOpenDesignHostRoutes(
           "设计文件过大，暂不支持截图与导出。",
         );
       }
+      const includePreview =
+        query.includePreview === "1" || query.includePreview === "true";
       return reply.send(
-        openDesignHostFileTextResponseSchema.parse({ name: file, text }),
+        openDesignHostFileTextResponseSchema.parse({
+          name: file,
+          text,
+          ...(includePreview
+            ? {
+                preview: {
+                  url: resolved.url,
+                  iframeSandbox: resolved.iframeSandbox,
+                  opaqueOrigin: resolved.opaqueOrigin,
+                },
+              }
+            : {}),
+        }),
       );
     } catch {
       return error(

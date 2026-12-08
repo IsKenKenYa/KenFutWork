@@ -2436,10 +2436,16 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     tag: "open-design",
     auth: "local",
     successStatus: 200,
+    querySchema: z.object({
+      include: z
+        .enum(["entry"])
+        .optional()
+        .describe("传入 entry 时在单次响应中一并返回入口预览地址与正文"),
+    }),
     responseSchema: openDesignHostCanvasResponseSchema,
     summary: "读取 OpenDesign 画布概要",
     description:
-      "返回项目名、文件表与入口文件（上游 artifactManifest.entry 优先，退第一个 html）。上游没有这块画布时 404。",
+      "返回项目名、文件表与入口文件（上游 artifactManifest.entry 优先，退第一个 html）；传 include=entry 时一并聚合入口预览地址与正文。上游没有这块画布时 404。",
   },
   {
     method: "get",
@@ -2465,10 +2471,15 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     querySchema: z.object({
       projectId: z.string().describe("画布 id"),
       file: z.string().describe("文件名"),
+      includePreview: z
+        .enum(["1", "true"])
+        .optional()
+        .describe("传入 1 或 true 时顺带返回同一次解析得到的预览地址"),
     }),
     responseSchema: openDesignHostFileTextResponseSchema,
     summary: "读取画布设计文件正文",
-    description: "截图/导出/编辑的输入。超过 2MiB 返回 413，不做静默截断。",
+    description:
+      "截图/导出/编辑的输入；传 includePreview=1 时复用同一次预览地址解析结果一并返回。超过 2MiB 返回 413，不做静默截断。",
   },
   {
     method: "get",

@@ -10778,7 +10778,7 @@
       "get": {
         "operationId": "getOpenDesignHostCanvasByProjectId",
         "summary": "读取 OpenDesign 画布概要",
-        "description": "返回项目名、文件表与入口文件（上游 artifactManifest.entry 优先，退第一个 html）。上游没有这块画布时 404。",
+        "description": "返回项目名、文件表与入口文件（上游 artifactManifest.entry 优先，退第一个 html）；传 include=entry 时一并聚合入口预览地址与正文。上游没有这块画布时 404。",
         "tags": [
           "open-design"
         ],
@@ -10799,6 +10799,18 @@
               "type": "string"
             },
             "description": "路径参数"
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "传入 entry 时在单次响应中一并返回入口预览地址与正文",
+              "type": "string",
+              "enum": [
+                "entry"
+              ]
+            }
           }
         ],
         "responses": {
@@ -10909,7 +10921,7 @@
       "get": {
         "operationId": "getOpenDesignHostFileText",
         "summary": "读取画布设计文件正文",
-        "description": "截图/导出/编辑的输入。超过 2MiB 返回 413，不做静默截断。",
+        "description": "截图/导出/编辑的输入；传 includePreview=1 时复用同一次预览地址解析结果一并返回。超过 2MiB 返回 413，不做静默截断。",
         "tags": [
           "open-design"
         ],
@@ -10938,6 +10950,19 @@
             "schema": {
               "type": "string",
               "description": "文件名"
+            }
+          },
+          {
+            "name": "includePreview",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "传入 1 或 true 时顺带返回同一次解析得到的预览地址",
+              "type": "string",
+              "enum": [
+                "1",
+                "true"
+              ]
             }
           }
         ],
@@ -36272,6 +36297,30 @@
               ],
               "additionalProperties": false
             }
+          },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "iframeSandbox": {
+                "type": "string"
+              },
+              "opaqueOrigin": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "url",
+              "iframeSandbox",
+              "opaqueOrigin"
+            ],
+            "additionalProperties": false
+          },
+          "entryText": {
+            "type": "string"
           }
         },
         "required": [
@@ -37032,6 +37081,27 @@
           },
           "text": {
             "type": "string"
+          },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "iframeSandbox": {
+                "type": "string"
+              },
+              "opaqueOrigin": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "url",
+              "iframeSandbox",
+              "opaqueOrigin"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -37664,6 +37734,30 @@
               ],
               "additionalProperties": false
             }
+          },
+          "preview": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "iframeSandbox": {
+                "type": "string"
+              },
+              "opaqueOrigin": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "url",
+              "iframeSandbox",
+              "opaqueOrigin"
+            ],
+            "additionalProperties": false
+          },
+          "entryText": {
+            "type": "string"
           },
           "created": {
             "type": "boolean"

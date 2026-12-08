@@ -172,13 +172,47 @@ const BRIDGE_SCRIPT = `(function(){
     }
     if(d.type==="track"){ trackIds=Array.isArray(d.ids)?d.ids:[]; sendRects("rects"); }
   });
-  function boot(){ post({type:"ready",rects:{},doc:metrics()}); }
-  if(document.readyState==="complete") boot();
-  else window.addEventListener("load",boot);
+  var booted=false;
+  function boot(){
+    if(!booted){ booted=true; post({type:"ready",rects:{},doc:metrics()}); }
+    else { sendRects("rects"); }
+  }
+  if(document.readyState==="interactive"||document.readyState==="complete") boot();
+  else document.addEventListener("DOMContentLoaded",boot,{once:true});
+  if(document.readyState!=="complete") window.addEventListener("load",function(){ if(!booted) boot(); else sendRects("rects"); },{once:true});
 })();`;
+
+function escapeHtmlAttribute(value: string): string {
+  return value
+    .replace(/&/gu, "&amp;")
+    .replace(/"/gu, "&quot;")
+    .replace(/</gu, "&lt;")
+    .replace(/>/gu, "&gt;");
+}
 
 /** 注入用的两个标记：`<base>` 与桥脚本，都带 `data-kfw-od` 便于识别。 */
 export function buildCanvasDocument(html: string, baseUrl: string): string {
+  // 快速路径：未含旧注入件且具备标准 <head>/</body> 边界时直接字符串拼接，跳过整棵 DOMParser + outerHTML 往返。
+  if (!html.includes(INJECT_ATTRIBUTE)) {
+    const headOpen = /<head(?:\s[^>]*)?>/iu.exec(html);
+    const bodyCloseIndex = html.search(/<\/body\s*>/iu);
+    if (headOpen && bodyCloseIndex !== -1) {
+      const headInsertAt = headOpen.index + headOpen[0].length;
+      if (headInsertAt <= bodyCloseIndex) {
+        const baseTag = `<base ${INJECT_ATTRIBUTE}="base" href="${escapeHtmlAttribute(baseUrl)}">`;
+        const scriptTag = `<script ${INJECT_ATTRIBUTE}="bridge">${BRIDGE_SCRIPT}</script>`;
+        const spliced =
+          html.slice(0, headInsertAt) +
+          baseTag +
+          html.slice(headInsertAt, bodyCloseIndex) +
+          scriptTag +
+          html.slice(bodyCloseIndex);
+        return /^\s*<!doctype\s/iu.test(spliced)
+          ? spliced
+          : `<!DOCTYPE html>\n${spliced}`;
+      }
+    }
+  }
   const doc = new DOMParser().parseFromString(html, "text/html");
   // 先清掉上一轮的注入件（base 在 head、桥在 body），否则重挂一次就多一份脚本。
   doc.querySelectorAll(`[${INJECT_ATTRIBUTE}]`).forEach((node) => {

@@ -972,6 +972,22 @@ export class CodeHttpChannelClient implements IChannelClient {
   }
 
   private publishNotification(notification: Notification) {
+    if (notification.event === "openDesign.lastProject") {
+      const payload = notification.data as
+        | { projectId?: unknown; name?: unknown }
+        | undefined;
+      if (typeof payload?.projectId === "string" && payload.projectId.trim()) {
+        window.dispatchEvent(
+          new CustomEvent("kenfutwork:open-design-project-created", {
+            detail: {
+              projectId: payload.projectId,
+              name: typeof payload.name === "string" ? payload.name : null,
+            },
+          }),
+        );
+      }
+      return;
+    }
     if (notification.event === "canvasDocumentUpdated") {
       const message = canvasDocumentUpdatedMessageSchema.safeParse(
         notification.data,

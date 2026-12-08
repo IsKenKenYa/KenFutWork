@@ -6,7 +6,7 @@ import {
   codeUiToolOutputQuerySchema,
   codeUiToolOutputResponseSchema,
   codeUiWorkspaceListSchema,
-  zcodeUiProtocol as protocol,
+  type zcodeUiProtocol as protocol,
 } from "@kenfutwork/shared";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { CodeTerminalError } from "../features/code-terminal/service.js";
@@ -21,6 +21,7 @@ import type {
 } from "../features/local-access/types.js";
 import { LocalInstanceMaintenanceError } from "../features/local-instance/service.js";
 import { ModelProviderServiceError } from "../features/model-providers/model-provider-service.js";
+import { subscribeOpenDesignLastProject } from "../features/open-design/last-project.js";
 import { PluginRegistryError } from "../features/plugins/plugin-registry-service.js";
 import { ProjectServiceError } from "../features/projects/project-service.js";
 import { isZodError } from "./zod-error.js";
@@ -181,6 +182,7 @@ export async function registerCodeUiRoutes(
     let closed = false;
     let started = false;
     let unsubscribe = () => {};
+    let unsubscribeOpenDesign = () => {};
     let disposed: Promise<void> | undefined;
     let keepAlive: ReturnType<typeof setInterval> | undefined;
     let keepAliveInFlight = false;
@@ -190,6 +192,8 @@ export async function registerCodeUiRoutes(
       clearInterval(keepAlive);
       unsubscribe();
       unsubscribe = () => {};
+      unsubscribeOpenDesign();
+      unsubscribeOpenDesign = () => {};
       request.raw.socket.off("close", disconnected);
       reply.raw.off("close", disconnected);
       if (started && !reply.raw.destroyed && !reply.raw.writableEnded) {
@@ -283,6 +287,15 @@ export async function registerCodeUiRoutes(
         "x-accel-buffering": "no",
       });
       started = true;
+      // 复用已认证的 SSE 长连接即时推送新建的 OpenDesign 项目，消除前端 4 秒轮询等待。
+      unsubscribeOpenDesign = subscribeOpenDesignLastProject((project) => {
+        void sendAuthenticated(
+          `data: ${JSON.stringify({
+            event: "openDesign.lastProject",
+            data: { projectId: project.projectId, name: project.name },
+          })}\n\n`,
+        ).catch(() => {});
+      });
       await sendAuthenticated(
         `data: ${JSON.stringify({
           event: "ready",
