@@ -1488,3 +1488,116 @@ test("contribution, CLA, and commercial-license documents are wired", async () =
   assert.match(plan, /\[DEC-24\]/);
   assert.match(plan, /\[DEC-25\]/);
 });
+
+// --- 冷启动与双画布性能防回退棘轮（Tier 1-3 成果机械守门） ---
+test("服务端 13 类重型依赖禁止顶层静态值导入（冷启动防回退棘轮）", () => {
+  const lazyOnlyDeps = [
+    "pdfjs-dist",
+    "xlsx",
+    "mammoth",
+    "@xmldom/xmldom",
+    "marked",
+    "@babel/parser",
+    "@babel/types",
+    "esbuild",
+    "openai",
+    "@google/genai",
+    "@anthropic-ai/sdk",
+    "google-auth-library",
+    "sharp",
+  ];
+  const escaped = lazyOnlyDeps
+    .map((dep) => dep.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|");
+  const pattern = new RegExp(
+    `^\\s*import\\s+(?!type\\b)[^;]*from\\s+["'](${escaped})(?:/[^"']*)?["']`,
+    "mu",
+  );
+  // 自证拦截有效：值级顶层导入必须命中，type 导入与动态 import 放行
+  assert.match('import OpenAI from "openai";\n', pattern);
+  assert.match('import * as XLSX from "xlsx";\n', pattern);
+  assert.doesNotMatch('import type OpenAI from "openai";\n', pattern);
+  assert.doesNotMatch('const mod = await import("openai");\n', pattern);
+
+  const sourceRoot = path.join(rootDir, "apps", "server", "src");
+  const offenders = [];
+  const walk = (directory) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (entry.name === "node_modules") continue;
+      const absolute = path.join(directory, entry.name);
+      if (entry.isDirectory()) walk(absolute);
+      else if (/\.ts$/.test(entry.name) && !/\.test\.ts$/.test(entry.name)) {
+        const source = readFileSync(absolute, "utf8");
+        const matched = pattern.exec(source);
+        if (matched) {
+          offenders.push(
+            `${path.relative(rootDir, absolute).replaceAll("\\", "/")} → ${matched[1]}`,
+          );
+        }
+      }
+    }
+  };
+  walk(sourceRoot);
+  assert.deepEqual(
+    offenders,
+    [],
+    `以下服务端文件将重型依赖改回了顶层静态导入（会拖慢冷启动，请改为按需动态 import()）：\n  ${offenders.join("\n  ")}`,
+  );
+});
+
+test("前端首屏样式、插件面板、品牌图与 OpenDesign 沙箱防回退棘轮", async () => {
+  const globalsCss = await readText("apps/web/src/app/globals.css");
+  const codeShellCss = await readText("apps/web/src/app/code-shell.css");
+  assert.doesNotMatch(
+    globalsCss,
+    /katex\/dist\/katex\.min\.css/,
+    "globals.css 不得全局静态引入 katex.min.css（应按需加载）",
+  );
+  assert.doesNotMatch(
+    codeShellCss,
+    /@xterm\/xterm\/css\/xterm\.css/,
+    "code-shell.css 不得全局静态引入 xterm.css（应随终端组件按需加载）",
+  );
+
+  const pluginPanels = await readText("apps/web/src/lib/plugin-panels.tsx");
+  assert.doesNotMatch(pluginPanels, /^\s*import\s+.*from\s+["']xlsx["']/mu);
+  assert.doesNotMatch(
+    pluginPanels,
+    /^\s*import\s+.*from\s+["']streamdown["']/mu,
+  );
+  assert.doesNotMatch(
+    pluginPanels,
+    /^\s*import\s+.*from\s+["']dompurify["']/mu,
+  );
+
+  const logoBytes = (
+    await readFile(path.join(rootDir, "apps/web/public/logo-mark.png"))
+  ).length;
+  assert.ok(
+    logoBytes <= 64 * 1024,
+    `logo-mark.png 体积 ${logoBytes} 字节超过 64 KB 上限（防未压缩品牌图回退）`,
+  );
+
+  const openDesignPane = await readText(
+    "apps/web/src/components/workbench/zcode/host/OpenDesignPane.tsx",
+  );
+  assert.match(
+    openDesignPane,
+    /srcDoc=\{mountedSrcDoc\}[\s\S]{0,200}sandbox="allow-scripts allow-forms"/u,
+    "OpenDesign 预览沙箱必须保持不透明源 allow-scripts allow-forms，严禁加入 allow-same-origin",
+  );
+
+  for (const script of ["scripts/package-win.mjs", "scripts/package-mac.mjs"]) {
+    const source = await readText(script);
+    assert.match(
+      source,
+      /"--minify"/,
+      `${script} 必须启用服务端 esbuild --minify`,
+    );
+    assert.match(
+      source,
+      /bake-template/,
+      `${script} 必须保留打包期 Postgres 模板预建`,
+    );
+  }
+});
