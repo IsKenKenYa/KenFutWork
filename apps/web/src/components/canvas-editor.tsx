@@ -36,25 +36,23 @@ import {
 import { resolveCanvasSnapshotFiles } from "../lib/canvas-snapshot-files";
 import { triggerDownload } from "../lib/download";
 import { saveCanvas, uploadThumbnail } from "../lib/server-api";
+import { FastCanvasPreview } from "./canvas/fast-canvas-preview";
+import type { FastCanvasViewport } from "./canvas/fast-canvas-renderer";
 import { VideoCanvasElement } from "./canvas/video-canvas-element";
 import { CanvasStatsPanel } from "./canvas-stats-panel";
 import { ErrorBoundary } from "./error-boundary";
 
+const loadExcalidraw = () => import("@excalidraw/excalidraw");
+
+/** 允许外层在空闲期预取 Excalidraw 动态包，消除首次切画布的脚本下载等待。 */
+export function preloadExcalidraw(): void {
+  void loadExcalidraw();
+}
+
 const Excalidraw = dynamic(
-  () => import("@excalidraw/excalidraw").then((mod) => mod.Excalidraw),
+  () => loadExcalidraw().then((mod) => mod.Excalidraw),
   { ssr: false },
 );
-
-// Safari <16.4 does not support requestIdleCallback — provide a fallback
-// that defers via setTimeout(cb, 1) to approximate idle scheduling.
-const ric: typeof requestIdleCallback =
-  typeof window !== "undefined" && window.requestIdleCallback
-    ? window.requestIdleCallback.bind(window)
-    : (cb: IdleRequestCallback) => setTimeout(cb, 1) as unknown as number;
-const cic: typeof cancelIdleCallback =
-  typeof window !== "undefined" && window.cancelIdleCallback
-    ? window.cancelIdleCallback.bind(window)
-    : clearTimeout;
 
 export type CanvasSelectedElement = {
   id: string;
@@ -151,6 +149,13 @@ function CanvasEditorSession({
   } | null>(null);
   const [excalidrawApi, setExcalidrawApi] =
     useState<ExcalidrawImperativeAPI | null>(null);
+  const [excalidrawPainted, setExcalidrawPainted] = useState(false);
+  const [previewBlobs, setPreviewBlobs] = useState<ReadonlyMap<string, Blob>>(
+    () => new Map(),
+  );
+  const previewViewportRef = useRef<FastCanvasViewport | null>(null);
+  const previewInteractedRef = useRef(false);
+  const previewHandedOffRef = useRef(false);
   const prevSelectedIdsRef = useRef<string>("");
   const onSelectionChangeRef = useRef(onSelectionChange);
   onSelectionChangeRef.current = onSelectionChange;
@@ -375,6 +380,15 @@ function CanvasEditorSession({
               return;
             }
             const blob = await resp.blob();
+            // 原始二进制响应到达即推送给极速原生首帧壳零拷贝 createImageBitmap 解码，
+            // 不等 Excalidraw 所需的 FileReader Base64 转换。
+            if (!cancelled) {
+              setPreviewBlobs((current) => {
+                const next = new Map(current);
+                next.set(fileId, blob);
+                return next;
+              });
+            }
             const reader = new FileReader();
             const dataURL = await new Promise<string>((resolve, reject) => {
               reader.onload = () => resolve(reader.result as string);
@@ -746,10 +760,46 @@ function CanvasEditorSession({
     [canvasSceneState, publishSelection, queueSceneSave, queueThumbnail],
   );
 
+  const handlePreviewViewportChange = useCallback(
+    (viewport: FastCanvasViewport, interacted: boolean) => {
+      previewViewportRef.current = viewport;
+      if (interacted) {
+        previewInteractedRef.current = true;
+      }
+    },
+    [],
+  );
+
+  // Excalidraw 挂载并注入初始素材后，同步用户在极速预览层做过的平移/缩放，
+  // 并在下一渲染帧单帧撤下预览层，保证首帧到可编辑态切换零闪烁。
+  useEffect(() => {
+    if (!excalidrawApi || !initialFilesHydrated || excalidrawPainted) return;
+    if (
+      !previewHandedOffRef.current &&
+      previewInteractedRef.current &&
+      previewViewportRef.current
+    ) {
+      previewHandedOffRef.current = true;
+      const vp = previewViewportRef.current;
+      excalidrawApi.updateScene({
+        appState: {
+          scrollX: vp.scrollX,
+          scrollY: vp.scrollY,
+          zoom: { value: vp.zoom as AppState["zoom"]["value"] },
+        },
+        captureUpdate: "NEVER" as CaptureUpdateActionType,
+      });
+    }
+    const frameId = requestAnimationFrame(() => {
+      setExcalidrawPainted(true);
+    });
+    return () => cancelAnimationFrame(frameId);
+  }, [excalidrawApi, excalidrawPainted, initialFilesHydrated]);
+
   // 先确认服务端快照的 hydrated 表示，再接纳本地稿，初始化空帧不能成为保存。
   useEffect(() => {
     if (!excalidrawApi || normalizedRef.current || !drafts.loaded) return;
-    const idleHandle = ric(() => {
+    const timerHandle = setTimeout(() => {
       normalizedRef.current = true;
       const initialScene = {
         elements: excalidrawApi.getSceneElements(),
@@ -819,8 +869,8 @@ function CanvasEditorSession({
           // 当前远端快照已覆盖全部恢复意图，无需再写服务器；仅确认原稿 token。
           void drafts.confirmRestored(drafts.drafts);
       }
-    });
-    return () => cic(idleHandle);
+    }, 0);
+    return () => clearTimeout(timerHandle);
   }, [
     canvasSceneState,
     canvasSaveSession,
@@ -1231,6 +1281,14 @@ function CanvasEditorSession({
                 ? "画布为空，无需保存"
                 : "保存失败，请重试"}
           </div>
+        )}
+        {!excalidrawPainted && (
+          <FastCanvasPreview
+            initialContent={initialContent}
+            theme={resolvedTheme === "dark" ? "dark" : "light"}
+            preloadedBlobs={previewBlobs}
+            onViewportChange={handlePreviewViewportChange}
+          />
         )}
         <Excalidraw
           // 原生 UI 语言：不指定则默认英文（右键菜单 / 缩放 / 帮助 等全英文）
