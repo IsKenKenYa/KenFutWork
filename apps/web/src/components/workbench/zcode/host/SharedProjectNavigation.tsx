@@ -21,7 +21,11 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { requestCanvasDocumentOpen } from "./conversationWorkContext";
+import {
+  clearPendingDocumentIntent,
+  markPendingDocumentIntent,
+  requestCanvasDocumentOpen,
+} from "./conversationWorkContext";
 import type { CodeHttpChannelClient } from "./httpChannelClient";
 import { surfaceJson, surfaceRequest } from "./surfaceApi";
 
@@ -198,6 +202,7 @@ function useDocumentIntentNavigation(
       navigation?.getSnapshot().documentTarget === target;
     setCanRetry(false);
     setError(null);
+    markPendingDocumentIntent(target.documentId);
     try {
       const { canvas } = await surfaceJson<{
         canvas: { id: string; projectId: string; name: string };
@@ -225,6 +230,8 @@ function useDocumentIntentNavigation(
         failure instanceof Error ? failure.message : "画布不可用，请重新打开。",
       );
       setCanRetry(true);
+    } finally {
+      clearPendingDocumentIntent(target.documentId);
     }
   }, [client, navigation, openProject, setError, tabs]);
   useEffect(() => {

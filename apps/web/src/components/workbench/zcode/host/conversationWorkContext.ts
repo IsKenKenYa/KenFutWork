@@ -83,6 +83,17 @@ export interface OpenCanvasDocumentRequest {
   title: string;
 }
 const pendingDocuments = new Map<string, OpenCanvasDocumentRequest>();
+const pendingDocumentIntentIds = new Set<string>();
+export function markPendingDocumentIntent(documentId: string) {
+  if (documentId) pendingDocumentIntentIds.add(documentId);
+}
+export function clearPendingDocumentIntent(documentId?: string) {
+  if (documentId) pendingDocumentIntentIds.delete(documentId);
+  else pendingDocumentIntentIds.clear();
+}
+export function hasPendingDocumentIntent() {
+  return pendingDocumentIntentIds.size > 0;
+}
 export function takeCanvasDocumentOpen(projectId: string) {
   const pending = pendingDocuments.get(projectId);
   pendingDocuments.delete(projectId);

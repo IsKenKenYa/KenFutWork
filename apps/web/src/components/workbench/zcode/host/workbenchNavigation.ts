@@ -1,5 +1,9 @@
 import { workbenchNavigationSchema } from "@kenfutwork/shared";
 import type { HostWorkbenchMode, HostWorkbenchNavigation } from "@zcode/shared";
+import {
+  clearPendingDocumentIntent,
+  markPendingDocumentIntent,
+} from "./conversationWorkContext";
 
 /**
  * 工作台模式导航（融合后的唯一持有处）。
@@ -84,6 +88,12 @@ export function createHostWorkbenchNavigation(
     // 文档深链先解析真实项目并完成其准入，再由文档宿主切换工作方式。
     // 不能先为当前旧项目启用新方式，更不能在解析期间直接改主区。
     if (input.mode || input.documentTarget) modeRequest++;
+    if (
+      input.documentTarget &&
+      input.documentTarget.documentId !== snapshot.documentTarget?.documentId
+    ) {
+      markPendingDocumentIntent(input.documentTarget.documentId);
+    }
     publish({
       // 不带 mode 的推送只更新可用模式，不改动当前模式（避免把壳内已切的面弹回去）。
       mode: snapshot.mode,
@@ -136,6 +146,8 @@ export function createHostWorkbenchNavigation(
     dispose: () => {
       disposed = true;
       modeRequest++;
+      if (snapshot.documentTarget)
+        clearPendingDocumentIntent(snapshot.documentTarget.documentId);
       if (parent) window.removeEventListener("message", receive);
       listeners.clear();
     },

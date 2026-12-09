@@ -10,6 +10,11 @@ import {
   ensureDesignCanvasEntry,
   resolveDesignDocumentEntry,
 } from "../src/components/workbench/zcode/host/canvasDocumentNavigation.js";
+import {
+  clearPendingDocumentIntent,
+  hasPendingDocumentIntent,
+} from "../src/components/workbench/zcode/host/conversationWorkContext.js";
+import { createHostWorkbenchNavigation } from "../src/components/workbench/zcode/host/workbenchNavigation.js";
 
 const projectId = "10000000-0000-4000-8000-000000000001";
 const primaryId = "20000000-0000-4000-8000-000000000001";
@@ -223,5 +228,29 @@ describe("Design 旧引用缺失的清理信号", () => {
 
   test("首进 Design 没有旧引用时不提示", () => {
     expect(designCanvasReferenceReplaced(undefined, primaryId)).toBe(false);
+  });
+});
+
+describe("Design 深链目标锁定（防止先误载默认画布 A 再切到 B）", () => {
+  test("syncNavigation 收到 documentTarget 时立即标记待解析意图，销毁或清理后释放", () => {
+    clearPendingDocumentIntent();
+    expect(hasPendingDocumentIntent()).toBe(false);
+    const nav = createHostWorkbenchNavigation(null, ["code", "design"]);
+    nav.syncNavigation({
+      availableModes: ["code", "design"],
+      mode: "design",
+      documentTarget: { resourceType: "canvas", documentId: secondId },
+    });
+    expect(hasPendingDocumentIntent()).toBe(true);
+    clearPendingDocumentIntent(secondId);
+    expect(hasPendingDocumentIntent()).toBe(false);
+    nav.syncNavigation({
+      availableModes: ["code", "design"],
+      mode: "design",
+      documentTarget: { resourceType: "canvas", documentId: primaryId },
+    });
+    expect(hasPendingDocumentIntent()).toBe(true);
+    nav.dispose();
+    expect(hasPendingDocumentIntent()).toBe(false);
   });
 });

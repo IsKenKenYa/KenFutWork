@@ -42,6 +42,16 @@ const CodeWorkbenchHost = dynamic(
   { ssr: false },
 );
 
+// 创作模式画布按需懒加载到同页 React 树中，避免挂载第二套 `/canvas` iframe 与 React 实例，
+// 同时不影响 Code 模式冷启动首屏 JS 体积。
+const InlineCanvasWorkspaceEditor = dynamic(
+  () =>
+    import("@/components/canvas-workspace-editor").then(
+      (module) => module.InlineCanvasWorkspaceEditor,
+    ),
+  { ssr: false },
+);
+
 const DEFAULT_MODES: WorkbenchModes = ["code", "design"];
 
 /** 同页挂载 Code 工作台宿主，取消跨 iframe 边界。 */
@@ -251,6 +261,7 @@ export function CodeWorkbenchFrame({
         {...(newTaskRequest ? { newTaskRequest } : {})}
         {...(onOpenManagement ? { onOpenManagement } : {})}
         onOpenPluginPanel={handleOpenPluginPanel}
+        inlineCanvasEditor={InlineCanvasWorkspaceEditor}
         onMounted={handleMounted}
       />
       {!shellMounted ? <LoadingScreen /> : null}

@@ -1,11 +1,21 @@
 import {
+  type CanvasDocumentUpdatedMessage,
   type CanvasSummary,
   canvasGetResponseSchema,
   canvasListResponseSchema,
 } from "@kenfutwork/shared";
 import type { ConversationWorkContext } from "@zcode/shared/zcode-protocol-v4";
 import { Button } from "@zui/components/ui/button.js";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ComponentType,
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { installCanvasDocumentBridge } from "./canvasDocumentBridge";
 import {
   CANVAS_DOCUMENT_DELETED_EVENT,
@@ -19,19 +29,52 @@ import {
 import type { DocumentPaneRendererProps } from "./DocumentPane";
 import { surfaceJson } from "./surfaceApi";
 
-/** 画布 iframe 里的「三条杠」菜单请求宿主建/删画布（数据与保存版本只有宿主拿得到）。 */
+/** 画布「三条杠」菜单请求宿主建/删画布（数据与保存版本只有宿主拿得到）。 */
 export const CANVAS_CREATE_REQUEST_EVENT = "kenfutwork:canvas-create";
 export const CANVAS_DELETE_REQUEST_EVENT = "kenfutwork:canvas-delete";
 
-function useCanvasDocumentHost({
-  tab,
-  isVisible,
-  activeTaskId,
-}: DocumentPaneRendererProps) {
+/** 同页内联渲染创作画布时的直接回调接口（取消 iframe 与 postMessage）。 */
+export interface InlineCanvasEditorProps {
+  projectId: string;
+  canvasId: string;
+  isVisible: boolean;
+  activeTaskId: string | null;
+  onContextChange: (context: {
+    selectedCanvasElements?: ConversationWorkContext["selectedCanvasElements"];
+    brandKitId?: string | null;
+  }) => void;
+  onDocumentUpdated: (message: CanvasDocumentUpdatedMessage) => void;
+  onRegisterPrepare: (prepare: (() => Promise<string | null>) | null) => void;
+  onCreateCanvas: () => void;
+  onDeleteCanvas: () => void;
+}
+
+const InlineCanvasRendererContext =
+  createContext<ComponentType<InlineCanvasEditorProps> | null>(null);
+
+export function InlineCanvasRendererProvider({
+  component,
+  children,
+}: {
+  component: ComponentType<InlineCanvasEditorProps> | null;
+  children: ReactNode;
+}) {
+  return (
+    <InlineCanvasRendererContext.Provider value={component}>
+      {children}
+    </InlineCanvasRendererContext.Provider>
+  );
+}
+
+function useCanvasDocumentHost(
+  { tab, isVisible, activeTaskId }: DocumentPaneRendererProps,
+  useInline: boolean,
+) {
   const frame = useRef<HTMLIFrameElement>(null);
   const bridge = useRef<ReturnType<typeof installCanvasDocumentBridge> | null>(
     null,
   );
+  const inlinePrepareRef = useRef<(() => Promise<string | null>) | null>(null);
   const current = useRef({ isVisible, activeTaskId, tab });
   current.current = { isVisible, activeTaskId, tab };
   const context = useRef<ConversationWorkContext | null>(null);
@@ -58,10 +101,71 @@ function useCanvasDocumentHost({
           : {}),
       });
   }, []);
+
+  const handleDocumentUpdated = useCallback(
+    (message: CanvasDocumentUpdatedMessage) => {
+      if (message.deleted) {
+        documentDeleted.current = true;
+        context.current = null;
+        clearCanvasConversationContext(message.projectId, message.canvasId);
+      }
+      window.dispatchEvent(
+        new CustomEvent(
+          message.deleted
+            ? CANVAS_DOCUMENT_DELETED_EVENT
+            : CANVAS_DOCUMENT_UPDATED_EVENT,
+          { detail: message },
+        ),
+      );
+    },
+    [],
+  );
+
+  const handleInlineContextChange = useCallback(
+    (value: {
+      selectedCanvasElements?: ConversationWorkContext["selectedCanvasElements"];
+      brandKitId?: string | null;
+    }) => {
+      const target = current.current.tab;
+      if (!target.documentId) return;
+      context.current = {
+        preset: "design",
+        canvasId: target.documentId,
+        ...(value.selectedCanvasElements
+          ? { selectedCanvasElements: value.selectedCanvasElements }
+          : {}),
+        ...(typeof value.brandKitId === "string" && value.brandKitId
+          ? { brandKitId: value.brandKitId }
+          : {}),
+      };
+      publishContext();
+    },
+    [publishContext],
+  );
+
+  const handleRegisterInlinePrepare = useCallback(
+    (prepare: (() => Promise<string | null>) | null) => {
+      inlinePrepareRef.current = prepare;
+    },
+    [],
+  );
+
+  const handleInlineCreateCanvas = useCallback(() => {
+    if (current.current.isVisible)
+      window.dispatchEvent(new Event(CANVAS_CREATE_REQUEST_EVENT));
+  }, []);
+
+  const handleInlineDeleteCanvas = useCallback(() => {
+    if (current.current.isVisible)
+      window.dispatchEvent(new Event(CANVAS_DELETE_REQUEST_EVENT));
+  }, []);
+
   useEffect(() => {
     if (!tab.documentId) return;
     context.current = null;
     documentDeleted.current = false;
+    inlinePrepareRef.current = null;
+    if (useInline) return;
     const active = installCanvasDocumentBridge({
       projectId: tab.projectId,
       canvasId: tab.documentId,
@@ -79,44 +183,33 @@ function useCanvasDocumentHost({
         if (current.current.isVisible)
           window.dispatchEvent(new Event("kenfutwork:new-project"));
       },
-      onCreateCanvas: () => {
-        if (current.current.isVisible)
-          window.dispatchEvent(new Event(CANVAS_CREATE_REQUEST_EVENT));
-      },
-      onDeleteCanvas: () => {
-        if (current.current.isVisible)
-          window.dispatchEvent(new Event(CANVAS_DELETE_REQUEST_EVENT));
-      },
+      onCreateCanvas: handleInlineCreateCanvas,
+      onDeleteCanvas: handleInlineDeleteCanvas,
       onProjectDeleted: () =>
         window.dispatchEvent(
           new CustomEvent("kenfutwork:project-deleted", {
             detail: { projectId: tab.projectId },
           }),
         ),
-      onDocumentUpdated: (message) => {
-        if (message.deleted) {
-          documentDeleted.current = true;
-          context.current = null;
-          clearCanvasConversationContext(message.projectId, message.canvasId);
-        }
-        window.dispatchEvent(
-          new CustomEvent(
-            message.deleted
-              ? CANVAS_DOCUMENT_DELETED_EVENT
-              : CANVAS_DOCUMENT_UPDATED_EVENT,
-            { detail: message },
-          ),
-        );
-      },
+      onDocumentUpdated: handleDocumentUpdated,
     });
     bridge.current = active;
     return () => {
       active.dispose();
       if (bridge.current === active) bridge.current = null;
     };
-  }, [bindTask, publishContext, tab.documentId, tab.projectId]);
+  }, [
+    bindTask,
+    handleDocumentUpdated,
+    handleInlineCreateCanvas,
+    handleInlineDeleteCanvas,
+    publishContext,
+    tab.documentId,
+    tab.projectId,
+    useInline,
+  ]);
   useEffect(() => {
-    bindTask();
+    if (!useInline) bindTask();
     publishContext();
     return () => {
       if (tab.documentId)
@@ -130,13 +223,33 @@ function useCanvasDocumentHost({
     tab.documentId,
     tab.projectId,
     tab.title,
+    useInline,
   ]);
-  const prepare = useCallback(
-    () =>
-      bridge.current?.prepare() ?? Promise.reject(new Error("请先打开画布")),
-    [],
-  );
-  return { frame, bindTask, prepare };
+  const prepare = useCallback(async () => {
+    if (useInline) {
+      if (documentDeleted.current)
+        throw new Error("画布已删除，请选择其他画布");
+      const fn = inlinePrepareRef.current;
+      if (!fn) throw new Error("画布尚未就绪，请稍后重试");
+      const revision = await fn();
+      if (typeof revision === "string" && /^[a-f0-9]{64}$/u.test(revision))
+        return revision;
+      throw new Error("画布保存失败，请重试");
+    }
+    return (
+      bridge.current?.prepare() ?? Promise.reject(new Error("请先打开画布"))
+    );
+  }, [useInline]);
+  return {
+    frame,
+    bindTask,
+    prepare,
+    handleInlineContextChange,
+    handleDocumentUpdated,
+    handleRegisterInlinePrepare,
+    handleInlineCreateCanvas,
+    handleInlineDeleteCanvas,
+  };
 }
 
 function useCanvasDocumentActions(
@@ -333,8 +446,9 @@ function useCanvasDocumentActions(
 
 /** Canvas 插件提供编辑内容；会话、审批与模型执行属于共享 SessionPane。 */
 export function CanvasDocumentView(props: DocumentPaneRendererProps) {
-  const { tab, isVisible } = props;
-  const host = useCanvasDocumentHost(props);
+  const { tab, isVisible, activeTaskId } = props;
+  const InlineCanvas = useContext(InlineCanvasRendererContext);
+  const host = useCanvasDocumentHost(props, Boolean(InlineCanvas));
   const { error, busy, create, remove, listSettled, hasCanvases } =
     useCanvasDocumentActions(props, host.prepare);
   const live = useRef({ create, remove });
@@ -357,15 +471,35 @@ export function CanvasDocumentView(props: DocumentPaneRendererProps) {
         </div>
       ) : null}
       {tab.documentId ? (
-        <iframe
-          ref={host.frame}
-          onLoad={host.bindTask}
-          src={`/canvas?id=${encodeURIComponent(tab.documentId)}&editor=1`}
-          title={tab.title}
-          inert={!isVisible}
-          tabIndex={isVisible ? 0 : -1}
-          className="min-h-0 flex-1 border-0"
-        />
+        InlineCanvas ? (
+          <div
+            data-testid="inline-canvas-document"
+            inert={!isVisible}
+            className="min-h-0 flex-1 overflow-hidden"
+          >
+            <InlineCanvas
+              projectId={tab.projectId}
+              canvasId={tab.documentId}
+              isVisible={isVisible}
+              activeTaskId={activeTaskId}
+              onContextChange={host.handleInlineContextChange}
+              onDocumentUpdated={host.handleDocumentUpdated}
+              onRegisterPrepare={host.handleRegisterInlinePrepare}
+              onCreateCanvas={host.handleInlineCreateCanvas}
+              onDeleteCanvas={host.handleInlineDeleteCanvas}
+            />
+          </div>
+        ) : (
+          <iframe
+            ref={host.frame}
+            onLoad={host.bindTask}
+            src={`/canvas?id=${encodeURIComponent(tab.documentId)}&editor=1`}
+            title={tab.title}
+            inert={!isVisible}
+            tabIndex={isVisible ? 0 : -1}
+            className="min-h-0 flex-1 border-0"
+          />
+        )
       ) : listSettled && !hasCanvases ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-foreground-subtle">
           <p>还没有画布</p>

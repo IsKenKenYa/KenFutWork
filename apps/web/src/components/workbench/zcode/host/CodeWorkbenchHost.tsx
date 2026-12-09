@@ -22,13 +22,18 @@ import {
   type CodeVoiceTransport,
 } from "@zui/voice/binding.js";
 import {
+  type ComponentType,
   useEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
-import { CanvasDocumentView } from "./CanvasDocumentView";
+import {
+  CanvasDocumentView,
+  type InlineCanvasEditorProps,
+  InlineCanvasRendererProvider,
+} from "./CanvasDocumentView";
 import { ContextInspectionProvider } from "./ContextInspectionProvider";
 import { ConversationWorkContextHeader } from "./ConversationWorkContextHeader";
 import { conversationWorkContext } from "./conversationWorkContext";
@@ -86,6 +91,8 @@ export interface CodeWorkbenchHostProps {
   };
   onOpenManagement?: (target: ManagementTarget) => void;
   onOpenPluginPanel?: (pluginId: string, entryId: string) => void;
+  /** 外层注入的同页内联创作画布组件（取消 `/canvas` iframe）。 */
+  inlineCanvasEditor?: ComponentType<InlineCanvasEditorProps>;
   onMounted?: () => void;
   onReady?: () => void;
 }
@@ -185,10 +192,12 @@ function CodeHostTree({
   runtime,
   user,
   clientMode,
+  inlineCanvasEditor,
 }: {
   runtime: HostRuntime;
   user: UserInfo | null;
   clientMode: HelloMessage["clientMode"];
+  inlineCanvasEditor?: ComponentType<InlineCanvasEditorProps>;
 }) {
   const { client, platform, navigation, onWorkspaceContextChange } = runtime;
   const services = useSyncExternalStore(
@@ -213,48 +222,54 @@ function CodeHostTree({
                 client={client}
                 navigation={navigation}
               >
-                <DocumentPaneRendererProvider renderers={DOCUMENT_RENDERERS}>
-                  <ToolCallRendererProvider renderers={toolCallRenderers}>
-                    <ComposerContextProvider
-                      renderer={ConversationWorkContextHeader}
-                    >
-                      <TaskGroupPortProvider
-                        port={{
-                          read: () => client.readTaskGroups(),
-                          create: (input) => client.createTaskGroup(input),
-                          update: (input) => client.updateTaskGroup(input),
-                          remove: (input) => client.ungroupTaskGroup(input),
-                          move: (input) => client.moveTaskGroupNode(input),
-                        }}
+                <InlineCanvasRendererProvider
+                  component={inlineCanvasEditor ?? null}
+                >
+                  <DocumentPaneRendererProvider renderers={DOCUMENT_RENDERERS}>
+                    <ToolCallRendererProvider renderers={toolCallRenderers}>
+                      <ComposerContextProvider
+                        renderer={ConversationWorkContextHeader}
                       >
-                        <CodeDirectoryRecoveryProvider client={client}>
-                          <Root
-                            services={services}
-                            platform={platform}
-                            isMacDesktop={runtime.isMacDesktop}
-                            directoryServices={client.directoryServices()}
-                            onWorkspaceContextChange={onWorkspaceContextChange}
-                            initialUserInfo={user}
-                            workbenchGroupClientMode={clientMode}
-                            onInterfaceModeChange={(nextMode) => {
-                              // 融合后 Design 是壳内主区视图（不再换壳导航）。
-                              if (nextMode === "office")
-                                navigation.open("design");
-                            }}
-                            preferDirectoryBrowser={false}
-                            restoreSession
-                            allowRemoteWorkspace={false}
-                            supportsEmbeddedBrowser={true}
-                            assistantCodeCommentCardsEnabled
-                            initialWorkspaceLoadingFallback={
-                              <RootStartupLoading label="打开 Code 工作目录" />
-                            }
-                          />
-                        </CodeDirectoryRecoveryProvider>
-                      </TaskGroupPortProvider>
-                    </ComposerContextProvider>
-                  </ToolCallRendererProvider>
-                </DocumentPaneRendererProvider>
+                        <TaskGroupPortProvider
+                          port={{
+                            read: () => client.readTaskGroups(),
+                            create: (input) => client.createTaskGroup(input),
+                            update: (input) => client.updateTaskGroup(input),
+                            remove: (input) => client.ungroupTaskGroup(input),
+                            move: (input) => client.moveTaskGroupNode(input),
+                          }}
+                        >
+                          <CodeDirectoryRecoveryProvider client={client}>
+                            <Root
+                              services={services}
+                              platform={platform}
+                              isMacDesktop={runtime.isMacDesktop}
+                              directoryServices={client.directoryServices()}
+                              onWorkspaceContextChange={
+                                onWorkspaceContextChange
+                              }
+                              initialUserInfo={user}
+                              workbenchGroupClientMode={clientMode}
+                              onInterfaceModeChange={(nextMode) => {
+                                // 融合后 Design 是壳内主区视图（不再换壳导航）。
+                                if (nextMode === "office")
+                                  navigation.open("design");
+                              }}
+                              preferDirectoryBrowser={false}
+                              restoreSession
+                              allowRemoteWorkspace={false}
+                              supportsEmbeddedBrowser={true}
+                              assistantCodeCommentCardsEnabled
+                              initialWorkspaceLoadingFallback={
+                                <RootStartupLoading label="打开 Code 工作目录" />
+                              }
+                            />
+                          </CodeDirectoryRecoveryProvider>
+                        </TaskGroupPortProvider>
+                      </ComposerContextProvider>
+                    </ToolCallRendererProvider>
+                  </DocumentPaneRendererProvider>
+                </InlineCanvasRendererProvider>
               </SharedProjectNavigationProvider>
             </ProjectDirectoryChoiceProvider>
           </ScopedErrorBoundary>
@@ -286,6 +301,7 @@ export function CodeWorkbenchHost({
   newTaskRequest,
   onOpenManagement,
   onOpenPluginPanel,
+  inlineCanvasEditor,
   onMounted,
   onReady,
 }: CodeWorkbenchHostProps) {
@@ -445,6 +461,7 @@ export function CodeWorkbenchHost({
             runtime={runtime}
             user={user}
             clientMode={bootState.clientMode}
+            {...(inlineCanvasEditor ? { inlineCanvasEditor } : {})}
           />
         </CodeVoiceProvider>
       ) : bootState.status === "error" ? (

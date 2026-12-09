@@ -11,6 +11,8 @@ import {
   CANVAS_CREATE_REQUEST_EVENT,
   CANVAS_DELETE_REQUEST_EVENT,
   CanvasDocumentView,
+  type InlineCanvasEditorProps,
+  InlineCanvasRendererProvider,
 } from "../src/components/workbench/zcode/host/CanvasDocumentView.js";
 import {
   CANVAS_DOCUMENT_DELETED_EVENT,
@@ -333,4 +335,75 @@ test("创建重试复用幂等请求，迟到创建结果不抢显式选择的�
   complete?.(canvas(otherId, "未命名画布"));
   await waitFor(() => expect(opened).not.toHaveBeenCalled());
   window.removeEventListener(OPEN_DOCUMENT_EVENT, opened);
+});
+
+test("注入同页内联创作画布后不再挂载 iframe，选区、品牌与删除均直连内存回调", async () => {
+  let latestProps: InlineCanvasEditorProps | null = null;
+  const prepareMock = vi.fn(async () => revision);
+  function FakeInlineCanvas(p: InlineCanvasEditorProps) {
+    latestProps = p;
+    return <div data-testid="fake-inline-canvas">{p.canvasId}</div>;
+  }
+
+  const deleted = vi.fn();
+  window.addEventListener(CANVAS_DOCUMENT_DELETED_EVENT, deleted);
+
+  const view = render(
+    <InlineCanvasRendererProvider component={FakeInlineCanvas}>
+      <CanvasDocumentView {...props()} />
+    </InlineCanvasRendererProvider>,
+  );
+
+  // 同页直挂：绝对不渲染 iframe
+  expect(view.container.querySelector("iframe")).toBeNull();
+  expect(view.getByTestId("fake-inline-canvas").textContent).toBe(canvasId);
+  expect(latestProps).not.toBeNull();
+  if (!latestProps) throw new Error("expected inline props");
+
+  // 直接发布选区与品牌套件上下文
+  const captured = latestProps as InlineCanvasEditorProps;
+  captured.onRegisterPrepare(prepareMock);
+  captured.onContextChange({
+    brandKitId: "brand-inline",
+    selectedCanvasElements: [{ id: "rect-1", type: "rectangle" }],
+  });
+  await waitFor(() =>
+    expect(getCanvasConversationContext(projectId)).toMatchObject({
+      canvasId,
+      brandKitId: "brand-inline",
+      selectedCanvasElements: [{ id: "rect-1", type: "rectangle" }],
+    }),
+  );
+
+  // 隐藏后清掉会话上下文但不卸载内联编辑器；重新显示后恢复
+  view.rerender(
+    <InlineCanvasRendererProvider component={FakeInlineCanvas}>
+      <CanvasDocumentView {...props({ isVisible: false })} />
+    </InlineCanvasRendererProvider>,
+  );
+  expect(getCanvasConversationContext(projectId)).toBeNull();
+  expect(view.getByTestId("fake-inline-canvas")).toBeTruthy();
+
+  view.rerender(
+    <InlineCanvasRendererProvider component={FakeInlineCanvas}>
+      <CanvasDocumentView {...props({ isVisible: true })} />
+    </InlineCanvasRendererProvider>,
+  );
+  expect(getCanvasConversationContext(projectId)?.brandKitId).toBe(
+    "brand-inline",
+  );
+
+  // 直接触发删除：经 onRegisterPrepare 拿到真实 revision 后直发 DELETE，无需 postMessage
+  captured.onDeleteCanvas();
+  await waitFor(() => expect(deleted).toHaveBeenCalledOnce());
+  expect(prepareMock).toHaveBeenCalledOnce();
+  const mutation = mocks.json.mock.calls.find(
+    ([, init]) => init?.method === "DELETE",
+  );
+  expect(mutation?.[0]).toBe(`/api/canvases/${canvasId}`);
+  expect(JSON.parse(mutation?.[1].body)).toEqual({
+    expectedRevision: revision,
+  });
+
+  window.removeEventListener(CANVAS_DOCUMENT_DELETED_EVENT, deleted);
 });

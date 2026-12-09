@@ -32,7 +32,12 @@ import { getGitDirtyFileCount } from "@zui/git-branch-switcher/display.js";
 import { useIsOfficeMode } from "@zui/hooks/useInterfaceMode.js";
 import { useBaseWorkspaceServices } from "@zui/hooks/useWorkspaceServices.js";
 import { parseLocalWorkspaceIdentity } from "@zcode/shared";
-import { OPEN_DOCUMENT_EVENT, takeCanvasDocumentOpen, type OpenCanvasDocumentRequest } from "@zui/host/conversationWorkContext.js";
+import {
+  hasPendingDocumentIntent,
+  OPEN_DOCUMENT_EVENT,
+  takeCanvasDocumentOpen,
+  type OpenCanvasDocumentRequest,
+} from "@zui/host/conversationWorkContext.js";
 import { CANVAS_DOCUMENT_DELETED_EVENT, designCanvasReferenceReplaced, ensureDesignCanvasEntry, hasPendingDocumentWorkspaceRestore, resolveDesignDocumentEntry, type CanvasDocumentDeleted } from "@zui/host/canvasDocumentNavigation.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { shouldOpenAssistantHtmlInBrowser } from "@zui/lib/assistantPreviewCards.js";
@@ -1721,7 +1726,11 @@ export const WorkspaceShellLayout = memo(
         handleOpenDocument({ resourceType: "canvas", ...explicit });
         return;
       }
-      if (lastDesignEntryRef.current === entryKey || hasPendingDocumentWorkspaceRestore(sidePaneState, workspaceKey)) return;
+      if (
+        lastDesignEntryRef.current === entryKey ||
+        hasPendingDocumentWorkspaceRestore(sidePaneState, workspaceKey) ||
+        hasPendingDocumentIntent()
+      ) return;
       lastDesignEntryRef.current = entryKey;
       const entry = resolveDesignDocumentEntry(sidePaneState,
         { projectId: documentProjectId, workspaceKey }, lastDocumentTabByWorkspaceRef.current.get(workspaceKey));
@@ -1768,11 +1777,12 @@ export const WorkspaceShellLayout = memo(
       const open = (event: Event) => {
         const detail = (event as CustomEvent<OpenCanvasDocumentRequest>).detail;
         if (!isWorkspaceVisible || !detail || detail.projectId !== documentProjectId) return;
+        lastDesignEntryRef.current = JSON.stringify([workspaceKey, documentProjectId]);
         handleOpenDocument({resourceType:"canvas", ...(takeCanvasDocumentOpen(documentProjectId) ?? detail)});
       };
       window.addEventListener(OPEN_DOCUMENT_EVENT, open);
       return () => window.removeEventListener(OPEN_DOCUMENT_EVENT, open);
-    }, [documentProjectId, handleOpenDocument, isWorkspaceVisible]);
+    }, [documentProjectId, handleOpenDocument, isWorkspaceVisible, workspaceKey]);
     useEffect(() => {
       const remove = (event: Event) => {
         const detail = (event as CustomEvent<CanvasDocumentDeleted>).detail;
