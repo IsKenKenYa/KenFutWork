@@ -1,4 +1,10 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -7,6 +13,7 @@ import {
   composeCommand,
   ensureStackEnvFile,
   explainEngineStartFailure,
+  generateCompliantPassword,
   getEngineInstallSnapshot,
   planEngineAutoInstall,
   purgeEngineStack,
@@ -16,6 +23,7 @@ import {
   startEngineInstall,
   stopEngineStack,
   syncGatewayCredentials,
+  syncManagedGatewayCredentials,
   toWslPath,
   writeStackRuntime,
 } from "./install.js";
@@ -279,6 +287,39 @@ describe("引擎承载目标（双 Provider）", () => {
     expect(run.calls).toHaveLength(0);
   });
 
+  it("卸载 purge：清理数据目录内的托管运行时 env 与 pid，绝不碰数据目录外的外部 env", async () => {
+    const target = options();
+    const externalDir = mkdtempSync(join(tmpdir(), "flow-external-env-"));
+    const externalEnv = join(externalDir, ".env");
+    writeFileSync(externalEnv, "DIFY_ADMIN_PASSWORD=keep-user-password\n");
+    writeFileSync(target.composeFile, "services: {}\n");
+    writeStackRuntime(target.dataDir, { kind: "host" });
+    const flowDir = join(target.dataDir, "flow");
+    const gwDir = join(flowDir, "gateway-runtime");
+    mkdirSync(gwDir, { recursive: true });
+    const runtimeEnv = join(flowDir, "flow-runtime.env");
+    const gwEnv = join(gwDir, ".futureflow.runtime.env");
+    const pidFile = join(flowDir, "gateway.pid");
+    writeFileSync(runtimeEnv, "DIFY_ADMIN_PASSWORD=stale-managed\n");
+    writeFileSync(gwEnv, "DIFY_ADMIN_PASSWORD=stale-managed\n");
+    writeFileSync(pidFile, "999999\n");
+
+    const run = fakeRun({ code: 0 });
+    const result = await purgeEngineStack(
+      {
+        ...target,
+        managedGatewayEnvFiles: [gwEnv, runtimeEnv],
+        gatewayEnvFiles: [externalEnv],
+      },
+      { run: run.run },
+    );
+    expect(result.ok).toBe(true);
+    expect(existsSync(runtimeEnv)).toBe(false);
+    expect(existsSync(gwEnv)).toBe(false);
+    expect(existsSync(pidFile)).toBe(false);
+    expect(readFileSync(externalEnv, "utf8")).toContain("keep-user-password");
+  });
+
   it("卸载 purge：down 失败原样给原因（不静默吞掉，也不清本地产物）", async () => {
     const target = options();
     writeFileSync(target.composeFile, "services: {}\n");
@@ -293,6 +334,69 @@ describe("引擎承载目标（双 Provider）", () => {
 });
 
 describe("Dify 初始化接入安装状态机", () => {
+  it("自动生成的管理员与初始化口令始终满足 Dify 复杂度策略（含大小写与数字，无符号冲突）", () => {
+    for (let i = 0; i < 100; i += 1) {
+      const pw = generateCompliantPassword(24);
+      expect(pw).toMatch(/^[A-Za-z0-9]{24}$/);
+      expect(pw).toMatch(/[A-Z]/);
+      expect(pw).toMatch(/[a-z]/);
+      expect(pw).toMatch(/\d/);
+    }
+    const { dataDir } = options();
+    const envFile = ensureStackEnvFile(dataDir);
+    const content = readFileSync(envFile, "utf8");
+    const adminPw = /^DIFY_ADMIN_PASSWORD=(.+)$/m.exec(content)?.[1] ?? "";
+    const initPw = /^DIFY_INIT_PASSWORD=(.+)$/m.exec(content)?.[1] ?? "";
+    expect(adminPw).toMatch(/^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)[A-Za-z0-9]{24}$/);
+    expect(initPw).toMatch(/^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)[A-Za-z0-9]{16}$/);
+  });
+
+  it("托管模式单向同步：始终以 dify-stack.env 覆盖过期运行时缓存，绝不反向污染栈 env", () => {
+    const { dataDir } = options();
+    const envFile = join(dataDir, "dify-stack.env");
+    writeFileSync(
+      envFile,
+      [
+        "DIFY_INIT_PASSWORD=FreshInit1234567",
+        "DIFY_ADMIN_EMAIL=admin@kenfutwork.local",
+        "DIFY_ADMIN_PASSWORD=FreshAdminPassword123456",
+        "DIFY_SECRET_KEY=fresh-secret-key",
+        "DIFY_ADMIN_API_KEY=kfw-admin-fresh",
+        "DIFY_DB_PASSWORD=FreshDbPassword123456789",
+        "DIFY_SANDBOX_API_KEY=kfw-sandbox-fresh",
+        "",
+      ].join("\n"),
+    );
+    const managedEnv = join(dataDir, "gateway-runtime.env");
+    writeFileSync(
+      managedEnv,
+      [
+        "HOST_MODE=embedded",
+        "DIFY_INIT_PASSWORD=StaleInit0000000",
+        "DIFY_ADMIN_PASSWORD=StaleAdminPassword000000",
+        "DIFY_SECRET_KEY=stale-secret-key",
+        "DIFY_ADMIN_API_KEY=kfw-admin-stale",
+        "",
+      ].join("\n"),
+    );
+
+    syncManagedGatewayCredentials(envFile, [managedEnv]);
+    const stackAfter = readFileSync(envFile, "utf8");
+    const managedAfter = readFileSync(managedEnv, "utf8");
+
+    expect(stackAfter).toContain(
+      "DIFY_ADMIN_PASSWORD=FreshAdminPassword123456",
+    );
+    expect(stackAfter).not.toContain("StaleAdminPassword");
+    expect(managedAfter).toContain("HOST_MODE=embedded");
+    expect(managedAfter).toContain("DIFY_INIT_PASSWORD=FreshInit1234567");
+    expect(managedAfter).toContain(
+      "DIFY_ADMIN_PASSWORD=FreshAdminPassword123456",
+    );
+    expect(managedAfter).toContain("DIFY_SECRET_KEY=fresh-secret-key");
+    expect(managedAfter).toContain("DIFY_ADMIN_API_KEY=kfw-admin-fresh");
+  });
+
   it("旧 env 保留原密钥，宿主补齐管理员凭据且重启不轮换", () => {
     const { dataDir } = options();
     const file = join(dataDir, "dify-stack.env");

@@ -8,7 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 
 import type { FlowEnginePathId } from "@kenfutwork/shared";
 import {
@@ -118,6 +118,46 @@ const GATEWAY_SHARED_KEYS = [
   "DIFY_SECRET_KEY",
 ] as const;
 
+/** 托管模式下由宿主单向同步到运行时 env 的全部栈凭据键。 */
+const MANAGED_GATEWAY_SYNC_KEYS = [
+  ...GATEWAY_SHARED_KEYS,
+  "DIFY_DB_PASSWORD",
+  "DIFY_SANDBOX_API_KEY",
+] as const;
+
+const PASSWORD_UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+const PASSWORD_LOWER = "abcdefghijkmnopqrstuvwxyz";
+const PASSWORD_DIGITS = "23456789";
+const PASSWORD_ALPHABET = `${PASSWORD_UPPER}${PASSWORD_LOWER}${PASSWORD_DIGITS}`;
+
+/**
+ * 生成必定满足 Dify 口令策略（同时含大写、小写、数字，且不含易冲突符号）的随机密码。
+ * `base64url` 有概率不含数字且带 `-`/`_`，在 Dify `/setup` 校验下会偶发被拒。
+ */
+export function generateCompliantPassword(length = 24): string {
+  const safeLength = Math.max(length, 12);
+  const bytes = randomBytes(safeLength * 2);
+  const pick = (alphabet: string, byte: number | undefined) =>
+    alphabet.charAt((byte ?? 0) % alphabet.length);
+  const chars: string[] = [
+    pick(PASSWORD_UPPER, bytes[0]),
+    pick(PASSWORD_LOWER, bytes[1]),
+    pick(PASSWORD_DIGITS, bytes[2]),
+  ];
+  for (let i = 3; i < safeLength; i += 1) {
+    chars.push(pick(PASSWORD_ALPHABET, bytes[i]));
+  }
+  // Fisher-Yates 洗牌，避免固定前三位字符类别顺序。
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = (bytes[safeLength + (i % safeLength)] ?? 0) % (i + 1);
+    const currentChar = chars[i] ?? "";
+    const swapChar = chars[j] ?? "";
+    chars[i] = swapChar;
+    chars[j] = currentChar;
+  }
+  return chars.join("");
+}
+
 function envKeySet(content: string): Set<string> {
   return new Set(
     [...content.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)]
@@ -133,11 +173,11 @@ export function ensureStackEnvFile(dataDir: string): string {
   const random = (bytes: number) => randomBytes(bytes).toString("base64url");
   const generated: Record<string, string> = {
     DIFY_SECRET_KEY: random(32),
-    DIFY_INIT_PASSWORD: random(9),
+    DIFY_INIT_PASSWORD: generateCompliantPassword(16),
     DIFY_ADMIN_API_KEY: `kfw-admin-${random(24)}`,
     DIFY_ADMIN_EMAIL: "admin@kenfutwork.local",
-    DIFY_ADMIN_PASSWORD: random(18),
-    DIFY_DB_PASSWORD: random(18),
+    DIFY_ADMIN_PASSWORD: generateCompliantPassword(24),
+    DIFY_DB_PASSWORD: generateCompliantPassword(24),
     DIFY_SANDBOX_API_KEY: `kfw-sandbox-${random(18)}`,
   };
   if (!existsSync(envFile)) {
@@ -146,8 +186,14 @@ export function ensureStackEnvFile(dataDir: string): string {
       ...STACK_ENV_KEYS.map((key) => `${key}=${generated[key]}`),
       "",
     ].join("\n");
-    writeFileSync(envFile, content, { mode: 0o600 });
-    return envFile;
+    try {
+      // 独占创建：并发触发（ensureFlowStack + startEngineInstall）时只允许首个写入者生效，
+      // 避免双方同时生成两份不同密码导致容器与网关凭据分裂。
+      writeFileSync(envFile, content, { flag: "wx", mode: 0o600 });
+      return envFile;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code !== "EEXIST") throw error;
+    }
   }
 
   // 旧版本 env 缺管理员账号等键：只补齐，绝不轮换已有值
@@ -244,6 +290,36 @@ export function syncGatewayCredentials(
   }
 }
 
+/**
+ * 托管模式单向同步：以 `dify-stack.env` 为唯一真相源，更新所有宿主生成的运行时 env 文件中的
+ * 栈凭据键（避免重装后残留的旧运行时缓存反过来污染新生成的 `dify-stack.env`）。
+ */
+export function syncManagedGatewayCredentials(
+  envFile: string,
+  managedEnvFiles: readonly string[],
+): void {
+  const source = readFileSync(envFile, "utf8");
+  const values = new Map(
+    [...source.matchAll(/^([A-Z][A-Z0-9_]*)=(.*)$/gm)].map((match) => [
+      match[1],
+      match[2],
+    ]),
+  );
+  for (const file of managedEnvFiles) {
+    if (!existsSync(file)) continue;
+    let content = readFileSync(file, "utf8");
+    const original = content;
+    for (const key of MANAGED_GATEWAY_SYNC_KEYS) {
+      const nextValue = values.get(key);
+      if (nextValue === undefined) continue;
+      content = upsertEnvValue(content, key, nextValue);
+    }
+    if (content !== original) {
+      writeFileSync(file, content, { encoding: "utf8", mode: 0o600 });
+    }
+  }
+}
+
 export interface EngineInstallOptions {
   /** docker compose 文件的绝对路径。 */
   composeFile: string;
@@ -253,8 +329,10 @@ export interface EngineInstallOptions {
   extraEnv?: Record<string, string>;
   /** 承载目标；缺省 host（读落盘记录由调用方完成）。 */
   launch?: EngineLaunch;
-  /** Flow 网关 env：安装时把宿主生成的管理员凭据同源补进去（只补缺失键）。 */
+  /** 外部模式 Flow 网关 env：安装时反向对齐管理员凭据并补齐缺失键（不覆盖用户手工配置）。 */
   gatewayEnvFiles?: string[];
+  /** 本机托管模式 Flow 运行时 env：由宿主生成，`dify-stack.env` 单向覆盖同步，卸载时一并清理。 */
+  managedGatewayEnvFiles?: string[];
   /** 引擎栈就绪前执行：通知 Flow 网关补一次控制面授权（装完即可用）。 */
   onReady?: () => Promise<void>;
   /** 安装进程 ready 前执行 Dify 初始化；设置由宿主按库值 ?? env ?? 默认解析。 */
@@ -467,7 +545,15 @@ export function startEngineInstall(
   }
 
   const envFile = ensureStackEnvFile(options.dataDir);
-  syncGatewayCredentials(envFile, options.gatewayEnvFiles ?? []);
+  if (
+    options.managedGatewayEnvFiles &&
+    options.managedGatewayEnvFiles.length > 0
+  ) {
+    syncManagedGatewayCredentials(envFile, options.managedGatewayEnvFiles);
+  }
+  if (options.gatewayEnvFiles && options.gatewayEnvFiles.length > 0) {
+    syncGatewayCredentials(envFile, options.gatewayEnvFiles);
+  }
   const logFile = join(options.dataDir, STACK_LOG_FILE);
   // 承载目标落盘：停止/查询必须用同一个目标（否则 down 找不到另一侧起的容器）
   const runtime = readStackRuntime(options.dataDir);
@@ -686,6 +772,23 @@ export async function purgeEngineStack(
   }
   for (const name of [STACK_ENV_FILE, STACK_LOG_FILE, STACK_RUNTIME_FILE]) {
     rmSync(join(options.dataDir, name), { force: true });
+  }
+  // 清理数据目录内由宿主生成的托管运行时 env 与 pid，避免二次安装时残留旧凭据造成分裂；
+  // 绝不触碰数据目录外的用户外部配置文件（如仓库内的 flow/.env）。
+  const dataRoot = resolve(options.dataDir);
+  const insideDataDir = (target: string): boolean => {
+    const resolved = resolve(target);
+    return resolved.startsWith(`${dataRoot}${sep}`);
+  };
+  const cleanupFiles = new Set<string>([
+    join(options.dataDir, "flow", "flow-runtime.env"),
+    join(options.dataDir, "flow", "gateway-runtime", ".futureflow.runtime.env"),
+    join(options.dataDir, "flow", "gateway.pid"),
+    ...(options.managedGatewayEnvFiles ?? []),
+    ...(options.gatewayEnvFiles ?? []),
+  ]);
+  for (const file of cleanupFiles) {
+    if (insideDataDir(file)) rmSync(file, { force: true });
   }
   return { ok: true };
 }

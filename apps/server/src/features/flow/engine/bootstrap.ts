@@ -64,8 +64,37 @@ function readRequiredEnv(
   return values;
 }
 
-function responseCookie(response: Response): string {
-  return response.headers.get("set-cookie")?.split(";", 1)[0]?.trim() ?? "";
+function collectResponseSession(
+  response: Response,
+  jar: Map<string, string>,
+): void {
+  const rawHeaders =
+    typeof response.headers.getSetCookie === "function"
+      ? response.headers.getSetCookie()
+      : [response.headers.get("set-cookie") ?? ""];
+  for (const header of rawHeaders) {
+    const pair = header.split(";", 1)[0]?.trim();
+    if (!pair) continue;
+    const eq = pair.indexOf("=");
+    if (eq <= 0) continue;
+    const name = pair.slice(0, eq).trim();
+    const value = pair.slice(eq + 1).trim();
+    if (name && value) jar.set(name, value);
+  }
+}
+
+function sessionHeadersFromJar(
+  jar: Map<string, string>,
+): Record<string, string> {
+  if (jar.size === 0) return {};
+  const cookie = [...jar.entries()]
+    .map(([name, value]) => `${name}=${value}`)
+    .join("; ");
+  const csrfToken = jar.get("csrf_token");
+  return {
+    cookie,
+    ...(csrfToken ? { "x-csrf-token": csrfToken } : {}),
+  };
 }
 
 async function payloadOf(response: Response): Promise<unknown> {
@@ -102,22 +131,24 @@ export async function bootstrapDifyStack(
   const call =
     options.fetchImpl ??
     ((input: string | URL, init?: RequestInit) => fetch(input, init));
+  const cookieJar = new Map<string, string>();
   const request = async (
     method: "GET" | "POST",
     path: "/init" | "/setup",
     body?: Record<string, string>,
-    cookie = "",
   ) => {
+    const sessionHeaders = sessionHeadersFromJar(cookieJar);
     const response = await call(`${base}${path}`, {
       method,
       headers: {
         accept: "application/json",
         ...(body ? { "content-type": "application/json" } : {}),
-        ...(cookie ? { cookie } : {}),
+        ...sessionHeaders,
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(options.requestTimeoutMs),
     });
+    collectResponseSession(response, cookieJar);
     return { response, payload: await payloadOf(response) };
   };
   const setupStatus = async () => {
@@ -137,7 +168,6 @@ export async function bootstrapDifyStack(
   const init = await request("GET", "/init");
   if (!init.response.ok)
     throw fail("读取初始化验证状态", init.response, init.payload);
-  let cookie = "";
   if ((init.payload as { status?: unknown } | null)?.status !== "finished") {
     const validated = await request("POST", "/init", {
       password: env.DIFY_INIT_PASSWORD ?? "",
@@ -149,19 +179,13 @@ export async function bootstrapDifyStack(
       }
       throw fail("初始化验证", validated.response, validated.payload);
     }
-    cookie = responseCookie(validated.response);
   }
 
-  const setup = await request(
-    "POST",
-    "/setup",
-    {
-      email: env.DIFY_ADMIN_EMAIL ?? "",
-      name: "KenFutWork",
-      password: env.DIFY_ADMIN_PASSWORD ?? "",
-    },
-    cookie,
-  );
+  const setup = await request("POST", "/setup", {
+    email: env.DIFY_ADMIN_EMAIL ?? "",
+    name: "KenFutWork",
+    password: env.DIFY_ADMIN_PASSWORD ?? "",
+  });
   if (!setup.response.ok) {
     const recovered = await recoverIfFinished();
     if (recovered) return recovered;

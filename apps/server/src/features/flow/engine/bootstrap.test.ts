@@ -85,6 +85,45 @@ describe("Dify 首次初始化", () => {
     ]);
   });
 
+  it("POST /init 返回多个 Set-Cookie 与 csrf_token 时，完整透传到 POST /setup", async () => {
+    let setupHeaders: Record<string, string> | undefined;
+    const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit) => {
+      const target = String(url);
+      if (target.endsWith("/setup") && (init?.method ?? "GET") === "GET") {
+        return Response.json({ step: "not_started" });
+      }
+      if (target.endsWith("/init") && (init?.method ?? "GET") === "GET") {
+        return Response.json({ status: "not_started" });
+      }
+      if (target.endsWith("/init") && init?.method === "POST") {
+        const headers = new Headers({ "content-type": "application/json" });
+        headers.append("set-cookie", "locale=zh-Hans; Path=/");
+        headers.append(
+          "set-cookie",
+          "init_validate_status=ok; HttpOnly; Path=/",
+        );
+        headers.append("set-cookie", "csrf_token=csrf-init-99; Path=/");
+        return new Response(JSON.stringify({ result: "success" }), {
+          status: 201,
+          headers,
+        });
+      }
+      if (target.endsWith("/setup") && init?.method === "POST") {
+        setupHeaders = init.headers as Record<string, string>;
+        return Response.json({ result: "success" }, { status: 201 });
+      }
+      throw new Error(`unexpected ${target}`);
+    });
+
+    await expect(
+      bootstrapDifyStack({ ...options(), fetchImpl }),
+    ).resolves.toEqual({ status: "initialized" });
+    expect(setupHeaders?.cookie).toContain("locale=zh-Hans");
+    expect(setupHeaders?.cookie).toContain("init_validate_status=ok");
+    expect(setupHeaders?.cookie).toContain("csrf_token=csrf-init-99");
+    expect(setupHeaders?.["x-csrf-token"]).toBe("csrf-init-99");
+  });
+
   it("管理员凭据复用 Flow 网关 env，并按 runtime 覆盖", async () => {
     const gatewayEnv = envFile({
       DIFY_ADMIN_EMAIL: "base@futureflow.local",

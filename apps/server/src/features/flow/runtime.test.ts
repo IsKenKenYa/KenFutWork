@@ -192,4 +192,39 @@ describe("flow 运行时托管", () => {
     });
     expect(existsSync(flowRuntimeDir(dataDir))).toBe(true);
   });
+
+  it("reauthorizeDify 成功返回 true；gatewayEnvFiles 同时覆盖 flow-runtime.env 与 gateway-runtime env", async () => {
+    const dataDir = tmp();
+    const flowDir = tmp();
+    const gatewayPort = await freePort();
+    loadOrCreateFlowManagedConfig({
+      dataDir,
+      preferredGatewayPort: gatewayPort,
+    });
+    const reauthCalls: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/host/ff-embed/v1/dify/reauthorize")) {
+        reauthCalls.push(url);
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    }) as typeof fetch;
+    const supervisor = createFlowStackSupervisor({
+      flowDir,
+      dataDir,
+      databaseUrl: "postgresql://kenfutwork:secret@127.0.0.1:55433/kenfutwork",
+      serverPort: 3001,
+      webOrigin: "http://localhost:3000",
+      fetchImpl,
+      ensureDatabaseImpl: async () => {},
+      isPortFree: async () => true,
+    });
+
+    const files = supervisor.gatewayEnvFiles();
+    expect(files.some((f) => f.endsWith(".futureflow.runtime.env"))).toBe(true);
+    expect(files.some((f) => f.endsWith("flow-runtime.env"))).toBe(true);
+    await expect(supervisor.reauthorizeDify()).resolves.toBe(true);
+    expect(reauthCalls).toHaveLength(1);
+  });
 });

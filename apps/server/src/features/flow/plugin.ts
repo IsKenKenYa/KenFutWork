@@ -26,6 +26,7 @@ import {
   purgeEngineStack,
   readStackLogTail,
   readStackRuntime,
+  STACK_RUNTIME_FILE,
   startEngineInstall,
   stopEngineStack,
 } from "./engine/install.js";
@@ -39,6 +40,7 @@ import {
   type FlowProjectFiles,
 } from "./project-files.js";
 import {
+  clearFlowDifyDefaultAuthorization,
   createFlowStackSupervisor,
   type FlowRuntimeState,
   type FlowStackSupervisor,
@@ -251,12 +253,16 @@ function resolveFlowAdapter(
 function engineInstallOptions(
   dataRoot: string,
   launch?: EngineInstallOptions["launch"],
-  envFiles: string[] = gatewayEnvFiles(),
+  envFiles: {
+    managed?: string[];
+    external?: string[];
+  } = { external: gatewayEnvFiles() },
 ): EngineInstallOptions {
   return {
     composeFile: join(resolveDifyDir(), "docker-compose.dify.yml"),
     dataDir: dataRoot,
-    gatewayEnvFiles: envFiles,
+    ...(envFiles.managed ? { managedGatewayEnvFiles: envFiles.managed } : {}),
+    ...(envFiles.external ? { gatewayEnvFiles: envFiles.external } : {}),
     ...(launch ? { launch } : {}),
   };
 }
@@ -293,10 +299,17 @@ export function createFlowHostPlugin(deps: {
 }): PluginDefinition {
   let flowFiles: FlowProjectFiles | undefined;
   let flowAdapter: FlowAdapter | undefined;
-  /** 引擎安装/卸载时管理员凭据同源的落点：托管形态写运行时 env，外部形态沿用 flow/.env。 */
-  const engineEnvFiles = () =>
-    flowAdapter?.supervisor?.gatewayEnvFiles() ?? gatewayEnvFiles();
+  /**
+   * 引擎安装/卸载时管理员凭据同源的落点：
+   * - 本机托管形态：`dify-stack.env` 单向覆盖同步到数据目录内的运行时 env，防止重装残留旧缓存污染；
+   * - 外部形态：保留 `flow/.futureflow.runtime.env` → `flow/.env` 的反向对齐规则（不覆盖用户手写配置）。
+   */
+  const engineEnvTarget = () =>
+    flowAdapter?.mode === "managed" && flowAdapter.supervisor
+      ? { managed: flowAdapter.supervisor.gatewayEnvFiles() }
+      : { external: gatewayEnvFiles() };
   const identityTickets = createFlowIdentityTickets();
+  let lastEngineInfoReauthAt = 0;
   let issueIdentity:
     | ((
         actor: LocalActor,
@@ -398,10 +411,20 @@ export function createFlowHostPlugin(deps: {
         purgeForPlugin: async (pluginId: string) => {
           if (!pluginId.endsWith(FLOW_PLUGIN_BUNDLE_NAME)) return { ok: true };
           const dataRoot = dataRootFor(ctx);
-          return purgeEngineStack({
-            ...engineInstallOptions(dataRoot, undefined, engineEnvFiles()),
+          // 先停托管网关与前端，避免卸载清理数据目录 env 时旧进程仍持锁或随后写回过期状态。
+          if (flowAdapter?.mode === "managed" && flowAdapter.supervisor) {
+            await flowAdapter.supervisor.stop().catch(() => undefined);
+          }
+          const result = await purgeEngineStack({
+            ...engineInstallOptions(dataRoot, undefined, engineEnvTarget()),
             launch: readStackRuntime(dataRoot),
           });
+          if (result.ok && ctx.env.databaseUrl) {
+            // Dify 容器卷已随 purge 删除，一并清掉 futureflow 库里的旧 Console 授权行，
+            // 确保二次从头安装时不会继承上一套已销毁 Dify 实例的过期令牌。
+            await clearFlowDifyDefaultAuthorization(ctx.env.databaseUrl);
+          }
+          return result;
         },
       }));
       ctx.effect(() => () => {
@@ -504,67 +527,93 @@ export function createFlowHostPlugin(deps: {
        * 一次引擎安装的输入。点按钮装的与自动装的必须走同一份 bootstrap/onReady：
        * bootstrap 读治理表里的重试预算，onReady 补网关控制面授权。
        */
-      const engineInstallInput = (launch?: EngineLaunch) => ({
-        ...engineInstallOptions(dataRootFor(ctx), launch, engineEnvFiles()),
-        bootstrap: async () => {
-          const actor = await ctx.get("localInstance").serviceActor();
-          const settings = await ctx
-            .get("settings")
-            .getInstanceSettings(actor, actor.instanceId);
-          return {
-            // 与 compose 默认 DIFY_PORT=15001 同源；extraEnv 改端口时由安装调用方一并覆盖。
-            consoleBase: "http://127.0.0.1:15001/console/api",
-            attempts: settings.flowEngineBootstrapAttempts,
-            retryDelayMs: settings.flowEngineBootstrapRetryMs,
-            requestTimeoutMs: settings.flowEngineBootstrapRequestTimeoutMs,
-            credentialEnvFiles: engineEnvFiles(),
-          };
-        },
-        // 装完补一次网关控制面授权：网关只在启动期窗口自动授权，晚装的窗口早过。
-        // 走宿主共享密钥端点（与项目控制同一 Guard），不直连带 AdminGuard 的 /admin/*。
-        onReady: async () => {
-          // 本机托管：先按新凭据重启网关（自动授权保持关闭，避免授权失败拖垮启动），
-          // 再走共享密钥端点补授权；外部实例只有后一步。
-          if (flowAdapter?.mode === "managed" && flowAdapter.supervisor) {
-            await flowAdapter.supervisor.refreshGateway();
-          }
-          const gatewayUrl = flowAdapter?.gatewayUrl;
-          const secret = flowAdapter?.secret;
-          if (!gatewayUrl || !secret) {
-            throw new Error(
-              "Flow 网关地址或宿主控制密钥未配置，无法补控制面授权。",
-            );
-          }
-          // 一次性局部常量：就绪通知的等待预算，不进治理表。
-          let response: Response;
-          try {
-            response = await fetch(
-              new URL("/host/ff-embed/v1/dify/reauthorize", gatewayUrl),
-              {
-                method: "POST",
-                headers: {
-                  authorization: `Bearer ${secret}`,
-                  "x-ff-embed-protocol": "v1",
-                },
-                signal: AbortSignal.timeout(15_000),
-              },
-            );
-          } catch (error) {
-            // 裸 fetch failed 不指路；网关没起来是这段失败最常见的原因。
-            throw new Error(
-              `网关不可达（${gatewayUrl}）：${
-                error instanceof Error ? error.message : String(error)
-              }`,
-              { cause: error },
-            );
-          }
-          if (!response.ok) {
-            throw new Error(
-              `HTTP ${response.status}（网关地址 ${gatewayUrl}）。`,
-            );
-          }
-        },
-      });
+      const engineInstallInput = (launch?: EngineLaunch) => {
+        const envTarget = engineEnvTarget();
+        return {
+          ...engineInstallOptions(dataRootFor(ctx), launch, envTarget),
+          bootstrap: async () => {
+            const actor = await ctx.get("localInstance").serviceActor();
+            const settings = await ctx
+              .get("settings")
+              .getInstanceSettings(actor, actor.instanceId);
+            return {
+              // 与 compose 默认 DIFY_PORT=15001 同源；extraEnv 改端口时由安装调用方一并覆盖。
+              consoleBase: "http://127.0.0.1:15001/console/api",
+              attempts: settings.flowEngineBootstrapAttempts,
+              retryDelayMs: settings.flowEngineBootstrapRetryMs,
+              requestTimeoutMs: settings.flowEngineBootstrapRequestTimeoutMs,
+              // 托管模式以 dify-stack.env 为唯一真相源；外部模式反转优先级数组，
+              // 使 `.futureflow.runtime.env`（最高优先级）最后覆盖 `.env`，与 Nest ConfigModule 口径一致。
+              credentialEnvFiles: envTarget.external
+                ? [...envTarget.external].reverse()
+                : [],
+            };
+          },
+          // 装完补一次网关控制面授权：走宿主共享密钥端点（与项目控制同一 Guard），
+          // 不直连带 AdminGuard 的 /admin/*；对短暂 503/网络抖动重试 3 次并透出真实原因。
+          onReady: async () => {
+            // 本机托管：先按新凭据重启网关（自动授权保持关闭，避免授权失败拖垮启动），
+            // 再走共享密钥端点补授权；外部实例只有后一步。
+            if (flowAdapter?.mode === "managed" && flowAdapter.supervisor) {
+              await flowAdapter.supervisor.refreshGateway();
+            }
+            const gatewayUrl = flowAdapter?.gatewayUrl;
+            const secret = flowAdapter?.secret;
+            if (!gatewayUrl || !secret) {
+              throw new Error(
+                "Flow 网关地址或宿主控制密钥未配置，无法补控制面授权。",
+              );
+            }
+            let lastError: Error | undefined;
+            for (let attempt = 1; attempt <= 3; attempt += 1) {
+              let response: Response;
+              try {
+                response = await fetch(
+                  new URL("/host/ff-embed/v1/dify/reauthorize", gatewayUrl),
+                  {
+                    method: "POST",
+                    headers: {
+                      authorization: `Bearer ${secret}`,
+                      "x-ff-embed-protocol": "v1",
+                    },
+                    signal: AbortSignal.timeout(15_000),
+                  },
+                );
+              } catch (error) {
+                // 裸 fetch failed 不指路；网关没起来是这段失败最常见的原因。
+                lastError = new Error(
+                  `网关不可达（${gatewayUrl}）：${
+                    error instanceof Error ? error.message : String(error)
+                  }`,
+                  { cause: error },
+                );
+                if (attempt < 3) {
+                  await new Promise((r) => setTimeout(r, 2_000));
+                  continue;
+                }
+                throw lastError;
+              }
+              if (response.ok) return;
+              const body = (await response.json().catch(() => null)) as {
+                message?: unknown;
+              } | null;
+              const detail =
+                typeof body?.message === "string" && body.message.trim()
+                  ? `：${body.message.trim()}`
+                  : "";
+              lastError = new Error(
+                `HTTP ${response.status}（网关地址 ${gatewayUrl}）${detail}`,
+              );
+              if (response.status >= 500 && attempt < 3) {
+                await new Promise((r) => setTimeout(r, 2_000));
+                continue;
+              }
+              throw lastError;
+            }
+            if (lastError) throw lastError;
+          },
+        };
+      };
       /**
        * 装上即用：Flow 模式真的会出现在工作台里（适配层配齐）时，引擎栈自己装上，
        * 不要用户去「引擎」页点安装按钮。判据见 `planEngineAutoInstall`。
@@ -575,25 +624,32 @@ export function createFlowHostPlugin(deps: {
         const options = engineInstallOptions(
           dataRoot,
           undefined,
-          engineEnvFiles(),
+          engineEnvTarget(),
         );
         const runtime = readStackRuntime(dataRoot);
         if (runtime.stoppedByUser) return;
-        const [carrier, stack] = await Promise.all([
-          probeCarrier(),
-          readManagedEngineStack(options, runtime),
-        ]);
+        const carrier = await probeCarrier();
+        const hasRuntimeRecord = existsSync(join(dataRoot, STACK_RUNTIME_FILE));
+        const wslPath = carrier.paths.find((path) => path.id === "wsl2");
+        const effectiveLaunch: EngineLaunch = hasRuntimeRecord
+          ? runtime
+          : carrier.recommended === "wsl2" &&
+              wslPath?.available &&
+              wslPath.distro
+            ? { kind: "wsl2", distro: wslPath.distro }
+            : runtime;
+        const stack = await readManagedEngineStack(options, effectiveLaunch);
         const plan = planEngineAutoInstall({
           installState: getEngineInstallSnapshot().state,
-          stackContainerCount: stack.containers.length,
+          stackContainerCount: stack.error ? null : stack.containers.length,
           recommended: carrier.recommended,
           stoppedByUser: runtime.stoppedByUser,
         });
         if (plan.action === "skip") return;
         console.log(
-          "[flow] 引擎栈不在且本机承载可用：自动开始安装（装上即用）。",
+          `[flow] 引擎栈待初始化且本机承载可用（${effectiveLaunch.kind}）：自动开始安装（装上即用）。`,
         );
-        startEngineInstall(engineInstallInput());
+        startEngineInstall(engineInstallInput(effectiveLaunch));
       }
       void registerFlowProjectFileRoutes(ctx.app, {
         files,
@@ -688,6 +744,22 @@ export function createFlowHostPlugin(deps: {
             // 让「上次为什么失败」在引擎页仍然可见。
             if (install.logTail.length === 0)
               install.logTail = readStackLogTail(options.dataDir);
+            // 若用户是在启动应用后才拉起 Docker，检测到容器已运行即后台补一次控制面授权（幂等，带 15s 节流避免轮询刷屏）。
+            const nowMs = Date.now();
+            if (
+              flowAdapter?.mode === "managed" &&
+              flowAdapter.supervisor &&
+              flowAdapter.supervisor.snapshot().state === "ready" &&
+              nowMs - lastEngineInfoReauthAt >= 15_000 &&
+              stack.containers.some(
+                (container) => container.state === "running",
+              )
+            ) {
+              lastEngineInfoReauthAt = nowMs;
+              void flowAdapter.supervisor
+                .reauthorizeDify()
+                .catch(() => undefined);
+            }
             return {
               install,
               probe,

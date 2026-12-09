@@ -11,6 +11,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -40,6 +41,7 @@ const CONFIG_FILE = "flow-runtime.json";
 const ENV_FILE = "flow-runtime.env";
 const FRONTEND_BUILD_MARKER = "frontend-build.json";
 const GATEWAY_LOG = "gateway.log";
+const GATEWAY_PID_FILE = "gateway.pid";
 const GATEWAY_BUILD_LOG = "gateway-build.log";
 const FRONTEND_BUILD_LOG = "frontend-build.log";
 
@@ -223,6 +225,28 @@ export async function ensureFlowDatabase(
     );
   } finally {
     await client.end();
+  }
+}
+
+/** 卸载清理 flow 插件引擎后，移除 `futureflow.dify_integrations` 中失效的默认控制面授权行（幂等、尽力而为）。 */
+export async function clearFlowDifyDefaultAuthorization(
+  databaseUrl: string,
+  deps: { connect?: (url: string) => Client } = {},
+): Promise<void> {
+  const url = new URL(databaseUrl);
+  url.pathname = `/${DB_NAME}`;
+  const client =
+    deps.connect?.(url.toString()) ??
+    new Client({ connectionString: url.toString() });
+  try {
+    await client.connect();
+    await client.query(
+      "DELETE FROM dify_integrations WHERE name = 'default' AND \"workflowId\" IS NULL",
+    );
+  } catch {
+    // 库或表尚未创建时忽略，不阻断卸载流程。
+  } finally {
+    await client.end().catch(() => undefined);
   }
 }
 
@@ -517,10 +541,12 @@ function startFrontendServer(
 export interface FlowStackSupervisor {
   ensure(): Promise<void>;
   stop(): Promise<void>;
-  /** 引擎就绪后重新探测 Dify 并以自动授权模式拉起网关（无需重启应用）。 */
+  /** 引擎就绪后重新探测 Dify 并以最新凭据重启网关与补授权（无需重启应用）。 */
   refreshGateway(): Promise<void>;
+  /** 触发一次与当前运行中网关的 Dify 控制面补授权（幂等，成功返回 true）。 */
+  reauthorizeDify(): Promise<boolean>;
   snapshot(): FlowRuntimeSnapshot;
-  /** 引擎安装时把管理员凭据同源写入的 env 文件。 */
+  /** 宿主生成的全部托管运行时 env 文件（`dify-stack.env` 单向同步落点）。 */
   gatewayEnvFiles(): string[];
 }
 
@@ -557,6 +583,77 @@ export function createFlowStackSupervisor(deps: {
 
   const gatewayUrl = () => flowGatewayUrl(config.gatewayPort);
   const frontendUrl = () => flowFrontendUrl(config.frontendPort);
+  const gatewayPidFile = () =>
+    join(flowRuntimeDir(deps.dataDir), GATEWAY_PID_FILE);
+
+  function readTrackedGatewayPid(): number | null {
+    try {
+      const pid = Number.parseInt(
+        readFileSync(gatewayPidFile(), "utf8").trim(),
+        10,
+      );
+      return Number.isInteger(pid) && pid > 0 && pid !== process.pid
+        ? pid
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeTrackedGatewayPid(pid: number | undefined): void {
+    if (!pid || !Number.isInteger(pid) || pid <= 0) return;
+    try {
+      mkdirSync(flowRuntimeDir(deps.dataDir), { recursive: true });
+      writeFileSync(gatewayPidFile(), `${pid}\n`, {
+        encoding: "utf8",
+        mode: 0o600,
+      });
+    } catch {
+      // PID 文件写失败不阻断网关启动。
+    }
+  }
+
+  function clearTrackedGatewayPid(): void {
+    rmSync(gatewayPidFile(), { force: true });
+  }
+
+  function terminateManagedGateway(): boolean {
+    let killed = false;
+    if (child) {
+      const target = child;
+      child = undefined;
+      startedByUs = false;
+      try {
+        target.kill();
+        killed = true;
+      } catch {
+        // 进程已退出。
+      }
+      clearTrackedGatewayPid();
+      return killed;
+    }
+    const stalePid = readTrackedGatewayPid();
+    if (stalePid !== null) {
+      try {
+        process.kill(stalePid);
+        killed = true;
+      } catch {
+        // 进程已不存在或无权操作。
+      }
+      clearTrackedGatewayPid();
+    }
+    return killed;
+  }
+
+  async function waitForGatewayDown(timeoutMs = 10_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (
+      Date.now() < deadline &&
+      (await probeHttp(`${gatewayUrl()}/healthz`, fetchImpl))
+    ) {
+      await new Promise((resolveWait) => setTimeout(resolveWait, 300));
+    }
+  }
 
   function snapshot(): FlowRuntimeSnapshot {
     return {
@@ -649,6 +746,12 @@ export function createFlowStackSupervisor(deps: {
   }
 
   async function startGateway(env: Record<string, string>): Promise<void> {
+    // 若数据目录记录了上次宿主拉起但未回收的遗留网关 PID，先回收再用最新 env 重拉，
+    // 防止旧网关带着过期 DIFY_ADMIN_PASSWORD / HOST_SHARED_SECRET 常驻导致补授权一直 401/503。
+    if (!child && readTrackedGatewayPid() !== null) {
+      terminateManagedGateway();
+      await waitForGatewayDown(5_000);
+    }
     const url = gatewayUrl();
     if (await probeHttp(`${url}/healthz`, fetchImpl)) return;
     const distMain = join(deps.flowDir, "gateway", "dist", "main.js");
@@ -671,9 +774,11 @@ export function createFlowStackSupervisor(deps: {
     closeSync(fd);
     child = spawned;
     startedByUs = true;
+    writeTrackedGatewayPid(spawned.pid);
     spawned.on("exit", (code, signal) => {
       if (child !== spawned) return;
       child = undefined;
+      clearTrackedGatewayPid();
       if (state === "ready" || state === "starting") {
         state = "error";
         detail = `flow 网关已退出（${signal ?? `退出码 ${code}`}）。${readTail(logFile, 8)}`;
@@ -682,6 +787,7 @@ export function createFlowStackSupervisor(deps: {
     spawned.on("error", (error) => {
       if (child !== spawned) return;
       child = undefined;
+      clearTrackedGatewayPid();
       state = "error";
       detail = `flow 网关无法启动：${error.message}`;
     });
@@ -700,7 +806,7 @@ export function createFlowStackSupervisor(deps: {
    * 启动后补一次 Dify 控制面授权：网关以「不自动授权」启动后，这一步用宿主
    * 共享密钥让网关按当前管理员凭据重新登录并落库。失败只记录，不影响画布可用。
    */
-  async function reauthorizeDify(): Promise<void> {
+  async function reauthorizeDify(): Promise<boolean> {
     const url = new URL(
       "/host/ff-embed/v1/dify/reauthorize",
       gatewayUrl(),
@@ -716,10 +822,10 @@ export function createFlowStackSupervisor(deps: {
           signal: AbortSignal.timeout(15_000),
         });
         await response.body?.cancel();
-        if (response.ok) return;
+        if (response.ok) return true;
         if (attempt === 3) {
           console.warn(
-            `[flow] Dify 授权刷新失败（HTTP ${response.status}），画布可用，执行前需重新授权。`,
+            `[flow] Dify 授权刷新失败（HTTP ${response.status}），画布可用，引擎就绪后将自动补授权。`,
           );
         }
       } catch (error) {
@@ -727,11 +833,12 @@ export function createFlowStackSupervisor(deps: {
           console.warn(
             `[flow] Dify 授权刷新失败：${error instanceof Error ? error.message : String(error)}`,
           );
-          return;
+          return false;
         }
       }
       await new Promise((resolveWait) => setTimeout(resolveWait, 1000));
     }
+    return false;
   }
 
   async function startFrontend(): Promise<void> {
@@ -858,10 +965,8 @@ export function createFlowStackSupervisor(deps: {
         server.close(() => resolveClose()),
       ).catch(() => undefined);
     }
-    if (child && startedByUs) {
-      const target = child;
-      child = undefined;
-      target.kill();
+    if (startedByUs || readTrackedGatewayPid() !== null) {
+      terminateManagedGateway();
     }
     startedByUs = false;
     if (state !== "error") {
@@ -872,16 +977,8 @@ export function createFlowStackSupervisor(deps: {
 
   async function refreshGateway(): Promise<void> {
     if (pending) await pending.catch(() => undefined);
-    const target = child;
-    child = undefined;
-    target?.kill();
-    const deadline = Date.now() + 10_000;
-    while (
-      Date.now() < deadline &&
-      (await probeHttp(`${gatewayUrl()}/healthz`, fetchImpl))
-    ) {
-      await new Promise((resolveWait) => setTimeout(resolveWait, 300));
-    }
+    terminateManagedGateway();
+    await waitForGatewayDown(10_000);
     const env = await prepareGatewayEnv();
     state = "starting";
     detail = undefined;
@@ -900,10 +997,12 @@ export function createFlowStackSupervisor(deps: {
     },
     stop: stopRuntime,
     refreshGateway,
+    reauthorizeDify,
     snapshot,
     gatewayEnvFiles() {
       return [
         join(flowGatewayRuntimeDir(deps.dataDir), ".futureflow.runtime.env"),
+        join(flowRuntimeDir(deps.dataDir), ENV_FILE),
       ];
     },
   };
