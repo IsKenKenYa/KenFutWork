@@ -1,5 +1,3 @@
-@import "@xterm/xterm/css/xterm.css";
-
 @plugin "@tailwindcss/typography";
 
 /* 显式扫描 zcode 同页 UI 源码，确保全部 Tailwind utility 类与全局表合并编译。 */

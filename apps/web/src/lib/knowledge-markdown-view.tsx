@@ -1,5 +1,6 @@
 "use client";
 
+import "katex/dist/katex.min.css";
 import { defaultRemarkPlugins, Streamdown } from "streamdown";
 import type { Plugin } from "unified";
 

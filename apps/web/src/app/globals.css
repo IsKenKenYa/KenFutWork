@@ -2,7 +2,6 @@
 @import "tw-animate-css";
 @import "tailwind-scrollbar-hide/v4";
 @import "shadcn/tailwind.css";
-@import "katex/dist/katex.min.css";
 @import "./code-shell.css";
 
 /* streamdown 的运行时类名不在本仓源码里，显式扫描防 Tailwind 漏编（照搬 zcode styles.css 的接法） */
