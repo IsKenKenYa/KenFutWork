@@ -57,7 +57,11 @@ import {
 import { useOpenDesignEntry } from "./openDesignHost";
 import { OpenDesignMarkdownPreview } from "./openDesignMarkdownPreview";
 import type { OverlayBox } from "./openDesignMarkupGeometry";
-import { buildCanvasDocument, type OpenDesignHit } from "./openDesignRuntime";
+import {
+  buildCanvasDocument,
+  extractHotSwapDocument,
+  type OpenDesignHit,
+} from "./openDesignRuntime";
 import {
   applyElementEdit,
   moveElement,
@@ -226,10 +230,30 @@ export function OpenDesignPane({
     if (!activeText || !assetBaseUrl) return null;
     return buildCanvasDocument(activeText, assetBaseUrl);
   }, [activeText, assetBaseUrl]);
+  const hotSwapPayload = useMemo(() => {
+    if (!activeText || !assetBaseUrl) return null;
+    return extractHotSwapDocument(activeText, assetBaseUrl);
+  }, [activeText, assetBaseUrl]);
   // 去掉 pending/doc 后缀且在 documentHtml 未就绪前不挂空 iframe，避免每次打开销毁重建多次 iframe。
   const documentKey = `${activeVersion?.id ?? "current"}:${frameKey}:${
     canvas?.entryFile ?? ""
   }`;
+  // 持久不透明源沙箱实例池（Tier 3B）：
+  // 当沙箱桥已就绪且前后文档均不含用户 <script> 时，复用同一 iframe 通过 postMessage 原地热替换 DOM，
+  // 彻底免去浏览器销毁重建 iframe 上下文的开销；遇到含 <script> 的交互稿件则递增 key 回退全新 srcdoc。
+  const sandboxStateRef = useRef<{
+    instanceKey: number;
+    srcDoc: string | null;
+    renderedDocHtml: string | null;
+    hasUserScripts: boolean;
+  }>({
+    instanceKey: 0,
+    srcDoc: null,
+    renderedDocHtml: null,
+    hasUserScripts: false,
+  });
+  const [iframeInstanceKey, setIframeInstanceKey] = useState(0);
+  const [mountedSrcDoc, setMountedSrcDoc] = useState<string | null>(null);
 
   const onPickHit = useCallback((hit: OpenDesignHit) => {
     // 评论与编辑共用一次拾取，落点不同：评论进落笔卡片，编辑进检视器。
@@ -253,15 +277,70 @@ export function OpenDesignPane({
     docSize,
     setPicking,
     hitTest,
+    renderDocument,
   } = useOpenDesignBridge({
     frameRef,
     documentKey,
+    iframeInstanceKey,
     trackedPaths,
     onPickHit: (hit) => {
       if (pendingComment || tool === "comment") onCommentHit(hit);
       else onPickHit(hit);
     },
   });
+
+  const previewSandboxActive =
+    !resourceView &&
+    phase === "ready" &&
+    Boolean(canvas?.entryFile) &&
+    !/\.md$/iu.test(canvas?.entryFile ?? "") &&
+    viewMode === "preview" &&
+    !directPreview;
+
+  useEffect(() => {
+    const state = sandboxStateRef.current;
+    if (!previewSandboxActive || !documentHtml) {
+      if (state.srcDoc !== null) {
+        state.instanceKey += 1;
+        setIframeInstanceKey(state.instanceKey);
+      }
+      state.srcDoc = null;
+      state.renderedDocHtml = null;
+      state.hasUserScripts = false;
+      setMountedSrcDoc(null);
+      return;
+    }
+    if (state.renderedDocHtml === documentHtml) return;
+    const nextHasScripts = hotSwapPayload === null;
+    const canHotSwap =
+      bridgeReady &&
+      Boolean(frameRef.current?.contentWindow) &&
+      state.srcDoc !== null &&
+      !state.hasUserScripts &&
+      !nextHasScripts &&
+      hotSwapPayload !== null;
+    if (canHotSwap) {
+      state.renderedDocHtml = documentHtml;
+      renderDocument(hotSwapPayload);
+      return;
+    }
+    const mustResetInstance =
+      state.srcDoc !== null && (state.hasUserScripts || nextHasScripts);
+    if (mustResetInstance) {
+      state.instanceKey += 1;
+      setIframeInstanceKey(state.instanceKey);
+    }
+    state.srcDoc = documentHtml;
+    state.renderedDocHtml = documentHtml;
+    state.hasUserScripts = nextHasScripts;
+    setMountedSrcDoc(documentHtml);
+  }, [
+    bridgeReady,
+    documentHtml,
+    hotSwapPayload,
+    previewSandboxActive,
+    renderDocument,
+  ]);
 
   // 桥的重渲染会把它自己的 picking 态清掉，因此换文档后也要按当前模式重发一次。
   useEffect(() => {
@@ -2306,11 +2385,11 @@ export function OpenDesignPane({
                 ...(scale !== 1 ? { zoom: scale } : {}),
               }}
             >
-              {documentHtml ? (
+              {mountedSrcDoc ? (
                 <iframe
-                  key={documentKey}
+                  key={iframeInstanceKey}
                   ref={frameRef}
-                  srcDoc={documentHtml}
+                  srcDoc={mountedSrcDoc}
                   sandbox="allow-scripts allow-forms"
                   title="OpenDesign"
                   data-od-version={activeVersion?.id ?? undefined}
@@ -2322,7 +2401,7 @@ export function OpenDesignPane({
                 />
               ) : null}
             </div>
-            {!documentHtml || !(frameLoaded || bridgeReady) ? (
+            {!mountedSrcDoc || !(frameLoaded || bridgeReady) ? (
               <div
                 role="status"
                 className="absolute inset-0 flex flex-col items-center justify-center gap-5 bg-background"

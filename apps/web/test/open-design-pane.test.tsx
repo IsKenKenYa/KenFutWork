@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -1498,4 +1499,68 @@ test("单次聚合接口返回 preview 与 entryText 时跳过 preview-url/file-
   expect(fetched.some((path) => path.includes("include=entry"))).toBe(true);
   expect(fetched.some((path) => path.includes("preview-url"))).toBe(false);
   expect(fetched.some((path) => path.includes("file-text"))).toBe(false);
+});
+
+test("沙箱桥就绪后修改静态 HTML 设计稿原地 postMessage 热替换，复用同一 iframe 且保持不透明 sandbox", async () => {
+  availableEntry();
+  canvasWithFile();
+  mount({ projectId: "p-1" });
+  const frameBefore = (await screen.findByTitle(
+    "OpenDesign",
+  )) as HTMLIFrameElement;
+  expect(frameBefore.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
+
+  const postedMessages: unknown[] = [];
+  const fakeWindow = {
+    postMessage: vi.fn((msg: unknown) => {
+      postedMessages.push(msg);
+    }),
+  } as unknown as Window;
+  Object.defineProperty(frameBefore, "contentWindow", {
+    value: fakeWindow,
+    configurable: true,
+  });
+
+  // 模拟不透明源沙箱首次上报 ready
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: fakeWindow,
+        data: {
+          source: "kfw-od",
+          type: "ready",
+          rects: {},
+          doc: { w: 1200, h: 800, vw: 1200, vh: 800, sx: 0, sy: 0 },
+        },
+      }),
+    );
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+  emitBridgeHit(frameBefore, HIT);
+  const inspector = await screen.findByTestId("open-design-edit-inspector");
+  fireEvent.change(
+    within(inspector).getByRole("textbox", { name: "文本颜色" }),
+    { target: { value: "#00aa55" } },
+  );
+  fireEvent.click(within(inspector).getByRole("button", { name: "保存" }));
+
+  await waitFor(() => {
+    const renderMsg = postedMessages.find(
+      (msg) =>
+        typeof msg === "object" &&
+        msg !== null &&
+        (msg as { type?: string }).type === "render",
+    ) as { source?: string; rev?: number; bodyHtml?: string } | undefined;
+    expect(renderMsg).toBeDefined();
+    expect(renderMsg?.source).toBe("kfw-od");
+    expect(renderMsg?.rev).toBe(1);
+    expect(renderMsg?.bodyHtml).toContain("rgb(0, 170, 85)");
+  });
+
+  // 必须复用同一个 iframe 节点（零销毁重建）且 sandbox 严格不带 allow-same-origin
+  const frameAfter = screen.getByTitle("OpenDesign") as HTMLIFrameElement;
+  expect(frameAfter).toBe(frameBefore);
+  expect(frameAfter.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
+  expect(frameAfter.getAttribute("sandbox")).not.toContain("allow-same-origin");
 });

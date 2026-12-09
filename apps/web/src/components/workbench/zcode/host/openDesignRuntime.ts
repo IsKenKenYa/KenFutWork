@@ -44,6 +44,15 @@ export interface OpenDesignRects {
   doc: { h: number; sx: number; sy: number; vh: number; vw: number; w: number };
 }
 
+/** 热替换进已预热不透明源沙箱的静态 HTML 结构载荷（无用户 `<script>` 时免重建 iframe）。 */
+export interface OpenDesignHotSwapPayload {
+  baseUrl: string;
+  headHtml: string;
+  bodyHtml: string;
+  htmlAttrs: Array<[string, string]>;
+  bodyAttrs: Array<[string, string]>;
+}
+
 /** 父子两侧之间的全部消息（双向共用一个判别联合）。 */
 export type BridgeMessage =
   | { source: typeof OPEN_DESIGN_BRIDGE_SOURCE; type: "pick"; on: boolean }
@@ -57,7 +66,13 @@ export type BridgeMessage =
   | { source: typeof OPEN_DESIGN_BRIDGE_SOURCE; type: "track"; ids: string[] }
   | ({
       source: typeof OPEN_DESIGN_BRIDGE_SOURCE;
+      type: "render";
+      rev: number;
+    } & OpenDesignHotSwapPayload)
+  | ({
+      source: typeof OPEN_DESIGN_BRIDGE_SOURCE;
       type: "ready";
+      rev?: number;
     } & OpenDesignRects)
   | ({
       source: typeof OPEN_DESIGN_BRIDGE_SOURCE;
@@ -128,10 +143,12 @@ const BRIDGE_SCRIPT = `(function(){
       sx:window.scrollX||de.scrollLeft, sy:window.scrollY||de.scrollTop
     };
   }
-  function sendRects(type){
+  function sendRects(type, rev){
     var rects={};
     for(var i=0;i<trackIds.length;i++){ var el=resolve(trackIds[i]); rects[trackIds[i]]=el?rectOf(el):null; }
-    post({type:type,rects:rects,doc:metrics()});
+    var msg={type:type,rects:rects,doc:metrics()};
+    if(typeof rev==="number") msg.rev=rev;
+    post(msg);
   }
   var queued=false;
   function queueRects(){
@@ -168,6 +185,48 @@ const BRIDGE_SCRIPT = `(function(){
     if(d.type==="hit"){
       var el=document.elementFromPoint(d.x,d.y);
       post({type:"hit",id:d.id,hit:el&&el.nodeType===1?describe(el):null});
+      return;
+    }
+    if(d.type==="render"){
+      picking=false;
+      document.documentElement.style.cursor="";
+      var base=document.head&&document.head.querySelector('base['+${JSON.stringify(INJECT_ATTRIBUTE)}+'="base"]');
+      if(!base){
+        base=document.createElement("base");
+        base.setAttribute(${JSON.stringify(INJECT_ATTRIBUTE)},"base");
+        if(document.head) document.head.prepend(base);
+      }
+      if(typeof d.baseUrl==="string") base.setAttribute("href",d.baseUrl);
+      if(document.head){
+        Array.from(document.head.childNodes).forEach(function(n){
+          if(n!==base&&!(n.nodeType===1&&n.hasAttribute&&n.hasAttribute(${JSON.stringify(INJECT_ATTRIBUTE)}))) n.remove();
+        });
+        if(typeof d.headHtml==="string"&&d.headHtml){
+          var tpl=document.createElement("template");
+          tpl.innerHTML=d.headHtml;
+          Array.from(tpl.content.querySelectorAll("script,base")).forEach(function(el){ el.remove(); });
+          document.head.appendChild(tpl.content);
+        }
+      }
+      function syncAttrs(el,list){
+        if(!el) return;
+        Array.from(el.attributes).forEach(function(a){
+          if(a.name!==${JSON.stringify(INJECT_ATTRIBUTE)}) el.removeAttribute(a.name);
+        });
+        if(Array.isArray(list)) list.forEach(function(pair){
+          if(Array.isArray(pair)&&typeof pair[0]==="string"&&typeof pair[1]==="string") el.setAttribute(pair[0],pair[1]);
+        });
+      }
+      syncAttrs(document.documentElement,d.htmlAttrs);
+      syncAttrs(document.body,d.bodyAttrs);
+      var existingBridge=document.body&&document.body.querySelector('['+${JSON.stringify(INJECT_ATTRIBUTE)}+'="bridge"]');
+      if(document.body){
+        document.body.innerHTML=typeof d.bodyHtml==="string"?d.bodyHtml:"";
+        if(existingBridge) document.body.appendChild(existingBridge);
+      }
+      hover=null;
+      window.scrollTo(0,0);
+      sendRects("ready", d.rev);
       return;
     }
     if(d.type==="track"){ trackIds=Array.isArray(d.ids)?d.ids:[]; sendRects("rects"); }
@@ -227,6 +286,48 @@ export function buildCanvasDocument(html: string, baseUrl: string): string {
   script.textContent = BRIDGE_SCRIPT;
   doc.body?.appendChild(script);
   return `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`;
+}
+
+/** 判断设计稿是否包含自定义 `<script>` 标签（含脚本稿件必须走全新 srcdoc 隔离重置运行态）。 */
+export function hasUserScriptTags(html: string): boolean {
+  return /<script[\s>]/iu.test(html);
+}
+
+/**
+ * 将不含 `<script>` 的 HTML 设计稿解析为可原地热替换进已预热沙箱的轻量载荷；
+ * 含用户脚本的交互原型返回 `null`，交由单次 `srcdoc` 独立加载以保证脚本生命周期完整。
+ */
+export function extractHotSwapDocument(
+  html: string,
+  baseUrl: string,
+): OpenDesignHotSwapPayload | null {
+  if (hasUserScriptTags(html)) return null;
+  if (typeof DOMParser === "undefined") return null;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  doc.querySelectorAll(`[${INJECT_ATTRIBUTE}]`).forEach((node) => {
+    node.remove();
+  });
+  doc.head?.querySelectorAll("base, script").forEach((node) => {
+    node.remove();
+  });
+  const readAttrs = (el: Element | null): Array<[string, string]> =>
+    el
+      ? Array.from(el.attributes)
+          .filter((attr) => attr.name !== INJECT_ATTRIBUTE)
+          .map((attr) => [attr.name, attr.value])
+      : [];
+  return {
+    baseUrl,
+    headHtml: doc.head?.innerHTML ?? "",
+    bodyHtml: doc.body?.innerHTML ?? "",
+    htmlAttrs: readAttrs(doc.documentElement),
+    bodyAttrs: readAttrs(doc.body),
+  };
+}
+
+/** 极轻预热不透明源沙箱壳文档（仅含 `<base>` 与桥脚本，供沙箱池冷预热）。 */
+export function buildWarmSandboxShellDocument(baseUrl = "about:blank"): string {
+  return `<!DOCTYPE html><html><head><base ${INJECT_ATTRIBUTE}="base" href="${escapeHtmlAttribute(baseUrl)}"></head><body><script ${INJECT_ATTRIBUTE}="bridge">${BRIDGE_SCRIPT}</script></body></html>`;
 }
 
 /** 桥脚本正文（测试与面板共用；面板只把它交给 buildCanvasDocument）。 */
