@@ -13,6 +13,7 @@ import {
   fetchPluginInventory,
   PLUGIN_INVENTORY_CHANGED_EVENT,
 } from "@/lib/plugin-inventory";
+import { readBootstrapSlice } from "@/lib/workbench-bootstrap";
 
 /**
  * Work 模式入口的接线层：插件安装态 + 宿主适配层探针 → `resolveWorkEntry`。
@@ -41,7 +42,6 @@ export function useWorkHostEntry(enabled = true): {
       window.removeEventListener(PLUGIN_INVENTORY_CHANGED_EVENT, refresh);
   }, [enabled, refresh]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: tick 是手动刷新信号（refresh() 递增它以重跑本 effect），effect 体内不读它
   useEffect(() => {
     if (!enabled) {
       setProbe(null);
@@ -70,6 +70,10 @@ export function useWorkHostEntry(enabled = true): {
         })(),
         (async () => {
           try {
+            if (tick === 0) {
+              const primed = await readBootstrapSlice("workStatus");
+              if (primed) return primed;
+            }
             const response = await serverFetch(
               `${getServerBaseUrl()}/api/work/host/status`,
               { headers: {} },

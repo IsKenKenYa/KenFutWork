@@ -48,4 +48,5 @@ export * from "./session-query.js";
 export * from "./skill-contracts.js";
 export * from "./voice-contracts.js";
 export * from "./work-host.js";
+export * from "./workbench-bootstrap.js";
 export * from "./ws-protocol.js";

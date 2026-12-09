@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { CodeWorkbenchFrame } from "../src/components/workbench/code-workbench-frame";
 import { HOST_NEW_TASK_EVENT } from "../src/components/workbench/zcode/host/hostNewTask";
 import { LOCAL_ACCESS_LOST_EVENT } from "../src/lib/local-access";
@@ -49,6 +49,11 @@ vi.mock("../src/lib/local-instance-context", () => ({
   }),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+
+beforeAll(async () => {
+  // 预热 Vite 对 zcode 动态入口的首次编译，避免 Windows 冷变换耗时挤占首个用例的 15s 断言窗口。
+  await import("../src/components/workbench/zcode/host/CodeWorkbenchHost");
+}, 30_000);
 
 afterEach(() => {
   cleanup();

@@ -62,6 +62,7 @@ import {
 } from "./SharedProjectNavigation";
 import { setSurfaceApiBase } from "./surfaceApi";
 import { TaskGroupPortProvider } from "./TaskGroupPort";
+import { readSharedBootstrapSlice } from "./workbenchBootstrapShared";
 import {
   createHostWorkbenchNavigation,
   type HostWorkbenchNavigationSyncInput,
@@ -134,6 +135,10 @@ function createHostRuntime(options: {
       return result.prompt;
     },
     fetchSettings: async () => {
+      const primed = await readSharedBootstrapSlice("voiceSettings", {
+        consumeOnce: true,
+      });
+      if (primed) return primed;
       const result = await client.request<{ settings: VoiceSettings }>(
         "/api/voice/settings",
       );

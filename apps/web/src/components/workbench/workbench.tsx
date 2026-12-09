@@ -19,6 +19,7 @@ import {
 import { useFlowHostEntry } from "@/hooks/use-flow-host";
 import { useWorkHostEntry } from "@/hooks/use-work-host";
 import { addModelSettingsOpenListener } from "@/lib/model-settings-navigation";
+import { prefetchWorkbenchBootstrap } from "@/lib/workbench-bootstrap";
 import { CodeWorkbenchFrame } from "./code-workbench-frame";
 import { ManagementDocumentFrame } from "./management-document-frame";
 
@@ -28,6 +29,12 @@ import { ManagementDocumentFrame } from "./management-document-frame";
  * 原画布工作台壳（白底标题栏 + 顶部模式页签）已退役。
  */
 function WorkbenchModeSurface() {
+  // 在子组件探针 effect 运行前先触发单次聚合启动请求，合并多路只读冷启动元数据。
+  const bootstrapStartedRef = useRef(false);
+  if (typeof window !== "undefined" && !bootstrapStartedRef.current) {
+    bootstrapStartedRef.current = true;
+    void prefetchWorkbenchBootstrap();
+  }
   useEffect(() => installDesktopTitlebarDrag(document), []);
   const search = useSearchParams();
   // 深链意图只在挂载时取一次：随后 URL 参数会被清掉（见 Workbench），不能让

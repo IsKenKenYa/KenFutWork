@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { CodeWorkbenchFrame } from "../src/components/workbench/code-workbench-frame";
 import { Workbench } from "../src/components/workbench/workbench";
 import {
@@ -44,6 +44,11 @@ vi.mock("next-themes", () => ({
     setTheme: themeHost.setTheme,
   }),
 }));
+
+beforeAll(async () => {
+  // 预热 Vite 对 zcode 动态入口的首次编译，避免 Windows 冷变换耗时挤占首个用例的 15s 断言窗口。
+  await import("../src/components/workbench/zcode/host/CodeWorkbenchHost");
+}, 30_000);
 
 afterEach(() => {
   cleanup();

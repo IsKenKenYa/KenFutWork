@@ -55,28 +55,37 @@ export function usePluginPanels(
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
 
-  const refresh = useCallback(async () => {
-    const current = ++generation.current;
-    try {
-      const plugins = await fetchPluginInventory({ accessToken });
-      const next = projectPluginPanels(plugins, slot, mode);
-      if (current !== generation.current) return null;
-      setPanels(next);
-      setError(null);
-      return next;
-    } catch (cause) {
-      if (current !== generation.current) return null;
-      setPanels([]);
-      setError(cause instanceof Error ? cause.message : "插件入口读取失败");
-      return null;
-    }
-  }, [accessToken, slot, mode]);
+  const load = useCallback(
+    async (forceRefresh: boolean) => {
+      const current = ++generation.current;
+      try {
+        const plugins = await fetchPluginInventory({
+          accessToken,
+          forceRefresh,
+        });
+        const next = projectPluginPanels(plugins, slot, mode);
+        if (current !== generation.current) return null;
+        setPanels(next);
+        setError(null);
+        return next;
+      } catch (cause) {
+        if (current !== generation.current) return null;
+        setPanels([]);
+        setError(cause instanceof Error ? cause.message : "插件入口读取失败");
+        return null;
+      }
+    },
+    [accessToken, slot, mode],
+  );
+
+  // 显式刷新（点击插件入口、窗口聚焦或插件变更事件）强制绕过短缓存读取最新库存。
+  const refresh = useCallback(() => load(true), [load]);
 
   useEffect(() => {
+    void load(false);
     const update = () => {
-      void refresh();
+      void load(true);
     };
-    update();
     window.addEventListener(PLUGIN_INVENTORY_CHANGED_EVENT, update);
     window.addEventListener("focus", update);
     return () => {
@@ -84,7 +93,7 @@ export function usePluginPanels(
       window.removeEventListener(PLUGIN_INVENTORY_CHANGED_EVENT, update);
       window.removeEventListener("focus", update);
     };
-  }, [refresh]);
+  }, [load]);
 
   return { panels, refresh, error };
 }

@@ -95,6 +95,7 @@ import { createUploadsPlugin } from "../features/uploads/plugin.js";
 import { createUsagePlugin } from "../features/usage/plugin.js";
 import { createVoicePlugin } from "../features/voice/plugin.js";
 import { createWorkHostPlugin } from "../features/work/plugin.js";
+import { createWorkbenchBootstrapPlugin } from "../features/workbench-bootstrap/plugin.js";
 import type { KernelEvents, PluginDefinition } from "../kernel/types.js";
 import type { LlmClient } from "../providers/llm/types.js";
 import type { ConnectionManager } from "../ws/connection-manager.js";
@@ -337,5 +338,7 @@ export function serverProfile(deps: ServerProfileDeps): PluginDefinition[] {
     createAgentTeamsPlugin(),
     // 定时任务：持久化规则、周期扫描与触发（无 DB 时不装配）
     createSchedulesPlugin(),
+    // 工作台首屏聚合启动：单次并行汇总 8 路只读冷启动元数据
+    createWorkbenchBootstrapPlugin(),
   ];
 }

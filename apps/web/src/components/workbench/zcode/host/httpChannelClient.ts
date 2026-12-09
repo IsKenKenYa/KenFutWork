@@ -43,6 +43,7 @@ import {
 import { notifyPluginInventoryChanged } from "./parentBridge";
 import { TaskWorkspaceRegistry } from "./taskWorkspaceRegistry";
 import { RemoteServiceAccess } from "./upstream/remoteServiceAccess";
+import { readSharedBootstrapSlice } from "./workbenchBootstrapShared";
 
 export interface CodeHostConfig {
   apiBase: string;
@@ -294,6 +295,13 @@ export class CodeHttpChannelClient implements IChannelClient {
     return this.workspaces.projectForPath(path, workspaceIdentity);
   }
   async refreshWorkspaces() {
+    const primed = await readSharedBootstrapSlice("workspaces", {
+      consumeOnce: true,
+    });
+    if (primed) {
+      this.workspaces.replaceProjects(primed);
+      return primed;
+    }
     const result = await this.request<{ workspaces: CodeUiWorkspace[] }>(
       "/api/code-ui/workspaces",
     );

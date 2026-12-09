@@ -319,6 +319,7 @@ import {
   voiceSettingsUpdateRequestSchema,
   voiceSpeakRequestSchema,
   voiceTranscribeResponseSchema,
+  workbenchBootstrapResponseSchema,
   workEditorInstallStatusSchema,
   workFontsResponseSchema,
   workHostEditorsResponseSchema,
@@ -3915,6 +3916,17 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "弹出原生目录选择",
     description:
       "调起原生目录对话框让用户选目录；非桌面形态不报错，返回 status=unavailable 及原因。无请求体。",
+  },
+  {
+    method: "get",
+    path: "/api/workbench/bootstrap",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: workbenchBootstrapResponseSchema,
+    summary: "工作台首屏启动元数据聚合",
+    description:
+      "在服务端进程内并行汇聚实例信息、实例设置、插件清单、语音设置、Flow/Work/OpenDesign 宿主状态与工作区列表，将工作台冷启动期间的并发只读探针合并为单次请求。任一子域未挂载或暂不可用时返回 null，不影响其余字段。",
   },
   // ---- uploads.ts（资产上传）----
   {

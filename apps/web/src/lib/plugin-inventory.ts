@@ -3,6 +3,7 @@
 import type { PluginMarketEntry } from "@kenfutwork/shared";
 import { getServerBaseUrl } from "@/lib/env";
 import { bearerHeaders, serverFetch } from "@/lib/local-access";
+import { readBootstrapSlice } from "@/lib/workbench-bootstrap";
 
 export const PLUGIN_INVENTORY_CHANGED_EVENT =
   "kenfutwork:plugin-inventory-changed";
@@ -86,11 +87,24 @@ export async function fetchPluginInventory(options?: {
     if (cached && cached.fetchRef === currentFetch && cached.expiresAt > now) {
       return cached.plugins;
     }
+    if (!accessToken) {
+      const primed = await readBootstrapSlice("plugins");
+      if (primed) {
+        cache.entries.set(key, {
+          plugins: primed,
+          expiresAt: Date.now() + PLUGIN_INVENTORY_CACHE_TTL_MS,
+          fetchRef: currentFetch,
+        });
+        return primed;
+      }
+    }
   }
 
-  const existing = cache.inflight.get(key);
-  if (existing && existing.fetchRef === currentFetch) {
-    return existing.promise;
+  if (!options?.forceRefresh) {
+    const existing = cache.inflight.get(key);
+    if (existing && existing.fetchRef === currentFetch) {
+      return existing.promise;
+    }
   }
 
   const promise = (async () => {

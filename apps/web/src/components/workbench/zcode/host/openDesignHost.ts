@@ -7,6 +7,7 @@ import {
 import { useEffect, useSyncExternalStore } from "react";
 import { PLUGIN_INVENTORY_CHANGED_EVENT_NAME } from "./hostBridge";
 import { getSurfaceApiBase, surfaceJson } from "./surfaceApi";
+import { readSharedBootstrapSlice } from "./workbenchBootstrapShared";
 
 /**
  * OpenDesign 右侧栏入口的门控（壳内）。
@@ -99,6 +100,15 @@ async function readPluginListShared(): Promise<SharedPluginListEntry[]> {
   ) {
     return cached.plugins;
   }
+  const primed = await readSharedBootstrapSlice("plugins");
+  if (primed) {
+    cache.entries.set(key, {
+      plugins: primed,
+      expiresAt: Date.now() + OPEN_DESIGN_ENTRY_TTL_MS,
+      fetchRef: currentFetch,
+    });
+    return primed;
+  }
   const pending = cache.inflight.get(key);
   if (pending && pending.fetchRef === currentFetch) {
     return pending.promise;
@@ -148,6 +158,8 @@ async function readPluginInstallState(): Promise<{
 
 async function readHostStatus(): Promise<OpenDesignHostStatusResponse | null> {
   try {
+    const primed = await readSharedBootstrapSlice("openDesignStatus");
+    if (primed) return primed;
     return await surfaceJson<OpenDesignHostStatusResponse>(
       "/api/open-design/host/status",
     );

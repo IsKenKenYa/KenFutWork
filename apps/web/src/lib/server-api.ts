@@ -59,6 +59,10 @@ import { bearerHeaders, serverFetch } from "@/lib/local-access";
 
 import { dedupeRequest } from "./dedupe-request";
 import { getServerBaseUrl } from "./env";
+import {
+  invalidateBootstrapSlice,
+  readBootstrapSlice,
+} from "./workbench-bootstrap";
 
 // --- Error types ---
 
@@ -464,6 +468,10 @@ export async function refineVoice(
 export async function fetchInstanceSettings(
   accessToken: string | null | undefined,
 ): Promise<InstanceSettingsResponse> {
+  if (!accessToken) {
+    const primed = await readBootstrapSlice("settings");
+    if (primed) return { settings: primed };
+  }
   const response = await serverFetch(
     `${getServerBaseUrl()}/api/instance/settings`,
     {
@@ -479,6 +487,7 @@ export async function updateInstanceSettings(
   accessToken: string | null | undefined,
   data: Partial<InstanceSettings>,
 ): Promise<InstanceSettingsResponse> {
+  invalidateBootstrapSlice("settings");
   const response = await serverFetch(
     `${getServerBaseUrl()}/api/instance/settings`,
     {
