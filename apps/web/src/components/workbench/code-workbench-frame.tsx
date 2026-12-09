@@ -33,6 +33,7 @@ import {
   type WorkSaveRequest,
   type WorkSaveResult,
 } from "@/lib/workbench-host-bridge";
+import type { CodeHttpChannelClient } from "./zcode/host/httpChannelClient";
 
 const CodeWorkbenchHost = dynamic(
   () =>
@@ -59,6 +60,8 @@ export function CodeWorkbenchFrame({
   mode,
   active = true,
   onOpenManagement,
+  onHostClientChange,
+  onShellMounted,
   availableModes = DEFAULT_MODES,
   canvasId,
   newTaskRequest,
@@ -67,6 +70,10 @@ export function CodeWorkbenchFrame({
   mode?: WorkbenchMode;
   active?: boolean;
   onOpenManagement?: (target: ManagementTarget) => void;
+  /** 将主工作台已连接的宿主通道共享给同页管理文档，免建第二条 SSE 长连接。 */
+  onHostClientChange?: (client: CodeHttpChannelClient | null) => void;
+  /** 主工作台完成首帧渲染后通知外层，用于安排设置页等非首屏模块的空闲预热。 */
+  onShellMounted?: () => void;
   availableModes?: WorkbenchModes;
   canvasId?: string;
   /** 管理文档转来的新任务意图；id 变化时推送一次（壳负责建草稿）。 */
@@ -245,8 +252,12 @@ export function CodeWorkbenchFrame({
     [localInstance],
   );
 
+  const onShellMountedRef = useRef(onShellMounted);
+  onShellMountedRef.current = onShellMounted;
+
   const handleMounted = useCallback(() => {
     setShellMounted(true);
+    onShellMountedRef.current?.();
   }, []);
 
   return (
@@ -260,6 +271,7 @@ export function CodeWorkbenchFrame({
         {...(canvasId ? { canvasId } : {})}
         {...(newTaskRequest ? { newTaskRequest } : {})}
         {...(onOpenManagement ? { onOpenManagement } : {})}
+        {...(onHostClientChange ? { onClientChange: onHostClientChange } : {})}
         onOpenPluginPanel={handleOpenPluginPanel}
         inlineCanvasEditor={InlineCanvasWorkspaceEditor}
         onMounted={handleMounted}

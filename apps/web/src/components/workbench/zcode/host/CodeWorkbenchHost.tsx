@@ -94,6 +94,8 @@ export interface CodeWorkbenchHostProps {
   onOpenPluginPanel?: (pluginId: string, entryId: string) => void;
   /** 外层注入的同页内联创作画布组件（取消 `/canvas` iframe）。 */
   inlineCanvasEditor?: ComponentType<InlineCanvasEditorProps>;
+  /** 对外共享已建立的单一宿主通道实例，供同页管理文档复用，避免多建第二条 SSE 长连接。 */
+  onClientChange?: (client: CodeHttpChannelClient | null) => void;
   onMounted?: () => void;
   onReady?: () => void;
 }
@@ -307,6 +309,7 @@ export function CodeWorkbenchHost({
   onOpenManagement,
   onOpenPluginPanel,
   inlineCanvasEditor,
+  onClientChange,
   onMounted,
   onReady,
 }: CodeWorkbenchHostProps) {
@@ -315,10 +318,12 @@ export function CodeWorkbenchHost({
   const [runtime, setRuntime] = useState<HostRuntime | null>(null);
   const onOpenManagementRef = useRef(onOpenManagement);
   const onOpenPluginPanelRef = useRef(onOpenPluginPanel);
+  const onClientChangeRef = useRef(onClientChange);
   const onMountedRef = useRef(onMounted);
   const onReadyRef = useRef(onReady);
   onOpenManagementRef.current = onOpenManagement;
   onOpenPluginPanelRef.current = onOpenPluginPanel;
+  onClientChangeRef.current = onClientChange;
   onMountedRef.current = onMounted;
   onReadyRef.current = onReady;
 
@@ -342,6 +347,7 @@ export function CodeWorkbenchHost({
         onOpenPluginPanelRef.current?.(pluginId, entryId),
     });
     setRuntime(created);
+    onClientChangeRef.current?.(created.client);
     setBootState({ status: "loading" });
     sentModeRef.current = undefined;
 
@@ -374,6 +380,7 @@ export function CodeWorkbenchHost({
 
     return () => {
       disposed = true;
+      onClientChangeRef.current?.(null);
       releaseTitlebarDrag();
       created.navigation.dispose();
       releaseWorkspaceServices?.();

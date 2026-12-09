@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useMemo } from "react";
 import { getServerBaseUrl } from "@/lib/env";
 import { useLocalInstance } from "@/lib/local-instance-context";
+import type { CodeHttpChannelClient } from "./zcode/host/httpChannelClient";
 
 const ManagementDocumentHost = dynamic(
   () =>
@@ -23,6 +24,8 @@ export function ManagementDocumentFrame({
   visible,
   onClose,
   onCreateTask,
+  sharedClient,
+  idlePrewarm = false,
 }: {
   target: ManagementTarget;
   /** keep-alive 模式：false 时隐藏不卸载（避免下次打开重新连接）。 */
@@ -30,6 +33,10 @@ export function ManagementDocumentFrame({
   onClose: () => void;
   /** 管理文档发起的新任务（创建技能/插件）：交给父页转给 Code 壳。 */
   onCreateTask?: (prompt: string, executionMode: ExecutionMode) => void;
+  /** 复用主工作台单一宿主通道，避免多建第二条 SSE 长连接。 */
+  sharedClient?: CodeHttpChannelClient | null;
+  /** 主工作台完成首帧渲染后允许空闲预热设置页，实现首次点开零等待。 */
+  idlePrewarm?: boolean;
 }) {
   // 本地实例主人（DEC-20 免账户）：与 Code 壳同一份用户，管理页底部显示「本地用户」。
   const { instance: localInstance } = useLocalInstance();
@@ -64,6 +71,8 @@ export function ManagementDocumentFrame({
       user={hostUser}
       onClose={onClose}
       {...(onCreateTask ? { onCreateTask } : {})}
+      {...(sharedClient !== undefined ? { sharedClient } : {})}
+      idlePrewarm={idlePrewarm}
     />
   );
 }

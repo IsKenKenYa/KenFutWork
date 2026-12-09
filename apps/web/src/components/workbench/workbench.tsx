@@ -22,6 +22,7 @@ import { addModelSettingsOpenListener } from "@/lib/model-settings-navigation";
 import { prefetchWorkbenchBootstrap } from "@/lib/workbench-bootstrap";
 import { CodeWorkbenchFrame } from "./code-workbench-frame";
 import { ManagementDocumentFrame } from "./management-document-frame";
+import type { CodeHttpChannelClient } from "./zcode/host/httpChannelClient";
 
 /**
  * 工作台（融合后唯一形态）：恒渲染 Code 壳（zcode UI），Design / Flow 是壳内的
@@ -69,8 +70,12 @@ function WorkbenchModeSurface() {
           : "code";
     return requested === "code" ? "code" : undefined;
   }, [requested, flowEntry, workEntry]);
-  // 管理文档 keep-alive：首次打开后持续挂载（hidden 收起），重复打开不重载。
+  // 管理文档 keep-alive：复用主工作台单一通道，首帧后空闲静默预热，首次与后续点开均零加载。
   const [management, setManagement] = useState<ManagementTarget | null>(null);
+  const [sharedHostClient, setSharedHostClient] =
+    useState<CodeHttpChannelClient | null>(null);
+  const [shellReady, setShellReady] = useState(false);
+  const handleShellMounted = useCallback(() => setShellReady(true), []);
   const openManagement = useCallback((target: ManagementTarget) => {
     setManagement(target);
   }, []);
@@ -112,15 +117,18 @@ function WorkbenchModeSurface() {
         {...(requestedCanvas ? { canvasId: requestedCanvas } : {})}
         {...(pendingTask ? { newTaskRequest: pendingTask } : {})}
         onOpenManagement={openManagement}
+        onHostClientChange={setSharedHostClient}
+        onShellMounted={handleShellMounted}
       />
-      {/* 管理文档**预加载**：页面挂载即后台建好 iframe（hidden），点设置/插件市场
-          零加载（用户口径：不想看到加载）。目标变化经 management-target 推送，
-          文档内切换不重载。 */}
+      {/* 管理文档同页直连：复用主工作台单一长连接，主壳首帧完成后在空闲片静默预热，
+          冷启动零开销且首次点设置/插件市场零等待。 */}
       <ManagementDocumentFrame
         target={management ?? { page: "settings" }}
         visible={management !== null}
         onClose={closeManagement}
         onCreateTask={createTaskFromManagement}
+        sharedClient={sharedHostClient}
+        idlePrewarm={shellReady}
       />
     </>
   );

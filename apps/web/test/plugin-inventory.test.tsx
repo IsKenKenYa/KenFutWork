@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CodeHttpChannelClient } from "../src/components/workbench/zcode/host/httpChannelClient";
 import { ManagementDocumentHost } from "../src/components/workbench/zcode/host/ManagementDocumentHost";
 import { refreshOpenDesignEntry } from "../src/components/workbench/zcode/host/openDesignHost";
 import { setSurfaceApiBase } from "../src/components/workbench/zcode/host/surfaceApi";
@@ -180,6 +181,121 @@ describe("插件清单共享去重与前端首屏裁剪", () => {
     );
     await new Promise((r) => setTimeout(r, 30));
     expect(eventStreamCalls).toBe(1);
+  });
+
+  it("共享主工作台通道并开启空闲预热时，不建第二条 SSE、空闲后静默就绪且首次点击零等待", async () => {
+    let eventStreamCalls = 0;
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/api/code-ui/events")) {
+          eventStreamCalls += 1;
+          const encoder = new TextEncoder();
+          const stream = new ReadableStream({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ event: "ready", hello: { connectionId: "shared-conn-1" } })}\n\n`,
+                ),
+              );
+              init?.signal?.addEventListener(
+                "abort",
+                () => {
+                  try {
+                    controller.close();
+                  } catch {
+                    // 流已关闭时忽略
+                  }
+                },
+                { once: true },
+              );
+            },
+          });
+          return new Response(stream, {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          });
+        }
+        if (url.endsWith("/api/code-ui/workspaces")) {
+          return Response.json({ workspaces: [] });
+        }
+        if (url.endsWith("/api/plugins")) {
+          return Response.json({ plugins: [] });
+        }
+        if (url.endsWith("/api/instance/settings")) {
+          return Response.json({ settings: { commands: [] } });
+        }
+        if (url.endsWith("/api/code-ui/rpc") && init?.body) {
+          const payload = JSON.parse(String(init.body)) as {
+            method?: string;
+          };
+          if (payload.method === "getHomeDir") {
+            return Response.json({ result: "/tmp/home" });
+          }
+          if (payload.method === "getDataBaseDir") {
+            return Response.json({ result: "/tmp/data" });
+          }
+        }
+        return Response.json({ result: {} });
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const sharedClient = new CodeHttpChannelClient({
+      apiBase: "http://127.0.0.1:3001",
+    });
+    const disposeSpy = vi.spyOn(sharedClient, "dispose");
+    await sharedClient.connect();
+    expect(eventStreamCalls).toBe(1);
+
+    try {
+      const view = render(
+        <ManagementDocumentHost
+          apiBase="http://127.0.0.1:3001"
+          target={{ page: "settings" }}
+          visible={false}
+          user={null}
+          onClose={() => {}}
+          sharedClient={sharedClient}
+          idlePrewarm={true}
+        />,
+      );
+
+      const host = view.getByTestId("management-document-host");
+      expect(host.hasAttribute("hidden")).toBe(true);
+
+      // 等待空闲预热把设置页静默挂载完毕（仍保持隐藏，且绝不开第二条 SSE）
+      await waitFor(
+        () =>
+          expect(
+            host.querySelector('[data-testid="settings-back-button"]'),
+          ).not.toBeNull(),
+        { timeout: 10_000 },
+      );
+      expect(host.hasAttribute("hidden")).toBe(true);
+      expect(eventStreamCalls).toBe(1);
+
+      // 首次打开直接同步显现，零等待加载、零新增 SSE
+      view.rerender(
+        <ManagementDocumentHost
+          apiBase="http://127.0.0.1:3001"
+          target={{ page: "settings" }}
+          visible={true}
+          user={null}
+          onClose={() => {}}
+          sharedClient={sharedClient}
+          idlePrewarm={true}
+        />,
+      );
+      expect(host.hasAttribute("hidden")).toBe(false);
+      expect(eventStreamCalls).toBe(1);
+
+      // 卸载管理宿主不得销毁主工作台共享通道
+      view.unmount();
+      expect(disposeSpy).not.toHaveBeenCalled();
+    } finally {
+      sharedClient.dispose();
+    }
   });
 
   it("plugin-panels.tsx 不再顶层静态导入 xlsx、streamdown 或 dompurify", () => {
