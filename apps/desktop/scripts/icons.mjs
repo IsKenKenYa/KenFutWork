@@ -109,7 +109,8 @@ for (const [name, size] of [
     .toFile(join(publicDir, name));
 }
 /**
- * logo-mark.png（应用内裸标记）也并入这条链：**同一份 mark** 居中放进 1024² 透明画布——
+ * logo-mark.png（应用内裸标记）也并入这条链：**同一份 mark** 居中放进 1024² 透明画布后
+ * 等比缩放到 256² 调色板 PNG（页面最大以 56px 渲染，256² 提供 4x 高清余量，体积从 410 KB 压至约 10 KB）：
  * 墨迹与桌面图标逐像素同位（宽 80%，标是宽标、高自然 ~71.6%），应用内和桌面观感一致
  * （2026-09-26 用户口径「所有图标都保持占比 80%」；此前的 805×721 裁边版在 size-* 方框里
  * 还会被水平拉伸 ~11%，正方形画布顺带治掉）。
@@ -123,7 +124,8 @@ await sharp({
   },
 })
   .composite([{ input: mark, gravity: "center" }])
-  .png({ compressionLevel: 9 })
+  .resize(256, 256)
+  .png({ compressionLevel: 9, palette: true })
   .toFile(join(publicDir, "logo-mark.png"));
 console.log(
   `应用图标已合成（白底圆角 ${RADIUS}/${CANVAS}）：${composedPath}\n` +

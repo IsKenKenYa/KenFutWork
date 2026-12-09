@@ -264,8 +264,25 @@ function main() {
   cpSync(join(DB_DIR, "bootstrap"), join(RELEASE, "db", "bootstrap"), {
     recursive: true,
   });
+  run("预烘焙 Postgres 模板集群（pg/template）", "pnpm", [
+    "--filter",
+    "@kenfutwork/server",
+    "exec",
+    "node",
+    "--import",
+    "tsx",
+    "src/desktop/bake-template.ts",
+    "--binDir",
+    join(RELEASE, "pg", "bin"),
+    "--shimDir",
+    join(RELEASE, "pg", "shim"),
+    "--dbDir",
+    join(RELEASE, "db"),
+    "--outDir",
+    join(RELEASE, "pg", "template"),
+  ]);
   console.log(
-    "[package-mac] 捆绑内嵌 Postgres（pg/）+ 迁移 SQL（db/）+ pgmq shim",
+    "[package-mac] 捆绑内嵌 Postgres（pg/ + pg/template）+ 迁移 SQL（db/）+ pgmq shim",
   );
 
   // 4b-2) flow 引擎资源（docker/dify/：compose 文件 + ssrf_proxy 配置）：服务端按资源根解析
