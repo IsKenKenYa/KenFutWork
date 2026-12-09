@@ -1,6 +1,12 @@
 import type { BackgroundJob } from "@kenfutwork/shared";
-import sharp from "sharp";
 import { publishGeneratedCanvas } from "../../generation/generation-publication.js";
+
+let sharpPromise: Promise<typeof import("sharp")> | null = null;
+const loadSharp = async () => {
+  sharpPromise ??= import("sharp");
+  return (await sharpPromise).default;
+};
+
 import type { ExecutorContext } from "../job-executor.js";
 import {
   type GeneratedMedia,
@@ -110,8 +116,8 @@ async function saveOutput(
   // 任务回执可能缺少尺寸或猜错格式；从已下载字节读取，恢复同样走此保存阶段。
   // 不能识别的格式保留供应商元数据，延续既有产物兼容性。
   const imageMetadata = generated.mimeType.startsWith("image/")
-    ? await sharp(buffer)
-        .metadata()
+    ? await loadSharp()
+        .then((sharp) => sharp(buffer).metadata())
         .catch(() => undefined)
     : undefined;
   const imageMimes: Record<string, string> = {

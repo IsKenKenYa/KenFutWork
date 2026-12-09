@@ -1,4 +1,10 @@
-import OpenAI from "openai";
+import type OpenAI from "openai";
+
+let openAiSdkPromise: Promise<typeof import("openai")> | null = null;
+function loadOpenAiSdk() {
+  openAiSdkPromise ??= import("openai");
+  return openAiSdkPromise;
+}
 
 import type {
   GeneratedImage,
@@ -106,9 +112,11 @@ export class OpenAIImageProvider implements ImageProvider {
   readonly name = "openai";
   // TODO: 补充 models 列表后前端 image-models API 才会展示 OpenAI 模型供用户选择
   readonly models = [] as const;
-  private client: OpenAI;
+  private client: OpenAI | null = null;
+  private openAiCtor: typeof import("openai").default | null = null;
   private apiKey: string;
   private baseURL: string | undefined;
+  private rawBaseURL: string | undefined;
   private headers: Record<string, string> | undefined;
 
   constructor(
@@ -116,17 +124,30 @@ export class OpenAIImageProvider implements ImageProvider {
     baseURL?: string,
     headers?: Record<string, string>,
   ) {
-    this.client = new OpenAI({
-      apiKey,
-      // 适配器只执行一次请求；可调重试由共享Job引擎统一负责。
-      maxRetries: 0,
-      ...(baseURL ? { baseURL } : {}),
-      // 自定义头（§4.8）：authorization 等保留头由 SDK 按 apiKey 生成，不受其影响
-      ...(headers ? { defaultHeaders: headers } : {}),
-    });
     this.apiKey = apiKey;
+    this.rawBaseURL = baseURL;
     this.baseURL = baseURL?.replace(/\/+$/, "");
     this.headers = headers;
+  }
+
+  private async ensureClient(): Promise<{
+    client: OpenAI;
+    OpenAICtor: typeof import("openai").default;
+  }> {
+    if (this.client && this.openAiCtor) {
+      return { client: this.client, OpenAICtor: this.openAiCtor };
+    }
+    const OpenAICtor = (await loadOpenAiSdk()).default;
+    this.openAiCtor = OpenAICtor;
+    this.client = new OpenAICtor({
+      apiKey: this.apiKey,
+      // 适配器只执行一次请求；可调重试由共享Job引擎统一负责。
+      maxRetries: 0,
+      ...(this.rawBaseURL ? { baseURL: this.rawBaseURL } : {}),
+      // 自定义头（§4.8）：authorization 等保留头由 SDK 按 apiKey 生成，不受其影响
+      ...(this.headers ? { defaultHeaders: this.headers } : {}),
+    });
+    return { client: this.client, OpenAICtor };
   }
 
   /**
@@ -206,7 +227,8 @@ export class OpenAIImageProvider implements ImageProvider {
         return await this.generateEdit(params, options);
       }
 
-      const response = await this.client.images.generate({
+      const { client } = await this.ensureClient();
+      const response = await client.images.generate({
         model: params.model,
         prompt: params.prompt,
         size: options.size as "1024x1024",
@@ -219,11 +241,12 @@ export class OpenAIImageProvider implements ImageProvider {
       return this.readImages(response, options);
     } catch (error) {
       if (error instanceof GenerationError) throw error;
+      const OpenAICtor = this.openAiCtor;
       throw new GenerationError(
         "openai",
         "api_error",
         error instanceof Error ? error.message : "Unknown OpenAI error",
-        error instanceof OpenAI.APIError
+        OpenAICtor && error instanceof OpenAICtor.APIError
           ? {
               status: error.status,
               retryAfter: error.headers?.get("retry-after"),

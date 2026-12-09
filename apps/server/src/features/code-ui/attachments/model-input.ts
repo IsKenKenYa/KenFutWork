@@ -1,8 +1,13 @@
-import sharp from "sharp";
 import { readPdf } from "../../code-tools/file-pdf.js";
 import type { FileLimits } from "../../code-tools/file-types.js";
 import type { TrustedCodeInput } from "./input-types.js";
 import { CodeAttachmentError } from "./types.js";
+
+let sharpPromise: Promise<typeof import("sharp")> | null = null;
+const loadSharp = async () => {
+  sharpPromise ??= import("sharp");
+  return (await sharpPromise).default;
+};
 
 /** Explicit human inputs are content, never a host path or an expanded sandbox grant. */
 export async function codeInputContent(
@@ -71,6 +76,7 @@ export async function codeInputContent(
         gif: "image/gif",
         webp: "image/webp",
       };
+      const sharp = await loadSharp();
       const metadata = await sharp(input.bytes).metadata();
       if (!metadata.format || types[metadata.format] !== mime)
         throw new CodeAttachmentError(

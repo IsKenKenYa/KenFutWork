@@ -1,4 +1,10 @@
-import { type GenerateContentResponse, GoogleGenAI } from "@google/genai";
+import type { GenerateContentResponse, GoogleGenAI } from "@google/genai";
+
+let googleGenAiPromise: Promise<typeof import("@google/genai")> | null = null;
+function loadGoogleGenAi() {
+  googleGenAiPromise ??= import("@google/genai");
+  return googleGenAiPromise;
+}
 
 import type {
   GeneratedImage,
@@ -81,17 +87,25 @@ export class GoogleVertexImageProvider implements ImageProvider {
   readonly name = PROVIDER_NAME;
   readonly models = GOOGLE_VERTEX_IMAGE_MODELS;
 
-  private client: GoogleGenAI;
+  private client: GoogleGenAI | null = null;
+  private config: GoogleVertexConfig;
 
   constructor(config: GoogleVertexConfig) {
-    this.client = new GoogleGenAI({
-      vertexai: true,
-      project: config.project,
-      location: config.location,
-    });
+    this.config = config;
     console.log(
       `[google-vertex-image] Initialized Vertex AI provider (project=${config.project}, location=${config.location})`,
     );
+  }
+
+  private async ensureClient(): Promise<GoogleGenAI> {
+    if (this.client) return this.client;
+    const { GoogleGenAI: GoogleGenAICtor } = await loadGoogleGenAi();
+    this.client = new GoogleGenAICtor({
+      vertexai: true,
+      project: this.config.project,
+      location: this.config.location,
+    });
+    return this.client;
   }
 
   async generate(params: ImageGenerateParams): Promise<GeneratedImage> {
@@ -128,7 +142,7 @@ export class GoogleVertexImageProvider implements ImageProvider {
     let response: GenerateContentResponse;
     try {
       response = await Promise.race([
-        this.client.models.generateContent({
+        (await this.ensureClient()).models.generateContent({
           model: apiModel,
           contents: [{ role: "user", parts }],
           config: {

@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import type OpenAI from "openai";
 import { mergeInvocationParameters } from "../request-options.js";
 import type { InstanceCredentials } from "../types.js";
 import {
@@ -10,6 +10,12 @@ import {
   textContent,
 } from "./common.js";
 import type { LlmContentPart, LlmMessage, LlmRequest } from "./types.js";
+
+let openAiSdkPromise: Promise<typeof import("openai")> | null = null;
+function loadOpenAiSdk() {
+  openAiSdkPromise ??= import("openai");
+  return openAiSdkPromise;
+}
 
 function userPart(part: LlmContentPart): OpenAI.Chat.ChatCompletionContentPart {
   if (part.type === "text") return { type: "text", text: part.text };
@@ -98,16 +104,23 @@ export function createOpenAiChatClient(
   credentials: InstanceCredentials,
   extraBody?: Record<string, unknown>,
 ) {
-  const sdk = new OpenAI({
-    apiKey: credentials.apiKey,
-    ...(credentials.baseUrl ? { baseURL: credentials.baseUrl } : {}),
-    defaultHeaders: credentials.headers ?? {},
-    maxRetries: credentials.invocationMaxRetries ?? 0,
-  });
+  let cachedSdk: OpenAI | null = null;
+  const ensureSdk = async () => {
+    if (cachedSdk) return cachedSdk;
+    const OpenAICtor = (await loadOpenAiSdk()).default;
+    cachedSdk = new OpenAICtor({
+      apiKey: credentials.apiKey,
+      ...(credentials.baseUrl ? { baseURL: credentials.baseUrl } : {}),
+      defaultHeaders: credentials.headers ?? {},
+      maxRetries: credentials.invocationMaxRetries ?? 0,
+    });
+    return cachedSdk;
+  };
   return client(
     "openai-compatible",
     model,
     async function* (request: LlmRequest) {
+      const sdk = await ensureSdk();
       const options = bodyFor(request, extraBody);
       const streaming = request.streaming ?? true;
       const body = mergeInvocationParameters(

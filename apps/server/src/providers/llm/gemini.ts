@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import {
-  type Content,
-  type GenerateContentResponse,
+import type {
+  Content,
+  GenerateContentResponse,
   GoogleGenAI,
-  type Part,
+  Part,
 } from "@google/genai";
 import type { InstanceCredentials } from "../types.js";
 import {
@@ -15,6 +15,12 @@ import {
   textContent,
 } from "./common.js";
 import type { LlmContentPart, LlmMessage, LlmRequest } from "./types.js";
+
+let googleGenAiPromise: Promise<typeof import("@google/genai")> | null = null;
+function loadGoogleGenAi() {
+  googleGenAiPromise ??= import("@google/genai");
+  return googleGenAiPromise;
+}
 
 function part(value: LlmContentPart): Part | undefined {
   switch (value.type) {
@@ -75,15 +81,22 @@ export function createGeminiClient(
   credentials: InstanceCredentials,
   extraBody?: Record<string, unknown>,
 ) {
-  const sdk = new GoogleGenAI({
-    apiKey: credentials.apiKey,
-    httpOptions: {
-      ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
-      ...(credentials.headers ? { headers: credentials.headers } : {}),
-      retryOptions: { attempts: (credentials.invocationMaxRetries ?? 0) + 1 },
-    },
-  });
+  let cachedSdk: GoogleGenAI | null = null;
+  const ensureSdk = async () => {
+    if (cachedSdk) return cachedSdk;
+    const { GoogleGenAI: GoogleGenAICtor } = await loadGoogleGenAi();
+    cachedSdk = new GoogleGenAICtor({
+      apiKey: credentials.apiKey,
+      httpOptions: {
+        ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
+        ...(credentials.headers ? { headers: credentials.headers } : {}),
+        retryOptions: { attempts: (credentials.invocationMaxRetries ?? 0) + 1 },
+      },
+    });
+    return cachedSdk;
+  };
   return client("gemini", model, async function* (request: LlmRequest) {
+    const sdk = await ensureSdk();
     const options = bodyFor(request, extraBody);
     const contents: Content[] = [];
     let previousWasToolResult = false;

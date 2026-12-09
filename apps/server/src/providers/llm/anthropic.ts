@@ -1,8 +1,15 @@
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
 import { mergeInvocationParameters } from "../request-options.js";
 import type { InstanceCredentials } from "../types.js";
 import { bodyFor, client, Output, parts } from "./common.js";
 import type { LlmContentPart, LlmRequest } from "./types.js";
+
+let anthropicSdkPromise: Promise<typeof import("@anthropic-ai/sdk")> | null =
+  null;
+function loadAnthropicSdk() {
+  anthropicSdkPromise ??= import("@anthropic-ai/sdk");
+  return anthropicSdkPromise;
+}
 
 /** Anthropic `/v1/messages` 缺省最大输出 token 上限，与 `model-execution.ts` 保持单一真源。 */
 export const DEFAULT_ANTHROPIC_MAX_TOKENS = 16384;
@@ -65,14 +72,27 @@ export function createAnthropicClient(
   credentials: InstanceCredentials,
   extraBody?: Record<string, unknown>,
 ) {
-  const sdk = new Anthropic({
-    apiKey: credentials.apiKey,
-    ...(credentials.baseUrl ? { baseURL: credentials.baseUrl } : {}),
-    defaultHeaders: credentials.headers ?? {},
-    maxRetries: credentials.invocationMaxRetries ?? 0,
-  });
+  let cachedSdk: {
+    ctor: typeof import("@anthropic-ai/sdk").default;
+    sdk: Anthropic;
+  } | null = null;
+  const ensureSdk = async () => {
+    if (cachedSdk) return cachedSdk;
+    const ctor = (await loadAnthropicSdk()).default;
+    cachedSdk = {
+      ctor,
+      sdk: new ctor({
+        apiKey: credentials.apiKey,
+        ...(credentials.baseUrl ? { baseURL: credentials.baseUrl } : {}),
+        defaultHeaders: credentials.headers ?? {},
+        maxRetries: credentials.invocationMaxRetries ?? 0,
+      }),
+    };
+    return cachedSdk;
+  };
   let toolCaching = true;
   return client("anthropic", model, async function* (request: LlmRequest) {
+    const { ctor: AnthropicCtor, sdk } = await ensureSdk();
     const options = bodyFor(request, extraBody);
     const streaming = request.streaming ?? true;
     const cache =
@@ -236,7 +256,7 @@ export function createAnthropicClient(
       } catch (error) {
         const lastTool = body.tools?.at(-1);
         if (
-          !(error instanceof Anthropic.APIError) ||
+          !(error instanceof AnthropicCtor.APIError) ||
           error.status !== 400 ||
           !lastTool ||
           !("cache_control" in lastTool) ||

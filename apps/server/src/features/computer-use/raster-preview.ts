@@ -1,5 +1,10 @@
-import sharp from "sharp";
 import type { CuRaster } from "./executor.js";
+
+let sharpPromise: Promise<typeof import("sharp")> | null = null;
+const loadSharp = async () => {
+  sharpPromise ??= import("sharp");
+  return (await sharpPromise).default;
+};
 
 /** PNG预览与动作坐标共用输出尺寸；窗口逻辑bounds/身份保持执行器确认值。 */
 export async function fitRasterPreview(
@@ -7,6 +12,7 @@ export async function fitRasterPreview(
   maxBase64Bytes: number,
 ): Promise<CuRaster> {
   if (raster.base64.length <= maxBase64Bytes) return raster;
+  const sharp = await loadSharp();
   const source = Buffer.from(raster.base64, "base64");
   let width = raster.width,
     height = raster.height;

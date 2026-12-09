@@ -1,10 +1,15 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
-import sharp from "sharp";
 import type { ScopedFilesystemScope } from "../execution/scoped-filesystem.js";
 import { readPdf } from "./file-pdf.js";
 import type { FileLimits, MediaFile, MediaReadInput } from "./file-types.js";
+
+let sharpPromise: Promise<typeof import("sharp")> | null = null;
+const loadSharp = async () => {
+  sharpPromise ??= import("sharp");
+  return (await sharpPromise).default;
+};
 
 /** The same guarded file descriptor supplies bytes, metadata and the observed version. */
 export async function readBinary(
@@ -85,6 +90,7 @@ export async function readMedia(
   if (!input.capabilities.image)
     throw new Error("当前模型不支持图片读取；用户可通过文件预览查看图片");
   input.signal?.throwIfAborted();
+  const sharp = await loadSharp();
   const metadata = await sharp(binary.bytes).metadata();
   const mimeTypes: Record<string, string> = {
     png: "image/png",

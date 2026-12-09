@@ -1,4 +1,10 @@
-import { type GenerateVideosOperation, GoogleGenAI } from "@google/genai";
+import type { GenerateVideosOperation, GoogleGenAI } from "@google/genai";
+
+let googleGenAiPromise: Promise<typeof import("@google/genai")> | null = null;
+function loadGoogleGenAi() {
+  googleGenAiPromise ??= import("@google/genai");
+  return googleGenAiPromise;
+}
 
 import type {
   GeneratedVideo,
@@ -225,12 +231,18 @@ export class GoogleVideoProvider implements VideoProvider {
   readonly name = PROVIDER_NAME;
   readonly models = GOOGLE_VIDEO_MODELS;
 
-  private client: GoogleGenAI;
+  private client: GoogleGenAI | null = null;
   private apiKey: string;
 
   constructor(apiKey: string) {
     this.apiKey = apiKey;
-    this.client = new GoogleGenAI({ apiKey });
+  }
+
+  private async ensureClient(): Promise<GoogleGenAI> {
+    if (this.client) return this.client;
+    const { GoogleGenAI: GoogleGenAICtor } = await loadGoogleGenAi();
+    this.client = new GoogleGenAICtor({ apiKey: this.apiKey });
+    return this.client;
   }
 
   async generate(params: VideoGenerateParams): Promise<GeneratedVideo> {
@@ -282,10 +294,11 @@ export class GoogleVideoProvider implements VideoProvider {
       image = { imageBytes: first.data, mimeType: first.mimeType };
     }
 
+    const client = await this.ensureClient();
     // Start the asynchronous generation operation.
     let operation: GenerateVideosOperation;
     try {
-      operation = await this.client.models.generateVideos({
+      operation = await client.models.generateVideos({
         model: apiModel,
         prompt: params.prompt,
         ...(image ? { image } : {}),
@@ -329,7 +342,7 @@ export class GoogleVideoProvider implements VideoProvider {
       }
       await sleep(POLL_INTERVAL_MS);
       try {
-        operation = await this.client.operations.getVideosOperation({
+        operation = await client.operations.getVideosOperation({
           operation,
         });
       } catch (err) {

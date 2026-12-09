@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { parse } from "@babel/parser";
-import { type Node, traverseFast } from "@babel/types";
+import type { parse as BabelParse } from "@babel/parser";
+import type { Node } from "@babel/types";
 import {
   type ApplicationErrorCode,
   type MediaDriverMethod,
@@ -8,7 +8,25 @@ import {
   mediaDriverMethodSchema,
   mediaDriverPreviewResponseSchema,
 } from "@kenfutwork/shared";
-import { transform } from "esbuild";
+
+// 重型语法解析与编译库按需懒加载：只在预览/导入自定义媒体驱动时载入，不拖慢服务端启动。
+let compilerDepsPromise: Promise<{
+  parse: typeof import("@babel/parser").parse;
+  traverseFast: typeof import("@babel/types").traverseFast;
+  transform: typeof import("esbuild").transform;
+}> | null = null;
+function loadCompilerDeps() {
+  compilerDepsPromise ??= Promise.all([
+    import("@babel/parser"),
+    import("@babel/types"),
+    import("esbuild"),
+  ]).then(([babelParser, babelTypes, esbuild]) => ({
+    parse: babelParser.parse,
+    traverseFast: babelTypes.traverseFast,
+    transform: esbuild.transform,
+  }));
+  return compilerDepsPromise;
+}
 
 export class MediaDriverFileError extends Error {
   readonly statusCode = 400;
@@ -59,8 +77,12 @@ function literal(node: Node): unknown {
   return invalid("manifest 请直接声明数据，不使用变量或函数调用");
 }
 
-function parseSource(source: string) {
-  let ast: ReturnType<typeof parse>;
+function parseSource(
+  source: string,
+  parse: typeof BabelParse,
+  traverseFast: typeof import("@babel/types").traverseFast,
+) {
+  let ast: ReturnType<typeof BabelParse>;
   try {
     ast = parse(source, { sourceType: "module", plugins: ["typescript"] });
   } catch {
@@ -80,7 +102,7 @@ function parseSource(source: string) {
   return ast;
 }
 
-function readDeclarations(ast: ReturnType<typeof parse>) {
+function readDeclarations(ast: ReturnType<typeof BabelParse>) {
   let declaration: unknown;
   const methods: MediaDriverMethod[] = [];
   for (const item of ast.program.body) {
@@ -130,7 +152,10 @@ export async function previewMediaDriverSource(
   const sourceBytes = Buffer.byteLength(source, "utf8");
   if (!source.trim() || sourceBytes > options.maxBytes)
     invalid("供应商文件为空或超过大小设置，请修改文件");
-  const declarations = readDeclarations(parseSource(source));
+  const { parse, traverseFast, transform } = await loadCompilerDeps();
+  const declarations = readDeclarations(
+    parseSource(source, parse, traverseFast),
+  );
   let compiledCode: string;
   try {
     compiledCode = (

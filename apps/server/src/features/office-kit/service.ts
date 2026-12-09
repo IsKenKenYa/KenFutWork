@@ -15,13 +15,43 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { DOMParser } from "@xmldom/xmldom";
+import type { DOMParser as XmlDomParser } from "@xmldom/xmldom";
 import { strFromU8, unzipSync } from "fflate";
-import mammoth from "mammoth";
-import { marked } from "marked";
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-import * as XLSX from "xlsx";
+import type { WorkBook } from "xlsx";
 import type { ExecutionScopeHandle } from "../execution/scope-service.js";
+
+// 重型文档解析库按需懒加载：服务端冷启动不加载 pdfjs / xlsx / mammoth / xmldom / marked。
+let xmlDomPromise: Promise<typeof import("@xmldom/xmldom")> | null = null;
+const loadXmlDom = () => {
+  xmlDomPromise ??= import("@xmldom/xmldom");
+  return xmlDomPromise;
+};
+let mammothPromise: Promise<typeof import("mammoth")> | null = null;
+const loadMammoth = async (): Promise<typeof import("mammoth")> => {
+  mammothPromise ??= import("mammoth").then((mod) => {
+    const maybeDefault = (mod as unknown as { default?: typeof mod }).default;
+    return maybeDefault ?? mod;
+  });
+  return mammothPromise;
+};
+let markedPromise: Promise<typeof import("marked")> | null = null;
+const loadMarked = () => {
+  markedPromise ??= import("marked");
+  return markedPromise;
+};
+let pdfJsPromise: Promise<
+  typeof import("pdfjs-dist/legacy/build/pdf.mjs")
+> | null = null;
+const loadPdfJs = () => {
+  pdfJsPromise ??= import("pdfjs-dist/legacy/build/pdf.mjs");
+  return pdfJsPromise;
+};
+let xlsxPromise: Promise<typeof import("xlsx")> | null = null;
+const loadXlsx = () => {
+  xlsxPromise ??= import("xlsx");
+  return xlsxPromise;
+};
+
 import type {
   OfficeConvertFormat,
   OfficeConvertResult,
@@ -143,7 +173,7 @@ const isNeededPptxEntry = (name: string): boolean =>
   OOXML_METADATA_ENTRIES.has(name);
 
 function firstTagText(
-  doc: ReturnType<DOMParser["parseFromString"]>,
+  doc: ReturnType<XmlDomParser["parseFromString"]>,
   localName: string,
 ): string | undefined {
   const nodes = doc.getElementsByTagName("*");
@@ -159,10 +189,13 @@ function firstTagText(
   return undefined;
 }
 
-function parseOoxmlMetadata(entries: Record<string, Uint8Array>): {
+async function parseOoxmlMetadata(
+  entries: Record<string, Uint8Array>,
+): Promise<{
   metadata: OfficeMetadata;
   pageCount?: number | undefined;
-} {
+}> {
+  const { DOMParser } = await loadXmlDom();
   const parser = new DOMParser();
   const metadata: OfficeMetadata = {};
   let pageCount: number | undefined;
@@ -205,10 +238,10 @@ function extractSlideIndex(name: string): number {
   return match ? Number.parseInt(match[1] ?? "0", 10) : Number.MAX_SAFE_INTEGER;
 }
 
-function extractPptxSlides(entries: Record<string, Uint8Array>): {
+async function extractPptxSlides(entries: Record<string, Uint8Array>): Promise<{
   slideCount: number;
   text: string;
-} {
+}> {
   const slideNames = Object.keys(entries)
     .filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
     .sort((a, b) => extractSlideIndex(a) - extractSlideIndex(b));
@@ -217,6 +250,7 @@ function extractPptxSlides(entries: Record<string, Uint8Array>): {
       "无效的 PPTX 文件：缺少 ppt/presentation.xml 或幻灯片内容。",
     );
   }
+  const { DOMParser } = await loadXmlDom();
   const parser = new DOMParser();
   const sections: string[] = [];
   for (let idx = 0; idx < slideNames.length; idx += 1) {
@@ -308,6 +342,7 @@ async function inspectPdfDocument(
   truncated: boolean;
 }> {
   signal?.throwIfAborted();
+  const { getDocument } = await loadPdfJs();
   const task = getDocument({
     data: new Uint8Array(bytes),
     useSystemFonts: true,
@@ -480,16 +515,17 @@ function wrapHtmlDocument(title: string, bodyHtml: string): string {
   ].join("\n");
 }
 
-function formatXlsxInspect(
+async function formatXlsxInspect(
   bytes: Buffer,
   maxPreviewChars: number,
-): {
+): Promise<{
   sheetCount: number;
   sheets: OfficeSheetSummary[];
   metadata: OfficeMetadata;
   textPreview: string;
   truncated: boolean;
-} {
+}> {
+  const XLSX = await loadXlsx();
   const workbook = XLSX.read(bytes, { type: "buffer", cellDates: true });
   const metadata: OfficeMetadata = {};
   if (workbook.Props?.Title) metadata.title = String(workbook.Props.Title);
@@ -609,6 +645,7 @@ export function createOfficeKitService(
       let conversionInput = input.sourceFile;
       if (input.sourceFormat === "md" || input.sourceFormat === "markdown") {
         const mdText = await readFile(input.sourceFile, "utf8");
+        const { marked } = await loadMarked();
         const renderedHtml = await marked.parse(mdText);
         const tempHtmlPath = join(
           stagingDir,
@@ -704,7 +741,8 @@ export function createOfficeKitService(
         if (!entries["word/document.xml"]) {
           throw new Error("无效的 DOCX 文件：缺少 word/document.xml。");
         }
-        const meta = parseOoxmlMetadata(entries);
+        const meta = await parseOoxmlMetadata(entries);
+        const mammoth = await loadMammoth();
         const extracted = await mammoth.extractRawText({ buffer: bytes });
         const preview = truncatePreview(extracted.value, maxPreviewChars);
         return {
@@ -723,7 +761,7 @@ export function createOfficeKitService(
       }
 
       if (format === "xlsx") {
-        const xlsxInfo = formatXlsxInspect(bytes, maxPreviewChars);
+        const xlsxInfo = await formatXlsxInspect(bytes, maxPreviewChars);
         return {
           filePath: resolvedPath,
           fileName,
@@ -740,8 +778,8 @@ export function createOfficeKitService(
 
       // .pptx
       const entries = unzipSelectedOoxml(bytes, "PPTX", isNeededPptxEntry);
-      const meta = parseOoxmlMetadata(entries);
-      const pptx = extractPptxSlides(entries);
+      const meta = await parseOoxmlMetadata(entries);
+      const pptx = await extractPptxSlides(entries);
       const preview = truncatePreview(pptx.text, maxPreviewChars);
       return {
         filePath: resolvedPath,
@@ -848,6 +886,7 @@ export function createOfficeKitService(
           targetFormat === "txt" ||
           targetFormat === "md")
       ) {
+        const mammoth = await loadMammoth();
         if (targetFormat === "html") {
           const converted = await mammoth.convertToHtml({ buffer: bytes });
           return writeOutput(
@@ -866,6 +905,7 @@ export function createOfficeKitService(
           targetFormat === "json" ||
           targetFormat === "html")
       ) {
+        const XLSX = await loadXlsx();
         const workbook = XLSX.read(bytes, { type: "buffer", cellDates: true });
         const selectedName = input.sheetName?.trim() || workbook.SheetNames[0];
         const sheet = selectedName ? workbook.Sheets[selectedName] : undefined;
@@ -887,8 +927,9 @@ export function createOfficeKitService(
         (sourceFormat === "csv" || sourceFormat === "json") &&
         targetFormat === "xlsx"
       ) {
+        const XLSX = await loadXlsx();
         const text = bytes.toString("utf8");
-        let workbook: XLSX.WorkBook;
+        let workbook: WorkBook;
         if (sourceFormat === "csv") {
           workbook = XLSX.read(text, { type: "string" });
         } else {
@@ -924,12 +965,13 @@ export function createOfficeKitService(
       // 5) PPTX → TXT（使用 fflate + @xmldom/xmldom）
       if (sourceFormat === "pptx" && targetFormat === "txt") {
         const entries = unzipSelectedOoxml(bytes, "PPTX", isNeededPptxEntry);
-        const pptx = extractPptxSlides(entries);
+        const pptx = await extractPptxSlides(entries);
         return writeOutput(pptx.text, "xml-dom");
       }
 
       // 6) MD → HTML（使用 marked）
       if (sourceFormat === "md" && targetFormat === "html") {
+        const { marked } = await loadMarked();
         const htmlBody = await marked.parse(bytes.toString("utf8"));
         return writeOutput(
           wrapHtmlDocument(basename(resolvedSource), htmlBody),

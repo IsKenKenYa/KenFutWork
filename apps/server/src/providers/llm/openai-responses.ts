@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import type OpenAI from "openai";
 import { mergeInvocationParameters } from "../request-options.js";
 import type { InstanceCredentials } from "../types.js";
 import {
@@ -11,6 +11,12 @@ import {
 } from "./common.js";
 import { createOpenAiChatClient } from "./openai-chat.js";
 import type { LlmContentPart, LlmRequest } from "./types.js";
+
+let openAiSdkPromise: Promise<typeof import("openai")> | null = null;
+function loadOpenAiSdk() {
+  openAiSdkPromise ??= import("openai");
+  return openAiSdkPromise;
+}
 
 function inputPart(
   part: LlmContentPart,
@@ -75,12 +81,24 @@ export function createOpenAiResponsesClient(
   extraBody?: Record<string, unknown>,
   onResponsesFallback?: () => void,
 ) {
-  const sdk = new OpenAI({
-    apiKey: credentials.apiKey,
-    ...(credentials.baseUrl ? { baseURL: credentials.baseUrl } : {}),
-    defaultHeaders: credentials.headers ?? {},
-    maxRetries: credentials.invocationMaxRetries ?? 0,
-  });
+  let cachedSdk: {
+    ctor: typeof import("openai").default;
+    sdk: OpenAI;
+  } | null = null;
+  const ensureSdk = async () => {
+    if (cachedSdk) return cachedSdk;
+    const ctor = (await loadOpenAiSdk()).default;
+    cachedSdk = {
+      ctor,
+      sdk: new ctor({
+        apiKey: credentials.apiKey,
+        ...(credentials.baseUrl ? { baseURL: credentials.baseUrl } : {}),
+        defaultHeaders: credentials.headers ?? {},
+        maxRetries: credentials.invocationMaxRetries ?? 0,
+      }),
+    };
+    return cachedSdk;
+  };
   const fallback =
     credentials.useResponsesApi === undefined &&
     credentials.responsesApi === true
@@ -95,6 +113,7 @@ export function createOpenAiResponsesClient(
         yield* fallback.stream(request);
         return;
       }
+      const { ctor: OpenAICtor, sdk } = await ensureSdk();
       const options = bodyFor(request, extraBody);
       const streaming = request.streaming ?? true;
       const body = mergeInvocationParameters(
@@ -237,7 +256,7 @@ export function createOpenAiResponsesClient(
           !fallback ||
           emitted ||
           request.signal?.aborted ||
-          !(error instanceof OpenAI.APIError) ||
+          !(error instanceof OpenAICtor.APIError) ||
           (error.status !== 404 && error.status !== 405)
         )
           throw error;

@@ -1,5 +1,17 @@
-import { type GenerateVideosOperation, GoogleGenAI } from "@google/genai";
-import { GoogleAuth } from "google-auth-library";
+import type { GenerateVideosOperation, GoogleGenAI } from "@google/genai";
+import type { GoogleAuth } from "google-auth-library";
+
+let googleGenAiPromise: Promise<typeof import("@google/genai")> | null = null;
+function loadGoogleGenAi() {
+  googleGenAiPromise ??= import("@google/genai");
+  return googleGenAiPromise;
+}
+let googleAuthPromise: Promise<typeof import("google-auth-library")> | null =
+  null;
+function loadGoogleAuth() {
+  googleAuthPromise ??= import("google-auth-library");
+  return googleAuthPromise;
+}
 
 import type {
   GeneratedVideo,
@@ -252,22 +264,36 @@ export class GoogleVertexVideoProvider implements VideoProvider {
   readonly name = PROVIDER_NAME;
   readonly models = GOOGLE_VERTEX_VIDEO_MODELS;
 
-  private client: GoogleGenAI;
-  private auth: GoogleAuth;
+  private client: GoogleGenAI | null = null;
+  private auth: GoogleAuth | null = null;
+  private config: GoogleVertexConfig;
 
   constructor(config: GoogleVertexConfig) {
-    this.client = new GoogleGenAI({
-      vertexai: true,
-      project: config.project,
-      location: config.location,
-    });
-    // GoogleAuth automatically picks up GOOGLE_APPLICATION_CREDENTIALS
-    this.auth = new GoogleAuth({
-      scopes: ["https://www.googleapis.com/auth/cloud-platform"],
-    });
+    this.config = config;
     console.log(
       `[google-vertex-video] Initialized Vertex AI provider (project=${config.project}, location=${config.location})`,
     );
+  }
+
+  private async ensureClient(): Promise<GoogleGenAI> {
+    if (this.client) return this.client;
+    const { GoogleGenAI: GoogleGenAICtor } = await loadGoogleGenAi();
+    this.client = new GoogleGenAICtor({
+      vertexai: true,
+      project: this.config.project,
+      location: this.config.location,
+    });
+    return this.client;
+  }
+
+  private async ensureAuth(): Promise<GoogleAuth> {
+    if (this.auth) return this.auth;
+    const { GoogleAuth: GoogleAuthCtor } = await loadGoogleAuth();
+    // GoogleAuth automatically picks up GOOGLE_APPLICATION_CREDENTIALS
+    this.auth = new GoogleAuthCtor({
+      scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+    });
+    return this.auth;
   }
 
   async generate(params: VideoGenerateParams): Promise<GeneratedVideo> {
@@ -318,10 +344,11 @@ export class GoogleVertexVideoProvider implements VideoProvider {
       image = { imageBytes: first.data, mimeType: first.mimeType };
     }
 
+    const genAiClient = await this.ensureClient();
     // Start the asynchronous generation operation.
     let operation: GenerateVideosOperation;
     try {
-      operation = await this.client.models.generateVideos({
+      operation = await genAiClient.models.generateVideos({
         model: apiModel,
         prompt: params.prompt,
         ...(image ? { image } : {}),
@@ -365,7 +392,7 @@ export class GoogleVertexVideoProvider implements VideoProvider {
       }
       await sleep(POLL_INTERVAL_MS);
       try {
-        operation = await this.client.operations.getVideosOperation({
+        operation = await genAiClient.operations.getVideosOperation({
           operation,
         });
       } catch (err) {
@@ -437,7 +464,8 @@ export class GoogleVertexVideoProvider implements VideoProvider {
     if (video?.uri) {
       let authenticatedUrl: string;
       try {
-        const client = await this.auth.getClient();
+        const auth = await this.ensureAuth();
+        const client = await auth.getClient();
         const tokenResponse = await client.getAccessToken();
         const accessToken = tokenResponse.token;
         if (!accessToken) {

@@ -1,7 +1,13 @@
 import { createRequire } from "node:module";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
-import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { FileLimits, MediaFile, MediaReadInput } from "./file-types.js";
+
+type PdfJsModule = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
+let pdfJsPromise: Promise<PdfJsModule> | null = null;
+function loadPdfJs(): Promise<PdfJsModule> {
+  pdfJsPromise ??= import("pdfjs-dist/legacy/build/pdf.mjs");
+  return pdfJsPromise;
+}
 
 /**
  * `@napi-rs/canvas` 是 esbuild `--external` 的**外部原生包**：Windows 打包走 Node SEA，
@@ -145,6 +151,7 @@ export async function readPdf(
   input: MediaReadInput,
 ): Promise<MediaFile> {
   input.signal?.throwIfAborted();
+  const { getDocument } = await loadPdfJs();
   const task = getDocument({
     data: new Uint8Array(binary.bytes),
     useSystemFonts: true,

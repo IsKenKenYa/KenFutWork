@@ -1,4 +1,10 @@
-import { type GenerateContentResponse, GoogleGenAI } from "@google/genai";
+import type { GenerateContentResponse, GoogleGenAI } from "@google/genai";
+
+let googleGenAiPromise: Promise<typeof import("@google/genai")> | null = null;
+function loadGoogleGenAi() {
+  googleGenAiPromise ??= import("@google/genai");
+  return googleGenAiPromise;
+}
 
 import type {
   GeneratedImage,
@@ -78,23 +84,35 @@ export class GoogleImageProvider implements ImageProvider {
   readonly name = PROVIDER_NAME;
   readonly models = GOOGLE_IMAGE_MODELS;
 
-  private client: GoogleGenAI;
+  private client: GoogleGenAI | null = null;
+  private apiKey: string;
+  private headers: Record<string, string> | undefined;
+  private baseUrl: string | undefined;
 
   constructor(
     apiKey: string,
     headers?: Record<string, string>,
     baseUrl?: string,
   ) {
-    this.client = new GoogleGenAI({
-      apiKey,
+    this.apiKey = apiKey;
+    this.headers = headers;
+    this.baseUrl = baseUrl;
+  }
+
+  private async ensureClient(): Promise<GoogleGenAI> {
+    if (this.client) return this.client;
+    const { GoogleGenAI: GoogleGenAICtor } = await loadGoogleGenAi();
+    this.client = new GoogleGenAICtor({
+      apiKey: this.apiKey,
       // 自定义头（§4.8）：x-goog-api-key 等保留头由 SDK 按 apiKey 生成，不受其影响
       httpOptions: {
-        ...(baseUrl ? { baseUrl } : {}),
-        ...(headers ? { headers } : {}),
+        ...(this.baseUrl ? { baseUrl: this.baseUrl } : {}),
+        ...(this.headers ? { headers: this.headers } : {}),
         retryOptions: { attempts: 1 },
-        fetch: createGenerationFetch(PROVIDER_NAME, [apiKey]),
+        fetch: createGenerationFetch(PROVIDER_NAME, [this.apiKey]),
       },
     });
+    return this.client;
   }
 
   async generate(params: ImageGenerateParams): Promise<GeneratedImage> {
@@ -143,7 +161,8 @@ export class GoogleImageProvider implements ImageProvider {
 
     let response: GenerateContentResponse;
     try {
-      response = await this.client.models.generateContent({
+      const client = await this.ensureClient();
+      response = await client.models.generateContent({
         model: apiModel,
         contents: [{ role: "user", parts }],
         config: {
