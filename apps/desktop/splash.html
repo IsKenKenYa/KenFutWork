@@ -38,8 +38,7 @@
         margin: 0;
       }
       body {
-        /* 淡入：从「窗口一出就是黑底」的硬切换变成柔和过渡，减轻启动时的闪烁感 */
-        animation: kfw-fade-in 260ms ease-out both;
+        /* 首帧即显：去掉 260ms 人为淡入过渡，窗口创建即刻清晰可见 */
         /* 居中用 grid + place-items（比 flex column 稳：内容宽度变化、出现滚动条都不会偏），
            并显式锁住不滚动——启动页没有任何需要滚动的内容 */
         display: grid;
@@ -90,14 +89,6 @@
         border-radius: 999px;
         background: var(--kfw-accent);
         animation: kfw-slide 1.2s ease-in-out infinite;
-      }
-      @keyframes kfw-fade-in {
-        from {
-          opacity: 0;
-        }
-        to {
-          opacity: 1;
-        }
       }
       @keyframes kfw-slide {
         0% {

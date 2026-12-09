@@ -96,6 +96,10 @@ export interface CodeWorkbenchHostProps {
   inlineCanvasEditor?: ComponentType<InlineCanvasEditorProps>;
   /** 对外共享已建立的单一宿主通道实例，供同页管理文档复用，避免多建第二条 SSE 长连接。 */
   onClientChange?: (client: CodeHttpChannelClient | null) => void;
+  /** 工作区列表就绪后回传脱敏展示信息，用于刷新下次冷启动秒开外壳快照。 */
+  onWorkspacesLoaded?: (
+    workspaces: ReadonlyArray<{ id: string; name: string; kind?: string }>,
+  ) => void;
   onMounted?: () => void;
   onReady?: () => void;
 }
@@ -310,6 +314,7 @@ export function CodeWorkbenchHost({
   onOpenPluginPanel,
   inlineCanvasEditor,
   onClientChange,
+  onWorkspacesLoaded,
   onMounted,
   onReady,
 }: CodeWorkbenchHostProps) {
@@ -319,11 +324,13 @@ export function CodeWorkbenchHost({
   const onOpenManagementRef = useRef(onOpenManagement);
   const onOpenPluginPanelRef = useRef(onOpenPluginPanel);
   const onClientChangeRef = useRef(onClientChange);
+  const onWorkspacesLoadedRef = useRef(onWorkspacesLoaded);
   const onMountedRef = useRef(onMounted);
   const onReadyRef = useRef(onReady);
   onOpenManagementRef.current = onOpenManagement;
   onOpenPluginPanelRef.current = onOpenPluginPanel;
   onClientChangeRef.current = onClientChange;
+  onWorkspacesLoadedRef.current = onWorkspacesLoaded;
   onMountedRef.current = onMounted;
   onReadyRef.current = onReady;
 
@@ -356,15 +363,31 @@ export function CodeWorkbenchHost({
     let releaseWorkspaceServices: (() => void) | undefined;
 
     void (async () => {
+      // 将工作区列表拉取与 SSE 建连/协议握手并行，消除冷启动阶段的串行往返瀑布。
+      const workspacesTask = created.client.refreshWorkspaces().then(
+        (list) => ({ ok: true as const, list }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
       try {
         await created.client.connect();
         if (disposed) return;
-        const hello = await ensureAgentV4ConnectionHandshake(
-          created.client.services.zcodeAgentService,
+        const [hello, workspacesResult] = await Promise.all([
+          ensureAgentV4ConnectionHandshake(
+            created.client.services.zcodeAgentService,
+          ),
+          workspacesTask,
+        ]);
+        if (disposed) return;
+        if (!workspacesResult.ok) {
+          throw workspacesResult.error;
+        }
+        onWorkspacesLoadedRef.current?.(
+          workspacesResult.list.map((ws) => ({
+            id: ws.projectId,
+            name: ws.name,
+            ...(ws.kind ? { kind: ws.kind } : {}),
+          })),
         );
-        if (disposed) return;
-        await created.client.refreshWorkspaces();
-        if (disposed) return;
         releaseWorkspaceServices = bindCodeWorkspaceServices(created.client);
         setBootState({ status: "ready", clientMode: hello.clientMode });
       } catch (error) {
@@ -431,16 +454,11 @@ export function CodeWorkbenchHost({
     });
     sentModeRef.current = currentMode;
 
-    let raf1 = 0;
-    let raf2 = 0;
-    raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        onMountedRef.current?.();
-      });
+    const rafId = requestAnimationFrame(() => {
+      onMountedRef.current?.();
     });
     return () => {
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
+      cancelAnimationFrame(rafId);
     };
   }, [runtime, bootState.status]);
 

@@ -8,8 +8,16 @@ import type {
 } from "@kenfutwork/shared";
 import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { LoadingScreen } from "@/components/loading-screen";
+import { InstantWorkbenchShell } from "@/components/workbench/instant-workbench-shell";
 import {
   applyTheme,
   CODE_THEME_CHANGE_EVENT,
@@ -28,6 +36,11 @@ import {
   usePluginPanels,
 } from "@/lib/plugin-panels";
 import { saveWorkDocument } from "@/lib/server-api";
+import {
+  readWorkbenchBootSnapshot,
+  type WorkbenchBootSnapshot,
+  writeWorkbenchBootSnapshot,
+} from "@/lib/workbench-boot-snapshot";
 import {
   registerWorkSaveHandler,
   type WorkSaveRequest,
@@ -82,8 +95,25 @@ export function CodeWorkbenchFrame({
   // 本地实例的主人即当前用户（DEC-20 免账户）：侧栏底部显示用户而不是「连接使用」。
   const { instance: localInstance } = useLocalInstance();
   const [activePanel, setActivePanel] = useState<PluginPanelEntry | null>(null);
-  // 壳层应用挂载前由这一屏盖住：启动链路自始至终只有一张加载屏。
+  // 壳层应用挂载前由极速交互外壳（有本地脱敏快照时）或唯一加载屏盖住。
   const [shellMounted, setShellMounted] = useState(false);
+  const [bootSnapshot, setBootSnapshot] =
+    useState<WorkbenchBootSnapshot | null>(null);
+  const [earlyDraftPrompt, setEarlyDraftPrompt] = useState("");
+  const [earlyDraftQueued, setEarlyDraftQueued] = useState(false);
+  const [handoffTaskRequest, setHandoffTaskRequest] = useState<{
+    id: number;
+    prompt: string;
+    executionMode: ExecutionMode;
+  } | null>(null);
+  const earlyDraftRef = useRef("");
+  earlyDraftRef.current = earlyDraftPrompt;
+  const handoffSeqRef = useRef(10_000);
+
+  // 在浏览器首帧绘制前同步读出本地脱敏启动快照，避免 SSR 水合不一致且首帧零闪烁。
+  useLayoutEffect(() => {
+    setBootSnapshot(readWorkbenchBootSnapshot());
+  }, []);
   // 侧栏插件按父页当前主区模式过滤（work 视图沿用 code 作用域；shared 恒可见）。
   const pluginMode =
     mode === "design" || mode === "flow" ? mode : ("code" as const);
@@ -254,11 +284,41 @@ export function CodeWorkbenchFrame({
 
   const onShellMountedRef = useRef(onShellMounted);
   onShellMountedRef.current = onShellMounted;
+  const availableModesRef = useRef(availableModes);
+  availableModesRef.current = availableModes;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+
+  const handleWorkspacesLoaded = useCallback(
+    (
+      workspaces: ReadonlyArray<{ id: string; name: string; kind?: string }>,
+    ) => {
+      writeWorkbenchBootSnapshot({
+        activeMode: modeRef.current ?? "code",
+        availableModes: availableModesRef.current,
+        workspaces,
+      });
+    },
+    [],
+  );
 
   const handleMounted = useCallback(() => {
+    const typed = earlyDraftRef.current.trim();
+    if (typed.length > 0) {
+      handoffSeqRef.current += 1;
+      setHandoffTaskRequest({
+        id: handoffSeqRef.current,
+        prompt: typed,
+        executionMode: "agent",
+      });
+      setEarlyDraftPrompt("");
+      setEarlyDraftQueued(false);
+    }
     setShellMounted(true);
     onShellMountedRef.current?.();
   }, []);
+
+  const effectiveNewTaskRequest = newTaskRequest ?? handoffTaskRequest;
 
   return (
     <>
@@ -269,14 +329,29 @@ export function CodeWorkbenchFrame({
         active={active}
         {...(mode !== undefined ? { mode } : {})}
         {...(canvasId ? { canvasId } : {})}
-        {...(newTaskRequest ? { newTaskRequest } : {})}
+        {...(effectiveNewTaskRequest
+          ? { newTaskRequest: effectiveNewTaskRequest }
+          : {})}
         {...(onOpenManagement ? { onOpenManagement } : {})}
         {...(onHostClientChange ? { onClientChange: onHostClientChange } : {})}
+        onWorkspacesLoaded={handleWorkspacesLoaded}
         onOpenPluginPanel={handleOpenPluginPanel}
         inlineCanvasEditor={InlineCanvasWorkspaceEditor}
         onMounted={handleMounted}
       />
-      {!shellMounted ? <LoadingScreen /> : null}
+      {!shellMounted ? (
+        bootSnapshot ? (
+          <InstantWorkbenchShell
+            snapshot={bootSnapshot}
+            draftPrompt={earlyDraftPrompt}
+            queuedSubmit={earlyDraftQueued}
+            onDraftChange={setEarlyDraftPrompt}
+            onQueueSubmit={() => setEarlyDraftQueued(true)}
+          />
+        ) : (
+          <LoadingScreen />
+        )
+      ) : null}
       {panelError ? (
         <p
           role="alert"
