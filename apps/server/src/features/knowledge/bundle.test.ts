@@ -110,4 +110,19 @@ describe("plugins/knowledge bundle（M4）", () => {
     expect(panel).not.toContain("/api/plugins/");
     expect(panel).not.toMatch(/https?:\/\//u);
   });
+
+  it("空态在右栏水平与垂直居中，且文字保持单行展示", async () => {
+    const panel = await readFile(
+      path.join(PLUGIN_DIR, "assets", "panel.html"),
+      "utf8",
+    );
+    expect(panel).toMatch(/\.body\{[^}]*display:flex;flex-direction:column/u);
+    expect(panel).toMatch(
+      /\.grid\.is-empty\{[^}]*flex:1;display:flex;align-items:center;justify-content:center/u,
+    );
+    expect(panel).toMatch(
+      /\.blank\{[^}]*grid-column:1\/-1;[^}]*flex-direction:row;align-items:center;justify-content:center;[^}]*white-space:nowrap/u,
+    );
+    expect(panel).toContain('grid.classList.toggle("is-empty"');
+  });
 });
