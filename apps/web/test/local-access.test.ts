@@ -63,22 +63,61 @@ it("Cookie恢复不会读取本地token或构造账户身份", async () => {
   ]);
 });
 
-it("已消费或过期票据透出连接原因，不伪造就绪状态", async () => {
-  window.history.replaceState(null, "", "/workbench#connect=expired");
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () =>
-      Response.json(
-        { error: { message: "连接入口已经失效。" } },
-        { status: 401 },
-      ),
-    ),
+it("已消费或过期票据在无有效会话时透出连接原因、清除作废fragment且不伪造就绪状态", async () => {
+  window.history.replaceState(null, "", "/workbench#connect=expired&tab=flow");
+  const fetch = vi.fn(async (url: string) =>
+    url.endsWith("/connect")
+      ? Response.json(
+          { error: { message: "连接入口已经失效。" } },
+          { status: 401 },
+        )
+      : Response.json(
+          { error: { message: "本机接入未授权。" } },
+          { status: 401 },
+        ),
   );
+  vi.stubGlobal("fetch", fetch);
   await expect(loadLocalInstance()).rejects.toMatchObject({
     status: 401,
     message: "连接入口已经失效。",
   });
-  expect(window.location.hash).toBe("#connect=expired");
+  expect(fetch).toHaveBeenCalledTimes(2);
+  // 清除失效的 connect 参数（保留其余 hash），避免点击「重新连接」反复提交死票据。
+  expect(window.location.hash).toBe("#tab=flow");
+});
+
+it("已消费或过期票据但浏览器已有有效本机会话Cookie时清除fragment并直接放行", async () => {
+  window.history.replaceState(
+    null,
+    "",
+    "/workbench?mode=code#connect=already-used",
+  );
+  const fetch = vi.fn(async (url: string) =>
+    url.endsWith("/connect")
+      ? Response.json(
+          { error: { message: "连接票据已过期或已使用，请重新从桌面打开。" } },
+          { status: 401 },
+        )
+      : Response.json(instance),
+  );
+  vi.stubGlobal("fetch", fetch);
+  await expect(loadLocalInstance()).resolves.toEqual(instance);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(window.location.hash).toBe("");
+  expect(window.location.search).toBe("?mode=code");
+});
+
+it("票据兑换遇到503服务故障时保留fragment以便恢复后重试", async () => {
+  window.history.replaceState(null, "", "/workbench#connect=retryable-ticket");
+  const fetch = vi.fn(async () =>
+    Response.json({ error: { message: "本机服务启动中。" } }, { status: 503 }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  await expect(loadLocalInstance()).rejects.toEqual(
+    new LocalAccessError(503, "本机服务启动中。"),
+  );
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(window.location.hash).toBe("#connect=retryable-ticket");
 });
 
 it("服务故障保持与缺少接入凭据不同的错误状态", async () => {

@@ -9,7 +9,7 @@ import {
 } from "./governance.js";
 
 const fields = [
-  ["localAccessTicketTtlMs", 60_000],
+  ["localAccessTicketTtlMs", 300_000],
   ["localAccessSessionMaxAgeMs", 2_592_000_000],
   ["localDataMigrationPollMs", 250],
   ["localServiceStartupTimeoutMs", 120_000],

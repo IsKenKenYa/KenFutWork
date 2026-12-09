@@ -77,8 +77,8 @@ export const AGENT_GOVERNANCE_DEFAULTS = {
   harnessGcIntervalMs: 3_600_000,
   /** MCP 缓存的结果条数与同时打开的页面数量。 */
   mcpAppMaxPages: 128,
-  /** 本机浏览器一次性连接入口有效期。 */
-  localAccessTicketTtlMs: 60_000,
+  /** 本机浏览器一次性连接入口有效期（5 分钟，仍严格一次性消费）。 */
+  localAccessTicketTtlMs: 300_000,
   /** 浏览器接入会话期限；不涉及官方账户登录。 */
   localAccessSessionMaxAgeMs: 2_592_000_000,
   /** 数据目录迁移等待本机工作结束时的状态复核间隔。 */

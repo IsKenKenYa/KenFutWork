@@ -16,6 +16,7 @@ import {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
 });
 function Work() {
   const { instance } = useLocalInstance();
@@ -78,4 +79,36 @@ it("运行中连接被撤销会卸载工作台，不继续以旧身份消费", a
     expect(screen.queryByText(instance.instanceId)).toBeNull(),
   );
   expect(screen.getByText("连接本机工作台")).toBeTruthy();
+});
+
+it("失效票据触发断连后已清掉hash，点「重新连接」不再重复提交死票据", async () => {
+  window.history.replaceState(null, "", "/workbench#connect=dead-ticket");
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json(
+        { error: { message: "连接票据已过期或已使用，请重新从桌面打开。" } },
+        { status: 401 },
+      ),
+    )
+    .mockResolvedValueOnce(
+      Response.json(
+        { error: { message: "本机接入未授权。" } },
+        { status: 401 },
+      ),
+    )
+    .mockResolvedValueOnce(Response.json(instance));
+  vi.stubGlobal("fetch", fetch);
+
+  renderInstance();
+  expect(
+    await screen.findByText("连接票据已过期或已使用，请重新从桌面打开。"),
+  ).toBeTruthy();
+  expect(window.location.hash).toBe("");
+
+  fireEvent.click(screen.getByRole("button", { name: "重新连接" }));
+  expect(await screen.findByText(instance.instanceId)).toBeTruthy();
+  // 第三次调用必须直连 /api/instance，不能再次提交已失效的 /api/local-access/connect。
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(String(fetch.mock.calls[2]?.[0])).toContain("/api/instance");
 });

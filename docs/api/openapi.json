@@ -29410,7 +29410,7 @@
                 "maximum": 10000
               },
               "localAccessTicketTtlMs": {
-                "default": 60000,
+                "default": 300000,
                 "type": "integer",
                 "minimum": 1000,
                 "maximum": 3600000
@@ -48012,7 +48012,7 @@
                     "maximum": 10000
                   },
                   "localAccessTicketTtlMs": {
-                    "default": 60000,
+                    "default": 300000,
                     "type": "integer",
                     "minimum": 1000,
                     "maximum": 3600000
