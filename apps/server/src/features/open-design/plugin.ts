@@ -11,7 +11,6 @@ import type { PluginDefinition } from "../../kernel/types.js";
 import {
   type ComposeRun,
   createOpenDesignCompanionController,
-  OPEN_DESIGN_COMPANION_ORIGIN,
   resolveOpenDesignCarrierMode,
 } from "./companion.js";
 import { ensureOpenDesignAutoSecret } from "./config-store.js";
@@ -20,6 +19,10 @@ import {
   readOpenDesignLastProject,
   writeOpenDesignLastProject,
 } from "./last-project.js";
+import {
+  createLocalOpenDesignEngine,
+  OPEN_DESIGN_LOCAL_INTERNAL_ORIGIN,
+} from "./local-engine.js";
 import { provisionOpenDesign } from "./provision.js";
 import { createOpenDesignTools } from "./tools.js";
 
@@ -62,13 +65,13 @@ export function resolveOpenDesignComposeFile(): string {
  * 的生命周期——装配即 `up -d`、kernel dispose 即 `down`（保留数据卷）。
  */
 export function createOpenDesignHostPlugin(deps: {
-  /** `KENFUTWORK_OPEN_DESIGN_FRONTEND_URL`；缺省 = 自动按伴随容器 origin 承载。 */
+  /** `KENFUTWORK_OPEN_DESIGN_FRONTEND_URL`；缺省 = 启用本地原生画布引擎（零 Docker）。 */
   frontendUrl?: string | undefined;
-  /** 探活用 fetch（测试注入，避免真发网络请求）。 */
+  /** 探活用 fetch（测试注入，避免真发网络请求；仅在外置/伴随容器模式生效）。 */
   fetchImpl?: typeof fetch | undefined;
   /**
    * `KENFUTWORK_OPEN_DESIGN_EMBED_SECRET`；缺省 = 在数据目录自动生成并复用一把
-   * （与注入容器的 `OD_API_TOKEN` 同源），不需要用户配置。
+   * （本地模式签发预览 HMAC 令牌，容器模式作为 `OD_API_TOKEN`），不需要用户配置。
    */
   secret?: string | undefined;
   /** 伴随容器 compose 文件（缺省按源码态/打包态解析；测试注入）。 */
@@ -93,23 +96,30 @@ export function createOpenDesignHostPlugin(deps: {
       const dataDir = resolveDesktopDataDir({
         env: { KENFUTWORK_DATA_DIR: ctx.env.desktopDataDir },
       });
-      /**
-       * 自动配置（用户口径 2026-11-02：设置页不再要用户填地址/密钥）：
-       * 地址缺省 = 伴随容器 origin（托管起停），密钥缺省 = 数据目录生成一把并复用，
-       * 与注入容器的 `OD_API_TOKEN` 同源。显式 env / 桌面配置文件仍然优先。
-       */
-      const frontendUrl =
-        deps.frontendUrl?.trim() || OPEN_DESIGN_COMPANION_ORIGIN;
+      const explicitFrontendUrl = deps.frontendUrl?.trim() || "";
       const secret =
         deps.secret?.trim() || ensureOpenDesignAutoSecret({ dataDir });
-      if (!deps.frontendUrl?.trim())
+      // 默认使用本地原生画布引擎：直接读写磁盘上的 HTML/Markdown/版本历史，零 Docker 容器开销；
+      // 若用户显式填写了 KENFUTWORK_OPEN_DESIGN_FRONTEND_URL（含 http://127.0.0.1:7456 伴随容器），
+      // 则保留完整的外置/伴随容器承载模式。
+      const localEngine = explicitFrontendUrl
+        ? undefined
+        : createLocalOpenDesignEngine({
+            dataDir,
+            previewTokenSecret: secret,
+          });
+      const frontendUrl =
+        explicitFrontendUrl || OPEN_DESIGN_LOCAL_INTERNAL_ORIGIN;
+      const effectiveFetch = localEngine ? localEngine.fetch : deps.fetchImpl;
+      if (localEngine) {
         console.log(
-          `[open-design] 未显式配置前端地址：自动按伴随容器承载 ${frontendUrl}（密钥自动落盘数据目录）。`,
+          `[open-design] 使用本地原生画布引擎（数据目录 ${localEngine.rootDir}；如需外置或 Docker 伴随容器，可在设置中填写前端地址）。`,
         );
-      // 对话能力：只读面 + 建项目。地址来自宿主配置，故由 feature 注册而不是插件 bundle。
+      }
+      // 对话能力：读写画布文件与项目。地址与本地引擎实例在宿主配置阶段确定，由 feature 统一注册。
       for (const tool of createOpenDesignTools({
         frontendUrl,
-        fetchImpl: deps.fetchImpl,
+        fetchImpl: effectiveFetch,
         // 建成的项目记到单槽位，右侧面板据此打开对应画布，而不是停在上游首页。
         onProjectCreated: (project) =>
           writeOpenDesignLastProject({ dataDir, project }),
@@ -132,32 +142,36 @@ export function createOpenDesignHostPlugin(deps: {
           return [
             "## OpenDesign 画布",
             `右侧面板当前打开的是 OpenDesign 项目「${project.name}」（${project.projectId}）。`,
-            "改这块画布前先用 open_design_project_files 看现有文件；要另起项目用 open_design_create_project。",
+            "改这块画布前先用 open_design_project_files / open_design_read_file 查看现有文件，直接用 open_design_write_file 写入或更新设计稿；要另起项目用 open_design_create_project。",
           ].join("\n");
         },
       });
-      const companion = createOpenDesignCompanionController({
-        composeFile: deps.composeFile ?? resolveOpenDesignComposeFile(),
-        apiToken: secret,
-        ...(deps.composeRun ? { run: deps.composeRun } : {}),
-      });
+      const companion = localEngine
+        ? undefined
+        : createOpenDesignCompanionController({
+            composeFile: deps.composeFile ?? resolveOpenDesignComposeFile(),
+            apiToken: secret,
+            ...(deps.composeRun ? { run: deps.composeRun } : {}),
+          });
       void registerOpenDesignHostRoutes(ctx.app, {
         localAccess: ctx.get("localAccess"),
         frontendUrl,
-        fetchImpl: deps.fetchImpl,
+        fetchImpl: effectiveFetch,
         secret,
         providers: ctx.get("modelProviders"),
         localInstance: ctx.get("localInstance"),
-        companion: () => companion.snapshot(),
+        ...(companion ? { companion: () => companion.snapshot() } : {}),
+        ...(localEngine ? { localEngine } : {}),
+        configFrontendUrl: explicitFrontendUrl,
         // 桌面承载配置读写（运维覆盖入口，§205）：数据目录口径同 flow 引擎记录
         dataDir,
         // 「同步到引擎」聚合 document.md 评审段（PR-1）
         designReview: ctx.get("designReview"),
       });
-      const mode = resolveOpenDesignCarrierMode(frontendUrl);
-      if (mode === "managed") {
-        // 伴随容器（§9-3 拍板）：随主程序起停。up -d 非阻塞——首次拉镜像分钟级，
-        // 不能让装配挂住；失败不自动重试，原因经 status 透给界面。
+      if (localEngine) return;
+      const mode = resolveOpenDesignCarrierMode(explicitFrontendUrl);
+      if (mode === "managed" && companion) {
+        // 伴随容器（可选高级模式）：仅在用户显式配置 http://127.0.0.1:7456 时随主程序起停。
         ctx.effect(() => {
           void companion
             .start()
@@ -175,7 +189,7 @@ export function createOpenDesignHostPlugin(deps: {
                 serviceActor: () => ctx.get("localInstance").serviceActor(),
               });
               const result = await provisionOpenDesign({
-                baseUrl: frontendUrl,
+                baseUrl: explicitFrontendUrl,
                 fetchImpl: deps.fetchImpl ?? fetch,
                 entries: credentials.ok ? credentials.entries : [],
                 log: (message) => console.log(message),

@@ -89,6 +89,7 @@ import {
   readOpenDesignLastProject,
   writeOpenDesignLastProject,
 } from "../features/open-design/last-project.js";
+import type { LocalOpenDesignEngine } from "../features/open-design/local-engine.js";
 import { provisionOpenDesign } from "../features/open-design/provision.js";
 import {
   readOpenDesignWorkspaceProject,
@@ -253,6 +254,10 @@ export async function registerOpenDesignHostRoutes(
     dataDir?: string | undefined;
     /** 评论/标注服务（「同步到引擎」聚合；缺省 = context 路由不注册）。 */
     designReview?: Pick<DesignReviewService, "listByProject"> | undefined;
+    /** 本地原生画布引擎（未配置外置前端地址时启用，替代 Docker 伴随容器）。 */
+    localEngine?: LocalOpenDesignEngine | undefined;
+    /** 进程显式配置的外置前端地址（供 /config 展示生效来源，不把本地原生引擎误报为 env 覆盖）。 */
+    configFrontendUrl?: string | undefined;
   },
 ): Promise<void> {
   const error = (
@@ -276,9 +281,39 @@ export async function registerOpenDesignHostRoutes(
       }),
     );
 
+  const resolveRequestOrigin = (request: {
+    protocol?: string;
+    headers: Record<string, string | string[] | undefined>;
+  }): string => {
+    const rawProto = request.headers["x-forwarded-proto"];
+    const protoHeader = Array.isArray(rawProto) ? rawProto[0] : rawProto;
+    const proto =
+      protoHeader?.split(",")[0]?.trim() || request.protocol || "http";
+    const rawHost = request.headers["x-forwarded-host"] ?? request.headers.host;
+    const hostHeader = Array.isArray(rawHost) ? rawHost[0] : rawHost;
+    const host = hostHeader?.split(",")[0]?.trim();
+    if (host && /^[a-zA-Z0-9._:[\]-]+$/u.test(host)) {
+      return `${proto}://${host.replace(/:80$/u, "")}`;
+    }
+    const address = app.server.address();
+    if (address && typeof address === "object" && address.port > 0) {
+      return `http://127.0.0.1:${address.port}`;
+    }
+    return "http://127.0.0.1:3001";
+  };
+
   app.get("/api/open-design/host/status", async (request, reply) => {
     if (!(await options.localAccess.authenticate(request)))
       return unauthorized(reply, "本机接入凭据缺失或无效。");
+    if (options.localEngine) {
+      return reply.send(
+        openDesignHostStatusResponseSchema.parse({
+          enabled: true,
+          frontendUrl: resolveRequestOrigin(request),
+          reasons: [],
+        }),
+      );
+    }
     return reply.send(
       openDesignHostStatusResponseSchema.parse(
         await resolveOpenDesignHostStatus({
@@ -289,6 +324,71 @@ export async function registerOpenDesignHostRoutes(
       ),
     );
   });
+
+  /**
+   * 本地原生画布静态预览文件路由：
+   * 沙盒 iframe（`sandbox="allow-scripts allow-forms"`）拥有不透明 origin，
+   * 无法携带 SameSite Cookie，因此跳过本机 Cookie 鉴权并强制使用项目级 HMAC 令牌做恒定时间校验。
+   */
+  app.get(
+    "/api/open-design/host/local-preview/:projectId/:token/*",
+    { config: { skipLocalAccess: true } },
+    async (request, reply) => {
+      if (!options.localEngine) {
+        return error(
+          reply,
+          404,
+          "open_design_not_configured",
+          "当前未启用本地原生画布引擎。",
+        );
+      }
+      const params = request.params as {
+        projectId?: string;
+        token?: string;
+        "*"?: string;
+      };
+      const projectId = params.projectId ?? "";
+      const token = params.token ?? "";
+      const rawTail = params["*"] ?? "";
+      let relativePath: string;
+      try {
+        relativePath = rawTail
+          .split("/")
+          .map((segment) => decodeURIComponent(segment))
+          .join("/");
+      } catch {
+        return error(reply, 400, "application_error", "预览路径编码不合法。");
+      }
+      const result = options.localEngine.readPreviewFile({
+        projectId,
+        token,
+        relativePath,
+      });
+      if (!result.ok) {
+        return error(reply, result.status, "application_error", result.message);
+      }
+      reply.header("etag", result.etag);
+      reply.header("cache-control", "private, max-age=60, must-revalidate");
+      reply.header("x-content-type-options", "nosniff");
+      reply.header("access-control-allow-origin", "*");
+      reply.header("cross-origin-resource-policy", "cross-origin");
+      if (result.isHtml) {
+        reply.header(
+          "content-security-policy",
+          "sandbox allow-scripts allow-forms",
+        );
+      }
+      const ifNoneMatch = request.headers["if-none-match"];
+      if (
+        typeof ifNoneMatch === "string" &&
+        ifNoneMatch.trim() === result.etag
+      ) {
+        return reply.code(304).send();
+      }
+      reply.header("content-type", result.contentType);
+      return reply.send(result.bytes);
+    },
+  );
 
   /**
    * 就绪探针：上游有没有可用的设计引擎（agent CLI）。
@@ -2362,6 +2462,10 @@ export async function registerOpenDesignHostRoutes(
         }),
       );
     });
+    const effectiveConfigFrontendUrl =
+      options.configFrontendUrl !== undefined
+        ? options.configFrontendUrl || undefined
+        : options.frontendUrl;
     // 桌面承载配置读写（§205 闭环）：本机接入门；文件值重启后经 Tauri 注入生效。
     app.get("/api/open-design/host/config", async (request, reply) => {
       if (!(await options.localAccess.authenticate(request)))
@@ -2370,7 +2474,7 @@ export async function registerOpenDesignHostRoutes(
         openDesignHostConfigResponseSchema.parse(
           resolveOpenDesignConfigView({
             file: readOpenDesignFileConfig({ dataDir }),
-            envFrontendUrl: options.frontendUrl,
+            envFrontendUrl: effectiveConfigFrontendUrl,
             envSecret: options.secret,
           }),
         ),
@@ -2433,7 +2537,7 @@ export async function registerOpenDesignHostRoutes(
         openDesignHostConfigResponseSchema.parse(
           resolveOpenDesignConfigView({
             file: readOpenDesignFileConfig({ dataDir }),
-            envFrontendUrl: options.frontendUrl,
+            envFrontendUrl: effectiveConfigFrontendUrl,
             envSecret: options.secret,
           }),
         ),

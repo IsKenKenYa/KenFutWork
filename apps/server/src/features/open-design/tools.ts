@@ -203,5 +203,124 @@ export function createOpenDesignTools(input: {
         };
       },
     },
+    {
+      name: "open_design_read_file",
+      access: "read",
+      scope: "shared",
+      description:
+        "读取某个 OpenDesign 项目中指定设计稿或文档的正文（HTML / Markdown）。先用 open_design_project_files 查文件名。",
+      parameters: {
+        type: "object",
+        properties: {
+          projectId: { type: "string", description: "OpenDesign 项目 id" },
+          file: {
+            type: "string",
+            description: "项目内文件名，例如 index.html 或 document.md",
+          },
+        },
+        required: ["projectId", "file"],
+      },
+      execute: async (args) => {
+        const projectId = String(args?.projectId ?? "").trim();
+        const file = String(args?.file ?? "").trim();
+        if (!projectId || !file) {
+          throw new Error(
+            "缺少 projectId 或 file：先用 open_design_project_files 查看文件列表。",
+          );
+        }
+        const preview = await requestJson<{ url?: string }>(
+          `/api/projects/${encodeURIComponent(projectId)}/preview-url?file=${encodeURIComponent(file)}`,
+          "解析 OpenDesign 文件预览地址",
+        );
+        if (!preview.url) {
+          throw new Error("读取 OpenDesign 文件失败：未返回预览地址");
+        }
+        let response: Response;
+        try {
+          response = await fetchImpl(`${baseUrl}${preview.url}`, {
+            method: "GET",
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+        } catch (error) {
+          throw new Error(
+            `读取 OpenDesign 文件失败：OpenDesign 不可达（${error instanceof Error ? error.message : String(error)}）`,
+          );
+        }
+        if (!response.ok) {
+          throw new Error(`读取 OpenDesign 文件失败：HTTP ${response.status}`);
+        }
+        const text = await response.text();
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: { projectId, file, text },
+        };
+      },
+    },
+    {
+      name: "open_design_write_file",
+      access: "write",
+      scope: "shared",
+      description:
+        "向 OpenDesign 项目写入或更新设计稿文件（如 index.html、document.md），自动记入版本历史并立即可在右侧画布预览。",
+      parameters: {
+        type: "object",
+        properties: {
+          projectId: { type: "string", description: "OpenDesign 项目 id" },
+          name: {
+            type: "string",
+            description: "相对文件名，如 index.html 或 document.md",
+          },
+          content: { type: "string", description: "完整 UTF-8 文本正文" },
+          versionLabel: { type: "string", description: "可选版本说明" },
+        },
+        required: ["projectId", "name", "content"],
+      },
+      execute: async (args) => {
+        const projectId = String(args?.projectId ?? "").trim();
+        const name = String(args?.name ?? "").trim();
+        const content = typeof args?.content === "string" ? args.content : "";
+        const versionLabel =
+          typeof args?.versionLabel === "string"
+            ? args.versionLabel.trim()
+            : "";
+        if (!projectId || !name) {
+          throw new Error("缺少 projectId 或 name。");
+        }
+        const isHtml = /\.html?$/iu.test(name);
+        const data = await requestJson<{
+          file?: { name?: string; kind?: string };
+          version?: { id?: string; version?: number; label?: string };
+        }>(
+          `/api/projects/${encodeURIComponent(projectId)}/files`,
+          "写入 OpenDesign 文件",
+          {
+            method: "POST",
+            body: {
+              name,
+              content,
+              ...(isHtml ? { versionSource: "agent" } : {}),
+              ...(versionLabel ? { versionLabel } : {}),
+            },
+          },
+        );
+        const writtenName = data.file?.name ?? name;
+        return {
+          content: [
+            {
+              type: "text",
+              text: `已写入 OpenDesign 文件 ${writtenName}（项目 ${projectId}）。`,
+            },
+          ],
+          structuredContent: {
+            projectId,
+            file: {
+              name: writtenName,
+              kind: data.file?.kind ?? (isHtml ? "html" : "file"),
+            },
+            ...(data.version ? { version: data.version } : {}),
+          },
+        };
+      },
+    },
   ];
 }

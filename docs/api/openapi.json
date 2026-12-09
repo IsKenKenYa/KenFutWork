@@ -11511,6 +11511,60 @@
         }
       }
     },
+    "/api/open-design/host/local-preview/{projectId}/{token}/*": {
+      "get": {
+        "operationId": "getOpenDesignHostLocalPreviewByProjectIdByTokenWildcard",
+        "summary": "读取本地原生画布静态预览文件",
+        "description": "供本地原生画布引擎在不透明 origin 沙盒 iframe 内加载 HTML、样式与图片资源。跳过本机 Cookie 鉴权并强制进行项目级 HMAC 签名令牌恒定时间校验，支持 ETag 304 缓存与路径越界拦截。",
+        "tags": [
+          "open-design"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          },
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/fonts": {
       "get": {
         "operationId": "getFonts",

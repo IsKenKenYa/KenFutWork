@@ -2584,6 +2584,17 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     description:
       "代理上游 POST /api/projects/:id/files/:name/versions/:versionId/restore，把选中版本写回当前文件。本机接入验证。",
   },
+  {
+    method: "get",
+    path: "/api/open-design/host/local-preview/:projectId/:token/*",
+    tag: "open-design",
+    auth: "public",
+    successStatus: 200,
+    binaryResponse: "application/octet-stream",
+    summary: "读取本地原生画布静态预览文件",
+    description:
+      "供本地原生画布引擎在不透明 origin 沙盒 iframe 内加载 HTML、样式与图片资源。跳过本机 Cookie 鉴权并强制进行项目级 HMAC 签名令牌恒定时间校验，支持 ETag 304 缓存与路径越界拦截。",
+  },
   // ---- fonts.ts（字体；免鉴权）----
   {
     method: "get",

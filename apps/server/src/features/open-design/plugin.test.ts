@@ -80,6 +80,7 @@ async function assemble(input: {
 }) {
   const composeFile = tempComposeFile();
   const dataDir = input.dataDir ?? tempDataDir();
+  const app = Fastify();
   const kernel = composePlugins(
     makeEnv(dataDir),
     [
@@ -91,11 +92,11 @@ async function assemble(input: {
         fetchImpl: asFetch(async () => new Response("ok", { status: 200 })),
       }),
     ],
-    { app: Fastify(), overrides: serviceOverrides as never },
+    { app, overrides: serviceOverrides as never },
   );
   // 起栈是装配上的非阻塞副作用：让 promise 落定再断言命令序列
   await new Promise((resolve) => setImmediate(resolve));
-  return { kernel, composeFile, dataDir };
+  return { app, kernel, composeFile, dataDir };
 }
 
 describe("OpenDesign 宿主插件的伴随容器装配", () => {
@@ -148,12 +149,36 @@ describe("OpenDesign 宿主插件的伴随容器装配", () => {
     expect(calls).toEqual([]);
   });
 
-  it("什么都没配：自动按伴随 origin 承载并起栈（不再要用户配置）", async () => {
+  it("什么都没配：默认启用本地原生画布引擎，不发任何 docker 命令且立即可用", async () => {
     const calls: ComposeCall[] = [];
-    const { kernel, composeFile } = await assemble({ calls });
-    expect(calls[0]?.args).toEqual(["-f", composeFile, "up", "-d"]);
-    expect((calls[0]?.env?.OD_API_TOKEN ?? "").length).toBeGreaterThan(20);
+    const { app, kernel } = await assemble({ calls });
+    expect(calls).toEqual([]);
+
+    const status = await app.inject({
+      method: "GET",
+      url: "/api/open-design/host/status",
+      headers: { host: "127.0.0.1:3001" },
+    });
+    expect(status.statusCode).toBe(200);
+    expect(status.json()).toEqual({
+      enabled: true,
+      frontendUrl: "http://127.0.0.1:3001",
+      reasons: [],
+    });
+
+    const readiness = await app.inject({
+      method: "GET",
+      url: "/api/open-design/host/readiness",
+    });
+    expect(readiness.statusCode).toBe(200);
+    expect(readiness.json()).toEqual({
+      reachable: true,
+      agentAvailable: true,
+      agentId: "kenfutwork-local",
+      onboardingCompleted: true,
+    });
+
     await kernel.dispose();
-    expect(calls[1]?.args).toEqual(["-f", composeFile, "down"]);
+    expect(calls).toEqual([]);
   });
 });
