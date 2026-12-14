@@ -967,22 +967,25 @@ export type AgentGovernanceSettings = Record<
 export type AgentGovernanceInputs = Record<AgentGovernanceNumericKey, string>;
 
 export const AGENT_GOVERNANCE_FIELDS = [
-  { key: "subagentMaxDepth", label: "子代理派生深度" },
+  { key: "subagentMaxDepth", label: "子任务嵌套层级上限" },
   { key: "subagentMaxConcurrency", label: "后台任务并发上限" },
   { key: "llmRequestMaxRetries", label: "模型请求重试次数" },
   { key: "executeTimeoutMs", label: "命令超时（毫秒）" },
   { key: "agentStreamIdleTimeoutMs", label: "模型流无输出超时（毫秒）" },
   { key: "subagentMaxContinuations", label: "后台任务等待轮数上限" },
-  { key: "compactKeepMessages", label: "压缩保留目标（窗口已知）" },
-  { key: "compactFallbackKeepMessages", label: "压缩保留目标（窗口未知）" },
+  { key: "compactKeepMessages", label: "上下文压缩保留消息数（已知窗口）" },
+  {
+    key: "compactFallbackKeepMessages",
+    label: "上下文压缩保留消息数（未知窗口）",
+  },
   { key: "canvasExportMaxBytes", label: "画布导出上限（字节）" },
-  { key: "harnessContentOffloadBytes", label: "大内容外置阈值（字节）" },
+  { key: "harnessContentOffloadBytes", label: "长文本自动存盘阈值（字节）" },
   { key: "harnessSessionWarnBytes", label: "会话容量告警（字节）" },
-  { key: "harnessOrphanGraceMs", label: "孤儿保留时间（毫秒）" },
-  { key: "harnessGcBatchSize", label: "单批回收上限" },
-  { key: "harnessGcIntervalMs", label: "回收扫描间隔（毫秒）" },
-  { key: "oscillationWarnThreshold", label: "重复震荡提示次数" },
-  { key: "oscillationStopThreshold", label: "重复震荡停止次数" },
+  { key: "harnessOrphanGraceMs", label: "废弃缓存保留时间（毫秒）" },
+  { key: "harnessGcBatchSize", label: "单次清理上限" },
+  { key: "harnessGcIntervalMs", label: "清理扫描间隔（毫秒）" },
+  { key: "oscillationWarnThreshold", label: "死循环提示次数" },
+  { key: "oscillationStopThreshold", label: "死循环自动停止次数" },
   { key: "agentMaxTurns", label: "单次运行轮次上限" },
   { key: "taskAutoArchiveScanIntervalMs", label: "自动归档扫描间隔（毫秒）" },
 ] as const satisfies readonly {
@@ -1049,7 +1052,7 @@ export function validateAgentGovernanceInputs(
       numbers.oscillationStopThreshold,
     )
   )
-    return "重复震荡提示次数须小于停止次数";
+    return "死循环提示次数须小于自动停止次数";
   return null;
 }
 

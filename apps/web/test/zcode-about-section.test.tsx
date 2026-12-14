@@ -76,7 +76,7 @@ describe("ZCode 设置 → 关于（宿主件）", () => {
     expect(await screen.findByText("kenfutwork-server · v1.2.3")).toBeVisible();
     // 地址 = surfaceApi 兜底口径（未注入 apiBase 时是页面 origin）
     expect(screen.getByText(window.location.origin)).toBeVisible();
-    expect(screen.getByText("录音不留存")).toBeVisible();
+    expect(screen.getByText("本地处理 · 录音不留存")).toBeVisible();
     for (const label of ["最终用户许可协议", "隐私政策", "第三方声明"]) {
       expect(screen.getByText(label)).toBeVisible();
     }

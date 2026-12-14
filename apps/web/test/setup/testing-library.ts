@@ -34,6 +34,18 @@ if (typeof Element !== "undefined") {
   }
 }
 
+// jsdom 未实现 ResizeObserver；Radix Switch（表单内 SwitchBubbleInput）与 Select 依赖它。
+if (
+  typeof window !== "undefined" &&
+  typeof window.ResizeObserver !== "function"
+) {
+  window.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
 /**
  * 全仓测试的异步查询预算。
  *

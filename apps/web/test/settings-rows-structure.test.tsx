@@ -176,12 +176,9 @@ describe("设置区结构：标签在左、控件在右（横排）", () => {
     stubApi(instanceSettingsSchema.parse({ defaultModel: "" }));
     const { container } = render(<HostAgentGovernanceSection />);
     await screen.findByRole("spinbutton", { name: "画布导出上限（字节）" });
-    const harness = screen.getByRole("combobox", { name: "Harness 驱动" });
-    expect(harness).toHaveValue("first-party");
-    expect(
-      screen.getByRole("option", { name: "内置引擎" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Pi RPC" })).toBeInTheDocument();
+    const harness = screen.getByRole("combobox", { name: "执行引擎" });
+    expect(harness.textContent).toContain("内置引擎");
+    expectControlRight(harness, "执行引擎");
     for (const field of AGENT_GOVERNANCE_FIELDS) {
       const input = screen.getByRole("spinbutton", { name: field.label });
       expectControlRight(input, field.label);
@@ -193,6 +190,12 @@ describe("设置区结构：标签在左、控件在右（横排）", () => {
     expect(container.querySelectorAll('input[type="number"]')).toHaveLength(
       AGENT_GOVERNANCE_FIELDS.length,
     );
+    expect(
+      screen.getByRole("switch", { name: "模型请求无限重试" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("switch", { name: "保存完整调试轨迹" }),
+    ).toBeInTheDocument();
   });
 
   it("权限页：常规/自动化两组各五档**横排**（grid），不是一行一档的竖排", async () => {

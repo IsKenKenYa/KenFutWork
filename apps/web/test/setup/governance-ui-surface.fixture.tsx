@@ -109,19 +109,15 @@ export async function assertDisplayed(values: Values) {
           String(values[field.key]),
         );
       expect(
-        (
-          screen.getByRole("switch", {
-            name: "模型请求无限重试",
-          }) as HTMLInputElement
-        ).checked,
-      ).toBe(values.llmInfiniteRetry);
+        screen.getByRole("switch", {
+          name: "模型请求无限重试",
+        }),
+      ).toHaveAttribute("aria-checked", String(values.llmInfiniteRetry));
       expect(
-        (
-          screen.getByRole("switch", {
-            name: "保存完整调用状态",
-          }) as HTMLInputElement
-        ).checked,
-      ).toBe(values.harnessCaptureFullState);
+        screen.getByRole("switch", {
+          name: "保存完整调试轨迹",
+        }),
+      ).toHaveAttribute("aria-checked", String(values.harnessCaptureFullState));
     },
     { timeout: UI_TIMEOUT_MS },
   );

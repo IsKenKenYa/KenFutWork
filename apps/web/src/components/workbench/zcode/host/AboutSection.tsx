@@ -129,7 +129,9 @@ export function HostAboutSection({
         ))}
       </ul>
 
-      <p className="mt-5 text-xs text-foreground-subtle">录音不留存</p>
+      <p className="mt-5 text-xs text-foreground-subtle">
+        本地处理 · 录音不留存
+      </p>
 
       <nav
         aria-label="法律文档"

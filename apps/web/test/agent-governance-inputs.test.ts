@@ -137,12 +137,12 @@ describe("公开治理表单输入与真实响应选择", () => {
     invalid.oscillationWarnThreshold = "5";
     invalid.oscillationStopThreshold = "5";
     expect(validateAgentGovernanceInputs(invalid)).toBe(
-      "重复震荡提示次数须小于停止次数",
+      "死循环提示次数须小于自动停止次数",
     );
     expect(parseAgentGovernanceInputs(invalid, false, false)).toBeNull();
     invalid.oscillationStopThreshold = "4";
     expect(validateAgentGovernanceInputs(invalid)).toBe(
-      "重复震荡提示次数须小于停止次数",
+      "死循环提示次数须小于自动停止次数",
     );
     expect(parseAgentGovernanceInputs(invalid, false, false)).toBeNull();
 

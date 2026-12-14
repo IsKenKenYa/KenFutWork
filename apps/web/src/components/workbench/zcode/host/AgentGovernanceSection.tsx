@@ -2,6 +2,7 @@ import {
   AGENT_GOVERNANCE_FIELDS,
   AGENT_GOVERNANCE_LIMITS,
   type AgentGovernanceInputs,
+  type AgentGovernanceNumericKey,
   governanceInputValues,
   harnessProviderListResponseSchema,
   harnessStorageMetricsResponseSchema,
@@ -13,6 +14,19 @@ import {
   validateAgentGovernanceInputs,
 } from "@kenfutwork/shared";
 import { Button } from "@zui/components/ui/button.js";
+import { Input } from "@zui/components/ui/input.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@zui/components/ui/select.js";
+import { Switch } from "@zui/components/ui/switch.js";
+import {
+  SettingsGroupCard,
+  SettingsSubheading,
+} from "@zui/settings/SettingsPageParts.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { surfaceFetch } from "./surfaceApi";
 
@@ -32,6 +46,48 @@ const BUILT_IN_HARNESS: RegisteredHarnessProviderSummary = {
   },
 };
 
+const FIELD_BY_KEY = new Map<
+  AgentGovernanceNumericKey,
+  (typeof AGENT_GOVERNANCE_FIELDS)[number]
+>(AGENT_GOVERNANCE_FIELDS.map((field) => [field.key, field]));
+
+/** 运行参数分组：按「执行与重试」「上下文与清理」收成两张设置卡片，保持全量字段完整可见。 */
+const EXECUTION_FIELD_KEYS: readonly AgentGovernanceNumericKey[] = [
+  "subagentMaxDepth",
+  "subagentMaxConcurrency",
+  "subagentMaxContinuations",
+  "agentMaxTurns",
+  "executeTimeoutMs",
+  "agentStreamIdleTimeoutMs",
+  "llmRequestMaxRetries",
+  "oscillationWarnThreshold",
+  "oscillationStopThreshold",
+];
+
+const STORAGE_AND_COMPACTION_FIELD_KEYS: readonly AgentGovernanceNumericKey[] =
+  [
+    "compactKeepMessages",
+    "compactFallbackKeepMessages",
+    "canvasExportMaxBytes",
+    "harnessContentOffloadBytes",
+    "harnessSessionWarnBytes",
+    "harnessOrphanGraceMs",
+    "harnessGcBatchSize",
+    "harnessGcIntervalMs",
+    "taskAutoArchiveScanIntervalMs",
+  ];
+
+const GROUPED_KEY_SET = new Set<AgentGovernanceNumericKey>([
+  ...EXECUTION_FIELD_KEYS,
+  ...STORAGE_AND_COMPACTION_FIELD_KEYS,
+]);
+
+/** 若未来 shared 新增数值字段，自动归入末尾卡片，避免漏渲染。 */
+const EXTRA_FIELD_KEYS: readonly AgentGovernanceNumericKey[] =
+  AGENT_GOVERNANCE_FIELDS.map((field) => field.key).filter(
+    (key) => !GROUPED_KEY_SET.has(key),
+  );
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -41,8 +97,10 @@ function formatBytes(bytes: number): string {
 }
 
 /**
- * 线上设置页「运行治理」宿主分区：
- * 直接对接 `GET/PATCH /api/instance/settings` 与 `GET /api/instance/harness-storage-metrics`。
+ * 线上设置页「运行参数」宿主分区：
+ * 统一采用 SettingsSubheading + SettingsGroupCard + Radix Select/Input/Switch 卡片风格，
+ * 直接对接 `GET/PATCH /api/instance/settings`、`GET /api/instance/harness-providers`
+ * 与 `GET /api/instance/harness-storage-metrics`。
  */
 export function HostAgentGovernanceSection() {
   const [settings, setSettings] = useState<InstanceSettings | null>(null);
@@ -74,13 +132,13 @@ export function HostAgentGovernanceSection() {
         surfaceFetch("/api/instance/harness-providers").catch(() => null),
       ]);
       if (!settingsRes.ok) {
-        setError("加载治理设置失败");
+        setError("加载运行参数失败");
         return;
       }
       const body = (await settingsRes.json()) as { settings?: unknown };
       const parsed = instanceSettingsSchema.safeParse(body.settings);
       if (!parsed.success) {
-        setError("治理设置格式异常");
+        setError("运行参数格式异常");
         return;
       }
       const selected = selectAgentGovernanceSettings(parsed.data);
@@ -103,7 +161,7 @@ export function HostAgentGovernanceSection() {
         if (parsedMetrics.success) setMetrics(parsedMetrics.data);
       }
     } catch {
-      setError("加载治理设置失败");
+      setError("加载运行参数失败");
     } finally {
       setLoading(false);
     }
@@ -162,13 +220,17 @@ export function HostAgentGovernanceSection() {
   };
 
   if (loading) {
-    return <div className="py-6 text-sm text-muted-foreground">正在加载…</div>;
+    return (
+      <div className="space-y-2 py-4 text-ui-base text-foreground-subtle">
+        读取中…
+      </div>
+    );
   }
 
   if (error && !settings) {
     return (
       <div className="space-y-3 py-4">
-        <div className="text-sm text-destructive">{error}</div>
+        <div className="text-ui-base text-destructive">{error}</div>
         <Button type="button" variant="outline" onClick={() => void loadAll()}>
           重新加载
         </Button>
@@ -176,137 +238,166 @@ export function HostAgentGovernanceSection() {
     );
   }
 
-  return (
-    <form className="space-y-4" onSubmit={(e) => void handleSave(e)}>
-      {metrics ? (
-        <div className="flex items-center justify-between rounded-lg border border-border/60 px-3 py-2.5">
-          <span className="text-sm font-medium text-foreground">
-            会话存储容量
-          </span>
-          <div className="flex items-center gap-3 text-xs text-muted-foreground">
-            <span>
-              {`${formatBytes(metrics.instance.objectBytes + pgBytes)} · ${metrics.instance.objectCount} 对象`}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void loadAll()}
-            >
-              刷新
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between gap-4">
-          <label
-            htmlFor="zcode-gov-default-harness"
-            className="text-sm text-foreground"
-          >
-            Harness 驱动
-          </label>
-          <select
-            id="zcode-gov-default-harness"
-            value={harnessId}
-            disabled={saving}
-            onChange={(e) => setHarnessId(e.target.value)}
-            className="h-8 w-44 rounded-md border border-border bg-background px-2.5 text-sm text-foreground"
-          >
-            {harnessProviders.map((provider) => (
-              <option key={provider.id} value={provider.id}>
-                {provider.displayName}
-              </option>
-            ))}
-            {!harnessProviders.some((provider) => provider.id === harnessId) ? (
-              <option value={harnessId} disabled>
-                {`${harnessId}（未注册）`}
-              </option>
-            ) : null}
-          </select>
-        </div>
-
-        {AGENT_GOVERNANCE_FIELDS.map((field) => {
-          const { min, max } = AGENT_GOVERNANCE_LIMITS[field.key];
-          return (
-            <div
-              key={field.key}
-              className="flex items-center justify-between gap-4"
-            >
-              <label
-                htmlFor={`zcode-gov-${field.key}`}
-                className="text-sm text-foreground"
-              >
-                {field.label}
-              </label>
-              <input
-                id={`zcode-gov-${field.key}`}
-                type="number"
-                min={min}
-                max={max}
-                value={inputs[field.key]}
-                disabled={saving}
-                onChange={(e) =>
-                  setInputs((prev) => ({
-                    ...prev,
-                    [field.key]: e.target.value,
-                  }))
-                }
-                className="h-8 w-44 rounded-md border border-border bg-background px-2.5 text-sm text-foreground"
-              />
-            </div>
-          );
-        })}
-
-        <div className="flex items-center justify-between gap-4 pt-1">
-          <label
-            htmlFor="zcode-gov-infinite-retry"
-            className="text-sm text-foreground"
-          >
-            模型请求无限重试
-          </label>
-          <input
-            id="zcode-gov-infinite-retry"
-            type="checkbox"
-            role="switch"
-            aria-checked={infiniteRetry}
-            checked={infiniteRetry}
-            disabled={saving}
-            onChange={(e) => setInfiniteRetry(e.target.checked)}
-          />
-        </div>
-
-        <div className="flex items-center justify-between gap-4">
-          <label
-            htmlFor="zcode-gov-capture-full-state"
-            className="text-sm text-foreground"
-          >
-            保存完整调用状态
-          </label>
-          <input
-            id="zcode-gov-capture-full-state"
-            type="checkbox"
-            role="switch"
-            aria-checked={captureFullState}
-            checked={captureFullState}
-            disabled={saving}
-            onChange={(e) => setCaptureFullState(e.target.checked)}
-          />
-        </div>
+  const renderNumericRow = (key: AgentGovernanceNumericKey) => {
+    const field = FIELD_BY_KEY.get(key);
+    if (!field) return null;
+    const { min, max } = AGENT_GOVERNANCE_LIMITS[field.key];
+    return (
+      <div
+        key={field.key}
+        className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0"
+      >
+        <label
+          htmlFor={`zcode-gov-${field.key}`}
+          className="min-w-0 text-ui-base font-medium text-foreground"
+        >
+          {field.label}
+        </label>
+        <Input
+          id={`zcode-gov-${field.key}`}
+          type="number"
+          min={min}
+          max={max}
+          value={inputs[field.key]}
+          disabled={saving}
+          onChange={(e) =>
+            setInputs((prev) => ({
+              ...prev,
+              [field.key]: e.target.value,
+            }))
+          }
+          className="h-8 w-44 shrink-0 bg-input text-right tabular-nums"
+        />
       </div>
+    );
+  };
 
-      {validationError ? (
-        <div className="text-xs text-destructive">{validationError}</div>
-      ) : null}
-      {error ? <div className="text-xs text-destructive">{error}</div> : null}
-      {feedback ? (
-        <div className="text-xs text-emerald-600">{feedback}</div>
-      ) : null}
+  const hasRegisteredHarness = harnessProviders.some(
+    (provider) => provider.id === harnessId,
+  );
 
-      <div className="flex justify-end pt-2">
-        <Button type="submit" disabled={saving || Boolean(validationError)}>
-          保存
+  return (
+    <form className="space-y-5" onSubmit={(e) => void handleSave(e)}>
+      <section className="space-y-3">
+        <SettingsSubheading>存储与引擎</SettingsSubheading>
+        <SettingsGroupCard>
+          {metrics ? (
+            <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
+              <span className="min-w-0 text-ui-base font-medium text-foreground">
+                会话存储容量
+              </span>
+              <div className="flex shrink-0 flex-nowrap items-center justify-end gap-3">
+                <span className="truncate text-ui-base text-foreground-subtle tabular-nums">
+                  {`${formatBytes(metrics.instance.objectBytes + pgBytes)} · ${metrics.instance.objectCount} 个文件`}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  onClick={() => void loadAll()}
+                  className="shrink-0 bg-input"
+                >
+                  刷新
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
+            <span className="min-w-0 text-ui-base font-medium text-foreground">
+              执行引擎
+            </span>
+            <Select
+              value={harnessId}
+              disabled={saving}
+              onValueChange={(next) => {
+                if (next) setHarnessId(next);
+              }}
+            >
+              <SelectTrigger
+                size="lg"
+                aria-label="执行引擎"
+                className="w-44 shrink-0 justify-between"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {harnessProviders.map((provider) => (
+                  <SelectItem key={provider.id} value={provider.id}>
+                    {provider.displayName}
+                  </SelectItem>
+                ))}
+                {!hasRegisteredHarness ? (
+                  <SelectItem value={harnessId} disabled>
+                    {`${harnessId}（未注册）`}
+                  </SelectItem>
+                ) : null}
+              </SelectContent>
+            </Select>
+          </div>
+        </SettingsGroupCard>
+      </section>
+
+      <section className="space-y-3">
+        <SettingsSubheading>执行与重试</SettingsSubheading>
+        <SettingsGroupCard>
+          {EXECUTION_FIELD_KEYS.map(renderNumericRow)}
+          <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
+            <span className="min-w-0 text-ui-base font-medium text-foreground">
+              模型请求无限重试
+            </span>
+            <Switch
+              aria-label="模型请求无限重试"
+              checked={infiniteRetry}
+              disabled={saving}
+              onCheckedChange={setInfiniteRetry}
+            />
+          </div>
+          <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
+            <span className="min-w-0 text-ui-base font-medium text-foreground">
+              保存完整调试轨迹
+            </span>
+            <Switch
+              aria-label="保存完整调试轨迹"
+              checked={captureFullState}
+              disabled={saving}
+              onCheckedChange={setCaptureFullState}
+            />
+          </div>
+        </SettingsGroupCard>
+      </section>
+
+      <section className="space-y-3">
+        <SettingsSubheading>上下文与清理</SettingsSubheading>
+        <SettingsGroupCard>
+          {[...STORAGE_AND_COMPACTION_FIELD_KEYS, ...EXTRA_FIELD_KEYS].map(
+            renderNumericRow,
+          )}
+        </SettingsGroupCard>
+      </section>
+
+      <div className="flex items-center justify-between gap-4 pt-1">
+        <div className="min-w-0 flex-1 text-ui-sm">
+          {validationError ? (
+            <span role="alert" className="text-destructive">
+              {validationError}
+            </span>
+          ) : error ? (
+            <span role="alert" className="text-destructive">
+              {error}
+            </span>
+          ) : feedback ? (
+            <span role="status" className="text-emerald-600">
+              {feedback}
+            </span>
+          ) : null}
+        </div>
+        <Button
+          type="submit"
+          size="lg"
+          disabled={saving || Boolean(validationError)}
+          className="w-24 shrink-0"
+        >
+          {saving ? "保存中…" : "保存"}
         </Button>
       </div>
     </form>

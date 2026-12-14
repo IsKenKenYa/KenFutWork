@@ -92,7 +92,7 @@ describe.skipIf(!enabled).each(["code", "design"] as const)(
         });
       }
       fireEvent.click(screen.getByRole("switch", { name: "模型请求无限重试" }));
-      fireEvent.click(screen.getByRole("switch", { name: "保存完整调用状态" }));
+      fireEvent.click(screen.getByRole("switch", { name: "保存完整调试轨迹" }));
       expect(save()).toBeEnabled();
       fireEvent.click(save());
       await screen.findByText(
