@@ -786,16 +786,25 @@ export function createFlowHostPlugin(deps: {
                 );
               });
             }
-            // 若用户是在启动应用后才拉起 Docker，检测到容器已运行即后台补一次控制面授权（幂等，带 15s 节流避免轮询刷屏）。
+            // 若用户是在启动应用后才拉起 Docker，检测到 api 容器已就绪即后台补一次控制面授权（幂等，带 15s 节流避免轮询刷屏）。
+            // 安装进行中绝不插手（避免与 bootstrapDifyStack 并发竞态 /init + /setup 导致 403 失败）；
+            // 已 ready 或 api 仍在 starting/unhealthy 时也跳过，避免向尚未监听的 api 持续刷 503。
             const nowMs = Date.now();
+            const apiReady = stack.containers.some(
+              (container) =>
+                container.service === "api" &&
+                container.state === "running" &&
+                container.health !== "starting" &&
+                container.health !== "unhealthy",
+            );
             if (
               flowAdapter?.mode === "managed" &&
               flowAdapter.supervisor &&
               flowAdapter.supervisor.snapshot().state === "ready" &&
-              nowMs - lastEngineInfoReauthAt >= 15_000 &&
-              stack.containers.some(
-                (container) => container.state === "running",
-              )
+              install.state !== "installing" &&
+              install.state !== "ready" &&
+              apiReady &&
+              nowMs - lastEngineInfoReauthAt >= 15_000
             ) {
               lastEngineInfoReauthAt = nowMs;
               void flowAdapter.supervisor

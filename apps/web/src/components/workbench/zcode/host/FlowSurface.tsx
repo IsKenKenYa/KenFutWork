@@ -983,9 +983,11 @@ function EngineView() {
                     className={`text-xs ${
                       container.health === "healthy"
                         ? "text-emerald-600"
-                        : container.health
-                          ? "text-destructive"
-                          : "text-foreground-subtle"
+                        : container.health === "starting"
+                          ? "text-amber-600 dark:text-amber-400"
+                          : container.health
+                            ? "text-destructive"
+                            : "text-foreground-subtle"
                     }`}
                   >
                     {container.health ?? container.state}

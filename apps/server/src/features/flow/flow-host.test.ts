@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,9 +23,28 @@ describe("源码态资源路径", () => {
     const repoRoot = fileURLToPath(new URL("../../../../..", import.meta.url));
     expect(resolveDifyDir()).toBe(join(repoRoot, "docker", "dify"));
     expect(resolveFlowDir()).toBe(join(repoRoot, "flow"));
-    expect(existsSync(join(resolveDifyDir(), "docker-compose.dify.yml"))).toBe(
-      true,
-    );
+    const composeFile = join(resolveDifyDir(), "docker-compose.dify.yml");
+    expect(existsSync(composeFile)).toBe(true);
+    // 防回归：只有 api 执行数据库迁移，worker / worker_beat 关闭迁移并等待 api 健康后再起，
+    // 且关闭社区遥测，避免首次冷启动出现 3 路并发抢迁移锁与阻塞 setup。
+    const composeYaml = readFileSync(composeFile, "utf8");
+    const sharedEnvBlock = composeYaml.split("services:")[0] ?? "";
+    expect(sharedEnvBlock).not.toContain('MIGRATION_ENABLED: "true"');
+    expect(sharedEnvBlock).toContain('DISABLE_TELEMETRY: "true"');
+    const apiBlock =
+      composeYaml
+        .split(/\r?\n {2}api:\r?\n/)[1]
+        ?.split(/\r?\n {2}worker:\r?\n/)[0] ?? "";
+    const workerBlock =
+      composeYaml
+        .split(/\r?\n {2}worker:\r?\n/)[1]
+        ?.split(/\r?\n {2}worker_beat:\r?\n/)[0] ?? "";
+    const beatBlock = composeYaml.split(/\r?\n {2}worker_beat:\r?\n/)[1] ?? "";
+    expect(apiBlock).toContain('MIGRATION_ENABLED: "true"');
+    expect(workerBlock).toContain('MIGRATION_ENABLED: "false"');
+    expect(workerBlock).toContain("condition: service_healthy");
+    expect(beatBlock).toContain('MIGRATION_ENABLED: "false"');
+    expect(beatBlock).toContain("condition: service_healthy");
   });
 });
 

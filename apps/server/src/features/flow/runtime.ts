@@ -580,6 +580,7 @@ export function createFlowStackSupervisor(deps: {
   let frontendServer: HttpServer | undefined;
   let startedByUs = false;
   let pending: Promise<void> | undefined;
+  let reauthorizeInflight: Promise<boolean> | undefined;
 
   const gatewayUrl = () => flowGatewayUrl(config.gatewayPort);
   const frontendUrl = () => flowFrontendUrl(config.frontendPort);
@@ -805,40 +806,61 @@ export function createFlowStackSupervisor(deps: {
   /**
    * 启动后补一次 Dify 控制面授权：网关以「不自动授权」启动后，这一步用宿主
    * 共享密钥让网关按当前管理员凭据重新登录并落库。失败只记录，不影响画布可用。
+   * 单飞去重：并发触发共享同一轮请求，避免对 Dify 形成重复登录/初始化风暴。
    */
-  async function reauthorizeDify(): Promise<boolean> {
-    const url = new URL(
-      "/host/ff-embed/v1/dify/reauthorize",
-      gatewayUrl(),
-    ).toString();
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
-      try {
-        const response = await fetchImpl(url, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${config.sharedSecret}`,
-            "x-ff-embed-protocol": "v1",
-          },
-          signal: AbortSignal.timeout(15_000),
-        });
-        await response.body?.cancel();
-        if (response.ok) return true;
-        if (attempt === 3) {
-          console.warn(
-            `[flow] Dify 授权刷新失败（HTTP ${response.status}），画布可用，引擎就绪后将自动补授权。`,
-          );
+  function reauthorizeDify(options?: {
+    attempts?: number;
+    timeoutMs?: number;
+    quiet?: boolean;
+  }): Promise<boolean> {
+    if (reauthorizeInflight) return reauthorizeInflight;
+    const maxAttempts = options?.attempts ?? 3;
+    const timeoutMs = options?.timeoutMs ?? 15_000;
+    const quiet = options?.quiet ?? false;
+    const task = (async (): Promise<boolean> => {
+      const url = new URL(
+        "/host/ff-embed/v1/dify/reauthorize",
+        gatewayUrl(),
+      ).toString();
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        try {
+          const response = await fetchImpl(url, {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${config.sharedSecret}`,
+              "x-ff-embed-protocol": "v1",
+            },
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          await response.body?.cancel();
+          if (response.ok) return true;
+          if (attempt === maxAttempts && !quiet) {
+            console.warn(
+              `[flow] Dify 授权刷新失败（HTTP ${response.status}），画布可用，引擎就绪后将自动补授权。`,
+            );
+          }
+        } catch (error) {
+          if (attempt === maxAttempts) {
+            if (!quiet) {
+              console.warn(
+                `[flow] Dify 授权刷新失败：${error instanceof Error ? error.message : String(error)}`,
+              );
+            }
+            return false;
+          }
         }
-      } catch (error) {
-        if (attempt === 3) {
-          console.warn(
-            `[flow] Dify 授权刷新失败：${error instanceof Error ? error.message : String(error)}`,
-          );
-          return false;
+        if (attempt < maxAttempts) {
+          await new Promise((resolveWait) => setTimeout(resolveWait, 1000));
         }
       }
-      await new Promise((resolveWait) => setTimeout(resolveWait, 1000));
-    }
-    return false;
+      return false;
+    })().finally(() => {
+      if (reauthorizeInflight === task) {
+        reauthorizeInflight = undefined;
+      }
+    });
+    reauthorizeInflight = task;
+    return task;
   }
 
   async function startFrontend(): Promise<void> {
@@ -945,7 +967,9 @@ export function createFlowStackSupervisor(deps: {
         detail = undefined;
         await startGateway(env);
       }
-      await reauthorizeDify();
+      // 启动期只做一次短超时尝试：若 Dify 尚未安装/未启动则立刻放行画布与引擎页，
+      // 引擎安装完成后由 onReady 走完整重试路径补授权，不拖慢 Flow 首次打开。
+      await reauthorizeDify({ attempts: 1, timeoutMs: 3_000, quiet: true });
       state = "ready";
     } catch (error) {
       detail = error instanceof Error ? error.message : String(error);

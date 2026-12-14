@@ -508,6 +508,64 @@ export function explainEngineStartFailure(output: string): string {
 }
 
 const DB_PASSWORD_MISMATCH_PATTERN = /password authentication failed/iu;
+const DIFY_PG_VOLUME_NAME = "kenfutwork_dify_pg";
+
+function dockerCommand(
+  launch: EngineLaunch,
+  args: string[],
+): { command: string; args: string[] } {
+  if (launch.kind === "wsl2") {
+    return {
+      command: "wsl.exe",
+      args: ["-d", launch.distro, "--", "docker", ...args],
+    };
+  }
+  return { command: "docker", args };
+}
+
+/**
+ * 在完整 `compose up -d` 之前快速检查残留的旧 Postgres 卷：
+ * - 若不存在 `kenfutwork_dify_pg` 卷（首次全新安装）：直接跳过，零阻塞；
+ * - 若已有旧卷：先单独拉起 `db_postgres` 并核验口令，一旦失配立刻 `down --volumes`，
+ *   避免 `worker`/`worker_beat` 等 `api` `service_healthy` 时被坏口令拖满整个健康检查窗口。
+ */
+async function precheckExistingDbVolumeBeforeUp(
+  options: Pick<EngineInstallOptions, "composeFile" | "launch"> & {
+    envFile: string;
+  },
+  deps: {
+    run: RunCommand;
+    appendLog?: (text: string) => void;
+    isStillActive: () => boolean;
+  },
+): Promise<{ checked: boolean }> {
+  const launch = options.launch ?? { kind: "host" };
+  const inspectCmd = dockerCommand(launch, [
+    "volume",
+    "inspect",
+    DIFY_PG_VOLUME_NAME,
+  ]);
+  const inspect = await deps.run(inspectCmd.command, inspectCmd.args);
+  if (inspect.code !== 0 || !deps.isStillActive()) return { checked: false };
+
+  const pgUpCmd = composeCommand(options, [
+    "--profile",
+    "dify",
+    "up",
+    "-d",
+    "--wait",
+    "db_postgres",
+  ]);
+  const pgUp = await deps.run(pgUpCmd.command, pgUpCmd.args);
+  if (pgUp.code !== 0 || !deps.isStillActive()) return { checked: false };
+
+  await recoverStaleDbVolumeIfMismatched(options, {
+    run: deps.run,
+    skipUp: true,
+    ...(deps.appendLog ? { appendLog: deps.appendLog } : {}),
+  });
+  return { checked: true };
+}
 
 /**
  * 校验 `db_postgres` 容器内持久化卷的口令是否与当前 `dify-stack.env` 一致；
@@ -525,6 +583,8 @@ export async function recoverStaleDbVolumeIfMismatched(
   deps: {
     run: RunCommand;
     appendLog?: (text: string) => void;
+    /** 仅清卷不在此处补拉全栈（由外层主 `compose up -d` 统一带日志拉起）。 */
+    skipUp?: boolean;
   },
 ): Promise<{ recovered: boolean }> {
   const probeCmd = composeCommand(options, [
@@ -558,6 +618,8 @@ export async function recoverStaleDbVolumeIfMismatched(
       `清理凭据不匹配的旧引擎数据卷失败（退出码 ${down.code}）${detail ? `：${detail.slice(0, 200)}` : ""}`,
     );
   }
+
+  if (deps.skipUp) return { recovered: true };
 
   const upCmd = composeCommand(options, ["--profile", "dify", "up", "-d"]);
   const up = await deps.run(upCmd.command, upCmd.args);
@@ -637,19 +699,6 @@ export function startEngineInstall(
     logFile,
   };
 
-  const command = composeCommand({ ...options, launch, envFile }, [
-    "--profile",
-    "dify",
-    "up",
-    "-d",
-  ]);
-  const child = (deps.spawn ?? spawn)(command.command, command.args, {
-    detached: true,
-    stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, ...options.extraEnv },
-    windowsHide: true,
-  });
-  current.child = child;
   const installation = current;
   let recentOutput = "";
 
@@ -662,77 +711,126 @@ export function startEngineInstall(
       // 日志写失败不影响安装本身
     }
   };
-  child.stdout?.on("data", append);
-  child.stderr?.on("data", append);
-  child.on("error", (error) => {
-    if (current !== installation) return;
-    current.state = "error";
-    current.error = error.message;
-  });
-  child.on("close", (code) => {
-    void (async () => {
-      if (current !== installation || current.state !== "installing") return;
-      if (code !== 0) {
-        current.state = "error";
-        current.error = explainEngineStartFailure(recentOutput);
-        append(`\nDocker Compose 退出码：${code ?? "进程中断"}\n`);
-        return;
-      }
-      try {
-        // 生产路径（或显式注入 run 的测试）在初始化前核验 Postgres 数据卷口令是否与当前 env 匹配，
-        // 防止重装/清空数据目录后遗留旧卷导致 dify-api 与 plugin_daemon 持续 28P01 失败。
-        const verifyRun =
-          deps.run ??
-          (deps.spawn
-            ? undefined
-            : createProcessRunCommand({ timeoutMs: 180_000 }));
-        if (verifyRun) {
-          await recoverStaleDbVolumeIfMismatched(
-            { composeFile: options.composeFile, launch, envFile },
-            { run: verifyRun, appendLog: append },
-          );
-          if (current !== installation || current.state !== "installing") {
-            return;
-          }
+
+  const spawnComposeUp = (alreadyPrecheckedDb: boolean): void => {
+    if (current !== installation || current.state !== "installing") return;
+    const command = composeCommand({ ...options, launch, envFile }, [
+      "--profile",
+      "dify",
+      "up",
+      "-d",
+    ]);
+    const child = (deps.spawn ?? spawn)(command.command, command.args, {
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, ...options.extraEnv },
+      windowsHide: true,
+    });
+    installation.child = child;
+    child.stdout?.on("data", append);
+    child.stderr?.on("data", append);
+    child.on("error", (error) => {
+      if (current !== installation) return;
+      current.state = "error";
+      current.error = error.message;
+    });
+    child.on("close", (code) => {
+      void (async () => {
+        if (current !== installation || current.state !== "installing") return;
+        if (code !== 0) {
+          current.state = "error";
+          current.error = explainEngineStartFailure(recentOutput);
+          append(`\nDocker Compose 退出码：${code ?? "进程中断"}\n`);
+          return;
         }
-        if (options.bootstrap) {
-          const bootstrap = await options.bootstrap();
-          try {
-            await (deps.bootstrapStack ?? bootstrapDifyStackWithRetry)(
-              { envFile, ...bootstrap },
-              {},
+        try {
+          // 生产路径（若未在 up 前预检）或显式注入 run 的测试在初始化前核验 Postgres 数据卷口令，
+          // 防止重装/清空数据目录后遗留旧卷导致 dify-api 与 plugin_daemon 持续 28P01 失败。
+          const verifyRun = alreadyPrecheckedDb
+            ? undefined
+            : (deps.run ??
+              (deps.spawn
+                ? undefined
+                : createProcessRunCommand({ timeoutMs: 180_000 })));
+          if (verifyRun) {
+            await recoverStaleDbVolumeIfMismatched(
+              { composeFile: options.composeFile, launch, envFile },
+              { run: verifyRun, appendLog: append },
             );
+            if (current !== installation || current.state !== "installing") {
+              return;
+            }
+          }
+          if (options.bootstrap) {
+            const bootstrap = await options.bootstrap();
+            try {
+              await (deps.bootstrapStack ?? bootstrapDifyStackWithRetry)(
+                { envFile, ...bootstrap },
+                {},
+              );
+            } catch (error) {
+              throw new Error(
+                `Dify 初始化失败：${error instanceof Error ? error.message : String(error)}`,
+                { cause: error },
+              );
+            }
+          }
+          // 装完再补一次网关控制面授权：网关 onModuleInit 只有启动期窗口，晚装的
+          // 窗口早过。补授权失败不谎报 ready，但也不能说成「Dify 没装好」——栈其实
+          // 已经起来，缺的是网关那一段，报错必须指到网关去。
+          try {
+            await options.onReady?.();
           } catch (error) {
             throw new Error(
-              `Dify 初始化失败：${error instanceof Error ? error.message : String(error)}`,
+              `引擎已装好，但 Flow 网关控制面补授权失败：${
+                error instanceof Error ? error.message : String(error)
+              }`,
               { cause: error },
             );
           }
-        }
-        // 装完再补一次网关控制面授权：网关 onModuleInit 只有启动期窗口，晚装的
-        // 窗口早过。补授权失败不谎报 ready，但也不能说成「Dify 没装好」——栈其实
-        // 已经起来，缺的是网关那一段，报错必须指到网关去。
-        try {
-          await options.onReady?.();
+          if (current === installation && current.state === "installing") {
+            if (runtime.stoppedByUser)
+              writeStackRuntime(options.dataDir, launch);
+            current.state = "ready";
+          }
         } catch (error) {
-          throw new Error(
-            `引擎已装好，但 Flow 网关控制面补授权失败：${
-              error instanceof Error ? error.message : String(error)
-            }`,
-            { cause: error },
-          );
+          if (current !== installation || current.state !== "installing")
+            return;
+          current.state = "error";
+          current.error =
+            error instanceof Error ? error.message : String(error);
         }
-        if (current === installation && current.state === "installing") {
-          if (runtime.stoppedByUser) writeStackRuntime(options.dataDir, launch);
-          current.state = "ready";
-        }
+      })();
+    });
+  };
+
+  if (deps.spawn) {
+    spawnComposeUp(false);
+  } else {
+    void (async () => {
+      let prechecked = false;
+      try {
+        const precheckRun =
+          deps.run ?? createProcessRunCommand({ timeoutMs: 60_000 });
+        const result = await precheckExistingDbVolumeBeforeUp(
+          { composeFile: options.composeFile, launch, envFile },
+          {
+            run: precheckRun,
+            appendLog: append,
+            isStillActive: () =>
+              current === installation && current.state === "installing",
+          },
+        );
+        prechecked = result.checked;
       } catch (error) {
         if (current !== installation || current.state !== "installing") return;
         current.state = "error";
         current.error = error instanceof Error ? error.message : String(error);
+        return;
       }
+      spawnComposeUp(prechecked);
     })();
-  });
+  }
 
   return { started: true, snapshot: getEngineInstallSnapshot() };
 }

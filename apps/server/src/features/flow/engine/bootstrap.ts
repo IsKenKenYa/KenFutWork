@@ -165,6 +165,11 @@ export async function bootstrapDifyStack(
     return { status: "already_initialized" };
   }
 
+  const isAlreadySetupPayload = (payload: unknown): boolean =>
+    typeof payload === "object" &&
+    payload !== null &&
+    (payload as { code?: unknown }).code === "already_setup";
+
   const init = await request("GET", "/init");
   if (!init.response.ok)
     throw fail("读取初始化验证状态", init.response, init.payload);
@@ -173,9 +178,21 @@ export async function bootstrapDifyStack(
       password: env.DIFY_INIT_PASSWORD ?? "",
     });
     if (!validated.response.ok) {
-      if (validated.response.status >= 500) {
+      // 并发初始化（另一路已创建 tenant 但 dify_setups 事务仍在提交的 1-2s 窗口）
+      // 会让 POST /init 返回 HTTP 403 already_setup：先回查 /setup 状态，若仍未落盘则标为可重试；
+      // 400/401 口令错误仍立即失败，不额外发请求。
+      const alreadySetup =
+        validated.response.status === 403 &&
+        isAlreadySetupPayload(validated.payload);
+      if (validated.response.status >= 500 || alreadySetup) {
         const recovered = await recoverIfFinished();
         if (recovered) return recovered;
+        if (alreadySetup) {
+          throw new DifyBootstrapError(
+            "Dify 初始化正在收敛（HTTP 403 already_setup），等待完成。",
+            true,
+          );
+        }
       }
       throw fail("初始化验证", validated.response, validated.payload);
     }
@@ -189,6 +206,12 @@ export async function bootstrapDifyStack(
   if (!setup.response.ok) {
     const recovered = await recoverIfFinished();
     if (recovered) return recovered;
+    if (setup.response.status === 403 && isAlreadySetupPayload(setup.payload)) {
+      throw new DifyBootstrapError(
+        "Dify 管理员初始化正在收敛（HTTP 403 already_setup），等待完成。",
+        true,
+      );
+    }
     throw fail("创建管理员", setup.response, setup.payload);
   }
   return { status: "initialized" };

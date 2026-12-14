@@ -49,7 +49,10 @@ x-dify-shared-env: &dify-shared-env
   INIT_PASSWORD: ${DIFY_INIT_PASSWORD:-kenfutwork-dify}
   DEPLOY_ENV: PRODUCTION
   LOG_LEVEL: ${DIFY_LOG_LEVEL:-INFO}
-  MIGRATION_ENABLED: "true"
+  # 关闭社区匿名遥测：本地桌面无头栈不向外发遥测，也避免 /console/api/setup 被外网请求阻塞 2-3 秒。
+  DISABLE_TELEMETRY: "true"
+  DO_NOT_TRACK: "true"
+  PYTHONUNBUFFERED: "1"
   # ── 对外地址（无头栈只有 API 面板：Console API 与 Service API 同端口）──
   CONSOLE_API_URL: ${DIFY_CONSOLE_API_URL:-http://127.0.0.1:15001}
   SERVICE_API_URL: ${DIFY_SERVICE_API_URL:-http://127.0.0.1:15001}
@@ -123,9 +126,9 @@ services:
       - dify_pg_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "db_postgres", "-U", "${DIFY_DB_USERNAME:-dify}", "-d", "${DIFY_DB_DATABASE:-dify}"]
-      interval: 3s
+      interval: 1s
       timeout: 3s
-      retries: 60
+      retries: 180
     networks: [dify]
 
   redis:
@@ -139,9 +142,9 @@ services:
       - dify_redis_data:/data
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a ${DIFY_REDIS_PASSWORD:-difyai123456} ping | grep -q PONG"]
-      interval: 3s
+      interval: 1s
       timeout: 3s
-      retries: 30
+      retries: 90
     networks: [dify]
 
   weaviate:
@@ -164,9 +167,9 @@ services:
       - dify_weaviate_data:/var/lib/weaviate
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/v1/.well-known/ready || exit 1"]
-      interval: 5s
+      interval: 2s
       timeout: 5s
-      retries: 30
+      retries: 75
     networks: [dify]
 
   # ── SSRF 反代：sandbox 的出网只经它（禁私网目标，最小配置见同目录 ssrf_proxy/）──
@@ -201,9 +204,9 @@ services:
       - dify_sandbox_dependencies:/dependencies
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8194/health"]
-      interval: 5s
+      interval: 2s
       timeout: 5s
-      retries: 30
+      retries: 75
     depends_on:
       ssrf_proxy:
         condition: service_started
@@ -244,6 +247,8 @@ services:
     environment:
       <<: *dify-shared-env
       MODE: api
+      # 只由 api 独占执行数据库迁移；worker / worker_beat 不再并发抢迁移锁与叠加冷启动编译开销。
+      MIGRATION_ENABLED: "true"
       INNER_API_KEY_FOR_PLUGIN: ${DIFY_PLUGIN_INNER_API_KEY:-kenfutwork-inner-api}
     ports:
       # 只绑回环：flow 网关在本机/内网访问；要对外暴露请显式改绑定地址
@@ -265,10 +270,10 @@ services:
         condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5001/health"]
-      interval: 10s
+      interval: 3s
       timeout: 5s
-      retries: 30
-      start_period: 60s
+      retries: 120
+      start_period: 90s
     networks: [dify]
 
   worker:
@@ -278,9 +283,12 @@ services:
     environment:
       <<: *dify-shared-env
       MODE: worker
+      MIGRATION_ENABLED: "false"
     volumes:
       - dify_app_storage:/app/api/storage
     depends_on:
+      api:
+        condition: service_healthy
       init_permissions:
         condition: service_completed_successfully
       db_postgres:
@@ -300,9 +308,12 @@ services:
     environment:
       <<: *dify-shared-env
       MODE: beat
+      MIGRATION_ENABLED: "false"
     volumes:
       - dify_app_storage:/app/api/storage
     depends_on:
+      api:
+        condition: service_healthy
       init_permissions:
         condition: service_completed_successfully
       db_postgres:

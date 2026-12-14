@@ -249,4 +249,41 @@ describe("Dify 首次初始化", () => {
     ).resolves.toEqual({ status: "already_initialized" });
     expect(sleep).toHaveBeenCalledTimes(1);
   });
+
+  it("并发初始化导致 POST /init 返回 403 already_setup 时可重试并收敛为成功", async () => {
+    let setupGets = 0;
+    const sleep = vi.fn(async () => undefined);
+    const fetchImpl = vi.fn(async (url: string | URL, init?: RequestInit) => {
+      const target = String(url);
+      const method = init?.method ?? "GET";
+      if (target.endsWith("/setup") && method === "GET") {
+        setupGets += 1;
+        // 第 1 次检查与第 2 次立即回查时并发事务尚在提交，第 3 次（重试）已落盘 finished。
+        return Response.json({
+          step: setupGets >= 3 ? "finished" : "not_started",
+        });
+      }
+      if (target.endsWith("/init") && method === "GET") {
+        return Response.json({ status: "not_started" });
+      }
+      if (target.endsWith("/init") && method === "POST") {
+        return Response.json(
+          {
+            code: "already_setup",
+            message: "Dify has been successfully installed.",
+          },
+          { status: 403 },
+        );
+      }
+      throw new Error(`unexpected ${method} ${target}`);
+    });
+
+    await expect(
+      bootstrapDifyStackWithRetry(
+        { ...options(), attempts: 3, retryDelayMs: 0, fetchImpl },
+        { sleep },
+      ),
+    ).resolves.toEqual({ status: "already_initialized" });
+    expect(sleep).toHaveBeenCalledTimes(1);
+  });
 });
