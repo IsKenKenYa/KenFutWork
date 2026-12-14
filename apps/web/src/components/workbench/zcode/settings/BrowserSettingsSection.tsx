@@ -301,14 +301,13 @@ export function BrowserSettingsSection(_props: BrowserSettingsSectionProps) {
     }
   };
 
-  const cdpDetail =
+  const cdpInlineStatus =
     cdp === null
       ? "读取中…"
       : cdp.status === "connected"
         ? `${cdp.browser} · ${cdp.tabs} 个标签`
-        : cdp.status === "error"
-          ? cdp.message
-          : null;
+        : null;
+  const cdpError = cdp?.status === "error" ? cdp.message : null;
 
   return (
     <div className="space-y-5">
@@ -375,35 +374,43 @@ export function BrowserSettingsSection(_props: BrowserSettingsSectionProps) {
           />
           <SettingsRow
             label="连接状态"
+            controlLayout="wide"
             control={
-              cdp?.status === "connected" ? (
-                <Button
-                  type="button"
-                  size="lg"
-                  variant="outline"
-                  disabled={cdpBusy}
-                  onClick={() => void disconnectCdp()}
-                  className="w-24 shrink-0 bg-input"
-                >
-                  断开
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  size="lg"
-                  variant="outline"
-                  disabled={cdpBusy || cdp === null}
-                  onClick={() => void connectCdp()}
-                  className="w-24 shrink-0 bg-input"
-                >
-                  {cdpBusy ? "连接中…" : "连接"}
-                </Button>
-              )
+              <div className="flex min-w-0 flex-nowrap items-center justify-end gap-3">
+                {cdpInlineStatus ? (
+                  <span className="truncate text-ui-base text-foreground-subtle">
+                    {cdpInlineStatus}
+                  </span>
+                ) : null}
+                {cdp?.status === "connected" ? (
+                  <Button
+                    type="button"
+                    size="lg"
+                    variant="outline"
+                    disabled={cdpBusy}
+                    onClick={() => void disconnectCdp()}
+                    className="w-24 shrink-0 bg-input"
+                  >
+                    断开
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="lg"
+                    variant="outline"
+                    disabled={cdpBusy || cdp === null}
+                    onClick={() => void connectCdp()}
+                    className="w-24 shrink-0 bg-input"
+                  >
+                    {cdpBusy ? "连接中…" : "连接"}
+                  </Button>
+                )}
+              </div>
             }
             detail={
-              cdpDetail ? (
-                <div className="text-ui-base text-foreground-subtle">
-                  {cdpDetail}
+              cdpError ? (
+                <div role="alert" className="text-ui-base text-destructive">
+                  {cdpError}
                 </div>
               ) : undefined
             }

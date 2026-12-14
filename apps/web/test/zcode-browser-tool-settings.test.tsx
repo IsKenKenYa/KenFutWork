@@ -259,14 +259,33 @@ describe("浏览器分区（宿主适配）：外部浏览器（CDP）", () => {
     });
     const user = renderSection();
 
-    expect(await screen.findByText(/Chrome\/120 · 3 个标签/)).toBeVisible();
-    await user.click(await screen.findByRole("button", { name: "断开" }));
+    const statusText = await screen.findByText(/Chrome\/120 · 3 个标签/);
+    const disconnectBtn = await screen.findByRole("button", { name: "断开" });
+    expect(statusText).toBeVisible();
+    // 正常连接态文案与「断开」按钮并排在同一行，不再落到下方换行 detail 区块。
+    expect(statusText.parentElement).toBe(disconnectBtn.parentElement);
+    await user.click(disconnectBtn);
     await waitFor(() =>
       expect(calls).toContainEqual({
         path: "/api/browser/cdp/disconnect",
         method: "POST",
       }),
     );
+  });
+
+  it("外部浏览器连接报错时将长原因换行放入详情区，不挤占按钮行", async () => {
+    stubApi({
+      cdp: {
+        status: "error",
+        message: "连不上浏览器调试端口 9222（ECONNREFUSED）",
+      },
+    });
+    renderSection();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("连不上浏览器调试端口 9222");
+    const connectBtn = screen.getByRole("button", { name: "连接" });
+    expect(alert.parentElement).not.toBe(connectBtn.parentElement);
   });
 
   it("未连接时给「连接」，成功后状态行更新", async () => {
