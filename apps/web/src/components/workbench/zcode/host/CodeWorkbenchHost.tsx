@@ -96,10 +96,6 @@ export interface CodeWorkbenchHostProps {
   inlineCanvasEditor?: ComponentType<InlineCanvasEditorProps>;
   /** 对外共享已建立的单一宿主通道实例，供同页管理文档复用，避免多建第二条 SSE 长连接。 */
   onClientChange?: (client: CodeHttpChannelClient | null) => void;
-  /** 工作区列表就绪后回传脱敏展示信息，用于刷新下次冷启动秒开外壳快照。 */
-  onWorkspacesLoaded?: (
-    workspaces: ReadonlyArray<{ id: string; name: string; kind?: string }>,
-  ) => void;
   onMounted?: () => void;
   onReady?: () => void;
 }
@@ -314,7 +310,6 @@ export function CodeWorkbenchHost({
   onOpenPluginPanel,
   inlineCanvasEditor,
   onClientChange,
-  onWorkspacesLoaded,
   onMounted,
   onReady,
 }: CodeWorkbenchHostProps) {
@@ -324,13 +319,11 @@ export function CodeWorkbenchHost({
   const onOpenManagementRef = useRef(onOpenManagement);
   const onOpenPluginPanelRef = useRef(onOpenPluginPanel);
   const onClientChangeRef = useRef(onClientChange);
-  const onWorkspacesLoadedRef = useRef(onWorkspacesLoaded);
   const onMountedRef = useRef(onMounted);
   const onReadyRef = useRef(onReady);
   onOpenManagementRef.current = onOpenManagement;
   onOpenPluginPanelRef.current = onOpenPluginPanel;
   onClientChangeRef.current = onClientChange;
-  onWorkspacesLoadedRef.current = onWorkspacesLoaded;
   onMountedRef.current = onMounted;
   onReadyRef.current = onReady;
 
@@ -381,13 +374,6 @@ export function CodeWorkbenchHost({
         if (!workspacesResult.ok) {
           throw workspacesResult.error;
         }
-        onWorkspacesLoadedRef.current?.(
-          workspacesResult.list.map((ws) => ({
-            id: ws.projectId,
-            name: ws.name,
-            ...(ws.kind ? { kind: ws.kind } : {}),
-          })),
-        );
         releaseWorkspaceServices = bindCodeWorkspaceServices(created.client);
         setBootState({ status: "ready", clientMode: hello.clientMode });
       } catch (error) {
@@ -454,11 +440,18 @@ export function CodeWorkbenchHost({
     });
     sentModeRef.current = currentMode;
 
-    const rafId = requestAnimationFrame(() => {
-      onMountedRef.current?.();
+    // 连续两帧后再撤下加载屏：确保真实界面已完成样式与布局提交，
+    // 不会在加载屏消失的瞬间露出尚未排好的半成品界面。
+    let raf1 = 0;
+    let raf2 = 0;
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        onMountedRef.current?.();
+      });
     });
     return () => {
-      cancelAnimationFrame(rafId);
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
     };
   }, [runtime, bootState.status]);
 

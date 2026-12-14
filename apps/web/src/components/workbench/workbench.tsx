@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { LoadingScreen } from "@/components/loading-screen";
 import { useFlowHostEntry } from "@/hooks/use-flow-host";
 import { useWorkHostEntry } from "@/hooks/use-work-host";
 import { addModelSettingsOpenListener } from "@/lib/model-settings-navigation";
@@ -145,7 +146,7 @@ export function Workbench() {
     if (!stripped) router.replace("/workbench");
   }, [stripped, router]);
   return (
-    <Suspense>
+    <Suspense fallback={<LoadingScreen />}>
       <WorkbenchModeSurface />
     </Suspense>
   );

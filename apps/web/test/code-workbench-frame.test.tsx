@@ -53,7 +53,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 beforeAll(async () => {
   // 预热 Vite 对 zcode 动态入口的首次编译，避免 Windows 冷变换耗时挤占首个用例的 15s 断言窗口。
   await import("../src/components/workbench/zcode/host/CodeWorkbenchHost");
-}, 30_000);
+}, 120_000);
 
 afterEach(() => {
   cleanup();
