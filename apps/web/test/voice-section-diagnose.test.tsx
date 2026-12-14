@@ -142,15 +142,26 @@ afterEach(() => {
 });
 
 describe("设置 → 语音（code-ui）", () => {
-  it("不可用段显示真实原因，而不是一律「未实测」", async () => {
+  it("使用通俗文案且不在性能检测中暴露本地文件路径与内部代号", async () => {
     const { client } = stubClient({});
-    render(<VoiceSection client={client} />);
-    expect(await screen.findByText(/模型文件缺失/)).toBeTruthy();
-    // 转换模型已经实测：显示读数
+    const { container } = render(<VoiceSection client={client} />);
+    expect(
+      await screen.findByText("语音播报：模型未下载（点击上方下载）"),
+    ).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "仅语音转文字" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "语音对话" })).toBeTruthy();
+    expect(screen.getByText("语音识别")).toBeTruthy();
+    expect(screen.getByText("对话模型")).toBeTruthy();
+    expect(screen.getByText("语音播报")).toBeTruthy();
+    expect(screen.getByText("未检测到 GPU")).toBeTruthy();
     expect(screen.getByText(/首字 4\.2s/)).toBeTruthy();
+    // 绝不将本机绝对路径或内部段落代号直接吐到用户界面上。
+    expect(container.textContent).not.toContain("C:\\models");
+    expect(container.textContent).not.toContain("model.onnx");
+    expect(container.textContent).not.toContain("「说」");
   });
 
-  it("选中的内置模型未下载：行上出现下载按钮，点了打 /download 并进入下载态", async () => {
+  it("选中的内置模型未下载：行上出现下载按钮，点了打 /download 并同步刷新检测区下载态", async () => {
     const { client, calls } = stubClient({});
     render(<VoiceSection client={client} />);
     const download = await screen.findByRole("button", {
@@ -163,10 +174,11 @@ describe("设置 → 语音（code-ui）", () => {
         path: "/api/voice/models/kokoro-multi-lang/download",
       });
     });
-    // 进度从响应回来：下载态按钮改文案（百分比来自 downloadedBytes/totalBytes）
+    // 进度从响应回来：下载态按钮与检测区同时展示实时进度
     expect(
       await screen.findByRole("button", { name: /取消 25%/ }),
     ).toBeTruthy();
+    expect(await screen.findByText("语音播报：下载中（25%）")).toBeTruthy();
   });
 
   it("重新检测发 POST 并换上新的报告", async () => {

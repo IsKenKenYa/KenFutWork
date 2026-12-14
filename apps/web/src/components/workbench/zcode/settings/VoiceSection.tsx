@@ -4,7 +4,6 @@ import type {
   VoiceSettings,
 } from "@kenfutwork/shared";
 import { Button } from "@zui/components/ui/button.js";
-import { LoaderCircleIcon } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -12,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@zui/components/ui/select.js";
+import { LoaderCircleIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 /**
@@ -27,9 +27,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 type SegmentKey = "listen" | "think" | "speak";
 
 const SEGMENTS: Array<{ key: SegmentKey; label: string }> = [
-  { key: "listen", label: "转换模型" },
-  { key: "think", label: "思考模型" },
-  { key: "speak", label: "朗读模型" },
+  { key: "listen", label: "语音识别" },
+  { key: "think", label: "对话模型" },
+  { key: "speak", label: "语音播报" },
 ];
 
 export interface VoiceDataClient {
@@ -224,8 +224,8 @@ export function VoiceSection({ client }: { client: VoiceDataClient }) {
               <div className="inline-flex rounded-full bg-background p-0.5">
                 {(
                   [
-                    { value: "transcribe" as const, label: "只转文本" },
-                    { value: "loop" as const, label: "完整回路" },
+                    { value: "transcribe" as const, label: "仅语音转文字" },
+                    { value: "loop" as const, label: "语音对话" },
                   ] satisfies Array<{
                     value: VoiceSettings["mode"];
                     label: string;
@@ -240,7 +240,9 @@ export function VoiceSection({ client }: { client: VoiceDataClient }) {
                       name="voice-mode"
                       value={option.value}
                       checked={settings.mode === option.value}
-                      onChange={() => void patch({ mode: option.value }, "mode")}
+                      onChange={() =>
+                        void patch({ mode: option.value }, "mode")
+                      }
                       className="sr-only"
                     />
                     {option.label}
@@ -355,29 +357,35 @@ export function VoiceSection({ client }: { client: VoiceDataClient }) {
                 内存 {formatBytes(report.hardware.totalMemoryBytes)}
               </p>
               <p>
-                GPU {report.hardware.gpu ?? "未探到"}
+                {report.hardware.gpu
+                  ? `GPU ${report.hardware.gpu}`
+                  : "未检测到 GPU"}
                 {report.hardware.gpuMemoryBytes === undefined
                   ? ""
                   : ` · 显存 ${formatBytes(report.hardware.gpuMemoryBytes)}`}
               </p>
               <p className="pt-1">
                 推荐模式：
-                {advice.recommendedMode === "loop" ? "完整回路" : "只转文本"}
+                {advice.recommendedMode === "loop"
+                  ? "语音对话"
+                  : "仅语音转文字"}
               </p>
               <p>推荐模型：</p>
               {SEGMENTS.filter(
-                (segment) => settings.mode === "loop" || segment.key === "listen",
+                (segment) =>
+                  settings.mode === "loop" || segment.key === "listen",
               ).map((segment) => {
+                const selected = findSelected(models, settings[segment.key]);
                 const pick = recommendation[segment.key];
-                const metric = segmentMetric(report, segment.key);
+                const status = formatSegmentStatus(
+                  report,
+                  segment.key,
+                  selected,
+                  pick,
+                );
                 return (
                   <p key={segment.key}>
-                    {segment.label}{" "}
-                    {pick
-                      ? `${pick.label}（${pick.kind === "builtin" ? "本机" : "在线"}） · ${metric}`
-                      : // 没有可推荐的模型（未下载/未选/不可用）时，读数位置直接给原因，
-                        // 不写「无可用模型」把可修的缺失藏起来
-                        metric}
+                    {segment.label}：{status}
                   </p>
                 );
               })}
@@ -456,15 +464,70 @@ function candidateMeta(candidate: VoiceModelCandidate): string {
  * 没有稳态样本时取首次调用耗时（含模型载入，正是第一次说话实际等的时间）。
  * 「说」段只保留首包耗时；倍速是实时率换算，界面上不出现。
  */
+/**
+ * 性能检测里的单行可读状态：
+ * - 优先反映当前选中模型的实时下载态与就绪态，不再把本地绝对路径与内部代号
+ *   （「听/想/说」段、C:\Users\...）直接铺到用户界面上。
+ */
+function formatSegmentStatus(
+  report: VoiceDiagnoseReport | null,
+  segment: SegmentKey,
+  selected: VoiceModelCandidate | undefined,
+  pick: VoiceModelCandidate | undefined,
+): string {
+  if (
+    selected?.kind === "builtin" &&
+    selected.download.state === "downloading"
+  ) {
+    return `下载中（${downloadPercent(selected)}%）`;
+  }
+  const result = report?.[segment];
+  if (result?.state === "measured") {
+    const metric = segmentMetric(report, segment);
+    return pick
+      ? `${pick.label}（${pick.kind === "builtin" ? "本机" : "在线"}） · ${metric}`
+      : metric;
+  }
+  if (
+    (selected?.kind === "builtin" && selected.download.state !== "ready") ||
+    (result && /模型文件缺失|模型未下载|未下载/u.test(result.summary))
+  ) {
+    return "模型未下载（点击上方下载）";
+  }
+  if (!selected || (result && /未选择/u.test(result.summary))) {
+    return "未选择模型（请在上方选择）";
+  }
+  if (result) {
+    const cleaned = sanitizeDiagnoseReason(result.summary);
+    return cleaned || "检测未就绪";
+  }
+  const metric = segmentMetric(report, segment);
+  return pick
+    ? `${pick.label}（${pick.kind === "builtin" ? "本机" : "在线"}） · ${metric}`
+    : metric;
+}
+
+/** 剥离内部段落代号与本机绝对路径，保留用户可读的简短原因。 */
+function sanitizeDiagnoseReason(raw: string): string {
+  return raw
+    .replace(/^[「『]?[听说想][」』]?段?(?:探测|检测)失败[：:]\s*/u, "")
+    .replace(/[（(][^）)]*(?:[A-Za-z]:\\|\/models\/)[^）)]*[）)]/gu, "")
+    .replace(/[A-Za-z]:\\[^\s、，。；）)]+/gu, "")
+    .replace(/\/(?:Users|home|var|opt|tmp|app)\/[^\s、，。；）)]+/gu, "")
+    .replace(/到「设置\s*→\s*语音」点「下载」[。.]?/gu, "")
+    .replace(/\s+/gu, " ")
+    .replace(/[：:、，]+$/u, "")
+    .trim();
+}
+
 function segmentMetric(
   report: VoiceDiagnoseReport | null,
   segment: SegmentKey,
 ): string {
   const result = report?.[segment];
   if (!result) return "未实测";
-  // 不可用时 summary 就是可读原因（模型缺失 / 未选模型）：必须原样透出。
-  // 曾经统一写成「未实测」，把可修的缺失伪装成「还没测」，用户点多少次重新检测都没用。
-  if (result.state !== "measured") return result.summary;
+  if (result.state !== "measured")
+    return sanitizeDiagnoseReason(result.summary);
   if (segment === "listen") {
     const rtf = result.listen?.rtfMedian;
     const clipSeconds = result.listen?.lastClipSeconds;
@@ -472,7 +535,7 @@ function segmentMetric(
       return `首字 ${(rtf * clipSeconds).toFixed(1)}s`;
     }
     const load = result.listen?.modelLoadMs;
-    return load === undefined ? "已实测" : `首字 ${(load / 1000).toFixed(1)}s`;
+    return load === undefined ? "已就绪" : `首字 ${(load / 1000).toFixed(1)}s`;
   }
   if (segment === "speak") {
     return result.summary.replace(/\s*·?\s*比实时[快慢].*$/, "");
@@ -501,8 +564,9 @@ export function recommendVoiceModels(
   for (const segment of ["listen", "think", "speak"] as const) {
     const pool = usable.filter((candidate) => candidate.segment === segment);
     const choice =
-      pool.find((candidate) => candidate.kind === SEGMENT_PREFERENCE[segment]) ??
-      pool[0];
+      pool.find(
+        (candidate) => candidate.kind === SEGMENT_PREFERENCE[segment],
+      ) ?? pool[0];
     if (choice) picked[segment] = choice;
   }
   return picked;

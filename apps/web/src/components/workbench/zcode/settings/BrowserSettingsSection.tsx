@@ -1,6 +1,5 @@
 // 修改说明：本文件基于 ZCode 源码修改（KenFutWork）。浏览器分区改挂宿主自己的浏览器工具开关、外部浏览器连接与「AI 任务默认浏览器」偏好。
 import { Button } from "@zui/components/ui/button.js";
-import { Input } from "@zui/components/ui/input.js";
 import {
   Select,
   SelectContent,
@@ -64,7 +63,7 @@ const SERVER_FLAGS: ReadonlyArray<{
 }> = [
   { key: "browserControlEnabled", label: "允许 AI 控制浏览器" },
   { key: "browserAutoScreenshot", label: "自动截图" },
-  { key: "browserHeadless", label: "无头浏览器" },
+  { key: "browserHeadless", label: "后台运行（不显示窗口）" },
   { key: "browserDevtoolsReadEnabled", label: "允许 AI 读取开发者工具数据" },
   { key: "browserEvalEnabled", label: "允许 AI 在页面执行脚本" },
 ];
@@ -80,20 +79,6 @@ type CdpStatus =
       headless: boolean;
     }
   | { status: "error"; message: string };
-
-interface CdpDebugTarget {
-  id: string;
-  type: string;
-  title: string;
-  url: string;
-}
-
-interface CdpTargetsPayload {
-  endpoint: string;
-  port: number;
-  browser: string;
-  targets: CdpDebugTarget[];
-}
 
 type BrowserOpenTarget = "panel" | "system";
 
@@ -129,11 +114,6 @@ export function BrowserSettingsSection(_props: BrowserSettingsSectionProps) {
   const [flags, setFlags] = useState<PermissionTierView | null>(null);
   const [cdp, setCdp] = useState<CdpStatus | null>(null);
   const [cdpBusy, setCdpBusy] = useState(false);
-  const [debugPort, setDebugPort] = useState("9222");
-  const [discoverBusy, setDiscoverBusy] = useState(false);
-  const [discoveredTargets, setDiscoveredTargets] =
-    useState<CdpTargetsPayload | null>(null);
-  const [discoverError, setDiscoverError] = useState<string | null>(null);
   const [openTarget, setOpenTarget] = useState<BrowserOpenTarget>("panel");
   /**
    * 外部浏览器品牌（用户口径 2026-11-23：要能选 Edge / Chrome）。
@@ -239,75 +219,20 @@ export function BrowserSettingsSection(_props: BrowserSettingsSectionProps) {
     }
   };
 
-  const resolveDebugPort = (): number | null => {
-    const parsed = Number.parseInt(debugPort.trim(), 10);
-    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65_535) {
-      return null;
-    }
-    return parsed;
-  };
-
-  const discoverTargets = async () => {
-    const port = resolveDebugPort();
-    if (port === null) {
-      setDiscoverError("请输入 1 到 65535 的端口");
-      setDiscoveredTargets(null);
-      return;
-    }
-    setDiscoverBusy(true);
-    setDiscoverError(null);
-    try {
-      const payload = await surfaceJson<CdpTargetsPayload>(
-        `/api/browser/cdp/targets?port=${port}`,
-      );
-      setDiscoveredTargets(payload);
-    } catch (error) {
-      setDiscoveredTargets(null);
-      setDiscoverError(readableError(error));
-    } finally {
-      setDiscoverBusy(false);
-    }
-  };
-
-  const attachTarget = async (targetId: string) => {
-    const port = resolveDebugPort();
-    if (port === null || cdpBusy) return;
-    setCdpBusy(true);
-    setDiscoverError(null);
-    try {
-      const payload = await surfaceJson<{ cdp: CdpStatus }>(
-        "/api/browser/cdp/attach",
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ port, targetId }),
-        },
-      );
-      setCdp(payload.cdp);
-    } catch (error) {
-      const message = readableError(error);
-      setDiscoverError(message);
-      toast(message);
-      try {
-        const statusPayload = await surfaceJson<{ cdp: CdpStatus }>(
-          "/api/browser/cdp/status",
-        );
-        setCdp(statusPayload.cdp);
-      } catch {
-        // 状态刷新失败时不掩盖附着错误提示
-      }
-    } finally {
-      setCdpBusy(false);
-    }
-  };
-
+  // 用户手动关闭外部浏览器窗口属于正常断开，不按异常报错标红；所有状态文案统一放同一行不换行。
+  const isWindowClosed =
+    cdp?.status === "error" && /浏览器实例已退出/u.test(cdp.message);
   const cdpInlineStatus =
     cdp === null
       ? "读取中…"
       : cdp.status === "connected"
         ? `${cdp.browser} · ${cdp.tabs} 个标签`
-        : null;
-  const cdpError = cdp?.status === "error" ? cdp.message : null;
+        : isWindowClosed
+          ? "窗口已关闭"
+          : cdp.status === "error"
+            ? cdp.message
+            : null;
+  const cdpStatusIsError = cdp?.status === "error" && !isWindowClosed;
 
   return (
     <div className="space-y-5">
@@ -378,7 +303,15 @@ export function BrowserSettingsSection(_props: BrowserSettingsSectionProps) {
             control={
               <div className="flex min-w-0 flex-nowrap items-center justify-end gap-3">
                 {cdpInlineStatus ? (
-                  <span className="truncate text-ui-base text-foreground-subtle">
+                  <span
+                    role={cdpStatusIsError ? "alert" : undefined}
+                    title={cdpInlineStatus}
+                    className={
+                      cdpStatusIsError
+                        ? "max-w-[360px] truncate text-ui-base text-destructive"
+                        : "max-w-[360px] truncate text-ui-base text-foreground-subtle"
+                    }
+                  >
                     {cdpInlineStatus}
                   </span>
                 ) : null}
@@ -402,105 +335,16 @@ export function BrowserSettingsSection(_props: BrowserSettingsSectionProps) {
                     onClick={() => void connectCdp()}
                     className="w-24 shrink-0 bg-input"
                   >
-                    {cdpBusy ? "连接中…" : "连接"}
+                    {cdpBusy
+                      ? "连接中…"
+                      : cdp?.status === "error"
+                        ? "重新连接"
+                        : "连接"}
                   </Button>
                 )}
               </div>
             }
-            detail={
-              cdpError ? (
-                <div role="alert" className="text-ui-base text-destructive">
-                  {cdpError}
-                </div>
-              ) : undefined
-            }
           />
-        </SettingsGroupCard>
-      </section>
-
-      <section className="space-y-3">
-        <div className="text-ui-base font-medium text-foreground-subtle">
-          连接已登录浏览器
-        </div>
-        <SettingsGroupCard>
-          <SettingsRow
-            label="调试端口"
-            controlLayout="wide"
-            control={
-              <div className="flex flex-nowrap items-center justify-end gap-2">
-                <Input
-                  type="number"
-                  min={1}
-                  max={65535}
-                  aria-label="调试端口"
-                  value={debugPort}
-                  onChange={(event) => {
-                    setDebugPort(event.target.value);
-                    setDiscoveredTargets(null);
-                    setDiscoverError(null);
-                  }}
-                  className="h-9 w-24 bg-input"
-                />
-                <Button
-                  type="button"
-                  size="lg"
-                  variant="outline"
-                  disabled={discoverBusy}
-                  onClick={() => void discoverTargets()}
-                  className="shrink-0 bg-input"
-                >
-                  {discoverBusy ? "探测中…" : "发现标签页"}
-                </Button>
-              </div>
-            }
-          />
-          {discoverError ? (
-            <div
-              role="alert"
-              className="border-t border-border px-4 py-3 text-ui-base text-destructive"
-            >
-              {discoverError}
-            </div>
-          ) : null}
-          {discoveredTargets ? (
-            discoveredTargets.targets.length === 0 ? (
-              <div className="border-t border-border px-4 py-3 text-ui-base text-foreground-subtle">
-                暂无可附着标签页
-              </div>
-            ) : (
-              <ul
-                aria-label="调试浏览器标签页"
-                className="divide-y divide-border border-t border-border"
-              >
-                {discoveredTargets.targets.map((target) => (
-                  <li
-                    key={target.id}
-                    className="flex items-center justify-between gap-3 px-4 py-2.5"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-ui-base font-medium text-foreground">
-                        {target.title || "未命名标签页"}
-                      </div>
-                      <div className="truncate text-ui-xs text-foreground-subtle">
-                        {target.url}
-                      </div>
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={cdpBusy}
-                      aria-label={`附着 ${target.title || target.url}`}
-                      onClick={() => void attachTarget(target.id)}
-                      className="shrink-0 bg-input"
-                    >
-                      附着
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )
-          ) : null}
         </SettingsGroupCard>
       </section>
 
