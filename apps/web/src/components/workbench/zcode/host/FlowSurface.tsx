@@ -805,7 +805,7 @@ function EngineView() {
     const intervalMs =
       engineState === "installing"
         ? 3_000
-        : engineState === "unreachable"
+        : engineState === "unreachable" || engineState === "idle"
           ? 10_000
           : null;
     if (intervalMs === null) return;
@@ -1005,7 +1005,11 @@ function EngineView() {
               title={stackError ?? undefined}
             >
               {stackError
-                ? "容器清单读取失败：检查本机 Docker 后刷新"
+                ? /docker api|daemon|dockerDesktop|pipe|cannot connect/iu.test(
+                    stackError,
+                  )
+                  ? "Docker 未运行：请先打开 Docker Desktop，启动后这里会自动安装并初始化引擎"
+                  : "容器清单读取失败：检查本机 Docker 后刷新"
                 : "没有运行中的容器"}
             </p>
           )}

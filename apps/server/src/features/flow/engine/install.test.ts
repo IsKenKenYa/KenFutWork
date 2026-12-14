@@ -19,6 +19,7 @@ import {
   purgeEngineStack,
   readStackLogTail,
   readStackRuntime,
+  recoverStaleDbVolumeIfMismatched,
   STACK_LOG_FILE,
   startEngineInstall,
   stopEngineStack,
@@ -687,6 +688,91 @@ describe("Dify 初始化接入安装状态机", () => {
     expect(error).toContain("Dify 初始化失败");
     expect(error).toContain("创建管理员失败");
     expect(error).not.toContain("引擎已装好");
+  });
+
+  it("旧引擎 Postgres 数据卷口令失配时自动清理残留卷并重建后完成初始化", async () => {
+    const target = options();
+    writeFileSync(target.composeFile, "services: {}\n");
+    const { child, close } = readyChild();
+    const calls: Array<{ file: string; args: readonly string[] }> = [];
+    const run = vi.fn(async (file: string, args: readonly string[]) => {
+      calls.push({ file, args });
+      if (args.includes("exec")) {
+        return {
+          code: 2,
+          stdout: Buffer.alloc(0),
+          stderr: Buffer.from(
+            'psql: error: FATAL:  password authentication failed for user "dify"',
+          ),
+        };
+      }
+      return { code: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
+    });
+    const bootstrapStack = vi.fn(async () => ({
+      status: "initialized" as const,
+    }));
+    const onReady = vi.fn(async () => undefined);
+
+    startEngineInstall(
+      {
+        ...target,
+        bootstrap: async () => ({
+          consoleBase: "http://127.0.0.1:15001/console/api",
+          attempts: 1,
+          retryDelayMs: 0,
+          requestTimeoutMs: 1_000,
+        }),
+        onReady,
+      },
+      { spawn: (() => child) as never, run, bootstrapStack },
+    );
+    await close();
+    await vi.waitFor(() =>
+      expect(getEngineInstallSnapshot().state).toBe("ready"),
+    );
+    expect(calls).toHaveLength(3);
+    expect(calls[0]?.args).toContain("exec");
+    expect(calls[0]?.args).toContain("db_postgres");
+    expect(calls[1]?.args).toContain("down");
+    expect(calls[1]?.args).toContain("--volumes");
+    expect(calls[2]?.args).toContain("up");
+    expect(calls[2]?.args).toContain("-d");
+    expect(bootstrapStack).toHaveBeenCalledTimes(1);
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("数据卷口令正常或非认证失败时绝不删除数据卷", async () => {
+    const envFile = join(options().dataDir, "dify-stack.env");
+    const healthyCalls: Array<readonly string[]> = [];
+    const healthy = await recoverStaleDbVolumeIfMismatched(
+      { composeFile: "compose.yml", envFile },
+      {
+        run: async (_file, args) => {
+          healthyCalls.push(args);
+          return { code: 0, stdout: Buffer.from("1"), stderr: Buffer.alloc(0) };
+        },
+      },
+    );
+    expect(healthy.recovered).toBe(false);
+    expect(healthyCalls).toHaveLength(1);
+
+    const transientCalls: Array<readonly string[]> = [];
+    const transient = await recoverStaleDbVolumeIfMismatched(
+      { composeFile: "compose.yml", envFile },
+      {
+        run: async (_file, args) => {
+          transientCalls.push(args);
+          return {
+            code: 2,
+            stdout: Buffer.alloc(0),
+            stderr: Buffer.from("psql: error: could not connect to server"),
+          };
+        },
+      },
+    );
+    expect(transient.recovered).toBe(false);
+    expect(transientCalls).toHaveLength(1);
+    expect(transientCalls[0]).not.toContain("--volumes");
   });
 });
 

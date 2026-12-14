@@ -338,6 +338,23 @@ it("reports a failed container query as an unknown state instead of uninstalled"
   setFlowSurfaceView("canvas");
 });
 
+it("gives clear Docker Desktop guidance when the Docker daemon pipe is unreachable", async () => {
+  await mountEngineView(
+    engineInfoResponse({
+      containers: [],
+      error:
+        "docker compose ps 失败（退出码 1）：failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine",
+    }),
+  );
+  await screen.findByText("状态未知");
+  expect(
+    screen.getByText(
+      "Docker 未运行：请先打开 Docker Desktop，启动后这里会自动安装并初始化引擎",
+    ),
+  ).toBeTruthy();
+  setFlowSurfaceView("canvas");
+});
+
 it("shows an installed stack as ready after the host process restarts", async () => {
   // 安装记录随进程归零（idle）；容器事实仍在跑，状态必须是「已就绪」。
   await mountEngineView(

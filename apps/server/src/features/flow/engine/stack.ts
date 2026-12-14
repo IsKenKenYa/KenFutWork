@@ -37,7 +37,9 @@ export async function listEngineStackContainers(
     run?: RunCommand;
   } = {},
 ): Promise<{ containers: FlowEngineStackContainer[]; error?: string }> {
-  const run = options.run ?? createProcessRunCommand({ timeoutMs: 15_000 });
+  // Windows Docker Desktop 冷启动或从 Resource Saver 唤醒时 `docker compose ps` 实测可达 15.6s，
+  // 留 30s 上限避免误超时；热路径 ~280ms、缺 docker ~5ms 不受影响。
+  const run = options.run ?? createProcessRunCommand({ timeoutMs: 30_000 });
   const command = composeCommand(
     {
       composeFile,

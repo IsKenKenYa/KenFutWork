@@ -310,6 +310,7 @@ export function createFlowHostPlugin(deps: {
       : { external: gatewayEnvFiles() };
   const identityTickets = createFlowIdentityTickets();
   let lastEngineInfoReauthAt = 0;
+  let lastLateAutoInstallAt = 0;
   let issueIdentity:
     | ((
         actor: LocalActor,
@@ -517,7 +518,8 @@ export function createFlowHostPlugin(deps: {
           platform: process.platform,
           release: os.release(),
           skipWsl,
-          run: createProcessRunCommand(),
+          // Windows Docker Desktop 从 Resource Saver 唤醒时 `docker info` 可超 5s，放宽到 15s 避免误报未启动。
+          run: createProcessRunCommand({ timeoutMs: 15_000 }),
           listInstances: async () =>
             ctx
               .get("modelProviders")
@@ -670,6 +672,24 @@ export function createFlowHostPlugin(deps: {
         identity: {
           issue: async (actor, projectId) => {
             if (!issueIdentity) throw new Error("Flow 身份缝尚未初始化。");
+            // 用户在启动应用后才拉起 Docker 并直接刷新工作流画布（未进引擎页）时，
+            // 后台非阻塞补跑一次自动安装/授权（15s 节流；ready/installing/手动停止零开销直接跳过）。
+            const snapshot = getEngineInstallSnapshot();
+            if (
+              flowAdapter?.mode === "managed" &&
+              snapshot.state !== "ready" &&
+              snapshot.state !== "installing" &&
+              !readStackRuntime(dataRootFor(ctx)).stoppedByUser &&
+              Date.now() - lastLateAutoInstallAt >= 15_000
+            ) {
+              lastLateAutoInstallAt = Date.now();
+              void autoInstallEngineStack().catch((error: unknown) => {
+                console.warn(
+                  "[flow] 刷新工作流时补自动安装失败：",
+                  error instanceof Error ? error.message : String(error),
+                );
+              });
+            }
             return issueIdentity(actor, projectId);
           },
           verify: async (token) => {
@@ -744,6 +764,28 @@ export function createFlowHostPlugin(deps: {
             // 让「上次为什么失败」在引擎页仍然可见。
             if (install.logTail.length === 0)
               install.logTail = readStackLogTail(options.dataDir);
+            // 用户在应用启动后才打开 Docker Desktop：自动安装只在启动/插件生命周期里跑过一次，
+            // 那时 Docker 不在，被正确跳过后就再没人重试。这里在引擎页轮询到「承载已可用、
+            // 栈还没装、没有安装任务、用户没手动停止」时补一次（15s 节流，幂等判据仍由
+            // planEngineAutoInstall 把关），Docker 一启动就自动装好，不用手点。
+            if (
+              flowAdapter?.mode === "managed" &&
+              !launch.stoppedByUser &&
+              !("error" in stack && stack.error) &&
+              stack.containers.length === 0 &&
+              (probe.recommended === "wsl2" ||
+                probe.recommended === "container") &&
+              install.state !== "installing" &&
+              Date.now() - lastLateAutoInstallAt >= 15_000
+            ) {
+              lastLateAutoInstallAt = Date.now();
+              void autoInstallEngineStack().catch((error: unknown) => {
+                console.warn(
+                  "[flow] Docker 就绪后补自动安装失败：",
+                  error instanceof Error ? error.message : String(error),
+                );
+              });
+            }
             // 若用户是在启动应用后才拉起 Docker，检测到容器已运行即后台补一次控制面授权（幂等，带 15s 节流避免轮询刷屏）。
             const nowMs = Date.now();
             if (

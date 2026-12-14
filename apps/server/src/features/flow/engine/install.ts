@@ -507,15 +507,80 @@ export function explainEngineStartFailure(output: string): string {
   return "无法启动引擎，请查看安装日志后重试。";
 }
 
+const DB_PASSWORD_MISMATCH_PATTERN = /password authentication failed/iu;
+
+/**
+ * 校验 `db_postgres` 容器内持久化卷的口令是否与当前 `dify-stack.env` 一致；
+ * 若重装/清空数据目录后遗留了旧 `kenfutwork_dify_pg` 命名卷，Postgres 会忽略新的
+ * `POSTGRES_PASSWORD` 导致 `dify-api` 与 `plugin_daemon` 永久 28P01 认证失败。
+ *
+ * 仅在桥接 IP 直连（命中 `scram-sha-256`，绕开 `127.0.0.1` 的 `trust`）明确返回
+ * `password authentication failed` 时才执行 `down --volumes` 并重新 `up -d`；
+ * 正常匹配或网络/启动类错误一律不触碰数据卷。
+ */
+export async function recoverStaleDbVolumeIfMismatched(
+  options: Pick<EngineInstallOptions, "composeFile" | "launch"> & {
+    envFile: string;
+  },
+  deps: {
+    run: RunCommand;
+    appendLog?: (text: string) => void;
+  },
+): Promise<{ recovered: boolean }> {
+  const probeCmd = composeCommand(options, [
+    "exec",
+    "-T",
+    "db_postgres",
+    "sh",
+    "-c",
+    'set -- $(hostname -i) && PGPASSWORD="$POSTGRES_PASSWORD" psql -h "$1" -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT 1"',
+  ]);
+  const probe = await deps.run(probeCmd.command, probeCmd.args);
+  if (probe.code === 0) return { recovered: false };
+  const stderr = decodeCommandText(probe.stderr);
+  if (!DB_PASSWORD_MISMATCH_PATTERN.test(stderr)) return { recovered: false };
+
+  const notice =
+    "[flow] 检测到旧引擎 Postgres 数据卷与当前 dify-stack.env 凭据不匹配（password authentication failed），正在自动清理残留卷并重新初始化全新引擎栈…";
+  console.warn(notice);
+  deps.appendLog?.(`\n${notice}\n`);
+
+  const downCmd = composeCommand(options, [
+    "--profile",
+    "dify",
+    "down",
+    "--volumes",
+  ]);
+  const down = await deps.run(downCmd.command, downCmd.args);
+  if (down.code !== 0) {
+    const detail = decodeCommandText(down.stderr).split("\n")[0]?.trim();
+    throw new Error(
+      `清理凭据不匹配的旧引擎数据卷失败（退出码 ${down.code}）${detail ? `：${detail.slice(0, 200)}` : ""}`,
+    );
+  }
+
+  const upCmd = composeCommand(options, ["--profile", "dify", "up", "-d"]);
+  const up = await deps.run(upCmd.command, upCmd.args);
+  if (up.code !== 0) {
+    const upOut = `${decodeCommandText(up.stdout)}\n${decodeCommandText(up.stderr)}`;
+    deps.appendLog?.(`\n${upOut}\n`);
+    throw new Error(
+      `清理残留旧卷后重新拉起引擎栈失败（退出码 ${up.code}）：${explainEngineStartFailure(upOut)}`,
+    );
+  }
+  return { recovered: true };
+}
+
 /**
  * 启动安装（幂等）：已在安装中 → 409 由调用方处理；本函数只在 idle/error 时拉起。
  * detached spawn：node 重启不杀安装进程，但状态归零——重启后按 compose ps 重新探测（后续增量）。
  */
 export function startEngineInstall(
   options: EngineInstallOptions,
-  /** spawn 可注入（测试断言命令构造与承载记录落盘；生产不传）。 */
+  /** spawn/run 可注入（测试断言命令构造与自愈逻辑；生产不传）。 */
   deps: {
     spawn?: typeof spawn;
+    run?: RunCommand;
     bootstrapStack?: typeof bootstrapDifyStackWithRetry;
   } = {},
 ): {
@@ -614,6 +679,22 @@ export function startEngineInstall(
         return;
       }
       try {
+        // 生产路径（或显式注入 run 的测试）在初始化前核验 Postgres 数据卷口令是否与当前 env 匹配，
+        // 防止重装/清空数据目录后遗留旧卷导致 dify-api 与 plugin_daemon 持续 28P01 失败。
+        const verifyRun =
+          deps.run ??
+          (deps.spawn
+            ? undefined
+            : createProcessRunCommand({ timeoutMs: 180_000 }));
+        if (verifyRun) {
+          await recoverStaleDbVolumeIfMismatched(
+            { composeFile: options.composeFile, launch, envFile },
+            { run: verifyRun, appendLog: append },
+          );
+          if (current !== installation || current.state !== "installing") {
+            return;
+          }
+        }
         if (options.bootstrap) {
           const bootstrap = await options.bootstrap();
           try {
