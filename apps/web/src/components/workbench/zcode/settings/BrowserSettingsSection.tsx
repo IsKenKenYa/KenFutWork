@@ -238,6 +238,46 @@ export function BrowserSettingsSection(_props: BrowserSettingsSectionProps) {
     <div className="space-y-5">
       <section className="space-y-3">
         <div className="text-ui-base font-medium text-foreground-subtle">
+          通用
+        </div>
+        <SettingsGroupCard>
+          <SettingsRow
+            label="AI 任务默认浏览器"
+            control={
+              <Select
+                value={openTarget}
+                onValueChange={(next) => {
+                  if (next !== "panel" && next !== "system") return;
+                  setOpenTarget(next);
+                  try {
+                    window.localStorage.setItem(OPEN_TARGET_KEY, next);
+                  } catch {
+                    // 存储失败不阻塞设置
+                  }
+                }}
+              >
+                <SelectTrigger
+                  size="lg"
+                  aria-label="AI 任务默认浏览器"
+                  className="w-full min-w-0 justify-between"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {OPEN_TARGETS.map((target) => (
+                    <SelectItem key={target.value} value={target.value}>
+                      {target.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            }
+          />
+        </SettingsGroupCard>
+      </section>
+
+      <section className="space-y-3">
+        <div className="text-ui-base font-medium text-foreground-subtle">
           浏览器工具
         </div>
         <SettingsGroupCard>
@@ -343,46 +383,6 @@ export function BrowserSettingsSection(_props: BrowserSettingsSectionProps) {
                   </Button>
                 )}
               </div>
-            }
-          />
-        </SettingsGroupCard>
-      </section>
-
-      <section className="space-y-3">
-        <div className="text-ui-base font-medium text-foreground-subtle">
-          通用
-        </div>
-        <SettingsGroupCard>
-          <SettingsRow
-            label="AI 任务默认浏览器"
-            control={
-              <Select
-                value={openTarget}
-                onValueChange={(next) => {
-                  if (next !== "panel" && next !== "system") return;
-                  setOpenTarget(next);
-                  try {
-                    window.localStorage.setItem(OPEN_TARGET_KEY, next);
-                  } catch {
-                    // 存储失败不阻塞设置
-                  }
-                }}
-              >
-                <SelectTrigger
-                  size="lg"
-                  aria-label="AI 任务默认浏览器"
-                  className="w-full min-w-0 justify-between"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {OPEN_TARGETS.map((target) => (
-                    <SelectItem key={target.value} value={target.value}>
-                      {target.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             }
           />
         </SettingsGroupCard>
