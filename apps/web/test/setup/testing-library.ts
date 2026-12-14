@@ -1,4 +1,5 @@
-import { configure } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
+import { afterAll, vi } from "vitest";
 
 // jsdom 不实现 matchMedia；Streamdown/MessageResponse 在 system 主题下会读它。
 if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
@@ -41,3 +42,15 @@ if (typeof Element !== "undefined") {
  * 逐个文件加超时是打地鼠）。这里统一给到 5 秒：真出错仍然会失败，只是不再被机器负载判红。
  */
 configure({ asyncUtilTimeout: 5000 });
+
+// 文件收尾前先卸载残留 React 树并排空 React 19 scheduler 挂在 Node 上的 setImmediate，
+// 避免 Vitest 拆除 jsdom（删除 globalThis.window）后残余调度任务报 `window is not defined`。
+afterAll(async () => {
+  if (typeof document !== "undefined") {
+    cleanup();
+  }
+  if (typeof setImmediate === "function" && !vi.isFakeTimers()) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+});

@@ -264,13 +264,14 @@ describe("插件清单共享去重与前端首屏裁剪", () => {
       const host = view.getByTestId("management-document-host");
       expect(host.hasAttribute("hidden")).toBe(true);
 
-      // 等待空闲预热把设置页静默挂载完毕（仍保持隐藏，且绝不开第二条 SSE）
+      // 等待空闲预热把设置页静默挂载完毕（仍保持隐藏，且绝不开第二条 SSE）；
+      // Windows 首次按需冷编译 managementDocument（@zcode/ui）实测约 10-12s，给足断言窗口。
       await waitFor(
         () =>
           expect(
             host.querySelector('[data-testid="settings-back-button"]'),
           ).not.toBeNull(),
-        { timeout: 10_000 },
+        { timeout: 25_000 },
       );
       expect(host.hasAttribute("hidden")).toBe(true);
       expect(eventStreamCalls).toBe(1);
@@ -296,7 +297,7 @@ describe("插件清单共享去重与前端首屏裁剪", () => {
     } finally {
       sharedClient.dispose();
     }
-  });
+  }, 30_000);
 
   it("plugin-panels.tsx 不再顶层静态导入 xlsx、streamdown 或 dompurify", () => {
     const source = readFileSync(
