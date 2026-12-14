@@ -13,6 +13,7 @@ import {
 } from "@zui/components/ui/dialog.js";
 import { Input } from "@zui/components/ui/input.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import { SETTINGS_LARGE_DIALOG_CLASSNAME } from "@zui/settings/SettingsPageParts.js";
 import { Loader2, RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -52,7 +53,9 @@ export function McpMarketplaceDialog({
   }, [open]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="h-[min(84vh,640px)] max-h-[calc(100vh-2rem)] max-w-2xl overflow-hidden rounded-2xl p-0">
+      <DialogContent
+        className={`${SETTINGS_LARGE_DIALOG_CLASSNAME} overflow-hidden rounded-2xl p-0`}
+      >
         {open ? (
           <MarketplaceBody
             key={openCount}
@@ -421,7 +424,7 @@ function MarketplaceItem({
                   }
                   aria-label={input.label}
                   placeholder={input.description ?? input.name}
-                  className="h-7 w-full max-w-72 text-ui-sm"
+                  className="h-7 w-full max-w-md text-ui-sm"
                 />
               </div>
             ))}

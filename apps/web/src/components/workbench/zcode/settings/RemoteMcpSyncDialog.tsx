@@ -13,6 +13,7 @@ import type { IMcpSyncService } from "@zcode/services";
 import { Button } from "@zui/components/ui/button.js";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@zui/components/ui/dialog.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import { SETTINGS_LARGE_DIALOG_CLASSNAME } from "@zui/settings/SettingsPageParts.js";
 import { formatRemoteSkillSyncTarget } from "@zui/settings/RemoteSkillSyncDialog.js";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import {
@@ -506,7 +507,9 @@ export function RemoteMcpSyncDialog(props: RemoteMcpSyncDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="h-[min(720px,calc(100dvh-2rem))] max-h-[min(720px,calc(100dvh-2rem))] max-w-2xl flex flex-col overflow-hidden">
+      <DialogContent
+        className={`${SETTINGS_LARGE_DIALOG_CLASSNAME} flex flex-col overflow-hidden`}
+      >
         <DialogHeader>
           <RemoteMcpSyncTitle />
           <RemoteMcpSyncTargetRow

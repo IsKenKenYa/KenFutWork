@@ -4161,13 +4161,13 @@ const zhCN: Record<string, string> = {
   "settings.plugin.plugins.browse": "浏览插件",
   "settings.plugin.mcp.emptyInstalledTitle": "尚未安装 MCP 服务器",
   "settings.plugin.mcp.emptyInstalledDescription":
-    "手动新建服务器，或导入已有配置。",
+    "手动新建 MCP 服务器，或从市场添加。",
   "settings.plugin.mcp.newServer": "新建 MCP 服务器",
   "settings.plugin.mcp.searchEmpty": "没有匹配的 MCP 服务器",
   "settings.plugin.skills.emptyInstalledTitle": "尚未安装技能",
   "settings.plugin.skills.installed": "已安装",
   "settings.plugin.skills.emptyInstalledDescription":
-    "新建技能，或从外部 Agent 导入已有技能。",
+    "使用 agent 创建技能、从市场添加，或导入已有技能。",
   "settings.plugin.skills.newSkill": "新建技能",
   "settings.plugin.skills.searchEmpty": "没有匹配的技能",
   "settings.plugin.commands.installed": "已安装",

@@ -14,6 +14,7 @@ import type { ISkillSyncService } from "@zcode/services";
 import { Button } from "@zui/components/ui/button.js";
 import { Dialog, DialogContent, DialogHeader } from "@zui/components/ui/dialog.js";
 import { useZCodeIntl, type IntlInstance } from "@zui/i18n/IntlProvider.js";
+import { SETTINGS_LARGE_DIALOG_CLASSNAME } from "@zui/settings/SettingsPageParts.js";
 import {
   RemoteSkillSyncSelectionList,
   type RemoteSkillSyncRow,
@@ -410,7 +411,9 @@ export function RemoteSkillSyncDialog(props: RemoteSkillSyncDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="h-[min(720px,calc(100dvh-2rem))] max-h-[min(720px,calc(100dvh-2rem))] max-w-2xl flex flex-col overflow-hidden">
+      <DialogContent
+        className={`${SETTINGS_LARGE_DIALOG_CLASSNAME} flex flex-col overflow-hidden`}
+      >
         <DialogHeader>
           <RemoteSkillSyncTitle />
           <RemoteSkillSyncTargetRow

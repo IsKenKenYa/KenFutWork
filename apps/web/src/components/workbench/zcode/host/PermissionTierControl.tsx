@@ -25,6 +25,7 @@ import {
 import { Switch } from "@zui/components/ui/switch.js";
 import { toast } from "@zui/components/ui/toast.js";
 import {
+  SETTINGS_LARGE_DIALOG_CLASSNAME,
   SettingsGroupCard,
   SettingsRow,
   SettingsSubheading,
@@ -873,11 +874,13 @@ function CommandReviewSection() {
           if (!open) void save({ mode, patterns });
         }}
       >
-        {/* 固定尺寸（用户口径 2026-11-23：宽 60%、高 80%）+ 内部滚动。
-            标题栏与列表结构跟规则弹窗一致（用户口径：高危命令这个弹窗也要一起改）。 */}
+        {/* 与设置页其他列表/市场弹窗统一大尺寸 + 内部滚动。 */}
         <DialogContent
           showCloseButton={false}
-          className="flex h-[80vh] w-[60vw] max-w-none flex-col gap-0 overflow-hidden p-0"
+          className={cn(
+            "flex flex-col gap-0 overflow-hidden p-0",
+            SETTINGS_LARGE_DIALOG_CLASSNAME,
+          )}
         >
           <DialogHeader className="relative flex-row items-center justify-between space-y-0 border-b border-border px-5 py-3 pr-12">
             <DialogTitle className="flex min-w-0 items-center gap-2 text-base font-medium">
@@ -1354,10 +1357,13 @@ function PermissionPolicySection() {
           }
         }}
       >
-        {/* 固定尺寸（用户口径 2026-11-23：宽 60%、高 80%）+ 内部滚动。 */}
+        {/* 与设置页其他列表/市场弹窗统一大尺寸 + 内部滚动。 */}
         <DialogContent
           showCloseButton={false}
-          className="flex h-[80vh] w-[60vw] max-w-none flex-col gap-0 overflow-hidden p-0"
+          className={cn(
+            "flex flex-col gap-0 overflow-hidden p-0",
+            SETTINGS_LARGE_DIALOG_CLASSNAME,
+          )}
         >
           {/* 标题栏：只有标题与关闭（用户口径 2026-11-23：去掉图标）；
               分界线用灰色的 `border-border`，与设置页其他分隔线同一个 token。 */}

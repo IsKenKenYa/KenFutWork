@@ -69,7 +69,7 @@ export function AgentsInstructionEditor({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="w-[min(80vw,960px)] max-w-[calc(100vw-2rem)]">
         <DialogHeader>
           <DialogTitle>编辑 AGENTS.md</DialogTitle>
         </DialogHeader>
@@ -81,7 +81,7 @@ export function AgentsInstructionEditor({
         </p>
         <Textarea
           aria-label="AGENTS.md"
-          className="min-h-[40vh] font-mono text-ui-sm"
+          className="min-h-[52vh] font-mono text-ui-sm"
           spellCheck={false}
           value={content}
           onChange={(event) => setContent(event.target.value)}

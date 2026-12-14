@@ -85,6 +85,8 @@ async function openSkillsPage(
       /** 市场里的技能总数，超过一页时出现「加载更多」。 */
       total?: number;
     };
+    /** 返回空技能列表，测试空态操作入口。 */
+    empty?: boolean;
     onCreateTask?: (request?: unknown) => void;
   } = {},
 ) {
@@ -407,7 +409,10 @@ async function openSkillsPage(
             );
           return Response.json({
             result: {
-              skills: scenario.pluginSkill && !pluginInstalled ? [] : [record],
+              skills:
+                scenario.empty || (scenario.pluginSkill && !pluginInstalled)
+                  ? []
+                  : [record],
               diagnostics: scenario.invalidDiagnostic ? [null] : [],
               capability: {
                 userScopeAvailable: true,
@@ -1189,4 +1194,39 @@ it("原技能目录的诊断条目无效时明确失败，保留原页面", asyn
   await openSkillsPage({ invalidDiagnostic: true });
   await screen.findByText("技能目录响应无效，请重新连接。");
   expect(screen.queryByText("尚未安装技能")).toBeNull();
+});
+
+it("空态操作按钮与右上角「添加」下拉统一：含使用 agent 创建、从市场添加与导入", async () => {
+  const onCreateTask = vi.fn();
+  await openSkillsPage({ empty: true, onCreateTask });
+  await screen.findByText("尚未安装技能");
+
+  const createButton = screen.getByRole("button", { name: "使用 agent 创建" });
+  const marketButton = screen.getByRole("button", { name: "从市场添加" });
+  const importButton = screen.getByRole("button", { name: "导入" });
+  expect(createButton).toBeTruthy();
+  expect(marketButton).toBeTruthy();
+  expect(importButton).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "新建技能" })).toBeNull();
+
+  fireEvent.click(createButton);
+  expect(onCreateTask).toHaveBeenCalledWith(
+    expect.objectContaining({
+      initialPrompt: "创建一个技能：\n",
+      executionMode: "creative",
+    }),
+  );
+
+  fireEvent.click(marketButton);
+  const marketDialog = await screen.findByRole("dialog");
+  expect(marketDialog.className).toContain("w-[min(84vw,1160px)]");
+  expect(marketDialog.className).toContain("h-[min(86vh,860px)]");
+});
+
+it("宿主未接通技能市场时，空态也不展示「从市场添加」", async () => {
+  await openSkillsPage({ empty: true, withoutMarketplace: true });
+  await screen.findByText("尚未安装技能");
+  expect(screen.getByRole("button", { name: "使用 agent 创建" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "导入" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "从市场添加" })).toBeNull();
 });

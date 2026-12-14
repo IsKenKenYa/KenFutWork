@@ -1,8 +1,4 @@
-import { Loader2, RefreshCw } from "lucide-react";
-import type {
-  HostSkillMarketplaceItem,
-  IPlatformService,
-} from "@zcode/shared";
+import type { HostSkillMarketplaceItem, IPlatformService } from "@zcode/shared";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Dialog,
@@ -12,6 +8,8 @@ import {
 } from "@zui/components/ui/dialog.js";
 import { Input } from "@zui/components/ui/input.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import { SETTINGS_LARGE_DIALOG_CLASSNAME } from "@zui/settings/SettingsPageParts.js";
+import { Loader2, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type SkillMarketplace = NonNullable<IPlatformService["skillMarketplace"]>;
@@ -53,7 +51,9 @@ export function SkillMarketplaceDialog({
   }, [open]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="h-[min(84vh,640px)] max-h-[calc(100vh-2rem)] max-w-2xl overflow-hidden rounded-2xl p-0">
+      <DialogContent
+        className={`${SETTINGS_LARGE_DIALOG_CLASSNAME} overflow-hidden rounded-2xl p-0`}
+      >
         {open ? (
           <MarketplaceBody
             key={openCount}
@@ -125,8 +125,7 @@ function useMarketplaceSearch(marketplace: SkillMarketplace) {
   const [hasMore, setHasMore] = useState(false);
   const [loadedPages, setLoadedPages] = useState(0);
   const [pending, setPending] = useState<PageState<PageMode>>("none");
-  const [searchFailed, setSearchFailed] =
-    useState<PageState<PageMode>>("none");
+  const [searchFailed, setSearchFailed] = useState<PageState<PageMode>>("none");
   /** 请求序号：只采用最后一次请求的结果；关闭对话框或换了搜索词之后的迟到响应一律丢弃。 */
   const requestIdRef = useRef(0);
 
@@ -289,6 +288,7 @@ function MarketplaceListFooter({
 }: {
   search: ReturnType<typeof useMarketplaceSearch>;
 }) {
+  const { intl } = useZCodeIntl();
   const { pending, searchFailed } = search;
   if (pending === "more") return <LoadingRow />;
   if (searchFailed === "more") {
@@ -297,14 +297,17 @@ function MarketplaceListFooter({
         <MarketplaceUnavailableLabel />
         <RetryButton
           onClick={() =>
-            void search.loadPage(search.trimmedQuery, search.loadedPages + 1, "more")
+            void search.loadPage(
+              search.trimmedQuery,
+              search.loadedPages + 1,
+              "more",
+            )
           }
         />
       </div>
     );
   }
   if (!search.hasMore) return null;
-  const { intl } = useZCodeIntl();
   return (
     <div className="flex justify-center px-4 py-3">
       <Button
@@ -312,7 +315,11 @@ function MarketplaceListFooter({
         variant="ghost"
         size="sm"
         onClick={() =>
-          void search.loadPage(search.trimmedQuery, search.loadedPages + 1, "more")
+          void search.loadPage(
+            search.trimmedQuery,
+            search.loadedPages + 1,
+            "more",
+          )
         }
       >
         {intl.formatMessage({ id: "settings.skills.marketplace.loadMore" })}
@@ -359,7 +366,9 @@ function MarketplaceItemRow({
       <div className="flex shrink-0 items-center gap-2">
         {installFailed.has(item.packageName) ? (
           <span className="text-ui-sm text-destructive">
-            {intl.formatMessage({ id: "settings.skills.marketplace.installFailed" })}
+            {intl.formatMessage({
+              id: "settings.skills.marketplace.installFailed",
+            })}
           </span>
         ) : null}
         {isInstalled ? (
@@ -367,7 +376,9 @@ function MarketplaceItemRow({
             className="px-2 text-ui-sm text-foreground-subtle"
             data-testid="skill-marketplace-installed"
           >
-            {intl.formatMessage({ id: "settings.skills.marketplace.installed" })}
+            {intl.formatMessage({
+              id: "settings.skills.marketplace.installed",
+            })}
           </span>
         ) : (
           <Button

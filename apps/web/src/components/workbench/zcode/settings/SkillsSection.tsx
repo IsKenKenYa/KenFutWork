@@ -5,8 +5,9 @@ import {
   ChevronDown,
   ChevronRight,
   ExternalLink,
-  Import,
-  Plus,
+  Sparkles,
+  SquareArrowRightEnter,
+  Store,
   Trash2,
   UploadCloud,
   WandSparkles,
@@ -43,6 +44,7 @@ import {
   SettingsResourceList,
 } from "@zui/settings/SettingsResourceGroup.js";
 import { SettingsBreadcrumbReporter } from "@zui/settings/SettingsHeaderBreadcrumb.js";
+import { SETTINGS_LARGE_DIALOG_CLASSNAME } from "@zui/settings/SettingsPageParts.js";
 import {
   PluginInstallEmptyState,
   PluginLoadingState,
@@ -866,22 +868,41 @@ export function SkillsSection({
                 })}
                 actions={
                   <>
-                    <Button type="button" variant="default" size="lg" disabled={!onCreateTask} onClick={handleCreateSkill}>
-                      <Plus data-icon="inline-start" aria-hidden="true" />
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="lg"
+                      disabled={scopeUnavailable || !onCreateTask}
+                      onClick={handleCreateSkill}
+                    >
+                      <Sparkles data-icon="inline-start" aria-hidden="true" />
                       {intl.formatMessage({
-                        id: "settings.plugin.skills.newSkill",
+                        id: "settings.skills.add.agent",
                       })}
                     </Button>
+                    {skillMarketplace ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="lg"
+                        onClick={() => setMarketDialogOpen(true)}
+                      >
+                        <Store data-icon="inline-start" aria-hidden="true" />
+                        {intl.formatMessage({
+                          id: "settings.skills.add.marketplace",
+                        })}
+                      </Button>
+                    ) : null}
                     <Button
                       type="button"
                       variant="outline"
                       size="lg"
-                      disabled={capability?.userScopeAvailable === false}
+                      disabled={scopeUnavailable || capability?.userScopeAvailable === false}
                       onClick={() => setImportDialogOpen(true)}
                     >
-                      <Import data-icon="inline-start" aria-hidden="true" />
+                      <SquareArrowRightEnter data-icon="inline-start" aria-hidden="true" />
                       {intl.formatMessage({
-                        id: "settings.skills.import.action",
+                        id: "settings.resourceActions.import",
                       })}
                     </Button>
                   </>
@@ -918,9 +939,11 @@ export function SkillsSection({
           }
         }}
       >
-        <DialogContent className="max-h-[min(80vh,640px)] max-w-xl overflow-hidden p-0">
+        <DialogContent
+          className={`${SETTINGS_LARGE_DIALOG_CLASSNAME} overflow-hidden p-0`}
+        >
           {detailSkill ? (
-            <div className="flex min-h-0 flex-col">
+            <div className="flex h-full min-h-0 flex-col">
               <DialogHeader className="border-b border-popover-border px-4 pt-4 pb-3">
                 <DialogTitle className="truncate pr-8 text-ui-lg">{detailSkill.name}</DialogTitle>
               </DialogHeader>

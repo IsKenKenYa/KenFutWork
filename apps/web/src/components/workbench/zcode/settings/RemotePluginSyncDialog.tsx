@@ -27,6 +27,7 @@ import { Button } from "@zui/components/ui/button.js";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@zui/components/ui/dialog.js";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@zui/components/ui/hover-card.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import { SETTINGS_LARGE_DIALOG_CLASSNAME } from "@zui/settings/SettingsPageParts.js";
 import { formatRemoteSkillSyncTarget } from "@zui/settings/RemoteSkillSyncDialog.js";
 import {
   isRemoteSyncPreflightTimeoutError,
@@ -1815,7 +1816,7 @@ export function RemotePluginSyncDialog(props: RemotePluginSyncDialogProps) {
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         showCloseButton={step !== "preflighting" && step !== "syncing"}
-        className="h-[min(720px,calc(100dvh-2rem))] max-h-[min(720px,calc(100dvh-2rem))] max-w-2xl flex flex-col overflow-hidden"
+        className={`${SETTINGS_LARGE_DIALOG_CLASSNAME} flex flex-col overflow-hidden`}
       >
         <DialogHeader>
           <RemotePluginSyncTitle />

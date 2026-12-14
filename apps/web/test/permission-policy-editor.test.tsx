@@ -650,8 +650,18 @@ it("HTTP 放行与 SSL 证书校验在网络规则的编辑弹窗里", async () 
   expect(await screen.findByRole("switch", { name: "HTTP 放行" })).toBeTruthy();
   expect(screen.getByRole("switch", { name: "SSL 证书校验" })).toBeTruthy();
 
-  // 其它规则的弹窗里不出现这两项。
+  // 其它规则的弹窗里不出现这两项，且规则/高危命令弹窗统一采用宽尺寸外壳。
+  expect(screen.getByRole("dialog").className).toContain(
+    "w-[min(84vw,1160px)]",
+  );
   await closeRuleDialog();
   await openRuleDialog("工具规则");
   expect(screen.queryByRole("switch", { name: "HTTP 放行" })).toBeNull();
+  expect(screen.getByRole("dialog").className).toContain(
+    "w-[min(84vw,1160px)]",
+  );
+  await closeRuleDialog();
+  act(() => screen.getByRole("button", { name: "编辑高危命令" }).click());
+  const commandDialog = await screen.findByRole("dialog");
+  expect(commandDialog.className).toContain("w-[min(84vw,1160px)]");
 });

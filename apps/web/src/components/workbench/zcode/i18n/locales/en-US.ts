@@ -4399,13 +4399,13 @@ const enUS: Record<string, string> = {
   "settings.plugin.plugins.browse": "Browse plugins",
   "settings.plugin.mcp.emptyInstalledTitle": "No MCP servers installed",
   "settings.plugin.mcp.emptyInstalledDescription":
-    "Add a server manually or import an existing configuration.",
+    "Add a server manually or install one from the marketplace.",
   "settings.plugin.mcp.newServer": "New MCP server",
   "settings.plugin.mcp.searchEmpty": "No MCP servers match your search",
   "settings.plugin.skills.emptyInstalledTitle": "No skills installed",
   "settings.plugin.skills.installed": "Installed",
   "settings.plugin.skills.emptyInstalledDescription":
-    "Create a skill or import one from an external agent.",
+    "Create a skill with an agent, add from the marketplace, or import existing skills.",
   "settings.plugin.skills.newSkill": "New skill",
   "settings.plugin.skills.searchEmpty": "No skills match your search",
   "settings.plugin.commands.installed": "Installed",

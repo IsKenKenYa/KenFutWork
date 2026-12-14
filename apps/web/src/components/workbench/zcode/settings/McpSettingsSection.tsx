@@ -1566,6 +1566,7 @@ export function McpSettingsSection({
                     type="button"
                     variant="default"
                     size="lg"
+                    disabled={databaseRecords && scopeFilter === "workspace"}
                     onClick={() => {
                       handleCreate();
                     }}

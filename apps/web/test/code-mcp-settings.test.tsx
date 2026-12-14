@@ -909,4 +909,7 @@ it("市场读取失败时给原因与重试，不显示空列表", async () => {
     screen.getAllByRole("button", { name: "重试" }).length,
   ).toBeGreaterThan(0);
   expect(screen.queryByTestId("mcp-marketplace-item")).toBeNull();
+  const dialog = screen.getByRole("dialog");
+  expect(dialog.className).toContain("w-[min(84vw,1160px)]");
+  expect(dialog.className).toContain("h-[min(86vh,860px)]");
 });

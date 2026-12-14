@@ -24,6 +24,13 @@ import type { BundledTheme } from "shiki";
 export const SETTINGS_FRAME_CONTENT_CLASSNAME =
   "mx-auto w-full max-w-4xl px-4 pb-8 pt-0 lg:px-8 lg:pb-10";
 
+/**
+ * 设置页列表/市场/规则类弹窗的统一大尺寸外壳：宽 84vw（上限 1160px）、高 86vh（上限 860px），
+ * 小屏自动贴边留出 2rem 安全边距，避免市场列表与权限规则表在宽屏下显得局促。
+ */
+export const SETTINGS_LARGE_DIALOG_CLASSNAME =
+  "h-[min(86vh,860px)] max-h-[calc(100vh-2rem)] w-[min(84vw,1160px)] max-w-[calc(100vw-2rem)]";
+
 export function ThemeSelect({
   value,
   onValueChange,
