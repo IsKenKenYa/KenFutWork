@@ -209,6 +209,8 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | [Toonflow-app](https://github.com/HBAI-Ltd/Toonflow-app)，`references/toonflow-app`，固定 `d2e94aca7b59659ff6b4ca15f03cf134ec7f0e1d` | MIT；Copyright (c) 2026 HBAI-Ltd，见[上游许可](https://github.com/HBAI-Ltd/Toonflow-app/blob/d2e94aca7b59659ff6b4ca15f03cf134ec7f0e1d/LICENSE) | depth 1 只读参考；用于核验本地画布、媒体文件保存与任务恢复，不安装或执行上游，不复制实现，内容不随本仓库产物分发 |
 | [trycua/cua](https://github.com/trycua/cua)（`cua-driver` 0.73.3，@ `8c419c0`） | MIT；Copyright (c) 2025–2026 Cua AI, Inc.，全文见 [`licenses/cua-MIT.txt`](../licenses/cua-MIT.txt) 与 `apps/cua-driver/THIRD_PARTY_NOTICES.md` | 仅吸收 `libs/cua-driver/rust` 下的 MIT 核心 crate 到 `apps/cua-driver/`（排除 FSL-1.1-MIT 的 `cua-spaces*` 与 AGPL 的 `cua-perception`）；本地隔离 `cua-telemetry` 与 `cua-agent-setup` 为无外发、无外部配置改写的桩实现；随包分发时保留 `licenses/cua-MIT.txt`（产物内为 `legal/upstream/cua-MIT.txt`）及 `apps/cua-driver/THIRD_PARTY_NOTICES.md`（产物内为 `legal/upstream/cua-driver-THIRD-PARTY-NOTICES.md`） |
 | 技能市场与 MCP 目录下载的第三方技能/server | 各自许可 | 由你在市场/注册表安装，安装时应核对；本仓库不为其许可背书 |
+| 数据库插件新增宽松许可 npm 依赖（`mysql2`、`ioredis`、`@ioredis/commands`、`ssh2`、`dbgate-query-splitter`、`sql-formatter`、`@codemirror/*`、`@tanstack/react-table`、`node-sql-parser`、`oracledb`） | MIT / Apache-2.0 / `(Apache-2.0 OR UPL-1.0)` | 通过 npm 标准依赖引入（均按需懒加载），与社区版 GPL-3.0 与商业版双许可（`DEC-24`）均兼容 |
+| 达梦 `dmdb`、金仓国密专有驱动、Oracle Instant Client 与官方 JDBC JAR | 各自厂商许可（如 `dmdb` npm 包缺 SPDX `license` 字段） | **不进本仓库源码与官方安装包分发**；仅由用户在运行期按需下载或导入至本机数据目录 `<dataDir>/drivers/`（`DEC-27`），合规责任与厂商许可条款由用户自行确认 |
 
 ### F1. 移植的 zcode 官方「游戏/3D」插件（2026-11-12）
 

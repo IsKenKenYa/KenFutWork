@@ -1505,6 +1505,12 @@ test("服务端 13 类重型依赖禁止顶层静态值导入（冷启动防回�
     "@anthropic-ai/sdk",
     "google-auth-library",
     "sharp",
+    "mysql2",
+    "oracledb",
+    "ioredis",
+    "ssh2",
+    "dbgate-query-splitter",
+    "node-sql-parser",
   ];
   const escaped = lazyOnlyDeps
     .map((dep) => dep.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))

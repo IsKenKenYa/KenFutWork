@@ -34,6 +34,11 @@ const TAG_META: Record<string, { folder: string; description: string }> = {
     description:
       "本地文件知识库：安装态与 CLI 状态、知识库根目录增删、SAG2 多跳语义检索。上游只走 sag CLI 的 --json。",
   },
+  database: {
+    folder: "数据库插件",
+    description:
+      "多数据库管理与 AI 受控操作（达梦 DM8 / MySQL / Oracle / 人大金仓 / PostgreSQL / Redis）：连接管理、连接级 AI 权限策略、元数据与表数据浏览、SQL/Redis 执行与暂存编辑、按需驱动管理与审计流水。",
+  },
   instance: {
     folder: "本地实例",
     description: "本机实例身份、数据位置及受控生命周期。",

@@ -16,6 +16,7 @@ export * from "./code-ui-host-bridge.js";
 export * from "./computer-use-control.js";
 export * from "./context-inspection.js";
 export * from "./contracts.js";
+export * from "./database-contracts.js";
 export * from "./design-review.js";
 export * from "./errors.js";
 export * from "./events.js";

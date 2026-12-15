@@ -1,0 +1,4 @@
+- insert:
+    - id: kenfutwork-database
+      name: kenfutwork-database
+      inject: [ui]
