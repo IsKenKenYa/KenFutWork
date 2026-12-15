@@ -710,7 +710,8 @@ export function createDatabaseService(
     ): Promise<DatabaseStagedMutationResponse> {
       const conn = await requireConnection(ctx.instanceId, connectionId);
       const driver = resolveDriver(conn);
-      if (!driver.applyStagedMutations) {
+      const applyStaged = driver.applyStagedMutations;
+      if (!applyStaged) {
         throw new DatabaseServiceError(
           "invalid_input",
           `当前数据库类型（${conn.engine}）暂不支持表格暂存编辑。`,
@@ -720,12 +721,7 @@ export function createDatabaseService(
       const res = await withEffectiveTarget(
         conn,
         conn.policy.queryTimeoutMs,
-        (target) =>
-          driver.applyStagedMutations?.(
-            target,
-            request,
-            conn.policy.queryTimeoutMs,
-          ),
+        (target) => applyStaged(target, request, conn.policy.queryTimeoutMs),
       );
       const durationMs = Date.now() - started;
       if (!request.previewOnly) {
@@ -766,8 +762,15 @@ export function createDatabaseService(
         );
       }
       const driver = resolveDriver(conn);
+      const scanFn = driver.redisScan;
+      if (!scanFn) {
+        throw new DatabaseServiceError(
+          "invalid_input",
+          "当前驱动未实现 Redis SCAN 接口。",
+        );
+      }
       return withEffectiveTarget(conn, conn.policy.queryTimeoutMs, (target) =>
-        driver.redisScan?.(target, request, conn.policy.queryTimeoutMs),
+        scanFn(target, request, conn.policy.queryTimeoutMs),
       );
     },
 
@@ -784,8 +787,15 @@ export function createDatabaseService(
         );
       }
       const driver = resolveDriver(conn);
+      const getKeyFn = driver.redisGetKey;
+      if (!getKeyFn) {
+        throw new DatabaseServiceError(
+          "invalid_input",
+          "当前驱动未实现 Redis 键详情接口。",
+        );
+      }
       return withEffectiveTarget(conn, conn.policy.queryTimeoutMs, (target) =>
-        driver.redisGetKey?.(target, query, conn.policy.queryTimeoutMs),
+        getKeyFn(target, query, conn.policy.queryTimeoutMs),
       );
     },
 
@@ -803,11 +813,17 @@ export function createDatabaseService(
       }
       const started = Date.now();
       const driver = resolveDriver(conn);
+      const mutateKeyFn = driver.redisMutateKey;
+      if (!mutateKeyFn) {
+        throw new DatabaseServiceError(
+          "invalid_input",
+          "当前驱动未实现 Redis 键值编辑接口。",
+        );
+      }
       const res = await withEffectiveTarget(
         conn,
         conn.policy.queryTimeoutMs,
-        (target) =>
-          driver.redisMutateKey?.(target, request, conn.policy.queryTimeoutMs),
+        (target) => mutateKeyFn(target, request, conn.policy.queryTimeoutMs),
       );
       await safeAudit({
         instanceId: ctx.instanceId,
