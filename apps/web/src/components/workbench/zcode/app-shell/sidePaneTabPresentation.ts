@@ -122,7 +122,9 @@ export function getSidePaneTabTypeLabel(
   if (tab.type === "git") return labels.reviewTitle;
   if (tab.type === "treemapping") return labels.treemappingTitle;
   if (tab.type === "whiteboard") return labels.whiteboardTitle;
-  if (tab.type === "document") return "画布";
+  if (tab.type === "document") {
+    return tab.resourceType === "database" ? "数据库" : "画布";
+  }
   if (tab.type === "open-design") return labels.openDesignTitle;
   if (tab.type === "model-trajectory") return labels.modelTrajectoryTitle;
   if (tab.type === "developer-tools") return labels.developerToolsTitle;

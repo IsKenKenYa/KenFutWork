@@ -1,0 +1,1114 @@
+"use client";
+
+import type {
+  DatabaseColumnInfo,
+  DatabaseQueryExecuteResponse,
+  DatabaseStagedRowChange,
+  DatabaseTableFilter,
+} from "@kenfutwork/shared";
+import {
+  type ColumnDef,
+  flexRender,
+  getCoreRowModel,
+  useReactTable,
+} from "@tanstack/react-table";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  Eye,
+  Filter,
+  Loader2,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { databaseApi } from "./database-api";
+
+export interface DataGridPanelProps {
+  mode: "query" | "table";
+  connectionId?: string;
+  schema?: string;
+  table?: string;
+  /** 表结构元数据（用于识别主键以支持暂存编辑）。 */
+  tableColumns?: readonly DatabaseColumnInfo[];
+  /** query 模式下直接展示的结果集。 */
+  queryResult?: DatabaseQueryExecuteResponse | null;
+  loading?: boolean;
+  error?: string | null;
+  onRefresh?: () => void;
+}
+
+function formatCellValue(val: unknown): { text: string; isNull: boolean } {
+  if (val === null || val === undefined) {
+    return { text: "NULL", isNull: true };
+  }
+  if (typeof val === "object") {
+    try {
+      return { text: JSON.stringify(val), isNull: false };
+    } catch {
+      return { text: String(val), isNull: false };
+    }
+  }
+  return { text: String(val), isNull: false };
+}
+
+function parseInputCellValue(raw: string): unknown {
+  if (raw === "NULL" || raw === "null") return null;
+  return raw;
+}
+
+function escapeCsvField(val: unknown): string {
+  if (val === null || val === undefined) return "";
+  const str = typeof val === "object" ? JSON.stringify(val) : String(val);
+  if (/[",\r\n]/u.test(str)) {
+    return `"${str.replace(/"/gu, '""')}"`;
+  }
+  return str;
+}
+
+function escapeSqlLiteral(val: unknown): string {
+  if (val === null || val === undefined) return "NULL";
+  if (typeof val === "number" || typeof val === "boolean") return String(val);
+  const str = typeof val === "object" ? JSON.stringify(val) : String(val);
+  return `'${str.replace(/'/gu, "''")}'`;
+}
+
+function downloadTextFile(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+interface StagedInsertRow {
+  tempId: string;
+  values: Record<string, unknown>;
+}
+
+export function DataGridPanel({
+  mode,
+  connectionId,
+  schema,
+  table,
+  tableColumns,
+  queryResult,
+  loading: externalLoading = false,
+  error: externalError = null,
+  onRefresh,
+}: DataGridPanelProps) {
+  // table 模式内部状态
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
+  const [orderBy, setOrderBy] = useState<string | undefined>(undefined);
+  const [orderDir, setOrderDir] = useState<"asc" | "desc">("asc");
+  const [filterColumn, setFilterColumn] = useState("");
+  const [filterOp, setFilterOp] =
+    useState<DatabaseTableFilter["operator"]>("contains");
+  const [filterValue, setFilterValue] = useState("");
+  const [appliedFilters, setAppliedFilters] = useState<DatabaseTableFilter[]>(
+    [],
+  );
+  const [tableResult, setTableResult] =
+    useState<DatabaseQueryExecuteResponse | null>(null);
+  const [tableLoading, setTableLoading] = useState(false);
+  const [tableError, setTableError] = useState<string | null>(null);
+
+  // 暂存编辑状态（仅 table 模式且表有主键时可用）
+  const [stagedInserts, setStagedInserts] = useState<StagedInsertRow[]>([]);
+  const [stagedUpdates, setStagedUpdates] = useState<
+    Record<number, Record<string, unknown>>
+  >({});
+  const [stagedDeletes, setStagedDeletes] = useState<Set<number>>(new Set());
+  const [editingCell, setEditingCell] = useState<{
+    rowKey: string;
+    col: string;
+    draft: string;
+  } | null>(null);
+  const [previewSqls, setPreviewSqls] = useState<string[] | null>(null);
+  const [committing, setCommitting] = useState(false);
+  const [commitMessage, setCommitMessage] = useState<string | null>(null);
+
+  // 单元格详情抽屉
+  const [inspectCell, setInspectCell] = useState<{
+    column: string;
+    value: unknown;
+  } | null>(null);
+  const [copiedCell, setCopiedCell] = useState(false);
+
+  const primaryKeyColumns = useMemo(
+    () => (tableColumns ?? []).filter((c) => c.isPrimaryKey).map((c) => c.name),
+    [tableColumns],
+  );
+  const canEdit = mode === "table" && primaryKeyColumns.length > 0;
+
+  const clearStaged = useCallback(() => {
+    setStagedInserts([]);
+    setStagedUpdates({});
+    setStagedDeletes(new Set());
+    setEditingCell(null);
+    setPreviewSqls(null);
+  }, []);
+
+  const fetchTablePage = useCallback(async () => {
+    if (mode !== "table" || !connectionId || !table) return;
+    setTableLoading(true);
+    setTableError(null);
+    try {
+      const res = await databaseApi.readTableData(connectionId, {
+        ...(schema ? { schema } : {}),
+        table,
+        page,
+        pageSize,
+        ...(orderBy ? { orderBy } : {}),
+        orderDir,
+        filters: appliedFilters,
+      });
+      setTableResult(res);
+      clearStaged();
+    } catch (err) {
+      setTableError(err instanceof Error ? err.message : "读取表数据失败");
+    } finally {
+      setTableLoading(false);
+    }
+  }, [
+    mode,
+    connectionId,
+    schema,
+    table,
+    page,
+    pageSize,
+    orderBy,
+    orderDir,
+    appliedFilters,
+    clearStaged,
+  ]);
+
+  // 切表时重置分页与过滤
+  useEffect(() => {
+    if (mode !== "table") return;
+    setPage(1);
+    setOrderBy(undefined);
+    setOrderDir("asc");
+    setAppliedFilters([]);
+    setFilterColumn("");
+    setFilterValue("");
+    setCommitMessage(null);
+    clearStaged();
+  }, [mode, connectionId, schema, table, clearStaged]);
+
+  useEffect(() => {
+    void fetchTablePage();
+  }, [fetchTablePage]);
+
+  const activeResult = mode === "table" ? tableResult : (queryResult ?? null);
+  const isLoading = mode === "table" ? tableLoading : externalLoading;
+  const activeError = mode === "table" ? tableError : externalError;
+
+  const resultColumns = useMemo(
+    () => activeResult?.columns ?? [],
+    [activeResult],
+  );
+  const resultRows = useMemo(() => activeResult?.rows ?? [], [activeResult]);
+
+  // 自动选择第一列作为默认过滤列
+  useEffect(() => {
+    if (!filterColumn && resultColumns.length > 0) {
+      setFilterColumn(resultColumns[0]!.name);
+    }
+  }, [filterColumn, resultColumns]);
+
+  const stagedChangeList = useMemo<DatabaseStagedRowChange[]>(() => {
+    const list: DatabaseStagedRowChange[] = [];
+    for (const ins of stagedInserts) {
+      list.push({ kind: "insert", values: ins.values });
+    }
+    for (const [idxStr, changes] of Object.entries(stagedUpdates)) {
+      const idx = Number(idxStr);
+      if (stagedDeletes.has(idx)) continue;
+      const orig = resultRows[idx];
+      if (!orig || Object.keys(changes).length === 0) continue;
+      const match: Record<string, unknown> = {};
+      for (const pk of primaryKeyColumns) {
+        match[pk] = orig[pk];
+      }
+      list.push({ kind: "update", match, changes });
+    }
+    for (const idx of stagedDeletes) {
+      const orig = resultRows[idx];
+      if (!orig) continue;
+      const match: Record<string, unknown> = {};
+      for (const pk of primaryKeyColumns) {
+        match[pk] = orig[pk];
+      }
+      list.push({ kind: "delete", match });
+    }
+    return list;
+  }, [
+    stagedInserts,
+    stagedUpdates,
+    stagedDeletes,
+    resultRows,
+    primaryKeyColumns,
+  ]);
+
+  const handleCommitStaged = async (previewOnly: boolean) => {
+    if (!connectionId || !table || stagedChangeList.length === 0) return;
+    setCommitting(true);
+    setTableError(null);
+    setCommitMessage(null);
+    try {
+      const res = await databaseApi.applyStagedMutations(connectionId, {
+        ...(schema ? { schema } : {}),
+        table,
+        changes: stagedChangeList,
+        previewOnly,
+      });
+      if (previewOnly) {
+        setPreviewSqls(res.statements);
+      } else {
+        setPreviewSqls(null);
+        setCommitMessage(
+          `事务提交成功：共执行 ${res.statements.length} 条变更，影响 ${res.affectedRows} 行（${res.durationMs} ms）`,
+        );
+        await fetchTablePage();
+      }
+    } catch (err) {
+      setTableError(err instanceof Error ? err.message : "提交变更失败");
+    } finally {
+      setCommitting(false);
+    }
+  };
+
+  const handleAddInsertRow = () => {
+    const initial: Record<string, unknown> = {};
+    for (const col of resultColumns) {
+      initial[col.name] = null;
+    }
+    setStagedInserts((prev) => [
+      { tempId: `ins-${Date.now()}-${prev.length}`, values: initial },
+      ...prev,
+    ]);
+  };
+
+  const commitInlineEdit = () => {
+    if (!editingCell) return;
+    const { rowKey, col, draft } = editingCell;
+    const parsed = parseInputCellValue(draft);
+    if (rowKey.startsWith("ins:")) {
+      const tempId = rowKey.slice(4);
+      setStagedInserts((prev) =>
+        prev.map((item) =>
+          item.tempId === tempId
+            ? { ...item, values: { ...item.values, [col]: parsed } }
+            : item,
+        ),
+      );
+    } else {
+      const idx = Number(rowKey.slice(4));
+      const orig = resultRows[idx];
+      setStagedUpdates((prev) => {
+        const nextRow = { ...(prev[idx] ?? {}) };
+        if (
+          orig &&
+          formatCellValue(orig[col]).text === formatCellValue(parsed).text &&
+          (orig[col] === null) === (parsed === null)
+        ) {
+          delete nextRow[col];
+        } else {
+          nextRow[col] = parsed;
+        }
+        const next = { ...prev };
+        if (Object.keys(nextRow).length === 0) {
+          delete next[idx];
+        } else {
+          next[idx] = nextRow;
+        }
+        return next;
+      });
+    }
+    setEditingCell(null);
+  };
+
+  const handleExport = (kind: "csv" | "json" | "sql") => {
+    const baseName = table ? `${table}_export` : "query_result";
+    if (kind === "json") {
+      downloadTextFile(
+        `${baseName}.json`,
+        JSON.stringify(resultRows, null, 2),
+        "application/json;charset=utf-8",
+      );
+      return;
+    }
+    if (kind === "csv") {
+      const header = resultColumns.map((c) => escapeCsvField(c.name)).join(",");
+      const lines = resultRows.map((row) =>
+        resultColumns.map((c) => escapeCsvField(row[c.name])).join(","),
+      );
+      downloadTextFile(
+        `${baseName}.csv`,
+        `\uFEFF${[header, ...lines].join("\r\n")}`,
+        "text/csv;charset=utf-8",
+      );
+      return;
+    }
+    const targetName =
+      schema && table ? `${schema}.${table}` : (table ?? "target_table");
+    const colList = resultColumns.map((c) => `"${c.name}"`).join(", ");
+    const stmts = resultRows.map((row) => {
+      const vals = resultColumns
+        .map((c) => escapeSqlLiteral(row[c.name]))
+        .join(", ");
+      return `INSERT INTO ${targetName} (${colList}) VALUES (${vals});`;
+    });
+    downloadTextFile(
+      `${baseName}.sql`,
+      stmts.join("\n"),
+      "text/sql;charset=utf-8",
+    );
+  };
+
+  // 构建合并行数据（暂存新增行置顶 + 当前页行）
+  type GridRowItem =
+    | { kind: "insert"; tempId: string; data: Record<string, unknown> }
+    | { kind: "existing"; index: number; data: Record<string, unknown> };
+
+  const gridRows = useMemo<GridRowItem[]>(
+    () => [
+      ...stagedInserts.map((ins) => ({
+        kind: "insert" as const,
+        tempId: ins.tempId,
+        data: ins.values,
+      })),
+      ...resultRows.map((row, index) => ({
+        kind: "existing" as const,
+        index,
+        data: row,
+      })),
+    ],
+    [stagedInserts, resultRows],
+  );
+
+  const columns = useMemo<ColumnDef<GridRowItem>[]>(() => {
+    const defs: ColumnDef<GridRowItem>[] = [
+      {
+        id: "__row_actions",
+        header: () => (
+          <span className="text-[11px] text-muted-foreground">#</span>
+        ),
+        size: canEdit ? 64 : 44,
+        cell: ({ row }) => {
+          const item = row.original;
+          if (item.kind === "insert") {
+            return (
+              <div className="flex items-center gap-1">
+                <span className="rounded bg-emerald-500/15 px-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                  新
+                </span>
+                <button
+                  type="button"
+                  title="移除待新增行"
+                  onClick={() =>
+                    setStagedInserts((prev) =>
+                      prev.filter((x) => x.tempId !== item.tempId),
+                    )
+                  }
+                  className="text-muted-foreground hover:text-destructive"
+                >
+                  <X className="size-3" />
+                </button>
+              </div>
+            );
+          }
+          const isDeleted = stagedDeletes.has(item.index);
+          return (
+            <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+              <span>{(page - 1) * pageSize + item.index + 1}</span>
+              {canEdit ? (
+                <button
+                  type="button"
+                  title={isDeleted ? "撤销删除标记" : "标记删除该行"}
+                  onClick={() =>
+                    setStagedDeletes((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(item.index)) next.delete(item.index);
+                      else next.add(item.index);
+                      return next;
+                    })
+                  }
+                  className={`rounded p-0.5 ${
+                    isDeleted
+                      ? "text-destructive"
+                      : "opacity-60 hover:text-destructive hover:opacity-100"
+                  }`}
+                >
+                  <Trash2 className="size-3" />
+                </button>
+              ) : null}
+            </div>
+          );
+        },
+      },
+    ];
+
+    for (const col of resultColumns) {
+      const isPk = primaryKeyColumns.includes(col.name);
+      defs.push({
+        id: col.name,
+        accessorFn: (item) => item.data[col.name],
+        size: 165,
+        header: () => (
+          <button
+            type="button"
+            disabled={mode !== "table"}
+            onClick={() => {
+              if (mode !== "table") return;
+              if (orderBy === col.name) {
+                setOrderDir((d) => (d === "asc" ? "desc" : "asc"));
+              } else {
+                setOrderBy(col.name);
+                setOrderDir("asc");
+              }
+            }}
+            className="flex w-full items-center gap-1 text-left font-medium text-foreground disabled:cursor-default"
+          >
+            {isPk ? (
+              <span className="rounded bg-amber-500/15 px-1 text-[9px] text-amber-600 dark:text-amber-400">
+                PK
+              </span>
+            ) : null}
+            <span
+              className="truncate"
+              title={`${col.name} (${col.dataType ?? ""})`}
+            >
+              {col.name}
+            </span>
+            {mode === "table" && orderBy === col.name ? (
+              orderDir === "asc" ? (
+                <ArrowUp className="size-3 shrink-0 text-primary" />
+              ) : (
+                <ArrowDown className="size-3 shrink-0 text-primary" />
+              )
+            ) : null}
+          </button>
+        ),
+        cell: ({ row }) => {
+          const item = row.original;
+          const rowKey =
+            item.kind === "insert" ? `ins:${item.tempId}` : `row:${item.index}`;
+          const isDeleted =
+            item.kind === "existing" && stagedDeletes.has(item.index);
+          const stagedRow =
+            item.kind === "existing" ? stagedUpdates[item.index] : undefined;
+          const stagedVal = stagedRow?.[col.name];
+          const hasStagedEdit =
+            stagedRow !== undefined && Object.hasOwn(stagedRow, col.name);
+          const displayVal = hasStagedEdit ? stagedVal : item.data[col.name];
+          const formatted = formatCellValue(displayVal);
+          const isEditing =
+            editingCell?.rowKey === rowKey && editingCell.col === col.name;
+
+          if (isEditing) {
+            return (
+              <input
+                type="text"
+                ref={(el) => el?.focus()}
+                value={editingCell.draft}
+                onChange={(e) =>
+                  setEditingCell({ ...editingCell, draft: e.target.value })
+                }
+                onBlur={commitInlineEdit}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") commitInlineEdit();
+                  if (e.key === "Escape") setEditingCell(null);
+                }}
+                className="w-full rounded border border-primary bg-background px-1.5 py-0.5 font-mono text-xs text-foreground outline-none"
+              />
+            );
+          }
+
+          return (
+            <div
+              onDoubleClick={() => {
+                if (!canEdit || isDeleted) return;
+                setEditingCell({
+                  rowKey,
+                  col: col.name,
+                  draft: formatted.isNull ? "NULL" : formatted.text,
+                });
+              }}
+              className={`group flex h-full w-full items-center justify-between gap-1 px-1 ${
+                hasStagedEdit
+                  ? "bg-amber-500/15 text-amber-900 dark:text-amber-200"
+                  : ""
+              } ${isDeleted ? "line-through opacity-50" : ""}`}
+            >
+              <span
+                className={`truncate font-mono text-xs ${
+                  formatted.isNull ? "italic text-muted-foreground" : ""
+                }`}
+                title={formatted.text}
+              >
+                {formatted.text}
+              </span>
+              <button
+                type="button"
+                aria-label={`查看列 ${col.name} 完整值`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setInspectCell({ column: col.name, value: displayVal });
+                  setCopiedCell(false);
+                }}
+                className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:opacity-100"
+              >
+                <Eye className="size-3" />
+              </button>
+            </div>
+          );
+        },
+      });
+    }
+
+    return defs;
+  }, [
+    resultColumns,
+    primaryKeyColumns,
+    canEdit,
+    mode,
+    orderBy,
+    orderDir,
+    stagedDeletes,
+    stagedUpdates,
+    editingCell,
+    page,
+    pageSize,
+  ]);
+
+  const tableInstance = useReactTable({
+    data: gridRows,
+    columns,
+    getCoreRowModel: getCoreRowModel(),
+  });
+
+  const scrollParentRef = useRef<HTMLDivElement | null>(null);
+  const tableRowsModel = tableInstance.getRowModel().rows;
+  const rowVirtualizer = useVirtualizer({
+    count: tableRowsModel.length,
+    getScrollElement: () => scrollParentRef.current,
+    estimateSize: () => 32,
+    overscan: 12,
+  });
+
+  const totalCount = activeResult?.totalCount ?? null;
+  const totalPages =
+    totalCount !== null ? Math.max(1, Math.ceil(totalCount / pageSize)) : null;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-background">
+      {/* 顶部工具条 */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-1.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          {mode === "table" ? (
+            <>
+              <div className="flex items-center gap-1">
+                <Filter className="size-3.5 text-muted-foreground" />
+                <select
+                  aria-label="筛选列"
+                  value={filterColumn}
+                  onChange={(e) => setFilterColumn(e.target.value)}
+                  className="rounded border border-border bg-background px-1.5 py-1 text-xs"
+                >
+                  {resultColumns.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="筛选条件"
+                  value={filterOp}
+                  onChange={(e) =>
+                    setFilterOp(
+                      e.target.value as DatabaseTableFilter["operator"],
+                    )
+                  }
+                  className="rounded border border-border bg-background px-1.5 py-1 text-xs"
+                >
+                  <option value="contains">包含</option>
+                  <option value="eq">=</option>
+                  <option value="neq">!=</option>
+                  <option value="gt">&gt;</option>
+                  <option value="gte">&gt;=</option>
+                  <option value="lt">&lt;</option>
+                  <option value="lte">&lt;=</option>
+                  <option value="is_null">IS NULL</option>
+                  <option value="is_not_null">IS NOT NULL</option>
+                </select>
+                {filterOp !== "is_null" && filterOp !== "is_not_null" ? (
+                  <input
+                    type="text"
+                    value={filterValue}
+                    onChange={(e) => setFilterValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && filterColumn) {
+                        setPage(1);
+                        setAppliedFilters([
+                          {
+                            column: filterColumn,
+                            operator: filterOp,
+                            value: filterValue,
+                          },
+                        ]);
+                      }
+                    }}
+                    placeholder="过滤值..."
+                    className="w-32 rounded border border-border bg-background px-2 py-1 text-xs"
+                  />
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!filterColumn) return;
+                    setPage(1);
+                    setAppliedFilters([
+                      {
+                        column: filterColumn,
+                        operator: filterOp,
+                        ...(filterOp !== "is_null" && filterOp !== "is_not_null"
+                          ? { value: filterValue }
+                          : {}),
+                      },
+                    ]);
+                  }}
+                  className="rounded border border-border bg-background px-2 py-1 hover:bg-accent"
+                >
+                  筛选
+                </button>
+                {appliedFilters.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPage(1);
+                      setAppliedFilters([]);
+                      setFilterValue("");
+                    }}
+                    className="rounded px-1.5 py-1 text-muted-foreground hover:text-foreground"
+                  >
+                    清空
+                  </button>
+                ) : null}
+              </div>
+
+              {canEdit ? (
+                <button
+                  type="button"
+                  onClick={handleAddInsertRow}
+                  className="inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-1 hover:bg-accent"
+                >
+                  <Plus className="size-3" />
+                  新增行
+                </button>
+              ) : (
+                <span className="text-[11px] text-muted-foreground">
+                  （无主键表仅支持只读浏览）
+                </span>
+              )}
+            </>
+          ) : activeResult ? (
+            <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+              <span>
+                {activeResult.rowCount} 行
+                {activeResult.affectedRows !== null
+                  ? ` · 影响 ${activeResult.affectedRows} 行`
+                  : ""}
+              </span>
+              <span>· {activeResult.durationMs} ms</span>
+              <span className="rounded border border-border bg-background px-1.5 py-0.5 text-[11px] text-foreground">
+                {activeResult.classification.category}
+              </span>
+              {activeResult.dryRun ? (
+                <span className="rounded border border-blue-500/30 bg-blue-500/10 px-1.5 py-0.5 text-[11px] text-blue-600 dark:text-blue-400">
+                  Dry-Run 试跑（已自动 ROLLBACK，未落盘）
+                </span>
+              ) : null}
+              {activeResult.truncated ? (
+                <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-400">
+                  已截断：{activeResult.truncatedReason ?? "超过上限"}
+                </span>
+              ) : null}
+            </div>
+          ) : (
+            <span className="text-muted-foreground">等待执行查询</span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {resultRows.length > 0 ? (
+            <>
+              <button
+                type="button"
+                onClick={() => handleExport("csv")}
+                className="inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-1 hover:bg-accent"
+              >
+                <Download className="size-3" />
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExport("json")}
+                className="rounded border border-border bg-background px-2 py-1 hover:bg-accent"
+              >
+                JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExport("sql")}
+                className="rounded border border-border bg-background px-2 py-1 hover:bg-accent"
+              >
+                INSERT SQL
+              </button>
+            </>
+          ) : null}
+          <button
+            type="button"
+            disabled={isLoading}
+            onClick={() => {
+              if (mode === "table") void fetchTablePage();
+              else onRefresh?.();
+            }}
+            aria-label="刷新数据"
+            className="rounded border border-border bg-background p-1 hover:bg-accent disabled:opacity-50"
+          >
+            <RefreshCw
+              className={`size-3.5 ${isLoading ? "animate-spin" : ""}`}
+            />
+          </button>
+        </div>
+      </div>
+
+      {/* 警告 / 报错 / 成功提示 */}
+      {activeResult && activeResult.warnings.length > 0 ? (
+        <div className="border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-300">
+          {activeResult.warnings.join("；")}
+        </div>
+      ) : null}
+      {commitMessage ? (
+        <div className="border-b border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-700 dark:text-emerald-300">
+          {commitMessage}
+        </div>
+      ) : null}
+      {activeError ? (
+        <div className="border-b border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          {activeError}
+        </div>
+      ) : null}
+
+      {/* 虚拟滚动表格主体 */}
+      <div
+        ref={scrollParentRef}
+        className="relative min-h-0 flex-1 overflow-auto"
+      >
+        {isLoading && !activeResult ? (
+          <div className="flex h-full items-center justify-center gap-2 text-xs text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" />
+            加载数据中...
+          </div>
+        ) : resultColumns.length === 0 ? (
+          <div className="flex h-full items-center justify-center p-6 text-xs text-muted-foreground">
+            {activeResult
+              ? activeResult.affectedRows !== null
+                ? `执行完成，影响 ${activeResult.affectedRows} 行（${activeResult.durationMs} ms）`
+                : "查询成功，无返回行"
+              : mode === "table"
+                ? "请从左侧选择一张表查看数据"
+                : "输入 SQL 并按 Ctrl+Enter 执行"}
+          </div>
+        ) : (
+          <div
+            style={{
+              width: `${tableInstance.getTotalSize()}px`,
+              minWidth: "100%",
+            }}
+          >
+            {/* 表头 */}
+            <div className="sticky top-0 z-10 flex border-b border-border bg-muted/90 backdrop-blur-sm">
+              {tableInstance.getFlatHeaders().map((header) => (
+                <div
+                  key={header.id}
+                  style={{
+                    width: header.getSize(),
+                    minWidth: header.getSize(),
+                  }}
+                  className="shrink-0 border-r border-border px-2 py-1.5 text-xs"
+                >
+                  {flexRender(
+                    header.column.columnDef.header,
+                    header.getContext(),
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* 虚拟行 */}
+            <div
+              style={{
+                height: `${rowVirtualizer.getTotalSize()}px`,
+                position: "relative",
+              }}
+            >
+              {rowVirtualizer.getVirtualItems().map((vRow) => {
+                const row = tableRowsModel[vRow.index]!;
+                const item = row.original;
+                return (
+                  <div
+                    key={row.id}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      left: 0,
+                      width: "100%",
+                      height: `${vRow.size}px`,
+                      transform: `translateY(${vRow.start}px)`,
+                    }}
+                    className={`flex border-b border-border/60 hover:bg-accent/40 ${
+                      item.kind === "insert"
+                        ? "bg-emerald-500/10"
+                        : stagedDeletes.has(item.index)
+                          ? "bg-destructive/10"
+                          : vRow.index % 2 === 1
+                            ? "bg-muted/15"
+                            : ""
+                    }`}
+                  >
+                    {row.getVisibleCells().map((cell) => (
+                      <div
+                        key={cell.id}
+                        style={{
+                          width: cell.column.getSize(),
+                          minWidth: cell.column.getSize(),
+                        }}
+                        className="flex shrink-0 items-center overflow-hidden border-r border-border/50 px-1.5"
+                      >
+                        {flexRender(
+                          cell.column.columnDef.cell,
+                          cell.getContext(),
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 底部待提交暂存变更条 */}
+      {stagedChangeList.length > 0 ? (
+        <div
+          data-testid="database-staged-bar"
+          className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs"
+        >
+          <span className="font-medium text-amber-800 dark:text-amber-300">
+            待提交变更：新增 {stagedInserts.length} · 修改{" "}
+            {Object.keys(stagedUpdates).length} · 删除 {stagedDeletes.size}
+            （双击单元格可继续编辑）
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={clearStaged}
+              className="inline-flex items-center gap-1 rounded border border-border bg-background px-2.5 py-1 hover:bg-accent"
+            >
+              <RotateCcw className="size-3" />
+              撤销全部
+            </button>
+            <button
+              type="button"
+              disabled={committing}
+              onClick={() => void handleCommitStaged(true)}
+              className="rounded border border-border bg-background px-2.5 py-1 hover:bg-accent disabled:opacity-50"
+            >
+              预览 SQL
+            </button>
+            <button
+              type="button"
+              disabled={committing}
+              onClick={() => void handleCommitStaged(false)}
+              className="inline-flex items-center gap-1 rounded bg-primary px-3 py-1 font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            >
+              {committing ? <Loader2 className="size-3 animate-spin" /> : null}
+              事务提交
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* 分页条（仅 table 模式） */}
+      {mode === "table" ? (
+        <div className="flex items-center justify-between border-t border-border bg-muted/20 px-3 py-1.5 text-xs text-muted-foreground">
+          <div>
+            第 {page} 页{totalPages !== null ? ` / 共 ${totalPages} 页` : ""}
+            {totalCount !== null ? `（共 ${totalCount} 行）` : ""}
+            {canEdit ? " · 双击单元格进入暂存编辑" : ""}
+          </div>
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="每页行数"
+              value={pageSize}
+              onChange={(e) => {
+                setPage(1);
+                setPageSize(Number(e.target.value));
+              }}
+              className="rounded border border-border bg-background px-1.5 py-0.5 text-xs text-foreground"
+            >
+              <option value={25}>25 行/页</option>
+              <option value={50}>50 行/页</option>
+              <option value={100}>100 行/页</option>
+              <option value={200}>200 行/页</option>
+            </select>
+            <button
+              type="button"
+              disabled={page <= 1 || isLoading}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="rounded border border-border bg-background p-1 hover:bg-accent disabled:opacity-40"
+              aria-label="上一页"
+            >
+              <ChevronLeft className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={
+                isLoading ||
+                (totalPages !== null
+                  ? page >= totalPages
+                  : resultRows.length < pageSize)
+              }
+              onClick={() => setPage((p) => p + 1)}
+              className="rounded border border-border bg-background p-1 hover:bg-accent disabled:opacity-40"
+              aria-label="下一页"
+            >
+              <ChevronRight className="size-3.5" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* SQL 预览弹窗 */}
+      {previewSqls ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="预览待提交 SQL"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4"
+        >
+          <div className="flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl">
+            <div className="flex items-center justify-between border-b border-border px-4 py-3">
+              <h3 className="text-sm font-semibold">
+                待提交事务 SQL 预览（共 {previewSqls.length} 条）
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPreviewSqls(null)}
+                className="rounded p-1 text-muted-foreground hover:bg-accent"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <pre className="flex-1 overflow-auto bg-muted/30 p-4 font-mono text-xs whitespace-pre-wrap">
+              {`BEGIN;\n${previewSqls.join(";\n")};\nCOMMIT;`}
+            </pre>
+            <div className="flex justify-end gap-2 border-t border-border px-4 py-2.5">
+              <button
+                type="button"
+                onClick={() => setPreviewSqls(null)}
+                className="rounded border border-border px-3 py-1 text-xs hover:bg-accent"
+              >
+                关闭
+              </button>
+              <button
+                type="button"
+                disabled={committing}
+                onClick={() => void handleCommitStaged(false)}
+                className="rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+              >
+                确认执行事务
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* 单元格详情抽屉 */}
+      {inspectCell ? (
+        <div
+          role="dialog"
+          aria-label="单元格详情"
+          className="fixed inset-y-4 right-4 z-[85] flex w-full max-w-md flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl"
+        >
+          <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+            <span className="truncate font-mono text-xs font-semibold">
+              {inspectCell.column}
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const text =
+                    inspectCell.value === null ||
+                    inspectCell.value === undefined
+                      ? "NULL"
+                      : typeof inspectCell.value === "object"
+                        ? JSON.stringify(inspectCell.value, null, 2)
+                        : String(inspectCell.value);
+                  void navigator.clipboard?.writeText(text);
+                  setCopiedCell(true);
+                }}
+                className="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs hover:bg-accent"
+              >
+                {copiedCell ? (
+                  <Check className="size-3 text-emerald-500" />
+                ) : (
+                  <Copy className="size-3" />
+                )}
+                {copiedCell ? "已复制" : "复制"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setInspectCell(null)}
+                className="rounded p-1 text-muted-foreground hover:bg-accent"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+          </div>
+          <pre className="flex-1 overflow-auto p-4 font-mono text-xs whitespace-pre-wrap break-all">
+            {inspectCell.value === null || inspectCell.value === undefined
+              ? "NULL"
+              : typeof inspectCell.value === "object"
+                ? JSON.stringify(inspectCell.value, null, 2)
+                : (() => {
+                    const str = String(inspectCell.value);
+                    try {
+                      return JSON.stringify(JSON.parse(str), null, 2);
+                    } catch {
+                      return str;
+                    }
+                  })()}
+          </pre>
+        </div>
+      ) : null}
+    </div>
+  );
+}

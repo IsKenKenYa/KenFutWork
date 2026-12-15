@@ -1239,7 +1239,8 @@ export function AnimatedSidePanePanel({
                     if (tab.type === "document") {
                       const documentVisible =
                         isVisible &&
-                        tab.projectId === projectId &&
+                        (tab.resourceType === "database" ||
+                          tab.projectId === projectId) &&
                         tab.workspaceKey === workspaceKey &&
                         tab.id === visibleActiveTabId;
                       return (

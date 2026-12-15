@@ -26,6 +26,7 @@ export function resolveDesignDocumentEntry(
     state?.tabs.filter(
       (tab): tab is DocumentSidePaneTab =>
         tab.type === "document" &&
+        tab.resourceType === "canvas" &&
         tab.projectId === scope.projectId &&
         tab.workspaceKey === scope.workspaceKey,
     ) ?? [];
