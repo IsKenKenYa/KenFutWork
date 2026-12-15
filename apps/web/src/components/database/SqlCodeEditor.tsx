@@ -95,16 +95,19 @@ const editorTheme = EditorView.theme({
     caretColor: "var(--foreground)",
   },
   ".cm-gutters": {
-    backgroundColor: "var(--muted)",
+    backgroundColor: "transparent",
     color: "var(--muted-foreground)",
-    borderRight: "1px solid var(--border)",
+    borderRight:
+      "1px solid color-mix(in oklab, var(--border) 50%, transparent)",
+    paddingLeft: "4px",
     userSelect: "none",
   },
   ".cm-activeLineGutter": {
-    backgroundColor: "var(--accent)",
+    backgroundColor: "transparent",
+    color: "var(--foreground)",
   },
   ".cm-activeLine": {
-    backgroundColor: "color-mix(in oklab, var(--accent) 45%, transparent)",
+    backgroundColor: "color-mix(in oklab, var(--accent) 30%, transparent)",
   },
   "&.cm-focused": {
     outline: "none",
@@ -126,7 +129,7 @@ export function SqlCodeEditor({
   onChange,
   engine,
   schemaMap,
-  placeholder = "输入 SQL 语句，按 Ctrl+Enter / Cmd+Enter 执行（支持选中局部语句运行）...",
+  placeholder = "输入 SQL，按 Ctrl+Enter 运行（支持选中局部执行）...",
   onRun,
   readOnly = false,
   className = "",
@@ -243,7 +246,7 @@ export function SqlCodeEditor({
     <div
       ref={containerRef}
       data-testid="database-sql-editor"
-      className={`h-full w-full overflow-hidden rounded-md border border-border bg-background ${className}`}
+      className={`h-full w-full overflow-hidden bg-background ${className}`}
     />
   );
 }

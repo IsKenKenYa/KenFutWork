@@ -360,7 +360,8 @@ describe("ConnectionFormDialog URI 一键填表与测试连接", () => {
       />,
     );
 
-    fireEvent.change(screen.getByLabelText(/粘贴连接串一键填表/u), {
+    fireEvent.click(screen.getByText("从连接串导入"));
+    fireEvent.change(screen.getByLabelText(/粘贴连接串自动填表/u), {
       target: { value: "postgres://demo:pass@127.0.0.1:5432/demo_db" },
     });
     fireEvent.click(screen.getByText("解析填充"));

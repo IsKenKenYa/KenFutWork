@@ -3,7 +3,6 @@
 import {
   DATABASE_ENGINE_META,
   DATABASE_ENGINES,
-  DATABASE_ENVIRONMENTS,
   type DatabaseConnectionCreateRequest,
   type DatabaseConnectionSummary,
   type DatabaseConnectionTestResponse,
@@ -55,6 +54,25 @@ export const ENVIRONMENT_META: Record<
   },
 };
 
+const ENGINE_BUTTON_LABEL: Record<DatabaseEngine, string> = {
+  postgresql: "PostgreSQL",
+  mysql: "MySQL",
+  oracle: "Oracle",
+  kingbase: "人大金仓",
+  dameng: "达梦 DM8",
+  redis: "Redis",
+};
+
+const ENVIRONMENT_DISPLAY_ORDER: readonly DatabaseEnvironment[] = [
+  "development",
+  "testing",
+  "staging",
+  "production",
+];
+
+const FIELD_INPUT_CLASS =
+  "h-9 w-full rounded-lg border border-border/80 bg-background px-3 text-sm text-foreground outline-none transition-colors focus:border-foreground/50";
+
 export interface ConnectionFormDialogProps {
   open: boolean;
   editing: DatabaseConnectionSummary | null;
@@ -68,6 +86,7 @@ export function ConnectionFormDialog({
   onClose,
   onSaved,
 }: ConnectionFormDialogProps) {
+  const [showUriImport, setShowUriImport] = useState(false);
   const [uriText, setUriText] = useState("");
   const [uriError, setUriError] = useState<string | null>(null);
 
@@ -130,6 +149,7 @@ export function ConnectionFormDialog({
 
   useEffect(() => {
     if (!open) return;
+    setShowUriImport(false);
     setUriText("");
     setUriError(null);
     setTestResult(null);
@@ -261,9 +281,10 @@ export function ConnectionFormDialog({
     }
     if (!name.trim()) {
       setName(
-        `${DATABASE_ENGINE_META[parsed.engine].shortLabel} · ${parsed.host}${parsed.database ? `/${parsed.database}` : ""}`,
+        `${ENGINE_BUTTON_LABEL[parsed.engine]} · ${parsed.host}${parsed.database ? `/${parsed.database}` : ""}`,
       );
     }
+    setShowUriImport(false);
   };
 
   const buildPayload = (): DatabaseConnectionCreateRequest => {
@@ -381,99 +402,108 @@ export function ConnectionFormDialog({
       role="dialog"
       aria-modal="true"
       aria-label={editing ? "编辑数据库连接" : "新建数据库连接"}
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
     >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl">
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border/80 bg-background shadow-2xl">
         {/* 头部 */}
-        <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
+        <div className="flex items-start justify-between border-b border-border/70 px-6 py-4">
           <div>
-            <h2 className="text-base font-semibold text-foreground">
+            <h2 className="text-base font-semibold tracking-tight text-foreground">
               {editing ? "编辑数据库连接" : "新建数据库连接"}
             </h2>
-            <p className="text-xs text-muted-foreground">
-              支持达梦
-              DM8、MySQL、Oracle、人大金仓、PostgreSQL、Redis；新连接默认「生产只读」保护
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              新连接默认仅对 AI 开放只读权限，可在创建后按细类调整
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="关闭弹窗"
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             <X className="size-4" />
           </button>
         </div>
 
         {/* 表单主体 */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 text-sm">
-          {/* 粘贴连接串 */}
-          <div className="rounded-lg border border-border bg-muted/40 p-3">
-            <label
-              htmlFor="db-uri-input"
-              className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
-            >
-              <Link2 className="size-3.5" />
-              粘贴连接串一键填表（可选）
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="db-uri-input"
-                type="text"
-                value={uriText}
-                onChange={(e) => setUriText(e.target.value)}
-                placeholder="postgres://user:pass@127.0.0.1:5432/mydb 或 jdbc:dm://127.0.0.1:5236/SYSDBA"
-                className="flex-1 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
-              />
+        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5 text-sm">
+          {/* 数据库类型选择 + 轻量「从连接串导入」切换 */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-foreground/80">
+                数据库类型
+              </span>
               <button
                 type="button"
-                onClick={handleParseUri}
-                className="shrink-0 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent"
+                onClick={() => setShowUriImport((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               >
-                解析填充
+                <Link2 className="size-3" />
+                {showUriImport ? "收起连接串导入" : "从连接串导入"}
               </button>
             </div>
-            {uriError ? (
-              <p className="mt-1 text-xs text-destructive">{uriError}</p>
+            {showUriImport ? (
+              <div className="space-y-1.5 rounded-xl border border-border/70 bg-muted/30 p-3">
+                <label
+                  htmlFor="db-uri-input"
+                  className="block text-[11px] text-muted-foreground"
+                >
+                  粘贴连接串自动填表
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="db-uri-input"
+                    type="text"
+                    value={uriText}
+                    onChange={(e) => setUriText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleParseUri();
+                    }}
+                    placeholder="postgres://user:pass@127.0.0.1:5432/mydb 或 jdbc:dm://127.0.0.1:5236/SYSDBA"
+                    className="h-8 flex-1 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground outline-none focus:border-foreground/50"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleParseUri}
+                    className="h-8 shrink-0 rounded-lg border border-border/80 bg-background px-3 text-xs font-medium text-foreground hover:bg-accent"
+                  >
+                    解析填充
+                  </button>
+                </div>
+                {uriError ? (
+                  <p className="text-xs text-destructive">{uriError}</p>
+                ) : null}
+              </div>
             ) : null}
-          </div>
-
-          {/* 数据库类型选择 */}
-          <div>
-            <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
-              数据库类型
-            </span>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
               {DATABASE_ENGINES.map((item) => {
-                const meta = DATABASE_ENGINE_META[item];
                 const active = engine === item;
                 return (
                   <button
                     key={item}
                     type="button"
                     onClick={() => handleEngineSwitch(item)}
-                    className={`rounded-lg border px-2 py-2 text-center text-xs font-medium transition-colors ${
+                    className={`flex h-9 items-center justify-center rounded-lg border px-2 text-xs font-medium transition-colors ${
                       active
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border bg-background text-foreground hover:bg-accent"
+                        ? "border-foreground bg-foreground text-background"
+                        : "border-border/80 bg-background text-muted-foreground hover:bg-accent/60 hover:text-foreground"
                     }`}
                   >
-                    <div>{meta.shortLabel}</div>
-                    <div className="mt-0.5 text-[10px] text-muted-foreground">
-                      :{meta.defaultPort}
-                    </div>
+                    <span className="truncate">
+                      {ENGINE_BUTTON_LABEL[item]}
+                    </span>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* 名称 + 环境标签 */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-2">
+          {/* 名称 + 等高单行环境分段条 */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+            <div className="sm:col-span-7">
               <label
                 htmlFor="db-conn-name"
-                className="mb-1 block text-xs font-medium text-muted-foreground"
+                className="mb-1.5 block text-xs font-medium text-foreground/80"
               >
                 连接名称 *
               </label>
@@ -483,15 +513,15 @@ export function ConnectionFormDialog({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="例如：本地业务 PG / 订单只读库"
-                className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-primary"
+                className={FIELD_INPUT_CLASS}
               />
             </div>
-            <div>
-              <span className="mb-1 block text-xs font-medium text-muted-foreground">
+            <div className="sm:col-span-5">
+              <span className="mb-1.5 block text-xs font-medium text-foreground/80">
                 环境标记
               </span>
-              <div className="grid grid-cols-2 gap-1">
-                {DATABASE_ENVIRONMENTS.map((env) => {
+              <div className="grid h-9 grid-cols-4 rounded-lg border border-border/80 bg-muted/40 p-0.5">
+                {ENVIRONMENT_DISPLAY_ORDER.map((env) => {
                   const meta = ENVIRONMENT_META[env];
                   const active = environment === env;
                   return (
@@ -499,16 +529,16 @@ export function ConnectionFormDialog({
                       key={env}
                       type="button"
                       onClick={() => setEnvironment(env)}
-                      className={`flex items-center justify-center gap-1 rounded-md border px-2 py-1 text-xs ${
+                      className={`inline-flex items-center justify-center gap-1 rounded-md text-xs transition-colors ${
                         active
-                          ? meta.badgeClass
-                          : "border-border bg-background text-muted-foreground hover:bg-accent"
+                          ? "bg-background font-medium text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
                       }`}
                     >
                       <span
-                        className={`size-1.5 rounded-full ${meta.dotClass}`}
+                        className={`size-1.5 shrink-0 rounded-full ${meta.dotClass}`}
                       />
-                      {meta.label}
+                      <span>{meta.label}</span>
                     </button>
                   );
                 })}
@@ -517,11 +547,11 @@ export function ConnectionFormDialog({
           </div>
 
           {/* 主机 / 端口 / 库名 / Schema */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-            <div className="sm:col-span-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+            <div className="sm:col-span-6">
               <label
                 htmlFor="db-host"
-                className="mb-1 block text-xs font-medium text-muted-foreground"
+                className="mb-1.5 block text-xs font-medium text-foreground/80"
               >
                 主机地址 *
               </label>
@@ -531,13 +561,13 @@ export function ConnectionFormDialog({
                 value={host}
                 onChange={(e) => setHost(e.target.value)}
                 placeholder="127.0.0.1"
-                className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-primary"
+                className={FIELD_INPUT_CLASS}
               />
             </div>
-            <div>
+            <div className="sm:col-span-2">
               <label
                 htmlFor="db-port"
-                className="mb-1 block text-xs font-medium text-muted-foreground"
+                className="mb-1.5 block text-xs font-medium text-foreground/80"
               >
                 端口 *
               </label>
@@ -546,14 +576,14 @@ export function ConnectionFormDialog({
                 type="number"
                 value={port}
                 onChange={(e) => setPort(e.target.value)}
-                className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-primary"
+                className={FIELD_INPUT_CLASS}
               />
             </div>
             {engine === "redis" ? (
-              <div>
+              <div className="sm:col-span-4">
                 <label
                   htmlFor="db-redis-db"
-                  className="mb-1 block text-xs font-medium text-muted-foreground"
+                  className="mb-1.5 block text-xs font-medium text-foreground/80"
                 >
                   逻辑库 (DB)
                 </label>
@@ -564,14 +594,14 @@ export function ConnectionFormDialog({
                   max={255}
                   value={redisDb}
                   onChange={(e) => setRedisDb(e.target.value)}
-                  className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-primary"
+                  className={FIELD_INPUT_CLASS}
                 />
               </div>
             ) : (
-              <div>
+              <div className="sm:col-span-4">
                 <label
                   htmlFor="db-database"
-                  className="mb-1 block text-xs font-medium text-muted-foreground"
+                  className="mb-1.5 block text-xs font-medium text-foreground/80"
                 >
                   {engine === "oracle" ? "服务名 / 库" : "默认数据库"}
                 </label>
@@ -581,7 +611,7 @@ export function ConnectionFormDialog({
                   value={database}
                   onChange={(e) => setDatabase(e.target.value)}
                   placeholder={engine === "oracle" ? "ORCLPDB1" : "postgres"}
-                  className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-primary"
+                  className={FIELD_INPUT_CLASS}
                 />
               </div>
             )}
@@ -592,9 +622,9 @@ export function ConnectionFormDialog({
             <div>
               <label
                 htmlFor="db-username"
-                className="mb-1 block text-xs font-medium text-muted-foreground"
+                className="mb-1.5 block text-xs font-medium text-foreground/80"
               >
-                用户名{engine === "redis" ? "（Redis 6+ ACL 可选）" : ""}
+                用户名{engine === "redis" ? "（ACL 可选）" : ""}
               </label>
               <input
                 id="db-username"
@@ -602,13 +632,13 @@ export function ConnectionFormDialog({
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder={DATABASE_ENGINE_META[engine].defaultUser}
-                className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-primary"
+                className={FIELD_INPUT_CLASS}
               />
             </div>
             <div>
               <label
                 htmlFor="db-password"
-                className="mb-1 block text-xs font-medium text-muted-foreground"
+                className="mb-1.5 block text-xs font-medium text-foreground/80"
               >
                 密码
               </label>
@@ -621,18 +651,16 @@ export function ConnectionFormDialog({
                   setPasswordTouched(true);
                 }}
                 placeholder={
-                  editing?.hasPassword
-                    ? "已保存密码（留空保持不变）"
-                    : "输入密码（可留空）"
+                  editing?.hasPassword ? "已保存（留空不变）" : "可留空"
                 }
-                className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-primary"
+                className={FIELD_INPUT_CLASS}
               />
             </div>
             {engine === "redis" ? (
               <div>
                 <label
                   htmlFor="db-redis-sep"
-                  className="mb-1 block text-xs font-medium text-muted-foreground"
+                  className="mb-1.5 block text-xs font-medium text-foreground/80"
                 >
                   Key 树分隔符
                 </label>
@@ -642,14 +670,14 @@ export function ConnectionFormDialog({
                   value={redisKeySeparator}
                   onChange={(e) => setRedisKeySeparator(e.target.value)}
                   placeholder=":"
-                  className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-primary"
+                  className={FIELD_INPUT_CLASS}
                 />
               </div>
             ) : (
               <div>
                 <label
                   htmlFor="db-schema"
-                  className="mb-1 block text-xs font-medium text-muted-foreground"
+                  className="mb-1.5 block text-xs font-medium text-foreground/80"
                 >
                   默认 Schema（可选）
                 </label>
@@ -659,7 +687,7 @@ export function ConnectionFormDialog({
                   value={schema}
                   onChange={(e) => setSchema(e.target.value)}
                   placeholder={engine === "postgresql" ? "public" : ""}
-                  className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-primary"
+                  className={FIELD_INPUT_CLASS}
                 />
               </div>
             )}
@@ -859,175 +887,176 @@ export function ConnectionFormDialog({
             </div>
           ) : null}
 
-          {/* SSL/TLS 折叠区 */}
-          <div className="rounded-lg border border-border">
-            <button
-              type="button"
-              onClick={() => setShowSsl((v) => !v)}
-              className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-foreground hover:bg-accent/50"
-            >
-              <span className="flex items-center gap-1.5">
-                <Shield className="size-3.5 text-muted-foreground" />
-                SSL / TLS 加密
-                {sslEnabled ? (
-                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-600 dark:text-emerald-400">
-                    已开启
-                  </span>
-                ) : null}
-              </span>
+          {/* 安全与隧道（合并为单一分隔卡片，对齐设置页分组风格） */}
+          <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/70">
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowSsl((v) => !v)}
+                className="flex h-10 w-full items-center justify-between px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-accent/40"
+              >
+                <span className="flex items-center gap-2">
+                  <Shield className="size-3.5 text-muted-foreground" />
+                  SSL / TLS 加密
+                  {sslEnabled ? (
+                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-600 dark:text-emerald-400">
+                      已开启
+                    </span>
+                  ) : null}
+                </span>
+                {showSsl ? (
+                  <ChevronDown className="size-3.5 text-muted-foreground" />
+                ) : (
+                  <ChevronRight className="size-3.5 text-muted-foreground" />
+                )}
+              </button>
               {showSsl ? (
-                <ChevronDown className="size-3.5" />
-              ) : (
-                <ChevronRight className="size-3.5" />
-              )}
-            </button>
-            {showSsl ? (
-              <div className="space-y-2 border-t border-border p-3 text-xs">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={sslEnabled}
-                    onChange={(e) => setSslEnabled(e.target.checked)}
-                  />
-                  启用 SSL/TLS 连接
-                </label>
-                {sslEnabled ? (
-                  <>
-                    <label className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={sslRejectUnauthorized}
-                        onChange={(e) =>
-                          setSslRejectUnauthorized(e.target.checked)
-                        }
-                      />
-                      严格校验服务端证书 (rejectUnauthorized)
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={sslCa}
-                      onChange={(e) => setSslCa(e.target.value)}
-                      placeholder="可选：粘贴 PEM CA 证书内容"
-                      className="w-full rounded-md border border-border bg-background p-2 font-mono text-[11px]"
+                <div className="space-y-2 border-t border-border/60 bg-muted/20 p-3.5 text-xs">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={sslEnabled}
+                      onChange={(e) => setSslEnabled(e.target.checked)}
                     />
-                  </>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
+                    启用 SSL/TLS 连接
+                  </label>
+                  {sslEnabled ? (
+                    <>
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={sslRejectUnauthorized}
+                          onChange={(e) =>
+                            setSslRejectUnauthorized(e.target.checked)
+                          }
+                        />
+                        严格校验服务端证书 (rejectUnauthorized)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={sslCa}
+                        onChange={(e) => setSslCa(e.target.value)}
+                        placeholder="可选：粘贴 PEM CA 证书内容"
+                        className="w-full rounded-lg border border-border/80 bg-background p-2 font-mono text-[11px]"
+                      />
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
 
-          {/* SSH 跳板机隧道折叠区 */}
-          <div className="rounded-lg border border-border">
-            <button
-              type="button"
-              onClick={() => setShowSsh((v) => !v)}
-              className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-foreground hover:bg-accent/50"
-            >
-              <span className="flex items-center gap-1.5">
-                <Terminal className="size-3.5 text-muted-foreground" />
-                SSH 跳板机隧道
-                {sshEnabled ? (
-                  <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-600 dark:text-blue-400">
-                    已开启
-                  </span>
-                ) : null}
-              </span>
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowSsh((v) => !v)}
+                className="flex h-10 w-full items-center justify-between px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-accent/40"
+              >
+                <span className="flex items-center gap-2">
+                  <Terminal className="size-3.5 text-muted-foreground" />
+                  SSH 跳板机隧道
+                  {sshEnabled ? (
+                    <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-600 dark:text-blue-400">
+                      已开启
+                    </span>
+                  ) : null}
+                </span>
+                {showSsh ? (
+                  <ChevronDown className="size-3.5 text-muted-foreground" />
+                ) : (
+                  <ChevronRight className="size-3.5 text-muted-foreground" />
+                )}
+              </button>
               {showSsh ? (
-                <ChevronDown className="size-3.5" />
-              ) : (
-                <ChevronRight className="size-3.5" />
-              )}
-            </button>
-            {showSsh ? (
-              <div className="space-y-2.5 border-t border-border p-3 text-xs">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={sshEnabled}
-                    onChange={(e) => setSshEnabled(e.target.checked)}
-                  />
-                  通过 SSH 跳板机转发连接目标数据库
-                </label>
-                {sshEnabled ? (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div className="space-y-2.5 border-t border-border/60 bg-muted/20 p-3.5 text-xs">
+                  <label className="flex items-center gap-2">
                     <input
-                      type="text"
-                      value={sshHost}
-                      onChange={(e) => setSshHost(e.target.value)}
-                      placeholder="跳板机主机"
-                      className="rounded-md border border-border bg-background px-2.5 py-1.5"
+                      type="checkbox"
+                      checked={sshEnabled}
+                      onChange={(e) => setSshEnabled(e.target.checked)}
                     />
-                    <input
-                      type="number"
-                      value={sshPort}
-                      onChange={(e) => setSshPort(e.target.value)}
-                      placeholder="22"
-                      className="rounded-md border border-border bg-background px-2.5 py-1.5"
-                    />
-                    <input
-                      type="text"
-                      value={sshUsername}
-                      onChange={(e) => setSshUsername(e.target.value)}
-                      placeholder="SSH 用户名"
-                      className="rounded-md border border-border bg-background px-2.5 py-1.5"
-                    />
-                    <select
-                      value={sshAuthType}
-                      onChange={(e) =>
-                        setSshAuthType(
-                          e.target.value as "password" | "privateKey",
-                        )
-                      }
-                      className="rounded-md border border-border bg-background px-2.5 py-1.5"
-                    >
-                      <option value="password">密码认证</option>
-                      <option value="privateKey">私钥认证</option>
-                    </select>
-                    {sshAuthType === "password" ? (
+                    通过 SSH 跳板机转发连接目标数据库
+                  </label>
+                  {sshEnabled ? (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                       <input
-                        type="password"
-                        value={sshPassword}
-                        onChange={(e) => setSshPassword(e.target.value)}
-                        placeholder={
-                          editing?.ssh.hasPassword
-                            ? "已保存（留空不变）"
-                            : "SSH 密码"
-                        }
-                        className="sm:col-span-2 rounded-md border border-border bg-background px-2.5 py-1.5"
+                        type="text"
+                        value={sshHost}
+                        onChange={(e) => setSshHost(e.target.value)}
+                        placeholder="跳板机主机"
+                        className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
                       />
-                    ) : (
-                      <>
+                      <input
+                        type="number"
+                        value={sshPort}
+                        onChange={(e) => setSshPort(e.target.value)}
+                        placeholder="22"
+                        className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
+                      />
+                      <input
+                        type="text"
+                        value={sshUsername}
+                        onChange={(e) => setSshUsername(e.target.value)}
+                        placeholder="SSH 用户名"
+                        className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
+                      />
+                      <select
+                        value={sshAuthType}
+                        onChange={(e) =>
+                          setSshAuthType(
+                            e.target.value as "password" | "privateKey",
+                          )
+                        }
+                        className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
+                      >
+                        <option value="password">密码认证</option>
+                        <option value="privateKey">私钥认证</option>
+                      </select>
+                      {sshAuthType === "password" ? (
                         <input
                           type="password"
-                          value={sshPassphrase}
-                          onChange={(e) => setSshPassphrase(e.target.value)}
-                          placeholder="私钥口令（可选）"
-                          className="sm:col-span-2 rounded-md border border-border bg-background px-2.5 py-1.5"
-                        />
-                        <textarea
-                          rows={3}
-                          value={sshPrivateKey}
-                          onChange={(e) => setSshPrivateKey(e.target.value)}
+                          value={sshPassword}
+                          onChange={(e) => setSshPassword(e.target.value)}
                           placeholder={
-                            editing?.ssh.hasPrivateKey
-                              ? "已保存私钥（留空保持不变）"
-                              : "粘贴 OpenSSH / PEM 私钥"
+                            editing?.ssh.hasPassword
+                              ? "已保存（留空不变）"
+                              : "SSH 密码"
                           }
-                          className="sm:col-span-3 rounded-md border border-border bg-background p-2 font-mono text-[11px]"
+                          className="sm:col-span-2 h-8 rounded-lg border border-border/80 bg-background px-2.5"
                         />
-                      </>
-                    )}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
+                      ) : (
+                        <>
+                          <input
+                            type="password"
+                            value={sshPassphrase}
+                            onChange={(e) => setSshPassphrase(e.target.value)}
+                            placeholder="私钥口令（可选）"
+                            className="sm:col-span-2 h-8 rounded-lg border border-border/80 bg-background px-2.5"
+                          />
+                          <textarea
+                            rows={3}
+                            value={sshPrivateKey}
+                            onChange={(e) => setSshPrivateKey(e.target.value)}
+                            placeholder={
+                              editing?.ssh.hasPrivateKey
+                                ? "已保存私钥（留空保持不变）"
+                                : "粘贴 OpenSSH / PEM 私钥"
+                            }
+                            className="sm:col-span-3 rounded-lg border border-border/80 bg-background p-2 font-mono text-[11px]"
+                          />
+                        </>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           </div>
 
           {/* 备注 */}
           <div>
             <label
               htmlFor="db-notes"
-              className="mb-1 block text-xs font-medium text-muted-foreground"
+              className="mb-1.5 block text-xs font-medium text-foreground/80"
             >
               备注（可选）
             </label>
@@ -1037,7 +1066,7 @@ export function ConnectionFormDialog({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="例如：仅含业务报表表，禁止 AI 写操作"
-              className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm outline-none focus:border-primary"
+              className={FIELD_INPUT_CLASS}
             />
           </div>
 
@@ -1092,12 +1121,12 @@ export function ConnectionFormDialog({
         </div>
 
         {/* 底部按钮 */}
-        <div className="flex items-center justify-between border-t border-border px-5 py-3">
+        <div className="flex items-center justify-between border-t border-border/70 px-6 py-3.5">
           <button
             type="button"
             disabled={testing || saving}
             onClick={handleTest}
-            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-background px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
           >
             {testing ? <Loader2 className="size-3.5 animate-spin" /> : null}
             测试连接
@@ -1106,7 +1135,7 @@ export function ConnectionFormDialog({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-accent"
+              className="inline-flex h-9 items-center rounded-lg px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               取消
             </button>
@@ -1114,7 +1143,7 @@ export function ConnectionFormDialog({
               type="button"
               disabled={saving}
               onClick={handleSave}
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
             >
               {saving ? <Loader2 className="size-3.5 animate-spin" /> : null}
               {editing ? "保存修改" : "创建连接"}

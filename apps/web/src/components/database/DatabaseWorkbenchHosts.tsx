@@ -56,7 +56,7 @@ export function DatabaseWorkbenchModal({
       aria-modal="true"
       aria-label="数据库工作台"
       data-testid="database-workbench-modal"
-      className={`fixed inset-0 z-[65] flex items-center justify-center bg-black/45 backdrop-blur-[1px] ${
+      className={`fixed inset-0 z-[65] flex items-center justify-center bg-black/40 backdrop-blur-[1px] ${
         isMax ? "p-0" : "p-4 md:p-7"
       }`}
       onMouseDown={(event) => {
@@ -66,10 +66,10 @@ export function DatabaseWorkbenchModal({
       }}
     >
       <div
-        className={`flex overflow-hidden border border-border bg-background shadow-2xl ${
+        className={`flex overflow-hidden border border-border/80 bg-background shadow-2xl ${
           isMax
             ? "h-full w-full rounded-none border-0"
-            : "h-[86vh] w-[92vw] max-w-[1320px] rounded-xl"
+            : "h-[86vh] w-[92vw] max-w-[1320px] rounded-2xl"
         }`}
       >
         <Suspense fallback={<DatabaseWorkbenchFallback />}>

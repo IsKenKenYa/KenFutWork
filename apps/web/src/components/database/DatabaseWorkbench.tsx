@@ -8,8 +8,7 @@ import {
 } from "@kenfutwork/shared";
 import {
   Bookmark,
-  ChevronLeft,
-  ChevronRight,
+  ChevronDown,
   Code2,
   Columns3,
   Copy,
@@ -18,11 +17,12 @@ import {
   FlaskConical,
   HardDrive,
   History,
-  KeyRound,
   LayoutPanelLeft,
   Loader2,
   Maximize2,
   Minimize2,
+  PanelLeft,
+  PanelLeftClose,
   PanelRight,
   Play,
   Plus,
@@ -99,9 +99,10 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
   const [tableDetailLoading, setTableDetailLoading] = useState(false);
   const [tableDetailError, setTableDetailError] = useState<string | null>(null);
 
-  // 常用查询片段
+  // 常用查询片段与窄屏管理菜单
   const [savedQueries, setSavedQueries] = useState<DatabaseSavedQuery[]>([]);
   const [showSavedMenu, setShowSavedMenu] = useState(false);
+  const [showManageMenu, setShowManageMenu] = useState(false);
 
   const activeConnection = useMemo(
     () => connections.find((c) => c.id === activeConnectionId) ?? null,
@@ -292,6 +293,24 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
   };
 
   const isRedis = activeConnection?.engine === "redis";
+  const isSidePane = surfaceMode === "side-pane";
+  const isManageTab =
+    activeTab === "policy" || activeTab === "audit" || activeTab === "drivers";
+  const manageTabLabel =
+    activeTab === "policy"
+      ? "AI 权限"
+      : activeTab === "audit"
+        ? "审计"
+        : activeTab === "drivers"
+          ? "驱动"
+          : "管理";
+
+  const underlineTabClass = (active: boolean) =>
+    `relative -mb-px inline-flex h-full shrink-0 items-center gap-1.5 border-b-2 px-1 text-xs transition-colors ${
+      active
+        ? "border-foreground font-medium text-foreground"
+        : "border-transparent text-muted-foreground hover:text-foreground"
+    }`;
 
   return (
     <div
@@ -299,151 +318,92 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
       data-surface-mode={surfaceMode}
       className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background text-foreground"
     >
-      {/* 顶部工作台工具栏 + 三态位置切换器 */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-2">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* 第一层：单行不折行主顶栏（停靠右侧面板时隐藏重复的「数据库」标题与内部关闭钮） */}
+      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3">
+        <div className="flex min-w-0 items-center gap-1.5">
           <button
             type="button"
             onClick={() => setSidebarOpen((v) => !v)}
+            aria-label={sidebarOpen ? "收起连接与对象树" : "展开连接与对象树"}
             title={sidebarOpen ? "收起连接与对象树" : "展开连接与对象树"}
-            className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             {sidebarOpen ? (
-              <ChevronLeft className="size-4" />
+              <PanelLeftClose className="size-4" />
             ) : (
-              <ChevronRight className="size-4" />
+              <PanelLeft className="size-4" />
             )}
           </button>
-          <Database className="size-4 shrink-0 text-primary" />
-          <span className="truncate text-sm font-semibold">数据库</span>
+          {!isSidePane ? (
+            <>
+              <Database className="size-4 shrink-0 text-muted-foreground" />
+              <span className="shrink-0 text-sm font-semibold tracking-tight">
+                数据库
+              </span>
+              {activeConnection ? (
+                <span className="text-muted-foreground/40">/</span>
+              ) : null}
+            </>
+          ) : null}
           {activeConnection ? (
-            <span
-              className={`hidden items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] sm:inline-flex ${
-                ENVIRONMENT_META[activeConnection.environment].badgeClass
-              }`}
-            >
+            <div className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-xs">
               <span
-                className={`size-1.5 rounded-full ${
+                className={`size-1.5 shrink-0 rounded-full ${
                   ENVIRONMENT_META[activeConnection.environment].dotClass
                 }`}
+                title={ENVIRONMENT_META[activeConnection.environment].label}
               />
-              {activeConnection.name} ·{" "}
-              {DATABASE_ENGINE_META[activeConnection.engine].shortLabel}
-            </span>
-          ) : null}
-        </div>
-
-        {/* 中部视图切换 Tab */}
-        <div className="flex items-center gap-1 rounded-lg border border-border bg-background p-0.5 text-xs">
-          {isRedis ? (
-            <button
-              type="button"
-              onClick={() => setActiveTab("redis")}
-              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 ${
-                activeTab === "redis" || activeTab === "sql"
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <KeyRound className="size-3.5" />
-              Redis 浏览器
-            </button>
+              {connections.length > 1 ? (
+                <select
+                  aria-label="切换数据库连接"
+                  value={activeConnection.id}
+                  onChange={(e) => setActiveConnectionId(e.target.value)}
+                  className="max-w-[180px] truncate bg-transparent text-xs font-medium text-foreground outline-none hover:text-foreground/80"
+                >
+                  {connections.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="truncate font-medium text-foreground">
+                  {activeConnection.name}
+                </span>
+              )}
+              <span className="shrink-0 text-[11px] text-muted-foreground">
+                {DATABASE_ENGINE_META[activeConnection.engine].shortLabel}
+              </span>
+            </div>
           ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => setActiveTab("sql")}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 ${
-                  activeTab === "sql"
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Code2 className="size-3.5" />
-                SQL 查询
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("table")}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 ${
-                  activeTab === "table"
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Table2 className="size-3.5" />
-                表数据
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("schema")}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 ${
-                  activeTab === "schema"
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Columns3 className="size-3.5" />
-                表结构
-              </button>
-            </>
+            <span className="truncate text-xs text-muted-foreground">
+              未选择连接
+            </span>
           )}
-          <button
-            type="button"
-            onClick={() => setActiveTab("policy")}
-            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 ${
-              activeTab === "policy"
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Shield className="size-3.5" />
-            AI 权限
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("audit")}
-            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 ${
-              activeTab === "audit"
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <History className="size-3.5" />
-            审计
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("drivers")}
-            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 ${
-              activeTab === "drivers"
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <HardDrive className="size-3.5" />
-            驱动
-          </button>
         </div>
 
-        {/* 右侧：发给 AI + 三态布局切换器（DB-4）+ 关闭 */}
-        <div className="flex items-center gap-1">
+        {/* 右侧：发给 AI + 无边框三态布局切换器 + 关闭（仅非右侧停靠态显示） */}
+        <div className="flex shrink-0 items-center gap-0.5">
           {activeConnection ? (
             <button
               type="button"
               onClick={handleSendContextToAi}
               title="将当前连接/SQL/表结构发送到 AI 对话"
-              className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-foreground hover:bg-accent"
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
-              <Sparkles className="size-3.5 text-primary" />
-              <span className="hidden md:inline">发给 AI</span>
+              <Sparkles className="size-3.5" />
+              <span>发给 AI</span>
             </button>
+          ) : null}
+
+          {activeConnection ? (
+            <span className="mx-1 h-3.5 w-px bg-border/80" aria-hidden="true" />
           ) : null}
 
           <div
             role="group"
             aria-label="切换数据库窗口布局"
-            className="flex items-center rounded-md border border-border bg-background p-0.5"
+            className="flex items-center gap-0.5"
           >
             <button
               type="button"
@@ -458,10 +418,10 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                     ? "还原标准弹窗"
                     : "切换为悬浮弹窗"
               }
-              className={`rounded p-1 text-xs ${
+              className={`inline-flex size-7 items-center justify-center rounded-md transition-colors ${
                 surfaceMode === "modal" || surfaceMode === "modal-max"
-                  ? "bg-primary/15 text-primary"
-                  : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                  ? "bg-accent text-foreground"
+                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
               }`}
             >
               {surfaceMode === "modal-max" ? (
@@ -475,10 +435,10 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
               data-testid="db-layout-side-pane"
               onClick={() => setPlacement("side-pane")}
               title="移至右侧面板（画布位置，与左侧 AI 对话并排）"
-              className={`rounded p-1 text-xs ${
-                surfaceMode === "side-pane"
-                  ? "bg-primary/15 text-primary"
-                  : "text-muted-foreground hover:bg-accent hover:text-foreground"
+              className={`inline-flex size-7 items-center justify-center rounded-md transition-colors ${
+                isSidePane
+                  ? "bg-accent text-foreground"
+                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
               }`}
             >
               <PanelRight className="size-3.5" />
@@ -488,37 +448,166 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
               data-testid="db-layout-main-full"
               onClick={() => setPlacement("main-full")}
               title="占满整个右侧主区（类 Work 模式）"
-              className={`rounded p-1 text-xs ${
+              className={`inline-flex size-7 items-center justify-center rounded-md transition-colors ${
                 surfaceMode === "main-full"
-                  ? "bg-primary/15 text-primary"
-                  : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                  ? "bg-accent text-foreground"
+                  : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
               }`}
             >
               <LayoutPanelLeft className="size-3.5" />
             </button>
           </div>
 
-          <button
-            type="button"
-            data-testid="db-layout-close"
-            onClick={closeWorkbench}
-            aria-label="关闭数据库工作台"
-            title="关闭数据库工作台"
-            className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-          >
-            <X className="size-4" />
-          </button>
+          {!isSidePane ? (
+            <button
+              type="button"
+              data-testid="db-layout-close"
+              onClick={closeWorkbench}
+              aria-label="关闭数据库工作台"
+              title="关闭数据库工作台"
+              className="ml-0.5 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <X className="size-4" />
+            </button>
+          ) : null}
         </div>
+      </div>
+
+      {/* 第二层：极轻无框下划线视图导航（宽屏展开管理项，右侧窄面板自动收纳） */}
+      <div className="flex h-9 shrink-0 items-center justify-between gap-4 border-b border-border/70 px-3.5">
+        <div className="flex h-full items-center gap-4">
+          {isRedis ? (
+            <button
+              type="button"
+              onClick={() => setActiveTab("redis")}
+              className={underlineTabClass(
+                activeTab === "redis" || activeTab === "sql",
+              )}
+            >
+              Redis 浏览器
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setActiveTab("sql")}
+                className={underlineTabClass(activeTab === "sql")}
+              >
+                SQL 查询
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("table")}
+                className={underlineTabClass(activeTab === "table")}
+              >
+                表数据
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("schema")}
+                className={underlineTabClass(activeTab === "schema")}
+              >
+                表结构
+              </button>
+            </>
+          )}
+        </div>
+
+        {isSidePane ? (
+          <div className="relative flex h-full items-center">
+            <button
+              type="button"
+              onClick={() => setShowManageMenu((v) => !v)}
+              className={underlineTabClass(isManageTab)}
+            >
+              <span>{manageTabLabel}</span>
+              <ChevronDown className="size-3 opacity-70" />
+            </button>
+            {showManageMenu ? (
+              <div className="absolute right-0 top-full z-30 mt-1 w-32 rounded-lg border border-border bg-popover p-1 shadow-lg">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab("policy");
+                    setShowManageMenu(false);
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs ${
+                    activeTab === "policy"
+                      ? "bg-accent font-medium text-foreground"
+                      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+                  }`}
+                >
+                  <Shield className="size-3.5" />
+                  AI 权限
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab("audit");
+                    setShowManageMenu(false);
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs ${
+                    activeTab === "audit"
+                      ? "bg-accent font-medium text-foreground"
+                      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+                  }`}
+                >
+                  <History className="size-3.5" />
+                  审计
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab("drivers");
+                    setShowManageMenu(false);
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs ${
+                    activeTab === "drivers"
+                      ? "bg-accent font-medium text-foreground"
+                      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+                  }`}
+                >
+                  <HardDrive className="size-3.5" />
+                  驱动
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <div className="flex h-full items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setActiveTab("policy")}
+              className={underlineTabClass(activeTab === "policy")}
+            >
+              AI 权限
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("audit")}
+              className={underlineTabClass(activeTab === "audit")}
+            >
+              审计
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("drivers")}
+              className={underlineTabClass(activeTab === "drivers")}
+            >
+              驱动
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 主体：左侧连接与对象树 + 右侧核心内容 */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {sidebarOpen ? (
-          <aside className="flex w-60 shrink-0 flex-col border-r border-border bg-muted/15 text-xs">
+          <aside className="flex w-56 shrink-0 flex-col border-r border-border/70 bg-muted/20 text-xs">
             {/* 连接列表头 */}
-            <div className="flex items-center justify-between border-b border-border px-3 py-2">
-              <span className="font-semibold text-muted-foreground">
-                连接列表 ({connections.length})
+            <div className="flex h-10 items-center justify-between border-b border-border/60 px-3">
+              <span className="font-medium text-muted-foreground">
+                连接 ({connections.length})
               </span>
               <button
                 type="button"
@@ -527,7 +616,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                   setEditingConn(null);
                   setConnDialogOpen(true);
                 }}
-                className="inline-flex items-center gap-1 rounded bg-primary px-2 py-1 text-[11px] font-medium text-primary-foreground hover:bg-primary/90"
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-border/80 bg-background px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-accent"
               >
                 <Plus className="size-3" />
                 新建
@@ -936,162 +1025,167 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
               ) : null}
             </div>
           ) : (
-            /* SQL 查询多标签页 */
+            /* SQL 查询多标签页（标签与运行动作合并为单行，编辑器贴边平铺） */
             <div className="flex min-h-0 flex-1 flex-col">
-              {/* SQL 多 Tab 栏 */}
-              <div className="flex items-center gap-1 overflow-x-auto border-b border-border bg-muted/20 px-2 pt-1 text-xs">
-                {sqlTabs.map((tab) => {
-                  const active = tab.id === activeSqlTab.id;
-                  return (
-                    <div
-                      key={tab.id}
-                      className={`flex items-center gap-1.5 rounded-t-md border border-b-0 px-2.5 py-1 ${
-                        active
-                          ? "border-border bg-background text-foreground font-medium"
-                          : "border-transparent text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setActiveSqlTabId(tab.id)}
-                        className="max-w-[140px] truncate"
+              <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-2.5 text-xs">
+                <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+                  {sqlTabs.map((tab) => {
+                    const active = tab.id === activeSqlTab.id;
+                    return (
+                      <div
+                        key={tab.id}
+                        className={`group flex h-7 shrink-0 items-center gap-1 rounded-md px-2 transition-colors ${
+                          active
+                            ? "bg-accent font-medium text-foreground"
+                            : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                        }`}
                       >
-                        {tab.title}
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`关闭 ${tab.title}`}
-                        onClick={() => closeSqlTab(tab.id)}
-                        className="rounded p-0.5 hover:bg-accent"
-                      >
-                        <X className="size-3" />
-                      </button>
-                    </div>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={() => addSqlTab()}
-                  title="新建查询标签"
-                  className="mb-1 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <Plus className="size-3.5" />
-                </button>
-              </div>
-
-              {/* SQL 运行工具条 */}
-              <div className="flex flex-wrap items-center gap-2 border-b border-border bg-background px-3 py-1.5 text-xs">
-                <button
-                  type="button"
-                  data-testid="db-run-sql-btn"
-                  disabled={activeSqlTab.running || !activeSqlTab.sql.trim()}
-                  onClick={() =>
-                    void runSql(activeSqlTab.sql, { dryRun: false })
-                  }
-                  className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1 font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-                >
-                  {activeSqlTab.running ? (
-                    <Loader2 className="size-3.5 animate-spin" />
-                  ) : (
-                    <Play className="size-3.5" />
-                  )}
-                  运行
-                </button>
-                <button
-                  type="button"
-                  data-testid="db-dry-run-sql-btn"
-                  disabled={activeSqlTab.running || !activeSqlTab.sql.trim()}
-                  onClick={() =>
-                    void runSql(activeSqlTab.sql, { dryRun: true })
-                  }
-                  title="在事务内执行并强制 ROLLBACK，预览影响行数与结果但不落盘"
-                  className="inline-flex items-center gap-1 rounded-md border border-blue-500/40 bg-blue-500/10 px-2.5 py-1 font-medium text-blue-700 hover:bg-blue-500/20 disabled:opacity-50 dark:text-blue-300"
-                >
-                  <FlaskConical className="size-3.5" />
-                  试跑 (Dry-Run)
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateSqlTab(activeSqlTab.id, {
-                      sql: formatSqlForEngine(
-                        activeSqlTab.sql,
-                        activeConnection.engine,
-                      ),
-                    })
-                  }
-                  className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 hover:bg-accent"
-                >
-                  <Wand2 className="size-3.5" />
-                  格式化
-                </button>
-                <button
-                  type="button"
-                  disabled={!activeSqlTab.sql.trim()}
-                  onClick={() => void handleSaveCurrentQuery()}
-                  className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 hover:bg-accent disabled:opacity-50"
-                >
-                  <Bookmark className="size-3.5" />
-                  收藏
-                </button>
-                {savedQueries.length > 0 ? (
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setShowSavedMenu((v) => !v)}
-                      className="rounded-md border border-border px-2.5 py-1 hover:bg-accent"
-                    >
-                      已收藏 ({savedQueries.length})
-                    </button>
-                    {showSavedMenu ? (
-                      <div className="absolute left-0 top-full z-30 mt-1 w-64 rounded-lg border border-border bg-popover p-1 shadow-lg">
-                        {savedQueries.map((q) => (
-                          <div
-                            key={q.id}
-                            className="flex items-center justify-between gap-1 rounded px-2 py-1 hover:bg-accent"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                updateSqlTab(activeSqlTab.id, {
-                                  sql: q.sql,
-                                  title: q.name,
-                                });
-                                setShowSavedMenu(false);
-                              }}
-                              className="min-w-0 flex-1 truncate text-left"
-                            >
-                              {q.name}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void databaseApi
-                                  .deleteSavedQuery(q.id)
-                                  .then(() =>
-                                    setSavedQueries((prev) =>
-                                      prev.filter((item) => item.id !== q.id),
-                                    ),
-                                  );
-                              }}
-                              className="text-muted-foreground hover:text-destructive"
-                            >
-                              <Trash2 className="size-3" />
-                            </button>
-                          </div>
-                        ))}
+                        <button
+                          type="button"
+                          onClick={() => setActiveSqlTabId(tab.id)}
+                          className="max-w-[120px] truncate"
+                        >
+                          {tab.title}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`关闭 ${tab.title}`}
+                          onClick={() => closeSqlTab(tab.id)}
+                          className={`rounded p-0.5 hover:bg-background/60 ${
+                            active
+                              ? "opacity-70 hover:opacity-100"
+                              : "opacity-0 group-hover:opacity-70 hover:!opacity-100"
+                          }`}
+                        >
+                          <X className="size-3" />
+                        </button>
                       </div>
-                    ) : null}
-                  </div>
-                ) : null}
-                <span className="ml-auto hidden text-[11px] text-muted-foreground sm:inline">
-                  Ctrl+Enter 运行当前/选中 SQL
-                </span>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => addSqlTab()}
+                    title="新建查询标签"
+                    aria-label="新建查询标签"
+                    className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    <Plus className="size-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    data-testid="db-dry-run-sql-btn"
+                    disabled={activeSqlTab.running || !activeSqlTab.sql.trim()}
+                    onClick={() =>
+                      void runSql(activeSqlTab.sql, { dryRun: true })
+                    }
+                    title="在事务内试跑并自动 ROLLBACK，预览结果但不落盘"
+                    className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
+                  >
+                    <FlaskConical className="size-3.5" />
+                    <span>试跑</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateSqlTab(activeSqlTab.id, {
+                        sql: formatSqlForEngine(
+                          activeSqlTab.sql,
+                          activeConnection.engine,
+                        ),
+                      })
+                    }
+                    title="格式化 SQL"
+                    className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    <Wand2 className="size-3.5" />
+                    <span className="hidden sm:inline">格式化</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!activeSqlTab.sql.trim()}
+                    onClick={() => void handleSaveCurrentQuery()}
+                    title="收藏当前 SQL"
+                    className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
+                  >
+                    <Bookmark className="size-3.5" />
+                    <span className="hidden sm:inline">收藏</span>
+                  </button>
+                  {savedQueries.length > 0 ? (
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setShowSavedMenu((v) => !v)}
+                        className="inline-flex h-7 items-center rounded-md px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                      >
+                        已收藏 ({savedQueries.length})
+                      </button>
+                      {showSavedMenu ? (
+                        <div className="absolute right-0 top-full z-30 mt-1 w-64 rounded-lg border border-border bg-popover p-1 shadow-lg">
+                          {savedQueries.map((q) => (
+                            <div
+                              key={q.id}
+                              className="flex items-center justify-between gap-1 rounded px-2 py-1 hover:bg-accent"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  updateSqlTab(activeSqlTab.id, {
+                                    sql: q.sql,
+                                    title: q.name,
+                                  });
+                                  setShowSavedMenu(false);
+                                }}
+                                className="min-w-0 flex-1 truncate text-left"
+                              >
+                                {q.name}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void databaseApi
+                                    .deleteSavedQuery(q.id)
+                                    .then(() =>
+                                      setSavedQueries((prev) =>
+                                        prev.filter((item) => item.id !== q.id),
+                                      ),
+                                    );
+                                }}
+                                className="text-muted-foreground hover:text-destructive"
+                              >
+                                <Trash2 className="size-3" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <button
+                    type="button"
+                    data-testid="db-run-sql-btn"
+                    disabled={activeSqlTab.running || !activeSqlTab.sql.trim()}
+                    onClick={() =>
+                      void runSql(activeSqlTab.sql, { dryRun: false })
+                    }
+                    title="运行 SQL (Ctrl+Enter)"
+                    className="ml-1 inline-flex h-7 items-center gap-1 rounded-md bg-primary px-3 font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-40"
+                  >
+                    {activeSqlTab.running ? (
+                      <Loader2 className="size-3 animate-spin" />
+                    ) : (
+                      <Play className="size-3" />
+                    )}
+                    运行
+                  </button>
+                </div>
               </div>
 
-              {/* 上方编辑器 + 下方结果表格 */}
+              {/* 上方编辑器 + 下方结果表格（贴边平铺，仅 1 条细线分隔） */}
               <div className="flex min-h-0 flex-1 flex-col">
-                <div className="h-[42%] min-h-[140px] border-b border-border p-2">
+                <div className="h-[44%] min-h-[140px] border-b border-border/70">
                   <SqlCodeEditor
                     value={activeSqlTab.sql}
                     onChange={(next) =>

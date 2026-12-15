@@ -614,188 +614,199 @@ export function DataGridPanel({
   const totalPages =
     totalCount !== null ? Math.max(1, Math.ceil(totalCount / pageSize)) : null;
 
+  const showToolbar =
+    mode === "table" ||
+    activeResult !== null ||
+    isLoading ||
+    activeError !== null;
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      {/* 顶部工具条 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-1.5 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          {mode === "table" ? (
-            <>
-              <div className="flex items-center gap-1">
-                <Filter className="size-3.5 text-muted-foreground" />
-                <select
-                  aria-label="筛选列"
-                  value={filterColumn}
-                  onChange={(e) => setFilterColumn(e.target.value)}
-                  className="rounded border border-border bg-background px-1.5 py-1 text-xs"
-                >
-                  {resultColumns.map((c) => (
-                    <option key={c.name} value={c.name}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="筛选条件"
-                  value={filterOp}
-                  onChange={(e) =>
-                    setFilterOp(
-                      e.target.value as DatabaseTableFilter["operator"],
-                    )
-                  }
-                  className="rounded border border-border bg-background px-1.5 py-1 text-xs"
-                >
-                  <option value="contains">包含</option>
-                  <option value="eq">=</option>
-                  <option value="neq">!=</option>
-                  <option value="gt">&gt;</option>
-                  <option value="gte">&gt;=</option>
-                  <option value="lt">&lt;</option>
-                  <option value="lte">&lt;=</option>
-                  <option value="is_null">IS NULL</option>
-                  <option value="is_not_null">IS NOT NULL</option>
-                </select>
-                {filterOp !== "is_null" && filterOp !== "is_not_null" ? (
-                  <input
-                    type="text"
-                    value={filterValue}
-                    onChange={(e) => setFilterValue(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && filterColumn) {
-                        setPage(1);
-                        setAppliedFilters([
-                          {
-                            column: filterColumn,
-                            operator: filterOp,
-                            value: filterValue,
-                          },
-                        ]);
-                      }
-                    }}
-                    placeholder="过滤值..."
-                    className="w-32 rounded border border-border bg-background px-2 py-1 text-xs"
-                  />
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!filterColumn) return;
-                    setPage(1);
-                    setAppliedFilters([
-                      {
-                        column: filterColumn,
-                        operator: filterOp,
-                        ...(filterOp !== "is_null" && filterOp !== "is_not_null"
-                          ? { value: filterValue }
-                          : {}),
-                      },
-                    ]);
-                  }}
-                  className="rounded border border-border bg-background px-2 py-1 hover:bg-accent"
-                >
-                  筛选
-                </button>
-                {appliedFilters.length > 0 ? (
+      {/* 顶部工具条：query 空态隐藏，避免多余灰条与重复提示。 */}
+      {showToolbar ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            {mode === "table" ? (
+              <>
+                <div className="flex items-center gap-1">
+                  <Filter className="size-3.5 text-muted-foreground" />
+                  <select
+                    aria-label="筛选列"
+                    value={filterColumn}
+                    onChange={(e) => setFilterColumn(e.target.value)}
+                    className="rounded border border-border bg-background px-1.5 py-1 text-xs"
+                  >
+                    {resultColumns.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="筛选条件"
+                    value={filterOp}
+                    onChange={(e) =>
+                      setFilterOp(
+                        e.target.value as DatabaseTableFilter["operator"],
+                      )
+                    }
+                    className="rounded border border-border bg-background px-1.5 py-1 text-xs"
+                  >
+                    <option value="contains">包含</option>
+                    <option value="eq">=</option>
+                    <option value="neq">!=</option>
+                    <option value="gt">&gt;</option>
+                    <option value="gte">&gt;=</option>
+                    <option value="lt">&lt;</option>
+                    <option value="lte">&lt;=</option>
+                    <option value="is_null">IS NULL</option>
+                    <option value="is_not_null">IS NOT NULL</option>
+                  </select>
+                  {filterOp !== "is_null" && filterOp !== "is_not_null" ? (
+                    <input
+                      type="text"
+                      value={filterValue}
+                      onChange={(e) => setFilterValue(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && filterColumn) {
+                          setPage(1);
+                          setAppliedFilters([
+                            {
+                              column: filterColumn,
+                              operator: filterOp,
+                              value: filterValue,
+                            },
+                          ]);
+                        }
+                      }}
+                      placeholder="过滤值..."
+                      className="w-32 rounded border border-border bg-background px-2 py-1 text-xs"
+                    />
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => {
+                      if (!filterColumn) return;
                       setPage(1);
-                      setAppliedFilters([]);
-                      setFilterValue("");
+                      setAppliedFilters([
+                        {
+                          column: filterColumn,
+                          operator: filterOp,
+                          ...(filterOp !== "is_null" &&
+                          filterOp !== "is_not_null"
+                            ? { value: filterValue }
+                            : {}),
+                        },
+                      ]);
                     }}
-                    className="rounded px-1.5 py-1 text-muted-foreground hover:text-foreground"
+                    className="rounded border border-border bg-background px-2 py-1 hover:bg-accent"
                   >
-                    清空
+                    筛选
                   </button>
+                  {appliedFilters.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPage(1);
+                        setAppliedFilters([]);
+                        setFilterValue("");
+                      }}
+                      className="rounded px-1.5 py-1 text-muted-foreground hover:text-foreground"
+                    >
+                      清空
+                    </button>
+                  ) : null}
+                </div>
+
+                {canEdit ? (
+                  <button
+                    type="button"
+                    onClick={handleAddInsertRow}
+                    className="inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-1 hover:bg-accent"
+                  >
+                    <Plus className="size-3" />
+                    新增行
+                  </button>
+                ) : (
+                  <span className="text-[11px] text-muted-foreground">
+                    （无主键表仅支持只读浏览）
+                  </span>
+                )}
+              </>
+            ) : activeResult ? (
+              <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+                <span>
+                  {activeResult.rowCount} 行
+                  {activeResult.affectedRows !== null
+                    ? ` · 影响 ${activeResult.affectedRows} 行`
+                    : ""}
+                </span>
+                <span>· {activeResult.durationMs} ms</span>
+                <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                  {activeResult.classification.category}
+                </span>
+                {activeResult.dryRun ? (
+                  <span className="rounded border border-blue-500/30 bg-blue-500/10 px-1.5 py-0.5 text-[11px] text-blue-600 dark:text-blue-400">
+                    Dry-Run 试跑（已自动 ROLLBACK，未落盘）
+                  </span>
+                ) : null}
+                {activeResult.truncated ? (
+                  <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-400">
+                    已截断：{activeResult.truncatedReason ?? "超过上限"}
+                  </span>
                 ) : null}
               </div>
+            ) : (
+              <span className="text-muted-foreground">
+                {isLoading ? "执行中..." : ""}
+              </span>
+            )}
+          </div>
 
-              {canEdit ? (
+          <div className="flex items-center gap-1">
+            {resultRows.length > 0 ? (
+              <>
                 <button
                   type="button"
-                  onClick={handleAddInsertRow}
-                  className="inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-1 hover:bg-accent"
+                  onClick={() => handleExport("csv")}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
-                  <Plus className="size-3" />
-                  新增行
+                  <Download className="size-3" />
+                  CSV
                 </button>
-              ) : (
-                <span className="text-[11px] text-muted-foreground">
-                  （无主键表仅支持只读浏览）
-                </span>
-              )}
-            </>
-          ) : activeResult ? (
-            <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
-              <span>
-                {activeResult.rowCount} 行
-                {activeResult.affectedRows !== null
-                  ? ` · 影响 ${activeResult.affectedRows} 行`
-                  : ""}
-              </span>
-              <span>· {activeResult.durationMs} ms</span>
-              <span className="rounded border border-border bg-background px-1.5 py-0.5 text-[11px] text-foreground">
-                {activeResult.classification.category}
-              </span>
-              {activeResult.dryRun ? (
-                <span className="rounded border border-blue-500/30 bg-blue-500/10 px-1.5 py-0.5 text-[11px] text-blue-600 dark:text-blue-400">
-                  Dry-Run 试跑（已自动 ROLLBACK，未落盘）
-                </span>
-              ) : null}
-              {activeResult.truncated ? (
-                <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-400">
-                  已截断：{activeResult.truncatedReason ?? "超过上限"}
-                </span>
-              ) : null}
-            </div>
-          ) : (
-            <span className="text-muted-foreground">等待执行查询</span>
-          )}
+                <button
+                  type="button"
+                  onClick={() => handleExport("json")}
+                  className="rounded-md px-2 py-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleExport("sql")}
+                  className="rounded-md px-2 py-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                >
+                  SQL
+                </button>
+              </>
+            ) : null}
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={() => {
+                if (mode === "table") void fetchTablePage();
+                else onRefresh?.();
+              }}
+              aria-label="刷新数据"
+              className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`size-3.5 ${isLoading ? "animate-spin" : ""}`}
+              />
+            </button>
+          </div>
         </div>
-
-        <div className="flex items-center gap-1.5">
-          {resultRows.length > 0 ? (
-            <>
-              <button
-                type="button"
-                onClick={() => handleExport("csv")}
-                className="inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-1 hover:bg-accent"
-              >
-                <Download className="size-3" />
-                CSV
-              </button>
-              <button
-                type="button"
-                onClick={() => handleExport("json")}
-                className="rounded border border-border bg-background px-2 py-1 hover:bg-accent"
-              >
-                JSON
-              </button>
-              <button
-                type="button"
-                onClick={() => handleExport("sql")}
-                className="rounded border border-border bg-background px-2 py-1 hover:bg-accent"
-              >
-                INSERT SQL
-              </button>
-            </>
-          ) : null}
-          <button
-            type="button"
-            disabled={isLoading}
-            onClick={() => {
-              if (mode === "table") void fetchTablePage();
-              else onRefresh?.();
-            }}
-            aria-label="刷新数据"
-            className="rounded border border-border bg-background p-1 hover:bg-accent disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`size-3.5 ${isLoading ? "animate-spin" : ""}`}
-            />
-          </button>
-        </div>
-      </div>
+      ) : null}
 
       {/* 警告 / 报错 / 成功提示 */}
       {activeResult && activeResult.warnings.length > 0 ? (
@@ -831,8 +842,8 @@ export function DataGridPanel({
                 ? `执行完成，影响 ${activeResult.affectedRows} 行（${activeResult.durationMs} ms）`
                 : "查询成功，无返回行"
               : mode === "table"
-                ? "请从左侧选择一张表查看数据"
-                : "输入 SQL 并按 Ctrl+Enter 执行"}
+                ? "从左侧选择一张表查看数据"
+                : "运行后在此查看结果"}
           </div>
         ) : (
           <div
