@@ -93,7 +93,7 @@ const RUNTIME_LAYOUT_WIN: Record<RuntimeName, RuntimeLayout> = {
  * macOS/Linux 布局（darwin 资产由 fetch-runtimes 的 darwin 分支下载）：
  * - python-build-standalone 的 install_only.tar.gz 解出 `python/bin/python3`；
  * - uv 的 tar.gz 顶层就是 uv / uvx（fetch 拍平）；
- * - Adoptium 的 mac JRE 是 `jdk-21…/Contents/Home/bin/java`（顶层目录被拍平，
+ * - Adoptium 的 mac JDK 是 `jdk-21…/Contents/Home/bin/java`（顶层目录被拍平，
  *   故 java 的根是 Contents/Home，JAVA_HOME 必须指到那里而非 jdk/）；
  * - git 不随包（宿主 git 优先，见 hasSystemGit），留个宽松 probe 作兜底。
  */

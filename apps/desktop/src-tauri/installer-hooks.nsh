@@ -103,7 +103,7 @@ Function KfwRuntimePageCreate
   Pop $KFW_RT_PYTHON
   ${NSD_Check} $KFW_RT_PYTHON
 
-  ${NSD_CreateCheckBox} 0 32u 100% 12u "JDK（约 81MB）"
+  ${NSD_CreateCheckBox} 0 32u 100% 12u "JDK（约 329MB）"
   Pop $KFW_RT_JDK
   ${NSD_Check} $KFW_RT_JDK
 

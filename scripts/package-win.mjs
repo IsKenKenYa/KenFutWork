@@ -514,7 +514,7 @@ function main() {
     );
   }
 
-  // 4d) 随包语言运行时（Node / Python / JRE）：agent 的 execute 跑在**宿主机**上，
+  // 4d) 随包语言运行时（Node / Python / JDK）：agent 的 execute 跑在**宿主机**上，
   //     用户机器没装 Node/Python/JDK 时「建 python 项目」「跑 Java」「npx 起 MCP server」
   //     都不可用。由 scripts/fetch-runtimes.mjs 预取，这里整目录拷进包（<exeDir>/runtime/，
   //     由 desktop/runtimes.ts 解析并注入 sandbox PATH）。
