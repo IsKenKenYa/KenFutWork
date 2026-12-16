@@ -9,16 +9,11 @@ import {
 import {
   Bookmark,
   ChevronDown,
-  Code2,
-  Columns3,
-  Copy,
   Database,
-  Edit3,
   FlaskConical,
   HardDrive,
   History,
   LayoutPanelLeft,
-  Loader2,
   Maximize2,
   Minimize2,
   PanelLeft,
@@ -26,12 +21,9 @@ import {
   PanelRight,
   Play,
   Plus,
-  RefreshCw,
-  Search,
   Shield,
   Sparkles,
   Square,
-  Table2,
   Trash2,
   Wand2,
   X,
@@ -52,14 +44,29 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ConnectionFormDialog, ENVIRONMENT_META } from "./ConnectionFormDialog";
-import { DatabaseActionDialog } from "./DatabaseActionDialog";
+import {
+  DatabaseActionDialog,
+  DatabaseDialogPortal,
+} from "./DatabaseActionDialog";
+import { DatabaseObjectTree } from "./DatabaseObjectTree";
 import { DataGridPanel } from "./DataGridPanel";
 import { databaseApi } from "./database-api";
 import {
   type DatabasePlacement,
   emitDatabaseSendToAi,
+  schemaCacheKey,
+  tableDetailCacheKey,
+  treeConnKey,
+  treeFolderKey,
+  treeSchemaKey,
+  treeSchemasGroupKey,
   useDatabaseWorkbenchStore,
 } from "./database-store";
+import {
+  buildDropObjectDdl,
+  buildRenameTableDdl,
+  buildTruncateTableDdl,
+} from "./ddl-builder";
 import {
   AuditLogPanel,
   DriverManagerPanel,
@@ -67,8 +74,23 @@ import {
 } from "./PolicyAndAuditPanel";
 import { RedisBrowserPanel } from "./RedisBrowserPanel";
 import { formatSqlForEngine, SqlCodeEditor } from "./SqlCodeEditor";
+import { TableStructureDesigner } from "./TableStructureDesigner";
 
 const EDITOR_RATIO_STORAGE_KEY = "kenfutwork.database.editorRatio";
+const SIDEBAR_WIDTH_STORAGE_KEY = "kenfutwork.database.sidebarWidth";
+const DEFAULT_SIDEBAR_WIDTH = 276;
+
+function readStoredSidebarWidth(): number {
+  if (typeof window === "undefined") return DEFAULT_SIDEBAR_WIDTH;
+  try {
+    const raw = Number(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY));
+    return Number.isFinite(raw)
+      ? Math.min(480, Math.max(200, raw))
+      : DEFAULT_SIDEBAR_WIDTH;
+  } catch {
+    return DEFAULT_SIDEBAR_WIDTH;
+  }
+}
 
 function readStoredEditorRatio(): number {
   if (typeof window === "undefined") return 44;
@@ -95,6 +117,9 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
     activeTab,
     selectedTable,
     schemaByConnection,
+    schemaOverviewCache,
+    tableDetailCache,
+    redisDbByConnection,
     sqlTabs,
     activeSqlTabId,
     setPlacement,
@@ -102,19 +127,30 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
     loadConnections,
     setActiveConnectionId,
     setActiveTab,
-    selectTable,
-    setSchemaOverview,
+    selectTableInConnection,
+    setSchemaOverviewForSchema,
+    setTableDetailCached,
+    invalidateConnectionCache,
+    setTreeKeysExpanded,
+    setRedisDb,
     addSqlTab,
+    openSqlTabForConnection,
     closeSqlTab,
     setActiveSqlTabId,
     updateSqlTab,
   } = useDatabaseWorkbenchStore();
 
   const [sidebarOpen, setSidebarOpen] = useState(surfaceMode !== "side-pane");
-  const [tableSearch, setTableSearch] = useState("");
-  const [schemaLoading, setSchemaLoading] = useState(false);
-  const [schemaError, setSchemaError] = useState<string | null>(null);
-  const [selectedSchemaFilter, setSelectedSchemaFilter] = useState<string>("");
+  const [sidebarWidth, setSidebarWidth] = useState<number>(
+    readStoredSidebarWidth,
+  );
+  const [creatingTable, setCreatingTable] = useState<{
+    connectionId: string;
+    schema: string;
+  } | null>(null);
+  const [tableDetailVersion, setTableDetailVersion] = useState(0);
+  const lastFetchedDetailVersionRef = useRef(0);
+  const [tableDataVersion, setTableDataVersion] = useState(0);
 
   // 新建/编辑连接弹窗
   const [connDialogOpen, setConnDialogOpen] = useState(false);
@@ -145,6 +181,47 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
   const [saveQueryDialogOpen, setSaveQueryDialogOpen] = useState(false);
   const [pendingDeleteConn, setPendingDeleteConn] =
     useState<DatabaseConnectionSummary | null>(null);
+  const [pendingRenameTable, setPendingRenameTable] = useState<{
+    conn: DatabaseConnectionSummary;
+    schema: string;
+    table: string;
+  } | null>(null);
+  const [pendingTruncateTable, setPendingTruncateTable] = useState<{
+    conn: DatabaseConnectionSummary;
+    schema: string;
+    table: string;
+  } | null>(null);
+  const [pendingDropObject, setPendingDropObject] = useState<{
+    conn: DatabaseConnectionSummary;
+    schema: string;
+    name: string;
+    kind: "table" | "view" | "materialized_view";
+  } | null>(null);
+  const [toast, setToast] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((kind: "success" | "error", text: string) => {
+    setToast({ kind, text });
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3500);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    },
+    [],
+  );
 
   // 点击空白处或按 Esc 自动关闭下拉菜单
   useEffect(() => {
@@ -198,7 +275,9 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
     [connections, activeConnectionId],
   );
   const activeSchema = activeConnection
-    ? (schemaByConnection[activeConnection.id] ?? null)
+    ? (schemaOverviewCache[schemaCacheKey(activeConnection.id, undefined)] ??
+      schemaByConnection[activeConnection.id] ??
+      null)
     : null;
   const activeSqlTab = useMemo(
     () => sqlTabs.find((t) => t.id === activeSqlTabId) ?? sqlTabs[0]!,
@@ -209,40 +288,30 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
     void loadConnections();
   }, [loadConnections]);
 
-  const loadSchema = useCallback(
+  const refreshSchemaInStore = useCallback(
     async (conn: DatabaseConnectionSummary, schemaName?: string) => {
-      if (conn.engine === "redis") return;
-      setSchemaLoading(true);
-      setSchemaError(null);
+      if (conn.engine === "redis") return null;
+      invalidateConnectionCache(conn.id, schemaName);
       try {
         const overview = await databaseApi.inspectSchema(conn.id, {
           ...(schemaName ? { schema: schemaName } : {}),
         });
-        setSchemaOverview(conn.id, overview);
-      } catch (err) {
-        setSchemaError(err instanceof Error ? err.message : "加载表结构失败");
-      } finally {
-        setSchemaLoading(false);
+        setSchemaOverviewForSchema(conn.id, schemaName, overview);
+        return overview;
+      } catch {
+        return null;
       }
     },
-    [setSchemaOverview],
+    [invalidateConnectionCache, setSchemaOverviewForSchema],
   );
 
   useEffect(() => {
-    setSelectedSchemaFilter("");
-    setSchemaError(null);
     if (!activeConnection) return;
-    if (
-      activeConnection.engine !== "redis" &&
-      !schemaByConnection[activeConnection.id]
-    ) {
-      void loadSchema(activeConnection);
-    }
     void databaseApi
       .listSavedQueries(activeConnection.id)
       .then((res) => setSavedQueries(res.queries))
       .catch(() => setSavedQueries([]));
-  }, [activeConnection, loadSchema, schemaByConnection]);
+  }, [activeConnection]);
 
   useEffect(() => {
     if (
@@ -251,6 +320,23 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
       !selectedTable
     ) {
       setTableDetail(null);
+      setTableDetailError(null);
+      return;
+    }
+    const cacheKey = tableDetailCacheKey(
+      activeConnection.id,
+      selectedTable.schema,
+      selectedTable.table,
+    );
+    const cached =
+      useDatabaseWorkbenchStore.getState().tableDetailCache[cacheKey];
+    const forceRefresh =
+      tableDetailVersion !== lastFetchedDetailVersionRef.current;
+    lastFetchedDetailVersionRef.current = tableDetailVersion;
+    if (cached && !forceRefresh) {
+      setTableDetail(cached);
+      setTableDetailError(null);
+      setTableDetailLoading(false);
       return;
     }
     let cancelled = false;
@@ -262,7 +348,15 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
         table: selectedTable.table,
       })
       .then((detail) => {
-        if (!cancelled) setTableDetail(detail);
+        if (!cancelled) {
+          setTableDetail(detail);
+          setTableDetailCached(
+            activeConnection.id,
+            selectedTable.schema,
+            selectedTable.table,
+            detail,
+          );
+        }
       })
       .catch((err) => {
         if (!cancelled) {
@@ -277,16 +371,32 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
     return () => {
       cancelled = true;
     };
-  }, [activeConnection, selectedTable]);
+  }, [
+    activeConnection,
+    selectedTable,
+    setTableDetailCached,
+    tableDetailVersion,
+  ]);
 
-  // CodeMirror 表名/列名自动补全映射
+  // CodeMirror 表名/列名自动补全映射（聚合当前连接已加载的全部模式）
   const editorSchemaMap = useMemo(() => {
     const map: Record<string, string[]> = {};
-    for (const t of activeSchema?.tables ?? []) {
-      map[t.name] = [];
-      if (t.schema) {
-        map[`${t.schema}.${t.name}`] = [];
+    if (!activeConnection) return map;
+    const prefix = `${activeConnection.id}::`;
+    for (const [k, ov] of Object.entries(schemaOverviewCache)) {
+      if (!k.startsWith(prefix)) continue;
+      for (const t of ov.tables) {
+        if (!(t.name in map)) map[t.name] = [];
+        if (t.schema && !(`${t.schema}.${t.name}` in map)) {
+          map[`${t.schema}.${t.name}`] = [];
+        }
       }
+    }
+    for (const [k, det] of Object.entries(tableDetailCache)) {
+      if (!k.startsWith(prefix)) continue;
+      const colNames = det.columns.map((c) => c.name);
+      map[det.table] = colNames;
+      if (det.schema) map[`${det.schema}.${det.table}`] = colNames;
     }
     if (tableDetail) {
       const colNames = tableDetail.columns.map((c) => c.name);
@@ -296,19 +406,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
       }
     }
     return map;
-  }, [activeSchema, tableDetail]);
-
-  const filteredTables = useMemo(() => {
-    const q = tableSearch.trim().toLowerCase();
-    const list = activeSchema?.tables ?? [];
-    if (!q) return list;
-    return list.filter(
-      (t) =>
-        t.name.toLowerCase().includes(q) ||
-        t.schema.toLowerCase().includes(q) ||
-        (t.comment?.toLowerCase().includes(q) ?? false),
-    );
-  }, [activeSchema, tableSearch]);
+  }, [activeConnection, schemaOverviewCache, tableDetailCache, tableDetail]);
 
   const runSql = useCallback(
     async (sqlText: string, options: { dryRun: boolean }) => {
@@ -325,7 +423,11 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
           activeConnection.id,
           {
             sql: trimmed,
-            ...(selectedSchemaFilter ? { schema: selectedSchemaFilter } : {}),
+            ...(selectedTable?.schema
+              ? { schema: selectedTable.schema }
+              : activeSchema?.currentSchema
+                ? { schema: activeSchema.currentSchema }
+                : {}),
             dryRun: options.dryRun,
             readOnly: false,
           },
@@ -350,7 +452,13 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
         }
       }
     },
-    [activeConnection, activeSqlTab.id, selectedSchemaFilter, updateSqlTab],
+    [
+      activeConnection,
+      activeSchema?.currentSchema,
+      activeSqlTab.id,
+      selectedTable?.schema,
+      updateSqlTab,
+    ],
   );
 
   const cancelActiveSql = useCallback(() => {
@@ -395,7 +503,129 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
     const target = pendingDeleteConn;
     setPendingDeleteConn(null);
     await databaseApi.deleteConnection(target.id);
+    invalidateConnectionCache(target.id);
     await loadConnections();
+  };
+
+  const handleTestConnection = async (conn: DatabaseConnectionSummary) => {
+    try {
+      const res = await databaseApi.testConnection({ connectionId: conn.id });
+      if (res.ok) {
+        showToast(
+          "success",
+          `${conn.name} 连接正常（${res.latencyMs} ms${res.serverVersion ? ` · ${res.serverVersion}` : ""}）`,
+        );
+      } else {
+        showToast("error", `${conn.name} 连接失败：${res.message}`);
+      }
+    } catch (err) {
+      showToast(
+        "error",
+        `${conn.name} 连接失败：${err instanceof Error ? err.message : "未知错误"}`,
+      );
+    }
+  };
+
+  const confirmRenameTable = async (newName: string) => {
+    if (!pendingRenameTable) return;
+    const { conn, schema, table } = pendingRenameTable;
+    const trimmed = newName.trim();
+    if (!trimmed || trimmed === table) {
+      setPendingRenameTable(null);
+      return;
+    }
+    const sql = buildRenameTableDdl(conn.engine, schema, table, trimmed);
+    await databaseApi.executeQuery(conn.id, {
+      sql,
+      ...(schema ? { schema } : {}),
+      dryRun: false,
+      readOnly: false,
+    });
+    setPendingRenameTable(null);
+    await refreshSchemaInStore(conn, schema);
+    if (
+      activeConnectionId === conn.id &&
+      selectedTable?.schema === schema &&
+      selectedTable?.table === table
+    ) {
+      selectTableInConnection(
+        conn.id,
+        schema,
+        trimmed,
+        activeTab === "schema" ? "schema" : "table",
+      );
+    }
+    showToast("success", `已重命名为 ${trimmed}`);
+  };
+
+  const confirmTruncateTable = async () => {
+    if (!pendingTruncateTable) return;
+    const { conn, schema, table } = pendingTruncateTable;
+    const sql = buildTruncateTableDdl(conn.engine, schema, table);
+    await databaseApi.executeQuery(conn.id, {
+      sql,
+      ...(schema ? { schema } : {}),
+      dryRun: false,
+      readOnly: false,
+    });
+    setPendingTruncateTable(null);
+    if (
+      activeConnectionId === conn.id &&
+      selectedTable?.schema === schema &&
+      selectedTable?.table === table
+    ) {
+      setTableDataVersion((v) => v + 1);
+    }
+    showToast("success", `已清空表 ${table}`);
+  };
+
+  const confirmDropObject = async () => {
+    if (!pendingDropObject) return;
+    const { conn, schema, name, kind } = pendingDropObject;
+    const sql = buildDropObjectDdl(conn.engine, schema, name, kind);
+    await databaseApi.executeQuery(conn.id, {
+      sql,
+      ...(schema ? { schema } : {}),
+      dryRun: false,
+      readOnly: false,
+    });
+    setPendingDropObject(null);
+    await refreshSchemaInStore(conn, schema);
+    if (
+      activeConnectionId === conn.id &&
+      selectedTable?.schema === schema &&
+      selectedTable?.table === name
+    ) {
+      useDatabaseWorkbenchStore.setState({ selectedTable: null });
+      setTableDetail(null);
+    }
+    showToast("success", `已删除 ${name}`);
+  };
+
+  const handleStartSidebarResize = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = sidebarWidth;
+    let latest = startWidth;
+    const onMove = (moveEvent: PointerEvent) => {
+      latest = Math.round(
+        Math.min(480, Math.max(200, startWidth + (moveEvent.clientX - startX))),
+      );
+      setSidebarWidth(latest);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      try {
+        window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(latest));
+      } catch {
+        // 忽略受限存储环境错误
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
   };
 
   const handleStartSqlSplitResize = (
@@ -773,246 +1003,84 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
       {/* 主体：左侧连接与对象树 + 右侧核心内容 */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {sidebarOpen ? (
-          <aside className="flex w-56 shrink-0 flex-col border-r border-border/70 bg-muted/20 text-xs">
-            {/* 连接列表头 */}
-            <div className="flex h-10 shrink-0 items-center justify-between border-b border-border/60 px-3">
-              <span className="font-medium text-muted-foreground">
-                连接 ({connections.length})
-              </span>
-              <button
-                type="button"
-                data-testid="db-new-connection-btn"
-                onClick={() => {
+          <>
+            <aside
+              style={{ width: sidebarWidth }}
+              className="flex shrink-0 flex-col border-r border-border/70"
+            >
+              <DatabaseObjectTree
+                connections={connections}
+                loading={connectionsLoading}
+                error={connectionsError}
+                activeConnectionId={activeConnectionId}
+                selectedTable={selectedTable}
+                onNewConnection={() => {
                   setEditingConn(null);
                   setConnDialogOpen(true);
                 }}
-                className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-accent"
-              >
-                <Plus className="size-3" />
-                新建
-              </button>
+                onEditConnection={(conn) => {
+                  setEditingConn(conn);
+                  setConnDialogOpen(true);
+                }}
+                onDeleteConnection={handleDeleteConnection}
+                onTestConnection={(conn) => void handleTestConnection(conn)}
+                onSelectConnection={(connId) => {
+                  if (creatingTable && creatingTable.connectionId !== connId) {
+                    setCreatingTable(null);
+                  }
+                  setActiveConnectionId(connId);
+                }}
+                onOpenTable={(conn, schema, table, tab) => {
+                  setCreatingTable(null);
+                  selectTableInConnection(conn.id, schema, table, tab);
+                }}
+                onCreateTable={(conn, schema) => {
+                  const targetSchema =
+                    schema ||
+                    conn.schema.trim() ||
+                    (conn.engine === "mysql" ? conn.database.trim() : "") ||
+                    (conn.engine === "postgresql" || conn.engine === "kingbase"
+                      ? "public"
+                      : conn.username || "");
+                  setActiveConnectionId(conn.id);
+                  setCreatingTable({
+                    connectionId: conn.id,
+                    schema: targetSchema,
+                  });
+                  setActiveTab("schema");
+                }}
+                onRenameTable={(conn, schema, table) =>
+                  setPendingRenameTable({ conn, schema, table })
+                }
+                onTruncateTable={(conn, schema, table) =>
+                  setPendingTruncateTable({ conn, schema, table })
+                }
+                onDropObject={(conn, schema, name, kind) =>
+                  setPendingDropObject({ conn, schema, name, kind })
+                }
+                onNewQuery={(conn, initialSql, title) =>
+                  openSqlTabForConnection(conn.id, initialSql, title)
+                }
+                onSelectRedisDb={(conn, db) => {
+                  setCreatingTable(null);
+                  setRedisDb(conn.id, db);
+                  setActiveConnectionId(conn.id);
+                  setActiveTab("redis");
+                }}
+                onRefreshAll={() => void loadConnections()}
+              />
+            </aside>
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="调整左侧连接栏宽度"
+              onPointerDown={handleStartSidebarResize}
+              onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)}
+              className="relative w-0 shrink-0 cursor-col-resize select-none"
+            >
+              <div className="absolute inset-y-0 -left-1 z-20 w-2 transition-colors hover:bg-primary/25" />
             </div>
-
-            {/* 连接列表 */}
-            <div className="max-h-52 space-y-1 overflow-y-auto border-b border-border/60 py-2 pr-0.5 pl-2.5 [scrollbar-gutter:stable]">
-              {connectionsLoading && connections.length === 0 ? (
-                <div className="flex items-center justify-center gap-1.5 py-4 text-muted-foreground">
-                  <Loader2 className="size-3.5 animate-spin" />
-                  加载中...
-                </div>
-              ) : connectionsError ? (
-                <div className="p-2 text-destructive">{connectionsError}</div>
-              ) : connections.length === 0 ? (
-                <div className="p-3 text-center text-muted-foreground">
-                  还没有数据库连接，点击上方「新建」开始
-                </div>
-              ) : (
-                connections.map((conn) => {
-                  const active = conn.id === activeConnectionId;
-                  const envMeta = ENVIRONMENT_META[conn.environment];
-                  return (
-                    <div
-                      key={conn.id}
-                      className={`group flex items-center gap-1.5 rounded-md px-2 py-1.5 ${
-                        active
-                          ? "bg-primary/12 text-foreground"
-                          : "hover:bg-accent/60 text-foreground"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => setActiveConnectionId(conn.id)}
-                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-                      >
-                        <span
-                          className={`size-2 shrink-0 rounded-full ${envMeta.dotClass}`}
-                          title={envMeta.label}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate font-medium">
-                            {conn.name}
-                          </div>
-                          <div className="truncate text-[10px] text-muted-foreground">
-                            {DATABASE_ENGINE_META[conn.engine].shortLabel} ·{" "}
-                            {conn.host}:{conn.port}
-                          </div>
-                        </div>
-                      </button>
-                      <div className="flex shrink-0 items-center opacity-0 group-hover:opacity-100">
-                        <button
-                          type="button"
-                          title="编辑连接"
-                          onClick={() => {
-                            setEditingConn(conn);
-                            setConnDialogOpen(true);
-                          }}
-                          className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                        >
-                          <Edit3 className="size-3" />
-                        </button>
-                        <button
-                          type="button"
-                          title="删除连接"
-                          onClick={() => void handleDeleteConnection(conn)}
-                          className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                        >
-                          <Trash2 className="size-3" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {/* 对象浏览树（仅 SQL 引擎显示） */}
-            {activeConnection && activeConnection.engine !== "redis" ? (
-              <div className="flex min-h-0 flex-1 flex-col">
-                <div className="space-y-1.5 border-b border-border/60 px-2.5 py-2">
-                  <div className="flex items-center justify-between pl-0.5">
-                    <span className="font-medium text-muted-foreground">
-                      数据表 / 视图 ({filteredTables.length})
-                    </span>
-                    <button
-                      type="button"
-                      disabled={schemaLoading}
-                      onClick={() =>
-                        void loadSchema(
-                          activeConnection,
-                          selectedSchemaFilter || undefined,
-                        )
-                      }
-                      title="刷新结构"
-                      className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                    >
-                      <RefreshCw
-                        className={`size-3 ${schemaLoading ? "animate-spin" : ""}`}
-                      />
-                    </button>
-                  </div>
-
-                  {(activeSchema?.schemas.length ?? 0) > 1 ? (
-                    <Select
-                      value={
-                        selectedSchemaFilter ||
-                        activeSchema?.currentSchema ||
-                        ""
-                      }
-                      onValueChange={(nextSchema) => {
-                        setSelectedSchemaFilter(nextSchema);
-                        void loadSchema(activeConnection, nextSchema);
-                      }}
-                    >
-                      <SelectTrigger
-                        aria-label="切换 Schema"
-                        className="h-7 w-full rounded-md border-border/80 bg-background px-2.5 py-0 text-xs leading-none"
-                      >
-                        <SelectValue className="truncate" />
-                      </SelectTrigger>
-                      <SelectContent className="z-[130]">
-                        {activeSchema?.schemas.map((s) => (
-                          <SelectItem
-                            key={s}
-                            value={s}
-                            className="py-1 text-xs"
-                          >
-                            Schema: {s}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  ) : null}
-
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3 -translate-y-1/2 text-muted-foreground" />
-                    <input
-                      type="text"
-                      value={tableSearch}
-                      onChange={(e) => setTableSearch(e.target.value)}
-                      placeholder="搜索表名..."
-                      className="h-7 w-full rounded-md border border-border/80 bg-background pr-2.5 pl-7 text-xs outline-none focus:border-foreground/40"
-                    />
-                  </div>
-                </div>
-
-                <div className="min-h-0 flex-1 overflow-y-auto py-1.5 pr-0.5 pl-1.5 [scrollbar-gutter:stable]">
-                  {schemaError ? (
-                    <div className="rounded border border-destructive/30 bg-destructive/10 p-2 text-[11px] text-destructive">
-                      {schemaError}
-                    </div>
-                  ) : schemaLoading && !activeSchema ? (
-                    <div className="flex items-center justify-center gap-1.5 py-6 text-muted-foreground">
-                      <Loader2 className="size-3.5 animate-spin" />
-                      读取元数据...
-                    </div>
-                  ) : filteredTables.length === 0 ? (
-                    <div className="py-6 text-center text-muted-foreground">
-                      暂无匹配的数据表
-                    </div>
-                  ) : (
-                    filteredTables.map((t) => {
-                      const isSel =
-                        selectedTable?.schema === t.schema &&
-                        selectedTable?.table === t.name;
-                      return (
-                        <div
-                          key={`${t.schema}.${t.name}`}
-                          className={`group flex items-center gap-1 rounded px-2 py-1 ${
-                            isSel
-                              ? "bg-primary/15 text-primary font-medium"
-                              : "text-foreground hover:bg-accent/60"
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              selectTable(t.schema, t.name, "table")
-                            }
-                            className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-                          >
-                            <Table2 className="size-3 shrink-0 opacity-70" />
-                            <span className="truncate font-mono">{t.name}</span>
-                          </button>
-                          <button
-                            type="button"
-                            title="表结构"
-                            onClick={() =>
-                              selectTable(t.schema, t.name, "schema")
-                            }
-                            className="rounded p-0.5 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:opacity-100"
-                          >
-                            <Columns3 className="size-3" />
-                          </button>
-                          <button
-                            type="button"
-                            title="生成查询"
-                            onClick={() => {
-                              const full = t.schema
-                                ? `${t.schema}.${t.name}`
-                                : t.name;
-                              addSqlTab(
-                                `SELECT * FROM ${full} LIMIT 50;`,
-                                t.name,
-                              );
-                            }}
-                            className="rounded p-0.5 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:opacity-100"
-                          >
-                            <Code2 className="size-3" />
-                          </button>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-1 items-center justify-center p-4 text-center text-muted-foreground">
-                {activeConnection
-                  ? "请在右侧使用 Redis 键值浏览器"
-                  : "新建或选择一个数据库连接"}
-              </div>
-            )}
-          </aside>
+          </>
         ) : null}
 
         {/* 右侧主区内容 */}
@@ -1050,9 +1118,18 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
               onUpdated={() => void loadConnections()}
             />
           ) : isRedis ? (
-            <RedisBrowserPanel connection={activeConnection} />
+            <RedisBrowserPanel
+              connection={activeConnection}
+              selectedDb={
+                redisDbByConnection[activeConnection.id] ??
+                activeConnection.options.redisDb ??
+                0
+              }
+              onDbChange={(db) => setRedisDb(activeConnection.id, db)}
+            />
           ) : activeTab === "table" ? (
             <DataGridPanel
+              key={`${activeConnection.id}:${selectedTable?.schema ?? ""}:${selectedTable?.table ?? ""}:${tableDataVersion}`}
               mode="table"
               connectionId={activeConnection.id}
               {...(selectedTable?.schema
@@ -1062,144 +1139,76 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
               {...(tableDetail ? { tableColumns: tableDetail.columns } : {})}
             />
           ) : activeTab === "schema" ? (
-            <div className="h-full overflow-y-auto py-4 pr-3 pl-5 text-xs [scrollbar-gutter:stable]">
-              {!selectedTable ? (
-                <div className="flex h-full items-center justify-center text-muted-foreground">
-                  请从左侧对象树选择一张表查看列定义、索引、外键与 DDL
-                </div>
-              ) : tableDetailLoading ? (
-                <div className="flex h-full items-center justify-center gap-2 text-muted-foreground">
-                  <Loader2 className="size-4 animate-spin" />
-                  加载表结构...
-                </div>
-              ) : tableDetailError ? (
-                <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-destructive">
-                  {tableDetailError}
-                </div>
-              ) : tableDetail ? (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-mono text-sm font-semibold">
-                      {tableDetail.schema
-                        ? `${tableDetail.schema}.${tableDetail.table}`
-                        : tableDetail.table}
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("table")}
-                      className="rounded border border-border px-2.5 py-1 hover:bg-accent"
-                    >
-                      查看表数据
-                    </button>
-                  </div>
-
-                  {/* 列定义 */}
-                  <div className="overflow-x-auto rounded-lg border border-border">
-                    <table className="w-full border-collapse text-left">
-                      <thead className="bg-muted/50 text-[11px] text-muted-foreground">
-                        <tr className="border-b border-border">
-                          <th className="px-3 py-2">列名</th>
-                          <th className="px-3 py-2">数据类型</th>
-                          <th className="px-3 py-2">可空</th>
-                          <th className="px-3 py-2">默认值</th>
-                          <th className="px-3 py-2">注释</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border font-mono text-[11px]">
-                        {tableDetail.columns.map((col) => (
-                          <tr key={col.name}>
-                            <td className="px-3 py-1.5 font-medium">
-                              {col.name}
-                              {col.isPrimaryKey ? (
-                                <span className="ml-1.5 rounded bg-amber-500/15 px-1 text-[10px] text-amber-600 dark:text-amber-400">
-                                  PK
-                                </span>
-                              ) : null}
-                            </td>
-                            <td className="px-3 py-1.5 text-muted-foreground">
-                              {col.dataType}
-                            </td>
-                            <td className="px-3 py-1.5">
-                              {col.nullable ? "YES" : "NO"}
-                            </td>
-                            <td className="px-3 py-1.5 text-muted-foreground">
-                              {col.defaultValue ?? "-"}
-                            </td>
-                            <td className="px-3 py-1.5 font-sans text-muted-foreground">
-                              {col.comment ?? "-"}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* 索引 */}
-                  {tableDetail.indexes.length > 0 ? (
-                    <div className="space-y-1.5">
-                      <h4 className="font-semibold text-muted-foreground">
-                        索引 ({tableDetail.indexes.length})
-                      </h4>
-                      <div className="overflow-x-auto rounded-lg border border-border">
-                        <table className="w-full border-collapse text-left">
-                          <thead className="bg-muted/50 text-[11px] text-muted-foreground">
-                            <tr className="border-b border-border">
-                              <th className="px-3 py-1.5">索引名</th>
-                              <th className="px-3 py-1.5">列</th>
-                              <th className="px-3 py-1.5">属性</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-border font-mono text-[11px]">
-                            {tableDetail.indexes.map((idx) => (
-                              <tr key={idx.name}>
-                                <td className="px-3 py-1.5">{idx.name}</td>
-                                <td className="px-3 py-1.5">
-                                  {idx.columns.join(", ")}
-                                </td>
-                                <td className="px-3 py-1.5">
-                                  {idx.primary
-                                    ? "PRIMARY"
-                                    : idx.unique
-                                      ? "UNIQUE"
-                                      : "INDEX"}
-                                  {idx.method ? ` (${idx.method})` : ""}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {/* DDL */}
-                  {tableDetail.ddl ? (
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <h4 className="font-semibold text-muted-foreground">
-                          建表 DDL
-                        </h4>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void navigator.clipboard?.writeText(
-                              tableDetail.ddl ?? "",
-                            )
-                          }
-                          className="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 hover:bg-accent"
-                        >
-                          <Copy className="size-3" />
-                          复制 DDL
-                        </button>
-                      </div>
-                      <pre className="overflow-auto rounded-lg border border-border bg-muted/30 p-3 font-mono text-[11px] whitespace-pre-wrap [scrollbar-gutter:stable]">
-                        {tableDetail.ddl}
-                      </pre>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
+            <TableStructureDesigner
+              connection={activeConnection}
+              mode={
+                creatingTable &&
+                creatingTable.connectionId === activeConnection.id
+                  ? "create"
+                  : "edit"
+              }
+              targetSchema={
+                creatingTable &&
+                creatingTable.connectionId === activeConnection.id
+                  ? creatingTable.schema
+                  : (selectedTable?.schema ??
+                    activeSchema?.currentSchema ??
+                    activeConnection.schema.trim() ??
+                    (activeConnection.engine === "mysql"
+                      ? activeConnection.database.trim()
+                      : "public"))
+              }
+              detail={selectedTable ? tableDetail : null}
+              loading={Boolean(selectedTable) && tableDetailLoading}
+              error={tableDetailError}
+              availableSchemas={activeSchema?.schemas ?? []}
+              onStartCreateTable={(schema) =>
+                setCreatingTable({
+                  connectionId: activeConnection.id,
+                  schema:
+                    schema ||
+                    activeSchema?.currentSchema ||
+                    activeConnection.schema.trim() ||
+                    "public",
+                })
+              }
+              onCancelCreate={() => setCreatingTable(null)}
+              onOpenTableData={(schema, table) =>
+                selectTableInConnection(
+                  activeConnection.id,
+                  schema,
+                  table,
+                  "table",
+                )
+              }
+              onApplied={async ({ schema, table }) => {
+                setCreatingTable(null);
+                await refreshSchemaInStore(activeConnection, schema);
+                setTreeKeysExpanded(
+                  [
+                    treeConnKey(activeConnection.id),
+                    treeSchemasGroupKey(activeConnection.id),
+                    ...(schema
+                      ? [
+                          treeSchemaKey(activeConnection.id, schema),
+                          treeFolderKey(activeConnection.id, schema, "tables"),
+                        ]
+                      : []),
+                  ],
+                  true,
+                );
+                if (table) {
+                  selectTableInConnection(
+                    activeConnection.id,
+                    schema,
+                    table,
+                    "schema",
+                  );
+                }
+                setTableDetailVersion((v) => v + 1);
+                setTableDataVersion((v) => v + 1);
+              }}
+            />
           ) : (
             /* SQL 查询多标签页（标签与运行动作合并为单行，编辑器贴边平铺） */
             <div className="flex min-h-0 flex-1 flex-col">
@@ -1465,6 +1474,77 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
         onCancel={() => setPendingDeleteConn(null)}
         onConfirm={confirmDeleteConnection}
       />
+
+      {/* 重命名表弹窗 */}
+      <DatabaseActionDialog
+        open={pendingRenameTable !== null}
+        mode="prompt"
+        title="重命名表"
+        description={
+          pendingRenameTable
+            ? `将表「${pendingRenameTable.table}」重命名为：`
+            : ""
+        }
+        initialValue={pendingRenameTable?.table ?? ""}
+        placeholder="输入新表名"
+        confirmLabel="重命名"
+        onCancel={() => setPendingRenameTable(null)}
+        onConfirm={confirmRenameTable}
+      />
+
+      {/* 清空表确认弹窗 */}
+      <DatabaseActionDialog
+        open={pendingTruncateTable !== null}
+        mode="confirm"
+        danger
+        title="清空表数据"
+        description={
+          pendingTruncateTable
+            ? `将执行 TRUNCATE 清空表「${pendingTruncateTable.table}」中的全部数据且无法恢复，确认继续吗？`
+            : ""
+        }
+        confirmLabel="确认清空"
+        onCancel={() => setPendingTruncateTable(null)}
+        onConfirm={confirmTruncateTable}
+      />
+
+      {/* 删除表 / 视图确认弹窗（需输入精确名称） */}
+      <DatabaseActionDialog
+        open={pendingDropObject !== null}
+        mode="prompt"
+        danger
+        title={pendingDropObject?.kind === "table" ? "删除表" : "删除视图"}
+        description={
+          pendingDropObject
+            ? `此操作将永久删除「${pendingDropObject.name}」${
+                pendingDropObject.kind === "table" ? "及其全部数据" : ""
+              }。请输入名称 ${pendingDropObject.name} 以确认：`
+            : ""
+        }
+        placeholder={pendingDropObject?.name ?? ""}
+        {...(pendingDropObject
+          ? { requiredMatch: pendingDropObject.name }
+          : {})}
+        confirmLabel="确认删除"
+        onCancel={() => setPendingDropObject(null)}
+        onConfirm={confirmDropObject}
+      />
+
+      {/* 轻量操作提示 */}
+      {toast ? (
+        <DatabaseDialogPortal>
+          <div
+            role="status"
+            className={`pointer-events-none fixed right-6 bottom-6 z-[115] max-w-sm rounded-lg border px-3.5 py-2 text-xs shadow-lg ${
+              toast.kind === "success"
+                ? "border-emerald-500/30 bg-background text-emerald-700 dark:text-emerald-300"
+                : "border-destructive/30 bg-background text-destructive"
+            }`}
+          >
+            {toast.text}
+          </div>
+        </DatabaseDialogPortal>
+      ) : null}
     </div>
   );
 }

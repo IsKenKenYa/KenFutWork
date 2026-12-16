@@ -11,6 +11,8 @@ import type {
   DatabaseDriverPickJarResponse,
   DatabaseDriverStatusResponse,
   DatabaseEngine,
+  DatabaseObjectKind,
+  DatabaseObjectsResponse,
   DatabasePolicyUpdateRequest,
   DatabaseQueryExecuteRequest,
   DatabaseQueryExecuteResponse,
@@ -140,6 +142,17 @@ export const databaseApi = {
     if (params.schema) sp.set("schema", params.schema);
     return requestJson(
       `/api/database/connections/${encodeURIComponent(id)}/table-detail?${sp.toString()}`,
+    );
+  },
+
+  listObjects(
+    id: string,
+    params: { schema?: string; kind: DatabaseObjectKind },
+  ): Promise<DatabaseObjectsResponse> {
+    const sp = new URLSearchParams({ kind: params.kind });
+    if (params.schema) sp.set("schema", params.schema);
+    return requestJson(
+      `/api/database/connections/${encodeURIComponent(id)}/objects?${sp.toString()}`,
     );
   },
 

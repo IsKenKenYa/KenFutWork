@@ -23,6 +23,8 @@ export interface DatabaseActionDialogProps {
   danger?: boolean;
   initialValue?: string;
   placeholder?: string;
+  /** prompt 模式下要求输入与该值完全一致才允许确认（用于删表等高危操作）。 */
+  requiredMatch?: string;
   onCancel: () => void;
   onConfirm: (value: string) => void | Promise<void>;
 }
@@ -41,16 +43,19 @@ export function DatabaseActionDialog({
   danger = false,
   initialValue = "",
   placeholder = "",
+  requiredMatch,
   onCancel,
   onConfirm,
 }: DatabaseActionDialogProps) {
   const [value, setValue] = useState(initialValue);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setValue(initialValue);
     setBusy(false);
+    setError(null);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopPropagation();
@@ -63,12 +68,20 @@ export function DatabaseActionDialog({
 
   if (!open) return null;
 
+  const promptValid =
+    mode !== "prompt" ||
+    (Boolean(value.trim()) &&
+      (requiredMatch === undefined || value.trim() === requiredMatch));
+
   const submit = async () => {
     const trimmed = value.trim();
-    if (mode === "prompt" && !trimmed) return;
+    if (!promptValid) return;
     setBusy(true);
+    setError(null);
     try {
       await onConfirm(mode === "prompt" ? trimmed : "");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "操作失败");
     } finally {
       setBusy(false);
     }
@@ -124,6 +137,11 @@ export function DatabaseActionDialog({
                 className="h-9 w-full rounded-lg border border-border/80 bg-background px-3 text-sm text-foreground outline-none focus:border-foreground/50"
               />
             ) : null}
+            {error ? (
+              <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive">
+                {error}
+              </div>
+            ) : null}
           </div>
           <div className="flex items-center justify-end gap-2 border-t border-border/70 px-5 py-3">
             <button
@@ -136,7 +154,7 @@ export function DatabaseActionDialog({
             </button>
             <button
               type="button"
-              disabled={busy || (mode === "prompt" && !value.trim())}
+              disabled={busy || !promptValid}
               onClick={() => void submit()}
               className={`inline-flex h-8 items-center rounded-lg px-3.5 text-xs font-medium transition-colors disabled:opacity-40 ${
                 danger

@@ -25,6 +25,7 @@ import {
   PolicyEditorPanel,
 } from "@/components/database/PolicyAndAuditPanel";
 import { RedisBrowserPanel } from "@/components/database/RedisBrowserPanel";
+import { TableStructureDesigner } from "@/components/database/TableStructureDesigner";
 
 function makeConnection(
   overrides: Partial<DatabaseConnectionSummary> = {},
@@ -88,6 +89,11 @@ function resetStore() {
     activeTab: "sql",
     selectedTable: null,
     schemaByConnection: {},
+    expandedTreeKeys: [],
+    schemaOverviewCache: {},
+    tableDetailCache: {},
+    objectsCache: {},
+    redisDbByConnection: {},
     sqlTabs: [
       {
         id: "sql-init",
@@ -898,5 +904,600 @@ describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
     expect(screen.queryByText(/JdbcBridgeRunner\.class/u)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "如何启用" }));
     expect(screen.getByText(/JdbcBridgeRunner\.class/u)).toBeTruthy();
+  });
+});
+
+describe("统一多连接对象树、表结构设计器与数据编辑工具栏", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    resetStore();
+  });
+
+  afterEach(() => {
+    cleanup();
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it("支持同时展开多个连接且各自缓存互不覆盖，未展开连接与扩展对象按需懒加载", async () => {
+    const connA = makeConnection({
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "主库 PG",
+      host: "10.0.0.1",
+      port: 5432,
+    });
+    const connB = makeConnection({
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "从库 PG",
+      host: "10.0.0.2",
+      port: 5433,
+    });
+    const fetchedUrls: string[] = [];
+
+    globalThis.fetch = vi.fn(async (input) => {
+      const url = String(input);
+      fetchedUrls.push(url);
+      if (url.endsWith("/api/database/connections")) {
+        return new Response(JSON.stringify({ connections: [connA, connB] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes(`${connA.id}/schema`)) {
+        return new Response(
+          JSON.stringify({
+            engine: "postgresql",
+            currentDatabase: "a",
+            currentSchema: "public",
+            databases: ["a"],
+            schemas: ["public"],
+            tables: [
+              {
+                schema: "public",
+                name: "alpha_orders",
+                kind: "table",
+                estimatedRows: 10,
+                comment: null,
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes(`${connB.id}/schema`)) {
+        return new Response(
+          JSON.stringify({
+            engine: "postgresql",
+            currentDatabase: "b",
+            currentSchema: "public",
+            databases: ["b"],
+            schemas: ["public"],
+            tables: [
+              {
+                schema: "public",
+                name: "beta_users",
+                kind: "table",
+                estimatedRows: 20,
+                comment: null,
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (
+        url.includes(`${connA.id}/objects`) &&
+        url.includes("kind=sequence")
+      ) {
+        return new Response(
+          JSON.stringify({
+            objects: [
+              {
+                kind: "sequence",
+                schema: "public",
+                name: "seq_order_id",
+                detail: "bigint",
+                tableName: null,
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/saved-queries")) {
+        return new Response(JSON.stringify({ queries: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as typeof fetch;
+
+    render(<DatabaseWorkbench surfaceMode="modal" />);
+    await waitFor(() => {
+      expect(screen.getByText("alpha_orders")).toBeTruthy();
+    });
+
+    // 初始仅加载第一个活动连接，不预请求第二个连接或扩展对象
+    expect(fetchedUrls.some((u) => u.includes(`${connB.id}/schema`))).toBe(
+      false,
+    );
+    expect(fetchedUrls.some((u) => u.includes("/objects"))).toBe(false);
+
+    // 展开第二个连接后，两个连接的表同时可见
+    fireEvent.click(screen.getByTestId(`db-tree-toggle-conn-${connB.id}`));
+    await waitFor(() => {
+      expect(screen.getByText("beta_users")).toBeTruthy();
+    });
+    expect(screen.getByText("alpha_orders")).toBeTruthy();
+
+    // 点开第一个连接的「序列」才懒加载 /objects?kind=sequence
+    const seqButtons = screen.getAllByRole("button", { name: /^序列/u });
+    fireEvent.click(seqButtons[0]!);
+    await waitFor(() => {
+      expect(screen.getByText("seq_order_id")).toBeTruthy();
+    });
+    expect(
+      fetchedUrls.some(
+        (u) => u.includes(`${connA.id}/objects`) && u.includes("kind=sequence"),
+      ),
+    ).toBe(true);
+
+    // 删除表弹窗需输入精确表名才启用确认按钮
+    fireEvent.click(
+      screen.getByRole("button", { name: "表 alpha_orders 更多操作" }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除表" }));
+    const confirmBtn = screen.getByRole("button", {
+      name: "确认删除",
+    }) as HTMLButtonElement;
+    expect(confirmBtn.disabled).toBe(true);
+    const dropInput = screen.getByPlaceholderText("alpha_orders");
+    fireEvent.change(dropInput, {
+      target: { value: "wrong_name" },
+    });
+    expect(confirmBtn.disabled).toBe(true);
+    fireEvent.change(dropInput, {
+      target: { value: "alpha_orders" },
+    });
+    expect(confirmBtn.disabled).toBe(false);
+  });
+
+  it("TableStructureDesigner 支持修改表名、新增列/索引/外键并打开可编辑 DDL 预览弹窗执行", async () => {
+    const conn = makeConnection();
+    const executedSqls: string[] = [];
+    globalThis.fetch = vi.fn(async (input, init) => {
+      if (String(input).includes("/query")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { sql: string };
+        executedSqls.push(body.sql);
+        const resp: DatabaseQueryExecuteResponse = {
+          executionId: "exec-1",
+          columns: [],
+          rows: [],
+          rowCount: 0,
+          totalCount: null,
+          affectedRows: 0,
+          durationMs: 4,
+          truncated: false,
+          truncatedReason: null,
+          dryRun: false,
+          dryRunRolledBack: false,
+          classification: {
+            category: "SCHEMA_CREATE",
+            riskLevel: "medium",
+            statementCount: 1,
+            statements: [],
+            warnings: [],
+            failClosed: false,
+          },
+          warnings: [],
+        };
+        return new Response(JSON.stringify(resp), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as typeof fetch;
+
+    const onApplied = vi.fn();
+    render(
+      <TableStructureDesigner
+        connection={conn}
+        mode="edit"
+        targetSchema="public"
+        detail={{
+          schema: "public",
+          table: "users",
+          tableComment: "用户",
+          columns: [
+            {
+              name: "id",
+              dataType: "bigint",
+              nullable: false,
+              defaultValue: null,
+              isPrimaryKey: true,
+              comment: null,
+              maxLength: null,
+            },
+          ],
+          indexes: [],
+          foreignKeys: [],
+          ddl: 'CREATE TABLE "public"."users" ("id" bigint NOT NULL);',
+        }}
+        loading={false}
+        error={null}
+        availableSchemas={["public"]}
+        onStartCreateTable={vi.fn()}
+        onCancelCreate={vi.fn()}
+        onOpenTableData={vi.fn()}
+        onApplied={onApplied}
+      />,
+    );
+
+    const saveBtn = screen.getByTestId(
+      "designer-save-btn",
+    ) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(true);
+
+    // 重命名表 + 添加列
+    fireEvent.change(screen.getByTestId("designer-table-name-input"), {
+      target: { value: "accounts" },
+    });
+    fireEvent.click(screen.getByTestId("designer-add-column-btn"));
+    fireEvent.change(screen.getByLabelText("列名 2"), {
+      target: { value: "email" },
+    });
+
+    // 添加索引
+    fireEvent.click(screen.getByRole("button", { name: /^索引/u }));
+    fireEvent.click(screen.getByTestId("designer-add-index-btn"));
+    fireEvent.change(screen.getByLabelText("索引列 1"), {
+      target: { value: "email" },
+    });
+
+    // 添加外键
+    fireEvent.click(screen.getByRole("button", { name: /^外键/u }));
+    fireEvent.click(screen.getByTestId("designer-add-fk-btn"));
+    fireEvent.change(screen.getByLabelText("外键本表列 1"), {
+      target: { value: "id" },
+    });
+    fireEvent.change(screen.getByLabelText("外键引用表 1"), {
+      target: { value: "orgs" },
+    });
+
+    expect(saveBtn.disabled).toBe(false);
+    fireEvent.click(saveBtn);
+
+    const textarea = screen.getByTestId(
+      "designer-ddl-textarea",
+    ) as HTMLTextAreaElement;
+    expect(textarea.value).toContain(
+      'ALTER TABLE "public"."users" RENAME TO "accounts";',
+    );
+    expect(textarea.value).toContain(
+      'ALTER TABLE "public"."accounts" ADD COLUMN "email" text;',
+    );
+    expect(textarea.value).toContain('CREATE INDEX "idx_accounts_1"');
+    expect(textarea.value).toContain(
+      'FOREIGN KEY ("id") REFERENCES "public"."orgs"',
+    );
+
+    fireEvent.click(screen.getByTestId("designer-ddl-execute-btn"));
+    await waitFor(() => {
+      expect(onApplied).toHaveBeenCalledWith({
+        schema: "public",
+        table: "accounts",
+      });
+    });
+    expect(executedSqls.length).toBe(1);
+  });
+
+  it("DataGridPanel 工具栏提供新增/复制/设为NULL/删除/撤销，无主键表显示精简只读徽章", async () => {
+    const conn = makeConnection();
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            executionId: "exec-t1",
+            columns: [
+              { name: "id", dataType: "bigint" },
+              { name: "note", dataType: "text" },
+            ],
+            rows: [{ id: 1, note: "hello" }],
+            rowCount: 1,
+            totalCount: 1,
+            affectedRows: null,
+            durationMs: 2,
+            truncated: false,
+            truncatedReason: null,
+            dryRun: false,
+            dryRunRolledBack: false,
+            classification: {
+              category: "DATA_READ",
+              riskLevel: "low",
+              statementCount: 1,
+              statements: [],
+              warnings: [],
+              failClosed: false,
+            },
+            warnings: [],
+          } satisfies DatabaseQueryExecuteResponse),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    ) as typeof fetch;
+
+    const { rerender } = render(
+      <DataGridPanel
+        mode="table"
+        connectionId={conn.id}
+        schema="public"
+        table="no_pk"
+        tableColumns={[
+          {
+            name: "id",
+            dataType: "bigint",
+            nullable: true,
+            defaultValue: null,
+            isPrimaryKey: false,
+            comment: null,
+            maxLength: null,
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText("无主键 · 只读")).toBeTruthy();
+
+    rerender(
+      <DataGridPanel
+        mode="table"
+        connectionId={conn.id}
+        schema="public"
+        table="with_pk"
+        tableColumns={[
+          {
+            name: "id",
+            dataType: "bigint",
+            nullable: false,
+            defaultValue: null,
+            isPrimaryKey: true,
+            comment: null,
+            maxLength: null,
+          },
+          {
+            name: "note",
+            dataType: "text",
+            nullable: true,
+            defaultValue: null,
+            isPrimaryKey: false,
+            comment: null,
+            maxLength: null,
+          },
+        ]}
+      />,
+    );
+
+    const copyBtn = screen.getByRole("button", {
+      name: "复制行",
+    }) as HTMLButtonElement;
+    const nullBtn = screen.getByRole("button", {
+      name: "设为 NULL",
+    }) as HTMLButtonElement;
+    const delBtn = screen.getByRole("button", {
+      name: "删除行",
+    }) as HTMLButtonElement;
+    const undoBtn = screen.getByRole("button", {
+      name: "撤销",
+    }) as HTMLButtonElement;
+    expect(copyBtn.disabled).toBe(true);
+    expect(nullBtn.disabled).toBe(true);
+    expect(delBtn.disabled).toBe(true);
+    expect(undoBtn.disabled).toBe(true);
+
+    // 新增行后选中新行，复制行与撤销可用
+    fireEvent.click(screen.getByRole("button", { name: "新增行" }));
+    expect(copyBtn.disabled).toBe(false);
+    expect(undoBtn.disabled).toBe(false);
+    fireEvent.click(copyBtn);
+    expect(screen.getByTestId("database-staged-bar").textContent).toContain(
+      "新增 2",
+    );
+    fireEvent.click(delBtn);
+    expect(screen.getByTestId("database-staged-bar").textContent).toContain(
+      "新增 1",
+    );
+    fireEvent.click(undoBtn);
+    expect(screen.queryByTestId("database-staged-bar")).toBeNull();
+  });
+
+  it("DataGridPanel 单击/双击不重建单元格节点，支持行内输入提交且预览弹窗 Esc 不穿透", async () => {
+    const conn = makeConnection();
+    const origClientWidth = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "clientWidth",
+    );
+    const origClientHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "clientHeight",
+    );
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      value: 800,
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+      configurable: true,
+      value: 400,
+    });
+    const submittedBodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/table-data")) {
+        return new Response(
+          JSON.stringify({
+            executionId: "exec-edit",
+            columns: [
+              { name: "id", dataType: "bigint" },
+              { name: "title", dataType: "text" },
+            ],
+            rows: [],
+            rowCount: 0,
+            totalCount: 0,
+            affectedRows: null,
+            durationMs: 2,
+            truncated: false,
+            truncatedReason: null,
+            dryRun: false,
+            dryRunRolledBack: false,
+            classification: {
+              category: "DATA_READ",
+              riskLevel: "low",
+              statementCount: 1,
+              statements: [],
+              warnings: [],
+              failClosed: false,
+            },
+            warnings: [],
+          } satisfies DatabaseQueryExecuteResponse),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/staged-mutations")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
+        submittedBodies.push(body);
+        return new Response(
+          JSON.stringify({
+            previewOnly: Boolean(body.previewOnly),
+            statements: [
+              'INSERT INTO "public"."items" ("id", "title") VALUES (\'1\', \'hello\');',
+            ],
+            affectedRows: body.previewOnly ? 0 : 1,
+            durationMs: 2,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      render(
+        <DataGridPanel
+          mode="table"
+          connectionId={conn.id}
+          schema="public"
+          table="items"
+          tableColumns={[
+            {
+              name: "id",
+              dataType: "bigint",
+              nullable: false,
+              defaultValue: null,
+              isPrimaryKey: true,
+              comment: null,
+              maxLength: null,
+            },
+            {
+              name: "title",
+              dataType: "text",
+              nullable: true,
+              defaultValue: null,
+              isPrimaryKey: false,
+              comment: null,
+              maxLength: null,
+            },
+          ]}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "新增行" })).toBeTruthy();
+      });
+      // 等待表头列加载完成
+      await waitFor(() => {
+        expect(screen.getByText("title")).toBeTruthy();
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "新增行" }));
+      const nullSpans = await waitFor(() => {
+        const list = screen.getAllByText("NULL");
+        expect(list.length).toBeGreaterThanOrEqual(2);
+        return list;
+      });
+      const idCellBefore = nullSpans[0]!.parentElement!;
+
+      // 单击不应销毁 DOM 节点
+      fireEvent.click(idCellBefore);
+      expect(idCellBefore.isConnected).toBe(true);
+
+      // 双击打开行内输入框，连续输入保持同一 input 实例
+      fireEvent.doubleClick(idCellBefore);
+      const idInput = screen.getByTestId(
+        "database-cell-inline-input",
+      ) as HTMLInputElement;
+      expect(idInput.value).toBe("NULL");
+      fireEvent.change(idInput, { target: { value: "1" } });
+      expect(screen.getByTestId("database-cell-inline-input")).toBe(idInput);
+      fireEvent.keyDown(idInput, { key: "Enter" });
+      expect(screen.queryByTestId("database-cell-inline-input")).toBeNull();
+
+      // 编辑 title 列
+      const titleCell = screen.getByText("NULL").parentElement!;
+      fireEvent.doubleClick(titleCell);
+      const titleInput = screen.getByTestId(
+        "database-cell-inline-input",
+      ) as HTMLInputElement;
+      fireEvent.change(titleInput, { target: { value: "h" } });
+      fireEvent.change(titleInput, { target: { value: "hello" } });
+      expect(screen.getByTestId("database-cell-inline-input")).toBe(titleInput);
+      fireEvent.keyDown(titleInput, { key: "Enter" });
+
+      // 预览 SQL 弹窗按 Esc 只关闭自身，不触发外层冒泡监听
+      const outerEsc = vi.fn();
+      window.addEventListener("keydown", outerEsc);
+      fireEvent.click(screen.getByRole("button", { name: "预览 SQL" }));
+      await waitFor(() => {
+        expect(screen.getByTestId("database-grid-preview-dialog")).toBeTruthy();
+      });
+      // 无双分号
+      expect(
+        screen.getByTestId("database-grid-preview-dialog").textContent,
+      ).not.toContain(";;");
+      fireEvent.keyDown(window, { key: "Escape" });
+      await waitFor(() => {
+        expect(screen.queryByTestId("database-grid-preview-dialog")).toBeNull();
+      });
+      expect(outerEsc).not.toHaveBeenCalled();
+      window.removeEventListener("keydown", outerEsc);
+
+      // 提交确认发送了真实修改后的值
+      fireEvent.click(screen.getByRole("button", { name: "提交更改" }));
+      await waitFor(() => {
+        expect(submittedBodies.some((b) => b.previewOnly === false)).toBe(true);
+      });
+      const commitBody = submittedBodies.find((b) => b.previewOnly === false);
+      expect(commitBody?.changes).toEqual([
+        { kind: "insert", values: { id: "1", title: "hello" } },
+      ]);
+    } finally {
+      if (origClientWidth) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          "clientWidth",
+          origClientWidth,
+        );
+      }
+      if (origClientHeight) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          "clientHeight",
+          origClientHeight,
+        );
+      }
+    }
   });
 });

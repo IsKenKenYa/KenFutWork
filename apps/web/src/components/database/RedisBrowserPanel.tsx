@@ -37,6 +37,8 @@ import { databaseApi } from "./database-api";
 
 export interface RedisBrowserPanelProps {
   connection: DatabaseConnectionSummary;
+  selectedDb?: number;
+  onDbChange?: (db: number) => void;
 }
 
 interface TreeNode {
@@ -95,8 +97,14 @@ const TYPE_BADGE: Record<string, string> = {
   stream: "bg-cyan-500/15 text-cyan-600 dark:text-cyan-400",
 };
 
-export function RedisBrowserPanel({ connection }: RedisBrowserPanelProps) {
-  const [dbIndex, setDbIndex] = useState(connection.options.redisDb ?? 0);
+export function RedisBrowserPanel({
+  connection,
+  selectedDb,
+  onDbChange,
+}: RedisBrowserPanelProps) {
+  const [dbIndex, setDbIndex] = useState(
+    selectedDb ?? connection.options.redisDb ?? 0,
+  );
   const [pattern, setPattern] = useState("*");
   const [keys, setKeys] = useState<DatabaseRedisKeyEntry[]>([]);
   const [dbSize, setDbSize] = useState(0);
@@ -163,8 +171,8 @@ export function RedisBrowserPanel({ connection }: RedisBrowserPanelProps) {
   );
 
   useEffect(() => {
-    setDbIndex(connection.options.redisDb ?? 0);
-  }, [connection.id, connection.options.redisDb]);
+    setDbIndex(selectedDb ?? connection.options.redisDb ?? 0);
+  }, [connection.id, connection.options.redisDb, selectedDb]);
 
   useEffect(() => {
     setSelectedKey(null);
@@ -448,7 +456,11 @@ export function RedisBrowserPanel({ connection }: RedisBrowserPanelProps) {
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-border/60 bg-muted/30 px-3.5 py-1 text-xs">
         <Select
           value={String(dbIndex)}
-          onValueChange={(val) => setDbIndex(Number(val))}
+          onValueChange={(val) => {
+            const next = Number(val);
+            setDbIndex(next);
+            onDbChange?.(next);
+          }}
         >
           <SelectTrigger
             aria-label="选择 Redis 逻辑库"
