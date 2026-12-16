@@ -128,6 +128,7 @@ const editorTheme = EditorView.theme({
   },
   ".cm-scroller": {
     overflow: "auto",
+    scrollbarGutter: "stable",
     fontFamily:
       'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace',
     lineHeight: "1.55",

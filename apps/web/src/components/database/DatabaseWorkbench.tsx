@@ -794,7 +794,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
             </div>
 
             {/* 连接列表 */}
-            <div className="max-h-52 space-y-1 overflow-y-auto border-b border-border/60 px-2.5 py-2">
+            <div className="max-h-52 space-y-1 overflow-y-auto border-b border-border/60 py-2 pr-0.5 pl-2.5 [scrollbar-gutter:stable]">
               {connectionsLoading && connections.length === 0 ? (
                 <div className="flex items-center justify-center gap-1.5 py-4 text-muted-foreground">
                   <Loader2 className="size-3.5 animate-spin" />
@@ -935,7 +935,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                   </div>
                 </div>
 
-                <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+                <div className="min-h-0 flex-1 overflow-y-auto py-1.5 pr-0.5 pl-1.5 [scrollbar-gutter:stable]">
                   {schemaError ? (
                     <div className="rounded border border-destructive/30 bg-destructive/10 p-2 text-[11px] text-destructive">
                       {schemaError}
@@ -1062,7 +1062,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
               {...(tableDetail ? { tableColumns: tableDetail.columns } : {})}
             />
           ) : activeTab === "schema" ? (
-            <div className="h-full overflow-y-auto p-4 text-xs">
+            <div className="h-full overflow-y-auto py-4 pr-3 pl-5 text-xs [scrollbar-gutter:stable]">
               {!selectedTable ? (
                 <div className="flex h-full items-center justify-center text-muted-foreground">
                   请从左侧对象树选择一张表查看列定义、索引、外键与 DDL
@@ -1192,7 +1192,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                           复制 DDL
                         </button>
                       </div>
-                      <pre className="overflow-auto rounded-lg border border-border bg-muted/30 p-3 font-mono text-[11px] whitespace-pre-wrap">
+                      <pre className="overflow-auto rounded-lg border border-border bg-muted/30 p-3 font-mono text-[11px] whitespace-pre-wrap [scrollbar-gutter:stable]">
                         {tableDetail.ddl}
                       </pre>
                     </div>
@@ -1204,7 +1204,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
             /* SQL 查询多标签页（标签与运行动作合并为单行，编辑器贴边平铺） */
             <div className="flex min-h-0 flex-1 flex-col">
               <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-2.5 text-xs">
-                <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+                <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {sqlTabs.map((tab) => {
                     const active = tab.id === activeSqlTab.id;
                     return (

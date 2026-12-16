@@ -518,7 +518,7 @@ export function RedisBrowserPanel({ connection }: RedisBrowserPanelProps) {
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* 左侧 Key 树 */}
         <div className="flex w-64 shrink-0 flex-col border-r border-border">
-          <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+          <div className="min-h-0 flex-1 overflow-y-auto py-1.5 pr-0.5 pl-1.5 [scrollbar-gutter:stable]">
             {keys.length === 0 ? (
               <div className="p-4 text-center text-xs text-muted-foreground">
                 {scanning ? "扫描中..." : "当前模式未匹配到 Key"}
@@ -639,7 +639,7 @@ export function RedisBrowserPanel({ connection }: RedisBrowserPanelProps) {
                 value={displayedStringValue}
                 readOnly={detail.type === "stream" || prettyJson}
                 onChange={(e) => setEditValueText(e.target.value)}
-                className="min-h-0 flex-1 resize-none rounded-md border border-border bg-muted/20 p-2.5 font-mono text-xs outline-none focus:border-primary"
+                className="min-h-0 flex-1 resize-none rounded-md border border-border bg-muted/20 p-2.5 font-mono text-xs outline-none [scrollbar-gutter:stable] focus:border-primary"
               />
             </div>
           )}
@@ -685,7 +685,7 @@ export function RedisBrowserPanel({ connection }: RedisBrowserPanelProps) {
                   </button>
                 </div>
                 {cmdOutput ? (
-                  <pre className="max-h-28 overflow-auto rounded border border-border bg-background p-2 font-mono text-[11px] whitespace-pre-wrap">
+                  <pre className="max-h-28 overflow-auto rounded border border-border bg-background p-2 font-mono text-[11px] whitespace-pre-wrap [scrollbar-gutter:stable]">
                     {cmdOutput}
                   </pre>
                 ) : null}

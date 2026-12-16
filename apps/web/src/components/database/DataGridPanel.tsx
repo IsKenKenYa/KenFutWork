@@ -880,7 +880,7 @@ export function DataGridPanel({
       {/* 虚拟滚动表格主体 */}
       <div
         ref={scrollParentRef}
-        className="relative min-h-0 flex-1 overflow-auto"
+        className="relative min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]"
       >
         {isLoading && !activeResult ? (
           <div className="flex h-full items-center justify-center gap-2 text-xs text-muted-foreground">
@@ -1104,7 +1104,7 @@ export function DataGridPanel({
                   <X className="size-4" />
                 </button>
               </div>
-              <pre className="flex-1 overflow-auto bg-muted/30 p-4 font-mono text-xs whitespace-pre-wrap">
+              <pre className="flex-1 overflow-auto bg-muted/30 p-4 font-mono text-xs whitespace-pre-wrap [scrollbar-gutter:stable]">
                 {`BEGIN;\n${previewSqls.join(";\n")};\nCOMMIT;`}
               </pre>
               <div className="flex justify-end gap-2 border-t border-border px-4 py-2.5">
@@ -1173,7 +1173,7 @@ export function DataGridPanel({
                 </button>
               </div>
             </div>
-            <pre className="flex-1 overflow-auto p-4 font-mono text-xs whitespace-pre-wrap break-all">
+            <pre className="flex-1 overflow-auto p-4 font-mono text-xs whitespace-pre-wrap break-all [scrollbar-gutter:stable]">
               {inspectCell.value === null || inspectCell.value === undefined
                 ? "NULL"
                 : typeof inspectCell.value === "object"

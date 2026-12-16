@@ -428,7 +428,7 @@ export function ConnectionFormDialog({
           </div>
 
           {/* 表单主体 */}
-          <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5 text-sm">
+          <div className="flex-1 space-y-5 overflow-y-auto py-5 pr-3.5 pl-6 text-sm [scrollbar-gutter:stable]">
             {/* 数据库类型选择 + 轻量「从连接串导入」切换 */}
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">

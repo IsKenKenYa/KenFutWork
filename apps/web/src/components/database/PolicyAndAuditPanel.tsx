@@ -261,7 +261,7 @@ export function PolicyEditorPanel({
   };
 
   return (
-    <div className="h-full overflow-y-auto px-5 py-4 text-xs">
+    <div className="h-full overflow-y-auto py-4 pl-5 pr-3 text-xs [scrollbar-gutter:stable]">
       <div className="w-full space-y-5">
         {/* 顶部标题与保存 */}
         <div className="flex items-start justify-between gap-4">
@@ -860,7 +860,7 @@ export function AuditLogPanel({
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]">
         {entries.length === 0 ? (
           <div className="flex h-full items-center justify-center text-muted-foreground">
             {loading ? "加载中..." : "暂无数据库操作审计记录"}
@@ -1042,7 +1042,7 @@ export function DriverManagerPanel() {
   };
 
   return (
-    <div className="h-full overflow-y-auto px-5 py-4 text-xs">
+    <div className="h-full overflow-y-auto py-4 pl-5 pr-3 text-xs [scrollbar-gutter:stable]">
       <div className="w-full space-y-5">
         <div className="flex items-start justify-between gap-4">
           <div>
