@@ -681,24 +681,36 @@ export function AuditLogPanel({
 
   const statusBadge = (status: DatabaseAuditLogEntry["status"]) => {
     if (status === "succeeded")
-      return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300";
+      return {
+        label: "成功",
+        className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+      };
     if (status === "dry_run")
-      return "bg-blue-500/15 text-blue-700 dark:text-blue-300";
+      return {
+        label: "试跑",
+        className: "bg-blue-500/15 text-blue-700 dark:text-blue-300",
+      };
     if (status === "blocked")
-      return "bg-amber-500/15 text-amber-700 dark:text-amber-300";
-    return "bg-destructive/15 text-destructive";
+      return {
+        label: "已拦截",
+        className: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+      };
+    return {
+      label: "失败",
+      className: "bg-destructive/15 text-destructive",
+    };
   };
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background text-xs">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/30 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border/70 px-3.5 py-2">
         <select
           aria-label="按执行者筛选"
           value={actorFilter}
           onChange={(e) =>
             setActorFilter(e.target.value as "" | "human" | "agent")
           }
-          className="rounded border border-border bg-background px-2 py-1"
+          className="h-7 rounded-md border border-border/80 bg-background px-2"
         >
           <option value="">全部执行者</option>
           <option value="human">人工（GUI）</option>
@@ -717,13 +729,13 @@ export function AuditLogPanel({
                 | "dry_run",
             )
           }
-          className="rounded border border-border bg-background px-2 py-1"
+          className="h-7 rounded-md border border-border/80 bg-background px-2"
         >
           <option value="">全部状态</option>
           <option value="succeeded">成功</option>
-          <option value="dry_run">Dry-Run 试跑</option>
-          <option value="blocked">策略拦截</option>
-          <option value="failed">执行失败</option>
+          <option value="dry_run">试跑 (Dry-Run)</option>
+          <option value="blocked">已拦截</option>
+          <option value="failed">失败</option>
         </select>
         {connectionId ? (
           <label className="flex items-center gap-1.5 text-muted-foreground">
@@ -739,7 +751,7 @@ export function AuditLogPanel({
           type="button"
           onClick={() => void load()}
           disabled={loading}
-          className="ml-auto inline-flex items-center gap-1 rounded border border-border bg-background px-2.5 py-1 hover:bg-accent"
+          className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
         >
           <RefreshCw className={`size-3 ${loading ? "animate-spin" : ""}`} />
           刷新
@@ -789,14 +801,18 @@ export function AuditLogPanel({
                   <td className="whitespace-nowrap px-3 py-2 font-medium">
                     {item.connectionName}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px]">
-                    {item.category}
+                  <td
+                    className="whitespace-nowrap px-3 py-2 text-[11px] text-foreground/90"
+                    title={item.category}
+                  >
+                    {CATEGORY_INFO[item.category]?.title ?? item.category}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2">
                     <span
-                      className={`rounded px-1.5 py-0.5 text-[11px] ${statusBadge(item.status)}`}
+                      title={item.status}
+                      className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${statusBadge(item.status).className}`}
                     >
-                      {item.status}
+                      {statusBadge(item.status).label}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-muted-foreground">
@@ -928,12 +944,14 @@ export function DriverManagerPanel() {
                     className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
                       driver.installed
                         ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                        : "bg-muted text-muted-foreground"
+                        : driver.version
+                          ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                          : "bg-muted text-muted-foreground"
                     }`}
                   >
                     {driver.installed
                       ? `已就绪${driver.version ? ` (${driver.version})` : ""}`
-                      : "未安装"}
+                      : driver.version || "未安装"}
                   </span>
                 </div>
               </div>

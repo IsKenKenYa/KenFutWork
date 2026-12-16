@@ -30,13 +30,22 @@ import {
   Search,
   Shield,
   Sparkles,
+  Square,
   Table2,
   Trash2,
   Wand2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ConnectionFormDialog, ENVIRONMENT_META } from "./ConnectionFormDialog";
+import { DatabaseActionDialog } from "./DatabaseActionDialog";
 import { DataGridPanel } from "./DataGridPanel";
 import { databaseApi } from "./database-api";
 import {
@@ -51,6 +60,18 @@ import {
 } from "./PolicyAndAuditPanel";
 import { RedisBrowserPanel } from "./RedisBrowserPanel";
 import { formatSqlForEngine, SqlCodeEditor } from "./SqlCodeEditor";
+
+const EDITOR_RATIO_STORAGE_KEY = "kenfutwork.database.editorRatio";
+
+function readStoredEditorRatio(): number {
+  if (typeof window === "undefined") return 44;
+  try {
+    const raw = Number(window.localStorage.getItem(EDITOR_RATIO_STORAGE_KEY));
+    return Number.isFinite(raw) ? Math.min(80, Math.max(20, raw)) : 44;
+  } catch {
+    return 44;
+  }
+}
 
 export interface DatabaseWorkbenchProps {
   /** 当前承载形态：弹窗 / 全屏弹窗 / 右侧画布槽位 / 占满整个右侧主区。 */
@@ -103,6 +124,67 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
   const [savedQueries, setSavedQueries] = useState<DatabaseSavedQuery[]>([]);
   const [showSavedMenu, setShowSavedMenu] = useState(false);
   const [showManageMenu, setShowManageMenu] = useState(false);
+  const savedMenuRef = useRef<HTMLDivElement | null>(null);
+  const manageMenuRef = useRef<HTMLDivElement | null>(null);
+
+  // SQL 编辑器 / 结果区可拖拽高度比例（20%–80%）
+  const [editorRatio, setEditorRatio] = useState<number>(readStoredEditorRatio);
+  const sqlSplitRef = useRef<HTMLDivElement | null>(null);
+
+  // 慢 SQL 取消控制器（按 Tab 维度隔离）
+  const abortControllersRef = useRef(new Map<string, AbortController>());
+
+  // 替代原生 window.prompt / window.confirm 的统一应用内弹窗
+  const [saveQueryDialogOpen, setSaveQueryDialogOpen] = useState(false);
+  const [pendingDeleteConn, setPendingDeleteConn] =
+    useState<DatabaseConnectionSummary | null>(null);
+
+  // 点击空白处或按 Esc 自动关闭下拉菜单
+  useEffect(() => {
+    if (!showSavedMenu && !showManageMenu) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (
+        showSavedMenu &&
+        savedMenuRef.current &&
+        target &&
+        !savedMenuRef.current.contains(target)
+      ) {
+        setShowSavedMenu(false);
+      }
+      if (
+        showManageMenu &&
+        manageMenuRef.current &&
+        target &&
+        !manageMenuRef.current.contains(target)
+      ) {
+        setShowManageMenu(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowSavedMenu(false);
+        setShowManageMenu(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showSavedMenu, showManageMenu]);
+
+  // 组件卸载时中止所有仍在进行的查询
+  useEffect(() => {
+    const controllers = abortControllersRef.current;
+    return () => {
+      for (const ctrl of controllers.values()) {
+        ctrl.abort();
+      }
+      controllers.clear();
+    };
+  }, []);
 
   const activeConnection = useMemo(
     () => connections.find((c) => c.id === activeConnectionId) ?? null,
@@ -227,48 +309,116 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
       const trimmed = sqlText.trim();
       if (!trimmed) return;
       const tabId = activeSqlTab.id;
+      abortControllersRef.current.get(tabId)?.abort();
+      const controller = new AbortController();
+      abortControllersRef.current.set(tabId, controller);
       updateSqlTab(tabId, { running: true, error: null });
       try {
-        const res = await databaseApi.executeQuery(activeConnection.id, {
-          sql: trimmed,
-          ...(selectedSchemaFilter ? { schema: selectedSchemaFilter } : {}),
-          dryRun: options.dryRun,
-          readOnly: false,
-        });
+        const res = await databaseApi.executeQuery(
+          activeConnection.id,
+          {
+            sql: trimmed,
+            ...(selectedSchemaFilter ? { schema: selectedSchemaFilter } : {}),
+            dryRun: options.dryRun,
+            readOnly: false,
+          },
+          controller.signal,
+        );
         updateSqlTab(tabId, { running: false, result: res, error: null });
       } catch (err) {
+        const isAbort =
+          controller.signal.aborted ||
+          (err instanceof Error && err.name === "AbortError");
         updateSqlTab(tabId, {
           running: false,
-          error: err instanceof Error ? err.message : "SQL 执行失败",
+          error: isAbort
+            ? "已取消执行"
+            : err instanceof Error
+              ? err.message
+              : "SQL 执行失败",
         });
+      } finally {
+        if (abortControllersRef.current.get(tabId) === controller) {
+          abortControllersRef.current.delete(tabId);
+        }
       }
     },
     [activeConnection, activeSqlTab.id, selectedSchemaFilter, updateSqlTab],
   );
 
-  const handleSaveCurrentQuery = async () => {
-    const trimmed = activeSqlTab.sql.trim();
-    if (!trimmed) return;
-    const name = window.prompt("输入常用查询名称：", activeSqlTab.title);
-    if (!name?.trim()) return;
+  const cancelActiveSql = useCallback(() => {
+    const ctrl = abortControllersRef.current.get(activeSqlTab.id);
+    if (ctrl) {
+      ctrl.abort();
+    } else {
+      updateSqlTab(activeSqlTab.id, { running: false, error: "已取消执行" });
+    }
+  }, [activeSqlTab.id, updateSqlTab]);
+
+  const handleSaveCurrentQuery = () => {
+    if (!activeSqlTab.sql.trim()) return;
+    setSaveQueryDialogOpen(true);
+  };
+
+  const confirmSaveCurrentQuery = async (name: string) => {
+    const trimmedSql = activeSqlTab.sql.trim();
+    if (!trimmedSql || !name.trim()) return;
     try {
       const saved = await databaseApi.createSavedQuery({
         connectionId: activeConnection?.id ?? null,
         name: name.trim(),
-        sql: trimmed,
+        sql: trimmedSql,
       });
       setSavedQueries((prev) => [saved, ...prev]);
+      setSaveQueryDialogOpen(false);
     } catch (err) {
+      setSaveQueryDialogOpen(false);
       updateSqlTab(activeSqlTab.id, {
         error: err instanceof Error ? err.message : "保存查询失败",
       });
     }
   };
 
-  const handleDeleteConnection = async (conn: DatabaseConnectionSummary) => {
-    if (!window.confirm(`确认删除数据库连接「${conn.name}」吗？`)) return;
-    await databaseApi.deleteConnection(conn.id);
+  const handleDeleteConnection = (conn: DatabaseConnectionSummary) => {
+    setPendingDeleteConn(conn);
+  };
+
+  const confirmDeleteConnection = async () => {
+    if (!pendingDeleteConn) return;
+    const target = pendingDeleteConn;
+    setPendingDeleteConn(null);
+    await databaseApi.deleteConnection(target.id);
     await loadConnections();
+  };
+
+  const handleStartSqlSplitResize = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    const container = sqlSplitRef.current;
+    if (!container) return;
+    event.preventDefault();
+    const rect = container.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    let latestRatio = editorRatio;
+    const onMove = (moveEvent: PointerEvent) => {
+      const pct = ((moveEvent.clientY - rect.top) / rect.height) * 100;
+      latestRatio = Math.round(Math.min(80, Math.max(20, pct)));
+      setEditorRatio(latestRatio);
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      try {
+        window.localStorage.setItem(
+          EDITOR_RATIO_STORAGE_KEY,
+          String(latestRatio),
+        );
+      } catch {
+        // 忽略受限存储环境错误
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
   };
 
   const handleSendContextToAi = () => {
@@ -514,7 +664,10 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
         </div>
 
         {isSidePane ? (
-          <div className="relative flex h-full items-center">
+          <div
+            ref={manageMenuRef}
+            className="relative flex h-full items-center"
+          >
             <button
               type="button"
               onClick={() => setShowManageMenu((v) => !v)}
@@ -1114,7 +1267,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                     <span className="hidden sm:inline">收藏</span>
                   </button>
                   {savedQueries.length > 0 ? (
-                    <div className="relative">
+                    <div ref={savedMenuRef} className="relative">
                       <button
                         type="button"
                         onClick={() => setShowSavedMenu((v) => !v)}
@@ -1163,29 +1316,41 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                       ) : null}
                     </div>
                   ) : null}
-                  <button
-                    type="button"
-                    data-testid="db-run-sql-btn"
-                    disabled={activeSqlTab.running || !activeSqlTab.sql.trim()}
-                    onClick={() =>
-                      void runSql(activeSqlTab.sql, { dryRun: false })
-                    }
-                    title="运行 SQL (Ctrl+Enter)"
-                    className="ml-1 inline-flex h-7 items-center gap-1 rounded-md bg-primary px-3 font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-40"
-                  >
-                    {activeSqlTab.running ? (
-                      <Loader2 className="size-3 animate-spin" />
-                    ) : (
+                  {activeSqlTab.running ? (
+                    <button
+                      type="button"
+                      data-testid="db-cancel-sql-btn"
+                      onClick={cancelActiveSql}
+                      title="取消当前正在执行的 SQL"
+                      className="ml-1 inline-flex h-7 items-center gap-1 rounded-md bg-destructive px-3 font-medium text-destructive-foreground transition-colors hover:bg-destructive/90"
+                    >
+                      <Square className="size-3 fill-current" />
+                      停止
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="db-run-sql-btn"
+                      disabled={!activeSqlTab.sql.trim()}
+                      onClick={() =>
+                        void runSql(activeSqlTab.sql, { dryRun: false })
+                      }
+                      title="运行 SQL (Ctrl+Enter)"
+                      className="ml-1 inline-flex h-7 items-center gap-1 rounded-md bg-primary px-3 font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-40"
+                    >
                       <Play className="size-3" />
-                    )}
-                    运行
-                  </button>
+                      运行
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {/* 上方编辑器 + 下方结果表格（贴边平铺，仅 1 条细线分隔） */}
-              <div className="flex min-h-0 flex-1 flex-col">
-                <div className="h-[44%] min-h-[140px] border-b border-border/70">
+              {/* 上方编辑器 + 可拖拽分隔线 + 下方结果表格 */}
+              <div ref={sqlSplitRef} className="flex min-h-0 flex-1 flex-col">
+                <div
+                  style={{ height: `${editorRatio}%` }}
+                  className="min-h-[96px] shrink-0"
+                >
                   <SqlCodeEditor
                     value={activeSqlTab.sql}
                     onChange={(next) =>
@@ -1194,6 +1359,32 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                     engine={activeConnection.engine}
                     schemaMap={editorSchemaMap}
                     onRun={(text) => void runSql(text, { dryRun: false })}
+                  />
+                </div>
+                <div
+                  role="separator"
+                  tabIndex={0}
+                  aria-orientation="horizontal"
+                  aria-label="拖拽调整 SQL 编辑器与结果区高度"
+                  aria-valuemin={20}
+                  aria-valuemax={80}
+                  aria-valuenow={editorRatio}
+                  data-testid="db-sql-resizer"
+                  onPointerDown={handleStartSqlSplitResize}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowUp") {
+                      e.preventDefault();
+                      setEditorRatio((r) => Math.max(20, r - 4));
+                    } else if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setEditorRatio((r) => Math.min(80, r + 4));
+                    }
+                  }}
+                  className="group relative h-px shrink-0 cursor-row-resize bg-border/70 transition-colors hover:bg-foreground/40 focus:outline-none focus-visible:bg-primary"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 -top-1.5 -bottom-1.5"
                   />
                 </div>
                 <div className="min-h-0 flex-1">
@@ -1221,6 +1412,35 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
         onSaved={(conn) => {
           void loadConnections().then(() => setActiveConnectionId(conn.id));
         }}
+      />
+
+      {/* 收藏 SQL 命名弹窗 */}
+      <DatabaseActionDialog
+        open={saveQueryDialogOpen}
+        mode="prompt"
+        title="收藏常用查询"
+        description="保存后可随时在当前连接的「已收藏」菜单中一键载入。"
+        initialValue={activeSqlTab.title}
+        placeholder="输入查询名称，例如：近 7 日订单汇总"
+        confirmLabel="保存"
+        onCancel={() => setSaveQueryDialogOpen(false)}
+        onConfirm={confirmSaveCurrentQuery}
+      />
+
+      {/* 删除连接确认弹窗 */}
+      <DatabaseActionDialog
+        open={pendingDeleteConn !== null}
+        mode="confirm"
+        danger
+        title="删除数据库连接"
+        description={
+          pendingDeleteConn
+            ? `确认删除「${pendingDeleteConn.name}」吗？该操作仅移除连接配置与本地凭据，不会删除远端数据库，历史审计记录也会保留。`
+            : ""
+        }
+        confirmLabel="删除连接"
+        onCancel={() => setPendingDeleteConn(null)}
+        onConfirm={confirmDeleteConnection}
       />
     </div>
   );

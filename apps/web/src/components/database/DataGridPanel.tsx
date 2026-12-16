@@ -31,6 +31,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DatabaseDialogPortal } from "./DatabaseActionDialog";
 import { databaseApi } from "./database-api";
 
 export interface DataGridPanelProps {
@@ -598,6 +599,12 @@ export function DataGridPanel({
   const tableInstance = useReactTable({
     data: gridRows,
     columns,
+    columnResizeMode: "onChange",
+    enableColumnResizing: true,
+    defaultColumn: {
+      minSize: 72,
+      maxSize: 640,
+    },
     getCoreRowModel: getCoreRowModel(),
   });
 
@@ -852,8 +859,8 @@ export function DataGridPanel({
               minWidth: "100%",
             }}
           >
-            {/* 表头 */}
-            <div className="sticky top-0 z-10 flex border-b border-border bg-muted/90 backdrop-blur-sm">
+            {/* 表头（支持拖拽右侧边线调整列宽） */}
+            <div className="sticky top-0 z-10 flex border-b border-border/70 bg-muted/85 backdrop-blur-sm">
               {tableInstance.getFlatHeaders().map((header) => (
                 <div
                   key={header.id}
@@ -861,12 +868,26 @@ export function DataGridPanel({
                     width: header.getSize(),
                     minWidth: header.getSize(),
                   }}
-                  className="shrink-0 border-r border-border px-2 py-1.5 text-xs"
+                  className="relative shrink-0 border-r border-border/60 px-2 py-1.5 text-xs select-none"
                 >
                   {flexRender(
                     header.column.columnDef.header,
                     header.getContext(),
                   )}
+                  {header.id !== "__row_actions" &&
+                  header.column.getCanResize() ? (
+                    <div
+                      role="separator"
+                      aria-orientation="vertical"
+                      aria-label={`调整列 ${header.id} 宽度`}
+                      onDoubleClick={() => header.column.resetSize()}
+                      onMouseDown={header.getResizeHandler()}
+                      onTouchStart={header.getResizeHandler()}
+                      className={`absolute inset-y-0 -right-1 z-20 w-2 cursor-col-resize touch-none transition-colors hover:bg-primary/40 ${
+                        header.column.getIsResizing() ? "bg-primary/60" : ""
+                      }`}
+                    />
+                  ) : null}
                 </div>
               ))}
             </div>
@@ -1018,107 +1039,111 @@ export function DataGridPanel({
 
       {/* SQL 预览弹窗 */}
       {previewSqls ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="预览待提交 SQL"
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4"
-        >
-          <div className="flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl">
-            <div className="flex items-center justify-between border-b border-border px-4 py-3">
-              <h3 className="text-sm font-semibold">
-                待提交事务 SQL 预览（共 {previewSqls.length} 条）
-              </h3>
-              <button
-                type="button"
-                onClick={() => setPreviewSqls(null)}
-                className="rounded p-1 text-muted-foreground hover:bg-accent"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-            <pre className="flex-1 overflow-auto bg-muted/30 p-4 font-mono text-xs whitespace-pre-wrap">
-              {`BEGIN;\n${previewSqls.join(";\n")};\nCOMMIT;`}
-            </pre>
-            <div className="flex justify-end gap-2 border-t border-border px-4 py-2.5">
-              <button
-                type="button"
-                onClick={() => setPreviewSqls(null)}
-                className="rounded border border-border px-3 py-1 text-xs hover:bg-accent"
-              >
-                关闭
-              </button>
-              <button
-                type="button"
-                disabled={committing}
-                onClick={() => void handleCommitStaged(false)}
-                className="rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
-              >
-                确认执行事务
-              </button>
+        <DatabaseDialogPortal>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="预览待提交 SQL"
+            className="fixed inset-0 z-[115] flex items-center justify-center bg-black/50 p-4"
+          >
+            <div className="flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl">
+              <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                <h3 className="text-sm font-semibold">
+                  待提交事务 SQL 预览（共 {previewSqls.length} 条）
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setPreviewSqls(null)}
+                  className="rounded p-1 text-muted-foreground hover:bg-accent"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+              <pre className="flex-1 overflow-auto bg-muted/30 p-4 font-mono text-xs whitespace-pre-wrap">
+                {`BEGIN;\n${previewSqls.join(";\n")};\nCOMMIT;`}
+              </pre>
+              <div className="flex justify-end gap-2 border-t border-border px-4 py-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPreviewSqls(null)}
+                  className="rounded border border-border px-3 py-1 text-xs hover:bg-accent"
+                >
+                  关闭
+                </button>
+                <button
+                  type="button"
+                  disabled={committing}
+                  onClick={() => void handleCommitStaged(false)}
+                  className="rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+                >
+                  确认执行事务
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        </DatabaseDialogPortal>
       ) : null}
 
       {/* 单元格详情抽屉 */}
       {inspectCell ? (
-        <div
-          role="dialog"
-          aria-label="单元格详情"
-          className="fixed inset-y-4 right-4 z-[85] flex w-full max-w-md flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl"
-        >
-          <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
-            <span className="truncate font-mono text-xs font-semibold">
-              {inspectCell.column}
-            </span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  const text =
-                    inspectCell.value === null ||
-                    inspectCell.value === undefined
-                      ? "NULL"
-                      : typeof inspectCell.value === "object"
-                        ? JSON.stringify(inspectCell.value, null, 2)
-                        : String(inspectCell.value);
-                  void navigator.clipboard?.writeText(text);
-                  setCopiedCell(true);
-                }}
-                className="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs hover:bg-accent"
-              >
-                {copiedCell ? (
-                  <Check className="size-3 text-emerald-500" />
-                ) : (
-                  <Copy className="size-3" />
-                )}
-                {copiedCell ? "已复制" : "复制"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setInspectCell(null)}
-                className="rounded p-1 text-muted-foreground hover:bg-accent"
-              >
-                <X className="size-4" />
-              </button>
+        <DatabaseDialogPortal>
+          <div
+            role="dialog"
+            aria-label="单元格详情"
+            className="fixed inset-y-4 right-4 z-[110] flex w-full max-w-md flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+              <span className="truncate font-mono text-xs font-semibold">
+                {inspectCell.column}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const text =
+                      inspectCell.value === null ||
+                      inspectCell.value === undefined
+                        ? "NULL"
+                        : typeof inspectCell.value === "object"
+                          ? JSON.stringify(inspectCell.value, null, 2)
+                          : String(inspectCell.value);
+                    void navigator.clipboard?.writeText(text);
+                    setCopiedCell(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded border border-border px-2 py-1 text-xs hover:bg-accent"
+                >
+                  {copiedCell ? (
+                    <Check className="size-3 text-emerald-500" />
+                  ) : (
+                    <Copy className="size-3" />
+                  )}
+                  {copiedCell ? "已复制" : "复制"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInspectCell(null)}
+                  className="rounded p-1 text-muted-foreground hover:bg-accent"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
             </div>
+            <pre className="flex-1 overflow-auto p-4 font-mono text-xs whitespace-pre-wrap break-all">
+              {inspectCell.value === null || inspectCell.value === undefined
+                ? "NULL"
+                : typeof inspectCell.value === "object"
+                  ? JSON.stringify(inspectCell.value, null, 2)
+                  : (() => {
+                      const str = String(inspectCell.value);
+                      try {
+                        return JSON.stringify(JSON.parse(str), null, 2);
+                      } catch {
+                        return str;
+                      }
+                    })()}
+            </pre>
           </div>
-          <pre className="flex-1 overflow-auto p-4 font-mono text-xs whitespace-pre-wrap break-all">
-            {inspectCell.value === null || inspectCell.value === undefined
-              ? "NULL"
-              : typeof inspectCell.value === "object"
-                ? JSON.stringify(inspectCell.value, null, 2)
-                : (() => {
-                    const str = String(inspectCell.value);
-                    try {
-                      return JSON.stringify(JSON.parse(str), null, 2);
-                    } catch {
-                      return str;
-                    }
-                  })()}
-          </pre>
-        </div>
+        </DatabaseDialogPortal>
       ) : null}
     </div>
   );

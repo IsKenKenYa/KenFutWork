@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { DatabaseDialogPortal } from "./DatabaseActionDialog";
 import { databaseApi, parseConnectionUri } from "./database-api";
 
 export const ENVIRONMENT_META: Record<
@@ -398,759 +399,763 @@ export function ConnectionFormDialog({
     engine === "dameng" || engine === "kingbase" || engine === "oracle";
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={editing ? "编辑数据库连接" : "新建数据库连接"}
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
-    >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border/80 bg-background shadow-2xl">
-        {/* 头部 */}
-        <div className="flex items-start justify-between border-b border-border/70 px-6 py-4">
-          <div>
-            <h2 className="text-base font-semibold tracking-tight text-foreground">
-              {editing ? "编辑数据库连接" : "新建数据库连接"}
-            </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              新连接默认仅对 AI 开放只读权限，可在创建后按细类调整
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭弹窗"
-            className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-
-        {/* 表单主体 */}
-        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5 text-sm">
-          {/* 数据库类型选择 + 轻量「从连接串导入」切换 */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-foreground/80">
-                数据库类型
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowUriImport((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              >
-                <Link2 className="size-3" />
-                {showUriImport ? "收起连接串导入" : "从连接串导入"}
-              </button>
+    <DatabaseDialogPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={editing ? "编辑数据库连接" : "新建数据库连接"}
+        className="fixed inset-0 z-[105] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
+      >
+        <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border/80 bg-background shadow-2xl">
+          {/* 头部 */}
+          <div className="flex items-start justify-between border-b border-border/70 px-6 py-4">
+            <div>
+              <h2 className="text-base font-semibold tracking-tight text-foreground">
+                {editing ? "编辑数据库连接" : "新建数据库连接"}
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                新连接默认仅对 AI 开放只读权限，可在创建后按细类调整
+              </p>
             </div>
-            {showUriImport ? (
-              <div className="space-y-1.5 rounded-xl border border-border/70 bg-muted/30 p-3">
-                <label
-                  htmlFor="db-uri-input"
-                  className="block text-[11px] text-muted-foreground"
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭弹窗"
+              className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+
+          {/* 表单主体 */}
+          <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5 text-sm">
+            {/* 数据库类型选择 + 轻量「从连接串导入」切换 */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-foreground/80">
+                  数据库类型
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowUriImport((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                 >
-                  粘贴连接串自动填表
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    id="db-uri-input"
-                    type="text"
-                    value={uriText}
-                    onChange={(e) => setUriText(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") handleParseUri();
-                    }}
-                    placeholder="postgres://user:pass@127.0.0.1:5432/mydb 或 jdbc:dm://127.0.0.1:5236/SYSDBA"
-                    className="h-8 flex-1 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground outline-none focus:border-foreground/50"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleParseUri}
-                    className="h-8 shrink-0 rounded-lg border border-border/80 bg-background px-3 text-xs font-medium text-foreground hover:bg-accent"
-                  >
-                    解析填充
-                  </button>
-                </div>
-                {uriError ? (
-                  <p className="text-xs text-destructive">{uriError}</p>
-                ) : null}
+                  <Link2 className="size-3" />
+                  {showUriImport ? "收起连接串导入" : "从连接串导入"}
+                </button>
               </div>
-            ) : null}
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-              {DATABASE_ENGINES.map((item) => {
-                const active = engine === item;
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => handleEngineSwitch(item)}
-                    className={`flex h-9 items-center justify-center rounded-lg border px-2 text-xs font-medium transition-colors ${
-                      active
-                        ? "border-foreground bg-foreground text-background"
-                        : "border-border/80 bg-background text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-                    }`}
+              {showUriImport ? (
+                <div className="space-y-1.5 rounded-xl border border-border/70 bg-muted/30 p-3">
+                  <label
+                    htmlFor="db-uri-input"
+                    className="block text-[11px] text-muted-foreground"
                   >
-                    <span className="truncate">
-                      {ENGINE_BUTTON_LABEL[item]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 名称 + 等高单行环境分段条 */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-            <div className="sm:col-span-7">
-              <label
-                htmlFor="db-conn-name"
-                className="mb-1.5 block text-xs font-medium text-foreground/80"
-              >
-                连接名称 *
-              </label>
-              <input
-                id="db-conn-name"
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="例如：本地业务 PG / 订单只读库"
-                className={FIELD_INPUT_CLASS}
-              />
-            </div>
-            <div className="sm:col-span-5">
-              <span className="mb-1.5 block text-xs font-medium text-foreground/80">
-                环境标记
-              </span>
-              <div className="grid h-9 grid-cols-4 rounded-lg border border-border/80 bg-muted/40 p-0.5">
-                {ENVIRONMENT_DISPLAY_ORDER.map((env) => {
-                  const meta = ENVIRONMENT_META[env];
-                  const active = environment === env;
+                    粘贴连接串自动填表
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="db-uri-input"
+                      type="text"
+                      value={uriText}
+                      onChange={(e) => setUriText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleParseUri();
+                      }}
+                      placeholder="postgres://user:pass@127.0.0.1:5432/mydb 或 jdbc:dm://127.0.0.1:5236/SYSDBA"
+                      className="h-8 flex-1 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground outline-none focus:border-foreground/50"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleParseUri}
+                      className="h-8 shrink-0 rounded-lg border border-border/80 bg-background px-3 text-xs font-medium text-foreground hover:bg-accent"
+                    >
+                      解析填充
+                    </button>
+                  </div>
+                  {uriError ? (
+                    <p className="text-xs text-destructive">{uriError}</p>
+                  ) : null}
+                </div>
+              ) : null}
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                {DATABASE_ENGINES.map((item) => {
+                  const active = engine === item;
                   return (
                     <button
-                      key={env}
+                      key={item}
                       type="button"
-                      onClick={() => setEnvironment(env)}
-                      className={`inline-flex items-center justify-center gap-1 rounded-md text-xs transition-colors ${
+                      onClick={() => handleEngineSwitch(item)}
+                      className={`flex h-9 items-center justify-center rounded-lg border px-2 text-xs font-medium transition-colors ${
                         active
-                          ? "bg-background font-medium text-foreground shadow-2xs"
-                          : "text-muted-foreground hover:text-foreground"
+                          ? "border-foreground bg-foreground text-background"
+                          : "border-border/80 bg-background text-muted-foreground hover:bg-accent/60 hover:text-foreground"
                       }`}
                     >
-                      <span
-                        className={`size-1.5 shrink-0 rounded-full ${meta.dotClass}`}
-                      />
-                      <span>{meta.label}</span>
+                      <span className="truncate">
+                        {ENGINE_BUTTON_LABEL[item]}
+                      </span>
                     </button>
                   );
                 })}
               </div>
             </div>
-          </div>
 
-          {/* 主机 / 端口 / 库名 / Schema */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-            <div className="sm:col-span-6">
-              <label
-                htmlFor="db-host"
-                className="mb-1.5 block text-xs font-medium text-foreground/80"
-              >
-                主机地址 *
-              </label>
-              <input
-                id="db-host"
-                type="text"
-                value={host}
-                onChange={(e) => setHost(e.target.value)}
-                placeholder="127.0.0.1"
-                className={FIELD_INPUT_CLASS}
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label
-                htmlFor="db-port"
-                className="mb-1.5 block text-xs font-medium text-foreground/80"
-              >
-                端口 *
-              </label>
-              <input
-                id="db-port"
-                type="number"
-                value={port}
-                onChange={(e) => setPort(e.target.value)}
-                className={FIELD_INPUT_CLASS}
-              />
-            </div>
-            {engine === "redis" ? (
-              <div className="sm:col-span-4">
+            {/* 名称 + 等高单行环境分段条 */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+              <div className="sm:col-span-7">
                 <label
-                  htmlFor="db-redis-db"
+                  htmlFor="db-conn-name"
                   className="mb-1.5 block text-xs font-medium text-foreground/80"
                 >
-                  逻辑库 (DB)
+                  连接名称 *
                 </label>
                 <input
-                  id="db-redis-db"
-                  type="number"
-                  min={0}
-                  max={255}
-                  value={redisDb}
-                  onChange={(e) => setRedisDb(e.target.value)}
+                  id="db-conn-name"
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="例如：本地业务 PG / 订单只读库"
                   className={FIELD_INPUT_CLASS}
                 />
               </div>
-            ) : (
-              <div className="sm:col-span-4">
-                <label
-                  htmlFor="db-database"
-                  className="mb-1.5 block text-xs font-medium text-foreground/80"
-                >
-                  {engine === "oracle" ? "服务名 / 库" : "默认数据库"}
-                </label>
-                <input
-                  id="db-database"
-                  type="text"
-                  value={database}
-                  onChange={(e) => setDatabase(e.target.value)}
-                  placeholder={engine === "oracle" ? "ORCLPDB1" : "postgres"}
-                  className={FIELD_INPUT_CLASS}
-                />
-              </div>
-            )}
-          </div>
-
-          {/* 用户名 / 密码 / Schema */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div>
-              <label
-                htmlFor="db-username"
-                className="mb-1.5 block text-xs font-medium text-foreground/80"
-              >
-                用户名{engine === "redis" ? "（ACL 可选）" : ""}
-              </label>
-              <input
-                id="db-username"
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder={DATABASE_ENGINE_META[engine].defaultUser}
-                className={FIELD_INPUT_CLASS}
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="db-password"
-                className="mb-1.5 block text-xs font-medium text-foreground/80"
-              >
-                密码
-              </label>
-              <input
-                id="db-password"
-                type="password"
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  setPasswordTouched(true);
-                }}
-                placeholder={
-                  editing?.hasPassword ? "已保存（留空不变）" : "可留空"
-                }
-                className={FIELD_INPUT_CLASS}
-              />
-            </div>
-            {engine === "redis" ? (
-              <div>
-                <label
-                  htmlFor="db-redis-sep"
-                  className="mb-1.5 block text-xs font-medium text-foreground/80"
-                >
-                  Key 树分隔符
-                </label>
-                <input
-                  id="db-redis-sep"
-                  type="text"
-                  value={redisKeySeparator}
-                  onChange={(e) => setRedisKeySeparator(e.target.value)}
-                  placeholder=":"
-                  className={FIELD_INPUT_CLASS}
-                />
-              </div>
-            ) : (
-              <div>
-                <label
-                  htmlFor="db-schema"
-                  className="mb-1.5 block text-xs font-medium text-foreground/80"
-                >
-                  默认 Schema（可选）
-                </label>
-                <input
-                  id="db-schema"
-                  type="text"
-                  value={schema}
-                  onChange={(e) => setSchema(e.target.value)}
-                  placeholder={engine === "postgresql" ? "public" : ""}
-                  className={FIELD_INPUT_CLASS}
-                />
-              </div>
-            )}
-          </div>
-
-          {/* 引擎专属高级项 */}
-          {engine === "oracle" ? (
-            <div className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-3">
-              <div>
-                <label
-                  htmlFor="oracle-service"
-                  className="mb-1 block text-xs text-muted-foreground"
-                >
-                  Service Name（推荐）
-                </label>
-                <input
-                  id="oracle-service"
-                  type="text"
-                  value={oracleServiceName}
-                  onChange={(e) => setOracleServiceName(e.target.value)}
-                  placeholder="ORCLPDB1"
-                  className="w-full rounded-md border border-border bg-background px-2.5 py-1 text-xs"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="oracle-sid"
-                  className="mb-1 block text-xs text-muted-foreground"
-                >
-                  SID（备选）
-                </label>
-                <input
-                  id="oracle-sid"
-                  type="text"
-                  value={oracleSid}
-                  onChange={(e) => setOracleSid(e.target.value)}
-                  placeholder="ORCL"
-                  className="w-full rounded-md border border-border bg-background px-2.5 py-1 text-xs"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="oracle-thick"
-                  className="mb-1 block text-xs text-muted-foreground"
-                >
-                  Instant Client 目录（11g 可选）
-                </label>
-                <input
-                  id="oracle-thick"
-                  type="text"
-                  value={oracleThickLibDir}
-                  onChange={(e) => setOracleThickLibDir(e.target.value)}
-                  placeholder="留空走纯 JS Thin 模式"
-                  className="w-full rounded-md border border-border bg-background px-2.5 py-1 text-xs"
-                />
-              </div>
-            </div>
-          ) : null}
-
-          {engine === "kingbase" ? (
-            <div className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="kb-mode"
-                  className="mb-1 block text-xs text-muted-foreground"
-                >
-                  人大金仓兼容模式
-                </label>
-                <select
-                  id="kb-mode"
-                  value={kingbaseMode}
-                  onChange={(e) =>
-                    setKingbaseMode(
-                      e.target.value as "auto" | "pg" | "oracle" | "mysql",
-                    )
-                  }
-                  className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
-                >
-                  <option value="auto">自动探测 (SHOW database_mode)</option>
-                  <option value="pg">PG 模式</option>
-                  <option value="oracle">Oracle 兼容模式</option>
-                  <option value="mysql">MySQL 兼容模式</option>
-                </select>
-              </div>
-              <div className="flex items-end text-xs text-muted-foreground">
-                默认使用内置 PG 线协议驱动；若服务端启用国密 scram-sm3
-                认证，可下方切换 JDBC 桥模式并指定 kingbase8.jar。
-              </div>
-            </div>
-          ) : null}
-
-          {engine === "dameng" ? (
-            <div className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="dm-schema"
-                  className="mb-1 block text-xs text-muted-foreground"
-                >
-                  达梦默认模式 (Schema)
-                </label>
-                <input
-                  id="dm-schema"
-                  type="text"
-                  value={damengSchema}
-                  onChange={(e) => setDamengSchema(e.target.value)}
-                  placeholder="留空同用户名（如 SYSDBA）"
-                  className="w-full rounded-md border border-border bg-background px-2.5 py-1 text-xs"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="dm-case"
-                  className="mb-1 block text-xs text-muted-foreground"
-                >
-                  标识符大小写敏感
-                </label>
-                <select
-                  id="dm-case"
-                  value={damengCaseSensitive}
-                  onChange={(e) =>
-                    setDamengCaseSensitive(
-                      e.target.value as "auto" | "sensitive" | "insensitive",
-                    )
-                  }
-                  className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
-                >
-                  <option value="auto">
-                    自动探测 (SF_GET_CASE_SENSITIVE_FLAG)
-                  </option>
-                  <option value="sensitive">区分大小写</option>
-                  <option value="insensitive">不区分大小写</option>
-                </select>
-              </div>
-            </div>
-          ) : null}
-
-          {supportsJdbc ? (
-            <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-muted-foreground">
-                  驱动加载通道
+              <div className="sm:col-span-5">
+                <span className="mb-1.5 block text-xs font-medium text-foreground/80">
+                  环境标记
                 </span>
-                <div className="flex gap-1.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDriverMode(engine === "dameng" ? "external" : "native")
-                    }
-                    className={`rounded border px-2 py-0.5 ${
-                      driverMode !== "jdbc"
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border text-muted-foreground"
-                    }`}
-                  >
-                    {engine === "dameng"
-                      ? "官方 dmdb（外置驱动）"
-                      : "原生 JS 驱动"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDriverMode("jdbc")}
-                    className={`rounded border px-2 py-0.5 ${
-                      driverMode === "jdbc"
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border text-muted-foreground"
-                    }`}
-                  >
-                    JDBC 桥接（企业 JAR）
-                  </button>
-                </div>
-              </div>
-              {driverMode === "jdbc" ? (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <input
-                    type="text"
-                    value={jdbcJarPath}
-                    onChange={(e) => setJdbcJarPath(e.target.value)}
-                    placeholder="JAR 路径，如 C:\drivers\DmJdbcDriver18.jar"
-                    className="rounded-md border border-border bg-background px-2.5 py-1 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={jdbcDriverClass}
-                    onChange={(e) => setJdbcDriverClass(e.target.value)}
-                    placeholder="驱动类（可留空自动推导）"
-                    className="rounded-md border border-border bg-background px-2.5 py-1 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={jdbcUrlOverride}
-                    onChange={(e) => setJdbcUrlOverride(e.target.value)}
-                    placeholder="自定义 JDBC URL（可选，覆盖自动拼接）"
-                    className="sm:col-span-2 rounded-md border border-border bg-background px-2.5 py-1 text-xs"
-                  />
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-
-          {/* 安全与隧道（合并为单一分隔卡片，对齐设置页分组风格） */}
-          <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/70">
-            <div>
-              <button
-                type="button"
-                onClick={() => setShowSsl((v) => !v)}
-                className="flex h-10 w-full items-center justify-between px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-accent/40"
-              >
-                <span className="flex items-center gap-2">
-                  <Shield className="size-3.5 text-muted-foreground" />
-                  SSL / TLS 加密
-                  {sslEnabled ? (
-                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-600 dark:text-emerald-400">
-                      已开启
-                    </span>
-                  ) : null}
-                </span>
-                {showSsl ? (
-                  <ChevronDown className="size-3.5 text-muted-foreground" />
-                ) : (
-                  <ChevronRight className="size-3.5 text-muted-foreground" />
-                )}
-              </button>
-              {showSsl ? (
-                <div className="space-y-2 border-t border-border/60 bg-muted/20 p-3.5 text-xs">
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={sslEnabled}
-                      onChange={(e) => setSslEnabled(e.target.checked)}
-                    />
-                    启用 SSL/TLS 连接
-                  </label>
-                  {sslEnabled ? (
-                    <>
-                      <label className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={sslRejectUnauthorized}
-                          onChange={(e) =>
-                            setSslRejectUnauthorized(e.target.checked)
-                          }
-                        />
-                        严格校验服务端证书 (rejectUnauthorized)
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={sslCa}
-                        onChange={(e) => setSslCa(e.target.value)}
-                        placeholder="可选：粘贴 PEM CA 证书内容"
-                        className="w-full rounded-lg border border-border/80 bg-background p-2 font-mono text-[11px]"
-                      />
-                    </>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-
-            <div>
-              <button
-                type="button"
-                onClick={() => setShowSsh((v) => !v)}
-                className="flex h-10 w-full items-center justify-between px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-accent/40"
-              >
-                <span className="flex items-center gap-2">
-                  <Terminal className="size-3.5 text-muted-foreground" />
-                  SSH 跳板机隧道
-                  {sshEnabled ? (
-                    <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-600 dark:text-blue-400">
-                      已开启
-                    </span>
-                  ) : null}
-                </span>
-                {showSsh ? (
-                  <ChevronDown className="size-3.5 text-muted-foreground" />
-                ) : (
-                  <ChevronRight className="size-3.5 text-muted-foreground" />
-                )}
-              </button>
-              {showSsh ? (
-                <div className="space-y-2.5 border-t border-border/60 bg-muted/20 p-3.5 text-xs">
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={sshEnabled}
-                      onChange={(e) => setSshEnabled(e.target.checked)}
-                    />
-                    通过 SSH 跳板机转发连接目标数据库
-                  </label>
-                  {sshEnabled ? (
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                      <input
-                        type="text"
-                        value={sshHost}
-                        onChange={(e) => setSshHost(e.target.value)}
-                        placeholder="跳板机主机"
-                        className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
-                      />
-                      <input
-                        type="number"
-                        value={sshPort}
-                        onChange={(e) => setSshPort(e.target.value)}
-                        placeholder="22"
-                        className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
-                      />
-                      <input
-                        type="text"
-                        value={sshUsername}
-                        onChange={(e) => setSshUsername(e.target.value)}
-                        placeholder="SSH 用户名"
-                        className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
-                      />
-                      <select
-                        value={sshAuthType}
-                        onChange={(e) =>
-                          setSshAuthType(
-                            e.target.value as "password" | "privateKey",
-                          )
-                        }
-                        className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
+                <div className="grid h-9 grid-cols-4 rounded-lg border border-border/80 bg-muted/40 p-0.5">
+                  {ENVIRONMENT_DISPLAY_ORDER.map((env) => {
+                    const meta = ENVIRONMENT_META[env];
+                    const active = environment === env;
+                    return (
+                      <button
+                        key={env}
+                        type="button"
+                        onClick={() => setEnvironment(env)}
+                        className={`inline-flex items-center justify-center gap-1 rounded-md text-xs transition-colors ${
+                          active
+                            ? "bg-background font-medium text-foreground shadow-2xs"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
                       >
-                        <option value="password">密码认证</option>
-                        <option value="privateKey">私钥认证</option>
-                      </select>
-                      {sshAuthType === "password" ? (
-                        <input
-                          type="password"
-                          value={sshPassword}
-                          onChange={(e) => setSshPassword(e.target.value)}
-                          placeholder={
-                            editing?.ssh.hasPassword
-                              ? "已保存（留空不变）"
-                              : "SSH 密码"
-                          }
-                          className="sm:col-span-2 h-8 rounded-lg border border-border/80 bg-background px-2.5"
+                        <span
+                          className={`size-1.5 shrink-0 rounded-full ${meta.dotClass}`}
                         />
-                      ) : (
-                        <>
+                        <span>{meta.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* 主机 / 端口 / 库名 / Schema */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+              <div className="sm:col-span-6">
+                <label
+                  htmlFor="db-host"
+                  className="mb-1.5 block text-xs font-medium text-foreground/80"
+                >
+                  主机地址 *
+                </label>
+                <input
+                  id="db-host"
+                  type="text"
+                  value={host}
+                  onChange={(e) => setHost(e.target.value)}
+                  placeholder="127.0.0.1"
+                  className={FIELD_INPUT_CLASS}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="db-port"
+                  className="mb-1.5 block text-xs font-medium text-foreground/80"
+                >
+                  端口 *
+                </label>
+                <input
+                  id="db-port"
+                  type="number"
+                  value={port}
+                  onChange={(e) => setPort(e.target.value)}
+                  className={FIELD_INPUT_CLASS}
+                />
+              </div>
+              {engine === "redis" ? (
+                <div className="sm:col-span-4">
+                  <label
+                    htmlFor="db-redis-db"
+                    className="mb-1.5 block text-xs font-medium text-foreground/80"
+                  >
+                    逻辑库 (DB)
+                  </label>
+                  <input
+                    id="db-redis-db"
+                    type="number"
+                    min={0}
+                    max={255}
+                    value={redisDb}
+                    onChange={(e) => setRedisDb(e.target.value)}
+                    className={FIELD_INPUT_CLASS}
+                  />
+                </div>
+              ) : (
+                <div className="sm:col-span-4">
+                  <label
+                    htmlFor="db-database"
+                    className="mb-1.5 block text-xs font-medium text-foreground/80"
+                  >
+                    {engine === "oracle" ? "服务名 / 库" : "默认数据库"}
+                  </label>
+                  <input
+                    id="db-database"
+                    type="text"
+                    value={database}
+                    onChange={(e) => setDatabase(e.target.value)}
+                    placeholder={engine === "oracle" ? "ORCLPDB1" : "postgres"}
+                    className={FIELD_INPUT_CLASS}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* 用户名 / 密码 / Schema */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label
+                  htmlFor="db-username"
+                  className="mb-1.5 block text-xs font-medium text-foreground/80"
+                >
+                  用户名{engine === "redis" ? "（ACL 可选）" : ""}
+                </label>
+                <input
+                  id="db-username"
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder={DATABASE_ENGINE_META[engine].defaultUser}
+                  className={FIELD_INPUT_CLASS}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="db-password"
+                  className="mb-1.5 block text-xs font-medium text-foreground/80"
+                >
+                  密码
+                </label>
+                <input
+                  id="db-password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setPasswordTouched(true);
+                  }}
+                  placeholder={
+                    editing?.hasPassword ? "已保存（留空不变）" : "可留空"
+                  }
+                  className={FIELD_INPUT_CLASS}
+                />
+              </div>
+              {engine === "redis" ? (
+                <div>
+                  <label
+                    htmlFor="db-redis-sep"
+                    className="mb-1.5 block text-xs font-medium text-foreground/80"
+                  >
+                    Key 树分隔符
+                  </label>
+                  <input
+                    id="db-redis-sep"
+                    type="text"
+                    value={redisKeySeparator}
+                    onChange={(e) => setRedisKeySeparator(e.target.value)}
+                    placeholder=":"
+                    className={FIELD_INPUT_CLASS}
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label
+                    htmlFor="db-schema"
+                    className="mb-1.5 block text-xs font-medium text-foreground/80"
+                  >
+                    默认 Schema（可选）
+                  </label>
+                  <input
+                    id="db-schema"
+                    type="text"
+                    value={schema}
+                    onChange={(e) => setSchema(e.target.value)}
+                    placeholder={engine === "postgresql" ? "public" : ""}
+                    className={FIELD_INPUT_CLASS}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* 引擎专属高级项 */}
+            {engine === "oracle" ? (
+              <div className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-3">
+                <div>
+                  <label
+                    htmlFor="oracle-service"
+                    className="mb-1 block text-xs text-muted-foreground"
+                  >
+                    Service Name（推荐）
+                  </label>
+                  <input
+                    id="oracle-service"
+                    type="text"
+                    value={oracleServiceName}
+                    onChange={(e) => setOracleServiceName(e.target.value)}
+                    placeholder="ORCLPDB1"
+                    className="w-full rounded-md border border-border bg-background px-2.5 py-1 text-xs"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="oracle-sid"
+                    className="mb-1 block text-xs text-muted-foreground"
+                  >
+                    SID（备选）
+                  </label>
+                  <input
+                    id="oracle-sid"
+                    type="text"
+                    value={oracleSid}
+                    onChange={(e) => setOracleSid(e.target.value)}
+                    placeholder="ORCL"
+                    className="w-full rounded-md border border-border bg-background px-2.5 py-1 text-xs"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="oracle-thick"
+                    className="mb-1 block text-xs text-muted-foreground"
+                  >
+                    Instant Client 目录（11g 可选）
+                  </label>
+                  <input
+                    id="oracle-thick"
+                    type="text"
+                    value={oracleThickLibDir}
+                    onChange={(e) => setOracleThickLibDir(e.target.value)}
+                    placeholder="留空走纯 JS Thin 模式"
+                    className="w-full rounded-md border border-border bg-background px-2.5 py-1 text-xs"
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            {engine === "kingbase" ? (
+              <div className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="kb-mode"
+                    className="mb-1 block text-xs text-muted-foreground"
+                  >
+                    人大金仓兼容模式
+                  </label>
+                  <select
+                    id="kb-mode"
+                    value={kingbaseMode}
+                    onChange={(e) =>
+                      setKingbaseMode(
+                        e.target.value as "auto" | "pg" | "oracle" | "mysql",
+                      )
+                    }
+                    className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="auto">自动探测 (SHOW database_mode)</option>
+                    <option value="pg">PG 模式</option>
+                    <option value="oracle">Oracle 兼容模式</option>
+                    <option value="mysql">MySQL 兼容模式</option>
+                  </select>
+                </div>
+                <div className="flex items-end text-xs text-muted-foreground">
+                  默认使用内置 PG 线协议驱动；若服务端启用国密 scram-sm3
+                  认证，可下方切换 JDBC 桥模式并指定 kingbase8.jar。
+                </div>
+              </div>
+            ) : null}
+
+            {engine === "dameng" ? (
+              <div className="grid grid-cols-1 gap-3 rounded-lg border border-border bg-muted/30 p-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="dm-schema"
+                    className="mb-1 block text-xs text-muted-foreground"
+                  >
+                    达梦默认模式 (Schema)
+                  </label>
+                  <input
+                    id="dm-schema"
+                    type="text"
+                    value={damengSchema}
+                    onChange={(e) => setDamengSchema(e.target.value)}
+                    placeholder="留空同用户名（如 SYSDBA）"
+                    className="w-full rounded-md border border-border bg-background px-2.5 py-1 text-xs"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="dm-case"
+                    className="mb-1 block text-xs text-muted-foreground"
+                  >
+                    标识符大小写敏感
+                  </label>
+                  <select
+                    id="dm-case"
+                    value={damengCaseSensitive}
+                    onChange={(e) =>
+                      setDamengCaseSensitive(
+                        e.target.value as "auto" | "sensitive" | "insensitive",
+                      )
+                    }
+                    className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="auto">
+                      自动探测 (SF_GET_CASE_SENSITIVE_FLAG)
+                    </option>
+                    <option value="sensitive">区分大小写</option>
+                    <option value="insensitive">不区分大小写</option>
+                  </select>
+                </div>
+              </div>
+            ) : null}
+
+            {supportsJdbc ? (
+              <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    驱动加载通道
+                  </span>
+                  <div className="flex gap-1.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDriverMode(
+                          engine === "dameng" ? "external" : "native",
+                        )
+                      }
+                      className={`rounded border px-2 py-0.5 ${
+                        driverMode !== "jdbc"
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border text-muted-foreground"
+                      }`}
+                    >
+                      {engine === "dameng"
+                        ? "官方 dmdb（外置驱动）"
+                        : "原生 JS 驱动"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDriverMode("jdbc")}
+                      className={`rounded border px-2 py-0.5 ${
+                        driverMode === "jdbc"
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border text-muted-foreground"
+                      }`}
+                    >
+                      JDBC 桥接（企业 JAR）
+                    </button>
+                  </div>
+                </div>
+                {driverMode === "jdbc" ? (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      value={jdbcJarPath}
+                      onChange={(e) => setJdbcJarPath(e.target.value)}
+                      placeholder="JAR 路径，如 C:\drivers\DmJdbcDriver18.jar"
+                      className="rounded-md border border-border bg-background px-2.5 py-1 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={jdbcDriverClass}
+                      onChange={(e) => setJdbcDriverClass(e.target.value)}
+                      placeholder="驱动类（可留空自动推导）"
+                      className="rounded-md border border-border bg-background px-2.5 py-1 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={jdbcUrlOverride}
+                      onChange={(e) => setJdbcUrlOverride(e.target.value)}
+                      placeholder="自定义 JDBC URL（可选，覆盖自动拼接）"
+                      className="sm:col-span-2 rounded-md border border-border bg-background px-2.5 py-1 text-xs"
+                    />
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* 安全与隧道（合并为单一分隔卡片，对齐设置页分组风格） */}
+            <div className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/70">
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowSsl((v) => !v)}
+                  className="flex h-10 w-full items-center justify-between px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-accent/40"
+                >
+                  <span className="flex items-center gap-2">
+                    <Shield className="size-3.5 text-muted-foreground" />
+                    SSL / TLS 加密
+                    {sslEnabled ? (
+                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-600 dark:text-emerald-400">
+                        已开启
+                      </span>
+                    ) : null}
+                  </span>
+                  {showSsl ? (
+                    <ChevronDown className="size-3.5 text-muted-foreground" />
+                  ) : (
+                    <ChevronRight className="size-3.5 text-muted-foreground" />
+                  )}
+                </button>
+                {showSsl ? (
+                  <div className="space-y-2 border-t border-border/60 bg-muted/20 p-3.5 text-xs">
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={sslEnabled}
+                        onChange={(e) => setSslEnabled(e.target.checked)}
+                      />
+                      启用 SSL/TLS 连接
+                    </label>
+                    {sslEnabled ? (
+                      <>
+                        <label className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={sslRejectUnauthorized}
+                            onChange={(e) =>
+                              setSslRejectUnauthorized(e.target.checked)
+                            }
+                          />
+                          严格校验服务端证书 (rejectUnauthorized)
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={sslCa}
+                          onChange={(e) => setSslCa(e.target.value)}
+                          placeholder="可选：粘贴 PEM CA 证书内容"
+                          className="w-full rounded-lg border border-border/80 bg-background p-2 font-mono text-[11px]"
+                        />
+                      </>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowSsh((v) => !v)}
+                  className="flex h-10 w-full items-center justify-between px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-accent/40"
+                >
+                  <span className="flex items-center gap-2">
+                    <Terminal className="size-3.5 text-muted-foreground" />
+                    SSH 跳板机隧道
+                    {sshEnabled ? (
+                      <span className="rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-600 dark:text-blue-400">
+                        已开启
+                      </span>
+                    ) : null}
+                  </span>
+                  {showSsh ? (
+                    <ChevronDown className="size-3.5 text-muted-foreground" />
+                  ) : (
+                    <ChevronRight className="size-3.5 text-muted-foreground" />
+                  )}
+                </button>
+                {showSsh ? (
+                  <div className="space-y-2.5 border-t border-border/60 bg-muted/20 p-3.5 text-xs">
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={sshEnabled}
+                        onChange={(e) => setSshEnabled(e.target.checked)}
+                      />
+                      通过 SSH 跳板机转发连接目标数据库
+                    </label>
+                    {sshEnabled ? (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <input
+                          type="text"
+                          value={sshHost}
+                          onChange={(e) => setSshHost(e.target.value)}
+                          placeholder="跳板机主机"
+                          className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
+                        />
+                        <input
+                          type="number"
+                          value={sshPort}
+                          onChange={(e) => setSshPort(e.target.value)}
+                          placeholder="22"
+                          className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
+                        />
+                        <input
+                          type="text"
+                          value={sshUsername}
+                          onChange={(e) => setSshUsername(e.target.value)}
+                          placeholder="SSH 用户名"
+                          className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
+                        />
+                        <select
+                          value={sshAuthType}
+                          onChange={(e) =>
+                            setSshAuthType(
+                              e.target.value as "password" | "privateKey",
+                            )
+                          }
+                          className="h-8 rounded-lg border border-border/80 bg-background px-2.5"
+                        >
+                          <option value="password">密码认证</option>
+                          <option value="privateKey">私钥认证</option>
+                        </select>
+                        {sshAuthType === "password" ? (
                           <input
                             type="password"
-                            value={sshPassphrase}
-                            onChange={(e) => setSshPassphrase(e.target.value)}
-                            placeholder="私钥口令（可选）"
+                            value={sshPassword}
+                            onChange={(e) => setSshPassword(e.target.value)}
+                            placeholder={
+                              editing?.ssh.hasPassword
+                                ? "已保存（留空不变）"
+                                : "SSH 密码"
+                            }
                             className="sm:col-span-2 h-8 rounded-lg border border-border/80 bg-background px-2.5"
                           />
-                          <textarea
-                            rows={3}
-                            value={sshPrivateKey}
-                            onChange={(e) => setSshPrivateKey(e.target.value)}
-                            placeholder={
-                              editing?.ssh.hasPrivateKey
-                                ? "已保存私钥（留空保持不变）"
-                                : "粘贴 OpenSSH / PEM 私钥"
-                            }
-                            className="sm:col-span-3 rounded-lg border border-border/80 bg-background p-2 font-mono text-[11px]"
-                          />
-                        </>
-                      )}
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          </div>
-
-          {/* 备注 */}
-          <div>
-            <label
-              htmlFor="db-notes"
-              className="mb-1.5 block text-xs font-medium text-foreground/80"
-            >
-              备注（可选）
-            </label>
-            <input
-              id="db-notes"
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="例如：仅含业务报表表，禁止 AI 写操作"
-              className={FIELD_INPUT_CLASS}
-            />
-          </div>
-
-          {/* 测试结果 */}
-          {testResult ? (
-            <div
-              className={`rounded-lg border p-3 text-xs ${
-                testResult.ok
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                  : "border-destructive/30 bg-destructive/10 text-destructive"
-              }`}
-            >
-              <div className="flex items-center gap-1.5 font-medium">
-                {testResult.ok ? (
-                  <CheckCircle2 className="size-4 shrink-0" />
-                ) : (
-                  <AlertCircle className="size-4 shrink-0" />
-                )}
-                <span>{testResult.message}</span>
-                <span className="ml-auto opacity-80">
-                  {testResult.latencyMs} ms
-                </span>
+                        ) : (
+                          <>
+                            <input
+                              type="password"
+                              value={sshPassphrase}
+                              onChange={(e) => setSshPassphrase(e.target.value)}
+                              placeholder="私钥口令（可选）"
+                              className="sm:col-span-2 h-8 rounded-lg border border-border/80 bg-background px-2.5"
+                            />
+                            <textarea
+                              rows={3}
+                              value={sshPrivateKey}
+                              onChange={(e) => setSshPrivateKey(e.target.value)}
+                              placeholder={
+                                editing?.ssh.hasPrivateKey
+                                  ? "已保存私钥（留空保持不变）"
+                                  : "粘贴 OpenSSH / PEM 私钥"
+                              }
+                              className="sm:col-span-3 rounded-lg border border-border/80 bg-background p-2 font-mono text-[11px]"
+                            />
+                          </>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
-              {testResult.serverVersion || testResult.detectedMode ? (
-                <div className="mt-1 opacity-90">
-                  {testResult.serverVersion ? (
-                    <div>版本：{testResult.serverVersion}</div>
-                  ) : null}
-                  {testResult.detectedMode ? (
-                    <div>兼容模式：{testResult.detectedMode}</div>
-                  ) : null}
-                  {testResult.caseSensitive !== null ? (
-                    <div>
-                      大小写敏感：{testResult.caseSensitive ? "是" : "否"}
-                    </div>
-                  ) : null}
+            </div>
+
+            {/* 备注 */}
+            <div>
+              <label
+                htmlFor="db-notes"
+                className="mb-1.5 block text-xs font-medium text-foreground/80"
+              >
+                备注（可选）
+              </label>
+              <input
+                id="db-notes"
+                type="text"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="例如：仅含业务报表表，禁止 AI 写操作"
+                className={FIELD_INPUT_CLASS}
+              />
+            </div>
+
+            {/* 测试结果 */}
+            {testResult ? (
+              <div
+                className={`rounded-lg border p-3 text-xs ${
+                  testResult.ok
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border-destructive/30 bg-destructive/10 text-destructive"
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-medium">
+                  {testResult.ok ? (
+                    <CheckCircle2 className="size-4 shrink-0" />
+                  ) : (
+                    <AlertCircle className="size-4 shrink-0" />
+                  )}
+                  <span>{testResult.message}</span>
+                  <span className="ml-auto opacity-80">
+                    {testResult.latencyMs} ms
+                  </span>
                 </div>
-              ) : null}
-              {testResult.guidance ? (
-                <p className="mt-1.5 text-[11px] opacity-90">
-                  指引：{testResult.guidance}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
+                {testResult.serverVersion || testResult.detectedMode ? (
+                  <div className="mt-1 opacity-90">
+                    {testResult.serverVersion ? (
+                      <div>版本：{testResult.serverVersion}</div>
+                    ) : null}
+                    {testResult.detectedMode ? (
+                      <div>兼容模式：{testResult.detectedMode}</div>
+                    ) : null}
+                    {testResult.caseSensitive !== null ? (
+                      <div>
+                        大小写敏感：{testResult.caseSensitive ? "是" : "否"}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+                {testResult.guidance ? (
+                  <p className="mt-1.5 text-[11px] opacity-90">
+                    指引：{testResult.guidance}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
 
-          {error ? (
-            <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              {error}
-            </div>
-          ) : null}
-        </div>
+            {error ? (
+              <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                {error}
+              </div>
+            ) : null}
+          </div>
 
-        {/* 底部按钮 */}
-        <div className="flex items-center justify-between border-t border-border/70 px-6 py-3.5">
-          <button
-            type="button"
-            disabled={testing || saving}
-            onClick={handleTest}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-background px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
-          >
-            {testing ? <Loader2 className="size-3.5 animate-spin" /> : null}
-            测试连接
-          </button>
-          <div className="flex items-center gap-2">
+          {/* 底部按钮 */}
+          <div className="flex items-center justify-between border-t border-border/70 px-6 py-3.5">
             <button
               type="button"
-              onClick={onClose}
-              className="inline-flex h-9 items-center rounded-lg px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              disabled={testing || saving}
+              onClick={handleTest}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-background px-3.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
             >
-              取消
+              {testing ? <Loader2 className="size-3.5 animate-spin" /> : null}
+              测试连接
             </button>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={handleSave}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
-            >
-              {saving ? <Loader2 className="size-3.5 animate-spin" /> : null}
-              {editing ? "保存修改" : "创建连接"}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex h-9 items-center rounded-lg px-3.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleSave}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+              >
+                {saving ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                {editing ? "保存修改" : "创建连接"}
+              </button>
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </DatabaseDialogPortal>
   );
 }

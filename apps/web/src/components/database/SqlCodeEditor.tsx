@@ -9,10 +9,7 @@ import {
   StandardSQL,
   sql as sqlLang,
 } from "@codemirror/lang-sql";
-import {
-  defaultHighlightStyle,
-  syntaxHighlighting,
-} from "@codemirror/language";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState } from "@codemirror/state";
 import {
   EditorView,
@@ -22,6 +19,7 @@ import {
   placeholder as placeholderExt,
 } from "@codemirror/view";
 import type { DatabaseEngine } from "@kenfutwork/shared";
+import { tags as t } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
 import { format as formatSqlRaw } from "sql-formatter";
 
@@ -75,6 +73,50 @@ export function formatSqlForEngine(
   } catch {
     return sql;
   }
+}
+
+const lightSqlHighlight = HighlightStyle.define([
+  {
+    tag: [t.keyword, t.modifier, t.controlKeyword],
+    color: "#1d4ed8",
+    fontWeight: "500",
+  },
+  { tag: [t.string, t.special(t.string)], color: "#047857" },
+  { tag: [t.number, t.integer, t.float, t.bool], color: "#b45309" },
+  {
+    tag: [t.comment, t.lineComment, t.blockComment],
+    color: "#6b7280",
+    fontStyle: "italic",
+  },
+  { tag: [t.typeName, t.className, t.standard(t.name)], color: "#6d28d9" },
+  { tag: [t.operator, t.punctuation], color: "#374151" },
+  { tag: t.null, color: "#9ca3af", fontStyle: "italic" },
+]);
+
+const darkSqlHighlight = HighlightStyle.define([
+  {
+    tag: [t.keyword, t.modifier, t.controlKeyword],
+    color: "#60a5fa",
+    fontWeight: "500",
+  },
+  { tag: [t.string, t.special(t.string)], color: "#34d399" },
+  { tag: [t.number, t.integer, t.float, t.bool], color: "#fbbf24" },
+  {
+    tag: [t.comment, t.lineComment, t.blockComment],
+    color: "#9ca3af",
+    fontStyle: "italic",
+  },
+  { tag: [t.typeName, t.className, t.standard(t.name)], color: "#c084fc" },
+  { tag: [t.operator, t.punctuation], color: "#d1d5db" },
+  { tag: t.null, color: "#6b7280", fontStyle: "italic" },
+]);
+
+function isDocumentDarkTheme(): boolean {
+  if (typeof document === "undefined") return false;
+  return (
+    document.documentElement.classList.contains("dark") ||
+    document.documentElement.classList.contains("theme-zai-dark")
+  );
 }
 
 const editorTheme = EditorView.theme({
@@ -138,6 +180,7 @@ export function SqlCodeEditor({
   const viewRef = useRef<EditorView | null>(null);
   const languageCompartmentRef = useRef(new Compartment());
   const readOnlyCompartmentRef = useRef(new Compartment());
+  const highlightCompartmentRef = useRef(new Compartment());
   const onChangeRef = useRef(onChange);
   const onRunRef = useRef(onRun);
   onChangeRef.current = onChange;
@@ -167,7 +210,12 @@ export function SqlCodeEditor({
         lineNumbers(),
         highlightActiveLine(),
         history(),
-        syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+        highlightCompartmentRef.current.of(
+          syntaxHighlighting(
+            isDocumentDarkTheme() ? darkSqlHighlight : lightSqlHighlight,
+            { fallback: true },
+          ),
+        ),
         autocompletion(),
         runKeymap,
         keymap.of([...defaultKeymap, ...historyKeymap]),
@@ -197,7 +245,30 @@ export function SqlCodeEditor({
     });
     viewRef.current = view;
 
+    let lastDark = isDocumentDarkTheme();
+    const observer =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver(() => {
+            const nextDark = isDocumentDarkTheme();
+            if (nextDark === lastDark) return;
+            lastDark = nextDark;
+            view.dispatch({
+              effects: highlightCompartmentRef.current.reconfigure(
+                syntaxHighlighting(
+                  nextDark ? darkSqlHighlight : lightSqlHighlight,
+                  { fallback: true },
+                ),
+              ),
+            });
+          })
+        : null;
+    observer?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+
     return () => {
+      observer?.disconnect();
       view.destroy();
       viewRef.current = null;
     };

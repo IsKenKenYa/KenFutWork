@@ -19,7 +19,10 @@ import {
   DATABASE_PLACEMENT_EVENT,
   useDatabaseWorkbenchStore,
 } from "@/components/database/database-store";
-import { PolicyEditorPanel } from "@/components/database/PolicyAndAuditPanel";
+import {
+  AuditLogPanel,
+  PolicyEditorPanel,
+} from "@/components/database/PolicyAndAuditPanel";
 import { RedisBrowserPanel } from "@/components/database/RedisBrowserPanel";
 
 function makeConnection(
@@ -561,6 +564,200 @@ describe("RedisBrowserPanel SCAN 浏览与 Key 查看", () => {
     await waitFor(() => {
       const textarea = screen.getByDisplayValue("ok");
       expect(textarea).toBeTruthy();
+    });
+  });
+});
+
+describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    resetStore();
+  });
+
+  afterEach(() => {
+    cleanup();
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it("更新 SQL 草稿时仅持久化标签与文本到 localStorage，不写入结果集或报错", () => {
+    useDatabaseWorkbenchStore.getState().updateSqlTab("sql-init", {
+      sql: "SELECT now();",
+      title: "时间检查",
+      error: "临时报错不应落盘",
+    });
+    const raw = window.localStorage.getItem("kenfutwork.database.sqlTabs.v1");
+    expect(raw).not.toBeNull();
+    const parsed = JSON.parse(raw ?? "{}") as {
+      tabs: Array<Record<string, unknown>>;
+      activeId: string;
+    };
+    expect(parsed.activeId).toBe("sql-init");
+    expect(parsed.tabs).toHaveLength(1);
+    expect(parsed.tabs[0]?.sql).toBe("SELECT now();");
+    expect(parsed.tabs[0]?.title).toBe("时间检查");
+    expect("error" in (parsed.tabs[0] ?? {})).toBe(false);
+    expect("result" in (parsed.tabs[0] ?? {})).toBe(false);
+  });
+
+  it("执行中点击停止会中止 AbortSignal 并提示已取消，收藏与删库使用应用内弹窗而非 window.prompt", async () => {
+    const conn = makeConnection();
+    const promptSpy = vi.spyOn(window, "prompt").mockImplementation(() => {
+      throw new Error("不应调用原生 window.prompt");
+    });
+    const capturedSignals: AbortSignal[] = [];
+    const savedNames: string[] = [];
+
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/database/connections")) {
+        return new Response(JSON.stringify({ connections: [conn] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/schema")) {
+        return new Response(
+          JSON.stringify({
+            engine: "postgresql",
+            currentDatabase: "app_db",
+            currentSchema: "public",
+            databases: ["app_db"],
+            schemas: ["public"],
+            tables: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/saved-queries") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body ?? "{}")) as {
+          name: string;
+          sql: string;
+        };
+        savedNames.push(body.name);
+        return new Response(
+          JSON.stringify({
+            id: "33333333-3333-4333-8333-333333333333",
+            connectionId: conn.id,
+            name: body.name,
+            sql: body.sql,
+            createdAt: "2026-12-16T00:00:00.000Z",
+            updatedAt: "2026-12-16T00:00:00.000Z",
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/saved-queries")) {
+        return new Response(JSON.stringify({ queries: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/query")) {
+        const sig = init?.signal ?? undefined;
+        if (sig) capturedSignals.push(sig);
+        return new Promise<Response>((_resolve, reject) => {
+          sig?.addEventListener("abort", () => {
+            const err = new Error("Aborted");
+            err.name = "AbortError";
+            reject(err);
+          });
+        });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as typeof fetch;
+
+    useDatabaseWorkbenchStore
+      .getState()
+      .updateSqlTab("sql-init", { sql: "SELECT pg_sleep(10);" });
+    render(<DatabaseWorkbench surfaceMode="modal" />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("db-run-sql-btn")).toBeTruthy();
+    });
+
+    // 运行慢查询并点击「停止」
+    fireEvent.click(screen.getByTestId("db-run-sql-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("db-cancel-sql-btn")).toBeTruthy();
+    });
+    fireEvent.click(screen.getByTestId("db-cancel-sql-btn"));
+    await waitFor(() => {
+      expect(screen.getByText("已取消执行")).toBeTruthy();
+    });
+    expect(capturedSignals.at(-1)?.aborted).toBe(true);
+
+    // 点击收藏：走应用内弹窗而非 window.prompt，且经 Portal 挂载到 document.body 避免被侧栏遮挡
+    fireEvent.click(screen.getByTitle("收藏当前 SQL"));
+    const dialog = screen.getByTestId("database-action-dialog");
+    expect(dialog.parentElement).toBe(document.body);
+    fireEvent.change(screen.getByRole("textbox", { name: "收藏常用查询" }), {
+      target: { value: "慢查询样本" },
+    });
+    fireEvent.click(screen.getByText("保存"));
+    await waitFor(() => {
+      expect(savedNames.at(-1)).toBe("慢查询样本");
+    });
+    expect(promptSpy).not.toHaveBeenCalled();
+  });
+
+  it("AuditLogPanel 使用中文操作分类与中文状态标签展示审计记录", async () => {
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            entries: [
+              {
+                id: "44444444-4444-4444-8444-444444444444",
+                connectionId: "11111111-1111-4111-8111-111111111111",
+                connectionName: "本机内嵌 PG17",
+                engine: "postgresql",
+                environment: "development",
+                actorKind: "human",
+                sessionId: null,
+                taskId: null,
+                toolCallId: null,
+                category: "DATA_READ",
+                policyDecision: "allow",
+                statementText: "SELECT 1;",
+                affectedRows: 1,
+                durationMs: 6,
+                status: "succeeded",
+                errorMessage: null,
+                createdAt: "2026-12-16T01:00:00.000Z",
+              },
+              {
+                id: "55555555-5555-4555-8555-555555555555",
+                connectionId: "11111111-1111-4111-8111-111111111111",
+                connectionName: "本机内嵌 PG17",
+                engine: "postgresql",
+                environment: "development",
+                actorKind: "agent",
+                sessionId: null,
+                taskId: null,
+                toolCallId: null,
+                category: "DATA_DELETE",
+                policyDecision: "allow",
+                statementText: "DELETE FROM demo WHERE id = 1;",
+                affectedRows: 1,
+                durationMs: 8,
+                status: "dry_run",
+                errorMessage: null,
+                createdAt: "2026-12-16T01:01:00.000Z",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    ) as typeof fetch;
+
+    render(<AuditLogPanel connectionId={null} />);
+    await waitFor(() => {
+      expect(screen.getByText("数据只读")).toBeTruthy();
+      expect(screen.getByText("数据删除")).toBeTruthy();
+      expect(screen.getByText("试跑")).toBeTruthy();
     });
   });
 });

@@ -22,6 +22,10 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  DatabaseActionDialog,
+  DatabaseDialogPortal,
+} from "./DatabaseActionDialog";
 import { databaseApi } from "./database-api";
 
 export interface RedisBrowserPanelProps {
@@ -107,8 +111,9 @@ export function RedisBrowserPanel({ connection }: RedisBrowserPanelProps) {
   const [mutating, setMutating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // 新建 Key 弹窗
+  // 新建 Key / 删除确认弹窗
   const [showCreate, setShowCreate] = useState(false);
+  const [pendingDeleteKey, setPendingDeleteKey] = useState<string | null>(null);
   const [newKeyName, setNewKeyName] = useState("");
   const [newKeyType, setNewKeyType] = useState<
     "string" | "hash" | "list" | "set" | "zset"
@@ -265,19 +270,25 @@ export function RedisBrowserPanel({ connection }: RedisBrowserPanelProps) {
     }
   };
 
-  const handleDeleteKey = async () => {
+  const handleDeleteKey = () => {
     if (!detail) return;
-    if (!window.confirm(`确认删除 Redis Key「${detail.key}」吗？`)) return;
+    setPendingDeleteKey(detail.key);
+  };
+
+  const confirmDeleteKey = async () => {
+    if (!pendingDeleteKey) return;
+    const keyToDelete = pendingDeleteKey;
+    setPendingDeleteKey(null);
     setMutating(true);
     try {
       await databaseApi.redisMutateKey(connection.id, {
         db: dbIndex,
         action: "delete",
-        key: detail.key,
+        key: keyToDelete,
       });
       setDetail(null);
       setSelectedKey(null);
-      setNotice(`已删除 Key：${detail.key}`);
+      setNotice(`已删除 Key：${keyToDelete}`);
       await runScan(false, "0");
     } catch (err) {
       setScanError(err instanceof Error ? err.message : "删除失败");
@@ -669,98 +680,115 @@ export function RedisBrowserPanel({ connection }: RedisBrowserPanelProps) {
 
       {/* 新建 Key 弹窗 */}
       {showCreate ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="新建 Redis Key"
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4"
-        >
-          <div className="w-full max-w-md rounded-xl border border-border bg-background p-4 shadow-2xl text-xs">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-semibold">
-                新建 Redis Key（db{dbIndex}）
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowCreate(false)}
-                className="rounded p-1 text-muted-foreground hover:bg-accent"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-            <div className="space-y-2.5">
-              <input
-                type="text"
-                value={newKeyName}
-                onChange={(e) => setNewKeyName(e.target.value)}
-                placeholder="Key 名称，例如 session:demo:1"
-                className="w-full rounded border border-border bg-background px-2.5 py-1.5 font-mono"
-              />
-              <div className="grid grid-cols-2 gap-2">
-                <select
-                  value={newKeyType}
-                  onChange={(e) =>
-                    setNewKeyType(
-                      e.target.value as
-                        | "string"
-                        | "hash"
-                        | "list"
-                        | "set"
-                        | "zset",
-                    )
-                  }
-                  className="rounded border border-border bg-background px-2 py-1.5"
+        <DatabaseDialogPortal>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="新建 Redis Key"
+            className="fixed inset-0 z-[115] flex items-center justify-center bg-black/50 p-4"
+          >
+            <div className="w-full max-w-md rounded-xl border border-border bg-background p-4 shadow-2xl text-xs">
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-sm font-semibold">
+                  新建 Redis Key（db{dbIndex}）
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowCreate(false)}
+                  className="rounded p-1 text-muted-foreground hover:bg-accent"
                 >
-                  <option value="string">string</option>
-                  <option value="hash">hash (JSON 对象)</option>
-                  <option value="list">list (JSON 数组)</option>
-                  <option value="set">set (JSON 数组)</option>
-                  <option value="zset">zset (member/score 数组)</option>
-                </select>
+                  <X className="size-4" />
+                </button>
+              </div>
+              <div className="space-y-2.5">
                 <input
-                  type="number"
-                  value={newKeyTtl}
-                  onChange={(e) => setNewKeyTtl(e.target.value)}
-                  placeholder="TTL 秒（留空永不过期）"
-                  className="rounded border border-border bg-background px-2 py-1.5 font-mono"
+                  type="text"
+                  value={newKeyName}
+                  onChange={(e) => setNewKeyName(e.target.value)}
+                  placeholder="Key 名称，例如 session:demo:1"
+                  className="w-full rounded border border-border bg-background px-2.5 py-1.5 font-mono"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={newKeyType}
+                    onChange={(e) =>
+                      setNewKeyType(
+                        e.target.value as
+                          | "string"
+                          | "hash"
+                          | "list"
+                          | "set"
+                          | "zset",
+                      )
+                    }
+                    className="rounded border border-border bg-background px-2 py-1.5"
+                  >
+                    <option value="string">string</option>
+                    <option value="hash">hash (JSON 对象)</option>
+                    <option value="list">list (JSON 数组)</option>
+                    <option value="set">set (JSON 数组)</option>
+                    <option value="zset">zset (member/score 数组)</option>
+                  </select>
+                  <input
+                    type="number"
+                    value={newKeyTtl}
+                    onChange={(e) => setNewKeyTtl(e.target.value)}
+                    placeholder="TTL 秒（留空永不过期）"
+                    className="rounded border border-border bg-background px-2 py-1.5 font-mono"
+                  />
+                </div>
+                <textarea
+                  rows={4}
+                  value={newKeyValue}
+                  onChange={(e) => setNewKeyValue(e.target.value)}
+                  placeholder={
+                    newKeyType === "string"
+                      ? "输入字符串值..."
+                      : newKeyType === "hash"
+                        ? '{"field1": "value1"}'
+                        : newKeyType === "zset"
+                          ? '[{"member": "a", "score": 1}]'
+                          : '["item1", "item2"]'
+                  }
+                  className="w-full rounded border border-border bg-background p-2 font-mono"
                 />
               </div>
-              <textarea
-                rows={4}
-                value={newKeyValue}
-                onChange={(e) => setNewKeyValue(e.target.value)}
-                placeholder={
-                  newKeyType === "string"
-                    ? "输入字符串值..."
-                    : newKeyType === "hash"
-                      ? '{"field1": "value1"}'
-                      : newKeyType === "zset"
-                        ? '[{"member": "a", "score": 1}]'
-                        : '["item1", "item2"]'
-                }
-                className="w-full rounded border border-border bg-background p-2 font-mono"
-              />
-            </div>
-            <div className="mt-3 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowCreate(false)}
-                className="rounded border border-border px-3 py-1 hover:bg-accent"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                disabled={mutating || !newKeyName.trim()}
-                onClick={() => void handleCreateKey()}
-                className="rounded bg-primary px-3 py-1 font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-              >
-                创建
-              </button>
+              <div className="mt-3 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCreate(false)}
+                  className="rounded border border-border px-3 py-1 hover:bg-accent"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={mutating || !newKeyName.trim()}
+                  onClick={() => void handleCreateKey()}
+                  className="rounded bg-primary px-3 py-1 font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                >
+                  创建
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        </DatabaseDialogPortal>
       ) : null}
+
+      <DatabaseActionDialog
+        open={pendingDeleteKey !== null}
+        mode="confirm"
+        danger
+        title="删除 Redis Key"
+        description={
+          pendingDeleteKey
+            ? `确认从 db${dbIndex} 删除「${pendingDeleteKey}」吗？删除后无法恢复。`
+            : ""
+        }
+        confirmLabel="删除"
+        onCancel={() => setPendingDeleteKey(null)}
+        onConfirm={confirmDeleteKey}
+      />
     </div>
   );
 }

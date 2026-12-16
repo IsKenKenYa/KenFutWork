@@ -50,6 +50,82 @@ export const DATABASE_SHELL_SYNC_EVENT = "kenfutwork:database-shell-sync";
 export const DATABASE_SEND_TO_AI_EVENT = "kenfutwork:database-send-to-ai";
 
 const PREFERRED_PLACEMENT_KEY = "kenfutwork.database.preferredPlacement";
+const SQL_TABS_STORAGE_KEY = "kenfutwork.database.sqlTabs.v1";
+const MAX_PERSISTED_SQL_TABS = 20;
+const MAX_PERSISTED_SQL_BYTES = 100_000;
+
+interface PersistedSqlTab {
+  id: string;
+  title: string;
+  connectionId: string | null;
+  sql: string;
+}
+
+function readPersistedSqlTabs(): {
+  tabs: SqlQueryTab[];
+  activeId: string;
+} | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SQL_TABS_STORAGE_KEY);
+    if (!raw || raw.length > MAX_PERSISTED_SQL_BYTES) return null;
+    const parsed = JSON.parse(raw) as {
+      tabs?: unknown;
+      activeId?: unknown;
+    } | null;
+    if (!parsed || !Array.isArray(parsed.tabs) || parsed.tabs.length === 0) {
+      return null;
+    }
+    const tabs: SqlQueryTab[] = [];
+    for (const item of parsed.tabs.slice(0, MAX_PERSISTED_SQL_TABS)) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Partial<PersistedSqlTab>;
+      if (typeof rec.id !== "string" || typeof rec.sql !== "string") continue;
+      tabs.push({
+        id: rec.id,
+        title:
+          typeof rec.title === "string" && rec.title.trim()
+            ? rec.title
+            : "查询",
+        connectionId:
+          typeof rec.connectionId === "string" ? rec.connectionId : null,
+        sql: rec.sql,
+        running: false,
+        error: null,
+        result: null,
+      });
+    }
+    if (tabs.length === 0) return null;
+    const activeId =
+      typeof parsed.activeId === "string" &&
+      tabs.some((t) => t.id === parsed.activeId)
+        ? parsed.activeId
+        : tabs[0]!.id;
+    return { tabs, activeId };
+  } catch {
+    return null;
+  }
+}
+
+function persistSqlTabs(tabs: readonly SqlQueryTab[], activeId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    const slim: PersistedSqlTab[] = tabs
+      .slice(0, MAX_PERSISTED_SQL_TABS)
+      .map((t) => ({
+        id: t.id,
+        title: t.title,
+        connectionId: t.connectionId,
+        sql: t.sql,
+      }));
+    const serialized = JSON.stringify({ tabs: slim, activeId });
+    if (serialized.length <= MAX_PERSISTED_SQL_BYTES) {
+      window.localStorage.setItem(SQL_TABS_STORAGE_KEY, serialized);
+    }
+  } catch {
+    // 忽略配额不足或受限存储环境错误
+  }
+}
 
 function readPreferredPlacement(): DatabasePreferredPlacement {
   if (typeof window === "undefined") return "modal";
@@ -135,6 +211,7 @@ interface DatabaseWorkbenchState {
 }
 
 const initialTab = createInitialSqlTab(null);
+const restoredSql = readPersistedSqlTabs();
 
 export const useDatabaseWorkbenchStore = create<DatabaseWorkbenchState>(
   (set, get) => ({
@@ -147,8 +224,8 @@ export const useDatabaseWorkbenchStore = create<DatabaseWorkbenchState>(
     activeTab: "sql",
     selectedTable: null,
     schemaByConnection: {},
-    sqlTabs: [initialTab],
-    activeSqlTabId: initialTab.id,
+    sqlTabs: restoredSql?.tabs ?? [initialTab],
+    activeSqlTabId: restoredSql?.activeId ?? initialTab.id,
 
     openFromSidebar() {
       const { placement, preferredPlacement } = get();
@@ -264,8 +341,10 @@ export const useDatabaseWorkbenchStore = create<DatabaseWorkbenchState>(
           error: null,
           result: null,
         };
+        const nextTabs = [...state.sqlTabs, tab];
+        persistSqlTabs(nextTabs, tab.id);
         return {
-          sqlTabs: [...state.sqlTabs, tab],
+          sqlTabs: nextTabs,
           activeSqlTabId: tab.id,
           activeTab: "sql",
         };
@@ -276,6 +355,7 @@ export const useDatabaseWorkbenchStore = create<DatabaseWorkbenchState>(
       set((state) => {
         if (state.sqlTabs.length <= 1) {
           const fresh = createInitialSqlTab(state.activeConnectionId);
+          persistSqlTabs([fresh], fresh.id);
           return { sqlTabs: [fresh], activeSqlTabId: fresh.id };
         }
         const remaining = state.sqlTabs.filter((t) => t.id !== tabId);
@@ -283,20 +363,32 @@ export const useDatabaseWorkbenchStore = create<DatabaseWorkbenchState>(
           state.activeSqlTabId === tabId
             ? (remaining[remaining.length - 1]?.id ?? remaining[0]!.id)
             : state.activeSqlTabId;
+        persistSqlTabs(remaining, nextActive);
         return { sqlTabs: remaining, activeSqlTabId: nextActive };
       });
     },
 
     setActiveSqlTabId(tabId) {
-      set({ activeSqlTabId: tabId });
+      set((state) => {
+        persistSqlTabs(state.sqlTabs, tabId);
+        return { activeSqlTabId: tabId };
+      });
     },
 
     updateSqlTab(tabId, patch) {
-      set((state) => ({
-        sqlTabs: state.sqlTabs.map((t) =>
+      set((state) => {
+        const nextTabs = state.sqlTabs.map((t) =>
           t.id === tabId ? { ...t, ...patch } : t,
-        ),
-      }));
+        );
+        if (
+          patch.sql !== undefined ||
+          patch.title !== undefined ||
+          patch.connectionId !== undefined
+        ) {
+          persistSqlTabs(nextTabs, state.activeSqlTabId);
+        }
+        return { sqlTabs: nextTabs };
+      });
     },
   }),
 );
