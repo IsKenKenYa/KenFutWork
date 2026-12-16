@@ -1930,9 +1930,9 @@ export function DatabaseObjectTree({
         </div>
       </div>
 
-      {/* 单一搜索栏（跨所有已加载连接过滤） */}
-      <div className="shrink-0 border-b border-border/60 px-1.5 py-1.5">
-        <div className="relative">
+      {/* 单一搜索栏（h-10 与右侧子工具栏底线 0px 齐平，跨所有已加载连接过滤） */}
+      <div className="flex h-10 shrink-0 items-center border-b border-border/60 px-1.5">
+        <div className="relative w-full">
           <Search className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-muted-foreground" />
           <input
             type="text"

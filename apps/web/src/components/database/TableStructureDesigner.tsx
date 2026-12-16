@@ -499,11 +499,11 @@ export function TableStructureDesigner({
       data-testid="table-structure-designer"
       className="flex h-full min-h-0 flex-col overflow-hidden text-xs"
     >
-      {/* 顶部表名 / 注释 / 操作栏（始终单行 40px，与左侧「连接」底线 0px 齐平，溢出收入「···」） */}
+      {/* 顶部表名 / 注释 / 操作栏（始终单行 40px，与左侧搜索栏底线 0px 齐平，溢出收入「···」） */}
       <div
         ref={toolbarRef}
         data-testid="database-designer-toolbar"
-        className="flex h-10 shrink-0 flex-nowrap items-center justify-between gap-2 overflow-hidden border-b border-border/60 px-3.5"
+        className="flex h-10 shrink-0 flex-nowrap items-center justify-between gap-2 overflow-hidden border-b border-border/60 px-3"
       >
         <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5">
           {mode === "create" && availableSchemas.length > 1 ? (
@@ -644,7 +644,7 @@ export function TableStructureDesigner({
       </div>
 
       {/* 子标签栏 */}
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-border/60 px-3.5">
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-border/60 px-3">
         <div className="flex h-full items-center gap-4">
           <button
             type="button"
@@ -691,7 +691,7 @@ export function TableStructureDesigner({
       </div>
 
       {/* 主编辑区 */}
-      <div className="min-h-0 flex-1 overflow-auto py-3 pr-2 pl-3.5 [scrollbar-gutter:stable]">
+      <div className="min-h-0 flex-1 overflow-auto py-3 pr-2 pl-3 [scrollbar-gutter:stable]">
         <datalist id={datalistId}>
           {commonTypes.map((t) => (
             <option key={t} value={t} />
