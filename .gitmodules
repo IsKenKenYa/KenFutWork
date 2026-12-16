@@ -64,7 +64,3 @@
 	path = references/cua
 	url = https://github.com/trycua/cua.git
 	shallow = true
-[submodule "references/toonflow-app"]
-	path = references/toonflow-app
-	url = https://github.com/HBAI-Ltd/Toonflow-app.git
-	shallow = true
