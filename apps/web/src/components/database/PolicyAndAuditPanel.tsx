@@ -261,8 +261,8 @@ export function PolicyEditorPanel({
   };
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-5 text-xs">
-      <div className="mx-auto max-w-3xl space-y-6">
+    <div className="h-full overflow-y-auto px-5 py-4 text-xs">
+      <div className="w-full space-y-5">
         {/* 顶部标题与保存 */}
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -318,7 +318,7 @@ export function PolicyEditorPanel({
                   key={card.id}
                   type="button"
                   onClick={() => applyPreset(card.id)}
-                  className={`rounded-xl border p-3.5 text-left transition-colors ${
+                  className={`rounded-xl border px-4 py-3.5 text-left transition-colors ${
                     active
                       ? "border-foreground bg-muted/40"
                       : "border-border/80 bg-background hover:bg-accent/40"
@@ -1042,8 +1042,8 @@ export function DriverManagerPanel() {
   };
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-5 text-xs">
-      <div className="mx-auto max-w-3xl space-y-5">
+    <div className="h-full overflow-y-auto px-5 py-4 text-xs">
+      <div className="w-full space-y-5">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h3 className="text-base font-semibold tracking-tight text-foreground">
