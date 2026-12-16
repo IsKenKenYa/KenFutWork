@@ -8,7 +8,6 @@ import type {
 } from "@kenfutwork/shared";
 import {
   type ColumnDef,
-  flexRender,
   getCoreRowModel,
   useReactTable,
 } from "@tanstack/react-table";
@@ -20,7 +19,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  CopyPlus,
   Download,
+  Eraser,
   Eye,
   Filter,
   Loader2,
@@ -145,6 +146,12 @@ export function DataGridPanel({
     col: string;
     draft: string;
   } | null>(null);
+  const editingCellRef = useRef(editingCell);
+  editingCellRef.current = editingCell;
+  const [selectedCell, setSelectedCell] = useState<{
+    rowKey: string;
+    col: string | null;
+  } | null>(null);
   const [previewSqls, setPreviewSqls] = useState<string[] | null>(null);
   const [committing, setCommitting] = useState(false);
   const [commitMessage, setCommitMessage] = useState<string | null>(null);
@@ -167,6 +174,7 @@ export function DataGridPanel({
     setStagedUpdates({});
     setStagedDeletes(new Set());
     setEditingCell(null);
+    setSelectedCell(null);
     setPreviewSqls(null);
   }, []);
 
@@ -305,38 +313,39 @@ export function DataGridPanel({
     for (const col of resultColumns) {
       initial[col.name] = null;
     }
-    setStagedInserts((prev) => [
-      { tempId: `ins-${Date.now()}-${prev.length}`, values: initial },
-      ...prev,
-    ]);
+    const tempId = `ins-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setStagedInserts((prev) => [{ tempId, values: initial }, ...prev]);
+    setSelectedCell({
+      rowKey: `ins:${tempId}`,
+      col: resultColumns[0]?.name ?? null,
+    });
   };
 
-  const commitInlineEdit = () => {
-    if (!editingCell) return;
-    const { rowKey, col, draft } = editingCell;
-    const parsed = parseInputCellValue(draft);
-    if (rowKey.startsWith("ins:")) {
-      const tempId = rowKey.slice(4);
-      setStagedInserts((prev) =>
-        prev.map((item) =>
-          item.tempId === tempId
-            ? { ...item, values: { ...item.values, [col]: parsed } }
-            : item,
-        ),
-      );
-    } else {
+  const applyCellValue = useCallback(
+    (rowKey: string, col: string, nextValue: unknown) => {
+      if (rowKey.startsWith("ins:")) {
+        const tempId = rowKey.slice(4);
+        setStagedInserts((prev) =>
+          prev.map((item) =>
+            item.tempId === tempId
+              ? { ...item, values: { ...item.values, [col]: nextValue } }
+              : item,
+          ),
+        );
+        return;
+      }
       const idx = Number(rowKey.slice(4));
       const orig = resultRows[idx];
       setStagedUpdates((prev) => {
         const nextRow = { ...(prev[idx] ?? {}) };
         if (
           orig &&
-          formatCellValue(orig[col]).text === formatCellValue(parsed).text &&
-          (orig[col] === null) === (parsed === null)
+          formatCellValue(orig[col]).text === formatCellValue(nextValue).text &&
+          (orig[col] === null) === (nextValue === null)
         ) {
           delete nextRow[col];
         } else {
-          nextRow[col] = parsed;
+          nextRow[col] = nextValue;
         }
         const next = { ...prev };
         if (Object.keys(nextRow).length === 0) {
@@ -346,8 +355,101 @@ export function DataGridPanel({
         }
         return next;
       });
-    }
+    },
+    [resultRows],
+  );
+
+  const commitInlineEdit = useCallback(() => {
+    const current = editingCellRef.current;
+    if (!current) return;
+    editingCellRef.current = null;
+    applyCellValue(
+      current.rowKey,
+      current.col,
+      parseInputCellValue(current.draft),
+    );
     setEditingCell(null);
+  }, [applyCellValue]);
+
+  const selectCellStable = useCallback((rowKey: string, col: string | null) => {
+    setSelectedCell((prev) =>
+      prev?.rowKey === rowKey && prev?.col === col ? prev : { rowKey, col },
+    );
+  }, []);
+
+  // 捕获阶段处理 Esc：优先关闭 SQL 预览弹窗 / 单元格详情抽屉 / 正在编辑的单元格，避免误关外层工作台弹窗
+  useEffect(() => {
+    if (!previewSqls && !inspectCell) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      if (previewSqls) {
+        if (!committing) setPreviewSqls(null);
+        return;
+      }
+      if (inspectCell) {
+        setInspectCell(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [previewSqls, inspectCell, committing]);
+
+  const handleDuplicateSelectedRow = () => {
+    if (!canEdit || !selectedCell) return;
+    const { rowKey } = selectedCell;
+    let source: Record<string, unknown> | null = null;
+    if (rowKey.startsWith("ins:")) {
+      const tempId = rowKey.slice(4);
+      source = stagedInserts.find((x) => x.tempId === tempId)?.values ?? null;
+    } else {
+      const idx = Number(rowKey.slice(4));
+      const orig = resultRows[idx];
+      if (orig) {
+        source = { ...orig, ...(stagedUpdates[idx] ?? {}) };
+      }
+    }
+    if (!source) return;
+    const cloned: Record<string, unknown> = {};
+    for (const col of resultColumns) {
+      // 主键列置空以避免提交时触发主键冲突
+      cloned[col.name] = primaryKeyColumns.includes(col.name)
+        ? null
+        : (source[col.name] ?? null);
+    }
+    const tempId = `ins-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setStagedInserts((prev) => [{ tempId, values: cloned }, ...prev]);
+    setSelectedCell({
+      rowKey: `ins:${tempId}`,
+      col: primaryKeyColumns[0] ?? resultColumns[0]?.name ?? null,
+    });
+  };
+
+  const handleSetSelectedCellNull = () => {
+    if (!canEdit) return;
+    const target = editingCell ?? selectedCell;
+    if (!target || !target.col) return;
+    applyCellValue(target.rowKey, target.col, null);
+    if (editingCell) setEditingCell(null);
+  };
+
+  const handleDeleteSelectedRow = () => {
+    if (!canEdit || !selectedCell) return;
+    const { rowKey } = selectedCell;
+    if (rowKey.startsWith("ins:")) {
+      const tempId = rowKey.slice(4);
+      setStagedInserts((prev) => prev.filter((x) => x.tempId !== tempId));
+      setSelectedCell(null);
+      return;
+    }
+    const idx = Number(rowKey.slice(4));
+    if (!Number.isFinite(idx)) return;
+    setStagedDeletes((prev) => {
+      const next = new Set(prev);
+      if (next.has(idx)) next.delete(idx);
+      else next.add(idx);
+      return next;
+    });
   };
 
   const handleExport = (kind: "csv" | "json" | "sql") => {
@@ -409,200 +511,30 @@ export function DataGridPanel({
     [stagedInserts, resultRows],
   );
 
+  // 列定义保持稳定引用（不依赖 editingCell / selectedCell / staged*），
+  // 避免 flexRender 在首次点击或每次按键时重建组件身份导致 DOM 卸载、打断双击与输入框焦点。
   const columns = useMemo<ColumnDef<GridRowItem>[]>(() => {
     const defs: ColumnDef<GridRowItem>[] = [
       {
         id: "__row_actions",
-        header: () => (
-          <span className="text-[11px] text-muted-foreground">#</span>
-        ),
+        header: () => null,
         size: canEdit ? 64 : 44,
-        cell: ({ row }) => {
-          const item = row.original;
-          if (item.kind === "insert") {
-            return (
-              <div className="flex items-center gap-1">
-                <span className="rounded bg-emerald-500/15 px-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
-                  新
-                </span>
-                <button
-                  type="button"
-                  title="移除待新增行"
-                  onClick={() =>
-                    setStagedInserts((prev) =>
-                      prev.filter((x) => x.tempId !== item.tempId),
-                    )
-                  }
-                  className="text-muted-foreground hover:text-destructive"
-                >
-                  <X className="size-3" />
-                </button>
-              </div>
-            );
-          }
-          const isDeleted = stagedDeletes.has(item.index);
-          return (
-            <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
-              <span>{(page - 1) * pageSize + item.index + 1}</span>
-              {canEdit ? (
-                <button
-                  type="button"
-                  title={isDeleted ? "撤销删除标记" : "标记删除该行"}
-                  onClick={() =>
-                    setStagedDeletes((prev) => {
-                      const next = new Set(prev);
-                      if (next.has(item.index)) next.delete(item.index);
-                      else next.add(item.index);
-                      return next;
-                    })
-                  }
-                  className={`rounded p-0.5 ${
-                    isDeleted
-                      ? "text-destructive"
-                      : "opacity-60 hover:text-destructive hover:opacity-100"
-                  }`}
-                >
-                  <Trash2 className="size-3" />
-                </button>
-              ) : null}
-            </div>
-          );
-        },
+        cell: () => null,
       },
     ];
 
     for (const col of resultColumns) {
-      const isPk = primaryKeyColumns.includes(col.name);
       defs.push({
         id: col.name,
         accessorFn: (item) => item.data[col.name],
         size: 165,
-        header: () => (
-          <button
-            type="button"
-            disabled={mode !== "table"}
-            onClick={() => {
-              if (mode !== "table") return;
-              if (orderBy === col.name) {
-                setOrderDir((d) => (d === "asc" ? "desc" : "asc"));
-              } else {
-                setOrderBy(col.name);
-                setOrderDir("asc");
-              }
-            }}
-            className="flex w-full items-center gap-1 text-left font-medium text-foreground disabled:cursor-default"
-          >
-            {isPk ? (
-              <span className="rounded bg-amber-500/15 px-1 text-[9px] text-amber-600 dark:text-amber-400">
-                PK
-              </span>
-            ) : null}
-            <span
-              className="truncate"
-              title={`${col.name} (${col.dataType ?? ""})`}
-            >
-              {col.name}
-            </span>
-            {mode === "table" && orderBy === col.name ? (
-              orderDir === "asc" ? (
-                <ArrowUp className="size-3 shrink-0 text-primary" />
-              ) : (
-                <ArrowDown className="size-3 shrink-0 text-primary" />
-              )
-            ) : null}
-          </button>
-        ),
-        cell: ({ row }) => {
-          const item = row.original;
-          const rowKey =
-            item.kind === "insert" ? `ins:${item.tempId}` : `row:${item.index}`;
-          const isDeleted =
-            item.kind === "existing" && stagedDeletes.has(item.index);
-          const stagedRow =
-            item.kind === "existing" ? stagedUpdates[item.index] : undefined;
-          const stagedVal = stagedRow?.[col.name];
-          const hasStagedEdit =
-            stagedRow !== undefined && Object.hasOwn(stagedRow, col.name);
-          const displayVal = hasStagedEdit ? stagedVal : item.data[col.name];
-          const formatted = formatCellValue(displayVal);
-          const isEditing =
-            editingCell?.rowKey === rowKey && editingCell.col === col.name;
-
-          if (isEditing) {
-            return (
-              <input
-                type="text"
-                ref={(el) => el?.focus()}
-                value={editingCell.draft}
-                onChange={(e) =>
-                  setEditingCell({ ...editingCell, draft: e.target.value })
-                }
-                onBlur={commitInlineEdit}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") commitInlineEdit();
-                  if (e.key === "Escape") setEditingCell(null);
-                }}
-                className="w-full rounded border border-primary bg-background px-1.5 py-0.5 font-mono text-xs text-foreground outline-none"
-              />
-            );
-          }
-
-          return (
-            <div
-              onDoubleClick={() => {
-                if (!canEdit || isDeleted) return;
-                setEditingCell({
-                  rowKey,
-                  col: col.name,
-                  draft: formatted.isNull ? "NULL" : formatted.text,
-                });
-              }}
-              className={`group flex h-full w-full items-center justify-between gap-1 px-1 ${
-                hasStagedEdit
-                  ? "bg-amber-500/15 text-amber-900 dark:text-amber-200"
-                  : ""
-              } ${isDeleted ? "line-through opacity-50" : ""}`}
-            >
-              <span
-                className={`truncate font-mono text-xs ${
-                  formatted.isNull ? "italic text-muted-foreground" : ""
-                }`}
-                title={formatted.text}
-              >
-                {formatted.text}
-              </span>
-              <button
-                type="button"
-                aria-label={`查看列 ${col.name} 完整值`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setInspectCell({ column: col.name, value: displayVal });
-                  setCopiedCell(false);
-                }}
-                className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:opacity-100"
-              >
-                <Eye className="size-3" />
-              </button>
-            </div>
-          );
-        },
+        header: () => null,
+        cell: () => null,
       });
     }
 
     return defs;
-  }, [
-    resultColumns,
-    primaryKeyColumns,
-    canEdit,
-    mode,
-    orderBy,
-    orderDir,
-    stagedDeletes,
-    stagedUpdates,
-    editingCell,
-    page,
-    pageSize,
-  ]);
+  }, [resultColumns, canEdit]);
 
   const tableInstance = useReactTable({
     data: gridRows,
@@ -623,6 +555,7 @@ export function DataGridPanel({
     getScrollElement: () => scrollParentRef.current,
     estimateSize: () => 32,
     overscan: 12,
+    initialRect: { width: 960, height: 400 },
   });
 
   const totalCount = activeResult?.totalCount ?? null;
@@ -766,17 +699,66 @@ export function DataGridPanel({
                 </div>
 
                 {canEdit ? (
-                  <button
-                    type="button"
-                    onClick={handleAddInsertRow}
-                    className="inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-1 hover:bg-accent"
-                  >
-                    <Plus className="size-3" />
-                    新增行
-                  </button>
+                  <div className="flex items-center gap-1 border-l border-border/60 pl-2">
+                    <button
+                      type="button"
+                      onClick={handleAddInsertRow}
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2 hover:bg-accent"
+                    >
+                      <Plus className="size-3" />
+                      新增行
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!selectedCell}
+                      onClick={handleDuplicateSelectedRow}
+                      title="复制当前选中行（主键将置空）"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2 hover:bg-accent disabled:opacity-40"
+                    >
+                      <CopyPlus className="size-3" />
+                      复制行
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!(editingCell?.col || selectedCell?.col)}
+                      onMouseDown={(e) => {
+                        // 防止先触发单元格输入框 onBlur 清空 editingCell
+                        e.preventDefault();
+                      }}
+                      onClick={handleSetSelectedCellNull}
+                      title="将当前单元格设为 NULL"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2 hover:bg-accent disabled:opacity-40"
+                    >
+                      <Eraser className="size-3" />
+                      设为 NULL
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!selectedCell}
+                      onClick={handleDeleteSelectedRow}
+                      title="删除或撤销删除当前选中行"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2 hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
+                    >
+                      <Trash2 className="size-3" />
+                      删除行
+                    </button>
+                    <button
+                      type="button"
+                      disabled={stagedChangeList.length === 0}
+                      onClick={clearStaged}
+                      title="撤销全部未提交修改"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2 hover:bg-accent disabled:opacity-40"
+                    >
+                      <RotateCcw className="size-3" />
+                      撤销
+                    </button>
+                  </div>
                 ) : (
-                  <span className="text-[11px] text-muted-foreground">
-                    （无主键表仅支持只读浏览）
+                  <span
+                    title="该表没有主键，暂仅支持只读浏览"
+                    className="inline-flex h-6 items-center rounded-md border border-border/70 bg-muted/50 px-2 text-[11px] text-muted-foreground"
+                  >
+                    无主键 · 只读
                   </span>
                 )}
               </>
@@ -906,35 +888,79 @@ export function DataGridPanel({
           >
             {/* 表头（支持拖拽右侧边线调整列宽） */}
             <div className="sticky top-0 z-10 flex border-b border-border/70 bg-muted/85 backdrop-blur-sm">
-              {tableInstance.getFlatHeaders().map((header) => (
-                <div
-                  key={header.id}
-                  style={{
-                    width: header.getSize(),
-                    minWidth: header.getSize(),
-                  }}
-                  className="relative shrink-0 border-r border-border/60 px-2 py-1.5 text-xs select-none"
-                >
-                  {flexRender(
-                    header.column.columnDef.header,
-                    header.getContext(),
-                  )}
-                  {header.id !== "__row_actions" &&
-                  header.column.getCanResize() ? (
-                    <div
-                      role="separator"
-                      aria-orientation="vertical"
-                      aria-label={`调整列 ${header.id} 宽度`}
-                      onDoubleClick={() => header.column.resetSize()}
-                      onMouseDown={header.getResizeHandler()}
-                      onTouchStart={header.getResizeHandler()}
-                      className={`absolute inset-y-0 -right-1 z-20 w-2 cursor-col-resize touch-none transition-colors hover:bg-primary/40 ${
-                        header.column.getIsResizing() ? "bg-primary/60" : ""
-                      }`}
-                    />
-                  ) : null}
-                </div>
-              ))}
+              {tableInstance.getFlatHeaders().map((header) => {
+                const colMeta =
+                  header.id === "__row_actions"
+                    ? null
+                    : resultColumns.find((c) => c.name === header.id);
+                const isPk =
+                  header.id !== "__row_actions" &&
+                  primaryKeyColumns.includes(header.id);
+                return (
+                  <div
+                    key={header.id}
+                    style={{
+                      width: header.getSize(),
+                      minWidth: header.getSize(),
+                    }}
+                    className="relative shrink-0 border-r border-border/60 px-2 py-1.5 text-xs select-none"
+                  >
+                    {header.id === "__row_actions" ? (
+                      <span className="text-[11px] text-muted-foreground">
+                        #
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={mode !== "table"}
+                        onClick={() => {
+                          if (mode !== "table") return;
+                          if (orderBy === header.id) {
+                            setOrderDir((d) => (d === "asc" ? "desc" : "asc"));
+                          } else {
+                            setOrderBy(header.id);
+                            setOrderDir("asc");
+                          }
+                        }}
+                        className="flex w-full items-center gap-1 text-left font-medium text-foreground disabled:cursor-default"
+                      >
+                        {isPk ? (
+                          <span className="rounded bg-amber-500/15 px-1 text-[9px] text-amber-600 dark:text-amber-400">
+                            PK
+                          </span>
+                        ) : null}
+                        <span
+                          className="truncate"
+                          title={`${header.id} (${colMeta?.dataType ?? ""})`}
+                        >
+                          {header.id}
+                        </span>
+                        {mode === "table" && orderBy === header.id ? (
+                          orderDir === "asc" ? (
+                            <ArrowUp className="size-3 shrink-0 text-primary" />
+                          ) : (
+                            <ArrowDown className="size-3 shrink-0 text-primary" />
+                          )
+                        ) : null}
+                      </button>
+                    )}
+                    {header.id !== "__row_actions" &&
+                    header.column.getCanResize() ? (
+                      <div
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label={`调整列 ${header.id} 宽度`}
+                        onDoubleClick={() => header.column.resetSize()}
+                        onMouseDown={header.getResizeHandler()}
+                        onTouchStart={header.getResizeHandler()}
+                        className={`absolute inset-y-0 -right-1 z-20 w-2 cursor-col-resize touch-none transition-colors hover:bg-primary/40 ${
+                          header.column.getIsResizing() ? "bg-primary/60" : ""
+                        }`}
+                      />
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
 
             {/* 虚拟行 */}
@@ -947,9 +973,20 @@ export function DataGridPanel({
               {rowVirtualizer.getVirtualItems().map((vRow) => {
                 const row = tableRowsModel[vRow.index]!;
                 const item = row.original;
+                const rowKey =
+                  item.kind === "insert"
+                    ? `ins:${item.tempId}`
+                    : `row:${item.index}`;
+                const isRowSelected = selectedCell?.rowKey === rowKey;
+                const isRowDeleted =
+                  item.kind === "existing" && stagedDeletes.has(item.index);
+                const stagedRow =
+                  item.kind === "existing"
+                    ? stagedUpdates[item.index]
+                    : undefined;
                 return (
                   <div
-                    key={row.id}
+                    key={rowKey}
                     style={{
                       position: "absolute",
                       top: 0,
@@ -961,28 +998,204 @@ export function DataGridPanel({
                     className={`flex border-b border-border/60 hover:bg-accent/40 ${
                       item.kind === "insert"
                         ? "bg-emerald-500/10"
-                        : stagedDeletes.has(item.index)
+                        : isRowDeleted
                           ? "bg-destructive/10"
-                          : vRow.index % 2 === 1
-                            ? "bg-muted/15"
-                            : ""
+                          : isRowSelected
+                            ? "bg-primary/5"
+                            : vRow.index % 2 === 1
+                              ? "bg-muted/15"
+                              : ""
                     }`}
                   >
-                    {row.getVisibleCells().map((cell) => (
-                      <div
-                        key={cell.id}
-                        style={{
-                          width: cell.column.getSize(),
-                          minWidth: cell.column.getSize(),
-                        }}
-                        className="flex shrink-0 items-center overflow-hidden border-r border-border/50 px-1.5"
-                      >
-                        {flexRender(
-                          cell.column.columnDef.cell,
-                          cell.getContext(),
-                        )}
-                      </div>
-                    ))}
+                    {row.getVisibleCells().map((cell) => {
+                      const colId = cell.column.id;
+                      const size = cell.column.getSize();
+                      if (colId === "__row_actions") {
+                        return (
+                          <div
+                            key={colId}
+                            style={{ width: size, minWidth: size }}
+                            onClick={() => {
+                              if (mode === "table") {
+                                selectCellStable(rowKey, null);
+                              }
+                            }}
+                            className="flex shrink-0 items-center overflow-hidden border-r border-border/50 px-1.5"
+                          >
+                            {item.kind === "insert" ? (
+                              <div className="flex items-center gap-1">
+                                <span className="rounded bg-emerald-500/15 px-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                                  新
+                                </span>
+                                <button
+                                  type="button"
+                                  title="移除待新增行"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setStagedInserts((prev) =>
+                                      prev.filter(
+                                        (x) => x.tempId !== item.tempId,
+                                      ),
+                                    );
+                                  }}
+                                  className="text-muted-foreground hover:text-destructive"
+                                >
+                                  <X className="size-3" />
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                                <span>
+                                  {(page - 1) * pageSize + item.index + 1}
+                                </span>
+                                {canEdit ? (
+                                  <button
+                                    type="button"
+                                    title={
+                                      isRowDeleted
+                                        ? "撤销删除标记"
+                                        : "标记删除该行"
+                                    }
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setStagedDeletes((prev) => {
+                                        const next = new Set(prev);
+                                        if (next.has(item.index)) {
+                                          next.delete(item.index);
+                                        } else {
+                                          next.add(item.index);
+                                        }
+                                        return next;
+                                      });
+                                    }}
+                                    className={`rounded p-0.5 ${
+                                      isRowDeleted
+                                        ? "text-destructive"
+                                        : "opacity-60 hover:text-destructive hover:opacity-100"
+                                    }`}
+                                  >
+                                    <Trash2 className="size-3" />
+                                  </button>
+                                ) : null}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }
+
+                      const hasStagedEdit =
+                        stagedRow !== undefined &&
+                        Object.hasOwn(stagedRow, colId);
+                      const displayVal = hasStagedEdit
+                        ? stagedRow[colId]
+                        : item.data[colId];
+                      const formatted = formatCellValue(displayVal);
+                      const isEditing =
+                        editingCell?.rowKey === rowKey &&
+                        editingCell.col === colId;
+                      const isSelectedCell =
+                        selectedCell?.rowKey === rowKey &&
+                        selectedCell.col === colId;
+                      const startEditing = () => {
+                        if (!canEdit || isRowDeleted) return;
+                        selectCellStable(rowKey, colId);
+                        const next = {
+                          rowKey,
+                          col: colId,
+                          draft: formatted.isNull ? "NULL" : formatted.text,
+                        };
+                        editingCellRef.current = next;
+                        setEditingCell(next);
+                      };
+
+                      return (
+                        <div
+                          key={colId}
+                          style={{ width: size, minWidth: size }}
+                          className="flex shrink-0 items-center overflow-hidden border-r border-border/50 px-1.5"
+                        >
+                          {isEditing ? (
+                            <InlineCellEditor
+                              columnName={colId}
+                              value={editingCell.draft}
+                              onChange={(draft) =>
+                                setEditingCell((prev) => {
+                                  if (!prev) return prev;
+                                  const next = { ...prev, draft };
+                                  editingCellRef.current = next;
+                                  return next;
+                                })
+                              }
+                              onCommit={commitInlineEdit}
+                              onCancel={() => {
+                                editingCellRef.current = null;
+                                setEditingCell(null);
+                              }}
+                            />
+                          ) : (
+                            <div
+                              tabIndex={canEdit && !isRowDeleted ? 0 : -1}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (mode === "table") {
+                                  selectCellStable(rowKey, colId);
+                                }
+                              }}
+                              onDoubleClick={(e) => {
+                                e.stopPropagation();
+                                startEditing();
+                              }}
+                              onKeyDown={(e) => {
+                                if (!canEdit || isRowDeleted) return;
+                                if (e.key === "Enter" || e.key === "F2") {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  startEditing();
+                                }
+                              }}
+                              className={`group flex h-full w-full items-center justify-between gap-1 px-1 outline-none ${
+                                canEdit ? "select-none" : ""
+                              } ${
+                                hasStagedEdit
+                                  ? "bg-amber-500/15 text-amber-900 dark:text-amber-200"
+                                  : ""
+                              } ${
+                                isSelectedCell && canEdit
+                                  ? "ring-1 ring-inset ring-primary/50"
+                                  : ""
+                              } ${isRowDeleted ? "line-through opacity-50" : ""}`}
+                            >
+                              <span
+                                className={`truncate font-mono text-xs ${
+                                  formatted.isNull
+                                    ? "italic text-muted-foreground"
+                                    : ""
+                                }`}
+                                title={formatted.text}
+                              >
+                                {formatted.text}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`查看列 ${colId} 完整值`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setInspectCell({
+                                    column: colId,
+                                    value: displayVal,
+                                  });
+                                  setCopiedCell(false);
+                                }}
+                                onDoubleClick={(e) => e.stopPropagation()}
+                                className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:opacity-100"
+                              >
+                                <Eye className="size-3" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 );
               })}
@@ -1089,7 +1302,13 @@ export function DataGridPanel({
             role="dialog"
             aria-modal="true"
             aria-label="预览待提交 SQL"
+            data-testid="database-grid-preview-dialog"
             className="fixed inset-0 z-[115] flex items-center justify-center bg-black/50 p-4"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !committing) {
+                setPreviewSqls(null);
+              }
+            }}
           >
             <div className="flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl">
               <div className="flex items-center justify-between border-b border-border px-4 py-3">
@@ -1105,7 +1324,7 @@ export function DataGridPanel({
                 </button>
               </div>
               <pre className="flex-1 overflow-auto bg-muted/30 p-4 font-mono text-xs whitespace-pre-wrap [scrollbar-gutter:stable]">
-                {`BEGIN;\n${previewSqls.join(";\n")};\nCOMMIT;`}
+                {`BEGIN;\n${previewSqls.map((s) => s.replace(/;\s*$/u, "")).join(";\n")};\nCOMMIT;`}
               </pre>
               <div className="flex justify-end gap-2 border-t border-border px-4 py-2.5">
                 <button
@@ -1135,6 +1354,7 @@ export function DataGridPanel({
           <div
             role="dialog"
             aria-label="单元格详情"
+            data-testid="database-grid-inspect-dialog"
             className="fixed inset-y-4 right-4 z-[110] flex w-full max-w-md flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
@@ -1191,5 +1411,54 @@ export function DataGridPanel({
         </DatabaseDialogPortal>
       ) : null}
     </div>
+  );
+}
+
+/** 独立单元格行内编辑器：仅在首次挂载时聚焦并全选，避免按键重渲染破坏焦点或触发误提交。 */
+function InlineCellEditor({
+  columnName,
+  value,
+  onChange,
+  onCommit,
+  onCancel,
+}: {
+  columnName: string;
+  value: string;
+  onChange: (next: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.focus();
+    el.select();
+  }, []);
+
+  return (
+    <input
+      ref={inputRef}
+      type="text"
+      aria-label={`编辑列 ${columnName}`}
+      data-testid="database-cell-inline-input"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onBlur={onCommit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.stopPropagation();
+          onCommit();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          onCancel();
+        }
+      }}
+      className="w-full rounded border border-primary bg-background px-1.5 py-0.5 font-mono text-xs text-foreground outline-none"
+    />
   );
 }
