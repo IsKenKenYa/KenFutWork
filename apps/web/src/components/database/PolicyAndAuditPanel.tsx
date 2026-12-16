@@ -7,6 +7,7 @@ import {
   DATABASE_OPERATION_CATEGORIES,
   type DatabaseAuditLogEntry,
   type DatabaseConnectionSummary,
+  type DatabaseDriverItem,
   type DatabaseDriverStatusResponse,
   type DatabaseOperationCategory,
   type DatabasePermissionAction,
@@ -34,7 +35,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { DatabaseDialogPortal } from "./DatabaseActionDialog";
+import {
+  DatabaseActionDialog,
+  DatabaseDialogPortal,
+} from "./DatabaseActionDialog";
 import { databaseApi } from "./database-api";
 
 const CATEGORY_INFO: Record<
@@ -1242,6 +1246,19 @@ function AuditDetailDialog({
   );
 }
 
+type PendingDriverRemove =
+  | {
+      kind: "driver";
+      id: "dameng" | "kingbase-external";
+      title: string;
+      linked: boolean;
+    }
+  | {
+      kind: "jar";
+      path: string;
+      name: string;
+    };
+
 export function DriverManagerPanel() {
   const [status, setStatus] = useState<DatabaseDriverStatusResponse | null>(
     null,
@@ -1249,7 +1266,10 @@ export function DriverManagerPanel() {
   const [loading, setLoading] = useState(false);
   const [installingId, setInstallingId] = useState<string | null>(null);
   const [pickingId, setPickingId] = useState<string | null>(null);
+  const [removingDriverId, setRemovingDriverId] = useState<string | null>(null);
   const [removingJar, setRemovingJar] = useState<string | null>(null);
+  const [pendingRemove, setPendingRemove] =
+    useState<PendingDriverRemove | null>(null);
   const [localPaths, setLocalPaths] = useState<Record<string, string>>({});
   const [showJdbcHelp, setShowJdbcHelp] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1322,18 +1342,39 @@ export function DriverManagerPanel() {
     }
   };
 
-  const handleRemoveJar = async (jarPath: string) => {
-    setRemovingJar(jarPath);
+  const handleCancelRemove = useCallback(() => {
+    setPendingRemove(null);
+  }, []);
+
+  const handleConfirmRemove = async () => {
+    if (!pendingRemove) return;
+    const target = pendingRemove;
     setError(null);
     setNotice(null);
+    if (target.kind === "jar") {
+      setRemovingJar(target.path);
+      try {
+        const res = await databaseApi.removeJdbcJar(target.path);
+        setStatus(res);
+        setPendingRemove(null);
+        setNotice("已移除 JDBC 驱动绑定（未删除原文件）");
+      } finally {
+        setRemovingJar(null);
+      }
+      return;
+    }
+    setRemovingDriverId(target.id);
     try {
-      const res = await databaseApi.removeJdbcJar(jarPath);
+      const res = await databaseApi.uninstallDriver(target.id);
       setStatus(res);
-      setNotice("已移除 JDBC 驱动绑定（未删除原文件）");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "移除失败");
+      setPendingRemove(null);
+      setNotice(
+        target.linked
+          ? `已移除 ${target.title} 绑定（未删除原文件）`
+          : `已卸载 ${target.title}`,
+      );
     } finally {
-      setRemovingJar(null);
+      setRemovingDriverId(null);
     }
   };
 
@@ -1347,8 +1388,13 @@ export function DriverManagerPanel() {
   };
 
   const builtins = status?.builtins ?? [];
-  const installedExtras = (status?.drivers ?? []).filter((d) => d.installed);
+  // JDBC 桥接仅为 Java 运行环境，不计入「已安装驱动」；真正可用的 JDBC 驱动由下方 jdbcJars 呈现
+  const installedExtras = (status?.drivers ?? []).filter(
+    (d): d is DatabaseDriverItem & { id: "dameng" | "kingbase-external" } =>
+      d.installed && d.id !== "jdbc-bridge",
+  );
   const jdbcJars = status?.jdbcJars ?? [];
+  const readyJdbcJarCount = jdbcJars.filter((jar) => jar.exists).length;
   const installedCount =
     builtins.length + installedExtras.length + jdbcJars.length;
 
@@ -1434,31 +1480,59 @@ export function DriverManagerPanel() {
                   </span>
                 </div>
               ))}
-              {installedExtras.map((item) => (
-                <div
-                  key={`extra-${item.id}`}
-                  className="flex items-center justify-between gap-3 px-4 py-2.5"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="truncate font-medium text-foreground">
-                      {item.title}
-                    </span>
-                    <span className="shrink-0 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
-                      {item.id === "jdbc-bridge" ? "运行时" : "外置"}
-                    </span>
-                    {item.version ? (
-                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
-                        {item.id === "dameng"
-                          ? `dmdb ${item.version}`
-                          : item.version}
+              {installedExtras.map((item) => {
+                const isLinked = item.installSource === "linked";
+                const removeLabel = isLinked ? "移除" : "卸载";
+                const isRemoving = removingDriverId === item.id;
+                return (
+                  <div
+                    key={`extra-${item.id}`}
+                    className="flex items-center justify-between gap-3 px-4 py-2.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="truncate font-medium text-foreground">
+                        {item.title}
                       </span>
-                    ) : null}
+                      <span className="shrink-0 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                        外置
+                      </span>
+                      {item.version ? (
+                        <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                          {item.id === "dameng"
+                            ? `dmdb ${item.version}`
+                            : item.version}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="text-[11px] text-muted-foreground">
+                        {isLinked ? "已绑定" : "已就绪"}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isRemoving || installingId !== null}
+                        onClick={() =>
+                          setPendingRemove({
+                            kind: "driver",
+                            id: item.id,
+                            title: item.title,
+                            linked: isLinked,
+                          })
+                        }
+                        aria-label={`${removeLabel} ${item.title}`}
+                        className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
+                      >
+                        {isRemoving ? (
+                          <Loader2 className="size-3 animate-spin" />
+                        ) : (
+                          <Trash2 className="size-3" />
+                        )}
+                        {removeLabel}
+                      </button>
+                    </div>
                   </div>
-                  <span className="shrink-0 text-[11px] text-muted-foreground">
-                    已就绪
-                  </span>
-                </div>
-              ))}
+                );
+              })}
               {jdbcJars.map((jar) => (
                 <div
                   key={`jar-${jar.path}`}
@@ -1488,7 +1562,13 @@ export function DriverManagerPanel() {
                       <button
                         type="button"
                         disabled={removingJar === jar.path}
-                        onClick={() => void handleRemoveJar(jar.path)}
+                        onClick={() =>
+                          setPendingRemove({
+                            kind: "jar",
+                            path: jar.path,
+                            name: jar.name,
+                          })
+                        }
                         aria-label={`移除 ${jar.name}`}
                         className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
                       >
@@ -1531,26 +1611,51 @@ export function DriverManagerPanel() {
                       ? "重新安装"
                       : "一键安装";
 
+              const badge = isJdbc
+                ? driver.installed
+                  ? readyJdbcJarCount > 0
+                    ? {
+                        label: `已就绪 · ${readyJdbcJarCount} 个 JAR`,
+                        tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+                      }
+                    : {
+                        label: "待绑定 JAR",
+                        tone: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+                      }
+                  : {
+                      label: driver.version || "未安装",
+                      tone: driver.version
+                        ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                        : "bg-muted text-muted-foreground",
+                    }
+                : {
+                    label: driver.installed
+                      ? `${driver.installSource === "linked" ? "已绑定" : "已就绪"}${driver.version ? ` ${driver.version}` : ""}`
+                      : driver.version || "未安装",
+                    tone: driver.installed
+                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                      : driver.version
+                        ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                        : "bg-muted text-muted-foreground",
+                  };
+
               return (
                 <div key={driver.id} className="space-y-2.5 p-4">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[13px] font-semibold text-foreground">
                         {driver.title}
                       </span>
                       <span
-                        className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
-                          driver.installed
-                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                            : driver.version
-                              ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                              : "bg-muted text-muted-foreground"
-                        }`}
+                        className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium ${badge.tone}`}
                       >
-                        {driver.installed
-                          ? `已就绪${driver.version ? ` ${driver.version}` : ""}`
-                          : driver.version || "未安装"}
+                        {badge.label}
                       </span>
+                      {isJdbc && driver.installed && driver.version ? (
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          运行环境 {driver.version}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
 
@@ -1642,6 +1747,35 @@ export function DriverManagerPanel() {
           </div>
         </section>
       </div>
+      <DatabaseActionDialog
+        open={pendingRemove !== null}
+        mode="confirm"
+        danger
+        title={
+          pendingRemove?.kind === "driver"
+            ? `${pendingRemove.linked ? "移除" : "卸载"} ${pendingRemove.title}`
+            : pendingRemove?.kind === "jar"
+              ? `移除 ${pendingRemove.name}`
+              : ""
+        }
+        description={
+          pendingRemove?.kind === "driver"
+            ? pendingRemove.linked
+              ? `仅解除 ${pendingRemove.title} 的路径绑定，不会删除磁盘上的原始驱动文件。`
+              : `将删除应用驱动目录中已安装的 ${pendingRemove.title} 文件，之后如需连接需重新安装。已保存的数据库连接配置不会被删除。`
+            : pendingRemove?.kind === "jar"
+              ? "仅解除该 JDBC JAR 的绑定记录，不会删除磁盘上的原始 JAR 文件。"
+              : ""
+        }
+        confirmLabel={
+          pendingRemove?.kind === "driver" && !pendingRemove.linked
+            ? "确认卸载"
+            : "确认移除"
+        }
+        cancelLabel="取消"
+        onCancel={handleCancelRemove}
+        onConfirm={handleConfirmRemove}
+      />
     </div>
   );
 }

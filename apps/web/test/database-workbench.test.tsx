@@ -786,9 +786,9 @@ describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
     expect(screen.queryByTestId("database-audit-detail-dialog")).toBeNull();
   });
 
-  it("DriverManagerPanel 展示已安装驱动与 JDBC 列表、隐藏裸路径并支持移除 JAR", async () => {
+  it("DriverManagerPanel 排除 JDBC 运行时计数、展示待绑定 JAR 状态并支持卸载/移除确认", async () => {
     const calls: Array<{ url: string; body?: string }> = [];
-    const basePayload = {
+    let state = {
       driversDir: "C:\\secret-user\\drivers",
       builtins: [
         {
@@ -804,49 +804,66 @@ describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
           id: "dameng",
           title: "达梦 DM8 驱动",
           installed: true,
-          version: "1.0.52452",
-          path: "C:\\secret-user\\drivers\\dameng\\index.js",
+          version: "1.0.52452" as string | null,
+          path: "C:\\secret-user\\drivers\\dameng\\index.js" as string | null,
+          installSource: "managed" as const,
           guidance: "已就绪，可直接连接达梦 DM8。",
         },
         {
           id: "kingbase-external",
           title: "人大金仓国密驱动",
-          installed: false,
-          version: null,
-          path: null,
-          guidance: "仅目标库开启国密认证时需要，普通连接已内置支持。",
+          installed: true,
+          version: "2.0.0" as string | null,
+          path: "C:\\secret-user\\ext-kb" as string | null,
+          installSource: "linked" as const,
+          guidance: "已绑定本地驱动目录。",
         },
         {
           id: "jdbc-bridge",
           title: "JDBC 桥接",
-          installed: false,
-          version: "需安装 JDK",
-          path: "D:\\runtime\\jdk\\bin\\java.exe",
+          installed: true,
+          version: "JDK 21.0.13.1" as string | null,
+          path: "D:\\runtime\\jdk\\bin\\java.exe" as string | null,
           javaAvailable: true,
-          guidance:
-            "仅用于国密认证或老版 Oracle 的 JAR 驱动，常规连接无需配置。",
+          guidance: "运行环境已就绪，绑定官方 JDBC JAR 后即可使用。",
         },
       ],
       jdbcJars: [
         {
           name: "kingbase8.jar",
           path: "C:\\secret-user\\jdbc\\kingbase8.jar",
-          source: "registered",
+          source: "registered" as const,
           exists: true,
         },
       ],
     };
     globalThis.fetch = vi.fn(async (input, init) => {
       const url = String(input);
-      calls.push({ url, ...(init?.body ? { body: String(init.body) } : {}) });
+      const bodyStr = init?.body ? String(init.body) : undefined;
+      calls.push({ url, ...(bodyStr ? { body: bodyStr } : {}) });
       if (url.endsWith("/api/database/drivers")) {
-        return new Response(JSON.stringify(basePayload), {
+        return new Response(JSON.stringify(state), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         });
       }
       if (url.endsWith("/api/database/drivers/jdbc-jars/remove")) {
-        return new Response(JSON.stringify({ ...basePayload, jdbcJars: [] }), {
+        state = { ...state, jdbcJars: [] };
+        return new Response(JSON.stringify(state), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/api/database/drivers/uninstall")) {
+        const { id } = JSON.parse(bodyStr ?? "{}") as { id: string };
+        state = {
+          ...state,
+          drivers: state.drivers.map((d) => {
+            if (d.id !== id) return d;
+            return { ...d, installed: false, version: null, path: null };
+          }),
+        };
+        return new Response(JSON.stringify(state), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         });
@@ -865,16 +882,22 @@ describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
       expect(screen.getByText("已安装驱动")).toBeTruthy();
     });
 
-    // 不暴露内部编号与裸绝对路径，展示内置/外置/JDBC 驱动
+    // 不暴露内部编号与裸绝对路径；JDBC 桥接（运行时）不出现在「已安装驱动」且不计入总数（1 内置 + 2 外置 + 1 JAR = 4）
     expect(container.textContent).not.toContain("DB-3");
     expect(container.textContent).not.toContain("C:\\secret-user");
+    const installedSection = screen.getByText("已安装驱动").closest("section")!;
+    expect(installedSection.textContent).toContain("4");
+    expect(installedSection.textContent).not.toContain("JDBC 桥接");
+    expect(installedSection.textContent).not.toContain("运行时");
     expect(screen.getByText("pg 8.23.1")).toBeTruthy();
     expect(screen.getByText("kingbase8.jar")).toBeTruthy();
+    // 有可用 JAR 时显示「已就绪 · 1 个 JAR」与运行环境版本
+    expect(screen.getByText("已就绪 · 1 个 JAR")).toBeTruthy();
+    expect(screen.getByText("运行环境 JDK 21.0.13.1")).toBeTruthy();
 
     // 仅保留顶部 1 个打开驱动目录图标按钮，卡片内无重复「打开目录」
     expect(screen.queryByRole("button", { name: "打开目录" })).toBeNull();
-    const topOpenBtn = screen.getByRole("button", { name: "打开驱动目录" });
-    fireEvent.click(topOpenBtn);
+    fireEvent.click(screen.getByRole("button", { name: "打开驱动目录" }));
     await waitFor(() => {
       expect(
         calls.some(
@@ -885,22 +908,94 @@ describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
       ).toBe(true);
     });
 
-    // 移除已绑定的 JDBC JAR
+    // 移除 JDBC JAR 需经确认弹窗，移除后 JDBC 桥接徽章变为「待绑定 JAR」
     fireEvent.click(screen.getByRole("button", { name: "移除 kingbase8.jar" }));
+    const jarDialog = screen.getByTestId("database-action-dialog");
+    expect(jarDialog.textContent).toContain("不会删除磁盘上的原始 JAR 文件");
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(screen.queryByTestId("database-action-dialog")).toBeNull();
+    expect(screen.getByText("kingbase8.jar")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "移除 kingbase8.jar" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认移除" }));
     await waitFor(() => {
       expect(screen.queryByText("kingbase8.jar")).toBeNull();
     });
+    expect(screen.getByText("待绑定 JAR")).toBeTruthy();
 
-    // 金仓留空时「绑定目录」禁用，填路径后启用
+    // 外部绑定的人大金仓国密驱动显示「移除」，确认后调用 /uninstall 且提示不删原文件
+    fireEvent.click(
+      screen.getByRole("button", { name: "移除 人大金仓国密驱动" }),
+    );
+    expect(screen.getByTestId("database-action-dialog").textContent).toContain(
+      "不会删除磁盘上的原始驱动文件",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "确认移除" }));
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.url.endsWith("/api/database/drivers/uninstall") &&
+            c.body === '{"id":"kingbase-external"}',
+        ),
+      ).toBe(true);
+    });
+
+    // 托管安装的达梦驱动显示「卸载」，确认后调用 /uninstall
+    fireEvent.click(screen.getByRole("button", { name: "卸载 达梦 DM8 驱动" }));
+    expect(screen.getByTestId("database-action-dialog").textContent).toContain(
+      "删除应用驱动目录中已安装",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "确认卸载" }));
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.url.endsWith("/api/database/drivers/uninstall") &&
+            c.body === '{"id":"dameng"}',
+        ),
+      ).toBe(true);
+    });
+
+    // 金仓留空时「绑定目录」禁用，填路径后启用；JDBC 留空显示「重新检测」
     const bindBtn = screen.getByRole("button", { name: "绑定目录" });
     expect((bindBtn as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("人大金仓国密驱动路径"), {
       target: { value: "D:\\kb-driver" },
     });
     expect((bindBtn as HTMLButtonElement).disabled).toBe(false);
-
-    // JDBC 留空显示「重新检测」，点击「如何启用」展开说明
     expect(screen.getByRole("button", { name: "重新检测" })).toBeTruthy();
+  });
+
+  it("DriverManagerPanel 未安装 JDK 时展示「如何启用」折叠说明", async () => {
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            driversDir: "C:\\secret-user\\drivers",
+            builtins: [],
+            drivers: [
+              {
+                id: "jdbc-bridge",
+                title: "JDBC 桥接",
+                installed: false,
+                version: "需安装 JDK",
+                path: "D:\\runtime\\jdk\\bin\\java.exe",
+                javaAvailable: true,
+                guidance:
+                  "仅用于国密认证或老版 Oracle 的 JAR 驱动，常规连接无需配置。",
+              },
+            ],
+            jdbcJars: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    ) as typeof fetch;
+
+    render(<DriverManagerPanel />);
+    await waitFor(() => {
+      expect(screen.getByText("需安装 JDK")).toBeTruthy();
+    });
     expect(screen.queryByText(/JdbcBridgeRunner\.class/u)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "如何启用" }));
     expect(screen.getByText(/JdbcBridgeRunner\.class/u)).toBeTruthy();

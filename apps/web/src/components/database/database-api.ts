@@ -290,6 +290,15 @@ export const databaseApi = {
     });
   },
 
+  uninstallDriver(
+    id: "dameng" | "kingbase-external",
+  ): Promise<DatabaseDriverStatusResponse> {
+    return requestJson("/api/database/drivers/uninstall", {
+      method: "POST",
+      body: JSON.stringify({ id }),
+    });
+  },
+
   removeJdbcJar(path: string): Promise<DatabaseDriverStatusResponse> {
     return requestJson("/api/database/drivers/jdbc-jars/remove", {
       method: "POST",
