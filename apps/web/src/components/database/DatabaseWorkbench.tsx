@@ -481,8 +481,8 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
           <button
             type="button"
             onClick={() => setSidebarOpen((v) => !v)}
-            aria-label={sidebarOpen ? "收起连接与对象树" : "展开连接与对象树"}
-            title={sidebarOpen ? "收起连接与对象树" : "展开连接与对象树"}
+            aria-label={sidebarOpen ? "收起侧栏" : "展开侧栏"}
+            title={sidebarOpen ? "收起侧栏" : "展开侧栏"}
             className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             {sidebarOpen ? (
@@ -555,7 +555,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
             <button
               type="button"
               onClick={handleSendContextToAi}
-              title="将当前连接/SQL/表结构发送到 AI 对话"
+              title="将当前内容发给 AI"
               className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               <Sparkles className="size-3.5" />
@@ -582,8 +582,8 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                 placement === "modal"
                   ? "全屏弹窗"
                   : placement === "modal-max"
-                    ? "还原标准弹窗"
-                    : "切换为悬浮弹窗"
+                    ? "标准弹窗"
+                    : "悬浮弹窗"
               }
               className={`inline-flex size-7 items-center justify-center rounded-md transition-colors ${
                 surfaceMode === "modal" || surfaceMode === "modal-max"
@@ -601,7 +601,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
               type="button"
               data-testid="db-layout-side-pane"
               onClick={() => setPlacement("side-pane")}
-              title="移至右侧面板（画布位置，与左侧 AI 对话并排）"
+              title="移至右侧面板"
               className={`inline-flex size-7 items-center justify-center rounded-md transition-colors ${
                 isSidePane
                   ? "bg-accent text-foreground"
@@ -614,7 +614,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
               type="button"
               data-testid="db-layout-main-full"
               onClick={() => setPlacement("main-full")}
-              title="占满整个右侧主区（类 Work 模式）"
+              title="占满整个右侧主区"
               className={`inline-flex size-7 items-center justify-center rounded-md transition-colors ${
                 surfaceMode === "main-full"
                   ? "bg-accent text-foreground"
@@ -975,7 +975,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                           </button>
                           <button
                             type="button"
-                            title="查看表结构与 DDL"
+                            title="表结构"
                             onClick={() =>
                               selectTable(t.schema, t.name, "schema")
                             }
@@ -985,7 +985,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                           </button>
                           <button
                             type="button"
-                            title="在 SQL 编辑器中生成 SELECT"
+                            title="生成查询"
                             onClick={() => {
                               const full = t.schema
                                 ? `${t.schema}.${t.name}`
@@ -1027,13 +1027,9 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                 <Database className="size-8" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-base font-semibold">
-                  多数据库工作台（6 大引擎）
-                </h3>
+                <h3 className="text-base font-semibold">数据库</h3>
                 <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
-                  支持达梦
-                  DM8、MySQL、Oracle、人大金仓、PostgreSQL、Redis。可视化浏览编辑数据、运行
-                  SQL / Dry-Run 试跑，并按连接精细授权 AI 操作数据库。
+                  支持 6 种常用数据库，可浏览编辑数据、运行 SQL 并控制 AI 权限。
                 </p>
               </div>
               <button
@@ -1261,7 +1257,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                     onClick={() =>
                       void runSql(activeSqlTab.sql, { dryRun: true })
                     }
-                    title="在事务内试跑并自动 ROLLBACK，预览结果但不落盘"
+                    title="试跑，执行后自动回滚"
                     className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
                   >
                     <FlaskConical className="size-3.5" />

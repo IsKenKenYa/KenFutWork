@@ -626,7 +626,7 @@ export function ConnectionFormDialog({
                   htmlFor="db-username"
                   className="mb-1.5 block text-xs font-medium text-foreground/80"
                 >
-                  用户名{engine === "redis" ? "（ACL 可选）" : ""}
+                  用户名
                 </label>
                 <input
                   id="db-username"
@@ -681,7 +681,7 @@ export function ConnectionFormDialog({
                     htmlFor="db-schema"
                     className="mb-1.5 block text-xs font-medium text-foreground/80"
                   >
-                    默认 Schema（可选）
+                    默认 Schema
                   </label>
                   <input
                     id="db-schema"
@@ -735,14 +735,14 @@ export function ConnectionFormDialog({
                     htmlFor="oracle-thick"
                     className="mb-1 block text-xs text-muted-foreground"
                   >
-                    Instant Client 目录（11g 可选）
+                    Instant Client 目录
                   </label>
                   <input
                     id="oracle-thick"
                     type="text"
                     value={oracleThickLibDir}
                     onChange={(e) => setOracleThickLibDir(e.target.value)}
-                    placeholder="留空走纯 JS Thin 模式"
+                    placeholder="仅 Oracle 11g 需要"
                     className="w-full rounded-md border border-border bg-background px-2.5 py-1 text-xs"
                   />
                 </div>
@@ -768,15 +768,15 @@ export function ConnectionFormDialog({
                     }
                     className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
                   >
-                    <option value="auto">自动探测 (SHOW database_mode)</option>
+                    <option value="auto">自动探测</option>
                     <option value="pg">PG 模式</option>
-                    <option value="oracle">Oracle 兼容模式</option>
-                    <option value="mysql">MySQL 兼容模式</option>
+                    <option value="oracle">Oracle 兼容</option>
+                    <option value="mysql">MySQL 兼容</option>
                   </select>
                 </div>
                 <div className="flex items-end text-xs text-muted-foreground">
-                  默认使用内置 PG 线协议驱动；若服务端启用国密 scram-sm3
-                  认证，可下方切换 JDBC 桥模式并指定 kingbase8.jar。
+                  普通连接已内置支持；若启用国密认证，请在下方切换 JDBC
+                  桥接并选择 kingbase8.jar。
                 </div>
               </div>
             ) : null}
@@ -788,7 +788,7 @@ export function ConnectionFormDialog({
                     htmlFor="dm-schema"
                     className="mb-1 block text-xs text-muted-foreground"
                   >
-                    达梦默认模式 (Schema)
+                    默认 Schema
                   </label>
                   <input
                     id="dm-schema"
@@ -816,9 +816,7 @@ export function ConnectionFormDialog({
                     }
                     className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs"
                   >
-                    <option value="auto">
-                      自动探测 (SF_GET_CASE_SENSITIVE_FLAG)
-                    </option>
+                    <option value="auto">自动探测</option>
                     <option value="sensitive">区分大小写</option>
                     <option value="insensitive">不区分大小写</option>
                   </select>
@@ -830,7 +828,7 @@ export function ConnectionFormDialog({
               <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-medium text-muted-foreground">
-                    驱动加载通道
+                    连接方式
                   </span>
                   <div className="flex gap-1.5 text-xs">
                     <button
@@ -846,9 +844,7 @@ export function ConnectionFormDialog({
                           : "border-border text-muted-foreground"
                       }`}
                     >
-                      {engine === "dameng"
-                        ? "官方 dmdb（外置驱动）"
-                        : "原生 JS 驱动"}
+                      {engine === "dameng" ? "官方驱动" : "内置驱动"}
                     </button>
                     <button
                       type="button"
@@ -859,31 +855,49 @@ export function ConnectionFormDialog({
                           : "border-border text-muted-foreground"
                       }`}
                     >
-                      JDBC 桥接（企业 JAR）
+                      JDBC 桥接
                     </button>
                   </div>
                 </div>
                 {driverMode === "jdbc" ? (
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <input
-                      type="text"
-                      value={jdbcJarPath}
-                      onChange={(e) => setJdbcJarPath(e.target.value)}
-                      placeholder="JAR 路径，如 C:\drivers\DmJdbcDriver18.jar"
-                      className="rounded-md border border-border bg-background px-2.5 py-1 text-xs"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={jdbcJarPath}
+                        onChange={(e) => setJdbcJarPath(e.target.value)}
+                        placeholder="JDBC JAR 文件路径"
+                        className="min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 py-1 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void databaseApi
+                            .pickDriverJarFile()
+                            .then((res) => {
+                              if (res.status === "picked" && res.path) {
+                                setJdbcJarPath(res.path);
+                              }
+                            })
+                            .catch(() => {});
+                        }}
+                        className="shrink-0 rounded-md border border-border bg-background px-2 py-1 text-xs hover:bg-accent"
+                      >
+                        浏览
+                      </button>
+                    </div>
                     <input
                       type="text"
                       value={jdbcDriverClass}
                       onChange={(e) => setJdbcDriverClass(e.target.value)}
-                      placeholder="驱动类（可留空自动推导）"
+                      placeholder="驱动类（留空自动识别）"
                       className="rounded-md border border-border bg-background px-2.5 py-1 text-xs"
                     />
                     <input
                       type="text"
                       value={jdbcUrlOverride}
                       onChange={(e) => setJdbcUrlOverride(e.target.value)}
-                      placeholder="自定义 JDBC URL（可选，覆盖自动拼接）"
+                      placeholder="自定义 JDBC URL"
                       className="sm:col-span-2 rounded-md border border-border bg-background px-2.5 py-1 text-xs"
                     />
                   </div>
@@ -1033,7 +1047,7 @@ export function ConnectionFormDialog({
                               type="password"
                               value={sshPassphrase}
                               onChange={(e) => setSshPassphrase(e.target.value)}
-                              placeholder="私钥口令（可选）"
+                              placeholder="私钥口令"
                               className="sm:col-span-2 h-8 rounded-lg border border-border/80 bg-background px-2.5"
                             />
                             <textarea
@@ -1062,7 +1076,7 @@ export function ConnectionFormDialog({
                 htmlFor="db-notes"
                 className="mb-1.5 block text-xs font-medium text-foreground/80"
               >
-                备注（可选）
+                备注
               </label>
               <input
                 id="db-notes"

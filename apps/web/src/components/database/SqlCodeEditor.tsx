@@ -171,7 +171,7 @@ export function SqlCodeEditor({
   onChange,
   engine,
   schemaMap,
-  placeholder = "输入 SQL，按 Ctrl+Enter 运行（支持选中局部执行）...",
+  placeholder = "输入 SQL，Ctrl+Enter 运行",
   onRun,
   readOnly = false,
   className = "",

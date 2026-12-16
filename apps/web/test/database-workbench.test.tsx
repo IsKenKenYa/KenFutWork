@@ -21,6 +21,7 @@ import {
 } from "@/components/database/database-store";
 import {
   AuditLogPanel,
+  DriverManagerPanel,
   PolicyEditorPanel,
 } from "@/components/database/PolicyAndAuditPanel";
 import { RedisBrowserPanel } from "@/components/database/RedisBrowserPanel";
@@ -295,16 +296,15 @@ describe("PolicyEditorPanel 3 预设 + 9 细类 × 3 态 + DB-5/DB-6", () => {
 
     // 切到「受控读写」预设
     fireEvent.click(screen.getByText("受控读写"));
-    // 手动把 DATA_DELETE 改为 deny（自动切到 custom）
+    // 展开细项权限并将 DATA_DELETE 改为 deny（自动切到 custom）
+    fireEvent.click(screen.getByTestId("policy-toggle-rules"));
     fireEvent.click(screen.getByTestId("policy-DATA_DELETE-deny"));
-    expect(screen.getByText("当前：自定义规则")).toBeTruthy();
+    expect(screen.getByText("自定义")).toBeTruthy();
 
-    // 开启 DB-5 无人值守写入白名单
-    fireEvent.click(
-      screen.getByLabelText(/允许定时任务 \/ \/goal 无人值守写入白名单/u),
-    );
+    // 开启无人值守写入开关
+    fireEvent.click(screen.getByRole("switch", { name: "定时任务允许写入" }));
 
-    fireEvent.click(screen.getByText("保存策略"));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
     await waitFor(() => {
       expect(onUpdated).toHaveBeenCalledTimes(1);
@@ -494,10 +494,10 @@ describe("DataGridPanel 暂存编辑预览与事务提交", () => {
 
     fireEvent.click(screen.getByText("预览 SQL"));
     await waitFor(() => {
-      expect(screen.getByText(/待提交事务 SQL 预览/u)).toBeTruthy();
+      expect(screen.getByText(/预览 SQL（1 条）/u)).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByText("确认执行事务"));
+    fireEvent.click(screen.getByText("确认提交"));
     await waitFor(() => {
       expect(commitCalls).toBe(1);
     });
@@ -758,6 +758,93 @@ describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
       expect(screen.getByText("数据只读")).toBeTruthy();
       expect(screen.getByText("数据删除")).toBeTruthy();
       expect(screen.getByText("试跑")).toBeTruthy();
+    });
+  });
+
+  it("DriverManagerPanel 隐藏裸路径、金仓空路径禁用绑定，并支持打开目录与展开 JDBC 说明", async () => {
+    const calls: Array<{ url: string; body?: string }> = [];
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      calls.push({ url, ...(init?.body ? { body: String(init.body) } : {}) });
+      if (url.endsWith("/api/database/drivers")) {
+        return new Response(
+          JSON.stringify({
+            driversDir: "C:\\secret-user\\drivers",
+            drivers: [
+              {
+                id: "dameng",
+                title: "达梦 DM8 驱动",
+                installed: true,
+                version: "1.0.52452",
+                path: "C:\\secret-user\\drivers\\dameng\\index.js",
+                guidance: "已就绪，可直接连接达梦 DM8。",
+              },
+              {
+                id: "kingbase-external",
+                title: "人大金仓国密驱动",
+                installed: false,
+                version: null,
+                path: null,
+                guidance: "仅目标库开启国密认证时需要，普通连接已内置支持。",
+              },
+              {
+                id: "jdbc-bridge",
+                title: "JDBC 桥接",
+                installed: false,
+                version: "需安装 JDK",
+                path: "D:\\runtime\\jdk\\bin\\java.exe",
+                javaAvailable: true,
+                guidance:
+                  "仅用于国密认证或老版 Oracle 的 JAR 驱动，常规连接无需配置。",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/api/database/drivers/open-dir")) {
+        return new Response(
+          JSON.stringify({ opened: true, path: "C:\\secret-user\\drivers" }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as typeof fetch;
+
+    const { container } = render(<DriverManagerPanel />);
+    await waitFor(() => {
+      expect(screen.getByText("达梦 DM8 驱动")).toBeTruthy();
+    });
+
+    // 不暴露内部编号与裸绝对路径
+    expect(container.textContent).not.toContain("DB-3");
+    expect(container.textContent).not.toContain("C:\\secret-user");
+
+    // 金仓留空时「绑定目录」禁用，填路径后启用
+    const bindBtn = screen.getByRole("button", { name: "绑定目录" });
+    expect((bindBtn as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("人大金仓国密驱动路径"), {
+      target: { value: "D:\\kb-driver" },
+    });
+    expect((bindBtn as HTMLButtonElement).disabled).toBe(false);
+
+    // JDBC 留空显示「重新检测」，点击「如何启用」展开说明
+    expect(screen.getByRole("button", { name: "重新检测" })).toBeTruthy();
+    expect(screen.queryByText(/JdbcBridgeRunner\.class/u)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "如何启用" }));
+    expect(screen.getByText(/JdbcBridgeRunner\.class/u)).toBeTruthy();
+
+    // 顶部「打开目录」发送 root 枚举
+    const openBtns = screen.getAllByRole("button", { name: "打开目录" });
+    fireEvent.click(openBtns[0]!);
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.url.endsWith("/api/database/drivers/open-dir") &&
+            c.body === '{"id":"root"}',
+        ),
+      ).toBe(true);
     });
   });
 });

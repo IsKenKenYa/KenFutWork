@@ -477,7 +477,7 @@ export function RedisBrowserPanel({ connection }: RedisBrowserPanelProps) {
             onKeyDown={(e) => {
               if (e.key === "Enter") void runScan(false, "0");
             }}
-            placeholder="SCAN 匹配模式，如 user:*"
+            placeholder="筛选 Key，如 user:*"
             className="h-7 w-full rounded-md border border-border/80 bg-background pr-2.5 pl-8 font-mono text-xs outline-none focus:border-foreground/40"
           />
         </div>
@@ -488,7 +488,7 @@ export function RedisBrowserPanel({ connection }: RedisBrowserPanelProps) {
           className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2.5 hover:bg-accent"
         >
           <RefreshCw className={`size-3 ${scanning ? "animate-spin" : ""}`} />
-          SCAN 扫描
+          扫描
         </button>
         <button
           type="button"
@@ -499,7 +499,7 @@ export function RedisBrowserPanel({ connection }: RedisBrowserPanelProps) {
           新建 Key
         </button>
         <span className="ml-auto text-muted-foreground">
-          已加载 {keys.length} / 总计约 {dbSize} 个 Key（非阻塞 SCAN）
+          已加载 {keys.length} / 约 {dbSize} 个
         </span>
       </div>
 
@@ -583,7 +583,7 @@ export function RedisBrowserPanel({ connection }: RedisBrowserPanelProps) {
                     value={ttlInput}
                     onChange={(e) => setTtlInput(e.target.value)}
                     className="w-20 rounded border border-border bg-background px-1.5 py-1 font-mono"
-                    title="TTL 秒数（-1 为永不过期）"
+                    title="过期时间（秒），-1 永不过期"
                   />
                   <button
                     type="button"

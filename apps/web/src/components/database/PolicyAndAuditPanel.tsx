@@ -13,17 +13,13 @@ import {
   type DatabasePolicyPreset,
 } from "@kenfutwork/shared";
 import {
-  AlertTriangle,
   Bot,
-  CheckCircle2,
-  Download,
-  EyeOff,
-  HardDrive,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  FolderOpen,
   Loader2,
   RefreshCw,
-  Save,
-  ShieldAlert,
-  ShieldCheck,
   User,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -42,49 +38,51 @@ const CATEGORY_INFO: Record<
 > = {
   META_READ: {
     title: "元数据只读",
-    examples:
-      "查表/列/索引、SHOW、DESCRIBE、EXPLAIN（不含 ANALYZE）、Redis INFO/TTL/SCAN",
+    examples: "查表与列结构、SHOW、DESCRIBE、EXPLAIN、Redis INFO / TTL / SCAN",
   },
   DATA_READ: {
     title: "数据只读",
-    examples:
-      "SELECT（只读，不含 SELECT INTO / FOR UPDATE / 写 CTE）、Redis GET/HGETALL",
+    examples: "SELECT、Redis GET / HGETALL",
   },
   DATA_WRITE_SAFE: {
     title: "受控写入",
-    examples: "INSERT、带 WHERE 的 UPDATE、Redis SET/HSET/RPUSH/EXPIRE",
+    examples: "INSERT、带 WHERE 的 UPDATE、Redis SET / HSET / EXPIRE",
   },
   DATA_DELETE: {
     title: "数据删除",
-    examples: "DELETE（无 WHERE 强警告）、Redis DEL/UNLINK",
+    examples: "DELETE、Redis DEL / UNLINK",
     note: "高危",
   },
   SCHEMA_CREATE: {
-    title: "结构变更（非破坏）",
+    title: "新增结构",
     examples: "CREATE TABLE / INDEX / VIEW、ALTER ADD COLUMN",
   },
   SCHEMA_DESTRUCTIVE: {
     title: "破坏性结构变更",
-    examples: "DROP、TRUNCATE、ALTER DROP/RENAME、Redis FLUSHDB/FLUSHALL",
+    examples: "DROP、TRUNCATE、ALTER DROP / RENAME、Redis FLUSHDB",
     note: "高危",
   },
   ACCESS_CONTROL: {
-    title: "权限与账号（DCL）",
-    examples: "GRANT、REVOKE、CREATE/ALTER USER、Redis ACL",
+    title: "权限与账号",
+    examples: "GRANT、REVOKE、CREATE / ALTER USER、Redis ACL",
     note: "高危",
   },
   TX_CONTROL: {
-    title: "事务控制（TCL）",
-    examples:
-      "原始 BEGIN / COMMIT / ROLLBACK / SAVEPOINT（推荐由宿主 Dry-Run 自动托管）",
+    title: "事务控制",
+    examples: "BEGIN、COMMIT、ROLLBACK、SAVEPOINT",
   },
   PROC_AND_ADMIN: {
-    title: "存储过程 / 管理 / 未知语句",
-    examples:
-      "CALL/EXEC、COPY/LOAD DATA、SET GLOBAL、Redis KEYS */EVAL/CONFIG 及无法识别 SQL（Fail-Closed）",
+    title: "管理与未知语句",
+    examples: "CALL / EXEC、COPY、SET GLOBAL、Redis KEYS * / EVAL 及未识别语句",
     note: "高危",
   },
 };
+
+export function getDatabaseCategoryLabel(
+  category: DatabaseOperationCategory,
+): string {
+  return CATEGORY_INFO[category]?.title ?? category;
+}
 
 const PRESET_CARDS: Array<{
   id: Exclude<DatabasePolicyPreset, "custom">;
@@ -94,20 +92,20 @@ const PRESET_CARDS: Array<{
 }> = [
   {
     id: "production_readonly",
-    title: "生产只读（推荐默认）",
-    desc: "AI 仅可查表结构与 SELECT；一切写入、删除、改表、管理命令一律禁止",
-    badge: "最安全",
+    title: "生产只读",
+    desc: "仅可查询表结构与数据，禁止写入与变更",
+    badge: "推荐",
   },
   {
     id: "controlled_readwrite",
     title: "受控读写",
-    desc: "查询自动放行；INSERT / UPDATE / DELETE / CREATE 每次弹窗向你确认；删表与管理禁止",
+    desc: "查询自动放行，写入与建表需确认",
     badge: "日常开发",
   },
   {
     id: "dev_open",
     title: "开发放开",
-    desc: "日常读写与建表放行；删除数据与删表仍须弹窗确认；账号权限与管理命令默认禁止",
+    desc: "读写与建表放行，删除与改表需确认",
     badge: "本地测试",
   },
 ];
@@ -119,18 +117,49 @@ const ACTION_LABEL: Record<
   allow: {
     label: "允许",
     activeClass:
-      "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+      "bg-background text-emerald-700 shadow-xs dark:text-emerald-300",
   },
   ask: {
-    label: "每次问我",
-    activeClass:
-      "border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300",
+    label: "询问",
+    activeClass: "bg-background text-amber-700 shadow-xs dark:text-amber-300",
   },
   deny: {
     label: "禁止",
-    activeClass: "border-destructive/40 bg-destructive/15 text-destructive",
+    activeClass: "bg-background text-destructive shadow-xs",
   },
 };
+
+function ToggleSwitch({
+  id,
+  checked,
+  label,
+  onChange,
+}: {
+  id: string;
+  checked: boolean;
+  label: string;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <button
+      id={id}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 ${
+        checked ? "bg-foreground" : "bg-muted-foreground/25"
+      }`}
+    >
+      <span
+        className={`block size-4 rounded-full bg-background shadow-xs transition-transform ${
+          checked ? "translate-x-4" : "translate-x-0"
+        }`}
+      />
+    </button>
+  );
+}
 
 function parseCsvList(text: string): string[] {
   return text
@@ -161,6 +190,10 @@ export function PolicyEditorPanel({
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showRules, setShowRules] = useState(
+    connection.policy.preset === "custom",
+  );
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   useEffect(() => {
     setPolicy(connection.policy);
@@ -175,6 +208,7 @@ export function PolicyEditorPanel({
     );
     setSavedNotice(null);
     setError(null);
+    setShowRules(connection.policy.preset === "custom");
   }, [connection]);
 
   const applyPreset = (preset: Exclude<DatabasePolicyPreset, "custom">) => {
@@ -218,7 +252,7 @@ export function PolicyEditorPanel({
       };
       const res = await databaseApi.updatePolicy(connection.id, payload);
       onUpdated(res.connection);
-      setSavedNotice("AI 权限策略已保存并立即生效");
+      setSavedNotice("已保存");
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存策略失败");
     } finally {
@@ -227,56 +261,52 @@ export function PolicyEditorPanel({
   };
 
   return (
-    <div className="h-full overflow-y-auto p-4 text-xs">
-      <div className="mx-auto max-w-4xl space-y-5">
-        {/* 顶栏保存条 */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 p-3">
+    <div className="h-full overflow-y-auto px-6 py-5 text-xs">
+      <div className="mx-auto max-w-3xl space-y-6">
+        {/* 顶部标题与保存 */}
+        <div className="flex items-start justify-between gap-4">
           <div>
-            <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-              <ShieldCheck className="size-4 text-primary" />
-              连接级 AI 授权策略 — {connection.name}
+            <h3 className="text-base font-semibold tracking-tight text-foreground">
+              AI 权限
             </h3>
-            <p className="mt-0.5 text-muted-foreground">
-              人工在可视化工作台执行 SQL 不受此策略拦截；所有 AI
-              工具调用均经服务端 5 层防绕过防火墙与事务级只读保护校验。
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              仅限制 AI 对话操作，不影响手动执行 SQL
             </p>
           </div>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void handleSave()}
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-1.5 font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-          >
-            {saving ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : (
-              <Save className="size-3.5" />
-            )}
-            保存策略
-          </button>
+          <div className="flex items-center gap-2.5">
+            {savedNotice ? (
+              <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
+                <Check className="size-3.5" />
+                {savedNotice}
+              </span>
+            ) : null}
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSave()}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+            >
+              {saving ? <Loader2 className="size-3.5 animate-spin" /> : null}
+              保存
+            </button>
+          </div>
         </div>
 
-        {savedNotice ? (
-          <div className="flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-emerald-700 dark:text-emerald-300">
-            <CheckCircle2 className="size-4" />
-            {savedNotice}
-          </div>
-        ) : null}
         {error ? (
-          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive">
+          <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-destructive">
             {error}
           </div>
         ) : null}
 
-        {/* 一键预设档位 */}
-        <div>
+        {/* 预设模式 */}
+        <section>
           <div className="mb-2 flex items-center justify-between">
-            <span className="font-semibold text-foreground">
-              1. 一键环境预设
+            <span className="text-xs font-medium text-muted-foreground">
+              权限模式
             </span>
             {policy.preset === "custom" ? (
-              <span className="rounded bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
-                当前：自定义规则
+              <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground">
+                自定义
               </span>
             ) : null}
           </div>
@@ -288,363 +318,400 @@ export function PolicyEditorPanel({
                   key={card.id}
                   type="button"
                   onClick={() => applyPreset(card.id)}
-                  className={`rounded-lg border p-3 text-left transition-colors ${
+                  className={`rounded-xl border p-3.5 text-left transition-colors ${
                     active
-                      ? "border-primary bg-primary/5 ring-1 ring-primary/30"
-                      : "border-border bg-background hover:bg-accent/50"
+                      ? "border-foreground bg-muted/40"
+                      : "border-border/80 bg-background hover:bg-accent/40"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-foreground">
+                    <span className="text-[13px] font-semibold text-foreground">
                       {card.title}
                     </span>
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                    <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                       {card.badge}
                     </span>
                   </div>
-                  <p className="mt-1.5 leading-relaxed text-muted-foreground">
+                  <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
                     {card.desc}
                   </p>
                 </button>
               );
             })}
           </div>
-        </div>
+        </section>
 
-        {/* 关键安全护栏开关 */}
-        <div className="space-y-2.5 rounded-lg border border-border p-3.5">
-          <div className="font-semibold text-foreground">
-            2. AI 可见性、无人值守护栏与敏感列脱敏
+        {/* 基础保护 */}
+        <section>
+          <div className="mb-2 text-xs font-medium text-muted-foreground">
+            基础保护
           </div>
-
-          <label className="flex items-start justify-between gap-4 rounded-md border border-border/70 bg-muted/20 p-2.5">
-            <div>
-              <div className="font-medium text-foreground">
-                允许 AI 在对话中看到并使用此连接
-              </div>
-              <div className="text-muted-foreground">
-                关闭后该连接对 AI 完全隐藏，仅限你自己通过可视化工作台操作。
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={policy.aiVisible}
-              onChange={(e) =>
-                setPolicy((p) => ({ ...p, aiVisible: e.target.checked }))
-              }
-              className="mt-1 size-4"
-            />
-          </label>
-
-          <label className="flex items-start justify-between gap-4 rounded-md border border-amber-500/30 bg-amber-500/5 p-2.5">
-            <div>
-              <div className="flex items-center gap-1.5 font-medium text-foreground">
-                <ShieldAlert className="size-3.5 text-amber-600" />
-                允许定时任务 / /goal 无人值守写入白名单（DB-5）
-              </div>
-              <div className="text-muted-foreground">
-                默认关闭：无人值守自动化任务最高只能执行只读查询，防止半夜自动改坏库；仅在明确开启此白名单时才按上方细类策略放行。
-              </div>
-            </div>
-            <input
-              type="checkbox"
-              checked={policy.automationAllowWrite}
-              onChange={(e) =>
-                setPolicy((p) => ({
-                  ...p,
-                  automationAllowWrite: e.target.checked,
-                }))
-              }
-              className="mt-1 size-4"
-            />
-          </label>
-
-          <div className="rounded-md border border-border/70 bg-muted/20 p-2.5">
-            <label className="flex items-start justify-between gap-4">
+          <div className="divide-y divide-border/70 rounded-xl border border-border/80 bg-background">
+            <div className="flex items-center justify-between gap-4 px-4 py-3">
               <div>
-                <div className="flex items-center gap-1.5 font-medium text-foreground">
-                  <EyeOff className="size-3.5 text-primary" />
-                  AI 结果集敏感列自动掩码（DB-6）
-                </div>
-                <div className="text-muted-foreground">
-                  默认开启：返给 AI 的查询结果中命中敏感列名的单元格替换为{" "}
-                  <code className="rounded bg-muted px-1">[MASKED]</code>
-                  （人工 GUI 仍可查看原值）。
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                checked={policy.maskSensitiveColumns}
-                onChange={(e) =>
-                  setPolicy((p) => ({
-                    ...p,
-                    maskSensitiveColumns: e.target.checked,
-                  }))
-                }
-                className="mt-1 size-4"
-              />
-            </label>
-            {policy.maskSensitiveColumns ? (
-              <input
-                type="text"
-                value={sensitivePatternsText}
-                onChange={(e) => setSensitivePatternsText(e.target.value)}
-                placeholder="password, secret, token, api_key, id_card..."
-                className="mt-2 w-full rounded border border-border bg-background px-2.5 py-1 font-mono text-[11px]"
-              />
-            ) : null}
-          </div>
-        </div>
-
-        {/* 9 细类 × 3 态矩阵 */}
-        <div className="rounded-lg border border-border">
-          <div className="border-b border-border bg-muted/30 px-3.5 py-2.5 font-semibold text-foreground">
-            3. 按操作风险细类授权（9 细类 × 允许 / 每次问我 / 禁止）
-          </div>
-          <div className="divide-y divide-border">
-            {DATABASE_OPERATION_CATEGORIES.map((cat) => {
-              const info = CATEGORY_INFO[cat];
-              const isHighRisk = DATABASE_HIGH_RISK_CATEGORIES.has(cat);
-              const current = policy.rules[cat];
-              return (
-                <div
-                  key={cat}
-                  className="flex flex-col justify-between gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center"
+                <label
+                  htmlFor="policy-ai-visible"
+                  className="cursor-pointer text-[13px] font-medium text-foreground"
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-medium text-foreground">
-                        {info.title}
-                      </span>
-                      <code className="rounded bg-muted px-1 text-[10px] text-muted-foreground">
-                        {cat}
-                      </code>
-                      {isHighRisk ? (
-                        <span className="inline-flex items-center gap-0.5 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
-                          <AlertTriangle className="size-2.5" />
-                          高危
+                  对 AI 可见
+                </label>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  关闭后 AI 看不到此连接
+                </p>
+              </div>
+              <ToggleSwitch
+                id="policy-ai-visible"
+                label="对 AI 可见"
+                checked={policy.aiVisible}
+                onChange={(next) =>
+                  setPolicy((p) => ({ ...p, aiVisible: next }))
+                }
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-4 px-4 py-3">
+              <div>
+                <label
+                  htmlFor="policy-automation-write"
+                  className="cursor-pointer text-[13px] font-medium text-foreground"
+                >
+                  定时任务允许写入
+                </label>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  默认仅只读，避免自动任务改坏数据
+                </p>
+              </div>
+              <ToggleSwitch
+                id="policy-automation-write"
+                label="定时任务允许写入"
+                checked={policy.automationAllowWrite}
+                onChange={(next) =>
+                  setPolicy((p) => ({ ...p, automationAllowWrite: next }))
+                }
+              />
+            </div>
+
+            <div className="px-4 py-3">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <label
+                    htmlFor="policy-mask-sensitive"
+                    className="cursor-pointer text-[13px] font-medium text-foreground"
+                  >
+                    隐藏敏感字段
+                  </label>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    返回给 AI 时自动替换为 [MASKED]
+                  </p>
+                </div>
+                <ToggleSwitch
+                  id="policy-mask-sensitive"
+                  label="隐藏敏感字段"
+                  checked={policy.maskSensitiveColumns}
+                  onChange={(next) =>
+                    setPolicy((p) => ({ ...p, maskSensitiveColumns: next }))
+                  }
+                />
+              </div>
+              {policy.maskSensitiveColumns ? (
+                <input
+                  type="text"
+                  aria-label="敏感字段关键词"
+                  value={sensitivePatternsText}
+                  onChange={(e) => setSensitivePatternsText(e.target.value)}
+                  placeholder="password, secret, token, api_key, id_card..."
+                  className="mt-2.5 h-8 w-full rounded-lg border border-border/80 bg-muted/20 px-2.5 font-mono text-[11px] text-foreground outline-none focus:border-foreground/40 focus:bg-background"
+                />
+              ) : null}
+            </div>
+          </div>
+        </section>
+
+        {/* 操作权限（默认折叠，自定义模式自动展开） */}
+        <section className="overflow-hidden rounded-xl border border-border/80 bg-background">
+          <button
+            type="button"
+            data-testid="policy-toggle-rules"
+            onClick={() => setShowRules((v) => !v)}
+            className="flex h-11 w-full items-center justify-between px-4 text-left transition-colors hover:bg-accent/40"
+          >
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] font-medium text-foreground">
+                细项权限
+              </span>
+              {policy.preset === "custom" ? (
+                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                  已自定义
+                </span>
+              ) : null}
+            </div>
+            {showRules ? (
+              <ChevronDown className="size-4 text-muted-foreground" />
+            ) : (
+              <ChevronRight className="size-4 text-muted-foreground" />
+            )}
+          </button>
+          {showRules ? (
+            <div className="divide-y divide-border/70 border-t border-border/70">
+              {DATABASE_OPERATION_CATEGORIES.map((cat) => {
+                const info = CATEGORY_INFO[cat];
+                const isHighRisk = DATABASE_HIGH_RISK_CATEGORIES.has(cat);
+                const current = policy.rules[cat];
+                return (
+                  <div
+                    key={cat}
+                    className="flex flex-col justify-between gap-2 px-4 py-2.5 sm:flex-row sm:items-center"
+                  >
+                    <div className="min-w-0 flex-1" title={cat}>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[13px] font-medium text-foreground">
+                          {info.title}
                         </span>
-                      ) : null}
+                        {isHighRisk ? (
+                          <span className="rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-medium text-destructive">
+                            高危
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                        {info.examples}
+                      </p>
                     </div>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      {info.examples}
-                    </p>
+                    <div className="inline-flex shrink-0 items-center rounded-lg bg-muted/70 p-0.5">
+                      {(["allow", "ask", "deny"] as const).map((action) => {
+                        const active = current === action;
+                        return (
+                          <button
+                            key={action}
+                            type="button"
+                            data-testid={`policy-${cat}-${action}`}
+                            onClick={() => setRule(cat, action)}
+                            className={`h-6 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
+                              active
+                                ? ACTION_LABEL[action].activeClass
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            {ACTION_LABEL[action].label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    {(["allow", "ask", "deny"] as const).map((action) => {
-                      const active = current === action;
-                      return (
-                        <button
-                          key={action}
-                          type="button"
-                          data-testid={`policy-${cat}-${action}`}
-                          onClick={() => setRule(cat, action)}
-                          className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                            active
-                              ? ACTION_LABEL[action].activeClass
-                              : "border-border bg-background text-muted-foreground hover:bg-accent"
-                          }`}
-                        >
-                          {ACTION_LABEL[action].label}
-                        </button>
-                      );
-                    })}
+                );
+              })}
+            </div>
+          ) : null}
+        </section>
+
+        {/* 高级限制（默认折叠） */}
+        <section className="overflow-hidden rounded-xl border border-border/80 bg-background">
+          <button
+            type="button"
+            data-testid="policy-toggle-advanced"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="flex h-11 w-full items-center justify-between px-4 text-left transition-colors hover:bg-accent/40"
+          >
+            <span className="text-[13px] font-medium text-foreground">
+              高级限制
+            </span>
+            {showAdvanced ? (
+              <ChevronDown className="size-4 text-muted-foreground" />
+            ) : (
+              <ChevronRight className="size-4 text-muted-foreground" />
+            )}
+          </button>
+          {showAdvanced ? (
+            <div className="space-y-3 border-t border-border/70 p-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label
+                    htmlFor="policy-max-rows"
+                    className="mb-1 block text-muted-foreground"
+                  >
+                    最大返回行数
+                  </label>
+                  <input
+                    id="policy-max-rows"
+                    type="number"
+                    min={1}
+                    max={2000}
+                    value={policy.maxRows}
+                    onChange={(e) =>
+                      setPolicy((p) => ({
+                        ...p,
+                        maxRows: Math.max(
+                          1,
+                          Math.min(2000, Number(e.target.value) || 200),
+                        ),
+                      }))
+                    }
+                    className="h-8 w-full rounded-lg border border-border/80 bg-background px-2.5 outline-none focus:border-foreground/40"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="policy-timeout"
+                    className="mb-1 block text-muted-foreground"
+                  >
+                    查询超时（毫秒）
+                  </label>
+                  <input
+                    id="policy-timeout"
+                    type="number"
+                    min={1000}
+                    max={120000}
+                    step={1000}
+                    value={policy.queryTimeoutMs}
+                    onChange={(e) =>
+                      setPolicy((p) => ({
+                        ...p,
+                        queryTimeoutMs: Math.max(
+                          1000,
+                          Math.min(120000, Number(e.target.value) || 15000),
+                        ),
+                      }))
+                    }
+                    className="h-8 w-full rounded-lg border border-border/80 bg-background px-2.5 outline-none focus:border-foreground/40"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="policy-max-bytes"
+                    className="mb-1 block text-muted-foreground"
+                  >
+                    结果大小上限（字节）
+                  </label>
+                  <input
+                    id="policy-max-bytes"
+                    type="number"
+                    min={4096}
+                    max={1048576}
+                    step={4096}
+                    value={policy.maxResultBytes}
+                    onChange={(e) =>
+                      setPolicy((p) => ({
+                        ...p,
+                        maxResultBytes: Math.max(
+                          4096,
+                          Math.min(1048576, Number(e.target.value) || 65536),
+                        ),
+                      }))
+                    }
+                    className="h-8 w-full rounded-lg border border-border/80 bg-background px-2.5 outline-none focus:border-foreground/40"
+                  />
+                </div>
+              </div>
+
+              {connection.engine === "redis" ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="policy-redis-allow"
+                      className="mb-1 block text-muted-foreground"
+                    >
+                      允许的 Key 前缀
+                    </label>
+                    <input
+                      id="policy-redis-allow"
+                      type="text"
+                      value={redisAllowedText}
+                      onChange={(e) => setRedisAllowedText(e.target.value)}
+                      placeholder="cache:, demo:"
+                      className="h-8 w-full rounded-lg border border-border/80 bg-background px-2.5 font-mono outline-none focus:border-foreground/40"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="policy-redis-deny"
+                      className="mb-1 block text-muted-foreground"
+                    >
+                      禁止的 Key 前缀
+                    </label>
+                    <input
+                      id="policy-redis-deny"
+                      type="text"
+                      value={redisDeniedText}
+                      onChange={(e) => setRedisDeniedText(e.target.value)}
+                      placeholder="session:, auth:"
+                      className="h-8 w-full rounded-lg border border-border/80 bg-background px-2.5 font-mono outline-none focus:border-foreground/40"
+                    />
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 作用域与限额 */}
-        <div className="space-y-3 rounded-lg border border-border p-3.5">
-          <div className="font-semibold text-foreground">
-            4. 作用域白/黑名单与运行限额
-          </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div>
-              <label
-                htmlFor="policy-max-rows"
-                className="mb-1 block text-muted-foreground"
-              >
-                AI 单次最大返回行数 (1–2000)
-              </label>
-              <input
-                id="policy-max-rows"
-                type="number"
-                min={1}
-                max={2000}
-                value={policy.maxRows}
-                onChange={(e) =>
-                  setPolicy((p) => ({
-                    ...p,
-                    maxRows: Math.max(
-                      1,
-                      Math.min(2000, Number(e.target.value) || 200),
-                    ),
-                  }))
-                }
-                className="w-full rounded border border-border bg-background px-2.5 py-1.5"
-              />
+              ) : (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="policy-schema-allow"
+                      className="mb-1 block text-muted-foreground"
+                    >
+                      允许访问的 Schema
+                    </label>
+                    <input
+                      id="policy-schema-allow"
+                      type="text"
+                      value={allowedSchemasText}
+                      onChange={(e) => setAllowedSchemasText(e.target.value)}
+                      placeholder="public, app"
+                      className="h-8 w-full rounded-lg border border-border/80 bg-background px-2.5 font-mono outline-none focus:border-foreground/40"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="policy-schema-deny"
+                      className="mb-1 block text-muted-foreground"
+                    >
+                      禁止访问的 Schema
+                    </label>
+                    <input
+                      id="policy-schema-deny"
+                      type="text"
+                      value={deniedSchemasText}
+                      onChange={(e) => setDeniedSchemasText(e.target.value)}
+                      placeholder="pg_catalog, sys"
+                      className="h-8 w-full rounded-lg border border-border/80 bg-background px-2.5 font-mono outline-none focus:border-foreground/40"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="policy-table-allow"
+                      className="mb-1 block text-muted-foreground"
+                    >
+                      允许访问的表
+                    </label>
+                    <input
+                      id="policy-table-allow"
+                      type="text"
+                      value={allowedTablesText}
+                      onChange={(e) => setAllowedTablesText(e.target.value)}
+                      placeholder="orders, products"
+                      className="h-8 w-full rounded-lg border border-border/80 bg-background px-2.5 font-mono outline-none focus:border-foreground/40"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="policy-table-deny"
+                      className="mb-1 block text-muted-foreground"
+                    >
+                      禁止访问的表
+                    </label>
+                    <input
+                      id="policy-table-deny"
+                      type="text"
+                      value={deniedTablesText}
+                      onChange={(e) => setDeniedTablesText(e.target.value)}
+                      placeholder="users_secrets, admin_tokens"
+                      className="h-8 w-full rounded-lg border border-border/80 bg-background px-2.5 font-mono outline-none focus:border-foreground/40"
+                    />
+                  </div>
+                </div>
+              )}
+              <p className="text-[11px] text-muted-foreground">
+                多个名称用逗号分隔，留空不限；禁止名单优先于允许名单。
+              </p>
             </div>
-            <div>
-              <label
-                htmlFor="policy-timeout"
-                className="mb-1 block text-muted-foreground"
-              >
-                AI 单次查询超时 (ms)
-              </label>
-              <input
-                id="policy-timeout"
-                type="number"
-                min={1000}
-                max={120000}
-                step={1000}
-                value={policy.queryTimeoutMs}
-                onChange={(e) =>
-                  setPolicy((p) => ({
-                    ...p,
-                    queryTimeoutMs: Math.max(
-                      1000,
-                      Math.min(120000, Number(e.target.value) || 15000),
-                    ),
-                  }))
-                }
-                className="w-full rounded border border-border bg-background px-2.5 py-1.5"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="policy-max-bytes"
-                className="mb-1 block text-muted-foreground"
-              >
-                AI 结果最大字节数
-              </label>
-              <input
-                id="policy-max-bytes"
-                type="number"
-                min={4096}
-                max={1048576}
-                step={4096}
-                value={policy.maxResultBytes}
-                onChange={(e) =>
-                  setPolicy((p) => ({
-                    ...p,
-                    maxResultBytes: Math.max(
-                      4096,
-                      Math.min(1048576, Number(e.target.value) || 65536),
-                    ),
-                  }))
-                }
-                className="w-full rounded border border-border bg-background px-2.5 py-1.5"
-              />
-            </div>
-          </div>
-
-          {connection.engine === "redis" ? (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="policy-redis-allow"
-                  className="mb-1 block text-muted-foreground"
-                >
-                  允许的 Redis Key 前缀（逗号分隔，留空不限）
-                </label>
-                <input
-                  id="policy-redis-allow"
-                  type="text"
-                  value={redisAllowedText}
-                  onChange={(e) => setRedisAllowedText(e.target.value)}
-                  placeholder="cache:, demo:"
-                  className="w-full rounded border border-border bg-background px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="policy-redis-deny"
-                  className="mb-1 block text-muted-foreground"
-                >
-                  禁止的 Redis Key 前缀（优先于白名单）
-                </label>
-                <input
-                  id="policy-redis-deny"
-                  type="text"
-                  value={redisDeniedText}
-                  onChange={(e) => setRedisDeniedText(e.target.value)}
-                  placeholder="session:, auth:"
-                  className="w-full rounded border border-border bg-background px-2.5 py-1.5 font-mono"
-                />
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="policy-schema-allow"
-                  className="mb-1 block text-muted-foreground"
-                >
-                  允许访问的 Schema（逗号分隔）
-                </label>
-                <input
-                  id="policy-schema-allow"
-                  type="text"
-                  value={allowedSchemasText}
-                  onChange={(e) => setAllowedSchemasText(e.target.value)}
-                  placeholder="public, app"
-                  className="w-full rounded border border-border bg-background px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="policy-schema-deny"
-                  className="mb-1 block text-muted-foreground"
-                >
-                  禁止访问的 Schema
-                </label>
-                <input
-                  id="policy-schema-deny"
-                  type="text"
-                  value={deniedSchemasText}
-                  onChange={(e) => setDeniedSchemasText(e.target.value)}
-                  placeholder="pg_catalog, sys"
-                  className="w-full rounded border border-border bg-background px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="policy-table-allow"
-                  className="mb-1 block text-muted-foreground"
-                >
-                  允许访问的表（逗号分隔）
-                </label>
-                <input
-                  id="policy-table-allow"
-                  type="text"
-                  value={allowedTablesText}
-                  onChange={(e) => setAllowedTablesText(e.target.value)}
-                  placeholder="orders, products"
-                  className="w-full rounded border border-border bg-background px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="policy-table-deny"
-                  className="mb-1 block text-muted-foreground"
-                >
-                  禁止访问的表
-                </label>
-                <input
-                  id="policy-table-deny"
-                  type="text"
-                  value={deniedTablesText}
-                  onChange={(e) => setDeniedTablesText(e.target.value)}
-                  placeholder="users_secrets, admin_tokens"
-                  className="w-full rounded border border-border bg-background px-2.5 py-1.5 font-mono"
-                />
-              </div>
-            </div>
-          )}
-        </div>
+          ) : null}
+        </section>
       </div>
     </div>
   );
@@ -726,10 +793,10 @@ export function AuditLogPanel({
               全部执行者
             </SelectItem>
             <SelectItem value="human" className="py-1 text-xs">
-              人工（GUI）
+              人工
             </SelectItem>
             <SelectItem value="agent" className="py-1 text-xs">
-              AI Agent
+              AI
             </SelectItem>
           </SelectContent>
         </Select>
@@ -755,7 +822,7 @@ export function AuditLogPanel({
               成功
             </SelectItem>
             <SelectItem value="dry_run" className="py-1 text-xs">
-              试跑 (Dry-Run)
+              试跑
             </SelectItem>
             <SelectItem value="blocked" className="py-1 text-xs">
               已拦截
@@ -893,8 +960,11 @@ export function DriverManagerPanel() {
   );
   const [loading, setLoading] = useState(false);
   const [installingId, setInstallingId] = useState<string | null>(null);
+  const [pickingId, setPickingId] = useState<string | null>(null);
   const [localPaths, setLocalPaths] = useState<Record<string, string>>({});
+  const [showJdbcHelp, setShowJdbcHelp] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -918,6 +988,7 @@ export function DriverManagerPanel() {
   ) => {
     setInstallingId(id);
     setError(null);
+    setNotice(null);
     try {
       const localPath = localPaths[id]?.trim();
       const res = await databaseApi.installDriver({
@@ -925,124 +996,245 @@ export function DriverManagerPanel() {
         ...(localPath ? { localPath } : {}),
       });
       setStatus(res);
+      if (id === "jdbc-bridge" && !localPath) {
+        setNotice("已重新检测运行环境");
+      } else {
+        setNotice("操作完成");
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "驱动安装失败");
+      setError(err instanceof Error ? err.message : "操作失败");
     } finally {
       setInstallingId(null);
     }
   };
 
+  const handleBrowse = async (
+    id: "dameng" | "kingbase-external" | "jdbc-bridge",
+  ) => {
+    setPickingId(id);
+    setError(null);
+    try {
+      const res =
+        id === "jdbc-bridge"
+          ? await databaseApi.pickDriverJarFile()
+          : await databaseApi.pickDirectory();
+      if (res.status === "picked" && res.path) {
+        setLocalPaths((prev) => ({ ...prev, [id]: res.path ?? "" }));
+      } else if (res.status === "unavailable" || res.status === "failed") {
+        setError(res.reason ?? "无法打开系统选择框，请手动输入路径。");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "打开选择框失败");
+    } finally {
+      setPickingId(null);
+    }
+  };
+
+  const handleOpenDir = async (
+    id: "root" | "dameng" | "kingbase-external" | "jdbc-bridge",
+  ) => {
+    setError(null);
+    try {
+      await databaseApi.openDriverDirectory(id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "无法打开目录");
+    }
+  };
+
   return (
-    <div className="h-full overflow-y-auto p-4 text-xs">
-      <div className="mx-auto max-w-3xl space-y-4">
-        <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 p-3">
+    <div className="h-full overflow-y-auto px-6 py-5 text-xs">
+      <div className="mx-auto max-w-3xl space-y-5">
+        <div className="flex items-start justify-between gap-4">
           <div>
-            <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-              <HardDrive className="size-4 text-primary" />
-              按需扩展驱动管理（DB-3）
+            <h3 className="text-base font-semibold tracking-tight text-foreground">
+              驱动管理
             </h3>
-            <p className="mt-0.5 text-muted-foreground">
-              PostgreSQL、MySQL、Oracle（Thin 模式）、人大金仓（PG 协议）与
-              Redis 已内置纯 JS 驱动、按需懒加载；达梦 DM8 官方{" "}
-              <code>dmdb</code> 与 JDBC
-              桥在此按需安装到用户数据目录，不污染开源仓许可边界。
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              PG、MySQL、Oracle、人大金仓（标准认证）与 Redis
+              已内置，以下按需安装。
             </p>
-            {status ? (
-              <p className="mt-1 font-mono text-[11px] text-muted-foreground">
-                外置驱动目录：{status.driversDir}
-              </p>
-            ) : null}
           </div>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void load()}
-            className="rounded border border-border bg-background p-1.5 hover:bg-accent"
-            aria-label="刷新驱动状态"
-          >
-            <RefreshCw
-              className={`size-3.5 ${loading ? "animate-spin" : ""}`}
-            />
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handleOpenDir("root")}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+            >
+              <FolderOpen className="size-3.5 text-muted-foreground" />
+              打开目录
+            </button>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void load()}
+              className="inline-flex size-8 items-center justify-center rounded-lg border border-border/80 bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
+              aria-label="刷新驱动状态"
+              title="刷新"
+            >
+              <RefreshCw
+                className={`size-3.5 ${loading ? "animate-spin" : ""}`}
+              />
+            </button>
+          </div>
         </div>
 
+        {notice ? (
+          <div className="flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-emerald-700 dark:text-emerald-300">
+            <Check className="size-3.5" />
+            {notice}
+          </div>
+        ) : null}
+
         {error ? (
-          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive">
+          <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2 text-destructive">
             {error}
           </div>
         ) : null}
 
-        <div className="space-y-3">
-          {(status?.drivers ?? []).map((driver) => (
-            <div
-              key={driver.id}
-              className="rounded-lg border border-border bg-background p-3.5"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-semibold text-foreground">
-                    {driver.title}
-                  </span>
-                  <span
-                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                      driver.installed
-                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                        : driver.version
-                          ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                          : "bg-muted text-muted-foreground"
-                    }`}
+        <div className="divide-y divide-border/70 rounded-xl border border-border/80 bg-background">
+          {(status?.drivers ?? []).map((driver) => {
+            const inputVal = (localPaths[driver.id] ?? "").trim();
+            const isKingbase = driver.id === "kingbase-external";
+            const isJdbc = driver.id === "jdbc-bridge";
+            const actionDisabled =
+              installingId !== null || (isKingbase && inputVal.length === 0);
+            const actionLabel = isJdbc
+              ? inputVal
+                ? "绑定 JAR"
+                : "重新检测"
+              : isKingbase
+                ? "绑定目录"
+                : inputVal
+                  ? "绑定目录"
+                  : driver.installed
+                    ? "重新安装"
+                    : "一键安装";
+
+            return (
+              <div key={driver.id} className="space-y-2.5 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13px] font-semibold text-foreground">
+                      {driver.title}
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
+                        driver.installed
+                          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                          : driver.version
+                            ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                            : "bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      {driver.installed
+                        ? `已就绪${driver.version ? ` ${driver.version}` : ""}`
+                        : driver.version || "未安装"}
+                    </span>
+                  </div>
+                  {driver.installed && !isJdbc ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenDir(driver.id)}
+                      className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    >
+                      <FolderOpen className="size-3" />
+                      打开目录
+                    </button>
+                  ) : null}
+                </div>
+
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {driver.guidance}
+                </p>
+
+                {isJdbc && !driver.installed ? (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setShowJdbcHelp((v) => !v)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      {showJdbcHelp ? (
+                        <ChevronDown className="size-3" />
+                      ) : (
+                        <ChevronRight className="size-3" />
+                      )}
+                      如何启用
+                    </button>
+                    {showJdbcHelp ? (
+                      <div className="mt-2 space-y-1.5 rounded-lg bg-muted/40 p-3 text-[11px] leading-relaxed text-muted-foreground">
+                        <p>
+                          {driver.javaAvailable
+                            ? "当前仅检测到精简版 Java 运行环境（JRE），缺少编译器（javac）。"
+                            : "当前未检测到 Java 运行环境。"}
+                          如需使用 JDBC 桥接，请安装完整 JDK 11+（推荐 JDK 17 或
+                          21）并配置 JAVA_HOME 或加入
+                          PATH，然后点击「重新检测」。
+                        </p>
+                        <p>
+                          也可以将预编译的 <code>JdbcBridgeRunner.class</code>{" "}
+                          放入桥接目录：
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenDir("jdbc-bridge")}
+                            className="ml-1 inline-flex items-center gap-0.5 font-medium text-foreground underline underline-offset-2 hover:opacity-80"
+                          >
+                            打开桥接目录
+                          </button>
+                        </p>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <input
+                    type="text"
+                    aria-label={`${driver.title}路径`}
+                    value={localPaths[driver.id] ?? ""}
+                    onChange={(e) =>
+                      setLocalPaths((prev) => ({
+                        ...prev,
+                        [driver.id]: e.target.value,
+                      }))
+                    }
+                    placeholder={
+                      isJdbc
+                        ? "选择 JDBC JAR 文件路径"
+                        : isKingbase
+                          ? "选择本地驱动目录"
+                          : "离线目录路径（留空则在线安装）"
+                    }
+                    className="h-8 min-w-[200px] flex-1 rounded-lg border border-border/80 bg-background px-2.5 font-mono text-xs outline-none focus:border-foreground/40"
+                  />
+                  <button
+                    type="button"
+                    disabled={pickingId !== null}
+                    onClick={() => void handleBrowse(driver.id)}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-border/80 bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-40"
                   >
-                    {driver.installed
-                      ? `已就绪${driver.version ? ` (${driver.version})` : ""}`
-                      : driver.version || "未安装"}
-                  </span>
+                    {pickingId === driver.id ? (
+                      <Loader2 className="size-3 animate-spin" />
+                    ) : (
+                      <FolderOpen className="size-3 text-muted-foreground" />
+                    )}
+                    浏览
+                  </button>
+                  <button
+                    type="button"
+                    disabled={actionDisabled}
+                    onClick={() => void handleInstall(driver.id)}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-40"
+                  >
+                    {installingId === driver.id ? (
+                      <Loader2 className="size-3 animate-spin" />
+                    ) : null}
+                    {actionLabel}
+                  </button>
                 </div>
               </div>
-              <p className="mt-1.5 leading-relaxed text-muted-foreground">
-                {driver.guidance}
-              </p>
-              {driver.path ? (
-                <p className="mt-1 font-mono text-[11px] text-muted-foreground">
-                  路径：{driver.path}
-                </p>
-              ) : null}
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={localPaths[driver.id] ?? ""}
-                  onChange={(e) =>
-                    setLocalPaths((prev) => ({
-                      ...prev,
-                      [driver.id]: e.target.value,
-                    }))
-                  }
-                  placeholder={
-                    driver.id === "jdbc-bridge"
-                      ? "可选：导入驱动 JAR 文件绝对路径（如 DmJdbcDriver18.jar）"
-                      : "可选：离线包路径（留空则在线通过 npm 安装）"
-                  }
-                  className="min-w-[220px] flex-1 rounded border border-border bg-background px-2.5 py-1 font-mono text-xs"
-                />
-                <button
-                  type="button"
-                  disabled={installingId !== null}
-                  onClick={() => void handleInstall(driver.id)}
-                  className="inline-flex items-center gap-1 rounded bg-primary px-3 py-1 font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-                >
-                  {installingId === driver.id ? (
-                    <Loader2 className="size-3 animate-spin" />
-                  ) : (
-                    <Download className="size-3" />
-                  )}
-                  {driver.id === "jdbc-bridge"
-                    ? "导入 JAR / 检测 JDK"
-                    : driver.installed
-                      ? "重新安装 / 覆盖"
-                      : "一键安装"}
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>

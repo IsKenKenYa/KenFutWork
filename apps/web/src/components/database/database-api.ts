@@ -6,6 +6,9 @@ import type {
   DatabaseConnectionTestResponse,
   DatabaseConnectionUpdateRequest,
   DatabaseDriverInstallRequest,
+  DatabaseDriverOpenDirRequest,
+  DatabaseDriverOpenDirResponse,
+  DatabaseDriverPickJarResponse,
   DatabaseDriverStatusResponse,
   DatabaseEngine,
   DatabasePolicyUpdateRequest,
@@ -271,6 +274,29 @@ export const databaseApi = {
     return requestJson("/api/database/drivers/install", {
       method: "POST",
       body: JSON.stringify(body),
+    });
+  },
+
+  openDriverDirectory(
+    id: DatabaseDriverOpenDirRequest["id"] = "root",
+  ): Promise<DatabaseDriverOpenDirResponse> {
+    return requestJson("/api/database/drivers/open-dir", {
+      method: "POST",
+      body: JSON.stringify({ id }),
+    });
+  },
+
+  pickDirectory(): Promise<DatabaseDriverPickJarResponse> {
+    return requestJson("/api/system/pick-directory", {
+      method: "POST",
+      body: "{}",
+    });
+  },
+
+  pickDriverJarFile(): Promise<DatabaseDriverPickJarResponse> {
+    return requestJson("/api/database/drivers/pick-jar", {
+      method: "POST",
+      body: "{}",
     });
   },
 };

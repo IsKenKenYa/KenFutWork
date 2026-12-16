@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/select";
 import { DatabaseDialogPortal } from "./DatabaseActionDialog";
 import { databaseApi } from "./database-api";
+import { getDatabaseCategoryLabel } from "./PolicyAndAuditPanel";
 
 export interface DataGridPanelProps {
   mode: "query" | "table";
@@ -788,12 +789,17 @@ export function DataGridPanel({
                     : ""}
                 </span>
                 <span>· {activeResult.durationMs} ms</span>
-                <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                  {activeResult.classification.category}
+                <span
+                  title={activeResult.classification.category}
+                  className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
+                >
+                  {getDatabaseCategoryLabel(
+                    activeResult.classification.category,
+                  )}
                 </span>
                 {activeResult.dryRun ? (
                   <span className="rounded border border-blue-500/30 bg-blue-500/10 px-1.5 py-0.5 text-[11px] text-blue-600 dark:text-blue-400">
-                    Dry-Run 试跑（已自动 ROLLBACK，未落盘）
+                    试跑 · 已回滚
                   </span>
                 ) : null}
                 {activeResult.truncated ? (
@@ -1020,7 +1026,7 @@ export function DataGridPanel({
               className="inline-flex items-center gap-1 rounded bg-primary px-3 py-1 font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {committing ? <Loader2 className="size-3 animate-spin" /> : null}
-              事务提交
+              提交更改
             </button>
           </div>
         </div>
@@ -1032,7 +1038,7 @@ export function DataGridPanel({
           <div>
             第 {page} 页{totalPages !== null ? ` / 共 ${totalPages} 页` : ""}
             {totalCount !== null ? `（共 ${totalCount} 行）` : ""}
-            {canEdit ? " · 双击单元格进入暂存编辑" : ""}
+            {canEdit ? " · 双击编辑" : ""}
           </div>
           <div className="flex items-center gap-2">
             <select
@@ -1088,7 +1094,7 @@ export function DataGridPanel({
             <div className="flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl">
               <div className="flex items-center justify-between border-b border-border px-4 py-3">
                 <h3 className="text-sm font-semibold">
-                  待提交事务 SQL 预览（共 {previewSqls.length} 条）
+                  预览 SQL（{previewSqls.length} 条）
                 </h3>
                 <button
                   type="button"
@@ -1115,7 +1121,7 @@ export function DataGridPanel({
                   onClick={() => void handleCommitStaged(false)}
                   className="rounded bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
                 >
-                  确认执行事务
+                  确认提交
                 </button>
               </div>
             </div>
