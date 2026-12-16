@@ -131,6 +131,52 @@ it("顶部拖拽区空白处触发窗口拖动，页签元素不误触发拖动"
   expect(native.startDragging).toHaveBeenCalledOnce();
 });
 
+it("同一 document 重复注册顶栏拖拽时，双击只触发一次最大化切换且引用计数归零才解绑", () => {
+  const native = {
+    startDragging: vi.fn(async () => {}),
+    toggleMaximize: vi.fn(async () => {}),
+    setTheme: vi.fn(async () => {}),
+    isFullscreen: vi.fn(async () => false),
+    onResized: vi.fn(async () => () => {}),
+  };
+  vi.stubGlobal("navigator", {
+    userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X)",
+  });
+  vi.stubGlobal("__TAURI__", { window: { getCurrentWindow: () => native } });
+
+  const releaseOuter = installDesktopTitlebarDrag(document);
+  const releaseInner = installDesktopTitlebarDrag(document);
+  release = () => {
+    releaseInner();
+    releaseOuter();
+  };
+
+  render(
+    <header
+      className="flex h-12 [app-region:drag]"
+      data-testid="drag-header"
+    />,
+  );
+
+  const header = screen.getByTestId("drag-header");
+  fireEvent.doubleClick(header, { button: 0 });
+  expect(native.toggleMaximize).toHaveBeenCalledTimes(1);
+
+  fireEvent.mouseDown(header, { button: 0 });
+  expect(native.startDragging).toHaveBeenCalledTimes(1);
+
+  // 释放其中一方后，另一方仍保持生效；重复调用同一个 release 不会误减计数。
+  releaseInner();
+  releaseInner();
+  fireEvent.doubleClick(header, { button: 0 });
+  expect(native.toggleMaximize).toHaveBeenCalledTimes(2);
+
+  releaseOuter();
+  release = undefined;
+  fireEvent.doubleClick(header, { button: 0 });
+  expect(native.toggleMaximize).toHaveBeenCalledTimes(2);
+});
+
 it("macOS 桌面态在草稿页、扩展主区与侧栏顶栏均启用顶部窗口拖拽区", () => {
   const shellSource = readFileSync(
     resolve(
