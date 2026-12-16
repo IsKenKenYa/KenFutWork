@@ -483,6 +483,17 @@ export interface ToolExecutionContext {
 }
 
 /**
+ * 可信第一方工具属主提供的逐调用审批覆盖（MCP 与外部兼容插件不透传此字段）：
+ * 在内核构造冻结的 `PermissionInvocation` 前运行，确保 `admit`、`revalidate` 与
+ * `claim` 共享同一份 `access` 与 `summary` 签名。
+ */
+export interface ToolApprovalOverride {
+  access?: "read" | "write" | "execute" | undefined;
+  summary?: string | undefined;
+  denyReason?: string | undefined;
+}
+
+/**
  * 模型可调用工具（`ctx.tools` 贡献条目）。
  * `parameters` 是模型可见的 JSON Schema；入参校验由 execute 内部负责。
  * MCP 工具命名约定：`mcp__<server>__<tool>`。
@@ -503,6 +514,16 @@ export interface ToolDefinition {
   /** Enables a complete allowlisted approval projection; external tools do not mint it. */
   approvalReviewKind?:
     | import("../features/permissions/approval-review-context.js").ApprovalReviewKind
+    | undefined;
+  /** 仅可信第一方属主签发：按本次参数计算审批级别、摘要或直接硬拦截。 */
+  resolveApproval?:
+    | ((
+        args: Record<string, unknown>,
+        execCtx: ToolExecutionContext,
+      ) =>
+        | Promise<ToolApprovalOverride | undefined>
+        | ToolApprovalOverride
+        | undefined)
     | undefined;
   parameters: Record<string, unknown>;
   /** 仅用于公开事件/显示/日志；执行与审批仍使用原始参数。 */

@@ -18,6 +18,7 @@ import type {
   DatabaseObjectSummary,
   DatabaseObjectsQuery,
   DatabaseObjectsResponse,
+  DatabaseOperationCategory,
   DatabasePermissionPolicy,
   DatabasePolicyUpdateRequest,
   DatabaseQueryExecuteRequest,
@@ -281,6 +282,7 @@ export interface DatabaseService {
     instanceId: string;
     connectionId: string;
     sql: string;
+    schema?: string;
     redisArgs?: readonly string[];
     isAutomation?: boolean;
     readOnlyTool?: boolean;
@@ -292,6 +294,28 @@ export interface DatabaseService {
     reason: string;
     allowForeverApproval: boolean;
   }>;
+  /** 供 db_inspect_schema 前置审批闸门调用：校验 AI 元数据权限与 Schema/表范围。 */
+  preflightAgentMetadata(input: {
+    instanceId: string;
+    connectionId: string;
+    schema?: string;
+    table?: string;
+  }): Promise<{
+    connection: DatabaseConnectionSummary;
+    action: "allow" | "ask" | "deny";
+    reason: string;
+  }>;
+  /** 记录被前置策略或用户审批拒绝拦下的 AI 数据库操作审计。 */
+  recordBlockedAgentAudit(input: {
+    instanceId: string;
+    connection: DatabaseConnectionSummary;
+    category: DatabaseOperationCategory;
+    statementText: string;
+    reason: string;
+    sessionId?: string;
+    taskId?: string;
+    toolCallId?: string;
+  }): Promise<void>;
   listAuditLogs(
     instanceId: string,
     query: DatabaseAuditListQuery,

@@ -500,6 +500,8 @@ export class ToolRegistryImpl implements ToolRegistry {
         }
       };
       let approvedExecutionMode: ToolExecutionContext["approvedExecutionMode"];
+      let effectiveAccess = tool.access;
+      let approvalSummary: string | undefined;
       if (execCtx.scopeHandle) {
         await execCtx.scopeHandle.resolvePath(".", "read");
         if (
@@ -549,6 +551,34 @@ export class ToolRegistryImpl implements ToolRegistry {
           );
         if (policy.scopeGeneration !== scope.generation)
           throw new ToolDeniedError(tool.name, "工具调用的授权代际已失效。");
+        if (registered.resolveApproval) {
+          const override = await registered.resolveApproval(
+            normalized,
+            execCtx,
+          );
+          if (override?.denyReason) {
+            throw new ToolDeniedError(tool.name, override.denyReason);
+          }
+          if (override?.summary) {
+            approvalSummary = override.summary;
+          }
+          if (override?.access) {
+            const inReadOnlyMode =
+              policy.mode === "plan" ||
+              approval.ceiling === "plan" ||
+              execCtx.executionMode === "plan" ||
+              execCtx.executionMode === "solo";
+            if (
+              !(
+                inReadOnlyMode &&
+                tool.access !== "read" &&
+                override.access === "read"
+              )
+            ) {
+              effectiveAccess = override.access;
+            }
+          }
+        }
         const bashCommand =
           tool.name === "Bash" &&
           typeof normalized.command === "string" &&
@@ -573,7 +603,8 @@ export class ToolRegistryImpl implements ToolRegistry {
           toolName: tool.name,
           args: normalized,
           displayArgs: publicToolArguments(tool, normalized),
-          access: tool.access,
+          access: effectiveAccess,
+          ...(approvalSummary ? { summary: approvalSummary } : {}),
           planControl: tool.planControl,
           ...(tool.planControl === "exit"
             ? { planningEpoch: policy.planningEpoch }
@@ -604,6 +635,25 @@ export class ToolRegistryImpl implements ToolRegistry {
           signal: execCtx.signal,
           ...(execCtx.threadId ? { threadId: execCtx.threadId } : {}),
         };
+      } else if (registered.resolveApproval) {
+        const override = await registered.resolveApproval(normalized, execCtx);
+        if (override?.denyReason) {
+          throw new ToolDeniedError(tool.name, override.denyReason);
+        }
+        if (override?.access) {
+          const inReadOnlyMode =
+            execCtx.executionMode === "plan" ||
+            execCtx.executionMode === "solo";
+          if (
+            !(
+              inReadOnlyMode &&
+              tool.access !== "read" &&
+              override.access === "read"
+            )
+          ) {
+            effectiveAccess = override.access;
+          }
+        }
       }
       revalidateRegistration();
       await observe("started");
@@ -619,7 +669,7 @@ export class ToolRegistryImpl implements ToolRegistry {
         runId: execCtx.runId,
         ...(execCtx.threadId ? { threadId: execCtx.threadId } : {}),
         toolName: tool.name,
-        ...(tool.access ? { access: tool.access } : {}),
+        ...(effectiveAccess ? { access: effectiveAccess } : {}),
       });
       if (decision.decision === "deny") {
         throw new ToolDeniedError(tool.name, decision.denyReason);

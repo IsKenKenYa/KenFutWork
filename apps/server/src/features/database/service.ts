@@ -62,6 +62,7 @@ import {
   disposeRedisClients,
 } from "./drivers/redis-driver.js";
 import {
+  checkAgentSchemaTableScope,
   classifyDatabaseStatement,
   evaluateDatabasePolicy,
   maskSensitiveRowsForAgent,
@@ -352,6 +353,21 @@ export function createDatabaseService(
             "该数据库连接策略禁止 AI 读取元数据/表结构。",
           );
         }
+        if (conn.policy.rules.META_READ === "ask" && !ctx.approvedByHuman) {
+          throw new DatabaseServiceError(
+            "approval_required",
+            "该连接策略要求读取元数据/表结构前必须人工审批确认。",
+          );
+        }
+        if (query.schema?.trim()) {
+          const scopeErr = checkAgentSchemaTableScope(
+            conn.policy,
+            query.schema,
+          );
+          if (scopeErr) {
+            throw new DatabaseServiceError("forbidden", scopeErr);
+          }
+        }
       }
       const driver = resolveDriver(conn);
       const overview = await withEffectiveTarget(
@@ -410,11 +426,33 @@ export function createDatabaseService(
     ): Promise<DatabaseTableDetailResponse> {
       const conn = await requireConnection(ctx.instanceId, connectionId);
       if (ctx.actorKind === "agent") {
-        if (!conn.policy.aiVisible || conn.policy.rules.META_READ === "deny") {
+        if (!conn.policy.aiVisible) {
+          throw new DatabaseServiceError(
+            "forbidden",
+            "该数据库连接已关闭 AI 访问权限。",
+          );
+        }
+        if (conn.policy.rules.META_READ === "deny") {
           throw new DatabaseServiceError(
             "forbidden",
             "该数据库连接策略禁止 AI 读取表结构。",
           );
+        }
+        if (conn.policy.rules.META_READ === "ask" && !ctx.approvedByHuman) {
+          throw new DatabaseServiceError(
+            "approval_required",
+            "该连接策略要求读取表结构前必须人工审批确认。",
+          );
+        }
+        const targetSchema =
+          query.schema?.trim() || conn.schema.trim() || undefined;
+        const scopeErr = checkAgentSchemaTableScope(
+          conn.policy,
+          targetSchema,
+          query.table,
+        );
+        if (scopeErr) {
+          throw new DatabaseServiceError("forbidden", scopeErr);
         }
       }
       const driver = resolveDriver(conn);
@@ -527,6 +565,7 @@ export function createDatabaseService(
         policy: conn.policy,
         classification: parsed.classification,
         sql: input.sql,
+        ...(input.schema?.trim() ? { targetSchema: input.schema.trim() } : {}),
         ...(parsed.redisParsed ? { redisKeys: parsed.redisParsed.keys } : {}),
         ...(input.isAutomation !== undefined
           ? { isAutomation: input.isAutomation }
@@ -543,6 +582,74 @@ export function createDatabaseService(
         reason: evaluation.reason,
         allowForeverApproval: evaluation.allowForeverApproval,
       };
+    },
+
+    async preflightAgentMetadata(input) {
+      const conn = await requireConnection(
+        input.instanceId,
+        input.connectionId,
+      );
+      const summary = toConnectionSummary(conn);
+      if (!conn.policy.aiVisible) {
+        return {
+          connection: summary,
+          action: "deny",
+          reason: "该数据库连接已关闭 AI 访问权限。",
+        };
+      }
+      if (conn.policy.rules.META_READ === "deny") {
+        return {
+          connection: summary,
+          action: "deny",
+          reason: "该数据库连接策略禁止 AI 读取元数据/表结构。",
+        };
+      }
+      const checkSchema = input.table?.trim()
+        ? input.schema?.trim() || conn.schema.trim() || undefined
+        : input.schema?.trim() || undefined;
+      if (checkSchema || input.table?.trim()) {
+        const scopeErr = checkAgentSchemaTableScope(
+          conn.policy,
+          checkSchema,
+          input.table,
+        );
+        if (scopeErr) {
+          return { connection: summary, action: "deny", reason: scopeErr };
+        }
+      }
+      if (conn.policy.rules.META_READ === "ask") {
+        return {
+          connection: summary,
+          action: "ask",
+          reason: "该连接策略要求读取元数据/表结构前必须人工审批确认。",
+        };
+      }
+      return {
+        connection: summary,
+        action: "allow",
+        reason: "命中该连接策略「允许：元数据与只读诊断」",
+      };
+    },
+
+    async recordBlockedAgentAudit(input) {
+      await safeAudit({
+        instanceId: input.instanceId,
+        connectionId: input.connection.id,
+        connectionName: input.connection.name,
+        engine: input.connection.engine,
+        environment: input.connection.environment,
+        actorKind: "agent",
+        ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+        ...(input.taskId ? { taskId: input.taskId } : {}),
+        ...(input.toolCallId ? { toolCallId: input.toolCallId } : {}),
+        category: input.category,
+        policyDecision: "denied",
+        statementText: input.statementText,
+        affectedRows: null,
+        durationMs: 0,
+        status: "blocked",
+        errorMessage: input.reason,
+      });
     },
 
     async executeQuery(
@@ -566,6 +673,9 @@ export function createDatabaseService(
         policy: conn.policy,
         classification: parsed.classification,
         sql: request.sql,
+        ...(request.schema?.trim()
+          ? { targetSchema: request.schema.trim() }
+          : {}),
         ...(parsed.redisParsed ? { redisKeys: parsed.redisParsed.keys } : {}),
         ...(ctx.isAutomation !== undefined
           ? { isAutomation: ctx.isAutomation }

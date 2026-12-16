@@ -1256,9 +1256,60 @@ function checkRedisKeyScope(
   return null;
 }
 
+/**
+ * 检查指定 Schema / 表名是否允许 AI 访问（禁止名单优先于允许白名单）。
+ */
+export function checkAgentSchemaTableScope(
+  policy: Pick<
+    DatabasePermissionPolicy,
+    "allowedSchemas" | "deniedSchemas" | "allowedTables" | "deniedTables"
+  >,
+  schema: string | null | undefined,
+  table?: string | null | undefined,
+): string | null {
+  const lowSchema = schema?.trim().toLowerCase() || null;
+  const lowTable = table?.trim().toLowerCase() || null;
+  if (
+    lowSchema &&
+    policy.deniedSchemas.some((s) => s.toLowerCase() === lowSchema)
+  ) {
+    return `命中禁止访问的 Schema「${lowSchema}」`;
+  }
+  if (
+    lowSchema &&
+    policy.allowedSchemas.length > 0 &&
+    !policy.allowedSchemas.some((s) => s.toLowerCase() === lowSchema)
+  ) {
+    return `Schema「${lowSchema}」不在该连接的允许白名单内`;
+  }
+  if (lowTable) {
+    if (
+      policy.deniedTables.some(
+        (t) =>
+          t.toLowerCase() === lowTable ||
+          (lowSchema && t.toLowerCase() === `${lowSchema}.${lowTable}`),
+      )
+    ) {
+      return `命中禁止访问的数据表「${lowSchema ? `${lowSchema}.` : ""}${lowTable}」`;
+    }
+    if (
+      policy.allowedTables.length > 0 &&
+      !policy.allowedTables.some(
+        (t) =>
+          t.toLowerCase() === lowTable ||
+          (lowSchema && t.toLowerCase() === `${lowSchema}.${lowTable}`),
+      )
+    ) {
+      return `数据表「${lowSchema ? `${lowSchema}.` : ""}${lowTable}」不在该连接的允许白名单内`;
+    }
+  }
+  return null;
+}
+
 function checkSqlSchemaTableScope(
   sql: string,
   policy: DatabasePermissionPolicy,
+  targetSchema?: string | null,
 ): string | null {
   if (
     policy.deniedSchemas.length === 0 &&
@@ -1267,6 +1318,10 @@ function checkSqlSchemaTableScope(
     policy.allowedTables.length === 0
   ) {
     return null;
+  }
+  if (targetSchema?.trim()) {
+    const schemaErr = checkAgentSchemaTableScope(policy, targetSchema);
+    if (schemaErr) return schemaErr;
   }
   const { normalized } = stripSqlCommentsAndLiterals(sql);
   // 提取常见表/模式引用（FROM / JOIN / INTO / UPDATE / TABLE）
@@ -1285,38 +1340,12 @@ function checkSqlSchemaTableScope(
     }
   }
   for (const ref of refs) {
-    if (
-      ref.schema &&
-      policy.deniedSchemas.some((s) => s.toLowerCase() === ref.schema)
-    ) {
-      return `命中禁止访问的 Schema「${ref.schema}」`;
-    }
-    if (
-      policy.deniedTables.some(
-        (t) =>
-          t.toLowerCase() === ref.table ||
-          (ref.schema && t.toLowerCase() === `${ref.schema}.${ref.table}`),
-      )
-    ) {
-      return `命中禁止访问的数据表「${ref.schema ? `${ref.schema}.` : ""}${ref.table}」`;
-    }
-    if (
-      ref.schema &&
-      policy.allowedSchemas.length > 0 &&
-      !policy.allowedSchemas.some((s) => s.toLowerCase() === ref.schema)
-    ) {
-      return `Schema「${ref.schema}」不在该连接的允许白名单内`;
-    }
-    if (
-      policy.allowedTables.length > 0 &&
-      !policy.allowedTables.some(
-        (t) =>
-          t.toLowerCase() === ref.table ||
-          (ref.schema && t.toLowerCase() === `${ref.schema}.${ref.table}`),
-      )
-    ) {
-      return `数据表「${ref.schema ? `${ref.schema}.` : ""}${ref.table}」不在该连接的允许白名单内`;
-    }
+    const err = checkAgentSchemaTableScope(
+      policy,
+      ref.schema ?? targetSchema,
+      ref.table,
+    );
+    if (err) return err;
   }
   return null;
 }
@@ -1330,6 +1359,7 @@ export function evaluateDatabasePolicy(input: {
   policy: DatabasePermissionPolicy;
   classification: DatabaseClassificationSummary;
   sql: string;
+  targetSchema?: string | null;
   redisKeys?: readonly string[];
   isAutomation?: boolean;
   readOnlyTool?: boolean;
@@ -1414,7 +1444,7 @@ export function evaluateDatabasePolicy(input: {
   const scopeError =
     input.engine === "redis"
       ? checkRedisKeyScope(input.redisKeys ?? [], input.policy)
-      : checkSqlSchemaTableScope(input.sql, input.policy);
+      : checkSqlSchemaTableScope(input.sql, input.policy, input.targetSchema);
   if (scopeError) {
     return {
       action: "deny",

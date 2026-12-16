@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type {
   DynamicToolEntry,
+  ToolApprovalOverride,
   ToolDefinition,
   ToolExecutionContext,
 } from "../../kernel/types.js";
@@ -30,7 +31,11 @@ function resolveInstanceId(ctx: ToolExecutionContext): string {
 }
 
 function isAutomationRun(ctx: ToolExecutionContext): boolean {
-  return Boolean(ctx.permissionInvocation?.goalId);
+  return Boolean(ctx.goalId ?? ctx.permissionInvocation?.goalId);
+}
+
+function resolveTaskId(ctx: ToolExecutionContext): string | undefined {
+  return ctx.permissionInvocation?.taskId ?? ctx.scopeHandle?.describe().taskId;
 }
 
 const listConnectionsSchema = z.object({}).strict();
@@ -114,14 +119,32 @@ const executeSchema = z
   })
   .strict();
 
+export type DatabaseToolApprovalResolver = (
+  toolName: "db_inspect_schema" | "db_query" | "db_explain" | "db_execute",
+  args: Record<string, unknown>,
+  execCtx: ToolExecutionContext,
+) => Promise<ToolApprovalOverride | undefined>;
+
 export function createDatabaseToolEntries(deps: {
   database: DatabaseService;
   tryGetPlugins: () => PluginsUiLister | undefined;
   consumeApprovedCall: (toolCallId: string | undefined) => boolean;
+  resolveApproval?: DatabaseToolApprovalResolver;
 }): DynamicToolEntry[] {
   const gate = (make: () => ToolDefinition): DynamicToolEntry["resolve"] => {
     return () => (isDatabaseBundleLoaded(deps.tryGetPlugins()) ? make() : null);
   };
+  const approvalHook = (
+    toolName: "db_inspect_schema" | "db_query" | "db_explain" | "db_execute",
+  ) =>
+    deps.resolveApproval
+      ? {
+          resolveApproval: (
+            args: Record<string, unknown>,
+            execCtx: ToolExecutionContext,
+          ) => deps.resolveApproval!(toolName, args, execCtx),
+        }
+      : {};
 
   const listConnectionsTool = (): ToolDefinition => ({
     name: "db_list_connections",
@@ -164,15 +187,19 @@ export function createDatabaseToolEntries(deps: {
       "只读查看目标数据库的库/Schema/表列表（或 Redis 键抽样）；传入 table 时返回该表的完整列定义、主键、索引、外键与建表 DDL。",
     parameters: z.toJSONSchema(inspectSchemaSchema),
     zodSchema: inspectSchemaSchema,
+    ...approvalHook("db_inspect_schema"),
     async execute(args, execCtx) {
       const input = inspectSchemaSchema.parse(args);
+      const taskId = resolveTaskId(execCtx);
       const ctx = {
         instanceId: resolveInstanceId(execCtx),
         actorKind: "agent" as const,
         ...(execCtx.sessionId ? { sessionId: execCtx.sessionId } : {}),
+        ...(taskId ? { taskId } : {}),
         ...(execCtx.toolCallId ? { toolCallId: execCtx.toolCallId } : {}),
         isAutomation: isAutomationRun(execCtx),
         readOnlyTool: true,
+        approvedByHuman: deps.consumeApprovedCall(execCtx.toolCallId),
         ...(execCtx.signal ? { signal: execCtx.signal } : {}),
       };
       if (input.table) {
@@ -198,13 +225,16 @@ export function createDatabaseToolEntries(deps: {
       "在指定数据库连接上执行只读查询（SELECT / SHOW / DESCRIBE 或只读 Redis 命令）。强制物理只读事务、行数/体积截断及敏感列自动脱敏。",
     parameters: z.toJSONSchema(querySchema),
     zodSchema: querySchema,
+    ...approvalHook("db_query"),
     async execute(args, execCtx) {
       const input = querySchema.parse(args);
+      const taskId = resolveTaskId(execCtx);
       return deps.database.executeQuery(
         {
           instanceId: resolveInstanceId(execCtx),
           actorKind: "agent",
           ...(execCtx.sessionId ? { sessionId: execCtx.sessionId } : {}),
+          ...(taskId ? { taskId } : {}),
           ...(execCtx.toolCallId ? { toolCallId: execCtx.toolCallId } : {}),
           isAutomation: isAutomationRun(execCtx),
           readOnlyTool: true,
@@ -234,8 +264,10 @@ export function createDatabaseToolEntries(deps: {
       "只读查看 SQL 语句的执行计划（EXPLAIN），用于慢查询诊断与索引优化，绝不修改任何数据。",
     parameters: z.toJSONSchema(explainSchema),
     zodSchema: explainSchema,
+    ...approvalHook("db_explain"),
     async execute(args, execCtx) {
       const input = explainSchema.parse(args);
+      const taskId = resolveTaskId(execCtx);
       const raw = input.sql.trim();
       const explainSql = /^EXPLAIN\b/iu.test(raw) ? raw : `EXPLAIN ${raw}`;
       return deps.database.executeQuery(
@@ -243,6 +275,7 @@ export function createDatabaseToolEntries(deps: {
           instanceId: resolveInstanceId(execCtx),
           actorKind: "agent",
           ...(execCtx.sessionId ? { sessionId: execCtx.sessionId } : {}),
+          ...(taskId ? { taskId } : {}),
           ...(execCtx.toolCallId ? { toolCallId: execCtx.toolCallId } : {}),
           isAutomation: isAutomationRun(execCtx),
           readOnlyTool: true,
@@ -269,13 +302,16 @@ export function createDatabaseToolEntries(deps: {
       "在指定数据库连接上执行受控变更语句（INSERT/UPDATE/DELETE/DDL 或 Redis 写命令）。受连接级 9 细类权限矩阵与人工审批管控；建议高风险修改前先用 dryRun=true 试跑预览影响行数。",
     parameters: z.toJSONSchema(executeSchema),
     zodSchema: executeSchema,
+    ...approvalHook("db_execute"),
     async execute(args, execCtx) {
       const input = executeSchema.parse(args);
+      const taskId = resolveTaskId(execCtx);
       return deps.database.executeQuery(
         {
           instanceId: resolveInstanceId(execCtx),
           actorKind: "agent",
           ...(execCtx.sessionId ? { sessionId: execCtx.sessionId } : {}),
+          ...(taskId ? { taskId } : {}),
           ...(execCtx.toolCallId ? { toolCallId: execCtx.toolCallId } : {}),
           isAutomation: isAutomationRun(execCtx),
           readOnlyTool: false,
