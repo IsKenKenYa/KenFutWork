@@ -572,19 +572,19 @@ export function DataGridPanel({
     <div className="flex h-full min-h-0 flex-col bg-background">
       {/* 顶部工具条：query 空态隐藏，避免多余灰条与重复提示。 */}
       {showToolbar ? (
-        <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3.5 py-1 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-border/60 px-3 py-1 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
             {mode === "table" ? (
               <>
-                <div className="flex items-center gap-1.5">
-                  <Filter className="size-3.5 text-muted-foreground" />
+                <div className="flex items-center gap-1">
+                  <Filter className="size-3.5 shrink-0 text-muted-foreground" />
                   <Select
                     value={filterColumn}
                     onValueChange={(val) => setFilterColumn(val)}
                   >
                     <SelectTrigger
                       aria-label="筛选列"
-                      className="h-7 min-w-[96px] rounded-md border-border/80 bg-background px-2 py-0 text-xs leading-none"
+                      className="h-7 min-w-[72px] max-w-[116px] rounded-md border-border/80 bg-background px-2 py-0 text-xs leading-none"
                     >
                       <SelectValue placeholder="选择列" />
                     </SelectTrigger>
@@ -608,7 +608,7 @@ export function DataGridPanel({
                   >
                     <SelectTrigger
                       aria-label="筛选条件"
-                      className="h-7 min-w-[76px] rounded-md border-border/80 bg-background px-2 py-0 text-xs leading-none"
+                      className="h-7 min-w-[60px] rounded-md border-border/80 bg-background px-2 py-0 text-xs leading-none"
                     >
                       <SelectValue />
                     </SelectTrigger>
@@ -660,7 +660,7 @@ export function DataGridPanel({
                         }
                       }}
                       placeholder="过滤值..."
-                      className="h-7 w-32 rounded-md border border-border/80 bg-background px-2 text-xs outline-none focus:border-foreground/40"
+                      className="h-7 w-24 rounded-md border border-border/80 bg-background px-2 text-xs outline-none focus:border-foreground/40"
                     />
                   ) : null}
                   <button
@@ -679,7 +679,7 @@ export function DataGridPanel({
                         },
                       ]);
                     }}
-                    className="inline-flex h-7 items-center rounded-md border border-border/80 bg-background px-2.5 hover:bg-accent"
+                    className="inline-flex h-7 items-center rounded-md border border-border/80 bg-background px-2 hover:bg-accent"
                   >
                     筛选
                   </button>
@@ -699,11 +699,11 @@ export function DataGridPanel({
                 </div>
 
                 {canEdit ? (
-                  <div className="flex items-center gap-1 border-l border-border/60 pl-2">
+                  <div className="flex items-center gap-1 border-l border-border/60 pl-1.5">
                     <button
                       type="button"
                       onClick={handleAddInsertRow}
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2 hover:bg-accent"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-1.5 hover:bg-accent"
                     >
                       <Plus className="size-3" />
                       新增行
@@ -713,7 +713,7 @@ export function DataGridPanel({
                       disabled={!selectedCell}
                       onClick={handleDuplicateSelectedRow}
                       title="复制当前选中行（主键将置空）"
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2 hover:bg-accent disabled:opacity-40"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-1.5 hover:bg-accent disabled:opacity-40"
                     >
                       <CopyPlus className="size-3" />
                       复制行
@@ -727,7 +727,7 @@ export function DataGridPanel({
                       }}
                       onClick={handleSetSelectedCellNull}
                       title="将当前单元格设为 NULL"
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2 hover:bg-accent disabled:opacity-40"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-1.5 hover:bg-accent disabled:opacity-40"
                     >
                       <Eraser className="size-3" />
                       设为 NULL
@@ -737,7 +737,7 @@ export function DataGridPanel({
                       disabled={!selectedCell}
                       onClick={handleDeleteSelectedRow}
                       title="删除或撤销删除当前选中行"
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2 hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-1.5 hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
                     >
                       <Trash2 className="size-3" />
                       删除行
@@ -747,7 +747,7 @@ export function DataGridPanel({
                       disabled={stagedChangeList.length === 0}
                       onClick={clearStaged}
                       title="撤销全部未提交修改"
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2 hover:bg-accent disabled:opacity-40"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-1.5 hover:bg-accent disabled:opacity-40"
                     >
                       <RotateCcw className="size-3" />
                       撤销
@@ -797,13 +797,13 @@ export function DataGridPanel({
             )}
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-0.5">
             {resultRows.length > 0 ? (
               <>
                 <button
                   type="button"
                   onClick={() => handleExport("csv")}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   <Download className="size-3" />
                   CSV
@@ -811,14 +811,14 @@ export function DataGridPanel({
                 <button
                   type="button"
                   onClick={() => handleExport("json")}
-                  className="rounded-md px-2 py-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                  className="rounded-md px-1.5 py-1 text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   JSON
                 </button>
                 <button
                   type="button"
                   onClick={() => handleExport("sql")}
-                  className="rounded-md px-2 py-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                  className="rounded-md px-1.5 py-1 text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   SQL
                 </button>

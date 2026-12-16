@@ -17,7 +17,6 @@ import {
   Maximize2,
   Minimize2,
   PanelLeft,
-  PanelLeftClose,
   PanelRight,
   Play,
   Plus,
@@ -78,14 +77,14 @@ import { TableStructureDesigner } from "./TableStructureDesigner";
 
 const EDITOR_RATIO_STORAGE_KEY = "kenfutwork.database.editorRatio";
 const SIDEBAR_WIDTH_STORAGE_KEY = "kenfutwork.database.sidebarWidth";
-const DEFAULT_SIDEBAR_WIDTH = 276;
+const DEFAULT_SIDEBAR_WIDTH = 296;
 
 function readStoredSidebarWidth(): number {
   if (typeof window === "undefined") return DEFAULT_SIDEBAR_WIDTH;
   try {
     const raw = Number(window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY));
     return Number.isFinite(raw)
-      ? Math.min(480, Math.max(200, raw))
+      ? Math.min(480, Math.max(220, raw))
       : DEFAULT_SIDEBAR_WIDTH;
   } catch {
     return DEFAULT_SIDEBAR_WIDTH;
@@ -611,7 +610,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
     let latest = startWidth;
     const onMove = (moveEvent: PointerEvent) => {
       latest = Math.round(
-        Math.min(480, Math.max(200, startWidth + (moveEvent.clientX - startX))),
+        Math.min(480, Math.max(220, startWidth + (moveEvent.clientX - startX))),
       );
       setSidebarWidth(latest);
     };
@@ -693,7 +692,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
           : "管理";
 
   const underlineTabClass = (active: boolean) =>
-    `relative -mb-px inline-flex h-full shrink-0 items-center gap-1.5 border-b-2 px-1 text-xs transition-colors ${
+    `relative -mb-px inline-flex h-full shrink-0 items-center gap-1.5 border-b-2 px-0 text-xs transition-colors ${
       active
         ? "border-foreground font-medium text-foreground"
         : "border-transparent text-muted-foreground hover:text-foreground"
@@ -705,78 +704,17 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
       data-surface-mode={surfaceMode}
       className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background text-foreground"
     >
-      {/* 第一层：单行不折行主顶栏（停靠右侧面板时隐藏重复的「数据库」标题与内部关闭钮） */}
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen((v) => !v)}
-            aria-label={sidebarOpen ? "收起侧栏" : "展开侧栏"}
-            title={sidebarOpen ? "收起侧栏" : "展开侧栏"}
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            {sidebarOpen ? (
-              <PanelLeftClose className="size-4" />
-            ) : (
-              <PanelLeft className="size-4" />
-            )}
-          </button>
+      {/* 第一层：单行不折行主顶栏（左侧仅保留图标与「数据库」，与下方导航/连接栏共享 12px 左对齐线） */}
+      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/70 pr-2.5 pl-3">
+        <div className="flex min-w-0 items-center gap-2">
           {!isSidePane ? (
             <>
               <Database className="size-4 shrink-0 text-muted-foreground" />
               <span className="shrink-0 text-sm font-semibold tracking-tight">
                 数据库
               </span>
-              {activeConnection ? (
-                <span className="text-muted-foreground/40">/</span>
-              ) : null}
             </>
           ) : null}
-          {activeConnection ? (
-            <div className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-xs">
-              <span
-                className={`size-1.5 shrink-0 rounded-full ${
-                  ENVIRONMENT_META[activeConnection.environment].dotClass
-                }`}
-                title={ENVIRONMENT_META[activeConnection.environment].label}
-              />
-              {connections.length > 1 ? (
-                <Select
-                  value={activeConnection.id}
-                  onValueChange={(val) => setActiveConnectionId(val)}
-                >
-                  <SelectTrigger
-                    aria-label="切换数据库连接"
-                    className="h-7 max-w-[180px] border-transparent bg-transparent px-1 py-0 text-xs font-medium text-foreground shadow-none hover:bg-accent/50"
-                  >
-                    <SelectValue className="truncate" />
-                  </SelectTrigger>
-                  <SelectContent className="z-[130]">
-                    {connections.map((c) => (
-                      <SelectItem
-                        key={c.id}
-                        value={c.id}
-                        className="py-1 text-xs"
-                      >
-                        {c.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <span className="truncate font-medium text-foreground">
-                  {activeConnection.name}
-                </span>
-              )}
-              <span className="shrink-0 text-[11px] text-muted-foreground">
-                {DATABASE_ENGINE_META[activeConnection.engine].shortLabel}
-              </span>
-            </div>
-          ) : (
-            <span className="truncate text-xs text-muted-foreground">
-              未选择连接
-            </span>
-          )}
         </div>
 
         {/* 右侧：发给 AI + 无边框三态布局切换器 + 关闭（仅非右侧停靠态显示） */}
@@ -870,9 +808,65 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
         </div>
       </div>
 
-      {/* 第二层：极轻无框下划线视图导航（宽屏展开管理项，右侧窄面板自动收纳） */}
-      <div className="flex h-9 shrink-0 items-center justify-between gap-4 border-b border-border/70 px-3.5">
-        <div className="flex h-full items-center gap-4">
+      {/* 第二层：极轻无框下划线视图导航（侧栏收起时在左侧提供展开钮与当前连接指示） */}
+      <div className="flex h-9 shrink-0 items-center justify-between gap-4 border-b border-border/70 px-3">
+        <div className="flex h-full min-w-0 items-center gap-5">
+          {!sidebarOpen ? (
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="db-sidebar-expand-btn"
+                onClick={() => setSidebarOpen(true)}
+                aria-label="展开侧栏"
+                title="展开侧栏"
+                className="-ml-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                <PanelLeft className="size-3.5" />
+              </button>
+              {activeConnection ? (
+                <div className="flex min-w-0 items-center gap-1 text-xs">
+                  <span
+                    className={`size-1.5 shrink-0 rounded-full ${
+                      ENVIRONMENT_META[activeConnection.environment].dotClass
+                    }`}
+                    title={ENVIRONMENT_META[activeConnection.environment].label}
+                  />
+                  {connections.length > 1 ? (
+                    <Select
+                      value={activeConnection.id}
+                      onValueChange={(val) => setActiveConnectionId(val)}
+                    >
+                      <SelectTrigger
+                        aria-label="切换数据库连接"
+                        className="h-6 max-w-[140px] border-transparent bg-transparent px-1 py-0 text-xs font-medium text-foreground shadow-none hover:bg-accent/50"
+                      >
+                        <SelectValue className="truncate" />
+                      </SelectTrigger>
+                      <SelectContent className="z-[130]">
+                        {connections.map((c) => (
+                          <SelectItem
+                            key={c.id}
+                            value={c.id}
+                            className="py-1 text-xs"
+                          >
+                            {c.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <span className="max-w-[120px] truncate text-xs text-muted-foreground">
+                      {activeConnection.name}
+                    </span>
+                  )}
+                </div>
+              ) : null}
+              <span
+                className="ml-1 h-3.5 w-px bg-border/70"
+                aria-hidden="true"
+              />
+            </div>
+          ) : null}
           {isRedis ? (
             <button
               type="button"
@@ -974,7 +968,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
             ) : null}
           </div>
         ) : (
-          <div className="flex h-full items-center gap-4">
+          <div className="flex h-full items-center gap-5">
             <button
               type="button"
               onClick={() => setActiveTab("policy")}
@@ -1068,6 +1062,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                   setActiveTab("redis");
                 }}
                 onRefreshAll={() => void loadConnections()}
+                onCollapseSidebar={() => setSidebarOpen(false)}
               />
             </aside>
             <div
@@ -1075,7 +1070,14 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
               aria-orientation="vertical"
               aria-label="调整左侧连接栏宽度"
               onPointerDown={handleStartSidebarResize}
-              onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)}
+              onDoubleClick={() => {
+                setSidebarWidth(DEFAULT_SIDEBAR_WIDTH);
+                try {
+                  window.localStorage.removeItem(SIDEBAR_WIDTH_STORAGE_KEY);
+                } catch {
+                  // 忽略受限存储环境错误
+                }
+              }}
               className="relative w-0 shrink-0 cursor-col-resize select-none"
             >
               <div className="absolute inset-y-0 -left-1 z-20 w-2 transition-colors hover:bg-primary/25" />

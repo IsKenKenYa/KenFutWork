@@ -28,6 +28,7 @@ import {
   ListTree,
   Loader2,
   MoreHorizontal,
+  PanelLeftClose,
   Pencil,
   PlugZap,
   Plus,
@@ -107,6 +108,7 @@ export interface DatabaseObjectTreeProps {
   ) => void;
   onSelectRedisDb: (conn: DatabaseConnectionSummary, db: number) => void;
   onRefreshAll: () => void;
+  onCollapseSidebar?: () => void;
 }
 
 type ContextMenuItem =
@@ -200,15 +202,16 @@ function TreeChevron({
   expanded: boolean;
   loading?: boolean;
 }) {
-  if (loading) {
-    return (
-      <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground" />
-    );
-  }
-  return expanded ? (
-    <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
-  ) : (
-    <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
+  return (
+    <span className="inline-flex size-3.5 shrink-0 items-center justify-center text-muted-foreground">
+      {loading ? (
+        <Loader2 className="size-3 animate-spin" />
+      ) : expanded ? (
+        <ChevronDown className="size-3" />
+      ) : (
+        <ChevronRight className="size-3" />
+      )}
+    </span>
   );
 }
 
@@ -233,6 +236,7 @@ export function DatabaseObjectTree({
   onNewQuery,
   onSelectRedisDb,
   onRefreshAll,
+  onCollapseSidebar,
 }: DatabaseObjectTreeProps) {
   const expandedTreeKeys = useDatabaseWorkbenchStore((s) => s.expandedTreeKeys);
   const schemaByConnection = useDatabaseWorkbenchStore(
@@ -899,7 +903,7 @@ export function DatabaseObjectTree({
             openContextMenu(e.clientX, e.clientY, connMenu);
           }}
           onDoubleClick={() => handleToggleConnection(conn)}
-          className={`group flex h-[28px] items-center gap-1 rounded-md pr-1 pl-1 text-xs select-none ${
+          className={`group flex h-[28px] items-center gap-0.5 rounded-md pr-1 pl-0.5 text-xs select-none ${
             isActiveConn && !selectedTable
               ? "bg-accent text-foreground"
               : "text-foreground hover:bg-accent/60"
@@ -915,14 +919,14 @@ export function DatabaseObjectTree({
               e.stopPropagation();
               handleToggleConnection(conn);
             }}
-            className="inline-flex size-4 shrink-0 items-center justify-center rounded hover:bg-accent"
+            className="inline-flex size-3.5 shrink-0 items-center justify-center rounded hover:bg-accent"
           >
             <TreeChevron expanded={connExpanded} loading={rootLoading} />
           </button>
           <button
             type="button"
             onClick={() => onSelectConnection(conn.id)}
-            className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+            className="flex min-w-0 flex-1 items-center gap-1 text-left"
           >
             <span
               className={`size-1.5 shrink-0 rounded-full ${envMeta.dotClass}`}
@@ -967,7 +971,7 @@ export function DatabaseObjectTree({
                       key={db}
                       type="button"
                       onClick={() => onSelectRedisDb(conn, db)}
-                      style={{ paddingLeft: 24 }}
+                      style={{ paddingLeft: 16 }}
                       className={`flex h-[26px] w-full items-center gap-1.5 rounded-md pr-2 text-left text-xs ${
                         isSel
                           ? "bg-primary/12 font-medium text-primary"
@@ -995,7 +999,7 @@ export function DatabaseObjectTree({
               </div>
             ) : rootLoading && !rootOverview ? (
               <div
-                style={{ paddingLeft: 24 }}
+                style={{ paddingLeft: 16 }}
                 className="flex h-[26px] items-center gap-1.5 text-[11px] text-muted-foreground"
               >
                 <Loader2 className="size-3 animate-spin" />
@@ -1103,7 +1107,7 @@ export function DatabaseObjectTree({
                               e.preventDefault();
                               openContextMenu(e.clientX, e.clientY, schemaMenu);
                             }}
-                            style={{ paddingLeft: 20 }}
+                            style={{ paddingLeft: 18 }}
                             className="group flex h-[26px] items-center gap-1 rounded-md pr-1 text-xs hover:bg-accent/60"
                           >
                             <button
@@ -1175,7 +1179,7 @@ export function DatabaseObjectTree({
                                     },
                                   ]);
                                 }}
-                                style={{ paddingLeft: 30 }}
+                                style={{ paddingLeft: 26 }}
                                 className="group flex h-[25px] items-center gap-1 rounded-md pr-1 text-xs hover:bg-accent/60"
                               >
                                 <button
@@ -1220,7 +1224,7 @@ export function DatabaseObjectTree({
                                 <div className="space-y-px">
                                   {tables.length === 0 ? (
                                     <div
-                                      style={{ paddingLeft: 62 }}
+                                      style={{ paddingLeft: 46 }}
                                       className="py-1 text-[11px] text-muted-foreground/75"
                                     >
                                       {sLoading ? "加载中..." : "空"}
@@ -1300,7 +1304,7 @@ export function DatabaseObjectTree({
                                                 tMenu,
                                               );
                                             }}
-                                            style={{ paddingLeft: 38 }}
+                                            style={{ paddingLeft: 32 }}
                                             className={`group flex h-[25px] items-center gap-0.5 rounded-md pr-1 text-xs ${
                                               isSel
                                                 ? "bg-primary/12 font-medium text-primary"
@@ -1322,7 +1326,7 @@ export function DatabaseObjectTree({
                                                   t.name,
                                                 );
                                               }}
-                                              className="inline-flex size-4 shrink-0 items-center justify-center rounded hover:bg-accent"
+                                              className="inline-flex size-3.5 shrink-0 items-center justify-center rounded hover:bg-accent"
                                             >
                                               <TreeChevron
                                                 expanded={tExpanded}
@@ -1371,7 +1375,7 @@ export function DatabaseObjectTree({
                                                 onClick={() =>
                                                   toggleTreeKey(colsSubKey)
                                                 }
-                                                style={{ paddingLeft: 50 }}
+                                                style={{ paddingLeft: 40 }}
                                                 className="flex h-[24px] w-full items-center gap-1 rounded-md pr-2 text-left text-[11px] text-muted-foreground hover:bg-accent/60 hover:text-foreground"
                                               >
                                                 <TreeChevron
@@ -1393,7 +1397,7 @@ export function DatabaseObjectTree({
                                                     <div
                                                       key={col.name}
                                                       style={{
-                                                        paddingLeft: 66,
+                                                        paddingLeft: 50,
                                                       }}
                                                       title={`${col.name} ${col.dataType}${col.comment ? ` · ${col.comment}` : ""}`}
                                                       className="flex h-[23px] items-center gap-1.5 rounded-md pr-2 text-[11px] text-foreground/90 hover:bg-accent/40"
@@ -1419,7 +1423,7 @@ export function DatabaseObjectTree({
                                                 onClick={() =>
                                                   toggleTreeKey(idxsSubKey)
                                                 }
-                                                style={{ paddingLeft: 50 }}
+                                                style={{ paddingLeft: 40 }}
                                                 className="flex h-[24px] w-full items-center gap-1 rounded-md pr-2 text-left text-[11px] text-muted-foreground hover:bg-accent/60 hover:text-foreground"
                                               >
                                                 <TreeChevron
@@ -1438,7 +1442,7 @@ export function DatabaseObjectTree({
                                                     <div
                                                       key={idx.name}
                                                       style={{
-                                                        paddingLeft: 66,
+                                                        paddingLeft: 50,
                                                       }}
                                                       title={`${idx.name} (${idx.columns.join(", ")})`}
                                                       className="flex h-[23px] items-center gap-1.5 rounded-md pr-2 text-[11px] text-foreground/90 hover:bg-accent/40"
@@ -1459,7 +1463,7 @@ export function DatabaseObjectTree({
                                                 onClick={() =>
                                                   toggleTreeKey(fksSubKey)
                                                 }
-                                                style={{ paddingLeft: 50 }}
+                                                style={{ paddingLeft: 40 }}
                                                 className="flex h-[24px] w-full items-center gap-1 rounded-md pr-2 text-left text-[11px] text-muted-foreground hover:bg-accent/60 hover:text-foreground"
                                               >
                                                 <TreeChevron
@@ -1479,7 +1483,7 @@ export function DatabaseObjectTree({
                                                       <div
                                                         key={fk.name}
                                                         style={{
-                                                          paddingLeft: 66,
+                                                          paddingLeft: 50,
                                                         }}
                                                         title={`${fk.name} -> ${fk.referencedTable}(${fk.referencedColumns.join(", ")})`}
                                                         className="flex h-[23px] items-center gap-1.5 rounded-md pr-2 text-[11px] text-foreground/90 hover:bg-accent/40"
@@ -1514,7 +1518,7 @@ export function DatabaseObjectTree({
                                     void ensureSchemaOverview(conn, schema);
                                   }
                                 }}
-                                style={{ paddingLeft: 30 }}
+                                style={{ paddingLeft: 26 }}
                                 className="flex h-[25px] w-full items-center gap-1 rounded-md pr-2 text-left text-xs hover:bg-accent/60"
                               >
                                 <TreeChevron expanded={viewsExpanded} />
@@ -1531,7 +1535,7 @@ export function DatabaseObjectTree({
                                 <div className="space-y-px">
                                   {views.length === 0 ? (
                                     <div
-                                      style={{ paddingLeft: 62 }}
+                                      style={{ paddingLeft: 46 }}
                                       className="py-1 text-[11px] text-muted-foreground/75"
                                     >
                                       空
@@ -1558,7 +1562,7 @@ export function DatabaseObjectTree({
                                               vMenu,
                                             );
                                           }}
-                                          style={{ paddingLeft: 42 }}
+                                          style={{ paddingLeft: 38 }}
                                           className={`group flex h-[25px] items-center gap-1 rounded-md pr-1 text-xs ${
                                             isSel
                                               ? "bg-primary/12 font-medium text-primary"
@@ -1662,7 +1666,7 @@ export function DatabaseObjectTree({
                                           fKey,
                                         )
                                       }
-                                      style={{ paddingLeft: 30 }}
+                                      style={{ paddingLeft: 26 }}
                                       className="flex h-[25px] w-full items-center gap-1 rounded-md pr-2 text-left text-xs hover:bg-accent/60"
                                     >
                                       <TreeChevron
@@ -1688,14 +1692,14 @@ export function DatabaseObjectTree({
                                         ) : fLoading &&
                                           loadedRaw === undefined ? (
                                           <div
-                                            style={{ paddingLeft: 62 }}
+                                            style={{ paddingLeft: 46 }}
                                             className="py-1 text-[11px] text-muted-foreground/75"
                                           >
                                             加载中...
                                           </div>
                                         ) : items.length === 0 ? (
                                           <div
-                                            style={{ paddingLeft: 62 }}
+                                            style={{ paddingLeft: 46 }}
                                             className="py-1 text-[11px] text-muted-foreground/75"
                                           >
                                             空
@@ -1722,7 +1726,7 @@ export function DatabaseObjectTree({
                                                   ],
                                                 );
                                               }}
-                                              style={{ paddingLeft: 44 }}
+                                              style={{ paddingLeft: 38 }}
                                               title={[
                                                 obj.name,
                                                 obj.tableName
@@ -1800,14 +1804,14 @@ export function DatabaseObjectTree({
                         <div className="space-y-px">
                           {tsLoading && cachedTablespaces === undefined ? (
                             <div
-                              style={{ paddingLeft: 38 }}
+                              style={{ paddingLeft: 32 }}
                               className="py-1 text-[11px] text-muted-foreground/75"
                             >
                               加载中...
                             </div>
                           ) : matchedTablespaces.length === 0 ? (
                             <div
-                              style={{ paddingLeft: 38 }}
+                              style={{ paddingLeft: 32 }}
                               className="py-1 text-[11px] text-muted-foreground/75"
                             >
                               空
@@ -1816,7 +1820,7 @@ export function DatabaseObjectTree({
                             matchedTablespaces.map((ts) => (
                               <div
                                 key={ts.name}
-                                style={{ paddingLeft: 36 }}
+                                style={{ paddingLeft: 24 }}
                                 title={
                                   ts.detail
                                     ? `${ts.name} · ${ts.detail}`
@@ -1857,8 +1861,8 @@ export function DatabaseObjectTree({
       data-testid="database-object-tree"
       className="flex h-full min-h-0 flex-col bg-muted/20 text-xs"
     >
-      {/* 顶栏（与右侧工具栏保持 40px 齐平） */}
-      <div className="flex h-10 shrink-0 items-center justify-between gap-1 border-b border-border/60 px-2.5">
+      {/* 顶栏（与左侧主标题、导航标签共享 12px 左对齐线，与右侧工具栏保持 40px 齐平） */}
+      <div className="flex h-10 shrink-0 items-center justify-between gap-1 border-b border-border/60 pr-1.5 pl-3">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="truncate font-medium text-foreground">连接</span>
           {connections.length > 0 ? (
@@ -1911,11 +1915,23 @@ export function DatabaseObjectTree({
               className={`size-3.5 ${loading ? "animate-spin" : ""}`}
             />
           </button>
+          {onCollapseSidebar ? (
+            <button
+              type="button"
+              data-testid="db-sidebar-collapse-btn"
+              title="收起侧栏"
+              aria-label="收起侧栏"
+              onClick={onCollapseSidebar}
+              className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <PanelLeftClose className="size-3.5" />
+            </button>
+          ) : null}
         </div>
       </div>
 
       {/* 单一搜索栏（跨所有已加载连接过滤） */}
-      <div className="shrink-0 border-b border-border/60 px-2 py-1.5">
+      <div className="shrink-0 border-b border-border/60 px-1.5 py-1.5">
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -1942,7 +1958,7 @@ export function DatabaseObjectTree({
       {/* 统一对象树滚动区 */}
       <div
         ref={treeScrollRef}
-        className="min-h-0 flex-1 space-y-0.5 overflow-y-auto py-1.5 pr-0.5 pl-1.5 [scrollbar-gutter:stable]"
+        className="min-h-0 flex-1 space-y-px overflow-y-auto py-1 pr-0 pl-1 [scrollbar-gutter:stable]"
       >
         {loading && connections.length === 0 ? (
           <div className="flex items-center justify-center gap-1.5 py-6 text-muted-foreground">

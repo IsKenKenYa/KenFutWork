@@ -438,8 +438,8 @@ export function TableStructureDesigner({
       data-testid="table-structure-designer"
       className="flex h-full min-h-0 flex-col overflow-hidden text-xs"
     >
-      {/* 顶部表名 / 注释 / 操作栏（与左侧 40px 顶栏底线齐平） */}
-      <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-1.5">
+      {/* 顶部表名 / 注释 / 操作栏（与左侧 40px 顶栏底线 0px 齐平） */}
+      <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3.5 py-1">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           {mode === "create" && availableSchemas.length > 1 ? (
             <Select
@@ -483,7 +483,7 @@ export function TableStructureDesigner({
               );
             }}
             placeholder={mode === "create" ? "输入新表名..." : "表名"}
-            className="h-7 w-48 rounded-md border border-border/80 bg-background px-2 font-mono text-xs font-medium text-foreground outline-none focus:border-foreground/50"
+            className="h-7 w-44 rounded-md border border-border/80 bg-background px-2 font-mono text-xs font-medium text-foreground outline-none focus:border-foreground/50"
           />
           <input
             type="text"
@@ -497,7 +497,7 @@ export function TableStructureDesigner({
               );
             }}
             placeholder="表注释（可选）"
-            className="h-7 min-w-[140px] flex-1 max-w-xs rounded-md border border-border/80 bg-background px-2 text-xs text-foreground outline-none focus:border-foreground/50"
+            className="h-7 min-w-[110px] flex-1 max-w-xs rounded-md border border-border/80 bg-background px-2 text-xs text-foreground outline-none focus:border-foreground/50"
           />
         </div>
 
@@ -570,7 +570,7 @@ export function TableStructureDesigner({
       </div>
 
       {/* 子标签栏 */}
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-border/60 px-4">
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-border/60 px-3.5">
         <div className="flex h-full items-center gap-4">
           <button
             type="button"
@@ -617,7 +617,7 @@ export function TableStructureDesigner({
       </div>
 
       {/* 主编辑区 */}
-      <div className="min-h-0 flex-1 overflow-auto py-3 pr-2 pl-4 [scrollbar-gutter:stable]">
+      <div className="min-h-0 flex-1 overflow-auto py-3 pr-2 pl-3.5 [scrollbar-gutter:stable]">
         <datalist id={datalistId}>
           {commonTypes.map((t) => (
             <option key={t} value={t} />

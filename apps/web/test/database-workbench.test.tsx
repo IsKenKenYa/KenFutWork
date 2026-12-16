@@ -1063,6 +1063,16 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
       target: { value: "alpha_orders" },
     });
     expect(confirmBtn.disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+
+    // 侧栏收起按钮位于左侧「连接」顶栏内（刷新按钮旁），收起后在导航栏显示展开钮
+    const tree = screen.getByTestId("database-object-tree");
+    const collapseBtn = screen.getByTestId("db-sidebar-collapse-btn");
+    expect(tree.contains(collapseBtn)).toBe(true);
+    fireEvent.click(collapseBtn);
+    expect(screen.queryByTestId("database-object-tree")).toBeNull();
+    fireEvent.click(screen.getByTestId("db-sidebar-expand-btn"));
+    expect(screen.getByTestId("database-object-tree")).toBeTruthy();
   });
 
   it("TableStructureDesigner 支持修改表名、新增列/索引/外键并打开可编辑 DDL 预览弹窗执行", async () => {
