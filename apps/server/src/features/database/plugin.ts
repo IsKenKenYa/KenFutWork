@@ -55,6 +55,7 @@ export function createDatabasePlugin(
       const service: DatabaseService = createDatabaseService({
         ...(persistence ? { persistence } : {}),
         dataDir,
+        ...(ctx.env.javaHome ? { javaHome: ctx.env.javaHome } : {}),
         tryGetPlugins,
         ...(options.drivers ? { drivers: options.drivers } : {}),
       });

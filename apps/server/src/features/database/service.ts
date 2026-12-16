@@ -95,6 +95,8 @@ export function isDatabaseBundleLoaded(
 export interface CreateDatabaseServiceOptions {
   persistence?: PersistenceService;
   dataDir: string;
+  /** 随包或显式解析出的 JDK 根目录（优先供 JDBC 桥使用）。 */
+  javaHome?: string;
   tryGetPlugins?: () => PluginsUiLister | undefined;
   /** 测试注入驱动替身（生产使用内置 6 库真实驱动）。 */
   drivers?: Partial<Record<DatabaseEngine, DatabaseDriver>>;
@@ -108,7 +110,11 @@ export function createDatabaseService(
   const store =
     options.store ?? createDatabaseConnectionStore(options.persistence);
   const driverManager =
-    options.driverManager ?? createDatabaseDriverManager(options.dataDir);
+    options.driverManager ??
+    createDatabaseDriverManager(
+      options.dataDir,
+      options.javaHome ? { javaHome: options.javaHome } : undefined,
+    );
 
   const builtInDrivers: Record<DatabaseEngine, DatabaseDriver> = {
     postgresql:

@@ -61,23 +61,40 @@ export interface DetectedJavaRuntime {
   hasCompiler: boolean;
 }
 
-async function detectJavaRuntime(): Promise<DetectedJavaRuntime | null> {
+async function detectJavaRuntime(
+  preferredJavaHome?: string,
+): Promise<DetectedJavaRuntime | null> {
   const ext = process.platform === "win32" ? ".exe" : "";
-  const candidates: string[] = [];
-  if (process.env.JAVA_HOME) {
-    candidates.push(join(process.env.JAVA_HOME, "bin", `java${ext}`));
+  const macSub = process.platform === "darwin" ? ["Contents", "Home"] : [];
+  const rawCandidates: string[] = [];
+  if (preferredJavaHome?.trim()) {
+    rawCandidates.push(join(preferredJavaHome.trim(), "bin", `java${ext}`));
   }
-  const bundled = join(
-    process.cwd(),
-    "..",
-    "..",
-    "runtime",
-    "jdk",
-    "bin",
+  if (process.env.JAVA_HOME?.trim()) {
+    rawCandidates.push(join(process.env.JAVA_HOME.trim(), "bin", `java${ext}`));
+  }
+  rawCandidates.push(
+    join(
+      dirname(process.execPath),
+      "runtime",
+      "jdk",
+      ...macSub,
+      "bin",
+      `java${ext}`,
+    ),
+    join(
+      process.cwd(),
+      "..",
+      "..",
+      "runtime",
+      "jdk",
+      ...macSub,
+      "bin",
+      `java${ext}`,
+    ),
     `java${ext}`,
   );
-  candidates.push(bundled);
-  candidates.push(`java${ext}`);
+  const candidates = [...new Set(rawCandidates)];
 
   let jreFallback: DetectedJavaRuntime | null = null;
   for (const candidate of candidates) {
@@ -153,10 +170,17 @@ export interface DatabaseDriverManager {
   resolveJavaBinary(): Promise<string | null>;
 }
 
+export interface CreateDatabaseDriverManagerOptions {
+  /** 随包或显式解析出的 JDK 根目录（来自 `desktop/runtimes.ts` 的 `env.javaHome`）。 */
+  javaHome?: string;
+}
+
 export function createDatabaseDriverManager(
   dataDir: string,
+  options?: CreateDatabaseDriverManagerOptions,
 ): DatabaseDriverManager {
   const driversDir = join(dataDir, "drivers");
+  const detectJava = () => detectJavaRuntime(options?.javaHome);
 
   const resolveDamengModule = async (): Promise<string | null> => {
     const manifest = await readManifest(driversDir);
@@ -199,7 +223,7 @@ export function createDatabaseDriverManager(
         : null;
     const kbVersion = kbPath ? await readPackageVersion(kbPath) : null;
 
-    const javaRuntime = await detectJavaRuntime();
+    const javaRuntime = await detectJava();
     const javaBin = javaRuntime?.javaBin ?? null;
     const jdbcBridgeDir = join(driversDir, "jdbc-bridge");
     const hasPrebuiltBridge = existsSync(
@@ -391,7 +415,7 @@ export function createDatabaseDriverManager(
     openDirectory,
     pickJarFile,
     resolveDamengModule,
-    resolveJavaBinary: async () => (await detectJavaRuntime())?.javaBin ?? null,
+    resolveJavaBinary: async () => (await detectJava())?.javaBin ?? null,
 
     async install(
       request: DatabaseDriverInstallRequest,

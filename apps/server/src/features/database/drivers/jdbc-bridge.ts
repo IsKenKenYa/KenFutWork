@@ -102,6 +102,7 @@ public class JdbcBridgeRunner {
 
   public static void main(String[] args) {
     try {
+      System.setOut(new PrintStream(System.out, true, StandardCharsets.UTF_8));
       Map<String, String> req = readParams(System.in);
       String driverClass = paramStr(req, "driverClass");
       String url = paramStr(req, "url");
@@ -382,14 +383,20 @@ async function runJdbcBridgeCall(
     driverManager.driversDir,
     javaBin,
   );
+  const utf8Flags = [
+    "-Dfile.encoding=UTF-8",
+    "-Dstdout.encoding=UTF-8",
+    "-Dstderr.encoding=UTF-8",
+  ];
   const spawnArgs =
     artifact.mode === "class"
       ? [
+          ...utf8Flags,
           "-cp",
           `${artifact.classDir}${delimiter}${jarPath}`,
           "JdbcBridgeRunner",
         ]
-      : ["-cp", jarPath, artifact.sourceFile];
+      : [...utf8Flags, "-cp", jarPath, artifact.sourceFile];
 
   const { url, driverClass } = defaultJdbcUrl(target);
   const wirePayload = encodeJdbcBridgeRequest({
