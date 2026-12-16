@@ -953,15 +953,14 @@ export function AuditLogPanel({
                   <td className="max-w-0 px-3 py-2">
                     <div
                       className="truncate font-mono text-[11px]"
-                      title={item.statementText}
+                      title={
+                        item.errorMessage
+                          ? `${item.statementText}\n${item.errorMessage}`
+                          : item.statementText
+                      }
                     >
                       {item.statementText}
                     </div>
-                    {item.errorMessage ? (
-                      <div className="mt-0.5 truncate text-[11px] text-destructive">
-                        {item.errorMessage}
-                      </div>
-                    ) : null}
                   </td>
                   <td className="px-3 py-2 text-right whitespace-nowrap last:pr-3.5">
                     <button

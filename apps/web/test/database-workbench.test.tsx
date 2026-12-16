@@ -753,6 +753,25 @@ describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
                 errorMessage: null,
                 createdAt: "2026-12-16T01:01:00.000Z",
               },
+              {
+                id: "66666666-6666-4666-8666-666666666666",
+                connectionId: "11111111-1111-4111-8111-111111111111",
+                connectionName: "本机内嵌 PG17",
+                engine: "postgresql",
+                environment: "development",
+                actorKind: "human",
+                sessionId: null,
+                taskId: null,
+                toolCallId: null,
+                category: "DATA_READ",
+                policyDecision: "allow",
+                statementText: "SELECT pg_sleep(8) AS s;",
+                affectedRows: null,
+                durationMs: 289,
+                status: "failed",
+                errorMessage: "查询已被取消。",
+                createdAt: "2026-12-16T01:02:00.000Z",
+              },
             ],
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
@@ -761,7 +780,7 @@ describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
 
     render(<AuditLogPanel connectionId={null} />);
     await waitFor(() => {
-      expect(screen.getByText("数据只读")).toBeTruthy();
+      expect(screen.getAllByText("数据只读").length).toBe(2);
       expect(screen.getByText("数据删除")).toBeTruthy();
       expect(screen.getByText("试跑")).toBeTruthy();
     });
@@ -770,7 +789,11 @@ describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
     expect(screen.getByRole("columnheader", { name: "影响" })).toBeTruthy();
     expect(screen.getByText("6 ms")).toBeTruthy();
     expect(screen.getByText("1 行")).toBeTruthy();
-    expect(screen.getByText("—")).toBeTruthy();
+    expect(screen.getAllByText("—").length).toBe(2);
+    // 错误原因不直接换行堆在「语句」列里，而是收进「详情」弹窗（悬停 title 仍保留）
+    expect(screen.queryByText("查询已被取消。")).toBeNull();
+    const cancelledStmt = screen.getByText("SELECT pg_sleep(8) AS s;");
+    expect(cancelledStmt.getAttribute("title")).toContain("查询已被取消。");
 
     // 点击「详情」弹出挂在 document.body 的审计详情弹窗
     const detailBtns = screen.getAllByRole("button", { name: "详情" });
@@ -782,6 +805,14 @@ describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
     expect(dialog.textContent).toContain(
       "55555555-5555-4555-8555-555555555555",
     );
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    expect(screen.queryByTestId("database-audit-detail-dialog")).toBeNull();
+
+    // 失败记录点「详情」能看到完整错误原因
+    fireEvent.click(detailBtns[2]!);
+    expect(
+      screen.getByTestId("database-audit-detail-dialog").textContent,
+    ).toContain("查询已被取消。");
     fireEvent.click(screen.getByRole("button", { name: "关闭" }));
     expect(screen.queryByTestId("database-audit-detail-dialog")).toBeNull();
   });
