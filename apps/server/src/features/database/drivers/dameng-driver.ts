@@ -3,6 +3,8 @@ import type {
   DatabaseColumnInfo,
   DatabaseConnectionTestResponse,
   DatabaseIndexInfo,
+  DatabaseObjectSummary,
+  DatabaseObjectsQuery,
   DatabaseSchemaOverviewQuery,
   DatabaseSchemaOverviewResponse,
   DatabaseStagedMutationRequest,
@@ -346,6 +348,19 @@ export function createDamengDriver(
             }
           }
 
+          let tableComment: string | null = null;
+          try {
+            const cmtRes = await conn.execute(
+              "SELECT COMMENTS FROM ALL_TAB_COMMENTS WHERE OWNER = ? AND TABLE_NAME = ?",
+              [schema, query.table],
+              opts,
+            );
+            const first = rowsToObjects(cmtRes.rows, cmtRes.metaData)[0];
+            tableComment = first?.COMMENTS ? String(first.COMMENTS) : null;
+          } catch {
+            tableComment = null;
+          }
+
           let ddl: string | null = null;
           try {
             const ddlRes = await conn.execute(
@@ -362,11 +377,161 @@ export function createDamengDriver(
           return {
             schema,
             table: query.table,
+            tableComment,
             columns,
             indexes: [...idxMap.values()],
             foreignKeys: [],
             ddl,
           };
+        },
+      );
+    },
+
+    async listObjects(
+      target,
+      query: DatabaseObjectsQuery,
+      timeoutMs,
+    ): Promise<DatabaseObjectSummary[]> {
+      const schema =
+        query.schema?.trim() ||
+        target.connection.options.damengSchema?.trim() ||
+        target.connection.schema.trim() ||
+        target.connection.username ||
+        "SYSDBA";
+      return withDamengConnection(
+        driverManager,
+        target,
+        timeoutMs,
+        async (conn, dmdb) => {
+          const opts = dmdb.OUT_FORMAT_OBJECT
+            ? { outFormat: dmdb.OUT_FORMAT_OBJECT }
+            : {};
+          switch (query.kind) {
+            case "index": {
+              const res = await conn.execute(
+                `SELECT INDEX_NAME, TABLE_NAME, UNIQUENESS, INDEX_TYPE
+                   FROM ALL_INDEXES
+                  WHERE OWNER = ?
+                  ORDER BY INDEX_NAME
+                  LIMIT 500`,
+                [schema],
+                opts,
+              );
+              return rowsToObjects(res.rows, res.metaData).map((row) => ({
+                kind: "index",
+                schema,
+                name: String(row.INDEX_NAME),
+                tableName: row.TABLE_NAME ? String(row.TABLE_NAME) : null,
+                detail:
+                  [
+                    row.UNIQUENESS === "UNIQUE" ? "UNIQUE" : null,
+                    row.INDEX_TYPE ? String(row.INDEX_TYPE) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" ") || null,
+              }));
+            }
+            case "procedure":
+            case "function": {
+              const objType =
+                query.kind === "procedure" ? "PROCEDURE" : "FUNCTION";
+              const res = await conn.execute(
+                `SELECT OBJECT_NAME, STATUS
+                   FROM ALL_OBJECTS
+                  WHERE OWNER = ? AND OBJECT_TYPE = ?
+                  ORDER BY OBJECT_NAME
+                  LIMIT 500`,
+                [schema, objType],
+                opts,
+              );
+              return rowsToObjects(res.rows, res.metaData).map((row) => ({
+                kind: query.kind,
+                schema,
+                name: String(row.OBJECT_NAME),
+                tableName: null,
+                detail: row.STATUS ? String(row.STATUS) : null,
+              }));
+            }
+            case "sequence": {
+              const res = await conn.execute(
+                `SELECT SEQUENCE_NAME, LAST_NUMBER
+                   FROM ALL_SEQUENCES
+                  WHERE SEQUENCE_OWNER = ?
+                  ORDER BY SEQUENCE_NAME
+                  LIMIT 500`,
+                [schema],
+                opts,
+              );
+              return rowsToObjects(res.rows, res.metaData).map((row) => ({
+                kind: "sequence",
+                schema,
+                name: String(row.SEQUENCE_NAME),
+                tableName: null,
+                detail:
+                  row.LAST_NUMBER !== null && row.LAST_NUMBER !== undefined
+                    ? String(row.LAST_NUMBER)
+                    : null,
+              }));
+            }
+            case "trigger": {
+              const res = await conn.execute(
+                `SELECT TRIGGER_NAME, TABLE_NAME, TRIGGER_TYPE, TRIGGERING_EVENT
+                   FROM ALL_TRIGGERS
+                  WHERE OWNER = ?
+                  ORDER BY TRIGGER_NAME
+                  LIMIT 500`,
+                [schema],
+                opts,
+              );
+              return rowsToObjects(res.rows, res.metaData).map((row) => ({
+                kind: "trigger",
+                schema,
+                name: String(row.TRIGGER_NAME),
+                tableName: row.TABLE_NAME ? String(row.TABLE_NAME) : null,
+                detail:
+                  [row.TRIGGER_TYPE, row.TRIGGERING_EVENT]
+                    .filter(Boolean)
+                    .map(String)
+                    .join(" ") || null,
+              }));
+            }
+            case "data_type": {
+              const res = await conn.execute(
+                `SELECT TYPE_NAME, TYPECODE
+                   FROM ALL_TYPES
+                  WHERE OWNER = ?
+                  ORDER BY TYPE_NAME
+                  LIMIT 500`,
+                [schema],
+                opts,
+              );
+              return rowsToObjects(res.rows, res.metaData).map((row) => ({
+                kind: "data_type",
+                schema,
+                name: String(row.TYPE_NAME),
+                tableName: null,
+                detail: row.TYPECODE ? String(row.TYPECODE) : null,
+              }));
+            }
+            case "tablespace": {
+              try {
+                const res = await conn.execute(
+                  "SELECT TABLESPACE_NAME, STATUS FROM USER_TABLESPACES ORDER BY TABLESPACE_NAME LIMIT 200",
+                  [],
+                  opts,
+                );
+                return rowsToObjects(res.rows, res.metaData).map((row) => ({
+                  kind: "tablespace",
+                  schema: null,
+                  name: String(row.TABLESPACE_NAME),
+                  tableName: null,
+                  detail: row.STATUS ? String(row.STATUS) : null,
+                }));
+              } catch {
+                return [];
+              }
+            }
+          }
         },
       );
     },

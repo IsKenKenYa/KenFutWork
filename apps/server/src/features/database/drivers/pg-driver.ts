@@ -4,6 +4,8 @@ import type {
   DatabaseEngine,
   DatabaseForeignKeyInfo,
   DatabaseIndexInfo,
+  DatabaseObjectSummary,
+  DatabaseObjectsQuery,
   DatabaseSchemaOverviewQuery,
   DatabaseSchemaOverviewResponse,
   DatabaseStagedMutationRequest,
@@ -435,12 +437,14 @@ export function createPgFamilyDriver(
           ref_schema: string;
           ref_table: string;
           ref_column: string;
+          delete_rule: string | null;
         }>(
           `SELECT tc.constraint_name,
                   kcu.column_name,
                   ccu.table_schema AS ref_schema,
                   ccu.table_name AS ref_table,
-                  ccu.column_name AS ref_column
+                  ccu.column_name AS ref_column,
+                  rc.delete_rule
              FROM information_schema.table_constraints tc
              JOIN information_schema.key_column_usage kcu
                ON tc.constraint_name = kcu.constraint_name
@@ -448,6 +452,9 @@ export function createPgFamilyDriver(
              JOIN information_schema.constraint_column_usage ccu
                ON ccu.constraint_name = tc.constraint_name
               AND ccu.table_schema = tc.table_schema
+             LEFT JOIN information_schema.referential_constraints rc
+               ON rc.constraint_name = tc.constraint_name
+              AND rc.constraint_schema = tc.table_schema
             WHERE tc.constraint_type = 'FOREIGN KEY'
               AND tc.table_schema = $1
               AND tc.table_name = $2`,
@@ -458,8 +465,12 @@ export function createPgFamilyDriver(
         for (const row of fkRes.rows) {
           const existing = fkMap.get(row.constraint_name);
           if (existing) {
-            existing.columns.push(row.column_name);
-            existing.referencedColumns.push(row.ref_column);
+            if (!existing.columns.includes(row.column_name)) {
+              existing.columns.push(row.column_name);
+            }
+            if (!existing.referencedColumns.includes(row.ref_column)) {
+              existing.referencedColumns.push(row.ref_column);
+            }
           } else {
             fkMap.set(row.constraint_name, {
               name: row.constraint_name,
@@ -467,9 +478,22 @@ export function createPgFamilyDriver(
               referencedSchema: row.ref_schema,
               referencedTable: row.ref_table,
               referencedColumns: [row.ref_column],
+              onDelete: row.delete_rule ?? null,
             });
           }
         }
+
+        const tblCommentRes = await client.query<{
+          table_comment: string | null;
+        }>(
+          `SELECT obj_description(c.oid, 'pg_class') AS table_comment
+             FROM pg_class c
+             JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = $1 AND c.relname = $2
+            LIMIT 1`,
+          [schema, query.table],
+        );
+        const tableComment = tblCommentRes.rows[0]?.table_comment ?? null;
 
         // 生成标准可读 DDL 预览
         const colLines = columns.map((col) => {
@@ -491,11 +515,170 @@ export function createPgFamilyDriver(
         return {
           schema,
           table: query.table,
+          tableComment,
           columns,
           indexes,
           foreignKeys: [...fkMap.values()],
           ddl,
         };
+      });
+    },
+
+    async listObjects(
+      target,
+      query: DatabaseObjectsQuery,
+      timeoutMs,
+    ): Promise<DatabaseObjectSummary[]> {
+      const schema =
+        query.schema?.trim() || target.connection.schema.trim() || "public";
+      return withPgClient(target, timeoutMs, undefined, async (client) => {
+        switch (query.kind) {
+          case "index": {
+            const res = await client.query<{
+              schemaname: string;
+              indexname: string;
+              tablename: string;
+              indexdef: string | null;
+            }>(
+              `SELECT schemaname, indexname, tablename, indexdef
+                 FROM pg_indexes
+                WHERE schemaname = $1
+                ORDER BY indexname
+                LIMIT 500`,
+              [schema],
+            );
+            return res.rows.map((row) => ({
+              kind: "index",
+              schema: row.schemaname,
+              name: row.indexname,
+              tableName: row.tablename,
+              detail: row.indexdef ?? null,
+            }));
+          }
+          case "procedure":
+          case "function": {
+            const prokind = query.kind === "procedure" ? "p" : "f";
+            const res = await client.query<{
+              schema_name: string;
+              obj_name: string;
+              args: string;
+            }>(
+              `SELECT n.nspname AS schema_name,
+                      p.proname AS obj_name,
+                      pg_get_function_identity_arguments(p.oid) AS args
+                 FROM pg_proc p
+                 JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE n.nspname = $1 AND p.prokind = $2
+                ORDER BY p.proname, args
+                LIMIT 500`,
+              [schema, prokind],
+            );
+            return res.rows.map((row) => ({
+              kind: query.kind,
+              schema: row.schema_name,
+              name: row.obj_name,
+              tableName: null,
+              detail: row.args ? `(${row.args})` : "()",
+            }));
+          }
+          case "sequence": {
+            const res = await client.query<{
+              sequence_schema: string;
+              sequence_name: string;
+              data_type: string | null;
+            }>(
+              `SELECT sequence_schema, sequence_name, data_type
+                 FROM information_schema.sequences
+                WHERE sequence_schema = $1
+                ORDER BY sequence_name
+                LIMIT 500`,
+              [schema],
+            );
+            return res.rows.map((row) => ({
+              kind: "sequence",
+              schema: row.sequence_schema,
+              name: row.sequence_name,
+              tableName: null,
+              detail: row.data_type ?? null,
+            }));
+          }
+          case "trigger": {
+            const res = await client.query<{
+              trigger_schema: string;
+              trigger_name: string;
+              event_object_table: string;
+              detail: string | null;
+            }>(
+              `SELECT trigger_schema,
+                      trigger_name,
+                      event_object_table,
+                      action_timing || ' ' || string_agg(event_manipulation, '/' ORDER BY event_manipulation) AS detail
+                 FROM information_schema.triggers
+                WHERE trigger_schema = $1
+                GROUP BY trigger_schema, trigger_name, event_object_table, action_timing
+                ORDER BY trigger_name
+                LIMIT 500`,
+              [schema],
+            );
+            return res.rows.map((row) => ({
+              kind: "trigger",
+              schema: row.trigger_schema,
+              name: row.trigger_name,
+              tableName: row.event_object_table,
+              detail: row.detail ?? null,
+            }));
+          }
+          case "data_type": {
+            const typeLabels: Record<string, string> = {
+              c: "composite",
+              d: "domain",
+              e: "enum",
+              r: "range",
+              m: "multirange",
+            };
+            const res = await client.query<{
+              schema_name: string;
+              obj_name: string;
+              typtype: string;
+            }>(
+              `SELECT n.nspname AS schema_name, t.typname AS obj_name, t.typtype
+                 FROM pg_type t
+                 JOIN pg_namespace n ON n.oid = t.typnamespace
+                 LEFT JOIN pg_class c ON c.oid = t.typrelid
+                WHERE n.nspname = $1
+                  AND t.typtype IN ('c', 'd', 'e', 'r', 'm')
+                  AND (t.typtype <> 'c' OR c.relkind = 'c')
+                ORDER BY t.typname
+                LIMIT 500`,
+              [schema],
+            );
+            return res.rows.map((row) => ({
+              kind: "data_type",
+              schema: row.schema_name,
+              name: row.obj_name,
+              tableName: null,
+              detail: typeLabels[row.typtype] ?? row.typtype,
+            }));
+          }
+          case "tablespace": {
+            const res = await client.query<{
+              spcname: string;
+              owner: string | null;
+            }>(
+              `SELECT spcname, pg_get_userbyid(spcowner) AS owner
+                 FROM pg_tablespace
+                ORDER BY spcname
+                LIMIT 200`,
+            );
+            return res.rows.map((row) => ({
+              kind: "tablespace",
+              schema: null,
+              name: row.spcname,
+              tableName: null,
+              detail: row.owner ?? null,
+            }));
+          }
+        }
       });
     },
 

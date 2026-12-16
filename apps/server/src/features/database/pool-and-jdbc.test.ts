@@ -1,9 +1,12 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createDefaultDatabasePolicy } from "@kenfutwork/shared";
 import { describe, expect, it, vi } from "vitest";
 import { createDatabaseDriverManager } from "./driver-manager.js";
+import { compileStagedMutations, formatSqlLiteral } from "./drivers/common.js";
 import {
+  createJdbcBridgeDriver,
   encodeJdbcBridgeRequest,
   formatJdbcBridgeEmptyOutputError,
 } from "./drivers/jdbc-bridge.js";
@@ -149,6 +152,92 @@ describe("encodeJdbcBridgeRequest", () => {
     );
     expect(generic.code).toBe("application_error");
     expect(generic.message).toContain("boom");
+  });
+
+  it("formatSqlLiteral 与 compileStagedMutations 正确转义并支持 JDBC previewOnly", async () => {
+    expect(formatSqlLiteral("postgresql", null)).toBe("NULL");
+    expect(formatSqlLiteral("postgresql", 42)).toBe("42");
+    expect(formatSqlLiteral("postgresql", true)).toBe("TRUE");
+    expect(formatSqlLiteral("oracle", true)).toBe("1");
+    expect(formatSqlLiteral("oracle", false)).toBe("0");
+    expect(formatSqlLiteral("postgresql", "it's a\\b")).toBe("'it''s a\\b'");
+    expect(formatSqlLiteral("mysql", "it's a\\b")).toBe("'it''s a\\\\b'");
+    expect(() => formatSqlLiteral("postgresql", Number.NaN)).toThrow();
+    expect(() => formatSqlLiteral("postgresql", "bad\0text")).toThrow();
+
+    const compiled = compileStagedMutations("dameng", "FDXG", "users", [
+      { kind: "insert", values: { id: 1, name: "O'Brien", active: true } },
+      { kind: "update", match: { id: 1 }, changes: { name: "中文名" } },
+      { kind: "delete", match: { id: 2, deleted_at: null } },
+    ]);
+    expect(compiled[0]?.literalSql).toBe(
+      `INSERT INTO "FDXG"."users" ("id", "name", "active") VALUES (1, 'O''Brien', TRUE)`,
+    );
+    expect(compiled[1]?.literalSql).toBe(
+      `UPDATE "FDXG"."users" SET "name" = '中文名' WHERE "id" = 1`,
+    );
+    expect(compiled[2]?.literalSql).toBe(
+      `DELETE FROM "FDXG"."users" WHERE "id" = 2 AND "deleted_at" IS NULL`,
+    );
+
+    const mgr = createDatabaseDriverManager(tmpdir());
+    const jdbcDriver = createJdbcBridgeDriver("dameng", mgr);
+    const preview = await jdbcDriver.applyStagedMutations?.(
+      {
+        connection: {
+          id: "c1",
+          instanceId: "inst1",
+          name: "DM",
+          engine: "dameng",
+          environment: "development",
+          host: "127.0.0.1",
+          port: 5236,
+          database: "",
+          schema: "FDXG",
+          username: "SYSDBA",
+          password: "",
+          ssl: { enabled: false, rejectUnauthorized: false },
+          ssh: {
+            enabled: false,
+            host: "",
+            port: 22,
+            username: "",
+            authType: "password",
+          },
+          options: {
+            kingbaseMode: "auto",
+            damengCaseSensitive: "auto",
+            redisDb: 0,
+            redisKeySeparator: ":",
+            redisClusterNodes: [],
+            driverMode: "jdbc",
+          },
+          policy: createDefaultDatabasePolicy("production_readonly"),
+          notes: "",
+          lastTestedAt: null,
+          lastServerVersion: null,
+          lastDetectedMode: null,
+          createdAt: "",
+          updatedAt: "",
+        },
+        effectiveHost: "127.0.0.1",
+        effectivePort: 5236,
+        driversDir: tmpdir(),
+      },
+      {
+        schema: "FDXG",
+        table: "users",
+        changes: [
+          { kind: "update", match: { id: 1 }, changes: { name: "ok" } },
+        ],
+        previewOnly: true,
+      },
+      5000,
+    );
+    expect(preview?.affectedRows).toBe(0);
+    expect(preview?.statements).toEqual([
+      `UPDATE "FDXG"."users" SET "name" = 'ok' WHERE "id" = 1;`,
+    ]);
   });
 });
 

@@ -118,6 +118,8 @@ import {
   databaseDriverPickJarResponseSchema,
   databaseDriverRemoveJarRequestSchema,
   databaseDriverStatusResponseSchema,
+  databaseObjectsQuerySchema,
+  databaseObjectsResponseSchema,
   databasePolicyUpdateRequestSchema,
   databaseQueryExecuteRequestSchema,
   databaseQueryExecuteResponseSchema,
@@ -4213,6 +4215,18 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     responseSchema: databaseTableDetailResponseSchema,
     summary: "查看表结构详情与 DDL",
     description: "查询指定表的列定义、主键、索引、外键及建表 DDL 预览。",
+  },
+  {
+    method: "get",
+    path: "/api/database/connections/{id}/objects",
+    tag: "database",
+    auth: "local",
+    successStatus: 200,
+    querySchema: databaseObjectsQuerySchema,
+    responseSchema: databaseObjectsResponseSchema,
+    summary: "按类型懒加载数据库对象",
+    description:
+      "按指定模式与对象类型查询索引、存储过程、函数、序列、触发器、自定义数据类型或表空间。",
   },
   {
     method: "post",

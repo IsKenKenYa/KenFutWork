@@ -480,6 +480,7 @@ export const databaseForeignKeyInfoSchema = z.object({
   referencedSchema: z.string().nullable(),
   referencedTable: z.string(),
   referencedColumns: z.array(z.string()),
+  onDelete: z.string().nullable().optional(),
 });
 export type DatabaseForeignKeyInfo = z.infer<
   typeof databaseForeignKeyInfoSchema
@@ -526,6 +527,7 @@ export type DatabaseTableDetailQuery = z.infer<
 export const databaseTableDetailResponseSchema = z.object({
   schema: z.string(),
   table: z.string(),
+  tableComment: z.string().nullable().optional(),
   columns: z.array(databaseColumnInfoSchema),
   indexes: z.array(databaseIndexInfoSchema),
   foreignKeys: z.array(databaseForeignKeyInfoSchema),
@@ -533,6 +535,39 @@ export const databaseTableDetailResponseSchema = z.object({
 });
 export type DatabaseTableDetailResponse = z.infer<
   typeof databaseTableDetailResponseSchema
+>;
+
+export const databaseObjectKindSchema = z.enum([
+  "index",
+  "procedure",
+  "function",
+  "sequence",
+  "trigger",
+  "data_type",
+  "tablespace",
+]);
+export type DatabaseObjectKind = z.infer<typeof databaseObjectKindSchema>;
+
+export const databaseObjectSummarySchema = z.object({
+  kind: databaseObjectKindSchema,
+  schema: z.string().nullable(),
+  name: z.string(),
+  detail: z.string().nullable(),
+  tableName: z.string().nullable(),
+});
+export type DatabaseObjectSummary = z.infer<typeof databaseObjectSummarySchema>;
+
+export const databaseObjectsQuerySchema = z.object({
+  schema: z.string().trim().max(255).optional(),
+  kind: databaseObjectKindSchema,
+});
+export type DatabaseObjectsQuery = z.infer<typeof databaseObjectsQuerySchema>;
+
+export const databaseObjectsResponseSchema = z.object({
+  objects: z.array(databaseObjectSummarySchema),
+});
+export type DatabaseObjectsResponse = z.infer<
+  typeof databaseObjectsResponseSchema
 >;
 
 export const databaseTableFilterSchema = z.object({

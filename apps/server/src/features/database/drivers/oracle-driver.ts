@@ -3,6 +3,8 @@ import type {
   DatabaseConnectionTestResponse,
   DatabaseForeignKeyInfo,
   DatabaseIndexInfo,
+  DatabaseObjectSummary,
+  DatabaseObjectsQuery,
   DatabaseSchemaOverviewQuery,
   DatabaseSchemaOverviewResponse,
   DatabaseStagedMutationRequest,
@@ -334,6 +336,20 @@ export function createOracleDriver(): DatabaseDriver {
           }
         }
 
+        let tableComment: string | null = null;
+        try {
+          const cmtRes = await conn.execute<Record<string, unknown>>(
+            "SELECT COMMENTS FROM ALL_TAB_COMMENTS WHERE OWNER = :owner AND TABLE_NAME = :tbl",
+            { owner: schema, tbl: query.table },
+            opts,
+          );
+          tableComment = cmtRes.rows?.[0]?.COMMENTS
+            ? String(cmtRes.rows[0].COMMENTS)
+            : null;
+        } catch {
+          tableComment = null;
+        }
+
         const foreignKeys: DatabaseForeignKeyInfo[] = [];
         let ddl: string | null = null;
         try {
@@ -353,11 +369,148 @@ export function createOracleDriver(): DatabaseDriver {
         return {
           schema,
           table: query.table,
+          tableComment,
           columns,
           indexes: [...idxMap.values()],
           foreignKeys,
           ddl,
         };
+      });
+    },
+
+    async listObjects(
+      target,
+      query: DatabaseObjectsQuery,
+      timeoutMs,
+    ): Promise<DatabaseObjectSummary[]> {
+      const schema = (
+        query.schema?.trim() ||
+        target.connection.schema.trim() ||
+        target.connection.username
+      ).toUpperCase();
+      return withOracleConnection(target, timeoutMs, async (conn, oracledb) => {
+        const opts = { outFormat: oracledb.OUT_FORMAT_OBJECT, maxRows: 500 };
+        switch (query.kind) {
+          case "index": {
+            const res = await conn.execute<Record<string, unknown>>(
+              `SELECT INDEX_NAME, TABLE_NAME, UNIQUENESS, INDEX_TYPE
+                 FROM ALL_INDEXES
+                WHERE OWNER = :owner
+                ORDER BY INDEX_NAME`,
+              { owner: schema },
+              opts,
+            );
+            return (res.rows ?? []).map((row) => ({
+              kind: "index",
+              schema,
+              name: String(row.INDEX_NAME),
+              tableName: row.TABLE_NAME ? String(row.TABLE_NAME) : null,
+              detail:
+                [
+                  row.UNIQUENESS === "UNIQUE" ? "UNIQUE" : null,
+                  row.INDEX_TYPE ? String(row.INDEX_TYPE) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" ") || null,
+            }));
+          }
+          case "procedure":
+          case "function": {
+            const objType =
+              query.kind === "procedure" ? "PROCEDURE" : "FUNCTION";
+            const res = await conn.execute<Record<string, unknown>>(
+              `SELECT OBJECT_NAME, STATUS
+                 FROM ALL_OBJECTS
+                WHERE OWNER = :owner AND OBJECT_TYPE = :objType
+                ORDER BY OBJECT_NAME`,
+              { owner: schema, objType },
+              opts,
+            );
+            return (res.rows ?? []).map((row) => ({
+              kind: query.kind,
+              schema,
+              name: String(row.OBJECT_NAME),
+              tableName: null,
+              detail: row.STATUS ? String(row.STATUS) : null,
+            }));
+          }
+          case "sequence": {
+            const res = await conn.execute<Record<string, unknown>>(
+              `SELECT SEQUENCE_NAME, LAST_NUMBER
+                 FROM ALL_SEQUENCES
+                WHERE SEQUENCE_OWNER = :owner
+                ORDER BY SEQUENCE_NAME`,
+              { owner: schema },
+              opts,
+            );
+            return (res.rows ?? []).map((row) => ({
+              kind: "sequence",
+              schema,
+              name: String(row.SEQUENCE_NAME),
+              tableName: null,
+              detail:
+                row.LAST_NUMBER !== null && row.LAST_NUMBER !== undefined
+                  ? String(row.LAST_NUMBER)
+                  : null,
+            }));
+          }
+          case "trigger": {
+            const res = await conn.execute<Record<string, unknown>>(
+              `SELECT TRIGGER_NAME, TABLE_NAME, TRIGGER_TYPE, TRIGGERING_EVENT
+                 FROM ALL_TRIGGERS
+                WHERE OWNER = :owner
+                ORDER BY TRIGGER_NAME`,
+              { owner: schema },
+              opts,
+            );
+            return (res.rows ?? []).map((row) => ({
+              kind: "trigger",
+              schema,
+              name: String(row.TRIGGER_NAME),
+              tableName: row.TABLE_NAME ? String(row.TABLE_NAME) : null,
+              detail:
+                [row.TRIGGER_TYPE, row.TRIGGERING_EVENT]
+                  .filter(Boolean)
+                  .map(String)
+                  .join(" ") || null,
+            }));
+          }
+          case "data_type": {
+            const res = await conn.execute<Record<string, unknown>>(
+              `SELECT TYPE_NAME, TYPECODE
+                 FROM ALL_TYPES
+                WHERE OWNER = :owner
+                ORDER BY TYPE_NAME`,
+              { owner: schema },
+              opts,
+            );
+            return (res.rows ?? []).map((row) => ({
+              kind: "data_type",
+              schema,
+              name: String(row.TYPE_NAME),
+              tableName: null,
+              detail: row.TYPECODE ? String(row.TYPECODE) : null,
+            }));
+          }
+          case "tablespace": {
+            try {
+              const res = await conn.execute<Record<string, unknown>>(
+                "SELECT TABLESPACE_NAME, STATUS FROM USER_TABLESPACES ORDER BY TABLESPACE_NAME",
+                {},
+                opts,
+              );
+              return (res.rows ?? []).map((row) => ({
+                kind: "tablespace",
+                schema: null,
+                name: String(row.TABLESPACE_NAME),
+                tableName: null,
+                detail: row.STATUS ? String(row.STATUS) : null,
+              }));
+            } catch {
+              return [];
+            }
+          }
+        }
       });
     },
 

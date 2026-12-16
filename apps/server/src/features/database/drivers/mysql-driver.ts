@@ -3,6 +3,8 @@ import type {
   DatabaseConnectionTestResponse,
   DatabaseForeignKeyInfo,
   DatabaseIndexInfo,
+  DatabaseObjectSummary,
+  DatabaseObjectsQuery,
   DatabaseSchemaOverviewQuery,
   DatabaseSchemaOverviewResponse,
   DatabaseStagedMutationRequest,
@@ -345,12 +347,16 @@ export function createMysqlDriver(): DatabaseDriver {
         }
 
         const [fkRows] = await conn.query(
-          `SELECT CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_TABLE_SCHEMA,
-                  REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
-             FROM information_schema.KEY_COLUMN_USAGE
-            WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
-              AND REFERENCED_TABLE_NAME IS NOT NULL
-            ORDER BY CONSTRAINT_NAME, ORDINAL_POSITION`,
+          `SELECT kcu.CONSTRAINT_NAME, kcu.COLUMN_NAME, kcu.REFERENCED_TABLE_SCHEMA,
+                  kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME,
+                  rc.DELETE_RULE
+             FROM information_schema.KEY_COLUMN_USAGE kcu
+             LEFT JOIN information_schema.REFERENTIAL_CONSTRAINTS rc
+               ON rc.CONSTRAINT_SCHEMA = kcu.CONSTRAINT_SCHEMA
+              AND rc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME
+            WHERE kcu.TABLE_SCHEMA = ? AND kcu.TABLE_NAME = ?
+              AND kcu.REFERENCED_TABLE_NAME IS NOT NULL
+            ORDER BY kcu.CONSTRAINT_NAME, kcu.ORDINAL_POSITION`,
           [schema, query.table],
         );
         const fkMap = new Map<string, DatabaseForeignKeyInfo>();
@@ -360,6 +366,7 @@ export function createMysqlDriver(): DatabaseDriver {
           REFERENCED_TABLE_SCHEMA: string;
           REFERENCED_TABLE_NAME: string;
           REFERENCED_COLUMN_NAME: string;
+          DELETE_RULE?: string | null;
         }>) {
           const existing = fkMap.get(row.CONSTRAINT_NAME);
           if (existing) {
@@ -372,9 +379,23 @@ export function createMysqlDriver(): DatabaseDriver {
               referencedSchema: row.REFERENCED_TABLE_SCHEMA,
               referencedTable: row.REFERENCED_TABLE_NAME,
               referencedColumns: [row.REFERENCED_COLUMN_NAME],
+              onDelete: row.DELETE_RULE ?? null,
             });
           }
         }
+
+        const [tblRows] = await conn.query(
+          `SELECT TABLE_COMMENT
+             FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
+            LIMIT 1`,
+          [schema, query.table],
+        );
+        const tableComment =
+          String(
+            (tblRows as Array<{ TABLE_COMMENT?: string | null }>)[0]
+              ?.TABLE_COMMENT ?? "",
+          ) || null;
 
         let ddl: string | null = null;
         try {
@@ -394,11 +415,131 @@ export function createMysqlDriver(): DatabaseDriver {
         return {
           schema,
           table: query.table,
+          tableComment,
           columns,
           indexes: [...idxMap.values()],
           foreignKeys: [...fkMap.values()],
           ddl,
         };
+      });
+    },
+
+    async listObjects(
+      target,
+      query: DatabaseObjectsQuery,
+      timeoutMs,
+    ): Promise<DatabaseObjectSummary[]> {
+      const { kind } = query;
+      if (kind === "sequence" || kind === "data_type") {
+        return [];
+      }
+      const schema = query.schema?.trim() || target.connection.database.trim();
+      return withMysqlConnection(target, timeoutMs, schema, async (conn) => {
+        switch (kind) {
+          case "index": {
+            const [rows] = await conn.query(
+              `SELECT DISTINCT INDEX_NAME, TABLE_NAME, NON_UNIQUE, INDEX_TYPE
+                 FROM information_schema.STATISTICS
+                WHERE TABLE_SCHEMA = ?
+                ORDER BY INDEX_NAME
+                LIMIT 500`,
+              [schema],
+            );
+            return (
+              rows as Array<{
+                INDEX_NAME: string;
+                TABLE_NAME: string;
+                NON_UNIQUE: number;
+                INDEX_TYPE: string | null;
+              }>
+            ).map((row) => ({
+              kind: "index",
+              schema,
+              name: row.INDEX_NAME,
+              tableName: row.TABLE_NAME,
+              detail:
+                [
+                  Number(row.NON_UNIQUE) === 0 ? "UNIQUE" : null,
+                  row.INDEX_TYPE || null,
+                ]
+                  .filter(Boolean)
+                  .join(" ") || null,
+            }));
+          }
+          case "procedure":
+          case "function": {
+            const routineType =
+              query.kind === "procedure" ? "PROCEDURE" : "FUNCTION";
+            const [rows] = await conn.query(
+              `SELECT ROUTINE_NAME, DTD_IDENTIFIER
+                 FROM information_schema.ROUTINES
+                WHERE ROUTINE_SCHEMA = ? AND ROUTINE_TYPE = ?
+                ORDER BY ROUTINE_NAME
+                LIMIT 500`,
+              [schema, routineType],
+            );
+            return (
+              rows as Array<{
+                ROUTINE_NAME: string;
+                DTD_IDENTIFIER: string | null;
+              }>
+            ).map((row) => ({
+              kind: query.kind,
+              schema,
+              name: row.ROUTINE_NAME,
+              tableName: null,
+              detail: row.DTD_IDENTIFIER || null,
+            }));
+          }
+          case "trigger": {
+            const [rows] = await conn.query(
+              `SELECT TRIGGER_NAME, EVENT_OBJECT_TABLE, ACTION_TIMING, EVENT_MANIPULATION
+                 FROM information_schema.TRIGGERS
+                WHERE TRIGGER_SCHEMA = ?
+                ORDER BY TRIGGER_NAME
+                LIMIT 500`,
+              [schema],
+            );
+            return (
+              rows as Array<{
+                TRIGGER_NAME: string;
+                EVENT_OBJECT_TABLE: string;
+                ACTION_TIMING: string;
+                EVENT_MANIPULATION: string;
+              }>
+            ).map((row) => ({
+              kind: "trigger",
+              schema,
+              name: row.TRIGGER_NAME,
+              tableName: row.EVENT_OBJECT_TABLE,
+              detail: `${row.ACTION_TIMING} ${row.EVENT_MANIPULATION}`,
+            }));
+          }
+          case "tablespace": {
+            try {
+              const [rows] = await conn.query(
+                `SELECT TABLESPACE_NAME, ENGINE
+                   FROM information_schema.TABLESPACES
+                  ORDER BY TABLESPACE_NAME
+                  LIMIT 200`,
+              );
+              return (
+                rows as Array<{
+                  TABLESPACE_NAME: string;
+                  ENGINE: string | null;
+                }>
+              ).map((row) => ({
+                kind: "tablespace",
+                schema: null,
+                name: row.TABLESPACE_NAME,
+                tableName: null,
+                detail: row.ENGINE || null,
+              }));
+            } catch {
+              return [];
+            }
+          }
+        }
       });
     },
 

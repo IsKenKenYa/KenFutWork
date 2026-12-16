@@ -59,6 +59,41 @@ export function formatLiteralPreview(value: unknown): string {
   return `'${String(value).replace(/'/gu, "''")}'`;
 }
 
+/**
+ * 按方言将值格式化为可安全执行的 SQL 字面量（用于 JDBC 桥批量执行与无参目录过滤）：
+ * - 拒绝非有限数值与 NUL 字节，防止截断或语法异常；
+ * - 所有引擎将单引号转义为 `''`，MySQL 额外将反斜杠转义为 `\\`。
+ */
+export function formatSqlLiteral(
+  engine: DatabaseEngine,
+  value: unknown,
+): string {
+  if (value === null || value === undefined) return "NULL";
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      throw new Error("不支持写入 NaN 或 Infinity 数值。");
+    }
+    return String(value);
+  }
+  if (typeof value === "bigint") return String(value);
+  if (typeof value === "boolean") {
+    return engine === "oracle" ? (value ? "1" : "0") : value ? "TRUE" : "FALSE";
+  }
+  const raw =
+    value instanceof Date
+      ? value.toISOString()
+      : typeof value === "object"
+        ? JSON.stringify(value, (_k, v) =>
+            typeof v === "bigint" ? v.toString() : v,
+          )
+        : String(value);
+  if (raw.includes("\0")) {
+    throw new Error("文本值包含非法 NUL 空字节，已拒绝生成 SQL 字面量。");
+  }
+  const slashEscaped = engine === "mysql" ? raw.replace(/\\/gu, "\\\\") : raw;
+  return `'${slashEscaped.replace(/'/gu, "''")}'`;
+}
+
 export function serializeCellValue(value: unknown): unknown {
   if (value === null || value === undefined) return null;
   if (typeof value === "bigint") return value.toString();
@@ -197,6 +232,8 @@ export interface BuiltMutationStatement {
   sql: string;
   params: unknown[];
   previewSql: string;
+  /** 不带末尾分号的方言字面量 SQL，供 JDBC 桥单事务批量执行。 */
+  literalSql: string;
 }
 
 /** 将 GUI 暂存改动列表编译成参数化 SQL + 预览 SQL（均基于 match 精确条件定位，禁止无条件更新/删除）。 */
@@ -217,15 +254,18 @@ export function compileStagedMutations(
       const params: unknown[] = [];
       const placeholders: string[] = [];
       const previewVals: string[] = [];
+      const literalVals: string[] = [];
       entries.forEach(([, val], idx) => {
         placeholders.push(placeholderFor(engine, idx + 1));
         params.push(val);
         previewVals.push(formatLiteralPreview(val));
+        literalVals.push(formatSqlLiteral(engine, val));
       });
       compiled.push({
         sql: `INSERT INTO ${target} (${cols.join(", ")}) VALUES (${placeholders.join(", ")})`,
         params,
         previewSql: `INSERT INTO ${target} (${cols.join(", ")}) VALUES (${previewVals.join(", ")});`,
+        literalSql: `INSERT INTO ${target} (${cols.join(", ")}) VALUES (${literalVals.join(", ")})`,
       });
       continue;
     }
@@ -244,29 +284,35 @@ export function compileStagedMutations(
       let pIdx = 1;
       const setClauses: string[] = [];
       const setPreview: string[] = [];
+      const setLiteral: string[] = [];
       for (const [col, val] of changeEntries) {
         const qCol = quoteIdentifier(engine, col);
         setClauses.push(`${qCol} = ${placeholderFor(engine, pIdx++)}`);
         params.push(val);
         setPreview.push(`${qCol} = ${formatLiteralPreview(val)}`);
+        setLiteral.push(`${qCol} = ${formatSqlLiteral(engine, val)}`);
       }
       const whereClauses: string[] = [];
       const wherePreview: string[] = [];
+      const whereLiteral: string[] = [];
       for (const [col, val] of matchEntries) {
         const qCol = quoteIdentifier(engine, col);
         if (val === null || val === undefined) {
           whereClauses.push(`${qCol} IS NULL`);
           wherePreview.push(`${qCol} IS NULL`);
+          whereLiteral.push(`${qCol} IS NULL`);
         } else {
           whereClauses.push(`${qCol} = ${placeholderFor(engine, pIdx++)}`);
           params.push(val);
           wherePreview.push(`${qCol} = ${formatLiteralPreview(val)}`);
+          whereLiteral.push(`${qCol} = ${formatSqlLiteral(engine, val)}`);
         }
       }
       compiled.push({
         sql: `UPDATE ${target} SET ${setClauses.join(", ")} WHERE ${whereClauses.join(" AND ")}`,
         params,
         previewSql: `UPDATE ${target} SET ${setPreview.join(", ")} WHERE ${wherePreview.join(" AND ")};`,
+        literalSql: `UPDATE ${target} SET ${setLiteral.join(", ")} WHERE ${whereLiteral.join(" AND ")}`,
       });
       continue;
     }
@@ -276,21 +322,25 @@ export function compileStagedMutations(
       let pIdx = 1;
       const whereClauses: string[] = [];
       const wherePreview: string[] = [];
+      const whereLiteral: string[] = [];
       for (const [col, val] of matchEntries) {
         const qCol = quoteIdentifier(engine, col);
         if (val === null || val === undefined) {
           whereClauses.push(`${qCol} IS NULL`);
           wherePreview.push(`${qCol} IS NULL`);
+          whereLiteral.push(`${qCol} IS NULL`);
         } else {
           whereClauses.push(`${qCol} = ${placeholderFor(engine, pIdx++)}`);
           params.push(val);
           wherePreview.push(`${qCol} = ${formatLiteralPreview(val)}`);
+          whereLiteral.push(`${qCol} = ${formatSqlLiteral(engine, val)}`);
         }
       }
       compiled.push({
         sql: `DELETE FROM ${target} WHERE ${whereClauses.join(" AND ")}`,
         params,
         previewSql: `DELETE FROM ${target} WHERE ${wherePreview.join(" AND ")};`,
+        literalSql: `DELETE FROM ${target} WHERE ${whereLiteral.join(" AND ")}`,
       });
     }
   }

@@ -19512,6 +19512,93 @@
         }
       }
     },
+    "/api/database/connections/{id}/objects": {
+      "get": {
+        "operationId": "getDatabaseConnections{id}Objects",
+        "summary": "按类型懒加载数据库对象",
+        "description": "按指定模式与对象类型查询索引、存储过程、函数、序列、触发器、自定义数据类型或表空间。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          },
+          {
+            "name": "schema",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "index",
+                "procedure",
+                "function",
+                "sequence",
+                "trigger",
+                "data_type",
+                "tablespace"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseObjectsResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/database/connections/{id}/table-data": {
       "post": {
         "operationId": "postDatabaseConnections{id}TableData",
@@ -31464,6 +31551,65 @@
         ],
         "additionalProperties": false
       },
+      "databaseObjectsResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "objects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "index",
+                    "procedure",
+                    "function",
+                    "sequence",
+                    "trigger",
+                    "data_type",
+                    "tablespace"
+                  ]
+                },
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "tableName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "schema",
+                "name",
+                "detail",
+                "tableName"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "objects"
+        ],
+        "additionalProperties": false
+      },
       "databasePermissionPolicySchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -32623,6 +32769,12 @@
           "table": {
             "type": "string"
           },
+          "tableComment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "columns": {
             "type": "array",
             "items": {
@@ -32741,6 +32893,12 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "onDelete": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [

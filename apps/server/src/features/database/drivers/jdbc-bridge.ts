@@ -10,8 +10,11 @@ const execFileAsync = promisify(execFile);
 import type {
   DatabaseConnectionTestResponse,
   DatabaseEngine,
+  DatabaseObjectSummary,
+  DatabaseObjectsQuery,
   DatabaseSchemaOverviewQuery,
   DatabaseSchemaOverviewResponse,
+  DatabaseStagedMutationRequest,
   DatabaseTableDataRequest,
   DatabaseTableDetailQuery,
   DatabaseTableDetailResponse,
@@ -25,6 +28,8 @@ import {
 } from "../types.js";
 import {
   buildParameterizedWhere,
+  compileStagedMutations,
+  formatSqlLiteral,
   normalizeRowsWithLimits,
   qualifyTable,
   quoteIdentifier,
@@ -121,6 +126,26 @@ public class JdbcBridgeRunner {
         if ("test".equals(action)) {
           DatabaseMetaData meta = conn.getMetaData();
           System.out.print("{\\"ok\\":true,\\"serverVersion\\":" + escapeJson(meta.getDatabaseProductName() + " " + meta.getDatabaseProductVersion()) + "}");
+          return;
+        }
+        if ("batch".equals(action)) {
+          conn.setAutoCommit(false);
+          int sqlCount = paramInt(req, "sqlCount", 0);
+          int total = 0;
+          try (Statement st = conn.createStatement()) {
+            st.setQueryTimeout(timeoutSec);
+            for (int i = 0; i < sqlCount; i++) {
+              String stmtSql = paramStr(req, "sql_" + i);
+              if (stmtSql.trim().isEmpty()) continue;
+              int upd = st.executeUpdate(stmtSql);
+              if (upd > 0) total += upd;
+            }
+            conn.commit();
+            System.out.print("{\\"ok\\":true,\\"affectedRows\\":" + total + "}");
+          } catch (Exception ex) {
+            try { conn.rollback(); } catch (Exception ignored) {}
+            throw ex;
+          }
           return;
         }
         conn.setAutoCommit(false);
@@ -561,10 +586,11 @@ export function createJdbcBridgeDriver(
         target.connection.schema.trim() ||
         target.connection.username ||
         "public";
+      const schemaLit = formatSqlLiteral(engine, schema);
       const sql =
         engine === "dameng" || engine === "oracle"
-          ? `SELECT OWNER AS TABLE_SCHEMA, TABLE_NAME FROM ALL_TABLES WHERE OWNER = '${schema.replace(/'/gu, "''")}' ORDER BY TABLE_NAME`
-          : `SELECT table_schema AS TABLE_SCHEMA, table_name AS TABLE_NAME FROM information_schema.tables WHERE table_schema = '${schema.replace(/'/gu, "''")}' ORDER BY table_name`;
+          ? `SELECT OWNER AS TABLE_SCHEMA, TABLE_NAME FROM ALL_TABLES WHERE OWNER = ${schemaLit} ORDER BY TABLE_NAME`
+          : `SELECT table_schema AS TABLE_SCHEMA, table_name AS TABLE_NAME FROM information_schema.tables WHERE table_schema = ${schemaLit} ORDER BY table_name`;
       const res = await this.executeStatement(target, {
         sql,
         maxRows: 500,
@@ -600,6 +626,120 @@ export function createJdbcBridgeDriver(
         foreignKeys: [],
         ddl: null,
       };
+    },
+
+    async listObjects(
+      target,
+      query: DatabaseObjectsQuery,
+      timeoutMs,
+    ): Promise<DatabaseObjectSummary[]> {
+      const schema =
+        query.schema?.trim() ||
+        target.connection.schema.trim() ||
+        target.connection.username ||
+        "public";
+      const schemaLit = formatSqlLiteral(engine, schema);
+      const isOracleLike = engine === "oracle" || engine === "dameng";
+      let sql: string | null = null;
+      if (isOracleLike) {
+        switch (query.kind) {
+          case "index":
+            sql = `SELECT INDEX_NAME AS OBJ_NAME, TABLE_NAME AS TBL_NAME, UNIQUENESS AS DETAIL FROM ALL_INDEXES WHERE OWNER = ${schemaLit} ORDER BY INDEX_NAME`;
+            break;
+          case "procedure":
+            sql = `SELECT OBJECT_NAME AS OBJ_NAME, NULL AS TBL_NAME, STATUS AS DETAIL FROM ALL_OBJECTS WHERE OWNER = ${schemaLit} AND OBJECT_TYPE = 'PROCEDURE' ORDER BY OBJECT_NAME`;
+            break;
+          case "function":
+            sql = `SELECT OBJECT_NAME AS OBJ_NAME, NULL AS TBL_NAME, STATUS AS DETAIL FROM ALL_OBJECTS WHERE OWNER = ${schemaLit} AND OBJECT_TYPE = 'FUNCTION' ORDER BY OBJECT_NAME`;
+            break;
+          case "sequence":
+            sql = `SELECT SEQUENCE_NAME AS OBJ_NAME, NULL AS TBL_NAME, LAST_NUMBER AS DETAIL FROM ALL_SEQUENCES WHERE SEQUENCE_OWNER = ${schemaLit} ORDER BY SEQUENCE_NAME`;
+            break;
+          case "trigger":
+            sql = `SELECT TRIGGER_NAME AS OBJ_NAME, TABLE_NAME AS TBL_NAME, TRIGGERING_EVENT AS DETAIL FROM ALL_TRIGGERS WHERE OWNER = ${schemaLit} ORDER BY TRIGGER_NAME`;
+            break;
+          case "data_type":
+            sql = `SELECT TYPE_NAME AS OBJ_NAME, NULL AS TBL_NAME, TYPECODE AS DETAIL FROM ALL_TYPES WHERE OWNER = ${schemaLit} ORDER BY TYPE_NAME`;
+            break;
+          case "tablespace":
+            sql =
+              "SELECT TABLESPACE_NAME AS OBJ_NAME, NULL AS TBL_NAME, STATUS AS DETAIL FROM USER_TABLESPACES ORDER BY TABLESPACE_NAME";
+            break;
+        }
+      } else if (engine === "mysql") {
+        switch (query.kind) {
+          case "index":
+            sql = `SELECT DISTINCT INDEX_NAME AS OBJ_NAME, TABLE_NAME AS TBL_NAME, INDEX_TYPE AS DETAIL FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ${schemaLit} ORDER BY INDEX_NAME`;
+            break;
+          case "procedure":
+          case "function":
+            sql = `SELECT ROUTINE_NAME AS OBJ_NAME, NULL AS TBL_NAME, DTD_IDENTIFIER AS DETAIL FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = ${schemaLit} AND ROUTINE_TYPE = '${query.kind === "procedure" ? "PROCEDURE" : "FUNCTION"}' ORDER BY ROUTINE_NAME`;
+            break;
+          case "trigger":
+            sql = `SELECT TRIGGER_NAME AS OBJ_NAME, EVENT_OBJECT_TABLE AS TBL_NAME, EVENT_MANIPULATION AS DETAIL FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ${schemaLit} ORDER BY TRIGGER_NAME`;
+            break;
+          case "tablespace":
+            sql =
+              "SELECT TABLESPACE_NAME AS OBJ_NAME, NULL AS TBL_NAME, ENGINE AS DETAIL FROM information_schema.TABLESPACES ORDER BY TABLESPACE_NAME";
+            break;
+          case "sequence":
+          case "data_type":
+            return [];
+        }
+      } else {
+        switch (query.kind) {
+          case "index":
+            sql = `SELECT indexname AS OBJ_NAME, tablename AS TBL_NAME, indexdef AS DETAIL FROM pg_indexes WHERE schemaname = ${schemaLit} ORDER BY indexname`;
+            break;
+          case "procedure":
+          case "function":
+            sql = `SELECT p.proname AS OBJ_NAME, NULL AS TBL_NAME, pg_get_function_identity_arguments(p.oid) AS DETAIL FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = ${schemaLit} AND p.prokind = '${query.kind === "procedure" ? "p" : "f"}' ORDER BY p.proname`;
+            break;
+          case "sequence":
+            sql = `SELECT sequence_name AS OBJ_NAME, NULL AS TBL_NAME, data_type AS DETAIL FROM information_schema.sequences WHERE sequence_schema = ${schemaLit} ORDER BY sequence_name`;
+            break;
+          case "trigger":
+            sql = `SELECT DISTINCT trigger_name AS OBJ_NAME, event_object_table AS TBL_NAME, action_timing AS DETAIL FROM information_schema.triggers WHERE trigger_schema = ${schemaLit} ORDER BY trigger_name`;
+            break;
+          case "data_type":
+            sql = `SELECT t.typname AS OBJ_NAME, NULL AS TBL_NAME, t.typtype AS DETAIL FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace LEFT JOIN pg_class c ON c.oid = t.typrelid WHERE n.nspname = ${schemaLit} AND t.typtype IN ('c','d','e','r','m') AND (t.typtype <> 'c' OR c.relkind = 'c') ORDER BY t.typname`;
+            break;
+          case "tablespace":
+            sql =
+              "SELECT spcname AS OBJ_NAME, NULL AS TBL_NAME, NULL AS DETAIL FROM pg_tablespace ORDER BY spcname";
+            break;
+        }
+      }
+      if (!sql) return [];
+      try {
+        const res = await this.executeStatement(target, {
+          sql,
+          maxRows: 500,
+          timeoutMs,
+          enforceReadOnly: true,
+          dryRun: false,
+        });
+        return res.rows.map((row) => ({
+          kind: query.kind,
+          schema: query.kind === "tablespace" ? null : schema,
+          name: String(row.OBJ_NAME ?? row.obj_name ?? ""),
+          tableName:
+            row.TBL_NAME !== null && row.TBL_NAME !== undefined
+              ? String(row.TBL_NAME)
+              : row.tbl_name !== null && row.tbl_name !== undefined
+                ? String(row.tbl_name)
+                : null,
+          detail:
+            row.DETAIL !== null && row.DETAIL !== undefined
+              ? String(row.DETAIL)
+              : row.detail !== null && row.detail !== undefined
+                ? String(row.detail)
+                : null,
+        }));
+      } catch (error) {
+        if (query.kind === "tablespace") return [];
+        throw error;
+      }
     },
 
     async readTableData(target, request: DatabaseTableDataRequest, timeoutMs) {
@@ -664,6 +804,52 @@ export function createJdbcBridgeDriver(
         truncated,
         truncatedReason,
         dryRunRolledBack: Boolean(res.dryRunRolledBack),
+      };
+    },
+
+    async applyStagedMutations(
+      target,
+      request: DatabaseStagedMutationRequest,
+      timeoutMs,
+    ) {
+      const schema =
+        request.schema?.trim() ||
+        target.connection.schema.trim() ||
+        target.connection.database.trim() ||
+        undefined;
+      const compiled = compileStagedMutations(
+        engine,
+        schema,
+        request.table,
+        request.changes,
+      );
+      const statements = compiled.map((item) => item.previewSql);
+      if (request.previewOnly || compiled.length === 0) {
+        return { statements, affectedRows: 0 };
+      }
+      const payload: Record<string, string | number | boolean | undefined> = {
+        action: "batch",
+        sqlCount: compiled.length,
+      };
+      compiled.forEach((item, idx) => {
+        payload[`sql_${idx}`] = item.literalSql;
+      });
+      const res = await runJdbcBridgeCall(
+        driverManager,
+        target,
+        payload,
+        timeoutMs,
+      );
+      if (!res.ok) {
+        throw new DatabaseServiceError(
+          "application_error",
+          sanitizeDatabaseErrorMessage(res.error ?? "JDBC 批量提交失败"),
+        );
+      }
+      return {
+        statements,
+        affectedRows:
+          typeof res.affectedRows === "number" ? res.affectedRows : 0,
       };
     },
   };

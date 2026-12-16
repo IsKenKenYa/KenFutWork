@@ -15,6 +15,9 @@ import type {
   DatabaseEngine,
   DatabaseEngineOptions,
   DatabaseEnvironment,
+  DatabaseObjectSummary,
+  DatabaseObjectsQuery,
+  DatabaseObjectsResponse,
   DatabasePermissionPolicy,
   DatabasePolicyUpdateRequest,
   DatabaseQueryExecuteRequest,
@@ -145,6 +148,11 @@ export interface DatabaseDriver {
     query: DatabaseTableDetailQuery,
     timeoutMs: number,
   ): Promise<DatabaseTableDetailResponse>;
+  listObjects?(
+    target: DatabaseDriverConnectTarget,
+    query: DatabaseObjectsQuery,
+    timeoutMs: number,
+  ): Promise<DatabaseObjectSummary[]>;
   readTableData(
     target: DatabaseDriverConnectTarget,
     request: DatabaseTableDataRequest,
@@ -233,6 +241,11 @@ export interface DatabaseService {
     connectionId: string,
     query: DatabaseTableDetailQuery,
   ): Promise<DatabaseTableDetailResponse>;
+  listObjects(
+    ctx: DatabaseExecutionContext,
+    connectionId: string,
+    query: DatabaseObjectsQuery,
+  ): Promise<DatabaseObjectsResponse>;
   readTableData(
     ctx: DatabaseExecutionContext,
     connectionId: string,

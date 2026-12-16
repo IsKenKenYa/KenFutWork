@@ -12,6 +12,8 @@ import {
   type DatabaseDriverInstallRequest,
   type DatabaseDriverStatusResponse,
   type DatabaseEngine,
+  type DatabaseObjectsQuery,
+  type DatabaseObjectsResponse,
   type DatabasePolicyUpdateRequest,
   type DatabaseQueryExecuteRequest,
   type DatabaseQueryExecuteResponse,
@@ -419,6 +421,48 @@ export function createDatabaseService(
       return withEffectiveTarget(conn, conn.policy.queryTimeoutMs, (target) =>
         driver.inspectTableDetail(target, query, conn.policy.queryTimeoutMs),
       );
+    },
+
+    async listObjects(
+      ctx: DatabaseExecutionContext,
+      connectionId: string,
+      query: DatabaseObjectsQuery,
+    ): Promise<DatabaseObjectsResponse> {
+      const conn = await requireConnection(ctx.instanceId, connectionId);
+      if (ctx.actorKind === "agent") {
+        if (!conn.policy.aiVisible || conn.policy.rules.META_READ === "deny") {
+          throw new DatabaseServiceError(
+            "forbidden",
+            "该数据库连接策略禁止 AI 读取数据库对象。",
+          );
+        }
+        const targetSchema = query.schema?.trim().toLowerCase();
+        if (targetSchema) {
+          const denySchemas = new Set(
+            conn.policy.deniedSchemas.map((s) => s.toLowerCase()),
+          );
+          const allowSchemas = new Set(
+            conn.policy.allowedSchemas.map((s) => s.toLowerCase()),
+          );
+          if (
+            denySchemas.has(targetSchema) ||
+            (allowSchemas.size > 0 && !allowSchemas.has(targetSchema))
+          ) {
+            return { objects: [] };
+          }
+        }
+      }
+      const driver = resolveDriver(conn);
+      if (!driver.listObjects) {
+        return { objects: [] };
+      }
+      const listObjects = driver.listObjects.bind(driver);
+      const objects = await withEffectiveTarget(
+        conn,
+        conn.policy.queryTimeoutMs,
+        (target) => listObjects(target, query, conn.policy.queryTimeoutMs),
+      );
+      return { objects };
     },
 
     async readTableData(
