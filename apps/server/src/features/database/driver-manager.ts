@@ -1,16 +1,18 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type {
+  DatabaseBuiltinDriver,
   DatabaseDriverInstallRequest,
   DatabaseDriverItem,
   DatabaseDriverOpenDirRequest,
   DatabaseDriverOpenDirResponse,
   DatabaseDriverPickJarResponse,
   DatabaseDriverStatusResponse,
+  DatabaseJdbcJarItem,
 } from "@kenfutwork/shared";
 import { DatabaseServiceError } from "./types.js";
 
@@ -59,6 +61,66 @@ export interface DetectedJavaRuntime {
   javaBin: string;
   javacBin: string | null;
   hasCompiler: boolean;
+  version: string | null;
+}
+
+function parseJavaVersion(output: string): string | null {
+  const m =
+    output.match(/version\s+"([^"]+)"/u) ??
+    output.match(/javac\s+([\d._+-]+)/u);
+  return m?.[1]?.trim() || null;
+}
+
+const BUILTIN_DRIVER_SPECS: ReadonlyArray<
+  Omit<DatabaseBuiltinDriver, "version">
+> = [
+  {
+    id: "pg",
+    name: "PostgreSQL / 人大金仓",
+    packageName: "pg",
+    engines: "PostgreSQL、人大金仓（标准认证）",
+  },
+  {
+    id: "mysql2",
+    name: "MySQL",
+    packageName: "mysql2",
+    engines: "MySQL、MariaDB",
+  },
+  {
+    id: "oracledb",
+    name: "Oracle Thin",
+    packageName: "oracledb",
+    engines: "Oracle 12c+",
+  },
+  {
+    id: "ioredis",
+    name: "Redis",
+    packageName: "ioredis",
+    engines: "Redis",
+  },
+];
+
+let cachedBuiltins: DatabaseBuiltinDriver[] | null = null;
+
+async function readBuiltinDrivers(): Promise<DatabaseBuiltinDriver[]> {
+  if (cachedBuiltins) return cachedBuiltins;
+  const req = createRequire(import.meta.url);
+  const items: DatabaseBuiltinDriver[] = [];
+  for (const spec of BUILTIN_DRIVER_SPECS) {
+    let version: string | null = null;
+    try {
+      const pkgPath = req.resolve(`${spec.packageName}/package.json`);
+      const parsed = JSON.parse(await readFile(pkgPath, "utf8")) as {
+        version?: unknown;
+      };
+      if (typeof parsed.version === "string") version = parsed.version;
+    } catch {
+      // SEA 或精简环境无法定位 package.json 时版本留空
+    }
+    items.push({ ...spec, version });
+  }
+  cachedBuiltins = items;
+  return items;
 }
 
 async function detectJavaRuntime(
@@ -102,10 +164,13 @@ async function detectJavaRuntime(
       const isExplicitPath =
         candidate.includes("/") || candidate.includes("\\");
       if (isExplicitPath && !existsSync(candidate)) continue;
-      await execFileAsync(candidate, ["-version"], {
+      const verRes = await execFileAsync(candidate, ["-version"], {
         timeout: 5_000,
         windowsHide: true,
       });
+      const version = parseJavaVersion(
+        `${verRes.stderr ?? ""}\n${verRes.stdout ?? ""}`,
+      );
 
       let javacBin: string | null = null;
       if (isExplicitPath) {
@@ -126,13 +191,14 @@ async function detectJavaRuntime(
       }
 
       if (javacBin) {
-        return { javaBin: candidate, javacBin, hasCompiler: true };
+        return { javaBin: candidate, javacBin, hasCompiler: true, version };
       }
       if (!jreFallback) {
         jreFallback = {
           javaBin: candidate,
           javacBin: null,
           hasCompiler: false,
+          version,
         };
       }
     } catch {
@@ -161,6 +227,7 @@ export interface DatabaseDriverManager {
   install(
     request: DatabaseDriverInstallRequest,
   ): Promise<DatabaseDriverStatusResponse>;
+  removeJdbcJar(jarPath: string): Promise<DatabaseDriverStatusResponse>;
   resolveDirectory(id: DatabaseDriverOpenDirRequest["id"]): Promise<string>;
   openDirectory(
     id: DatabaseDriverOpenDirRequest["id"],
@@ -233,11 +300,44 @@ export function createDatabaseDriverManager(
       javaRuntime && (javaRuntime.hasCompiler || hasPrebuiltBridge),
     );
     const jdbcDir = join(driversDir, "jdbc");
-    const hasJdbcJars =
-      Boolean(
-        manifest.jdbcJarPaths &&
-          Object.values(manifest.jdbcJarPaths).some((p) => existsSync(p)),
-      ) || existsSync(jdbcDir);
+    const jdbcJars: DatabaseJdbcJarItem[] = [];
+    const seenJarPaths = new Set<string>();
+    if (manifest.jdbcJarPaths) {
+      for (const rawPath of Object.values(manifest.jdbcJarPaths)) {
+        const trimmed = rawPath?.trim();
+        if (!trimmed) continue;
+        const abs = resolve(trimmed);
+        if (seenJarPaths.has(abs)) continue;
+        seenJarPaths.add(abs);
+        jdbcJars.push({
+          name: basename(abs),
+          path: abs,
+          source: "registered",
+          exists: existsSync(abs),
+        });
+      }
+    }
+    if (existsSync(jdbcDir)) {
+      const entries = await readdir(jdbcDir, { withFileTypes: true }).catch(
+        () => [],
+      );
+      for (const entry of entries) {
+        if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".jar")) {
+          continue;
+        }
+        const abs = resolve(join(jdbcDir, entry.name));
+        if (seenJarPaths.has(abs)) continue;
+        seenJarPaths.add(abs);
+        jdbcJars.push({
+          name: entry.name,
+          path: abs,
+          source: "directory",
+          exists: true,
+        });
+      }
+    }
+    const hasJdbcJars = jdbcJars.some((jar) => jar.exists);
+    const builtins = await readBuiltinDrivers();
 
     const drivers: DatabaseDriverItem[] = [
       {
@@ -267,7 +367,9 @@ export function createDatabaseDriverManager(
         version: !javaRuntime
           ? null
           : javaRuntime.hasCompiler
-            ? "JDK"
+            ? javaRuntime.version
+              ? `JDK ${javaRuntime.version}`
+              : "JDK"
             : hasPrebuiltBridge
               ? "预编译桥"
               : "需安装 JDK",
@@ -281,7 +383,7 @@ export function createDatabaseDriverManager(
       },
     ];
 
-    return { driversDir, drivers };
+    return { driversDir, builtins, drivers, jdbcJars };
   };
 
   const resolveDirectory = async (
@@ -411,6 +513,23 @@ export function createDatabaseDriverManager(
   return {
     driversDir,
     getStatus,
+    async removeJdbcJar(
+      jarPath: string,
+    ): Promise<DatabaseDriverStatusResponse> {
+      const manifest = await readManifest(driversDir);
+      if (manifest.jdbcJarPaths) {
+        const target = resolve(jarPath.trim());
+        const next: Record<string, string> = {};
+        for (const [key, val] of Object.entries(manifest.jdbcJarPaths)) {
+          if (val !== jarPath.trim() && resolve(val) !== target) {
+            next[key] = val;
+          }
+        }
+        manifest.jdbcJarPaths = next;
+        await writeManifest(driversDir, manifest);
+      }
+      return getStatus();
+    },
     resolveDirectory,
     openDirectory,
     pickJarFile,
@@ -436,10 +555,20 @@ export function createDatabaseDriverManager(
         } else if (request.id === "kingbase-external") {
           manifest.kingbaseLocalPath = abs;
         } else if (request.id === "jdbc-bridge") {
-          manifest.jdbcJarPaths = {
-            ...(manifest.jdbcJarPaths ?? {}),
-            default: abs,
-          };
+          const existing = { ...(manifest.jdbcJarPaths ?? {}) };
+          const base = basename(abs);
+          // 若同名不同路径则用规范路径作键，避免覆盖已绑定的其他 JDBC JAR
+          const alreadySame = Object.values(existing).some(
+            (p) => resolve(p) === abs,
+          );
+          if (!alreadySame) {
+            const key =
+              base in existing && resolve(existing[base] ?? "") !== abs
+                ? abs
+                : base;
+            existing[key] = abs;
+          }
+          manifest.jdbcJarPaths = existing;
         }
         await writeManifest(driversDir, manifest);
         return getStatus();

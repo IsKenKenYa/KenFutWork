@@ -168,14 +168,38 @@ describe("createDatabaseDriverManager", () => {
         join(dir, "drivers", "jdbc-bridge"),
       );
 
-      // 绑定真实存在的 JAR 文件必须写入 manifest.json
+      // 绑定多个真实存在的 JAR 文件不会互相覆盖，并体现在 jdbcJars 列表中
       const jarFile = join(dir, "demo.jar");
+      const jarFile2 = join(dir, "kingbase8.jar");
       await writeFile(jarFile, "zip", "utf8");
+      await writeFile(jarFile2, "zip", "utf8");
       await mgr.install({ id: "jdbc-bridge", localPath: jarFile });
+      const afterSecond = await mgr.install({
+        id: "jdbc-bridge",
+        localPath: jarFile2,
+      });
       const manifest = JSON.parse(
         await readFile(join(dir, "drivers", "manifest.json"), "utf8"),
-      ) as { jdbcJarPaths?: { default?: string } };
-      expect(manifest.jdbcJarPaths?.default).toBe(jarFile);
+      ) as { jdbcJarPaths?: Record<string, string> };
+      expect(manifest.jdbcJarPaths?.["demo.jar"]).toBe(jarFile);
+      expect(manifest.jdbcJarPaths?.["kingbase8.jar"]).toBe(jarFile2);
+      expect(afterSecond.jdbcJars.map((j) => j.name).sort()).toEqual([
+        "demo.jar",
+        "kingbase8.jar",
+      ]);
+      expect(afterSecond.builtins.map((b) => b.packageName)).toEqual([
+        "pg",
+        "mysql2",
+        "oracledb",
+        "ioredis",
+      ]);
+
+      // removeJdbcJar 仅解除登记，不删除磁盘原文件
+      const afterRemove = await mgr.removeJdbcJar(jarFile);
+      expect(afterRemove.jdbcJars.map((j) => j.name)).toEqual([
+        "kingbase8.jar",
+      ]);
+      expect(await readFile(jarFile, "utf8")).toBe("zip");
 
       // jdbc-bridge 留空仅重新探测，不抛错
       const status = await mgr.install({ id: "jdbc-bridge" });

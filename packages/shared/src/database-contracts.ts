@@ -812,12 +812,38 @@ export const databaseDriverItemSchema = z.object({
 });
 export type DatabaseDriverItem = z.infer<typeof databaseDriverItemSchema>;
 
+export const databaseBuiltinDriverSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  packageName: z.string(),
+  version: z.string().nullable(),
+  engines: z.string(),
+});
+export type DatabaseBuiltinDriver = z.infer<typeof databaseBuiltinDriverSchema>;
+
+export const databaseJdbcJarItemSchema = z.object({
+  name: z.string(),
+  path: z.string(),
+  source: z.enum(["registered", "directory"]),
+  exists: z.boolean(),
+});
+export type DatabaseJdbcJarItem = z.infer<typeof databaseJdbcJarItemSchema>;
+
 export const databaseDriverStatusResponseSchema = z.object({
   driversDir: z.string(),
+  builtins: z.array(databaseBuiltinDriverSchema).default([]),
   drivers: z.array(databaseDriverItemSchema),
+  jdbcJars: z.array(databaseJdbcJarItemSchema).default([]),
 });
 export type DatabaseDriverStatusResponse = z.infer<
   typeof databaseDriverStatusResponseSchema
+>;
+
+export const databaseDriverRemoveJarRequestSchema = z.object({
+  path: z.string().trim().min(1).max(1024),
+});
+export type DatabaseDriverRemoveJarRequest = z.infer<
+  typeof databaseDriverRemoveJarRequestSchema
 >;
 
 export const databaseDriverInstallRequestSchema = z.object({

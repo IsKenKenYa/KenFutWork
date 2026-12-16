@@ -897,6 +897,12 @@ export function createDatabaseService(
       return driverManager.install(request);
     },
 
+    async removeJdbcJar(
+      jarPath: string,
+    ): Promise<DatabaseDriverStatusResponse> {
+      return driverManager.removeJdbcJar(jarPath);
+    },
+
     async openDriverDirectory(id) {
       return driverManager.openDirectory(id);
     },

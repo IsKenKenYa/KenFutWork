@@ -20335,6 +20335,66 @@
         }
       }
     },
+    "/api/database/drivers/jdbc-jars/remove": {
+      "post": {
+        "operationId": "postDatabaseDriversJdbcJarsRemove",
+        "summary": "移除已登记的 JDBC 驱动 JAR 路径",
+        "description": "仅从驱动清单解除绑定记录，不删除磁盘上的原始 JAR 文件。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databaseDriverRemoveJarRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseDriverStatusResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/database/drivers/open-dir": {
       "post": {
         "operationId": "postDatabaseDriversOpenDir",
@@ -31258,12 +31318,61 @@
         ],
         "additionalProperties": false
       },
+      "databaseDriverRemoveJarRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
       "databaseDriverStatusResponseSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
           "driversDir": {
             "type": "string"
+          },
+          "builtins": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "packageName": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "engines": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "packageName",
+                "version",
+                "engines"
+              ],
+              "additionalProperties": false
+            }
           },
           "drivers": {
             "type": "array",
@@ -31313,11 +31422,45 @@
               ],
               "additionalProperties": false
             }
+          },
+          "jdbcJars": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "registered",
+                    "directory"
+                  ]
+                },
+                "exists": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "path",
+                "source",
+                "exists"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
           "driversDir",
-          "drivers"
+          "builtins",
+          "drivers",
+          "jdbcJars"
         ],
         "additionalProperties": false
       },

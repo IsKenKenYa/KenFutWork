@@ -116,6 +116,7 @@ import {
   databaseDriverOpenDirRequestSchema,
   databaseDriverOpenDirResponseSchema,
   databaseDriverPickJarResponseSchema,
+  databaseDriverRemoveJarRequestSchema,
   databaseDriverStatusResponseSchema,
   databasePolicyUpdateRequestSchema,
   databaseQueryExecuteRequestSchema,
@@ -4351,6 +4352,17 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "按需安装或登记外置数据库驱动",
     description:
       "拉取官方达梦 dmdb 至本机数据目录（不进主仓分发）或登记用户本地驱动目录 / JDBC JAR 路径。",
+  },
+  {
+    method: "post",
+    path: "/api/database/drivers/jdbc-jars/remove",
+    tag: "database",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: databaseDriverRemoveJarRequestSchema,
+    responseSchema: databaseDriverStatusResponseSchema,
+    summary: "移除已登记的 JDBC 驱动 JAR 路径",
+    description: "仅从驱动清单解除绑定记录，不删除磁盘上的原始 JAR 文件。",
   },
   {
     method: "post",
