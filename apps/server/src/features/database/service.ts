@@ -49,16 +49,22 @@ import {
 import { sanitizeDatabaseErrorMessage } from "./drivers/common.js";
 import { createDamengDriver } from "./drivers/dameng-driver.js";
 import { createJdbcBridgeDriver } from "./drivers/jdbc-bridge.js";
-import { createMysqlDriver } from "./drivers/mysql-driver.js";
+import {
+  createMysqlDriver,
+  disposeMysqlPools,
+} from "./drivers/mysql-driver.js";
 import { createOracleDriver } from "./drivers/oracle-driver.js";
-import { createPgFamilyDriver } from "./drivers/pg-driver.js";
-import { createRedisDriver } from "./drivers/redis-driver.js";
+import { createPgFamilyDriver, disposePgPools } from "./drivers/pg-driver.js";
+import {
+  createRedisDriver,
+  disposeRedisClients,
+} from "./drivers/redis-driver.js";
 import {
   classifyDatabaseStatement,
   evaluateDatabasePolicy,
   maskSensitiveRowsForAgent,
 } from "./policy-guard.js";
-import { openSshTunnel } from "./ssh-tunnel.js";
+import { disposeAllSshTunnels, openSshTunnel } from "./ssh-tunnel.js";
 import {
   DATABASE_BUNDLE_ID,
   DATABASE_PANEL_ID,
@@ -601,6 +607,12 @@ export function createDatabaseService(
 
         await withEffectiveTarget(conn, effectiveTimeoutMs, async (target) => {
           for (const stmt of statementsToRun) {
+            if (ctx.signal?.aborted) {
+              throw new DatabaseServiceError(
+                "application_error",
+                "查询已被取消。",
+              );
+            }
             const res = await driver.executeStatement(target, {
               sql: stmt,
               ...(request.database ? { database: request.database } : {}),
@@ -880,7 +892,12 @@ export function createDatabaseService(
     },
 
     async dispose() {
-      // 当前按短连接 / 隧道随用随关，无常驻泄漏句柄
+      await Promise.all([
+        disposePgPools(),
+        disposeMysqlPools(),
+        disposeRedisClients(),
+        disposeAllSshTunnels(),
+      ]);
     },
   };
 

@@ -1,7 +1,12 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+
 import type {
   DatabaseConnectionTestResponse,
   DatabaseEngine,
@@ -28,9 +33,11 @@ import {
 
 /**
  * 可选 JDBC 桥接驱动（DEC-27 / DB-3）：
- * - 复用 KenFutWork 随包或本机 JDK（Java 11+ 单文件源码直跑 `java -cp <jar> JdbcBridgeRunner.java`，免预编译）；
+ * - 优先使用 `javac` 预编译缓存的 `JdbcBridgeRunner.class`（按源码哈希分目录），或用户放入
+ *   `<dataDir>/drivers/jdbc-bridge/JdbcBridgeRunner.class` 的预编译类；缺少 `javac` 时回退
+ *   Java 11+ 单文件源码直跑 `java -cp <jar> JdbcBridgeRunner.java`（需 `jdk.compiler` 模块）；
  * - 用于应对人大金仓国密 `scram-sm3/sm4`、达梦定制国密环境、老版 Oracle 11g 等纯 JS 驱动受限场景；
- * - 凭据仅经子进程 stdin JSON 传递，不进命令行 argv、不落日志。
+ * - 凭据仅经子进程 stdin `KEY=BASE64_UTF8` 逐行协议传递，不进命令行 argv、不落日志。
  */
 
 const JDBC_BRIDGE_JAVA_SOURCE = `
@@ -62,72 +69,50 @@ public class JdbcBridgeRunner {
     return sb.toString();
   }
 
-  private static String readAll(InputStream in) throws Exception {
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
-    byte[] buf = new byte[4096];
-    int n;
-    while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
-    return out.toString(StandardCharsets.UTF_8);
-  }
-
-  private static String extractString(String json, String key) {
-    String needle = "\\"" + key + "\\":";
-    int idx = json.indexOf(needle);
-    if (idx < 0) return "";
-    int p = idx + needle.length();
-    while (p < json.length() && Character.isWhitespace(json.charAt(p))) p++;
-    if (p >= json.length() || json.charAt(p) != '"') return "";
-    p++;
-    StringBuilder sb = new StringBuilder();
-    while (p < json.length()) {
-      char c = json.charAt(p++);
-      if (c == '\\\\' && p < json.length()) {
-        char next = json.charAt(p++);
-        if (next == 'n') sb.append('\\n');
-        else if (next == 'r') sb.append('\\r');
-        else if (next == 't') sb.append('\\t');
-        else sb.append(next);
-      } else if (c == '"') {
-        break;
-      } else {
-        sb.append(c);
-      }
+  private static Map<String, String> readParams(InputStream in) throws Exception {
+    Map<String, String> map = new HashMap<>();
+    BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+    String line;
+    while ((line = reader.readLine()) != null) {
+      if ("END".equals(line)) break;
+      int eq = line.indexOf('=');
+      if (eq <= 0) continue;
+      String key = line.substring(0, eq);
+      String b64 = line.substring(eq + 1);
+      byte[] bytes = Base64.getDecoder().decode(b64);
+      map.put(key, new String(bytes, StandardCharsets.UTF_8));
     }
-    return sb.toString();
+    return map;
   }
 
-  private static boolean extractBool(String json, String key) {
-    String needle = "\\"" + key + "\\":";
-    int idx = json.indexOf(needle);
-    if (idx < 0) return false;
-    String tail = json.substring(idx + needle.length()).trim();
-    return tail.startsWith("true");
+  private static String paramStr(Map<String, String> params, String key) {
+    String v = params.get(key);
+    return v != null ? v : "";
   }
 
-  private static int extractInt(String json, String key, int defVal) {
-    String needle = "\\"" + key + "\\":";
-    int idx = json.indexOf(needle);
-    if (idx < 0) return defVal;
-    String tail = json.substring(idx + needle.length()).trim();
-    int end = 0;
-    while (end < tail.length() && (Character.isDigit(tail.charAt(end)) || tail.charAt(end) == '-')) end++;
-    if (end == 0) return defVal;
-    try { return Integer.parseInt(tail.substring(0, end)); } catch (Exception e) { return defVal; }
+  private static boolean paramBool(Map<String, String> params, String key) {
+    return "true".equalsIgnoreCase(paramStr(params, key).trim());
+  }
+
+  private static int paramInt(Map<String, String> params, String key, int defVal) {
+    String v = paramStr(params, key).trim();
+    if (v.isEmpty()) return defVal;
+    try { return Integer.parseInt(v); } catch (Exception e) { return defVal; }
   }
 
   public static void main(String[] args) {
     try {
-      String req = readAll(System.in);
-      String driverClass = extractString(req, "driverClass");
-      String url = extractString(req, "url");
-      String user = extractString(req, "user");
-      String password = extractString(req, "password");
-      String action = extractString(req, "action");
-      String sql = extractString(req, "sql");
-      boolean readOnly = extractBool(req, "readOnly");
-      boolean dryRun = extractBool(req, "dryRun");
-      int maxRows = extractInt(req, "maxRows", 200);
-      int timeoutSec = Math.max(1, extractInt(req, "timeoutSec", 15));
+      Map<String, String> req = readParams(System.in);
+      String driverClass = paramStr(req, "driverClass");
+      String url = paramStr(req, "url");
+      String user = paramStr(req, "user");
+      String password = paramStr(req, "password");
+      String action = paramStr(req, "action");
+      String sql = paramStr(req, "sql");
+      boolean readOnly = paramBool(req, "readOnly");
+      boolean dryRun = paramBool(req, "dryRun");
+      int maxRows = paramInt(req, "maxRows", 200);
+      int timeoutSec = Math.max(1, paramInt(req, "timeoutSec", 15));
 
       if (!driverClass.isEmpty()) Class.forName(driverClass);
       DriverManager.setLoginTimeout(timeoutSec);
@@ -251,12 +236,134 @@ function defaultJdbcUrl(target: DatabaseDriverConnectTarget): {
   }
 }
 
+const JDBC_SOURCE_HASH = createHash("sha256")
+  .update(JDBC_BRIDGE_JAVA_SOURCE)
+  .digest("hex")
+  .slice(0, 12);
+
+const compiledBridgeCache = new Map<
+  string,
+  Promise<
+    { mode: "class"; classDir: string } | { mode: "source"; sourceFile: string }
+  >
+>();
+
+/**
+ * 将请求字段编码为严格 `KEY=BASE64_UTF8` 逐行协议（末尾 `END`）：
+ * 彻底规避手写 JSON 扫描在 SQL 含 `\\uXXXX`、引号、换行或 `"sql":` 字面量时的截断风险。
+ */
+export function encodeJdbcBridgeRequest(
+  fields: Record<string, string | number | boolean | undefined>,
+): string {
+  const lines: string[] = [];
+  for (const key of Object.keys(fields).sort()) {
+    const raw = fields[key];
+    if (raw === undefined) continue;
+    const encoded = Buffer.from(String(raw), "utf8").toString("base64");
+    lines.push(`${key}=${encoded}`);
+  }
+  lines.push("END", "");
+  return lines.join("\n");
+}
+
+function resolveJavacBinary(javaBin: string): string {
+  const binDir = dirname(javaBin);
+  const ext = process.platform === "win32" ? ".exe" : "";
+  const sibling = join(binDir, `javac${ext}`);
+  if (existsSync(sibling)) return sibling;
+  if (process.env.JAVA_HOME) {
+    const fromHome = join(process.env.JAVA_HOME, "bin", `javac${ext}`);
+    if (existsSync(fromHome)) return fromHome;
+  }
+  return `javac${ext}`;
+}
+
+async function ensureJdbcBridgeArtifact(
+  driversDir: string,
+  javaBin: string,
+): Promise<
+  { mode: "class"; classDir: string } | { mode: "source"; sourceFile: string }
+> {
+  const cacheKey = `${driversDir}::${javaBin}::${JDBC_SOURCE_HASH}`;
+  const existing = compiledBridgeCache.get(cacheKey);
+  if (existing) return existing;
+
+  const task = (async (): Promise<
+    { mode: "class"; classDir: string } | { mode: "source"; sourceFile: string }
+  > => {
+    const bridgeRoot = join(driversDir, "jdbc-bridge");
+    const classDir = join(bridgeRoot, `classes-${JDBC_SOURCE_HASH}`);
+    await mkdir(classDir, { recursive: true });
+    const sourceFile = join(classDir, "JdbcBridgeRunner.java");
+    const classFile = join(classDir, "JdbcBridgeRunner.class");
+    const manualClassFile = join(bridgeRoot, "JdbcBridgeRunner.class");
+    if (!existsSync(sourceFile)) {
+      await writeFile(sourceFile, JDBC_BRIDGE_JAVA_SOURCE, "utf8");
+    }
+    if (existsSync(classFile)) {
+      return { mode: "class", classDir };
+    }
+    try {
+      const javacBin = resolveJavacBinary(javaBin);
+      await execFileAsync(
+        javacBin,
+        ["-encoding", "UTF-8", "-d", classDir, sourceFile],
+        { timeout: 15_000, windowsHide: true },
+      );
+      if (existsSync(classFile)) {
+        return { mode: "class", classDir };
+      }
+    } catch {
+      // 若仅含 JRE 缺少 javac，继续检查手动预编译 .class 或回退单文件直跑
+    }
+    if (existsSync(manualClassFile)) {
+      return { mode: "class", classDir: bridgeRoot };
+    }
+    return { mode: "source", sourceFile };
+  })();
+
+  // 仅持久化已编译成功的 .class 缓存，避免用户后续补装 JDK 或放入预编译类后被旧回退结果锁死
+  compiledBridgeCache.set(cacheKey, task);
+  void task.then(
+    (artifact) => {
+      if (artifact.mode !== "class") {
+        compiledBridgeCache.delete(cacheKey);
+      }
+    },
+    () => {
+      compiledBridgeCache.delete(cacheKey);
+    },
+  );
+  return task;
+}
+
+export function formatJdbcBridgeEmptyOutputError(
+  errOut: string,
+  driversDir: string,
+): DatabaseServiceError {
+  if (errOut.includes("jdk.compiler")) {
+    const bridgeRoot = join(driversDir, "jdbc-bridge");
+    return new DatabaseServiceError(
+      "service_unavailable",
+      `当前 Java 运行时仅为 JRE（缺少 jdk.compiler 模块与 javac），无法直接编译运行 JDBC 桥。请安装完整 JDK 11+（推荐 JDK 17/21）并配置 JAVA_HOME 或加入 PATH，或将预编译的 JdbcBridgeRunner.class 放入 ${bridgeRoot}。`,
+    );
+  }
+  return new DatabaseServiceError(
+    "application_error",
+    `JDBC 桥无输出：${errOut || "未知错误"}`,
+  );
+}
+
 async function runJdbcBridgeCall(
   driverManager: DatabaseDriverManager,
   target: DatabaseDriverConnectTarget,
-  payload: Record<string, unknown>,
+  payload: Record<string, string | number | boolean | undefined>,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
+  if (signal?.aborted) {
+    throw new DatabaseServiceError("application_error", "查询已被取消。");
+  }
   const javaBin = await driverManager.resolveJavaBinary();
   if (!javaBin) {
     throw new DatabaseServiceError(
@@ -271,13 +378,21 @@ async function runJdbcBridgeCall(
       "JDBC 桥模式要求在连接高级设置中填写有效的官方 JDBC JAR 文件路径（如 DmJdbcDriver18.jar / kingbase8.jar / ojdbc11.jar）。",
     );
   }
-  const bridgeDir = join(driverManager.driversDir, "jdbc-bridge");
-  await mkdir(bridgeDir, { recursive: true });
-  const sourceFile = join(bridgeDir, "JdbcBridgeRunner.java");
-  await writeFile(sourceFile, JDBC_BRIDGE_JAVA_SOURCE, "utf8");
+  const artifact = await ensureJdbcBridgeArtifact(
+    driverManager.driversDir,
+    javaBin,
+  );
+  const spawnArgs =
+    artifact.mode === "class"
+      ? [
+          "-cp",
+          `${artifact.classDir}${delimiter}${jarPath}`,
+          "JdbcBridgeRunner",
+        ]
+      : ["-cp", jarPath, artifact.sourceFile];
 
   const { url, driverClass } = defaultJdbcUrl(target);
-  const fullPayload = JSON.stringify({
+  const wirePayload = encodeJdbcBridgeRequest({
     driverClass,
     url,
     user: target.connection.username,
@@ -287,55 +402,86 @@ async function runJdbcBridgeCall(
   });
 
   return new Promise<Record<string, unknown>>((resolvePromise, reject) => {
-    const child = spawn(javaBin, ["-cp", jarPath, sourceFile], {
+    const child = spawn(javaBin, spawnArgs, {
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
     });
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (signal && abortListener) {
+        signal.removeEventListener("abort", abortListener);
+      }
+      fn();
+    };
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      reject(
-        new DatabaseServiceError("application_error", "JDBC 桥执行超时。"),
+      finish(() =>
+        reject(
+          new DatabaseServiceError("application_error", "JDBC 桥执行超时。"),
+        ),
       );
     }, timeoutMs + 5_000);
+
+    let abortListener: (() => void) | undefined;
+    if (signal) {
+      abortListener = () => {
+        child.kill("SIGKILL");
+        finish(() =>
+          reject(
+            new DatabaseServiceError("application_error", "查询已被取消。"),
+          ),
+        );
+      };
+      if (signal.aborted) {
+        abortListener();
+        return;
+      }
+      signal.addEventListener("abort", abortListener, { once: true });
+    }
 
     child.stdout.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
     child.on("error", (err) => {
-      clearTimeout(timer);
-      reject(
-        new DatabaseServiceError(
-          "service_unavailable",
-          `无法启动 JDBC 桥进程：${err.message}`,
+      finish(() =>
+        reject(
+          new DatabaseServiceError(
+            "service_unavailable",
+            `无法启动 JDBC 桥进程：${err.message}`,
+          ),
         ),
       );
     });
     child.on("close", () => {
-      clearTimeout(timer);
       const out = Buffer.concat(stdoutChunks).toString("utf8").trim();
       const errOut = Buffer.concat(stderrChunks).toString("utf8").trim();
       if (!out) {
-        reject(
-          new DatabaseServiceError(
-            "application_error",
-            `JDBC 桥无输出：${errOut || "未知错误"}`,
+        finish(() =>
+          reject(
+            formatJdbcBridgeEmptyOutputError(errOut, driverManager.driversDir),
           ),
         );
         return;
       }
       try {
-        resolvePromise(JSON.parse(out) as Record<string, unknown>);
+        const parsed = JSON.parse(out) as Record<string, unknown>;
+        finish(() => resolvePromise(parsed));
       } catch {
-        reject(
-          new DatabaseServiceError(
-            "application_error",
-            `JDBC 桥输出解析失败：${out.slice(0, 300)}`,
+        finish(() =>
+          reject(
+            new DatabaseServiceError(
+              "application_error",
+              `JDBC 桥输出解析失败：${out.slice(0, 300)}`,
+            ),
           ),
         );
       }
     });
-    child.stdin.write(fullPayload, "utf8");
+    child.stdin.write(wirePayload, "utf8");
     child.stdin.end();
   });
 }
@@ -484,6 +630,7 @@ export function createJdbcBridgeDriver(
           maxRows: input.maxRows,
         },
         input.timeoutMs,
+        input.signal,
       );
       if (!res.ok) {
         throw new DatabaseServiceError(

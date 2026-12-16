@@ -13,6 +13,11 @@ import type {
   DatabaseTableDetailResponse,
 } from "@kenfutwork/shared";
 import {
+  createIdleResourceCache,
+  DEFAULT_IDLE_RESOURCE_MS,
+  hashResourceKey,
+} from "../pool-cache.js";
+import {
   type DatabaseDriver,
   type DatabaseDriverConnectTarget,
   type DatabaseDriverExecuteResult,
@@ -27,28 +32,23 @@ import { sanitizeDatabaseErrorMessage } from "./common.js";
  * - 支持 string / hash / list / set / zset / stream 6 种结构的可视化读取与编辑。
  */
 
+const redisClientCache = createIdleResourceCache<import("ioredis").Redis>({
+  idleMs: DEFAULT_IDLE_RESOURCE_MS,
+  onDispose: (client) => {
+    client.disconnect();
+  },
+});
+
+export async function disposeRedisClients(): Promise<void> {
+  await redisClientCache.disposeAll();
+}
+
 async function withRedisClient<T>(
   target: DatabaseDriverConnectTarget,
   timeoutMs: number,
   dbOverride: number | undefined,
   fn: (redis: import("ioredis").Redis) => Promise<T>,
 ): Promise<T> {
-  const ioredisMod = await import("ioredis");
-  const RedisCtor =
-    (
-      ioredisMod as unknown as {
-        Redis?: typeof import("ioredis").Redis;
-        default?: typeof import("ioredis").Redis;
-      }
-    ).Redis ??
-    (ioredisMod as unknown as { default?: typeof import("ioredis").Redis })
-      .default;
-  if (!RedisCtor) {
-    throw new DatabaseServiceError(
-      "service_unavailable",
-      "无法加载 ioredis 驱动。",
-    );
-  }
   const cfg = target.connection;
   const db = dbOverride ?? cfg.options.redisDb ?? 0;
   const tls = cfg.ssl.enabled
@@ -60,25 +60,58 @@ async function withRedisClient<T>(
       }
     : undefined;
 
-  const client = new RedisCtor({
+  const key = hashResourceKey({
     host: target.effectiveHost,
     port: target.effectivePort,
     db,
-    ...(cfg.username ? { username: cfg.username } : {}),
-    ...(cfg.password ? { password: cfg.password } : {}),
-    connectTimeout: timeoutMs,
-    commandTimeout: timeoutMs,
-    maxRetriesPerRequest: 1,
-    lazyConnect: true,
-    enableReadyCheck: false,
-    ...(tls ? { tls } : {}),
+    username: cfg.username ?? "",
+    password: cfg.password ?? "",
+    ssl: cfg.ssl,
+  });
+
+  const lease = await redisClientCache.acquire(key, async (invalidate) => {
+    const ioredisMod = await import("ioredis");
+    const RedisCtor =
+      (
+        ioredisMod as unknown as {
+          Redis?: typeof import("ioredis").Redis;
+          default?: typeof import("ioredis").Redis;
+        }
+      ).Redis ??
+      (ioredisMod as unknown as { default?: typeof import("ioredis").Redis })
+        .default;
+    if (!RedisCtor) {
+      throw new DatabaseServiceError(
+        "service_unavailable",
+        "无法加载 ioredis 驱动。",
+      );
+    }
+    const client = new RedisCtor({
+      host: target.effectiveHost,
+      port: target.effectivePort,
+      db,
+      ...(cfg.username ? { username: cfg.username } : {}),
+      ...(cfg.password ? { password: cfg.password } : {}),
+      connectTimeout: timeoutMs,
+      commandTimeout: timeoutMs,
+      maxRetriesPerRequest: 1,
+      lazyConnect: true,
+      enableReadyCheck: false,
+      ...(tls ? { tls } : {}),
+    });
+    client.on("error", () => invalidate());
+    client.on("end", () => invalidate());
+    await client.connect();
+    return client;
   });
 
   try {
-    await client.connect();
-    return await fn(client);
+    return await fn(lease.value);
+  } catch (error) {
+    lease.invalidate();
+    throw error;
   } finally {
-    client.disconnect();
+    lease.release();
   }
 }
 

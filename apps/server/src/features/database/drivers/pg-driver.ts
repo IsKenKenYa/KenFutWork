@@ -13,6 +13,11 @@ import type {
   DatabaseTableSummary,
 } from "@kenfutwork/shared";
 import {
+  createIdleResourceCache,
+  DEFAULT_IDLE_RESOURCE_MS,
+  hashResourceKey,
+} from "../pool-cache.js";
+import {
   type DatabaseDriver,
   type DatabaseDriverConnectTarget,
   type DatabaseDriverExecuteResult,
@@ -36,16 +41,34 @@ import {
  *   （支持调整 `sys_hba.conf` 或切换至按需外部驱动 / JDBC 桥）。
  */
 
+type PgQueryableClient = import("pg").PoolClient | import("pg").Client;
+
+const pgPoolCache = createIdleResourceCache<import("pg").Pool>({
+  idleMs: DEFAULT_IDLE_RESOURCE_MS,
+  onDispose: (pool) => pool.end(),
+});
+
+export async function disposePgPools(): Promise<void> {
+  await pgPoolCache.disposeAll();
+}
+
 async function withPgClient<T>(
   target: DatabaseDriverConnectTarget,
   timeoutMs: number,
   databaseOverride: string | undefined,
-  fn: (client: import("pg").Client) => Promise<T>,
+  fn: (client: PgQueryableClient) => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
-  const pgMod = await import("pg");
-  const Client = pgMod.Client ?? pgMod.default?.Client;
+  if (signal?.aborted) {
+    throw new DatabaseServiceError("application_error", "查询已被取消。");
+  }
   const conn = target.connection;
+  const database =
+    databaseOverride?.trim() ||
+    conn.database.trim() ||
+    (conn.engine === "kingbase" ? "test" : "postgres");
+  const user =
+    conn.username || (conn.engine === "kingbase" ? "system" : "postgres");
   const ssl = conn.ssl.enabled
     ? {
         rejectUnauthorized: conn.ssl.rejectUnauthorized,
@@ -55,45 +78,90 @@ async function withPgClient<T>(
       }
     : undefined;
 
-  const client = new Client({
+  const poolKey = hashResourceKey({
+    engine: conn.engine,
     host: target.effectiveHost,
     port: target.effectivePort,
-    database:
-      databaseOverride?.trim() ||
-      conn.database.trim() ||
-      (conn.engine === "kingbase" ? "test" : "postgres"),
-    user: conn.username || (conn.engine === "kingbase" ? "system" : "postgres"),
+    database,
+    user,
     password: conn.password,
-    connectionTimeoutMillis: timeoutMs,
-    query_timeout: timeoutMs,
-    statement_timeout: timeoutMs,
-    ...(ssl ? { ssl } : {}),
+    ssl: conn.ssl,
   });
 
-  await client.connect();
+  const lease = await pgPoolCache.acquire(poolKey, async (invalidate) => {
+    const pgMod = await import("pg");
+    const Pool = pgMod.Pool ?? pgMod.default?.Pool;
+    const pool = new Pool({
+      host: target.effectiveHost,
+      port: target.effectivePort,
+      database,
+      user,
+      password: conn.password,
+      max: 4,
+      idleTimeoutMillis: DEFAULT_IDLE_RESOURCE_MS,
+      connectionTimeoutMillis: timeoutMs,
+      query_timeout: timeoutMs,
+      statement_timeout: timeoutMs,
+      ...(ssl ? { ssl } : {}),
+    });
+    pool.on("error", () => {
+      invalidate();
+    });
+    return pool;
+  });
+
+  const pool = lease.value;
+  let client: import("pg").PoolClient;
+  try {
+    client = await pool.connect();
+  } catch (error) {
+    lease.invalidate();
+    lease.release();
+    throw error;
+  }
+
+  let discardClient = false;
+  let aborted = false;
   let abortListener: (() => void) | undefined;
   if (signal) {
     abortListener = () => {
-      void client.end().catch(() => undefined);
+      aborted = true;
+      discardClient = true;
+      const pid = (client as unknown as { processID?: number | null })
+        .processID;
+      if (typeof pid === "number" && pid > 0) {
+        // 通过连接池另取连接执行服务端真实取消，避免慢 SQL 在后台继续空跑
+        void pool
+          .query("SELECT pg_cancel_backend($1)", [pid])
+          .catch(() => undefined);
+      }
     };
     if (signal.aborted) {
-      await client.end().catch(() => undefined);
+      client.release(true);
+      lease.release();
       throw new DatabaseServiceError("application_error", "查询已被取消。");
     }
     signal.addEventListener("abort", abortListener, { once: true });
   }
   try {
     return await fn(client);
+  } catch (error) {
+    discardClient = true;
+    if (aborted || signal?.aborted) {
+      throw new DatabaseServiceError("application_error", "查询已被取消。");
+    }
+    throw error;
   } finally {
     if (signal && abortListener) {
       signal.removeEventListener("abort", abortListener);
     }
-    await client.end().catch(() => undefined);
+    client.release(discardClient);
+    lease.release();
   }
 }
 
 async function detectKingbaseMode(
-  client: import("pg").Client,
+  client: PgQueryableClient,
 ): Promise<string | null> {
   try {
     const res = await client.query<{ database_mode?: string }>(

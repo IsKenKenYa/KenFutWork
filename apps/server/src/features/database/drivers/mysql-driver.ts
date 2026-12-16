@@ -12,6 +12,11 @@ import type {
   DatabaseTableSummary,
 } from "@kenfutwork/shared";
 import {
+  createIdleResourceCache,
+  DEFAULT_IDLE_RESOURCE_MS,
+  hashResourceKey,
+} from "../pool-cache.js";
+import {
   type DatabaseDriver,
   type DatabaseDriverConnectTarget,
   type DatabaseDriverExecuteResult,
@@ -33,14 +38,25 @@ import {
  * - 物理只读通过 `START TRANSACTION READ ONLY` 强制兜底，Dry-Run 通过 `BEGIN ... ROLLBACK` 回滚。
  */
 
+const mysqlPoolCache = createIdleResourceCache<import("mysql2/promise").Pool>({
+  idleMs: DEFAULT_IDLE_RESOURCE_MS,
+  onDispose: (pool) => pool.end(),
+});
+
+export async function disposeMysqlPools(): Promise<void> {
+  await mysqlPoolCache.disposeAll();
+}
+
 async function withMysqlConnection<T>(
   target: DatabaseDriverConnectTarget,
   timeoutMs: number,
   databaseOverride: string | undefined,
-  fn: (conn: import("mysql2/promise").Connection) => Promise<T>,
+  fn: (conn: import("mysql2/promise").PoolConnection) => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {
-  const mysql = await import("mysql2/promise");
+  if (signal?.aborted) {
+    throw new DatabaseServiceError("application_error", "查询已被取消。");
+  }
   const cfg = target.connection;
   const ssl = cfg.ssl.enabled
     ? {
@@ -52,40 +68,81 @@ async function withMysqlConnection<T>(
     : undefined;
 
   const database = databaseOverride?.trim() || cfg.database.trim() || undefined;
-  const connection = await mysql.createConnection({
+  const user = cfg.username || "root";
+  const poolKey = hashResourceKey({
     host: target.effectiveHost,
     port: target.effectivePort,
-    user: cfg.username || "root",
+    user,
     password: cfg.password,
-    ...(database ? { database } : {}),
-    connectTimeout: timeoutMs,
-    multipleStatements: false,
-    supportBigNumbers: true,
-    bigNumberStrings: true,
-    dateStrings: true,
-    ...(ssl ? { ssl } : {}),
+    database: database ?? "",
+    ssl: cfg.ssl,
   });
 
+  const lease = await mysqlPoolCache.acquire(poolKey, async () => {
+    const mysql = await import("mysql2/promise");
+    return mysql.createPool({
+      host: target.effectiveHost,
+      port: target.effectivePort,
+      user,
+      password: cfg.password,
+      ...(database ? { database } : {}),
+      connectionLimit: 4,
+      idleTimeout: DEFAULT_IDLE_RESOURCE_MS,
+      connectTimeout: timeoutMs,
+      multipleStatements: false,
+      supportBigNumbers: true,
+      bigNumberStrings: true,
+      dateStrings: true,
+      ...(ssl ? { ssl } : {}),
+    });
+  });
+
+  const pool = lease.value;
+  let connection: import("mysql2/promise").PoolConnection;
+  try {
+    connection = await pool.getConnection();
+  } catch (error) {
+    lease.invalidate();
+    lease.release();
+    throw error;
+  }
+
+  let destroyed = false;
+  let aborted = false;
   let abortListener: (() => void) | undefined;
   if (signal) {
     abortListener = () => {
+      aborted = true;
+      const threadId = connection.threadId;
+      if (typeof threadId === "number" && threadId > 0) {
+        // 另取连接发送 KILL QUERY，真正终止 MySQL 服务端慢查询
+        void pool.query("KILL QUERY ?", [threadId]).catch(() => undefined);
+      }
+      destroyed = true;
       connection.destroy();
     };
     if (signal.aborted) {
-      connection.destroy();
+      connection.release();
+      lease.release();
       throw new DatabaseServiceError("application_error", "查询已被取消。");
     }
     signal.addEventListener("abort", abortListener, { once: true });
   }
   try {
     return await fn(connection);
+  } catch (error) {
+    if (aborted || signal?.aborted) {
+      throw new DatabaseServiceError("application_error", "查询已被取消。");
+    }
+    throw error;
   } finally {
     if (signal && abortListener) {
       signal.removeEventListener("abort", abortListener);
     }
-    await connection.end().catch(() => {
-      connection.destroy();
-    });
+    if (!destroyed) {
+      connection.release();
+    }
+    lease.release();
   }
 }
 

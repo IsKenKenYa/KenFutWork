@@ -1,16 +1,32 @@
 import net from "node:net";
 import type { DatabaseSshConfigInput } from "@kenfutwork/shared";
+import {
+  createIdleResourceCache,
+  DEFAULT_IDLE_RESOURCE_MS,
+  hashResourceKey,
+} from "./pool-cache.js";
 import { DatabaseServiceError } from "./types.js";
 
 /**
  * 纯 JS SSH 跳板机本地端口转发器（`ssh2` 懒加载，MIT）：
- * 仅在连接开启 `ssh.enabled` 时才动态 `import("ssh2")`，零冷启动开销；
- * 每次操作或短会话结束由 `close()` 释放本地监听端口与 SSH 隧道。
+ * - 仅在连接开启 `ssh.enabled` 时才动态 `import("ssh2")`，零冷启动开销；
+ * - 同目标 SSH 隧道经空闲缓存复用（默认 60 秒无请求自动关闭），避免每次查询重复握手，
+ *   并保持 `localPort` 稳定以便上层 PG/MySQL/Redis 连接池一并命中；
+ * - 隧道异常断开时立即失效剔除，服务退出时由 `disposeAllSshTunnels()` 统一清理。
  */
 export interface OpenSshTunnelResult {
   localHost: string;
   localPort: number;
   close(): Promise<void>;
+}
+
+const sshTunnelCache = createIdleResourceCache<OpenSshTunnelResult>({
+  idleMs: DEFAULT_IDLE_RESOURCE_MS,
+  onDispose: (tunnel) => tunnel.close(),
+});
+
+export async function disposeAllSshTunnels(): Promise<void> {
+  await sshTunnelCache.disposeAll();
 }
 
 export async function openSshTunnel(input: {
@@ -25,6 +41,40 @@ export async function openSshTunnel(input: {
       "SSH 隧道已启用，但未填写跳板机主机或用户名。",
     );
   }
+
+  const key = hashResourceKey({
+    host: input.ssh.host.trim(),
+    port: input.ssh.port,
+    username: input.ssh.username.trim(),
+    authType: input.ssh.authType,
+    password: input.ssh.password ?? "",
+    privateKey: input.ssh.privateKey ?? "",
+    passphrase: input.ssh.passphrase ?? "",
+    targetHost: input.targetHost,
+    targetPort: input.targetPort,
+  });
+
+  const lease = await sshTunnelCache.acquire(key, (invalidate) =>
+    createRawSshTunnel(input, invalidate),
+  );
+  return {
+    localHost: lease.value.localHost,
+    localPort: lease.value.localPort,
+    async close() {
+      lease.release();
+    },
+  };
+}
+
+async function createRawSshTunnel(
+  input: {
+    ssh: DatabaseSshConfigInput;
+    targetHost: string;
+    targetPort: number;
+    timeoutMs: number;
+  },
+  invalidate: () => void,
+): Promise<OpenSshTunnelResult> {
   const { Client } = await import("ssh2");
   const sshClient = new Client();
 
@@ -106,6 +156,12 @@ export async function openSshTunnel(input: {
       resolve(addr.port);
     });
   });
+
+  sshClient.on("close", invalidate);
+  sshClient.on("end", invalidate);
+  sshClient.on("error", invalidate);
+  server.on("close", invalidate);
+  server.on("error", invalidate);
 
   let closed = false;
   return {

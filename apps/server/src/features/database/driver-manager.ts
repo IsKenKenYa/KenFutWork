@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type {
   DatabaseDriverInstallRequest,
@@ -52,16 +52,17 @@ async function writeManifest(
   );
 }
 
-async function detectJavaBinary(): Promise<string | null> {
+export interface DetectedJavaRuntime {
+  javaBin: string;
+  javacBin: string | null;
+  hasCompiler: boolean;
+}
+
+async function detectJavaRuntime(): Promise<DetectedJavaRuntime | null> {
+  const ext = process.platform === "win32" ? ".exe" : "";
   const candidates: string[] = [];
   if (process.env.JAVA_HOME) {
-    candidates.push(
-      join(
-        process.env.JAVA_HOME,
-        "bin",
-        process.platform === "win32" ? "java.exe" : "java",
-      ),
-    );
+    candidates.push(join(process.env.JAVA_HOME, "bin", `java${ext}`));
   }
   const bundled = join(
     process.cwd(),
@@ -70,23 +71,55 @@ async function detectJavaBinary(): Promise<string | null> {
     "runtime",
     "jdk",
     "bin",
-    process.platform === "win32" ? "java.exe" : "java",
+    `java${ext}`,
   );
   candidates.push(bundled);
-  candidates.push(process.platform === "win32" ? "java.exe" : "java");
+  candidates.push(`java${ext}`);
 
+  let jreFallback: DetectedJavaRuntime | null = null;
   for (const candidate of candidates) {
     try {
-      if (candidate.includes("/") || candidate.includes("\\")) {
-        if (!existsSync(candidate)) continue;
+      const isExplicitPath =
+        candidate.includes("/") || candidate.includes("\\");
+      if (isExplicitPath && !existsSync(candidate)) continue;
+      await execFileAsync(candidate, ["-version"], {
+        timeout: 5_000,
+        windowsHide: true,
+      });
+
+      let javacBin: string | null = null;
+      if (isExplicitPath) {
+        const sibling = join(dirname(candidate), `javac${ext}`);
+        if (existsSync(sibling)) {
+          javacBin = sibling;
+        }
+      } else {
+        try {
+          await execFileAsync(`javac${ext}`, ["-version"], {
+            timeout: 3_000,
+            windowsHide: true,
+          });
+          javacBin = `javac${ext}`;
+        } catch {
+          javacBin = null;
+        }
       }
-      await execFileAsync(candidate, ["-version"], { timeout: 5_000 });
-      return candidate;
+
+      if (javacBin) {
+        return { javaBin: candidate, javacBin, hasCompiler: true };
+      }
+      if (!jreFallback) {
+        jreFallback = {
+          javaBin: candidate,
+          javacBin: null,
+          hasCompiler: false,
+        };
+      }
     } catch {
       // 继续尝试下一个候选
     }
   }
-  return null;
+  return jreFallback;
 }
 
 async function readPackageVersion(pkgDir: string): Promise<string | null> {
@@ -158,7 +191,15 @@ export function createDatabaseDriverManager(
         : null;
     const kbVersion = kbPath ? await readPackageVersion(kbPath) : null;
 
-    const javaBin = await detectJavaBinary();
+    const javaRuntime = await detectJavaRuntime();
+    const javaBin = javaRuntime?.javaBin ?? null;
+    const jdbcBridgeDir = join(driversDir, "jdbc-bridge");
+    const hasPrebuiltBridge = existsSync(
+      join(jdbcBridgeDir, "JdbcBridgeRunner.class"),
+    );
+    const jdbcReady = Boolean(
+      javaRuntime && (javaRuntime.hasCompiler || hasPrebuiltBridge),
+    );
     const jdbcDir = join(driversDir, "jdbc");
     const hasJdbcJars =
       Boolean(
@@ -190,15 +231,23 @@ export function createDatabaseDriverManager(
       {
         id: "jdbc-bridge",
         title: "可选 JDBC 桥接引擎（依赖本机或随包 JDK）",
-        installed: Boolean(javaBin),
-        version: javaBin ? "JDK Ready" : null,
+        installed: jdbcReady,
+        version: !javaRuntime
+          ? null
+          : javaRuntime.hasCompiler
+            ? "JDK Ready"
+            : hasPrebuiltBridge
+              ? "JRE + 预编译桥"
+              : "仅 JRE（缺 javac）",
         path: javaBin,
         javaAvailable: Boolean(javaBin),
-        guidance: javaBin
+        guidance: jdbcReady
           ? hasJdbcJars
-            ? "JDK 已就绪，可在连接高级设置中选择「JDBC 桥」并填写 DmJdbcDriver18.jar / kingbase8.jar / ojdbc11.jar 路径。"
-            : "JDK 已就绪，可在连接高级设置里指定官方 JDBC JAR 路径即可使用 JDBC 桥。"
-          : "未检测到本机或随包 Java 运行时（JDK 11+），安装 JDK 或启用随包 JDK 后即可使用可选 JDBC 桥。",
+            ? "JDBC 桥运行时已就绪，可在连接高级设置中选择「JDBC 桥」并填写 DmJdbcDriver18.jar / kingbase8.jar / ojdbc11.jar 路径。"
+            : "JDBC 桥运行时已就绪，可在连接高级设置里指定官方 JDBC JAR 路径即可使用 JDBC 桥。"
+          : javaRuntime
+            ? `检测到 Java 运行时但仅为 JRE（缺少 javac 与 jdk.compiler 模块），无法编译/直跑 JDBC 桥源码。请安装完整 JDK 11+（推荐 JDK 17/21，含 javac）并配置 JAVA_HOME 或加入 PATH，或将预编译的 JdbcBridgeRunner.class 放入 ${jdbcBridgeDir}。PG、MySQL、Oracle Thin、人大金仓（标准认证）、达梦 dmdb 与 Redis 均不依赖 JDBC。`
+            : "未检测到本机或随包 Java 运行时（JDK 11+），安装含 javac 的完整 JDK 后即可使用可选 JDBC 桥。PG、MySQL、Oracle Thin、人大金仓（标准认证）、达梦 dmdb 与 Redis 均不依赖 JDBC。",
       },
     ];
 
@@ -209,7 +258,7 @@ export function createDatabaseDriverManager(
     driversDir,
     getStatus,
     resolveDamengModule,
-    resolveJavaBinary: detectJavaBinary,
+    resolveJavaBinary: async () => (await detectJavaRuntime())?.javaBin ?? null,
 
     async install(
       request: DatabaseDriverInstallRequest,
@@ -225,6 +274,11 @@ export function createDatabaseDriverManager(
             `指定路径不存在：${abs}`,
           );
         }
+        if (request.id === "jdbc-bridge") {
+          // 未填本地 JAR 路径时重新探测 JDK / 预编译桥状态
+          return getStatus();
+        }
+
         if (request.id === "dameng") {
           manifest.damengLocalPath = abs;
         } else if (request.id === "kingbase-external") {
@@ -236,6 +290,11 @@ export function createDatabaseDriverManager(
           };
         }
         await writeManifest(driversDir, manifest);
+        return getStatus();
+      }
+
+      if (request.id === "jdbc-bridge") {
+        // 未填本地 JAR 路径时重新探测 JDK / 预编译桥状态
         return getStatus();
       }
 

@@ -307,21 +307,35 @@ export function registerDatabaseRoutes(
   );
 
   app.post("/api/database/connections/:id/query", async (request, reply) => {
+    const controller = new AbortController();
+    const onAborted = () => controller.abort();
+    const onReplyClose = () => {
+      if (!reply.raw.writableEnded) {
+        controller.abort();
+      }
+    };
+    request.raw.once("aborted", onAborted);
+    reply.raw.once("close", onReplyClose);
     try {
       const instanceId = await resolveActorInstance(request, reply, deps);
       if (!instanceId) return;
       const { id } = idParamSchema.parse(request.params);
       const body = databaseQueryExecuteRequestSchema.parse(request.body);
       const result = await deps.database.executeQuery(
-        { instanceId, actorKind: "human" },
+        { instanceId, actorKind: "human", signal: controller.signal },
         id,
         body,
       );
+      if (controller.signal.aborted || reply.raw.writableEnded) return;
       return reply
         .code(200)
         .send(databaseQueryExecuteResponseSchema.parse(result));
     } catch (error) {
+      if (reply.raw.writableEnded) return;
       return handleError(error, reply);
+    } finally {
+      request.raw.off("aborted", onAborted);
+      reply.raw.off("close", onReplyClose);
     }
   });
 
