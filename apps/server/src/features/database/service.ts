@@ -891,6 +891,14 @@ export function createDatabaseService(
       return driverManager.install(request);
     },
 
+    async openDriverDirectory(id) {
+      return driverManager.openDirectory(id);
+    },
+
+    async pickDriverJarFile() {
+      return driverManager.pickJarFile();
+    },
+
     async dispose() {
       await Promise.all([
         disposePgPools(),

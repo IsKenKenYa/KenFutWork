@@ -1,4 +1,5 @@
 import { resolveDesktopDataDir } from "../../desktop/paths.js";
+import { isDesktopRuntime } from "../../desktop/runtime.js";
 import { registerDatabaseRoutes } from "../../http/database.js";
 import type { PluginDefinition } from "../../kernel/types.js";
 import { CATEGORY_LABELS_ZH } from "./policy-guard.js";
@@ -210,6 +211,7 @@ export function createDatabasePlugin(
         localAccess,
         localInstance,
         database: ctx.get("database"),
+        desktop: isDesktopRuntime(ctx.env),
       });
     },
   };

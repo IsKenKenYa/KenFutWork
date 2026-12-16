@@ -10,6 +10,9 @@ import {
   databaseConnectionTestResponseSchema,
   databaseConnectionUpdateRequestSchema,
   databaseDriverInstallRequestSchema,
+  databaseDriverOpenDirRequestSchema,
+  databaseDriverOpenDirResponseSchema,
+  databaseDriverPickJarResponseSchema,
   databaseDriverStatusResponseSchema,
   databasePolicyUpdateRequestSchema,
   databaseQueryExecuteRequestSchema,
@@ -60,6 +63,8 @@ export interface DatabaseRouteDeps {
     resolve(actor: LocalActor): Promise<{ id: string } | unknown>;
   };
   database: DatabaseService;
+  /** 是否为本机桌面运行时（非桌面形态下拒绝打开宿主目录或弹出系统文件框）。 */
+  desktop?: boolean;
 }
 
 const idParamSchema = z.object({
@@ -508,6 +513,47 @@ export function registerDatabaseRoutes(
       return reply
         .code(200)
         .send(databaseDriverStatusResponseSchema.parse(status));
+    } catch (error) {
+      return handleError(error, reply);
+    }
+  });
+
+  app.post("/api/database/drivers/open-dir", async (request, reply) => {
+    try {
+      const instanceId = await resolveActorInstance(request, reply, deps);
+      if (!instanceId) return;
+      if (deps.desktop === false) {
+        throw new DatabaseServiceError(
+          "service_unavailable",
+          "当前非本机桌面环境，无法打开服务端目录。",
+        );
+      }
+      const body = databaseDriverOpenDirRequestSchema.parse(request.body ?? {});
+      const result = await deps.database.openDriverDirectory(body.id);
+      return reply
+        .code(200)
+        .send(databaseDriverOpenDirResponseSchema.parse(result));
+    } catch (error) {
+      return handleError(error, reply);
+    }
+  });
+
+  app.post("/api/database/drivers/pick-jar", async (request, reply) => {
+    try {
+      const instanceId = await resolveActorInstance(request, reply, deps);
+      if (!instanceId) return;
+      if (deps.desktop === false) {
+        return reply.code(200).send(
+          databaseDriverPickJarResponseSchema.parse({
+            status: "unavailable",
+            reason: "当前非本机桌面环境，请手动填写 JAR 文件路径。",
+          }),
+        );
+      }
+      const result = await deps.database.pickDriverJarFile();
+      return reply
+        .code(200)
+        .send(databaseDriverPickJarResponseSchema.parse(result));
     } catch (error) {
       return handleError(error, reply);
     }

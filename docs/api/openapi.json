@@ -20334,6 +20334,116 @@
           }
         }
       }
+    },
+    "/api/database/drivers/open-dir": {
+      "post": {
+        "operationId": "postDatabaseDriversOpenDir",
+        "summary": "在系统文件管理器打开数据库驱动目录",
+        "description": "仅允许按封闭枚举打开本机数据目录下的驱动根目录或已登记的达梦、金仓、JDBC 桥目录，拒绝任意路径。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databaseDriverOpenDirRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseDriverOpenDirResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/drivers/pick-jar": {
+      "post": {
+        "operationId": "postDatabaseDriversPickJar",
+        "summary": "弹出系统文件框选择 JDBC 驱动 JAR 文件",
+        "description": "桌面环境下弹出原生文件选择对话框过滤 .jar 文件并返回绝对路径；非桌面环境返回 unavailable。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseDriverPickJarResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -31089,6 +31199,64 @@
         "required": [
           "id"
         ]
+      },
+      "databaseDriverOpenDirRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "default": "root",
+            "type": "string",
+            "enum": [
+              "root",
+              "dameng",
+              "kingbase-external",
+              "jdbc-bridge"
+            ]
+          }
+        }
+      },
+      "databaseDriverOpenDirResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "opened": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "opened",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "databaseDriverPickJarResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "picked",
+              "cancelled",
+              "unavailable",
+              "failed"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false
       },
       "databaseDriverStatusResponseSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

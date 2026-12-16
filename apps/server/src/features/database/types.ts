@@ -8,6 +8,9 @@ import type {
   DatabaseConnectionTestResponse,
   DatabaseConnectionUpdateRequest,
   DatabaseDriverInstallRequest,
+  DatabaseDriverOpenDirRequest,
+  DatabaseDriverOpenDirResponse,
+  DatabaseDriverPickJarResponse,
   DatabaseDriverStatusResponse,
   DatabaseEngine,
   DatabaseEngineOptions,
@@ -293,5 +296,9 @@ export interface DatabaseService {
   installDriver(
     request: DatabaseDriverInstallRequest,
   ): Promise<DatabaseDriverStatusResponse>;
+  openDriverDirectory(
+    id: DatabaseDriverOpenDirRequest["id"],
+  ): Promise<DatabaseDriverOpenDirResponse>;
+  pickDriverJarFile(): Promise<DatabaseDriverPickJarResponse>;
   dispose(): Promise<void>;
 }

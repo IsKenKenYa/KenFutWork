@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -7,6 +7,9 @@ import { promisify } from "node:util";
 import type {
   DatabaseDriverInstallRequest,
   DatabaseDriverItem,
+  DatabaseDriverOpenDirRequest,
+  DatabaseDriverOpenDirResponse,
+  DatabaseDriverPickJarResponse,
   DatabaseDriverStatusResponse,
 } from "@kenfutwork/shared";
 import { DatabaseServiceError } from "./types.js";
@@ -141,6 +144,11 @@ export interface DatabaseDriverManager {
   install(
     request: DatabaseDriverInstallRequest,
   ): Promise<DatabaseDriverStatusResponse>;
+  resolveDirectory(id: DatabaseDriverOpenDirRequest["id"]): Promise<string>;
+  openDirectory(
+    id: DatabaseDriverOpenDirRequest["id"],
+  ): Promise<DatabaseDriverOpenDirResponse>;
+  pickJarFile(): Promise<DatabaseDriverPickJarResponse>;
   resolveDamengModule(): Promise<string | null>;
   resolveJavaBinary(): Promise<string | null>;
 }
@@ -210,53 +218,178 @@ export function createDatabaseDriverManager(
     const drivers: DatabaseDriverItem[] = [
       {
         id: "dameng",
-        title: "达梦 DM8 官方 Node.js 驱动（dmdb）",
+        title: "达梦 DM8 驱动",
         installed: Boolean(dmPath),
         version: dmVersion,
         path: dmPath,
         guidance: dmPath
-          ? "已就绪，可直接连接达梦 DM8 数据库。"
-          : "因达梦 dmdb 驱动未声明开源 SPDX 许可，不随主程序打包；点击「一键安装」将从 npm 拉取官方 dmdb（约 850 KB 纯 JS）到本机数据目录，或指定本地已下载驱动目录。",
+          ? "已就绪，可直接连接达梦 DM8。"
+          : "未随软件内置，可点击一键安装或选择本地离线目录。",
       },
       {
         id: "kingbase-external",
-        title: "人大金仓国密专有驱动（可选）",
+        title: "人大金仓国密驱动",
         installed: Boolean(kbPath),
         version: kbVersion,
         path: kbPath,
         guidance: kbPath
-          ? "已登记本地金仓驱动目录。"
-          : "人大金仓默认已通过内置 PG 协议驱动支持标准认证（md5/scram-sha-256）；仅当目标库强制开启国密 scram-sm3/sm4 时需配置金仓官方驱动或使用 JDBC 桥。",
+          ? "已绑定本地驱动目录。"
+          : "仅目标库开启国密认证时需要，普通连接已内置支持。",
       },
       {
         id: "jdbc-bridge",
-        title: "可选 JDBC 桥接引擎（依赖本机或随包 JDK）",
+        title: "JDBC 桥接",
         installed: jdbcReady,
         version: !javaRuntime
           ? null
           : javaRuntime.hasCompiler
-            ? "JDK Ready"
+            ? "JDK"
             : hasPrebuiltBridge
-              ? "JRE + 预编译桥"
-              : "仅 JRE（缺 javac）",
+              ? "预编译桥"
+              : "需安装 JDK",
         path: javaBin,
         javaAvailable: Boolean(javaBin),
         guidance: jdbcReady
           ? hasJdbcJars
-            ? "JDBC 桥运行时已就绪，可在连接高级设置中选择「JDBC 桥」并填写 DmJdbcDriver18.jar / kingbase8.jar / ojdbc11.jar 路径。"
-            : "JDBC 桥运行时已就绪，可在连接高级设置里指定官方 JDBC JAR 路径即可使用 JDBC 桥。"
-          : javaRuntime
-            ? `检测到 Java 运行时但仅为 JRE（缺少 javac 与 jdk.compiler 模块），无法编译/直跑 JDBC 桥源码。请安装完整 JDK 11+（推荐 JDK 17/21，含 javac）并配置 JAVA_HOME 或加入 PATH，或将预编译的 JdbcBridgeRunner.class 放入 ${jdbcBridgeDir}。PG、MySQL、Oracle Thin、人大金仓（标准认证）、达梦 dmdb 与 Redis 均不依赖 JDBC。`
-            : "未检测到本机或随包 Java 运行时（JDK 11+），安装含 javac 的完整 JDK 后即可使用可选 JDBC 桥。PG、MySQL、Oracle Thin、人大金仓（标准认证）、达梦 dmdb 与 Redis 均不依赖 JDBC。",
+            ? "运行环境已就绪，可在连接设置中选择 JDBC 桥接并指定 JAR 文件。"
+            : "运行环境已就绪，绑定官方 JDBC JAR 后即可使用。"
+          : "仅用于国密认证或老版 Oracle 的 JAR 驱动，常规连接无需配置。",
       },
     ];
 
     return { driversDir, drivers };
   };
 
+  const resolveDirectory = async (
+    id: DatabaseDriverOpenDirRequest["id"],
+  ): Promise<string> => {
+    if (id === "root") return driversDir;
+    if (id === "jdbc-bridge") return join(driversDir, "jdbc-bridge");
+    if (id === "dameng") {
+      const dmPath = await resolveDamengModule();
+      if (dmPath) {
+        const st = await stat(dmPath).catch(() => null);
+        return st?.isDirectory() ? dmPath : dirname(dmPath);
+      }
+      return join(driversDir, "dameng");
+    }
+    const manifest = await readManifest(driversDir);
+    const kbPath = manifest.kingbaseLocalPath?.trim();
+    if (kbPath && existsSync(kbPath)) {
+      const st = await stat(kbPath).catch(() => null);
+      return st?.isDirectory() ? kbPath : dirname(kbPath);
+    }
+    return join(driversDir, "kingbase");
+  };
+
+  const openDirectory = async (
+    id: DatabaseDriverOpenDirRequest["id"],
+  ): Promise<DatabaseDriverOpenDirResponse> => {
+    const target = await resolveDirectory(id);
+    await mkdir(target, { recursive: true });
+    const cmd =
+      process.platform === "win32"
+        ? "explorer.exe"
+        : process.platform === "darwin"
+          ? "open"
+          : "xdg-open";
+    try {
+      const child = spawn(cmd, [target], {
+        detached: true,
+        stdio: "ignore",
+      });
+      child.unref();
+      return { opened: true, path: target };
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new DatabaseServiceError(
+        "service_unavailable",
+        `无法打开目录：${detail}`,
+      );
+    }
+  };
+
+  const pickJarFile = async (): Promise<DatabaseDriverPickJarResponse> => {
+    try {
+      if (process.platform === "win32") {
+        // 使用 STA + 透明置顶 owner，确保系统文件选择框不压在浏览器窗口后面
+        const script = [
+          "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8",
+          "Add-Type -AssemblyName System.Windows.Forms",
+          "$owner = New-Object System.Windows.Forms.Form",
+          "$owner.TopMost = $true; $owner.StartPosition = 'Manual'; $owner.Location = New-Object System.Drawing.Point(-32000,-32000); $owner.Size = New-Object System.Drawing.Size(1,1); $owner.ShowInTaskbar = $false",
+          "$dlg = New-Object System.Windows.Forms.OpenFileDialog",
+          "$dlg.Title = '选择 JDBC 驱动 JAR 文件'",
+          "$dlg.Filter = 'JDBC 驱动 (*.jar)|*.jar|所有文件 (*.*)|*.*'",
+          "$dlg.CheckFileExists = $true",
+          "$res = $dlg.ShowDialog($owner)",
+          "$owner.Dispose()",
+          "if ($res -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($dlg.FileName) }",
+        ].join("; ");
+        const { stdout } = await execFileAsync(
+          "powershell.exe",
+          ["-NoProfile", "-NonInteractive", "-STA", "-Command", script],
+          { timeout: 120_000, windowsHide: true },
+        );
+        const picked = stdout.trim();
+        return picked
+          ? { status: "picked", path: picked }
+          : { status: "cancelled" };
+      }
+      if (process.platform === "darwin") {
+        const { stdout } = await execFileAsync(
+          "osascript",
+          [
+            "-e",
+            'POSIX path of (choose file with prompt "选择 JDBC 驱动 JAR 文件" of type {"jar"})',
+          ],
+          { timeout: 120_000 },
+        );
+        const picked = stdout.trim();
+        return picked
+          ? { status: "picked", path: picked }
+          : { status: "cancelled" };
+      }
+      const { stdout } = await execFileAsync(
+        "zenity",
+        [
+          "--file-selection",
+          "--title=选择 JDBC 驱动 JAR 文件",
+          "--file-filter=JDBC 驱动 (*.jar) | *.jar",
+        ],
+        { timeout: 120_000 },
+      );
+      const picked = stdout.trim();
+      return picked
+        ? { status: "picked", path: picked }
+        : { status: "cancelled" };
+    } catch (error) {
+      const err = error as { code?: string | number; stderr?: string };
+      if (
+        err.code === 1 ||
+        (typeof err.stderr === "string" && err.stderr.includes("-128"))
+      ) {
+        return { status: "cancelled" };
+      }
+      if (err.code === "ENOENT") {
+        return {
+          status: "unavailable",
+          reason: "当前系统不支持原生文件选择框。",
+        };
+      }
+      return {
+        status: "failed",
+        reason: error instanceof Error ? error.message : "选择文件失败。",
+      };
+    }
+  };
+
   return {
     driversDir,
     getStatus,
+    resolveDirectory,
+    openDirectory,
+    pickJarFile,
     resolveDamengModule,
     resolveJavaBinary: async () => (await detectJavaRuntime())?.javaBin ?? null,
 
@@ -274,11 +407,6 @@ export function createDatabaseDriverManager(
             `指定路径不存在：${abs}`,
           );
         }
-        if (request.id === "jdbc-bridge") {
-          // 未填本地 JAR 路径时重新探测 JDK / 预编译桥状态
-          return getStatus();
-        }
-
         if (request.id === "dameng") {
           manifest.damengLocalPath = abs;
         } else if (request.id === "kingbase-external") {

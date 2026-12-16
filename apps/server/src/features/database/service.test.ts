@@ -488,6 +488,21 @@ describe("database service, routes, tool gating, and staged SQL compiler", () =>
     expect(preview.statusCode).toBe(200);
     expect(preview.json().statements[0]).toContain("UPDATE");
 
+    // open-dir 拒绝未鉴权与非法路径枚举
+    const openUnauth = await app.inject({
+      method: "POST",
+      url: "/api/database/drivers/open-dir",
+      payload: { id: "root" },
+    });
+    expect(openUnauth.statusCode).toBe(401);
+    const openBad = await app.inject({
+      method: "POST",
+      url: "/api/database/drivers/open-dir",
+      headers: { authorization: "Bearer ok" },
+      payload: { id: "../etc" },
+    });
+    expect(openBad.statusCode).toBe(400);
+
     await app.close();
   });
 

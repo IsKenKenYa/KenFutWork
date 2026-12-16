@@ -829,6 +829,32 @@ export type DatabaseDriverInstallRequest = z.infer<
   typeof databaseDriverInstallRequestSchema
 >;
 
+export const databaseDriverOpenDirRequestSchema = z.object({
+  id: z
+    .enum(["root", "dameng", "kingbase-external", "jdbc-bridge"])
+    .default("root"),
+});
+export type DatabaseDriverOpenDirRequest = z.infer<
+  typeof databaseDriverOpenDirRequestSchema
+>;
+
+export const databaseDriverOpenDirResponseSchema = z.object({
+  opened: z.boolean(),
+  path: z.string(),
+});
+export type DatabaseDriverOpenDirResponse = z.infer<
+  typeof databaseDriverOpenDirResponseSchema
+>;
+
+export const databaseDriverPickJarResponseSchema = z.object({
+  status: z.enum(["picked", "cancelled", "unavailable", "failed"]),
+  path: z.string().optional(),
+  reason: z.string().optional(),
+});
+export type DatabaseDriverPickJarResponse = z.infer<
+  typeof databaseDriverPickJarResponseSchema
+>;
+
 export const databaseStatusResponseSchema = z.object({
   installed: z.boolean(),
   connectionCount: z.number().int().nonnegative(),

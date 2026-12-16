@@ -1,4 +1,8 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { createDatabaseDriverManager } from "./driver-manager.js";
 import {
   encodeJdbcBridgeRequest,
   formatJdbcBridgeEmptyOutputError,
@@ -145,5 +149,48 @@ describe("encodeJdbcBridgeRequest", () => {
     );
     expect(generic.code).toBe("application_error");
     expect(generic.message).toContain("boom");
+  });
+});
+
+describe("createDatabaseDriverManager", () => {
+  it("resolveDirectory 解析封闭枚举目录，jdbc-bridge 绑定本地 JAR 落盘且空路径不报错", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "kfw-db-driver-"));
+    try {
+      const mgr = createDatabaseDriverManager(dir);
+      expect(await mgr.resolveDirectory("root")).toBe(join(dir, "drivers"));
+      expect(await mgr.resolveDirectory("dameng")).toBe(
+        join(dir, "drivers", "dameng"),
+      );
+      expect(await mgr.resolveDirectory("kingbase-external")).toBe(
+        join(dir, "drivers", "kingbase"),
+      );
+      expect(await mgr.resolveDirectory("jdbc-bridge")).toBe(
+        join(dir, "drivers", "jdbc-bridge"),
+      );
+
+      // 绑定真实存在的 JAR 文件必须写入 manifest.json
+      const jarFile = join(dir, "demo.jar");
+      await writeFile(jarFile, "zip", "utf8");
+      await mgr.install({ id: "jdbc-bridge", localPath: jarFile });
+      const manifest = JSON.parse(
+        await readFile(join(dir, "drivers", "manifest.json"), "utf8"),
+      ) as { jdbcJarPaths?: { default?: string } };
+      expect(manifest.jdbcJarPaths?.default).toBe(jarFile);
+
+      // jdbc-bridge 留空仅重新探测，不抛错
+      const status = await mgr.install({ id: "jdbc-bridge" });
+      expect(status.drivers.map((d) => d.id)).toEqual([
+        "dameng",
+        "kingbase-external",
+        "jdbc-bridge",
+      ]);
+
+      // 金仓不支持在线拉取，留空应报 invalid_input
+      await expect(
+        mgr.install({ id: "kingbase-external" }),
+      ).rejects.toMatchObject({ code: "invalid_input" });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

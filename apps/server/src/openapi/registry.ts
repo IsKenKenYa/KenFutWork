@@ -113,6 +113,9 @@ import {
   databaseConnectionTestResponseSchema,
   databaseConnectionUpdateRequestSchema,
   databaseDriverInstallRequestSchema,
+  databaseDriverOpenDirRequestSchema,
+  databaseDriverOpenDirResponseSchema,
+  databaseDriverPickJarResponseSchema,
   databaseDriverStatusResponseSchema,
   databasePolicyUpdateRequestSchema,
   databaseQueryExecuteRequestSchema,
@@ -4348,5 +4351,28 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "按需安装或登记外置数据库驱动",
     description:
       "拉取官方达梦 dmdb 至本机数据目录（不进主仓分发）或登记用户本地驱动目录 / JDBC JAR 路径。",
+  },
+  {
+    method: "post",
+    path: "/api/database/drivers/open-dir",
+    tag: "database",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: databaseDriverOpenDirRequestSchema,
+    responseSchema: databaseDriverOpenDirResponseSchema,
+    summary: "在系统文件管理器打开数据库驱动目录",
+    description:
+      "仅允许按封闭枚举打开本机数据目录下的驱动根目录或已登记的达梦、金仓、JDBC 桥目录，拒绝任意路径。",
+  },
+  {
+    method: "post",
+    path: "/api/database/drivers/pick-jar",
+    tag: "database",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: databaseDriverPickJarResponseSchema,
+    summary: "弹出系统文件框选择 JDBC 驱动 JAR 文件",
+    description:
+      "桌面环境下弹出原生文件选择对话框过滤 .jar 文件并返回绝对路径；非桌面环境返回 unavailable。",
   },
 ];
