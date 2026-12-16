@@ -39,7 +39,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { DatabaseDialogPortal } from "./DatabaseActionDialog";
+import {
+  DatabaseDialogPortal,
+  type ToolbarOverflowItem,
+  ToolbarOverflowMenu,
+  useElementWidth,
+} from "./DatabaseActionDialog";
 import { databaseApi } from "./database-api";
 import { getDatabaseCategoryLabel } from "./PolicyAndAuditPanel";
 
@@ -549,6 +554,8 @@ export function DataGridPanel({
   });
 
   const scrollParentRef = useRef<HTMLDivElement | null>(null);
+  const [toolbarRef, measuredToolbarWidth] = useElementWidth();
+  const toolbarWidth = measuredToolbarWidth ?? Number.POSITIVE_INFINITY;
   const tableRowsModel = tableInstance.getRowModel().rows;
   const rowVirtualizer = useVirtualizer({
     count: tableRowsModel.length,
@@ -568,15 +575,116 @@ export function DataGridPanel({
     isLoading ||
     activeError !== null;
 
+  const hasExport = resultRows.length > 0;
+  const hasFilterValueInput =
+    filterOp !== "is_null" && filterOp !== "is_not_null";
+  const filterExtra =
+    (appliedFilters.length > 0 ? 40 : 0) - (hasFilterValueInput ? 0 : 96);
+  const showExportInline =
+    hasExport &&
+    (mode === "table"
+      ? toolbarWidth >= (canEdit ? 870 : 590) + filterExtra
+      : toolbarWidth >= 460);
+  const showSecondaryEditInline =
+    mode === "table" &&
+    canEdit &&
+    toolbarWidth >= (hasExport ? 785 : 755) + filterExtra;
+  const showAddInline =
+    mode === "table" && canEdit && toolbarWidth >= 490 + filterExtra;
+  const showReadonlyBadgeInline =
+    mode === "table" && !canEdit && toolbarWidth >= 520 + filterExtra;
+
+  const toolbarOverflowItems: ToolbarOverflowItem[] = [];
+  if (mode === "table" && canEdit) {
+    if (!showAddInline) {
+      toolbarOverflowItems.push({
+        type: "item",
+        id: "add-row",
+        label: "新增行",
+        icon: <Plus className="size-3.5" />,
+        onSelect: handleAddInsertRow,
+      });
+    }
+    if (!showSecondaryEditInline) {
+      toolbarOverflowItems.push(
+        {
+          type: "item",
+          id: "dup-row",
+          label: "复制行",
+          icon: <CopyPlus className="size-3.5" />,
+          disabled: !selectedCell,
+          onSelect: handleDuplicateSelectedRow,
+        },
+        {
+          type: "item",
+          id: "set-null",
+          label: "设为 NULL",
+          icon: <Eraser className="size-3.5" />,
+          disabled: !(editingCell?.col || selectedCell?.col),
+          onSelect: handleSetSelectedCellNull,
+        },
+        {
+          type: "item",
+          id: "del-row",
+          label: "删除行",
+          icon: <Trash2 className="size-3.5" />,
+          disabled: !selectedCell,
+          danger: true,
+          onSelect: handleDeleteSelectedRow,
+        },
+        {
+          type: "item",
+          id: "undo-all",
+          label: "撤销",
+          icon: <RotateCcw className="size-3.5" />,
+          disabled: stagedChangeList.length === 0,
+          onSelect: clearStaged,
+        },
+      );
+    }
+  }
+  if (hasExport && !showExportInline) {
+    if (toolbarOverflowItems.length > 0) {
+      toolbarOverflowItems.push({ type: "separator", id: "sep-export" });
+    }
+    toolbarOverflowItems.push(
+      {
+        type: "item",
+        id: "export-csv",
+        label: "导出 CSV",
+        icon: <Download className="size-3.5" />,
+        onSelect: () => handleExport("csv"),
+      },
+      {
+        type: "item",
+        id: "export-json",
+        label: "导出 JSON",
+        icon: <Download className="size-3.5" />,
+        onSelect: () => handleExport("json"),
+      },
+      {
+        type: "item",
+        id: "export-sql",
+        label: "导出 SQL",
+        icon: <Download className="size-3.5" />,
+        onSelect: () => handleExport("sql"),
+      },
+    );
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      {/* 顶部工具条：query 空态隐藏，避免多余灰条与重复提示。 */}
+      {/* 顶部工具条：始终保持单行 40px 与左侧「连接」齐平，空间不足时折叠进「···」菜单 */}
       {showToolbar ? (
-        <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-border/60 px-3 py-1 text-xs">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div
+          ref={toolbarRef}
+          data-testid="database-grid-toolbar"
+          className="flex h-10 shrink-0 flex-nowrap items-center justify-between gap-1.5 overflow-hidden border-b border-border/60 px-3 text-xs"
+        >
+          <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5">
             {mode === "table" ? (
               <>
-                <div className="flex items-center gap-1">
+                <div className="flex min-w-0 items-center gap-1">
                   <Filter className="size-3.5 shrink-0 text-muted-foreground" />
                   <Select
                     value={filterColumn}
@@ -584,7 +692,7 @@ export function DataGridPanel({
                   >
                     <SelectTrigger
                       aria-label="筛选列"
-                      className="h-7 min-w-[72px] max-w-[116px] rounded-md border-border/80 bg-background px-2 py-0 text-xs leading-none"
+                      className="h-7 min-w-[68px] max-w-[104px] shrink-0 rounded-md border-border/80 bg-background px-2 py-0 text-xs leading-none"
                     >
                       <SelectValue placeholder="选择列" />
                     </SelectTrigger>
@@ -660,7 +768,7 @@ export function DataGridPanel({
                         }
                       }}
                       placeholder="过滤值..."
-                      className="h-7 w-24 rounded-md border border-border/80 bg-background px-2 text-xs outline-none focus:border-foreground/40"
+                      className="h-7 w-24 min-w-[56px] shrink rounded-md border border-border/80 bg-background px-2 text-xs outline-none focus:border-foreground/40"
                     />
                   ) : null}
                   <button
@@ -679,7 +787,7 @@ export function DataGridPanel({
                         },
                       ]);
                     }}
-                    className="inline-flex h-7 items-center rounded-md border border-border/80 bg-background px-2 hover:bg-accent"
+                    className="inline-flex h-7 shrink-0 items-center rounded-md border border-border/80 bg-background px-2 hover:bg-accent"
                   >
                     筛选
                   </button>
@@ -698,72 +806,78 @@ export function DataGridPanel({
                   ) : null}
                 </div>
 
-                {canEdit ? (
-                  <div className="flex items-center gap-1 border-l border-border/60 pl-1.5">
-                    <button
-                      type="button"
-                      onClick={handleAddInsertRow}
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-1.5 hover:bg-accent"
-                    >
-                      <Plus className="size-3" />
-                      新增行
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!selectedCell}
-                      onClick={handleDuplicateSelectedRow}
-                      title="复制当前选中行（主键将置空）"
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-1.5 hover:bg-accent disabled:opacity-40"
-                    >
-                      <CopyPlus className="size-3" />
-                      复制行
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!(editingCell?.col || selectedCell?.col)}
-                      onMouseDown={(e) => {
-                        // 防止先触发单元格输入框 onBlur 清空 editingCell
-                        e.preventDefault();
-                      }}
-                      onClick={handleSetSelectedCellNull}
-                      title="将当前单元格设为 NULL"
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-1.5 hover:bg-accent disabled:opacity-40"
-                    >
-                      <Eraser className="size-3" />
-                      设为 NULL
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!selectedCell}
-                      onClick={handleDeleteSelectedRow}
-                      title="删除或撤销删除当前选中行"
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-1.5 hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
-                    >
-                      <Trash2 className="size-3" />
-                      删除行
-                    </button>
-                    <button
-                      type="button"
-                      disabled={stagedChangeList.length === 0}
-                      onClick={clearStaged}
-                      title="撤销全部未提交修改"
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-1.5 hover:bg-accent disabled:opacity-40"
-                    >
-                      <RotateCcw className="size-3" />
-                      撤销
-                    </button>
+                {canEdit && (showAddInline || showSecondaryEditInline) ? (
+                  <div className="flex shrink-0 items-center gap-1 border-l border-border/60 pl-1.5">
+                    {showAddInline ? (
+                      <button
+                        type="button"
+                        onClick={handleAddInsertRow}
+                        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/80 bg-background px-1.5 whitespace-nowrap hover:bg-accent"
+                      >
+                        <Plus className="size-3" />
+                        新增行
+                      </button>
+                    ) : null}
+                    {showSecondaryEditInline ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={!selectedCell}
+                          onClick={handleDuplicateSelectedRow}
+                          title="复制当前选中行（主键将置空）"
+                          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/80 bg-background px-1.5 whitespace-nowrap hover:bg-accent disabled:opacity-40"
+                        >
+                          <CopyPlus className="size-3" />
+                          复制行
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!(editingCell?.col || selectedCell?.col)}
+                          onMouseDown={(e) => {
+                            // 防止先触发单元格输入框 onBlur 清空 editingCell
+                            e.preventDefault();
+                          }}
+                          onClick={handleSetSelectedCellNull}
+                          title="将当前单元格设为 NULL"
+                          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/80 bg-background px-1.5 whitespace-nowrap hover:bg-accent disabled:opacity-40"
+                        >
+                          <Eraser className="size-3" />
+                          设为 NULL
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!selectedCell}
+                          onClick={handleDeleteSelectedRow}
+                          title="删除或撤销删除当前选中行"
+                          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/80 bg-background px-1.5 whitespace-nowrap hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
+                        >
+                          <Trash2 className="size-3" />
+                          删除行
+                        </button>
+                        <button
+                          type="button"
+                          disabled={stagedChangeList.length === 0}
+                          onClick={clearStaged}
+                          title="撤销全部未提交修改"
+                          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/80 bg-background px-1.5 whitespace-nowrap hover:bg-accent disabled:opacity-40"
+                        >
+                          <RotateCcw className="size-3" />
+                          撤销
+                        </button>
+                      </>
+                    ) : null}
                   </div>
-                ) : (
+                ) : !canEdit && showReadonlyBadgeInline ? (
                   <span
                     title="该表没有主键，暂仅支持只读浏览"
-                    className="inline-flex h-6 items-center rounded-md border border-border/70 bg-muted/50 px-2 text-[11px] text-muted-foreground"
+                    className="inline-flex h-6 shrink-0 items-center rounded-md border border-border/70 bg-muted/50 px-2 text-[11px] whitespace-nowrap text-muted-foreground"
                   >
                     无主键 · 只读
                   </span>
-                )}
+                ) : null}
               </>
             ) : activeResult ? (
-              <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+              <div className="flex min-w-0 flex-nowrap items-center gap-2 overflow-hidden whitespace-nowrap text-muted-foreground">
                 <span>
                   {activeResult.rowCount} 行
                   {activeResult.affectedRows !== null
@@ -797,13 +911,13 @@ export function DataGridPanel({
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-0.5">
-            {resultRows.length > 0 ? (
-              <>
+          <div className="flex shrink-0 items-center gap-1">
+            {showExportInline ? (
+              <div className="flex items-center gap-0.5">
                 <button
                   type="button"
                   onClick={() => handleExport("csv")}
-                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                  className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   <Download className="size-3" />
                   CSV
@@ -811,19 +925,20 @@ export function DataGridPanel({
                 <button
                   type="button"
                   onClick={() => handleExport("json")}
-                  className="rounded-md px-1.5 py-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                  className="inline-flex h-7 items-center rounded-md px-1.5 whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   JSON
                 </button>
                 <button
                   type="button"
                   onClick={() => handleExport("sql")}
-                  className="rounded-md px-1.5 py-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                  className="inline-flex h-7 items-center rounded-md px-1.5 whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   SQL
                 </button>
-              </>
+              </div>
             ) : null}
+            <ToolbarOverflowMenu items={toolbarOverflowItems} />
             <button
               type="button"
               disabled={isLoading}
@@ -832,7 +947,7 @@ export function DataGridPanel({
                 else onRefresh?.();
               }}
               aria-label="刷新数据"
-              className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+              className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
             >
               <RefreshCw
                 className={`size-3.5 ${isLoading ? "animate-spin" : ""}`}

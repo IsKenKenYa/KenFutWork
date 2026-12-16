@@ -1510,4 +1510,136 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
       }
     }
   });
+
+  it("窄宽度下 DataGridPanel 与 TableStructureDesigner 工具栏不换行，溢出按钮收入「···」菜单", async () => {
+    const conn = makeConnection();
+    const origClientWidth = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "clientWidth",
+    );
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      value: 560,
+    });
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            executionId: "exec-narrow",
+            columns: [{ name: "id", dataType: "bigint" }],
+            rows: [{ id: 1 }],
+            rowCount: 1,
+            totalCount: 1,
+            affectedRows: null,
+            durationMs: 1,
+            truncated: false,
+            truncatedReason: null,
+            dryRun: false,
+            dryRunRolledBack: false,
+            classification: {
+              category: "DATA_READ",
+              riskLevel: "low",
+              statementCount: 1,
+              statements: [],
+              warnings: [],
+              failClosed: false,
+            },
+            warnings: [],
+          } satisfies DatabaseQueryExecuteResponse),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    ) as typeof fetch;
+
+    try {
+      const { unmount } = render(
+        <DataGridPanel
+          mode="table"
+          connectionId={conn.id}
+          schema="public"
+          table="items"
+          tableColumns={[
+            {
+              name: "id",
+              dataType: "bigint",
+              nullable: false,
+              defaultValue: null,
+              isPrimaryKey: true,
+              comment: null,
+              maxLength: null,
+            },
+          ]}
+        />,
+      );
+
+      // 560px 下保留「新增行」，其余编辑与导出钮收入「···」
+      expect(screen.getByRole("button", { name: "新增行" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "复制行" })).toBeNull();
+      const overflowBtn = screen.getByTestId("database-toolbar-overflow-btn");
+      fireEvent.click(overflowBtn);
+      const menu = screen.getByTestId("database-toolbar-overflow-menu");
+      expect(menu.textContent).toContain("复制行");
+      expect(menu.textContent).toContain("设为 NULL");
+      expect(menu.textContent).toContain("删除行");
+      expect(menu.textContent).toContain("撤销");
+
+      const outerEsc = vi.fn();
+      window.addEventListener("keydown", outerEsc);
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByTestId("database-toolbar-overflow-menu")).toBeNull();
+      expect(outerEsc).not.toHaveBeenCalled();
+      window.removeEventListener("keydown", outerEsc);
+      unmount();
+
+      // TableStructureDesigner 同样折叠次要操作进「···」
+      render(
+        <TableStructureDesigner
+          connection={conn}
+          mode="edit"
+          targetSchema="public"
+          detail={{
+            schema: "public",
+            table: "items",
+            tableComment: null,
+            columns: [
+              {
+                name: "id",
+                dataType: "bigint",
+                nullable: false,
+                defaultValue: null,
+                isPrimaryKey: true,
+                comment: null,
+                maxLength: null,
+              },
+            ],
+            indexes: [],
+            foreignKeys: [],
+            ddl: null,
+          }}
+          loading={false}
+          error={null}
+          availableSchemas={["public"]}
+          onStartCreateTable={vi.fn()}
+          onCancelCreate={vi.fn()}
+          onOpenTableData={vi.fn()}
+          onApplied={vi.fn()}
+        />,
+      );
+      expect(screen.getByTestId("designer-save-btn")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "新建表" })).toBeNull();
+      fireEvent.click(screen.getByTestId("database-toolbar-overflow-btn"));
+      const dMenu = screen.getByTestId("database-toolbar-overflow-menu");
+      expect(dMenu.textContent).toContain("查看表数据");
+      expect(dMenu.textContent).toContain("新建表");
+      expect(dMenu.textContent).toContain("丢弃更改");
+      expect(dMenu.textContent).toContain("预览 SQL");
+    } finally {
+      if (origClientWidth) {
+        Object.defineProperty(
+          HTMLElement.prototype,
+          "clientWidth",
+          origClientWidth,
+        );
+      }
+    }
+  });
 });

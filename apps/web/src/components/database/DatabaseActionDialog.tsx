@@ -1,7 +1,14 @@
 "use client";
 
-import { X } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { MoreHorizontal, X } from "lucide-react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 
 /**
@@ -11,6 +18,183 @@ import { createPortal } from "react-dom";
 export function DatabaseDialogPortal({ children }: { children: ReactNode }) {
   if (typeof document === "undefined") return null;
   return createPortal(children, document.body);
+}
+
+/** 测量容器当前可用宽度（使用回调 ref，支持条件挂载）；未布局（如 jsdom 为 0）时返回 null。 */
+export function useElementWidth(): [
+  (node: HTMLDivElement | null) => void,
+  number | null,
+] {
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const [width, setWidth] = useState<number | null>(null);
+
+  const callbackRef = useCallback((node: HTMLDivElement | null) => {
+    setEl(node);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!el) return;
+    const update = () => {
+      const next = Math.round(el.clientWidth);
+      setWidth((prev) => {
+        const val = next > 0 ? next : null;
+        return prev === val ? prev : val;
+      });
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el]);
+
+  return [callbackRef, width];
+}
+
+export type ToolbarOverflowItem =
+  | {
+      type: "item";
+      id: string;
+      label: string;
+      icon?: ReactNode;
+      disabled?: boolean;
+      danger?: boolean;
+      onSelect: () => void;
+    }
+  | { type: "separator"; id: string };
+
+/** 工具栏溢出「···」下拉菜单（Portal 渲染，避免被表格/侧栏裁剪，Esc 仅关自身）。 */
+export function ToolbarOverflowMenu({
+  items,
+  label = "更多操作",
+}: {
+  items: readonly ToolbarOverflowItem[];
+  label?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (
+        (menuRef.current && target && menuRef.current.contains(target)) ||
+        (btnRef.current && target && btnRef.current.contains(target))
+      ) {
+        return;
+      }
+      setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setOpen(false);
+      }
+    };
+    const onClose = () => setOpen(false);
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("resize", onClose);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("resize", onClose);
+    };
+  }, [open]);
+
+  const actionableCount = items.filter((item) => item.type === "item").length;
+  if (actionableCount === 0) return null;
+
+  const toggle = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    const rect = btnRef.current?.getBoundingClientRect();
+    if (rect) {
+      const estWidth = 152;
+      const estHeight = items.reduce(
+        (acc, item) => acc + (item.type === "separator" ? 9 : 28),
+        10,
+      );
+      const left = Math.max(
+        8,
+        Math.min(rect.right - estWidth, window.innerWidth - estWidth - 8),
+      );
+      const top = Math.max(
+        8,
+        Math.min(rect.bottom + 4, window.innerHeight - estHeight - 8),
+      );
+      setPos({ left, top });
+    }
+    setOpen(true);
+  };
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        data-testid="database-toolbar-overflow-btn"
+        aria-label={label}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        title={label}
+        onMouseDown={(e) => {
+          // 防止点击「···」前先触发单元格输入框 onBlur 清空编辑态
+          e.preventDefault();
+        }}
+        onClick={toggle}
+        className={`inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border/80 bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground ${
+          open ? "bg-accent text-foreground" : ""
+        }`}
+      >
+        <MoreHorizontal className="size-3.5" />
+      </button>
+      {open && pos ? (
+        <DatabaseDialogPortal>
+          <div
+            ref={menuRef}
+            role="menu"
+            data-testid="database-toolbar-overflow-menu"
+            style={{ left: pos.left, top: pos.top }}
+            className="fixed z-[130] min-w-[152px] rounded-lg border border-border/80 bg-popover p-1 text-xs text-popover-foreground shadow-lg"
+          >
+            {items.map((item) =>
+              item.type === "separator" ? (
+                <div key={item.id} className="my-1 h-px bg-border/70" />
+              ) : (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="menuitem"
+                  disabled={item.disabled}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setOpen(false);
+                    item.onSelect();
+                  }}
+                  className={`flex h-7 w-full items-center gap-2 rounded-md px-2 text-left transition-colors disabled:pointer-events-none disabled:opacity-40 ${
+                    item.danger
+                      ? "text-destructive hover:bg-destructive/10"
+                      : "text-foreground hover:bg-accent"
+                  }`}
+                >
+                  {item.icon ? (
+                    <span className="shrink-0 opacity-80">{item.icon}</span>
+                  ) : null}
+                  <span>{item.label}</span>
+                </button>
+              ),
+            )}
+          </div>
+        </DatabaseDialogPortal>
+      ) : null}
+    </>
+  );
 }
 
 export interface DatabaseActionDialogProps {

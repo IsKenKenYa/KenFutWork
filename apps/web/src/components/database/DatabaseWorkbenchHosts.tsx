@@ -41,7 +41,7 @@ export function DatabaseWorkbenchModal({
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (
         document.querySelector(
-          '[data-slot="select-content"][data-state="open"], [role="listbox"], [data-testid="database-action-dialog"], [data-testid="database-audit-detail-dialog"], [data-testid="database-ddl-preview-dialog"], [data-testid="database-grid-preview-dialog"], [data-testid="database-grid-inspect-dialog"], [data-testid="database-tree-context-menu"], [data-testid="database-cell-inline-input"]',
+          '[data-slot="select-content"][data-state="open"], [role="listbox"], [data-testid="database-action-dialog"], [data-testid="database-audit-detail-dialog"], [data-testid="database-ddl-preview-dialog"], [data-testid="database-grid-preview-dialog"], [data-testid="database-grid-inspect-dialog"], [data-testid="database-tree-context-menu"], [data-testid="database-toolbar-overflow-menu"], [data-testid="database-cell-inline-input"]',
         )
       ) {
         return;

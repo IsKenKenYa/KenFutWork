@@ -25,7 +25,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { DatabaseDialogPortal } from "./DatabaseActionDialog";
+import {
+  DatabaseDialogPortal,
+  type ToolbarOverflowItem,
+  ToolbarOverflowMenu,
+  useElementWidth,
+} from "./DatabaseActionDialog";
 import { databaseApi } from "./database-api";
 import {
   buildAlterTableDdl,
@@ -100,6 +105,8 @@ export function TableStructureDesigner({
   onApplied,
 }: TableStructureDesignerProps) {
   const datalistId = useId();
+  const [toolbarRef, measuredToolbarWidth] = useElementWidth();
+  const toolbarWidth = measuredToolbarWidth ?? Number.POSITIVE_INFINITY;
   const [subTab, setSubTab] = useState<DesignerSubTab>("columns");
   const [draft, setDraft] = useState<TableDesignDraft | null>(null);
   const [rawIndexCols, setRawIndexCols] = useState<Record<string, string>>({});
@@ -433,14 +440,72 @@ export function TableStructureDesigner({
         : "border-transparent text-muted-foreground hover:text-foreground"
     }`;
 
+  const showCommentInput = toolbarWidth >= 560;
+  const showAllDesignerActions = toolbarWidth >= 790;
+  const showPrimarySecondaryActions = toolbarWidth >= 660;
+
+  const designerOverflowItems: ToolbarOverflowItem[] = [];
+  if (mode === "edit" && detail) {
+    if (!showPrimarySecondaryActions) {
+      designerOverflowItems.push({
+        type: "item",
+        id: "open-data",
+        label: "查看表数据",
+        icon: <Table2 className="size-3.5" />,
+        onSelect: () => onOpenTableData(detail.schema, detail.table),
+      });
+    }
+    if (!showAllDesignerActions) {
+      designerOverflowItems.push(
+        {
+          type: "item",
+          id: "create-table",
+          label: "新建表",
+          icon: <Plus className="size-3.5" />,
+          onSelect: () => onStartCreateTable(detail.schema),
+        },
+        {
+          type: "item",
+          id: "discard",
+          label: "丢弃更改",
+          icon: <RotateCcw className="size-3.5" />,
+          disabled: pendingStatements.length === 0,
+          onSelect: handleDiscard,
+        },
+      );
+    }
+  } else if (mode === "create" && !showPrimarySecondaryActions) {
+    designerOverflowItems.push({
+      type: "item",
+      id: "cancel-create",
+      label: "取消",
+      icon: <X className="size-3.5" />,
+      onSelect: onCancelCreate,
+    });
+  }
+  if (!showPrimarySecondaryActions) {
+    designerOverflowItems.push({
+      type: "item",
+      id: "preview-sql",
+      label: "预览 SQL",
+      icon: <Code2 className="size-3.5" />,
+      disabled: !canSave,
+      onSelect: openPreviewModal,
+    });
+  }
+
   return (
     <div
       data-testid="table-structure-designer"
       className="flex h-full min-h-0 flex-col overflow-hidden text-xs"
     >
-      {/* 顶部表名 / 注释 / 操作栏（与左侧 40px 顶栏底线 0px 齐平） */}
-      <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3.5 py-1">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+      {/* 顶部表名 / 注释 / 操作栏（始终单行 40px，与左侧「连接」底线 0px 齐平，溢出收入「···」） */}
+      <div
+        ref={toolbarRef}
+        data-testid="database-designer-toolbar"
+        className="flex h-10 shrink-0 flex-nowrap items-center justify-between gap-2 overflow-hidden border-b border-border/60 px-3.5"
+      >
+        <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5">
           {mode === "create" && availableSchemas.length > 1 ? (
             <Select
               value={draft.schema}
@@ -450,7 +515,7 @@ export function TableStructureDesigner({
             >
               <SelectTrigger
                 aria-label="目标模式"
-                className="h-7 w-auto min-w-[96px] rounded-md border-border/80 bg-background px-2 py-0 font-mono text-xs leading-none"
+                className="h-7 w-auto min-w-[80px] shrink-0 rounded-md border-border/80 bg-background px-2 py-0 font-mono text-xs leading-none"
               >
                 <SelectValue />
               </SelectTrigger>
@@ -483,80 +548,89 @@ export function TableStructureDesigner({
               );
             }}
             placeholder={mode === "create" ? "输入新表名..." : "表名"}
-            className="h-7 w-44 rounded-md border border-border/80 bg-background px-2 font-mono text-xs font-medium text-foreground outline-none focus:border-foreground/50"
+            className="h-7 w-44 min-w-[96px] shrink rounded-md border border-border/80 bg-background px-2 font-mono text-xs font-medium text-foreground outline-none focus:border-foreground/50"
           />
-          <input
-            type="text"
-            data-testid="designer-table-comment-input"
-            aria-label="表注释"
-            value={draft.tableComment ?? ""}
-            onChange={(e) => {
-              setNotice(null);
-              setDraft((prev) =>
-                prev ? { ...prev, tableComment: e.target.value } : prev,
-              );
-            }}
-            placeholder="表注释（可选）"
-            className="h-7 min-w-[110px] flex-1 max-w-xs rounded-md border border-border/80 bg-background px-2 text-xs text-foreground outline-none focus:border-foreground/50"
-          />
+          {showCommentInput ? (
+            <input
+              type="text"
+              data-testid="designer-table-comment-input"
+              aria-label="表注释"
+              value={draft.tableComment ?? ""}
+              onChange={(e) => {
+                setNotice(null);
+                setDraft((prev) =>
+                  prev ? { ...prev, tableComment: e.target.value } : prev,
+                );
+              }}
+              placeholder="表注释（可选）"
+              className="h-7 min-w-[80px] max-w-xs flex-1 rounded-md border border-border/80 bg-background px-2 text-xs text-foreground outline-none focus:border-foreground/50"
+            />
+          ) : null}
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
           {mode === "edit" && detail ? (
             <>
-              <button
-                type="button"
-                onClick={() => onOpenTableData(detail.schema, detail.table)}
-                className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2.5 hover:bg-accent"
-              >
-                <Table2 className="size-3" />
-                查看表数据
-              </button>
-              <button
-                type="button"
-                onClick={() => onStartCreateTable(detail.schema)}
-                className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2.5 hover:bg-accent"
-              >
-                <Plus className="size-3" />
-                新建表
-              </button>
+              {showPrimarySecondaryActions ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenTableData(detail.schema, detail.table)}
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/80 bg-background px-2 whitespace-nowrap hover:bg-accent"
+                >
+                  <Table2 className="size-3" />
+                  查看表数据
+                </button>
+              ) : null}
+              {showAllDesignerActions ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onStartCreateTable(detail.schema)}
+                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/80 bg-background px-2 whitespace-nowrap hover:bg-accent"
+                  >
+                    <Plus className="size-3" />
+                    新建表
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pendingStatements.length === 0}
+                    onClick={handleDiscard}
+                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/80 bg-background px-2 whitespace-nowrap hover:bg-accent disabled:opacity-40"
+                  >
+                    <RotateCcw className="size-3" />
+                    丢弃更改
+                  </button>
+                </>
+              ) : null}
             </>
-          ) : (
+          ) : showPrimarySecondaryActions ? (
             <button
               type="button"
               onClick={onCancelCreate}
-              className="inline-flex h-7 items-center rounded-md border border-border/80 bg-background px-2.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="inline-flex h-7 shrink-0 items-center rounded-md border border-border/80 bg-background px-2 whitespace-nowrap text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               取消
             </button>
-          )}
-          {mode === "edit" ? (
+          ) : null}
+          {showPrimarySecondaryActions ? (
             <button
               type="button"
-              disabled={pendingStatements.length === 0}
-              onClick={handleDiscard}
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2.5 hover:bg-accent disabled:opacity-40"
+              disabled={!canSave}
+              onClick={openPreviewModal}
+              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-border/80 bg-background px-2 whitespace-nowrap hover:bg-accent disabled:opacity-40"
             >
-              <RotateCcw className="size-3" />
-              丢弃更改
+              <Code2 className="size-3" />
+              预览 SQL
             </button>
           ) : null}
-          <button
-            type="button"
-            disabled={!canSave}
-            onClick={openPreviewModal}
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2.5 hover:bg-accent disabled:opacity-40"
-          >
-            <Code2 className="size-3" />
-            预览 SQL
-          </button>
+          <ToolbarOverflowMenu items={designerOverflowItems} />
           <button
             type="button"
             data-testid="designer-save-btn"
             disabled={!canSave}
             title={validationError ?? undefined}
             onClick={openPreviewModal}
-            className="inline-flex h-7 items-center gap-1 rounded-md bg-primary px-3 font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-primary px-3 font-medium whitespace-nowrap text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
           >
             <Save className="size-3" />
             {mode === "create" ? "创建表" : "保存更改"}
