@@ -941,6 +941,12 @@ export function createDatabaseService(
       return driverManager.install(request);
     },
 
+    async uninstallDriver(
+      id: "dameng" | "kingbase-external",
+    ): Promise<DatabaseDriverStatusResponse> {
+      return driverManager.uninstall(id);
+    },
+
     async removeJdbcJar(
       jarPath: string,
     ): Promise<DatabaseDriverStatusResponse> {

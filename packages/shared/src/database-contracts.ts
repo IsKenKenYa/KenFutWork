@@ -842,6 +842,7 @@ export const databaseDriverItemSchema = z.object({
   installed: z.boolean(),
   version: z.string().nullable(),
   path: z.string().nullable(),
+  installSource: z.enum(["managed", "linked"]).optional(),
   javaAvailable: z.boolean().optional(),
   guidance: z.string(),
 });
@@ -879,6 +880,13 @@ export const databaseDriverRemoveJarRequestSchema = z.object({
 });
 export type DatabaseDriverRemoveJarRequest = z.infer<
   typeof databaseDriverRemoveJarRequestSchema
+>;
+
+export const databaseDriverUninstallRequestSchema = z.object({
+  id: z.enum(["dameng", "kingbase-external"]),
+});
+export type DatabaseDriverUninstallRequest = z.infer<
+  typeof databaseDriverUninstallRequestSchema
 >;
 
 export const databaseDriverInstallRequestSchema = z.object({

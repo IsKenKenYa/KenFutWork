@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDefaultDatabasePolicy } from "@kenfutwork/shared";
@@ -302,6 +303,125 @@ describe("createDatabaseDriverManager", () => {
       await expect(
         mgr.install({ id: "kingbase-external" }),
       ).rejects.toMatchObject({ code: "invalid_input" });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("uninstall 区分托管安装与外部绑定：托管删除目录，外部绑定仅清清单且不误删原文件", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "kfw-db-uninstall-"));
+    try {
+      const mgr = createDatabaseDriverManager(dir);
+      const managedRoot = join(dir, "drivers", "dameng");
+      const managedPkg = join(managedRoot, "node_modules", "dmdb");
+      await mkdir(managedPkg, { recursive: true });
+      await writeFile(
+        join(managedPkg, "package.json"),
+        JSON.stringify({
+          name: "dmdb",
+          version: "1.0.52452",
+          main: "index.js",
+        }),
+        "utf8",
+      );
+      await writeFile(
+        join(managedPkg, "index.js"),
+        "module.exports = {};",
+        "utf8",
+      );
+
+      const initial = await mgr.getStatus();
+      expect(initial.drivers.find((d) => d.id === "dameng")).toMatchObject({
+        installed: true,
+        version: "1.0.52452",
+        installSource: "managed",
+      });
+
+      // 绑定同名邻接目录（drivers/dameng-custom），验证不会被误判为托管子目录
+      const siblingDameng = join(dir, "drivers", "dameng-custom");
+      await mkdir(siblingDameng, { recursive: true });
+      await writeFile(
+        join(siblingDameng, "package.json"),
+        JSON.stringify({ name: "dmdb", version: "1.0.99", main: "index.js" }),
+        "utf8",
+      );
+      await writeFile(
+        join(siblingDameng, "index.js"),
+        "module.exports = { custom: true };",
+        "utf8",
+      );
+      const linkedStatus = await mgr.install({
+        id: "dameng",
+        localPath: siblingDameng,
+      });
+      expect(linkedStatus.drivers.find((d) => d.id === "dameng")).toMatchObject(
+        {
+          installed: true,
+          version: "1.0.99",
+          installSource: "linked",
+        },
+      );
+
+      // 第一次 uninstall 仅解除外部绑定，保留原目录并回退暴露底层托管副本
+      const afterUnlink = await mgr.uninstall("dameng");
+      expect(existsSync(join(siblingDameng, "index.js"))).toBe(true);
+      expect(afterUnlink.drivers.find((d) => d.id === "dameng")).toMatchObject({
+        installed: true,
+        version: "1.0.52452",
+        installSource: "managed",
+      });
+
+      // 第二次 uninstall 删除托管目录，仍保留外部原目录
+      const afterManagedUninstall = await mgr.uninstall("dameng");
+      expect(existsSync(managedRoot)).toBe(false);
+      expect(existsSync(join(siblingDameng, "index.js"))).toBe(true);
+      expect(
+        afterManagedUninstall.drivers.find((d) => d.id === "dameng"),
+      ).toMatchObject({
+        installed: false,
+        version: null,
+        path: null,
+      });
+      expect(
+        afterManagedUninstall.drivers.find((d) => d.id === "dameng")
+          ?.installSource,
+      ).toBeUndefined();
+
+      // 幂等重放不报错
+      const replay = await mgr.uninstall("dameng");
+      expect(replay.drivers.find((d) => d.id === "dameng")?.installed).toBe(
+        false,
+      );
+
+      // 人大金仓国密驱动永远为外部绑定，uninstall 仅清清单，不删原目录
+      const kbDir = join(dir, "ext-kingbase");
+      await mkdir(kbDir, { recursive: true });
+      await writeFile(
+        join(kbDir, "package.json"),
+        JSON.stringify({ name: "kingbase", version: "2.0.0" }),
+        "utf8",
+      );
+      const kbLinked = await mgr.install({
+        id: "kingbase-external",
+        localPath: kbDir,
+      });
+      expect(
+        kbLinked.drivers.find((d) => d.id === "kingbase-external"),
+      ).toMatchObject({
+        installed: true,
+        version: "2.0.0",
+        installSource: "linked",
+      });
+      const kbRemoved = await mgr.uninstall("kingbase-external");
+      expect(
+        kbRemoved.drivers.find((d) => d.id === "kingbase-external")?.installed,
+      ).toBe(false);
+      expect(existsSync(join(kbDir, "package.json"))).toBe(true);
+      // 幂等重放
+      const kbReplay = await mgr.uninstall("kingbase-external");
+      expect(
+        kbReplay.drivers.find((d) => d.id === "kingbase-external")?.installed,
+      ).toBe(false);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

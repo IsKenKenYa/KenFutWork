@@ -20422,6 +20422,66 @@
         }
       }
     },
+    "/api/database/drivers/uninstall": {
+      "post": {
+        "operationId": "postDatabaseDriversUninstall",
+        "summary": "卸载或解绑外置数据库驱动",
+        "description": "卸载应用驱动目录中托管安装的达梦 dmdb；若为本地外部绑定路径（达梦或人大金仓国密驱动），仅解除清单记录，不删除磁盘原文件。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databaseDriverUninstallRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseDriverStatusResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/database/drivers/jdbc-jars/remove": {
       "post": {
         "operationId": "postDatabaseDriversJdbcJarsRemove",
@@ -31492,6 +31552,13 @@
                     "null"
                   ]
                 },
+                "installSource": {
+                  "type": "string",
+                  "enum": [
+                    "managed",
+                    "linked"
+                  ]
+                },
                 "javaAvailable": {
                   "type": "boolean"
                 },
@@ -31550,6 +31617,22 @@
           "jdbcJars"
         ],
         "additionalProperties": false
+      },
+      "databaseDriverUninstallRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "dameng",
+              "kingbase-external"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
       },
       "databaseObjectsResponseSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

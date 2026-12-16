@@ -15,6 +15,7 @@ import {
   databaseDriverPickJarResponseSchema,
   databaseDriverRemoveJarRequestSchema,
   databaseDriverStatusResponseSchema,
+  databaseDriverUninstallRequestSchema,
   databaseObjectsQuerySchema,
   databaseObjectsResponseSchema,
   databasePolicyUpdateRequestSchema,
@@ -530,6 +531,20 @@ export function registerDatabaseRoutes(
       if (!instanceId) return;
       const body = databaseDriverInstallRequestSchema.parse(request.body);
       const status = await deps.database.installDriver(body);
+      return reply
+        .code(200)
+        .send(databaseDriverStatusResponseSchema.parse(status));
+    } catch (error) {
+      return handleError(error, reply);
+    }
+  });
+
+  app.post("/api/database/drivers/uninstall", async (request, reply) => {
+    try {
+      const instanceId = await resolveActorInstance(request, reply, deps);
+      if (!instanceId) return;
+      const body = databaseDriverUninstallRequestSchema.parse(request.body);
+      const status = await deps.database.uninstallDriver(body.id);
       return reply
         .code(200)
         .send(databaseDriverStatusResponseSchema.parse(status));

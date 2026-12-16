@@ -1,8 +1,22 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { createRequire } from "node:module";
-import { basename, dirname, join, resolve } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from "node:path";
 import { promisify } from "node:util";
 import type {
   DatabaseBuiltinDriver,
@@ -12,6 +26,7 @@ import type {
   DatabaseDriverOpenDirResponse,
   DatabaseDriverPickJarResponse,
   DatabaseDriverStatusResponse,
+  DatabaseDriverUninstallRequest,
   DatabaseJdbcJarItem,
 } from "@kenfutwork/shared";
 import { DatabaseServiceError } from "./types.js";
@@ -221,11 +236,19 @@ async function readPackageVersion(pkgDir: string): Promise<string | null> {
   }
 }
 
+function isPathInsideDir(targetPath: string, parentDir: string): boolean {
+  const rel = relative(resolve(parentDir), resolve(targetPath));
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
 export interface DatabaseDriverManager {
   readonly driversDir: string;
   getStatus(): Promise<DatabaseDriverStatusResponse>;
   install(
     request: DatabaseDriverInstallRequest,
+  ): Promise<DatabaseDriverStatusResponse>;
+  uninstall(
+    id: DatabaseDriverUninstallRequest["id"],
   ): Promise<DatabaseDriverStatusResponse>;
   removeJdbcJar(jarPath: string): Promise<DatabaseDriverStatusResponse>;
   resolveDirectory(id: DatabaseDriverOpenDirRequest["id"]): Promise<string>;
@@ -283,6 +306,12 @@ export function createDatabaseDriverManager(
         : dmPath
       : null;
     const dmVersion = dmPkgDir ? await readPackageVersion(dmPkgDir) : null;
+    const damengManagedDir = join(driversDir, "dameng");
+    const dmInstallSource: "managed" | "linked" | undefined = dmPath
+      ? isPathInsideDir(dmPath, damengManagedDir)
+        ? "managed"
+        : "linked"
+      : undefined;
 
     const kbPath =
       manifest.kingbaseLocalPath && existsSync(manifest.kingbaseLocalPath)
@@ -346,6 +375,7 @@ export function createDatabaseDriverManager(
         installed: Boolean(dmPath),
         version: dmVersion,
         path: dmPath,
+        ...(dmInstallSource ? { installSource: dmInstallSource } : {}),
         guidance: dmPath
           ? "已就绪，可直接连接达梦 DM8。"
           : "未随软件内置，可点击一键安装或选择本地离线目录。",
@@ -356,6 +386,7 @@ export function createDatabaseDriverManager(
         installed: Boolean(kbPath),
         version: kbVersion,
         path: kbPath,
+        ...(kbPath ? { installSource: "linked" as const } : {}),
         guidance: kbPath
           ? "已绑定本地驱动目录。"
           : "仅目标库开启国密认证时需要，普通连接已内置支持。",
@@ -513,6 +544,37 @@ export function createDatabaseDriverManager(
   return {
     driversDir,
     getStatus,
+    async uninstall(
+      id: DatabaseDriverUninstallRequest["id"],
+    ): Promise<DatabaseDriverStatusResponse> {
+      const manifest = await readManifest(driversDir);
+      if (id === "kingbase-external") {
+        // 外部绑定目录仅解除清单记录，绝不删除用户磁盘原文件
+        if (manifest.kingbaseLocalPath !== undefined) {
+          delete manifest.kingbaseLocalPath;
+          await writeManifest(driversDir, manifest);
+        }
+        return getStatus();
+      }
+      const damengManagedDir = join(driversDir, "dameng");
+      const linkedDameng = manifest.damengLocalPath?.trim();
+      if (
+        linkedDameng &&
+        existsSync(linkedDameng) &&
+        !isPathInsideDir(linkedDameng, damengManagedDir)
+      ) {
+        // 仅解除当前生效的外部路径绑定，不删除用户磁盘原文件
+        delete manifest.damengLocalPath;
+        await writeManifest(driversDir, manifest);
+        return getStatus();
+      }
+      await rm(damengManagedDir, { recursive: true, force: true });
+      if (manifest.damengLocalPath !== undefined) {
+        delete manifest.damengLocalPath;
+        await writeManifest(driversDir, manifest);
+      }
+      return getStatus();
+    },
     async removeJdbcJar(
       jarPath: string,
     ): Promise<DatabaseDriverStatusResponse> {

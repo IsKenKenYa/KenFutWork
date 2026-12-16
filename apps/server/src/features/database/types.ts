@@ -309,6 +309,9 @@ export interface DatabaseService {
   installDriver(
     request: DatabaseDriverInstallRequest,
   ): Promise<DatabaseDriverStatusResponse>;
+  uninstallDriver(
+    id: "dameng" | "kingbase-external",
+  ): Promise<DatabaseDriverStatusResponse>;
   removeJdbcJar(jarPath: string): Promise<DatabaseDriverStatusResponse>;
   openDriverDirectory(
     id: DatabaseDriverOpenDirRequest["id"],
