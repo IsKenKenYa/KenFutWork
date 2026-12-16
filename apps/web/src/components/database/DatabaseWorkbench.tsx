@@ -44,6 +44,13 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ConnectionFormDialog, ENVIRONMENT_META } from "./ConnectionFormDialog";
 import { DatabaseActionDialog } from "./DatabaseActionDialog";
 import { DataGridPanel } from "./DataGridPanel";
@@ -504,18 +511,28 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                 title={ENVIRONMENT_META[activeConnection.environment].label}
               />
               {connections.length > 1 ? (
-                <select
-                  aria-label="切换数据库连接"
+                <Select
                   value={activeConnection.id}
-                  onChange={(e) => setActiveConnectionId(e.target.value)}
-                  className="max-w-[180px] truncate bg-transparent text-xs font-medium text-foreground outline-none hover:text-foreground/80"
+                  onValueChange={(val) => setActiveConnectionId(val)}
                 >
-                  {connections.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger
+                    aria-label="切换数据库连接"
+                    className="h-7 max-w-[180px] border-transparent bg-transparent px-1 py-0 text-xs font-medium text-foreground shadow-none hover:bg-accent/50"
+                  >
+                    <SelectValue className="truncate" />
+                  </SelectTrigger>
+                  <SelectContent className="z-[130]">
+                    {connections.map((c) => (
+                      <SelectItem
+                        key={c.id}
+                        value={c.id}
+                        className="py-1 text-xs"
+                      >
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               ) : (
                 <span className="truncate font-medium text-foreground">
                   {activeConnection.name}
@@ -758,7 +775,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
         {sidebarOpen ? (
           <aside className="flex w-56 shrink-0 flex-col border-r border-border/70 bg-muted/20 text-xs">
             {/* 连接列表头 */}
-            <div className="flex h-10 items-center justify-between border-b border-border/60 px-3">
+            <div className="flex h-10 shrink-0 items-center justify-between border-b border-border/60 px-3">
               <span className="font-medium text-muted-foreground">
                 连接 ({connections.length})
               </span>
@@ -769,7 +786,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                   setEditingConn(null);
                   setConnDialogOpen(true);
                 }}
-                className="inline-flex h-6 items-center gap-1 rounded-md border border-border/80 bg-background px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-accent"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-accent"
               >
                 <Plus className="size-3" />
                 新建
@@ -777,7 +794,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
             </div>
 
             {/* 连接列表 */}
-            <div className="max-h-52 overflow-y-auto border-b border-border p-1.5 space-y-1">
+            <div className="max-h-52 space-y-1 overflow-y-auto border-b border-border/60 px-2.5 py-2">
               {connectionsLoading && connections.length === 0 ? (
                 <div className="flex items-center justify-center gap-1.5 py-4 text-muted-foreground">
                   <Loader2 className="size-3.5 animate-spin" />
@@ -851,9 +868,9 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
             {/* 对象浏览树（仅 SQL 引擎显示） */}
             {activeConnection && activeConnection.engine !== "redis" ? (
               <div className="flex min-h-0 flex-1 flex-col">
-                <div className="space-y-1.5 border-b border-border p-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-muted-foreground">
+                <div className="space-y-1.5 border-b border-border/60 px-2.5 py-2">
+                  <div className="flex items-center justify-between pl-0.5">
+                    <span className="font-medium text-muted-foreground">
                       数据表 / 视图 ({filteredTables.length})
                     </span>
                     <button
@@ -875,35 +892,45 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                   </div>
 
                   {(activeSchema?.schemas.length ?? 0) > 1 ? (
-                    <select
-                      aria-label="切换 Schema"
+                    <Select
                       value={
                         selectedSchemaFilter ||
                         activeSchema?.currentSchema ||
                         ""
                       }
-                      onChange={(e) => {
-                        setSelectedSchemaFilter(e.target.value);
-                        void loadSchema(activeConnection, e.target.value);
+                      onValueChange={(nextSchema) => {
+                        setSelectedSchemaFilter(nextSchema);
+                        void loadSchema(activeConnection, nextSchema);
                       }}
-                      className="w-full rounded border border-border bg-background px-2 py-1 text-xs"
                     >
-                      {activeSchema?.schemas.map((s) => (
-                        <option key={s} value={s}>
-                          Schema: {s}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger
+                        aria-label="切换 Schema"
+                        className="h-7 w-full rounded-md border-border/80 bg-background px-2.5 py-0 text-xs leading-none"
+                      >
+                        <SelectValue className="truncate" />
+                      </SelectTrigger>
+                      <SelectContent className="z-[130]">
+                        {activeSchema?.schemas.map((s) => (
+                          <SelectItem
+                            key={s}
+                            value={s}
+                            className="py-1 text-xs"
+                          >
+                            Schema: {s}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   ) : null}
 
                   <div className="relative">
-                    <Search className="pointer-events-none absolute left-2 top-1.5 size-3 text-muted-foreground" />
+                    <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3 -translate-y-1/2 text-muted-foreground" />
                     <input
                       type="text"
                       value={tableSearch}
                       onChange={(e) => setTableSearch(e.target.value)}
                       placeholder="搜索表名..."
-                      className="w-full rounded border border-border bg-background py-1 pl-6 pr-2 text-xs"
+                      className="h-7 w-full rounded-md border border-border/80 bg-background pr-2.5 pl-7 text-xs outline-none focus:border-foreground/40"
                     />
                   </div>
                 </div>

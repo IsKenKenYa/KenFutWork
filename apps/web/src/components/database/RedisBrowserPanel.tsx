@@ -23,6 +23,13 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   DatabaseActionDialog,
   DatabaseDialogPortal,
 } from "./DatabaseActionDialog";
@@ -438,21 +445,31 @@ export function RedisBrowserPanel({ connection }: RedisBrowserPanelProps) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
       {/* 顶栏 */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/30 px-3 py-2 text-xs">
-        <select
-          aria-label="选择 Redis 逻辑库"
-          value={dbIndex}
-          onChange={(e) => setDbIndex(Number(e.target.value))}
-          className="rounded border border-border bg-background px-2 py-1 font-mono"
+      <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-border/60 bg-muted/30 px-3.5 py-1 text-xs">
+        <Select
+          value={String(dbIndex)}
+          onValueChange={(val) => setDbIndex(Number(val))}
         >
-          {Array.from({ length: 16 }, (_, i) => (
-            <option key={i} value={i}>
-              db{i}
-            </option>
-          ))}
-        </select>
-        <div className="relative flex-1 min-w-[160px] max-w-xs">
-          <Search className="pointer-events-none absolute left-2 top-1.5 size-3.5 text-muted-foreground" />
+          <SelectTrigger
+            aria-label="选择 Redis 逻辑库"
+            className="h-7 min-w-[72px] rounded-md border-border/80 bg-background px-2 py-0 font-mono text-xs leading-none"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="z-[130]">
+            {Array.from({ length: 16 }, (_, i) => (
+              <SelectItem
+                key={i}
+                value={String(i)}
+                className="py-1 font-mono text-xs"
+              >
+                db{i}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <div className="relative min-w-[160px] max-w-xs flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
             type="text"
             value={pattern}
@@ -461,14 +478,14 @@ export function RedisBrowserPanel({ connection }: RedisBrowserPanelProps) {
               if (e.key === "Enter") void runScan(false, "0");
             }}
             placeholder="SCAN 匹配模式，如 user:*"
-            className="w-full rounded border border-border bg-background py-1 pl-7 pr-2 font-mono text-xs"
+            className="h-7 w-full rounded-md border border-border/80 bg-background pr-2.5 pl-8 font-mono text-xs outline-none focus:border-foreground/40"
           />
         </div>
         <button
           type="button"
           disabled={scanning}
           onClick={() => void runScan(false, "0")}
-          className="inline-flex items-center gap-1 rounded border border-border bg-background px-2.5 py-1 hover:bg-accent"
+          className="inline-flex h-7 items-center gap-1 rounded-md border border-border/80 bg-background px-2.5 hover:bg-accent"
         >
           <RefreshCw className={`size-3 ${scanning ? "animate-spin" : ""}`} />
           SCAN 扫描
@@ -476,7 +493,7 @@ export function RedisBrowserPanel({ connection }: RedisBrowserPanelProps) {
         <button
           type="button"
           onClick={() => setShowCreate(true)}
-          className="inline-flex items-center gap-1 rounded bg-primary px-2.5 py-1 text-primary-foreground hover:bg-primary/90"
+          className="inline-flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 text-primary-foreground hover:bg-primary/90"
         >
           <Plus className="size-3" />
           新建 Key

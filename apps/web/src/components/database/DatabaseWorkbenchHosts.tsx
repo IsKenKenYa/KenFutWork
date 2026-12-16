@@ -38,9 +38,15 @@ export function DatabaseWorkbenchModal({
   useEffect(() => {
     if (!visible) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        closeWorkbench();
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (
+        document.querySelector(
+          '[data-slot="select-content"][data-state="open"], [role="listbox"], [data-testid="database-action-dialog"]',
+        )
+      ) {
+        return;
       }
+      closeWorkbench();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

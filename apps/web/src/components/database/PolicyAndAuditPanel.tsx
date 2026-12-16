@@ -27,6 +27,13 @@ import {
   User,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { databaseApi } from "./database-api";
 
 const CATEGORY_INFO: Record<
@@ -703,55 +710,77 @@ export function AuditLogPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background text-xs">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border/70 px-3.5 py-2">
-        <select
-          aria-label="按执行者筛选"
+      <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-border/60 px-3.5 py-1">
+        <Select
           value={actorFilter}
-          onChange={(e) =>
-            setActorFilter(e.target.value as "" | "human" | "agent")
-          }
-          className="h-7 rounded-md border border-border/80 bg-background px-2"
+          onValueChange={(val) => setActorFilter(val as "" | "human" | "agent")}
         >
-          <option value="">全部执行者</option>
-          <option value="human">人工（GUI）</option>
-          <option value="agent">AI Agent</option>
-        </select>
-        <select
-          aria-label="按状态筛选"
+          <SelectTrigger
+            aria-label="按执行者筛选"
+            className="h-7 min-w-[104px] rounded-md border-border/80 bg-background px-2.5 py-0 text-xs leading-none"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="z-[130]">
+            <SelectItem value="" className="py-1 text-xs">
+              全部执行者
+            </SelectItem>
+            <SelectItem value="human" className="py-1 text-xs">
+              人工（GUI）
+            </SelectItem>
+            <SelectItem value="agent" className="py-1 text-xs">
+              AI Agent
+            </SelectItem>
+          </SelectContent>
+        </Select>
+        <Select
           value={statusFilter}
-          onChange={(e) =>
+          onValueChange={(val) =>
             setStatusFilter(
-              e.target.value as
-                | ""
-                | "succeeded"
-                | "failed"
-                | "blocked"
-                | "dry_run",
+              val as "" | "succeeded" | "failed" | "blocked" | "dry_run",
             )
           }
-          className="h-7 rounded-md border border-border/80 bg-background px-2"
         >
-          <option value="">全部状态</option>
-          <option value="succeeded">成功</option>
-          <option value="dry_run">试跑 (Dry-Run)</option>
-          <option value="blocked">已拦截</option>
-          <option value="failed">失败</option>
-        </select>
+          <SelectTrigger
+            aria-label="按状态筛选"
+            className="h-7 min-w-[96px] rounded-md border-border/80 bg-background px-2.5 py-0 text-xs leading-none"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="z-[130]">
+            <SelectItem value="" className="py-1 text-xs">
+              全部状态
+            </SelectItem>
+            <SelectItem value="succeeded" className="py-1 text-xs">
+              成功
+            </SelectItem>
+            <SelectItem value="dry_run" className="py-1 text-xs">
+              试跑 (Dry-Run)
+            </SelectItem>
+            <SelectItem value="blocked" className="py-1 text-xs">
+              已拦截
+            </SelectItem>
+            <SelectItem value="failed" className="py-1 text-xs">
+              失败
+            </SelectItem>
+          </SelectContent>
+        </Select>
         {connectionId ? (
-          <label className="flex items-center gap-1.5 text-muted-foreground">
+          <label className="inline-flex h-7 cursor-pointer items-center gap-1.5 px-1 text-muted-foreground select-none">
             <input
               type="checkbox"
               checked={onlyCurrent}
               onChange={(e) => setOnlyCurrent(e.target.checked)}
+              className="m-0 size-3.5 shrink-0"
             />
-            仅看当前连接
+            <span className="leading-none">仅看当前连接</span>
           </label>
         ) : null}
         <button
           type="button"
           onClick={() => void load()}
           disabled={loading}
-          className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
+          className="ml-auto -mr-1.5 inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
         >
           <RefreshCw className={`size-3 ${loading ? "animate-spin" : ""}`} />
           刷新
@@ -770,22 +799,36 @@ export function AuditLogPanel({
             {loading ? "加载中..." : "暂无数据库操作审计记录"}
           </div>
         ) : (
-          <table className="w-full border-collapse text-left">
+          <table className="w-full min-w-[760px] border-collapse text-left">
             <thead className="sticky top-0 bg-muted/90 text-[11px] text-muted-foreground backdrop-blur-sm">
-              <tr className="border-b border-border">
-                <th className="px-3 py-2">时间</th>
-                <th className="px-3 py-2">执行者</th>
-                <th className="px-3 py-2">连接</th>
-                <th className="px-3 py-2">操作分类</th>
-                <th className="px-3 py-2">状态</th>
-                <th className="px-3 py-2">耗时 / 影响</th>
-                <th className="px-3 py-2">语句 / 详情</th>
+              <tr className="border-b border-border/70">
+                <th className="px-3 py-2 font-medium whitespace-nowrap first:pl-3.5">
+                  时间
+                </th>
+                <th className="px-3 py-2 font-medium whitespace-nowrap">
+                  执行者
+                </th>
+                <th className="px-3 py-2 font-medium whitespace-nowrap">
+                  连接
+                </th>
+                <th className="px-3 py-2 font-medium whitespace-nowrap">
+                  操作分类
+                </th>
+                <th className="px-3 py-2 font-medium whitespace-nowrap">
+                  状态
+                </th>
+                <th className="px-3 py-2 font-medium whitespace-nowrap">
+                  耗时 / 影响
+                </th>
+                <th className="w-full px-3 py-2 font-medium whitespace-nowrap last:pr-3.5">
+                  语句 / 详情
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody className="divide-y divide-border/60">
               {entries.map((item) => (
                 <tr key={item.id} className="hover:bg-accent/40">
-                  <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-muted-foreground">
+                  <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums first:pl-3.5">
                     {new Date(item.createdAt).toLocaleString()}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2">
@@ -807,21 +850,21 @@ export function AuditLogPanel({
                   >
                     {CATEGORY_INFO[item.category]?.title ?? item.category}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2">
+                  <td className="px-3 py-2 whitespace-nowrap">
                     <span
                       title={item.status}
-                      className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${statusBadge(item.status).className}`}
+                      className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium ${statusBadge(item.status).className}`}
                     >
                       {statusBadge(item.status).label}
                     </span>
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-muted-foreground">
+                  <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
                     {item.durationMs} ms
                     {item.affectedRows !== null
                       ? ` / ${item.affectedRows} 行`
                       : ""}
                   </td>
-                  <td className="max-w-md px-3 py-2">
+                  <td className="max-w-0 px-3 py-2 last:pr-3.5">
                     <div
                       className="truncate font-mono text-[11px]"
                       title={item.statementText}

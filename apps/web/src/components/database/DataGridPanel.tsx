@@ -31,6 +31,13 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { DatabaseDialogPortal } from "./DatabaseActionDialog";
 import { databaseApi } from "./database-api";
 
@@ -631,44 +638,76 @@ export function DataGridPanel({
     <div className="flex h-full min-h-0 flex-col bg-background">
       {/* 顶部工具条：query 空态隐藏，避免多余灰条与重复提示。 */}
       {showToolbar ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5 text-xs">
+        <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3.5 py-1 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             {mode === "table" ? (
               <>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   <Filter className="size-3.5 text-muted-foreground" />
-                  <select
-                    aria-label="筛选列"
+                  <Select
                     value={filterColumn}
-                    onChange={(e) => setFilterColumn(e.target.value)}
-                    className="rounded border border-border bg-background px-1.5 py-1 text-xs"
+                    onValueChange={(val) => setFilterColumn(val)}
                   >
-                    {resultColumns.map((c) => (
-                      <option key={c.name} value={c.name}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label="筛选条件"
+                    <SelectTrigger
+                      aria-label="筛选列"
+                      className="h-7 min-w-[96px] rounded-md border-border/80 bg-background px-2 py-0 text-xs leading-none"
+                    >
+                      <SelectValue placeholder="选择列" />
+                    </SelectTrigger>
+                    <SelectContent className="z-[130]">
+                      {resultColumns.map((c) => (
+                        <SelectItem
+                          key={c.name}
+                          value={c.name}
+                          className="py-1 text-xs"
+                        >
+                          {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select
                     value={filterOp}
-                    onChange={(e) =>
-                      setFilterOp(
-                        e.target.value as DatabaseTableFilter["operator"],
-                      )
+                    onValueChange={(val) =>
+                      setFilterOp(val as DatabaseTableFilter["operator"])
                     }
-                    className="rounded border border-border bg-background px-1.5 py-1 text-xs"
                   >
-                    <option value="contains">包含</option>
-                    <option value="eq">=</option>
-                    <option value="neq">!=</option>
-                    <option value="gt">&gt;</option>
-                    <option value="gte">&gt;=</option>
-                    <option value="lt">&lt;</option>
-                    <option value="lte">&lt;=</option>
-                    <option value="is_null">IS NULL</option>
-                    <option value="is_not_null">IS NOT NULL</option>
-                  </select>
+                    <SelectTrigger
+                      aria-label="筛选条件"
+                      className="h-7 min-w-[76px] rounded-md border-border/80 bg-background px-2 py-0 text-xs leading-none"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent className="z-[130]">
+                      <SelectItem value="contains" className="py-1 text-xs">
+                        包含
+                      </SelectItem>
+                      <SelectItem value="eq" className="py-1 text-xs">
+                        =
+                      </SelectItem>
+                      <SelectItem value="neq" className="py-1 text-xs">
+                        !=
+                      </SelectItem>
+                      <SelectItem value="gt" className="py-1 text-xs">
+                        &gt;
+                      </SelectItem>
+                      <SelectItem value="gte" className="py-1 text-xs">
+                        &gt;=
+                      </SelectItem>
+                      <SelectItem value="lt" className="py-1 text-xs">
+                        &lt;
+                      </SelectItem>
+                      <SelectItem value="lte" className="py-1 text-xs">
+                        &lt;=
+                      </SelectItem>
+                      <SelectItem value="is_null" className="py-1 text-xs">
+                        IS NULL
+                      </SelectItem>
+                      <SelectItem value="is_not_null" className="py-1 text-xs">
+                        IS NOT NULL
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
                   {filterOp !== "is_null" && filterOp !== "is_not_null" ? (
                     <input
                       type="text"
@@ -687,7 +726,7 @@ export function DataGridPanel({
                         }
                       }}
                       placeholder="过滤值..."
-                      className="w-32 rounded border border-border bg-background px-2 py-1 text-xs"
+                      className="h-7 w-32 rounded-md border border-border/80 bg-background px-2 text-xs outline-none focus:border-foreground/40"
                     />
                   ) : null}
                   <button
@@ -706,7 +745,7 @@ export function DataGridPanel({
                         },
                       ]);
                     }}
-                    className="rounded border border-border bg-background px-2 py-1 hover:bg-accent"
+                    className="inline-flex h-7 items-center rounded-md border border-border/80 bg-background px-2.5 hover:bg-accent"
                   >
                     筛选
                   </button>
