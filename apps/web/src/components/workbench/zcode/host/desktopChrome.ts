@@ -80,7 +80,7 @@ export function installDesktopTitlebarDrag(target: Document): () => void {
       if (
         node.classList.contains("[app-region:no-drag]") ||
         node.matches(
-          "button,a,input,textarea,select,[role=button],[role=radio],[contenteditable=true]",
+          "button,a,input,textarea,select,[role=button],[role=radio],[role=tab],[data-side-pane-tab-id],[contenteditable=true]",
         )
       )
         return false;

@@ -1605,6 +1605,7 @@ export const WorkspaceShellLayout = memo(
       <AnimatedSidePanePanel
         services={services}
         isDesktop={isDesktop}
+        isMacDesktop={isMacDesktop}
         isWindowsDesktop={isWindowsDesktop}
         frameClassName={resolveWorkspaceShellWindowChromeClass({
           isMacDesktop,
@@ -1802,8 +1803,9 @@ export const WorkspaceShellLayout = memo(
       workspaceMainView !== "automations" &&
       workspaceMainView !== "plugin-store" &&
       !isEmbeddedSurfaceView;
+    const hasDesktopTitlebar = Boolean(isDesktop || isMacDesktop);
     const shouldRenderWorkspaceHeader =
-      shouldRenderMainViewHeader && (activeTaskId !== null || isDesktop);
+      shouldRenderMainViewHeader && (activeTaskId !== null || hasDesktopTitlebar);
     // ErrorBoundary resetKeys 的数组如果每次 render 都重新创建，
     // 即使 workspace/task 没变化也会在 React DevTools Components 轨道里持续表现为子树 props 变化。
     const workspaceOnlyResetKeys = useMemo(
@@ -2138,7 +2140,7 @@ export const WorkspaceShellLayout = memo(
                             className="flex h-full min-h-0 flex-1 flex-col bg-background"
                           >
                             <AutomationsMainBreadcrumbFrame
-                              isDesktop={Boolean(isDesktop)}
+                              isDesktop={hasDesktopTitlebar}
                               sectionLabel={intl.formatMessage({
                                 id: "settings.automations.title",
                               })}
@@ -2200,7 +2202,7 @@ export const WorkspaceShellLayout = memo(
                         ) : workspaceMainView === "plugin-store" ? (
                           <main className="flex h-full min-h-0 flex-1 flex-col bg-background">
                             <AutomationsMainBreadcrumbFrame
-                              isDesktop={Boolean(isDesktop)}
+                              isDesktop={hasDesktopTitlebar}
                               sectionLabel={intl.formatMessage({
                                 id: "workspace.openPluginsSettings",
                               })}

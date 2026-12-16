@@ -363,6 +363,7 @@ function useWindowResizeSettling(enabled: boolean) {
 export function AnimatedSidePanePanel({
   services,
   isDesktop,
+  isMacDesktop,
   isWindowsDesktop,
   isVisible,
   sidePaneState,
@@ -431,6 +432,7 @@ export function AnimatedSidePanePanel({
   onCloseSidePane?: () => void;
   toggleSidePaneShortcutLabel?: string;
   isDesktop?: boolean;
+  isMacDesktop?: boolean;
   isWindowsDesktop?: boolean;
   isVisible: boolean;
   sidePaneState: WorkspaceSidePaneState | null;
@@ -970,13 +972,14 @@ export function AnimatedSidePanePanel({
         {showWindowControls ? <DesktopWindowControls /> : null}
       </div>
     ) : null;
+  const hasDesktopTitlebar = Boolean(isDesktop || isMacDesktop);
   const openTabLauncher = (
     <div className="side-pane-open-tab-shell flex h-full min-h-0 flex-col bg-background">
       {
         <div
           className={cn(
             "flex h-12 shrink-0 items-center justify-end px-2",
-            isDesktop && "[app-region:drag]",
+            hasDesktopTitlebar && "[app-region:drag]",
           )}
           style={captionControlsStyle}
         >
@@ -1120,7 +1123,7 @@ export function AnimatedSidePanePanel({
                   className={cn(
                     "flex justify-start w-full rounded-none p-0 border-0 border-b border-border/50 bg-transparent shadow-none !h-12 overflow-hidden",
                     // 独立面板将标签栏移至窗口顶部，需补充窗口拖拽区域；标签和按钮仍处理自身交互。
-                    isDesktop &&
+                    hasDesktopTitlebar &&
                       "[app-region:drag] [&_button]:[app-region:no-drag] [&_[data-side-pane-tab-id]]:[app-region:no-drag]",
                   )}
                 >

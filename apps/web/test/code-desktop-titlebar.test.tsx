@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   act,
   cleanup,
@@ -93,4 +95,65 @@ it("普通浏览器保留原布局，不渲染原生工具栏或接管页面鼠�
     <DesktopWorkbenchTitlebar isSidebarVisible onToggleSidebar={vi.fn()} />,
   );
   expect(container.childElementCount).toBe(0);
+});
+
+it("顶部拖拽区空白处触发窗口拖动，页签元素不误触发拖动", () => {
+  const native = {
+    startDragging: vi.fn(async () => {}),
+    toggleMaximize: vi.fn(async () => {}),
+    setTheme: vi.fn(async () => {}),
+    isFullscreen: vi.fn(async () => false),
+    onResized: vi.fn(async () => () => {}),
+  };
+  vi.stubGlobal("navigator", {
+    userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X)",
+  });
+  vi.stubGlobal("__TAURI__", { window: { getCurrentWindow: () => native } });
+  release = installDesktopTitlebarDrag(document);
+
+  render(
+    <header className="flex h-12 [app-region:drag]" data-testid="drag-header">
+      <div
+        role="tab"
+        tabIndex={0}
+        data-side-pane-tab-id="tab-1"
+        data-testid="side-tab"
+      >
+        <span>页签</span>
+      </div>
+    </header>,
+  );
+
+  fireEvent.mouseDown(screen.getByTestId("side-tab"), { button: 0 });
+  expect(native.startDragging).not.toHaveBeenCalled();
+
+  fireEvent.mouseDown(screen.getByTestId("drag-header"), { button: 0 });
+  expect(native.startDragging).toHaveBeenCalledOnce();
+});
+
+it("macOS 桌面态在草稿页、扩展主区与侧栏顶栏均启用顶部窗口拖拽区", () => {
+  const shellSource = readFileSync(
+    resolve(
+      process.cwd(),
+      "src/components/workbench/zcode/app-shell/WorkspaceShellLayout.tsx",
+    ),
+    "utf8",
+  );
+  const sidePaneSource = readFileSync(
+    resolve(
+      process.cwd(),
+      "src/components/workbench/zcode/app-shell/AnimatedSidePanePanel.tsx",
+    ),
+    "utf8",
+  );
+
+  expect(shellSource).toContain(
+    "const hasDesktopTitlebar = Boolean(isDesktop || isMacDesktop);",
+  );
+  expect(shellSource).toContain(
+    "shouldRenderMainViewHeader && (activeTaskId !== null || hasDesktopTitlebar);",
+  );
+  expect(sidePaneSource).toContain(
+    "const hasDesktopTitlebar = Boolean(isDesktop || isMacDesktop);",
+  );
 });
