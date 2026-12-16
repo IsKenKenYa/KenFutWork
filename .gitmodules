@@ -22,10 +22,6 @@
 	path = references/system-prompts-and-models-of-ai-tools
 	url = https://github.com/x1xhlol/system-prompts-and-models-of-ai-tools.git
 	shallow = true
-[submodule "references/jaaz"]
-	path = references/jaaz
-	url = https://github.com/11cafe/jaaz.git
-	shallow = true
 [submodule "references/loomic"]
 	path = references/loomic
 	url = https://github.com/fancyboi999/Loomic.git
@@ -33,10 +29,6 @@
 [submodule "references/codex"]
 	path = references/codex
 	url = https://github.com/openai/codex.git
-	shallow = true
-[submodule "references/seedance-2.0-skill"]
-	path = references/seedance-2.0-skill
-	url = https://github.com/Emily2040/seedance-2.0.git
 	shallow = true
 [submodule "references/deepseek-harness"]
 	path = references/deepseek-harness
@@ -59,13 +51,6 @@
 [submodule "references/octop"]
 	path = references/octop
 	url = https://github.com/TencentCloud/Octop.git
-	shallow = true
-[submodule "references/new-api"]
-	path = references/new-api
-	url = https://github.com/QuantumNous/new-api.git
-[submodule "references/toonflow-app"]
-	path = references/toonflow-app
-	url = https://github.com/HBAI-Ltd/Toonflow-app.git
 	shallow = true
 [submodule "references/dsh-context"]
 	path = references/dsh-context
