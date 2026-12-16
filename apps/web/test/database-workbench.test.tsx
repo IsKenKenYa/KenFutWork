@@ -741,7 +741,7 @@ describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
                 category: "DATA_DELETE",
                 policyDecision: "allow",
                 statementText: "DELETE FROM demo WHERE id = 1;",
-                affectedRows: 1,
+                affectedRows: null,
                 durationMs: 8,
                 status: "dry_run",
                 errorMessage: null,
@@ -759,48 +759,91 @@ describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
       expect(screen.getByText("数据删除")).toBeTruthy();
       expect(screen.getByText("试跑")).toBeTruthy();
     });
+    // 耗时与影响拆分为独立两列
+    expect(screen.getByRole("columnheader", { name: "耗时" })).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "影响" })).toBeTruthy();
+    expect(screen.getByText("6 ms")).toBeTruthy();
+    expect(screen.getByText("1 行")).toBeTruthy();
+    expect(screen.getByText("—")).toBeTruthy();
+
+    // 点击「详情」弹出挂在 document.body 的审计详情弹窗
+    const detailBtns = screen.getAllByRole("button", { name: "详情" });
+    fireEvent.click(detailBtns[1]!);
+    const dialog = screen.getByTestId("database-audit-detail-dialog");
+    expect(dialog.parentElement).toBe(document.body);
+    expect(dialog.textContent).toContain("DELETE FROM demo WHERE id = 1;");
+    expect(dialog.textContent).toContain("试跑完成，事务已自动回滚");
+    expect(dialog.textContent).toContain(
+      "55555555-5555-4555-8555-555555555555",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    expect(screen.queryByTestId("database-audit-detail-dialog")).toBeNull();
   });
 
-  it("DriverManagerPanel 隐藏裸路径、金仓空路径禁用绑定，并支持打开目录与展开 JDBC 说明", async () => {
+  it("DriverManagerPanel 展示已安装驱动与 JDBC 列表、隐藏裸路径并支持移除 JAR", async () => {
     const calls: Array<{ url: string; body?: string }> = [];
+    const basePayload = {
+      driversDir: "C:\\secret-user\\drivers",
+      builtins: [
+        {
+          id: "pg",
+          name: "PostgreSQL / 人大金仓",
+          packageName: "pg",
+          version: "8.23.1",
+          engines: "PostgreSQL、人大金仓（标准认证）",
+        },
+      ],
+      drivers: [
+        {
+          id: "dameng",
+          title: "达梦 DM8 驱动",
+          installed: true,
+          version: "1.0.52452",
+          path: "C:\\secret-user\\drivers\\dameng\\index.js",
+          guidance: "已就绪，可直接连接达梦 DM8。",
+        },
+        {
+          id: "kingbase-external",
+          title: "人大金仓国密驱动",
+          installed: false,
+          version: null,
+          path: null,
+          guidance: "仅目标库开启国密认证时需要，普通连接已内置支持。",
+        },
+        {
+          id: "jdbc-bridge",
+          title: "JDBC 桥接",
+          installed: false,
+          version: "需安装 JDK",
+          path: "D:\\runtime\\jdk\\bin\\java.exe",
+          javaAvailable: true,
+          guidance:
+            "仅用于国密认证或老版 Oracle 的 JAR 驱动，常规连接无需配置。",
+        },
+      ],
+      jdbcJars: [
+        {
+          name: "kingbase8.jar",
+          path: "C:\\secret-user\\jdbc\\kingbase8.jar",
+          source: "registered",
+          exists: true,
+        },
+      ],
+    };
     globalThis.fetch = vi.fn(async (input, init) => {
       const url = String(input);
       calls.push({ url, ...(init?.body ? { body: String(init.body) } : {}) });
       if (url.endsWith("/api/database/drivers")) {
-        return new Response(
-          JSON.stringify({
-            driversDir: "C:\\secret-user\\drivers",
-            drivers: [
-              {
-                id: "dameng",
-                title: "达梦 DM8 驱动",
-                installed: true,
-                version: "1.0.52452",
-                path: "C:\\secret-user\\drivers\\dameng\\index.js",
-                guidance: "已就绪，可直接连接达梦 DM8。",
-              },
-              {
-                id: "kingbase-external",
-                title: "人大金仓国密驱动",
-                installed: false,
-                version: null,
-                path: null,
-                guidance: "仅目标库开启国密认证时需要，普通连接已内置支持。",
-              },
-              {
-                id: "jdbc-bridge",
-                title: "JDBC 桥接",
-                installed: false,
-                version: "需安装 JDK",
-                path: "D:\\runtime\\jdk\\bin\\java.exe",
-                javaAvailable: true,
-                guidance:
-                  "仅用于国密认证或老版 Oracle 的 JAR 驱动，常规连接无需配置。",
-              },
-            ],
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
+        return new Response(JSON.stringify(basePayload), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/api/database/drivers/jdbc-jars/remove")) {
+        return new Response(JSON.stringify({ ...basePayload, jdbcJars: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
       }
       if (url.endsWith("/api/database/drivers/open-dir")) {
         return new Response(
@@ -813,12 +856,34 @@ describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
 
     const { container } = render(<DriverManagerPanel />);
     await waitFor(() => {
-      expect(screen.getByText("达梦 DM8 驱动")).toBeTruthy();
+      expect(screen.getByText("已安装驱动")).toBeTruthy();
     });
 
-    // 不暴露内部编号与裸绝对路径
+    // 不暴露内部编号与裸绝对路径，展示内置/外置/JDBC 驱动
     expect(container.textContent).not.toContain("DB-3");
     expect(container.textContent).not.toContain("C:\\secret-user");
+    expect(screen.getByText("pg 8.23.1")).toBeTruthy();
+    expect(screen.getByText("kingbase8.jar")).toBeTruthy();
+
+    // 仅保留顶部 1 个打开驱动目录图标按钮，卡片内无重复「打开目录」
+    expect(screen.queryByRole("button", { name: "打开目录" })).toBeNull();
+    const topOpenBtn = screen.getByRole("button", { name: "打开驱动目录" });
+    fireEvent.click(topOpenBtn);
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.url.endsWith("/api/database/drivers/open-dir") &&
+            c.body === '{"id":"root"}',
+        ),
+      ).toBe(true);
+    });
+
+    // 移除已绑定的 JDBC JAR
+    fireEvent.click(screen.getByRole("button", { name: "移除 kingbase8.jar" }));
+    await waitFor(() => {
+      expect(screen.queryByText("kingbase8.jar")).toBeNull();
+    });
 
     // 金仓留空时「绑定目录」禁用，填路径后启用
     const bindBtn = screen.getByRole("button", { name: "绑定目录" });
@@ -833,18 +898,5 @@ describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
     expect(screen.queryByText(/JdbcBridgeRunner\.class/u)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "如何启用" }));
     expect(screen.getByText(/JdbcBridgeRunner\.class/u)).toBeTruthy();
-
-    // 顶部「打开目录」发送 root 枚举
-    const openBtns = screen.getAllByRole("button", { name: "打开目录" });
-    fireEvent.click(openBtns[0]!);
-    await waitFor(() => {
-      expect(
-        calls.some(
-          (c) =>
-            c.url.endsWith("/api/database/drivers/open-dir") &&
-            c.body === '{"id":"root"}',
-        ),
-      ).toBe(true);
-    });
   });
 });

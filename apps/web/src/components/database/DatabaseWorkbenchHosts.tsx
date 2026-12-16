@@ -41,7 +41,7 @@ export function DatabaseWorkbenchModal({
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (
         document.querySelector(
-          '[data-slot="select-content"][data-state="open"], [role="listbox"], [data-testid="database-action-dialog"]',
+          '[data-slot="select-content"][data-state="open"], [role="listbox"], [data-testid="database-action-dialog"], [data-testid="database-audit-detail-dialog"]',
         )
       ) {
         return;

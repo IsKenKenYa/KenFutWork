@@ -277,6 +277,13 @@ export const databaseApi = {
     });
   },
 
+  removeJdbcJar(path: string): Promise<DatabaseDriverStatusResponse> {
+    return requestJson("/api/database/drivers/jdbc-jars/remove", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    });
+  },
+
   openDriverDirectory(
     id: DatabaseDriverOpenDirRequest["id"] = "root",
   ): Promise<DatabaseDriverOpenDirResponse> {

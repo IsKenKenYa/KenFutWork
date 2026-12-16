@@ -2,6 +2,7 @@
 
 import {
   buildDatabaseCategoryRulesForPreset,
+  DATABASE_ENGINE_META,
   DATABASE_HIGH_RISK_CATEGORIES,
   DATABASE_OPERATION_CATEGORIES,
   type DatabaseAuditLogEntry,
@@ -17,10 +18,13 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   FolderOpen,
   Loader2,
   RefreshCw,
+  Trash2,
   User,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -30,6 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { DatabaseDialogPortal } from "./DatabaseActionDialog";
 import { databaseApi } from "./database-api";
 
 const CATEGORY_INFO: Record<
@@ -729,6 +734,8 @@ export function AuditLogPanel({
     "" | "succeeded" | "failed" | "blocked" | "dry_run"
   >("");
   const [onlyCurrent, setOnlyCurrent] = useState(false);
+  const [selectedEntry, setSelectedEntry] =
+    useState<DatabaseAuditLogEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -866,7 +873,7 @@ export function AuditLogPanel({
             {loading ? "加载中..." : "暂无数据库操作审计记录"}
           </div>
         ) : (
-          <table className="w-full min-w-[760px] border-collapse text-left">
+          <table className="w-full min-w-[840px] border-collapse text-left">
             <thead className="sticky top-0 bg-muted/90 text-[11px] text-muted-foreground backdrop-blur-sm">
               <tr className="border-b border-border/70">
                 <th className="px-3 py-2 font-medium whitespace-nowrap first:pl-3.5">
@@ -884,11 +891,17 @@ export function AuditLogPanel({
                 <th className="px-3 py-2 font-medium whitespace-nowrap">
                   状态
                 </th>
-                <th className="px-3 py-2 font-medium whitespace-nowrap">
-                  耗时 / 影响
+                <th className="px-3 py-2 text-right font-medium whitespace-nowrap">
+                  耗时
                 </th>
-                <th className="w-full px-3 py-2 font-medium whitespace-nowrap last:pr-3.5">
-                  语句 / 详情
+                <th className="px-3 py-2 text-right font-medium whitespace-nowrap">
+                  影响
+                </th>
+                <th className="w-full px-3 py-2 font-medium whitespace-nowrap">
+                  语句
+                </th>
+                <th className="px-3 py-2 text-right font-medium whitespace-nowrap last:pr-3.5">
+                  操作
                 </th>
               </tr>
             </thead>
@@ -925,13 +938,15 @@ export function AuditLogPanel({
                       {statusBadge(item.status).label}
                     </span>
                   </td>
-                  <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
+                  <td className="px-3 py-2 text-right font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
                     {item.durationMs} ms
-                    {item.affectedRows !== null
-                      ? ` / ${item.affectedRows} 行`
-                      : ""}
                   </td>
-                  <td className="max-w-0 px-3 py-2 last:pr-3.5">
+                  <td className="px-3 py-2 text-right font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
+                    {item.affectedRows !== null
+                      ? `${item.affectedRows} 行`
+                      : "—"}
+                  </td>
+                  <td className="max-w-0 px-3 py-2">
                     <div
                       className="truncate font-mono text-[11px]"
                       title={item.statementText}
@@ -939,10 +954,19 @@ export function AuditLogPanel({
                       {item.statementText}
                     </div>
                     {item.errorMessage ? (
-                      <div className="mt-0.5 text-[11px] text-destructive">
+                      <div className="mt-0.5 truncate text-[11px] text-destructive">
                         {item.errorMessage}
                       </div>
                     ) : null}
+                  </td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap last:pr-3.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedEntry(item)}
+                      className="inline-flex h-6 items-center rounded-md px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    >
+                      详情
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -950,7 +974,271 @@ export function AuditLogPanel({
           </table>
         )}
       </div>
+
+      {selectedEntry ? (
+        <AuditDetailDialog
+          entry={selectedEntry}
+          badge={statusBadge(selectedEntry.status)}
+          onClose={() => setSelectedEntry(null)}
+        />
+      ) : null}
     </div>
+  );
+}
+
+const POLICY_DECISION_LABEL: Record<
+  DatabaseAuditLogEntry["policyDecision"],
+  string
+> = {
+  allow: "自动放行",
+  approved: "人工审批",
+  denied: "已拦截",
+};
+
+const ENV_LABEL: Record<DatabaseAuditLogEntry["environment"], string> = {
+  production: "生产",
+  staging: "预发",
+  testing: "测试",
+  development: "开发",
+};
+
+function AuditDetailDialog({
+  entry,
+  badge,
+  onClose,
+}: {
+  entry: DatabaseAuditLogEntry;
+  badge: { label: string; className: string };
+  onClose: () => void;
+}) {
+  const [copiedKey, setCopiedKey] = useState<"sql" | "log" | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [onClose]);
+
+  const copyText = (key: "sql" | "log", text: string) => {
+    void navigator.clipboard?.writeText(text);
+    setCopiedKey(key);
+    window.setTimeout(() => {
+      setCopiedKey((prev) => (prev === key ? null : prev));
+    }, 1500);
+  };
+
+  const traceIds = [
+    { label: "记录 ID", value: entry.id },
+    ...(entry.connectionId
+      ? [{ label: "连接 ID", value: entry.connectionId }]
+      : []),
+    ...(entry.sessionId ? [{ label: "会话 ID", value: entry.sessionId }] : []),
+    ...(entry.taskId ? [{ label: "任务 ID", value: entry.taskId }] : []),
+    ...(entry.toolCallId
+      ? [{ label: "工具调用 ID", value: entry.toolCallId }]
+      : []),
+  ];
+
+  const logSummary = entry.errorMessage
+    ? entry.errorMessage
+    : entry.status === "dry_run"
+      ? "试跑完成，事务已自动回滚，未修改数据。"
+      : entry.status === "blocked"
+        ? "已由权限策略拦截，未发送到数据库执行。"
+        : "执行成功，无错误日志。";
+
+  return (
+    <DatabaseDialogPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="审计详情"
+        data-testid="database-audit-detail-dialog"
+        className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) onClose();
+        }}
+      >
+        <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border/80 bg-background shadow-2xl">
+          <div className="flex items-start justify-between gap-3 border-b border-border/70 px-5 py-3.5">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-semibold text-foreground">
+                  审计详情
+                </h3>
+                <span
+                  className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium ${badge.className}`}
+                >
+                  {badge.label}
+                </span>
+              </div>
+              <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                {new Date(entry.createdAt).toLocaleString()}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭审计详情"
+              className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto py-4 pr-3 pl-5 text-xs [scrollbar-gutter:stable]">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 rounded-xl border border-border/70 bg-muted/20 p-3.5 sm:grid-cols-4">
+              <div>
+                <div className="text-[11px] text-muted-foreground">执行者</div>
+                <div className="mt-0.5 font-medium text-foreground">
+                  {entry.actorKind === "agent" ? "AI" : "人工"}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-muted-foreground">连接</div>
+                <div
+                  className="mt-0.5 truncate font-medium text-foreground"
+                  title={entry.connectionName}
+                >
+                  {entry.connectionName}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-muted-foreground">引擎</div>
+                <div className="mt-0.5 font-medium text-foreground">
+                  {DATABASE_ENGINE_META[entry.engine]?.shortLabel ??
+                    entry.engine}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-muted-foreground">环境</div>
+                <div className="mt-0.5 font-medium text-foreground">
+                  {ENV_LABEL[entry.environment] ?? entry.environment}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-muted-foreground">
+                  操作分类
+                </div>
+                <div
+                  className="mt-0.5 font-medium text-foreground"
+                  title={entry.category}
+                >
+                  {CATEGORY_INFO[entry.category]?.title ?? entry.category}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-muted-foreground">
+                  策略判定
+                </div>
+                <div className="mt-0.5 font-medium text-foreground">
+                  {POLICY_DECISION_LABEL[entry.policyDecision] ??
+                    entry.policyDecision}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-muted-foreground">耗时</div>
+                <div className="mt-0.5 font-mono font-medium text-foreground tabular-nums">
+                  {entry.durationMs} ms
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-muted-foreground">
+                  影响行数
+                </div>
+                <div className="mt-0.5 font-mono font-medium text-foreground tabular-nums">
+                  {entry.affectedRows !== null
+                    ? `${entry.affectedRows} 行`
+                    : "—"}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="font-medium text-foreground">执行语句</span>
+                <button
+                  type="button"
+                  onClick={() => copyText("sql", entry.statementText)}
+                  className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  {copiedKey === "sql" ? (
+                    <Check className="size-3 text-emerald-600" />
+                  ) : (
+                    <Copy className="size-3" />
+                  )}
+                  {copiedKey === "sql" ? "已复制" : "复制"}
+                </button>
+              </div>
+              <pre className="max-h-56 overflow-auto rounded-xl border border-border/70 bg-muted/20 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground [scrollbar-gutter:stable]">
+                {entry.statementText}
+              </pre>
+            </div>
+
+            <div>
+              <div className="mb-1.5 font-medium text-foreground">执行日志</div>
+              {entry.errorMessage ? (
+                <pre className="max-h-40 overflow-auto rounded-xl border border-destructive/30 bg-destructive/5 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-destructive [scrollbar-gutter:stable]">
+                  {entry.errorMessage}
+                </pre>
+              ) : (
+                <div className="rounded-xl border border-border/70 bg-muted/20 px-3 py-2.5 text-[11px] text-muted-foreground">
+                  {logSummary}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5 rounded-xl border border-border/60 bg-background p-3">
+              <div className="text-[11px] font-medium text-muted-foreground">
+                关联标识
+              </div>
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                {traceIds.map((row) => (
+                  <div
+                    key={row.label}
+                    className="flex items-center gap-2 text-[11px]"
+                  >
+                    <span className="shrink-0 text-muted-foreground">
+                      {row.label}
+                    </span>
+                    <code className="min-w-0 truncate rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-foreground">
+                      {row.value}
+                    </code>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 border-t border-border/70 px-5 py-3">
+            <button
+              type="button"
+              onClick={() => copyText("log", JSON.stringify(entry, null, 2))}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+            >
+              {copiedKey === "log" ? (
+                <Check className="size-3 text-emerald-600" />
+              ) : (
+                <Copy className="size-3 text-muted-foreground" />
+              )}
+              {copiedKey === "log" ? "已复制日志" : "复制日志"}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex h-8 items-center rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+            >
+              关闭
+            </button>
+          </div>
+        </div>
+      </div>
+    </DatabaseDialogPortal>
   );
 }
 
@@ -961,6 +1249,7 @@ export function DriverManagerPanel() {
   const [loading, setLoading] = useState(false);
   const [installingId, setInstallingId] = useState<string | null>(null);
   const [pickingId, setPickingId] = useState<string | null>(null);
+  const [removingJar, setRemovingJar] = useState<string | null>(null);
   const [localPaths, setLocalPaths] = useState<Record<string, string>>({});
   const [showJdbcHelp, setShowJdbcHelp] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -996,6 +1285,9 @@ export function DriverManagerPanel() {
         ...(localPath ? { localPath } : {}),
       });
       setStatus(res);
+      if (localPath) {
+        setLocalPaths((prev) => ({ ...prev, [id]: "" }));
+      }
       if (id === "jdbc-bridge" && !localPath) {
         setNotice("已重新检测运行环境");
       } else {
@@ -1030,16 +1322,35 @@ export function DriverManagerPanel() {
     }
   };
 
-  const handleOpenDir = async (
-    id: "root" | "dameng" | "kingbase-external" | "jdbc-bridge",
-  ) => {
+  const handleRemoveJar = async (jarPath: string) => {
+    setRemovingJar(jarPath);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await databaseApi.removeJdbcJar(jarPath);
+      setStatus(res);
+      setNotice("已移除 JDBC 驱动绑定（未删除原文件）");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "移除失败");
+    } finally {
+      setRemovingJar(null);
+    }
+  };
+
+  const handleOpenDir = async () => {
     setError(null);
     try {
-      await databaseApi.openDriverDirectory(id);
+      await databaseApi.openDriverDirectory("root");
     } catch (err) {
       setError(err instanceof Error ? err.message : "无法打开目录");
     }
   };
+
+  const builtins = status?.builtins ?? [];
+  const installedExtras = (status?.drivers ?? []).filter((d) => d.installed);
+  const jdbcJars = status?.jdbcJars ?? [];
+  const installedCount =
+    builtins.length + installedExtras.length + jdbcJars.length;
 
   return (
     <div className="h-full overflow-y-auto py-4 pl-5 pr-3 text-xs [scrollbar-gutter:stable]">
@@ -1050,18 +1361,18 @@ export function DriverManagerPanel() {
               驱动管理
             </h3>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              PG、MySQL、Oracle、人大金仓（标准认证）与 Redis
-              已内置，以下按需安装。
+              管理已内置及按需安装的数据库驱动与 JDBC JAR。
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => void handleOpenDir("root")}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+              onClick={() => void handleOpenDir()}
+              className="inline-flex size-8 items-center justify-center rounded-lg border border-border/80 bg-background text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              aria-label="打开驱动目录"
+              title="打开驱动目录"
             >
-              <FolderOpen className="size-3.5 text-muted-foreground" />
-              打开目录
+              <FolderOpen className="size-3.5" />
             </button>
             <button
               type="button"
@@ -1091,151 +1402,245 @@ export function DriverManagerPanel() {
           </div>
         ) : null}
 
-        <div className="divide-y divide-border/70 rounded-xl border border-border/80 bg-background">
-          {(status?.drivers ?? []).map((driver) => {
-            const inputVal = (localPaths[driver.id] ?? "").trim();
-            const isKingbase = driver.id === "kingbase-external";
-            const isJdbc = driver.id === "jdbc-bridge";
-            const actionDisabled =
-              installingId !== null || (isKingbase && inputVal.length === 0);
-            const actionLabel = isJdbc
-              ? inputVal
-                ? "绑定 JAR"
-                : "重新检测"
-              : isKingbase
-                ? "绑定目录"
-                : inputVal
+        {/* 已安装驱动列表（含内置、外置与 JDBC JAR） */}
+        {installedCount > 0 ? (
+          <section>
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <span>已安装驱动</span>
+              <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] tabular-nums">
+                {installedCount}
+              </span>
+            </div>
+            <div className="divide-y divide-border/70 rounded-xl border border-border/80 bg-background">
+              {builtins.map((item) => (
+                <div
+                  key={`builtin-${item.id}`}
+                  className="flex items-center justify-between gap-3 px-4 py-2.5"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-medium text-foreground">
+                      {item.name}
+                    </span>
+                    <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      内置
+                    </span>
+                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                      {item.packageName}
+                      {item.version ? ` ${item.version}` : ""}
+                    </span>
+                  </div>
+                  <span className="hidden shrink-0 text-[11px] text-muted-foreground sm:inline">
+                    {item.engines}
+                  </span>
+                </div>
+              ))}
+              {installedExtras.map((item) => (
+                <div
+                  key={`extra-${item.id}`}
+                  className="flex items-center justify-between gap-3 px-4 py-2.5"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-medium text-foreground">
+                      {item.title}
+                    </span>
+                    <span className="shrink-0 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                      {item.id === "jdbc-bridge" ? "运行时" : "外置"}
+                    </span>
+                    {item.version ? (
+                      <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                        {item.id === "dameng"
+                          ? `dmdb ${item.version}`
+                          : item.version}
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
+                    已就绪
+                  </span>
+                </div>
+              ))}
+              {jdbcJars.map((jar) => (
+                <div
+                  key={`jar-${jar.path}`}
+                  className="flex items-center justify-between gap-3 px-4 py-2.5"
+                >
+                  <div
+                    className="flex min-w-0 items-center gap-2"
+                    title={jar.path}
+                  >
+                    <span className="truncate font-mono font-medium text-foreground">
+                      {jar.name}
+                    </span>
+                    <span className="shrink-0 rounded-md bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 dark:text-blue-300">
+                      JDBC
+                    </span>
+                    {!jar.exists ? (
+                      <span className="shrink-0 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                        文件缺失
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="text-[11px] text-muted-foreground">
+                      {jar.exists ? "已绑定" : "路径失效"}
+                    </span>
+                    {jar.source === "registered" ? (
+                      <button
+                        type="button"
+                        disabled={removingJar === jar.path}
+                        onClick={() => void handleRemoveJar(jar.path)}
+                        aria-label={`移除 ${jar.name}`}
+                        className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-40"
+                      >
+                        {removingJar === jar.path ? (
+                          <Loader2 className="size-3 animate-spin" />
+                        ) : (
+                          <Trash2 className="size-3" />
+                        )}
+                        移除
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {/* 扩展驱动安装与配置 */}
+        <section>
+          <div className="mb-2 text-xs font-medium text-muted-foreground">
+            安装与配置
+          </div>
+          <div className="divide-y divide-border/70 rounded-xl border border-border/80 bg-background">
+            {(status?.drivers ?? []).map((driver) => {
+              const inputVal = (localPaths[driver.id] ?? "").trim();
+              const isKingbase = driver.id === "kingbase-external";
+              const isJdbc = driver.id === "jdbc-bridge";
+              const actionDisabled =
+                installingId !== null || (isKingbase && inputVal.length === 0);
+              const actionLabel = isJdbc
+                ? inputVal
+                  ? "绑定 JAR"
+                  : "重新检测"
+                : isKingbase
                   ? "绑定目录"
-                  : driver.installed
-                    ? "重新安装"
-                    : "一键安装";
+                  : inputVal
+                    ? "绑定目录"
+                    : driver.installed
+                      ? "重新安装"
+                      : "一键安装";
 
-            return (
-              <div key={driver.id} className="space-y-2.5 p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[13px] font-semibold text-foreground">
-                      {driver.title}
-                    </span>
-                    <span
-                      className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
-                        driver.installed
-                          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                          : driver.version
-                            ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                            : "bg-muted text-muted-foreground"
-                      }`}
-                    >
-                      {driver.installed
-                        ? `已就绪${driver.version ? ` ${driver.version}` : ""}`
-                        : driver.version || "未安装"}
-                    </span>
+              return (
+                <div key={driver.id} className="space-y-2.5 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[13px] font-semibold text-foreground">
+                        {driver.title}
+                      </span>
+                      <span
+                        className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
+                          driver.installed
+                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                            : driver.version
+                              ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                              : "bg-muted text-muted-foreground"
+                        }`}
+                      >
+                        {driver.installed
+                          ? `已就绪${driver.version ? ` ${driver.version}` : ""}`
+                          : driver.version || "未安装"}
+                      </span>
+                    </div>
                   </div>
-                  {driver.installed && !isJdbc ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleOpenDir(driver.id)}
-                      className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                    >
-                      <FolderOpen className="size-3" />
-                      打开目录
-                    </button>
-                  ) : null}
-                </div>
 
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {driver.guidance}
-                </p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    {driver.guidance}
+                  </p>
 
-                {isJdbc && !driver.installed ? (
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => setShowJdbcHelp((v) => !v)}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-                    >
+                  {isJdbc && !driver.installed ? (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setShowJdbcHelp((v) => !v)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                      >
+                        {showJdbcHelp ? (
+                          <ChevronDown className="size-3" />
+                        ) : (
+                          <ChevronRight className="size-3" />
+                        )}
+                        如何启用
+                      </button>
                       {showJdbcHelp ? (
-                        <ChevronDown className="size-3" />
-                      ) : (
-                        <ChevronRight className="size-3" />
-                      )}
-                      如何启用
-                    </button>
-                    {showJdbcHelp ? (
-                      <div className="mt-2 space-y-1.5 rounded-lg bg-muted/40 p-3 text-[11px] leading-relaxed text-muted-foreground">
-                        <p>
-                          {driver.javaAvailable
-                            ? "当前仅检测到精简版 Java 运行环境（JRE），缺少编译器（javac）。"
-                            : "当前未检测到 Java 运行环境。"}
-                          如需使用 JDBC 桥接，请安装完整 JDK 11+（推荐 JDK 17 或
-                          21）并配置 JAVA_HOME 或加入
-                          PATH，然后点击「重新检测」。
-                        </p>
-                        <p>
-                          也可以将预编译的 <code>JdbcBridgeRunner.class</code>{" "}
-                          放入桥接目录：
-                          <button
-                            type="button"
-                            onClick={() => void handleOpenDir("jdbc-bridge")}
-                            className="ml-1 inline-flex items-center gap-0.5 font-medium text-foreground underline underline-offset-2 hover:opacity-80"
-                          >
-                            打开桥接目录
-                          </button>
-                        </p>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
+                        <div className="mt-2 space-y-1.5 rounded-lg bg-muted/40 p-3 text-[11px] leading-relaxed text-muted-foreground">
+                          <p>
+                            {driver.javaAvailable
+                              ? "当前仅检测到精简版 Java 运行环境（JRE），缺少编译器（javac）。"
+                              : "当前未检测到 Java 运行环境。"}
+                            如需使用 JDBC 桥接，请安装完整 JDK 11+（推荐 JDK 17
+                            或 21）并配置 JAVA_HOME 或加入
+                            PATH，然后点击「重新检测」。
+                          </p>
+                          <p>
+                            也可以将预编译的 <code>JdbcBridgeRunner.class</code>{" "}
+                            放入驱动目录下的 <code>jdbc-bridge</code> 文件夹。
+                          </p>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
 
-                <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                  <input
-                    type="text"
-                    aria-label={`${driver.title}路径`}
-                    value={localPaths[driver.id] ?? ""}
-                    onChange={(e) =>
-                      setLocalPaths((prev) => ({
-                        ...prev,
-                        [driver.id]: e.target.value,
-                      }))
-                    }
-                    placeholder={
-                      isJdbc
-                        ? "选择 JDBC JAR 文件路径"
-                        : isKingbase
-                          ? "选择本地驱动目录"
-                          : "离线目录路径（留空则在线安装）"
-                    }
-                    className="h-8 min-w-[200px] flex-1 rounded-lg border border-border/80 bg-background px-2.5 font-mono text-xs outline-none focus:border-foreground/40"
-                  />
-                  <button
-                    type="button"
-                    disabled={pickingId !== null}
-                    onClick={() => void handleBrowse(driver.id)}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-border/80 bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-40"
-                  >
-                    {pickingId === driver.id ? (
-                      <Loader2 className="size-3 animate-spin" />
-                    ) : (
-                      <FolderOpen className="size-3 text-muted-foreground" />
-                    )}
-                    浏览
-                  </button>
-                  <button
-                    type="button"
-                    disabled={actionDisabled}
-                    onClick={() => void handleInstall(driver.id)}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-40"
-                  >
-                    {installingId === driver.id ? (
-                      <Loader2 className="size-3 animate-spin" />
-                    ) : null}
-                    {actionLabel}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <input
+                      type="text"
+                      aria-label={`${driver.title}路径`}
+                      value={localPaths[driver.id] ?? ""}
+                      onChange={(e) =>
+                        setLocalPaths((prev) => ({
+                          ...prev,
+                          [driver.id]: e.target.value,
+                        }))
+                      }
+                      placeholder={
+                        isJdbc
+                          ? "选择 JDBC JAR 文件路径"
+                          : isKingbase
+                            ? "选择本地驱动目录"
+                            : "离线目录路径（留空则在线安装）"
+                      }
+                      className="h-8 min-w-[200px] flex-1 rounded-lg border border-border/80 bg-background px-2.5 font-mono text-xs outline-none focus:border-foreground/40"
+                    />
+                    <button
+                      type="button"
+                      disabled={pickingId !== null}
+                      onClick={() => void handleBrowse(driver.id)}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-border/80 bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-40"
+                    >
+                      {pickingId === driver.id ? (
+                        <Loader2 className="size-3 animate-spin" />
+                      ) : (
+                        <FolderOpen className="size-3 text-muted-foreground" />
+                      )}
+                      浏览
+                    </button>
+                    <button
+                      type="button"
+                      disabled={actionDisabled}
+                      onClick={() => void handleInstall(driver.id)}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-40"
+                    >
+                      {installingId === driver.id ? (
+                        <Loader2 className="size-3 animate-spin" />
+                      ) : null}
+                      {actionLabel}
+                    </button>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </section>
       </div>
     </div>
   );
