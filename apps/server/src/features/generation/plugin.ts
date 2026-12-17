@@ -5,6 +5,10 @@ import { registerModelRoutes } from "../../http/models.js";
 import { registerVideoModelRoutes } from "../../http/video-models.js";
 import type { PluginDefinition } from "../../kernel/types.js";
 import type { CanvasDocumentAccess } from "../canvas/document-access.js";
+import {
+  CANVAS_RPC_GRANT_CAPABILITY,
+  type CanvasRpcGrantRegistry,
+} from "../canvas/rpc-grant.js";
 import { CODE_UI_WORK_CONTEXT_CAPABILITY } from "../code-ui/work-context.js";
 import { createImageGenerateToolDefinition } from "./tools/image-generate.js";
 import { createVideoGenerateToolDefinition } from "./tools/video-generate.js";
@@ -94,11 +98,15 @@ export function createGenerationPlugin(_deps: {
         modelCatalog: ctx.get("modelCatalog"),
         ...(mediaDrivers ? { mediaDrivers } : {}),
       });
+      const rpcGrantRegistry = ctx
+        .get("capabilities")
+        .get<CanvasRpcGrantRegistry>(CANVAS_RPC_GRANT_CAPABILITY, "default");
       void registerGenerateRoutes(ctx.app, {
         localAccess: ctx.get("localAccess"),
         localInstance: ctx.get("localInstance"),
         modelProviders: ctx.get("modelProviders"),
         ...(mediaDrivers ? { mediaDrivers } : {}),
+        ...(rpcGrantRegistry ? { rpcGrantRegistry } : {}),
         jobService: ctx.get("jobs"),
       });
     },

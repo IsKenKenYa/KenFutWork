@@ -32,6 +32,7 @@ export interface ImageGenerateParams {
   aspectRatio?: string;
   inputImages?: string[];
   maskUrl?: string;
+  maskFormat?: "canvas-strokes" | "openai-alpha" | undefined;
   /** Semantic quality level, provider translates to model-specific resolution */
   quality?: ImageQuality;
   /** Output format preference */

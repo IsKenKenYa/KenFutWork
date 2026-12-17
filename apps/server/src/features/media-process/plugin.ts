@@ -1,6 +1,10 @@
 import { AGENT_GOVERNANCE_LIMITS } from "@kenfutwork/shared";
 import { z } from "zod";
 import type { PluginDefinition } from "../../kernel/types.js";
+import {
+  CANVAS_RPC_GRANT_CAPABILITY,
+  type CanvasRpcGrantRegistry,
+} from "../canvas/rpc-grant.js";
 import type {
   LocalActor,
   LocalInstanceService,
@@ -237,11 +241,15 @@ export function createMediaProcessPlugin(
     mounted(ctx) {
       if (options.withRoutes === false) return;
       const settings = ctx.tryGet("settings");
+      const rpcGrantRegistry = ctx
+        .tryGet("capabilities")
+        ?.get<CanvasRpcGrantRegistry>(CANVAS_RPC_GRANT_CAPABILITY, "default");
       void registerMediaProcessRoutes(ctx.app, {
         localAccess: ctx.get("localAccess"),
         localInstance: ctx.get("localInstance"),
         projects: ctx.get("projects"),
         executionScopes: ctx.get("executionScopes"),
+        ...(rpcGrantRegistry ? { rpcGrantRegistry } : {}),
         ...(settings ? { settings } : {}),
         mediaProcess: getService(),
       });

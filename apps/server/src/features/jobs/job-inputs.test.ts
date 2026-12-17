@@ -1,4 +1,5 @@
 import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -42,9 +43,15 @@ function createInMemoryUploadService() {
       projectId?: string;
     }
   >();
+  const seenNames = new Set<string>();
   let nextId = 1;
   const service: UploadService = {
     async uploadFile(_actor, input) {
+      const uniqueKey = `${input.projectId ?? ""}:${input.fileName}`;
+      if (seenNames.has(uniqueKey)) {
+        throw new Error(`duplicate upload filename: ${uniqueKey}`);
+      }
+      seenNames.add(uniqueKey);
       const id = `asset-id-${nextId++}`;
       stored.set(id, {
         bytes: new Uint8Array(input.fileBuffer),
@@ -83,7 +90,7 @@ function createInMemoryUploadService() {
 }
 
 describe("persistJobInputs 画布节点资产解析", () => {
-  it("将 /api/canvases/.../nodes/.../assets/... 与回环地址读入持久化上传并返回 asset:// 引用", async () => {
+  it("将 /api/canvases/.../nodes/.../assets/... 读入持久化上传并返回 asset:// 引用，并发同名素材使用唯一文件名", async () => {
     const projectRoot = await mkdtemp(join(tmpdir(), "kfw-job-inputs-"));
     tempDirs.push(projectRoot);
     const assetStore = createCanvasNodeAssetStore({ projectRoot });
@@ -92,12 +99,12 @@ describe("persistJobInputs 画布节点资产解析", () => {
     const maskSaved = await assetStore.saveAsset("canvas-1", "node-a", {
       bytes: maskBytes,
       mimeType: "image/png",
-      filename: "mask.png",
+      filename: "same-name.png",
     });
     const refSaved = await assetStore.saveAsset("canvas-1", "node-b", {
       bytes: refBytes,
       mimeType: "image/webp",
-      filename: "ref.webp",
+      filename: "same-name.png",
     });
 
     const { service: uploads, stored } = createInMemoryUploadService();
@@ -115,7 +122,7 @@ describe("persistJobInputs 画布节点资产解析", () => {
       ACTOR,
       {
         prompt: "inpaint",
-        input_images: [`http://127.0.0.1:3001${refSaved.url}`],
+        input_images: [refSaved.url, maskSaved.url],
         mask_url: maskSaved.url,
       },
       uploads,
@@ -126,8 +133,11 @@ describe("persistJobInputs 画布节点资产解析", () => {
     expect(persisted.payload.mask_url).toMatch(/^asset:\/\/asset-id-\d+$/);
     expect(persisted.payload.input_images).toEqual([
       expect.stringMatching(/^asset:\/\/asset-id-\d+$/),
+      expect.stringMatching(/^asset:\/\/asset-id-\d+$/),
     ]);
-    expect(stored.size).toBe(2);
+    expect(stored.size).toBe(3);
+    const savedNames = [...stored.values()].map((item) => item.fileName);
+    expect(new Set(savedNames).size).toBe(3);
 
     const resolved = await resolveJobMediaInputs(
       {
@@ -164,11 +174,12 @@ describe("persistJobInputs 画布节点资产解析", () => {
     );
     expect(resolved.inputImages).toEqual([
       `data:image/webp;base64,${Buffer.from(refBytes).toString("base64")}`,
+      `data:image/png;base64,${Buffer.from(maskBytes).toString("base64")}`,
     ]);
   });
 
-  it("未识别的相对 /api/... 路径立即抛出 JobInputError，不回落为 Base64 解码", async () => {
-    const { service: uploads } = createInMemoryUploadService();
+  it("未识别的相对 /api/... 路径立即抛出 JobInputError，绝对 http(s):// 本机路径走正常 fetch", async () => {
+    const { service: uploads, stored } = createInMemoryUploadService();
     await expect(
       persistJobInputs(
         ACTOR,
@@ -176,13 +187,39 @@ describe("persistJobInputs 画布节点资产解析", () => {
         uploads,
       ),
     ).rejects.toThrow(JobInputError);
-    await expect(
-      persistJobInputs(
+
+    const extBytes = Buffer.from([137, 80, 78, 71, 42, 43]);
+    const server = createServer((req, res) => {
+      if (req.url === "/api/projects/1/file") {
+        res.setHeader("content-type", "image/png");
+        res.end(extBytes);
+        return;
+      }
+      res.statusCode = 404;
+      res.end();
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("server failed");
+    try {
+      const persisted = await persistJobInputs(
         ACTOR,
-        { input_images: ["http://localhost:3001/api/projects/1/file"] },
+        {
+          input_images: [`http://127.0.0.1:${addr.port}/api/projects/1/file`],
+        },
         uploads,
-      ),
-    ).rejects.toThrow(JobInputError);
+      );
+      expect(persisted.payload.input_images).toEqual([
+        expect.stringMatching(/^asset:\/\/asset-id-\d+$/),
+      ]);
+      expect(stored.size).toBe(1);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      );
+    }
   });
 
   it("画布节点资产不存在时抛出 JobInputError", async () => {

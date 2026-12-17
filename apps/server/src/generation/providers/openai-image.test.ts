@@ -364,6 +364,7 @@ it("带 maskUrl 编辑时将画布蒙版缩放到主图尺寸并转换 alpha（�
     prompt: "只重绘左侧区域",
     inputImages: [`data:image/png;base64,${basePng.toString("base64")}`],
     maskUrl: `data:image/png;base64,${maskPng.toString("base64")}`,
+    maskFormat: "canvas-strokes",
   });
 
   const form = requests[0]?.body;
@@ -436,12 +437,14 @@ it("带 1/2 通道灰度蒙版编辑时强制转为 4 通道 RGBA PNG 且正确�
     prompt: "1通道灰度蒙版",
     inputImages: [`data:image/png;base64,${basePng.toString("base64")}`],
     maskUrl: `data:image/png;base64,${gray1Png.toString("base64")}`,
+    maskFormat: "canvas-strokes",
   });
   await provider.generate({
     model: "gpt-image-1",
     prompt: "2通道灰度透明蒙版",
     inputImages: [`data:image/png;base64,${basePng.toString("base64")}`],
     maskUrl: `data:image/png;base64,${gray2Png.toString("base64")}`,
+    maskFormat: "canvas-strokes",
   });
 
   const mask1File = requests[0]?.body?.get("mask") as File;
@@ -465,4 +468,63 @@ it("带 1/2 通道灰度蒙版编辑时强制转为 4 通道 RGBA PNG 且正确�
   // 第 0 个像素在左半区 -> alpha === 0；右侧像素（x=56）-> alpha === 255
   expect(mask2Decoded.data[3]).toBe(0);
   expect(mask2Decoded.data[(32 * 64 + 56) * 4 + 3]).toBe(255);
+});
+
+it("直连调用未标 canvas-strokes（缺省或 openai-alpha）时缩放对齐但不反转透明编辑区 alpha", async () => {
+  const basePng = await sharp({
+    create: {
+      width: 64,
+      height: 64,
+      channels: 3,
+      background: { r: 10, g: 20, b: 30 },
+    },
+  })
+    .png()
+    .toBuffer();
+
+  // 32x32 原生 OpenAI 蒙版：左半区已为透明编辑区（alpha=0），右半区不透明保留区（alpha=255）
+  const nativeRaw = Buffer.alloc(32 * 32 * 4, 255);
+  for (let y = 0; y < 32; y += 1) {
+    for (let x = 0; x < 16; x += 1) {
+      nativeRaw[(y * 32 + x) * 4 + 3] = 0;
+    }
+  }
+  const nativeMaskPng = await sharp(nativeRaw, {
+    raw: { width: 32, height: 32, channels: 4 },
+  })
+    .png()
+    .toBuffer();
+
+  const requests = captureFetch([
+    { data: [{ b64_json: basePng.toString("base64") }] },
+    { data: [{ b64_json: basePng.toString("base64") }] },
+  ]);
+  const provider = new OpenAIImageProvider("sk-key", "https://gw.example/v1");
+
+  await provider.generate({
+    model: "gpt-image-1",
+    prompt: "保留缺省 openai-alpha",
+    inputImages: [`data:image/png;base64,${basePng.toString("base64")}`],
+    maskUrl: `data:image/png;base64,${nativeMaskPng.toString("base64")}`,
+  });
+  await provider.generate({
+    model: "gpt-image-1",
+    prompt: "显式 openai-alpha",
+    inputImages: [`data:image/png;base64,${basePng.toString("base64")}`],
+    maskUrl: `data:image/png;base64,${nativeMaskPng.toString("base64")}`,
+    maskFormat: "openai-alpha",
+  });
+
+  for (const req of requests) {
+    const maskFile = req.body?.get("mask") as File;
+    const decoded = await sharp(Buffer.from(await maskFile.arrayBuffer()))
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    expect(decoded.info.width).toBe(64);
+    expect(decoded.info.height).toBe(64);
+    expect(decoded.info.channels).toBe(4);
+    // 左半区（x=8）仍为 alpha === 0（编辑区），右半区（x=56）仍为 alpha === 255（保留区）
+    expect(decoded.data[(32 * 64 + 8) * 4 + 3]).toBe(0);
+    expect(decoded.data[(32 * 64 + 56) * 4 + 3]).toBe(255);
+  }
 });

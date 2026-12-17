@@ -1,4 +1,5 @@
 import {
+  AGENT_GOVERNANCE_LIMITS,
   applicationErrorResponseSchema,
   canvasCreateRequestSchema,
   canvasCreateResponseSchema,
@@ -53,6 +54,10 @@ function normalizeAssetMime(mimeType: string): string {
 function safeAttachmentFilename(assetName: string): string {
   return assetName.replace(/[^A-Za-z0-9._-]/gu, "_") || "asset";
 }
+
+const NODE_ASSET_UPLOAD_BODY_LIMIT =
+  Math.ceil((AGENT_GOVERNANCE_LIMITS.canvasNodeAssetMaxBytes.max * 4) / 3) +
+  1_048_576;
 
 export async function registerCanvasRoutes(
   app: FastifyInstance,
@@ -217,7 +222,7 @@ export async function registerCanvasRoutes(
 
   app.post<{ Params: { canvasId: string; nodeId: string } }>(
     "/api/canvases/:canvasId/nodes/:nodeId/assets",
-    { bodyLimit: 28 * 1024 * 1024 },
+    { bodyLimit: NODE_ASSET_UPLOAD_BODY_LIMIT },
     async (request, reply) => {
       try {
         const actor = await options.localAccess.authenticate(request);

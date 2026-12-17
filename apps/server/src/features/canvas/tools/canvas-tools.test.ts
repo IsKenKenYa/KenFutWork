@@ -10,6 +10,7 @@ import type { LocalActor } from "../../local-instance/types.js";
 import type { ProjectFileWrite } from "../../project-files/types.js";
 import type { CanvasDocumentAccess } from "../document-access.js";
 import type { CanvasRow } from "../repository.js";
+import { createCanvasRpcGrantRegistry } from "../rpc-grant.js";
 import { createInspectCanvasToolDefinition } from "./inspect-canvas.js";
 import { createManipulateCanvasToolDefinition } from "./manipulate-canvas.js";
 import {
@@ -1018,5 +1019,55 @@ describe("connect 端口校验、nodeTools 与 trigger_node", () => {
       },
       30_000,
     );
+  });
+
+  it("invoke_node_tool 签发短生命期 rpcGrantId 并在 RPC 完成后立即撤销且不回流到模型输出", async () => {
+    const connectionManager = new ConnectionManager();
+    const rpcGrantRegistry = createCanvasRpcGrantRegistry({
+      executionScopes: scopes,
+    });
+    let observedGrantInsideRpc: string | undefined;
+    vi.spyOn(connectionManager, "rpcCanvas").mockImplementation(
+      async (_instanceId, _canvasId, _method, params) => {
+        const typed = params as { rpcGrantId?: string };
+        observedGrantInsideRpc = typed.rpcGrantId;
+        expect(typeof observedGrantInsideRpc).toBe("string");
+        const verified = await rpcGrantRegistry.verify(
+          observedGrantInsideRpc as string,
+          INSTANCE_ID,
+        );
+        expect(verified.taskId).toBe(TASK_ID);
+        expect(verified.runId).toBe("run-1");
+        expect(verified.expectedScopeGeneration).toBe(1);
+        return { ok: true, result: { jobId: "job-grant-1" } };
+      },
+    );
+
+    const invokeTool = createInvokeNodeToolDefinition({
+      connectionManager,
+      localInstance,
+      documentAccess,
+      rpcGrantRegistry,
+    });
+
+    const raw = String(
+      await invokeTool.execute(
+        { node_id: "igen1", tool_name: "generate", args: { prompt: "grant" } },
+        {
+          actor: ACTOR,
+          instanceId: INSTANCE_ID,
+          canvasId: CANVAS_ID,
+          scopeHandle: await scopes.openTask(ACTOR, TASK_ID),
+          runId: "run-1",
+          workContext: { preset: "design", canvasId: CANVAS_ID },
+        },
+      ),
+    );
+
+    expect(observedGrantInsideRpc).toBeDefined();
+    expect(raw).not.toContain(observedGrantInsideRpc as string);
+    await expect(
+      rpcGrantRegistry.verify(observedGrantInsideRpc as string, INSTANCE_ID),
+    ).rejects.toThrow("授权不存在或已失效");
   });
 });

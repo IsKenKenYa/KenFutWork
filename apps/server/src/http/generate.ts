@@ -10,6 +10,13 @@ import {
   hasImageGenerationInput,
 } from "@kenfutwork/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import {
+  CANVAS_RPC_GRANT_HEADER,
+  type CanvasRpcGrant,
+  CanvasRpcGrantError,
+  type CanvasRpcGrantRegistry,
+} from "../features/canvas/rpc-grant.js";
+import { ExecutionScopeError } from "../features/execution/scope-service.js";
 import type { JobService } from "../features/jobs/job-service.js";
 import { JobServiceError } from "../features/jobs/job-service.js";
 import type { LocalAccessVerifier } from "../features/local-access/types.js";
@@ -30,6 +37,7 @@ type GenerateOptions = {
   modelProviders?: ModelProviderService;
   mediaDrivers?: MediaDriverService;
   localInstance: LocalInstanceService;
+  rpcGrantRegistry?: Pick<CanvasRpcGrantRegistry, "verify"> | undefined;
 };
 type MediaRequest = GenerateImageRequest | GenerateVideoRequest;
 const PARAM_NAMES: Readonly<Record<string, string>> = {
@@ -41,6 +49,7 @@ const PARAM_NAMES: Readonly<Record<string, string>> = {
   outputFormat: "output_format",
   inputImages: "input_images",
   maskUrl: "mask_url",
+  maskFormat: "mask_format",
   inputVideo: "input_video",
   enableAudio: "enable_audio",
   resolution: "resolution",
@@ -83,6 +92,7 @@ async function acceptGeneration(
     jobService: JobService;
     modelProviders: ModelProviderService;
   },
+  grant?: CanvasRpcGrant,
 ) {
   const release = options.localInstance.beginAdmission();
   try {
@@ -116,12 +126,19 @@ async function acceptGeneration(
           : {}),
       });
       rawPayload._media_driver = prepared.frozen;
+      const effectiveSessionId = grant ? grant.taskId : payload.sessionId;
       const input = {
-        interactiveRequest: true as const,
+        ...(grant
+          ? {
+              ...(grant.runId ? { runId: grant.runId } : {}),
+              expectedScopeGeneration: grant.expectedScopeGeneration,
+              expectedBranchGeneration: grant.expectedBranchGeneration,
+            }
+          : { interactiveRequest: true as const }),
         requestId,
         ...(payload.projectId ? { projectId: payload.projectId } : {}),
         ...(payload.canvasId ? { canvasId: payload.canvasId } : {}),
-        ...(payload.sessionId ? { sessionId: payload.sessionId } : {}),
+        ...(effectiveSessionId ? { sessionId: effectiveSessionId } : {}),
         ...(payload.threadId ? { threadId: payload.threadId } : {}),
         jobType:
           kind === "image"
@@ -168,12 +185,19 @@ async function acceptGeneration(
       actor,
       payload.providerInstanceId!,
     );
+    const effectiveSessionId = grant ? grant.taskId : payload.sessionId;
     const input = {
-      interactiveRequest: true as const,
+      ...(grant
+        ? {
+            ...(grant.runId ? { runId: grant.runId } : {}),
+            expectedScopeGeneration: grant.expectedScopeGeneration,
+            expectedBranchGeneration: grant.expectedBranchGeneration,
+          }
+        : { interactiveRequest: true as const }),
       requestId,
       ...(payload.projectId ? { projectId: payload.projectId } : {}),
       ...(payload.canvasId ? { canvasId: payload.canvasId } : {}),
-      ...(payload.sessionId ? { sessionId: payload.sessionId } : {}),
+      ...(effectiveSessionId ? { sessionId: effectiveSessionId } : {}),
       ...(payload.threadId ? { threadId: payload.threadId } : {}),
       jobType:
         kind === "image"
@@ -260,13 +284,59 @@ function createGenerateHandler(
         "invalid_request",
         "请先在供应商设置中添加并选择模型。",
       );
+    const rawGrant = request.headers[CANVAS_RPC_GRANT_HEADER];
+    const grantId =
+      typeof rawGrant === "string" && rawGrant.trim()
+        ? rawGrant.trim()
+        : Array.isArray(rawGrant) && rawGrant[0]?.trim()
+          ? rawGrant[0].trim()
+          : undefined;
+    let grant: CanvasRpcGrant | undefined;
+    if (grantId) {
+      if (!options.rpcGrantRegistry) {
+        return sendError(
+          reply,
+          403,
+          "rpc_grant_unavailable",
+          "节点工具执行授权校验服务未启用。",
+        );
+      }
+      try {
+        grant = await options.rpcGrantRegistry.verify(
+          grantId,
+          actor.instanceId,
+        );
+      } catch (error) {
+        if (
+          error instanceof CanvasRpcGrantError ||
+          error instanceof ExecutionScopeError
+        ) {
+          return sendError(reply, error.statusCode, error.code, error.message);
+        }
+        throw error;
+      }
+      if (parsed.data.sessionId && parsed.data.sessionId !== grant.taskId) {
+        return sendError(
+          reply,
+          403,
+          "rpc_grant_forbidden",
+          "请求的会话或任务作用域与节点工具授权不一致。",
+        );
+      }
+    }
     try {
       return reply.code(202).send(
-        await acceptGeneration(actor, parsed.data, kind, {
-          ...options,
-          jobService: options.jobService,
-          modelProviders: options.modelProviders,
-        }),
+        await acceptGeneration(
+          actor,
+          parsed.data,
+          kind,
+          {
+            ...options,
+            jobService: options.jobService,
+            modelProviders: options.modelProviders,
+          },
+          grant,
+        ),
       );
     } catch (error) {
       if (error instanceof LocalInstanceMaintenanceError)

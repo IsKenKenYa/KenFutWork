@@ -202,6 +202,8 @@ export const generateImageRequestSchema = z.object({
   inputImages: z.array(z.string().min(1)).optional(),
   /** 局部重绘/编辑蒙版图（URL / data URL / asset://），不混入 inputImages。 */
   maskUrl: z.string().min(1).optional(),
+  /** 蒙版像素格式：`canvas-strokes` 表示涂抹笔迹（alpha > 0 为重绘区）；缺省或 `openai-alpha` 保持透明编辑区不变。 */
+  maskFormat: z.enum(["canvas-strokes", "openai-alpha"]).optional(),
   /**
    * 会话标识（§4.8 自定义头占位符的渲染上下文）：画布助手发起时带上当前会话，
    * 使 `{{sessionId}}` 能取到值；确无会话的调用方可缺省（实例若配了占位符会 fail loud）。

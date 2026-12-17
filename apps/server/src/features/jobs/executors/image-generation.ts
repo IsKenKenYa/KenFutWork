@@ -27,6 +27,7 @@ type ImageJobPayload = {
   width?: number;
   height?: number;
   output_format?: "png" | "jpg" | "webp";
+  mask_format?: "canvas-strokes" | "openai-alpha";
 };
 type ImageProviderSnapshot = NonNullable<
   Awaited<ReturnType<typeof resolveInstanceImageProviderFromPayload>>
@@ -57,6 +58,7 @@ async function imageParams(
       ? { inputImages: resolvedInputs.inputImages }
       : {}),
     ...(resolvedInputs.maskUrl ? { maskUrl: resolvedInputs.maskUrl } : {}),
+    ...(payload.mask_format ? { maskFormat: payload.mask_format } : {}),
     ...(abortable && ctx.signal ? { signal: ctx.signal } : {}),
   };
   if (

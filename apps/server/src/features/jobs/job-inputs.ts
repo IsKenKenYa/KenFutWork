@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { extname } from "node:path";
 import type { BackgroundJob } from "@kenfutwork/shared";
 import type { CanvasService } from "../canvas/canvas-service.js";
 import type { LocalActor } from "../local-instance/types.js";
@@ -16,16 +17,6 @@ export class JobInputError extends Error {
   }
 }
 
-function isLoopbackHostname(hostname: string): boolean {
-  const normalized = hostname.toLowerCase();
-  return (
-    normalized === "127.0.0.1" ||
-    normalized === "localhost" ||
-    normalized === "::1" ||
-    normalized === "[::1]"
-  );
-}
-
 function parseCanvasNodeAssetReference(source: string):
   | {
       kind: "canvas_asset";
@@ -35,30 +26,12 @@ function parseCanvasNodeAssetReference(source: string):
     }
   | { kind: "unsupported_api_path" }
   | null {
-  let pathname: string | null = null;
-  let hasSuffix = false;
-  if (source.startsWith("/api/")) {
-    const parsed = new URL(source, "http://127.0.0.1");
-    pathname = parsed.pathname;
-    hasSuffix = Boolean(parsed.search || parsed.hash);
-  } else if (/^https?:\/\//i.test(source)) {
-    let parsed: URL;
-    try {
-      parsed = new URL(source);
-    } catch {
-      throw new JobInputError("参考素材链接格式无效，请检查后重试。");
-    }
-    if (
-      isLoopbackHostname(parsed.hostname) &&
-      parsed.pathname.startsWith("/api/")
-    ) {
-      pathname = parsed.pathname;
-      hasSuffix = Boolean(parsed.search || parsed.hash);
-    }
+  if (!source.startsWith("/api/")) return null;
+  const parsed = new URL(source, "http://127.0.0.1");
+  if (parsed.search || parsed.hash) {
+    return { kind: "unsupported_api_path" };
   }
-  if (!pathname) return null;
-  if (hasSuffix) return { kind: "unsupported_api_path" };
-  const match = CANVAS_NODE_ASSET_PATH_PATTERN.exec(pathname);
+  const match = CANVAS_NODE_ASSET_PATH_PATTERN.exec(parsed.pathname);
   if (!match) return { kind: "unsupported_api_path" };
   const [, canvasId, nodeId, assetName] = match;
   if (
@@ -132,7 +105,7 @@ export async function persistJobInputs(
       }
       mimeType =
         asset.mimeType || (kind === "image" ? "image/png" : "video/mp4");
-      fileName = asset.assetName;
+      fileName = `reference-${randomUUID()}${extname(asset.assetName) || ".bin"}`;
       fileBuffer = Buffer.from(asset.bytes);
     } else {
       const url = /^(https?:|data:)/i.test(source)

@@ -4,6 +4,7 @@ import type { ConnectionManager } from "../../../ws/connection-manager.js";
 import type { LocalInstanceService } from "../../local-instance/types.js";
 import { resolveCanvasActor } from "../canvas-actor.js";
 import type { CanvasDocumentAccess } from "../document-access.js";
+import type { CanvasRpcGrantRegistry } from "../rpc-grant.js";
 
 const DEFAULT_NODE_TOOL_RPC_TIMEOUT_MS = 30_000;
 
@@ -45,6 +46,7 @@ export interface NodeToolsDeps {
   connectionManager: ConnectionManager;
   localInstance: LocalInstanceService;
   documentAccess: Pick<CanvasDocumentAccess, "authorize">;
+  rpcGrantRegistry?: Pick<CanvasRpcGrantRegistry, "issue"> | undefined;
   rpcTimeoutMs?: number;
 }
 
@@ -129,20 +131,35 @@ export function createInvokeNodeToolDefinition(
         input.tool_name === "generate"
           ? { ...(input.args ?? {}), enqueueOnly: true }
           : input.args;
-      const result = await deps.connectionManager.rpcCanvas(
-        actor.instanceId,
-        canvasId,
-        "canvas.invoke_node_tool",
-        {
-          nodeId: input.node_id,
-          toolName: input.tool_name,
-          ...(taskId ? { taskId } : {}),
-          enqueueOnly: true,
-          ...(effectiveArgs ? { args: effectiveArgs } : {}),
-        },
-        timeout,
-      );
-      return JSON.stringify(result);
+      const issued =
+        execCtx.scopeHandle && deps.rpcGrantRegistry
+          ? deps.rpcGrantRegistry.issue({
+              actor,
+              instanceId: actor.instanceId,
+              scopeHandle: execCtx.scopeHandle,
+              runId: execCtx.runId,
+              signal: execCtx.signal,
+            })
+          : undefined;
+      try {
+        const result = await deps.connectionManager.rpcCanvas(
+          actor.instanceId,
+          canvasId,
+          "canvas.invoke_node_tool",
+          {
+            nodeId: input.node_id,
+            toolName: input.tool_name,
+            ...(taskId ? { taskId } : {}),
+            ...(issued ? { rpcGrantId: issued.grant.grantId } : {}),
+            enqueueOnly: true,
+            ...(effectiveArgs ? { args: effectiveArgs } : {}),
+          },
+          timeout,
+        );
+        return JSON.stringify(result);
+      } finally {
+        issued?.revoke();
+      }
     },
   };
 }

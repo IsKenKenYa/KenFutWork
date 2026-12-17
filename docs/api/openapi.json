@@ -20153,7 +20153,13 @@
                   "flow_billing_failed",
                   "flow_engine_install_running",
                   "open_design_not_configured",
-                  "open_design_credential_unavailable"
+                  "open_design_credential_unavailable",
+                  "rpc_grant_invalid",
+                  "rpc_grant_forbidden",
+                  "rpc_grant_expired",
+                  "rpc_grant_run_aborted",
+                  "rpc_grant_stale",
+                  "rpc_grant_unavailable"
                 ]
               },
               "message": {
@@ -28015,7 +28021,13 @@
                       "flow_billing_failed",
                       "flow_engine_install_running",
                       "open_design_not_configured",
-                      "open_design_credential_unavailable"
+                      "open_design_credential_unavailable",
+                      "rpc_grant_invalid",
+                      "rpc_grant_forbidden",
+                      "rpc_grant_expired",
+                      "rpc_grant_run_aborted",
+                      "rpc_grant_stale",
+                      "rpc_grant_unavailable"
                     ]
                   },
                   "message": {
@@ -29894,6 +29906,13 @@
           "maskUrl": {
             "type": "string",
             "minLength": 1
+          },
+          "maskFormat": {
+            "type": "string",
+            "enum": [
+              "canvas-strokes",
+              "openai-alpha"
+            ]
           },
           "sessionId": {
             "type": "string",

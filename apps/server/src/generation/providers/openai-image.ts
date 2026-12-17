@@ -115,10 +115,11 @@ async function fetchSourceBytes(
   return { bytes: Buffer.from(source, "base64"), mime: "image/png" };
 }
 
-/** 将画布笔迹蒙版（alpha > 0 为涂抹区）对齐主图尺寸并转换为 OpenAI 编辑通道规则（透明区编辑、不透明区保留）。 */
+/** 将蒙版对齐主图尺寸并输出 RGBA PNG；仅在 `canvas-strokes` 格式下把涂抹笔迹（alpha > 0）反转为 OpenAI 透明编辑区。 */
 async function normalizeMaskForEdit(
   maskBytes: Buffer,
   primaryImageBytes: Buffer,
+  maskFormat?: "canvas-strokes" | "openai-alpha",
 ): Promise<Buffer> {
   const sharp = await loadSharp();
   const baseMeta = await sharp(primaryImageBytes).metadata();
@@ -129,10 +130,14 @@ async function normalizeMaskForEdit(
       "无法读取参考图尺寸以对齐编辑蒙版。",
     );
   }
-  const { data, info } = await sharp(maskBytes)
+  const alignedPipeline = sharp(maskBytes)
     .resize(baseMeta.width, baseMeta.height, { fit: "fill" })
     .toColourspace("srgb")
-    .ensureAlpha()
+    .ensureAlpha();
+  if (maskFormat !== "canvas-strokes") {
+    return alignedPipeline.png().toBuffer();
+  }
+  const { data, info } = await alignedPipeline
     .raw()
     .toBuffer({ resolveWithObject: true });
   for (let i = 3; i < data.length; i += info.channels) {
@@ -224,7 +229,11 @@ export class OpenAIImageProvider implements ImageProvider {
       const loadedMask = await fetchSourceBytes(params.maskUrl);
       const primaryInput = loadedInputs[0];
       const maskBytes = primaryInput
-        ? await normalizeMaskForEdit(loadedMask.bytes, primaryInput.bytes)
+        ? await normalizeMaskForEdit(
+            loadedMask.bytes,
+            primaryInput.bytes,
+            params.maskFormat,
+          )
         : loadedMask.bytes;
       form.append(
         "mask",

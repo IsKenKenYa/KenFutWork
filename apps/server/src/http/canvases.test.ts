@@ -1,9 +1,13 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { canvasContentSchema } from "@kenfutwork/shared";
 import Fastify from "fastify";
 import { describe, expect, it, vi } from "vitest";
 import {
   type CanvasService,
   CanvasServiceError,
+  createCanvasService,
 } from "../features/canvas/canvas-service.js";
 import { CanvasFileStoreError } from "../features/canvas/file-store.js";
 import { ProjectFileError } from "../features/project-files/types.js";
@@ -328,6 +332,81 @@ describe("画布文件版本的HTTP边界", () => {
       expect(missing.statusCode).toBe(404);
     } finally {
       await app.close();
+    }
+  });
+
+  it("节点资产上传路由 bodyLimit 允许超过 28 MiB 的高配治理请求进入实例字节校验", async () => {
+    const projectRoot = await mkdtemp(
+      join(tmpdir(), "kfw-canvas-route-limit-"),
+    );
+    let configuredLimit = 32 * 1024 * 1024;
+    const realService = createCanvasService({
+      blob: {} as never,
+      repository: {
+        claimRoot: async () => projectRoot,
+        findById: async () => ({
+          id: "canvas",
+          name: "c1",
+          project_id: "project",
+          content,
+        }),
+      } as never,
+      localInstance: {
+        resolve: async () => ({
+          instanceId: actor.instanceId,
+          dataDir: projectRoot,
+          createdAt: new Date().toISOString(),
+        }),
+      } as never,
+      projects: {
+        getProject: async () => ({
+          id: "project",
+          instance_id: actor.instanceId,
+          name: "P1",
+          work_dir: projectRoot,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }),
+      } as never,
+      projectFiles: {} as never,
+      settings: {
+        getInstanceSettings: async () =>
+          ({ canvasNodeAssetMaxBytes: configuredLimit }) as never,
+      },
+    });
+    const app = Fastify();
+    await registerCanvasRoutes(app, {
+      localAccess: { authenticate: async () => actor },
+      canvasService: realService,
+    });
+    try {
+      const payload29MiB = Buffer.alloc(29 * 1024 * 1024, 1).toString("base64");
+      const allowed = await app.inject({
+        method: "POST",
+        url: "/api/canvases/canvas/nodes/n1/assets",
+        payload: {
+          mimeType: "video/mp4",
+          filename: "clip.mp4",
+          contentBase64: payload29MiB,
+        },
+      });
+      expect(allowed.statusCode).toBe(201);
+
+      configuredLimit = 20 * 1024 * 1024;
+      const rejectedByInstance = await app.inject({
+        method: "POST",
+        url: "/api/canvases/canvas/nodes/n1/assets",
+        payload: {
+          mimeType: "video/mp4",
+          filename: "clip.mp4",
+          contentBase64: payload29MiB,
+        },
+      });
+      expect(rejectedByInstance.statusCode).toBe(400);
+      expect(rejectedByInstance.json().error.message).toContain("20 MiB");
+    } finally {
+      await app.close();
+      await rm(projectRoot, { recursive: true, force: true });
     }
   });
 });

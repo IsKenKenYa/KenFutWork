@@ -14,6 +14,11 @@ import {
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { describeZodIssues, isZodError } from "../../http/zod-error.js";
 import {
+  CANVAS_RPC_GRANT_HEADER,
+  CanvasRpcGrantError,
+  type CanvasRpcGrantRegistry,
+} from "../canvas/rpc-grant.js";
+import {
   ExecutionScopeError,
   type ExecutionScopes,
 } from "../execution/scope-service.js";
@@ -54,6 +59,7 @@ export interface MediaProcessRouteDeps {
   localInstance: Pick<LocalInstanceService, "resolve">;
   projects: Pick<ProjectService, "getProject">;
   executionScopes?: Pick<ExecutionScopes, "openTask"> | undefined;
+  rpcGrantRegistry?: Pick<CanvasRpcGrantRegistry, "verify"> | undefined;
   settings?: Pick<SettingsService, "getInstanceSettings"> | undefined;
   mediaProcess: MediaProcessService;
 }
@@ -87,6 +93,7 @@ function sendMediaProcessError(error: unknown, reply: FastifyReply) {
   if (
     error instanceof MediaProcessError ||
     error instanceof ExecutionScopeError ||
+    error instanceof CanvasRpcGrantError ||
     error instanceof ProjectServiceError ||
     error instanceof LocalInstanceError
   ) {
@@ -152,6 +159,40 @@ async function resolveHttpAuthority(
   );
 }
 
+async function resolveMediaProcessAuthority(
+  deps: MediaProcessRouteDeps,
+  request: FastifyRequest,
+  actor: LocalActor,
+  scope: { taskId?: string | undefined; projectId?: string | undefined },
+): Promise<MediaPathAuthority> {
+  const rawGrant = request.headers[CANVAS_RPC_GRANT_HEADER];
+  const grantId =
+    typeof rawGrant === "string" && rawGrant.trim()
+      ? rawGrant.trim()
+      : Array.isArray(rawGrant) && rawGrant[0]?.trim()
+        ? rawGrant[0].trim()
+        : undefined;
+  if (grantId) {
+    if (!deps.rpcGrantRegistry) {
+      throw new MediaProcessError(
+        "scope_unavailable",
+        "节点工具执行授权校验服务未启用。",
+        403,
+      );
+    }
+    const grant = await deps.rpcGrantRegistry.verify(grantId, actor.instanceId);
+    if (scope.taskId && scope.taskId !== grant.taskId) {
+      throw new MediaProcessError(
+        "scope_unavailable",
+        "请求的任务作用域与原运行授权不一致。",
+        403,
+      );
+    }
+    return { kind: "scope", scopeHandle: grant.scopeHandle };
+  }
+  return resolveHttpAuthority(deps, actor, scope);
+}
+
 export async function withRequestAbortSignal<T>(
   request: FastifyRequest,
   reply: FastifyReply,
@@ -202,7 +243,7 @@ export async function registerMediaProcessRoutes(
       if (!actor) return sendUnauthorized(reply);
       const payload = mediaProcessExtractFrameRequestSchema.parse(request.body);
       const [authority, limits] = await Promise.all([
-        resolveHttpAuthority(deps, actor, payload),
+        resolveMediaProcessAuthority(deps, request, actor, payload),
         resolveRouteLimits(deps, actor),
       ]);
       const result = await withRequestAbortSignal(request, reply, (signal) =>
@@ -233,7 +274,7 @@ export async function registerMediaProcessRoutes(
       if (!actor) return sendUnauthorized(reply);
       const payload = mediaProcessDetectScenesRequestSchema.parse(request.body);
       const [authority, limits] = await Promise.all([
-        resolveHttpAuthority(deps, actor, payload),
+        resolveMediaProcessAuthority(deps, request, actor, payload),
         resolveRouteLimits(deps, actor),
       ]);
       const result = await withRequestAbortSignal(request, reply, (signal) =>
@@ -264,7 +305,7 @@ export async function registerMediaProcessRoutes(
       if (!actor) return sendUnauthorized(reply);
       const payload = mediaProcessClipRequestSchema.parse(request.body);
       const [authority, limits] = await Promise.all([
-        resolveHttpAuthority(deps, actor, payload),
+        resolveMediaProcessAuthority(deps, request, actor, payload),
         resolveRouteLimits(deps, actor),
       ]);
       const result = await withRequestAbortSignal(request, reply, (signal) =>
@@ -292,7 +333,7 @@ export async function registerMediaProcessRoutes(
       if (!actor) return sendUnauthorized(reply);
       const payload = mediaProcessExtractAudioRequestSchema.parse(request.body);
       const [authority, limits] = await Promise.all([
-        resolveHttpAuthority(deps, actor, payload),
+        resolveMediaProcessAuthority(deps, request, actor, payload),
         resolveRouteLimits(deps, actor),
       ]);
       const result = await withRequestAbortSignal(request, reply, (signal) =>

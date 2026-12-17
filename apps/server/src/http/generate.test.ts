@@ -1,6 +1,13 @@
+import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import Fastify from "fastify";
 import { describe, expect, it, vi } from "vitest";
 import { createRuntimeTestInstance } from "../agent/runtime-test-fixtures.js";
+import {
+  CANVAS_RPC_GRANT_HEADER,
+  createCanvasRpcGrantRegistry,
+} from "../features/canvas/rpc-grant.js";
+import { createExecutionScopes } from "../features/execution/scope-service.js";
 import { registerGenerateRoutes } from "./generate.js";
 import { registerImageModelRoutes } from "./image-models.js";
 import { registerVideoModelRoutes } from "./video-models.js";
@@ -214,7 +221,7 @@ describe("直连生成：会话上下文落进 job 行（§4.8 占位符渲染�
     }
   });
 
-  it("generate-image 单独透传 maskUrl 到 mask_url，不混入 input_images", async () => {
+  it("generate-image 单独透传 maskUrl 到 mask_url 与 maskFormat 到 mask_format，不混入 input_images", async () => {
     const { app, createdJobs } = buildGenerateApp();
     try {
       const response = await app.inject({
@@ -226,6 +233,7 @@ describe("直连生成：会话上下文落进 job 行（§4.8 占位符渲染�
           providerInstanceId: "11111111-2222-4333-8444-555555555555",
           inputImages: ["https://cdn.example.test/base.png"],
           maskUrl: "https://cdn.example.test/mask.png",
+          maskFormat: "canvas-strokes",
         },
       });
       expect(response.statusCode).toBe(202);
@@ -233,9 +241,144 @@ describe("直连生成：会话上下文落进 job 行（§4.8 占位符渲染�
         payload: {
           input_images: ["https://cdn.example.test/base.png"],
           mask_url: "https://cdn.example.test/mask.png",
+          mask_format: "canvas-strokes",
         },
       });
     } finally {
+      await app.close();
+    }
+  });
+
+  it("携带 X-KenFut-Rpc-Grant 时使用原 Run 冻结代际，Run 中止或代际变更后拒绝受理", async () => {
+    const createdJobs: Array<Record<string, unknown>> = [];
+    const localInstance = createRuntimeTestInstance(ACTOR.instanceId);
+    const taskId = "44444444-4444-4444-8444-444444444444";
+    let generation = 1;
+    const scopes = createExecutionScopes({
+      localInstance,
+      repository: {
+        load: async () => ({
+          preset: "design",
+          branchGeneration: 1,
+          state: "ready",
+          scope: {
+            instanceId: ACTOR.instanceId,
+            projectId: "55555555-5555-4555-8555-555555555555",
+            taskId,
+            generation,
+            rootDirectory: realpathSync(tmpdir()),
+            additionalDirectories: [],
+            sandboxMode: "workspace-write",
+          },
+        }),
+      },
+    });
+    let runActive = true;
+    const rpcGrantRegistry = createCanvasRpcGrantRegistry({
+      executionScopes: scopes,
+      isRunActive: () => runActive,
+    });
+    const scopeHandle = await scopes.openTask(ACTOR, taskId);
+    const issued = rpcGrantRegistry.issue({
+      actor: ACTOR,
+      instanceId: ACTOR.instanceId,
+      scopeHandle,
+      runId: "run-frozen-1",
+    });
+
+    const app = Fastify();
+    void registerGenerateRoutes(app, {
+      localAccess: { authenticate: async () => ACTOR },
+      localInstance,
+      rpcGrantRegistry,
+      modelProviders: {
+        resolveCredentials: async () => ({
+          protocol: "openai-compatible",
+          apiKey: "BYOK",
+          models: [],
+          configRevision: 1,
+        }),
+      } as never,
+      jobService: {
+        createJobs: vi.fn(
+          async (_actor: unknown, input: Record<string, unknown>) => {
+            createdJobs.push(input);
+            return [
+              { id: "33333333-3333-4333-8333-333333333333", status: "queued" },
+            ];
+          },
+        ),
+        createJob: vi.fn(),
+      } as never,
+    });
+
+    try {
+      const ok = await app.inject({
+        method: "POST",
+        url: "/api/agent/generate-image",
+        headers: { [CANVAS_RPC_GRANT_HEADER]: issued.grant.grantId },
+        payload: {
+          prompt: "画一只猫",
+          model: "image",
+          providerInstanceId: "11111111-2222-4333-8444-555555555555",
+        },
+      });
+      expect(ok.statusCode).toBe(202);
+      expect(createdJobs[0]).toMatchObject({
+        sessionId: taskId,
+        runId: "run-frozen-1",
+        expectedScopeGeneration: 1,
+        expectedBranchGeneration: 1,
+      });
+      expect(createdJobs[0]?.interactiveRequest).toBeUndefined();
+
+      // 请求体 sessionId 与授权 taskId 不一致时返回 403
+      const mismatched = await app.inject({
+        method: "POST",
+        url: "/api/agent/generate-image",
+        headers: { [CANVAS_RPC_GRANT_HEADER]: issued.grant.grantId },
+        payload: {
+          prompt: "画一只猫",
+          model: "image",
+          providerInstanceId: "11111111-2222-4333-8444-555555555555",
+          sessionId: "99999999-9999-4999-8999-999999999999",
+        },
+      });
+      expect(mismatched.statusCode).toBe(403);
+      expect(mismatched.json().error.code).toBe("rpc_grant_forbidden");
+
+      // Task 授权代际变化后被拒绝
+      generation = 2;
+      const stale = await app.inject({
+        method: "POST",
+        url: "/api/agent/generate-image",
+        headers: { [CANVAS_RPC_GRANT_HEADER]: issued.grant.grantId },
+        payload: {
+          prompt: "画一只猫",
+          model: "image",
+          providerInstanceId: "11111111-2222-4333-8444-555555555555",
+        },
+      });
+      expect(stale.statusCode).toBe(409);
+      expect(stale.json().error.code).toBe("rpc_grant_stale");
+
+      // Run 停止后被拒绝
+      generation = 1;
+      runActive = false;
+      const stopped = await app.inject({
+        method: "POST",
+        url: "/api/agent/generate-image",
+        headers: { [CANVAS_RPC_GRANT_HEADER]: issued.grant.grantId },
+        payload: {
+          prompt: "画一只猫",
+          model: "image",
+          providerInstanceId: "11111111-2222-4333-8444-555555555555",
+        },
+      });
+      expect(stopped.statusCode).toBe(409);
+      expect(stopped.json().error.code).toBe("rpc_grant_run_aborted");
+    } finally {
+      issued.revoke();
       await app.close();
     }
   });

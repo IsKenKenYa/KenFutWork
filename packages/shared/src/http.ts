@@ -902,6 +902,13 @@ export const applicationErrorCodeSchema = z.enum([
    * 凭证不下发半截（partial 比没有更危险）。
    */
   "open_design_credential_unavailable",
+  // 节点工具 RPC 短生命期授权校验拒绝码
+  "rpc_grant_invalid",
+  "rpc_grant_forbidden",
+  "rpc_grant_expired",
+  "rpc_grant_run_aborted",
+  "rpc_grant_stale",
+  "rpc_grant_unavailable",
 ]);
 
 export const applicationErrorResponseSchema = z.object({

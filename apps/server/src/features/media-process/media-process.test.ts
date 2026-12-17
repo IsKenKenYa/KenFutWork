@@ -18,9 +18,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createRuntimeTestInstance } from "../../agent/runtime-test-fixtures.js";
 import type { ServerEnv } from "../../config/env.js";
 import { composePlugins } from "../../kernel/compose.js";
+import {
+  CANVAS_RPC_GRANT_HEADER,
+  createCanvasRpcGrantRegistry,
+} from "../canvas/rpc-grant.js";
 import type { StoredExecutionScope } from "../execution/scope-repository.js";
 import { createExecutionScopes } from "../execution/scope-service.js";
 import type { LocalAccessRequest } from "../local-access/types.js";
+import { createLocalInstanceService } from "../local-instance/service.js";
 import { MEDIA_PROCESS_CONFIG, MediaProcessError } from "./config.js";
 import { createMediaProcessPlugin, mediaProcessToolSchema } from "./plugin.js";
 import { getCapabilities, requireFfmpeg, requireFfprobe } from "./probe.js";
@@ -1016,6 +1021,139 @@ if (outArg.includes("%04d")) {
       expect(okFrame.statusCode).toBe(200);
       expect(observedTimeouts).toContain(7_500);
     } finally {
+      await app.close();
+    }
+  });
+
+  it("携带 X-KenFut-Rpc-Grant 时使用冻结作用域，Run 中止或代际变更后拒绝媒体处理", async () => {
+    const workspace = await makeTempDir("kfw-mp-grant-ws-");
+    const binDir = await makeTempDir("kfw-mp-grant-bin-");
+    const dataDir = await makeTempDir("kfw-mp-grant-data-");
+    await writeFile(join(workspace, "in.mp4"), "fake-mp4");
+    const fakeFfmpeg = await createExecutableScript(
+      binDir,
+      "ffmpeg",
+      "process.exit(0);",
+    );
+    const fakeFfprobe = await createExecutableScript(
+      binDir,
+      "ffprobe",
+      "process.exit(0);",
+    );
+    const service = createMediaProcessService({
+      probeOptions: {
+        env: {
+          PATH: "",
+          [MEDIA_PROCESS_CONFIG.envFfmpegPathKey]: fakeFfmpeg,
+          [MEDIA_PROCESS_CONFIG.envFfprobePathKey]: fakeFfprobe,
+        },
+      },
+      runner: async ({ args }) => {
+        const out = args[args.length - 1];
+        if (out) await writeFile(out, Buffer.from("frame-bytes"));
+        return { stdout: "", stderr: "" };
+      },
+    });
+
+    const instanceId = "00000000-0000-4000-8000-000000000001";
+    const localInstance = createLocalInstanceService({
+      repository: { ensure: async () => instanceId },
+      dataDir,
+    });
+    const actor = await localInstance.serviceActor();
+    const taskId = "00000000-0000-4000-8000-000000000009";
+    let generation = 1;
+    const scopes = createExecutionScopes({
+      localInstance,
+      repository: {
+        load: async () => ({
+          preset: "design",
+          branchGeneration: 1,
+          state: "ready",
+          scope: {
+            instanceId,
+            projectId: "00000000-0000-4000-8000-000000000002",
+            taskId,
+            generation,
+            rootDirectory: workspace,
+            additionalDirectories: [],
+            sandboxMode: "workspace-write",
+          },
+        }),
+      },
+    });
+    let runActive = true;
+    const rpcGrantRegistry = createCanvasRpcGrantRegistry({
+      executionScopes: scopes,
+      isRunActive: () => runActive,
+    });
+    const scopeHandle = await scopes.openTask(actor, taskId);
+    const issued = rpcGrantRegistry.issue({
+      actor,
+      instanceId,
+      scopeHandle,
+      runId: "run-mp-1",
+    });
+
+    const app = Fastify({ logger: false });
+    await registerMediaProcessRoutes(app, {
+      localAccess: {
+        authenticate: async () => actor,
+      },
+      localInstance,
+      projects: {
+        getProject: async () => {
+          throw new Error("should not call getProject");
+        },
+      } as never,
+      rpcGrantRegistry,
+      mediaProcess: service,
+    });
+
+    try {
+      const ok = await app.inject({
+        method: "POST",
+        url: "/api/media-process/extract-frame",
+        headers: { [CANVAS_RPC_GRANT_HEADER]: issued.grant.grantId },
+        payload: {
+          taskId,
+          inputPath: "in.mp4",
+          outputPath: "out.png",
+          mode: "first",
+        },
+      });
+      expect(ok.statusCode).toBe(200);
+
+      generation = 2;
+      const stale = await app.inject({
+        method: "POST",
+        url: "/api/media-process/extract-frame",
+        headers: { [CANVAS_RPC_GRANT_HEADER]: issued.grant.grantId },
+        payload: {
+          taskId,
+          inputPath: "in.mp4",
+          outputPath: "out2.png",
+          mode: "first",
+        },
+      });
+      expect(stale.statusCode).toBe(409);
+
+      generation = 1;
+      runActive = false;
+      const aborted = await app.inject({
+        method: "POST",
+        url: "/api/media-process/extract-frame",
+        headers: { [CANVAS_RPC_GRANT_HEADER]: issued.grant.grantId },
+        payload: {
+          taskId,
+          inputPath: "in.mp4",
+          outputPath: "out3.png",
+          mode: "first",
+        },
+      });
+      expect(aborted.statusCode).toBe(409);
+    } finally {
+      issued.revoke();
       await app.close();
     }
   });

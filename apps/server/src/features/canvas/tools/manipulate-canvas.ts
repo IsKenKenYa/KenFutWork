@@ -15,6 +15,7 @@ import { resolveCanvasActor } from "../canvas-actor.js";
 import type { CanvasService } from "../canvas-service.js";
 import type { CanvasDocumentAccess } from "../document-access.js";
 import { canvasElementVersion } from "../goal-evidence.js";
+import type { CanvasRpcGrantRegistry } from "../rpc-grant.js";
 import {
   computeTopologicalNodePositions,
   defaultSizeForNodeType,
@@ -599,6 +600,7 @@ function prepareTriggerNode(
 export function createManipulateCanvasToolDefinition(deps: {
   canvasService?: Pick<CanvasService, "getCanvas" | "saveCanvasContent">;
   connectionManager?: ConnectionManager;
+  rpcGrantRegistry?: Pick<CanvasRpcGrantRegistry, "issue"> | undefined;
   rpcTimeoutMs?: number;
   localInstance: LocalInstanceService;
   documentAccess: Pick<CanvasDocumentAccess, "authorize">;
@@ -765,6 +767,16 @@ export function createManipulateCanvasToolDefinition(deps: {
             message: "目标画布未连接，请打开该画布。",
           });
         }
+        const issued =
+          execCtx.scopeHandle && deps.rpcGrantRegistry
+            ? deps.rpcGrantRegistry.issue({
+                actor,
+                instanceId: actor.instanceId,
+                scopeHandle: execCtx.scopeHandle,
+                runId: execCtx.runId,
+                signal: execCtx.signal,
+              })
+            : undefined;
         try {
           const effectiveArgs =
             trigger.toolName === "generate"
@@ -778,6 +790,7 @@ export function createManipulateCanvasToolDefinition(deps: {
               nodeId: trigger.nodeId,
               toolName: trigger.toolName,
               ...(taskId ? { taskId } : {}),
+              ...(issued ? { rpcGrantId: issued.grant.grantId } : {}),
               ...(revision !== undefined ? { expectedRevision: revision } : {}),
               enqueueOnly: true,
               ...(Object.keys(effectiveArgs).length > 0
@@ -813,6 +826,8 @@ export function createManipulateCanvasToolDefinition(deps: {
             message:
               error instanceof Error ? error.message : "节点触发执行失败。",
           });
+        } finally {
+          issued?.revoke();
         }
       }
 

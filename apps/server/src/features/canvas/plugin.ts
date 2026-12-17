@@ -10,6 +10,11 @@ import {
   canvasSelectionPromptSection,
 } from "./prompt.js";
 import { createCanvasRepository } from "./repository.js";
+import {
+  CANVAS_RPC_GRANT_CAPABILITY,
+  type CanvasRpcGrantRegistry,
+  createCanvasRpcGrantRegistry,
+} from "./rpc-grant.js";
 import { createCanvasDocumentToolDefinitions } from "./tools/document-tools.js";
 import { createInspectCanvasToolDefinition } from "./tools/inspect-canvas.js";
 import { createManipulateCanvasToolDefinition } from "./tools/manipulate-canvas.js";
@@ -75,8 +80,20 @@ export function createCanvasToolsPlugin(): PluginDefinition {
       "tools",
       "systemPrompt",
     ],
-    apply() {},
+    apply(ctx) {
+      const rpcGrantRegistry = createCanvasRpcGrantRegistry({
+        executionScopes: () => ctx.tryGet("executionScopes"),
+        isRunActive: (runId) => ctx.tryGet("agentRuns")?.hasRun(runId) ?? true,
+      });
+      ctx.get("capabilities").register(CANVAS_RPC_GRANT_CAPABILITY, {
+        id: "default",
+        value: rpcGrantRegistry,
+      });
+    },
     mounted(ctx) {
+      const rpcGrantRegistry = ctx
+        .get("capabilities")
+        .get<CanvasRpcGrantRegistry>(CANVAS_RPC_GRANT_CAPABILITY, "default");
       const documentAccess = createCanvasDocumentAccess({
         persistence: ctx.get("persistence"),
         localInstance: ctx.get("localInstance"),
@@ -119,6 +136,7 @@ export function createCanvasToolsPlugin(): PluginDefinition {
           connectionManager: ctx.get("ws").connectionManager,
           localInstance: ctx.get("localInstance"),
           documentAccess,
+          ...(rpcGrantRegistry ? { rpcGrantRegistry } : {}),
         }),
       );
       tools.register(
@@ -133,6 +151,7 @@ export function createCanvasToolsPlugin(): PluginDefinition {
           connectionManager: ctx.get("ws").connectionManager,
           localInstance: ctx.get("localInstance"),
           documentAccess,
+          ...(rpcGrantRegistry ? { rpcGrantRegistry } : {}),
         }),
       );
       tools.register(
