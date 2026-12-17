@@ -196,7 +196,7 @@
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
-/* 端点立在卡片左右边框上（Dify / n8n / ComfyUI 风格），标签悬停或连线时才出现 */
+/* 端点默认隐身，悬停卡片或连线时显现（参考 ToonFlow）；标签悬停或连线时出现 */
 
 .kfc-node__main {
   position: relative;
@@ -206,6 +206,24 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+
+/* 卡片左右边缘的透明悬停过渡桥，防止鼠标移向边框圆点时闪退 */
+.kfc-node:hover .kfc-node__rail::before,
+.kfc-node:hover .kfc-node__rail::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: 16px;
+  pointer-events: auto;
+}
+
+.kfc-node:hover .kfc-node__rail::before {
+  right: 100%;
+}
+
+.kfc-node:hover .kfc-node__rail::after {
+  left: 100%;
 }
 
 .kfc-handle__label {
@@ -254,13 +272,14 @@
 
 /* 连线拖拽中：可接的端口放大并脉冲，不可接的淡化，整张不兼容卡片降低透明度 */
 .kfc-handle[data-connect="valid"] {
+  opacity: 1;
   transform: translate(0, -50%) scale(1.5);
   box-shadow: 0 0 0 4px var(--kfc-accent-ring);
   animation: kfc-pulse 1.1s ease-in-out infinite;
 }
 
 .kfc-handle[data-connect="invalid"] {
-  opacity: 0.2;
+  opacity: 0;
 }
 
 .kfc-node[data-connect="incompatible"] {
@@ -284,14 +303,42 @@
   width: 12px;
   height: 12px;
   pointer-events: auto;
+  opacity: 0;
   border: 2px solid var(--kfc-surface);
   border-radius: 50%;
   background: var(--kfc-port-any);
-  transition: transform var(--kfc-duration) var(--kfc-ease);
+  transition:
+    opacity var(--kfc-duration) var(--kfc-ease),
+    transform var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-handle::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+}
+
+.kfc-node:hover .kfc-handle,
+.kfc-handle:hover,
+.kfc-handle:focus-visible,
+.kfc-handle[data-connect="origin"],
+.kfc-handle.connectingto {
+  opacity: 1;
+}
+
+.kfc-handle[data-connect="invalid"] {
+  opacity: 0;
 }
 
 .kfc-handle:hover {
   transform: translate(0, -50%) scale(1.35);
+}
+
+@media (any-pointer: coarse) and (hover: none) {
+  .kfc-handle {
+    opacity: 1;
+  }
 }
 
 /* 左下角视图控制与小地图 */
@@ -308,6 +355,43 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
+}
+
+.kfc-viewbar__stack[data-placement="bottom"] {
+  flex-direction: column-reverse;
+}
+
+.kfc-viewbar__stack[data-placement="bottom"] .kfc-minimap-wrap {
+  transform: translateY(-8px) scale(0.96);
+  transform-origin: top left;
+}
+
+.kfc-viewbar__stack[data-placement="bottom"] .kfc-minimap-wrap[data-open="true"] {
+  transform: none;
+}
+
+.kfc-viewbar__drag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--kfc-text-muted);
+  cursor: grab;
+  touch-action: none;
+  transition: color var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-viewbar__drag:hover {
+  color: var(--kfc-text);
+}
+
+.kfc-viewbar__drag:active {
+  cursor: grabbing;
 }
 
 .kfc-viewbar__row {

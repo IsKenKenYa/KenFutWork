@@ -186,11 +186,13 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
     expect(card?.contains(topbar ?? null)).toBe(false);
     expect(textNodeEl.querySelector(".kfc-node__body")).not.toBeNull();
 
-    // TextNode 展开后隐藏折叠态重复预览
+    // TextNode 展开后移除 .kfc-node__main 空白预览区，同时端口仍在卡片内
     act(() => {
       store.getState().setFocusedNode("text-1");
     });
+    expect(textNodeEl.querySelector(".kfc-node__main")).toBeNull();
     expect(textNodeEl.querySelector(".kfc-node__body")).toBeNull();
+    expect(card?.querySelector(".kfc-node__rail")).not.toBeNull();
 
     // ImageGenNode 次要参数（比例/张数）默认折叠在 <details> 中
     act(() => {
@@ -215,5 +217,45 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
     expect(
       screen.queryByRole("dialog", { name: "快捷键说明" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("allows dragging ViewBar via handle and resetting position on double-click", () => {
+    window.localStorage.removeItem("kenfut-canvas:viewbar-offset");
+    const registry = createDemoNodeRegistry();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: createDemoCanvasDocument(),
+    });
+
+    render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    const dragHandle = screen.getByRole("button", { name: "拖动视图控制栏" });
+    const stack = dragHandle.closest(".kfc-viewbar__stack") as HTMLElement;
+    expect(stack).not.toBeNull();
+
+    fireEvent.pointerDown(dragHandle, {
+      clientX: 100,
+      clientY: 500,
+      pointerId: 1,
+    });
+    fireEvent.pointerMove(dragHandle, {
+      clientX: 180,
+      clientY: 440,
+      pointerId: 1,
+    });
+    fireEvent.pointerUp(dragHandle, {
+      clientX: 180,
+      clientY: 440,
+      pointerId: 1,
+    });
+
+    expect(stack.style.transform).toBe("translate3d(80px, -60px, 0)");
+
+    fireEvent.doubleClick(dragHandle);
+    expect(stack.style.transform).toBe("translate3d(0px, 0px, 0)");
   });
 });

@@ -147,10 +147,11 @@ export function NodeShell(props: NodeShellProps) {
   };
 
   const portRows = Math.max(inputs.length, outputs.length, 1);
-  const mainStyle = {
-    minHeight: Math.max(84, portRows * PORT_ROW + 28),
+  const cardStyle = {
+    minHeight: Math.max(48, portRows * PORT_ROW + 24),
   } satisfies CSSProperties;
   const showPreview = !(isExpanded && hidePreviewWhenExpanded);
+  const hasMainContent = showPreview || Boolean(data.error);
 
   return (
     <div
@@ -186,40 +187,42 @@ export function NodeShell(props: NodeShellProps) {
         </div>
       </div>
 
-      <div className="kfc-node__card">
-        <div className="kfc-node__main" style={mainStyle}>
-          {showPreview ? (
-            <div className="kfc-node__body">{collapsedPreview}</div>
-          ) : null}
+      <div className="kfc-node__card" style={cardStyle}>
+        {hasMainContent ? (
+          <div className="kfc-node__main">
+            {showPreview ? (
+              <div className="kfc-node__body">{collapsedPreview}</div>
+            ) : null}
 
-          {data.error ? (
-            <div className="kfc-node__error" role="alert">
-              {data.error}
-            </div>
-          ) : null}
-
-          <div className="kfc-node__rail">
-            {inputs.map((port, index) => (
-              <PortHandle
-                key={port.id}
-                port={port}
-                side="target"
-                index={index}
-                count={inputs.length}
-                state={inputStates[index]}
-              />
-            ))}
-            {outputs.map((port, index) => (
-              <PortHandle
-                key={port.id}
-                port={port}
-                side="source"
-                index={index}
-                count={outputs.length}
-                state={outputStates[index]}
-              />
-            ))}
+            {data.error ? (
+              <div className="kfc-node__error" role="alert">
+                {data.error}
+              </div>
+            ) : null}
           </div>
+        ) : null}
+
+        <div className="kfc-node__rail">
+          {inputs.map((port, index) => (
+            <PortHandle
+              key={port.id}
+              port={port}
+              side="target"
+              index={index}
+              count={inputs.length}
+              state={inputStates[index]}
+            />
+          ))}
+          {outputs.map((port, index) => (
+            <PortHandle
+              key={port.id}
+              port={port}
+              side="source"
+              index={index}
+              count={outputs.length}
+              state={outputStates[index]}
+            />
+          ))}
         </div>
 
         {renderExpanded ? (

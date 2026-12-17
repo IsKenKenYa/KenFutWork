@@ -1,17 +1,31 @@
 import { MiniMap, Panel, useReactFlow } from "@xyflow/react";
 import {
+  GripVertical,
   HelpCircle,
   Map as MapIcon,
   Maximize,
   Minus,
   Plus,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 export interface ViewBarProps {
   zoom: number;
   showMiniMap: boolean;
 }
+
+interface ViewBarOffset {
+  x: number;
+  y: number;
+}
+
+const VIEWBAR_OFFSET_STORAGE_KEY = "kenfut-canvas:viewbar-offset";
 
 const SHORTCUTS: Array<{ keys: string; desc: string }> = [
   { keys: "⌘Z", desc: "撤销" },
@@ -21,15 +35,62 @@ const SHORTCUTS: Array<{ keys: string; desc: string }> = [
   { keys: "拖出端口到空白处", desc: "创建并连接" },
 ];
 
+function readStoredOffset(): ViewBarOffset {
+  try {
+    const raw = window.localStorage.getItem(VIEWBAR_OFFSET_STORAGE_KEY);
+    if (!raw) return { x: 0, y: 0 };
+    const parsed = JSON.parse(raw) as Partial<ViewBarOffset>;
+    if (
+      typeof parsed.x === "number" &&
+      Number.isFinite(parsed.x) &&
+      typeof parsed.y === "number" &&
+      Number.isFinite(parsed.y)
+    ) {
+      return { x: parsed.x, y: parsed.y };
+    }
+  } catch {
+    // 忽略受限环境或无效缓存
+  }
+  return { x: 0, y: 0 };
+}
+
+function writeStoredOffset(offset: ViewBarOffset): void {
+  try {
+    window.localStorage.setItem(
+      VIEWBAR_OFFSET_STORAGE_KEY,
+      JSON.stringify(offset),
+    );
+  } catch {
+    // 忽略受限环境写入失败
+  }
+}
+
 /**
- * 左下角视图控制：小地图开关（带展开动画）、缩放滑块与快捷按钮、独立快捷键帮助入口。
+ * 左下角视图控制：小地图开关（带展开动画）、缩放滑块与快捷按钮、独立快捷键帮助入口，并支持拖拽调位与双击复位。
  */
 export function ViewBar(props: ViewBarProps) {
   const { zoom, showMiniMap } = props;
   const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow();
   const [miniMapOpen, setMiniMapOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [offset, setOffset] = useState<ViewBarOffset>(() => readStoredOffset());
+  const [placeBelow, setPlaceBelow] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    lastOffset: ViewBarOffset;
+    minDx: number;
+    maxDx: number;
+    minDy: number;
+    maxDy: number;
+    canvasTop: number;
+    canvasHeight: number;
+    rowTop: number;
+  } | null>(null);
   const zoomPercent = Math.min(250, Math.max(10, Math.round(zoom * 100)));
 
   useEffect(() => {
@@ -50,9 +111,100 @@ export function ViewBar(props: ViewBarProps) {
     };
   }, [helpOpen]);
 
+  const handleDragPointerDown = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
+    event.stopPropagation();
+    const rowEl = rowRef.current;
+    const rootEl = barRef.current?.closest(".kfc-canvas-root");
+    const canvasRect = rootEl?.getBoundingClientRect();
+    const rowRect = rowEl?.getBoundingClientRect();
+    const hasBounds = Boolean(
+      canvasRect &&
+        rowRect &&
+        canvasRect.width > 0 &&
+        canvasRect.height > 0 &&
+        rowRect.width > 0 &&
+        rowRect.height > 0,
+    );
+    dragRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: offset.x,
+      originY: offset.y,
+      lastOffset: offset,
+      minDx:
+        hasBounds && canvasRect && rowRect
+          ? canvasRect.left + 8 - rowRect.left
+          : Number.NEGATIVE_INFINITY,
+      maxDx:
+        hasBounds && canvasRect && rowRect
+          ? canvasRect.right - 8 - rowRect.right
+          : Number.POSITIVE_INFINITY,
+      minDy:
+        hasBounds && canvasRect && rowRect
+          ? canvasRect.top + 8 - rowRect.top
+          : Number.NEGATIVE_INFINITY,
+      maxDy:
+        hasBounds && canvasRect && rowRect
+          ? canvasRect.bottom - 8 - rowRect.bottom
+          : Number.POSITIVE_INFINITY,
+      canvasTop: canvasRect?.top ?? 0,
+      canvasHeight: canvasRect?.height ?? 0,
+      rowTop: rowRect?.top ?? 0,
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+
+  const handleDragPointerMove = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const dx = Math.min(
+      drag.maxDx,
+      Math.max(drag.minDx, event.clientX - drag.startX),
+    );
+    const dy = Math.min(
+      drag.maxDy,
+      Math.max(drag.minDy, event.clientY - drag.startY),
+    );
+    const nextOffset = { x: drag.originX + dx, y: drag.originY + dy };
+    drag.lastOffset = nextOffset;
+    setOffset(nextOffset);
+    if (drag.canvasHeight > 0) {
+      setPlaceBelow(
+        drag.rowTop + dy - drag.canvasTop < drag.canvasHeight * 0.35,
+      );
+    }
+  };
+
+  const handleDragPointerEnd = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    dragRef.current = null;
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
+    writeStoredOffset(drag.lastOffset);
+  };
+
+  const handleDragReset = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    const zero = { x: 0, y: 0 };
+    setOffset(zero);
+    setPlaceBelow(false);
+    writeStoredOffset(zero);
+  };
+
   return (
     <Panel position="bottom-left" className="kfc-viewbar">
-      <div ref={barRef} className="kfc-viewbar__stack">
+      <div
+        ref={barRef}
+        className="kfc-viewbar__stack nodrag nopan"
+        data-placement={placeBelow ? "bottom" : "top"}
+        style={{ transform: `translate3d(${offset.x}px, ${offset.y}px, 0)` }}
+      >
         {helpOpen ? (
           <div
             role="dialog"
@@ -79,12 +231,25 @@ export function ViewBar(props: ViewBarProps) {
             />
           </div>
         ) : null}
-        <div className="kfc-viewbar__row">
+        <div ref={rowRef} className="kfc-viewbar__row">
           <div
             className="kfc-viewbar__pill"
             role="toolbar"
             aria-label="视图控制"
           >
+            <button
+              type="button"
+              className="kfc-viewbar__drag nodrag nopan"
+              aria-label="拖动视图控制栏"
+              title="拖动调整位置（双击复位）"
+              onPointerDown={handleDragPointerDown}
+              onPointerMove={handleDragPointerMove}
+              onPointerUp={handleDragPointerEnd}
+              onPointerCancel={handleDragPointerEnd}
+              onDoubleClick={handleDragReset}
+            >
+              <GripVertical size={14} />
+            </button>
             {showMiniMap ? (
               <button
                 type="button"
