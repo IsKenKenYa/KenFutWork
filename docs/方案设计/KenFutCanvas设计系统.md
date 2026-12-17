@@ -17,13 +17,13 @@
 
 | 类别 | Token |
 | --- | --- |
-| 颜色 | `--kfc-bg` `--kfc-surface` `--kfc-surface-elevated` `--kfc-border` `--kfc-border-active` `--kfc-text` `--kfc-text-muted` `--kfc-accent` `--kfc-accent-ring` `--kfc-danger` `--kfc-success` `--kfc-warning` |
+| 颜色 | `--kfc-bg` `--kfc-surface` `--kfc-surface-elevated` `--kfc-field-bg` `--kfc-border` `--kfc-border-subtle` `--kfc-border-hover` `--kfc-border-active` `--kfc-text` `--kfc-text-muted` `--kfc-accent` `--kfc-accent-ring` `--kfc-primary-bg` `--kfc-primary-text` `--kfc-danger` `--kfc-success` `--kfc-warning` `--kfc-note-bg` `--kfc-note-border` |
 | 端口与栅格 | 端口环复用 `--kfc-surface` / `--kfc-text-muted` / `--kfc-accent`；点阵背景 `--kfc-grid` |
 | 分组 | `--kfc-group-bg` `--kfc-group-border` |
 | 间距（4px 栅格） | `--kfc-space-1..4` = 4 / 8 / 12 / 16 |
-| 圆角 | `--kfc-radius-sm` 8px、`--kfc-radius` 12px |
-| 阴影 | `--kfc-shadow` |
-| 动效 | `--kfc-duration` 140ms、`--kfc-ease` |
+| 圆角 | `--kfc-radius-sm` 10px、`--kfc-radius` 14px |
+| 阴影 | `--kfc-shadow`（卡片分层阴影）、`--kfc-shadow-float`（浮层阴影） |
+| 动效 | `--kfc-duration` 150ms、`--kfc-ease` |
 | 图标 | `--kfc-icon-size` 14px、`--kfc-icon-stroke` 1.75 |
 
 主题：默认深色；在画布根或祖先元素设置 `data-kfc-theme="light"` 切换浅色。浅色只覆盖颜色与阴影 token。Web 宿主的 `globals.css` 主题变化时同步设置该属性。
@@ -39,10 +39,11 @@
 
 ## 4. 组件规范
 
-- **节点卡片**：宽 220–320px；头部 8/12 内边距；选中态 = `--kfc-border-active` 边框 + 2px `--kfc-accent-ring`。
-- **状态标签**：idle 灰、queued/running 蓝（running 显示 `Loader2` 旋转）、succeeded 绿、failed 红；文字常显，不只靠颜色。
-- **端口**：圆点 12px（参考 ToonFlow 交互方式），静止态默认隐藏，悬停节点卡片、聚焦端口或进入连线拖拽时显现单色圆环（`z-index` 高于边缘悬停过渡桥，防止拦截拖线）；悬停端口自身或进入有效连接态时切换为 `--kfc-accent`，不兼容时隐藏圆点并淡化整张目标卡片；纯触屏设备常显。
-- **工具栏**：左侧竖向胶囊快捷栏与左下角视图控制栏均提供抓手，支持按画布边界拖动调整位置、写入 `localStorage` 记忆偏移，双击抓手立即复位；超出边缘时自动翻转弹窗方向；图标按钮保留明确 `aria-label` 与 Tooltip，快捷键写在 Tooltip。
+- **节点卡片**：宽 220–340px、14px 圆角、极浅半透明边框与分层阴影；展开/收起切换按钮置于 `.kfc-node__topbar` 右侧（悬停、选中或展开时显现），取消卡片底部的整行按钮条；批注卡片采用柔和暖色底纹；选中态为 `--kfc-border-active` 描边 + 3px `--kfc-accent-ring`。
+- **状态标签**：`idle` 空闲状态隐藏徽标以减少画布噪音，仅在 `queued` / `running`（带 `Loader2` 旋转）/ `succeeded` / `failed` / `stale` 时显示轻量胶囊标签；模型与计数信息采用低对比 `.kfc-node__meta` 文本。
+- **端口**：圆点 10px（参考 ToonFlow 交互方式），静止态默认隐藏，悬停节点卡片、聚焦端口或进入连线拖拽时显现单色圆环（`z-index` 高于边缘悬停过渡桥，防止拦截拖线）；悬停端口自身或进入有效连接态时切换为 `--kfc-accent`，不兼容时隐藏圆点并淡化整张目标卡片；纯触屏设备常显。
+- **表单与空态**：卡片内输入框、下拉选择与多行文本域采用 `--kfc-field-bg` 无重边框柔底（聚焦时切回明晰边框），禁用浏览器默认右下角拖拽斜杠，主操作按钮使用单色高对比 `--kfc-primary-bg` / `--kfc-primary-text`；空媒体卡片使用居中的图标与静默提示舞台取代粗糙虚线框。
+- **工具栏**：左侧竖向胶囊快捷栏与左下角视图控制栏均提供抓手，采用统一的毛玻璃浮层边框与 `--kfc-shadow-float` 阴影（`ViewBar` 带定制缩放滑块、分隔线及圆角小地图节点），支持按画布边界拖动调整位置、写入 `localStorage` 记忆偏移，双击抓手立即复位；超出边缘时自动翻转弹窗方向；图标按钮保留明确 `aria-label` 与 Tooltip，快捷键写在 Tooltip。
 - **弹窗**：焦点陷阱、`Esc` 关闭、关闭后焦点回到触发元素。
 - **键盘**：所有按钮可聚焦，`:focus-visible` 描边 2px；画布支持方向键微移、`Delete` 删除、`Cmd/Ctrl+Z` 撤销。
 
@@ -121,6 +122,7 @@ flowchart TB
 - 端口悬停显现与展开去空框：参考 ToonFlow 将 `.kfc-handle` 改为静止态默认隐藏，仅在卡片悬停、聚焦、触屏或连线中按兼容性显现（不兼容端保持隐藏），卡片边缘增加悬停过渡桥与热区；`NodeShell` 将 `.kfc-node__rail` 迁至 `.kfc-node__card` 并仅在存在预览或错误时渲染 `.kfc-node__main`，消除文本/批注节点展开后的顶部空白块。
 - 工具栏自由拖拽定位与新增节点单焦点：`ViewBar` 与左侧快捷栏均新增拖拽抓手，支持画布边界内自由拖动、`localStorage` 位置记忆、双击抓手复位及越界方向自动翻转；`addCanvasNode` 新建节点改为交由 `setFocusedNode(nodeId)` 单焦点展开，避免连续创建重叠堆叠。
 - 视口与节点尺寸稳定、单色端口及真实 Chrome 端到端验证：取消 `KenFutCanvas` 受控 `viewport` 对 `d3-zoom` 的拖拽回环干扰，改为初始 `defaultViewport` + 外部变更单向同步；保留 React Flow 测量所得 `measured` 尺寸与非分组节点 `initialWidth`/`initialHeight`（默认 `onlyRenderVisibleElements={false}`），修复拖动画布时节点与迷你地图丢失问题；移除 6 种多色端口背景改为单色环风格，并将端口层级置于边缘悬停过渡桥之上；在 `apps/web/test/kenfut-canvas-browser.integration.test.tsx` 建立 headless Chrome（CDP）交互验证。
+- 工作室级视觉与卡片排布升级：移除卡片底部整行展开栏并改为顶栏悬停图标切换，隐藏 `idle` 空闲状态徽标、`ImageNode` 次要参数折入 `ParamSection`、批注卡换用暖色底纹与底缘靠齐按钮行；升级双主题 token（#f5f5f7/#0c0d10 画布底色、14px 卡片圆角、柔和无重框表单控件、定制滑块与下拉箭头、柔边媒体空态、1.25px 轻盈连线及圆角小地图节点），并协调左侧悬浮工具栏毛玻璃与阴影层次。
 
 待办：
 - 第 8 节的多引擎渲染约定与第二个引擎。
