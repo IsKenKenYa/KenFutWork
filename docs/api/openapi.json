@@ -23,6 +23,11 @@
       "x-apifox-folder": "SAG2 知识库"
     },
     {
+      "name": "database",
+      "description": "多数据库管理与 AI 受控操作（达梦 DM8 / MySQL / Oracle / 人大金仓 / PostgreSQL / Redis）：连接管理、连接级 AI 权限策略、元数据与表数据浏览、SQL/Redis 执行与暂存编辑、按需驱动管理与审计流水。",
+      "x-apifox-folder": "数据库插件"
+    },
+    {
       "name": "instance",
       "description": "本机实例身份、数据位置及受控生命周期。",
       "x-apifox-folder": "本地实例"
@@ -19511,6 +19516,1733 @@
           }
         }
       }
+    },
+    "/api/database/status": {
+      "get": {
+        "operationId": "getDatabaseStatus",
+        "summary": "查询数据库插件状态",
+        "description": "返回数据库插件安装态、当前实例已配置连接数与支持的 6 类数据库引擎清单。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseStatusResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/connections": {
+      "get": {
+        "operationId": "getDatabaseConnections",
+        "summary": "列出数据库连接",
+        "description": "按实例返回全部数据库连接的脱敏摘要（含环境标签、权限策略与最近连通记录；永不回显密码与 SSH 私钥）。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseConnectionListResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postDatabaseConnections",
+        "summary": "新建数据库连接",
+        "description": "创建达梦/MySQL/Oracle/人大金仓/PostgreSQL/Redis 连接并落本机实例库，默认赋予生产只读权限策略。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databaseConnectionCreateRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseConnectionResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/connections/test": {
+      "post": {
+        "operationId": "postDatabaseConnectionsTest",
+        "summary": "测试数据库连接连通性",
+        "description": "支持按既有 connectionId 或未保存草稿表单测试真实连通性，返回延迟、数据库版本、兼容模式、大小写敏感标志与排障引导。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databaseConnectionTestRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseConnectionTestResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/connections/{id}": {
+      "patch": {
+        "operationId": "patchDatabaseConnections{id}",
+        "summary": "更新数据库连接配置",
+        "description": "更新连接基本信息、SSL/SSH 隧道、引擎选项或凭据（省略密码/私钥字段则保留原值）。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databaseConnectionUpdateRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseConnectionResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteDatabaseConnections{id}",
+        "summary": "删除数据库连接",
+        "description": "按连接 ID 删除当前实例的数据库连接配置（已落盘的审计记录保留连接名快照）。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseConnectionDeleteResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/connections/{id}/policy": {
+      "put": {
+        "operationId": "putDatabaseConnections{id}Policy",
+        "summary": "更新连接级 AI 权限策略",
+        "description": "保存该连接的 3 档预设、9 细类三态（allow/ask/deny）、无人值守只读开关、敏感列脱敏与表/键前缀作用域。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databasePermissionPolicySchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseConnectionResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/connections/{id}/schema": {
+      "get": {
+        "operationId": "getDatabaseConnections{id}Schema",
+        "summary": "浏览数据库对象树概览",
+        "description": "查询目标连接的数据库列表、Schema 列表与表/视图清单（Redis 返回逻辑库与 SCAN 键抽样）。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          },
+          {
+            "name": "database",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "schema",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseSchemaOverviewResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/connections/{id}/table-detail": {
+      "get": {
+        "operationId": "getDatabaseConnections{id}TableDetail",
+        "summary": "查看表结构详情与 DDL",
+        "description": "查询指定表的列定义、主键、索引、外键及建表 DDL 预览。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          },
+          {
+            "name": "schema",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "table",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseTableDetailResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/connections/{id}/objects": {
+      "get": {
+        "operationId": "getDatabaseConnections{id}Objects",
+        "summary": "按类型懒加载数据库对象",
+        "description": "按指定模式与对象类型查询索引、存储过程、函数、序列、触发器、自定义数据类型或表空间。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          },
+          {
+            "name": "schema",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "index",
+                "procedure",
+                "function",
+                "sequence",
+                "trigger",
+                "data_type",
+                "tablespace"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseObjectsResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/connections/{id}/table-data": {
+      "post": {
+        "operationId": "postDatabaseConnections{id}TableData",
+        "summary": "分页浏览表数据",
+        "description": "按服务端分页、排序与参数化条件筛选读取指定表数据，供可视化数据网格渲染。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databaseTableDataRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseQueryExecuteResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/connections/{id}/query": {
+      "post": {
+        "operationId": "postDatabaseConnections{id}Query",
+        "summary": "执行 SQL 或 Redis 命令",
+        "description": "在工作台执行 SQL（支持多语句、物理只读与 dryRun 试跑回滚）或 Redis 命令，返回分类结果、表格数据与耗时并写入审计日志。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databaseQueryExecuteRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseQueryExecuteResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/connections/{id}/staged-mutations": {
+      "post": {
+        "operationId": "postDatabaseConnections{id}StagedMutations",
+        "summary": "预览或原子提交表格暂存编辑",
+        "description": "将可视化表格的新增、修改、删除暂存项编译为参数化 SQL；previewOnly=true 仅返回预览脚本，否则在单次事务内原子提交。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databaseStagedMutationRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseStagedMutationResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/connections/{id}/redis/scan": {
+      "post": {
+        "operationId": "postDatabaseConnections{id}RedisScan",
+        "summary": "Redis 游标分页扫描键空间",
+        "description": "使用非阻塞 SCAN 游标按模式批量拉取 Redis 键名、类型与 TTL，杜绝 KEYS * 阻塞实例。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databaseRedisScanRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseRedisScanResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/connections/{id}/redis/key": {
+      "get": {
+        "operationId": "getDatabaseConnections{id}RedisKey",
+        "summary": "查看 Redis 键详情",
+        "description": "读取指定 Redis 键的类型、TTL、大小与值（兼容 string/hash/list/set/zset/stream 分页截断）。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          },
+          {
+            "name": "db",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          {
+            "name": "maxItems",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseRedisKeyDetailResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postDatabaseConnections{id}RedisKey",
+        "summary": "编辑、重命名或删除 Redis 键",
+        "description": "在可视化 Redis 工作台保存键值、更新 TTL、重命名或删除键，并记录操作审计。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databaseRedisKeyMutateRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseRedisKeyMutateResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/audit": {
+      "get": {
+        "operationId": "getDatabaseAudit",
+        "summary": "查询数据库操作审计流水",
+        "description": "按连接、操作者（human/agent）与执行状态筛选当前实例的数据库操作审计日志。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "actorKind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "human",
+                "agent"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "succeeded",
+                "failed",
+                "blocked",
+                "dry_run"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseAuditListResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/saved-queries": {
+      "get": {
+        "operationId": "getDatabaseSavedQueries",
+        "summary": "列出收藏的 SQL/Redis 查询片段",
+        "description": "返回当前实例保存的常用 SQL 或 Redis 查询片段，可按连接 ID 筛选。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseSavedQueryListResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postDatabaseSavedQueries",
+        "summary": "收藏查询片段",
+        "description": "保存一条 SQL 或 Redis 查询片段供工作台快速复用。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databaseSavedQueryCreateRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseSavedQuerySchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/saved-queries/{id}": {
+      "delete": {
+        "operationId": "deleteDatabaseSavedQueries{id}",
+        "summary": "删除收藏的查询片段",
+        "description": "按片段 ID 删除当前实例下保存的查询片段。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseConnectionDeleteResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/drivers": {
+      "get": {
+        "operationId": "getDatabaseDrivers",
+        "summary": "查询外置数据库驱动与 JDBC 桥状态",
+        "description": "检查达梦 dmdb、人大金仓外部驱动与可选 JDBC 桥（JDK 可用性）的本机安装状态与数据目录位置。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseDriverStatusResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/drivers/install": {
+      "post": {
+        "operationId": "postDatabaseDriversInstall",
+        "summary": "按需安装或登记外置数据库驱动",
+        "description": "拉取官方达梦 dmdb 至本机数据目录（不进主仓分发）或登记用户本地驱动目录 / JDBC JAR 路径。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databaseDriverInstallRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseDriverStatusResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/drivers/uninstall": {
+      "post": {
+        "operationId": "postDatabaseDriversUninstall",
+        "summary": "卸载或解绑外置数据库驱动",
+        "description": "卸载应用驱动目录中托管安装的达梦 dmdb；若为本地外部绑定路径（达梦或人大金仓国密驱动），仅解除清单记录，不删除磁盘原文件。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databaseDriverUninstallRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseDriverStatusResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/drivers/jdbc-jars/remove": {
+      "post": {
+        "operationId": "postDatabaseDriversJdbcJarsRemove",
+        "summary": "移除已登记的 JDBC 驱动 JAR 路径",
+        "description": "仅从驱动清单解除绑定记录，不删除磁盘上的原始 JAR 文件。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databaseDriverRemoveJarRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseDriverStatusResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/drivers/open-dir": {
+      "post": {
+        "operationId": "postDatabaseDriversOpenDir",
+        "summary": "在系统文件管理器打开数据库驱动目录",
+        "description": "仅允许按封闭枚举打开本机数据目录下的驱动根目录或已登记的达梦、金仓、JDBC 桥目录，拒绝任意路径。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/databaseDriverOpenDirRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseDriverOpenDirResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/drivers/pick-jar": {
+      "post": {
+        "operationId": "postDatabaseDriversPickJar",
+        "summary": "弹出系统文件框选择 JDBC 驱动 JAR 文件",
+        "description": "桌面环境下弹出原生文件选择对话框过滤 .jar 文件并返回绝对路径；非桌面环境返回 unavailable。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseDriverPickJarResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -28401,6 +30133,4339 @@
           "model",
           "provider_instance_id"
         ]
+      },
+      "databaseAuditListResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "connectionId": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "connectionName": {
+                  "type": "string"
+                },
+                "engine": {
+                  "type": "string",
+                  "enum": [
+                    "postgresql",
+                    "mysql",
+                    "oracle",
+                    "kingbase",
+                    "dameng",
+                    "redis"
+                  ]
+                },
+                "environment": {
+                  "type": "string",
+                  "enum": [
+                    "production",
+                    "staging",
+                    "testing",
+                    "development"
+                  ]
+                },
+                "actorKind": {
+                  "type": "string",
+                  "enum": [
+                    "human",
+                    "agent"
+                  ]
+                },
+                "sessionId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "taskId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "toolCallId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "category": {
+                  "type": "string",
+                  "enum": [
+                    "META_READ",
+                    "DATA_READ",
+                    "DATA_WRITE_SAFE",
+                    "DATA_DELETE",
+                    "SCHEMA_CREATE",
+                    "SCHEMA_DESTRUCTIVE",
+                    "ACCESS_CONTROL",
+                    "TX_CONTROL",
+                    "PROC_AND_ADMIN"
+                  ]
+                },
+                "policyDecision": {
+                  "type": "string",
+                  "enum": [
+                    "allow",
+                    "approved",
+                    "denied"
+                  ]
+                },
+                "statementText": {
+                  "type": "string"
+                },
+                "affectedRows": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "durationMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "succeeded",
+                    "failed",
+                    "blocked",
+                    "dry_run"
+                  ]
+                },
+                "errorMessage": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "connectionId",
+                "connectionName",
+                "engine",
+                "environment",
+                "actorKind",
+                "sessionId",
+                "taskId",
+                "toolCallId",
+                "category",
+                "policyDecision",
+                "statementText",
+                "affectedRows",
+                "durationMs",
+                "status",
+                "errorMessage",
+                "createdAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "additionalProperties": false
+      },
+      "databaseConnectionCreateRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "postgresql",
+              "mysql",
+              "oracle",
+              "kingbase",
+              "dameng",
+              "redis"
+            ]
+          },
+          "environment": {
+            "default": "development",
+            "type": "string",
+            "enum": [
+              "production",
+              "staging",
+              "testing",
+              "development"
+            ]
+          },
+          "host": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "database": {
+            "default": "",
+            "type": "string",
+            "maxLength": 255
+          },
+          "schema": {
+            "default": "",
+            "type": "string",
+            "maxLength": 255
+          },
+          "username": {
+            "default": "",
+            "type": "string",
+            "maxLength": 255
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "ssl": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "default": false,
+                "type": "boolean"
+              },
+              "rejectUnauthorized": {
+                "default": false,
+                "type": "boolean"
+              },
+              "ca": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "cert": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "key": {
+                "type": "string",
+                "maxLength": 65536
+              }
+            }
+          },
+          "ssh": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "default": false,
+                "type": "boolean"
+              },
+              "host": {
+                "default": "",
+                "type": "string",
+                "maxLength": 255
+              },
+              "port": {
+                "default": 22,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              "username": {
+                "default": "",
+                "type": "string",
+                "maxLength": 128
+              },
+              "authType": {
+                "default": "password",
+                "type": "string",
+                "enum": [
+                  "password",
+                  "privateKey"
+                ]
+              },
+              "password": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "privateKey": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "passphrase": {
+                "type": "string",
+                "maxLength": 4096
+              }
+            }
+          },
+          "options": {
+            "type": "object",
+            "properties": {
+              "oracleServiceName": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "oracleSid": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "oracleThickLibDir": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "kingbaseMode": {
+                "default": "auto",
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "pg",
+                  "oracle",
+                  "mysql"
+                ]
+              },
+              "damengSchema": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "damengCaseSensitive": {
+                "default": "auto",
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "sensitive",
+                  "insensitive"
+                ]
+              },
+              "redisDb": {
+                "default": 0,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "redisKeySeparator": {
+                "default": ":",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8
+              },
+              "redisClusterNodes": {
+                "default": [],
+                "maxItems": 32,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              },
+              "redisSentinelName": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "driverMode": {
+                "default": "native",
+                "type": "string",
+                "enum": [
+                  "native",
+                  "external",
+                  "jdbc"
+                ]
+              },
+              "jdbcJarPath": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "jdbcDriverClass": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "jdbcUrlOverride": {
+                "type": "string",
+                "maxLength": 2048
+              }
+            }
+          },
+          "policy": {
+            "type": "object",
+            "properties": {
+              "preset": {
+                "default": "production_readonly",
+                "type": "string",
+                "enum": [
+                  "production_readonly",
+                  "controlled_readwrite",
+                  "dev_open",
+                  "custom"
+                ]
+              },
+              "aiVisible": {
+                "default": true,
+                "type": "boolean"
+              },
+              "rules": {
+                "default": {
+                  "META_READ": "allow",
+                  "DATA_READ": "allow",
+                  "DATA_WRITE_SAFE": "deny",
+                  "DATA_DELETE": "deny",
+                  "SCHEMA_CREATE": "deny",
+                  "SCHEMA_DESTRUCTIVE": "deny",
+                  "ACCESS_CONTROL": "deny",
+                  "TX_CONTROL": "deny",
+                  "PROC_AND_ADMIN": "deny"
+                },
+                "type": "object",
+                "properties": {
+                  "META_READ": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "DATA_READ": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "DATA_WRITE_SAFE": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "DATA_DELETE": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "SCHEMA_CREATE": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "SCHEMA_DESTRUCTIVE": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "ACCESS_CONTROL": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "TX_CONTROL": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "PROC_AND_ADMIN": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  }
+                },
+                "required": [
+                  "META_READ",
+                  "DATA_READ",
+                  "DATA_WRITE_SAFE",
+                  "DATA_DELETE",
+                  "SCHEMA_CREATE",
+                  "SCHEMA_DESTRUCTIVE",
+                  "ACCESS_CONTROL",
+                  "TX_CONTROL",
+                  "PROC_AND_ADMIN"
+                ]
+              },
+              "automationAllowWrite": {
+                "default": false,
+                "type": "boolean"
+              },
+              "maskSensitiveColumns": {
+                "default": true,
+                "type": "boolean"
+              },
+              "sensitiveColumnPatterns": {
+                "default": [
+                  "password",
+                  "passwd",
+                  "pwd",
+                  "secret",
+                  "token",
+                  "api_key",
+                  "apikey",
+                  "private_key",
+                  "access_key",
+                  "salt",
+                  "id_card",
+                  "idcard",
+                  "ssn",
+                  "credit_card"
+                ],
+                "maxItems": 64,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                }
+              },
+              "maxRows": {
+                "default": 200,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2000
+              },
+              "maxResultBytes": {
+                "default": 65536,
+                "type": "integer",
+                "minimum": 4096,
+                "maximum": 1048576
+              },
+              "queryTimeoutMs": {
+                "default": 15000,
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 120000
+              },
+              "allowedSchemas": {
+                "default": [],
+                "maxItems": 128,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "deniedSchemas": {
+                "default": [],
+                "maxItems": 128,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "allowedTables": {
+                "default": [],
+                "maxItems": 256,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              },
+              "deniedTables": {
+                "default": [],
+                "maxItems": 256,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              },
+              "redisAllowedKeyPrefixes": {
+                "default": [],
+                "maxItems": 128,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              },
+              "redisDeniedKeyPrefixes": {
+                "default": [],
+                "maxItems": 128,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              }
+            }
+          },
+          "notes": {
+            "default": "",
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "name",
+          "engine",
+          "host",
+          "port"
+        ]
+      },
+      "databaseConnectionDeleteResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "deleted",
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "databaseConnectionListResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "connections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "engine": {
+                  "type": "string",
+                  "enum": [
+                    "postgresql",
+                    "mysql",
+                    "oracle",
+                    "kingbase",
+                    "dameng",
+                    "redis"
+                  ]
+                },
+                "environment": {
+                  "type": "string",
+                  "enum": [
+                    "production",
+                    "staging",
+                    "testing",
+                    "development"
+                  ]
+                },
+                "host": {
+                  "type": "string"
+                },
+                "port": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "database": {
+                  "type": "string"
+                },
+                "schema": {
+                  "type": "string"
+                },
+                "username": {
+                  "type": "string"
+                },
+                "hasPassword": {
+                  "type": "boolean"
+                },
+                "ssl": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "rejectUnauthorized": {
+                      "type": "boolean"
+                    },
+                    "hasCa": {
+                      "type": "boolean"
+                    },
+                    "hasCert": {
+                      "type": "boolean"
+                    },
+                    "hasKey": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "enabled",
+                    "rejectUnauthorized",
+                    "hasCa",
+                    "hasCert",
+                    "hasKey"
+                  ],
+                  "additionalProperties": false
+                },
+                "ssh": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "host": {
+                      "type": "string"
+                    },
+                    "port": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "authType": {
+                      "type": "string",
+                      "enum": [
+                        "password",
+                        "privateKey"
+                      ]
+                    },
+                    "hasPassword": {
+                      "type": "boolean"
+                    },
+                    "hasPrivateKey": {
+                      "type": "boolean"
+                    },
+                    "hasPassphrase": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "enabled",
+                    "host",
+                    "port",
+                    "username",
+                    "authType",
+                    "hasPassword",
+                    "hasPrivateKey",
+                    "hasPassphrase"
+                  ],
+                  "additionalProperties": false
+                },
+                "options": {
+                  "type": "object",
+                  "properties": {
+                    "oracleServiceName": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "oracleSid": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "oracleThickLibDir": {
+                      "type": "string",
+                      "maxLength": 1024
+                    },
+                    "kingbaseMode": {
+                      "default": "auto",
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "pg",
+                        "oracle",
+                        "mysql"
+                      ]
+                    },
+                    "damengSchema": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "damengCaseSensitive": {
+                      "default": "auto",
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "sensitive",
+                        "insensitive"
+                      ]
+                    },
+                    "redisDb": {
+                      "default": 0,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 255
+                    },
+                    "redisKeySeparator": {
+                      "default": ":",
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 8
+                    },
+                    "redisClusterNodes": {
+                      "default": [],
+                      "maxItems": 32,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      }
+                    },
+                    "redisSentinelName": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "driverMode": {
+                      "default": "native",
+                      "type": "string",
+                      "enum": [
+                        "native",
+                        "external",
+                        "jdbc"
+                      ]
+                    },
+                    "jdbcJarPath": {
+                      "type": "string",
+                      "maxLength": 1024
+                    },
+                    "jdbcDriverClass": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "jdbcUrlOverride": {
+                      "type": "string",
+                      "maxLength": 2048
+                    }
+                  },
+                  "required": [
+                    "kingbaseMode",
+                    "damengCaseSensitive",
+                    "redisDb",
+                    "redisKeySeparator",
+                    "redisClusterNodes",
+                    "driverMode"
+                  ],
+                  "additionalProperties": false
+                },
+                "policy": {
+                  "type": "object",
+                  "properties": {
+                    "preset": {
+                      "default": "production_readonly",
+                      "type": "string",
+                      "enum": [
+                        "production_readonly",
+                        "controlled_readwrite",
+                        "dev_open",
+                        "custom"
+                      ]
+                    },
+                    "aiVisible": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "rules": {
+                      "default": {
+                        "META_READ": "allow",
+                        "DATA_READ": "allow",
+                        "DATA_WRITE_SAFE": "deny",
+                        "DATA_DELETE": "deny",
+                        "SCHEMA_CREATE": "deny",
+                        "SCHEMA_DESTRUCTIVE": "deny",
+                        "ACCESS_CONTROL": "deny",
+                        "TX_CONTROL": "deny",
+                        "PROC_AND_ADMIN": "deny"
+                      },
+                      "type": "object",
+                      "properties": {
+                        "META_READ": {
+                          "type": "string",
+                          "enum": [
+                            "allow",
+                            "ask",
+                            "deny"
+                          ]
+                        },
+                        "DATA_READ": {
+                          "type": "string",
+                          "enum": [
+                            "allow",
+                            "ask",
+                            "deny"
+                          ]
+                        },
+                        "DATA_WRITE_SAFE": {
+                          "type": "string",
+                          "enum": [
+                            "allow",
+                            "ask",
+                            "deny"
+                          ]
+                        },
+                        "DATA_DELETE": {
+                          "type": "string",
+                          "enum": [
+                            "allow",
+                            "ask",
+                            "deny"
+                          ]
+                        },
+                        "SCHEMA_CREATE": {
+                          "type": "string",
+                          "enum": [
+                            "allow",
+                            "ask",
+                            "deny"
+                          ]
+                        },
+                        "SCHEMA_DESTRUCTIVE": {
+                          "type": "string",
+                          "enum": [
+                            "allow",
+                            "ask",
+                            "deny"
+                          ]
+                        },
+                        "ACCESS_CONTROL": {
+                          "type": "string",
+                          "enum": [
+                            "allow",
+                            "ask",
+                            "deny"
+                          ]
+                        },
+                        "TX_CONTROL": {
+                          "type": "string",
+                          "enum": [
+                            "allow",
+                            "ask",
+                            "deny"
+                          ]
+                        },
+                        "PROC_AND_ADMIN": {
+                          "type": "string",
+                          "enum": [
+                            "allow",
+                            "ask",
+                            "deny"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "META_READ",
+                        "DATA_READ",
+                        "DATA_WRITE_SAFE",
+                        "DATA_DELETE",
+                        "SCHEMA_CREATE",
+                        "SCHEMA_DESTRUCTIVE",
+                        "ACCESS_CONTROL",
+                        "TX_CONTROL",
+                        "PROC_AND_ADMIN"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "automationAllowWrite": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "maskSensitiveColumns": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "sensitiveColumnPatterns": {
+                      "default": [
+                        "password",
+                        "passwd",
+                        "pwd",
+                        "secret",
+                        "token",
+                        "api_key",
+                        "apikey",
+                        "private_key",
+                        "access_key",
+                        "salt",
+                        "id_card",
+                        "idcard",
+                        "ssn",
+                        "credit_card"
+                      ],
+                      "maxItems": 64,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      }
+                    },
+                    "maxRows": {
+                      "default": 200,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2000
+                    },
+                    "maxResultBytes": {
+                      "default": 65536,
+                      "type": "integer",
+                      "minimum": 4096,
+                      "maximum": 1048576
+                    },
+                    "queryTimeoutMs": {
+                      "default": 15000,
+                      "type": "integer",
+                      "minimum": 1000,
+                      "maximum": 120000
+                    },
+                    "allowedSchemas": {
+                      "default": [],
+                      "maxItems": 128,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      }
+                    },
+                    "deniedSchemas": {
+                      "default": [],
+                      "maxItems": 128,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      }
+                    },
+                    "allowedTables": {
+                      "default": [],
+                      "maxItems": 256,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      }
+                    },
+                    "deniedTables": {
+                      "default": [],
+                      "maxItems": 256,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      }
+                    },
+                    "redisAllowedKeyPrefixes": {
+                      "default": [],
+                      "maxItems": 128,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      }
+                    },
+                    "redisDeniedKeyPrefixes": {
+                      "default": [],
+                      "maxItems": 128,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      }
+                    }
+                  },
+                  "required": [
+                    "preset",
+                    "aiVisible",
+                    "rules",
+                    "automationAllowWrite",
+                    "maskSensitiveColumns",
+                    "sensitiveColumnPatterns",
+                    "maxRows",
+                    "maxResultBytes",
+                    "queryTimeoutMs",
+                    "allowedSchemas",
+                    "deniedSchemas",
+                    "allowedTables",
+                    "deniedTables",
+                    "redisAllowedKeyPrefixes",
+                    "redisDeniedKeyPrefixes"
+                  ],
+                  "additionalProperties": false
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "lastTestedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "lastServerVersion": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "lastDetectedMode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "engine",
+                "environment",
+                "host",
+                "port",
+                "database",
+                "schema",
+                "username",
+                "hasPassword",
+                "ssl",
+                "ssh",
+                "options",
+                "policy",
+                "notes",
+                "lastTestedAt",
+                "lastServerVersion",
+                "lastDetectedMode",
+                "createdAt",
+                "updatedAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "connections"
+        ],
+        "additionalProperties": false
+      },
+      "databaseConnectionResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "connection": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "engine": {
+                "type": "string",
+                "enum": [
+                  "postgresql",
+                  "mysql",
+                  "oracle",
+                  "kingbase",
+                  "dameng",
+                  "redis"
+                ]
+              },
+              "environment": {
+                "type": "string",
+                "enum": [
+                  "production",
+                  "staging",
+                  "testing",
+                  "development"
+                ]
+              },
+              "host": {
+                "type": "string"
+              },
+              "port": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "database": {
+                "type": "string"
+              },
+              "schema": {
+                "type": "string"
+              },
+              "username": {
+                "type": "string"
+              },
+              "hasPassword": {
+                "type": "boolean"
+              },
+              "ssl": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "rejectUnauthorized": {
+                    "type": "boolean"
+                  },
+                  "hasCa": {
+                    "type": "boolean"
+                  },
+                  "hasCert": {
+                    "type": "boolean"
+                  },
+                  "hasKey": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "enabled",
+                  "rejectUnauthorized",
+                  "hasCa",
+                  "hasCert",
+                  "hasKey"
+                ],
+                "additionalProperties": false
+              },
+              "ssh": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "host": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "username": {
+                    "type": "string"
+                  },
+                  "authType": {
+                    "type": "string",
+                    "enum": [
+                      "password",
+                      "privateKey"
+                    ]
+                  },
+                  "hasPassword": {
+                    "type": "boolean"
+                  },
+                  "hasPrivateKey": {
+                    "type": "boolean"
+                  },
+                  "hasPassphrase": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "enabled",
+                  "host",
+                  "port",
+                  "username",
+                  "authType",
+                  "hasPassword",
+                  "hasPrivateKey",
+                  "hasPassphrase"
+                ],
+                "additionalProperties": false
+              },
+              "options": {
+                "type": "object",
+                "properties": {
+                  "oracleServiceName": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "oracleSid": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "oracleThickLibDir": {
+                    "type": "string",
+                    "maxLength": 1024
+                  },
+                  "kingbaseMode": {
+                    "default": "auto",
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "pg",
+                      "oracle",
+                      "mysql"
+                    ]
+                  },
+                  "damengSchema": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "damengCaseSensitive": {
+                    "default": "auto",
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "sensitive",
+                      "insensitive"
+                    ]
+                  },
+                  "redisDb": {
+                    "default": 0,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  },
+                  "redisKeySeparator": {
+                    "default": ":",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8
+                  },
+                  "redisClusterNodes": {
+                    "default": [],
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  },
+                  "redisSentinelName": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "driverMode": {
+                    "default": "native",
+                    "type": "string",
+                    "enum": [
+                      "native",
+                      "external",
+                      "jdbc"
+                    ]
+                  },
+                  "jdbcJarPath": {
+                    "type": "string",
+                    "maxLength": 1024
+                  },
+                  "jdbcDriverClass": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "jdbcUrlOverride": {
+                    "type": "string",
+                    "maxLength": 2048
+                  }
+                },
+                "required": [
+                  "kingbaseMode",
+                  "damengCaseSensitive",
+                  "redisDb",
+                  "redisKeySeparator",
+                  "redisClusterNodes",
+                  "driverMode"
+                ],
+                "additionalProperties": false
+              },
+              "policy": {
+                "type": "object",
+                "properties": {
+                  "preset": {
+                    "default": "production_readonly",
+                    "type": "string",
+                    "enum": [
+                      "production_readonly",
+                      "controlled_readwrite",
+                      "dev_open",
+                      "custom"
+                    ]
+                  },
+                  "aiVisible": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "rules": {
+                    "default": {
+                      "META_READ": "allow",
+                      "DATA_READ": "allow",
+                      "DATA_WRITE_SAFE": "deny",
+                      "DATA_DELETE": "deny",
+                      "SCHEMA_CREATE": "deny",
+                      "SCHEMA_DESTRUCTIVE": "deny",
+                      "ACCESS_CONTROL": "deny",
+                      "TX_CONTROL": "deny",
+                      "PROC_AND_ADMIN": "deny"
+                    },
+                    "type": "object",
+                    "properties": {
+                      "META_READ": {
+                        "type": "string",
+                        "enum": [
+                          "allow",
+                          "ask",
+                          "deny"
+                        ]
+                      },
+                      "DATA_READ": {
+                        "type": "string",
+                        "enum": [
+                          "allow",
+                          "ask",
+                          "deny"
+                        ]
+                      },
+                      "DATA_WRITE_SAFE": {
+                        "type": "string",
+                        "enum": [
+                          "allow",
+                          "ask",
+                          "deny"
+                        ]
+                      },
+                      "DATA_DELETE": {
+                        "type": "string",
+                        "enum": [
+                          "allow",
+                          "ask",
+                          "deny"
+                        ]
+                      },
+                      "SCHEMA_CREATE": {
+                        "type": "string",
+                        "enum": [
+                          "allow",
+                          "ask",
+                          "deny"
+                        ]
+                      },
+                      "SCHEMA_DESTRUCTIVE": {
+                        "type": "string",
+                        "enum": [
+                          "allow",
+                          "ask",
+                          "deny"
+                        ]
+                      },
+                      "ACCESS_CONTROL": {
+                        "type": "string",
+                        "enum": [
+                          "allow",
+                          "ask",
+                          "deny"
+                        ]
+                      },
+                      "TX_CONTROL": {
+                        "type": "string",
+                        "enum": [
+                          "allow",
+                          "ask",
+                          "deny"
+                        ]
+                      },
+                      "PROC_AND_ADMIN": {
+                        "type": "string",
+                        "enum": [
+                          "allow",
+                          "ask",
+                          "deny"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "META_READ",
+                      "DATA_READ",
+                      "DATA_WRITE_SAFE",
+                      "DATA_DELETE",
+                      "SCHEMA_CREATE",
+                      "SCHEMA_DESTRUCTIVE",
+                      "ACCESS_CONTROL",
+                      "TX_CONTROL",
+                      "PROC_AND_ADMIN"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "automationAllowWrite": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "maskSensitiveColumns": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "sensitiveColumnPatterns": {
+                    "default": [
+                      "password",
+                      "passwd",
+                      "pwd",
+                      "secret",
+                      "token",
+                      "api_key",
+                      "apikey",
+                      "private_key",
+                      "access_key",
+                      "salt",
+                      "id_card",
+                      "idcard",
+                      "ssn",
+                      "credit_card"
+                    ],
+                    "maxItems": 64,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    }
+                  },
+                  "maxRows": {
+                    "default": 200,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2000
+                  },
+                  "maxResultBytes": {
+                    "default": 65536,
+                    "type": "integer",
+                    "minimum": 4096,
+                    "maximum": 1048576
+                  },
+                  "queryTimeoutMs": {
+                    "default": 15000,
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 120000
+                  },
+                  "allowedSchemas": {
+                    "default": [],
+                    "maxItems": 128,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "deniedSchemas": {
+                    "default": [],
+                    "maxItems": 128,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "allowedTables": {
+                    "default": [],
+                    "maxItems": 256,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  },
+                  "deniedTables": {
+                    "default": [],
+                    "maxItems": 256,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  },
+                  "redisAllowedKeyPrefixes": {
+                    "default": [],
+                    "maxItems": 128,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  },
+                  "redisDeniedKeyPrefixes": {
+                    "default": [],
+                    "maxItems": 128,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    }
+                  }
+                },
+                "required": [
+                  "preset",
+                  "aiVisible",
+                  "rules",
+                  "automationAllowWrite",
+                  "maskSensitiveColumns",
+                  "sensitiveColumnPatterns",
+                  "maxRows",
+                  "maxResultBytes",
+                  "queryTimeoutMs",
+                  "allowedSchemas",
+                  "deniedSchemas",
+                  "allowedTables",
+                  "deniedTables",
+                  "redisAllowedKeyPrefixes",
+                  "redisDeniedKeyPrefixes"
+                ],
+                "additionalProperties": false
+              },
+              "notes": {
+                "type": "string"
+              },
+              "lastTestedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lastServerVersion": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lastDetectedMode": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "engine",
+              "environment",
+              "host",
+              "port",
+              "database",
+              "schema",
+              "username",
+              "hasPassword",
+              "ssl",
+              "ssh",
+              "options",
+              "policy",
+              "notes",
+              "lastTestedAt",
+              "lastServerVersion",
+              "lastDetectedMode",
+              "createdAt",
+              "updatedAt"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "connection"
+        ],
+        "additionalProperties": false
+      },
+      "databaseConnectionTestRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "connectionId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "connectionId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "draft": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "engine": {
+                    "type": "string",
+                    "enum": [
+                      "postgresql",
+                      "mysql",
+                      "oracle",
+                      "kingbase",
+                      "dameng",
+                      "redis"
+                    ]
+                  },
+                  "environment": {
+                    "default": "development",
+                    "type": "string",
+                    "enum": [
+                      "production",
+                      "staging",
+                      "testing",
+                      "development"
+                    ]
+                  },
+                  "host": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "port": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  },
+                  "database": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "schema": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "username": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "password": {
+                    "type": "string",
+                    "maxLength": 4096
+                  },
+                  "ssl": {
+                    "type": "object",
+                    "properties": {
+                      "enabled": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "rejectUnauthorized": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "ca": {
+                        "type": "string",
+                        "maxLength": 65536
+                      },
+                      "cert": {
+                        "type": "string",
+                        "maxLength": 65536
+                      },
+                      "key": {
+                        "type": "string",
+                        "maxLength": 65536
+                      }
+                    }
+                  },
+                  "ssh": {
+                    "type": "object",
+                    "properties": {
+                      "enabled": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "host": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 255
+                      },
+                      "port": {
+                        "default": 22,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 65535
+                      },
+                      "username": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 128
+                      },
+                      "authType": {
+                        "default": "password",
+                        "type": "string",
+                        "enum": [
+                          "password",
+                          "privateKey"
+                        ]
+                      },
+                      "password": {
+                        "type": "string",
+                        "maxLength": 4096
+                      },
+                      "privateKey": {
+                        "type": "string",
+                        "maxLength": 65536
+                      },
+                      "passphrase": {
+                        "type": "string",
+                        "maxLength": 4096
+                      }
+                    }
+                  },
+                  "options": {
+                    "type": "object",
+                    "properties": {
+                      "oracleServiceName": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "oracleSid": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "oracleThickLibDir": {
+                        "type": "string",
+                        "maxLength": 1024
+                      },
+                      "kingbaseMode": {
+                        "default": "auto",
+                        "type": "string",
+                        "enum": [
+                          "auto",
+                          "pg",
+                          "oracle",
+                          "mysql"
+                        ]
+                      },
+                      "damengSchema": {
+                        "type": "string",
+                        "maxLength": 128
+                      },
+                      "damengCaseSensitive": {
+                        "default": "auto",
+                        "type": "string",
+                        "enum": [
+                          "auto",
+                          "sensitive",
+                          "insensitive"
+                        ]
+                      },
+                      "redisDb": {
+                        "default": 0,
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255
+                      },
+                      "redisKeySeparator": {
+                        "default": ":",
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 8
+                      },
+                      "redisClusterNodes": {
+                        "default": [],
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        }
+                      },
+                      "redisSentinelName": {
+                        "type": "string",
+                        "maxLength": 128
+                      },
+                      "driverMode": {
+                        "default": "native",
+                        "type": "string",
+                        "enum": [
+                          "native",
+                          "external",
+                          "jdbc"
+                        ]
+                      },
+                      "jdbcJarPath": {
+                        "type": "string",
+                        "maxLength": 1024
+                      },
+                      "jdbcDriverClass": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "jdbcUrlOverride": {
+                        "type": "string",
+                        "maxLength": 2048
+                      }
+                    }
+                  },
+                  "policy": {
+                    "type": "object",
+                    "properties": {
+                      "preset": {
+                        "default": "production_readonly",
+                        "type": "string",
+                        "enum": [
+                          "production_readonly",
+                          "controlled_readwrite",
+                          "dev_open",
+                          "custom"
+                        ]
+                      },
+                      "aiVisible": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "rules": {
+                        "default": {
+                          "META_READ": "allow",
+                          "DATA_READ": "allow",
+                          "DATA_WRITE_SAFE": "deny",
+                          "DATA_DELETE": "deny",
+                          "SCHEMA_CREATE": "deny",
+                          "SCHEMA_DESTRUCTIVE": "deny",
+                          "ACCESS_CONTROL": "deny",
+                          "TX_CONTROL": "deny",
+                          "PROC_AND_ADMIN": "deny"
+                        },
+                        "type": "object",
+                        "properties": {
+                          "META_READ": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "ask",
+                              "deny"
+                            ]
+                          },
+                          "DATA_READ": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "ask",
+                              "deny"
+                            ]
+                          },
+                          "DATA_WRITE_SAFE": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "ask",
+                              "deny"
+                            ]
+                          },
+                          "DATA_DELETE": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "ask",
+                              "deny"
+                            ]
+                          },
+                          "SCHEMA_CREATE": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "ask",
+                              "deny"
+                            ]
+                          },
+                          "SCHEMA_DESTRUCTIVE": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "ask",
+                              "deny"
+                            ]
+                          },
+                          "ACCESS_CONTROL": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "ask",
+                              "deny"
+                            ]
+                          },
+                          "TX_CONTROL": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "ask",
+                              "deny"
+                            ]
+                          },
+                          "PROC_AND_ADMIN": {
+                            "type": "string",
+                            "enum": [
+                              "allow",
+                              "ask",
+                              "deny"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "META_READ",
+                          "DATA_READ",
+                          "DATA_WRITE_SAFE",
+                          "DATA_DELETE",
+                          "SCHEMA_CREATE",
+                          "SCHEMA_DESTRUCTIVE",
+                          "ACCESS_CONTROL",
+                          "TX_CONTROL",
+                          "PROC_AND_ADMIN"
+                        ]
+                      },
+                      "automationAllowWrite": {
+                        "default": false,
+                        "type": "boolean"
+                      },
+                      "maskSensitiveColumns": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "sensitiveColumnPatterns": {
+                        "default": [
+                          "password",
+                          "passwd",
+                          "pwd",
+                          "secret",
+                          "token",
+                          "api_key",
+                          "apikey",
+                          "private_key",
+                          "access_key",
+                          "salt",
+                          "id_card",
+                          "idcard",
+                          "ssn",
+                          "credit_card"
+                        ],
+                        "maxItems": 64,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        }
+                      },
+                      "maxRows": {
+                        "default": 200,
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2000
+                      },
+                      "maxResultBytes": {
+                        "default": 65536,
+                        "type": "integer",
+                        "minimum": 4096,
+                        "maximum": 1048576
+                      },
+                      "queryTimeoutMs": {
+                        "default": 15000,
+                        "type": "integer",
+                        "minimum": 1000,
+                        "maximum": 120000
+                      },
+                      "allowedSchemas": {
+                        "default": [],
+                        "maxItems": 128,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        }
+                      },
+                      "deniedSchemas": {
+                        "default": [],
+                        "maxItems": 128,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        }
+                      },
+                      "allowedTables": {
+                        "default": [],
+                        "maxItems": 256,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        }
+                      },
+                      "deniedTables": {
+                        "default": [],
+                        "maxItems": 256,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        }
+                      },
+                      "redisAllowedKeyPrefixes": {
+                        "default": [],
+                        "maxItems": 128,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        }
+                      },
+                      "redisDeniedKeyPrefixes": {
+                        "default": [],
+                        "maxItems": 128,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        }
+                      }
+                    }
+                  },
+                  "notes": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "name",
+                  "engine",
+                  "host",
+                  "port"
+                ]
+              },
+              "existingConnectionId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              }
+            },
+            "required": [
+              "draft"
+            ]
+          }
+        ]
+      },
+      "databaseConnectionTestResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "latencyMs": {
+            "type": "number",
+            "minimum": 0
+          },
+          "serverVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detectedMode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "caseSensitive": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "charset": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "driverUsed": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "guidance": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ok",
+          "latencyMs",
+          "serverVersion",
+          "detectedMode",
+          "caseSensitive",
+          "charset",
+          "driverUsed",
+          "message",
+          "guidance"
+        ],
+        "additionalProperties": false
+      },
+      "databaseConnectionUpdateRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "postgresql",
+              "mysql",
+              "oracle",
+              "kingbase",
+              "dameng",
+              "redis"
+            ]
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "production",
+              "staging",
+              "testing",
+              "development"
+            ]
+          },
+          "host": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "database": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "schema": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "username": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "ssl": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "default": false,
+                "type": "boolean"
+              },
+              "rejectUnauthorized": {
+                "default": false,
+                "type": "boolean"
+              },
+              "ca": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "cert": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "key": {
+                "type": "string",
+                "maxLength": 65536
+              }
+            }
+          },
+          "ssh": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "default": false,
+                "type": "boolean"
+              },
+              "host": {
+                "default": "",
+                "type": "string",
+                "maxLength": 255
+              },
+              "port": {
+                "default": 22,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              "username": {
+                "default": "",
+                "type": "string",
+                "maxLength": 128
+              },
+              "authType": {
+                "default": "password",
+                "type": "string",
+                "enum": [
+                  "password",
+                  "privateKey"
+                ]
+              },
+              "password": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "privateKey": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "passphrase": {
+                "type": "string",
+                "maxLength": 4096
+              }
+            }
+          },
+          "options": {
+            "type": "object",
+            "properties": {
+              "oracleServiceName": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "oracleSid": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "oracleThickLibDir": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "kingbaseMode": {
+                "default": "auto",
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "pg",
+                  "oracle",
+                  "mysql"
+                ]
+              },
+              "damengSchema": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "damengCaseSensitive": {
+                "default": "auto",
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "sensitive",
+                  "insensitive"
+                ]
+              },
+              "redisDb": {
+                "default": 0,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "redisKeySeparator": {
+                "default": ":",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8
+              },
+              "redisClusterNodes": {
+                "default": [],
+                "maxItems": 32,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              },
+              "redisSentinelName": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "driverMode": {
+                "default": "native",
+                "type": "string",
+                "enum": [
+                  "native",
+                  "external",
+                  "jdbc"
+                ]
+              },
+              "jdbcJarPath": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "jdbcDriverClass": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "jdbcUrlOverride": {
+                "type": "string",
+                "maxLength": 2048
+              }
+            }
+          },
+          "policy": {
+            "type": "object",
+            "properties": {
+              "preset": {
+                "default": "production_readonly",
+                "type": "string",
+                "enum": [
+                  "production_readonly",
+                  "controlled_readwrite",
+                  "dev_open",
+                  "custom"
+                ]
+              },
+              "aiVisible": {
+                "default": true,
+                "type": "boolean"
+              },
+              "rules": {
+                "default": {
+                  "META_READ": "allow",
+                  "DATA_READ": "allow",
+                  "DATA_WRITE_SAFE": "deny",
+                  "DATA_DELETE": "deny",
+                  "SCHEMA_CREATE": "deny",
+                  "SCHEMA_DESTRUCTIVE": "deny",
+                  "ACCESS_CONTROL": "deny",
+                  "TX_CONTROL": "deny",
+                  "PROC_AND_ADMIN": "deny"
+                },
+                "type": "object",
+                "properties": {
+                  "META_READ": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "DATA_READ": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "DATA_WRITE_SAFE": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "DATA_DELETE": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "SCHEMA_CREATE": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "SCHEMA_DESTRUCTIVE": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "ACCESS_CONTROL": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "TX_CONTROL": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  },
+                  "PROC_AND_ADMIN": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "ask",
+                      "deny"
+                    ]
+                  }
+                },
+                "required": [
+                  "META_READ",
+                  "DATA_READ",
+                  "DATA_WRITE_SAFE",
+                  "DATA_DELETE",
+                  "SCHEMA_CREATE",
+                  "SCHEMA_DESTRUCTIVE",
+                  "ACCESS_CONTROL",
+                  "TX_CONTROL",
+                  "PROC_AND_ADMIN"
+                ]
+              },
+              "automationAllowWrite": {
+                "default": false,
+                "type": "boolean"
+              },
+              "maskSensitiveColumns": {
+                "default": true,
+                "type": "boolean"
+              },
+              "sensitiveColumnPatterns": {
+                "default": [
+                  "password",
+                  "passwd",
+                  "pwd",
+                  "secret",
+                  "token",
+                  "api_key",
+                  "apikey",
+                  "private_key",
+                  "access_key",
+                  "salt",
+                  "id_card",
+                  "idcard",
+                  "ssn",
+                  "credit_card"
+                ],
+                "maxItems": 64,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                }
+              },
+              "maxRows": {
+                "default": 200,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2000
+              },
+              "maxResultBytes": {
+                "default": 65536,
+                "type": "integer",
+                "minimum": 4096,
+                "maximum": 1048576
+              },
+              "queryTimeoutMs": {
+                "default": 15000,
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 120000
+              },
+              "allowedSchemas": {
+                "default": [],
+                "maxItems": 128,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "deniedSchemas": {
+                "default": [],
+                "maxItems": 128,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "allowedTables": {
+                "default": [],
+                "maxItems": 256,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              },
+              "deniedTables": {
+                "default": [],
+                "maxItems": 256,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              },
+              "redisAllowedKeyPrefixes": {
+                "default": [],
+                "maxItems": 128,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              },
+              "redisDeniedKeyPrefixes": {
+                "default": [],
+                "maxItems": 128,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              }
+            }
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      },
+      "databaseDriverInstallRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "dameng",
+              "kingbase-external",
+              "jdbc-bridge"
+            ]
+          },
+          "localPath": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "packageSpec": {
+            "type": "string",
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "databaseDriverOpenDirRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "default": "root",
+            "type": "string",
+            "enum": [
+              "root",
+              "dameng",
+              "kingbase-external",
+              "jdbc-bridge"
+            ]
+          }
+        }
+      },
+      "databaseDriverOpenDirResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "opened": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "opened",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "databaseDriverPickJarResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "picked",
+              "cancelled",
+              "unavailable",
+              "failed"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "databaseDriverRemoveJarRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "databaseDriverStatusResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "driversDir": {
+            "type": "string"
+          },
+          "builtins": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "packageName": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "engines": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "packageName",
+                "version",
+                "engines"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "drivers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "dameng",
+                    "kingbase-external",
+                    "jdbc-bridge"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "installed": {
+                  "type": "boolean"
+                },
+                "version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "installSource": {
+                  "type": "string",
+                  "enum": [
+                    "managed",
+                    "linked"
+                  ]
+                },
+                "javaAvailable": {
+                  "type": "boolean"
+                },
+                "guidance": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "installed",
+                "version",
+                "path",
+                "guidance"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "jdbcJars": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "registered",
+                    "directory"
+                  ]
+                },
+                "exists": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "path",
+                "source",
+                "exists"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "driversDir",
+          "builtins",
+          "drivers",
+          "jdbcJars"
+        ],
+        "additionalProperties": false
+      },
+      "databaseDriverUninstallRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "dameng",
+              "kingbase-external"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "databaseObjectsResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "objects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "index",
+                    "procedure",
+                    "function",
+                    "sequence",
+                    "trigger",
+                    "data_type",
+                    "tablespace"
+                  ]
+                },
+                "schema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "tableName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "schema",
+                "name",
+                "detail",
+                "tableName"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "objects"
+        ],
+        "additionalProperties": false
+      },
+      "databasePermissionPolicySchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "preset": {
+            "default": "production_readonly",
+            "type": "string",
+            "enum": [
+              "production_readonly",
+              "controlled_readwrite",
+              "dev_open",
+              "custom"
+            ]
+          },
+          "aiVisible": {
+            "default": true,
+            "type": "boolean"
+          },
+          "rules": {
+            "default": {
+              "META_READ": "allow",
+              "DATA_READ": "allow",
+              "DATA_WRITE_SAFE": "deny",
+              "DATA_DELETE": "deny",
+              "SCHEMA_CREATE": "deny",
+              "SCHEMA_DESTRUCTIVE": "deny",
+              "ACCESS_CONTROL": "deny",
+              "TX_CONTROL": "deny",
+              "PROC_AND_ADMIN": "deny"
+            },
+            "type": "object",
+            "properties": {
+              "META_READ": {
+                "type": "string",
+                "enum": [
+                  "allow",
+                  "ask",
+                  "deny"
+                ]
+              },
+              "DATA_READ": {
+                "type": "string",
+                "enum": [
+                  "allow",
+                  "ask",
+                  "deny"
+                ]
+              },
+              "DATA_WRITE_SAFE": {
+                "type": "string",
+                "enum": [
+                  "allow",
+                  "ask",
+                  "deny"
+                ]
+              },
+              "DATA_DELETE": {
+                "type": "string",
+                "enum": [
+                  "allow",
+                  "ask",
+                  "deny"
+                ]
+              },
+              "SCHEMA_CREATE": {
+                "type": "string",
+                "enum": [
+                  "allow",
+                  "ask",
+                  "deny"
+                ]
+              },
+              "SCHEMA_DESTRUCTIVE": {
+                "type": "string",
+                "enum": [
+                  "allow",
+                  "ask",
+                  "deny"
+                ]
+              },
+              "ACCESS_CONTROL": {
+                "type": "string",
+                "enum": [
+                  "allow",
+                  "ask",
+                  "deny"
+                ]
+              },
+              "TX_CONTROL": {
+                "type": "string",
+                "enum": [
+                  "allow",
+                  "ask",
+                  "deny"
+                ]
+              },
+              "PROC_AND_ADMIN": {
+                "type": "string",
+                "enum": [
+                  "allow",
+                  "ask",
+                  "deny"
+                ]
+              }
+            },
+            "required": [
+              "META_READ",
+              "DATA_READ",
+              "DATA_WRITE_SAFE",
+              "DATA_DELETE",
+              "SCHEMA_CREATE",
+              "SCHEMA_DESTRUCTIVE",
+              "ACCESS_CONTROL",
+              "TX_CONTROL",
+              "PROC_AND_ADMIN"
+            ]
+          },
+          "automationAllowWrite": {
+            "default": false,
+            "type": "boolean"
+          },
+          "maskSensitiveColumns": {
+            "default": true,
+            "type": "boolean"
+          },
+          "sensitiveColumnPatterns": {
+            "default": [
+              "password",
+              "passwd",
+              "pwd",
+              "secret",
+              "token",
+              "api_key",
+              "apikey",
+              "private_key",
+              "access_key",
+              "salt",
+              "id_card",
+              "idcard",
+              "ssn",
+              "credit_card"
+            ],
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            }
+          },
+          "maxRows": {
+            "default": 200,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000
+          },
+          "maxResultBytes": {
+            "default": 65536,
+            "type": "integer",
+            "minimum": 4096,
+            "maximum": 1048576
+          },
+          "queryTimeoutMs": {
+            "default": 15000,
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 120000
+          },
+          "allowedSchemas": {
+            "default": [],
+            "maxItems": 128,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "deniedSchemas": {
+            "default": [],
+            "maxItems": 128,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "allowedTables": {
+            "default": [],
+            "maxItems": 256,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "deniedTables": {
+            "default": [],
+            "maxItems": 256,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "redisAllowedKeyPrefixes": {
+            "default": [],
+            "maxItems": 128,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          "redisDeniedKeyPrefixes": {
+            "default": [],
+            "maxItems": 128,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        }
+      },
+      "databaseQueryExecuteRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sql": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200000
+          },
+          "database": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "schema": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "maxRows": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 120000
+          },
+          "dryRun": {
+            "default": false,
+            "type": "boolean"
+          },
+          "readOnly": {
+            "default": false,
+            "type": "boolean"
+          },
+          "redisArgs": {
+            "maxItems": 256,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "sql"
+        ]
+      },
+      "databaseQueryExecuteResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "executionId": {
+            "type": "string"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "dataType": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "dataType"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "rowCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "totalCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "affectedRows": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "truncatedReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "durationMs": {
+            "type": "number",
+            "minimum": 0
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "dryRunRolledBack": {
+            "type": "boolean"
+          },
+          "classification": {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string",
+                "enum": [
+                  "META_READ",
+                  "DATA_READ",
+                  "DATA_WRITE_SAFE",
+                  "DATA_DELETE",
+                  "SCHEMA_CREATE",
+                  "SCHEMA_DESTRUCTIVE",
+                  "ACCESS_CONTROL",
+                  "TX_CONTROL",
+                  "PROC_AND_ADMIN"
+                ]
+              },
+              "riskLevel": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "critical"
+                ]
+              },
+              "statementCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "statements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "category": {
+                      "type": "string",
+                      "enum": [
+                        "META_READ",
+                        "DATA_READ",
+                        "DATA_WRITE_SAFE",
+                        "DATA_DELETE",
+                        "SCHEMA_CREATE",
+                        "SCHEMA_DESTRUCTIVE",
+                        "ACCESS_CONTROL",
+                        "TX_CONTROL",
+                        "PROC_AND_ADMIN"
+                      ]
+                    },
+                    "command": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "index",
+                    "category",
+                    "command",
+                    "reason",
+                    "warnings"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "failClosed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "category",
+              "riskLevel",
+              "statementCount",
+              "statements",
+              "warnings",
+              "failClosed"
+            ],
+            "additionalProperties": false
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rawValue": {}
+        },
+        "required": [
+          "executionId",
+          "columns",
+          "rows",
+          "rowCount",
+          "affectedRows",
+          "truncated",
+          "truncatedReason",
+          "durationMs",
+          "dryRun",
+          "dryRunRolledBack",
+          "classification",
+          "warnings"
+        ],
+        "additionalProperties": false
+      },
+      "databaseRedisKeyDetailResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "db": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "key": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "ttl": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "value": {},
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "db",
+          "key",
+          "type",
+          "ttl",
+          "size",
+          "value",
+          "truncated"
+        ],
+        "additionalProperties": false
+      },
+      "databaseRedisKeyMutateRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "db": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "set",
+              "delete",
+              "ttl",
+              "rename"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "string",
+              "hash",
+              "list",
+              "set",
+              "zset"
+            ]
+          },
+          "value": {},
+          "ttlSeconds": {
+            "type": "integer",
+            "minimum": -1,
+            "maximum": 315360000
+          },
+          "newKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "action",
+          "key"
+        ]
+      },
+      "databaseRedisKeyMutateResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "key",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "databaseRedisScanRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "db": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "pattern": {
+            "default": "*",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "cursor": {
+            "default": "0",
+            "type": "string"
+          },
+          "count": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 500
+          }
+        }
+      },
+      "databaseRedisScanResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "db": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "dbSize": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "done": {
+            "type": "boolean"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "ttl": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "key",
+                "type",
+                "ttl"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "db",
+          "dbSize",
+          "cursor",
+          "done",
+          "keys"
+        ],
+        "additionalProperties": false
+      },
+      "databaseSavedQueryCreateRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "connectionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "sql": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200000
+          }
+        },
+        "required": [
+          "name",
+          "sql"
+        ]
+      },
+      "databaseSavedQueryListResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "queries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "connectionId": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                },
+                "sql": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "connectionId",
+                "name",
+                "sql",
+                "createdAt",
+                "updatedAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "queries"
+        ],
+        "additionalProperties": false
+      },
+      "databaseSavedQuerySchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "connectionId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "sql": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "connectionId",
+          "name",
+          "sql",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "databaseSchemaOverviewResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "engine": {
+            "type": "string",
+            "enum": [
+              "postgresql",
+              "mysql",
+              "oracle",
+              "kingbase",
+              "dameng",
+              "redis"
+            ]
+          },
+          "currentDatabase": {
+            "type": "string"
+          },
+          "currentSchema": {
+            "type": "string"
+          },
+          "databases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "schemas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "schema": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "table",
+                    "view",
+                    "materialized_view"
+                  ]
+                },
+                "estimatedRows": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "comment": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "schema",
+                "name",
+                "kind",
+                "estimatedRows",
+                "comment"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "engine",
+          "currentDatabase",
+          "currentSchema",
+          "databases",
+          "schemas",
+          "tables"
+        ],
+        "additionalProperties": false
+      },
+      "databaseStagedMutationRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "table": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "changes": {
+            "minItems": 1,
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "insert"
+                    },
+                    "values": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "values"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "update"
+                    },
+                    "match": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "changes": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "match",
+                    "changes"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "delete"
+                    },
+                    "match": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "match"
+                  ]
+                }
+              ]
+            }
+          },
+          "previewOnly": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "table",
+          "changes"
+        ]
+      },
+      "databaseStagedMutationResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "previewOnly": {
+            "type": "boolean"
+          },
+          "statements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "affectedRows": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "durationMs": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "previewOnly",
+          "statements",
+          "affectedRows",
+          "durationMs"
+        ],
+        "additionalProperties": false
+      },
+      "databaseStatusResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "installed": {
+            "type": "boolean"
+          },
+          "connectionCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "supportedEngines": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "postgresql",
+                "mysql",
+                "oracle",
+                "kingbase",
+                "dameng",
+                "redis"
+              ]
+            }
+          }
+        },
+        "required": [
+          "installed",
+          "connectionCount",
+          "supportedEngines"
+        ],
+        "additionalProperties": false
+      },
+      "databaseTableDataRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "table": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "page": {
+            "default": 1,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "pageSize": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "orderBy": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "orderDir": {
+            "default": "asc",
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "filters": {
+            "default": [],
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "column": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "operator": {
+                  "type": "string",
+                  "enum": [
+                    "eq",
+                    "neq",
+                    "gt",
+                    "gte",
+                    "lt",
+                    "lte",
+                    "contains",
+                    "is_null",
+                    "is_not_null"
+                  ]
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 4096
+                }
+              },
+              "required": [
+                "column",
+                "operator"
+              ]
+            }
+          }
+        },
+        "required": [
+          "table"
+        ]
+      },
+      "databaseTableDetailResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string"
+          },
+          "table": {
+            "type": "string"
+          },
+          "tableComment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "dataType": {
+                  "type": "string"
+                },
+                "nullable": {
+                  "type": "boolean"
+                },
+                "defaultValue": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "isPrimaryKey": {
+                  "type": "boolean"
+                },
+                "comment": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "maxLength": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "dataType",
+                "nullable",
+                "defaultValue",
+                "isPrimaryKey",
+                "comment"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "indexes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "unique": {
+                  "type": "boolean"
+                },
+                "primary": {
+                  "type": "boolean"
+                },
+                "method": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "columns",
+                "unique",
+                "primary",
+                "method"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "foreignKeys": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "columns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "referencedSchema": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "referencedTable": {
+                  "type": "string"
+                },
+                "referencedColumns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "onDelete": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "columns",
+                "referencedSchema",
+                "referencedTable",
+                "referencedColumns"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "ddl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "schema",
+          "table",
+          "columns",
+          "indexes",
+          "foreignKeys",
+          "ddl"
+        ],
+        "additionalProperties": false
       },
       "designReviewAnnotationCreateSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

@@ -5,7 +5,10 @@ import { AnimatedSidePanePanel } from "@zui/app-shell/AnimatedSidePanePanel.js";
 import { AnimatedTerminalPanel } from "@zui/app-shell/AnimatedTerminalPanel.js";
 import { SIDE_PANE_DEFAULT_EXPANDED_SIZE } from "@zui/app-shell/sidePaneLayout.js";
 import { ensureTaskNavigationWorkspace } from "@zui/app-shell/taskNavigationWorkspace.js";
-import type { WorkspaceShellLayoutProps } from "@zui/app-shell/types.js";
+import type {
+  WorkspaceMainView,
+  WorkspaceShellLayoutProps,
+} from "@zui/app-shell/types.js";
 import { useAnimatedResizablePanel } from "@zui/app-shell/useAnimatedResizablePanel.js";
 import {
   resolveWorkspaceShellPanelRadiusPx,
@@ -127,6 +130,13 @@ const LazyHostWorkSurface = lazy(() =>
     default: module.HostWorkSurface,
   })),
 );
+const LazyHostDatabaseSurface = lazy(() =>
+  import("@zui/host/DatabaseSurface.js").then((module) => ({
+    default: module.HostDatabaseSurface,
+  })),
+);
+const DATABASE_PLACEMENT_EVENT = "kenfutwork:database-placement";
+const DATABASE_SHELL_SYNC_EVENT = "kenfutwork:database-shell-sync";
 const LazyAutomationsSection = lazy(() =>
   import("@zui/settings/AutomationsSection.js").then((module) => ({
     default: module.AutomationsSection,
@@ -1691,11 +1701,13 @@ export const WorkspaceShellLayout = memo(
     // design/flow/work 内嵌面自带顶栏（项目切换 / 画布-引擎切换 / Work 引擎信息页），
     // 不吃壳的 Task Header。
     const isEmbeddedSurfaceView =
-      workspaceMainView === "flow" || workspaceMainView === "work";
-    // 内嵌面首次进入后持续挂载（hidden + inert），design/flow/work → code → 回来不重载画布；
+      workspaceMainView === "flow" ||
+      workspaceMainView === "work" ||
+      workspaceMainView === "database";
+    // 内嵌面首次进入后持续挂载（hidden + inert），design/flow/work/database → code → 回来不重载状态；
     // 对话等其余主区视图维持原有「切换即卸载」行为不变。
     const [visitedEmbeddedSurfaces, setVisitedEmbeddedSurfaces] = useState<
-      ReadonlySet<"design" | "flow" | "work">
+      ReadonlySet<"design" | "flow" | "work" | "database">
     >(() => new Set());
     useEffect(() => {
       if (!isEmbeddedSurfaceView) return;
@@ -1712,7 +1724,12 @@ export const WorkspaceShellLayout = memo(
     documentSidePaneStateRef.current = sidePaneState;
     useEffect(() => {
       const active = sidePaneState?.tabs.find((tab) => tab.id === sidePaneState.activeTabId);
-      if (active?.type === "document" && active.workspaceKey === workspaceKey && active.projectId === documentProjectId)
+      if (
+        active?.type === "document" &&
+        active.resourceType === "canvas" &&
+        active.workspaceKey === workspaceKey &&
+        active.projectId === documentProjectId
+      )
         lastDocumentTabByWorkspaceRef.current.set(workspaceKey, active.id);
     }, [sidePaneState, workspaceKey, documentProjectId]);
     useEffect(() => {
@@ -1799,6 +1816,129 @@ export const WorkspaceShellLayout = memo(
       window.addEventListener(CANVAS_DOCUMENT_DELETED_EVENT, remove);
       return () => window.removeEventListener(CANVAS_DOCUMENT_DELETED_EVENT, remove);
     }, [documentProjectId, handleCloseSidePaneTab, handleOpenDocument, isWorkspaceVisible, workspaceKey]);
+
+    // 数据库工作台三态布局联动（DB-4）：modal/modal-max ↔ side-pane（画布槽位） ↔ main-full（类 Work 全右侧主区）。
+    const previousNonDatabaseMainViewRef = useRef<WorkspaceMainView>("chat");
+    const prevMainViewForDatabaseRef = useRef<WorkspaceMainView>(workspaceMainView);
+    const lastRequestedDatabasePlacementRef = useRef<string>("closed");
+    const workspaceMainViewRef = useRef<WorkspaceMainView>(workspaceMainView);
+    workspaceMainViewRef.current = workspaceMainView;
+
+    if (
+      workspaceMainView !== "database" &&
+      workspaceMainView !== "flow" &&
+      workspaceMainView !== "work"
+    ) {
+      previousNonDatabaseMainViewRef.current = workspaceMainView;
+    }
+
+    const hasDatabaseSidePaneTab = Boolean(
+      sidePaneState?.tabs.some(
+        (tab) => tab.type === "document" && tab.resourceType === "database",
+      ),
+    );
+    const prevHasDatabaseSidePaneTabRef = useRef(hasDatabaseSidePaneTab);
+
+    useEffect(() => {
+      const had = prevHasDatabaseSidePaneTabRef.current;
+      prevHasDatabaseSidePaneTabRef.current = hasDatabaseSidePaneTab;
+      if (
+        had &&
+        !hasDatabaseSidePaneTab &&
+        lastRequestedDatabasePlacementRef.current === "side-pane"
+      ) {
+        lastRequestedDatabasePlacementRef.current = "closed";
+        window.dispatchEvent(
+          new CustomEvent(DATABASE_SHELL_SYNC_EVENT, {
+            detail: { placement: "closed" },
+          }),
+        );
+      }
+    }, [hasDatabaseSidePaneTab]);
+
+    useEffect(() => {
+      const prev = prevMainViewForDatabaseRef.current;
+      prevMainViewForDatabaseRef.current = workspaceMainView;
+      if (
+        prev === "database" &&
+        workspaceMainView !== "database" &&
+        lastRequestedDatabasePlacementRef.current === "main-full"
+      ) {
+        lastRequestedDatabasePlacementRef.current = "closed";
+        window.dispatchEvent(
+          new CustomEvent(DATABASE_SHELL_SYNC_EVENT, {
+            detail: { placement: "closed" },
+          }),
+        );
+      }
+    }, [workspaceMainView]);
+
+    useEffect(() => {
+      if (!isWorkspaceVisible) return;
+      const onDatabasePlacement = (event: Event) => {
+        const placement = (
+          event as CustomEvent<{ placement?: string }>
+        ).detail?.placement;
+        if (!placement) return;
+        lastRequestedDatabasePlacementRef.current = placement;
+        const closeDbTabs = () => {
+          const tabs = documentSidePaneStateRef.current?.tabs ?? [];
+          for (const tab of tabs) {
+            if (tab.type === "document" && tab.resourceType === "database") {
+              handleCloseSidePaneTab(tab.id);
+            }
+          }
+        };
+        if (placement === "side-pane") {
+          const currentView = workspaceMainViewRef.current;
+          if (
+            currentView === "database" ||
+            currentView === "flow" ||
+            currentView === "work"
+          ) {
+            onWorkspaceMainViewChange(
+              previousNonDatabaseMainViewRef.current === "design"
+                ? "design"
+                : "chat",
+            );
+          }
+          handleOpenDocument({
+            resourceType: "database",
+            projectId: documentProjectId ?? "__database__",
+            documentId: "database-workbench",
+            title: "数据库",
+          });
+        } else if (placement === "main-full") {
+          closeDbTabs();
+          onWorkspaceMainViewChange("database");
+        } else if (
+          placement === "modal" ||
+          placement === "modal-max" ||
+          placement === "closed"
+        ) {
+          closeDbTabs();
+          if (workspaceMainViewRef.current === "database") {
+            onWorkspaceMainViewChange(
+              previousNonDatabaseMainViewRef.current === "database"
+                ? "chat"
+                : previousNonDatabaseMainViewRef.current,
+            );
+          }
+        }
+      };
+      window.addEventListener(DATABASE_PLACEMENT_EVENT, onDatabasePlacement);
+      return () =>
+        window.removeEventListener(
+          DATABASE_PLACEMENT_EVENT,
+          onDatabasePlacement,
+        );
+    }, [
+      documentProjectId,
+      handleCloseSidePaneTab,
+      handleOpenDocument,
+      isWorkspaceVisible,
+      onWorkspaceMainViewChange,
+    ]);
     const shouldRenderMainViewHeader =
       workspaceMainView !== "automations" &&
       workspaceMainView !== "plugin-store" &&
@@ -2129,6 +2269,24 @@ export const WorkspaceShellLayout = memo(
                               <LazyHostWorkSurface
                                 active={workspaceMainView === "work"}
                                 onBack={() => onWorkspaceMainViewChange("chat")}
+                              />
+                            </Suspense>
+                          </div>
+                        ) : null}
+                        {visitedEmbeddedSurfaces.has("database") ? (
+                          <div
+                            className="h-full min-h-0"
+                            data-workspace-embedded-surface="database"
+                            hidden={workspaceMainView !== "database"}
+                            inert={
+                              workspaceMainView !== "database"
+                                ? true
+                                : undefined
+                            }
+                          >
+                            <Suspense fallback={null}>
+                              <LazyHostDatabaseSurface
+                                active={workspaceMainView === "database"}
                               />
                             </Suspense>
                           </div>

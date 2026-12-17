@@ -44,6 +44,7 @@ export function PluginStoreListView({
   segment,
   onSegmentChange,
   onOpenManage,
+  hideSearch = false,
 }: {
   items: StorePluginItem[];
   order?: PluginStoreOrder | null;
@@ -55,6 +56,8 @@ export function PluginStoreListView({
   segment: PluginStoreSegment;
   onSegmentChange: (segment: PluginStoreSegment) => void;
   onOpenManage: () => void;
+  /** 由外层吸顶头部托管搜索框时隐藏列表内置搜索框，避免重复渲染。 */
+  hideSearch?: boolean;
 }) {
   const { intl, locale } = useZCodeIntl();
   const isOfficeMode = useIsOfficeMode();
@@ -144,14 +147,16 @@ export function PluginStoreListView({
     <div className="space-y-8" data-testid="plugin-store-list">
       {/* 大标题由设置页头部渲染（settings.plugins.title），此处从搜索框开始，避免双标题。 */}
       {/* 搜索：横跨公开+个人；输入时下方分段布局让位于统一结果流。 */}
-      <SettingsSearchInput
-        data-testid="plugin-store-search"
-        value={query}
-        onChange={(event) => onQueryChange(event.target.value)}
-        placeholder={intl.formatMessage({
-          id: "settings.plugins.store.searchPlaceholder",
-        })}
-      />
+      {!hideSearch ? (
+        <SettingsSearchInput
+          data-testid="plugin-store-search"
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+          placeholder={intl.formatMessage({
+            id: "settings.plugins.store.searchPlaceholder",
+          })}
+        />
+      ) : null}
 
       {/* 已安装条：图标点击进详情，齿轮进「管理已安装」视图。 */}
       {installedItems.length > 0 ? (

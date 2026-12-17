@@ -14,7 +14,8 @@ import { execFileSync, spawnSync } from "node:child_process";
  *     + 该发布的 `SHA256SUMS`（按系列挑补丁号最大的构建，含 pip）；
  *   - uv：astral-sh/uv 最新发布的 windows x64 zip + 逐资产 `.sha256`
  *     （Python 侧 MCP server 官方用 `uvx` 拉起，CPython 不自带它）；
- *   - JDK：Adoptium API 直链 + 其 `checksum` 返回值校验（这里取 JRE 形态以控体积）。
+ *   - JDK：Adoptium API 直链 + 其 `checksum` 返回值校验（完整 JDK 形态，含 javac，
+ *     供 Java 编译与数据库插件可选 JDBC 桥开箱即用）。
  *
  * 幂等：目标目录已存在且可执行体在，则跳过（`--force` 重下）。
  * 可复现：仓库根若有 `runtime-lock.json`，解析到的资产名与下载后的哈希都必须命中它，
@@ -53,7 +54,7 @@ const RUNTIME_DIR = join(ROOT, "runtime");
  * **官方校验来源**。三者都拿不到官方校验值就拒绝安装（fail loud）：
  *   node   → nodejs.org 的 SHASUMS256.txt
  *   python → astral-sh/python-build-standalone 的 SHA256SUMS（`install_only` 形态解压即得 python/）
- *   jdk    → Adoptium assets API 的 checksum（取 JRE 形态控体积）
+ *   jdk    → Adoptium assets API 的 checksum（完整 JDK 形态，含 javac）
  *
  * 按打包目标平台分支：Windows 资产沿用原 SPECS（win 打包机跑）；darwin-arm64 供
  * mac 打包（`package-mac.mjs`）。probe 必须与 `apps/server/src/desktop/runtimes.ts`
@@ -92,10 +93,11 @@ const SPECS = {
     },
     jdk: {
       version: "21",
-      probe: join("bin", "java.exe"),
+      // 探测 javac.exe 而非仅 java.exe：确保旧版 JRE 目录会自动重拉升级为完整 JDK。
+      probe: join("bin", "javac.exe"),
       resolve: async (version) => ({
-        url: `https://api.adoptium.net/v3/binary/latest/${version}/ga/windows/x64/jre/hotspot/normal/eclipse`,
-        checksumUrl: `https://api.adoptium.net/v3/assets/latest/${version}/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse`,
+        url: `https://api.adoptium.net/v3/binary/latest/${version}/ga/windows/x64/jdk/hotspot/normal/eclipse`,
+        checksumUrl: `https://api.adoptium.net/v3/assets/latest/${version}/hotspot?architecture=x64&image_type=jdk&os=windows&vendor=eclipse`,
       }),
     },
     // MinGit（portable git）：用户要求「git 优先用本地自带的，打包的只作兜底」——
@@ -131,10 +133,10 @@ const SPECS = {
     // mac JDK 是 jdk-21…/Contents/Home/bin/java（Contents/Home 是 JAVA_HOME）。
     jdk: {
       version: "21",
-      probe: join("Contents", "Home", "bin", "java"),
+      probe: join("Contents", "Home", "bin", "javac"),
       resolve: async (version) => ({
-        url: `https://api.adoptium.net/v3/binary/latest/${version}/ga/mac/aarch64/jre/hotspot/normal/eclipse`,
-        checksumUrl: `https://api.adoptium.net/v3/assets/latest/${version}/hotspot?architecture=aarch64&image_type=jre&os=mac&vendor=eclipse`,
+        url: `https://api.adoptium.net/v3/binary/latest/${version}/ga/mac/aarch64/jdk/hotspot/normal/eclipse`,
+        checksumUrl: `https://api.adoptium.net/v3/assets/latest/${version}/hotspot?architecture=aarch64&image_type=jdk&os=mac&vendor=eclipse`,
       }),
     },
     // git 不随包：mac 桌面场景宿主 git 优先（hasSystemGit 已平台感知），无兜底包。
@@ -170,7 +172,7 @@ export function parseArgs(argv, available) {
 
 /**
  * 取「跟随重定向之后的最终资产名」。Adoptium 的 `latest` 直链本身不含文件名，
- * 但重定向后的 URL 含（如 `OpenJDK21U-jre_aarch64_apple_hotspot_21.0.5_11.tar.gz`），
+ * 但重定向后的 URL 含（如 `OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13.1_2.tar.gz`），
  * 写 lock 时把它记下来，「latest」就不再是悬空的。
  */
 async function resolveFinalAssetName(url) {

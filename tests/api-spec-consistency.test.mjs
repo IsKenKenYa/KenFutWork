@@ -21,6 +21,7 @@ const CLOSED_TAGS = [
   "canvases",
   "chat",
   "code",
+  "database",
   "design-review",
   "execution-modes",
   "flow",

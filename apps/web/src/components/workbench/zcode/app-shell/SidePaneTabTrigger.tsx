@@ -6,6 +6,7 @@ import {
   BotIcon,
   BotMessageSquareIcon,
   BugIcon,
+  DatabaseIcon,
   FileCode2Icon,
   FileDiffIcon,
   MapIcon,
@@ -322,6 +323,9 @@ export function SidePaneTabIcon({ tab }: { tab: WorkspaceSidePaneTab }) {
   }
 
   if (tab.type === "document") {
+    if (tab.resourceType === "database") {
+      return <DatabaseIcon className="size-3.5" />;
+    }
     return <PaletteIcon className="size-3.5" />;
   }
 

@@ -9,6 +9,13 @@ import type {
 import dynamic from "next/dynamic";
 import { useTheme } from "next-themes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DatabaseWorkbenchModal } from "@/components/database/DatabaseWorkbenchHosts";
+import {
+  DATABASE_SEND_TO_AI_EVENT,
+  DATABASE_SHELL_SYNC_EVENT,
+  type DatabasePlacement,
+  useDatabaseWorkbenchStore,
+} from "@/components/database/database-store";
 import { LoadingScreen } from "@/components/loading-screen";
 import {
   applyTheme,
@@ -33,6 +40,7 @@ import {
   type WorkSaveRequest,
   type WorkSaveResult,
 } from "@/lib/workbench-host-bridge";
+import { dispatchHostNewTask } from "./zcode/host/hostNewTask";
 import type { CodeHttpChannelClient } from "./zcode/host/httpChannelClient";
 
 const CodeWorkbenchHost = dynamic(
@@ -49,6 +57,15 @@ const InlineCanvasWorkspaceEditor = dynamic(
   () =>
     import("@/components/canvas-workspace-editor").then(
       (module) => module.InlineCanvasWorkspaceEditor,
+    ),
+  { ssr: false },
+);
+
+// 数据库工作台右侧面板与主区视图按需懒加载，不增加工作台首屏体积。
+const InlineDatabaseSurface = dynamic(
+  () =>
+    import("@/components/database/DatabaseWorkbenchHosts").then(
+      (module) => module.DatabaseSurfaceHost,
     ),
   { ssr: false },
 );
@@ -168,6 +185,15 @@ export function CodeWorkbenchFrame({
   const handleOpenPluginPanel = useCallback(
     (pluginId: string, entryId: string) => {
       if (!active) return;
+      // 数据库插件走原生三态 React 工作台（弹窗/全屏 ↔ 右侧画布位 ↔ 占满右侧主区），不套 iframe 壳。
+      if (
+        entryId === "database-sidebar" ||
+        pluginId === "kenfutwork-database"
+      ) {
+        setActivePanel(null);
+        useDatabaseWorkbenchStore.getState().openFromSidebar();
+        return;
+      }
       const current = ++panelRequest.current;
       // 聚焦的并发读可使本次读取过期；仅补读库存，不重复写入。
       void refreshPanels()
@@ -231,6 +257,34 @@ export function CodeWorkbenchFrame({
     };
   }, []);
 
+  // 壳层关闭右侧数据库 Tab 或用户切走主区视图时反向同步数据库 Store 状态。
+  useEffect(() => {
+    const onShellSync = (event: Event) => {
+      const detail = (event as CustomEvent<{ placement?: DatabasePlacement }>)
+        .detail;
+      if (!detail?.placement) return;
+      useDatabaseWorkbenchStore
+        .getState()
+        .syncPlacementFromShell(detail.placement);
+    };
+    const onSendToAi = (event: Event) => {
+      const prompt = (event as CustomEvent<{ prompt?: string }>).detail?.prompt;
+      if (!prompt?.trim()) return;
+      const store = useDatabaseWorkbenchStore.getState();
+      if (store.placement !== "side-pane") {
+        // 发给 AI 时自动停靠到右侧面板（画布位置），让用户同时看见左侧 AI 对话与右侧数据库。
+        store.setPlacement("side-pane");
+      }
+      dispatchHostNewTask({ prompt, executionMode: "agent" });
+    };
+    window.addEventListener(DATABASE_SHELL_SYNC_EVENT, onShellSync);
+    window.addEventListener(DATABASE_SEND_TO_AI_EVENT, onSendToAi);
+    return () => {
+      window.removeEventListener(DATABASE_SHELL_SYNC_EVENT, onShellSync);
+      window.removeEventListener(DATABASE_SEND_TO_AI_EVENT, onSendToAi);
+    };
+  }, []);
+
   const apiBase = useMemo(() => {
     const origin =
       typeof window !== "undefined"
@@ -275,6 +329,7 @@ export function CodeWorkbenchFrame({
         {...(onHostClientChange ? { onClientChange: onHostClientChange } : {})}
         onOpenPluginPanel={handleOpenPluginPanel}
         inlineCanvasEditor={InlineCanvasWorkspaceEditor}
+        inlineDatabaseSurface={InlineDatabaseSurface}
         onMounted={handleMounted}
       />
       {!shellMounted ? <LoadingScreen /> : null}
@@ -294,6 +349,7 @@ export function CodeWorkbenchFrame({
           setActivePanel(null);
         }}
       />
+      <DatabaseWorkbenchModal active={active} />
     </>
   );
 }

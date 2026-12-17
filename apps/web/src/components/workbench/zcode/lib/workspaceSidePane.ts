@@ -73,7 +73,7 @@ export interface WhiteboardSidePaneTab {
 }
 
 export interface OpenDocumentSidePaneRequest {
-  resourceType: "canvas";
+  resourceType: "canvas" | "database";
   projectId: string;
   documentId?: string;
   title: string;
@@ -1253,7 +1253,10 @@ function getVisibleSidePaneTabsByScope(
   const ownerKey = sidePaneOwnerKey(scope.ownerTaskId);
   return tabs.filter((tab) => {
     if (!sidePaneTabMatchesWorkspace(tab, scope.workspaceKey)) return false;
-    if (tab.type === "document") return tab.projectId === scope.projectId;
+    if (tab.type === "document") {
+      if (tab.resourceType === "database") return true;
+      return tab.projectId === scope.projectId;
+    }
     if (isWorkspaceGlobalSidePaneTab(tab)) return true;
     if (tab.type === "browser-use") return tab.sessionId === scope.ownerTaskId;
     if (
@@ -1751,6 +1754,7 @@ export function openDocumentSidePane(
       current?.tabs.filter(
         (tab): tab is DocumentSidePaneTab =>
           tab.type === "document" &&
+          tab.resourceType === options.resourceType &&
           tab.projectId === options.projectId &&
           tab.workspaceKey === options.workspaceKey,
       ) ?? [];

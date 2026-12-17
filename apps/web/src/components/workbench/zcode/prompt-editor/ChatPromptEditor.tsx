@@ -386,7 +386,7 @@ export function ChatPromptEditor({
           enableMentionPanel={enableMentionPanel}
         />
         <div ref={toolbarRef} className="group/toolbar flex items-end gap-3">
-          <div className="flex min-w-0 flex-1 items-center" data-composer-leading-actions>
+          <div className="flex min-w-0 flex-1 items-center overflow-hidden" data-composer-leading-actions>
             <div className="flex shrink-0 items-center gap-1" data-composer-leading-content>
               {hasActionMenu ? (
                 <ChatPromptActionMenu

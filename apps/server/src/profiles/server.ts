@@ -30,6 +30,7 @@ import { createCodemodePlugin } from "../features/codemode/plugin.js";
 import { createComputerUsePlugin } from "../features/computer-use/plugin.js";
 import { createContextHistoryPlugin } from "../features/context-history/plugin.js";
 import { createContextInsightsPlugin } from "../features/context-insights/plugin.js";
+import { createDatabasePlugin } from "../features/database/plugin.js";
 import { createDeliverablesPlugin } from "../features/deliverables/plugin.js";
 import { designReviewPlugin } from "../features/design-review/plugin.js";
 import { createDesignStudioPlugin } from "../features/design-studio/plugin.js";
@@ -251,6 +252,8 @@ export function serverProfile(deps: ServerProfileDeps): PluginDefinition[] {
     createUsagePlugin(),
     createRunTimelinePlugin(),
     createSessionQueryPlugin(),
+    // 数据库插件（DEC-27）：在 permissions 之前注册以使连接级 AST 策略闸门先于审批弹层执行
+    createDatabasePlugin(),
     createPermissionsPlugin({ events: deps.events }),
     createApprovalReviewPlugin(),
     createCodeToolsPlugin(),
