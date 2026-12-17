@@ -26,8 +26,14 @@ import { COMMON_HEADER_PRESETS } from "./providerPasteParser";
 import { surfaceJson } from "./surfaceApi";
 
 interface HeaderPair {
+  id: string;
   key: string;
   value: string;
+}
+
+let nextHeaderPairId = 1;
+function createHeaderPair(key = "", value = ""): HeaderPair {
+  return { id: `hdr-${nextHeaderPairId++}`, key, value };
 }
 
 function pairsToJson(pairs: readonly HeaderPair[]): string {
@@ -47,10 +53,11 @@ function parseJsonToPairs(raw: string): HeaderPair[] | null {
       return null;
     }
     return Object.entries(parsed as Record<string, unknown>).map(
-      ([key, value]) => ({
-        key,
-        value: typeof value === "string" ? value : String(value ?? ""),
-      }),
+      ([key, value]) =>
+        createHeaderPair(
+          key,
+          typeof value === "string" ? value : String(value ?? ""),
+        ),
     );
   } catch {
     return null;
@@ -134,7 +141,7 @@ export function ProviderConnectionPanel({
     const next = [...basePairs.filter((pair) => pair.key.trim().length > 0)];
     for (const [key, value] of Object.entries(presetHeaders)) {
       if (!existing.has(key.toLowerCase())) {
-        next.push({ key, value });
+        next.push(createHeaderPair(key, value));
       }
     }
     syncPairs(next);
@@ -310,7 +317,7 @@ export function ProviderConnectionPanel({
                 <div className="space-y-2">
                   {headerPairs.map((pair, index) => (
                     <div
-                      key={index}
+                      key={pair.id}
                       className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-2"
                     >
                       <Input
@@ -359,7 +366,7 @@ export function ProviderConnectionPanel({
                     variant="outline"
                     size="sm"
                     onClick={() =>
-                      syncPairs([...headerPairs, { key: "", value: "" }])
+                      syncPairs([...headerPairs, createHeaderPair()])
                     }
                   >
                     <Plus className="size-3.5" />

@@ -14,13 +14,16 @@ import {
 } from "@zui/components/ui/select.js";
 import { Fragment, useId, useState } from "react";
 
-const IMAGE_ASPECT_PRESETS = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"];
-const IMAGE_SIZE_PRESETS = [
-  "1024x1024",
-  "1536x1024",
-  "1024x1536",
-  "2048x2048",
+const IMAGE_ASPECT_PRESETS = [
+  "1:1",
+  "16:9",
+  "9:16",
+  "4:3",
+  "3:4",
+  "3:2",
+  "2:3",
 ];
+const IMAGE_SIZE_PRESETS = ["1024x1024", "1536x1024", "1024x1536", "2048x2048"];
 const IMAGE_QUALITY_PRESETS = ["low", "medium", "high", "hd"];
 const IMAGE_FORMAT_PRESETS = ["png", "jpg", "webp"] as const;
 const IMAGE_MODE_OPTIONS = [
@@ -484,7 +487,9 @@ export function GenerationModelFields({
       ) : model.capability === "embedding" ? (
         <Fragment key="embedding">
           <div className="flex items-center justify-between gap-4">
-            <span className="text-ui-base text-foreground-subtle">向量维度</span>
+            <span className="text-ui-base text-foreground-subtle">
+              向量维度
+            </span>
             <div className="flex w-56 flex-wrap gap-1.5">
               {EMBEDDING_DIM_PRESETS.map((dim) => (
                 <Button
@@ -522,7 +527,9 @@ export function GenerationModelFields({
       ) : model.capability === "rerank" ? (
         <Fragment key="rerank">
           <div className="flex items-center justify-between gap-4">
-            <span className="text-ui-base text-foreground-subtle">默认 TopN</span>
+            <span className="text-ui-base text-foreground-subtle">
+              默认 TopN
+            </span>
             <div className="flex w-56 flex-wrap gap-1.5">
               {RERANK_TOPN_PRESETS.map((topN) => (
                 <Button

@@ -28,7 +28,32 @@ const MODEL_DEFAULT_LABELS = {
   approval: "帮我批准",
   image: "图片",
   video: "视频",
+  asr: "语音识别",
+  tts: "语音合成",
+  embedding: "向量",
+  rerank: "重排",
 } as const;
+type ModelDefaultKind = keyof typeof MODEL_DEFAULT_LABELS;
+const CORE_DEFAULT_KINDS: readonly ModelDefaultKind[] = [
+  "chat",
+  "approval",
+  "image",
+  "video",
+];
+const EXTENDED_DEFAULT_KINDS: readonly ModelDefaultKind[] = [
+  "asr",
+  "tts",
+  "embedding",
+  "rerank",
+];
+const SINGLE_REF_KINDS = new Set<ModelDefaultKind>([
+  "chat",
+  "approval",
+  "asr",
+  "tts",
+  "embedding",
+  "rerank",
+]);
 
 const referenceValue = (reference: ModelReference) =>
   JSON.stringify([reference.providerId, reference.modelId]);
@@ -74,7 +99,7 @@ function useModelDefaults() {
     };
   }, [service, revision, retry]);
   const save = async (
-    kind: keyof typeof MODEL_DEFAULT_LABELS,
+    kind: ModelDefaultKind,
     reference: ModelReference | null,
   ) => {
     if (!defaults || busy.current) return;
@@ -85,12 +110,11 @@ function useModelDefaults() {
     setError(null);
     const next = {
       ...defaults,
-      [kind]:
-        kind === "chat" || kind === "approval"
-          ? reference
-          : reference
-            ? { mode: "manual", models: [reference] }
-            : { mode: "auto" },
+      [kind]: SINGLE_REF_KINDS.has(kind)
+        ? reference
+        : reference
+          ? { mode: "manual", models: [reference] }
+          : { mode: "auto" },
     };
     try {
       const saved = await service.saveModelDefaults(
@@ -132,10 +156,19 @@ export function ModelDefaultsSection({
   const providers = view
     ? projectProviderSettingsViewToFormProviders(view)
     : [];
-  const kinds: readonly ("chat" | "approval" | "image" | "video")[] =
-    approvalOnly ? ["approval"] : ["chat", "approval", "image", "video"];
+
+  const matchesKind = (
+    capability: ReturnType<typeof modelKind>,
+    kind: ModelDefaultKind,
+  ): boolean => {
+    if (kind === "approval") return capability === "chat";
+    if (kind === "asr") return capability === "asr" || capability === "audio";
+    if (kind === "tts") return capability === "tts" || capability === "audio";
+    return capability === kind;
+  };
+
   /** 某一类可选的模型（启用供应商 + 该用途已启用的模型）。 */
-  const choicesFor = (kind: (typeof kinds)[number]) =>
+  const choicesFor = (kind: ModelDefaultKind) =>
     providers
       .filter(
         (provider) =>
@@ -147,7 +180,7 @@ export function ModelDefaultsSection({
           .filter(
             (model) =>
               model.config.enabled !== false &&
-              modelKind(model) === (kind === "approval" ? "chat" : kind),
+              matchesKind(modelKind(model), kind),
           )
           .map((model) => ({
             reference: {
@@ -157,16 +190,25 @@ export function ModelDefaultsSection({
             label: `${provider.providerName || provider.providerId} / ${model.native?.name || model.modelId}`,
           })),
       );
-  const currentValue = (kind: (typeof kinds)[number]) => {
+
+  const kinds: readonly ModelDefaultKind[] = approvalOnly
+    ? ["approval"]
+    : [
+        ...CORE_DEFAULT_KINDS,
+        ...EXTENDED_DEFAULT_KINDS.filter(
+          (kind) => choicesFor(kind).length > 0 || Boolean(defaults?.[kind]),
+        ),
+      ];
+
+  const currentValue = (kind: ModelDefaultKind) => {
     const policy = defaults?.[kind];
-    const references =
-      kind === "chat" || kind === "approval"
-        ? defaults?.[kind]
-          ? [defaults[kind]]
-          : []
-        : policy && "mode" in policy && policy.mode === "manual"
-          ? policy.models
-          : [];
+    const references: ModelReference[] = SINGLE_REF_KINDS.has(kind)
+      ? policy && "providerId" in policy
+        ? [policy]
+        : []
+      : policy && "mode" in policy && policy.mode === "manual"
+        ? policy.models
+        : [];
     return {
       references,
       selected:

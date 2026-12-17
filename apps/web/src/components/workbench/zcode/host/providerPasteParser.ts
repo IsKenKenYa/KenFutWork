@@ -75,7 +75,9 @@ export function sanitizeApiKeyInput(raw: string): SanitizedApiKeyResult {
 
 function isPlaceholderKey(value: string): boolean {
   const trimmed = value.trim();
-  return !trimmed || trimmed.length < 6 || PLACEHOLDER_KEY_PATTERN.test(trimmed);
+  return (
+    !trimmed || trimmed.length < 6 || PLACEHOLDER_KEY_PATTERN.test(trimmed)
+  );
 }
 
 function deriveProviderName(baseUrl: string, fallback: string): string {
@@ -92,9 +94,7 @@ function deriveProviderName(baseUrl: string, fallback: string): string {
   return fallback;
 }
 
-function normalizeEndpointUrl(
-  rawUrl: string,
-): {
+function normalizeEndpointUrl(rawUrl: string): {
   baseUrl: string;
   protocol: ProviderProtocol;
   apiFormat: ProviderApiType;
@@ -155,7 +155,7 @@ function tokenizeShellWords(input: string): string[] {
   const words: string[] = [];
   let current: string | null = null;
   for (let i = 0; i < input.length; ) {
-    const ch = input[i]!;
+    const ch = input[i] ?? "";
     if (/\s/.test(ch)) {
       if (current !== null) {
         words.push(current);
@@ -203,7 +203,7 @@ function parseCurlSnippet(text: string): ParsedProviderConfig | null {
     /^(-[HdXuo]|--(header|data|data-raw|data-binary|json|request|url))$/;
 
   for (let i = 0; i < words.length; i += 1) {
-    const token = words[i]!;
+    const token = words[i] ?? "";
     let flag = token;
     let value: string | null = null;
     if (/^-[Hd]./.test(token)) {
@@ -392,7 +392,6 @@ function parseEnvSnippet(text: string): ParsedProviderConfig | null {
         if (!key) continue;
         entries[key] = rawValue.replace(/^(["'])(.*)\1$/, "$2").trim();
       }
-      continue;
     }
   }
   return extractFromKeyValues(entries, "env");

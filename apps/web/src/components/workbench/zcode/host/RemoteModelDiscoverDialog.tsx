@@ -20,17 +20,19 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { MODEL_KIND_LABELS } from "./ModelSettingsSummary";
 import { surfaceJson } from "./surfaceApi";
 
-const CAP_OPTIONS: readonly { value: "all" | ModelCapability; label: string }[] =
-  [
-    { value: "all", label: "全部" },
-    { value: "chat", label: "对话" },
-    { value: "image", label: "图片" },
-    { value: "video", label: "视频" },
-    { value: "asr", label: "语音识别" },
-    { value: "tts", label: "语音合成" },
-    { value: "embedding", label: "向量" },
-    { value: "rerank", label: "重排" },
-  ];
+const CAP_OPTIONS: readonly {
+  value: "all" | ModelCapability;
+  label: string;
+}[] = [
+  { value: "all", label: "全部" },
+  { value: "chat", label: "对话" },
+  { value: "image", label: "图片" },
+  { value: "video", label: "视频" },
+  { value: "asr", label: "语音识别" },
+  { value: "tts", label: "语音合成" },
+  { value: "embedding", label: "向量" },
+  { value: "rerank", label: "重排" },
+];
 
 function capabilityLabel(capability: ModelCapability): string {
   const key = capability === "image-edit" ? "image" : capability;
@@ -285,9 +287,7 @@ export function RemoteModelDiscoverDialog({
                     disabled={existed}
                     onClick={() => toggleId(item.id)}
                     className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors ${
-                      existed
-                        ? "cursor-default opacity-60"
-                        : "hover:bg-hover"
+                      existed ? "cursor-default opacity-60" : "hover:bg-hover"
                     }`}
                   >
                     <span

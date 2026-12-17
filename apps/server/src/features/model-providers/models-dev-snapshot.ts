@@ -287,7 +287,9 @@ function deriveCapability(
   if (/(?:^|[/._-])(rerank|bge-reranker|jina-reranker)/i.test(id)) {
     return "rerank";
   }
-  if (/(?:^|[/._-])(embedding|embed|bge-m3|bge-large|text-embedding)/i.test(id)) {
+  if (
+    /(?:^|[/._-])(embedding|embed|bge-m3|bge-large|text-embedding)/i.test(id)
+  ) {
     return "embedding";
   }
   if (/(?:^|[/._-])(whisper|transcribe|asr|sensevoice|paraformer)/i.test(id)) {

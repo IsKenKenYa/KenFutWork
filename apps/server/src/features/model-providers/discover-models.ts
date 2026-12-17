@@ -40,7 +40,9 @@ export function inferModelCapability(
   if (/(?:^|[/._-])(rerank|bge-reranker|jina-reranker)/i.test(id)) {
     return "rerank";
   }
-  if (/(?:^|[/._-])(embedding|embed|bge-m3|bge-large|text-embedding)/i.test(id)) {
+  if (
+    /(?:^|[/._-])(embedding|embed|bge-m3|bge-large|text-embedding)/i.test(id)
+  ) {
     return "embedding";
   }
   if (
@@ -107,7 +109,8 @@ export function resolveDiscoverModelsEndpoint(
       : `${stripped}/v1beta/models`;
   }
   // OpenAI 兼容网关（含 /v1 或自定义版本段 /v2 /api/v3 时不再重复拼接 /v1）
-  return /\/v\d+(?:alpha|beta)?$/i.test(stripped) || /\/api\/v\d+$/i.test(stripped)
+  return /\/v\d+(?:alpha|beta)?$/i.test(stripped) ||
+    /\/api\/v\d+$/i.test(stripped)
     ? `${stripped}/models`
     : `${stripped}/v1/models`;
 }
@@ -180,7 +183,9 @@ export async function discoverRemoteModels(
   target: DiscoverModelsTarget,
 ): Promise<ProviderModelDiscoverResponse> {
   if (target.protocol === "dify-engine" || target.protocol === "comfyui") {
-    throw new Error(`协议 ${target.protocol} 不支持通过 /models 自动拉取模型。`);
+    throw new Error(
+      `协议 ${target.protocol} 不支持通过 /models 自动拉取模型。`,
+    );
   }
   const endpoint = resolveDiscoverModelsEndpoint(
     target.protocol,
