@@ -34,6 +34,7 @@ export const imageNodeDefinition: NodeTypeDefinition = {
   outputs: [
     { id: "image", label: "图像", dataType: "image" },
     { id: "mask", label: "蒙版", dataType: "image" },
+    { id: "annotated", label: "标注图", dataType: "image" },
   ],
   defaultSize: { width: 270, height: 220 },
   tools: [
@@ -149,9 +150,17 @@ export function ImageNode(props: NodeProps) {
   const resolvedInputs = useNodeInputs(store, id);
   const outputs = useNodeOutputs(store, id);
   const [maskOpen, setMaskOpen] = useState(false);
+  const [previewMode, setPreviewMode] = useState<"image" | "annotated">(
+    "image",
+  );
 
   const imageOutput = outputs.image ?? resolvedInputs.byHandle.in?.[0]?.output;
   const imageUrl = imageOutput?.url;
+  const annotatedUrl =
+    outputs.annotated?.url ??
+    (typeof data.annotatedUrl === "string" ? data.annotatedUrl : undefined);
+  const activePreviewUrl =
+    previewMode === "annotated" && annotatedUrl ? annotatedUrl : imageUrl;
   const params = data.params ?? {};
   const prompt = typeof params.prompt === "string" ? params.prompt : "";
   const negativePrompt =
@@ -304,6 +313,15 @@ export function ImageNode(props: NodeProps) {
         label: "局部蒙版",
       };
     }
+    if (finalAnnotatedUrl) {
+      nextOutputs.annotated = {
+        id: `${id}-annotated-${Date.now().toString(36)}`,
+        kind: "image",
+        url: finalAnnotatedUrl,
+        mimeType: "image/png",
+        label: "标注图",
+      };
+    }
 
     store.getState().dispatchBatch([
       {
@@ -358,12 +376,42 @@ export function ImageNode(props: NodeProps) {
         outputs={imageNodeDefinition.outputs}
         modelLabel={modelId}
         collapsedPreview={
-          imageUrl ? (
-            <img
-              src={imageUrl}
-              alt={label}
-              className="kfc-node__preview-image"
-            />
+          activePreviewUrl ? (
+            <div className="kfc-expanded-stack">
+              <img
+                src={activePreviewUrl}
+                alt={previewMode === "annotated" ? "标注图" : label}
+                className="kfc-node__preview-image"
+              />
+              {annotatedUrl && imageUrl ? (
+                <div className="kfc-output-strip nodrag">
+                  <button
+                    type="button"
+                    data-testid={`image-preview-mode-${id}-image`}
+                    className={
+                      previewMode === "image"
+                        ? "kfc-output-thumb kfc-output-thumb--active"
+                        : "kfc-output-thumb"
+                    }
+                    onClick={() => setPreviewMode("image")}
+                  >
+                    原图
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`image-preview-mode-${id}-annotated`}
+                    className={
+                      previewMode === "annotated"
+                        ? "kfc-output-thumb kfc-output-thumb--active"
+                        : "kfc-output-thumb"
+                    }
+                    onClick={() => setPreviewMode("annotated")}
+                  >
+                    标注图
+                  </button>
+                </div>
+              ) : null}
+            </div>
           ) : (
             <div className="kfc-empty-media">暂无图像</div>
           )

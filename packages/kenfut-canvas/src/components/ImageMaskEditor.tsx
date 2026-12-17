@@ -289,6 +289,7 @@ export function ImageMaskEditor(props: ImageMaskEditorProps) {
         height,
         strokes,
         maskLayer: maskLayerRef.current,
+        bgImage,
       });
       const hasAnnotations =
         mode === "annotate" ||

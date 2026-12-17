@@ -1,5 +1,6 @@
 import type {
   CanvasModality,
+  GenerationJobStatus,
   KenFutCanvasHostAdapter,
 } from "../adapter/types.js";
 import type { ResolvedNodeInputs } from "../engine/flow.js";
@@ -13,9 +14,60 @@ export interface RunGenerationParams {
   prompt: string;
   params?: Record<string, unknown>;
   maskUrl?: string;
+  mediaDriverId?: string;
+  driverParameters?: Record<string, unknown>;
+  enqueueOnly?: boolean;
   store: CanvasStoreApi;
   adapter?: KenFutCanvasHostAdapter;
   resolvedInputs: ResolvedNodeInputs;
+}
+
+function finalizeNodeGenerationJob(params: {
+  store: CanvasStoreApi;
+  nodeId: string;
+  jobId: string;
+  prompt: string;
+  nodeParams?: Record<string, unknown>;
+  jobStatus: GenerationJobStatus;
+}): Record<string, unknown> {
+  const { store, nodeId, jobId, prompt, nodeParams, jobStatus } = params;
+  if (jobStatus.status === "failed") {
+    store.getState().dispatch({
+      type: "updateNode",
+      nodeId,
+      patch: {
+        status: "failed",
+        error: jobStatus.error ?? "生成失败",
+      },
+    });
+    return {};
+  }
+
+  if (jobStatus.status === "cancelled") {
+    store.getState().dispatch({
+      type: "updateNode",
+      nodeId,
+      patch: { status: "idle" },
+    });
+    return {};
+  }
+
+  const outputs = jobStatus.outputs ?? {};
+  store.getState().dispatch({
+    type: "setNodeOutput",
+    nodeId,
+    status: "succeeded",
+    error: null,
+    outputs,
+    appendHistory: {
+      id: jobId,
+      createdAt: new Date().toISOString(),
+      prompt,
+      ...(nodeParams ? { params: nodeParams } : {}),
+      outputs,
+    },
+  });
+  return outputs;
 }
 
 export async function runNodeGeneration(input: RunGenerationParams): Promise<{
@@ -30,6 +82,7 @@ export async function runNodeGeneration(input: RunGenerationParams): Promise<{
     prompt,
     params,
     maskUrl,
+    enqueueOnly,
     store,
     adapter,
     resolvedInputs,
@@ -46,15 +99,29 @@ export async function runNodeGeneration(input: RunGenerationParams): Promise<{
 
   try {
     const mediaDriverId =
-      typeof params?.mediaDriverId === "string"
+      input.mediaDriverId ??
+      (typeof params?.mediaDriverId === "string"
         ? params.mediaDriverId
-        : undefined;
+        : undefined);
     const driverParameters =
-      params?.driverParameters &&
+      input.driverParameters ??
+      (params?.driverParameters &&
       typeof params.driverParameters === "object" &&
       !Array.isArray(params.driverParameters)
         ? (params.driverParameters as Record<string, unknown>)
-        : undefined;
+        : undefined);
+
+    // 过滤独立蒙版端口，避免同一蒙版既进参考图列表又进 maskUrl。
+    const references = resolvedInputs.references
+      .filter((ref) => ref.targetHandle !== "mask")
+      .map((ref) => ({
+        kind: ref.output?.kind ?? "any",
+        order: ref.order,
+        ...(ref.output?.url ? { url: ref.output.url } : {}),
+        ...(ref.output?.text ? { text: ref.output.text } : {}),
+        ...(ref.output?.assetId ? { assetId: ref.output.assetId } : {}),
+      }));
+
     const { jobId } = await adapter.generation.submitGeneration({
       canvasId: store.getState().document.id ?? "canvas",
       nodeId: node.id,
@@ -65,57 +132,61 @@ export async function runNodeGeneration(input: RunGenerationParams): Promise<{
       ...(maskUrl ? { maskUrl } : {}),
       ...(mediaDriverId ? { mediaDriverId } : {}),
       ...(driverParameters ? { driverParameters } : {}),
-      references: resolvedInputs.references.map((ref) => ({
-        kind: ref.output?.kind ?? "any",
-        order: ref.order,
-        ...(ref.output?.url ? { url: ref.output.url } : {}),
-        ...(ref.output?.text ? { text: ref.output.text } : {}),
-        ...(ref.output?.assetId ? { assetId: ref.output.assetId } : {}),
-      })),
+      references,
     });
 
     store.getState().dispatch({
       type: "updateNode",
       nodeId: node.id,
-      patch: { data: { activeJobId: jobId } },
+      patch: { status: "running", data: { activeJobId: jobId } },
     });
 
+    if (enqueueOnly) {
+      let settled = false;
+      let unsubscribe: (() => void) | undefined;
+      const applyTerminalStatus = (status: GenerationJobStatus) => {
+        if (
+          settled ||
+          (status.status !== "succeeded" &&
+            status.status !== "failed" &&
+            status.status !== "cancelled")
+        ) {
+          return;
+        }
+        settled = true;
+        unsubscribe?.();
+        finalizeNodeGenerationJob({
+          store,
+          nodeId: node.id,
+          jobId,
+          prompt,
+          ...(params ? { nodeParams: params } : {}),
+          jobStatus: status,
+        });
+      };
+
+      if (adapter.generation.subscribeGeneration) {
+        unsubscribe = adapter.generation.subscribeGeneration(
+          jobId,
+          applyTerminalStatus,
+        );
+      }
+      void adapter.generation
+        .getGenerationStatus(jobId)
+        .then(applyTerminalStatus)
+        .catch(() => {});
+
+      return { jobId, status: "running", outputs: {} };
+    }
+
     const jobStatus = await adapter.generation.getGenerationStatus(jobId);
-    if (jobStatus.status === "failed") {
-      store.getState().dispatch({
-        type: "updateNode",
-        nodeId: node.id,
-        patch: {
-          status: "failed",
-          error: jobStatus.error ?? "生成失败",
-        },
-      });
-      return { jobId, status: "failed", outputs: {} };
-    }
-
-    if (jobStatus.status === "cancelled") {
-      store.getState().dispatch({
-        type: "updateNode",
-        nodeId: node.id,
-        patch: { status: "idle" },
-      });
-      return { jobId, status: "cancelled", outputs: {} };
-    }
-
-    const outputs = jobStatus.outputs ?? {};
-    store.getState().dispatch({
-      type: "setNodeOutput",
+    const outputs = finalizeNodeGenerationJob({
+      store,
       nodeId: node.id,
-      status: "succeeded",
-      error: null,
-      outputs,
-      appendHistory: {
-        id: jobId,
-        createdAt: new Date().toISOString(),
-        prompt,
-        ...(params ? { params } : {}),
-        outputs,
-      },
+      jobId,
+      prompt,
+      ...(params ? { nodeParams: params } : {}),
+      jobStatus,
     });
     return { jobId, status: jobStatus.status, outputs };
   } catch (error) {

@@ -28,6 +28,26 @@ function readScenes(data: CanvasNodeData): VideoSceneSlice[] {
   );
 }
 
+function getValidScenes(
+  data: CanvasNodeData,
+  currentSourceUrl?: string,
+): VideoSceneSlice[] {
+  const scenesSourceUrl =
+    typeof data.params?.scenesSourceUrl === "string"
+      ? data.params.scenesSourceUrl
+      : typeof data.params?.sourceUrl === "string"
+        ? data.params.sourceUrl
+        : undefined;
+  if (
+    currentSourceUrl &&
+    scenesSourceUrl &&
+    scenesSourceUrl !== currentSourceUrl
+  ) {
+    return [];
+  }
+  return readScenes(data);
+}
+
 function formatScenesSummary(scenes: VideoSceneSlice[]): string {
   if (scenes.length === 0) return "暂无分镜切片";
   const segments = scenes
@@ -106,7 +126,7 @@ export const frameAnalysisNodeDefinition: NodeTypeDefinition = {
             nodeId: node.id,
             patch: {
               data: { scenes },
-              params: { sourceUrl, scenes },
+              params: { sourceUrl, scenesSourceUrl: sourceUrl, scenes },
             },
           },
           {
@@ -135,26 +155,28 @@ export const frameAnalysisNodeDefinition: NodeTypeDefinition = {
         mutatesOutputs: true,
       },
       async execute({ node, args, store, adapter, resolvedInputs }) {
+        if (!adapter?.aiText?.complete) {
+          throw new Error("宿主未配置视觉分析能力");
+        }
         const sourceUrl =
           resolvedInputs.byHandle.video?.[0]?.output?.url ??
           (typeof node.data.params?.sourceUrl === "string"
             ? node.data.params.sourceUrl
             : undefined);
-        let scenes = readScenes(node.data);
-        if (
-          scenes.length === 0 &&
-          sourceUrl &&
-          adapter?.mediaProcess?.detectScenes
-        ) {
+        let scenes = getValidScenes(node.data, sourceUrl);
+        if (scenes.length === 0) {
+          if (!sourceUrl) {
+            throw new Error("缺少视频输入");
+          }
+          if (!adapter.mediaProcess?.detectScenes) {
+            throw new Error("宿主未配置镜头切分能力");
+          }
           scenes = await adapter.mediaProcess.detectScenes({
             sourceUrl,
             ...(typeof args.threshold === "number"
               ? { threshold: args.threshold }
               : {}),
           });
-        }
-        if (scenes.length === 0 && !sourceUrl) {
-          throw new Error("缺少视频输入");
         }
 
         const keyframeUrls = scenes
@@ -167,16 +189,13 @@ export const frameAnalysisNodeDefinition: NodeTypeDefinition = {
             ? args.prompt.trim()
             : `分析视频分镜节奏与画面要素：${formatScenesSummary(scenes)}`;
 
-        let summary = formatScenesSummary(scenes);
-        if (adapter?.aiText?.complete) {
-          const completed = await adapter.aiText.complete({
-            prompt,
-            systemPrompt:
-              "Summarize the video shots, pacing, and visual continuity concisely.",
-            ...(keyframeUrls.length > 0 ? { images: keyframeUrls } : {}),
-          });
-          summary = completed.text;
-        }
+        const completed = await adapter.aiText.complete({
+          prompt,
+          systemPrompt:
+            "Summarize the video shots, pacing, and visual continuity concisely.",
+          ...(keyframeUrls.length > 0 ? { images: keyframeUrls } : {}),
+        });
+        const summary = completed.text;
 
         const firstKeyframe = keyframeUrls[0];
         const nextOutputs = {
@@ -207,7 +226,7 @@ export const frameAnalysisNodeDefinition: NodeTypeDefinition = {
             patch: {
               data: { scenes, analysisSummary: summary },
               params: {
-                ...(sourceUrl ? { sourceUrl } : {}),
+                ...(sourceUrl ? { sourceUrl, scenesSourceUrl: sourceUrl } : {}),
                 scenes,
                 summary,
               },
@@ -235,12 +254,12 @@ export function FrameAnalysisNode(props: NodeProps) {
   const outputs = useNodeOutputs(store, id);
   const [busy, setBusy] = useState(false);
 
-  const scenes = readScenes(data);
   const videoUrl =
     resolvedInputs.byHandle.video?.[0]?.output?.url ??
     (typeof data.params?.sourceUrl === "string"
       ? data.params.sourceUrl
       : undefined);
+  const scenes = getValidScenes(data, videoUrl);
   const summary =
     outputs.analysis?.text ??
     (typeof data.analysisSummary === "string"
@@ -249,6 +268,7 @@ export function FrameAnalysisNode(props: NodeProps) {
         ? data.params.summary
         : "");
   const canDetectScenes = Boolean(adapter?.mediaProcess?.detectScenes);
+  const canAnalyzeVisual = Boolean(adapter?.aiText?.complete);
   const label =
     typeof data.label === "string" && data.label ? data.label : "拉片分析";
 
@@ -270,7 +290,11 @@ export function FrameAnalysisNode(props: NodeProps) {
           nodeId: id,
           patch: {
             data: { scenes: nextScenes },
-            params: { sourceUrl: videoUrl, scenes: nextScenes },
+            params: {
+              sourceUrl: videoUrl,
+              scenesSourceUrl: videoUrl,
+              scenes: nextScenes,
+            },
           },
         },
         {
@@ -299,6 +323,7 @@ export function FrameAnalysisNode(props: NodeProps) {
   };
 
   const handleAnalyze = async () => {
+    if (!adapter?.aiText?.complete) return;
     setBusy(true);
     try {
       let currentScenes = scenes;
@@ -317,16 +342,13 @@ export function FrameAnalysisNode(props: NodeProps) {
         .filter(
           (url): url is string => typeof url === "string" && url.length > 0,
         );
-      let nextSummary = formatScenesSummary(currentScenes);
-      if (adapter?.aiText?.complete) {
-        const res = await adapter.aiText.complete({
-          prompt: `分析视频分镜节奏与画面要素：${nextSummary}`,
-          systemPrompt:
-            "Summarize the video shots, pacing, and visual continuity concisely.",
-          ...(keyframeUrls.length > 0 ? { images: keyframeUrls } : {}),
-        });
-        nextSummary = res.text;
-      }
+      const res = await adapter.aiText.complete({
+        prompt: `分析视频分镜节奏与画面要素：${formatScenesSummary(currentScenes)}`,
+        systemPrompt:
+          "Summarize the video shots, pacing, and visual continuity concisely.",
+        ...(keyframeUrls.length > 0 ? { images: keyframeUrls } : {}),
+      });
+      const nextSummary = res.text;
       const firstKeyframe = keyframeUrls[0];
       store.getState().dispatchBatch([
         {
@@ -335,7 +357,9 @@ export function FrameAnalysisNode(props: NodeProps) {
           patch: {
             data: { scenes: currentScenes, analysisSummary: nextSummary },
             params: {
-              ...(videoUrl ? { sourceUrl: videoUrl } : {}),
+              ...(videoUrl
+                ? { sourceUrl: videoUrl, scenesSourceUrl: videoUrl }
+                : {}),
               scenes: currentScenes,
               summary: nextSummary,
             },
@@ -373,8 +397,10 @@ export function FrameAnalysisNode(props: NodeProps) {
   };
 
   const firstPreview =
-    outputs.frames?.url ??
-    scenes.find((s) => Boolean(s.keyframeUrl))?.keyframeUrl;
+    scenes.length > 0
+      ? (outputs.frames?.url ??
+        scenes.find((s) => Boolean(s.keyframeUrl))?.keyframeUrl)
+      : undefined;
 
   return (
     <NodeShell
@@ -416,14 +442,16 @@ export function FrameAnalysisNode(props: NodeProps) {
                 <Film size={11} /> 提取关键帧
               </button>
             ) : null}
-            <button
-              type="button"
-              className="kfc-btn kfc-btn--primary"
-              disabled={busy || (!videoUrl && scenes.length === 0)}
-              onClick={() => void handleAnalyze()}
-            >
-              <Sparkles size={11} /> 画面分析
-            </button>
+            {canAnalyzeVisual ? (
+              <button
+                type="button"
+                className="kfc-btn kfc-btn--primary"
+                disabled={busy || (!videoUrl && scenes.length === 0)}
+                onClick={() => void handleAnalyze()}
+              >
+                <Sparkles size={11} /> 画面分析
+              </button>
+            ) : null}
           </div>
 
           {scenes.length > 0 ? (

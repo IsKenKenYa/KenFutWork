@@ -6,6 +6,12 @@ import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
 import type { NodeTypeDefinition } from "../registry/types.js";
 import type { CanvasNodeData, NodeOutputItem } from "../schema/index.js";
+import {
+  DriverParamsFields,
+  getMissingRequiredDriverParams,
+  resolveEffectiveDriverParams,
+  useSelectedModelDescriptor,
+} from "./DriverParamsFields.js";
 import { runNodeGeneration } from "./generation-runner.js";
 import { HistoryStrip } from "./HistoryStrip.js";
 import { ModelPicker } from "./ModelPicker.js";
@@ -57,6 +63,7 @@ export const imageGenNodeDefinition: NodeTypeDefinition = {
             modelId: { type: "string" },
             aspectRatio: { type: "string" },
             count: { type: "number" },
+            enqueueOnly: { type: "boolean" },
           },
         },
         mutatesOutputs: true,
@@ -81,6 +88,7 @@ export const imageGenNodeDefinition: NodeTypeDefinition = {
           prompt,
           params,
           ...(maskUrl ? { maskUrl } : {}),
+          ...(args.enqueueOnly === true ? { enqueueOnly: true } : {}),
           store,
           ...(adapter ? { adapter } : {}),
           resolvedInputs,
@@ -183,6 +191,18 @@ export function ImageGenNode(props: NodeProps) {
     typeof params.aspectRatio === "string" ? params.aspectRatio : "16:9";
   const count = typeof params.count === "number" ? params.count : 1;
   const isRunning = data.status === "running" || data.status === "queued";
+  const selectedModel = useSelectedModelDescriptor(adapter, "image", modelId);
+  const driverParameters = (
+    params.driverParameters &&
+    typeof params.driverParameters === "object" &&
+    !Array.isArray(params.driverParameters)
+      ? params.driverParameters
+      : {}
+  ) as Record<string, unknown>;
+  const missingRequired = getMissingRequiredDriverParams(
+    selectedModel,
+    driverParameters,
+  );
 
   const label =
     typeof data.label === "string" && data.label ? data.label : "图像生成";
@@ -196,10 +216,20 @@ export function ImageGenNode(props: NodeProps) {
   };
 
   const handleSubmit = async () => {
+    if (missingRequired.length > 0) return;
     const selfNode = store.getState().document.nodes.find((n) => n.id === id);
     if (!selfNode) return;
     const upstreamPrompt = resolvedInputs.byHandle.prompt?.[0]?.output?.text;
     const maskUrl = resolvedInputs.byHandle.mask?.[0]?.output?.url;
+    const effectiveDriverParams = resolveEffectiveDriverParams(
+      selectedModel,
+      driverParameters,
+    );
+    const mediaDriverId =
+      selectedModel?.mediaDriverId ??
+      (typeof params.mediaDriverId === "string"
+        ? params.mediaDriverId
+        : undefined);
     await runNodeGeneration({
       node: selfNode,
       modality: "image",
@@ -207,6 +237,10 @@ export function ImageGenNode(props: NodeProps) {
       prompt: prompt || upstreamPrompt || label,
       params,
       ...(maskUrl ? { maskUrl } : {}),
+      ...(mediaDriverId ? { mediaDriverId } : {}),
+      ...(effectiveDriverParams
+        ? { driverParameters: effectiveDriverParams }
+        : {}),
       store,
       ...(adapter ? { adapter } : {}),
       resolvedInputs,
@@ -316,11 +350,18 @@ export function ImageGenNode(props: NodeProps) {
               <option value={4}>4</option>
             </select>
           </label>
+          <DriverParamsFields
+            model={selectedModel}
+            values={driverParameters}
+            onChange={(nextValues) =>
+              updateParam({ driverParameters: nextValues })
+            }
+          />
           <div className="kfc-action-row">
             <button
               type="button"
               className="kfc-btn kfc-btn--primary"
-              disabled={isRunning}
+              disabled={isRunning || missingRequired.length > 0}
               onClick={() => void handleSubmit()}
             >
               <Wand2 size={11} /> {isRunning ? "生成中" : "生成图像"}

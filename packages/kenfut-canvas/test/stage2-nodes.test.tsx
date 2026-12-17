@@ -287,6 +287,23 @@ describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
       expect(store.getState().document.nodes[2]?.data.params?.prompt).toBe(
         "结合 {{ref 2}} 与 {{ref 1}} 并保留 {{ref 2}}",
       );
+
+      // 单次 undo 必须同时还原连线顺序与提示词编号；单次 redo 同步重演。
+      expect(store.getState().undo()).toBe(true);
+      expect(
+        store.getState().document.edges.find((e) => e.id === edgeB.id)?.order,
+      ).toBe(1);
+      expect(store.getState().document.nodes[2]?.data.params?.prompt).toBe(
+        "结合 {{ref 1}} 与 {{ref 2}} 并保留 {{ref 1}}",
+      );
+
+      expect(store.getState().redo()).toBe(true);
+      expect(
+        store.getState().document.edges.find((e) => e.id === edgeB.id)?.order,
+      ).toBe(0);
+      expect(store.getState().document.nodes[2]?.data.params?.prompt).toBe(
+        "结合 {{ref 2}} 与 {{ref 1}} 并保留 {{ref 2}}",
+      );
     }
 
     // 再次点击收起，卸载展开区。
@@ -439,21 +456,44 @@ describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
       .getState()
       .document.nodes.find((n) => n.id === "img-src");
     expect(sourceNode?.data.outputs?.mask?.url).toBeTruthy();
+    expect(sourceNode?.data.outputs?.annotated?.url).toBeTruthy();
+    expect(sourceNode?.data.outputs?.image?.url).toBeTruthy();
     expect(sourceNode?.data.annotatedUrl).toBeTruthy();
     expect((sourceNode?.data.maskStrokes as unknown[])?.length).toBe(1);
     expect((sourceNode?.data.arrowAnnotations as unknown[])?.length).toBe(1);
     expect((sourceNode?.data.textAnnotations as unknown[])?.length).toBe(1);
 
-    // 验证纯蒙版导出函数仅输出笔画且绝不合成底图。
+    // 验证原图 / 标注图预览切换按钮工作正常。
+    fireEvent.click(
+      await screen.findByTestId("image-preview-mode-img-src-annotated"),
+    );
+    const annotatedImg = screen.getByAltText("标注图") as HTMLImageElement;
+    expect(annotatedImg.src).toBeTruthy();
+    fireEvent.click(screen.getByTestId("image-preview-mode-img-src-image"));
+    expect(screen.getByAltText("底图")).toBeInTheDocument();
+
+    // 验证纯蒙版导出函数按原图自然尺寸缩放导出且绝不合成底图。
     const exportedMask = exportMaskPngDataUrl({
-      width: 200,
-      height: 200,
+      width: 512,
+      height: 384,
       strokes: [
-        { id: "s1", mode: "brush", points: [10, 10, 60, 60], strokeWidth: 16 },
+        {
+          id: "s1",
+          mode: "brush",
+          points: [256, 192, 512, 384],
+          strokeWidth: 16,
+        },
       ],
+      bgImage: {
+        naturalWidth: 1024,
+        naturalHeight: 768,
+      } as HTMLImageElement,
     });
     expect(exportedMask.startsWith("data:image/")).toBe(true);
     expect(exportedMask).not.toContain("bgImage");
+    expect(decodeURIComponent(exportedMask)).toContain('width="1024"');
+    expect(decodeURIComponent(exportedMask)).toContain('height="768"');
+    expect(decodeURIComponent(exportedMask)).toContain("M512 384 L1024 768");
 
     const exportedAnnotated = exportAnnotatedPngDataUrl({
       width: 200,
@@ -575,5 +615,308 @@ describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
           .document.nodes.some((n) => n.type === "frame-analysis"),
       ).toBe(true);
     });
+  });
+
+  it("validates required driver parameters, excludes mask from references, and supports enqueueOnly", async () => {
+    const registry = registerBuiltinNodes();
+    const baseAdapter = createDemoHostAdapter({
+      models: [
+        {
+          id: "driver:drv-1:custom-img",
+          name: "自定义驱动模型",
+          provider: "media-driver",
+          modalities: ["image"],
+          source: "driver",
+          mediaDriverId: "drv-1",
+          paramsSchema: {
+            type: "object",
+            properties: {
+              style: { type: "string", title: "画面风格" },
+              steps: { type: "number", title: "步数", default: 20 },
+            },
+            required: ["style"],
+          },
+        },
+      ],
+    });
+
+    const submittedInputs: Array<{
+      maskUrl?: string;
+      mediaDriverId?: string;
+      driverParameters?: Record<string, unknown>;
+      references?: Array<{ url?: string }>;
+    }> = [];
+    const subscribers = new Map<
+      string,
+      (status: {
+        jobId: string;
+        status: "succeeded";
+        outputs: Record<string, { id: string; kind: "image"; url: string }>;
+      }) => void
+    >();
+
+    const adapter = {
+      ...baseAdapter,
+      generation: {
+        async submitGeneration(
+          input: Parameters<typeof baseAdapter.generation.submitGeneration>[0],
+        ) {
+          submittedInputs.push({
+            ...(input.maskUrl ? { maskUrl: input.maskUrl } : {}),
+            ...(input.mediaDriverId
+              ? { mediaDriverId: input.mediaDriverId }
+              : {}),
+            ...(input.driverParameters
+              ? { driverParameters: input.driverParameters }
+              : {}),
+            ...(input.references ? { references: input.references } : {}),
+          });
+          return { jobId: "drv-job-1" };
+        },
+        async getGenerationStatus() {
+          return new Promise<never>(() => {});
+        },
+        subscribeGeneration(
+          jobId: string,
+          cb: (status: {
+            jobId: string;
+            status: "succeeded";
+            outputs: Record<string, { id: string; kind: "image"; url: string }>;
+          }) => void,
+        ) {
+          subscribers.set(jobId, cb);
+          return () => {
+            subscribers.delete(jobId);
+          };
+        },
+      },
+    };
+
+    const doc = createEmptyCanvasDocument({ id: "driver-test" });
+    doc.nodes.push(
+      {
+        id: "img-ref",
+        type: "image",
+        position: { x: 40, y: 40 },
+        data: {
+          label: "参考图",
+          outputs: {
+            image: {
+              id: "r1",
+              kind: "image",
+              url: "https://assets.example.test/ref.png",
+            },
+            mask: {
+              id: "m1",
+              kind: "image",
+              url: "https://assets.example.test/mask.png",
+            },
+          },
+        },
+      },
+      {
+        id: "gen-drv",
+        type: "image-gen",
+        position: { x: 360, y: 40 },
+        data: {
+          label: "驱动生图",
+          expanded: true,
+          params: {
+            modelId: "driver:drv-1:custom-img",
+            prompt: "赛博城市",
+          },
+        },
+      },
+    );
+    doc.edges.push(
+      {
+        id: "edge-ref",
+        source: "img-ref",
+        sourceHandle: "image",
+        target: "gen-drv",
+        targetHandle: "refs",
+        order: 0,
+        dataType: "image",
+        kind: "data",
+      },
+      {
+        id: "edge-mask",
+        source: "img-ref",
+        sourceHandle: "mask",
+        target: "gen-drv",
+        targetHandle: "mask",
+        order: 1,
+        dataType: "image",
+        kind: "data",
+      },
+    );
+
+    const store = createCanvasStore({ registry, initialDocument: doc });
+    render(
+      <div style={{ width: 960, height: 640 }}>
+        <KenFutCanvas store={store} registry={registry} adapter={adapter} />
+      </div>,
+    );
+
+    expect(
+      await screen.findByTestId("driver-params-missing-hint"),
+    ).toBeInTheDocument();
+    const generateBtn = screen.getByRole("button", { name: /生成图像/i });
+    expect(generateBtn).toBeDisabled();
+
+    const styleInput = screen.getByLabelText(/画面风格/i);
+    fireEvent.change(styleInput, { target: { value: "水墨" } });
+    expect(generateBtn).not.toBeDisabled();
+
+    // 通过 nodeTool 验证 enqueueOnly 立即返回 running + jobId，且蒙版不混入 references。
+    const dispatcher = new NodeActionDispatcher(store, registry, adapter);
+    const enqueued = await dispatcher.dispatchTool({
+      nodeId: "gen-drv",
+      toolName: "generate",
+      args: {
+        enqueueOnly: true,
+        mediaDriverId: "drv-1",
+        driverParameters: { style: "水墨", steps: 20 },
+      },
+    });
+    expect(enqueued.ok).toBe(true);
+    if (enqueued.ok) {
+      expect(enqueued.result.jobId).toBe("drv-job-1");
+      expect(enqueued.result.status).toBe("running");
+    }
+    expect(submittedInputs[0]?.maskUrl).toBe(
+      "https://assets.example.test/mask.png",
+    );
+    expect(submittedInputs[0]?.references).toHaveLength(1);
+    expect(submittedInputs[0]?.references?.[0]?.url).toBe(
+      "https://assets.example.test/ref.png",
+    );
+    expect(submittedInputs[0]?.mediaDriverId).toBe("drv-1");
+    expect(submittedInputs[0]?.driverParameters).toEqual({
+      style: "水墨",
+      steps: 20,
+    });
+
+    // 模拟后台订阅推送完成事件，节点应自动写入产物。
+    subscribers.get("drv-job-1")?.({
+      jobId: "drv-job-1",
+      status: "succeeded",
+      outputs: {
+        image: {
+          id: "out-1",
+          kind: "image",
+          url: "https://assets.example.test/out.png",
+        },
+      },
+    });
+    const finalGenNode = store
+      .getState()
+      .document.nodes.find((n) => n.id === "gen-drv");
+    expect(finalGenNode?.data.status).toBe("succeeded");
+    expect(finalGenNode?.data.outputs?.image?.url).toBe(
+      "https://assets.example.test/out.png",
+    );
+  });
+
+  it("hides FrameAnalysisNode visual button without aiText and re-extracts scenes when video changes", async () => {
+    const registry = registerBuiltinNodes();
+    const adapterWithoutAi = createDemoHostAdapter();
+    delete adapterWithoutAi.aiText;
+
+    const doc = createEmptyCanvasDocument({ id: "fa-gate" });
+    doc.nodes.push(
+      {
+        id: "vid-src",
+        type: "video",
+        position: { x: 40, y: 40 },
+        data: {
+          outputs: {
+            video: { id: "v1", kind: "video", url: "demo://video-v2.mp4" },
+          },
+        },
+      },
+      {
+        id: "fa-node",
+        type: "frame-analysis",
+        position: { x: 360, y: 40 },
+        data: {
+          expanded: true,
+          scenes: [
+            {
+              startSec: 0,
+              endSec: 2,
+              keyframeUrl: "demo://old-v1-frame.png",
+            },
+          ],
+          params: {
+            sourceUrl: "demo://video-v1.mp4",
+            scenesSourceUrl: "demo://video-v1.mp4",
+          },
+        },
+      },
+    );
+    doc.edges.push({
+      id: "edge-vid-fa",
+      source: "vid-src",
+      sourceHandle: "video",
+      target: "fa-node",
+      targetHandle: "video",
+      order: 0,
+      dataType: "video",
+      kind: "data",
+    });
+
+    const store = createCanvasStore({ registry, initialDocument: doc });
+    render(
+      <div style={{ width: 960, height: 640 }}>
+        <KenFutCanvas
+          store={store}
+          registry={registry}
+          adapter={adapterWithoutAi}
+        />
+      </div>,
+    );
+
+    expect(
+      await screen.findByRole("button", { name: /提取关键帧/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /画面分析/i })).toBeNull();
+    // 上游视频已切换到 video-v2，旧 video-v1 的关键帧条必须失效隐藏。
+    expect(screen.queryByTestId("frame-analysis-scenes-fa-node")).toBeNull();
+
+    const dispatcherNoAi = new NodeActionDispatcher(
+      store,
+      registry,
+      adapterWithoutAi,
+    );
+    const failedAnalyze = await dispatcherNoAi.dispatchTool({
+      nodeId: "fa-node",
+      toolName: "analyze_video",
+      args: {},
+    });
+    expect(failedAnalyze.ok).toBe(false);
+
+    const adapterWithAi = createDemoHostAdapter();
+    expect(adapterWithAi.mediaProcess).toBeDefined();
+    if (!adapterWithAi.mediaProcess) return;
+    const detectSpy = vi.spyOn(adapterWithAi.mediaProcess, "detectScenes");
+    const dispatcherWithAi = new NodeActionDispatcher(
+      store,
+      registry,
+      adapterWithAi,
+    );
+    const reextractedAnalyze = await dispatcherWithAi.dispatchTool({
+      nodeId: "fa-node",
+      toolName: "analyze_video",
+      args: {},
+    });
+    expect(reextractedAnalyze.ok).toBe(true);
+    expect(detectSpy).toHaveBeenCalledWith({
+      sourceUrl: "demo://video-v2.mp4",
+    });
+    const updatedFa = store
+      .getState()
+      .document.nodes.find((n) => n.id === "fa-node");
+    expect(updatedFa?.data.params?.scenesSourceUrl).toBe("demo://video-v2.mp4");
   });
 });

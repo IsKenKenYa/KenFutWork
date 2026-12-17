@@ -49,15 +49,26 @@ export function has2dCanvasSupport(): boolean {
   }
 }
 
-/** 仅导出纯蒙版图层或笔画，绝不合成底图。 */
+/** 仅导出纯蒙版图层或笔画，绝不合成底图；若存在原图则按原图自然尺寸缩放导出。 */
 export function exportMaskPngDataUrl(params: {
   width: number;
   height: number;
   strokes: MaskStroke[];
   maskLayer?: Konva.Layer | null;
+  bgImage?: HTMLImageElement | null;
 }): string {
-  const { width, height, strokes, maskLayer } = params;
+  const { width, height, strokes, maskLayer, bgImage } = params;
+  const hasNaturalSize =
+    bgImage && bgImage.naturalWidth > 0 && bgImage.naturalHeight > 0;
+  const targetWidth = hasNaturalSize ? bgImage.naturalWidth : width;
+  const targetHeight = hasNaturalSize ? bgImage.naturalHeight : height;
+  const scaleX = width > 0 ? targetWidth / width : 1;
+  const scaleY = height > 0 ? targetHeight / height : 1;
+  const strokeScale = (scaleX + scaleY) / 2;
+
   if (
+    targetWidth === width &&
+    targetHeight === height &&
     maskLayer &&
     typeof maskLayer.toDataURL === "function" &&
     (typeof maskLayer.visible !== "function" || maskLayer.visible())
@@ -74,12 +85,12 @@ export function exportMaskPngDataUrl(params: {
 
   if (typeof document !== "undefined") {
     const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
     const ctx =
       typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
     if (ctx) {
-      ctx.clearRect(0, 0, width, height);
+      ctx.clearRect(0, 0, targetWidth, targetHeight);
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       for (const stroke of strokes) {
@@ -88,11 +99,17 @@ export function exportMaskPngDataUrl(params: {
         ctx.globalCompositeOperation =
           stroke.mode === "eraser" ? "destination-out" : "source-over";
         ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = stroke.strokeWidth;
+        ctx.lineWidth = stroke.strokeWidth * strokeScale;
         ctx.beginPath();
-        ctx.moveTo(stroke.points[0] ?? 0, stroke.points[1] ?? 0);
+        ctx.moveTo(
+          (stroke.points[0] ?? 0) * scaleX,
+          (stroke.points[1] ?? 0) * scaleY,
+        );
         for (let i = 2; i < stroke.points.length; i += 2) {
-          ctx.lineTo(stroke.points[i] ?? 0, stroke.points[i + 1] ?? 0);
+          ctx.lineTo(
+            (stroke.points[i] ?? 0) * scaleX,
+            (stroke.points[i + 1] ?? 0) * scaleY,
+          );
         }
         ctx.stroke();
         ctx.restore();
@@ -109,14 +126,15 @@ export function exportMaskPngDataUrl(params: {
     .map((stroke) => {
       const pairs: string[] = [];
       for (let i = 0; i < stroke.points.length; i += 2) {
-        const px = stroke.points[i] ?? 0;
-        const py = stroke.points[i + 1] ?? 0;
+        const px = Number(((stroke.points[i] ?? 0) * scaleX).toFixed(2));
+        const py = Number(((stroke.points[i + 1] ?? 0) * scaleY).toFixed(2));
         pairs.push(`${i === 0 ? "M" : "L"}${px} ${py}`);
       }
-      return `<path d="${pairs.join(" ")}" stroke="#ffffff" stroke-width="${stroke.strokeWidth}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+      const scaledWidth = Number((stroke.strokeWidth * strokeScale).toFixed(2));
+      return `<path d="${pairs.join(" ")}" stroke="#ffffff" stroke-width="${scaledWidth}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
     })
     .join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${paths}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${targetWidth}" height="${targetHeight}" viewBox="0 0 ${targetWidth} ${targetHeight}">${paths}</svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 

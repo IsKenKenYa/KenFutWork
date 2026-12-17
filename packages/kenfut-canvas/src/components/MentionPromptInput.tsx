@@ -5,7 +5,11 @@ import type { CanvasAssetDescriptor } from "../adapter/types.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs } from "../engine/flow.js";
 import { canConnectPorts } from "../engine/validation.js";
-import type { CanvasNode, PortDataType } from "../schema/index.js";
+import type {
+  CanvasCommand,
+  CanvasNode,
+  PortDataType,
+} from "../schema/index.js";
 
 export interface MentionLibraryAsset {
   id: string;
@@ -303,13 +307,8 @@ export function MentionPromptInput(props: MentionPromptInputProps) {
     reorderedRefs.splice(toIndex, 0, movedRef);
 
     const orderedIds = reorderedRefs.map((item) => item.edgeId);
-    store.getState().dispatch({
-      type: "reorderIncomingEdges",
-      targetNodeId: nodeId,
-      orderedEdgeIds: orderedIds,
-    });
 
-    // 使用单次扫描映射替换所有 {{ref N}}，避免多编号互换时产生覆盖冲突。
+    // 使用单次扫描映射替换所有 {{ref N}}，并与重排连线合并为一次可撤销操作。
     const oldToNew = new Map<number, number>();
     reorderedRefs.forEach((item, nextIdx) => {
       const nextRefIndex = nextIdx + 1;
@@ -317,8 +316,9 @@ export function MentionPromptInput(props: MentionPromptInputProps) {
         oldToNew.set(item.refIndex, nextRefIndex);
       }
     });
+    let remapped = value;
     if (oldToNew.size > 0 && /\{\{ref\s+\d+\}\}/.test(value)) {
-      const remapped = value.replace(
+      remapped = value.replace(
         /\{\{ref\s+(\d+)\}\}/g,
         (match, numText: string) => {
           const oldNum = Number(numText);
@@ -326,10 +326,23 @@ export function MentionPromptInput(props: MentionPromptInputProps) {
           return nextNum !== undefined ? `{{ref ${nextNum}}}` : match;
         },
       );
-      if (remapped !== value) {
-        onChange(remapped);
-      }
     }
+
+    const commands: CanvasCommand[] = [
+      {
+        type: "reorderIncomingEdges",
+        targetNodeId: nodeId,
+        orderedEdgeIds: orderedIds,
+      },
+    ];
+    if (remapped !== value) {
+      commands.push({
+        type: "updateNode",
+        nodeId,
+        patch: { params: { prompt: remapped } },
+      });
+    }
+    store.getState().dispatchBatch(commands);
   };
 
   return (

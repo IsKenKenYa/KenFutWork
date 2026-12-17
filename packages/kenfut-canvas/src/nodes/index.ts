@@ -13,6 +13,7 @@ import { VideoNode } from "./VideoNode.js";
 export * from "./AnnotationNode.js";
 export * from "./AudioGenNode.js";
 export * from "./AudioNode.js";
+export * from "./DriverParamsFields.js";
 export * from "./FrameAnalysisNode.js";
 export * from "./generation-runner.js";
 export * from "./HistoryStrip.js";

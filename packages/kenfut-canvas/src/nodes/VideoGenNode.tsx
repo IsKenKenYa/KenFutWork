@@ -5,6 +5,12 @@ import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
 import type { NodeTypeDefinition } from "../registry/types.js";
 import type { CanvasNodeData } from "../schema/index.js";
+import {
+  DriverParamsFields,
+  getMissingRequiredDriverParams,
+  resolveEffectiveDriverParams,
+  useSelectedModelDescriptor,
+} from "./DriverParamsFields.js";
 import { runNodeGeneration } from "./generation-runner.js";
 import { HistoryStrip } from "./HistoryStrip.js";
 import { ModelPicker } from "./ModelPicker.js";
@@ -38,6 +44,7 @@ export const videoGenNodeDefinition: NodeTypeDefinition = {
             durationSec: { type: "number" },
             aspectRatio: { type: "string" },
             withAudio: { type: "boolean" },
+            enqueueOnly: { type: "boolean" },
           },
         },
         mutatesOutputs: true,
@@ -60,6 +67,7 @@ export const videoGenNodeDefinition: NodeTypeDefinition = {
           modelId,
           prompt,
           params,
+          ...(args.enqueueOnly === true ? { enqueueOnly: true } : {}),
           store,
           ...(adapter ? { adapter } : {}),
           resolvedInputs,
@@ -156,6 +164,18 @@ export function VideoGenNode(props: NodeProps) {
     typeof params.aspectRatio === "string" ? params.aspectRatio : "16:9";
   const withAudio = Boolean(params.withAudio);
   const isRunning = data.status === "running" || data.status === "queued";
+  const selectedModel = useSelectedModelDescriptor(adapter, "video", modelId);
+  const driverParameters = (
+    params.driverParameters &&
+    typeof params.driverParameters === "object" &&
+    !Array.isArray(params.driverParameters)
+      ? params.driverParameters
+      : {}
+  ) as Record<string, unknown>;
+  const missingRequired = getMissingRequiredDriverParams(
+    selectedModel,
+    driverParameters,
+  );
 
   const label =
     typeof data.label === "string" && data.label ? data.label : "视频生成";
@@ -169,15 +189,29 @@ export function VideoGenNode(props: NodeProps) {
   };
 
   const handleSubmit = async () => {
+    if (missingRequired.length > 0) return;
     const selfNode = store.getState().document.nodes.find((n) => n.id === id);
     if (!selfNode) return;
     const upstreamPrompt = resolvedInputs.byHandle.prompt?.[0]?.output?.text;
+    const effectiveDriverParams = resolveEffectiveDriverParams(
+      selectedModel,
+      driverParameters,
+    );
+    const mediaDriverId =
+      selectedModel?.mediaDriverId ??
+      (typeof params.mediaDriverId === "string"
+        ? params.mediaDriverId
+        : undefined);
     await runNodeGeneration({
       node: selfNode,
       modality: "video",
       modelId,
       prompt: prompt || upstreamPrompt || label,
       params,
+      ...(mediaDriverId ? { mediaDriverId } : {}),
+      ...(effectiveDriverParams
+        ? { driverParameters: effectiveDriverParams }
+        : {}),
       store,
       ...(adapter ? { adapter } : {}),
       resolvedInputs,
@@ -268,11 +302,18 @@ export function VideoGenNode(props: NodeProps) {
               <span>含声音</span>
             </label>
           </div>
+          <DriverParamsFields
+            model={selectedModel}
+            values={driverParameters}
+            onChange={(nextValues) =>
+              updateParam({ driverParameters: nextValues })
+            }
+          />
           <div className="kfc-action-row">
             <button
               type="button"
               className="kfc-btn kfc-btn--primary"
-              disabled={isRunning}
+              disabled={isRunning || missingRequired.length > 0}
               onClick={() => void handleSubmit()}
             >
               <Wand2 size={11} /> {isRunning ? "生成中" : "生成视频"}

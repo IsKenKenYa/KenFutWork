@@ -298,7 +298,9 @@ export function VideoNode(props: NodeProps) {
             status: "succeeded",
             scenes,
             params: {
-              ...(videoUrl ? { sourceUrl: videoUrl } : {}),
+              ...(videoUrl
+                ? { sourceUrl: videoUrl, scenesSourceUrl: videoUrl }
+                : {}),
               scenes,
             },
             ...(firstKeyframe
