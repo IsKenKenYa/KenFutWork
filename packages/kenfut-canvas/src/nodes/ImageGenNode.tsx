@@ -1,0 +1,294 @@
+import type { NodeProps } from "@xyflow/react";
+import { Sparkles, Square, Wand2 } from "lucide-react";
+import { MentionPromptInput } from "../components/MentionPromptInput.js";
+import { useCanvasEngine } from "../engine/context.js";
+import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
+import type { NodeTypeDefinition } from "../registry/types.js";
+import type { CanvasNodeData } from "../schema/index.js";
+import { runNodeGeneration } from "./generation-runner.js";
+import { HistoryStrip } from "./HistoryStrip.js";
+import { ModelPicker } from "./ModelPicker.js";
+import { NodeShell } from "./NodeShell.js";
+
+export const imageGenNodeDefinition: NodeTypeDefinition = {
+  type: "image-gen",
+  label: "图像生成",
+  category: "generate",
+  description: "支持文生图、单图及多图参考与 @ 引用排序",
+  inputs: [
+    { id: "prompt", label: "提示词", dataType: "text", multiple: false },
+    { id: "refs", label: "参考图", dataType: "image", multiple: true },
+    { id: "mask", label: "蒙版", dataType: "image", multiple: false },
+  ],
+  outputs: [{ id: "image", label: "图像", dataType: "image" }],
+  defaultSize: { width: 290, height: 240 },
+  tools: [
+    {
+      descriptor: {
+        nodeType: "image-gen",
+        name: "generate",
+        description:
+          "Generate an image using upstream prompt, ordered references, and mask.",
+        parameters: {
+          type: "object",
+          properties: {
+            prompt: { type: "string" },
+            modelId: { type: "string" },
+            aspectRatio: { type: "string" },
+            count: { type: "number" },
+          },
+        },
+        mutatesOutputs: true,
+      },
+      async execute({ node, args, store, adapter, resolvedInputs }) {
+        const params = { ...(node.data.params ?? {}), ...args };
+        const upstreamPrompt =
+          resolvedInputs.byHandle.prompt?.[0]?.output?.text;
+        const prompt =
+          typeof params.prompt === "string" && params.prompt
+            ? params.prompt
+            : (upstreamPrompt ?? "Concept art");
+        const modelId =
+          typeof params.modelId === "string" && params.modelId
+            ? params.modelId
+            : "demo-image-studio";
+        const maskUrl = resolvedInputs.byHandle.mask?.[0]?.output?.url;
+        return runNodeGeneration({
+          node,
+          modality: "image",
+          modelId,
+          prompt,
+          params,
+          ...(maskUrl ? { maskUrl } : {}),
+          store,
+          ...(adapter ? { adapter } : {}),
+          resolvedInputs,
+        });
+      },
+    },
+    {
+      descriptor: {
+        nodeType: "image-gen",
+        name: "cancel",
+        description: "Cancel an in-flight image generation job.",
+        parameters: { type: "object", properties: {} },
+      },
+      async execute({ node, store, adapter }) {
+        const jobId =
+          typeof node.data.activeJobId === "string"
+            ? node.data.activeJobId
+            : undefined;
+        if (jobId && adapter?.generation.cancelGeneration) {
+          await adapter.generation.cancelGeneration(jobId);
+        }
+        store.getState().dispatch({
+          type: "updateNode",
+          nodeId: node.id,
+          patch: { status: "idle" },
+        });
+        return { cancelled: true };
+      },
+    },
+    {
+      descriptor: {
+        nodeType: "image-gen",
+        name: "set_params",
+        description:
+          "Update prompt, modelId, aspectRatio or count on an image-gen node.",
+        parameters: {
+          type: "object",
+          properties: {
+            prompt: { type: "string" },
+            modelId: { type: "string" },
+            aspectRatio: { type: "string" },
+            count: { type: "number" },
+          },
+        },
+      },
+      async execute({ node, args, store }) {
+        store.getState().dispatch({
+          type: "updateNode",
+          nodeId: node.id,
+          patch: { params: args },
+        });
+        return { params: args };
+      },
+    },
+    {
+      descriptor: {
+        nodeType: "image-gen",
+        name: "select_history",
+        description: "Select a generated history item on an image-gen node.",
+        parameters: {
+          type: "object",
+          properties: { historyId: { type: "string" } },
+          required: ["historyId"],
+        },
+        mutatesOutputs: true,
+      },
+      async execute({ node, args, store }) {
+        const historyId = String(args.historyId ?? "");
+        store.getState().dispatch({
+          type: "selectNodeHistory",
+          nodeId: node.id,
+          historyId,
+        });
+        return { historyId };
+      },
+    },
+  ],
+};
+
+export function ImageGenNode(props: NodeProps) {
+  const { id, selected } = props;
+  const data = (props.data ?? {}) as CanvasNodeData;
+  const { store, adapter } = useCanvasEngine();
+  const resolvedInputs = useNodeInputs(store, id);
+  const outputs = useNodeOutputs(store, id);
+
+  const params = data.params ?? {};
+  const prompt = typeof params.prompt === "string" ? params.prompt : "";
+  const modelId =
+    typeof params.modelId === "string" ? params.modelId : "demo-image-studio";
+  const aspectRatio =
+    typeof params.aspectRatio === "string" ? params.aspectRatio : "16:9";
+  const count = typeof params.count === "number" ? params.count : 1;
+  const isRunning = data.status === "running" || data.status === "queued";
+
+  const label =
+    typeof data.label === "string" && data.label ? data.label : "图像生成";
+
+  const updateParam = (patch: Record<string, unknown>) => {
+    store.getState().dispatch({
+      type: "updateNode",
+      nodeId: id,
+      patch: { params: patch },
+    });
+  };
+
+  const handleSubmit = async () => {
+    const selfNode = store.getState().document.nodes.find((n) => n.id === id);
+    if (!selfNode) return;
+    const upstreamPrompt = resolvedInputs.byHandle.prompt?.[0]?.output?.text;
+    const maskUrl = resolvedInputs.byHandle.mask?.[0]?.output?.url;
+    await runNodeGeneration({
+      node: selfNode,
+      modality: "image",
+      modelId,
+      prompt: prompt || upstreamPrompt || label,
+      params,
+      ...(maskUrl ? { maskUrl } : {}),
+      store,
+      ...(adapter ? { adapter } : {}),
+      resolvedInputs,
+    });
+  };
+
+  const handleCancel = async () => {
+    const jobId =
+      typeof data.activeJobId === "string" ? data.activeJobId : undefined;
+    if (jobId && adapter?.generation.cancelGeneration) {
+      await adapter.generation.cancelGeneration(jobId);
+    }
+    store.getState().dispatch({
+      type: "updateNode",
+      nodeId: id,
+      patch: { status: "idle" },
+    });
+  };
+
+  return (
+    <NodeShell
+      id={id}
+      title={label}
+      icon={<Sparkles size={13} />}
+      selected={Boolean(selected)}
+      data={data}
+      inputs={imageGenNodeDefinition.inputs}
+      outputs={imageGenNodeDefinition.outputs}
+      modelLabel={modelId}
+      collapsedPreview={
+        outputs.image?.url ? (
+          <img
+            src={outputs.image.url}
+            alt={label}
+            className="kfc-node__preview-image"
+          />
+        ) : (
+          <p className="kfc-node__preview-text">
+            {prompt || "等待输入生图提示词"}
+          </p>
+        )
+      }
+      renderExpanded={() => (
+        <div className="kfc-expanded-stack">
+          <MentionPromptInput
+            nodeId={id}
+            targetHandle="refs"
+            value={prompt}
+            onChange={(nextValue) => updateParam({ prompt: nextValue })}
+          />
+          <div className="kfc-grid-2">
+            <ModelPicker
+              modality="image"
+              value={modelId}
+              onChange={(nextModel) => updateParam({ modelId: nextModel })}
+            />
+            <label className="kfc-field">
+              <span>比例</span>
+              <select
+                className="kfc-select"
+                value={aspectRatio}
+                onChange={(e) => updateParam({ aspectRatio: e.target.value })}
+              >
+                <option value="1:1">1:1</option>
+                <option value="16:9">16:9</option>
+                <option value="9:16">9:16</option>
+                <option value="4:3">4:3</option>
+                <option value="3:4">3:4</option>
+              </select>
+            </label>
+          </div>
+          <label className="kfc-field">
+            <span>张数</span>
+            <select
+              className="kfc-select"
+              value={count}
+              onChange={(e) => updateParam({ count: Number(e.target.value) })}
+            >
+              <option value={1}>1</option>
+              <option value={2}>2</option>
+              <option value={4}>4</option>
+            </select>
+          </label>
+          <div className="kfc-action-row">
+            <button
+              type="button"
+              className="kfc-btn kfc-btn--primary"
+              disabled={isRunning}
+              onClick={() => void handleSubmit()}
+            >
+              <Wand2 size={11} /> {isRunning ? "生成中" : "生成图像"}
+            </button>
+            {isRunning ? (
+              <button
+                type="button"
+                className="kfc-btn"
+                onClick={() => void handleCancel()}
+              >
+                <Square size={11} /> 取消
+              </button>
+            ) : null}
+          </div>
+          <HistoryStrip
+            nodeId={id}
+            {...(data.history ? { history: data.history } : {})}
+            {...(data.activeHistoryId
+              ? { activeHistoryId: data.activeHistoryId }
+              : {})}
+          />
+        </div>
+      )}
+    />
+  );
+}

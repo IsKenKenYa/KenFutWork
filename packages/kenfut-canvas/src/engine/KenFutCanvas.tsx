@@ -23,11 +23,11 @@ import {
 } from "react";
 import { useStore } from "zustand";
 import type { KenFutCanvasHostAdapter } from "../adapter/types.js";
+import { createBuiltinNodeTypes } from "../nodes/index.js";
 import type { NodeRegistry } from "../registry/types.js";
 import type { CanvasNode, CanvasPosition } from "../schema/index.js";
 import { CanvasEngineContext } from "./context.js";
 import { DefaultCanvasNode } from "./DefaultCanvasNode.js";
-import { GroupNode } from "./GroupNode.js";
 import type { CanvasStoreApi } from "./store.js";
 import { canConnectPorts } from "./validation.js";
 
@@ -147,12 +147,12 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
 
   const mergedNodeTypes = useMemo<NodeTypes>(() => {
     const resolved: NodeTypes = {
-      group: GroupNode,
       default: DefaultCanvasNode,
+      ...createBuiltinNodeTypes(),
     };
     if (registry) {
       for (const def of registry.listNodeTypes()) {
-        if (def.type !== "group") {
+        if (!(def.type in resolved)) {
           resolved[def.type] = DefaultCanvasNode;
         }
       }

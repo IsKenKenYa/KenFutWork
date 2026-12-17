@@ -1,0 +1,285 @@
+import type { NodeProps } from "@xyflow/react";
+import { AudioLines, Square, Wand2 } from "lucide-react";
+import { MentionPromptInput } from "../components/MentionPromptInput.js";
+import { useCanvasEngine } from "../engine/context.js";
+import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
+import type { NodeTypeDefinition } from "../registry/types.js";
+import type { CanvasNodeData } from "../schema/index.js";
+import { runNodeGeneration } from "./generation-runner.js";
+import { HistoryStrip } from "./HistoryStrip.js";
+import { ModelPicker } from "./ModelPicker.js";
+import { NodeShell } from "./NodeShell.js";
+
+export const audioGenNodeDefinition: NodeTypeDefinition = {
+  type: "audio-gen",
+  label: "音频生成",
+  category: "generate",
+  description: "支持语音合成与音效生成，含音色、语速与情感调节",
+  inputs: [{ id: "prompt", label: "脚本", dataType: "text", multiple: false }],
+  outputs: [{ id: "audio", label: "音频", dataType: "audio" }],
+  defaultSize: { width: 270, height: 210 },
+  tools: [
+    {
+      descriptor: {
+        nodeType: "audio-gen",
+        name: "generate",
+        description: "Generate speech or sound effect audio.",
+        parameters: {
+          type: "object",
+          properties: {
+            prompt: { type: "string" },
+            voice: { type: "string" },
+            speed: { type: "number" },
+            emotion: { type: "string" },
+          },
+        },
+        mutatesOutputs: true,
+      },
+      async execute({ node, args, store, adapter, resolvedInputs }) {
+        const params = { ...(node.data.params ?? {}), ...args };
+        const upstreamPrompt =
+          resolvedInputs.byHandle.prompt?.[0]?.output?.text;
+        const prompt =
+          typeof params.prompt === "string" && params.prompt
+            ? params.prompt
+            : (upstreamPrompt ?? "Narration voice");
+        const modelId =
+          typeof params.modelId === "string" && params.modelId
+            ? params.modelId
+            : "demo-audio-synth";
+        return runNodeGeneration({
+          node,
+          modality: "audio",
+          modelId,
+          prompt,
+          params,
+          store,
+          ...(adapter ? { adapter } : {}),
+          resolvedInputs,
+        });
+      },
+    },
+    {
+      descriptor: {
+        nodeType: "audio-gen",
+        name: "cancel",
+        description: "Cancel an active audio generation job.",
+        parameters: { type: "object", properties: {} },
+      },
+      async execute({ node, store, adapter }) {
+        const jobId =
+          typeof node.data.activeJobId === "string"
+            ? node.data.activeJobId
+            : undefined;
+        if (jobId && adapter?.generation.cancelGeneration) {
+          await adapter.generation.cancelGeneration(jobId);
+        }
+        store.getState().dispatch({
+          type: "updateNode",
+          nodeId: node.id,
+          patch: { status: "idle" },
+        });
+        return { cancelled: true };
+      },
+    },
+    {
+      descriptor: {
+        nodeType: "audio-gen",
+        name: "set_params",
+        description: "Update voice, speed, emotion or prompt on audio-gen.",
+        parameters: {
+          type: "object",
+          properties: {
+            prompt: { type: "string" },
+            voice: { type: "string" },
+            speed: { type: "number" },
+            emotion: { type: "string" },
+          },
+        },
+      },
+      async execute({ node, args, store }) {
+        store.getState().dispatch({
+          type: "updateNode",
+          nodeId: node.id,
+          patch: { params: args },
+        });
+        return { params: args };
+      },
+    },
+    {
+      descriptor: {
+        nodeType: "audio-gen",
+        name: "select_history",
+        description: "Select a generated history version on audio-gen.",
+        parameters: {
+          type: "object",
+          properties: { historyId: { type: "string" } },
+          required: ["historyId"],
+        },
+        mutatesOutputs: true,
+      },
+      async execute({ node, args, store }) {
+        const historyId = String(args.historyId ?? "");
+        store.getState().dispatch({
+          type: "selectNodeHistory",
+          nodeId: node.id,
+          historyId,
+        });
+        return { historyId };
+      },
+    },
+  ],
+};
+
+export function AudioGenNode(props: NodeProps) {
+  const { id, selected } = props;
+  const data = (props.data ?? {}) as CanvasNodeData;
+  const { store, adapter } = useCanvasEngine();
+  const resolvedInputs = useNodeInputs(store, id);
+  const outputs = useNodeOutputs(store, id);
+
+  const params = data.params ?? {};
+  const prompt = typeof params.prompt === "string" ? params.prompt : "";
+  const modelId =
+    typeof params.modelId === "string" ? params.modelId : "demo-audio-synth";
+  const voice = typeof params.voice === "string" ? params.voice : "标准女声";
+  const speed = typeof params.speed === "number" ? params.speed : 1.0;
+  const emotion = typeof params.emotion === "string" ? params.emotion : "自然";
+  const isRunning = data.status === "running" || data.status === "queued";
+
+  const label =
+    typeof data.label === "string" && data.label ? data.label : "音频生成";
+
+  const updateParam = (patch: Record<string, unknown>) => {
+    store.getState().dispatch({
+      type: "updateNode",
+      nodeId: id,
+      patch: { params: patch },
+    });
+  };
+
+  const handleSubmit = async () => {
+    const selfNode = store.getState().document.nodes.find((n) => n.id === id);
+    if (!selfNode) return;
+    const upstreamPrompt = resolvedInputs.byHandle.prompt?.[0]?.output?.text;
+    await runNodeGeneration({
+      node: selfNode,
+      modality: "audio",
+      modelId,
+      prompt: prompt || upstreamPrompt || label,
+      params,
+      store,
+      ...(adapter ? { adapter } : {}),
+      resolvedInputs,
+    });
+  };
+
+  return (
+    <NodeShell
+      id={id}
+      title={label}
+      icon={<AudioLines size={13} />}
+      selected={Boolean(selected)}
+      data={data}
+      inputs={audioGenNodeDefinition.inputs}
+      outputs={audioGenNodeDefinition.outputs}
+      modelLabel={voice}
+      collapsedPreview={
+        outputs.audio?.url ? (
+          <div className="kfc-node__preview-text">
+            已生成音频 {outputs.audio.label ?? ""}
+          </div>
+        ) : (
+          <p className="kfc-node__preview-text">
+            {prompt || "等待输入台词或音效描述"}
+          </p>
+        )
+      }
+      renderExpanded={() => (
+        <div className="kfc-expanded-stack">
+          <MentionPromptInput
+            nodeId={id}
+            targetHandle="prompt"
+            value={prompt}
+            onChange={(nextValue) => updateParam({ prompt: nextValue })}
+          />
+          <ModelPicker
+            modality="audio"
+            value={modelId}
+            onChange={(nextModel) => updateParam({ modelId: nextModel })}
+          />
+          <div className="kfc-grid-2">
+            <label className="kfc-field">
+              <span>音色</span>
+              <select
+                className="kfc-select"
+                value={voice}
+                onChange={(e) => updateParam({ voice: e.target.value })}
+              >
+                <option value="标准女声">标准女声</option>
+                <option value="沉稳男声">沉稳男声</option>
+                <option value="旁白男声">旁白男声</option>
+              </select>
+            </label>
+            <label className="kfc-field">
+              <span>情感</span>
+              <select
+                className="kfc-select"
+                value={emotion}
+                onChange={(e) => updateParam({ emotion: e.target.value })}
+              >
+                <option value="自然">自然</option>
+                <option value="欢快">欢快</option>
+                <option value="沉稳">沉稳</option>
+                <option value="紧张">紧张</option>
+              </select>
+            </label>
+          </div>
+          <label className="kfc-field">
+            <span>语速 {speed}x</span>
+            <input
+              type="range"
+              min={0.5}
+              max={2}
+              step={0.1}
+              value={speed}
+              onChange={(e) => updateParam({ speed: Number(e.target.value) })}
+            />
+          </label>
+          <div className="kfc-action-row">
+            <button
+              type="button"
+              className="kfc-btn kfc-btn--primary"
+              disabled={isRunning}
+              onClick={() => void handleSubmit()}
+            >
+              <Wand2 size={11} /> {isRunning ? "生成中" : "生成音频"}
+            </button>
+            {isRunning ? (
+              <button
+                type="button"
+                className="kfc-btn"
+                onClick={() =>
+                  store.getState().dispatch({
+                    type: "updateNode",
+                    nodeId: id,
+                    patch: { status: "idle" },
+                  })
+                }
+              >
+                <Square size={11} /> 取消
+              </button>
+            ) : null}
+          </div>
+          <HistoryStrip
+            nodeId={id}
+            {...(data.history ? { history: data.history } : {})}
+            {...(data.activeHistoryId
+              ? { activeHistoryId: data.activeHistoryId }
+              : {})}
+          />
+        </div>
+      )}
+    />
+  );
+}

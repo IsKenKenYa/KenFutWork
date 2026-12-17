@@ -129,6 +129,21 @@ export function canConnectPorts(
       };
     }
 
+    // 仅在非 visual 边且双方端口类型已声明时校验强类型兼容，`any` 作为通配端口。
+    if (candidate.kind !== "visual" && sourcePort && targetPort) {
+      const compatible =
+        sourcePort.dataType === targetPort.dataType ||
+        sourcePort.dataType === "any" ||
+        targetPort.dataType === "any";
+      if (!compatible) {
+        return {
+          valid: false,
+          code: "TYPE_MISMATCH",
+          reason: `Port type mismatch: "${sourcePort.dataType}" cannot connect to "${targetPort.dataType}".`,
+        };
+      }
+    }
+
     if (
       targetPort &&
       targetPort.multiple === false &&
@@ -143,21 +158,6 @@ export function canConnectPorts(
         code: "SINGLE_INPUT_OCCUPIED",
         reason: `Input port "${candidate.targetHandle}" accepts only a single connection.`,
       };
-    }
-
-    // 仅在非 visual 边且双方端口类型已声明时校验强类型兼容，`any` 作为通配端口。
-    if (candidate.kind !== "visual" && sourcePort && targetPort) {
-      const compatible =
-        sourcePort.dataType === targetPort.dataType ||
-        sourcePort.dataType === "any" ||
-        targetPort.dataType === "any";
-      if (!compatible) {
-        return {
-          valid: false,
-          code: "TYPE_MISMATCH",
-          reason: `Port type mismatch: "${sourcePort.dataType}" cannot connect to "${targetPort.dataType}".`,
-        };
-      }
     }
   }
 

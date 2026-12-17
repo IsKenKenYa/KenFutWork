@@ -13,7 +13,7 @@ describe("executeCanvasTool", () => {
     for (let i = 0; i < 5; i += 1) {
       await executeCanvasTool(store, registry, {
         tool: "add_node",
-        nodeType: i % 2 === 0 ? "prompt" : "imageGen",
+        nodeType: i % 2 === 0 ? "text" : "image-gen",
         id: `node-${i}`,
         label: `Item ${i}`,
       });
@@ -46,7 +46,7 @@ describe("executeCanvasTool", () => {
 
     const found = await executeCanvasTool(store, registry, {
       tool: "find_nodes",
-      nodeType: "prompt",
+      nodeType: "text",
       query: "Item 2",
     });
     expect(found.ok).toBe(true);
@@ -56,11 +56,11 @@ describe("executeCanvasTool", () => {
 
     const tools = await executeCanvasTool(store, registry, {
       tool: "get_node_tools",
-      nodeType: "imageGen",
+      nodeType: "image-gen",
     });
     expect(tools.ok).toBe(true);
     if (tools.ok) {
-      expect(tools.data.total).toBe(1);
+      expect(tools.data.total).toBe(4);
     }
   });
 
@@ -71,25 +71,25 @@ describe("executeCanvasTool", () => {
 
     await executeCanvasTool(store, registry, {
       tool: "add_node",
-      nodeType: "prompt",
-      id: "p1",
-      params: { prompt: "Desert sunrise" },
+      nodeType: "text",
+      id: "t1",
+      params: { text: "Desert sunrise" },
     });
     await executeCanvasTool(store, registry, {
       tool: "add_node",
-      nodeType: "imageGen",
+      nodeType: "image-gen",
       id: "i1",
     });
     await executeCanvasTool(store, registry, {
       tool: "add_node",
-      nodeType: "videoGen",
+      nodeType: "video-gen",
       id: "v1",
     });
 
     const connectOk = await executeCanvasTool(store, registry, {
       tool: "connect_nodes",
       id: "e1",
-      source: "p1",
+      source: "t1",
       sourceHandle: "text",
       target: "i1",
       targetHandle: "prompt",
@@ -102,48 +102,48 @@ describe("executeCanvasTool", () => {
       source: "i1",
       sourceHandle: "image",
       target: "v1",
-      targetHandle: "frame",
+      targetHandle: "firstFrame",
     });
 
-    // 类型不匹配被拒绝。
+    // 类型不匹配被拒绝（text -> image firstFrame）。
     const badType = await executeCanvasTool(store, registry, {
       tool: "connect_nodes",
-      source: "p1",
+      source: "t1",
       sourceHandle: "text",
       target: "v1",
-      targetHandle: "frame",
+      targetHandle: "firstFrame",
     });
     expect(badType.ok).toBe(false);
     if (!badType.ok) expect(badType.code).toBe("TYPE_MISMATCH");
 
-    // 环路被拒绝。
-    const audioRes = await executeCanvasTool(store, registry, {
+    // 环路与多节点连接。
+    const annRes = await executeCanvasTool(store, registry, {
       tool: "add_node",
-      nodeType: "preview",
-      id: "prev1",
+      nodeType: "annotation",
+      id: "ann1",
     });
-    expect(audioRes.ok).toBe(true);
+    expect(annRes.ok).toBe(true);
     await executeCanvasTool(store, registry, {
       tool: "connect_nodes",
       source: "v1",
       sourceHandle: "video",
-      target: "prev1",
-      targetHandle: "input",
+      target: "ann1",
+      targetHandle: "target",
     });
 
-    // 先设置 prompt 输出并触发 imageGen 的 generate 工具。
-    const promptInvoke = await executeCanvasTool(
+    // 先设置 text 输出并触发 image-gen 的 generate 工具。
+    const textInvoke = await executeCanvasTool(
       store,
       registry,
       {
         tool: "invoke_node_tool",
-        nodeId: "p1",
-        toolName: "set_prompt",
-        args: { prompt: "Golden dunes at dawn" },
+        nodeId: "t1",
+        toolName: "set_text",
+        args: { text: "Golden dunes at dawn" },
       },
       adapter,
     );
-    expect(promptInvoke.ok).toBe(true);
+    expect(textInvoke.ok).toBe(true);
 
     const imageInvoke = await executeCanvasTool(
       store,
@@ -157,16 +157,16 @@ describe("executeCanvasTool", () => {
     );
     expect(imageInvoke.ok).toBe(true);
 
-    // 验证下游 videoGen 自动感知到 imageGen 的实时输出。
+    // 验证下游 video-gen 自动感知到 image-gen 的实时输出。
     const videoInputs = resolveNodeInputs(store.getState().document, "v1");
-    expect(videoInputs.byHandle.frame?.[0]?.output?.url).toContain(
+    expect(videoInputs.byHandle.firstFrame?.[0]?.output?.url).toContain(
       "data:image/svg+xml",
     );
 
     const grouped = await executeCanvasTool(store, registry, {
       tool: "group_nodes",
       groupId: "g1",
-      nodeIds: ["p1", "i1"],
+      nodeIds: ["t1", "i1"],
       label: "Shot A",
     });
     expect(grouped.ok).toBe(true);
@@ -193,7 +193,7 @@ describe("executeCanvasTool", () => {
       Array.from({ length: 5 }, (_, index) =>
         executeCanvasTool(store, registry, {
           tool: "add_node",
-          nodeType: "prompt",
+          nodeType: "text",
           id: `concurrent-${index}`,
         }),
       ),

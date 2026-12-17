@@ -42,60 +42,60 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
     render(
       <div style={{ width: 960, height: 600 }}>
         <KenFutCanvas store={store} registry={registry} />
-        <FlowHooksProbe store={store} nodeId="image-1" />
+        <FlowHooksProbe store={store} nodeId="image-gen-1" />
       </div>,
     );
 
     expect(screen.getByTestId("kenfut-canvas-root")).toBeInTheDocument();
     expect(screen.getByTestId("kenfut-group-node")).toBeInTheDocument();
     expect(screen.getByTestId("probe-input-text")).toHaveTextContent(
-      "Rainy neon alley in wide anamorphic shot",
+      "雨夜霓虹巷 广角镜头 低机位推进",
     );
 
-    // 推送上游 prompt 新输出与本节点输出，Hook 应实时刷新。
+    // 推送上游 text 新输出，Hook 应实时刷新。
     act(() => {
       store.getState().dispatch({
         type: "setNodeOutput",
-        nodeId: "prompt-1",
+        nodeId: "text-1",
         outputs: {
-          text: { id: "p-new", kind: "text", text: "Updated neon scene" },
+          text: { id: "t-new", kind: "text", text: "清晨雾气街道" },
         },
       });
     });
     expect(screen.getByTestId("probe-input-text")).toHaveTextContent(
-      "Updated neon scene",
+      "清晨雾气街道",
     );
 
     // Ctrl+Z 撤销，Ctrl+Shift+Z 重做。
     const root = screen.getByTestId("kenfut-canvas-root");
     fireEvent.keyDown(root, { key: "z", ctrlKey: true });
     expect(screen.getByTestId("probe-input-text")).toHaveTextContent(
-      "Rainy neon alley in wide anamorphic shot",
+      "雨夜霓虹巷 广角镜头 低机位推进",
     );
 
     fireEvent.keyDown(root, { key: "z", ctrlKey: true, shiftKey: true });
     expect(screen.getByTestId("probe-input-text")).toHaveTextContent(
-      "Updated neon scene",
+      "清晨雾气街道",
     );
   });
 
   it("renders standalone KenFutCanvasDemo and executes add node, generate, and undo/redo", async () => {
     render(<KenFutCanvasDemo />);
     expect(screen.getByTestId("kenfut-canvas-demo")).toBeInTheDocument();
-    expect(screen.getByText("Nodes: 4")).toBeInTheDocument();
+    expect(screen.getByText("节点 5")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /add image node/i }));
-    expect(screen.getByText("Nodes: 5")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /新增生图/i }));
+    expect(screen.getByText("节点 6")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /undo/i }));
-    expect(screen.getByText("Nodes: 4")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /撤销/i }));
+    expect(screen.getByText("节点 5")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /redo/i }));
-    expect(screen.getByText("Nodes: 5")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /重做/i }));
+    expect(screen.getByText("节点 6")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /run demo gen/i }));
+    fireEvent.click(screen.getByRole("button", { name: /运行演示/i }));
     await waitFor(() => {
-      expect(screen.getAllByText("succeeded").length).toBeGreaterThanOrEqual(2);
+      expect(screen.getAllByText("完成").length).toBeGreaterThanOrEqual(2);
     });
   });
 
@@ -121,7 +121,6 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
         initialZoom,
       );
     });
-    // 视口缩放不污染撤销历史。
     expect(store.getState().canUndo()).toBe(false);
   });
 });

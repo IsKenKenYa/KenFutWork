@@ -6,240 +6,91 @@ import type { KenFutCanvasHostAdapter } from "../adapter/types.js";
 import { KenFutCanvas } from "../engine/KenFutCanvas.js";
 import { computeDagreLayout, findOpenPosition } from "../engine/layout.js";
 import { type CanvasStoreApi, createCanvasStore } from "../engine/store.js";
+import { registerBuiltinNodes } from "../registry/builtin.js";
 import { NodeActionDispatcher } from "../registry/dispatcher.js";
 import { createNodeRegistry } from "../registry/node-registry.js";
 import type { NodeRegistry } from "../registry/types.js";
 import type { CanvasDocument } from "../schema/index.js";
 
 export function createDemoNodeRegistry(): NodeRegistry {
-  const registry = createNodeRegistry();
-
-  registry.registerNodeType({
-    type: "prompt",
-    label: "Prompt",
-    category: "input",
-    inputs: [],
-    outputs: [{ id: "text", label: "Prompt", dataType: "text" }],
-    defaultSize: { width: 250, height: 150 },
-    tools: [
-      {
-        descriptor: {
-          nodeType: "prompt",
-          name: "set_prompt",
-          description:
-            "Update the prompt text and publish it to downstream nodes.",
-          parameters: {
-            type: "object",
-            properties: {
-              prompt: { type: "string" },
-            },
-            required: ["prompt"],
-          },
-          mutatesOutputs: true,
-        },
-        async execute({ node, args, store }) {
-          const promptText = String(args.prompt ?? "");
-          store.getState().dispatchBatch([
-            {
-              type: "updateNode",
-              nodeId: node.id,
-              patch: { params: { prompt: promptText } },
-            },
-            {
-              type: "setNodeOutput",
-              nodeId: node.id,
-              status: "succeeded",
-              outputs: {
-                text: {
-                  id: `${node.id}-out`,
-                  kind: "text",
-                  text: promptText,
-                  createdAt: new Date().toISOString(),
-                },
-              },
-            },
-          ]);
-          return { prompt: promptText };
-        },
-      },
-    ],
-  });
-
-  registry.registerNodeType({
-    type: "imageGen",
-    label: "Image Generator",
-    category: "generate",
-    inputs: [
-      { id: "prompt", label: "Prompt", dataType: "text", multiple: false },
-      { id: "refs", label: "References", dataType: "image", multiple: true },
-    ],
-    outputs: [{ id: "image", label: "Image", dataType: "image" }],
-    defaultSize: { width: 270, height: 220 },
-    tools: [
-      {
-        descriptor: {
-          nodeType: "imageGen",
-          name: "generate",
-          description:
-            "Generate an image from upstream prompt and reference edges.",
-          parameters: {
-            type: "object",
-            properties: {
-              prompt: { type: "string" },
-              modelId: { type: "string" },
-            },
-          },
-          mutatesOutputs: true,
-        },
-        async execute({ node, args, store, adapter, resolvedInputs }) {
-          const upstreamPrompt =
-            resolvedInputs.byHandle.prompt?.[0]?.output?.text;
-          const prompt =
-            typeof args.prompt === "string"
-              ? args.prompt
-              : (upstreamPrompt ??
-                (typeof node.data.params?.prompt === "string"
-                  ? node.data.params.prompt
-                  : "Cinema concept art"));
-          const modelId =
-            typeof args.modelId === "string"
-              ? args.modelId
-              : "demo-image-studio";
-          if (!adapter) {
-            throw new Error("Host adapter is required to generate.");
-          }
-          const { jobId } = await adapter.generation.submitGeneration({
-            canvasId: store.getState().document.id ?? "demo",
-            nodeId: node.id,
-            modality: "image",
-            modelId,
-            prompt,
-            references: resolvedInputs.references.map((ref) => ({
-              kind: ref.output?.kind ?? "any",
-              order: ref.order,
-              ...(ref.output?.url ? { url: ref.output.url } : {}),
-              ...(ref.output?.text ? { text: ref.output.text } : {}),
-            })),
-          });
-          const status = await adapter.generation.getGenerationStatus(jobId);
-          const outputs = status.outputs ?? {};
-          store.getState().dispatch({
-            type: "setNodeOutput",
-            nodeId: node.id,
-            status: "succeeded",
-            outputs,
-            appendHistory: {
-              id: jobId,
-              createdAt: new Date().toISOString(),
-              prompt,
-              outputs,
-            },
-          });
-          return { jobId, outputs };
-        },
-      },
-    ],
-  });
-
-  registry.registerNodeType({
-    type: "videoGen",
-    label: "Video Generator",
-    category: "generate",
-    inputs: [
-      { id: "prompt", label: "Prompt", dataType: "text", multiple: false },
-      { id: "frame", label: "Start Frame", dataType: "image", multiple: true },
-    ],
-    outputs: [{ id: "video", label: "Video", dataType: "video" }],
-    defaultSize: { width: 270, height: 190 },
-  });
-
-  registry.registerNodeType({
-    type: "audioGen",
-    label: "Audio Synth",
-    category: "generate",
-    inputs: [
-      { id: "prompt", label: "Script", dataType: "text", multiple: false },
-    ],
-    outputs: [{ id: "audio", label: "Audio", dataType: "audio" }],
-    defaultSize: { width: 250, height: 160 },
-  });
-
-  registry.registerNodeType({
-    type: "preview",
-    label: "Universal Preview",
-    category: "utility",
-    inputs: [{ id: "input", label: "Input", dataType: "any", multiple: true }],
-    outputs: [],
-    defaultSize: { width: 240, height: 160 },
-  });
-
-  return registry;
+  return registerBuiltinNodes(createNodeRegistry());
 }
 
 export function createDemoCanvasDocument(): CanvasDocument {
   return {
     schemaVersion: 1,
     id: "demo-canvas",
-    title: "KenFutCanvas Standalone Demo",
-    viewport: { x: 40, y: 40, zoom: 0.9 },
+    title: "KenFutCanvas 演示画布",
+    viewport: { x: 30, y: 30, zoom: 0.85 },
     nodes: [
       {
         id: "group-shot-1",
         type: "group",
         position: { x: 40, y: 40 },
-        size: { width: 640, height: 320 },
-        data: { label: "Shot 01 - Opening Scene" },
+        size: { width: 680, height: 340 },
+        data: { label: "第一场 雨夜霓虹巷" },
       },
       {
-        id: "prompt-1",
-        type: "prompt",
+        id: "text-1",
+        type: "text",
         parentId: "group-shot-1",
         extent: "parent",
         position: { x: 28, y: 68 },
-        size: { width: 240, height: 150 },
+        size: { width: 250, height: 170 },
         data: {
-          label: "Scene Prompt",
+          label: "分镜脚本",
           status: "succeeded",
-          params: { prompt: "Rainy neon alley in wide anamorphic shot" },
+          params: { text: "雨夜霓虹巷 广角镜头 低机位推进" },
           outputs: {
             text: {
-              id: "prompt-1-out",
+              id: "text-1-out",
               kind: "text",
-              text: "Rainy neon alley in wide anamorphic shot",
+              text: "雨夜霓虹巷 广角镜头 低机位推进",
             },
           },
         },
       },
       {
-        id: "image-1",
-        type: "imageGen",
+        id: "image-gen-1",
+        type: "image-gen",
         parentId: "group-shot-1",
         extent: "parent",
-        position: { x: 336, y: 68 },
-        size: { width: 260, height: 210 },
+        position: { x: 340, y: 68 },
+        size: { width: 290, height: 230 },
         data: {
-          label: "Keyframe Concept",
+          label: "概念关键帧",
           status: "idle",
-          params: { modelId: "demo-image-studio" },
+          params: { modelId: "demo-image-studio", aspectRatio: "16:9" },
         },
       },
       {
-        id: "video-1",
-        type: "videoGen",
-        position: { x: 740, y: 110 },
-        size: { width: 260, height: 190 },
+        id: "video-gen-1",
+        type: "video-gen",
+        position: { x: 780, y: 80 },
+        size: { width: 290, height: 230 },
         data: {
-          label: "Shot Motion",
+          label: "镜头动态生成",
           status: "idle",
+          params: { durationSec: 5 },
+        },
+      },
+      {
+        id: "annotation-1",
+        type: "annotation",
+        position: { x: 780, y: 350 },
+        size: { width: 230, height: 150 },
+        data: {
+          label: "导演批注",
+          params: { tag: "分镜", note: "保留地面水渍反光" },
         },
       },
     ],
     edges: [
       {
-        id: "edge-prompt-image",
-        source: "prompt-1",
+        id: "edge-text-image",
+        source: "text-1",
         sourceHandle: "text",
-        target: "image-1",
+        target: "image-gen-1",
         targetHandle: "prompt",
         order: 0,
         dataType: "text",
@@ -247,10 +98,10 @@ export function createDemoCanvasDocument(): CanvasDocument {
       },
       {
         id: "edge-image-video",
-        source: "image-1",
+        source: "image-gen-1",
         sourceHandle: "image",
-        target: "video-1",
-        targetHandle: "frame",
+        target: "video-gen-1",
+        targetHandle: "firstFrame",
         order: 0,
         dataType: "image",
         kind: "data",
@@ -285,19 +136,21 @@ export function KenFutCanvasDemo(props: KenFutCanvasDemoProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [running, setRunning] = useState(false);
 
-  const handleAddImageNode = () => {
+  const handleAddNode = (nodeType: string, label: string) => {
     const doc = store.getState().document;
-    const position = findOpenPosition(doc, { width: 270, height: 220 });
+    const def = registry.getNodeType(nodeType);
+    const size = def?.defaultSize ?? { width: 270, height: 220 };
+    const position = findOpenPosition(doc, size);
     const nextIndex = doc.nodes.length + 1;
     store.getState().dispatch({
       type: "addNode",
       node: {
-        id: `image-${nextIndex}`,
-        type: "imageGen",
+        id: `${nodeType}-${nextIndex}`,
+        type: nodeType,
         position,
-        size: { width: 270, height: 220 },
+        size,
         data: {
-          label: `Image Node ${nextIndex}`,
+          label: `${label} ${nextIndex}`,
           status: "idle",
         },
       },
@@ -314,7 +167,7 @@ export function KenFutCanvasDemo(props: KenFutCanvasDemoProps) {
 
   const handleRunDemoImage = async () => {
     const doc = store.getState().document;
-    const target = doc.nodes.find((node) => node.type === "imageGen");
+    const target = doc.nodes.find((node) => node.type === "image-gen");
     if (!target) return;
     setRunning(true);
     try {
@@ -334,7 +187,7 @@ export function KenFutCanvasDemo(props: KenFutCanvasDemoProps) {
       type: "groupNodes",
       groupId: `group-${Date.now().toString(36)}`,
       nodeIds: selectedIds,
-      label: "New Group",
+      label: "新分组",
     });
   };
 
@@ -355,6 +208,7 @@ export function KenFutCanvasDemo(props: KenFutCanvasDemoProps) {
           display: "flex",
           alignItems: "center",
           gap: "8px",
+          flexWrap: "wrap",
           padding: "10px 14px",
           borderBottom: "1px solid var(--kfc-border, #2c3347)",
           background: "var(--kfc-surface, #181b24)",
@@ -362,14 +216,14 @@ export function KenFutCanvasDemo(props: KenFutCanvasDemoProps) {
           fontSize: "13px",
         }}
       >
-        <strong style={{ marginRight: "8px" }}>KenFutCanvas Demo</strong>
+        <strong style={{ marginRight: "8px" }}>KenFutCanvas</strong>
         <button
           type="button"
           onClick={() => store.getState().undo()}
           disabled={!canUndo}
           style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}
         >
-          <Undo2 size={14} /> Undo
+          <Undo2 size={14} /> 撤销
         </button>
         <button
           type="button"
@@ -377,28 +231,34 @@ export function KenFutCanvasDemo(props: KenFutCanvasDemoProps) {
           disabled={!canRedo}
           style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}
         >
-          <Redo2 size={14} /> Redo
+          <Redo2 size={14} /> 重做
         </button>
         <button
           type="button"
-          onClick={handleAddImageNode}
+          onClick={() => handleAddNode("image-gen", "图像生成")}
           style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}
         >
-          <Sparkles size={14} /> Add Image Node
+          <Sparkles size={14} /> 新增生图
+        </button>
+        <button
+          type="button"
+          onClick={() => handleAddNode("audio-gen", "音频生成")}
+        >
+          新增音频
         </button>
         <button
           type="button"
           onClick={handleArrange}
           style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}
         >
-          <Workflow size={14} /> Auto Arrange
+          <Workflow size={14} /> 自动排布
         </button>
         <button
           type="button"
           onClick={handleGroupSelected}
           disabled={selectedIds.length === 0}
         >
-          Group Selected ({selectedIds.length})
+          成组 {selectedIds.length}
         </button>
         <button
           type="button"
@@ -406,10 +266,10 @@ export function KenFutCanvasDemo(props: KenFutCanvasDemoProps) {
           disabled={running}
           style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}
         >
-          <Wand2 size={14} /> {running ? "Generating..." : "Run Demo Gen"}
+          <Wand2 size={14} /> {running ? "生成中" : "运行演示"}
         </button>
         <span style={{ marginLeft: "auto", opacity: 0.7 }}>
-          Nodes: {nodeCount}
+          节点 {nodeCount}
         </span>
       </div>
       <div style={{ flex: 1, minHeight: 0 }}>
