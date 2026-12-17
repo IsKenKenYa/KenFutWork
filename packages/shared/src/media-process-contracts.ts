@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { AGENT_GOVERNANCE_DEFAULTS } from "./governance.js";
+import {
+  AGENT_GOVERNANCE_DEFAULTS,
+  AGENT_GOVERNANCE_LIMITS,
+} from "./governance.js";
 
 export const MEDIA_PROCESS_FRAME_MODES = [
   "first",
@@ -91,7 +94,7 @@ export const mediaProcessDetectScenesRequestSchema = z
       .number()
       .int()
       .min(1)
-      .max(MEDIA_PROCESS_MAX_SCENE_FRAMES)
+      .max(AGENT_GOVERNANCE_LIMITS.mediaProcessMaxFrames.max)
       .optional(),
     overwrite: z.boolean().optional(),
   })
@@ -130,7 +133,7 @@ export const mediaProcessClipRequestSchema = z
     clips: z
       .array(mediaProcessClipSegmentSchema)
       .min(1, "至少需要 1 个视频片段")
-      .max(MEDIA_PROCESS_MAX_CLIPS_PER_CONCAT),
+      .max(AGENT_GOVERNANCE_LIMITS.mediaProcessMaxClips.max),
     outputPath: z.string().trim().min(1, "outputPath 不能为空"),
     reencode: z.boolean().optional(),
     overwrite: z.boolean().optional(),

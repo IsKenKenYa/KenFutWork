@@ -3,10 +3,12 @@ import type { ServerEnv } from "../../config/env.js";
 import type { BlobStore } from "../blob/types.js";
 import type { CanvasService } from "../canvas/canvas-service.js";
 import type { GenerationTargets } from "../generation/file-targets.js";
+import type { LocalInstanceService } from "../local-instance/types.js";
 import type { MediaDriverService } from "../media-drivers/service.js";
 import type { ModelProviderService } from "../model-providers/model-provider-service.js";
 import type { ProjectFileService } from "../project-files/types.js";
 import type { QueueClient } from "../queue/types.js";
+import type { SettingsService } from "../settings/settings-service.js";
 import type { AssetWriter } from "../uploads/asset-writer.js";
 import type { UploadService } from "../uploads/upload-service.js";
 import type { UsageService } from "../usage/usage-service.js";
@@ -28,6 +30,9 @@ export type ExecutorContext = {
   modelProviders?: ModelProviderService;
   /** 可安装媒体驱动：任务冻结 _media_driver 时经此在受限子进程执行。 */
   mediaDrivers?: MediaDriverService;
+  /** 实例治理设置与服务身份（ComfyUI 超时/产物上限等运行时配置）。 */
+  settings?: Pick<SettingsService, "getInstanceSettings">;
+  localInstance?: Pick<LocalInstanceService, "serviceActor">;
   /** 用量落账（DEC-6 直连生成链路采集点）。 */
   usageService?: UsageService;
   /** 生成物元数据写入：executor 无用户身份，按任务记录的工作区写。 */

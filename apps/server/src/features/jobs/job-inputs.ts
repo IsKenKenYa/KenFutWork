@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundJob } from "@kenfutwork/shared";
+import type { CanvasService } from "../canvas/canvas-service.js";
 import type { LocalActor } from "../local-instance/types.js";
 import type { UploadService } from "../uploads/upload-service.js";
+
+export type ReadCanvasNodeAsset = NonNullable<CanvasService["readNodeAsset"]>;
+
+const CANVAS_NODE_ASSET_PATH_PATTERN =
+  /^\/api\/canvases\/([A-Za-z0-9_-]{1,128})\/nodes\/([A-Za-z0-9_-]{1,128})\/assets\/([A-Za-z0-9][A-Za-z0-9._-]{0,159})$/;
 
 export class JobInputError extends Error {
   constructor(message: string) {
@@ -10,12 +16,78 @@ export class JobInputError extends Error {
   }
 }
 
+function isLoopbackHostname(hostname: string): boolean {
+  const normalized = hostname.toLowerCase();
+  return (
+    normalized === "127.0.0.1" ||
+    normalized === "localhost" ||
+    normalized === "::1" ||
+    normalized === "[::1]"
+  );
+}
+
+function parseCanvasNodeAssetReference(source: string):
+  | {
+      kind: "canvas_asset";
+      canvasId: string;
+      nodeId: string;
+      assetName: string;
+    }
+  | { kind: "unsupported_api_path" }
+  | null {
+  let pathname: string | null = null;
+  let hasSuffix = false;
+  if (source.startsWith("/api/")) {
+    const parsed = new URL(source, "http://127.0.0.1");
+    pathname = parsed.pathname;
+    hasSuffix = Boolean(parsed.search || parsed.hash);
+  } else if (/^https?:\/\//i.test(source)) {
+    let parsed: URL;
+    try {
+      parsed = new URL(source);
+    } catch {
+      throw new JobInputError("参考素材链接格式无效，请检查后重试。");
+    }
+    if (
+      isLoopbackHostname(parsed.hostname) &&
+      parsed.pathname.startsWith("/api/")
+    ) {
+      pathname = parsed.pathname;
+      hasSuffix = Boolean(parsed.search || parsed.hash);
+    }
+  }
+  if (!pathname) return null;
+  if (hasSuffix) return { kind: "unsupported_api_path" };
+  const match = CANVAS_NODE_ASSET_PATH_PATTERN.exec(pathname);
+  if (!match) return { kind: "unsupported_api_path" };
+  const [, canvasId, nodeId, assetName] = match;
+  if (
+    !canvasId ||
+    !nodeId ||
+    !assetName ||
+    assetName.includes("..") ||
+    assetName === "index.json"
+  ) {
+    return { kind: "unsupported_api_path" };
+  }
+  return { kind: "canvas_asset", canvasId, nodeId, assetName };
+}
+
+function extensionForMime(mimeType: string, kind: "image" | "video"): string {
+  const normalized = mimeType.split(";")[0]?.trim().toLowerCase();
+  if (normalized === "image/jpeg") return "jpg";
+  if (normalized === "image/webp") return "webp";
+  if (normalized === "image/gif") return "gif";
+  return kind === "video" ? "mp4" : "png";
+}
+
 /** 接纳时保存输入字节；Job只持有素材引用，执行时读取字节交给适配器。 */
 export async function persistJobInputs(
   actor: LocalActor,
   payload: Record<string, unknown>,
   uploads?: UploadService,
   projectId?: string,
+  readCanvasNodeAsset?: ReadCanvasNodeAsset,
 ) {
   const created: string[] = [];
   const discard = async () => {
@@ -34,29 +106,53 @@ export async function persistJobInputs(
       await uploads.getAssetUrl(actor, source.slice("asset://".length));
       return source;
     }
-    const url = /^(https?:|data:)/i.test(source)
-      ? source
-      : `data:${kind === "image" ? "image/png" : "video/mp4"};base64,${source}`;
-    const response = await fetch(url).catch(() => {
-      throw new JobInputError("参考素材暂时无法读取，请检查链接后重试。");
-    });
-    if (!response.ok)
-      throw new JobInputError("参考素材读取失败，请检查链接或重新添加。");
-    const mimeType =
-      response.headers.get("content-type")?.split(";")[0] ??
-      (kind === "image" ? "image/png" : "video/mp4");
-    const extension =
-      mimeType === "image/jpeg"
-        ? "jpg"
-        : mimeType === "image/webp"
-          ? "webp"
-          : kind === "video"
-            ? "mp4"
-            : "png";
+    const canvasRef = parseCanvasNodeAssetReference(source);
+    if (canvasRef?.kind === "unsupported_api_path") {
+      throw new JobInputError(
+        "不支持的相对接口参考素材路径，请使用画布节点资产或已上传素材。",
+      );
+    }
+    let fileName: string;
+    let fileBuffer: Buffer;
+    let mimeType: string;
+    if (canvasRef?.kind === "canvas_asset") {
+      if (!readCanvasNodeAsset) {
+        throw new JobInputError(
+          "画布节点资产读取服务未接通，无法读取节点参考素材。",
+        );
+      }
+      const asset = await readCanvasNodeAsset(
+        actor,
+        canvasRef.canvasId,
+        canvasRef.nodeId,
+        canvasRef.assetName,
+      );
+      if (!asset) {
+        throw new JobInputError("画布节点资产不存在或已被删除。");
+      }
+      mimeType =
+        asset.mimeType || (kind === "image" ? "image/png" : "video/mp4");
+      fileName = asset.assetName;
+      fileBuffer = Buffer.from(asset.bytes);
+    } else {
+      const url = /^(https?:|data:)/i.test(source)
+        ? source
+        : `data:${kind === "image" ? "image/png" : "video/mp4"};base64,${source}`;
+      const response = await fetch(url).catch(() => {
+        throw new JobInputError("参考素材暂时无法读取，请检查链接后重试。");
+      });
+      if (!response.ok)
+        throw new JobInputError("参考素材读取失败，请检查链接或重新添加。");
+      mimeType =
+        response.headers.get("content-type")?.split(";")[0] ??
+        (kind === "image" ? "image/png" : "video/mp4");
+      fileName = `reference-${randomUUID()}.${extensionForMime(mimeType, kind)}`;
+      fileBuffer = Buffer.from(await response.arrayBuffer());
+    }
     const stored = await uploads.uploadFile(actor, {
       bucket: "project-assets",
-      fileName: `reference-${randomUUID()}.${extension}`,
-      fileBuffer: Buffer.from(await response.arrayBuffer()),
+      fileName,
+      fileBuffer,
       mimeType,
       ...(projectId ? { projectId } : {}),
     });

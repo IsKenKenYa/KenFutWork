@@ -778,11 +778,76 @@ describe("connect 端口校验、nodeTools 与 trigger_node", () => {
       {
         nodeId: "igen1",
         toolName: "generate",
-        args: { prompt: "cyberpunk" },
+        taskId: TASK_ID,
+        expectedRevision: "0".repeat(64),
+        enqueueOnly: true,
+        args: { prompt: "cyberpunk", enqueueOnly: true },
       },
       30_000,
     );
     expect(parsed.triggerResults).toHaveLength(1);
+  });
+
+  it("trigger_node 在同批修改画布后透传保存后的 expectedRevision 与 taskId", async () => {
+    const connectionManager = new ConnectionManager();
+    const rpc = vi.spyOn(connectionManager, "rpcCanvas").mockResolvedValue({
+      ok: true,
+      nodeId: "igen1",
+      nodeType: "image-gen",
+      toolName: "generate",
+      result: { jobId: "job-100" },
+    });
+    const definition = createManipulateCanvasToolDefinition({
+      localInstance,
+      documentAccess,
+      connectionManager,
+      canvasService: canvasService(
+        repo({
+          findById: async () =>
+            canvasRow([
+              {
+                id: "igen1",
+                type: "image-gen",
+                position: { x: 0, y: 0 },
+                data: { status: "idle" },
+              },
+            ]),
+        }),
+      ),
+    });
+
+    const raw = await definition.execute(
+      {
+        operations: [
+          { action: "update_node", element_id: "igen1", prompt: "updated" },
+          { action: "trigger_node", node_id: "igen1" },
+        ],
+      },
+      {
+        actor: ACTOR,
+        instanceId: INSTANCE_ID,
+        canvasId: CANVAS_ID,
+        scopeHandle: await scopes.openTask(ACTOR, TASK_ID),
+        runId: "run-1",
+        workContext: { preset: "design", canvasId: CANVAS_ID },
+      },
+    );
+    const parsed = JSON.parse(String(raw));
+    expect(parsed.success).toBe(true);
+    expect(rpc).toHaveBeenCalledWith(
+      INSTANCE_ID,
+      CANVAS_ID,
+      "canvas.invoke_node_tool",
+      {
+        nodeId: "igen1",
+        toolName: "generate",
+        taskId: TASK_ID,
+        expectedRevision: "1".repeat(64),
+        enqueueOnly: true,
+        args: { enqueueOnly: true },
+      },
+      30_000,
+    );
   });
 
   it("trigger_node 对 previs3d 节点默认派发 render_storyboard_frames 工具", async () => {
@@ -835,9 +900,48 @@ describe("connect 端口校验、nodeTools 与 trigger_node", () => {
       {
         nodeId: "p3d-1",
         toolName: "render_storyboard_frames",
+        taskId: TASK_ID,
+        expectedRevision: "0".repeat(64),
+        enqueueOnly: true,
       },
       30_000,
     );
+  });
+
+  it("image 节点包含 annotated 输出端口并可连接到 image-gen.refs", async () => {
+    const output = await invokeManipulate(
+      repo({
+        findById: async () =>
+          canvasRow([
+            {
+              id: "img1",
+              type: "image",
+              position: { x: 0, y: 0 },
+              data: { label: "参考图" },
+            },
+            {
+              id: "igen1",
+              type: "image-gen",
+              position: { x: 400, y: 0 },
+              data: { label: "生图" },
+            },
+          ]),
+      }),
+      {
+        operations: [
+          {
+            action: "connect",
+            source: "img1",
+            target: "igen1",
+            source_handle: "annotated",
+            target_handle: "refs",
+          },
+        ],
+      },
+    );
+    expect(output.success).toBe(true);
+    expect(output.applied).toBe(1);
+    expect(output.errors).toBeUndefined();
   });
 
   it("get_node_tools 与 invoke_node_tool 通过 WS RPC 桥接画布节点工具", async () => {
@@ -905,7 +1009,13 @@ describe("connect 端口校验、nodeTools 与 trigger_node", () => {
       INSTANCE_ID,
       CANVAS_ID,
       "canvas.invoke_node_tool",
-      { nodeId: "igen1", toolName: "generate", args: { prompt: "sunset" } },
+      {
+        nodeId: "igen1",
+        toolName: "generate",
+        taskId: TASK_ID,
+        enqueueOnly: true,
+        args: { prompt: "sunset", enqueueOnly: true },
+      },
       30_000,
     );
   });

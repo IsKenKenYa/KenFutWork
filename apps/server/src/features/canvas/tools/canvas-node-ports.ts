@@ -43,6 +43,7 @@ export const CANVAS_NODE_PORTS: Readonly<
     outputs: [
       { id: "image", label: "图像", dataType: "image" },
       { id: "mask", label: "蒙版", dataType: "image" },
+      { id: "annotated", label: "标注图", dataType: "image" },
     ],
   },
   video: {

@@ -25,6 +25,7 @@ import type { ProjectFileService } from "../project-files/types.js";
 import { ProjectFileError } from "../project-files/types.js";
 import type { ProjectService } from "../projects/project-service.js";
 import { resolveProjectWorkDirectory } from "../projects/work-dir.js";
+import type { SettingsService } from "../settings/settings-service.js";
 import {
   type CanvasContentStore,
   insertImageElement,
@@ -192,6 +193,7 @@ export function createCanvasService(options: {
   localInstance: LocalInstanceService;
   projects: Pick<ProjectService, "getProject">;
   projectFiles: ProjectFileService;
+  settings?: Pick<SettingsService, "getInstanceSettings"> | undefined;
 }): CanvasService {
   const { repository, localInstance, projects } = options;
 
@@ -615,10 +617,16 @@ export function createCanvasService(options: {
     },
 
     async uploadNodeAsset(actor, canvasId, nodeId, input) {
-      const location = await owned(actor, canvasId);
+      const [location, currentSettings] = await Promise.all([
+        owned(actor, canvasId),
+        options.settings?.getInstanceSettings(actor, actor.instanceId),
+      ]);
       const decoded = parseBase64Payload(input.contentBase64);
       return createCanvasNodeAssetStore({
         projectRoot: location.projectRoot,
+        ...(currentSettings
+          ? { maxAssetBytes: currentSettings.canvasNodeAssetMaxBytes }
+          : {}),
       }).saveAsset(canvasId, nodeId, {
         bytes: decoded,
         mimeType: input.mimeType,

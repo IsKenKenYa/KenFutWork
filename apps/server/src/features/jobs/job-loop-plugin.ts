@@ -28,6 +28,8 @@ export function createJobLoopPlugin(options: {
       let loop: JobLoopService | undefined;
       ctx.register("jobLoop", () => {
         const mediaDrivers = ctx.tryGet("mediaDrivers");
+        const settings = ctx.tryGet("settings");
+        const localInstance = ctx.tryGet("localInstance");
         loop ??= startJobLoop(
           {
             env: ctx.env,
@@ -37,6 +39,8 @@ export function createJobLoopPlugin(options: {
             jobService: ctx.get("jobs"),
             modelProviders: ctx.get("modelProviders"),
             ...(mediaDrivers ? { mediaDrivers } : {}),
+            ...(settings ? { settings } : {}),
+            ...(localInstance ? { localInstance } : {}),
             queue: ctx.get("queue"),
             usageService: ctx.get("usage"),
             projectFiles: ctx.get("projectFiles"),

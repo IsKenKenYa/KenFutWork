@@ -28,9 +28,13 @@ import {
   ProjectServiceError,
 } from "../projects/project-service.js";
 import { resolveProjectWorkDirectory } from "../projects/work-dir.js";
+import type { SettingsService } from "../settings/settings-service.js";
 import { MediaProcessError } from "./config.js";
 import type { MediaPathAuthority } from "./runner.js";
-import type { MediaProcessService } from "./service.js";
+import type {
+  MediaProcessGovernanceLimits,
+  MediaProcessService,
+} from "./service.js";
 
 export {
   mediaProcessCapabilitiesResponseSchema,
@@ -50,7 +54,24 @@ export interface MediaProcessRouteDeps {
   localInstance: Pick<LocalInstanceService, "resolve">;
   projects: Pick<ProjectService, "getProject">;
   executionScopes?: Pick<ExecutionScopes, "openTask"> | undefined;
+  settings?: Pick<SettingsService, "getInstanceSettings"> | undefined;
   mediaProcess: MediaProcessService;
+}
+
+async function resolveRouteLimits(
+  deps: MediaProcessRouteDeps,
+  actor: LocalActor,
+): Promise<MediaProcessGovernanceLimits | undefined> {
+  if (!deps.settings) return undefined;
+  const current = await deps.settings.getInstanceSettings(
+    actor,
+    actor.instanceId,
+  );
+  return {
+    timeoutMs: current.mediaProcessTimeoutMs,
+    maxFrames: current.mediaProcessMaxFrames,
+    maxClips: current.mediaProcessMaxClips,
+  };
 }
 
 function sendUnauthorized(reply: FastifyReply) {
@@ -180,7 +201,10 @@ export async function registerMediaProcessRoutes(
       const actor = await deps.localAccess.authenticate(request);
       if (!actor) return sendUnauthorized(reply);
       const payload = mediaProcessExtractFrameRequestSchema.parse(request.body);
-      const authority = await resolveHttpAuthority(deps, actor, payload);
+      const [authority, limits] = await Promise.all([
+        resolveHttpAuthority(deps, actor, payload),
+        resolveRouteLimits(deps, actor),
+      ]);
       const result = await withRequestAbortSignal(request, reply, (signal) =>
         deps.mediaProcess.extractFrame(
           authority,
@@ -190,6 +214,7 @@ export async function registerMediaProcessRoutes(
             mode: payload.mode,
             timestampSeconds: payload.timestampSeconds,
             overwrite: payload.overwrite,
+            ...(limits ? { limits } : {}),
           },
           signal,
         ),
@@ -207,7 +232,10 @@ export async function registerMediaProcessRoutes(
       const actor = await deps.localAccess.authenticate(request);
       if (!actor) return sendUnauthorized(reply);
       const payload = mediaProcessDetectScenesRequestSchema.parse(request.body);
-      const authority = await resolveHttpAuthority(deps, actor, payload);
+      const [authority, limits] = await Promise.all([
+        resolveHttpAuthority(deps, actor, payload),
+        resolveRouteLimits(deps, actor),
+      ]);
       const result = await withRequestAbortSignal(request, reply, (signal) =>
         deps.mediaProcess.detectScenes(
           authority,
@@ -217,6 +245,7 @@ export async function registerMediaProcessRoutes(
             threshold: payload.threshold,
             maxScenes: payload.maxScenes,
             overwrite: payload.overwrite,
+            ...(limits ? { limits } : {}),
           },
           signal,
         ),
@@ -234,7 +263,10 @@ export async function registerMediaProcessRoutes(
       const actor = await deps.localAccess.authenticate(request);
       if (!actor) return sendUnauthorized(reply);
       const payload = mediaProcessClipRequestSchema.parse(request.body);
-      const authority = await resolveHttpAuthority(deps, actor, payload);
+      const [authority, limits] = await Promise.all([
+        resolveHttpAuthority(deps, actor, payload),
+        resolveRouteLimits(deps, actor),
+      ]);
       const result = await withRequestAbortSignal(request, reply, (signal) =>
         deps.mediaProcess.trimAndConcatClips(
           authority,
@@ -243,6 +275,7 @@ export async function registerMediaProcessRoutes(
             outputPath: payload.outputPath,
             reencode: payload.reencode,
             overwrite: payload.overwrite,
+            ...(limits ? { limits } : {}),
           },
           signal,
         ),
@@ -258,7 +291,10 @@ export async function registerMediaProcessRoutes(
       const actor = await deps.localAccess.authenticate(request);
       if (!actor) return sendUnauthorized(reply);
       const payload = mediaProcessExtractAudioRequestSchema.parse(request.body);
-      const authority = await resolveHttpAuthority(deps, actor, payload);
+      const [authority, limits] = await Promise.all([
+        resolveHttpAuthority(deps, actor, payload),
+        resolveRouteLimits(deps, actor),
+      ]);
       const result = await withRequestAbortSignal(request, reply, (signal) =>
         deps.mediaProcess.extractAudioTrack(
           authority,
@@ -267,6 +303,7 @@ export async function registerMediaProcessRoutes(
             outputPath: payload.outputPath,
             format: payload.format,
             overwrite: payload.overwrite,
+            ...(limits ? { limits } : {}),
           },
           signal,
         ),

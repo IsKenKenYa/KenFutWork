@@ -752,6 +752,7 @@ export function createManipulateCanvasToolDefinition(deps: {
         }
       }
 
+      const taskId = execCtx.scopeHandle?.describe().taskId;
       const triggerResults: Array<{
         nodeId: string;
         toolName: string;
@@ -765,6 +766,10 @@ export function createManipulateCanvasToolDefinition(deps: {
           });
         }
         try {
+          const effectiveArgs =
+            trigger.toolName === "generate"
+              ? { ...trigger.args, enqueueOnly: true }
+              : trigger.args;
           const rpcResult = await deps.connectionManager.rpcCanvas(
             actor.instanceId,
             canvasId,
@@ -772,8 +777,11 @@ export function createManipulateCanvasToolDefinition(deps: {
             {
               nodeId: trigger.nodeId,
               toolName: trigger.toolName,
-              ...(Object.keys(trigger.args).length > 0
-                ? { args: trigger.args }
+              ...(taskId ? { taskId } : {}),
+              ...(revision !== undefined ? { expectedRevision: revision } : {}),
+              enqueueOnly: true,
+              ...(Object.keys(effectiveArgs).length > 0
+                ? { args: effectiveArgs }
                 : {}),
             },
             rpcTimeout,

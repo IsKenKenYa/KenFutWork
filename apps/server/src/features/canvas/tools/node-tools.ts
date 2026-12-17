@@ -124,6 +124,11 @@ export function createInvokeNodeToolDefinition(
         "write",
         canvasId,
       );
+      const taskId = execCtx.scopeHandle?.describe().taskId;
+      const effectiveArgs =
+        input.tool_name === "generate"
+          ? { ...(input.args ?? {}), enqueueOnly: true }
+          : input.args;
       const result = await deps.connectionManager.rpcCanvas(
         actor.instanceId,
         canvasId,
@@ -131,7 +136,9 @@ export function createInvokeNodeToolDefinition(
         {
           nodeId: input.node_id,
           toolName: input.tool_name,
-          ...(input.args ? { args: input.args } : {}),
+          ...(taskId ? { taskId } : {}),
+          enqueueOnly: true,
+          ...(effectiveArgs ? { args: effectiveArgs } : {}),
         },
         timeout,
       );

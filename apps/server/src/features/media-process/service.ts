@@ -12,6 +12,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, extname, join } from "node:path";
+import { resolveGovernanceEnvOverrides } from "@kenfutwork/shared";
 import {
   MEDIA_PROCESS_CONFIG,
   type MediaAudioFormat,
@@ -32,12 +33,19 @@ import {
   runMediaCommand,
 } from "./runner.js";
 
+export interface MediaProcessGovernanceLimits {
+  timeoutMs?: number | undefined;
+  maxFrames?: number | undefined;
+  maxClips?: number | undefined;
+}
+
 export interface ExtractFrameInput {
   inputPath: string;
   outputPath: string;
   mode: MediaFrameMode;
   timestampSeconds?: number | undefined;
   overwrite?: boolean | undefined;
+  limits?: MediaProcessGovernanceLimits | undefined;
 }
 
 export interface ExtractFrameResult {
@@ -53,6 +61,7 @@ export interface DetectScenesInput {
   threshold?: number | undefined;
   maxScenes?: number | undefined;
   overwrite?: boolean | undefined;
+  limits?: MediaProcessGovernanceLimits | undefined;
 }
 
 export interface MediaSceneShot {
@@ -83,6 +92,7 @@ export interface TrimAndConcatClipsInput {
   outputPath: string;
   reencode?: boolean | undefined;
   overwrite?: boolean | undefined;
+  limits?: MediaProcessGovernanceLimits | undefined;
 }
 
 export interface TrimAndConcatClipsResult {
@@ -97,6 +107,7 @@ export interface ExtractAudioTrackInput {
   outputPath: string;
   format?: MediaAudioFormat | undefined;
   overwrite?: boolean | undefined;
+  limits?: MediaProcessGovernanceLimits | undefined;
 }
 
 export interface ExtractAudioTrackResult {
@@ -133,6 +144,8 @@ export interface MediaProcessServiceOptions {
   probeOptions?: ProbeBinaryOptions | undefined;
   runner?: MediaCommandRunner | undefined;
   timeoutMs?: number | undefined;
+  maxFrames?: number | undefined;
+  maxClips?: number | undefined;
 }
 
 function isEexistError(error: unknown): boolean {
@@ -491,7 +504,10 @@ function resolveAudioFormat(
   return candidate as MediaAudioFormat;
 }
 
-function validateClipSegments(clips: readonly ClipSegmentInput[]): void {
+function validateClipSegments(
+  clips: readonly ClipSegmentInput[],
+  maxClipsPerConcat: number,
+): void {
   if (clips.length === 0) {
     throw new MediaProcessError(
       "invalid_input",
@@ -499,10 +515,10 @@ function validateClipSegments(clips: readonly ClipSegmentInput[]): void {
       400,
     );
   }
-  if (clips.length > MEDIA_PROCESS_CONFIG.maxClipsPerConcat) {
+  if (clips.length > maxClipsPerConcat) {
     throw new MediaProcessError(
       "invalid_input",
-      `单次最多拼接 ${MEDIA_PROCESS_CONFIG.maxClipsPerConcat} 个视频片段。`,
+      `单次最多拼接 ${maxClipsPerConcat} 个视频片段。`,
       400,
     );
   }
@@ -559,6 +575,26 @@ export function createMediaProcessService(
 ): MediaProcessService {
   const runner = options.runner ?? runMediaCommand;
   const probeOptions = options.probeOptions ?? {};
+  const resolveLimits = (callLimits?: MediaProcessGovernanceLimits) => {
+    const envOverrides = resolveGovernanceEnvOverrides(process.env);
+    return {
+      timeoutMs:
+        callLimits?.timeoutMs ??
+        options.timeoutMs ??
+        envOverrides.mediaProcessTimeoutMs ??
+        MEDIA_PROCESS_CONFIG.defaultExecutionTimeoutMs,
+      maxFrames:
+        callLimits?.maxFrames ??
+        options.maxFrames ??
+        envOverrides.mediaProcessMaxFrames ??
+        MEDIA_PROCESS_CONFIG.maxSceneFramesLimit,
+      maxClips:
+        callLimits?.maxClips ??
+        options.maxClips ??
+        envOverrides.mediaProcessMaxClips ??
+        MEDIA_PROCESS_CONFIG.maxClipsPerConcat,
+    };
+  };
 
   return {
     getCapabilities(signal) {
@@ -627,10 +663,11 @@ export function createMediaProcessService(
           timestampSeconds: input.timestampSeconds,
           durationSeconds,
         });
+        const limits = resolveLimits(input.limits);
         await runner({
           binaryPath: ffmpegPath,
           args,
-          timeoutMs: options.timeoutMs,
+          timeoutMs: limits.timeoutMs,
           signal,
         });
         const sizeBytes = await commitStagedFile(
@@ -679,16 +716,18 @@ export function createMediaProcessService(
           400,
         );
       }
+      const limits = resolveLimits(input.limits);
       const maxScenes =
-        input.maxScenes ?? MEDIA_PROCESS_CONFIG.defaultMaxSceneFrames;
+        input.maxScenes ??
+        Math.min(MEDIA_PROCESS_CONFIG.defaultMaxSceneFrames, limits.maxFrames);
       if (
         !Number.isInteger(maxScenes) ||
         maxScenes < 1 ||
-        maxScenes > MEDIA_PROCESS_CONFIG.maxSceneFramesLimit
+        maxScenes > limits.maxFrames
       ) {
         throw new MediaProcessError(
           "invalid_input",
-          `maxScenes 必须是 1 到 ${MEDIA_PROCESS_CONFIG.maxSceneFramesLimit} 之间的整数。`,
+          `maxScenes 必须是 1 到 ${limits.maxFrames} 之间的整数。`,
           400,
         );
       }
@@ -744,7 +783,7 @@ export function createMediaProcessService(
       const { stderr } = await runner({
         binaryPath: ffmpegPath,
         args,
-        timeoutMs: options.timeoutMs,
+        timeoutMs: limits.timeoutMs,
         signal,
       });
 
@@ -768,7 +807,8 @@ export function createMediaProcessService(
     },
 
     async trimAndConcatClips(authority, input, signal) {
-      validateClipSegments(input.clips);
+      const limits = resolveLimits(input.limits);
+      validateClipSegments(input.clips, limits.maxClips);
       const ffmpegPath = await requireFfmpeg({ ...probeOptions, signal });
 
       const resolvedClips: Array<{
@@ -827,7 +867,7 @@ export function createMediaProcessService(
           await runner({
             binaryPath: ffmpegPath,
             args,
-            timeoutMs: options.timeoutMs,
+            timeoutMs: limits.timeoutMs,
             signal,
           });
         } else if (stagingDir) {
@@ -852,7 +892,7 @@ export function createMediaProcessService(
             await runner({
               binaryPath: ffmpegPath,
               args: trimArgs,
-              timeoutMs: options.timeoutMs,
+              timeoutMs: limits.timeoutMs,
               signal,
             });
             listEntries.push(`file '${segName}'`);
@@ -867,7 +907,7 @@ export function createMediaProcessService(
           await runner({
             binaryPath: ffmpegPath,
             args: concatArgs,
-            timeoutMs: options.timeoutMs,
+            timeoutMs: limits.timeoutMs,
             signal,
           });
         }
@@ -921,10 +961,11 @@ export function createMediaProcessService(
           outputPath: tempOutput,
           format,
         });
+        const limits = resolveLimits(input.limits);
         await runner({
           binaryPath: ffmpegPath,
           args,
-          timeoutMs: options.timeoutMs,
+          timeoutMs: limits.timeoutMs,
           signal,
         });
         const sizeBytes = await commitStagedFile(

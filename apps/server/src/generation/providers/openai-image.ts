@@ -75,22 +75,30 @@ function imageOptions(params: ImageGenerateParams) {
   };
 }
 
+let sharpPromise: Promise<typeof import("sharp")> | null = null;
+async function loadSharp() {
+  sharpPromise ??= import("sharp");
+  return (await sharpPromise).default;
+}
+
 /**
- * 参考图 → multipart 文件体：URL 先下载、data URL 就地解码、裸 base64 兜底。
+ * 参考图 → 原始字节：URL 先下载、data URL 就地解码、裸 base64 兜底。
  * 编辑路径（/images/edits）只接受文件上传，不接受 URL 字符串。
  */
-async function toUploadFile(source: string): Promise<File> {
-  let bytes: Buffer;
-  let mime: string;
+async function fetchSourceBytes(
+  source: string,
+): Promise<{ bytes: Buffer; mime: string }> {
   if (source.startsWith("data:")) {
     const commaIndex = source.indexOf(",");
     const meta = source.slice(5, commaIndex);
-    mime = meta.split(";")[0] || "image/png";
+    const mime = meta.split(";")[0] || "image/png";
     const data = source.slice(commaIndex + 1);
-    bytes = meta.includes(";base64")
+    const bytes = meta.includes(";base64")
       ? Buffer.from(data, "base64")
       : Buffer.from(decodeURIComponent(data), "utf8");
-  } else if (/^https?:\/\//.test(source)) {
+    return { bytes, mime };
+  }
+  if (/^https?:\/\//.test(source)) {
     const response = await fetch(source);
     if (!response.ok) {
       throw new GenerationError(
@@ -99,13 +107,46 @@ async function toUploadFile(source: string): Promise<File> {
         `参考图下载失败：HTTP ${response.status}`,
       );
     }
-    bytes = Buffer.from(await response.bytes());
-    mime = response.headers.get("content-type")?.split(";")[0] ?? "image/png";
-  } else {
-    bytes = Buffer.from(source, "base64");
-    mime = "image/png";
+    return {
+      bytes: Buffer.from(await response.bytes()),
+      mime: response.headers.get("content-type")?.split(";")[0] ?? "image/png",
+    };
   }
-  return new File([new Uint8Array(bytes)], "input.png", { type: mime });
+  return { bytes: Buffer.from(source, "base64"), mime: "image/png" };
+}
+
+/** 将画布笔迹蒙版（alpha > 0 为涂抹区）对齐主图尺寸并转换为 OpenAI 编辑通道规则（透明区编辑、不透明区保留）。 */
+async function normalizeMaskForEdit(
+  maskBytes: Buffer,
+  primaryImageBytes: Buffer,
+): Promise<Buffer> {
+  const sharp = await loadSharp();
+  const baseMeta = await sharp(primaryImageBytes).metadata();
+  if (!baseMeta.width || !baseMeta.height) {
+    throw new GenerationError(
+      "openai",
+      "invalid_input",
+      "无法读取参考图尺寸以对齐编辑蒙版。",
+    );
+  }
+  const { data, info } = await sharp(maskBytes)
+    .resize(baseMeta.width, baseMeta.height, { fit: "fill" })
+    .toColourspace("srgb")
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  for (let i = 3; i < data.length; i += info.channels) {
+    data[i] = (data[i] ?? 0) > 0 ? 0 : 255;
+  }
+  return sharp(data, {
+    raw: {
+      width: info.width,
+      height: info.height,
+      channels: info.channels,
+    },
+  })
+    .png()
+    .toBuffer();
 }
 
 export class OpenAIImageProvider implements ImageProvider {
@@ -168,13 +209,29 @@ export class OpenAIImageProvider implements ImageProvider {
     if (options.quality) form.append("quality", options.quality);
     if (options.output_format)
       form.append("output_format", options.output_format);
-    const imageField =
-      (params.inputImages?.length ?? 0) > 1 ? "image[]" : "image";
-    for (const source of params.inputImages ?? []) {
-      form.append(imageField, await toUploadFile(source));
+    const inputSources = params.inputImages ?? [];
+    const imageField = inputSources.length > 1 ? "image[]" : "image";
+    const loadedInputs = await Promise.all(inputSources.map(fetchSourceBytes));
+    for (const item of loadedInputs) {
+      form.append(
+        imageField,
+        new File([new Uint8Array(item.bytes)], "input.png", {
+          type: item.mime,
+        }),
+      );
     }
     if (params.maskUrl) {
-      form.append("mask", await toUploadFile(params.maskUrl));
+      const loadedMask = await fetchSourceBytes(params.maskUrl);
+      const primaryInput = loadedInputs[0];
+      const maskBytes = primaryInput
+        ? await normalizeMaskForEdit(loadedMask.bytes, primaryInput.bytes)
+        : loadedMask.bytes;
+      form.append(
+        "mask",
+        new File([new Uint8Array(maskBytes)], "mask.png", {
+          type: primaryInput ? "image/png" : loadedMask.mime,
+        }),
+      );
     }
 
     const response = await fetch(`${baseURL}/images/edits`, {

@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { OpenAIImageProvider } from "./openai-image.js";
@@ -323,4 +324,145 @@ it("429由共享Job引擎调度，SDK不在一次执行中隐式重发", async (
     ).generate({ model: "gpt-image-1", prompt: "cat" }),
   ).rejects.toMatchObject({ code: "api_error" });
   expect(request).toHaveBeenCalledOnce();
+});
+
+it("带 maskUrl 编辑时将画布蒙版缩放到主图尺寸并转换 alpha（涂抹区透明、保留区不透明）", async () => {
+  const basePng = await sharp({
+    create: {
+      width: 1024,
+      height: 1024,
+      channels: 3,
+      background: { r: 20, g: 40, b: 60 },
+    },
+  })
+    .png()
+    .toBuffer();
+
+  // 512x384 透明画布：左半区（x < 256）涂抹纯白不透明笔迹，右半区完全透明
+  const strokeRaw = Buffer.alloc(512 * 384 * 4, 0);
+  for (let y = 0; y < 384; y += 1) {
+    for (let x = 0; x < 256; x += 1) {
+      const idx = (y * 512 + x) * 4;
+      strokeRaw[idx] = 255;
+      strokeRaw[idx + 1] = 255;
+      strokeRaw[idx + 2] = 255;
+      strokeRaw[idx + 3] = 255;
+    }
+  }
+  const maskPng = await sharp(strokeRaw, {
+    raw: { width: 512, height: 384, channels: 4 },
+  })
+    .png()
+    .toBuffer();
+
+  const requests = captureFetch([
+    { data: [{ b64_json: basePng.toString("base64") }] },
+  ]);
+  const provider = new OpenAIImageProvider("sk-key", "https://gw.example/v1");
+  await provider.generate({
+    model: "gpt-image-1",
+    prompt: "只重绘左侧区域",
+    inputImages: [`data:image/png;base64,${basePng.toString("base64")}`],
+    maskUrl: `data:image/png;base64,${maskPng.toString("base64")}`,
+  });
+
+  const form = requests[0]?.body;
+  expect(form).toBeInstanceOf(FormData);
+  const uploadedMask = form?.get("mask");
+  expect(uploadedMask).toBeInstanceOf(File);
+  const uploadedBuffer = Buffer.from(
+    await (uploadedMask as File).arrayBuffer(),
+  );
+  const decoded = await sharp(uploadedBuffer)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  expect(decoded.info.width).toBe(1024);
+  expect(decoded.info.height).toBe(1024);
+  expect(decoded.info.channels).toBe(4);
+
+  // 左侧涂抹区像素 alpha === 0（允许重绘），右侧空白区像素 alpha === 255（保留）
+  const paintedAlpha = decoded.data[(512 * 1024 + 128) * 4 + 3];
+  const blankAlpha = decoded.data[(512 * 1024 + 896) * 4 + 3];
+  expect(paintedAlpha).toBe(0);
+  expect(blankAlpha).toBe(255);
+});
+
+it("带 1/2 通道灰度蒙版编辑时强制转为 4 通道 RGBA PNG 且正确映射全部像素 alpha", async () => {
+  const basePng = await sharp({
+    create: {
+      width: 64,
+      height: 64,
+      channels: 3,
+      background: { r: 10, g: 20, b: 30 },
+    },
+  })
+    .png()
+    .toBuffer();
+
+  // 1 通道灰度 PNG（全像素不透明 alpha=255 -> 编辑输出应全部转为 alpha=0）
+  const gray1Png = await sharp(Buffer.alloc(32 * 32, 200), {
+    raw: { width: 32, height: 32, channels: 1 },
+  })
+    .toColourspace("b-w")
+    .png()
+    .toBuffer();
+
+  // 2 通道灰度+Alpha PNG（左半区 alpha=255 涂抹，右半区 alpha=0 未涂抹）
+  const grayAlphaRaw = Buffer.alloc(32 * 32 * 2, 0);
+  for (let y = 0; y < 32; y += 1) {
+    for (let x = 0; x < 32; x += 1) {
+      const idx = (y * 32 + x) * 2;
+      grayAlphaRaw[idx] = 255;
+      grayAlphaRaw[idx + 1] = x < 16 ? 255 : 0;
+    }
+  }
+  const gray2Png = await sharp(grayAlphaRaw, {
+    raw: { width: 32, height: 32, channels: 2 },
+  })
+    .toColourspace("b-w")
+    .png()
+    .toBuffer();
+
+  const requests = captureFetch([
+    { data: [{ b64_json: basePng.toString("base64") }] },
+    { data: [{ b64_json: basePng.toString("base64") }] },
+  ]);
+  const provider = new OpenAIImageProvider("sk-key", "https://gw.example/v1");
+
+  await provider.generate({
+    model: "gpt-image-1",
+    prompt: "1通道灰度蒙版",
+    inputImages: [`data:image/png;base64,${basePng.toString("base64")}`],
+    maskUrl: `data:image/png;base64,${gray1Png.toString("base64")}`,
+  });
+  await provider.generate({
+    model: "gpt-image-1",
+    prompt: "2通道灰度透明蒙版",
+    inputImages: [`data:image/png;base64,${basePng.toString("base64")}`],
+    maskUrl: `data:image/png;base64,${gray2Png.toString("base64")}`,
+  });
+
+  const mask1File = requests[0]?.body?.get("mask") as File;
+  const mask1Decoded = await sharp(Buffer.from(await mask1File.arrayBuffer()))
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  expect(mask1Decoded.info.width).toBe(64);
+  expect(mask1Decoded.info.height).toBe(64);
+  expect(mask1Decoded.info.channels).toBe(4);
+  // 第 0 个像素（索引 3）和后续像素均应正确映射为 0
+  expect(mask1Decoded.data[3]).toBe(0);
+  expect(mask1Decoded.data[(32 * 64 + 32) * 4 + 3]).toBe(0);
+
+  const mask2File = requests[1]?.body?.get("mask") as File;
+  const mask2Decoded = await sharp(Buffer.from(await mask2File.arrayBuffer()))
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  expect(mask2Decoded.info.width).toBe(64);
+  expect(mask2Decoded.info.height).toBe(64);
+  expect(mask2Decoded.info.channels).toBe(4);
+  // 第 0 个像素在左半区 -> alpha === 0；右侧像素（x=56）-> alpha === 255
+  expect(mask2Decoded.data[3]).toBe(0);
+  expect(mask2Decoded.data[(32 * 64 + 56) * 4 + 3]).toBe(255);
 });

@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
+import {
+  AGENT_GOVERNANCE_DEFAULTS,
+  resolveGovernanceEnvOverrides,
+} from "@kenfutwork/shared";
 import type {
   ImageGenerateParams,
   VideoGenerateParams,
@@ -276,8 +279,25 @@ function injectWorkflowTemplate(
 export class ComfyUIClient {
   private readonly baseUrl: string;
   private readonly clientId = randomUUID();
+  private readonly requestTimeoutMs: number;
+  private readonly maxOutputBytes: number;
 
-  constructor(private readonly credentials: InstanceCredentials) {
+  constructor(
+    private readonly credentials: InstanceCredentials,
+    options?: {
+      requestTimeoutMs?: number | undefined;
+      maxOutputBytes?: number | undefined;
+    },
+  ) {
+    const envOverrides = resolveGovernanceEnvOverrides(process.env);
+    this.requestTimeoutMs =
+      options?.requestTimeoutMs ??
+      envOverrides.comfyuiRequestTimeoutMs ??
+      DEFAULT_REQUEST_TIMEOUT_MS;
+    this.maxOutputBytes =
+      options?.maxOutputBytes ??
+      envOverrides.comfyuiMaxOutputBytes ??
+      MAX_OUTPUT_DOWNLOAD_BYTES;
     this.baseUrl = (
       credentials.baseUrl?.trim() || DEFAULT_COMFYUI_BASE_URL
     ).replace(/\/+$/, "");
@@ -314,7 +334,7 @@ export class ComfyUIClient {
       headers.set("Content-Type", "application/json");
     }
     const timeout = AbortSignal.timeout(
-      options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
+      options.timeoutMs ?? this.requestTimeoutMs,
     );
     const signal = options.signal
       ? AbortSignal.any([options.signal, timeout])
@@ -705,7 +725,7 @@ export class ComfyUIClient {
     const response = await fetch(`${this.baseUrl}/view?${query.toString()}`, {
       method: "GET",
       headers: this.authHeaders(),
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(this.requestTimeoutMs),
       redirect: "error",
     });
     if (!response.ok) {
@@ -721,11 +741,15 @@ export class ComfyUIClient {
         ? rawMime
         : mimeTypeFromFilename(artifact.filename, fallbackMimeType);
     const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.byteLength > MAX_OUTPUT_DOWNLOAD_BYTES) {
+    if (bytes.byteLength > this.maxOutputBytes) {
+      const limitLabel =
+        this.maxOutputBytes >= 1024 * 1024
+          ? `${Math.round((this.maxOutputBytes / 1024 / 1024) * 100) / 100}MB`
+          : `${this.maxOutputBytes}B`;
       throw new GenerationError(
         "comfyui",
         "provider_error",
-        "ComfyUI 返回产物超过 128MB 上限。",
+        `ComfyUI 返回产物超过 ${limitLabel} 上限。`,
       );
     }
     return {

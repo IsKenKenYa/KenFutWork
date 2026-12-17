@@ -43,10 +43,18 @@ export function createJobsPlugin(
       // worker 进程没有 ws 缝（tryGet 为空），保持只改库、不推送。
       const connections = ctx.tryGet("ws")?.connectionManager;
       ctx.register("jobs", () => {
+        const canvas = ctx.tryGet("canvas");
+        const readNodeAsset = canvas?.readNodeAsset;
         return createJobService({
           generationTargets: ctx.get("generationTargets"),
           queue: ctx.get("queue"),
           uploads: ctx.get("uploads"),
+          ...(readNodeAsset
+            ? {
+                readCanvasNodeAsset: (actor, canvasId, nodeId, assetName) =>
+                  readNodeAsset(actor, canvasId, nodeId, assetName),
+              }
+            : {}),
           repository: createJobRepository(ctx.get("persistence")),
           ...(localInstance ? { localInstance } : {}),
           ...(connections

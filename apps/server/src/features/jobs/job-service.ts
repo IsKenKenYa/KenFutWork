@@ -20,7 +20,11 @@ import {
   progressForExecutionPhase,
   toJobStatusEvent,
 } from "./job-events.js";
-import { JobInputError, persistJobInputs } from "./job-inputs.js";
+import {
+  JobInputError,
+  persistJobInputs,
+  type ReadCanvasNodeAsset,
+} from "./job-inputs.js";
 import {
   type JobCancellation,
   type JobExecution,
@@ -263,6 +267,7 @@ export function createJobService(options: {
   /** 队列缝（M3.2）：投递与消费，Provider 随形态替换。 */
   queue: QueueClient;
   uploads?: UploadService;
+  readCanvasNodeAsset?: ReadCanvasNodeAsset | undefined;
   generationTargets?: GenerationTargets;
   repository: JobRepository;
   /**
@@ -415,6 +420,7 @@ export function createJobService(options: {
       input.payload,
       options.uploads,
       input.projectId,
+      options.readCanvasNodeAsset,
     ).catch((error: unknown) => {
       if (error instanceof JobInputError)
         throw new JobServiceError("job_create_failed", error.message, 400);

@@ -36130,7 +36130,7 @@
           },
           "clips": {
             "minItems": 1,
-            "maxItems": 50,
+            "maxItems": 500,
             "type": "array",
             "items": {
               "type": "object",
@@ -36232,7 +36232,7 @@
           "maxScenes": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 500
+            "maximum": 5000
           },
           "overwrite": {
             "type": "boolean"

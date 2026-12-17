@@ -907,4 +907,116 @@ if (outArg.includes("%04d")) {
     expect(recordedTargets[0]).toMatch(/seg_0000\.mp4$/u);
     expect(recordedTargets[1]).toMatch(/seg_0001\.mp4$/u);
   });
+
+  it("遵循 DEC-18 治理覆盖：路由读取 SettingsService 的 maxFrames/maxClips/timeoutMs 并实际限流", async () => {
+    const workspace = await makeTempDir("kfw-mp-gov-ws-");
+    const binDir = await makeTempDir("kfw-mp-gov-bin-");
+    const dataDir = await makeTempDir("kfw-mp-gov-data-");
+    await writeFile(join(workspace, "in.mp4"), "fake-mp4");
+    const fakeFfmpeg = await createExecutableScript(
+      binDir,
+      "ffmpeg",
+      "process.exit(0);",
+    );
+    const fakeFfprobe = await createExecutableScript(
+      binDir,
+      "ffprobe",
+      "process.exit(0);",
+    );
+
+    const observedTimeouts: Array<number | undefined> = [];
+    const service = createMediaProcessService({
+      probeOptions: {
+        env: {
+          PATH: "",
+          [MEDIA_PROCESS_CONFIG.envFfmpegPathKey]: fakeFfmpeg,
+          [MEDIA_PROCESS_CONFIG.envFfprobePathKey]: fakeFfprobe,
+        },
+      },
+      runner: async ({ args, timeoutMs }) => {
+        observedTimeouts.push(timeoutMs);
+        const out = args[args.length - 1];
+        if (out && !out.includes("%")) {
+          await writeFile(out, Buffer.from("out-bytes"));
+        }
+        return { stdout: "", stderr: "" };
+      },
+    });
+
+    const localInstance = await createRuntimeTestInstance(dataDir);
+    const context = await localInstance.getContext();
+    const actor = await localInstance.serviceActor();
+    const app = Fastify({ logger: false });
+    await registerMediaProcessRoutes(app, {
+      localAccess: {
+        authenticate: async (_req: LocalAccessRequest) => actor,
+      },
+      localInstance,
+      projects: {
+        getProject: async () => ({
+          id: "proj-gov",
+          instance_id: context.instanceId,
+          name: "Gov",
+          work_dir: workspace,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }),
+      } as never,
+      settings: {
+        getInstanceSettings: async () =>
+          ({
+            mediaProcessTimeoutMs: 7_500,
+            mediaProcessMaxFrames: 3,
+            mediaProcessMaxClips: 2,
+          }) as never,
+      },
+      mediaProcess: service,
+    });
+
+    try {
+      const deniedScenes = await app.inject({
+        method: "POST",
+        url: "/api/media-process/scene-detect",
+        payload: {
+          projectId: "proj-gov",
+          inputPath: "in.mp4",
+          outputDir: "scenes",
+          maxScenes: 4,
+        },
+      });
+      expect(deniedScenes.statusCode).toBe(400);
+      expect(deniedScenes.json().error.message).toContain("1 到 3");
+
+      const deniedClips = await app.inject({
+        method: "POST",
+        url: "/api/media-process/clip",
+        payload: {
+          projectId: "proj-gov",
+          clips: [
+            { inputPath: "in.mp4", durationSeconds: 1 },
+            { inputPath: "in.mp4", durationSeconds: 1 },
+            { inputPath: "in.mp4", durationSeconds: 1 },
+          ],
+          outputPath: "merged.mp4",
+        },
+      });
+      expect(deniedClips.statusCode).toBe(400);
+      expect(deniedClips.json().error.message).toContain("最多拼接 2");
+
+      const okFrame = await app.inject({
+        method: "POST",
+        url: "/api/media-process/extract-frame",
+        payload: {
+          projectId: "proj-gov",
+          inputPath: "in.mp4",
+          outputPath: "frame.png",
+          mode: "first",
+        },
+      });
+      expect(okFrame.statusCode).toBe(200);
+      expect(observedTimeouts).toContain(7_500);
+    } finally {
+      await app.close();
+    }
+  });
 });

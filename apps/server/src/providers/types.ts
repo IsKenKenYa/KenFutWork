@@ -27,6 +27,10 @@ export interface InstanceImageAdapterOptions {
     name: string;
     extraBody?: Record<string, unknown>;
   }>;
+  /** ComfyUI 单次请求超时覆盖（DEC-18：库值 ?? env ?? DEFAULTS）。 */
+  comfyuiRequestTimeoutMs?: number | undefined;
+  /** ComfyUI 下载产物字节上限覆盖（DEC-18：库值 ?? env ?? DEFAULTS）。 */
+  comfyuiMaxOutputBytes?: number | undefined;
 }
 
 export interface InstanceVideoAdapterOptions

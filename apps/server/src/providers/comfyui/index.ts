@@ -65,7 +65,10 @@ async function pollComfyUIArtifacts(
 export function createInstanceImageProvider(
   options: InstanceImageAdapterOptions,
 ): ImageProvider {
-  const client = new ComfyUIClient(options.credentials);
+  const client = new ComfyUIClient(options.credentials, {
+    requestTimeoutMs: options.comfyuiRequestTimeoutMs,
+    maxOutputBytes: options.comfyuiMaxOutputBytes,
+  });
   return {
     name: "comfyui",
     supportsAsyncBatch: true,
@@ -126,7 +129,10 @@ export function createInstanceImageProvider(
 export function createInstanceVideoProvider(
   options: InstanceVideoAdapterOptions,
 ): VideoProvider {
-  const client = new ComfyUIClient(options.credentials);
+  const client = new ComfyUIClient(options.credentials, {
+    requestTimeoutMs: options.comfyuiRequestTimeoutMs,
+    maxOutputBytes: options.comfyuiMaxOutputBytes,
+  });
   return {
     name: "comfyui",
     models: options.models.map((model) => ({

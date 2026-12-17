@@ -1,7 +1,10 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
+import {
+  AGENT_GOVERNANCE_DEFAULTS,
+  resolveGovernanceEnvOverrides,
+} from "@kenfutwork/shared";
 import { MediaDriverRegistryError } from "./errors.js";
 import { MediaDriverFileError } from "./preview.js";
 
@@ -228,9 +231,15 @@ async function performHostProxiedRequest(
 
   let currentUrl = new URL(urlResolved.value);
   let method = (init.method ?? "GET").toUpperCase();
+  const envOverrides = resolveGovernanceEnvOverrides(process.env);
   const defaultHttpTimeoutMs =
-    options.requestTimeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
-  const maxResponseBytes = options.maxResponseBytes ?? MAX_RESPONSE_BYTES;
+    options.requestTimeoutMs ??
+    envOverrides.mediaDriverRequestTimeoutMs ??
+    DEFAULT_HTTP_TIMEOUT_MS;
+  const maxResponseBytes =
+    options.maxResponseBytes ??
+    envOverrides.mediaDriverMaxResponseBytes ??
+    MAX_RESPONSE_BYTES;
   const timeout = AbortSignal.timeout(
     Math.min(Math.max(1_000, init.timeoutMs ?? defaultHttpTimeoutMs), 120_000),
   );
@@ -411,7 +420,11 @@ export async function executeMediaDriverMethod<T = unknown>(
     },
   );
 
-  const timeoutMs = options.timeoutMs ?? DEFAULT_EXECUTION_TIMEOUT_MS;
+  const envOverrides = resolveGovernanceEnvOverrides(process.env);
+  const timeoutMs =
+    options.timeoutMs ??
+    envOverrides.mediaDriverExecutionTimeoutMs ??
+    DEFAULT_EXECUTION_TIMEOUT_MS;
   let stderr = "";
   child.stderr?.on("data", (chunk) => {
     if (stderr.length < 4096) stderr += String(chunk);
@@ -422,7 +435,10 @@ export async function executeMediaDriverMethod<T = unknown>(
       let settled = false;
       let invokeStarted = false;
       let requestCount = 0;
-      const maxRequests = options.maxRequests ?? DEFAULT_MAX_REQUESTS;
+      const maxRequests =
+        options.maxRequests ??
+        envOverrides.mediaDriverMaxRequests ??
+        DEFAULT_MAX_REQUESTS;
       const callId = "call-1";
 
       const finish = (err?: unknown, value?: T) => {

@@ -299,4 +299,48 @@ describe("ComfyUI 线协议适配器", () => {
       videoUrl: `data:video/mp4;base64,${stub.mp4Bytes.toString("base64")}`,
     });
   });
+
+  it("遵循 DEC-18 治理覆盖：超过 comfyuiMaxOutputBytes 拒绝下载，超时受 comfyuiRequestTimeoutMs 约束", async () => {
+    const stub = await startComfyStub();
+    stub.setState("succeeded");
+
+    const sizeLimited = createInstanceImageProvider({
+      credentials: { apiKey: "none", baseUrl: stub.baseUrl },
+      models: [{ id: "m1", name: "M1" }],
+      comfyuiMaxOutputBytes: 4,
+    });
+    await expect(sizeLimited.pollAsync?.("prompt-123")).rejects.toThrow(
+      /超过 4B 上限/,
+    );
+
+    const slowServer = createServer(async (req, res) => {
+      if (req.url === "/prompt") {
+        await new Promise((r) => setTimeout(r, 150));
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ prompt_id: "slow-1" }));
+      }
+    });
+    servers.push(slowServer);
+    await new Promise<void>((resolve) =>
+      slowServer.listen(0, "127.0.0.1", resolve),
+    );
+    const addr = slowServer.address();
+    if (!addr || typeof addr === "string") throw new Error("Server failed");
+
+    const timeoutLimited = createInstanceImageProvider({
+      credentials: {
+        apiKey: "none",
+        baseUrl: `http://127.0.0.1:${addr.port}`,
+      },
+      models: [{ id: "m1", name: "M1" }],
+      comfyuiRequestTimeoutMs: 40,
+    });
+    await expect(
+      timeoutLimited.startAsync?.({
+        prompt: "slow",
+        model: "m1",
+        count: 1,
+      }),
+    ).rejects.toThrow();
+  });
 });

@@ -14,13 +14,13 @@ import { extname, isAbsolute, join, sep } from "node:path";
 import {
   AGENT_GOVERNANCE_DEFAULTS,
   type CanvasNodeAssetSummary,
+  resolveGovernanceEnvOverrides,
 } from "@kenfutwork/shared";
 import { z } from "zod";
 import { CanvasFileStoreError } from "./file-store.js";
 
 const SAFE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/u;
 const SAFE_ASSET_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/u;
-const MAX_NODE_ASSET_BYTES = AGENT_GOVERNANCE_DEFAULTS.canvasNodeAssetMaxBytes;
 
 const nodeAssetIndexEntrySchema = z.object({
   assetName: z.string().min(1),
@@ -293,6 +293,7 @@ export interface CanvasNodeAssetStore {
  */
 export function createCanvasNodeAssetStore(options: {
   projectRoot: string;
+  maxAssetBytes?: number | undefined;
 }): CanvasNodeAssetStore {
   const withNodeLock = async <T>(
     canvasId: string,
@@ -332,10 +333,18 @@ export function createCanvasNodeAssetStore(options: {
           "节点资产内容不能为空。",
         );
       }
-      if (input.bytes.byteLength > MAX_NODE_ASSET_BYTES) {
+      const maxAssetBytes =
+        options.maxAssetBytes ??
+        resolveGovernanceEnvOverrides(process.env).canvasNodeAssetMaxBytes ??
+        AGENT_GOVERNANCE_DEFAULTS.canvasNodeAssetMaxBytes;
+      if (input.bytes.byteLength > maxAssetBytes) {
+        const limitLabel =
+          maxAssetBytes >= 1024 * 1024
+            ? `${Math.round((maxAssetBytes / 1024 / 1024) * 100) / 100} MiB`
+            : `${maxAssetBytes} B`;
         throw new CanvasFileStoreError(
           "invalid_content",
-          `节点资产超过单文件上限（${MAX_NODE_ASSET_BYTES / 1024 / 1024} MiB）。`,
+          `节点资产超过单文件上限（${limitLabel}）。`,
         );
       }
       return withNodeLock(canvasId, nodeId, async () => {

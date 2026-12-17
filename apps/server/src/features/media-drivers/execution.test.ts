@@ -1,17 +1,31 @@
 import { createHash } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
 import {
   createServer,
   type IncomingMessage,
   type ServerResponse,
 } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { mediaDriverVersionSchema } from "@kenfutwork/shared";
 import { afterEach, describe, expect, it } from "vitest";
+import { createLocalInstanceService } from "../local-instance/service.js";
+import { createMediaDriverArtifacts } from "./artifacts.js";
 import {
   createMediaDriverImageProvider,
   createMediaDriverVideoProvider,
 } from "./driver-adapter.js";
 import { previewMediaDriverSource } from "./preview.js";
 import { executeMediaDriverMethod } from "./runner.js";
+import { createMediaDriverService } from "./service.js";
+
+const tempDirs: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
+  );
+});
 
 const servers: Array<ReturnType<typeof createServer>> = [];
 
@@ -427,5 +441,125 @@ export async function submit(_input: any, host: any) {
         },
       }),
     ).rejects.toThrow("请求次数超过上限");
+  });
+
+  it("resolveFrozenExecution 读取 SettingsService 治理参数并限制 maxRequests 与 maxResponseBytes", async () => {
+    const server = await startHttpServer((req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(
+        req.url === "/big"
+          ? JSON.stringify({ payload: "x".repeat(4096) })
+          : JSON.stringify({ ok: true }),
+      );
+    });
+    const source = `
+export const manifest = {
+  apiVersion: 1,
+  id: "gov-driver",
+  version: "1.0.0",
+  name: "治理测试驱动",
+  origins: ["${server.origin}"],
+  connectionFields: [],
+  models: [{ id: "m1", name: "M1", capability: "image", execution: "sync", parameters: [] }]
+};
+export async function submit(input: any, host: any) {
+  if (input.parameters?.mode === "many") {
+    await host.request("${server.origin}/1");
+    await host.request("${server.origin}/2");
+  } else {
+    await host.request("${server.origin}/big");
+  }
+  return { state: "succeeded", outputs: [{ kind: "image", url: "https://cdn.example.test/ok.png", mimeType: "image/png" }] };
+}
+`;
+    const preview = await previewMediaDriverSource(source, {
+      maxBytes: 1024 * 1024,
+    });
+    const dataDir = await mkdtemp(join(tmpdir(), "kfw-md-gov-"));
+    tempDirs.push(dataDir);
+    const instanceId = "instance-gov-1";
+    const localInstance = createLocalInstanceService({
+      repository: { ensure: async () => instanceId },
+      dataDir,
+    });
+    const version = mediaDriverVersionSchema.parse({
+      id: "11111111-1111-4111-8111-111111111111",
+      installationId: "22222222-2222-4222-8222-222222222222",
+      generation: 1,
+      revision: 1,
+      sourceDigest: preview.sourceDigest,
+      compiledDigest: preview.compiledDigest,
+      sourceBytes: preview.sourceBytes,
+      manifest: preview.manifest,
+      approvedOrigins: [server.origin],
+      methods: preview.methods,
+      createdAt: new Date().toISOString(),
+    });
+    const artifacts = createMediaDriverArtifacts(dataDir);
+    const artifact = {
+      format: 1 as const,
+      driverId: "gov-driver",
+      versionId: version.id,
+    };
+    await artifacts.prepare(
+      artifact,
+      { source, compiledCode: preview.compiledCode },
+      AbortSignal.timeout(5_000),
+    );
+    await artifacts.finish(artifact);
+
+    const service = createMediaDriverService({
+      localInstance,
+      settings: {
+        getInstanceSettings: async () =>
+          ({
+            mediaDriverExecutionTimeoutMs: 10_000,
+            mediaDriverRequestTimeoutMs: 5_000,
+            mediaDriverMaxRequests: 1,
+            mediaDriverMaxResponseBytes: 128,
+          }) as never,
+      } as never,
+      repository: {
+        version: async () => version,
+      } as never,
+    });
+
+    const execCtxMaxBytes = await service.resolveFrozenExecution({
+      instanceId,
+      frozen: {
+        driverId: "gov-driver",
+        installationId: version.installationId,
+        driverVersionId: version.id,
+        compiledDigest: preview.compiledDigest,
+        parameters: { mode: "big" },
+      },
+      modelId: "m1",
+    });
+    await expect(
+      createMediaDriverImageProvider(execCtxMaxBytes).generate({
+        prompt: "p",
+        model: "m1",
+        count: 1,
+      }),
+    ).rejects.toThrow(/超过.*上限|response|字节/i);
+
+    const execCtxMaxReq = await service.resolveFrozenExecution({
+      instanceId,
+      frozen: {
+        driverId: "gov-driver",
+        installationId: version.installationId,
+        driverVersionId: version.id,
+        compiledDigest: preview.compiledDigest,
+        parameters: { mode: "many" },
+      },
+      modelId: "m1",
+    });
+    await expect(
+      createMediaDriverImageProvider(execCtxMaxReq).generate({
+        prompt: "p",
+        model: "m1",
+        count: 1,
+      }),
+    ).rejects.toThrow("请求次数超过上限（1）");
   });
 });

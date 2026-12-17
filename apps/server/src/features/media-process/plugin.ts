@@ -1,9 +1,16 @@
+import { AGENT_GOVERNANCE_LIMITS } from "@kenfutwork/shared";
 import { z } from "zod";
 import type { PluginDefinition } from "../../kernel/types.js";
+import type {
+  LocalActor,
+  LocalInstanceService,
+} from "../local-instance/types.js";
+import type { SettingsService } from "../settings/settings-service.js";
 import { MEDIA_PROCESS_CONFIG, MediaProcessError } from "./config.js";
 import { registerMediaProcessRoutes } from "./routes.js";
 import {
   createMediaProcessService,
+  type MediaProcessGovernanceLimits,
   type MediaProcessService,
   type MediaProcessServiceOptions,
 } from "./service.js";
@@ -34,7 +41,7 @@ export const mediaProcessToolSchema = z.discriminatedUnion("action", [
       .number()
       .int()
       .min(1)
-      .max(MEDIA_PROCESS_CONFIG.maxSceneFramesLimit)
+      .max(AGENT_GOVERNANCE_LIMITS.mediaProcessMaxFrames.max)
       .optional(),
     overwrite: z.boolean().optional(),
   }),
@@ -54,7 +61,7 @@ export const mediaProcessToolSchema = z.discriminatedUnion("action", [
         }),
       )
       .min(1)
-      .max(MEDIA_PROCESS_CONFIG.maxClipsPerConcat),
+      .max(AGENT_GOVERNANCE_LIMITS.mediaProcessMaxClips.max),
     output_path: z.string().trim().min(1, "output_path 不能为空"),
     reencode: z.boolean().optional(),
     overwrite: z.boolean().optional(),
@@ -77,10 +84,19 @@ async function executeMediaProcessTool(
   service: MediaProcessService,
   args: Record<string, unknown>,
   execCtx: {
+    actor?: LocalActor | undefined;
     scopeHandle?:
       | import("../execution/scope-service.js").ExecutionScopeHandle
       | undefined;
     signal?: AbortSignal | undefined;
+  },
+  governance?: {
+    getSettings?: () =>
+      | Pick<SettingsService, "getInstanceSettings">
+      | undefined;
+    getLocalInstance?: () =>
+      | Pick<LocalInstanceService, "serviceActor">
+      | undefined;
   },
 ) {
   const parsed = mediaProcessToolSchema.parse(args);
@@ -98,6 +114,23 @@ async function executeMediaProcessTool(
     kind: "scope" as const,
     scopeHandle: execCtx.scopeHandle,
   };
+  let limits: MediaProcessGovernanceLimits | undefined;
+  const settings = governance?.getSettings?.();
+  if (settings) {
+    const actor =
+      execCtx.actor ?? (await governance?.getLocalInstance?.()?.serviceActor());
+    if (actor) {
+      const current = await settings.getInstanceSettings(
+        actor,
+        actor.instanceId,
+      );
+      limits = {
+        timeoutMs: current.mediaProcessTimeoutMs,
+        maxFrames: current.mediaProcessMaxFrames,
+        maxClips: current.mediaProcessMaxClips,
+      };
+    }
+  }
 
   switch (parsed.action) {
     case "extract_frame":
@@ -109,6 +142,7 @@ async function executeMediaProcessTool(
           mode: parsed.mode,
           timestampSeconds: parsed.timestamp_seconds,
           overwrite: parsed.overwrite,
+          ...(limits ? { limits } : {}),
         },
         execCtx.signal,
       );
@@ -121,6 +155,7 @@ async function executeMediaProcessTool(
           threshold: parsed.threshold,
           maxScenes: parsed.max_scenes,
           overwrite: parsed.overwrite,
+          ...(limits ? { limits } : {}),
         },
         execCtx.signal,
       );
@@ -137,6 +172,7 @@ async function executeMediaProcessTool(
           outputPath: parsed.output_path,
           reencode: parsed.reencode,
           overwrite: parsed.overwrite,
+          ...(limits ? { limits } : {}),
         },
         execCtx.signal,
       );
@@ -148,6 +184,7 @@ async function executeMediaProcessTool(
           outputPath: parsed.output_path,
           format: parsed.format,
           overwrite: parsed.overwrite,
+          ...(limits ? { limits } : {}),
         },
         execCtx.signal,
       );
@@ -191,16 +228,21 @@ export function createMediaProcessPlugin(
         zodSchema: mediaProcessToolSchema,
         parameters: z.toJSONSchema(mediaProcessToolSchema),
         execute: (args, execCtx) =>
-          executeMediaProcessTool(service, args, execCtx),
+          executeMediaProcessTool(service, args, execCtx, {
+            getSettings: () => ctx.tryGet("settings"),
+            getLocalInstance: () => ctx.tryGet("localInstance"),
+          }),
       });
     },
     mounted(ctx) {
       if (options.withRoutes === false) return;
+      const settings = ctx.tryGet("settings");
       void registerMediaProcessRoutes(ctx.app, {
         localAccess: ctx.get("localAccess"),
         localInstance: ctx.get("localInstance"),
         projects: ctx.get("projects"),
         executionScopes: ctx.get("executionScopes"),
+        ...(settings ? { settings } : {}),
         mediaProcess: getService(),
       });
     },

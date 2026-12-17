@@ -35,15 +35,17 @@ export function createCanvasPlugin(
     ],
     apply(ctx) {
       const canvasRepository = createCanvasRepository(ctx.get("persistence"));
-      ctx.register("canvas", () =>
-        createCanvasService({
+      ctx.register("canvas", () => {
+        const settings = ctx.tryGet("settings");
+        return createCanvasService({
           blob: ctx.get("blob"),
           repository: canvasRepository,
           localInstance: ctx.get("localInstance"),
           projects: ctx.get("projects"),
           projectFiles: ctx.get("projectFiles"),
-        }),
-      );
+          ...(settings ? { settings } : {}),
+        });
+      });
     },
     mounted(ctx) {
       if (options.withRoutes === false) return;

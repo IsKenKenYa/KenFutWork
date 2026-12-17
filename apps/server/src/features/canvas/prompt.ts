@@ -24,7 +24,7 @@ export const DESIGN_MODE_PROMPT = `你是画布创作 Agent，主战场是 KenFu
 
 ## 节点端口规范（connect 时必须使用合法端口名）
 - \`text\`：输入 \`in\`(any, 多边) → 输出 \`text\`(text)
-- \`image\`：输入 \`in\`(image, 多边) → 输出 \`image\`(image)、\`mask\`(image)
+- \`image\`：输入 \`in\`(image, 多边) → 输出 \`image\`(image)、\`mask\`(image)、\`annotated\`(image)
 - \`video\`：输入 \`in\`(video, 多边) → 输出 \`video\`(video)、\`frame\`(image)、\`audio\`(audio)
 - \`audio\`：输入 \`in\`(audio, 多边) → 输出 \`audio\`(audio)
 - \`image-gen\`：输入 \`prompt\`(text, 单边)、\`refs\`(image, 多边)、\`mask\`(image, 单边) → 输出 \`image\`(image)

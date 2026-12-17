@@ -33,6 +33,14 @@ export interface MediaDriverExecutionContext {
   credentialOrigins: string[];
   frozenParameters: Record<string, MediaDriverParameterValue>;
   modelId: string;
+  governance?:
+    | {
+        timeoutMs?: number | undefined;
+        requestTimeoutMs?: number | undefined;
+        maxRequests?: number | undefined;
+        maxResponseBytes?: number | undefined;
+      }
+    | undefined;
 }
 
 function driverError(err: {
@@ -231,6 +239,18 @@ export function createMediaDriverImageProvider(
       materials,
       method,
       arg,
+      ...(ctx.governance?.timeoutMs !== undefined
+        ? { timeoutMs: ctx.governance.timeoutMs }
+        : {}),
+      ...(ctx.governance?.requestTimeoutMs !== undefined
+        ? { requestTimeoutMs: ctx.governance.requestTimeoutMs }
+        : {}),
+      ...(ctx.governance?.maxRequests !== undefined
+        ? { maxRequests: ctx.governance.maxRequests }
+        : {}),
+      ...(ctx.governance?.maxResponseBytes !== undefined
+        ? { maxResponseBytes: ctx.governance.maxResponseBytes }
+        : {}),
       ...(signal ? { signal } : {}),
     });
 
@@ -404,6 +424,18 @@ export function createMediaDriverVideoProvider(
       materials,
       method,
       arg,
+      ...(ctx.governance?.timeoutMs !== undefined
+        ? { timeoutMs: ctx.governance.timeoutMs }
+        : {}),
+      ...(ctx.governance?.requestTimeoutMs !== undefined
+        ? { requestTimeoutMs: ctx.governance.requestTimeoutMs }
+        : {}),
+      ...(ctx.governance?.maxRequests !== undefined
+        ? { maxRequests: ctx.governance.maxRequests }
+        : {}),
+      ...(ctx.governance?.maxResponseBytes !== undefined
+        ? { maxResponseBytes: ctx.governance.maxResponseBytes }
+        : {}),
       ...(signal ? { signal } : {}),
     });
 

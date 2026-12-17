@@ -480,6 +480,11 @@ export function createMediaDriverService(deps: {
           404,
         );
       }
+      const actor = await deps.localInstance.serviceActor();
+      const governanceSettings =
+        actor.instanceId === instanceId
+          ? await deps.settings.getInstanceSettings(actor, instanceId)
+          : undefined;
       const values = resolvedConnection?.connection.values ?? {};
       const secrets = resolvedConnection?.secrets ?? {};
       const credentialOrigins =
@@ -494,6 +499,18 @@ export function createMediaDriverService(deps: {
         credentialOrigins,
         frozenParameters: input.frozen.parameters ?? {},
         modelId: input.modelId,
+        ...(governanceSettings
+          ? {
+              governance: {
+                timeoutMs: governanceSettings.mediaDriverExecutionTimeoutMs,
+                requestTimeoutMs:
+                  governanceSettings.mediaDriverRequestTimeoutMs,
+                maxRequests: governanceSettings.mediaDriverMaxRequests,
+                maxResponseBytes:
+                  governanceSettings.mediaDriverMaxResponseBytes,
+              },
+            }
+          : {}),
       };
     },
     recover,
