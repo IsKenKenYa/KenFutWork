@@ -56,6 +56,19 @@ const SHARP_PACKAGE = "@img/sharp-darwin-arm64";
 const DB_DIR = join(ROOT, "docker", "pg");
 /** pgmq 兼容 shim（历史迁移 CREATE EXTENSION pgmq 需要，见 desktop/pgmq-shim.ts）。 */
 const SHIM_DIR = join(ROOT, "docker", "pg", "pg-dev-shim");
+/**
+ * 构建静态 UI 的命令：经 turbo 构建 web 及其依赖的全部工作区包（按 ^build 顺序先建好每个共享包的 dist）。
+ * --env-mode=loose 让同源构建的空串环境变量原样传进构建任务，--force 不复用缓存。
+ */
+const WEB_BUILD_ARGS = [
+  "exec",
+  "turbo",
+  "run",
+  "build",
+  "--filter=@kenfutwork/web...",
+  "--env-mode=loose",
+  "--force",
+];
 function run(label, command, args, options = {}) {
   console.log(`[package-mac] ${label}…`);
   const result = spawnSync(command, args, {
@@ -142,13 +155,8 @@ function main() {
 
   rmSync(RELEASE, { recursive: true, force: true });
 
-  // 1) 构建共享契约包与静态 UI（同源口径与 Windows 一致：API base 必须是相对路径）
-  run("构建 @kenfutwork/shared", "pnpm", [
-    "--filter",
-    "@kenfutwork/shared",
-    "build",
-  ]);
-  run("构建静态 UI（同源）", "pnpm", ["--filter", "@kenfutwork/web", "build"], {
+  // 1) 构建静态 UI 及其依赖的全部工作区包（同源口径与 Windows 一致：API base 必须是相对路径）
+  run("构建静态 UI（同源）", "pnpm", WEB_BUILD_ARGS, {
     env: { ...process.env, NEXT_PUBLIC_SERVER_BASE_URL: "" },
   });
   const webOut = join(ROOT, "apps", "web", "out");

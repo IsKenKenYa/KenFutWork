@@ -37,6 +37,19 @@ const PG_PACKAGE = "@embedded-postgres/windows-x64";
 const DB_DIR = join(ROOT, "docker", "pg");
 /** pgmq 兼容 shim（历史迁移 CREATE EXTENSION pgmq 需要，见 desktop/pgmq-shim.ts）。 */
 const SHIM_DIR = join(ROOT, "docker", "pg", "pg-dev-shim");
+/**
+ * 构建静态 UI 的命令：经 turbo 构建 web 及其依赖的全部工作区包（按 ^build 顺序先建好每个共享包的 dist）。
+ * --env-mode=loose 让同源构建的空串环境变量原样传进构建任务，--force 不复用缓存。
+ */
+const WEB_BUILD_ARGS = [
+  "exec",
+  "turbo",
+  "run",
+  "build",
+  "--filter=@kenfutwork/web...",
+  "--env-mode=loose",
+  "--force",
+];
 function run(label, command, args, options = {}) {
   console.log(`[package] ${label}…`);
   const { trimLongLines = false, ...spawn } = options;
@@ -137,18 +150,13 @@ function main() {
   rmSync(RELEASE, { recursive: true, force: true });
   mkdirSync(BUILD, { recursive: true });
 
-  // 1) 构建共享契约包与静态 UI
-  run("构建 @kenfutwork/shared", "pnpm", [
-    "--filter",
-    "@kenfutwork/shared",
-    "build",
-  ]);
+  // 1) 构建静态 UI 及其依赖的全部工作区包
   // 静态 UI 必须按**同源**构建（`NEXT_PUBLIC_SERVER_BASE_URL` 置空 → API base 用相对路径）：
   // 随包 UI 永远由随包服务端自己托管，而仓库根 `.env.local` 里通常写着开发值
   // （`http://localhost:3001`）——那会被 Next 的 DefinePlugin **烘进产物**，装到别人机器上
   // 就成了「界面从自己的服务端加载、API 却打 3001」的半死状态（2026-09-19 真机实测：
   // 侧栏「未登录」、项目列表空、Design 模式的画布永远起不来）。
-  run("构建静态 UI（同源）", "pnpm", ["--filter", "@kenfutwork/web", "build"], {
+  run("构建静态 UI（同源）", "pnpm", WEB_BUILD_ARGS, {
     env: { ...process.env, NEXT_PUBLIC_SERVER_BASE_URL: "" },
   });
   const webOut = join(ROOT, "apps", "web", "out");
