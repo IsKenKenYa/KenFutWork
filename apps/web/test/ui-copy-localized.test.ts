@@ -118,7 +118,7 @@ describe("画布与对话区文案已汉化", () => {
       join(ROOT, "canvas", "kenfut-canvas-toolbar.tsx"),
       "utf-8",
     );
-    expect(content).toContain('aria-label="画布节点工具栏"');
+    expect(content).toContain('ariaLabel="画布节点工具栏"');
     expect(content).toContain('label: "生图"');
     expect(content).toContain('label: "生视频"');
   });

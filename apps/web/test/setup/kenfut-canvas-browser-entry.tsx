@@ -106,7 +106,6 @@ function StandaloneHarness() {
     >
       <KenFutCanvas store={store} registry={registry}>
         <KenFutCanvasToolbar
-          registry={registry}
           onAddNode={addNode}
           onAutoLayout={autoLayout}
           onUndo={() => store.getState().undo()}

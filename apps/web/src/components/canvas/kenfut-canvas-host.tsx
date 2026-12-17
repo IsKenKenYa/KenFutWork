@@ -10,7 +10,6 @@ import {
   registerBuiltinNodes,
 } from "@kenfut/canvas";
 import type { CanvasContent } from "@kenfutwork/shared";
-import { useTheme } from "next-themes";
 import {
   type ComponentProps,
   useCallback,
@@ -38,7 +37,10 @@ import type { TrackedGenerationSubmission } from "./kenfut-canvas-generation";
 import { useKenFutCanvasPersistence } from "./kenfut-canvas-persistence";
 import { registerKenFutCanvasRpcHandlers } from "./kenfut-canvas-rpc";
 import { renderDocumentScreenshot } from "./kenfut-canvas-screenshot";
-import { KenFutCanvasToolbar } from "./kenfut-canvas-toolbar";
+import {
+  KenFutCanvasToolbar,
+  useKenFutCanvasTheme,
+} from "./kenfut-canvas-toolbar";
 
 export type {
   CanvasSelectedElement,
@@ -97,7 +99,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   } = props;
 
   const containerRef = useRef<HTMLElement>(null);
-  const { resolvedTheme } = useTheme();
+  const [canvasTheme, setCanvasTheme] = useKenFutCanvasTheme();
   const accessTokenRef = useRef(accessToken);
   accessTokenRef.current = accessToken;
   const onRevisionChangedRef = useRef(onRevisionChanged);
@@ -331,7 +333,6 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
       ref={containerRef}
       aria-label="画布工作区"
       data-testid="kenfut-canvas-host"
-      data-kfc-theme={resolvedTheme === "light" ? "light" : "dark"}
       className="relative h-full w-full overflow-hidden bg-background"
       onDragOver={(event) => {
         if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
@@ -344,11 +345,12 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         store={store}
         registry={registry}
         adapter={adapter}
+        theme={canvasTheme}
+        onThemeChange={setCanvasTheme}
         {...(previsNodeCard ? { nodeTypes: previsNodeCard } : {})}
         onSelectionChange={handleSelectionChange}
       >
         <KenFutCanvasToolbar
-          registry={registry}
           onAddNode={(type) => void addCanvasNode(type)}
           onAutoLayout={autoLayout}
           onUndo={() => store.getState().undo()}
