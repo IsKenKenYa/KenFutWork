@@ -36,16 +36,22 @@
 7. **媒体安全降级**：图像、视频、音频与文本在缺失产物或未接通工具时呈现统一静默占位舞台，不留破碎图片图标。
 8. **信息辨识不单独依赖颜色**：端口与节点状态始终搭配文字胶囊、图标或标签，保证色觉差异环境下依然可读。
 
-### 第二层：四套内置风格预设（深浅双色共 8 种原生外观）
+### 第二层：六套内置主题
 
-画布根容器通过 `data-kfc-preset` 与 `data-kfc-theme` 组合切换外观，`density` 与 `edgeStyle` 可正交叠加：
+画布根容器或任意祖先元素设置 `data-kfc-theme` 切换外观；`<KenFutCanvas theme onThemeChange />` 由宿主控制并保存选择，提供 `onThemeChange` 时左下角视图栏出现主题选择器。主题元信息在 `src/engine/themes.ts`（`KFC_THEMES`、`getCanvasTheme`），视觉值全部在 `styles.css`。旧值 `dark` / `light` 等同 `graphite` / `paper`。
 
-| 预设标识 | 风格名称 | 适用创作场景 | 节点卡片形态 | 编辑区默认位置 | 端口显隐 |
-| --- | --- | --- | --- | --- | --- |
-| `studio`（默认） | **画廊创作风** | 短剧分镜、概念图生视频、导演审片（参考 TapNow / Lovart / OU） | 16px 大圆角、全出血媒体、外置轻标题、无多余徽标 | **独立悬浮提示词 Dock**（选中卡片下方浮现） | 静止隐身，悬停显现 |
-| `flow` | **流程编排风** | 多步骤工作流、批注串联、多模态编排（参考 n8n / Dify / 扣子） | 图标徽章卡头 + 类型摘要副行 + 轻描边卡片 | **右侧检查器或卡片外抽屉** | 静止隐身，悬停显现 |
-| `pro` | **节点工程风** | ComfyUI 工作流编排、精密参数调参（参考 Blender / ComfyUI） | 顶部 3px 类别色条、8px 紧凑圆角、行内键值槽位 | **卡片内紧凑槽位 + 等宽参数** | 常显 9px 针脚（便于连线） |
-| `minimal` | **极简白板风** | 剧本梳理、轻量灵感整理、评审批注 | 极低对比半透明框、无装饰阴影、超大留白 | **焦点卡片内轻量化展开** | 静止隐身，悬停显现 |
+| 主题 id | 名称 | 明暗 | 适用场景 | 形态特征 |
+| --- | --- | --- | --- | --- |
+| `graphite`（默认） | 石墨 | 深 | 通用创作、AIGC 出图 | 暖灰单色界面，选中用暖白光环，颜色只留给作品与分类图标 |
+| `paper` | 纸面 | 浅 | 剧本、分镜、评审 | 暖白纸色、墨黑文字，节点标题用衬线字 |
+| `blender` | 节点工坊 | 深 | 高密度编排、调参 | 标题栏变为纯色节点头（按分类着色）、端口常显并按数据类型着色、细网格线、小圆角 |
+| `riso` | 孔版印刷 | 浅 | 自媒体、轻松创意 | 米色纸、墨线描边、硬投影；标题做成套色标签，悬停卡片轻微抬起 |
+| `darkroom` | 暗房 | 深 | 影像、MV、调色 | 暖黑底与安全灯红，元数据用等宽大写 |
+| `swiss` | 瑞士 | 浅 | 版式感强的提案与汇报 | 纯白、黑色细线、零圆角、无阴影，标题下 2px 黑线，选中变信号红 |
+
+配色约束：不使用装饰性渐变和大面积色块；每个主题只有一个强调色，其余颜色只用于节点分类（`--kfc-cat-*`）、端口数据类型（`--kfc-port-*`）与状态。
+
+字体与层级：正文 12px；节点标题由 `--kfc-font-title` / `--kfc-title-size` / `--kfc-title-weight` / `--kfc-title-tracking` 决定（默认 12.5px / 600）；模型名、字数、时长等元数据用 `--kfc-font-mono` 10px。不下载网络字体，只使用系统字体栈。
 
 ### 第三层：开放给用户与外部 AI 的自主定制接口
 
@@ -63,25 +69,26 @@
 
 | 分类 | Token 列表 | 职责说明 |
 | --- | --- | --- |
-| **画布背景与点阵** | `--kfc-bg` `--kfc-grid` `--kfc-grid-size` | 画布画廊舞台底色、点阵或网格颜色、点阵周期间距 |
-| **表面层级** | `--kfc-surface` `--kfc-surface-elevated` `--kfc-field-bg` `--kfc-dock-bg` `--kfc-note-bg` | 卡片主表面、浮层面板、柔底表单域、悬浮 Dock、暖色批注面 |
-| **描边层级** | `--kfc-border` `--kfc-border-subtle` `--kfc-border-hover` `--kfc-border-active` `--kfc-note-border` | 默认描边、分隔线、悬停高亮描边、选中高亮描边 |
-| **文字与语义色** | `--kfc-text` `--kfc-text-muted` `--kfc-accent` `--kfc-accent-ring` `--kfc-primary-bg` `--kfc-primary-text` | 主文字、次要文字、唯一主题强调色、选中光环、高对比主按钮色 |
-| **状态色** | `--kfc-success` `--kfc-warning` `--kfc-danger` | 仅用于完成、告警与报错提示，禁止滥用于卡片装饰 |
-| **几何与阴影** | `--kfc-radius` `--kfc-radius-sm` `--kfc-shadow` `--kfc-shadow-float` `--kfc-blur` | 卡片圆角、控件圆角、卡片层次阴影、浮层扩散阴影、毛玻璃模糊度 |
-| **排版与密度** | `--kfc-font-sans` `--kfc-font-mono` `--kfc-node-gap` `--kfc-control-height` | 正文字体、数值参数等宽字体、卡片内间距、统一控件高度 |
-| **端口、连线与图标** | `--kfc-edge-color` `--kfc-edge-width` `--kfc-handle-size` `--kfc-icon-size` `--kfc-icon-stroke` | 静置连线颜色与线宽、端口圆点尺寸、图标尺寸与线宽 |
-| **动效** | `--kfc-duration` `--kfc-ease` | 全局微交互时长与缓动曲线 |
+| **画布背景** | `--kfc-bg` `--kfc-grid` | 画布底色、点阵或网格线颜色（样式与间距由主题元信息 `grid` / `gridGap` 决定） |
+| **表面层级** | `--kfc-surface` `--kfc-surface-elevated` `--kfc-field-bg` `--kfc-chrome-bg` `--kfc-note-bg` `--kfc-group-bg` | 卡片、浮层、表单域、工具栏与视图栏、批注、分组 |
+| **描边** | `--kfc-border` `--kfc-border-subtle` `--kfc-border-hover` `--kfc-border-active` `--kfc-border-width` `--kfc-note-border` `--kfc-group-border` | 默认描边、分隔线、悬停、选中、描边粗细 |
+| **文字与强调** | `--kfc-text` `--kfc-text-muted` `--kfc-accent` `--kfc-accent-ring` `--kfc-primary-bg` `--kfc-primary-text` | 主文字、次要文字、唯一强调色、选中光环、主按钮 |
+| **状态色** | `--kfc-success` `--kfc-warning` `--kfc-danger` | 只用于完成、告警与报错 |
+| **分类与端口色** | `--kfc-cat-input/media/generate/edit/utility/group` `--kfc-port-text/image/video/audio/scene3d/file/any` | 节点图标与节点头、端口与端口标签色点 |
+| **几何与阴影** | `--kfc-radius` `--kfc-radius-sm` `--kfc-chrome-radius` `--kfc-shadow` `--kfc-shadow-float` `--kfc-shadow-selected` `--kfc-blur` | 卡片与控件圆角、浮条圆角、卡片与浮层阴影、选中态、毛玻璃模糊 |
+| **字体** | `--kfc-font-ui` `--kfc-font-title` `--kfc-font-mono` `--kfc-title-size` `--kfc-title-weight` `--kfc-title-tracking` | 正文、节点标题、元数据等宽字 |
+| **连线与图标** | `--kfc-edge` `--kfc-edge-width` `--kfc-icon-size` `--kfc-icon-stroke` | 静置连线颜色与线宽、图标尺寸与线宽 |
+| **动效** | `--kfc-duration` `--kfc-ease` | 微交互时长与缓动 |
 
-### 3.2 四套内置预设的双色表面基准值
+### 3.2 六套主题基准值
 
-| Token | `studio` 浅 / 深 | `flow` 浅 / 深 | `pro` 浅 / 深 | `minimal` 浅 / 深 |
-| --- | --- | --- | --- | --- |
-| `--kfc-bg` | `#f5f5f7` / `#0b0c10` | `#f3f6fb` / `#0e121a` | `#eceef2` / `#141619` | `#fafafa` / `#09090b` |
-| `--kfc-surface` | `#ffffff` / `#15171d` | `#ffffff` / `#171d29` | `#f9fafb` / `#1e2127` | `#ffffff` / `#111114` |
-| `--kfc-accent` | `#18181b` / `#f4f4f5`（单色创作感，连接脉冲用 `#3b82f6`） | `#2563eb` / `#60a5fa` | `#ea580c` / `#fb923c`（工程橙高亮） | `#111827` / `#e4e4e7` |
-| `--kfc-radius` | `16px` | `14px` | `8px` | `12px` |
-| `--kfc-edge-width` | `1.25px` | `1.75px` | `1.5px` | `1px` |
+| Token | `graphite` | `paper` | `blender` | `riso` | `darkroom` | `swiss` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `--kfc-bg` | `#121211` | `#f3f1ec` | `#1f1f1f` | `#efe9dc` | `#13100e` | `#ffffff` |
+| `--kfc-surface` | `#1b1b1a` | `#fffefb` | `#2f2f2f` | `#fbf8f1` | `#1d1916` | `#ffffff` |
+| `--kfc-accent` | `#f2f0ea` | `#1c1b18` | `#ff9a2e` | `#ff4fa3` | `#e2553f` | `#ff3b1f` |
+| `--kfc-radius` | `14px` | `14px` | `6px` | `6px` | `10px` | `0` |
+| 网格 | 点 24 | 点 24 | 线 28 | 点 22 | 点 26 | 线 32 |
 
 ### 3.3 用户主题包清单示例（`manifest.json`）
 
@@ -213,7 +220,7 @@ flowchart TB
 
 | 批次 | 实施内容 | 对应代码范围 | 验收标准 |
 | --- | --- | --- | --- |
-| **批次 1 · 样式主题内核** | 为 `KenFutCanvas` 增加 `preset` / `density` / `edgeStyle` props；在 `styles.css` 内置实现 `studio`/`flow`/`pro`/`minimal` 4 套预设双色皮肤 | `packages/kenfut-canvas/src/engine/` | 4 预设 × 深浅双色无缝切换，单测与真实 Chrome 端到端全绿 |
+| **批次 1 · 主题内核** | 六套主题令牌与形态差异、`theme` / `onThemeChange` props、视图栏主题选择器、左侧 `ToolRail` 移入包内并跟随主题、节点 `data-category` 分类色 | `packages/kenfut-canvas/src/engine/` | 已完成：单测与真实 Chrome 端到端通过 |
 | **批次 2 · 悬浮提示词 Dock** | 实现选中节点下方悬浮的 `InspectorDock`（支持切换 `dock` / `inline` / `drawer` 三态），让 `Studio` 模式下的卡片本体保持全出血媒体美感 | `packages/kenfut-canvas/src/components/`、`nodes/` | 选中 `image-gen`/`video-gen` 时悬浮栏正确定位并编辑 prompt 与 `@` 引用 |
 | **批次 3 · 外置主题加载与 UI 选择器** | 接入 `~/.kenfutwork/canvas-themes/` 扫描接口与顶部预设切换器；开放 React `slots` 覆盖入口 | `apps/server`、`apps/web`、`packages/kenfut-canvas` | 宿主设置切换风格后画布即时更新并记忆偏好 |
 | **批次 4 · 多引擎渲染约定** | 当第二个渲染引擎作为真实消费方接入时，按图 §7.1 抽出 `CanvasRenderer` 约定与 `NodeView` / `PortAnchor` | `packages/kenfut-canvas` 与子包 | 双引擎共同消费同一 `CanvasDocument` 且能力缝三元组完整 |
