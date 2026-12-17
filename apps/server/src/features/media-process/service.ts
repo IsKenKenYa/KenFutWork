@@ -353,7 +353,7 @@ export function buildDetectScenesArgs(input: {
     input.inputPath,
     "-vf",
     filterExpr,
-    "-vsync",
+    "-fps_mode",
     "vfr",
     "-frames:v",
     String(input.maxScenes),

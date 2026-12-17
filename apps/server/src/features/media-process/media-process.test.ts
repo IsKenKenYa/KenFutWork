@@ -385,7 +385,7 @@ describe("media-process argument builders and scene parser", () => {
       "/w/in.mp4",
       "-vf",
       "select='eq(n,0)+gt(scene,0.35)',showinfo",
-      "-vsync",
+      "-fps_mode",
       "vfr",
       "-frames:v",
       "50",
