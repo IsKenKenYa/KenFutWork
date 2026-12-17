@@ -1,0 +1,1392 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KenFutCanvas 开放视觉设计规范 v1.0</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      --page-bg: #08090c;
+      --page-surface: #111318;
+      --page-border: rgba(255, 255, 255, 0.08);
+      --page-text: #f3f4f6;
+      --page-muted: #9ca3af;
+      --kfc-bg: #0b0c10;
+      --kfc-grid: rgba(148, 163, 184, 0.16);
+      --kfc-grid-size: 24px;
+      --kfc-surface: #15171d;
+      --kfc-surface-elevated: #1c1f27;
+      --kfc-field-bg: rgba(255, 255, 255, 0.055);
+      --kfc-dock-bg: rgba(20, 22, 29, 0.88);
+      --kfc-border: rgba(255, 255, 255, 0.09);
+      --kfc-border-subtle: rgba(255, 255, 255, 0.06);
+      --kfc-border-hover: rgba(255, 255, 255, 0.2);
+      --kfc-border-active: #60a5fa;
+      --kfc-text: #f4f4f5;
+      --kfc-text-muted: #8e96a8;
+      --kfc-accent: #3b82f6;
+      --kfc-accent-ring: rgba(59, 130, 246, 0.25);
+      --kfc-primary-bg: #f4f4f5;
+      --kfc-primary-text: #111318;
+      --kfc-success: #22c55e;
+      --kfc-warning: #f59e0b;
+      --kfc-danger: #ef4444;
+      --kfc-note-bg: #1c1914;
+      --kfc-note-border: rgba(251, 191, 36, 0.24);
+      --kfc-group-bg: rgba(255, 255, 255, 0.02);
+      --kfc-group-border: rgba(255, 255, 255, 0.11);
+      --kfc-radius: 16px;
+      --kfc-radius-sm: 10px;
+      --kfc-blur: 16px;
+      --kfc-edge-color: rgba(148, 163, 184, 0.42);
+      --kfc-edge-width: 1.35px;
+      --kfc-shadow: 0 1px 2px rgba(0,0,0,0.35), 0 10px 28px rgba(0,0,0,0.3);
+      --kfc-shadow-float: 0 14px 36px rgba(0,0,0,0.48), 0 1px 2px rgba(0,0,0,0.3);
+      --kfc-pad: 12px;
+      --kfc-gap: 10px;
+    }
+
+    [data-kfc-theme="light"] {
+      --page-bg: #eceef2;
+      --page-surface: #ffffff;
+      --page-border: rgba(15, 23, 42, 0.09);
+      --page-text: #111827;
+      --page-muted: #6b7280;
+      --kfc-bg: #f5f5f7;
+      --kfc-grid: rgba(15, 23, 42, 0.12);
+      --kfc-surface: #ffffff;
+      --kfc-surface-elevated: #f3f4f6;
+      --kfc-field-bg: #f3f4f6;
+      --kfc-dock-bg: rgba(255, 255, 255, 0.9);
+      --kfc-border: rgba(15, 23, 42, 0.085);
+      --kfc-border-subtle: rgba(15, 23, 42, 0.055);
+      --kfc-border-hover: rgba(15, 23, 42, 0.18);
+      --kfc-border-active: #2563eb;
+      --kfc-text: #111827;
+      --kfc-text-muted: #6b7280;
+      --kfc-accent: #2563eb;
+      --kfc-accent-ring: rgba(37, 99, 235, 0.18);
+      --kfc-primary-bg: #18181b;
+      --kfc-primary-text: #ffffff;
+      --kfc-note-bg: #fffcf2;
+      --kfc-note-border: rgba(217, 119, 6, 0.24);
+      --kfc-group-bg: rgba(15, 23, 42, 0.02);
+      --kfc-group-border: rgba(15, 23, 42, 0.11);
+      --kfc-edge-color: rgba(100, 116, 139, 0.42);
+      --kfc-shadow: 0 1px 2px rgba(15,23,42,0.05), 0 8px 24px rgba(15,23,42,0.06);
+      --kfc-shadow-float: 0 12px 32px rgba(15,23,42,0.12), 0 1px 2px rgba(15,23,42,0.05);
+    }
+
+    /* 四套风格预设差异化定义 */
+    [data-kfc-preset="flow"] {
+      --kfc-radius: 14px;
+      --kfc-radius-sm: 9px;
+      --kfc-edge-width: 1.75px;
+      --kfc-bg: #0e121a;
+      --kfc-surface: #171d29;
+      --kfc-group-bg: rgba(59, 130, 246, 0.04);
+      --kfc-group-border: rgba(96, 165, 250, 0.22);
+    }
+    [data-kfc-preset="flow"][data-kfc-theme="light"] {
+      --kfc-bg: #f3f6fb;
+      --kfc-surface: #ffffff;
+      --kfc-group-bg: rgba(37, 99, 235, 0.035);
+      --kfc-group-border: rgba(37, 99, 235, 0.2);
+    }
+
+    [data-kfc-preset="pro"] {
+      --kfc-radius: 8px;
+      --kfc-radius-sm: 6px;
+      --kfc-bg: #141619;
+      --kfc-surface: #1e2127;
+      --kfc-surface-elevated: #262a32;
+      --kfc-field-bg: #14171c;
+      --kfc-border: rgba(255, 255, 255, 0.12);
+      --kfc-accent: #fb923c;
+      --kfc-border-active: #fb923c;
+      --kfc-accent-ring: rgba(251, 146, 60, 0.24);
+      --kfc-edge-width: 1.6px;
+      --kfc-shadow: 0 2px 6px rgba(0,0,0,0.45);
+    }
+    [data-kfc-preset="pro"][data-kfc-theme="light"] {
+      --kfc-bg: #eceef2;
+      --kfc-surface: #f9fafb;
+      --kfc-surface-elevated: #eef0f4;
+      --kfc-field-bg: #ffffff;
+      --kfc-border: rgba(15, 23, 42, 0.14);
+      --kfc-accent: #ea580c;
+      --kfc-border-active: #ea580c;
+      --kfc-accent-ring: rgba(234, 88, 12, 0.2);
+      --kfc-shadow: 0 2px 6px rgba(15,23,42,0.08);
+    }
+
+    [data-kfc-preset="minimal"] {
+      --kfc-radius: 12px;
+      --kfc-radius-sm: 8px;
+      --kfc-bg: #0a0a0c;
+      --kfc-surface: rgba(24, 24, 27, 0.72);
+      --kfc-border: rgba(255, 255, 255, 0.08);
+      --kfc-accent: #e4e4e7;
+      --kfc-border-active: #e4e4e7;
+      --kfc-accent-ring: rgba(228, 228, 231, 0.16);
+      --kfc-shadow: none;
+      --kfc-edge-width: 1px;
+    }
+    [data-kfc-preset="minimal"][data-kfc-theme="light"] {
+      --kfc-bg: #fafafa;
+      --kfc-surface: rgba(255, 255, 255, 0.82);
+      --kfc-border: rgba(15, 23, 42, 0.08);
+      --kfc-accent: #18181b;
+      --kfc-border-active: #18181b;
+      --kfc-accent-ring: rgba(24, 24, 27, 0.12);
+      --kfc-shadow: none;
+    }
+
+    [data-density="compact"] { --kfc-pad: 8px; --kfc-gap: 6px; }
+    [data-density="relaxed"] { --kfc-pad: 16px; --kfc-gap: 12px; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--page-bg);
+      color: var(--page-text);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* 顶部控制栏 */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 60;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 24px;
+      background: color-mix(in srgb, var(--page-surface) 88%, transparent);
+      border-bottom: 1px solid var(--page-border);
+      backdrop-filter: blur(18px);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand__mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      background: var(--kfc-primary-bg);
+      color: var(--kfc-primary-text);
+      font-weight: 700;
+      font-size: 13px;
+    }
+    .brand__title { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+    .brand__sub { font-size: 11px; color: var(--page-muted); }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .seg {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 999px;
+      background: var(--kfc-field-bg);
+      border: 1px solid var(--kfc-border);
+      gap: 2px;
+    }
+    .seg button {
+      border: 0;
+      background: transparent;
+      color: var(--kfc-text-muted);
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 140ms, color 140ms;
+      white-space: nowrap;
+    }
+    .seg button[aria-pressed="true"] {
+      background: var(--kfc-surface);
+      color: var(--kfc-text);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+    }
+
+    /* 主容器 */
+    .container {
+      max-width: 1420px;
+      margin: 0 auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 32px;
+    }
+
+    .intro-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .intro-bar h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .intro-bar p {
+      margin: 6px 0 0;
+      font-size: 13px;
+      color: var(--page-muted);
+      max-width: 720px;
+      line-height: 1.55;
+    }
+    .preset-badge {
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--kfc-border);
+      background: var(--kfc-surface);
+      font-size: 12px;
+      color: var(--kfc-text-muted);
+    }
+    .preset-badge strong { color: var(--kfc-text); }
+
+    /* 画布实景舞台 */
+    .stage-wrap {
+      position: relative;
+      height: 760px;
+      border-radius: 20px;
+      border: 1px solid var(--page-border);
+      background-color: var(--kfc-bg);
+      background-image: radial-gradient(var(--kfc-grid) 1.2px, transparent 1.2px);
+      background-size: var(--kfc-grid-size) var(--kfc-grid-size);
+      overflow: hidden;
+      box-shadow: var(--kfc-shadow);
+      user-select: none;
+    }
+    .stage-edges {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+    }
+    .stage-edge {
+      fill: none;
+      stroke: var(--kfc-edge-color);
+      stroke-width: var(--kfc-edge-width);
+      transition: stroke 160ms, stroke-width 160ms;
+    }
+    .stage-edge--active {
+      stroke: var(--kfc-accent);
+      stroke-width: calc(var(--kfc-edge-width) + 0.5px);
+    }
+
+    /* 分组容器 */
+    .group-frame {
+      position: absolute;
+      left: 112px;
+      top: 52px;
+      width: 730px;
+      height: 416px;
+      border-radius: calc(var(--kfc-radius) + 4px);
+      border: 1px solid var(--kfc-group-border);
+      background: var(--kfc-group-bg);
+      z-index: 0;
+    }
+    .group-frame__title {
+      position: absolute;
+      top: -26px;
+      left: 4px;
+      right: 4px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--kfc-text-muted);
+    }
+    .group-frame__tag {
+      font-size: 11px;
+      opacity: 0.78;
+    }
+
+    /* 画布节点通用样式 */
+    .kfc-node {
+      position: absolute;
+      z-index: 4;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .kfc-node--active { z-index: 6; }
+
+    .kfc-node__topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 0 3px;
+      min-height: 20px;
+      font-size: 11.5px;
+      color: var(--kfc-text-muted);
+    }
+    .kfc-node:hover .kfc-node__topbar,
+    .kfc-node--active .kfc-node__topbar { color: var(--kfc-text); }
+    .kfc-node__title-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .kfc-node__title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .kfc-node__meta { font-size: 10.5px; opacity: 0.72; white-space: nowrap; }
+
+    .kfc-node__card {
+      position: relative;
+      background: var(--kfc-surface);
+      border: 1px solid var(--kfc-border);
+      border-radius: var(--kfc-radius);
+      box-shadow: var(--kfc-shadow);
+      overflow: visible;
+      transition: border-color 150ms, box-shadow 150ms, transform 150ms;
+    }
+    .kfc-node:hover .kfc-node__card { border-color: var(--kfc-border-hover); }
+    .kfc-node--active .kfc-node__card {
+      border-color: var(--kfc-border-active);
+      box-shadow: 0 0 0 3px var(--kfc-accent-ring), var(--kfc-shadow);
+    }
+    .kfc-node[data-type="annotation"] .kfc-node__card {
+      background: var(--kfc-note-bg);
+      border-color: var(--kfc-note-border);
+    }
+
+    /* Pro 预设：Blender / ComfyUI 顶部类别彩条 + 行内槽 */
+    .pro-stripe { display: none; height: 3px; border-radius: var(--kfc-radius) var(--kfc-radius) 0 0; }
+    [data-kfc-preset="pro"] .pro-stripe { display: block; }
+    .pro-stripe[data-cat="text"] { background: #14b8a6; }
+    .pro-stripe[data-cat="media"] { background: #a855f7; }
+    .pro-stripe[data-cat="gen"] { background: #f59e0b; }
+    .pro-stripe[data-cat="analysis"] { background: #22c55e; }
+    .pro-stripe[data-cat="note"] { background: #eab308; }
+
+    .pro-slots { display: none; padding: 8px 10px; border-top: 1px solid var(--kfc-border-subtle); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; color: var(--kfc-text-muted); gap: 4px; flex-direction: column; }
+    [data-kfc-preset="pro"] .pro-slots { display: flex; }
+    .pro-slot-row { display: flex; justify-content: space-between; align-items: center; padding: 3px 6px; border-radius: 5px; background: var(--kfc-field-bg); }
+    .pro-slot-row strong { color: var(--kfc-text); font-weight: 500; }
+
+    /* Flow 预设：图标徽章卡头 + 摘要 */
+    .flow-header { display: none; align-items: center; gap: 8px; padding: 10px 12px 6px; border-bottom: 1px solid var(--kfc-border-subtle); }
+    [data-kfc-preset="flow"] .flow-header { display: flex; }
+    [data-kfc-preset="flow"] .kfc-node__topbar { display: none; }
+    .flow-badge {
+      width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; flex-shrink: 0;
+      background: color-mix(in srgb, var(--kfc-accent) 16%, transparent); color: var(--kfc-accent);
+    }
+    .flow-header__txt { display: flex; flex-direction: column; min-width: 0; }
+    .flow-header__name { font-size: 12px; font-weight: 600; color: var(--kfc-text); }
+    .flow-header__sub { font-size: 10px; color: var(--kfc-text-muted); }
+
+    .kfc-node__body { padding: var(--kfc-pad); display: flex; flex-direction: column; gap: var(--kfc-gap); }
+    .kfc-media-frame {
+      position: relative;
+      border-radius: calc(var(--kfc-radius) - 4px);
+      overflow: hidden;
+      background: #0c0e14;
+    }
+    .kfc-media-frame svg { display: block; width: 100%; height: auto; }
+    .media-pill {
+      position: absolute;
+      left: 8px;
+      bottom: 8px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 500;
+      color: #f8fafc;
+      background: rgba(12, 14, 20, 0.72);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.14);
+    }
+
+    .text-preview {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--kfc-text);
+      white-space: pre-line;
+    }
+    .text-preview--muted { color: var(--kfc-text-muted); font-size: 11.5px; }
+
+    /* 卡片内展开形态 */
+    .inline-editor {
+      display: none;
+      padding: 10px 12px 12px;
+      border-top: 1px solid var(--kfc-border-subtle);
+      flex-direction: column;
+      gap: 8px;
+    }
+    [data-editor="inline"] .kfc-node--active .inline-editor { display: flex; }
+
+    /* 端口圆环 */
+    .handle {
+      position: absolute;
+      top: 50%;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--kfc-surface);
+      border: 1.5px solid var(--kfc-text-muted);
+      transform: translateY(-50%);
+      opacity: 0;
+      transition: opacity 140ms, transform 140ms, background-color 140ms, border-color 140ms;
+      z-index: 8;
+    }
+    .handle--left { left: -5px; }
+    .handle--right { right: -5px; }
+    .kfc-node:hover .handle,
+    .kfc-node--active .handle,
+    [data-handles="always"] .handle,
+    [data-kfc-preset="pro"] .handle {
+      opacity: 1;
+    }
+    .handle:hover {
+      background: var(--kfc-accent);
+      border-color: var(--kfc-surface);
+      transform: translateY(-50%) scale(1.28);
+    }
+    .handle__label {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--kfc-surface-elevated);
+      border: 1px solid var(--kfc-border);
+      font-size: 10.5px;
+      color: var(--kfc-text);
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 130ms;
+      box-shadow: var(--kfc-shadow);
+    }
+    .handle--left .handle__label { right: 16px; }
+    .handle--right .handle__label { left: 16px; }
+    .handle:hover .handle__label { opacity: 1; }
+
+    /* 悬浮提示词 Dock（Studio 核心形态） */
+    .inspector-dock {
+      position: absolute;
+      left: 50%;
+      bottom: 22px;
+      transform: translateX(-50%);
+      width: min(620px, calc(100% - 260px));
+      padding: 12px 14px;
+      border-radius: 18px;
+      background: var(--kfc-dock-bg);
+      border: 1px solid var(--kfc-border);
+      backdrop-filter: blur(var(--kfc-blur));
+      box-shadow: var(--kfc-shadow-float);
+      z-index: 20;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    [data-editor="dock"] .inspector-dock { display: flex; }
+    .dock-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--kfc-text-muted);
+    }
+    .dock-prompt {
+      width: 100%;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      background: var(--kfc-field-bg);
+      color: var(--kfc-text);
+      padding: 9px 11px;
+      font-size: 12.5px;
+      line-height: 1.5;
+      font-family: inherit;
+      resize: none;
+    }
+    .dock-prompt:focus { outline: none; border-color: var(--kfc-border-hover); background: var(--kfc-surface); }
+    .dock-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .dock-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 27px;
+      padding: 0 10px;
+      border-radius: 999px;
+      background: var(--kfc-field-bg);
+      border: 1px solid var(--kfc-border);
+      font-size: 11px;
+      color: var(--kfc-text);
+    }
+    .chip--ref {
+      color: var(--kfc-accent);
+      background: color-mix(in srgb, var(--kfc-accent) 12%, transparent);
+      border-color: color-mix(in srgb, var(--kfc-accent) 26%, transparent);
+    }
+
+    /* 右侧检查器抽屉（Drawer 形态） */
+    .inspector-drawer {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      bottom: 16px;
+      width: 286px;
+      padding: 14px;
+      border-radius: 16px;
+      background: var(--kfc-dock-bg);
+      border: 1px solid var(--kfc-border);
+      backdrop-filter: blur(var(--kfc-blur));
+      box-shadow: var(--kfc-shadow-float);
+      z-index: 20;
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+    }
+    [data-editor="drawer"] .inspector-drawer { display: flex; }
+
+    /* 左右悬浮工具栏（真实组件样式还原） */
+    .left-capsule {
+      position: absolute;
+      left: 16px;
+      top: 50%;
+      transform: translateY(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 6px;
+      border-radius: 999px;
+      background: var(--kfc-dock-bg);
+      border: 1px solid var(--kfc-border);
+      backdrop-filter: blur(var(--kfc-blur));
+      box-shadow: var(--kfc-shadow-float);
+      z-index: 15;
+    }
+    .cap-btn {
+      width: 34px; height: 34px; border-radius: 999px; border: 0; background: transparent;
+      color: var(--kfc-text-muted); display: grid; place-items: center; cursor: pointer;
+    }
+    .cap-btn:hover { background: var(--kfc-field-bg); color: var(--kfc-text); }
+    .cap-btn--solid { background: var(--kfc-primary-bg); color: var(--kfc-primary-text); }
+    .cap-sep { width: 18px; height: 1px; background: var(--kfc-border); margin: 2px 0; }
+
+    .viewbar {
+      position: absolute;
+      left: 16px;
+      bottom: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 15;
+    }
+    .minimap {
+      width: 142px;
+      height: 88px;
+      border-radius: 12px;
+      background: var(--kfc-dock-bg);
+      border: 1px solid var(--kfc-border);
+      backdrop-filter: blur(var(--kfc-blur));
+      box-shadow: var(--kfc-shadow-float);
+      padding: 8px;
+      position: relative;
+    }
+    .minimap svg { width: 100%; height: 100%; }
+    .viewbar__pill {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: var(--kfc-dock-bg);
+      border: 1px solid var(--kfc-border);
+      backdrop-filter: blur(var(--kfc-blur));
+      box-shadow: var(--kfc-shadow-float);
+      font-size: 11px;
+      color: var(--kfc-text-muted);
+    }
+
+    /* 通用按钮与表单（规范正文复用） */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      height: 30px; padding: 0 12px; border-radius: var(--kfc-radius-sm);
+      border: 1px solid var(--kfc-border); background: var(--kfc-surface); color: var(--kfc-text);
+      font-size: 12px; font-weight: 500; cursor: pointer;
+    }
+    .btn--primary {
+      background: var(--kfc-primary-bg); border-color: var(--kfc-primary-bg); color: var(--kfc-primary-text);
+    }
+    .btn--ghost { background: transparent; border-color: transparent; color: var(--kfc-text-muted); }
+
+    /* 下半部网格面板：主题实验室 & 原子规范矩阵 */
+    .section-title { margin: 0 0 12px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 20px; }
+    .panel {
+      padding: 20px;
+      border-radius: 16px;
+      background: var(--page-surface);
+      border: 1px solid var(--page-border);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .panel h3 { margin: 0; font-size: 14px; font-weight: 600; }
+    .lab-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    .lab-item { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--page-muted); }
+    .lab-item input[type="range"] { width: 100%; accent-color: var(--kfc-accent); }
+    .swatches { display: flex; gap: 8px; align-items: center; }
+    .swatch {
+      width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--page-surface);
+      box-shadow: 0 0 0 1px var(--page-border); cursor: pointer;
+    }
+    pre.code-box {
+      margin: 0;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: var(--kfc-field-bg);
+      border: 1px solid var(--kfc-border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.55;
+      color: var(--kfc-text);
+      overflow-x: auto;
+    }
+    .spec-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 500;
+    }
+    .toast {
+      position: fixed;
+      right: 24px;
+      bottom: 24px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--kfc-primary-bg);
+      color: var(--kfc-primary-text);
+      font-size: 12px;
+      box-shadow: var(--kfc-shadow-float);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 160ms;
+      z-index: 80;
+    }
+    .toast[data-show="true"] { opacity: 1; }
+  </style>
+</head>
+<body data-kfc-preset="studio" data-kfc-theme="dark" data-density="standard" data-editor="dock" data-handles="hover">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand__mark">KF</div>
+      <div>
+        <div class="brand__title">KenFutCanvas 设计系统与开放视觉规范 v1.0</div>
+        <div class="brand__sub">四套原生预设 × 深浅双色 · 开放给用户与外部 AI 自由换肤</div>
+      </div>
+    </div>
+
+    <div class="controls-row">
+      <div class="seg" role="group" aria-label="风格预设">
+        <button type="button" data-preset-btn="studio" aria-pressed="true">Studio · 画廊创作</button>
+        <button type="button" data-preset-btn="flow" aria-pressed="false">Flow · 流程编排</button>
+        <button type="button" data-preset-btn="pro" aria-pressed="false">Pro · 节点工程</button>
+        <button type="button" data-preset-btn="minimal" aria-pressed="false">Minimal · 极简白板</button>
+      </div>
+      <div class="seg" role="group" aria-label="明暗主题">
+        <button type="button" data-theme-btn="dark" aria-pressed="true">深色</button>
+        <button type="button" data-theme-btn="light" aria-pressed="false">浅色</button>
+      </div>
+      <div class="seg" role="group" aria-label="信息密度">
+        <button type="button" data-density-btn="compact" aria-pressed="false">紧凑</button>
+        <button type="button" data-density-btn="standard" aria-pressed="true">标准</button>
+        <button type="button" data-density-btn="relaxed" aria-pressed="false">宽松</button>
+      </div>
+      <div class="seg" role="group" aria-label="连线风格">
+        <button type="button" data-edge-btn="bezier" aria-pressed="true">贝塞尔</button>
+        <button type="button" data-edge-btn="step" aria-pressed="false">折线</button>
+        <button type="button" data-edge-btn="straight" aria-pressed="false">直线</button>
+      </div>
+      <div class="seg" role="group" aria-label="编辑区形态">
+        <button type="button" data-editor-btn="dock" aria-pressed="true">悬浮 Dock</button>
+        <button type="button" data-editor-btn="drawer" aria-pressed="false">右侧检查器</button>
+        <button type="button" data-editor-btn="inline" aria-pressed="false">卡片内展开</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="intro-bar">
+      <div>
+        <h1>短剧多模态画布实景舞台（点击卡片切换焦点）</h1>
+        <p id="preset-desc">当前为 <strong>Studio（画廊创作风）</strong>：参考 TapNow / Lovart / OU 短剧工作台，卡片只负责突出剧照与分镜正文，参数与提示词收进下方悬浮 Dock，静止态零表单噪音。</p>
+      </div>
+      <div class="preset-badge" id="preset-meta">圆角 <strong>16px</strong> · 端口 <strong>悬停显现</strong> · 编辑区 <strong>悬浮 Dock</strong></div>
+    </section>
+
+    <section class="stage-wrap" id="canvas-stage" aria-label="画布视觉样板舞台">
+      <svg class="stage-edges" id="edge-svg"></svg>
+
+      <!-- 分组框 -->
+      <div class="group-frame">
+        <div class="group-frame__title">
+          <span>第一场 · 雨夜霓虹巷</span>
+          <span class="group-frame__tag">4 节点 · 整理</span>
+        </div>
+      </div>
+
+      <!-- 左侧悬浮胶囊快捷栏 -->
+      <aside class="left-capsule" aria-label="快捷工具栏示例">
+        <button type="button" class="cap-btn cap-btn--solid" title="新增节点">＋</button>
+        <span class="cap-sep"></span>
+        <button type="button" class="cap-btn" title="素材">🖼</button>
+        <button type="button" class="cap-btn" title="生成">✦</button>
+        <button type="button" class="cap-btn" title="批注与分组">◫</button>
+        <span class="cap-sep"></span>
+        <button type="button" class="cap-btn" title="撤销">↶</button>
+        <button type="button" class="cap-btn" title="重做">↷</button>
+      </aside>
+
+      <!-- 节点 1：分镜脚本（text） -->
+      <article class="kfc-node" data-id="text-1" data-type="text" style="left:134px;top:86px;width:214px;">
+        <div class="kfc-node__topbar">
+          <div class="kfc-node__title-wrap"><span>📄</span><span class="kfc-node__title">分镜脚本</span></div>
+          <span class="kfc-node__meta">46 字</span>
+        </div>
+        <div class="kfc-node__card">
+          <div class="pro-stripe" data-cat="text"></div>
+          <div class="flow-header">
+            <div class="flow-badge">文</div>
+            <div class="flow-header__txt"><span class="flow-header__name">分镜脚本</span><span class="flow-header__sub">剧本输入 · 输出 1</span></div>
+          </div>
+          <div class="kfc-node__body">
+            <p class="text-preview">第一场 · 夜 · 外
+雨夜霓虹深巷，湿地面倒映青蓝与洋红光影，穿风衣的林深站于巷口光影交界处，低机位慢推近。</p>
+          </div>
+          <div class="pro-slots">
+            <div class="pro-slot-row"><span>Mode</span><strong>Storyboard</strong></div>
+            <div class="pro-slot-row"><span>Tokens</span><strong>46</strong></div>
+          </div>
+          <div class="inline-editor">
+            <textarea class="dock-prompt" rows="3">第一场 · 夜 · 外&#10;雨夜霓虹深巷，湿地面倒映青蓝与洋红光影，穿风衣的林深站于巷口光影交界处，低机位慢推近。</textarea>
+          </div>
+          <div class="handle handle--left"><span class="handle__label">参考 · any</span></div>
+          <div class="handle handle--right"><span class="handle__label">文本 · text</span></div>
+        </div>
+      </article>
+
+      <!-- 节点 2：主角三视图（image） -->
+      <article class="kfc-node" data-id="img-1" data-type="image" style="left:134px;top:276px;width:214px;">
+        <div class="kfc-node__topbar">
+          <div class="kfc-node__title-wrap"><span>🖼</span><span class="kfc-node__title">主角三视图 · 林深</span></div>
+          <span class="kfc-node__meta">设定图</span>
+        </div>
+        <div class="kfc-node__card">
+          <div class="pro-stripe" data-cat="media"></div>
+          <div class="flow-header">
+            <div class="flow-badge">图</div>
+            <div class="flow-header__txt"><span class="flow-header__name">主角三视图 · 林深</span><span class="flow-header__sub">角色设定参考</span></div>
+          </div>
+          <div class="kfc-node__body" style="padding:8px;">
+            <div class="kfc-media-frame">
+              <svg viewBox="0 0 320 140" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="charBg" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#171e2e"/><stop offset="100%" stop-color="#0d1017"/>
+                  </linearGradient>
+                  <linearGradient id="coat" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#334155"/><stop offset="100%" stop-color="#0f172a"/>
+                  </linearGradient>
+                </defs>
+                <rect width="320" height="140" fill="url(#charBg)"/>
+                <g stroke="rgba(148,163,184,0.14)" stroke-width="1">
+                  <line x1="0" y1="118" x2="320" y2="118"/><line x1="106" y1="14" x2="106" y2="126"/><line x1="214" y1="14" x2="214" y2="126"/>
+                </g>
+                <!-- 正面/侧面/背面剪影角色线稿质感 -->
+                <g transform="translate(53,22)">
+                  <circle cx="0" cy="14" r="9" fill="#cbd5e1"/>
+                  <path d="M-13,26 L13,26 L17,76 L10,76 L9,96 L-9,96 L-10,76 L-17,76 Z" fill="url(#coat)" stroke="#60a5fa" stroke-opacity="0.45"/>
+                </g>
+                <g transform="translate(160,22)">
+                  <circle cx="0" cy="14" r="8.5" fill="#cbd5e1"/>
+                  <path d="M-8,26 L10,26 L12,96 L-10,96 Z" fill="url(#coat)" stroke="#60a5fa" stroke-opacity="0.35"/>
+                </g>
+                <g transform="translate(267,22)">
+                  <circle cx="0" cy="14" r="9" fill="#94a3b8"/>
+                  <path d="M-13,26 L13,26 L16,96 L-16,96 Z" fill="url(#coat)" stroke="#f43f5e" stroke-opacity="0.35"/>
+                </g>
+                <text x="53" y="132" text-anchor="middle" fill="#64748b" font-size="9">FRONT</text>
+                <text x="160" y="132" text-anchor="middle" fill="#64748b" font-size="9">SIDE</text>
+                <text x="267" y="132" text-anchor="middle" fill="#64748b" font-size="9">BACK</text>
+              </svg>
+              <span class="media-pill">角色绑定</span>
+            </div>
+          </div>
+          <div class="pro-slots">
+            <div class="pro-slot-row"><span>Size</span><strong>1536×864</strong></div>
+          </div>
+          <div class="handle handle--left"><span class="handle__label">输入 · image</span></div>
+          <div class="handle handle--right"><span class="handle__label">图像 · image</span></div>
+        </div>
+      </article>
+
+      <!-- 节点 3：雨夜概念关键帧（image-gen，默认选中焦点） -->
+      <article class="kfc-node kfc-node--active" data-id="gen-img-1" data-type="image-gen" style="left:410px;top:128px;width:276px;">
+        <div class="kfc-node__topbar">
+          <div class="kfc-node__title-wrap"><span>✦</span><span class="kfc-node__title">雨夜概念关键帧</span></div>
+          <span class="kfc-node__meta">Seedream 4.0</span>
+        </div>
+        <div class="kfc-node__card">
+          <div class="pro-stripe" data-cat="gen"></div>
+          <div class="flow-header">
+            <div class="flow-badge">生</div>
+            <div class="flow-header__txt"><span class="flow-header__name">雨夜概念关键帧</span><span class="flow-header__sub">Seedream 4.0 · 16:9</span></div>
+          </div>
+          <div class="kfc-node__body" style="padding:8px;">
+            <div class="kfc-media-frame">
+              <svg viewBox="0 0 400 225" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#090d16"/><stop offset="65%" stop-color="#141e33"/><stop offset="100%" stop-color="#0a0c12"/>
+                  </linearGradient>
+                  <radialGradient id="cyanGlow" cx="0.28" cy="0.38" r="0.45">
+                    <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.55"/><stop offset="100%" stop-color="#22d3ee" stop-opacity="0"/>
+                  </radialGradient>
+                  <radialGradient id="pinkGlow" cx="0.74" cy="0.34" r="0.42">
+                    <stop offset="0%" stop-color="#f43f5e" stop-opacity="0.5"/><stop offset="100%" stop-color="#f43f5e" stop-opacity="0"/>
+                  </radialGradient>
+                </defs>
+                <rect width="400" height="225" fill="url(#sky)"/>
+                <rect width="400" height="225" fill="url(#cyanGlow)"/>
+                <rect width="400" height="225" fill="url(#pinkGlow)"/>
+                <!-- 两侧建筑剪影形成深巷透视 -->
+                <polygon points="0,0 132,38 132,162 0,200" fill="#0d111b"/>
+                <polygon points="400,0 268,42 268,164 400,204" fill="#0d111b"/>
+                <!-- 霓虹灯牌与地面积水倒影 -->
+                <rect x="78" y="48" width="22" height="58" rx="4" fill="#0ea5e9" fill-opacity="0.85"/>
+                <rect x="292" y="54" width="20" height="48" rx="4" fill="#fb7185" fill-opacity="0.85"/>
+                <ellipse cx="200" cy="196" rx="140" ry="18" fill="#1e293b" fill-opacity="0.7"/>
+                <ellipse cx="122" cy="198" rx="34" ry="6" fill="#38bdf8" fill-opacity="0.42"/>
+                <ellipse cx="282" cy="196" rx="30" ry="5" fill="#fb7185" fill-opacity="0.38"/>
+                <!-- 前景主角侧逆光剪影 -->
+                <circle cx="200" cy="116" r="10" fill="#0b0e14" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.2"/>
+                <path d="M182,129 L218,129 L224,195 L176,195 Z" fill="#0a0d14" stroke="#fb7185" stroke-opacity="0.45" stroke-width="1"/>
+                <!-- 斜向细雨线条 -->
+                <g stroke="rgba(226,232,240,0.22)" stroke-width="0.9">
+                  <line x1="60" y1="10" x2="48" y2="52"/><line x1="150" y1="22" x2="138" y2="66"/>
+                  <line x1="250" y1="15" x2="238" y2="60"/><line x1="340" y1="30" x2="328" y2="75"/>
+                  <line x1="95" y1="90" x2="83" y2="136"/><line x1="305" y1="95" x2="293" y2="140"/>
+                </g>
+              </svg>
+              <span class="media-pill">2K · 16:9</span>
+            </div>
+          </div>
+          <div class="pro-slots">
+            <div class="pro-slot-row"><span>Refs</span><strong>@主角三视图 · 1</strong></div>
+            <div class="pro-slot-row"><span>Ratio / Count</span><strong>16:9 · x2</strong></div>
+          </div>
+          <div class="inline-editor">
+            <textarea class="dock-prompt" rows="2">低机位雨夜霓虹深巷，参考 @主角三视图 黑色风衣轮廓，积水倒映冷蓝洋红灯牌</textarea>
+            <div class="spec-row" style="justify-content:space-between;">
+              <span class="chip">16:9 · 2张</span>
+              <button type="button" class="btn btn--primary">生成关键帧</button>
+            </div>
+          </div>
+          <div class="handle handle--left" style="top:36%"><span class="handle__label">提示词 · text</span></div>
+          <div class="handle handle--left" style="top:64%"><span class="handle__label">参考图 · image</span></div>
+          <div class="handle handle--right"><span class="handle__label">图像 · image</span></div>
+        </div>
+      </article>
+
+      <!-- 节点 4：推镜动态视频（video-gen） -->
+      <article class="kfc-node" data-id="gen-vid-1" data-type="video-gen" style="left:896px;top:92px;width:254px;">
+        <div class="kfc-node__topbar">
+          <div class="kfc-node__title-wrap"><span>🎬</span><span class="kfc-node__title">推镜动态视频</span></div>
+          <span class="status-pill" style="background:color-mix(in srgb,var(--kfc-success) 15%,transparent);color:var(--kfc-success)">完成</span>
+        </div>
+        <div class="kfc-node__card">
+          <div class="pro-stripe" data-cat="gen"></div>
+          <div class="flow-header">
+            <div class="flow-badge">影</div>
+            <div class="flow-header__txt"><span class="flow-header__name">推镜动态视频</span><span class="flow-header__sub">Seedance · 5s</span></div>
+          </div>
+          <div class="kfc-node__body" style="padding:8px;">
+            <div class="kfc-media-frame">
+              <svg viewBox="0 0 360 190" xmlns="http://www.w3.org/2000/svg">
+                <rect width="360" height="190" fill="#0d1322"/>
+                <circle cx="180" cy="84" r="64" fill="#38bdf8" fill-opacity="0.16"/>
+                <circle cx="240" cy="70" r="46" fill="#f43f5e" fill-opacity="0.16"/>
+                <circle cx="180" cy="95" r="22" fill="rgba(255,255,255,0.16)" stroke="rgba(255,255,255,0.5)"/>
+                <polygon points="175,86 192,95 175,104" fill="#ffffff"/>
+              </svg>
+              <span class="media-pill">05s · 24fps</span>
+            </div>
+          </div>
+          <div class="pro-slots">
+            <div class="pro-slot-row"><span>Duration</span><strong>5.0s</strong></div>
+            <div class="pro-slot-row"><span>Audio</span><strong>On</strong></div>
+          </div>
+          <div class="handle handle--left"><span class="handle__label">首帧 · image</span></div>
+          <div class="handle handle--right"><span class="handle__label">视频 · video</span></div>
+        </div>
+      </article>
+
+      <!-- 节点 5：拉片分析（frame-analysis） -->
+      <article class="kfc-node" data-id="fa-1" data-type="frame-analysis" style="left:896px;top:338px;width:254px;">
+        <div class="kfc-node__topbar">
+          <div class="kfc-node__title-wrap"><span>🎞</span><span class="kfc-node__title">拉片分析</span></div>
+          <span class="kfc-node__meta">4 镜头</span>
+        </div>
+        <div class="kfc-node__card">
+          <div class="pro-stripe" data-cat="analysis"></div>
+          <div class="flow-header">
+            <div class="flow-badge">析</div>
+            <div class="flow-header__txt"><span class="flow-header__name">拉片分析</span><span class="flow-header__sub">4 镜头节奏切片</span></div>
+          </div>
+          <div class="kfc-node__body">
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px;">
+              <div style="height:36px;border-radius:6px;background:linear-gradient(135deg,#0ea5e9,#0f172a);display:flex;align-items:end;padding:2px 4px;font-size:9px;color:#e2e8f0;">0.0s</div>
+              <div style="height:36px;border-radius:6px;background:linear-gradient(135deg,#334155,#0f172a);display:flex;align-items:end;padding:2px 4px;font-size:9px;color:#e2e8f0;">1.4s</div>
+              <div style="height:36px;border-radius:6px;background:linear-gradient(135deg,#e11d48,#1e1b4b);display:flex;align-items:end;padding:2px 4px;font-size:9px;color:#e2e8f0;">2.8s</div>
+              <div style="height:36px;border-radius:6px;background:linear-gradient(135deg,#0284c7,#090d16);display:flex;align-items:end;padding:2px 4px;font-size:9px;color:#e2e8f0;">4.2s</div>
+            </div>
+            <p class="text-preview text-preview--muted">中景推近衔接侧逆光轮廓，水洼冷暖反差一致。</p>
+          </div>
+          <div class="pro-slots">
+            <div class="pro-slot-row"><span>Threshold</span><strong>0.32</strong></div>
+          </div>
+          <div class="handle handle--left"><span class="handle__label">视频 · video</span></div>
+          <div class="handle handle--right"><span class="handle__label">摘要 · text</span></div>
+        </div>
+      </article>
+
+      <!-- 节点 6：导演批注（annotation） -->
+      <article class="kfc-node" data-id="note-1" data-type="annotation" style="left:410px;top:372px;width:230px;">
+        <div class="kfc-node__topbar">
+          <div class="kfc-node__title-wrap"><span>💬</span><span class="kfc-node__title">导演批注</span></div>
+          <span class="kfc-node__meta">分镜</span>
+        </div>
+        <div class="kfc-node__card">
+          <div class="pro-stripe" data-cat="note"></div>
+          <div class="flow-header">
+            <div class="flow-badge">注</div>
+            <div class="flow-header__txt"><span class="flow-header__name">导演批注</span><span class="flow-header__sub">分镜修改意见</span></div>
+          </div>
+          <div class="kfc-node__body">
+            <p class="text-preview">地面水洼保留霓虹洋红反光，风衣边缘光略收，突出人物眼神。</p>
+          </div>
+          <div class="handle handle--left"><span class="handle__label">关联 · any</span></div>
+          <div class="handle handle--right"><span class="handle__label">批注 · text</span></div>
+        </div>
+      </article>
+
+      <!-- 选中节点的悬浮提示词 Dock（Studio 默认呈现） -->
+      <section class="inspector-dock" aria-label="悬浮提示词控制栏">
+        <div class="dock-top">
+          <span>正在编辑：<strong id="dock-node-name" style="color:var(--kfc-text)">雨夜概念关键帧</strong></span>
+          <span>⌘ Enter 立即运行</span>
+        </div>
+        <textarea class="dock-prompt" rows="2">低机位雨夜霓虹深巷，参考 @主角三视图 黑色风衣轮廓，结合 @分镜脚本 推进节奏，水面保留冷暖反光。</textarea>
+        <div class="dock-bar">
+          <div class="dock-chips">
+            <span class="chip chip--ref">@主角三视图</span>
+            <span class="chip chip--ref">@分镜脚本</span>
+            <span class="chip">Seedream 4.0</span>
+            <span class="chip">16:9</span>
+            <span class="chip">2 张</span>
+          </div>
+          <div class="dock-chips">
+            <button type="button" class="btn">更多参数</button>
+            <button type="button" class="btn btn--primary">✦ 生成关键帧</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右侧检查器形态（Flow / Drawer 模式展示） -->
+      <aside class="inspector-drawer" aria-label="右侧参数检查器">
+        <div class="dock-top">
+          <strong style="color:var(--kfc-text);font-size:13px;" id="drawer-node-name">雨夜概念关键帧</strong>
+          <span>检查器</span>
+        </div>
+        <div class="lab-item"><span>提示词</span><textarea class="dock-prompt" rows="4">低机位雨夜霓虹深巷，参考 @主角三视图 黑色风衣轮廓。</textarea></div>
+        <div class="lab-item"><span>上游引用顺序</span><div class="dock-chips"><span class="chip chip--ref">1. 主角三视图</span><span class="chip chip--ref">2. 分镜脚本</span></div></div>
+        <div class="lab-item"><span>模型与比例</span><div class="dock-chips"><span class="chip">Seedream 4.0</span><span class="chip">16:9</span></div></div>
+        <div style="margin-top:auto;display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn btn--primary" style="width:100%">执行节点</button>
+        </div>
+      </aside>
+
+      <!-- 左下角 ViewBar 与圆角小地图 -->
+      <div class="viewbar">
+        <div class="minimap" aria-label="小地图">
+          <svg viewBox="0 0 120 70">
+            <rect x="4" y="6" width="68" height="44" rx="5" fill="var(--kfc-group-bg)" stroke="var(--kfc-group-border)" stroke-width="1"/>
+            <rect x="8" y="10" width="22" height="14" rx="3" fill="var(--kfc-text-muted)" opacity="0.45"/>
+            <rect x="8" y="29" width="22" height="16" rx="3" fill="var(--kfc-text-muted)" opacity="0.45"/>
+            <rect x="38" y="15" width="28" height="22" rx="3" fill="var(--kfc-accent)" opacity="0.8"/>
+            <rect x="84" y="10" width="26" height="18" rx="3" fill="var(--kfc-text-muted)" opacity="0.45"/>
+            <rect x="84" y="34" width="26" height="16" rx="3" fill="var(--kfc-text-muted)" opacity="0.45"/>
+          </svg>
+        </div>
+        <div class="viewbar__pill">
+          <span>⋮</span><span>🗺</span><span style="opacity:0.35">|</span><span>−</span><span>100%</span><span>＋</span><span>⛶</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 实时自定义皮肤实验室 & 原子规范矩阵 -->
+    <section class="grid-2">
+      <div class="panel">
+        <h3>自定义换肤实验室（用户与外部 AI 可实时调节）</h3>
+        <div class="lab-controls">
+          <div class="lab-item">
+            <span>强调色（--kfc-accent）</span>
+            <div class="swatches">
+              <button type="button" class="swatch" style="background:#3b82f6" data-accent="#3b82f6" title="蔚蓝"></button>
+              <button type="button" class="swatch" style="background:#ea580c" data-accent="#ea580c" title="工程橙"></button>
+              <button type="button" class="swatch" style="background:#10b981" data-accent="#10b981" title="翡翠绿"></button>
+              <button type="button" class="swatch" style="background:#8b5cf6" data-accent="#8b5cf6" title="紫罗兰"></button>
+              <button type="button" class="swatch" style="background:#e11d48" data-accent="#e11d48" title="洋红"></button>
+              <input type="color" id="accent-picker" value="#3b82f6" aria-label="自定义强调色" />
+            </div>
+          </div>
+          <div class="lab-item">
+            <span>卡片圆角：<strong id="val-radius">16px</strong></span>
+            <input type="range" id="range-radius" min="4" max="24" value="16" />
+          </div>
+          <div class="lab-item">
+            <span>浮层模糊：<strong id="val-blur">16px</strong></span>
+            <input type="range" id="range-blur" min="0" max="24" value="16" />
+          </div>
+          <div class="lab-item">
+            <span>连线宽度：<strong id="val-edge">1.4px</strong></span>
+            <input type="range" id="range-edge" min="1" max="3" step="0.2" value="1.4" />
+          </div>
+          <div class="lab-item">
+            <span>端口默认显隐</span>
+            <div class="seg">
+              <button type="button" data-handle-btn="hover" aria-pressed="true">悬停显现</button>
+              <button type="button" data-handle-btn="always" aria-pressed="false">常显</button>
+            </div>
+          </div>
+        </div>
+        <pre class="code-box" id="css-output"></pre>
+        <div class="spec-row">
+          <button type="button" class="btn btn--primary" id="copy-css-btn">复制 custom-theme.css</button>
+          <button type="button" class="btn" id="copy-prompt-btn">复制给 AI 的换肤提示词</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>组件状态、控件与缩放分级标本矩阵</h3>
+        <div class="lab-item">
+          <span>操作按钮层级（主执行 / 次操作 / 轻操作 / 禁用）</span>
+          <div class="spec-row">
+            <button type="button" class="btn btn--primary">✦ 立即生成</button>
+            <button type="button" class="btn">局部蒙版</button>
+            <button type="button" class="btn btn--ghost">跳过</button>
+            <button type="button" class="btn" disabled style="opacity:.45">不可用</button>
+          </div>
+        </div>
+        <div class="lab-item">
+          <span>节点运行时状态（idle 空闲态默认隐去徽标，减少噪音）</span>
+          <div class="spec-row">
+            <span class="status-pill" style="background:color-mix(in srgb,var(--kfc-accent) 16%,transparent);color:var(--kfc-accent)">排队中</span>
+            <span class="status-pill" style="background:color-mix(in srgb,var(--kfc-accent) 16%,transparent);color:var(--kfc-accent)">◌ 生成中</span>
+            <span class="status-pill" style="background:color-mix(in srgb,var(--kfc-success) 16%,transparent);color:var(--kfc-success)">完成</span>
+            <span class="status-pill" style="background:color-mix(in srgb,var(--kfc-danger) 16%,transparent);color:var(--kfc-danger)">失败</span>
+          </div>
+        </div>
+        <div class="lab-item">
+          <span>三档缩放分级（LOD）渲染策略</span>
+          <div class="spec-row">
+            <div style="flex:1;min-width:120px;padding:10px;border-radius:10px;background:var(--kfc-field-bg);border:1px solid var(--kfc-border)">
+              <strong style="color:var(--kfc-text)">Near ≥ 0.75</strong>
+              <div style="margin-top:4px;font-size:11px">完整封面 + 摘要 + 悬停标签</div>
+            </div>
+            <div style="flex:1;min-width:120px;padding:10px;border-radius:10px;background:var(--kfc-field-bg);border:1px solid var(--kfc-border)">
+              <strong style="color:var(--kfc-text)">Mid 0.45–0.75</strong>
+              <div style="margin-top:4px;font-size:11px">保留主封面与圆环，收起文字胶囊</div>
+            </div>
+            <div style="flex:1;min-width:120px;padding:10px;border-radius:10px;background:var(--kfc-field-bg);border:1px solid var(--kfc-border)">
+              <strong style="color:var(--kfc-text)">Far &lt; 0.45</strong>
+              <div style="margin-top:4px;font-size:11px">隐藏正文细节，放大标题方便总览</div>
+            </div>
+          </div>
+        </div>
+        <div class="lab-item">
+          <span>无重边框输入与选择控件（聚焦亮出轻边框）</span>
+          <div class="spec-row">
+            <input type="text" value="Seedream 4.0 · 写实电影质感" aria-label="输入示例" style="flex:1;min-width:160px;height:32px;padding:0 10px;border-radius:var(--kfc-radius-sm);border:1px solid transparent;background:var(--kfc-field-bg);color:var(--kfc-text);font-size:12px;" />
+            <select aria-label="比例示例" style="height:32px;padding:0 10px;border-radius:var(--kfc-radius-sm);border:1px solid transparent;background:var(--kfc-field-bg);color:var(--kfc-text);font-size:12px;">
+              <option>16:9 电影横屏</option>
+              <option>9:16 短剧竖屏</option>
+              <option>1:1 头像设定</option>
+            </select>
+          </div>
+        </div>
+        <div class="lab-item">
+          <span>柔和媒体空态（替代粗糙虚线框）</span>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+            <div style="height:68px;border-radius:10px;background:var(--kfc-field-bg);display:grid;place-items:center;font-size:11px;">🖼 暂无图像</div>
+            <div style="height:68px;border-radius:10px;background:var(--kfc-field-bg);display:grid;place-items:center;font-size:11px;">🎬 暂无视频</div>
+            <div style="height:68px;border-radius:10px;background:var(--kfc-field-bg);display:grid;place-items:center;font-size:11px;">🎞 等待拉片</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast">已复制到剪贴板</div>
+
+  <script>
+    const PRESET_INFO = {
+      studio: {
+        desc: "当前为 <strong>Studio（画廊创作风）</strong>：参考 TapNow / Lovart / OU 短剧工作台，卡片只负责突出剧照与分镜正文，参数与提示词收进下方悬浮 Dock，静止态零表单噪音。",
+        meta: "圆角 <strong>16px</strong> · 端口 <strong>悬停显现</strong> · 编辑区 <strong>悬浮 Dock</strong>",
+        edge: "bezier",
+        editor: "dock",
+        radius: 16
+      },
+      flow: {
+        desc: "当前为 <strong>Flow（流程编排风）</strong>：参考 n8n / Dify / 扣子，卡片配备圆角图标徽章卡头与步骤摘要，参数与上下游引用交给右侧参数检查器。",
+        meta: "圆角 <strong>14px</strong> · 端口 <strong>悬停显现</strong> · 编辑区 <strong>右侧检查器</strong>",
+        edge: "bezier",
+        editor: "drawer",
+        radius: 14
+      },
+      pro: {
+        desc: "当前为 <strong>Pro（节点工程风）</strong>：参考 Blender 节点 / ComfyUI 现代前端，顶部类别色条 + 等宽数值槽位 + 常显端口针脚，适合高密度编排。",
+        meta: "圆角 <strong>8px</strong> · 端口 <strong>常显针脚</strong> · 密度 <strong>紧凑工程态</strong>",
+        edge: "step",
+        editor: "inline",
+        radius: 8
+      },
+      minimal: {
+        desc: "当前为 <strong>Minimal（极简白板风）</strong>：参考 Figma / Freeform，单色半透明表面搭配零阴影与大留白，聚焦剧本梳理与导演评审。",
+        meta: "圆角 <strong>12px</strong> · 阴影 <strong>极轻零投影</strong> · 视觉噪音 <strong>最小化</strong>",
+        edge: "straight",
+        editor: "dock",
+        radius: 12
+      }
+    };
+
+    const EDGES = [
+      ["text-1", "gen-img-1", 0.5, 0.36],
+      ["img-1", "gen-img-1", 0.5, 0.64],
+      ["gen-img-1", "gen-vid-1", 0.5, 0.5],
+      ["gen-vid-1", "fa-1", 0.5, 0.5],
+      ["note-1", "gen-img-1", 0.5, 0.8]
+    ];
+
+    let activeNodeId = "gen-img-1";
+    let edgeStyle = "bezier";
+
+    function renderEdges() {
+      const stage = document.getElementById("canvas-stage");
+      const svg = document.getElementById("edge-svg");
+      const sr = stage.getBoundingClientRect();
+      const paths = [];
+      for (const [srcId, dstId, sy, dy] of EDGES) {
+        const sCard = document.querySelector('[data-id="' + srcId + '"] .kfc-node__card');
+        const dCard = document.querySelector('[data-id="' + dstId + '"] .kfc-node__card');
+        if (!sCard || !dCard) continue;
+        const a = sCard.getBoundingClientRect();
+        const b = dCard.getBoundingClientRect();
+        const x1 = a.right - sr.left;
+        const y1 = a.top - sr.top + a.height * sy;
+        const x2 = b.left - sr.left;
+        const y2 = b.top - sr.top + b.height * dy;
+        let d = "";
+        if (edgeStyle === "straight") {
+          d = "M " + x1 + " " + y1 + " L " + x2 + " " + y2;
+        } else if (edgeStyle === "step") {
+          const mx = (x1 + x2) / 2;
+          d = "M " + x1 + " " + y1 + " L " + mx + " " + y1 + " L " + mx + " " + y2 + " L " + x2 + " " + y2;
+        } else {
+          const dx = Math.max(48, Math.abs(x2 - x1) * 0.45);
+          d = "M " + x1 + " " + y1 + " C " + (x1 + dx) + " " + y1 + ", " + (x2 - dx) + " " + y2 + ", " + x2 + " " + y2;
+        }
+        const active = srcId === activeNodeId || dstId === activeNodeId;
+        paths.push('<path class="stage-edge' + (active ? ' stage-edge--active' : '') + '" d="' + d + '"/>');
+      }
+      svg.innerHTML = paths.join("");
+    }
+
+    function updateCssBox() {
+      const preset = document.body.getAttribute("data-kfc-preset");
+      const accent = document.getElementById("accent-picker").value;
+      const radius = document.getElementById("range-radius").value;
+      const blur = document.getElementById("range-blur").value;
+      const edgeW = document.getElementById("range-edge").value;
+      const handles = document.body.getAttribute("data-handles");
+      document.getElementById("val-radius").textContent = radius + "px";
+      document.getElementById("val-blur").textContent = blur + "px";
+      document.getElementById("val-edge").textContent = Number(edgeW).toFixed(1) + "px";
+      document.getElementById("css-output").textContent =
+`[data-testid="kenfut-canvas-root"][data-kfc-preset="${preset}"] {
+  --kfc-accent: ${accent};
+  --kfc-border-active: ${accent};
+  --kfc-radius: ${radius}px;
+  --kfc-blur: ${blur}px;
+  --kfc-edge-width: ${edgeW}px;
+  /* 端口显隐模式: ${handles === "always" ? "常显针脚" : "悬停显现"} */
+}`;
+    }
+
+    function setGroupPressed(attr, value) {
+      document.querySelectorAll("[" + attr + "]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", String(btn.getAttribute(attr) === value));
+      });
+    }
+
+    document.querySelectorAll("[data-preset-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const p = btn.getAttribute("data-preset-btn");
+        document.body.setAttribute("data-kfc-preset", p);
+        setGroupPressed("data-preset-btn", p);
+        const info = PRESET_INFO[p];
+        document.getElementById("preset-desc").innerHTML = info.desc;
+        document.getElementById("preset-meta").innerHTML = info.meta;
+        edgeStyle = info.edge;
+        setGroupPressed("data-edge-btn", info.edge);
+        document.body.setAttribute("data-editor", info.editor);
+        setGroupPressed("data-editor-btn", info.editor);
+        document.documentElement.style.removeProperty("--kfc-radius");
+        document.getElementById("range-radius").value = String(info.radius);
+        updateCssBox();
+        requestAnimationFrame(renderEdges);
+      });
+    });
+
+    document.querySelectorAll("[data-theme-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const t = btn.getAttribute("data-theme-btn");
+        document.body.setAttribute("data-kfc-theme", t);
+        setGroupPressed("data-theme-btn", t);
+        requestAnimationFrame(renderEdges);
+      });
+    });
+
+    document.querySelectorAll("[data-density-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const d = btn.getAttribute("data-density-btn");
+        document.body.setAttribute("data-density", d);
+        setGroupPressed("data-density-btn", d);
+        requestAnimationFrame(renderEdges);
+      });
+    });
+
+    document.querySelectorAll("[data-edge-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        edgeStyle = btn.getAttribute("data-edge-btn");
+        setGroupPressed("data-edge-btn", edgeStyle);
+        renderEdges();
+      });
+    });
+
+    document.querySelectorAll("[data-editor-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ed = btn.getAttribute("data-editor-btn");
+        document.body.setAttribute("data-editor", ed);
+        setGroupPressed("data-editor-btn", ed);
+        requestAnimationFrame(renderEdges);
+      });
+    });
+
+    document.querySelectorAll("[data-handle-btn]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const h = btn.getAttribute("data-handle-btn");
+        document.body.setAttribute("data-handles", h);
+        setGroupPressed("data-handle-btn", h);
+        updateCssBox();
+      });
+    });
+
+    document.querySelectorAll(".kfc-node").forEach((node) => {
+      node.addEventListener("click", () => {
+        document.querySelectorAll(".kfc-node").forEach((n) => n.classList.remove("kfc-node--active"));
+        node.classList.add("kfc-node--active");
+        activeNodeId = node.getAttribute("data-id");
+        const title = node.querySelector(".kfc-node__title")?.textContent || activeNodeId;
+        document.getElementById("dock-node-name").textContent = title;
+        document.getElementById("drawer-node-name").textContent = title;
+        renderEdges();
+      });
+    });
+
+    function applyCustomAccent(hex) {
+      document.getElementById("accent-picker").value = hex;
+      document.documentElement.style.setProperty("--kfc-accent", hex);
+      document.documentElement.style.setProperty("--kfc-border-active", hex);
+      updateCssBox();
+      renderEdges();
+    }
+
+    document.querySelectorAll(".swatch").forEach((sw) => {
+      sw.addEventListener("click", () => applyCustomAccent(sw.getAttribute("data-accent")));
+    });
+    document.getElementById("accent-picker").addEventListener("input", (e) => applyCustomAccent(e.target.value));
+    document.getElementById("range-radius").addEventListener("input", (e) => {
+      document.documentElement.style.setProperty("--kfc-radius", e.target.value + "px");
+      updateCssBox();
+    });
+    document.getElementById("range-blur").addEventListener("input", (e) => {
+      document.documentElement.style.setProperty("--kfc-blur", e.target.value + "px");
+      updateCssBox();
+    });
+    document.getElementById("range-edge").addEventListener("input", (e) => {
+      document.documentElement.style.setProperty("--kfc-edge-width", e.target.value + "px");
+      updateCssBox();
+      renderEdges();
+    });
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.setAttribute("data-show", "true");
+      setTimeout(() => el.setAttribute("data-show", "false"), 1800);
+    }
+
+    document.getElementById("copy-css-btn").addEventListener("click", async () => {
+      await navigator.clipboard?.writeText(document.getElementById("css-output").textContent).catch(() => {});
+      showToast("已复制 custom-theme.css");
+    });
+
+    document.getElementById("copy-prompt-btn").addEventListener("click", async () => {
+      const prompt = [
+        "请基于以下 CSS 变量为 KenFutCanvas 编写一套独立皮肤包（manifest.json + theme.css）：",
+        "1. 选择器基于 [data-testid=\"kenfut-canvas-root\"] 与 .kfc-node/.kfc-node__card/.kfc-handle；",
+        "2. 保留深色与 [data-kfc-theme=\"light\"] 双色及 >=4.5:1 对比度，卡片聚焦作品内容；",
+        "3. 当前参考基线：\n" + document.getElementById("css-output").textContent
+      ].join("\n");
+      await navigator.clipboard?.writeText(prompt).catch(() => {});
+      showToast("已复制给 AI 的换肤提示词");
+    });
+
+    window.addEventListener("resize", renderEdges);
+    updateCssBox();
+    requestAnimationFrame(renderEdges);
+  </script>
+</body>
+</html>

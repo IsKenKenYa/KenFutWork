@@ -1,79 +1,198 @@
-# KenFutCanvas 设计系统
+# KenFutCanvas 设计系统与开放视觉规范（v1.0）
 
-适用范围：`packages/kenfut-canvas`、`packages/kenfut-canvas-previs3d` 与 `apps/web` 画布宿主。包计划独立发布到 npm，设计系统以「包内自带、宿主可覆盖」为原则。
+> **角色声明**：本文件为 KenFutCanvas 的**权威视觉与交互设计规范**；包边界、状态模型与宿主接口以 [KenFutCanvas架构方案.md](KenFutCanvas架构方案.md) 为准。  
+> **配套可交互样板书**：[KenFutCanvas设计规范.html](../视觉设计/KenFutCanvas设计规范.html)（支持离线浏览器直接打开，实时切换 4 套内置风格 × 深浅双色、短剧实景画布、悬浮提示词 Dock、调色实验室与提示词复制）。
 
-## 1. 设计理念
+---
 
-| 原则 | 含义 |
-| --- | --- |
-| 内容优先 | 画布上的图像、视频、文本是主角；节点外壳低对比、少装饰，选中态才提高对比。 |
-| 一套语言 | 所有节点共用 `NodeShell`：标题栏、状态标签、端口、展开区位置固定，用户只学一次。 |
-| 即时反馈 | 点击、选中、拖拽、端口连接在单帧内有视觉变化；过渡 ≤ 140ms，尊重 `prefers-reduced-motion`。 |
-| 类型可读 | 端口圆点采用中性单色环（悬停或可连接状态亮出强调色），通过悬停或连线拖拽时出现的「名称 · 类型」胶囊标签辨识数据类型，不堆叠多色圆点。 |
-| 可换肤 | 全部视觉值来自 `--kfc-*` CSS 变量；宿主只覆盖变量，不改选择器。 |
-| 可发包 | 包内不依赖宿主 Tailwind 或全局样式；唯一样式入口 `@kenfut/canvas/styles.css`。 |
+## 1. 竞品视觉解剖与设计方向
 
-## 2. Design Token（`src/engine/styles.css`）
+早期节点卡片把标题、参数表单、操作按钮和下拉框全部塞进卡片本体，叠加默认直角矩形与多色圆点，造成画布信息过载且缺少创作氛围。对照主流 AIGC 画布与节点工具的设计取舍，重新整理结构原则如下：
 
-| 类别 | Token |
-| --- | --- |
-| 颜色 | `--kfc-bg` `--kfc-surface` `--kfc-surface-elevated` `--kfc-field-bg` `--kfc-border` `--kfc-border-subtle` `--kfc-border-hover` `--kfc-border-active` `--kfc-text` `--kfc-text-muted` `--kfc-accent` `--kfc-accent-ring` `--kfc-primary-bg` `--kfc-primary-text` `--kfc-danger` `--kfc-success` `--kfc-warning` `--kfc-note-bg` `--kfc-note-border` |
-| 端口与栅格 | 端口环复用 `--kfc-surface` / `--kfc-text-muted` / `--kfc-accent`；点阵背景 `--kfc-grid` |
-| 分组 | `--kfc-group-bg` `--kfc-group-border` |
-| 间距（4px 栅格） | `--kfc-space-1..4` = 4 / 8 / 12 / 16 |
-| 圆角 | `--kfc-radius-sm` 10px、`--kfc-radius` 14px |
-| 阴影 | `--kfc-shadow`（卡片分层阴影）、`--kfc-shadow-float`（浮层阴影） |
-| 动效 | `--kfc-duration` 150ms、`--kfc-ease` |
-| 图标 | `--kfc-icon-size` 14px、`--kfc-icon-stroke` 1.75 |
+| 参考产品 | 核心视觉长处 | KenFutCanvas 吸收原则 | 主动规避写法 |
+| --- | --- | --- | --- |
+| **TapNow / Lovart / LibTV / OU（短剧画布）** | 全出血媒体封面、卡片外置极轻标题、选中后在卡片下方浮现独立悬浮提示词与生成栏 | 作为默认 **Studio（画廊创作风）** 核心结构：卡片只呈现创作作品，参数与提示词上浮或入 Dock | 卡片内永久常驻大段输入表单，压扁画面主体 |
+| **Blender 节点 / ComfyUI 现代前端** | 顶部轻量类别色条、等宽数值槽、整齐排列的左右端口针脚 | 作为 **Pro（节点工程风）** 预设：高密度并行排布、紧凑数值与常显针脚，方便密集连线 | 重边框套重边框的复古立体拟物 |
+| **n8n / Dify / 扣子** | 圆角图标徽章卡头、摘要副行、右侧或抽屉参数检查器 | 作为 **Flow（流程编排风）** 预设：卡片保持步骤摘要卡形态，复杂配置交给右侧面板或独立抽屉 | 卡片与页面字体比例失衡 |
+| **ToonFlow** | 静止态端口隐身、悬停节点才浮现圆点、卡片视觉纯净 | 保留「静止隐身、悬停/连线显现」默认端口行为，同时支持 `Pro` 模式一键切换端口常显 | 无高亮提示时的盲目拖拽与伪阴影堆砌 |
+| **Figma / Freeform** | 低饱和灰白舞台、轻量阴影与克制强调色 | 深浅双色默认克制，仅保留单个强调色（`--kfc-accent`）与状态指示色 | 超过三种高饱和装饰色同时抢占画面 |
 
-主题：默认深色；在画布根或祖先元素设置 `data-kfc-theme="light"` 切换浅色。浅色只覆盖颜色与阴影 token。Web 宿主的 `globals.css` 主题变化时同步设置该属性。
+---
 
-## 3. 图标规范
+## 2. 三层开放视觉架构
 
-- 唯一图标库：[`lucide-react`](https://lucide.dev)（ISC 许可，与 MIT 等价宽松；tree-shakable，按需 import）。当前包与 Web 宿主已全部使用，无手绘图标。
-- 尺寸：节点内 14px、工具栏 16px、空态插图 24px；stroke 统一 1.75，由 `svg.lucide` 的 token 控制，禁止单处覆盖。
-- 语义映射：同一概念全局只用一个图标（如生成=`Sparkles`，视频=`Clapperboard`/`Video`，音频=`AudioLines`，删除=`Trash2`）；新增概念先在映射表登记。
-- 发包策略：`lucide-react` 放 `peerDependencies`（可选范围 `>=1`），避免宿主出现两份；节点 `nodeType → icon` 通过 `registry` 注册，第三方节点自带图标组件，不依赖字符串名。
-- 允许保留的 `<svg>`：蒙版涂抹层、导出位图用的动态图形（`ImageMaskEditor`、`mask-export`、demo 占位图），它们是数据渲染而非图标。
-- 备选包（需替换时）：Phosphor（MIT）、Tabler Icons（MIT）、Radix Icons（MIT）。
+为了同时兼顾**开箱即用的审美上限**与**用户及外部 AI 自由定制空间**，视觉层采用「底线少量明确、预设多套并存、外置代码开放」的三层结构。
 
-## 4. 组件规范
+### 第一层：最小工程底线（不可删改清单）
 
-- **节点卡片**：宽 220–340px、14px 圆角、极浅半透明边框与分层阴影；展开/收起切换按钮置于 `.kfc-node__topbar` 右侧（悬停、选中或展开时显现），取消卡片底部的整行按钮条；批注卡片采用柔和暖色底纹；选中态为 `--kfc-border-active` 描边 + 3px `--kfc-accent-ring`。
-- **状态标签**：`idle` 空闲状态隐藏徽标以减少画布噪音，仅在 `queued` / `running`（带 `Loader2` 旋转）/ `succeeded` / `failed` / `stale` 时显示轻量胶囊标签；模型与计数信息采用低对比 `.kfc-node__meta` 文本。
-- **端口**：圆点 10px（参考 ToonFlow 交互方式），静止态默认隐藏，悬停节点卡片、聚焦端口或进入连线拖拽时显现单色圆环（`z-index` 高于边缘悬停过渡桥，防止拦截拖线）；悬停端口自身或进入有效连接态时切换为 `--kfc-accent`，不兼容时隐藏圆点并淡化整张目标卡片；纯触屏设备常显。
-- **表单与空态**：卡片内输入框、下拉选择与多行文本域采用 `--kfc-field-bg` 无重边框柔底（聚焦时切回明晰边框），禁用浏览器默认右下角拖拽斜杠，主操作按钮使用单色高对比 `--kfc-primary-bg` / `--kfc-primary-text`；空媒体卡片使用居中的图标与静默提示舞台取代粗糙虚线框。
-- **工具栏**：左侧竖向胶囊快捷栏与左下角视图控制栏均提供抓手，采用统一的毛玻璃浮层边框与 `--kfc-shadow-float` 阴影（`ViewBar` 带定制缩放滑块、分隔线及圆角小地图节点），支持按画布边界拖动调整位置、写入 `localStorage` 记忆偏移，双击抓手立即复位；超出边缘时自动翻转弹窗方向；图标按钮保留明确 `aria-label` 与 Tooltip，快捷键写在 Tooltip。
-- **弹窗**：焦点陷阱、`Esc` 关闭、关闭后焦点回到触发元素。
-- **键盘**：所有按钮可聚焦，`:focus-visible` 描边 2px；画布支持方向键微移、`Delete` 删除、`Cmd/Ctrl+Z` 撤销。
+无论内置预设还是用户外接主题，只锁定以下 8 条工程底线，其余圆角、阴影、材质、排版、表单位置全部放开：
 
-## 5. 体验优化方向
+1. **稳定语义选择器**：所有主题均基于组件暴露的 `data-*` 状态属性驱动样式，禁止依赖打包后的混淆类名。
+2. **交互零阻塞**：画布平移、节点拖拽、连线预览必须保留硬件合成与轻过渡（`<= 16ms` 帧预算），禁止在拖拽帧执行同步重排或全屏重绘。
+3. **焦点与键盘可达**：可交互元素保留清晰 `:focus-visible` 描边，支持 `Esc` 关闭浮层、`Delete`/`Backspace` 删除、`Cmd/Ctrl+Z` 撤销重做。
+4. **连线安全区**：端口命中热区不小于 `24×24px`（外层 `.kfc-handle::after`），且端口层 `z-index` 高于卡片边缘悬停桥。
+5. **不依赖宿主样式框架**：核心包 `@kenfut/canvas` 自带样式入口 `@kenfut/canvas/styles.css`，不依赖宿主 Tailwind，确保可独立发包与嵌入。
+6. **尊重系统减动效偏好**：启用 `prefers-reduced-motion: reduce` 时过渡与动画收敛为极短瞬切。
+7. **媒体安全降级**：图像、视频、音频与文本在缺失产物或未接通工具时呈现统一静默占位舞台，不留破碎图片图标。
+8. **信息辨识不单独依赖颜色**：端口与节点状态始终搭配文字胶囊、图标或标签，保证色觉差异环境下依然可读。
 
-1. 缩放分级细节：缩放 < 0.5 时节点折叠为「图标 + 标题 + 缩略图」，减少重绘。
-2. 生成中的节点显示进度条与可取消按钮，失败显示可读原因与重试。
-3. 端口拖出空白处弹出「创建下游节点」菜单，按端口类型过滤。
-4. 对齐辅助线与吸附，框选多节点后出现浮动对齐/分组工具条。
-5. 迷你地图与控件在小窗口自动收起。
+### 第二层：四套内置风格预设（深浅双色共 8 种原生外观）
 
-## 6. 参考
+画布根容器通过 `data-kfc-preset` 与 `data-kfc-theme` 组合切换外观，`density` 与 `edgeStyle` 可正交叠加：
 
-- Figma / FigJam（浮动工具栏、选中态层次）
-- ComfyUI、Flora、Weavy、ToonFlow（节点式生成画布的端口悬停显现与参数折叠）
-- React Flow UI、Radix Themes（token 与无障碍约定）
+| 预设标识 | 风格名称 | 适用创作场景 | 节点卡片形态 | 编辑区默认位置 | 端口显隐 |
+| --- | --- | --- | --- | --- | --- |
+| `studio`（默认） | **画廊创作风** | 短剧分镜、概念图生视频、导演审片（参考 TapNow / Lovart / OU） | 16px 大圆角、全出血媒体、外置轻标题、无多余徽标 | **独立悬浮提示词 Dock**（选中卡片下方浮现） | 静止隐身，悬停显现 |
+| `flow` | **流程编排风** | 多步骤工作流、批注串联、多模态编排（参考 n8n / Dify / 扣子） | 图标徽章卡头 + 类型摘要副行 + 轻描边卡片 | **右侧检查器或卡片外抽屉** | 静止隐身，悬停显现 |
+| `pro` | **节点工程风** | ComfyUI 工作流编排、精密参数调参（参考 Blender / ComfyUI） | 顶部 3px 类别色条、8px 紧凑圆角、行内键值槽位 | **卡片内紧凑槽位 + 等宽参数** | 常显 9px 针脚（便于连线） |
+| `minimal` | **极简白板风** | 剧本梳理、轻量灵感整理、评审批注 | 极低对比半透明框、无装饰阴影、超大留白 | **焦点卡片内轻量化展开** | 静止隐身，悬停显现 |
 
-## 7. 视觉方向（2026–2027）
+### 第三层：开放给用户与外部 AI 的自主定制接口
 
-- 面板用半透明表面 + `backdrop-blur` + 1px 低对比描边，阴影只给浮层（工具栏、迷你地图、弹窗），节点卡片以描边为主。
-- 工具栏以图标为主，文字进入悬停提示并标注快捷键，不折行；窄屏横向收缩，不换行。
-- 端口与卡片分离：端口圆点挂载在卡片 `.kfc-node__card` 左右边框上（`.kfc-node__rail`），附带边缘悬停过渡区与扩大点击区，平时隐身减少视觉干扰，悬停卡片或连线时显现「名称 · 类型」。
-- 色彩克制：仅保留一个强调色（`--kfc-accent`）与单色端口环；状态色只用于状态标签与错误。
-- 交互约定：选中 = 描边 + 外环；拖拽中不触发重排；连线合法目标高亮；动效 ≤140ms 且遵循 `prefers-reduced-motion`。
-- 缩放分级（LOD）：根节点 `data-lod` 取 `near`（≥0.75）、`mid`（0.45–0.75，端口只显示圆点）、`far`（<0.45，只保留图标与标题）。
-- 本设计系统是应用内工作台界面，营销站点技能（`design-taste-frontend`）的页面规则（hero、整屏分段、真实照片）不适用，仅采用其「克制、统一、真实图标、微交互」原则；Web 平台能力（`color-mix`、`:focus-visible`、`prefers-reduced-motion`）按 modern-web-guidance 的 Baseline 范围使用。
+不强求所有用户接受同一套模板。外部开发者或用户的 AI 编程助手可通过以下三种方式之一自由换肤，无需修改引擎逻辑：
 
-## 8. 多画布引擎架构
+1. **CSS 变量覆盖（轻量级，零重构）**：只覆盖 `--kfc-*` 变量即可改变画布底色、网格密度、圆角体系、卡片材质（纯色 / 毛玻璃 / 暖纸感）、连线风格与强调色。
+2. **外部主题包目录（插件级，按清单加载）**：用户将 AI 生成的主题目录放入 `~/.kenfutwork/canvas-themes/<theme-id>/`，包含 `manifest.json` + `theme.css`，宿主设置面板动态扫描并在画布下拉选择切换。
+3. **React Render Slot 覆写（结构级，全自由）**：宿主或三方集成通过 `<KenFutCanvas slots={{ renderNodeShell, renderInspectorDock, renderToolbar, renderEdge }} />` 接管任意外壳 DOM 结构，底层图状态管理、端口类型校验、历史撤销重做（`store`）与持久化桥接全部保持通用。
 
-目标：同一份文档与节点体系可以挂在不同的画布渲染引擎上（React Flow、tldraw、Excalidraw、Konva/Pixi 自绘等），不绑定 React Flow。
+---
+
+## 3. Design Token 词表与主题包清单
+
+### 3.1 核心 CSS 变量词表（`packages/kenfut-canvas/src/engine/styles.css`）
+
+| 分类 | Token 列表 | 职责说明 |
+| --- | --- | --- |
+| **画布背景与点阵** | `--kfc-bg` `--kfc-grid` `--kfc-grid-size` | 画布画廊舞台底色、点阵或网格颜色、点阵周期间距 |
+| **表面层级** | `--kfc-surface` `--kfc-surface-elevated` `--kfc-field-bg` `--kfc-dock-bg` `--kfc-note-bg` | 卡片主表面、浮层面板、柔底表单域、悬浮 Dock、暖色批注面 |
+| **描边层级** | `--kfc-border` `--kfc-border-subtle` `--kfc-border-hover` `--kfc-border-active` `--kfc-note-border` | 默认描边、分隔线、悬停高亮描边、选中高亮描边 |
+| **文字与语义色** | `--kfc-text` `--kfc-text-muted` `--kfc-accent` `--kfc-accent-ring` `--kfc-primary-bg` `--kfc-primary-text` | 主文字、次要文字、唯一主题强调色、选中光环、高对比主按钮色 |
+| **状态色** | `--kfc-success` `--kfc-warning` `--kfc-danger` | 仅用于完成、告警与报错提示，禁止滥用于卡片装饰 |
+| **几何与阴影** | `--kfc-radius` `--kfc-radius-sm` `--kfc-shadow` `--kfc-shadow-float` `--kfc-blur` | 卡片圆角、控件圆角、卡片层次阴影、浮层扩散阴影、毛玻璃模糊度 |
+| **排版与密度** | `--kfc-font-sans` `--kfc-font-mono` `--kfc-node-gap` `--kfc-control-height` | 正文字体、数值参数等宽字体、卡片内间距、统一控件高度 |
+| **端口、连线与图标** | `--kfc-edge-color` `--kfc-edge-width` `--kfc-handle-size` `--kfc-icon-size` `--kfc-icon-stroke` | 静置连线颜色与线宽、端口圆点尺寸、图标尺寸与线宽 |
+| **动效** | `--kfc-duration` `--kfc-ease` | 全局微交互时长与缓动曲线 |
+
+### 3.2 四套内置预设的双色表面基准值
+
+| Token | `studio` 浅 / 深 | `flow` 浅 / 深 | `pro` 浅 / 深 | `minimal` 浅 / 深 |
+| --- | --- | --- | --- | --- |
+| `--kfc-bg` | `#f5f5f7` / `#0b0c10` | `#f3f6fb` / `#0e121a` | `#eceef2` / `#141619` | `#fafafa` / `#09090b` |
+| `--kfc-surface` | `#ffffff` / `#15171d` | `#ffffff` / `#171d29` | `#f9fafb` / `#1e2127` | `#ffffff` / `#111114` |
+| `--kfc-accent` | `#18181b` / `#f4f4f5`（单色创作感，连接脉冲用 `#3b82f6`） | `#2563eb` / `#60a5fa` | `#ea580c` / `#fb923c`（工程橙高亮） | `#111827` / `#e4e4e7` |
+| `--kfc-radius` | `16px` | `14px` | `8px` | `12px` |
+| `--kfc-edge-width` | `1.25px` | `1.75px` | `1.5px` | `1px` |
+
+### 3.3 用户主题包清单示例（`manifest.json`）
+
+```json
+{
+  "id": "warm-cinema-studio",
+  "name": "胶片暗房",
+  "author": "custom",
+  "version": "1.0.0",
+  "extendsPreset": "studio",
+  "supportsThemes": ["dark", "light"],
+  "entryCss": "./theme.css",
+  "defaults": {
+    "density": "standard",
+    "edgeStyle": "bezier",
+    "editorMode": "dock",
+    "handleVisibility": "hover"
+  }
+}
+```
+
+---
+
+## 4. 10 类内置节点与分组的视觉解剖规范
+
+核心原则：**画布只呈现创作结果，编辑与调参上浮进入悬浮 Dock 或侧栏检查器**（`Pro` 预设可选择保留行内参数槽位）。
+
+### 4.1 卡片通用解剖结构
+
+```mermaid
+flowchart TB
+  Topbar["外置顶栏 .kfc-node__topbar（图标 · 标题 · 轻元信息 · 非空闲状态 · 悬停展开钮）"]
+  Card["主体卡片 .kfc-node__card（媒体封面 / 文本摘要 / 波形 / 批注正文）"]
+  Rail["左右端口轨道 .kfc-node__rail（10px 单色圆环 + 悬停显示「名称 · 类型」胶囊）"]
+  Dock["选中态悬浮编辑区 .kfc-inspector-dock / .kfc-node__expanded（提示词、@引用胶囊、模型与比例胶囊、主执行按钮）"]
+  Topbar --> Card
+  Card --- Rail
+  Card -. 选中进入焦点时浮现 .-> Dock
+```
+
+### 4.2 各节点在画布展示态与编辑态的职责划分
+
+| 节点类型 | 画布展示态（默认静止视图） | 编辑态核心控件（悬浮 Dock / 展开区） | 空态表现 |
+| --- | --- | --- | --- |
+| `text` | 1–4 行干净剧本正文，不显示字符计数框外噪音，展开后隐藏重复预览 | 无拖拽斜杠的多行输入区 + 扩写/润色胶囊按钮 | 浅字「输入剧本或提示词」 |
+| `image` | 全出血 16:9 / 竖版封面图像，可切换原图/标注图角标 | 提示词输入 + 折叠「更多参数」（负向词/模型/比例/种子）+ 派生按钮条 + 历史缩略带 | 柔底舞台 + 居中图片图标 |
+| `video` | 静音循环视频封面，左上角显示轻量时长角标（如 `05s`） | 上一帧/下一帧、抽帧、音轨分离、拉片跳转（缺失 FFmpeg 时隐藏或禁用本地按钮） | 柔底舞台 + 居中胶片图标 |
+| `audio` | 精简音频波形条 + 单击播放/暂停钮 + 时段标识 | 起止秒区间、裁剪触发、配音提示词、历史版本 | 柔底波纹线 + 提示文案 |
+| `image-gen` | 若已出图则直接展示生成封面（右下角多结果切换小标）；未出图则显示提示词摘要与模型小标 | `@` 引用输入（带上游引用排序胶囊）+ 模型/比例胶囊 + 折叠次要项 + 单色高对比「生成」钮 | 轻量斜向高光占位与提示词预览 |
+| `video-gen` | 已生成展示视频封面与尾帧角标；未生成展示首尾帧引用缩略与提示词摘要 | 首帧/尾帧输入概览 + `@` 提示词 + 模型/时长胶囊 + 含声开关 + 生成/取消钮 | 柔底舞台 + 提示词摘要 |
+| `audio-gen` | 音频波形播放器与音色摘要 | 配音文本、音色与情感、语速滑动调节 + 生成钮 | 柔底波形占位 |
+| `frame-analysis` | 首张关键帧 + 镜头数小标 + 视觉总结摘要 | 提取关键帧 + 画面视觉分析 + 可点击镜头时间条带 | 柔底舞台 + 场记板图标 |
+| `annotation` | 柔和暖色便利贴卡面 + 分类小标签 + 修改意见正文 | 底部靠齐的分类下拉 +「标记处理」切换钮 + 批注正文 | 暖色淡底提示「暂无批注」 |
+| `group` | `18px` 大圆角柔雾分组面，外置左上角组标题与节点数，右侧快捷「整理」 | 选中显示四角调尺手柄，支持行内双击改组名 | 空柔雾框 + 标题 |
+| `previs3d` | Three.js 离线实时构图白模缩略图 | 3D 视口切换机位/光影方向，导出参考图进 `.assets/<nodeId>/` | 三维坐标线框图标占位 |
+
+---
+
+## 5. 连线、端口、工具栏与缩放分级规范
+
+### 5.1 端口与连线行为
+
+- **端口圆环**：默认 `10px` 中性圆环（`--kfc-surface` 底色配 `--kfc-text-muted` 浅描边），鼠标移入端口自身、拖拽起点、或处于兼容候选端口时切换为强调色；数据类型由悬停显现的「名称 · 类型」胶囊文字标明。
+- **两种显隐策略**：`studio` / `flow` / `minimal` 采用「静止隐身、悬停或连线显现」（带 `16px` 卡片边缘过渡桥防止鼠标闪烁）；`pro` 模式及纯触控设备默认常显，提升高频连线效率。
+- **兼容高亮反馈**：开始连线拖拽后，所有可接入端口放大脉冲，无可接端口的目标卡片降低整体不透明度；拖拽松手到空白画布触发 `ConnectMenu`，仅过滤出可接节点。
+- **三种连线曲线**（由样式选择器控制，独立与功能解耦）：`bezier`（柔和三次贝塞尔）、`step`（正交直角折线）、`straight`（直线工程线）。
+
+### 5.2 双悬浮工具栏与小地图
+
+- **左侧竖向快捷胶囊（`KenFutCanvasToolbar`）**：收起态为单颗 `+` 胶囊，展开态收纳「素材 / 生成与分析 / 批注与分组」三大图标分组与整理、撤销、重做；支持顶部抓手自由拖动、边界自动钳制、越过画布中线时弹出菜单自动反向展开，双击抓手立即复位。
+- **左下角视图控制栏（`ViewBar`）**：小地图开关（148×96 圆角节点小地图，默认收起）、浅色分隔线、缩小、自定义轨道滑块、点击重置 100% 数值、放大、适应视图与独立 `?` 快捷键弹窗；同样支持抓手拖拽与双击复位。
+
+### 5.3 三档缩放分级（LOD）
+
+| 缩放区间 | `data-lod` | 渲染降噪策略 |
+| --- | --- | --- |
+| `zoom >= 0.75` | `near` | 完整展示媒体封面、正文摘要、悬停标签与操作区 |
+| `0.45 <= zoom < 0.75` | `mid` | 隐藏端口悬停文字胶囊，保留圆点与主画面 |
+| `zoom < 0.45` | `far` | 隐藏卡片正文、折叠区与徽标，放大外置标题字号至 `14px`，形成纯净分镜总览图 |
+
+---
+
+## 6. 面向外部 AI 编码的换肤接口指南
+
+### 6.1 稳定 DOM 与状态选择器速查
+
+外部样式表（`custom-theme.css`）可直接针对以下稳定属性编写任意覆盖规则：
+
+- **根节点**：`[data-testid="kenfut-canvas-root"]`（支持搭配 `[data-kfc-theme="light"|"dark"]`、`[data-kfc-preset="studio"|"flow"|"pro"|"minimal"]`、`[data-lod="near"|"mid"|"far"]`）
+- **节点外壳**：`.kfc-node[data-node-type="<type>"][data-expanded="true"|"false"]`、`.kfc-node--selected`、`.kfc-node[data-connect="candidate"|"incompatible"]`
+- **子区域**：`.kfc-node__topbar`、`.kfc-node__card`、`.kfc-node__body`、`.kfc-node__expanded`、`.kfc-inspector-dock`
+- **端口与连线**：`.kfc-handle`、`.kfc-handle[data-connect="origin"|"valid"|"invalid"]`、`.kfc-handle__label`、`.react-flow__edge-path`
+- **工具栏与浮层**：`.kfc-viewbar__pill`、`.kfc-connect-menu`、`.kfc-shortcuts-popover`、`.kfc-group-node`
+
+### 6.2 给外部 AI 的提示词模板（可直接复制使用）
+
+```text
+请为 KenFutCanvas 编写一套独立皮肤包（manifest.json + theme.css）：
+1. 基于 [data-testid="kenfut-canvas-root"] 与上述稳定选择器，不要改写组件源码与 JSX 结构；
+2. 覆盖 --kfc-* 变量实现深/浅双色（[data-kfc-theme="light"] 与默认深色），保留 ≥ 4.5:1 文字对比度；
+3. 只在必要位置添加过渡（<= 150ms），不破坏 .kfc-handle 的 z-index（>= 2）与 24×24 热区；
+4. 节点静态态只凸显画面或摘要内容，避免在卡片本体堆放厚边框或冗余装饰框。
+```
+
+---
+
+## 7. 多画布引擎架构与后续实施路径
+
+### 7.1 多画布引擎渲染解耦
+
+目标：同一份文档与节点体系可以挂在不同的画布渲染引擎上（React Flow、tldraw、Konva/Pixi 自绘等），不绑定单一引擎：
 
 ```mermaid
 flowchart TB
@@ -82,47 +201,19 @@ flowchart TB
   Contract["CanvasRenderer 约定：视口、命中、选区、拖拽、连线、LOD 事件"]
   RF["renderer-reactflow（当前实现）"]
   TL["renderer-tldraw"]
-  EX["renderer-excalidraw"]
   CV["renderer-canvas2d / pixi"]
   Doc --> Contract
   Reg --> Contract
   Contract --> RF
   Contract --> TL
-  Contract --> EX
   Contract --> CV
 ```
 
-- **已有基础**：文档、命令、撤销栈都在 `schema` 与 `engine/store*`，与 React Flow 无关；React Flow 只出现在 `engine/KenFutCanvas.tsx`、`nodes/NodeShell.tsx`（Handle）、`GroupNode.tsx`（NodeResizer）与各节点的 `NodeProps` 类型。
-- **拆分方向**：
-  1. 抽出 `CanvasRenderer` 约定（props：`store`、`registry`、`theme`、`lod` 回调；事件：选区、节点移动、连线、视口），`KenFutCanvas` 改为按 `renderer` 选择实现。
-  2. 节点视图改成与引擎无关的 `NodeView` 组件，端口通过 `PortAnchor` 抽象，React Flow 实现映射为 `Handle`，其他引擎映射为自己的锚点。
-  3. 每个引擎独立子包 `@kenfut/canvas-renderer-*`，主包只带 React Flow 默认实现，其余作为可选 peer。
-  4. 设计 token 与 `NodeView` 样式共享，引擎只负责几何与交互。
-- **约束**：约定完成并有第二个引擎作为消费方之前，不在主包提前放空接口（能力缝三元组须完整）。
+### 7.2 规范推进分阶段实施清单（待样板书审阅确认后执行）
 
-## 9. 已落地与待办
-
-已落地：
-- token、浅色主题、`:focus-visible`、`prefers-reduced-motion`。
-- `lucide-react` 改为 peerDependency（`@kenfut/canvas`、`@kenfut/canvas-previs3d` 均同步，开发依赖保留）。
-- 节点图标集中到 `NodeTypeDefinition.icon`，`NodeShell` 通过 `nodeType` 取图标，Web 工具栏同样从 registry 取图标。
-- 端口悬停提示（`title` 与 `aria-label`）；端口标签与圆点不再重叠。
-- 缩放分级 `data-lod`；React Flow 样式表由 `styles.css` 引入，修复迷你地图黑块；隐藏 React Flow 水印；迷你地图、控件、连线随 token 换肤。
-- Web 宿主根据 `next-themes` 的 `resolvedTheme` 设置 `data-kfc-theme`。
-- 工具栏重做：图标按钮 + 悬停提示 + 快捷键。
-- 端口改为卡片左右边框上的圆点（参考 Dify / n8n / ComfyUI / TapNow）：标签悬停或连线时显示「名称 · 类型」，不再占用卡片内的一行；按端口数撑开卡片高度。
-- 连线交互：拖线时可接的端口放大并脉冲，不可接的端口淡化，整张没有可接端口的卡片降低透明度；松手在卡片上但不合法时顶部提示原因（类型不兼容、循环依赖、重复连线、单输入已占用等）；松手在空白处弹出「创建并连接」菜单，只列出拥有兼容端口的节点类型，选择后自动建节点并连线。
-- 左下角视图控制 `ViewBar`：小地图开关（148×96，展开/收起过渡动画，默认收起）、缩小/放大、百分比（点击重置 100%）、适应视图；取代 React Flow 自带 Controls 与右下角大地图。
-- 底部工具栏按同类折叠：素材 / 生成与分析 / 批注与分组三个分组，点击向上展开（淡入 + 缩放过渡），外部点击或 Esc 关闭；整条工具栏可收成一个按钮（宽度过渡）。
-- 适应视图由工具栏移到 `ViewBar`，工具栏保留自动整理、撤销、重做。
-- 节点外置标题与状态栏：图标、标题、模型标识与状态标签悬浮于 `.kfc-node__card` 上方（分组容器标题同步外置），`running` 状态带旋转加载图标；单个端口垂直居中于卡片侧边，多端口沿卡片高度均匀分布。
-- 节点参数折叠与文字去重：`TextNode` 统一命名为「文本」并支持展开编辑器后隐藏重复预览区（`AnnotationNode` 同步启用）；`ImageGenNode` / `VideoGenNode` / `AudioGenNode` 的次要参数收进默认折叠的 `ParamSection`，主输入框与模型选择保持直接可见；修复浅色主题下展开面板深灰底对比度缺陷。
-- 左侧竖向快捷栏：`apps/web` 画布工具栏改造为左侧垂直胶囊，分组菜单向右淡入展开、顶部保留收起切换按钮并支持外部点击与 `Esc` 关闭。
-- `ViewBar` 与 `ConnectMenu` 交互补充：`ViewBar` 增加水平缩放滑块与独立 `?` 快捷键弹窗，修复顶部失败提示弹窗入场动画横向位移偏移；`ConnectMenu` 支持画布边界坐标钳制及外部点击关闭。
-- 端口悬停显现与展开去空框：参考 ToonFlow 将 `.kfc-handle` 改为静止态默认隐藏，仅在卡片悬停、聚焦、触屏或连线中按兼容性显现（不兼容端保持隐藏），卡片边缘增加悬停过渡桥与热区；`NodeShell` 将 `.kfc-node__rail` 迁至 `.kfc-node__card` 并仅在存在预览或错误时渲染 `.kfc-node__main`，消除文本/批注节点展开后的顶部空白块。
-- 工具栏自由拖拽定位与新增节点单焦点：`ViewBar` 与左侧快捷栏均新增拖拽抓手，支持画布边界内自由拖动、`localStorage` 位置记忆、双击抓手复位及越界方向自动翻转；`addCanvasNode` 新建节点改为交由 `setFocusedNode(nodeId)` 单焦点展开，避免连续创建重叠堆叠。
-- 视口与节点尺寸稳定、单色端口及真实 Chrome 端到端验证：取消 `KenFutCanvas` 受控 `viewport` 对 `d3-zoom` 的拖拽回环干扰，改为初始 `defaultViewport` + 外部变更单向同步；保留 React Flow 测量所得 `measured` 尺寸与非分组节点 `initialWidth`/`initialHeight`（默认 `onlyRenderVisibleElements={false}`），修复拖动画布时节点与迷你地图丢失问题；移除 6 种多色端口背景改为单色环风格，并将端口层级置于边缘悬停过渡桥之上；在 `apps/web/test/kenfut-canvas-browser.integration.test.tsx` 建立 headless Chrome（CDP）交互验证。
-- 工作室级视觉与卡片排布升级：移除卡片底部整行展开栏并改为顶栏悬停图标切换，隐藏 `idle` 空闲状态徽标、`ImageNode` 次要参数折入 `ParamSection`、批注卡换用暖色底纹与底缘靠齐按钮行；升级双主题 token（#f5f5f7/#0c0d10 画布底色、14px 卡片圆角、柔和无重框表单控件、定制滑块与下拉箭头、柔边媒体空态、1.25px 轻盈连线及圆角小地图节点），并协调左侧悬浮工具栏毛玻璃与阴影层次。
-
-待办：
-- 第 8 节的多引擎渲染约定与第二个引擎。
+| 批次 | 实施内容 | 对应代码范围 | 验收标准 |
+| --- | --- | --- | --- |
+| **批次 1 · 样式主题内核** | 为 `KenFutCanvas` 增加 `preset` / `density` / `edgeStyle` props；在 `styles.css` 内置实现 `studio`/`flow`/`pro`/`minimal` 4 套预设双色皮肤 | `packages/kenfut-canvas/src/engine/` | 4 预设 × 深浅双色无缝切换，单测与真实 Chrome 端到端全绿 |
+| **批次 2 · 悬浮提示词 Dock** | 实现选中节点下方悬浮的 `InspectorDock`（支持切换 `dock` / `inline` / `drawer` 三态），让 `Studio` 模式下的卡片本体保持全出血媒体美感 | `packages/kenfut-canvas/src/components/`、`nodes/` | 选中 `image-gen`/`video-gen` 时悬浮栏正确定位并编辑 prompt 与 `@` 引用 |
+| **批次 3 · 外置主题加载与 UI 选择器** | 接入 `~/.kenfutwork/canvas-themes/` 扫描接口与顶部预设切换器；开放 React `slots` 覆盖入口 | `apps/server`、`apps/web`、`packages/kenfut-canvas` | 宿主设置切换风格后画布即时更新并记忆偏好 |
+| **批次 4 · 多引擎渲染约定** | 当第二个渲染引擎作为真实消费方接入时，按图 §7.1 抽出 `CanvasRenderer` 约定与 `NodeView` / `PortAnchor` | `packages/kenfut-canvas` 与子包 | 双引擎共同消费同一 `CanvasDocument` 且能力缝三元组完整 |
