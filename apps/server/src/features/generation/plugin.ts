@@ -83,15 +83,17 @@ export function createGenerationPlugin(_deps: {
         localAccess: ctx.get("localAccess"),
         modelCatalog: ctx.get("modelCatalog"),
       });
+      const mediaDrivers = ctx.tryGet("mediaDrivers");
       void registerImageModelRoutes(ctx.app, {
         localAccess: ctx.get("localAccess"),
         modelCatalog: ctx.get("modelCatalog"),
+        ...(mediaDrivers ? { mediaDrivers } : {}),
       });
       void registerVideoModelRoutes(ctx.app, {
         localAccess: ctx.get("localAccess"),
         modelCatalog: ctx.get("modelCatalog"),
+        ...(mediaDrivers ? { mediaDrivers } : {}),
       });
-      const mediaDrivers = ctx.tryGet("mediaDrivers");
       void registerGenerateRoutes(ctx.app, {
         localAccess: ctx.get("localAccess"),
         localInstance: ctx.get("localInstance"),

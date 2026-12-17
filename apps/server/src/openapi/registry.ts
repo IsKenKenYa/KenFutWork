@@ -39,6 +39,7 @@ import {
   canvasGetResponseSchema,
   canvasListRequestSchema,
   canvasListResponseSchema,
+  canvasNodeAssetDeleteResponseSchema,
   canvasNodeAssetListResponseSchema,
   canvasNodeAssetUploadRequestSchema,
   canvasNodeAssetUploadResponseSchema,
@@ -1304,7 +1305,18 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     successStatus: 200,
     summary: "读取画布节点资产",
     description:
-      "按规范化文件名从节点资产目录读取二进制字节并返回对应 Content-Type，文件缺失返回 404。",
+      "按规范化文件名从节点资产目录读取二进制字节并返回对应 Content-Type 与 X-Content-Type-Options: nosniff；仅安全媒体白名单允许内联展示，其余类型强制 attachment 与 sandbox，文件缺失返回 404。",
+  },
+  {
+    method: "delete",
+    path: "/api/canvases/:canvasId/nodes/:nodeId/assets/:assetName",
+    tag: "canvases",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: canvasNodeAssetDeleteResponseSchema,
+    summary: "删除画布节点资产",
+    description:
+      "按规范化文件名删除节点资产目录中的独立资产文件并同步更新索引，文件缺失返回 404。",
   },
   // ---- chat.ts（会话与消息）----
   {
@@ -2667,7 +2679,7 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     responseSchema: generationSubmissionSchema,
     summary: "受理图片生成任务",
     description:
-      "核对本机接入、供应商与冻结画布目标，创建共享图片Job并立即返回202及request_id/jobs。支持参考图、质量和格式；仅明确声明requirePrompt=false且有参考图时允许空提示词。可用requestId幂等受理并通过GET /api/jobs?request_id查询恢复。成果由worker保存和发布。",
+      "核对本机接入、供应商或已启用媒体驱动与冻结画布目标，创建共享图片Job并立即返回202及request_id/jobs。支持参考图、独立蒙版 maskUrl、质量和格式；仅明确声明requirePrompt=false且有参考图时允许空提示词。可用requestId幂等受理并通过GET /api/jobs?request_id查询恢复。成果由worker保存和发布。",
   },
   {
     method: "post",
@@ -2701,7 +2713,7 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     successStatus: 200,
     summary: "列出可用图像模型",
     description:
-      "从登录用户的供应商实例目录筛选具备 image / image-edit 能力的模型，specifier 形如 <instanceId>:<model>。BYOK-only：内置图像模型目录已退役。",
+      "从登录用户的供应商实例目录筛选具备 image / image-edit 能力的模型（source=provider），并合并已启用媒体驱动的图像模型（source=driver，含 mediaDriverId 与参数声明）。",
   },
   {
     method: "get",
@@ -4045,7 +4057,7 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     successStatus: 200,
     summary: "列出可用视频模型",
     description:
-      "从用户供应商实例目录筛选 capability=video 的模型，映射为含能力/限制/计费注解的模型清单（specifier = <instanceId>:<model>），形如 { models }。",
+      "从用户供应商实例目录筛选 capability=video 的模型（source=provider），并合并已启用媒体驱动的视频模型（source=driver，含 mediaDriverId、能力与参数声明），形如 { models }。",
   },
   // ---- schedules.ts（定时任务）----
   {

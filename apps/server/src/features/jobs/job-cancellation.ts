@@ -1,4 +1,7 @@
-import type { BackgroundJob } from "@kenfutwork/shared";
+import {
+  type BackgroundJob,
+  mediaDriverJobFrozenSchema,
+} from "@kenfutwork/shared";
 import {
   resolveInstanceImageProviderFromPayload,
   resolveInstanceVideoProviderFromPayload,
@@ -74,14 +77,38 @@ export async function executeJobCancellation(
             ctx,
             headers,
           );
-    if (
-      !instance ||
-      instance.configRevision !== job.payload.provider_config_revision
-    )
+    if (!instance) {
       throw Object.assign(
         new Error("供应商配置已变更，请在供应商处确认任务是否停止。"),
         { code: "provider_config_stale" },
       );
+    }
+    if (job.payload._media_driver) {
+      const frozen = mediaDriverJobFrozenSchema.safeParse(
+        job.payload._media_driver,
+      );
+      const instanceVersionId =
+        "driverVersionId" in instance ? instance.driverVersionId : undefined;
+      if (
+        !frozen.success ||
+        (instanceVersionId !== undefined &&
+          instanceVersionId !== frozen.data.driverVersionId) ||
+        (job.payload.provider_config_revision !== undefined &&
+          instance.configRevision !== job.payload.provider_config_revision)
+      ) {
+        throw Object.assign(
+          new Error("供应商配置已变更，请在供应商处确认任务是否停止。"),
+          { code: "provider_config_stale" },
+        );
+      }
+    } else if (
+      instance.configRevision !== job.payload.provider_config_revision
+    ) {
+      throw Object.assign(
+        new Error("供应商配置已变更，请在供应商处确认任务是否停止。"),
+        { code: "provider_config_stale" },
+      );
+    }
     if (!instance.provider.cancelAsync) {
       await ctx.jobService.saveCancellation(
         job.id,

@@ -6,6 +6,7 @@ import { resolveCanvasActor } from "../canvas-actor.js";
 import type { CanvasService } from "../canvas-service.js";
 import type { CanvasDocumentAccess } from "../document-access.js";
 import { getNodeBounds } from "./canvas-element-helpers.js";
+import { CANVAS_NODE_PORTS, getNodePorts } from "./canvas-node-ports.js";
 
 const inspectCanvasSchema = z.object({
   canvas_id: z
@@ -220,6 +221,7 @@ export function createInspectCanvasToolDefinition(deps: {
           input.detail_level === "full"
             ? {
                 ...found,
+                ports: getNodePorts(found.type) ?? null,
                 incomingEdges: content.edges.filter(
                   (e) => e.target === found.id,
                 ),
@@ -227,7 +229,12 @@ export function createInspectCanvasToolDefinition(deps: {
                   (e) => e.source === found.id,
                 ),
               }
-            : summarizeNode(found),
+            : {
+                ...summarizeNode(found),
+                ...(getNodePorts(found.type)
+                  ? { ports: getNodePorts(found.type) }
+                  : {}),
+              },
         );
       }
 
@@ -255,6 +262,12 @@ export function createInspectCanvasToolDefinition(deps: {
         (edge) => filteredIds.has(edge.source) || filteredIds.has(edge.target),
       );
 
+      const nodePorts = Object.fromEntries(
+        [...new Set(filtered.map((n) => n.type))]
+          .map((type) => [type, getNodePorts(type)])
+          .filter((entry) => entry[1] !== undefined),
+      );
+
       return JSON.stringify({
         canvasId,
         schemaVersion: content.schemaVersion,
@@ -263,6 +276,8 @@ export function createInspectCanvasToolDefinition(deps: {
         matchedCount: filtered.length,
         boundingBox: computeBoundingBox(filtered),
         viewport: content.viewport,
+        nodePorts:
+          Object.keys(nodePorts).length > 0 ? nodePorts : CANVAS_NODE_PORTS,
         nodes:
           input.detail_level === "full"
             ? filtered

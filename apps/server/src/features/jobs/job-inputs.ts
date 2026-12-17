@@ -80,6 +80,8 @@ export async function persistJobInputs(
     }
     if (typeof payload.input_video === "string")
       result.input_video = await save(payload.input_video, "video");
+    if (typeof payload.mask_url === "string")
+      result.mask_url = await save(payload.mask_url, "image");
     return { payload: result, discard };
   } catch (error) {
     await discard();
@@ -90,7 +92,7 @@ export async function persistJobInputs(
 export async function resolveJobMediaInputs(
   job: BackgroundJob,
   uploads?: Pick<UploadService, "readAsset">,
-): Promise<{ inputImages?: string[]; inputVideo?: string }> {
+): Promise<{ inputImages?: string[]; inputVideo?: string; maskUrl?: string }> {
   async function resolve(source: string) {
     if (!source.startsWith("asset://")) return source;
     try {
@@ -113,6 +115,7 @@ export async function resolveJobMediaInputs(
   }
   const images = job.payload.input_images;
   const video = job.payload.input_video;
+  const mask = job.payload.mask_url;
   return {
     ...(Array.isArray(images)
       ? {
@@ -126,5 +129,6 @@ export async function resolveJobMediaInputs(
         }
       : {}),
     ...(typeof video === "string" ? { inputVideo: await resolve(video) } : {}),
+    ...(typeof mask === "string" ? { maskUrl: await resolve(mask) } : {}),
   };
 }

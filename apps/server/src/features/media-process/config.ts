@@ -1,19 +1,24 @@
+import {
+  AGENT_GOVERNANCE_DEFAULTS,
+  AGENT_GOVERNANCE_LIMITS,
+} from "@kenfutwork/shared";
+
 export const MEDIA_PROCESS_CONFIG = {
   envFfmpegPathKey: "KENFUTWORK_FFMPEG_PATH",
   envFfprobePathKey: "KENFUTWORK_FFPROBE_PATH",
   probeTimeoutMs: 5_000,
-  defaultExecutionTimeoutMs: 120_000,
-  maxExecutionTimeoutMs: 600_000,
+  defaultExecutionTimeoutMs: AGENT_GOVERNANCE_DEFAULTS.mediaProcessTimeoutMs,
+  maxExecutionTimeoutMs: AGENT_GOVERNANCE_LIMITS.mediaProcessTimeoutMs.max,
   maxOutputBytes: 1024 * 1024,
   maxStderrBytes: 64 * 1024,
   defaultSceneThreshold: 0.3,
   minSceneThreshold: 0.01,
   maxSceneThreshold: 0.99,
   defaultMaxSceneFrames: 100,
-  maxSceneFramesLimit: 500,
+  maxSceneFramesLimit: AGENT_GOVERNANCE_DEFAULTS.mediaProcessMaxFrames,
   lastFrameSeekOffsetSeconds: 0.1,
   minClipDurationSeconds: 0.01,
-  maxClipsPerConcat: 50,
+  maxClipsPerConcat: AGENT_GOVERNANCE_DEFAULTS.mediaProcessMaxClips,
   sceneFilenamePrefix: "scene_",
   sceneFilenamePattern: "scene_%04d.png",
   supportedFrameModes: ["first", "last", "timestamp"] as const,

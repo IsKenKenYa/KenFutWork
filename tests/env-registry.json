@@ -1946,6 +1946,76 @@
       "inExamples": true,
       "status": "active",
       "note": "实例治理的模型流式增量合批间隔（毫秒）；0 表示用默认档位，不合批下限另由治理表钳制"
+    },
+    "KENFUTWORK_MEDIA_PROCESS_TIMEOUT_MS": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": false,
+      "status": "active",
+      "note": "媒体处理 FFmpeg/FFprobe 单次执行超时（毫秒）"
+    },
+    "KENFUTWORK_MEDIA_PROCESS_MAX_FRAMES": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": false,
+      "status": "active",
+      "note": "媒体处理镜头切分抽帧上限"
+    },
+    "KENFUTWORK_MEDIA_PROCESS_MAX_CLIPS": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": false,
+      "status": "active",
+      "note": "媒体处理单次拼接片段数量上限"
+    },
+    "KENFUTWORK_MEDIA_DRIVER_EXECUTION_TIMEOUT_MS": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": false,
+      "status": "active",
+      "note": "媒体驱动沙箱单次方法执行超时（毫秒）"
+    },
+    "KENFUTWORK_MEDIA_DRIVER_REQUEST_TIMEOUT_MS": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": false,
+      "status": "active",
+      "note": "媒体驱动宿主代理单次 HTTP 请求超时（毫秒）"
+    },
+    "KENFUTWORK_MEDIA_DRIVER_MAX_REQUESTS": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": false,
+      "status": "active",
+      "note": "媒体驱动单次方法执行最多发起的宿主代理 HTTP 请求次数"
+    },
+    "KENFUTWORK_MEDIA_DRIVER_MAX_RESPONSE_BYTES": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": false,
+      "status": "active",
+      "note": "媒体驱动宿主代理 HTTP 响应体字节上限"
+    },
+    "KENFUTWORK_COMFYUI_REQUEST_TIMEOUT_MS": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": false,
+      "status": "active",
+      "note": "ComfyUI 单次请求超时（毫秒）"
+    },
+    "KENFUTWORK_COMFYUI_MAX_OUTPUT_BYTES": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": false,
+      "status": "active",
+      "note": "ComfyUI 输出文件下载字节上限"
+    },
+    "KENFUTWORK_CANVAS_NODE_ASSET_MAX_BYTES": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": false,
+      "status": "active",
+      "note": "画布节点资产单文件上传字节上限"
     }
   },
   "legacy": {

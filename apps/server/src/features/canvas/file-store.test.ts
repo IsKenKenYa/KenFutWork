@@ -503,6 +503,17 @@ it("node-asset store 读写列表与路径穿越拒绝", async () => {
   await expect(
     assets.readAsset("canvas-1", "../escape", "mask.png"),
   ).rejects.toMatchObject({ code: "invalid_path" });
+
+  expect(
+    await assets.deleteAsset("canvas-1", "node-1", written.assetName),
+  ).toBe(true);
+  expect(
+    await assets.deleteAsset("canvas-1", "node-1", written.assetName),
+  ).toBe(false);
+  expect(await assets.listAssets("canvas-1", "node-1")).toHaveLength(0);
+  expect(
+    await assets.readAsset("canvas-1", "node-1", written.assetName),
+  ).toBeNull();
 });
 
 it("node-asset store 无 index.json 元数据时按扩展名推断媒体 MIME 类型", async () => {

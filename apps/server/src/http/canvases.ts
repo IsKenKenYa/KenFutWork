@@ -7,6 +7,7 @@ import {
   canvasGetResponseSchema,
   canvasListRequestSchema,
   canvasListResponseSchema,
+  canvasNodeAssetDeleteResponseSchema,
   canvasNodeAssetListResponseSchema,
   canvasNodeAssetUploadRequestSchema,
   canvasNodeAssetUploadResponseSchema,
@@ -26,6 +27,32 @@ import { LocalInstanceError } from "../features/local-instance/service.js";
 import { ProjectFileError } from "../features/project-files/types.js";
 import { ProjectServiceError } from "../features/projects/project-service.js";
 import { isZodError } from "./zod-error.js";
+
+const INLINE_SAFE_NODE_ASSET_MIMES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "video/mp4",
+  "video/webm",
+  "audio/mpeg",
+  "audio/wav",
+  "audio/ogg",
+  "audio/mp4",
+  "audio/aac",
+  "audio/flac",
+  "model/gltf-binary",
+]);
+
+function normalizeAssetMime(mimeType: string): string {
+  return (
+    mimeType.split(";")[0]?.trim().toLowerCase() || "application/octet-stream"
+  );
+}
+
+function safeAttachmentFilename(assetName: string): string {
+  return assetName.replace(/[^A-Za-z0-9._-]/gu, "_") || "asset";
+}
 
 export async function registerCanvasRoutes(
   app: FastifyInstance,
@@ -247,9 +274,61 @@ export async function registerCanvasRoutes(
             }),
           );
         }
-        reply.header("Content-Type", asset.mimeType);
+        const normalizedMime = normalizeAssetMime(asset.mimeType);
+        reply.header("Content-Type", normalizedMime);
         reply.header("Cache-Control", "private, max-age=60");
+        reply.header("X-Content-Type-Options", "nosniff");
+        if (!INLINE_SAFE_NODE_ASSET_MIMES.has(normalizedMime)) {
+          reply.header(
+            "Content-Disposition",
+            `attachment; filename="${safeAttachmentFilename(asset.assetName)}"`,
+          );
+          reply.header("Content-Security-Policy", "sandbox");
+        }
         return reply.code(200).send(Buffer.from(asset.bytes));
+      } catch (error) {
+        return sendCanvasError(error, reply);
+      }
+    },
+  );
+
+  app.delete<{
+    Params: { canvasId: string; nodeId: string; assetName: string };
+  }>(
+    "/api/canvases/:canvasId/nodes/:nodeId/assets/:assetName",
+    async (request, reply) => {
+      try {
+        const actor = await options.localAccess.authenticate(request);
+        if (!actor) return sendUnauthorized(reply);
+        if (!options.canvasService.deleteNodeAsset) {
+          throw new CanvasServiceError(
+            "canvas_save_failed",
+            "节点资产存储未启用。",
+            503,
+          );
+        }
+        const deleted = await options.canvasService.deleteNodeAsset(
+          actor,
+          request.params.canvasId,
+          request.params.nodeId,
+          request.params.assetName,
+        );
+        if (!deleted) {
+          return reply.code(404).send(
+            applicationErrorResponseSchema.parse({
+              error: {
+                code: "canvas_file_missing",
+                message: "节点资产文件不存在。",
+              },
+            }),
+          );
+        }
+        return reply.code(200).send(
+          canvasNodeAssetDeleteResponseSchema.parse({
+            ok: true,
+            assetName: request.params.assetName,
+          }),
+        );
       } catch (error) {
         return sendCanvasError(error, reply);
       }

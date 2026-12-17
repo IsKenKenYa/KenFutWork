@@ -8,13 +8,58 @@ import type {
   InstanceImageAdapterOptions,
   InstanceVideoAdapterOptions,
 } from "../types.js";
-import { ComfyUIClient } from "./client.js";
+import { ComfyUIClient, type ComfyUIOutputArtifact } from "./client.js";
 
 function resolveExtraBody(
   models: InstanceImageAdapterOptions["models"],
   modelId: string,
 ): Record<string, unknown> | undefined {
   return models.find((m) => m.id === modelId)?.extraBody;
+}
+
+type ComfyPollOutcome =
+  | { state: "in_progress" }
+  | { state: "failed"; errorMessage: string }
+  | { state: "ready"; artifacts: ComfyUIOutputArtifact[] };
+
+async function pollComfyUIArtifacts(
+  client: ComfyUIClient,
+  providerJobId: string,
+  kind: "image" | "video",
+): Promise<ComfyPollOutcome> {
+  const entry = await client.getHistory(providerJobId);
+  if (!entry) {
+    const active = await client.isQueuedOrRunning(providerJobId);
+    return active
+      ? { state: "in_progress" }
+      : {
+          state: "failed",
+          errorMessage: `ComfyUI 任务 ${providerJobId} 未出现在队列或历史记录中。`,
+        };
+  }
+  if (entry.status?.status_str === "error") {
+    try {
+      client.collectArtifacts(entry, kind);
+    } catch (error) {
+      return {
+        state: "failed",
+        errorMessage: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+  const artifacts = client.collectArtifacts(entry, kind);
+  if (artifacts.length === 0) {
+    return entry.status?.completed === true
+      ? {
+          state: "failed",
+          errorMessage:
+            kind === "image"
+              ? "ComfyUI 工作流完成但未产出图片。"
+              : "ComfyUI 工作流完成但未产出视频。",
+        }
+      : { state: "in_progress" };
+  }
+  return { state: "ready", artifacts };
 }
 
 export function createInstanceImageProvider(
@@ -50,38 +95,14 @@ export function createInstanceImageProvider(
       return { providerJobId: promptId };
     },
     async pollAsync(providerJobId) {
-      const entry = await client.getHistory(providerJobId);
-      if (!entry) {
-        const active = await client.isQueuedOrRunning(providerJobId);
-        return active
-          ? { state: "in_progress" }
-          : {
-              state: "failed",
-              errorMessage: `ComfyUI 任务 ${providerJobId} 未出现在队列或历史记录中。`,
-            };
-      }
-      if (entry.status?.status_str === "error") {
-        try {
-          client.collectArtifacts(entry, "image");
-        } catch (error) {
-          return {
-            state: "failed",
-            errorMessage:
-              error instanceof Error ? error.message : String(error),
-          };
-        }
-      }
-      const artifacts = client.collectArtifacts(entry, "image");
-      if (artifacts.length === 0) {
-        return entry.status?.completed === true
-          ? {
-              state: "failed",
-              errorMessage: "ComfyUI 工作流完成但未产出图片。",
-            }
-          : { state: "in_progress" };
-      }
+      const outcome = await pollComfyUIArtifacts(
+        client,
+        providerJobId,
+        "image",
+      );
+      if (outcome.state !== "ready") return outcome;
       const images: GeneratedImage[] = await Promise.all(
-        artifacts.map(async (artifact) => {
+        outcome.artifacts.map(async (artifact) => {
           const { dataUrl, mimeType } = await client.downloadAsDataUrl(
             artifact,
             "image/png",
@@ -139,36 +160,18 @@ export function createInstanceVideoProvider(
       return { providerJobId: promptId };
     },
     async pollAsync(providerJobId) {
-      const entry = await client.getHistory(providerJobId);
-      if (!entry) {
-        const active = await client.isQueuedOrRunning(providerJobId);
-        return active
-          ? { state: "in_progress" }
-          : {
-              state: "failed",
-              errorMessage: `ComfyUI 任务 ${providerJobId} 未出现在队列或历史记录中。`,
-            };
-      }
-      if (entry.status?.status_str === "error") {
-        try {
-          client.collectArtifacts(entry, "video");
-        } catch (error) {
-          return {
-            state: "failed",
-            errorMessage:
-              error instanceof Error ? error.message : String(error),
-          };
-        }
-      }
-      const artifacts = client.collectArtifacts(entry, "video");
-      const first = artifacts[0];
+      const outcome = await pollComfyUIArtifacts(
+        client,
+        providerJobId,
+        "video",
+      );
+      if (outcome.state !== "ready") return outcome;
+      const first = outcome.artifacts[0];
       if (!first) {
-        return entry.status?.completed === true
-          ? {
-              state: "failed",
-              errorMessage: "ComfyUI 工作流完成但未产出视频。",
-            }
-          : { state: "in_progress" };
+        return {
+          state: "failed",
+          errorMessage: "ComfyUI 工作流完成但未产出视频。",
+        };
       }
       const { dataUrl } = await client.downloadAsDataUrl(first, "video/mp4");
       return { state: "succeeded", videoUrl: dataUrl };

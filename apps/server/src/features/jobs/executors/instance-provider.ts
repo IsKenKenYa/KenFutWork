@@ -121,6 +121,7 @@ export async function resolveMediaDriverImageProviderFromPayload(
   | {
       provider: ImageProvider;
       configRevision: number;
+      driverVersionId: string;
       modelConfig?: ProviderInstanceModel;
     }
   | undefined
@@ -141,6 +142,7 @@ export async function resolveMediaDriverImageProviderFromPayload(
   return {
     provider: createMediaDriverImageProvider(execCtx),
     configRevision: execCtx.version.revision,
+    driverVersionId: execCtx.version.id,
     ...(model
       ? {
           modelConfig: {
@@ -161,7 +163,14 @@ export async function resolveMediaDriverVideoProviderFromPayload(
   instanceId: string,
   modelId: string,
   ctx: ExecutorCtx,
-): Promise<{ provider: VideoProvider; configRevision: number } | undefined> {
+): Promise<
+  | {
+      provider: VideoProvider;
+      configRevision: number;
+      driverVersionId: string;
+    }
+  | undefined
+> {
   if (!payload._media_driver) return undefined;
   if (!ctx.mediaDrivers) {
     throw new Error(
@@ -177,5 +186,6 @@ export async function resolveMediaDriverVideoProviderFromPayload(
   return {
     provider: createMediaDriverVideoProvider(execCtx),
     configRevision: execCtx.version.revision,
+    driverVersionId: execCtx.version.id,
   };
 }

@@ -168,7 +168,7 @@ async function readPath(path: string): Promise<CanvasFileSnapshot | null> {
     } catch {
       throw new CanvasFileStoreError(
         "invalid_content",
-        "画布文件内容无效，请检查项目中的画布文件。",
+        "画布文件内容无效或为发布前旧格式，请删除后重建画布。",
       );
     }
   } catch (error) {

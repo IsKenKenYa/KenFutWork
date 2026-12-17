@@ -43,6 +43,7 @@ async function imageParams(
   instance: ImageProviderSnapshot,
   abortable = true,
 ): Promise<ImageGenerateParams> {
+  const resolvedInputs = await resolveJobMediaInputs(job, ctx.uploads);
   const params: ImageGenerateParams = {
     prompt: payload.prompt,
     count: payload.count ?? 1,
@@ -52,7 +53,10 @@ async function imageParams(
     ...(payload.width !== undefined ? { width: payload.width } : {}),
     ...(payload.height !== undefined ? { height: payload.height } : {}),
     ...(payload.output_format ? { outputFormat: payload.output_format } : {}),
-    ...(await resolveJobMediaInputs(job, ctx.uploads)),
+    ...(resolvedInputs.inputImages
+      ? { inputImages: resolvedInputs.inputImages }
+      : {}),
+    ...(resolvedInputs.maskUrl ? { maskUrl: resolvedInputs.maskUrl } : {}),
     ...(abortable && ctx.signal ? { signal: ctx.signal } : {}),
   };
   if (

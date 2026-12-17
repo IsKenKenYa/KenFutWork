@@ -196,6 +196,26 @@ export const AGENT_GOVERNANCE_DEFAULTS = {
   mcpMarketplaceCacheTtlMs: 21_600_000,
   /** MCP 市场：同时读取的插件数上限。 */
   mcpMarketplaceFetchConcurrency: 12,
+  /** 媒体处理：单次 FFmpeg/FFprobe 执行超时（毫秒）。 */
+  mediaProcessTimeoutMs: 120_000,
+  /** 媒体处理：镜头切分抽帧上限。 */
+  mediaProcessMaxFrames: 500,
+  /** 媒体处理：单次拼接片段数量上限。 */
+  mediaProcessMaxClips: 50,
+  /** 媒体驱动：沙箱方法单次执行超时（毫秒）。 */
+  mediaDriverExecutionTimeoutMs: 120_000,
+  /** 媒体驱动：宿主代理单次 HTTP 请求超时（毫秒）。 */
+  mediaDriverRequestTimeoutMs: 30_000,
+  /** 媒体驱动：单次方法执行最多发起的代理请求数。 */
+  mediaDriverMaxRequests: 32,
+  /** 媒体驱动：宿主代理 HTTP 响应体字节上限。 */
+  mediaDriverMaxResponseBytes: 33_554_432,
+  /** ComfyUI：单次请求超时（毫秒）。 */
+  comfyuiRequestTimeoutMs: 30_000,
+  /** ComfyUI：输出文件下载字节上限。 */
+  comfyuiMaxOutputBytes: 134_217_728,
+  /** 画布节点资产：单文件上传字节上限。 */
+  canvasNodeAssetMaxBytes: 20_971_520,
 } as const;
 
 export type AgentGovernanceValue = keyof typeof AGENT_GOVERNANCE_DEFAULTS;
@@ -291,6 +311,16 @@ export const RUNTIME_GOVERNANCE_KEYS = [
   "mcpMarketplaceReadMaxBytes",
   "mcpMarketplaceCacheTtlMs",
   "mcpMarketplaceFetchConcurrency",
+  "mediaProcessTimeoutMs",
+  "mediaProcessMaxFrames",
+  "mediaProcessMaxClips",
+  "mediaDriverExecutionTimeoutMs",
+  "mediaDriverRequestTimeoutMs",
+  "mediaDriverMaxRequests",
+  "mediaDriverMaxResponseBytes",
+  "comfyuiRequestTimeoutMs",
+  "comfyuiMaxOutputBytes",
+  "canvasNodeAssetMaxBytes",
 ] as const;
 export type RuntimeGovernanceKey = (typeof RUNTIME_GOVERNANCE_KEYS)[number];
 
@@ -408,6 +438,16 @@ export type AgentGovernanceOverrides = {
   mcpMarketplaceReadMaxBytes?: number | undefined;
   mcpMarketplaceCacheTtlMs?: number | undefined;
   mcpMarketplaceFetchConcurrency?: number | undefined;
+  mediaProcessTimeoutMs?: number | undefined;
+  mediaProcessMaxFrames?: number | undefined;
+  mediaProcessMaxClips?: number | undefined;
+  mediaDriverExecutionTimeoutMs?: number | undefined;
+  mediaDriverRequestTimeoutMs?: number | undefined;
+  mediaDriverMaxRequests?: number | undefined;
+  mediaDriverMaxResponseBytes?: number | undefined;
+  comfyuiRequestTimeoutMs?: number | undefined;
+  comfyuiMaxOutputBytes?: number | undefined;
+  canvasNodeAssetMaxBytes?: number | undefined;
 };
 
 const clampInt = (value: number, min: number, max: number): number =>
@@ -558,6 +598,16 @@ export const AGENT_GOVERNANCE_LIMITS = {
   mcpMarketplaceReadMaxBytes: { min: 262_144, max: 16_777_216 },
   mcpMarketplaceCacheTtlMs: { min: 60_000, max: 604_800_000 },
   mcpMarketplaceFetchConcurrency: { min: 1, max: 32 },
+  mediaProcessTimeoutMs: { min: 5_000, max: 600_000 },
+  mediaProcessMaxFrames: { min: 1, max: 5_000 },
+  mediaProcessMaxClips: { min: 1, max: 500 },
+  mediaDriverExecutionTimeoutMs: { min: 5_000, max: 600_000 },
+  mediaDriverRequestTimeoutMs: { min: 1_000, max: 120_000 },
+  mediaDriverMaxRequests: { min: 1, max: 1_000 },
+  mediaDriverMaxResponseBytes: { min: 65_536, max: 268_435_456 },
+  comfyuiRequestTimeoutMs: { min: 1_000, max: 300_000 },
+  comfyuiMaxOutputBytes: { min: 1_048_576, max: 1_073_741_824 },
+  canvasNodeAssetMaxBytes: { min: 1_024, max: 104_857_600 },
 } as const;
 
 /**
@@ -871,6 +921,36 @@ export function resolveGovernanceEnvOverrides(
     ),
     mcpMarketplaceFetchConcurrency: parseStrictInt(
       source.KENFUTWORK_MCP_MARKETPLACE_FETCH_CONCURRENCY,
+    ),
+    mediaProcessTimeoutMs: parseStrictInt(
+      source.KENFUTWORK_MEDIA_PROCESS_TIMEOUT_MS,
+    ),
+    mediaProcessMaxFrames: parseStrictInt(
+      source.KENFUTWORK_MEDIA_PROCESS_MAX_FRAMES,
+    ),
+    mediaProcessMaxClips: parseStrictInt(
+      source.KENFUTWORK_MEDIA_PROCESS_MAX_CLIPS,
+    ),
+    mediaDriverExecutionTimeoutMs: parseStrictInt(
+      source.KENFUTWORK_MEDIA_DRIVER_EXECUTION_TIMEOUT_MS,
+    ),
+    mediaDriverRequestTimeoutMs: parseStrictInt(
+      source.KENFUTWORK_MEDIA_DRIVER_REQUEST_TIMEOUT_MS,
+    ),
+    mediaDriverMaxRequests: parseStrictInt(
+      source.KENFUTWORK_MEDIA_DRIVER_MAX_REQUESTS,
+    ),
+    mediaDriverMaxResponseBytes: parseStrictInt(
+      source.KENFUTWORK_MEDIA_DRIVER_MAX_RESPONSE_BYTES,
+    ),
+    comfyuiRequestTimeoutMs: parseStrictInt(
+      source.KENFUTWORK_COMFYUI_REQUEST_TIMEOUT_MS,
+    ),
+    comfyuiMaxOutputBytes: parseStrictInt(
+      source.KENFUTWORK_COMFYUI_MAX_OUTPUT_BYTES,
+    ),
+    canvasNodeAssetMaxBytes: parseStrictInt(
+      source.KENFUTWORK_CANVAS_NODE_ASSET_MAX_BYTES,
     ),
   };
   return Object.fromEntries(

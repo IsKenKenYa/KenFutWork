@@ -40,6 +40,7 @@ const PARAM_NAMES: Readonly<Record<string, string>> = {
   height: "height",
   outputFormat: "output_format",
   inputImages: "input_images",
+  maskUrl: "mask_url",
   inputVideo: "input_video",
   enableAudio: "enable_audio",
   resolution: "resolution",

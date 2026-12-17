@@ -13,6 +13,10 @@ import { createCanvasRepository } from "./repository.js";
 import { createCanvasDocumentToolDefinitions } from "./tools/document-tools.js";
 import { createInspectCanvasToolDefinition } from "./tools/inspect-canvas.js";
 import { createManipulateCanvasToolDefinition } from "./tools/manipulate-canvas.js";
+import {
+  createGetNodeToolsToolDefinition,
+  createInvokeNodeToolDefinition,
+} from "./tools/node-tools.js";
 import { createScreenshotCanvasToolDefinition } from "./tools/screenshot-canvas.js";
 
 /** 文件内容Provider与HTTP入口不依赖WS，供Agent/WS场景读取复用。 */
@@ -110,6 +114,21 @@ export function createCanvasToolsPlugin(): PluginDefinition {
       tools.register(
         createManipulateCanvasToolDefinition({
           canvasService: ctx.get("canvas"),
+          connectionManager: ctx.get("ws").connectionManager,
+          localInstance: ctx.get("localInstance"),
+          documentAccess,
+        }),
+      );
+      tools.register(
+        createGetNodeToolsToolDefinition({
+          connectionManager: ctx.get("ws").connectionManager,
+          localInstance: ctx.get("localInstance"),
+          documentAccess,
+        }),
+      );
+      tools.register(
+        createInvokeNodeToolDefinition({
+          connectionManager: ctx.get("ws").connectionManager,
           localInstance: ctx.get("localInstance"),
           documentAccess,
         }),

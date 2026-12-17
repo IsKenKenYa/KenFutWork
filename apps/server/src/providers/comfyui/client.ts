@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
 import type {
   ImageGenerateParams,
   VideoGenerateParams,
@@ -10,8 +11,10 @@ import {
 import type { InstanceCredentials } from "../types.js";
 
 const DEFAULT_COMFYUI_BASE_URL = "http://127.0.0.1:8188";
-const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
-const MAX_OUTPUT_DOWNLOAD_BYTES = 128 * 1024 * 1024;
+const DEFAULT_REQUEST_TIMEOUT_MS =
+  AGENT_GOVERNANCE_DEFAULTS.comfyuiRequestTimeoutMs;
+const MAX_OUTPUT_DOWNLOAD_BYTES =
+  AGENT_GOVERNANCE_DEFAULTS.comfyuiMaxOutputBytes;
 const MAX_INPUT_UPLOAD_BYTES = 64 * 1024 * 1024;
 
 export interface ComfyUIOutputArtifact {

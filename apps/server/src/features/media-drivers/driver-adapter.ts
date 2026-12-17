@@ -58,6 +58,7 @@ function driverError(err: {
 function collectMaterials(
   inputImages?: readonly string[],
   inputVideo?: string,
+  maskUrl?: string,
 ): {
   materials: MediaDriverMaterial[];
   sources: MediaDriverMaterialSource[];
@@ -69,6 +70,11 @@ function collectMaterials(
     materials.push({ id, kind: "image", role: "reference" });
     sources.push({ id, kind: "image", role: "reference", source: src });
   });
+  if (maskUrl) {
+    const id = "mask_0";
+    materials.push({ id, kind: "image", role: "mask" });
+    sources.push({ id, kind: "image", role: "mask", source: maskUrl });
+  }
   if (inputVideo) {
     const id = "video_0";
     materials.push({ id, kind: "video", role: "reference" });
@@ -81,7 +87,11 @@ function buildImageDriverInput(
   params: ImageGenerateParams,
   frozenParameters: Record<string, MediaDriverParameterValue>,
 ): { input: MediaDriverInput; sources: MediaDriverMaterialSource[] } {
-  const { materials, sources } = collectMaterials(params.inputImages);
+  const { materials, sources } = collectMaterials(
+    params.inputImages,
+    undefined,
+    params.maskUrl,
+  );
   const parameters: Record<string, MediaDriverParameterValue> = {
     ...frozenParameters,
     ...(params.aspectRatio ? { aspectRatio: params.aspectRatio } : {}),

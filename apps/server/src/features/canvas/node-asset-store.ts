@@ -11,13 +11,16 @@ import {
   unlink,
 } from "node:fs/promises";
 import { extname, isAbsolute, join, sep } from "node:path";
-import type { CanvasNodeAssetSummary } from "@kenfutwork/shared";
+import {
+  AGENT_GOVERNANCE_DEFAULTS,
+  type CanvasNodeAssetSummary,
+} from "@kenfutwork/shared";
 import { z } from "zod";
 import { CanvasFileStoreError } from "./file-store.js";
 
 const SAFE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/u;
 const SAFE_ASSET_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/u;
-const MAX_NODE_ASSET_BYTES = 20 * 1024 * 1024;
+const MAX_NODE_ASSET_BYTES = AGENT_GOVERNANCE_DEFAULTS.canvasNodeAssetMaxBytes;
 
 const nodeAssetIndexEntrySchema = z.object({
   assetName: z.string().min(1),
@@ -70,6 +73,7 @@ const EXTENSION_MIME_MAP: Record<string, string> = {
   ".ogg": "audio/ogg",
   ".m4a": "audio/mp4",
   ".aac": "audio/aac",
+  ".flac": "audio/flac",
   ".glb": "model/gltf-binary",
 };
 
@@ -101,6 +105,8 @@ function extensionFromMime(mimeType: string): string {
       return ".wav";
     case "audio/ogg":
       return ".ogg";
+    case "audio/flac":
+      return ".flac";
     case "model/gltf-binary":
       return ".glb";
     default:
@@ -208,6 +214,33 @@ async function readIndexFile(dir: string): Promise<NodeAssetIndexEntry[]> {
   }
 }
 
+async function writeIndexFile(
+  dir: string,
+  entries: NodeAssetIndexEntry[],
+): Promise<void> {
+  const indexPath = join(dir, "index.json");
+  const tempIndexPath = join(dir, `.index.${randomUUID()}.tmp`);
+  const indexHandle = await open(
+    tempIndexPath,
+    constants.O_WRONLY |
+      constants.O_CREAT |
+      constants.O_EXCL |
+      constants.O_NOFOLLOW,
+    0o600,
+  );
+  try {
+    await indexHandle.writeFile(Buffer.from(JSON.stringify(entries, null, 2)));
+    await indexHandle.sync();
+  } finally {
+    await indexHandle.close();
+  }
+  try {
+    await rename(tempIndexPath, indexPath);
+  } finally {
+    await unlink(tempIndexPath).catch(() => undefined);
+  }
+}
+
 function toSummary(
   canvasId: string,
   entry: NodeAssetIndexEntry,
@@ -248,6 +281,11 @@ export interface CanvasNodeAssetStore {
     sizeBytes: number;
     bytes: Uint8Array;
   } | null>;
+  deleteAsset(
+    canvasId: string,
+    nodeId: string,
+    assetName: string,
+  ): Promise<boolean>;
 }
 
 /**
@@ -345,31 +383,48 @@ export function createCanvasNodeAssetStore(options: {
         };
         const current = await readIndexFile(dir);
         const nextIndex = [entry, ...current];
-        const indexPath = join(dir, "index.json");
-        const tempIndexPath = join(dir, `.index.${randomUUID()}.tmp`);
-        const indexHandle = await open(
-          tempIndexPath,
-          constants.O_WRONLY |
-            constants.O_CREAT |
-            constants.O_EXCL |
-            constants.O_NOFOLLOW,
-          0o600,
-        );
-        try {
-          await indexHandle.writeFile(
-            Buffer.from(JSON.stringify(nextIndex, null, 2)),
-          );
-          await indexHandle.sync();
-        } finally {
-          await indexHandle.close();
-        }
-        try {
-          await rename(tempIndexPath, indexPath);
-        } finally {
-          await unlink(tempIndexPath).catch(() => undefined);
-        }
+        await writeIndexFile(dir, nextIndex);
 
         return toSummary(canvasId, entry);
+      });
+    },
+
+    async deleteAsset(canvasId, nodeId, assetName) {
+      validateAssetName(assetName);
+      return withNodeLock(canvasId, nodeId, async () => {
+        const dir = await resolveNodeAssetDirectory(
+          options.projectRoot,
+          canvasId,
+          nodeId,
+          false,
+        );
+        if (!dir) return false;
+        const targetPath = join(dir, assetName);
+        let removedFile = false;
+        try {
+          const info = await lstat(targetPath);
+          if (info.isSymbolicLink() || !info.isFile()) {
+            throw invalidAssetPath();
+          }
+          await unlink(targetPath);
+          removedFile = true;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+            if ((error as NodeJS.ErrnoException).code === "ELOOP") {
+              throw invalidAssetPath();
+            }
+            throw error;
+          }
+        }
+        const current = await readIndexFile(dir);
+        const nextIndex = current.filter(
+          (entry) => entry.assetName !== assetName,
+        );
+        const removedFromIndex = nextIndex.length !== current.length;
+        if (removedFromIndex) {
+          await writeIndexFile(dir, nextIndex);
+        }
+        return removedFile || removedFromIndex;
       });
     },
 

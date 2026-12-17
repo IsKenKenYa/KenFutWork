@@ -77,15 +77,35 @@ async function fixture(
       createdAt: "2026-01-01T00:00:00.000Z",
       url: `/api/canvases/${canvasId}/nodes/${nodeId}/assets/${input.filename ?? "asset.png"}`,
     }),
-    readNodeAsset: async (_actor, _canvasId, _nodeId, assetName) =>
-      assetName === "mask.png"
-        ? {
-            assetName,
-            mimeType: "image/png",
-            sizeBytes: 4,
-            bytes: Buffer.from([137, 80, 78, 71]),
-          }
-        : null,
+    readNodeAsset: async (_actor, _canvasId, _nodeId, assetName) => {
+      if (assetName === "mask.png") {
+        return {
+          assetName,
+          mimeType: "image/png",
+          sizeBytes: 4,
+          bytes: Buffer.from([137, 80, 78, 71]),
+        };
+      }
+      if (assetName === "evil.html") {
+        return {
+          assetName,
+          mimeType: "text/html; charset=utf-8",
+          sizeBytes: 13,
+          bytes: Buffer.from("<script>1</script>"),
+        };
+      }
+      if (assetName === "icon.svg") {
+        return {
+          assetName,
+          mimeType: "image/svg+xml",
+          sizeBytes: 12,
+          bytes: Buffer.from("<svg></svg>"),
+        };
+      }
+      return null;
+    },
+    deleteNodeAsset: async (_actor, _canvasId, _nodeId, assetName) =>
+      assetName === "mask.png",
   };
   const app = Fastify();
   await registerCanvasRoutes(app, {
@@ -272,6 +292,34 @@ describe("画布文件版本的HTTP边界", () => {
       });
       expect(fetched.statusCode).toBe(200);
       expect(fetched.headers["content-type"]).toContain("image/png");
+      expect(fetched.headers["x-content-type-options"]).toBe("nosniff");
+      expect(fetched.headers["content-disposition"]).toBeUndefined();
+
+      for (const dangerousName of ["evil.html", "icon.svg"]) {
+        const res = await app.inject({
+          method: "GET",
+          url: `/api/canvases/canvas/nodes/n1/assets/${dangerousName}`,
+        });
+        expect(res.statusCode).toBe(200);
+        expect(res.headers["x-content-type-options"]).toBe("nosniff");
+        expect(res.headers["content-disposition"]).toBe(
+          `attachment; filename="${dangerousName}"`,
+        );
+        expect(res.headers["content-security-policy"]).toBe("sandbox");
+      }
+
+      const deleted = await app.inject({
+        method: "DELETE",
+        url: "/api/canvases/canvas/nodes/n1/assets/mask.png",
+      });
+      expect(deleted.statusCode).toBe(200);
+      expect(deleted.json()).toEqual({ ok: true, assetName: "mask.png" });
+
+      const deleteMissing = await app.inject({
+        method: "DELETE",
+        url: "/api/canvases/canvas/nodes/n1/assets/missing.png",
+      });
+      expect(deleteMissing.statusCode).toBe(404);
 
       const missing = await app.inject({
         method: "GET",

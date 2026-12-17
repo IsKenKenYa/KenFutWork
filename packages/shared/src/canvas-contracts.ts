@@ -184,3 +184,11 @@ export const canvasNodeAssetUploadResponseSchema = z.object({
 export type CanvasNodeAssetUploadResponse = z.infer<
   typeof canvasNodeAssetUploadResponseSchema
 >;
+
+export const canvasNodeAssetDeleteResponseSchema = z.object({
+  ok: z.literal(true),
+  assetName: z.string().min(1),
+});
+export type CanvasNodeAssetDeleteResponse = z.infer<
+  typeof canvasNodeAssetDeleteResponseSchema
+>;

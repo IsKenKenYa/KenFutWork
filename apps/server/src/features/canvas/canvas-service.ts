@@ -158,6 +158,12 @@ export type CanvasService = {
     sizeBytes: number;
     bytes: Uint8Array;
   } | null>;
+  deleteNodeAsset?(
+    actor: LocalActor,
+    canvasId: string,
+    nodeId: string,
+    assetName: string,
+  ): Promise<boolean>;
 };
 
 const OSS_MARKER_PREFIX = "oss://";
@@ -627,6 +633,13 @@ export function createCanvasService(options: {
         projectRoot: location.projectRoot,
       }).readAsset(canvasId, nodeId, assetName);
     },
+
+    async deleteNodeAsset(actor, canvasId, nodeId, assetName) {
+      const location = await owned(actor, canvasId);
+      return createCanvasNodeAssetStore({
+        projectRoot: location.projectRoot,
+      }).deleteAsset(canvasId, nodeId, assetName);
+    },
   };
 
   const locked = <T>(
@@ -809,7 +822,14 @@ function toCanvasContent(
   ) {
     return createEmptyCanvasDocument(fallback);
   }
-  return canvasContentSchema.parse(value);
+  try {
+    return canvasContentSchema.parse(value);
+  } catch {
+    throw new CanvasFileStoreError(
+      "invalid_content",
+      "画布文件内容无效或为发布前旧格式，请删除后重建画布。",
+    );
+  }
 }
 
 function canonicalOutputReference(output: CanvasNodeOutputItem): boolean {

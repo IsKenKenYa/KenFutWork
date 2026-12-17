@@ -12,6 +12,10 @@ import type { CanvasDocumentAccess } from "../document-access.js";
 import type { CanvasRow } from "../repository.js";
 import { createInspectCanvasToolDefinition } from "./inspect-canvas.js";
 import { createManipulateCanvasToolDefinition } from "./manipulate-canvas.js";
+import {
+  createGetNodeToolsToolDefinition,
+  createInvokeNodeToolDefinition,
+} from "./node-tools.js";
 import { createScreenshotCanvasToolDefinition } from "./screenshot-canvas.js";
 
 const CANVAS_ID = "canvas-1";
@@ -588,5 +592,321 @@ describe("画布截图的真实 Task 文件发布", () => {
     );
     expect(f.prepareWrite).not.toHaveBeenCalled();
     expect(f.upload).not.toHaveBeenCalled();
+  });
+});
+
+describe("connect 端口校验、nodeTools 与 trigger_node", () => {
+  it("inspect_canvas 返回内置节点端口规范", async () => {
+    const output = await invokeInspect(
+      repo({ findById: async () => canvasRow([rect("t1", 0, 0)]) }),
+      { canvasId: CANVAS_ID },
+    );
+    expect(output.nodePorts.text.outputs[0].id).toBe("text");
+  });
+
+  it("connect 自动推导合法句柄并拦截端口不存在、类型不兼容与单边占用", async () => {
+    const savedDocs: Array<{ edges: Array<Record<string, unknown>> }> = [];
+    const nodes = [
+      rect("txt1", 0, 0),
+      rect("txt2", 0, 120),
+      {
+        id: "aud1",
+        type: "audio",
+        position: { x: 0, y: 240 },
+        data: {},
+      },
+      {
+        id: "igen1",
+        type: "image-gen",
+        position: { x: 320, y: 0 },
+        data: {},
+      },
+    ];
+    const row = canvasRow(nodes);
+    const output = await invokeManipulate(
+      repo({
+        findById: async () => row,
+        saveContent: async (_i, _c, content) => {
+          savedDocs.push(
+            canvasContentSchema.parse(content) as unknown as {
+              edges: Array<Record<string, unknown>>;
+            },
+          );
+          return 1;
+        },
+      }),
+      {
+        operations: [
+          // 省略句柄时自动推导 text:text -> image-gen:prompt
+          { action: "connect", source: "txt1", target: "igen1" },
+          // 单输入口 prompt 已被占用 → SINGLE_INPUT_OCCUPIED
+          {
+            action: "connect",
+            source: "txt2",
+            source_handle: "text",
+            target: "igen1",
+            target_handle: "prompt",
+          },
+          // 不存在的端口名 → 拒绝
+          {
+            action: "connect",
+            source: "txt1",
+            source_handle: "nonexistent",
+            target: "igen1",
+            target_handle: "refs",
+          },
+          // 不兼容类型 audio -> image-gen:refs → 拒绝
+          {
+            action: "connect",
+            source: "aud1",
+            source_handle: "audio",
+            target: "igen1",
+            target_handle: "refs",
+          },
+        ],
+      },
+    );
+
+    expect(output.applied).toBe(1);
+    expect(output.errors).toHaveLength(3);
+    expect(output.errors[0]).toContain("SINGLE_INPUT_OCCUPIED");
+    expect(output.errors[1]).toContain('output port "nonexistent" not found');
+    expect(output.errors[2]).toContain("incompatible port types");
+    expect(savedDocs[0]?.edges).toHaveLength(1);
+    expect(savedDocs[0]?.edges[0]).toMatchObject({
+      source: "txt1",
+      sourceHandle: "text",
+      target: "igen1",
+      targetHandle: "prompt",
+      dataType: "text",
+    });
+  });
+
+  it("trigger_node 未连接画布时立即 fail-fast 且不写入 queued 死状态", async () => {
+    const saveContent = vi.fn(async () => 1);
+    const connectionManager = new ConnectionManager();
+    const definition = createManipulateCanvasToolDefinition({
+      localInstance,
+      documentAccess,
+      connectionManager,
+      canvasService: canvasService(
+        repo({
+          findById: async () =>
+            canvasRow([
+              {
+                id: "igen1",
+                type: "image-gen",
+                position: { x: 0, y: 0 },
+                data: { status: "idle" },
+              },
+            ]),
+          saveContent,
+        }),
+      ),
+    });
+
+    const raw = await definition.execute(
+      {
+        operations: [
+          { action: "trigger_node", node_id: "igen1", prompt: "cyberpunk" },
+        ],
+      },
+      {
+        actor: ACTOR,
+        instanceId: INSTANCE_ID,
+        canvasId: CANVAS_ID,
+        scopeHandle: await scopes.openTask(ACTOR, TASK_ID),
+        runId: "run-1",
+        workContext: { preset: "design", canvasId: CANVAS_ID },
+      },
+    );
+    const parsed = JSON.parse(String(raw));
+    expect(parsed.error).toBe("trigger_failed");
+    expect(parsed.message).toContain("目标画布未连接");
+    expect(saveContent).not.toHaveBeenCalled();
+  });
+
+  it("trigger_node 连接存在时通过 canvas.invoke_node_tool 真实派发执行", async () => {
+    const connectionManager = new ConnectionManager();
+    const rpc = vi.spyOn(connectionManager, "rpcCanvas").mockResolvedValue({
+      ok: true,
+      nodeId: "igen1",
+      nodeType: "image-gen",
+      toolName: "generate",
+      result: { jobId: "job-99" },
+    });
+    const definition = createManipulateCanvasToolDefinition({
+      localInstance,
+      documentAccess,
+      connectionManager,
+      canvasService: canvasService(
+        repo({
+          findById: async () =>
+            canvasRow([
+              {
+                id: "igen1",
+                type: "image-gen",
+                position: { x: 0, y: 0 },
+                data: { status: "idle" },
+              },
+            ]),
+        }),
+      ),
+    });
+
+    const raw = await definition.execute(
+      {
+        operations: [
+          { action: "trigger_node", node_id: "igen1", prompt: "cyberpunk" },
+        ],
+      },
+      {
+        actor: ACTOR,
+        instanceId: INSTANCE_ID,
+        canvasId: CANVAS_ID,
+        scopeHandle: await scopes.openTask(ACTOR, TASK_ID),
+        runId: "run-1",
+        workContext: { preset: "design", canvasId: CANVAS_ID },
+      },
+    );
+    const parsed = JSON.parse(String(raw));
+    expect(parsed.success).toBe(true);
+    expect(rpc).toHaveBeenCalledWith(
+      INSTANCE_ID,
+      CANVAS_ID,
+      "canvas.invoke_node_tool",
+      {
+        nodeId: "igen1",
+        toolName: "generate",
+        args: { prompt: "cyberpunk" },
+      },
+      30_000,
+    );
+    expect(parsed.triggerResults).toHaveLength(1);
+  });
+
+  it("trigger_node 对 previs3d 节点默认派发 render_storyboard_frames 工具", async () => {
+    const connectionManager = new ConnectionManager();
+    const rpc = vi.spyOn(connectionManager, "rpcCanvas").mockResolvedValue({
+      ok: true,
+      nodeId: "p3d-1",
+      nodeType: "previs3d",
+      toolName: "render_storyboard_frames",
+      result: { frames: [] },
+    });
+    const definition = createManipulateCanvasToolDefinition({
+      localInstance,
+      documentAccess,
+      connectionManager,
+      canvasService: canvasService(
+        repo({
+          findById: async () =>
+            canvasRow([
+              {
+                id: "p3d-1",
+                type: "previs3d",
+                position: { x: 0, y: 0 },
+                data: { status: "idle" },
+              },
+            ]),
+        }),
+      ),
+    });
+
+    const raw = await definition.execute(
+      {
+        operations: [{ action: "trigger_node", node_id: "p3d-1" }],
+      },
+      {
+        actor: ACTOR,
+        instanceId: INSTANCE_ID,
+        canvasId: CANVAS_ID,
+        scopeHandle: await scopes.openTask(ACTOR, TASK_ID),
+        runId: "run-1",
+        workContext: { preset: "design", canvasId: CANVAS_ID },
+      },
+    );
+    const parsed = JSON.parse(String(raw));
+    expect(parsed.success).toBe(true);
+    expect(rpc).toHaveBeenCalledWith(
+      INSTANCE_ID,
+      CANVAS_ID,
+      "canvas.invoke_node_tool",
+      {
+        nodeId: "p3d-1",
+        toolName: "render_storyboard_frames",
+      },
+      30_000,
+    );
+  });
+
+  it("get_node_tools 与 invoke_node_tool 通过 WS RPC 桥接画布节点工具", async () => {
+    const connectionManager = new ConnectionManager();
+    const rpc = vi
+      .spyOn(connectionManager, "rpcCanvas")
+      .mockResolvedValueOnce({
+        tools: [{ nodeType: "image-gen", name: "generate" }],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        nodeId: "igen1",
+        nodeType: "image-gen",
+        toolName: "generate",
+        result: { jobId: "job-1" },
+      });
+
+    const getTool = createGetNodeToolsToolDefinition({
+      connectionManager,
+      localInstance,
+      documentAccess,
+    });
+    const invokeTool = createInvokeNodeToolDefinition({
+      connectionManager,
+      localInstance,
+      documentAccess,
+    });
+    const execCtx: ToolExecutionContext = {
+      actor: ACTOR,
+      instanceId: INSTANCE_ID,
+      canvasId: CANVAS_ID,
+      scopeHandle: await scopes.openTask(ACTOR, TASK_ID),
+      runId: "run-1",
+      workContext: { preset: "design", canvasId: CANVAS_ID },
+    };
+
+    const listRes = JSON.parse(
+      String(await getTool.execute({ node_type: "image-gen" }, execCtx)),
+    );
+    expect(listRes.tools).toHaveLength(1);
+    expect(rpc).toHaveBeenNthCalledWith(
+      1,
+      INSTANCE_ID,
+      CANVAS_ID,
+      "canvas.get_node_tools",
+      { nodeType: "image-gen" },
+      30_000,
+    );
+
+    const invokeRes = JSON.parse(
+      String(
+        await invokeTool.execute(
+          {
+            node_id: "igen1",
+            tool_name: "generate",
+            args: { prompt: "sunset" },
+          },
+          execCtx,
+        ),
+      ),
+    );
+    expect(invokeRes.ok).toBe(true);
+    expect(rpc).toHaveBeenNthCalledWith(
+      2,
+      INSTANCE_ID,
+      CANVAS_ID,
+      "canvas.invoke_node_tool",
+      { nodeId: "igen1", toolName: "generate", args: { prompt: "sunset" } },
+      30_000,
+    );
   });
 });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AGENT_GOVERNANCE_DEFAULTS } from "./governance.js";
 
 export const MEDIA_PROCESS_FRAME_MODES = [
   "first",
@@ -16,9 +17,11 @@ export const MEDIA_PROCESS_AUDIO_FORMATS = [
 
 export const MEDIA_PROCESS_MIN_SCENE_THRESHOLD = 0.01;
 export const MEDIA_PROCESS_MAX_SCENE_THRESHOLD = 0.99;
-export const MEDIA_PROCESS_MAX_SCENE_FRAMES = 500;
+export const MEDIA_PROCESS_MAX_SCENE_FRAMES =
+  AGENT_GOVERNANCE_DEFAULTS.mediaProcessMaxFrames;
 export const MEDIA_PROCESS_MIN_CLIP_DURATION_SECONDS = 0.01;
-export const MEDIA_PROCESS_MAX_CLIPS_PER_CONCAT = 50;
+export const MEDIA_PROCESS_MAX_CLIPS_PER_CONCAT =
+  AGENT_GOVERNANCE_DEFAULTS.mediaProcessMaxClips;
 
 const workspaceScopeFields = {
   taskId: z

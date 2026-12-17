@@ -159,6 +159,49 @@ async function assertTargetCanWrite(
   }
 }
 
+async function prepareMediaOutputPath(
+  authority: MediaPathAuthority,
+  outputPath: string,
+  overwrite: boolean,
+): Promise<{ resolvedOutput: string; outputDir: string }> {
+  const resolvedOutput = await resolveMediaPath(authority, outputPath, "write");
+  await assertTargetCanWrite(resolvedOutput, overwrite);
+  const outputDir = dirname(resolvedOutput);
+  await mkdir(outputDir, { recursive: true });
+  if (
+    (await resolveMediaPath(authority, outputPath, "write")) !== resolvedOutput
+  ) {
+    throw new MediaProcessError(
+      "path_outside_root",
+      `输出路径复验失败：${outputPath}`,
+      403,
+    );
+  }
+  return { resolvedOutput, outputDir };
+}
+
+async function prepareMediaOutputDir(
+  authority: MediaPathAuthority,
+  outputDir: string,
+): Promise<string> {
+  const resolvedOutputDir = await resolveMediaPath(
+    authority,
+    outputDir,
+    "write_dir",
+  );
+  await mkdir(resolvedOutputDir, { recursive: true });
+  if (
+    (await resolveMediaPath(authority, outputDir, "dir")) !== resolvedOutputDir
+  ) {
+    throw new MediaProcessError(
+      "path_outside_root",
+      `输出目录复验失败：${outputDir}`,
+      403,
+    );
+  }
+  return resolvedOutputDir;
+}
+
 async function commitStagedFile(
   tempPath: string,
   targetPath: string,
@@ -553,13 +596,12 @@ export function createMediaProcessService(
         input.inputPath,
         "read",
       );
-      const resolvedOutput = await resolveMediaPath(
+      const overwrite = input.overwrite === true;
+      const { resolvedOutput, outputDir } = await prepareMediaOutputPath(
         authority,
         input.outputPath,
-        "write",
+        overwrite,
       );
-      const overwrite = input.overwrite === true;
-      await assertTargetCanWrite(resolvedOutput, overwrite);
 
       let durationSeconds: number | null = null;
       if (input.mode === "last") {
@@ -571,19 +613,6 @@ export function createMediaProcessService(
             { runner, signal },
           ).catch(() => null);
         }
-      }
-
-      const outputDir = dirname(resolvedOutput);
-      await mkdir(outputDir, { recursive: true });
-      if (
-        (await resolveMediaPath(authority, input.outputPath, "write")) !==
-        resolvedOutput
-      ) {
-        throw new MediaProcessError(
-          "path_outside_root",
-          `输出路径复验失败：${input.outputPath}`,
-          403,
-        );
       }
 
       const tempOutput = join(
@@ -670,22 +699,10 @@ export function createMediaProcessService(
         input.inputPath,
         "read",
       );
-      const resolvedOutputDir = await resolveMediaPath(
+      const resolvedOutputDir = await prepareMediaOutputDir(
         authority,
         input.outputDir,
-        "write_dir",
       );
-      await mkdir(resolvedOutputDir, { recursive: true });
-      if (
-        (await resolveMediaPath(authority, input.outputDir, "dir")) !==
-        resolvedOutputDir
-      ) {
-        throw new MediaProcessError(
-          "path_outside_root",
-          `输出目录复验失败：${input.outputDir}`,
-          403,
-        );
-      }
 
       const existingEntries = await readdir(resolvedOutputDir);
       const existingScenes = existingEntries.filter((name) =>
@@ -774,26 +791,12 @@ export function createMediaProcessService(
         });
       }
 
-      const resolvedOutput = await resolveMediaPath(
+      const overwrite = input.overwrite === true;
+      const { resolvedOutput, outputDir } = await prepareMediaOutputPath(
         authority,
         input.outputPath,
-        "write",
+        overwrite,
       );
-      const overwrite = input.overwrite === true;
-      await assertTargetCanWrite(resolvedOutput, overwrite);
-
-      const outputDir = dirname(resolvedOutput);
-      await mkdir(outputDir, { recursive: true });
-      if (
-        (await resolveMediaPath(authority, input.outputPath, "write")) !==
-        resolvedOutput
-      ) {
-        throw new MediaProcessError(
-          "path_outside_root",
-          `输出路径复验失败：${input.outputPath}`,
-          403,
-        );
-      }
 
       const reencode = input.reencode === true;
       const outExt = extname(resolvedOutput) || ".mp4";
@@ -897,27 +900,16 @@ export function createMediaProcessService(
         input.inputPath,
         "read",
       );
-      const resolvedOutput = await resolveMediaPath(
+      const overwrite = input.overwrite === true;
+      const format = resolveAudioFormat(
+        await resolveMediaPath(authority, input.outputPath, "write"),
+        input.format,
+      );
+      const { resolvedOutput, outputDir } = await prepareMediaOutputPath(
         authority,
         input.outputPath,
-        "write",
+        overwrite,
       );
-      const format = resolveAudioFormat(resolvedOutput, input.format);
-      const overwrite = input.overwrite === true;
-      await assertTargetCanWrite(resolvedOutput, overwrite);
-
-      const outputDir = dirname(resolvedOutput);
-      await mkdir(outputDir, { recursive: true });
-      if (
-        (await resolveMediaPath(authority, input.outputPath, "write")) !==
-        resolvedOutput
-      ) {
-        throw new MediaProcessError(
-          "path_outside_root",
-          `输出路径复验失败：${input.outputPath}`,
-          403,
-        );
-      }
 
       const tempOutput = join(
         outputDir,

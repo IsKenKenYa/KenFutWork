@@ -530,6 +530,26 @@ export const instanceSettingsSchema = z
     mcpMarketplaceFetchConcurrency: governanceSetting(
       "mcpMarketplaceFetchConcurrency",
     ),
+    /** 媒体处理：执行超时与镜头/片段数量上限。 */
+    mediaProcessTimeoutMs: governanceSetting("mediaProcessTimeoutMs"),
+    mediaProcessMaxFrames: governanceSetting("mediaProcessMaxFrames"),
+    mediaProcessMaxClips: governanceSetting("mediaProcessMaxClips"),
+    /** 媒体驱动：沙箱执行超时、代理请求超时、请求数与响应体积上限。 */
+    mediaDriverExecutionTimeoutMs: governanceSetting(
+      "mediaDriverExecutionTimeoutMs",
+    ),
+    mediaDriverRequestTimeoutMs: governanceSetting(
+      "mediaDriverRequestTimeoutMs",
+    ),
+    mediaDriverMaxRequests: governanceSetting("mediaDriverMaxRequests"),
+    mediaDriverMaxResponseBytes: governanceSetting(
+      "mediaDriverMaxResponseBytes",
+    ),
+    /** ComfyUI：请求超时与输出下载字节上限。 */
+    comfyuiRequestTimeoutMs: governanceSetting("comfyuiRequestTimeoutMs"),
+    comfyuiMaxOutputBytes: governanceSetting("comfyuiMaxOutputBytes"),
+    /** 画布节点资产：单文件字节上限。 */
+    canvasNodeAssetMaxBytes: governanceSetting("canvasNodeAssetMaxBytes"),
   })
   .refine(
     (settings) =>

@@ -1,22 +1,27 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
 import { MediaDriverRegistryError } from "./errors.js";
 import { MediaDriverFileError } from "./preview.js";
 
 const WORKER_PATH = fileURLToPath(
   new URL("./sandbox-worker.mjs", import.meta.url),
 );
-const DEFAULT_EXECUTION_TIMEOUT_MS = 120_000;
-const DEFAULT_HTTP_TIMEOUT_MS = 30_000;
+const DEFAULT_EXECUTION_TIMEOUT_MS =
+  AGENT_GOVERNANCE_DEFAULTS.mediaDriverExecutionTimeoutMs;
+const DEFAULT_HTTP_TIMEOUT_MS =
+  AGENT_GOVERNANCE_DEFAULTS.mediaDriverRequestTimeoutMs;
+const DEFAULT_MAX_REQUESTS = AGENT_GOVERNANCE_DEFAULTS.mediaDriverMaxRequests;
 const MAX_REDIRECTS = 5;
-const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+const MAX_RESPONSE_BYTES =
+  AGENT_GOVERNANCE_DEFAULTS.mediaDriverMaxResponseBytes;
 const SECRET_PLACEHOLDER_PATTERN = /\{\{secret:([a-zA-Z][a-zA-Z0-9_]*)\}\}/g;
 
 export interface MediaDriverMaterialSource {
   id: string;
   kind: "image" | "video" | "audio";
-  role: "reference" | "first-frame" | "last-frame";
+  role: "reference" | "first-frame" | "last-frame" | "mask";
   source: string;
 }
 
@@ -32,6 +37,9 @@ export interface ExecuteMediaDriverOptions {
   arg: unknown;
   signal?: AbortSignal;
   timeoutMs?: number;
+  requestTimeoutMs?: number;
+  maxRequests?: number;
+  maxResponseBytes?: number;
 }
 
 function sandboxError(
@@ -137,6 +145,8 @@ async function performHostProxiedRequest(
     approvedOrigins: ReadonlySet<string>;
     credentialOrigins: ReadonlySet<string>;
     secrets: Readonly<Record<string, string>>;
+    requestTimeoutMs?: number;
+    maxResponseBytes?: number;
     signal?: AbortSignal;
   },
 ) {
@@ -218,11 +228,11 @@ async function performHostProxiedRequest(
 
   let currentUrl = new URL(urlResolved.value);
   let method = (init.method ?? "GET").toUpperCase();
+  const defaultHttpTimeoutMs =
+    options.requestTimeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
+  const maxResponseBytes = options.maxResponseBytes ?? MAX_RESPONSE_BYTES;
   const timeout = AbortSignal.timeout(
-    Math.min(
-      Math.max(1_000, init.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS),
-      120_000,
-    ),
+    Math.min(Math.max(1_000, init.timeoutMs ?? defaultHttpTimeoutMs), 120_000),
   );
   const combinedSignal = options.signal
     ? AbortSignal.any([options.signal, timeout])
@@ -281,10 +291,10 @@ async function performHostProxiedRequest(
     }
 
     const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.byteLength > MAX_RESPONSE_BYTES) {
+    if (buf.byteLength > maxResponseBytes) {
       throw sandboxError(
         "media_driver_invalid_file",
-        "媒体驱动 HTTP 响应体超过 32MB 上限。",
+        `媒体驱动 HTTP 响应体超过 ${maxResponseBytes} 字节上限。`,
         502,
       );
     }
@@ -411,6 +421,8 @@ export async function executeMediaDriverMethod<T = unknown>(
     return await new Promise<T>((resolve, reject) => {
       let settled = false;
       let invokeStarted = false;
+      let requestCount = 0;
+      const maxRequests = options.maxRequests ?? DEFAULT_MAX_REQUESTS;
       const callId = "call-1";
 
       const finish = (err?: unknown, value?: T) => {
@@ -488,6 +500,22 @@ export async function executeMediaDriverMethod<T = unknown>(
 
         if (msg.type === "host_request") {
           const requestId = String(msg.requestId ?? "");
+          requestCount += 1;
+          if (requestCount > maxRequests) {
+            if (!settled) {
+              child.send({
+                type: "rpc_response",
+                requestId,
+                ok: false,
+                error: {
+                  code: "media_driver_permissions",
+                  message: `媒体驱动单次执行请求次数超过上限（${maxRequests}）。`,
+                  status: 429,
+                },
+              });
+            }
+            return;
+          }
           try {
             const result = await performHostProxiedRequest(
               String(msg.url ?? ""),
@@ -498,6 +526,12 @@ export async function executeMediaDriverMethod<T = unknown>(
                 approvedOrigins,
                 credentialOrigins,
                 secrets: options.connectionSecrets,
+                ...(options.requestTimeoutMs !== undefined
+                  ? { requestTimeoutMs: options.requestTimeoutMs }
+                  : {}),
+                ...(options.maxResponseBytes !== undefined
+                  ? { maxResponseBytes: options.maxResponseBytes }
+                  : {}),
                 ...(options.signal ? { signal: options.signal } : {}),
               },
             );

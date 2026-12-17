@@ -200,6 +200,8 @@ export const generateImageRequestSchema = z.object({
    * （参考图编辑/inpainting），空缺省仍走 `/images/generations`。
    */
   inputImages: z.array(z.string().min(1)).optional(),
+  /** 局部重绘/编辑蒙版图（URL / data URL / asset://），不混入 inputImages。 */
+  maskUrl: z.string().min(1).optional(),
   /**
    * 会话标识（§4.8 自定义头占位符的渲染上下文）：画布助手发起时带上当前会话，
    * 使 `{{sessionId}}` 能取到值；确无会话的调用方可缺省（实例若配了占位符会 fail loud）。

@@ -9,6 +9,7 @@ import {
 } from "@kenfutwork/shared";
 import { z } from "zod";
 import type { ToolDefinition } from "../../../kernel/types.js";
+import type { ConnectionManager } from "../../../ws/connection-manager.js";
 import type { LocalInstanceService } from "../../local-instance/types.js";
 import { resolveCanvasActor } from "../canvas-actor.js";
 import type { CanvasService } from "../canvas-service.js";
@@ -23,13 +24,17 @@ import {
   getNodeBounds,
   type HandlerResult,
   shortNodeLabel,
-  wouldCreateCycle,
 } from "./canvas-element-helpers.js";
+import {
+  getDefaultTriggerTool,
+  resolveAndValidateConnection,
+} from "./canvas-node-ports.js";
 
 export { measureTextWidth } from "./canvas-element-helpers.js";
 
 const GROUP_PADDING = 40;
 const DEFAULT_GROUP_GAP = 24;
+const DEFAULT_TRIGGER_RPC_TIMEOUT_MS = 30_000;
 
 const operationSchema = z.object({
   action: z
@@ -59,7 +64,7 @@ const operationSchema = z.object({
     .string()
     .optional()
     .describe(
-      "Node type for add_node (e.g. group, text, image, video, audio, image-gen, video-gen, audio-gen, annotation, previs3d)",
+      "Node type for add_node (e.g. group, text, image, video, audio, image-gen, video-gen, audio-gen, frame-analysis, annotation, previs3d)",
     ),
   parent_id: z.string().optional().describe("Optional parent group node ID"),
 
@@ -297,23 +302,32 @@ function applyConnect(
     };
   }
   const kind = op.kind ?? "data";
-  if (kind === "data" && wouldCreateCycle(edges, op.source, op.target)) {
-    return {
-      description: `[skip] connect ${op.source} -> ${op.target} would create cycle`,
-    };
+  const validation = resolveAndValidateConnection({
+    edges,
+    sourceNode,
+    targetNode,
+    ...(op.source_handle ? { sourceHandle: op.source_handle } : {}),
+    ...(op.target_handle ? { targetHandle: op.target_handle } : {}),
+    kind,
+  });
+  if (!validation.ok) {
+    return { description: validation.reason };
   }
 
   const edgeId = op.edge_id ?? `edge-${generateId()}`;
-  const incomingCount = edges.filter((e) => e.target === op.target).length;
+  const incomingCount = edges.filter(
+    (e) => e.target === op.target && e.targetHandle === validation.targetHandle,
+  ).length;
+  const resolvedDataType = op.data_type ?? validation.dataType;
   const edge: CanvasEdge = {
     id: edgeId,
     source: op.source,
-    sourceHandle: op.source_handle ?? "output",
+    sourceHandle: validation.sourceHandle,
     target: op.target,
-    targetHandle: op.target_handle ?? "input",
+    targetHandle: validation.targetHandle,
     order: op.order ?? incomingCount,
     kind,
-    ...(op.data_type ? { dataType: op.data_type } : {}),
+    ...(resolvedDataType ? { dataType: resolvedDataType } : {}),
     ...(op.label ? { label: op.label } : {}),
   };
   edges.push(edge);
@@ -538,22 +552,45 @@ function applyAutoLayout(
   return { description: `auto-laid out ${positions.size} top-level nodes` };
 }
 
-function applyTriggerNode(nodes: CanvasNode[], op: Operation): HandlerResult {
+type PendingNodeTrigger = {
+  nodeId: string;
+  nodeType: string;
+  toolName: string;
+  args: Record<string, unknown>;
+};
+
+function prepareTriggerNode(
+  nodes: CanvasNode[],
+  op: Operation,
+): { ok: true; trigger: PendingNodeTrigger } | { ok: false; reason: string } {
   const id = targetNodeId(op);
   const node = findNode(nodes, id);
-  if (!node) return { description: `[skip] node ${id} not found` };
-  const currentParams = (node.data.params ?? {}) as Record<string, unknown>;
-  node.data = {
-    ...node.data,
-    status: "queued",
-    params: {
-      ...currentParams,
-      ...(op.params ?? {}),
-      ...(op.prompt !== undefined ? { prompt: op.prompt } : {}),
-      triggeredAt: new Date().toISOString(),
+  if (!node) return { ok: false, reason: `[skip] node ${id} not found` };
+  const explicitTool =
+    typeof op.params?.toolName === "string" && op.params.toolName.trim()
+      ? op.params.toolName.trim()
+      : undefined;
+  const toolName = explicitTool ?? getDefaultTriggerTool(node.type);
+  if (!toolName) {
+    return {
+      ok: false,
+      reason: `[skip] node ${node.id} (${node.type}) has no triggerable tool`,
+    };
+  }
+  const args: Record<string, unknown> = {
+    ...(op.params ?? {}),
+    ...(op.prompt !== undefined ? { prompt: op.prompt } : {}),
+  };
+  delete args.toolName;
+  return {
+    ok: true,
+    trigger: {
+      nodeId: node.id,
+      nodeType: node.type,
+      toolName,
+      args,
     },
   };
-  return { description: `queued execution on ${shortNodeLabel(node)}` };
 }
 
 /**
@@ -561,13 +598,16 @@ function applyTriggerNode(nodes: CanvasNode[], op: Operation): HandlerResult {
  */
 export function createManipulateCanvasToolDefinition(deps: {
   canvasService?: Pick<CanvasService, "getCanvas" | "saveCanvasContent">;
+  connectionManager?: ConnectionManager;
+  rpcTimeoutMs?: number;
   localInstance: LocalInstanceService;
   documentAccess: Pick<CanvasDocumentAccess, "authorize">;
 }): ToolDefinition {
+  const rpcTimeout = deps.rpcTimeoutMs ?? DEFAULT_TRIGGER_RPC_TIMEOUT_MS;
   return {
     name: "manipulate_canvas",
     description:
-      "Manipulate KenFutCanvas nodes and edges. Supports: add_node, update_node (prompt/params/status/history), move, resize, delete, connect (validates acyclic data edges), disconnect, group, ungroup, align, distribute, auto_layout, and trigger_node. Returns created node IDs and versions.",
+      "Manipulate KenFutCanvas nodes and edges. Supports: add_node, update_node (prompt/params/status/history), move, resize, delete, connect (validates ports, types, single-input limits, and acyclic data edges), disconnect, group, ungroup, align, distribute, auto_layout, and trigger_node (dispatches real node tool execution via connected canvas RPC). Returns created node IDs and versions.",
     scope: "design",
     access: "write",
     zodSchema: manipulateCanvasSchema,
@@ -606,9 +646,21 @@ export function createManipulateCanvasToolDefinition(deps: {
       const descriptions: string[] = [];
       const errors: string[] = [];
       const createdIds: Record<string, string> = {};
+      const pendingTriggers: PendingNodeTrigger[] = [];
+      let hasGraphMutations = false;
 
       for (const [i, op] of input.operations.entries()) {
         try {
+          if (op.action === "trigger_node") {
+            const prepared = prepareTriggerNode(content.nodes, op);
+            if (!prepared.ok) {
+              errors.push(prepared.reason);
+            } else {
+              pendingTriggers.push(prepared.trigger);
+            }
+            continue;
+          }
+
           let result: HandlerResult;
           switch (op.action) {
             case "add_node":
@@ -647,14 +699,12 @@ export function createManipulateCanvasToolDefinition(deps: {
             case "auto_layout":
               result = applyAutoLayout(content.nodes, content.edges);
               break;
-            case "trigger_node":
-              result = applyTriggerNode(content.nodes, op);
-              break;
           }
 
           if (result.description.startsWith("[skip]")) {
             errors.push(result.description);
           } else {
+            hasGraphMutations = true;
             descriptions.push(result.description);
             if (result.createdId) {
               createdIds[`op_${i}`] = result.createdId;
@@ -667,37 +717,95 @@ export function createManipulateCanvasToolDefinition(deps: {
         }
       }
 
-      let revision: string;
+      let revision = canvasRow.revision;
       const parsedContent = canvasContentSchema.parse(content);
-      try {
-        await resolveCanvasActor(
-          deps.localInstance,
-          execCtx,
-          deps.documentAccess,
-          "write",
-          canvasId,
-        );
-        const saved = await service.saveCanvasContent(
-          actor,
-          canvasId,
-          parsedContent,
-          canvasRow.revision,
-          async () => {
-            await resolveCanvasActor(
-              deps.localInstance,
-              execCtx,
-              deps.documentAccess,
-              "write",
-              canvasId,
+      if (hasGraphMutations || pendingTriggers.length === 0) {
+        try {
+          await resolveCanvasActor(
+            deps.localInstance,
+            execCtx,
+            deps.documentAccess,
+            "write",
+            canvasId,
+          );
+          const saved = await service.saveCanvasContent(
+            actor,
+            canvasId,
+            parsedContent,
+            canvasRow.revision,
+            async () => {
+              await resolveCanvasActor(
+                deps.localInstance,
+                execCtx,
+                deps.documentAccess,
+                "write",
+                canvasId,
+              );
+            },
+          );
+          revision = saved.revision;
+        } catch (error) {
+          return JSON.stringify({
+            error: "write_failed",
+            message: error instanceof Error ? error.message : "画布保存失败。",
+          });
+        }
+      }
+
+      const triggerResults: Array<{
+        nodeId: string;
+        toolName: string;
+        result: unknown;
+      }> = [];
+      for (const trigger of pendingTriggers) {
+        if (!deps.connectionManager) {
+          return JSON.stringify({
+            error: "trigger_failed",
+            message: "目标画布未连接，请打开该画布。",
+          });
+        }
+        try {
+          const rpcResult = await deps.connectionManager.rpcCanvas(
+            actor.instanceId,
+            canvasId,
+            "canvas.invoke_node_tool",
+            {
+              nodeId: trigger.nodeId,
+              toolName: trigger.toolName,
+              ...(Object.keys(trigger.args).length > 0
+                ? { args: trigger.args }
+                : {}),
+            },
+            rpcTimeout,
+          );
+          if (
+            rpcResult &&
+            typeof rpcResult === "object" &&
+            "ok" in rpcResult &&
+            (rpcResult as { ok?: unknown }).ok === false
+          ) {
+            const rpcError = (rpcResult as { error?: unknown }).error;
+            throw new Error(
+              typeof rpcError === "string" && rpcError
+                ? rpcError
+                : "节点工具执行失败。",
             );
-          },
-        );
-        revision = saved.revision;
-      } catch (error) {
-        return JSON.stringify({
-          error: "write_failed",
-          message: error instanceof Error ? error.message : "画布保存失败。",
-        });
+          }
+          descriptions.push(
+            `triggered ${trigger.nodeType}(${trigger.nodeId}).${trigger.toolName}`,
+          );
+          triggerResults.push({
+            nodeId: trigger.nodeId,
+            toolName: trigger.toolName,
+            result: rpcResult,
+          });
+        } catch (error) {
+          return JSON.stringify({
+            error: "trigger_failed",
+            message:
+              error instanceof Error ? error.message : "节点触发执行失败。",
+          });
+        }
       }
 
       const createdNodes = parsedContent.nodes.flatMap((node) =>
@@ -722,6 +830,9 @@ export function createManipulateCanvasToolDefinition(deps: {
       };
       if (Object.keys(createdIds).length > 0) {
         output.createdIds = createdIds;
+      }
+      if (triggerResults.length > 0) {
+        output.triggerResults = triggerResults;
       }
       if (errors.length > 0) {
         output.errors = errors;

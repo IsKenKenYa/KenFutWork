@@ -2,6 +2,8 @@ import Fastify from "fastify";
 import { describe, expect, it, vi } from "vitest";
 import { createRuntimeTestInstance } from "../agent/runtime-test-fixtures.js";
 import { registerGenerateRoutes } from "./generate.js";
+import { registerImageModelRoutes } from "./image-models.js";
+import { registerVideoModelRoutes } from "./video-models.js";
 
 /**
  * 直连生成路由的**会话上下文**回归（§4.8 自定义头占位符）。
@@ -207,6 +209,185 @@ describe("直连生成：会话上下文落进 job 行（§4.8 占位符渲染�
         payload: { prompt: "一只猫在跑", sessionId: "" },
       });
       expect(rejected.statusCode).toBe(400);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("generate-image 单独透传 maskUrl 到 mask_url，不混入 input_images", async () => {
+    const { app, createdJobs } = buildGenerateApp();
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/agent/generate-image",
+        payload: {
+          prompt: "替换背景",
+          model: "image",
+          providerInstanceId: "11111111-2222-4333-8444-555555555555",
+          inputImages: ["https://cdn.example.test/base.png"],
+          maskUrl: "https://cdn.example.test/mask.png",
+        },
+      });
+      expect(response.statusCode).toBe(202);
+      expect(createdJobs[0]).toMatchObject({
+        payload: {
+          input_images: ["https://cdn.example.test/base.png"],
+          mask_url: "https://cdn.example.test/mask.png",
+        },
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("/api/image-models 与 /api/video-models 暴露已启用媒体驱动模型及参数 schema", async () => {
+    const app = Fastify();
+    const installedDrivers = [
+      {
+        id: "seedream-driver",
+        installationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        enabled: true,
+        generation: 1,
+        revision: 1,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        currentVersion: {
+          id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          installationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          generation: 1,
+          revision: 1,
+          sourceDigest: "a".repeat(64),
+          compiledDigest: "b".repeat(64),
+          sourceBytes: 256,
+          methods: ["submit", "query"],
+          approvedOrigins: ["https://driver.example.test"],
+          createdAt: "2026-01-01T00:00:00.000Z",
+          manifest: {
+            apiVersion: 1,
+            id: "seedream-driver",
+            version: "1.0.0",
+            name: "Seedream 驱动",
+            origins: ["https://driver.example.test"],
+            connectionFields: [],
+            models: [
+              {
+                id: "sd-img",
+                name: "SD 图片",
+                capability: "image" as const,
+                execution: "async" as const,
+                parameters: [
+                  {
+                    key: "cfg",
+                    label: "CFG",
+                    type: "number" as const,
+                    required: false,
+                    default: 7,
+                  },
+                ],
+              },
+              {
+                id: "sd-vid",
+                name: "SD 视频",
+                capability: "video" as const,
+                execution: "async" as const,
+                videoGeneration: { referenceImages: 1, audio: true },
+                parameters: [
+                  {
+                    key: "fps",
+                    label: "FPS",
+                    type: "number" as const,
+                    required: false,
+                    default: 24,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+      {
+        id: "disabled-driver",
+        installationId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        enabled: false,
+        generation: 1,
+        revision: 1,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        currentVersion: {
+          id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+          installationId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+          generation: 1,
+          revision: 1,
+          sourceDigest: "c".repeat(64),
+          compiledDigest: "d".repeat(64),
+          sourceBytes: 128,
+          methods: ["submit"],
+          approvedOrigins: ["https://disabled.example.test"],
+          createdAt: "2026-01-01T00:00:00.000Z",
+          manifest: {
+            apiVersion: 1,
+            id: "disabled-driver",
+            version: "1.0.0",
+            name: "停用驱动",
+            origins: ["https://disabled.example.test"],
+            connectionFields: [],
+            models: [
+              {
+                id: "off-img",
+                name: "Off",
+                capability: "image" as const,
+                execution: "sync" as const,
+                parameters: [],
+              },
+            ],
+          },
+        },
+      },
+    ];
+    const localAccess = { authenticate: async () => ACTOR };
+    const modelCatalog = { listCatalog: async () => [] } as never;
+    const mediaDrivers = { listEnabled: async () => installedDrivers as never };
+
+    await registerImageModelRoutes(app, {
+      localAccess,
+      modelCatalog,
+      mediaDrivers,
+    });
+    await registerVideoModelRoutes(app, {
+      localAccess,
+      modelCatalog,
+      mediaDrivers,
+    });
+
+    try {
+      const imgRes = await app.inject({
+        method: "GET",
+        url: "/api/image-models",
+      });
+      expect(imgRes.statusCode).toBe(200);
+      expect(imgRes.json().models).toHaveLength(1);
+      expect(imgRes.json().models[0]).toMatchObject({
+        id: "driver:seedream-driver:sd-img",
+        source: "driver",
+        mediaDriverId: "seedream-driver",
+        modelId: "sd-img",
+        parameters: [{ key: "cfg", label: "CFG", type: "number", default: 7 }],
+      });
+
+      const vidRes = await app.inject({
+        method: "GET",
+        url: "/api/video-models",
+      });
+      expect(vidRes.statusCode).toBe(200);
+      expect(vidRes.json().models).toHaveLength(1);
+      expect(vidRes.json().models[0]).toMatchObject({
+        id: "driver:seedream-driver:sd-vid",
+        source: "driver",
+        mediaDriverId: "seedream-driver",
+        modelId: "sd-vid",
+        capabilities: { textToVideo: true, imageToVideo: true, audio: true },
+        parameters: [{ key: "fps", label: "FPS", type: "number", default: 24 }],
+      });
     } finally {
       await app.close();
     }

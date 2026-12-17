@@ -342,7 +342,7 @@ export const mediaDriverMaterialSchema = z
   .object({
     id: z.string().min(1),
     kind: z.enum(["image", "video", "audio"]),
-    role: z.enum(["reference", "first-frame", "last-frame"]),
+    role: z.enum(["reference", "first-frame", "last-frame", "mask"]),
   })
   .strict();
 

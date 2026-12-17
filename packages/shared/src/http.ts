@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   canvasContentSchema,
+  canvasNodeAssetDeleteResponseSchema,
   canvasNodeAssetListResponseSchema,
   canvasNodeAssetSummarySchema,
   canvasNodeAssetUploadRequestSchema,
@@ -1052,6 +1053,7 @@ export type CanvasDeleteResponse = z.infer<typeof canvasDeleteResponseSchema>;
 export type CanvasSaveRequest = z.infer<typeof canvasSaveRequestSchema>;
 export type CanvasSaveResponse = z.infer<typeof canvasSaveResponseSchema>;
 export {
+  canvasNodeAssetDeleteResponseSchema,
   canvasNodeAssetListResponseSchema,
   canvasNodeAssetSummarySchema,
   canvasNodeAssetUploadRequestSchema,

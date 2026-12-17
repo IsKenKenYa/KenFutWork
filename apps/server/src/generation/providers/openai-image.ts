@@ -173,6 +173,9 @@ export class OpenAIImageProvider implements ImageProvider {
     for (const source of params.inputImages ?? []) {
       form.append(imageField, await toUploadFile(source));
     }
+    if (params.maskUrl) {
+      form.append("mask", await toUploadFile(params.maskUrl));
+    }
 
     const response = await fetch(`${baseURL}/images/edits`, {
       method: "POST",
@@ -222,8 +225,8 @@ export class OpenAIImageProvider implements ImageProvider {
     const options = imageOptions(params);
 
     try {
-      // 带参考图 → 编辑路径；否则生成路径不变。
-      if (params.inputImages?.length) {
+      // 带参考图或蒙版 → 编辑路径；否则生成路径不变。
+      if (params.inputImages?.length || params.maskUrl) {
         return await this.generateEdit(params, options);
       }
 

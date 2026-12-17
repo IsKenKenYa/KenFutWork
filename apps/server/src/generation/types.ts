@@ -31,6 +31,7 @@ export interface ImageGenerateParams {
   model: string;
   aspectRatio?: string;
   inputImages?: string[];
+  maskUrl?: string;
   /** Semantic quality level, provider translates to model-specific resolution */
   quality?: ImageQuality;
   /** Output format preference */

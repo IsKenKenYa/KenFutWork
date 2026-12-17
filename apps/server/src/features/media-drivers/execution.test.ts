@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   createServer,
   type IncomingMessage,
@@ -301,5 +302,130 @@ export async function cancel(handle: any, host: any) {
       height: 0,
       durationSeconds: 4,
     });
+  });
+
+  it("沙箱严格阻断 fetch / process.getBuiltinModule / 动态 import('node:http'|'node:net') 直连未授权本地端口", async () => {
+    let unapprovedHits = 0;
+    const unapproved = await startHttpServer((_req, res) => {
+      unapprovedHits += 1;
+      res.end("leaked");
+    });
+    const unapprovedUrl = new URL(unapproved.origin);
+    const port = Number(unapprovedUrl.port);
+
+    // 直接构造已编译驱动 JS（绕过 previewMediaDriverSource 的静态 import AST 检查），
+    // 以在沙箱子进程内真实触发 sandbox-worker.mjs 的运行时拦截与 Node --permission 防护。
+    const compiledCode = `
+export async function submit(input) {
+  const mode = input.parameters.mode;
+  if (mode === "fetch") {
+    await fetch("${unapproved.origin}/ping");
+  }
+  if (mode === "builtin_http") {
+    const mod = process.getBuiltinModule("node:http");
+    await new Promise((resolve, reject) => {
+      const req = mod.get("${unapproved.origin}/ping", () => resolve());
+      req.on("error", reject);
+    });
+  }
+  if (mode === "dynamic_import_http") {
+    const mod = await import("node:http");
+    await new Promise((resolve, reject) => {
+      const req = mod.get("${unapproved.origin}/ping", () => resolve());
+      req.on("error", reject);
+    });
+  }
+  if (mode === "dynamic_import_net") {
+    const net = await import("node:net");
+    await new Promise((resolve, reject) => {
+      const sock = net.connect(${port}, "127.0.0.1", () => {
+        sock.destroy();
+        resolve();
+      });
+      sock.on("error", reject);
+    });
+  }
+  if (mode === "websocket") {
+    new WebSocket("ws://127.0.0.1:${port}");
+  }
+  return { state: "succeeded", outputs: [{ kind: "image", url: "https://cdn.example.test/ok.png", mimeType: "image/png" }] };
+}
+`;
+    const compiledDigest = createHash("sha256")
+      .update(compiledCode, "utf8")
+      .digest("hex");
+
+    const runEscape = (mode: string) =>
+      executeMediaDriverMethod({
+        compiledCode,
+        compiledDigest,
+        approvedOrigins: ["https://approved.example.test"],
+        connectionValues: {},
+        connectionSecrets: {},
+        credentialOrigins: [],
+        method: "submit",
+        arg: {
+          capability: "image",
+          model: "m1",
+          prompt: "test",
+          count: 1,
+          parameters: { mode },
+          materials: [],
+        },
+      });
+
+    await expect(runEscape("fetch")).rejects.toThrow("断网");
+    await expect(runEscape("builtin_http")).rejects.toThrow("断网");
+    await expect(runEscape("dynamic_import_http")).rejects.toThrow("断网");
+    await expect(runEscape("dynamic_import_net")).rejects.toThrow("断网");
+    await expect(runEscape("websocket")).rejects.toThrow("断网");
+    expect(unapprovedHits).toBe(0);
+  });
+
+  it("沙箱限制单次执行的 host.request 请求次数上限", async () => {
+    const server = await startHttpServer((_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ ok: true }));
+    });
+    const source = `
+export const manifest = {
+  apiVersion: 1,
+  id: "quota-test",
+  version: "1.0.0",
+  name: "请求计数上限",
+  origins: ["${server.origin}"],
+  connectionFields: [],
+  models: [{ id: "m1", name: "M1", capability: "image", execution: "sync", parameters: [] }]
+};
+export async function submit(_input: any, host: any) {
+  await host.request("${server.origin}/1");
+  await host.request("${server.origin}/2");
+  await host.request("${server.origin}/3");
+  return { state: "succeeded", outputs: [{ kind: "image", url: "https://cdn.example.test/ok.png", mimeType: "image/png" }] };
+}
+`;
+    const preview = await previewMediaDriverSource(source, {
+      maxBytes: 1024 * 1024,
+    });
+    await expect(
+      executeMediaDriverMethod({
+        compiledCode: preview.compiledCode,
+        compiledDigest: preview.compiledDigest,
+        approvedOrigins: [server.origin],
+        connectionValues: {},
+        connectionSecrets: {},
+        credentialOrigins: [],
+        method: "submit",
+        maxRequests: 2,
+        arg: {
+          capability: "image",
+          model: "m1",
+          prompt: "test",
+          count: 1,
+          parameters: {},
+          materials: [],
+        },
+      }),
+    ).rejects.toThrow("请求次数超过上限");
   });
 });

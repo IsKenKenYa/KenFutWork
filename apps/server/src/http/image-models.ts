@@ -3,6 +3,7 @@
 
 import type { FastifyInstance } from "fastify";
 import type { LocalAccessVerifier } from "../features/local-access/types.js";
+import type { MediaDriverService } from "../features/media-drivers/service.js";
 import type { ModelCatalogService } from "../features/model-providers/model-catalog-service.js";
 import { toInstanceSpecifier } from "../features/model-providers/model-catalog-service.js";
 
@@ -11,6 +12,7 @@ export async function registerImageModelRoutes(
   options: {
     localAccess: LocalAccessVerifier;
     modelCatalog: ModelCatalogService;
+    mediaDrivers?: Pick<MediaDriverService, "listEnabled">;
   },
 ) {
   app.get("/api/image-models", async (request, reply) => {
@@ -24,13 +26,14 @@ export async function registerImageModelRoutes(
       });
     }
 
-    const models = (await options.modelCatalog.listCatalog(user))
+    const providerModels = (await options.modelCatalog.listCatalog(user))
       .filter(
         (entry) =>
           entry.capability === "image" || entry.capability === "image-edit",
       )
       .map((entry) => ({
         id: toInstanceSpecifier(entry),
+        source: "provider" as const,
         providerInstanceId: entry.provider.instanceId,
         modelId: entry.id,
         imageGeneration: entry.model.imageGeneration,
@@ -44,6 +47,34 @@ export async function registerImageModelRoutes(
         minTier: "free" as const,
       }));
 
-    return reply.code(200).send({ models });
+    const driverModels = options.mediaDrivers
+      ? (await options.mediaDrivers.listEnabled(user))
+          .filter((driver) => driver.enabled)
+          .flatMap((driver) =>
+            driver.currentVersion.manifest.models
+              .filter((model) => model.capability === "image")
+              .map((model) => ({
+                id: `driver:${driver.id}:${model.id}`,
+                source: "driver" as const,
+                mediaDriverId: driver.id,
+                modelId: model.id,
+                ...(model.imageGeneration
+                  ? { imageGeneration: model.imageGeneration }
+                  : {}),
+                parameters: model.parameters,
+                displayName: model.name,
+                description: `${model.name}（媒体驱动：${driver.currentVersion.manifest.name}）`,
+                iconUrl: undefined,
+                provider: driver.currentVersion.manifest.name,
+                accessible: true,
+                creditCost: 0,
+                minTier: "free" as const,
+              })),
+          )
+      : [];
+
+    return reply
+      .code(200)
+      .send({ models: [...providerModels, ...driverModels] });
   });
 }
