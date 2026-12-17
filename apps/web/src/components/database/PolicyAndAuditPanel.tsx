@@ -877,34 +877,34 @@ export function AuditLogPanel({
             {loading ? "加载中..." : "暂无数据库操作审计记录"}
           </div>
         ) : (
-          <table className="w-full min-w-[840px] border-collapse text-left">
+          <table className="w-full min-w-[840px] border-collapse text-center">
             <thead className="sticky top-0 bg-muted/90 text-[11px] text-muted-foreground backdrop-blur-sm">
               <tr className="border-b border-border/70">
-                <th className="px-3 py-2 font-medium whitespace-nowrap first:pl-3.5">
+                <th className="px-3 py-2 text-center font-medium whitespace-nowrap first:pl-3.5">
                   时间
                 </th>
-                <th className="px-3 py-2 font-medium whitespace-nowrap">
+                <th className="px-3 py-2 text-center font-medium whitespace-nowrap">
                   执行者
                 </th>
-                <th className="px-3 py-2 font-medium whitespace-nowrap">
+                <th className="px-3 py-2 text-center font-medium whitespace-nowrap">
                   连接
                 </th>
-                <th className="px-3 py-2 font-medium whitespace-nowrap">
+                <th className="px-3 py-2 text-center font-medium whitespace-nowrap">
                   操作分类
                 </th>
-                <th className="px-3 py-2 font-medium whitespace-nowrap">
+                <th className="px-3 py-2 text-center font-medium whitespace-nowrap">
                   状态
                 </th>
-                <th className="px-3 py-2 text-right font-medium whitespace-nowrap">
+                <th className="px-3 py-2 text-center font-medium whitespace-nowrap">
                   耗时
                 </th>
-                <th className="px-3 py-2 text-right font-medium whitespace-nowrap">
+                <th className="px-3 py-2 text-center font-medium whitespace-nowrap">
                   影响
                 </th>
-                <th className="w-full px-3 py-2 font-medium whitespace-nowrap">
+                <th className="w-full px-3 py-2 text-center font-medium whitespace-nowrap">
                   语句
                 </th>
-                <th className="px-3 py-2 text-right font-medium whitespace-nowrap last:pr-3.5">
+                <th className="px-3 py-2 text-center font-medium whitespace-nowrap last:pr-3.5">
                   操作
                 </th>
               </tr>
@@ -942,15 +942,15 @@ export function AuditLogPanel({
                       {statusBadge(item.status).label}
                     </span>
                   </td>
-                  <td className="px-3 py-2 text-right font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
+                  <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
                     {item.durationMs} ms
                   </td>
-                  <td className="px-3 py-2 text-right font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
+                  <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
                     {item.affectedRows !== null
                       ? `${item.affectedRows} 行`
                       : "—"}
                   </td>
-                  <td className="max-w-0 px-3 py-2">
+                  <td className="max-w-0 px-3 py-2 text-left">
                     <div
                       className="truncate font-mono text-[11px]"
                       title={
@@ -962,7 +962,7 @@ export function AuditLogPanel({
                       {item.statementText}
                     </div>
                   </td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap last:pr-3.5">
+                  <td className="px-3 py-2 whitespace-nowrap last:pr-3.5">
                     <button
                       type="button"
                       onClick={() => setSelectedEntry(item)}
