@@ -4,6 +4,7 @@ import type {
   CanvasModelDescriptor,
   CanvasModelsAdapter,
   GenerationJobStatus,
+  GenerationReferenceInput,
   GenerationSubmitInput,
   NodeOutputItem,
 } from "@kenfut/canvas";
@@ -333,6 +334,10 @@ export function createKenFutModelsAndGenerationAdapters(options: {
       const inputImages: string[] = [];
       let inputVideo: string | undefined;
       for (const ref of input.references ?? []) {
+        const refWithHandle = ref as GenerationReferenceInput & {
+          targetHandle?: string;
+        };
+        if (refWithHandle.targetHandle === "mask") continue;
         if (ref.kind === "image" && ref.url) inputImages.push(ref.url);
         else if (ref.kind === "video" && ref.url && !inputVideo) {
           inputVideo = ref.url;

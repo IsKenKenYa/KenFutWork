@@ -194,23 +194,27 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     };
   }, [accessToken]);
 
-  const { guardError, getCurrentRevision, performSave } =
-    useKenFutCanvasPersistence({
-      canvasId,
-      projectId,
-      revision,
-      normalizedInitial,
-      remoteSnapshot,
-      store,
-      accessTokenRef,
-      onRevisionChangedRef,
-      onRemoteSnapshotHandled,
-      onPrepareAssetOperation,
-      ensurePrevis3D,
-    });
+  const {
+    guardError,
+    getCurrentRevision,
+    performSave,
+    syncToExpectedRevision,
+  } = useKenFutCanvasPersistence({
+    canvasId,
+    projectId,
+    revision,
+    normalizedInitial,
+    remoteSnapshot,
+    store,
+    accessTokenRef,
+    onRevisionChangedRef,
+    onRemoteSnapshotHandled,
+    onPrepareAssetOperation,
+    ensurePrevis3D,
+  });
 
-  const adapter = useMemo(
-    () =>
+  const buildHostAdapter = useCallback(
+    (scopedSessionId?: string) =>
       createKenFutCanvasHostAdapter({
         canvasId,
         projectId,
@@ -223,7 +227,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         brandKitId,
         onJobStatus: ws.onJobStatus,
         activeAwaitedJobIds: activeAwaitedJobIdsRef.current,
-        sessionId,
+        sessionId: scopedSessionId,
         mediaProcessEnabled: mediaProcessAvailable,
         saveDocumentOverride: async (_id, doc) => {
           await performSave(doc);
@@ -237,10 +241,19 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
       mediaProcessAvailable,
       performSave,
       projectId,
-      sessionId,
       store,
       ws.onJobStatus,
     ],
+  );
+
+  const adapter = useMemo(
+    () => buildHostAdapter(sessionId),
+    [buildHostAdapter, sessionId],
+  );
+
+  const createScopedAdapter = useCallback(
+    (taskId: string) => buildHostAdapter(taskId),
+    [buildHostAdapter],
   );
 
   useCanvasGenerationJobs({
@@ -266,8 +279,18 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         return rect ? { width: rect.width, height: rect.height } : undefined;
       },
       ensurePrevis3D,
+      syncToRevision: syncToExpectedRevision,
+      createScopedAdapter,
     });
-  }, [adapter, ensurePrevis3D, registry, store, ws]);
+  }, [
+    adapter,
+    createScopedAdapter,
+    ensurePrevis3D,
+    registry,
+    store,
+    syncToExpectedRevision,
+    ws,
+  ]);
 
   const {
     addCanvasNode,

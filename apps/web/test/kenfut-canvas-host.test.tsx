@@ -489,15 +489,26 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     const videoModels = await adapter.models.listModels("video");
     expect(videoModels[0]?.mediaDriverId).toBe("drv-vid");
 
+    const imageRefs = [
+      {
+        kind: "image" as const,
+        order: 0,
+        url: "https://example.test/base.png",
+      },
+      {
+        kind: "image" as const,
+        order: 1,
+        url: "https://example.test/mask.png",
+        targetHandle: "mask",
+      },
+    ];
     await adapter.generation.submitGeneration({
       canvasId: "canvas-1",
       nodeId: "node-img-drv",
       modality: "image",
       prompt: "局部重绘背景",
       modelId: "driver:drv-img:sdxl-inpaint",
-      references: [
-        { kind: "image", order: 0, url: "https://example.test/base.png" },
-      ],
+      references: imageRefs,
       maskUrl: "https://example.test/mask.png",
       driverParameters: { steps: 32 },
     });
@@ -940,6 +951,148 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     expect(invokeResp.toolName).toBe("extract_keyframes");
     expect(invokeResp.result?.sceneCount).toBe(1);
     expect(mocks.detectMediaScenes).toHaveBeenCalledOnce();
+  });
+
+  it("syncs expectedRevision before invoke_node_tool, isolates taskId scope, and returns immediately with enqueueOnly", async () => {
+    const ws = createWsStub();
+    const onRevisionChanged = vi.fn();
+    mocks.fetchModels.mockResolvedValue({ models: [] });
+    mocks.fetchImageModels.mockResolvedValue({
+      models: [
+        {
+          id: "inst-img:flux-pro",
+          providerInstanceId: "inst-img",
+          modelId: "flux-pro",
+          displayName: "Flux Pro",
+          provider: "BlackForest",
+        },
+      ],
+    });
+    mocks.fetchVideoModels.mockResolvedValue({ models: [] });
+    mocks.generateImageDirect.mockResolvedValue({
+      request_id: "req-enq-1",
+      jobs: [{ job_id: "job-enq-1", status: "queued" }],
+    });
+    mocks.fetchJob.mockResolvedValue({
+      job: makeJob({ id: "job-enq-1", status: "succeeded" }),
+    });
+    mocks.detectMediaScenes.mockResolvedValue({
+      shots: [
+        {
+          index: 0,
+          startSeconds: 0,
+          endSeconds: 1.5,
+          timestampSeconds: 0.3,
+          imagePath: ".kenfutwork/canvases/canvas-1.assets/kf-sync.png",
+        },
+      ],
+    });
+
+    const syncedDoc = createEmptyCanvasDocument({ id: "canvas-1" });
+    syncedDoc.nodes.push(
+      {
+        id: "gen-synced-1",
+        type: "image-gen",
+        position: { x: 80, y: 80 },
+        size: { width: 290, height: 240 },
+        data: {
+          label: "远端新增生图",
+          params: {
+            prompt: "晨雾松林",
+            modelId: "inst-img:flux-pro",
+          },
+        },
+      },
+      {
+        id: "frame-synced-1",
+        type: "frame-analysis",
+        position: { x: 420, y: 80 },
+        size: { width: 300, height: 240 },
+        data: {
+          label: "远端拉片",
+          params: {
+            sourceUrl: "/api/canvases/canvas-1/nodes/v1/assets/clip.mp4",
+          },
+        },
+      },
+    );
+    mocks.fetchCanvas.mockResolvedValue({
+      canvas: {
+        id: "canvas-1",
+        project_id: "project-1",
+        title: "同步画布",
+        revision: "rev-2",
+        content: syncedDoc,
+      },
+    });
+
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-1"
+        projectId="project-1"
+        revision="rev-1"
+        accessToken="tok"
+        sessionId="task-ui"
+        initialContent={createEmptyCanvasDocument({ id: "canvas-1" })}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={onRevisionChanged}
+        onPrepareAssetOperation={vi.fn()}
+        ws={ws}
+      />,
+    );
+
+    const initialRpc = ws.rpcHandlers.get("canvas.invoke_node_tool");
+    await waitFor(() => {
+      expect(mocks.fetchMediaProcessCapabilities).toHaveBeenCalled();
+      const latestRpc = ws.rpcHandlers.get("canvas.invoke_node_tool");
+      expect(latestRpc).toBeTypeOf("function");
+      expect(latestRpc).not.toBe(initialRpc);
+    });
+
+    const invokeGenRpc = ws.rpcHandlers.get("canvas.invoke_node_tool");
+    const genResp = (await invokeGenRpc?.({
+      nodeId: "gen-synced-1",
+      toolName: "generate",
+      expectedRevision: "rev-2",
+      taskId: "task-rpc-frozen",
+      enqueueOnly: true,
+    })) as {
+      ok: boolean;
+      result?: { jobId?: string; status?: string };
+    };
+
+    expect(mocks.fetchCanvas).toHaveBeenCalledTimes(1);
+    expect(onRevisionChanged).toHaveBeenCalledWith("rev-2");
+    expect(genResp.ok).toBe(true);
+    expect(genResp.result?.jobId).toBe("job-enq-1");
+    expect(genResp.result?.status).toBe("running");
+    expect(mocks.generateImageDirect).toHaveBeenCalledWith(
+      "tok",
+      "晨雾松林",
+      expect.objectContaining({
+        sessionId: "task-rpc-frozen",
+      }),
+    );
+
+    const invokeMediaRpc = ws.rpcHandlers.get("canvas.invoke_node_tool");
+    const mediaResp = (await invokeMediaRpc?.({
+      nodeId: "frame-synced-1",
+      toolName: "extract_keyframes",
+      expectedRevision: "rev-2",
+      taskId: "task-rpc-media",
+      args: { threshold: 0.25 },
+    })) as { ok: boolean; result?: { sceneCount?: number } };
+
+    expect(mocks.fetchCanvas).toHaveBeenCalledTimes(1);
+    expect(mediaResp.ok).toBe(true);
+    expect(mediaResp.result?.sceneCount).toBe(1);
+    expect(mocks.detectMediaScenes).toHaveBeenCalledWith(
+      "tok",
+      expect.objectContaining({
+        taskId: "task-rpc-media",
+      }),
+    );
   });
 
   it("draws same-origin image and video previews in renderDocumentScreenshot while skipping cross-origin URLs", async () => {

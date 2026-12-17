@@ -15,6 +15,10 @@ export interface RegisterKenFutCanvasRpcOptions {
   getSelectedNodeIds: () => string[];
   getContainerSize: () => { width: number; height: number } | undefined;
   ensurePrevis3D?: (() => Promise<void>) | undefined;
+  syncToRevision?: ((expectedRevision: string) => Promise<void>) | undefined;
+  createScopedAdapter?:
+    | ((taskId: string) => KenFutCanvasHostAdapter)
+    | undefined;
 }
 
 /**
@@ -33,6 +37,8 @@ export function registerKenFutCanvasRpcHandlers(
     getSelectedNodeIds,
     getContainerSize,
     ensurePrevis3D,
+    syncToRevision,
+    createScopedAdapter,
   } = options;
 
   const unsubScreenshot = ws.registerRPC(
@@ -99,14 +105,41 @@ export function registerKenFutCanvasRpcHandlers(
     async (params) => {
       const nodeIdRaw = params.nodeId ?? params.node_id;
       const toolNameRaw = params.toolName ?? params.tool_name;
+      const expectedRevisionRaw =
+        params.expectedRevision ?? params.expected_revision;
+      const taskIdRaw = params.taskId ?? params.task_id;
+      const enqueueOnlyRaw = params.enqueueOnly ?? params.enqueue_only;
       const nodeId = typeof nodeIdRaw === "string" ? nodeIdRaw : "";
       const toolName = typeof toolNameRaw === "string" ? toolNameRaw : "";
+      const expectedRevision =
+        typeof expectedRevisionRaw === "string" && expectedRevisionRaw.trim()
+          ? expectedRevisionRaw.trim()
+          : undefined;
+      const taskId =
+        typeof taskIdRaw === "string" && taskIdRaw.trim()
+          ? taskIdRaw.trim()
+          : undefined;
       const args =
         params.args &&
         typeof params.args === "object" &&
         !Array.isArray(params.args)
           ? (params.args as Record<string, unknown>)
           : undefined;
+      const effectiveArgs =
+        enqueueOnlyRaw === true ? { ...(args ?? {}), enqueueOnly: true } : args;
+
+      if (expectedRevision && syncToRevision) {
+        try {
+          await syncToRevision(expectedRevision);
+        } catch (error) {
+          return {
+            ok: false,
+            code: "revision_sync_failed",
+            error:
+              error instanceof Error ? error.message : "同步画布最新版本失败",
+          };
+        }
+      }
 
       const targetNode = store
         .getState()
@@ -115,6 +148,9 @@ export function registerKenFutCanvasRpcHandlers(
         await ensurePrevis3D?.();
       }
 
+      const scopedAdapter =
+        taskId && createScopedAdapter ? createScopedAdapter(taskId) : adapter;
+
       const response = await executeCanvasTool(
         store,
         registry,
@@ -122,9 +158,9 @@ export function registerKenFutCanvasRpcHandlers(
           tool: "invoke_node_tool",
           nodeId,
           toolName,
-          ...(args ? { args } : {}),
+          ...(effectiveArgs ? { args: effectiveArgs } : {}),
         },
-        adapter,
+        scopedAdapter,
       );
       if (!response.ok) {
         return {

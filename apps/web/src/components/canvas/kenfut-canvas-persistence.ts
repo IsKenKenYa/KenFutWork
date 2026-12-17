@@ -20,7 +20,7 @@ import {
   canvasSceneKey,
   createCanvasSceneState,
 } from "../../lib/canvas-scene-state";
-import { saveCanvas } from "../../lib/server-api";
+import { fetchCanvas, saveCanvas } from "../../lib/server-api";
 import { normalizeCanvasDocument } from "./kenfut-canvas-adapter";
 
 const PREVIS3D_NODE_TYPE = "previs3d";
@@ -43,6 +43,7 @@ export interface UseKenFutCanvasPersistenceResult {
   guardError: string | null;
   getCurrentRevision: () => string;
   performSave: (doc: CanvasContent) => Promise<void>;
+  syncToExpectedRevision: (expectedRevision: string) => Promise<void>;
 }
 
 /**
@@ -246,70 +247,112 @@ export function useKenFutCanvasPersistence(
       .catch(() => {});
   }, [canvasId, drafts, performSave, store]);
 
+  const applyRemoteSnapshotContent = useCallback(
+    (
+      snapshot: { revision: string; content: CanvasContent },
+      notifyHandled: boolean,
+    ): boolean => {
+      const endRemote = saveSession.beginRemoteSnapshot();
+      try {
+        const normalizedRemote = normalizeCanvasDocument(
+          snapshot.content,
+          canvasId,
+        );
+        if (
+          normalizedRemote.nodes.some(
+            (node) => node.type === PREVIS3D_NODE_TYPE,
+          )
+        ) {
+          void ensurePrevis3D();
+        }
+        const localDoc = store.getState().document;
+        const reconciled = sceneState.reconcileRemote(
+          localDoc,
+          normalizedRemote,
+        );
+        if (!reconciled) {
+          setGuardError("远端更新存在冲突");
+          if (notifyHandled) onRemoteSnapshotHandled(snapshot.revision);
+          return false;
+        }
+
+        const accepted = saveSession.acceptRemoteSnapshot({
+          revision: snapshot.revision,
+          fileReferences: initialCanvasFileReferences(reconciled.remote),
+          content: reconciled.remote,
+        });
+        if (accepted) {
+          sceneState.acceptRemote(
+            reconciled.merged,
+            snapshot.revision,
+            reconciled.remote,
+          );
+          revisionRef.current = snapshot.revision;
+          onRevisionChangedRef.current(snapshot.revision);
+        }
+
+        const nextDoc: CanvasContent = {
+          ...reconciled.merged,
+          viewport: localDoc.viewport,
+        };
+        const nextKey = canvasSceneKey(nextDoc);
+        suppressSaveKeyRef.current = nextKey;
+        lastObservedKeyRef.current = nextKey;
+        store.getState().loadDocument(nextDoc, { resetHistory: false });
+        if (notifyHandled) onRemoteSnapshotHandled(snapshot.revision);
+
+        if (nextKey !== canvasSceneKey(reconciled.remote)) {
+          queueSceneSave();
+        }
+        return true;
+      } finally {
+        endRemote();
+      }
+    },
+    [
+      canvasId,
+      ensurePrevis3D,
+      onRemoteSnapshotHandled,
+      onRevisionChangedRef,
+      queueSceneSave,
+      saveSession,
+      sceneState,
+      store,
+    ],
+  );
+
   // 应用服务端推送的远端快照（三方合并保护本地未保存节点）。
   useEffect(() => {
     if (!remoteSnapshot) return;
-    const endRemote = saveSession.beginRemoteSnapshot();
-    try {
-      const normalizedRemote = normalizeCanvasDocument(
-        remoteSnapshot.content,
-        canvasId,
-      );
+    applyRemoteSnapshotContent(remoteSnapshot, true);
+  }, [applyRemoteSnapshotContent, remoteSnapshot]);
+
+  const syncToExpectedRevision = useCallback(
+    async (expectedRevision: string): Promise<void> => {
+      const currentRevision = saveSession.revision ?? revisionRef.current;
+      if (!expectedRevision || currentRevision === expectedRevision) return;
+      const { canvas } = await fetchCanvas(accessTokenRef.current, canvasId);
       if (
-        normalizedRemote.nodes.some((node) => node.type === PREVIS3D_NODE_TYPE)
+        canvas.content.nodes.some((node) => node.type === PREVIS3D_NODE_TYPE)
       ) {
-        void ensurePrevis3D();
+        await ensurePrevis3D();
       }
-      const localDoc = store.getState().document;
-      const reconciled = sceneState.reconcileRemote(localDoc, normalizedRemote);
-      if (!reconciled) {
-        setGuardError("远端更新存在冲突");
-        onRemoteSnapshotHandled(remoteSnapshot.revision);
-        return;
+      const applied = applyRemoteSnapshotContent(
+        { revision: canvas.revision, content: canvas.content },
+        false,
+      );
+      if (!applied) {
+        throw new Error("画布存在本地冲突，无法同步服务端修订版本");
       }
-
-      const accepted = saveSession.acceptRemoteSnapshot({
-        revision: remoteSnapshot.revision,
-        fileReferences: initialCanvasFileReferences(reconciled.remote),
-        content: reconciled.remote,
-      });
-      if (accepted) {
-        sceneState.acceptRemote(
-          reconciled.merged,
-          remoteSnapshot.revision,
-          reconciled.remote,
-        );
-        revisionRef.current = remoteSnapshot.revision;
-        onRevisionChangedRef.current(remoteSnapshot.revision);
-      }
-
-      const nextDoc: CanvasContent = {
-        ...reconciled.merged,
-        viewport: localDoc.viewport,
-      };
-      const nextKey = canvasSceneKey(nextDoc);
-      suppressSaveKeyRef.current = nextKey;
-      lastObservedKeyRef.current = nextKey;
-      store.getState().loadDocument(nextDoc, { resetHistory: false });
-      onRemoteSnapshotHandled(remoteSnapshot.revision);
-
-      if (nextKey !== canvasSceneKey(reconciled.remote)) {
-        queueSceneSave();
-      }
-    } finally {
-      endRemote();
-    }
-  }, [
-    canvasId,
-    ensurePrevis3D,
-    onRemoteSnapshotHandled,
-    onRevisionChangedRef,
-    queueSceneSave,
-    remoteSnapshot,
-    saveSession,
-    sceneState,
-    store,
-  ]);
+    },
+    [
+      accessTokenRef,
+      applyRemoteSnapshotContent,
+      canvasId,
+      ensurePrevis3D,
+      saveSession,
+    ],
+  );
 
   useEffect(() => {
     onPrepareAssetOperation(async () => {
@@ -376,5 +419,6 @@ export function useKenFutCanvasPersistence(
       [saveSession],
     ),
     performSave,
+    syncToExpectedRevision,
   };
 }
