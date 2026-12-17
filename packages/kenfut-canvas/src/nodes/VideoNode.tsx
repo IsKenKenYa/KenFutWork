@@ -30,6 +30,7 @@ function readVideoScenes(data: CanvasNodeData): VideoSceneSlice[] {
 
 export const videoNodeDefinition: NodeTypeDefinition = {
   type: "video",
+  icon: Film,
   label: "视频卡片",
   category: "media",
   description: "悬停静音预览、逐帧步进与首尾当前帧截取",
@@ -359,7 +360,7 @@ export function VideoNode(props: NodeProps) {
     <NodeShell
       id={id}
       title={label}
-      icon={<Film size={13} />}
+      nodeType="video"
       selected={Boolean(selected)}
       data={data}
       inputs={videoNodeDefinition.inputs}

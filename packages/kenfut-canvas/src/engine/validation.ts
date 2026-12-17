@@ -163,3 +163,55 @@ export function canConnectPorts(
 
   return { valid: true };
 }
+
+const FAILURE_MESSAGES: Record<
+  NonNullable<ConnectionValidationResult["code"]>,
+  string
+> = {
+  SELF_LOOP: "不能连接到自身",
+  NODE_NOT_FOUND: "找不到目标卡片",
+  PORT_NOT_FOUND: "找不到目标端口",
+  CYCLE_DETECTED: "会形成循环依赖",
+  TYPE_MISMATCH: "端口类型不兼容",
+  DUPLICATE_EDGE: "已存在相同连线",
+  SINGLE_INPUT_OCCUPIED: "该输入只接受一条连线",
+};
+
+/** 连线失败原因的中文提示 */
+export function describeConnectionFailure(
+  result: ConnectionValidationResult,
+): string {
+  return result.code ? FAILURE_MESSAGES[result.code] : "无法连接";
+}
+
+export interface ConnectableNodeType {
+  type: string;
+  label: string;
+  portId: string;
+}
+
+/**
+ * 从已有端口拖出连线后，列出可新建并自动接上的节点类型。
+ * from.type 为 source 时找拥有兼容输入端口的类型；为 target 时找拥有兼容输出端口的类型。
+ */
+export function listConnectableNodeTypes(
+  registry: NodeRegistry,
+  dataType: string | undefined,
+  fromSide: "source" | "target",
+): ConnectableNodeType[] {
+  const result: ConnectableNodeType[] = [];
+  for (const def of registry.listNodeTypes()) {
+    if (def.category === "group") continue;
+    const ports = fromSide === "source" ? def.inputs : def.outputs;
+    const port = ports.find(
+      (p) =>
+        !dataType ||
+        p.dataType === dataType ||
+        p.dataType === "any" ||
+        dataType === "any",
+    );
+    if (port)
+      result.push({ type: def.type, label: def.label, portId: port.id });
+  }
+  return result;
+}

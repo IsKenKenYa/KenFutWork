@@ -27,6 +27,7 @@ import { NodeShell } from "./NodeShell.js";
 
 export const imageNodeDefinition: NodeTypeDefinition = {
   type: "image",
+  icon: ImageIcon,
   label: "图像卡片",
   category: "media",
   description: "双态图像预览、参数回溯、局部蒙版与派生节点入口",
@@ -369,7 +370,7 @@ export function ImageNode(props: NodeProps) {
       <NodeShell
         id={id}
         title={label}
-        icon={<ImageIcon size={13} />}
+        nodeType="image"
         selected={Boolean(selected)}
         data={data}
         inputs={imageNodeDefinition.inputs}

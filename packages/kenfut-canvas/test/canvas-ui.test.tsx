@@ -113,7 +113,7 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
       </div>,
     );
 
-    const zoomInButton = screen.getByRole("button", { name: /zoom in/i });
+    const zoomInButton = screen.getByRole("button", { name: "放大" });
     fireEvent.click(zoomInButton);
 
     await waitFor(() => {
@@ -162,5 +162,58 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
     expect(
       screen.getByTestId("expanded-panel-image-gen-1"),
     ).toBeInTheDocument();
+  });
+
+  it("renders external node topbar above card, hides duplicate text preview on expand, folds secondary params, and provides zoom slider & shortcuts help", () => {
+    const registry = createDemoNodeRegistry();
+    const doc = createDemoCanvasDocument();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: doc,
+    });
+
+    render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    const textNodeEl = screen.getByTestId("kenfut-node-text-1");
+    const topbar = textNodeEl.querySelector(".kfc-node__topbar");
+    const card = textNodeEl.querySelector(".kfc-node__card");
+    expect(topbar).not.toBeNull();
+    expect(card).not.toBeNull();
+    expect(card?.contains(topbar ?? null)).toBe(false);
+    expect(textNodeEl.querySelector(".kfc-node__body")).not.toBeNull();
+
+    // TextNode 展开后隐藏折叠态重复预览
+    act(() => {
+      store.getState().setFocusedNode("text-1");
+    });
+    expect(textNodeEl.querySelector(".kfc-node__body")).toBeNull();
+
+    // ImageGenNode 次要参数（比例/张数）默认折叠在 <details> 中
+    act(() => {
+      store.getState().setFocusedNode("image-gen-1");
+    });
+    const imageGenExpanded = screen.getByTestId("expanded-panel-image-gen-1");
+    const details = imageGenExpanded.querySelector("details");
+    expect(details).not.toBeNull();
+    expect(details?.hasAttribute("open")).toBe(false);
+
+    // ViewBar 包含缩放滑块与快捷键弹窗（Esc 关闭）
+    const slider = screen.getByRole("slider", { name: "缩放比例" });
+    expect(slider).toBeInTheDocument();
+
+    const helpBtn = screen.getByRole("button", { name: "快捷键说明" });
+    fireEvent.click(helpBtn);
+    expect(
+      screen.getByRole("dialog", { name: "快捷键说明" }),
+    ).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(
+      screen.queryByRole("dialog", { name: "快捷键说明" }),
+    ).not.toBeInTheDocument();
   });
 });

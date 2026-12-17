@@ -1,5 +1,5 @@
 import type { NodeProps } from "@xyflow/react";
-import { Clapperboard, Square, Wand2 } from "lucide-react";
+import { Square, Video, Wand2 } from "lucide-react";
 import { MentionPromptInput } from "../components/MentionPromptInput.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
@@ -14,10 +14,11 @@ import {
 import { runNodeGeneration } from "./generation-runner.js";
 import { HistoryStrip } from "./HistoryStrip.js";
 import { ModelPicker } from "./ModelPicker.js";
-import { NodeShell } from "./NodeShell.js";
+import { NodeShell, ParamSection } from "./NodeShell.js";
 
 export const videoGenNodeDefinition: NodeTypeDefinition = {
   type: "video-gen",
+  icon: Video,
   label: "视频生成",
   category: "generate",
   description: "支持文生视频、首尾帧控制及多模态参考",
@@ -239,7 +240,7 @@ export function VideoGenNode(props: NodeProps) {
     <NodeShell
       id={id}
       title={label}
-      icon={<Clapperboard size={13} />}
+      nodeType="video-gen"
       selected={Boolean(selected)}
       data={data}
       inputs={videoGenNodeDefinition.inputs}
@@ -264,54 +265,61 @@ export function VideoGenNode(props: NodeProps) {
             value={prompt}
             onChange={(nextValue) => updateParam({ prompt: nextValue })}
           />
-          <div className="kfc-grid-2">
-            <ModelPicker
-              modality="video"
-              value={modelId}
-              onChange={(nextModel) =>
-                updateParam({
-                  modelId: nextModel,
-                  driverParameters: {},
-                  mediaDriverId: undefined,
-                })
-              }
-            />
-            <label className="kfc-field">
-              <span>时长</span>
-              <select
-                className="kfc-select"
-                value={durationSec}
-                onChange={(e) =>
-                  updateParam({ durationSec: Number(e.target.value) })
-                }
-              >
-                <option value={5}>5 秒</option>
-                <option value={10}>10 秒</option>
-              </select>
-            </label>
-          </div>
-          <div className="kfc-grid-2">
-            <label className="kfc-field">
-              <span>比例</span>
-              <select
-                className="kfc-select"
-                value={aspectRatio}
-                onChange={(e) => updateParam({ aspectRatio: e.target.value })}
-              >
-                <option value="16:9">16:9</option>
-                <option value="9:16">9:16</option>
-                <option value="1:1">1:1</option>
-              </select>
-            </label>
-            <label className="kfc-checkbox-field">
-              <input
-                type="checkbox"
-                checked={withAudio}
-                onChange={(e) => updateParam({ withAudio: e.target.checked })}
-              />
-              <span>含声音</span>
-            </label>
-          </div>
+          <ModelPicker
+            modality="video"
+            value={modelId}
+            onChange={(nextModel) =>
+              updateParam({
+                modelId: nextModel,
+                driverParameters: {},
+                mediaDriverId: undefined,
+              })
+            }
+          />
+          <ParamSection
+            title="更多参数"
+            summary={`${durationSec}s · ${aspectRatio}${withAudio ? " · 含声音" : ""}`}
+          >
+            <div className="kfc-expanded-stack">
+              <div className="kfc-grid-2">
+                <label className="kfc-field">
+                  <span>时长</span>
+                  <select
+                    className="kfc-select"
+                    value={durationSec}
+                    onChange={(e) =>
+                      updateParam({ durationSec: Number(e.target.value) })
+                    }
+                  >
+                    <option value={5}>5 秒</option>
+                    <option value={10}>10 秒</option>
+                  </select>
+                </label>
+                <label className="kfc-field">
+                  <span>比例</span>
+                  <select
+                    className="kfc-select"
+                    value={aspectRatio}
+                    onChange={(e) =>
+                      updateParam({ aspectRatio: e.target.value })
+                    }
+                  >
+                    <option value="16:9">16:9</option>
+                    <option value="9:16">9:16</option>
+                    <option value="1:1">1:1</option>
+                  </select>
+                </label>
+              </div>
+              <label className="kfc-checkbox-field kfc-checkbox-field--compact">
+                <input
+                  type="checkbox"
+                  checked={withAudio}
+                  onChange={(e) => updateParam({ withAudio: e.target.checked })}
+                />
+                <span>含声音</span>
+              </label>
+            </div>
+          </ParamSection>
           <DriverParamsFields
             model={selectedModel}
             values={driverParameters}

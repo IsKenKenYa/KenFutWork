@@ -1,8 +1,9 @@
-import { Handle, Position } from "@xyflow/react";
-import { ChevronDown, ChevronUp } from "lucide-react";
-import type { ReactNode } from "react";
+import { Handle, Position, useConnection } from "@xyflow/react";
+import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
+import type { CSSProperties, ReactNode } from "react";
 import { useStore } from "zustand";
 import { useCanvasEngine } from "../engine/context.js";
+import { canConnectPorts } from "../engine/validation.js";
 import type {
   CanvasNodeData,
   NodePortDescriptor,
@@ -13,12 +14,16 @@ export interface NodeShellProps {
   id: string;
   title: string;
   icon?: ReactNode;
+  /** 节点类型，用于从 registry 取图标 */
+  nodeType?: string;
   selected: boolean;
   data: CanvasNodeData;
   inputs: NodePortDescriptor[];
   outputs: NodePortDescriptor[];
   modelLabel?: string;
   collapsedPreview: ReactNode;
+  /** 展开编辑区后是否隐藏顶部预览区，避免正文与输入框重复显示 */
+  hidePreviewWhenExpanded?: boolean;
   renderExpanded?: () => ReactNode;
   className?: string;
 }
@@ -32,25 +37,106 @@ const STATUS_LABELS: Record<NodeStatus, string> = {
   stale: "待更新",
 };
 
+const PORT_ROW = 26;
+
+type PortConnectState = "origin" | "valid" | "invalid";
+
+/** 参数面板折叠分组：默认收起次要项，保留摘要提示 */
+export function ParamSection(props: {
+  title: string;
+  summary?: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details
+      className="kfc-param-section nodrag"
+      open={props.defaultOpen || undefined}
+    >
+      <summary className="kfc-param-section__summary">
+        <span>{props.title}</span>
+        <span className="kfc-param-section__right">
+          {props.summary ? (
+            <span className="kfc-param-section__meta">{props.summary}</span>
+          ) : null}
+          <ChevronDown size={12} className="kfc-param-section__chevron" />
+        </span>
+      </summary>
+      <div className="kfc-param-section__body">{props.children}</div>
+    </details>
+  );
+}
+
 export function NodeShell(props: NodeShellProps) {
   const {
     id,
     title,
     icon,
+    nodeType,
     selected,
     data,
     inputs,
     outputs,
     modelLabel,
     collapsedPreview,
+    hidePreviewWhenExpanded = false,
     renderExpanded,
     className,
   } = props;
 
-  const { store } = useCanvasEngine();
+  const { store, registry } = useCanvasEngine();
+  const RegistryIcon = nodeType
+    ? registry?.getNodeType(nodeType)?.icon
+    : undefined;
+  const iconNode = icon ?? (RegistryIcon ? <RegistryIcon size={14} /> : null);
   const focusedNodeId = useStore(store, (state) => state.focusedNodeId);
   const isExpanded = data.expanded ?? focusedNodeId === id;
   const status: NodeStatus = data.status ?? "idle";
+
+  // 连线拖拽中：逐端口判断能否接上，不兼容的端口与整张卡片淡化
+  const connection = useConnection();
+  const from = connection.inProgress ? connection.fromHandle : null;
+  const portState = (
+    port: NodePortDescriptor,
+    side: "source" | "target",
+  ): PortConnectState | undefined => {
+    if (!from) return undefined;
+    if (from.nodeId === id) {
+      return from.id === port.id && from.type === side ? "origin" : "invalid";
+    }
+    if (from.type === side) return "invalid";
+    const doc = store.getState().document;
+    const result =
+      from.type === "source"
+        ? canConnectPorts(
+            doc,
+            {
+              source: from.nodeId,
+              sourceHandle: from.id ?? "out",
+              target: id,
+              targetHandle: port.id,
+              kind: "data",
+            },
+            registry,
+          )
+        : canConnectPorts(
+            doc,
+            {
+              source: id,
+              sourceHandle: port.id,
+              target: from.nodeId,
+              targetHandle: from.id ?? "in",
+              kind: "data",
+            },
+            registry,
+          );
+    return result.valid ? "valid" : "invalid";
+  };
+
+  const inputStates = inputs.map((port) => portState(port, "target"));
+  const outputStates = outputs.map((port) => portState(port, "source"));
+  const connecting = from !== null && from.nodeId !== id;
+  const hasValidPort = [...inputStates, ...outputStates].includes("valid");
 
   const toggleExpanded = () => {
     store.getState().dispatch({
@@ -60,10 +146,19 @@ export function NodeShell(props: NodeShellProps) {
     });
   };
 
+  const portRows = Math.max(inputs.length, outputs.length, 1);
+  const mainStyle = {
+    minHeight: Math.max(84, portRows * PORT_ROW + 28),
+  } satisfies CSSProperties;
+  const showPreview = !(isExpanded && hidePreviewWhenExpanded);
+
   return (
     <div
       data-testid={`kenfut-node-${id}`}
       data-expanded={isExpanded ? "true" : "false"}
+      data-connect={
+        connecting ? (hasValidPort ? "candidate" : "incompatible") : undefined
+      }
       className={[
         "kfc-node",
         selected ? "kfc-node--selected" : "",
@@ -73,9 +168,9 @@ export function NodeShell(props: NodeShellProps) {
         .filter(Boolean)
         .join(" ")}
     >
-      <div className="kfc-node__header">
+      <div className="kfc-node__topbar">
         <div className="kfc-node__title-wrap">
-          {icon}
+          {iconNode}
           <span className="kfc-node__title">{title}</span>
         </div>
         <div className="kfc-node__badges">
@@ -83,76 +178,102 @@ export function NodeShell(props: NodeShellProps) {
             <span className="kfc-node__model-badge">{modelLabel}</span>
           ) : null}
           <span className={`kfc-node__status kfc-node__status--${status}`}>
+            {status === "running" ? (
+              <Loader2 size={11} className="kfc-spin" />
+            ) : null}
             {STATUS_LABELS[status]}
           </span>
         </div>
       </div>
 
-      <div className="kfc-node__body">{collapsedPreview}</div>
+      <div className="kfc-node__card">
+        <div className="kfc-node__main" style={mainStyle}>
+          {showPreview ? (
+            <div className="kfc-node__body">{collapsedPreview}</div>
+          ) : null}
 
-      {data.error ? (
-        <div className="kfc-node__error" role="alert">
-          {data.error}
-        </div>
-      ) : null}
-
-      <div className="kfc-node__ports">
-        <div className="kfc-node__port-col">
-          {inputs.map((port) => (
-            <div key={port.id} className="kfc-node__port-item">
-              <Handle
-                id={port.id}
-                type="target"
-                position={Position.Left}
-                className="kfc-handle"
-                data-port-type={port.dataType}
-              />
-              <span>{port.label ?? port.id}</span>
+          {data.error ? (
+            <div className="kfc-node__error" role="alert">
+              {data.error}
             </div>
-          ))}
+          ) : null}
+
+          <div className="kfc-node__rail">
+            {inputs.map((port, index) => (
+              <PortHandle
+                key={port.id}
+                port={port}
+                side="target"
+                index={index}
+                count={inputs.length}
+                state={inputStates[index]}
+              />
+            ))}
+            {outputs.map((port, index) => (
+              <PortHandle
+                key={port.id}
+                port={port}
+                side="source"
+                index={index}
+                count={outputs.length}
+                state={outputStates[index]}
+              />
+            ))}
+          </div>
         </div>
 
-        <div className="kfc-node__port-col">
-          {outputs.map((port) => (
-            <div
-              key={port.id}
-              className="kfc-node__port-item kfc-node__port-item--out"
+        {renderExpanded ? (
+          <div className="kfc-node__footer-bar">
+            <button
+              type="button"
+              className="kfc-expand-btn nodrag"
+              data-testid={`toggle-expand-${id}`}
+              onClick={toggleExpanded}
             >
-              <span>{port.label ?? port.id}</span>
-              <Handle
-                id={port.id}
-                type="source"
-                position={Position.Right}
-                className="kfc-handle"
-                data-port-type={port.dataType}
-              />
-            </div>
-          ))}
-        </div>
-      </div>
+              {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+              <span>{isExpanded ? "收起面板" : "展开参数"}</span>
+            </button>
+          </div>
+        ) : null}
 
-      {renderExpanded ? (
-        <div className="kfc-node__footer-bar">
-          <button
-            type="button"
-            className="kfc-expand-btn nodrag"
-            data-testid={`toggle-expand-${id}`}
-            onClick={toggleExpanded}
+        {isExpanded && renderExpanded ? (
+          <div
+            className="kfc-node__expanded nodrag"
+            data-testid={`expanded-panel-${id}`}
           >
-            {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-            <span>{isExpanded ? "收起面板" : "展开参数"}</span>
-          </button>
-        </div>
-      ) : null}
-
-      {isExpanded && renderExpanded ? (
-        <div
-          className="kfc-node__expanded nodrag"
-          data-testid={`expanded-panel-${id}`}
-        >
-          {renderExpanded()}
-        </div>
-      ) : null}
+            {renderExpanded()}
+          </div>
+        ) : null}
+      </div>
     </div>
+  );
+}
+
+function PortHandle(props: {
+  port: NodePortDescriptor;
+  side: "source" | "target";
+  index: number;
+  count: number;
+  state: PortConnectState | undefined;
+}) {
+  const { port, side, index, count, state } = props;
+  const label = port.label ?? port.id;
+  const top = count === 1 ? "50%" : 14 + index * PORT_ROW + PORT_ROW / 2;
+  return (
+    <Handle
+      id={port.id}
+      type={side}
+      position={side === "target" ? Position.Left : Position.Right}
+      className="kfc-handle"
+      data-port-type={port.dataType}
+      data-connect={state}
+      aria-label={`${side === "target" ? "输入" : "输出"} ${label}（${port.dataType}）`}
+      style={{ top }}
+    >
+      <span className="kfc-handle__label" data-side={side}>
+        {label}
+        <em>{port.dataType}</em>
+      </span>
+    </Handle>
   );
 }

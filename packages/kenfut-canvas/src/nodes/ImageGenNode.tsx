@@ -15,7 +15,7 @@ import {
 import { runNodeGeneration } from "./generation-runner.js";
 import { HistoryStrip } from "./HistoryStrip.js";
 import { ModelPicker } from "./ModelPicker.js";
-import { NodeShell } from "./NodeShell.js";
+import { NodeShell, ParamSection } from "./NodeShell.js";
 
 function collectImageOutputs(
   outputs: Record<string, NodeOutputItem>,
@@ -39,6 +39,7 @@ function collectImageOutputs(
 
 export const imageGenNodeDefinition: NodeTypeDefinition = {
   type: "image-gen",
+  icon: Sparkles,
   label: "图像生成",
   category: "generate",
   description: "支持文生图、单图及多图参考与 @ 引用排序",
@@ -270,7 +271,7 @@ export function ImageGenNode(props: NodeProps) {
     <NodeShell
       id={id}
       title={label}
-      icon={<Sparkles size={13} />}
+      nodeType="image-gen"
       selected={Boolean(selected)}
       data={data}
       inputs={imageGenNodeDefinition.inputs}
@@ -323,45 +324,52 @@ export function ImageGenNode(props: NodeProps) {
             value={prompt}
             onChange={(nextValue) => updateParam({ prompt: nextValue })}
           />
-          <div className="kfc-grid-2">
-            <ModelPicker
-              modality="image"
-              value={modelId}
-              onChange={(nextModel) =>
-                updateParam({
-                  modelId: nextModel,
-                  driverParameters: {},
-                  mediaDriverId: undefined,
-                })
-              }
-            />
-            <label className="kfc-field">
-              <span>比例</span>
-              <select
-                className="kfc-select"
-                value={aspectRatio}
-                onChange={(e) => updateParam({ aspectRatio: e.target.value })}
-              >
-                <option value="1:1">1:1</option>
-                <option value="16:9">16:9</option>
-                <option value="9:16">9:16</option>
-                <option value="4:3">4:3</option>
-                <option value="3:4">3:4</option>
-              </select>
-            </label>
-          </div>
-          <label className="kfc-field">
-            <span>张数</span>
-            <select
-              className="kfc-select"
-              value={count}
-              onChange={(e) => updateParam({ count: Number(e.target.value) })}
-            >
-              <option value={1}>1</option>
-              <option value={2}>2</option>
-              <option value={4}>4</option>
-            </select>
-          </label>
+          <ModelPicker
+            modality="image"
+            value={modelId}
+            onChange={(nextModel) =>
+              updateParam({
+                modelId: nextModel,
+                driverParameters: {},
+                mediaDriverId: undefined,
+              })
+            }
+          />
+          <ParamSection
+            title="更多参数"
+            summary={`${aspectRatio} · ${count} 张`}
+          >
+            <div className="kfc-grid-2">
+              <label className="kfc-field">
+                <span>比例</span>
+                <select
+                  className="kfc-select"
+                  value={aspectRatio}
+                  onChange={(e) => updateParam({ aspectRatio: e.target.value })}
+                >
+                  <option value="1:1">1:1</option>
+                  <option value="16:9">16:9</option>
+                  <option value="9:16">9:16</option>
+                  <option value="4:3">4:3</option>
+                  <option value="3:4">3:4</option>
+                </select>
+              </label>
+              <label className="kfc-field">
+                <span>张数</span>
+                <select
+                  className="kfc-select"
+                  value={count}
+                  onChange={(e) =>
+                    updateParam({ count: Number(e.target.value) })
+                  }
+                >
+                  <option value={1}>1</option>
+                  <option value={2}>2</option>
+                  <option value={4}>4</option>
+                </select>
+              </label>
+            </div>
+          </ParamSection>
           <DriverParamsFields
             model={selectedModel}
             values={driverParameters}

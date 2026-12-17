@@ -2,6 +2,7 @@ import type {
   NodeRegistry,
   RegisterNodeTypeOptions,
 } from "@kenfut/canvas/registry";
+import { Box } from "lucide-react";
 import { z } from "zod";
 import { generateEdl, Previs3DRenderer } from "../renderer/index.js";
 import {
@@ -68,6 +69,7 @@ export function registerPrevis3DNode(
   registry.registerNodeType(
     {
       type: PREVIS3D_NODE_TYPE,
+      icon: Box,
       label: "3D 白模预演",
       category: "media",
       description:

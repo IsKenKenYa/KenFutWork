@@ -8,10 +8,11 @@ import type { CanvasNodeData } from "../schema/index.js";
 import { runNodeGeneration } from "./generation-runner.js";
 import { HistoryStrip } from "./HistoryStrip.js";
 import { ModelPicker } from "./ModelPicker.js";
-import { NodeShell } from "./NodeShell.js";
+import { NodeShell, ParamSection } from "./NodeShell.js";
 
 export const audioGenNodeDefinition: NodeTypeDefinition = {
   type: "audio-gen",
+  icon: AudioLines,
   label: "音频生成",
   category: "generate",
   description: "支持语音合成与音效生成，含音色、语速与情感调节",
@@ -180,7 +181,7 @@ export function AudioGenNode(props: NodeProps) {
     <NodeShell
       id={id}
       title={label}
-      icon={<AudioLines size={13} />}
+      nodeType="audio-gen"
       selected={Boolean(selected)}
       data={data}
       inputs={audioGenNodeDefinition.inputs}
@@ -210,44 +211,53 @@ export function AudioGenNode(props: NodeProps) {
             value={modelId}
             onChange={(nextModel) => updateParam({ modelId: nextModel })}
           />
-          <div className="kfc-grid-2">
-            <label className="kfc-field">
-              <span>音色</span>
-              <select
-                className="kfc-select"
-                value={voice}
-                onChange={(e) => updateParam({ voice: e.target.value })}
-              >
-                <option value="标准女声">标准女声</option>
-                <option value="沉稳男声">沉稳男声</option>
-                <option value="旁白男声">旁白男声</option>
-              </select>
-            </label>
-            <label className="kfc-field">
-              <span>情感</span>
-              <select
-                className="kfc-select"
-                value={emotion}
-                onChange={(e) => updateParam({ emotion: e.target.value })}
-              >
-                <option value="自然">自然</option>
-                <option value="欢快">欢快</option>
-                <option value="沉稳">沉稳</option>
-                <option value="紧张">紧张</option>
-              </select>
-            </label>
-          </div>
-          <label className="kfc-field">
-            <span>语速 {speed}x</span>
-            <input
-              type="range"
-              min={0.5}
-              max={2}
-              step={0.1}
-              value={speed}
-              onChange={(e) => updateParam({ speed: Number(e.target.value) })}
-            />
-          </label>
+          <ParamSection
+            title="更多参数"
+            summary={`${voice} · ${emotion} · ${speed}x`}
+          >
+            <div className="kfc-expanded-stack">
+              <div className="kfc-grid-2">
+                <label className="kfc-field">
+                  <span>音色</span>
+                  <select
+                    className="kfc-select"
+                    value={voice}
+                    onChange={(e) => updateParam({ voice: e.target.value })}
+                  >
+                    <option value="标准女声">标准女声</option>
+                    <option value="沉稳男声">沉稳男声</option>
+                    <option value="旁白男声">旁白男声</option>
+                  </select>
+                </label>
+                <label className="kfc-field">
+                  <span>情感</span>
+                  <select
+                    className="kfc-select"
+                    value={emotion}
+                    onChange={(e) => updateParam({ emotion: e.target.value })}
+                  >
+                    <option value="自然">自然</option>
+                    <option value="欢快">欢快</option>
+                    <option value="沉稳">沉稳</option>
+                    <option value="紧张">紧张</option>
+                  </select>
+                </label>
+              </div>
+              <label className="kfc-field">
+                <span>语速 {speed}x</span>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={2}
+                  step={0.1}
+                  value={speed}
+                  onChange={(e) =>
+                    updateParam({ speed: Number(e.target.value) })
+                  }
+                />
+              </label>
+            </div>
+          </ParamSection>
           <div className="kfc-action-row">
             <button
               type="button"

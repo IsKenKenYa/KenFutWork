@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import type { KenFutCanvasHostAdapter } from "../adapter/types.js";
 import type { ResolvedNodeInputs } from "../engine/flow.js";
 import type { CanvasStoreApi } from "../engine/store.js";
@@ -31,6 +32,8 @@ export interface NodeToolRegistration {
 export interface NodeTypeDefinition {
   type: string;
   label: string;
+  /** 节点图标，唯一来源；NodeShell 与宿主工具栏都从这里取 */
+  icon?: ComponentType<{ size?: number | string; className?: string }>;
   category: NodeCategory;
   description?: string;
   inputs: NodePortDescriptor[];

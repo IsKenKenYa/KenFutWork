@@ -9,6 +9,7 @@ import { computeDagreLayout } from "./layout.js";
 
 export const groupNodeDefinition: NodeTypeDefinition = {
   type: "group",
+  icon: LayoutGrid,
   label: "分组容器",
   category: "group",
   description: "支持嵌套与批量整理的可调尺寸分组容器",

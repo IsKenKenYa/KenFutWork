@@ -1,12 +1,11 @@
 import {
   Background,
   type Connection,
-  Controls,
   type Edge,
   type EdgeChange,
   type EdgeTypes,
+  type FinalConnectionState,
   type IsValidConnection,
-  MiniMap,
   type Node,
   type NodeChange,
   type NodeTypes,
@@ -18,7 +17,9 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useCallback,
+  useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useStore } from "zustand";
@@ -26,10 +27,17 @@ import type { KenFutCanvasHostAdapter } from "../adapter/types.js";
 import { createBuiltinNodeTypes } from "../nodes/index.js";
 import type { NodeRegistry } from "../registry/types.js";
 import type { CanvasNode, CanvasPosition } from "../schema/index.js";
+import { ConnectMenu } from "./ConnectMenu.js";
 import { CanvasEngineContext } from "./context.js";
 import { DefaultCanvasNode } from "./DefaultCanvasNode.js";
 import type { CanvasStoreApi } from "./store.js";
-import { canConnectPorts } from "./validation.js";
+import { ViewBar } from "./ViewBar.js";
+import {
+  type ConnectableNodeType,
+  canConnectPorts,
+  describeConnectionFailure,
+  listConnectableNodeTypes,
+} from "./validation.js";
 
 export interface KenFutCanvasProps {
   store: CanvasStoreApi;
@@ -75,11 +83,16 @@ function toFlowNode(
     ...(node.zIndex !== undefined ? { zIndex: node.zIndex } : {}),
     ...(node.hidden !== undefined ? { hidden: node.hidden } : {}),
     ...(node.size !== undefined
-      ? {
-          width: node.size.width,
-          height: node.size.height,
-          style: { width: node.size.width, height: node.size.height },
-        }
+      ? node.type === "group"
+        ? {
+            width: node.size.width,
+            height: node.size.height,
+            style: { width: node.size.width, height: node.size.height },
+          }
+        : {
+            width: node.size.width,
+            style: { width: node.size.width },
+          }
       : {}),
   };
 }
@@ -100,7 +113,26 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
   } = props;
 
   const document = useStore(store, (state) => state.document);
-  const { fitView } = useReactFlow();
+  const zoom = document.viewport.zoom;
+  const lod = zoom < 0.45 ? "far" : zoom < 0.75 ? "mid" : "near";
+  const { fitView, screenToFlowPosition } = useReactFlow();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    flow: CanvasPosition;
+    fromNodeId: string;
+    fromHandleId: string;
+    fromSide: "source" | "target";
+    items: ConnectableNodeType[];
+  } | null>(null);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 2400);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<string[]>([]);
@@ -330,6 +362,120 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
     [store, registry],
   );
 
+  const onConnectEnd = useCallback(
+    (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
+      if (state.isValid || !state.fromHandle || !state.fromNode) return;
+      const from = state.fromHandle;
+
+      if (state.toNode) {
+        if (state.toNode.id === from.nodeId) return;
+        if (!state.toHandle) {
+          setNotice("请拖到高亮的端口上");
+          return;
+        }
+        const fromIsSource = from.type === "source";
+        const result = canConnectPorts(
+          store.getState().document,
+          {
+            source: fromIsSource ? from.nodeId : state.toNode.id,
+            sourceHandle: fromIsSource
+              ? (from.id ?? "out")
+              : (state.toHandle.id ?? "out"),
+            target: fromIsSource ? state.toNode.id : from.nodeId,
+            targetHandle: fromIsSource
+              ? (state.toHandle.id ?? "in")
+              : (from.id ?? "in"),
+            kind: "data",
+          },
+          registry,
+        );
+        setNotice(describeConnectionFailure(result));
+        return;
+      }
+
+      if (!registry) return;
+      const point = "changedTouches" in event ? event.changedTouches[0] : event;
+      if (!point) return;
+      const def = registry.getNodeType(state.fromNode.type ?? "");
+      const ports = from.type === "source" ? def?.outputs : def?.inputs;
+      const dataType = ports?.find((p) => p.id === from.id)?.dataType;
+      const rect = rootRef.current?.getBoundingClientRect();
+      const rawX = point.clientX - (rect?.left ?? 0);
+      const rawY = point.clientY - (rect?.top ?? 0);
+      const hasBounds = Boolean(rect && rect.width > 0 && rect.height > 0);
+      const clampedX =
+        hasBounds && rect
+          ? Math.min(Math.max(12, rawX), Math.max(12, rect.width - 190))
+          : rawX;
+      const clampedY =
+        hasBounds && rect
+          ? Math.min(Math.max(12, rawY), Math.max(12, rect.height - 240))
+          : rawY;
+      setMenu({
+        x: clampedX,
+        y: clampedY,
+        flow: screenToFlowPosition({ x: point.clientX, y: point.clientY }),
+        fromNodeId: from.nodeId,
+        fromHandleId: from.id ?? (from.type === "source" ? "out" : "in"),
+        fromSide: from.type,
+        items: listConnectableNodeTypes(registry, dataType, from.type),
+      });
+    },
+    [store, registry, screenToFlowPosition],
+  );
+
+  const createFromMenu = useCallback(
+    (item: ConnectableNodeType) => {
+      if (!menu || !registry) return;
+      const def = registry.getNodeType(item.type);
+      if (!def) return;
+      const size = def.defaultSize ?? { width: 280, height: 220 };
+      const nodeId = `${item.type}-${Date.now().toString(36)}`;
+      const fromIsSource = menu.fromSide === "source";
+      const order = store
+        .getState()
+        .document.edges.filter(
+          (edge) => edge.target === (fromIsSource ? nodeId : menu.fromNodeId),
+        ).length;
+      store.getState().dispatchBatch([
+        {
+          type: "addNode",
+          node: {
+            id: nodeId,
+            type: item.type,
+            position: {
+              x: fromIsSource
+                ? menu.flow.x + 24
+                : menu.flow.x - size.width - 24,
+              y: menu.flow.y - 40,
+            },
+            size,
+            data: {
+              ...(def.defaultData ? structuredClone(def.defaultData) : {}),
+              label: def.label,
+              status: "idle",
+              expanded: false,
+            },
+          },
+        },
+        {
+          type: "connectEdge",
+          edge: {
+            id: `edge-${nodeId}-${Date.now().toString(36)}`,
+            source: fromIsSource ? menu.fromNodeId : nodeId,
+            sourceHandle: fromIsSource ? menu.fromHandleId : item.portId,
+            target: fromIsSource ? nodeId : menu.fromNodeId,
+            targetHandle: fromIsSource ? item.portId : menu.fromHandleId,
+            order,
+            kind: "data",
+          },
+        },
+      ]);
+      setMenu(null);
+    },
+    [menu, registry, store],
+  );
+
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       if (isEditableElement(event.target)) return;
@@ -378,9 +524,11 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
 
   return (
     <div
+      ref={rootRef}
       role="application"
       aria-label="KenFutCanvas"
       data-testid="kenfut-canvas-root"
+      data-lod={lod}
       className={className ? `kfc-canvas-root ${className}` : "kfc-canvas-root"}
       onKeyDown={onKeyDown}
     >
@@ -399,19 +547,42 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
           store.getState().setFocusedNode(node.id);
         }}
         onPaneClick={() => {
+          setMenu(null);
           store.getState().setFocusedNode(null);
         }}
         onConnect={onConnect}
+        onConnectEnd={onConnectEnd}
         isValidConnection={isValidConnection}
         onlyRenderVisibleElements={onlyRenderVisibleElements}
         deleteKeyCode={null}
         fitView={false}
+        proOptions={{ hideAttribution: true }}
+        minZoom={0.1}
+        maxZoom={2.5}
       >
-        {showBackground ? <Background gap={20} size={1} /> : null}
-        {showControls ? <Controls /> : null}
-        {showMiniMap ? <MiniMap pannable zoomable /> : null}
+        {showBackground ? (
+          <Background gap={24} size={1.2} color="var(--kfc-grid)" />
+        ) : null}
+        {showControls ? (
+          <ViewBar zoom={zoom} showMiniMap={showMiniMap} />
+        ) : null}
         {children}
       </ReactFlow>
+      {notice ? (
+        <div role="status" className="kfc-notice">
+          {notice}
+        </div>
+      ) : null}
+      {menu && registry ? (
+        <ConnectMenu
+          x={menu.x}
+          y={menu.y}
+          items={menu.items}
+          registry={registry}
+          onPick={createFromMenu}
+          onClose={() => setMenu(null)}
+        />
+      ) : null}
     </div>
   );
 }

@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { resolveNodeInputs } from "../src/engine/flow.js";
 import { createCanvasStore } from "../src/engine/store.js";
-import { canConnectPorts } from "../src/engine/validation.js";
+import {
+  canConnectPorts,
+  describeConnectionFailure,
+  listConnectableNodeTypes,
+} from "../src/engine/validation.js";
 import { createNodeRegistry } from "../src/registry/node-registry.js";
 import { createEmptyCanvasDocument } from "../src/schema/index.js";
 
@@ -306,5 +310,37 @@ describe("canConnectPorts & upstream flow propagation", () => {
       [1, "demo://a.png"],
       [2, "demo://b.png"],
     ]);
+  });
+});
+
+describe("拖线创建菜单与失败提示", () => {
+  it("只列出拥有兼容输入端口的节点类型", () => {
+    const registry = setupTypedRegistry();
+    const types = listConnectableNodeTypes(registry, "text", "source").map(
+      (item) => item.type,
+    );
+    expect(types).toContain("imageGen");
+    expect(types).toContain("audioGen");
+    expect(types).toContain("universal");
+    expect(types).not.toContain("prompt");
+  });
+
+  it("从输入端口反向拖出时列出拥有兼容输出的类型", () => {
+    const registry = setupTypedRegistry();
+    const items = listConnectableNodeTypes(registry, "image", "target");
+    expect(items.map((item) => item.type)).toEqual(
+      expect.arrayContaining(["imageGen", "universal"]),
+    );
+    expect(items.find((item) => item.type === "imageGen")?.portId).toBe(
+      "image",
+    );
+    expect(items.map((item) => item.type)).not.toContain("audioGen");
+  });
+
+  it("失败原因转为中文提示", () => {
+    expect(
+      describeConnectionFailure({ valid: false, code: "TYPE_MISMATCH" }),
+    ).toBe("端口类型不兼容");
+    expect(describeConnectionFailure({ valid: false })).toBe("无法连接");
   });
 });

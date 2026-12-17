@@ -8,9 +8,10 @@ import { NodeShell } from "./NodeShell.js";
 
 export const textNodeDefinition: NodeTypeDefinition = {
   type: "text",
-  label: "剧本文本",
+  icon: FileText,
+  label: "文本",
   category: "input",
-  description: "支持 Markdown 剧本与分镜描述编辑",
+  description: "支持提示词、剧本与分镜描述编辑",
   inputs: [{ id: "in", label: "参考", dataType: "any", multiple: true }],
   outputs: [{ id: "text", label: "文本", dataType: "text" }],
   defaultSize: { width: 260, height: 170 },
@@ -120,7 +121,7 @@ export function TextNode(props: NodeProps) {
       : (data.outputs?.text?.text ?? "");
 
   const label =
-    typeof data.label === "string" && data.label ? data.label : "剧本文本";
+    typeof data.label === "string" && data.label ? data.label : "文本";
 
   const commitText = (nextText: string) => {
     store.getState().dispatchBatch([
@@ -163,12 +164,13 @@ export function TextNode(props: NodeProps) {
     <NodeShell
       id={id}
       title={label}
-      icon={<FileText size={13} />}
+      nodeType="text"
       selected={Boolean(selected)}
       data={data}
       inputs={textNodeDefinition.inputs}
       outputs={textNodeDefinition.outputs}
       modelLabel={`${textValue.length} 字`}
+      hidePreviewWhenExpanded
       collapsedPreview={
         <p className="kfc-node__preview-text">
           {textValue.trim() ? textValue : "空文本"}
@@ -181,7 +183,7 @@ export function TextNode(props: NodeProps) {
             rows={4}
             aria-label="剧本内容"
             value={textValue}
-            placeholder="输入 Markdown 剧本或分镜"
+            placeholder="输入提示词、剧本或说明内容"
             onChange={(e) => commitText(e.target.value)}
           />
           {adapter?.aiText ? (

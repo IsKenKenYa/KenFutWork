@@ -7,6 +7,7 @@ import { NodeShell } from "./NodeShell.js";
 
 export const annotationNodeDefinition: NodeTypeDefinition = {
   type: "annotation",
+  icon: MessageSquare,
   label: "导演批注",
   category: "utility",
   description: "轻量评审意见与画面修改批注卡片",
@@ -108,12 +109,13 @@ export function AnnotationNode(props: NodeProps) {
     <NodeShell
       id={id}
       title={label}
-      icon={<MessageSquare size={13} />}
+      nodeType="annotation"
       selected={Boolean(selected)}
       data={data}
       inputs={annotationNodeDefinition.inputs}
       outputs={annotationNodeDefinition.outputs}
       modelLabel={resolved ? "已处理" : tag}
+      hidePreviewWhenExpanded
       collapsedPreview={
         <p className="kfc-node__preview-text">
           {note.trim() ? note : "暂无批注"}

@@ -787,9 +787,6 @@ importers:
       konva:
         specifier: ^10.14.0
         version: 10.14.0
-      lucide-react:
-        specifier: ^1.47.0
-        version: 1.47.0(react@19.3.1)
       react-konva:
         specifier: ^19.3.2
         version: 19.3.2(@types/react@19.3.0)(konva@10.14.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -824,6 +821,9 @@ importers:
       jsdom:
         specifier: ^30.1.3
         version: 30.1.3
+      lucide-react:
+        specifier: ^1.47.0
+        version: 1.47.0(react@19.3.1)
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -842,9 +842,6 @@ importers:
 
   packages/kenfut-canvas-previs3d:
     dependencies:
-      lucide-react:
-        specifier: ^1.47.0
-        version: 1.47.0(react@19.3.1)
       suncalc:
         specifier: ^2.1.4
         version: 2.1.4
@@ -882,6 +879,9 @@ importers:
       jsdom:
         specifier: ^30.1.3
         version: 30.1.3
+      lucide-react:
+        specifier: ^1.47.0
+        version: 1.47.0(react@19.3.1)
       react:
         specifier: 19.3.1
         version: 19.3.1

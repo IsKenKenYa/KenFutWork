@@ -61,6 +61,7 @@ function formatScenesSummary(scenes: VideoSceneSlice[]): string {
 
 export const frameAnalysisNodeDefinition: NodeTypeDefinition = {
   type: "frame-analysis",
+  icon: Clapperboard,
   label: "拉片分析",
   category: "media",
   description: "视频镜头切分、关键帧缩略条与画面分析摘要",
@@ -406,7 +407,7 @@ export function FrameAnalysisNode(props: NodeProps) {
     <NodeShell
       id={id}
       title={label}
-      icon={<Clapperboard size={13} />}
+      nodeType="frame-analysis"
       selected={Boolean(selected)}
       data={data}
       inputs={frameAnalysisNodeDefinition.inputs}

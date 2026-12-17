@@ -11,6 +11,7 @@ import { NodeShell } from "./NodeShell.js";
 
 export const audioNodeDefinition: NodeTypeDefinition = {
   type: "audio",
+  icon: Volume2,
   label: "音频卡片",
   category: "media",
   description: "基于 wavesurfer.js 的波形预览与选区裁剪",
@@ -118,7 +119,7 @@ export function AudioNode(props: NodeProps) {
     <NodeShell
       id={id}
       title={label}
-      icon={<Volume2 size={13} />}
+      nodeType="audio"
       selected={Boolean(selected)}
       data={data}
       inputs={audioNodeDefinition.inputs}
