@@ -1,3 +1,4 @@
+import { createDemoHostAdapter } from "@kenfut/canvas/adapter";
 import { createCanvasStore } from "@kenfut/canvas/engine";
 import {
   createNodeRegistry,
@@ -162,7 +163,7 @@ describe("registerPrevis3DNode & nodeTools execution", () => {
     }
   });
 
-  it("exports storyboard image & text nodes onto KenFutCanvas even when image/text node types are pre-registered", () => {
+  it("exports storyboard image & text nodes onto KenFutCanvas even when image/text node types are pre-registered", async () => {
     const registry = createNodeRegistry();
     registerPrevis3DNode(registry);
     registry.registerNodeType({
@@ -192,7 +193,7 @@ describe("registerPrevis3DNode & nodeTools execution", () => {
       },
     });
 
-    const exported = exportStoryboardToCanvas({
+    const exported = await exportStoryboardToCanvas({
       store,
       registry,
       nodeId: "previs-export",
@@ -205,5 +206,68 @@ describe("registerPrevis3DNode & nodeTools execution", () => {
     const doc = store.getState().document;
     expect(doc.nodes).toHaveLength(4); // previs + 2 image + 1 text
     expect(doc.edges).toHaveLength(3);
+  });
+
+  it("uploads rendered frame PNGs via adapter.assets.uploadAsset and omits duplicate metadata.frames dataUrl array", async () => {
+    const registry = createNodeRegistry();
+    registerPrevis3DNode(registry);
+    const baseAdapter = createDemoHostAdapter();
+    let seq = 0;
+    const adapter = {
+      ...baseAdapter,
+      assets: {
+        ...baseAdapter.assets,
+        async uploadAsset(
+          input: Parameters<typeof baseAdapter.assets.uploadAsset>[0],
+        ) {
+          seq += 1;
+          return {
+            assetId: `asset-${seq}`,
+            url: `https://assets.example.test/${input.fileName}`,
+            mimeType: input.mimeType,
+            name: input.fileName,
+          };
+        },
+      },
+    };
+
+    const store = createCanvasStore({ registry });
+    store.getState().dispatch({
+      type: "addNode",
+      node: {
+        id: "previs-upload",
+        type: PREVIS3D_NODE_TYPE,
+        position: { x: 20, y: 20 },
+        size: { width: 320, height: 240 },
+        data: { params: { scene: createDefaultPrevis3DScene() } },
+      },
+    });
+
+    const exported = await exportStoryboardToCanvas({
+      store,
+      registry,
+      adapter,
+      nodeId: "previs-upload",
+      width: 120,
+      height: 68,
+    });
+
+    const doc = store.getState().document;
+    const imageNode = doc.nodes.find(
+      (n) => n.id === exported.createdImageNodeIds[0],
+    );
+    expect(imageNode?.data.outputs?.image?.url).toMatch(
+      /^https:\/\/assets\.example\.test\//,
+    );
+    expect(imageNode?.data.outputs?.image?.assetId).toBe("asset-1");
+
+    const previsNode = doc.nodes.find((n) => n.id === "previs-upload");
+    expect(previsNode?.data.outputs?.frames?.url).toMatch(
+      /^https:\/\/assets\.example\.test\//,
+    );
+    expect(
+      (previsNode?.data.outputs?.frames?.metadata as Record<string, unknown>)
+        ?.frames,
+    ).toBeUndefined();
   });
 });

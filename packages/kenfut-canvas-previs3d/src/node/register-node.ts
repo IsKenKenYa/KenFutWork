@@ -20,6 +20,7 @@ import {
   exportStoryboardToCanvas,
   PREVIS3D_NODE_TYPE,
   readSceneFromNode,
+  uploadRenderedFrameAsset,
   writeSceneToNodeCommand,
 } from "./scene-store-helpers.js";
 
@@ -290,15 +291,16 @@ export function registerPrevis3DNode(
             },
             mutatesOutputs: true,
           },
-          async execute({ node, args, store }) {
+          async execute({ node, args, store, adapter }) {
             const parsed = renderStoryboardArgsSchema.parse(args);
             const scene = readSceneFromNode(node);
             const renderer = new Previs3DRenderer();
             try {
               if (parsed.emitToCanvas) {
-                const exported = exportStoryboardToCanvas({
+                const exported = await exportStoryboardToCanvas({
                   store,
                   registry: effectiveRegistry,
+                  ...(adapter ? { adapter } : {}),
                   nodeId: node.id,
                   scene,
                   renderer,
@@ -336,6 +338,24 @@ export function registerPrevis3DNode(
                 throw new Error("No storyboard frames rendered.");
               }
 
+              const canvasId = store.getState().document.id ?? "canvas";
+              const primaryAsset = await uploadRenderedFrameAsset({
+                ...(adapter ? { adapter } : {}),
+                canvasId,
+                nodeId: node.id,
+                fileName: `${primary.shotNumber.toLowerCase()}.png`,
+                dataUrl: primary.dataUrl,
+              });
+              const fourViewAsset = fourView
+                ? await uploadRenderedFrameAsset({
+                    ...(adapter ? { adapter } : {}),
+                    canvasId,
+                    nodeId: node.id,
+                    fileName: `${node.id}-four-view.png`,
+                    dataUrl: fourView.dataUrl,
+                  })
+                : undefined;
+
               const outputId = `${node.id}-frames-${Date.now().toString(36)}`;
               const outputs = {
                 ...(node.data.outputs ?? {}),
@@ -349,20 +369,18 @@ export function registerPrevis3DNode(
                 frames: {
                   id: outputId,
                   kind: "image" as const,
-                  url: primary.dataUrl,
+                  url: primaryAsset.url,
+                  ...(primaryAsset.assetId
+                    ? { assetId: primaryAsset.assetId }
+                    : {}),
                   mimeType: "image/png",
                   label: `${frames.length} Shots`,
                   metadata: {
                     mode: primary.mode,
-                    fourViewDataUrl: fourView?.dataUrl,
-                    frames: frames.map((f) => ({
-                      shotId: f.shotId,
-                      shotNumber: f.shotNumber,
-                      cameraId: f.cameraId,
-                      width: f.width,
-                      height: f.height,
-                      dataUrl: f.dataUrl,
-                    })),
+                    shotCount: frames.length,
+                    ...(fourViewAsset
+                      ? { fourViewUrl: fourViewAsset.url }
+                      : {}),
                   },
                   createdAt: new Date().toISOString(),
                 },
@@ -422,13 +440,14 @@ export function registerPrevis3DNode(
             },
             mutatesOutputs: true,
           },
-          async execute({ node, args, store }) {
+          async execute({ node, args, store, adapter }) {
             const parsed = exportEdlArgsSchema.parse(args);
             const scene = readSceneFromNode(node);
             if (parsed.emitToCanvas) {
-              const exported = exportStoryboardToCanvas({
+              const exported = await exportStoryboardToCanvas({
                 store,
                 registry: effectiveRegistry,
+                ...(adapter ? { adapter } : {}),
                 nodeId: node.id,
                 scene,
               });

@@ -6,10 +6,14 @@ import {
   RefreshCw,
   Sparkles,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
+  type ArrowAnnotation,
   type ImageMaskEditorSavePayload,
   LazyImageMaskEditor,
+  type MaskStroke,
+  type NumberedCallout,
+  type TextAnnotation,
 } from "../components/ImageMaskEditor.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
@@ -158,6 +162,33 @@ export function ImageNode(props: NodeProps) {
     typeof params.aspectRatio === "string" ? params.aspectRatio : "16:9";
   const seed = typeof params.seed === "number" ? params.seed : "";
 
+  const persistedStrokes = useMemo(
+    () =>
+      Array.isArray(data.maskStrokes) ? (data.maskStrokes as MaskStroke[]) : [],
+    [data.maskStrokes],
+  );
+  const persistedCallouts = useMemo(
+    () =>
+      Array.isArray(data.annotations)
+        ? (data.annotations as NumberedCallout[])
+        : [],
+    [data.annotations],
+  );
+  const persistedArrows = useMemo(
+    () =>
+      Array.isArray(data.arrowAnnotations)
+        ? (data.arrowAnnotations as ArrowAnnotation[])
+        : [],
+    [data.arrowAnnotations],
+  );
+  const persistedTextLabels = useMemo(
+    () =>
+      Array.isArray(data.textAnnotations)
+        ? (data.textAnnotations as TextAnnotation[])
+        : [],
+    [data.textAnnotations],
+  );
+
   const label =
     typeof data.label === "string" && data.label ? data.label : "图像卡片";
 
@@ -251,6 +282,18 @@ export function ImageNode(props: NodeProps) {
       finalMaskUrl = uploaded.url;
     }
 
+    let finalAnnotatedUrl = payload.annotatedDataUrl;
+    if (adapter && finalAnnotatedUrl) {
+      const uploaded = await adapter.assets.uploadAsset({
+        canvasId: store.getState().document.id ?? "canvas",
+        nodeId: id,
+        fileName: `${id}-annotated.png`,
+        mimeType: "image/png",
+        data: finalAnnotatedUrl,
+      });
+      finalAnnotatedUrl = uploaded.url;
+    }
+
     const nextOutputs = { ...outputs };
     if (finalMaskUrl) {
       nextOutputs.mask = {
@@ -270,7 +313,9 @@ export function ImageNode(props: NodeProps) {
           data: {
             maskStrokes: payload.strokes,
             annotations: payload.callouts,
-            ...(payload.crop ? { crop: payload.crop } : {}),
+            arrowAnnotations: payload.arrows,
+            textAnnotations: payload.textLabels,
+            ...(finalAnnotatedUrl ? { annotatedUrl: finalAnnotatedUrl } : {}),
           },
         },
       },
@@ -442,6 +487,10 @@ export function ImageNode(props: NodeProps) {
       <LazyImageMaskEditor
         open={maskOpen}
         {...(imageUrl ? { imageUrl } : {})}
+        initialStrokes={persistedStrokes}
+        initialCallouts={persistedCallouts}
+        initialArrows={persistedArrows}
+        initialTextLabels={persistedTextLabels}
         onClose={() => setMaskOpen(false)}
         onSave={handleSaveMask}
       />

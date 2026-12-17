@@ -260,14 +260,14 @@ export function computeCameraLookBasis(
   const worldUp: Vector3 =
     Math.abs(forward.y) > 0.99 ? { x: 0, y: 0, z: -1 } : { x: 0, y: 1, z: 0 };
 
-  // right = normalize(forward x worldUp)
+  // 右向向量：由前向与世界上向叉乘并归一化。
   const rx = forward.y * worldUp.z - forward.z * worldUp.y;
   const ry = forward.z * worldUp.x - forward.x * worldUp.z;
   const rz = forward.x * worldUp.y - forward.y * worldUp.x;
   const rLen = Math.hypot(rx, ry, rz) || 1;
   const right: Vector3 = { x: rx / rLen, y: ry / rLen, z: rz / rLen };
 
-  // up = right x forward
+  // 上向向量：由右向与前向叉乘得到正交上轴。
   const up: Vector3 = {
     x: right.y * forward.z - right.z * forward.y,
     y: right.z * forward.x - right.x * forward.z,

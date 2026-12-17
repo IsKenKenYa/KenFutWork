@@ -242,4 +242,26 @@ describe("createCanvasStore & undo/redo history", () => {
     expect(node?.data.activeHistoryId).toBe("h1");
     expect(node?.data.outputs?.image?.url).toBe("demo://v1.png");
   });
+
+  it("tracks single focusedNodeId independently of selection and clears when node is removed", () => {
+    const store = createCanvasStore();
+    store.getState().dispatchBatch([
+      { type: "addNode", node: makeNode("n1", 0, 0, "text") },
+      { type: "addNode", node: makeNode("n2", 260, 0, "text") },
+    ]);
+
+    expect(store.getState().focusedNodeId).toBeNull();
+    const pastBeforeFocus = store.getState().past.length;
+    store.getState().setFocusedNode("n1");
+    expect(store.getState().focusedNodeId).toBe("n1");
+    expect(store.getState().past).toHaveLength(pastBeforeFocus);
+
+    store.getState().setFocusedNode("missing-node");
+    expect(store.getState().focusedNodeId).toBeNull();
+
+    store.getState().setFocusedNode("n2");
+    expect(store.getState().focusedNodeId).toBe("n2");
+    store.getState().dispatch({ type: "deleteNodes", nodeIds: ["n2"] });
+    expect(store.getState().focusedNodeId).toBeNull();
+  });
 });

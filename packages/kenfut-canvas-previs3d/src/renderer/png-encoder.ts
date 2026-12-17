@@ -68,7 +68,7 @@ export function encodeRgbaToPngBytes(
 
   for (let y = 0; y < safeHeight; y += 1) {
     const destRowOffset = y * (stride + 1);
-    rawScanlines[destRowOffset] = 0; // filter type 0 (None)
+    rawScanlines[destRowOffset] = 0; // 行滤波类型 0（无滤波）
     const srcStart = y * stride;
     rawScanlines.set(
       rgba.subarray(srcStart, srcStart + stride),
@@ -76,7 +76,7 @@ export function encodeRgbaToPngBytes(
     );
   }
 
-  // Zlib header (CM=8, CINFO=7, FCHECK) + stored blocks (max 65535 bytes per block) + Adler32
+  // 拼接 Zlib 头部（CM=8、CINFO=7、FCHECK）、非压缩数据块（每块上限 65535 字节）与 Adler32 校验。
   const maxBlock = 65535;
   const blockCount = Math.max(1, Math.ceil(rawScanlines.length / maxBlock));
   const zlibParts: Uint8Array[] = [new Uint8Array([0x78, 0x01])];
@@ -110,11 +110,11 @@ export function encodeRgbaToPngBytes(
   const ihdrView = new DataView(ihdr.buffer);
   ihdrView.setUint32(0, safeWidth, false);
   ihdrView.setUint32(4, safeHeight, false);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
-  ihdr[10] = 0; // compression
-  ihdr[11] = 0; // filter
-  ihdr[12] = 0; // interlace
+  ihdr[8] = 8; // 位深
+  ihdr[9] = 6; // 颜色类型 RGBA
+  ihdr[10] = 0; // 压缩方法
+  ihdr[11] = 0; // 滤波方法
+  ihdr[12] = 0; // 隔行扫描
 
   const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
   const ihdrChunk = makePngChunk("IHDR", ihdr);

@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight, AtSign, Link2, Sparkles } from "lucide-react";
-import { type ChangeEvent, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
+import type { CanvasAssetDescriptor } from "../adapter/types.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs } from "../engine/flow.js";
 import { canConnectPorts } from "../engine/validation.js";
@@ -47,6 +48,24 @@ function resolveDefaultSourceHandle(
   return "image";
 }
 
+function mapDescriptorToMentionAsset(
+  asset: CanvasAssetDescriptor,
+): MentionLibraryAsset {
+  const kind: PortDataType =
+    asset.kind ??
+    (asset.mimeType.startsWith("video/")
+      ? "video"
+      : asset.mimeType.startsWith("audio/")
+        ? "audio"
+        : "image");
+  return {
+    id: asset.assetId,
+    label: asset.label ?? asset.name ?? asset.assetId,
+    kind,
+    url: asset.url,
+  };
+}
+
 export function MentionPromptInput(props: MentionPromptInputProps) {
   const {
     nodeId,
@@ -54,10 +73,10 @@ export function MentionPromptInput(props: MentionPromptInputProps) {
     value,
     onChange,
     placeholder = "输入提示词或 @ 引用节点",
-    libraryAssets = [],
+    libraryAssets: propLibraryAssets,
   } = props;
 
-  const { store, registry } = useCanvasEngine();
+  const { store, registry, adapter } = useCanvasEngine();
   const document = useStore(store, (state) => state.document);
   const resolvedInputs = useNodeInputs(store, nodeId);
 
@@ -65,6 +84,42 @@ export function MentionPromptInput(props: MentionPromptInputProps) {
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionStart, setMentionStart] = useState<number>(0);
   const [dragEdgeId, setDragEdgeId] = useState<string | null>(null);
+  const [adapterLibraryAssets, setAdapterLibraryAssets] = useState<
+    MentionLibraryAsset[]
+  >([]);
+
+  useEffect(() => {
+    const listLibrary = adapter?.assets?.listLibraryAssets;
+    if (!listLibrary) {
+      setAdapterLibraryAssets([]);
+      return;
+    }
+    let active = true;
+    void listLibrary()
+      .then((items) => {
+        if (!active) return;
+        setAdapterLibraryAssets(items.map(mapDescriptorToMentionAsset));
+      })
+      .catch(() => {
+        if (active) setAdapterLibraryAssets([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [adapter]);
+
+  const mergedLibraryAssets = useMemo(() => {
+    const byId = new Map<string, MentionLibraryAsset>();
+    for (const item of propLibraryAssets ?? []) {
+      byId.set(item.id, item);
+    }
+    for (const item of adapterLibraryAssets) {
+      if (!byId.has(item.id)) {
+        byId.set(item.id, item);
+      }
+    }
+    return Array.from(byId.values());
+  }, [propLibraryAssets, adapterLibraryAssets]);
 
   const currentNode = useMemo(
     () => document.nodes.find((node) => node.id === nodeId),
@@ -90,11 +145,11 @@ export function MentionPromptInput(props: MentionPromptInputProps) {
 
   const filteredAssets = useMemo(() => {
     const query = (mentionQuery ?? "").trim().toLowerCase();
-    if (!query) return libraryAssets;
-    return libraryAssets.filter((asset) =>
+    if (!query) return mergedLibraryAssets;
+    return mergedLibraryAssets.filter((asset) =>
       asset.label.toLowerCase().includes(query),
     );
-  }, [libraryAssets, mentionQuery]);
+  }, [mergedLibraryAssets, mentionQuery]);
 
   const connectedBySource = useMemo(() => {
     const map = new Map<string, number>();
@@ -232,22 +287,49 @@ export function MentionPromptInput(props: MentionPromptInputProps) {
   };
 
   const handleReorder = (fromIndex: number, toIndex: number) => {
+    const refs = resolvedInputs.references;
     if (
       toIndex < 0 ||
-      toIndex >= resolvedInputs.ordered.length ||
+      toIndex >= refs.length ||
+      fromIndex < 0 ||
+      fromIndex >= refs.length ||
       fromIndex === toIndex
     ) {
       return;
     }
-    const orderedIds = resolvedInputs.ordered.map((item) => item.edgeId);
-    const [moved] = orderedIds.splice(fromIndex, 1);
-    if (!moved) return;
-    orderedIds.splice(toIndex, 0, moved);
+    const reorderedRefs = refs.slice();
+    const [movedRef] = reorderedRefs.splice(fromIndex, 1);
+    if (!movedRef) return;
+    reorderedRefs.splice(toIndex, 0, movedRef);
+
+    const orderedIds = reorderedRefs.map((item) => item.edgeId);
     store.getState().dispatch({
       type: "reorderIncomingEdges",
       targetNodeId: nodeId,
       orderedEdgeIds: orderedIds,
     });
+
+    // 使用单次扫描映射替换所有 {{ref N}}，避免多编号互换时产生覆盖冲突。
+    const oldToNew = new Map<number, number>();
+    reorderedRefs.forEach((item, nextIdx) => {
+      const nextRefIndex = nextIdx + 1;
+      if (item.refIndex !== nextRefIndex) {
+        oldToNew.set(item.refIndex, nextRefIndex);
+      }
+    });
+    if (oldToNew.size > 0 && /\{\{ref\s+\d+\}\}/.test(value)) {
+      const remapped = value.replace(
+        /\{\{ref\s+(\d+)\}\}/g,
+        (match, numText: string) => {
+          const oldNum = Number(numText);
+          const nextNum = oldToNew.get(oldNum);
+          return nextNum !== undefined ? `{{ref ${nextNum}}}` : match;
+        },
+      );
+      if (remapped !== value) {
+        onChange(remapped);
+      }
+    }
   };
 
   return (

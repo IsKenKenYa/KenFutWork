@@ -1,14 +1,35 @@
 import type { NodeProps } from "@xyflow/react";
 import { Sparkles, Square, Wand2 } from "lucide-react";
+import { useMemo, useState } from "react";
 import { MentionPromptInput } from "../components/MentionPromptInput.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
 import type { NodeTypeDefinition } from "../registry/types.js";
-import type { CanvasNodeData } from "../schema/index.js";
+import type { CanvasNodeData, NodeOutputItem } from "../schema/index.js";
 import { runNodeGeneration } from "./generation-runner.js";
 import { HistoryStrip } from "./HistoryStrip.js";
 import { ModelPicker } from "./ModelPicker.js";
 import { NodeShell } from "./NodeShell.js";
+
+function collectImageOutputs(
+  outputs: Record<string, NodeOutputItem>,
+): Array<{ key: string; item: NodeOutputItem }> {
+  const entries: Array<{ key: string; order: number; item: NodeOutputItem }> =
+    [];
+  for (const [key, item] of Object.entries(outputs)) {
+    if (item?.kind !== "image" || !item.url) continue;
+    if (key === "image") {
+      entries.push({ key, order: 0, item });
+      continue;
+    }
+    const match = /^image_(\d+)$/.exec(key);
+    if (match) {
+      entries.push({ key, order: Number(match[1]), item });
+    }
+  }
+  entries.sort((a, b) => a.order - b.order);
+  return entries.map(({ key, item }) => ({ key, item }));
+}
 
 export const imageGenNodeDefinition: NodeTypeDefinition = {
   type: "image-gen",
@@ -145,6 +166,14 @@ export function ImageGenNode(props: NodeProps) {
   const { store, adapter } = useCanvasEngine();
   const resolvedInputs = useNodeInputs(store, id);
   const outputs = useNodeOutputs(store, id);
+  const [selectedOutputIdx, setSelectedOutputIdx] = useState(0);
+
+  const imageOutputs = useMemo(() => collectImageOutputs(outputs), [outputs]);
+  const activeOutputIdx = Math.min(
+    selectedOutputIdx,
+    Math.max(0, imageOutputs.length - 1),
+  );
+  const activeImageOutput = imageOutputs[activeOutputIdx]?.item;
 
   const params = data.params ?? {};
   const prompt = typeof params.prompt === "string" ? params.prompt : "";
@@ -208,12 +237,38 @@ export function ImageGenNode(props: NodeProps) {
       outputs={imageGenNodeDefinition.outputs}
       modelLabel={modelId}
       collapsedPreview={
-        outputs.image?.url ? (
-          <img
-            src={outputs.image.url}
-            alt={label}
-            className="kfc-node__preview-image"
-          />
+        activeImageOutput?.url ? (
+          <div className="kfc-expanded-stack">
+            <img
+              src={activeImageOutput.url}
+              alt={activeImageOutput.label ?? label}
+              className="kfc-node__preview-image"
+            />
+            {imageOutputs.length > 1 ? (
+              <div
+                className="kfc-output-strip nodrag"
+                data-testid={`image-gen-outputs-${id}`}
+              >
+                {imageOutputs.map((entry, idx) => (
+                  <button
+                    key={entry.key}
+                    type="button"
+                    data-testid={`image-gen-output-switch-${id}-${idx}`}
+                    aria-label={`结果 ${idx + 1}`}
+                    className={
+                      idx === activeOutputIdx
+                        ? "kfc-output-thumb kfc-output-thumb--active"
+                        : "kfc-output-thumb"
+                    }
+                    onClick={() => setSelectedOutputIdx(idx)}
+                  >
+                    <img src={entry.item.url} alt={`结果 ${idx + 1}`} />
+                    <span>{`#${idx + 1}`}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
         ) : (
           <p className="kfc-node__preview-text">
             {prompt || "等待输入生图提示词"}

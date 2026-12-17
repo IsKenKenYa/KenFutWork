@@ -21,20 +21,26 @@ import { PrevisViewport } from "./PrevisViewport.js";
 import {
   exportStoryboardToCanvas,
   readSceneFromNode,
+  uploadRenderedFrameAsset,
   writeSceneToNodeCommand,
 } from "./scene-store-helpers.js";
 
 export function Previs3DNodeCard(props: NodeProps) {
   const { id, selected } = props;
   const data = (props.data ?? {}) as CanvasNodeData;
-  const { store, registry } = useCanvasEngine();
+  const { store, registry, adapter } = useCanvasEngine();
   const resolvedInputs = useNodeInputs(store, id);
   const liveOutputs = useNodeOutputs(store, id);
 
   const [viewMode, setViewMode] = useState<"camera" | "director">("camera");
   const [exportMessage, setExportMessage] = useState<string | null>(null);
 
-  const expanded = Boolean(data.expanded);
+  const focusedNodeId = useSyncExternalStore(
+    store.subscribe,
+    () => store.getState().focusedNodeId,
+    () => store.getState().focusedNodeId,
+  );
+  const expanded = data.expanded ?? focusedNodeId === id;
   const nodeRecord = useSyncExternalStore(
     store.subscribe,
     () => store.getState().document.nodes.find((n) => n.id === id),
@@ -119,7 +125,7 @@ export function Previs3DNodeCard(props: NodeProps) {
     });
   };
 
-  const handleRenderPreview = () => {
+  const handleRenderPreview = async () => {
     const renderer = new Previs3DRenderer();
     try {
       const frame = renderer.renderShotFrame(
@@ -127,6 +133,13 @@ export function Previs3DNodeCard(props: NodeProps) {
         activeShot?.id ?? activeCamera?.id,
         { width: 480, height: 270 },
       );
+      const uploaded = await uploadRenderedFrameAsset({
+        ...(adapter ? { adapter } : {}),
+        canvasId: store.getState().document.id ?? "canvas",
+        nodeId: id,
+        fileName: `${frame.shotNumber.toLowerCase()}-preview.png`,
+        dataUrl: frame.dataUrl,
+      });
       store.getState().dispatch({
         type: "setNodeOutput",
         nodeId: id,
@@ -136,7 +149,8 @@ export function Previs3DNodeCard(props: NodeProps) {
           frames: {
             id: `${id}-preview-${Date.now().toString(36)}`,
             kind: "image",
-            url: frame.dataUrl,
+            url: uploaded.url,
+            ...(uploaded.assetId ? { assetId: uploaded.assetId } : {}),
             mimeType: "image/png",
             label: `${frame.shotNumber} ${activeCamera?.shotSize ?? "MS"}`,
             createdAt: new Date().toISOString(),
@@ -148,10 +162,11 @@ export function Previs3DNodeCard(props: NodeProps) {
     }
   };
 
-  const handleExportStoryboard = () => {
-    const exported = exportStoryboardToCanvas({
+  const handleExportStoryboard = async () => {
+    const exported = await exportStoryboardToCanvas({
       store,
       ...(registry ? { registry } : {}),
+      ...(adapter ? { adapter } : {}),
       nodeId: id,
       scene,
     });
@@ -465,7 +480,7 @@ export function Previs3DNodeCard(props: NodeProps) {
               <button
                 type="button"
                 data-testid={`previs3d-render-preview-${id}`}
-                onClick={handleRenderPreview}
+                onClick={() => void handleRenderPreview()}
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
@@ -485,7 +500,7 @@ export function Previs3DNodeCard(props: NodeProps) {
               <button
                 type="button"
                 data-testid={`previs3d-export-canvas-${id}`}
-                onClick={handleExportStoryboard}
+                onClick={() => void handleExportStoryboard()}
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
@@ -500,7 +515,7 @@ export function Previs3DNodeCard(props: NodeProps) {
                   fontWeight: 600,
                 }}
               >
-                <Layers size={13} /> Export Storyboard to Canvas
+                <Layers size={13} /> 导出分镜画布
               </button>
             </div>
 

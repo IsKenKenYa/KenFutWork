@@ -2,6 +2,7 @@ import { groupNodeDefinition } from "../engine/GroupNode.js";
 import { annotationNodeDefinition } from "../nodes/AnnotationNode.js";
 import { audioGenNodeDefinition } from "../nodes/AudioGenNode.js";
 import { audioNodeDefinition } from "../nodes/AudioNode.js";
+import { frameAnalysisNodeDefinition } from "../nodes/FrameAnalysisNode.js";
 import { imageGenNodeDefinition } from "../nodes/ImageGenNode.js";
 import { imageNodeDefinition } from "../nodes/ImageNode.js";
 import { textNodeDefinition } from "../nodes/TextNode.js";
@@ -15,6 +16,7 @@ export const BUILTIN_NODE_DEFINITIONS: NodeTypeDefinition[] = [
   textNodeDefinition,
   imageNodeDefinition,
   videoNodeDefinition,
+  frameAnalysisNodeDefinition,
   audioNodeDefinition,
   imageGenNodeDefinition,
   videoGenNodeDefinition,

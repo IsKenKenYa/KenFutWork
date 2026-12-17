@@ -3,6 +3,7 @@ import { GroupNode } from "../engine/GroupNode.js";
 import { AnnotationNode } from "./AnnotationNode.js";
 import { AudioGenNode } from "./AudioGenNode.js";
 import { AudioNode } from "./AudioNode.js";
+import { FrameAnalysisNode } from "./FrameAnalysisNode.js";
 import { ImageGenNode } from "./ImageGenNode.js";
 import { ImageNode } from "./ImageNode.js";
 import { TextNode } from "./TextNode.js";
@@ -12,6 +13,7 @@ import { VideoNode } from "./VideoNode.js";
 export * from "./AnnotationNode.js";
 export * from "./AudioGenNode.js";
 export * from "./AudioNode.js";
+export * from "./FrameAnalysisNode.js";
 export * from "./generation-runner.js";
 export * from "./HistoryStrip.js";
 export * from "./ImageGenNode.js";
@@ -28,6 +30,7 @@ export function createBuiltinNodeTypes(): NodeTypes {
     text: TextNode,
     image: ImageNode,
     video: VideoNode,
+    "frame-analysis": FrameAnalysisNode,
     audio: AudioNode,
     "image-gen": ImageGenNode,
     "video-gen": VideoGenNode,

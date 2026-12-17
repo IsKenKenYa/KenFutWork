@@ -1,15 +1,17 @@
 import type Konva from "konva";
 import {
+  ArrowUpRight,
   Eraser,
   Paintbrush,
   Plus,
-  Scissors,
   Tag,
+  Type,
   Undo2,
   X,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Arrow,
   Circle,
   Image as KonvaImage,
   Layer,
@@ -18,44 +20,28 @@ import {
   Stage,
   Text,
 } from "react-konva";
+import {
+  type AnnotateTool,
+  type ArrowAnnotation,
+  exportAnnotatedPngDataUrl,
+  exportMaskPngDataUrl,
+  has2dCanvasSupport,
+  type ImageEditorMode,
+  type MaskStroke,
+  type NumberedCallout,
+  type TextAnnotation,
+} from "./mask-export.js";
 
-function has2dCanvasSupport(): boolean {
-  if (typeof document === "undefined") return false;
-  try {
-    const canvas = document.createElement("canvas");
-    return (
-      typeof canvas.getContext === "function" &&
-      canvas.getContext("2d") !== null
-    );
-  } catch {
-    return false;
-  }
-}
-
-export interface MaskStroke {
-  id: string;
-  mode: "brush" | "eraser";
-  points: number[];
-  strokeWidth: number;
-}
-
-export interface NumberedCallout {
-  index: number;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  note: string;
-}
-
-export interface CropRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-export type ImageEditorMode = "mask" | "annotate" | "crop";
+export {
+  type AnnotateTool,
+  type ArrowAnnotation,
+  exportAnnotatedPngDataUrl,
+  exportMaskPngDataUrl,
+  type ImageEditorMode,
+  type MaskStroke,
+  type NumberedCallout,
+  type TextAnnotation,
+};
 
 export interface ImageMaskEditorSavePayload {
   mode: ImageEditorMode;
@@ -63,7 +49,8 @@ export interface ImageMaskEditorSavePayload {
   annotatedDataUrl?: string;
   strokes: MaskStroke[];
   callouts: NumberedCallout[];
-  crop?: CropRect;
+  arrows: ArrowAnnotation[];
+  textLabels: TextAnnotation[];
   deriveEditNode?: boolean;
 }
 
@@ -75,74 +62,10 @@ export interface ImageMaskEditorProps {
   initialMode?: ImageEditorMode;
   initialStrokes?: MaskStroke[];
   initialCallouts?: NumberedCallout[];
-  initialCrop?: CropRect;
+  initialArrows?: ArrowAnnotation[];
+  initialTextLabels?: TextAnnotation[];
   onClose: () => void;
   onSave: (payload: ImageMaskEditorSavePayload) => void | Promise<void>;
-}
-
-export function exportMaskPngDataUrl(params: {
-  width: number;
-  height: number;
-  strokes: MaskStroke[];
-  stage?: Konva.Stage | null;
-}): string {
-  if (params.stage && typeof params.stage.toDataURL === "function") {
-    try {
-      const stageUrl = params.stage.toDataURL({ mimeType: "image/png" });
-      if (stageUrl.startsWith("data:image/")) {
-        return stageUrl;
-      }
-    } catch {
-      // 无头浏览器若 Konva canvas 上下文不可用则转矢量导出路径。
-    }
-  }
-
-  if (typeof document !== "undefined") {
-    const canvas = document.createElement("canvas");
-    canvas.width = params.width;
-    canvas.height = params.height;
-    const ctx =
-      typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
-    if (ctx) {
-      ctx.clearRect(0, 0, params.width, params.height);
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      for (const stroke of params.strokes) {
-        if (stroke.points.length < 2) continue;
-        ctx.save();
-        ctx.globalCompositeOperation =
-          stroke.mode === "eraser" ? "destination-out" : "source-over";
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = stroke.strokeWidth;
-        ctx.beginPath();
-        ctx.moveTo(stroke.points[0] ?? 0, stroke.points[1] ?? 0);
-        for (let i = 2; i < stroke.points.length; i += 2) {
-          ctx.lineTo(stroke.points[i] ?? 0, stroke.points[i + 1] ?? 0);
-        }
-        ctx.stroke();
-        ctx.restore();
-      }
-      const dataUrl = canvas.toDataURL("image/png");
-      if (dataUrl.startsWith("data:image/png")) {
-        return dataUrl;
-      }
-    }
-  }
-
-  const paths = params.strokes
-    .filter((stroke) => stroke.mode === "brush" && stroke.points.length >= 2)
-    .map((stroke) => {
-      const pairs: string[] = [];
-      for (let i = 0; i < stroke.points.length; i += 2) {
-        const px = stroke.points[i] ?? 0;
-        const py = stroke.points[i + 1] ?? 0;
-        pairs.push(`${i === 0 ? "M" : "L"}${px} ${py}`);
-      }
-      return `<path d="${pairs.join(" ")}" stroke="#ffffff" stroke-width="${stroke.strokeWidth}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
-    })
-    .join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${params.width}" height="${params.height}" viewBox="0 0 ${params.width} ${params.height}">${paths}</svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
 export function ImageMaskEditor(props: ImageMaskEditorProps) {
@@ -154,7 +77,8 @@ export function ImageMaskEditor(props: ImageMaskEditorProps) {
     initialMode = "mask",
     initialStrokes = [],
     initialCallouts = [],
-    initialCrop,
+    initialArrows = [],
+    initialTextLabels = [],
     onClose,
     onSave,
   } = props;
@@ -162,17 +86,31 @@ export function ImageMaskEditor(props: ImageMaskEditorProps) {
   const [mode, setMode] = useState<ImageEditorMode>(initialMode);
   const [brushMode, setBrushMode] = useState<"brush" | "eraser">("brush");
   const [brushSize, setBrushSize] = useState<number>(24);
+  const [annotateTool, setAnnotateTool] = useState<AnnotateTool>("callout");
   const [strokes, setStrokes] = useState<MaskStroke[]>(initialStrokes);
   const [callouts, setCallouts] = useState<NumberedCallout[]>(initialCallouts);
-  const [crop, setCrop] = useState<CropRect>(
-    initialCrop ?? { x: 0, y: 0, width, height },
-  );
+  const [arrows, setArrows] = useState<ArrowAnnotation[]>(initialArrows);
+  const [textLabels, setTextLabels] =
+    useState<TextAnnotation[]>(initialTextLabels);
   const [bgImage, setBgImage] = useState<HTMLImageElement | null>(null);
   const [saving, setSaving] = useState(false);
   const canvasSupported = useMemo(() => has2dCanvasSupport(), []);
 
   const stageRef = useRef<Konva.Stage | null>(null);
+  const maskLayerRef = useRef<Konva.Layer | null>(null);
   const drawingRef = useRef(false);
+  const arrowDrawingRef = useRef(false);
+  const prevOpenRef = useRef(open);
+
+  useEffect(() => {
+    const justOpened = open && !prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (!justOpened) return;
+    setStrokes(initialStrokes);
+    setCallouts(initialCallouts);
+    setArrows(initialArrows);
+    setTextLabels(initialTextLabels);
+  }, [open, initialStrokes, initialCallouts, initialArrows, initialTextLabels]);
 
   useEffect(() => {
     if (!open || !imageUrl || typeof Image === "undefined") {
@@ -201,7 +139,10 @@ export function ImageMaskEditor(props: ImageMaskEditorProps) {
           strokeWidth: brushSize,
         },
       ]);
-    } else if (mode === "annotate") {
+      return;
+    }
+
+    if (annotateTool === "callout") {
       const nextIndex = callouts.length + 1;
       setCallouts((prev) => [
         ...prev,
@@ -214,30 +155,96 @@ export function ImageMaskEditor(props: ImageMaskEditorProps) {
           note: `标注 ${nextIndex}`,
         },
       ]);
+    } else if (annotateTool === "arrow") {
+      arrowDrawingRef.current = true;
+      const x = Math.round(pos.x);
+      const y = Math.round(pos.y);
+      setArrows((prev) => [
+        ...prev,
+        {
+          id: `arrow-${Date.now().toString(36)}-${prev.length}`,
+          x1: x,
+          y1: y,
+          x2: x + 48,
+          y2: y + 24,
+        },
+      ]);
+    } else if (annotateTool === "text") {
+      const nextNum = textLabels.length + 1;
+      setTextLabels((prev) => [
+        ...prev,
+        {
+          id: `text-${Date.now().toString(36)}-${prev.length}`,
+          x: Math.round(pos.x),
+          y: Math.round(pos.y),
+          text: `标签 ${nextNum}`,
+        },
+      ]);
     }
   };
 
   const handlePointerMove = () => {
-    if (!drawingRef.current || mode !== "mask") return;
     const pos = stageRef.current?.getPointerPosition();
     if (!pos) return;
-    setStrokes((prev) => {
-      if (prev.length === 0) return prev;
-      const last = prev[prev.length - 1];
-      if (!last) return prev;
-      const updated: MaskStroke = {
-        ...last,
-        points: [...last.points, pos.x, pos.y],
-      };
-      return [...prev.slice(0, -1), updated];
-    });
+    if (mode === "mask" && drawingRef.current) {
+      setStrokes((prev) => {
+        if (prev.length === 0) return prev;
+        const last = prev[prev.length - 1];
+        if (!last) return prev;
+        const updated: MaskStroke = {
+          ...last,
+          points: [...last.points, pos.x, pos.y],
+        };
+        return [...prev.slice(0, -1), updated];
+      });
+      return;
+    }
+    if (mode === "annotate" && arrowDrawingRef.current) {
+      setArrows((prev) => {
+        if (prev.length === 0) return prev;
+        const last = prev[prev.length - 1];
+        if (!last) return prev;
+        return [
+          ...prev.slice(0, -1),
+          { ...last, x2: Math.round(pos.x), y2: Math.round(pos.y) },
+        ];
+      });
+    }
   };
 
   const handlePointerUp = () => {
     drawingRef.current = false;
+    arrowDrawingRef.current = false;
   };
 
-  const handleAddCallout = () => {
+  const handleAddAnnotation = () => {
+    if (annotateTool === "arrow") {
+      const offset = arrows.length * 28;
+      setArrows((prev) => [
+        ...prev,
+        {
+          id: `arrow-${Date.now().toString(36)}-${prev.length}`,
+          x1: 48 + offset,
+          y1: 56 + offset,
+          x2: 140 + offset,
+          y2: 96 + offset,
+        },
+      ]);
+      return;
+    }
+    if (annotateTool === "text") {
+      const nextNum = textLabels.length + 1;
+      setTextLabels((prev) => [
+        ...prev,
+        {
+          id: `text-${Date.now().toString(36)}-${prev.length}`,
+          x: 48 + ((nextNum - 1) % 4) * 80,
+          y: 48 + Math.floor((nextNum - 1) / 4) * 40,
+          text: `标签 ${nextNum}`,
+        },
+      ]);
+      return;
+    }
     const nextIndex = callouts.length + 1;
     setCallouts((prev) => [
       ...prev,
@@ -255,8 +262,22 @@ export function ImageMaskEditor(props: ImageMaskEditorProps) {
   const handleUndo = () => {
     if (mode === "mask") {
       setStrokes((prev) => prev.slice(0, -1));
-    } else if (mode === "annotate") {
+      return;
+    }
+    if (annotateTool === "arrow" && arrows.length > 0) {
+      setArrows((prev) => prev.slice(0, -1));
+      return;
+    }
+    if (annotateTool === "text" && textLabels.length > 0) {
+      setTextLabels((prev) => prev.slice(0, -1));
+      return;
+    }
+    if (callouts.length > 0) {
       setCallouts((prev) => prev.slice(0, -1));
+    } else if (arrows.length > 0) {
+      setArrows((prev) => prev.slice(0, -1));
+    } else if (textLabels.length > 0) {
+      setTextLabels((prev) => prev.slice(0, -1));
     }
   };
 
@@ -267,15 +288,34 @@ export function ImageMaskEditor(props: ImageMaskEditorProps) {
         width,
         height,
         strokes,
-        stage: stageRef.current,
+        maskLayer: maskLayerRef.current,
       });
+      const hasAnnotations =
+        mode === "annotate" ||
+        callouts.length > 0 ||
+        arrows.length > 0 ||
+        textLabels.length > 0;
+      const annotatedDataUrl = hasAnnotations
+        ? exportAnnotatedPngDataUrl({
+            width,
+            height,
+            bgImage,
+            ...(imageUrl ? { imageUrl } : {}),
+            callouts,
+            arrows,
+            textLabels,
+            stage: mode === "annotate" ? stageRef.current : null,
+          })
+        : undefined;
+
       await onSave({
         mode,
         maskDataUrl,
-        ...(mode === "annotate" ? { annotatedDataUrl: maskDataUrl } : {}),
+        ...(annotatedDataUrl ? { annotatedDataUrl } : {}),
         strokes,
         callouts,
-        ...(mode === "crop" ? { crop } : {}),
+        arrows,
+        textLabels,
         deriveEditNode,
       });
       onClose();
@@ -312,15 +352,6 @@ export function ImageMaskEditor(props: ImageMaskEditorProps) {
               onClick={() => setMode("annotate")}
             >
               <Tag size={12} /> 编号标注
-            </button>
-            <button
-              type="button"
-              className={
-                mode === "crop" ? "kfc-btn kfc-btn--active" : "kfc-btn"
-              }
-              onClick={() => setMode("crop")}
-            >
-              <Scissors size={12} /> 裁切
             </button>
           </div>
           <button
@@ -365,68 +396,50 @@ export function ImageMaskEditor(props: ImageMaskEditorProps) {
                 />
               </label>
             </>
-          ) : null}
-
-          {mode === "annotate" ? (
-            <button
-              type="button"
-              className="kfc-btn"
-              onClick={handleAddCallout}
-            >
-              <Plus size={12} /> 添加标注
-            </button>
-          ) : null}
-
-          {mode === "crop" ? (
-            <div className="kfc-crop-fields">
-              <label className="kfc-inline-field">
-                <span>X</span>
-                <input
-                  type="number"
-                  value={crop.x}
-                  onChange={(e) =>
-                    setCrop((prev) => ({ ...prev, x: Number(e.target.value) }))
-                  }
-                />
-              </label>
-              <label className="kfc-inline-field">
-                <span>Y</span>
-                <input
-                  type="number"
-                  value={crop.y}
-                  onChange={(e) =>
-                    setCrop((prev) => ({ ...prev, y: Number(e.target.value) }))
-                  }
-                />
-              </label>
-              <label className="kfc-inline-field">
-                <span>宽</span>
-                <input
-                  type="number"
-                  value={crop.width}
-                  onChange={(e) =>
-                    setCrop((prev) => ({
-                      ...prev,
-                      width: Math.max(16, Number(e.target.value)),
-                    }))
-                  }
-                />
-              </label>
-              <label className="kfc-inline-field">
-                <span>高</span>
-                <input
-                  type="number"
-                  value={crop.height}
-                  onChange={(e) =>
-                    setCrop((prev) => ({
-                      ...prev,
-                      height: Math.max(16, Number(e.target.value)),
-                    }))
-                  }
-                />
-              </label>
-            </div>
-          ) : null}
+          ) : (
+            <>
+              <button
+                type="button"
+                className={
+                  annotateTool === "callout"
+                    ? "kfc-btn kfc-btn--active"
+                    : "kfc-btn"
+                }
+                onClick={() => setAnnotateTool("callout")}
+              >
+                <Tag size={12} /> 框选
+              </button>
+              <button
+                type="button"
+                className={
+                  annotateTool === "arrow"
+                    ? "kfc-btn kfc-btn--active"
+                    : "kfc-btn"
+                }
+                onClick={() => setAnnotateTool("arrow")}
+              >
+                <ArrowUpRight size={12} /> 箭头
+              </button>
+              <button
+                type="button"
+                className={
+                  annotateTool === "text"
+                    ? "kfc-btn kfc-btn--active"
+                    : "kfc-btn"
+                }
+                onClick={() => setAnnotateTool("text")}
+              >
+                <Type size={12} /> 文字
+              </button>
+              <button
+                type="button"
+                className="kfc-btn"
+                onClick={handleAddAnnotation}
+              >
+                <Plus size={12} /> 添加标注
+              </button>
+            </>
+          )}
 
           <button type="button" className="kfc-btn" onClick={handleUndo}>
             <Undo2 size={12} /> 撤销
@@ -437,6 +450,8 @@ export function ImageMaskEditor(props: ImageMaskEditorProps) {
             onClick={() => {
               setStrokes([]);
               setCallouts([]);
+              setArrows([]);
+              setTextLabels([]);
             }}
           >
             清空
@@ -460,7 +475,7 @@ export function ImageMaskEditor(props: ImageMaskEditorProps) {
                   <Rect width={width} height={height} fill="#0f172a" />
                 )}
               </Layer>
-              <Layer>
+              <Layer ref={maskLayerRef} visible={mode === "mask"}>
                 {strokes.map((stroke) => (
                   <Line
                     key={stroke.id}
@@ -478,6 +493,8 @@ export function ImageMaskEditor(props: ImageMaskEditorProps) {
                     }
                   />
                 ))}
+              </Layer>
+              <Layer visible={mode === "annotate"}>
                 {callouts.map((callout) => (
                   <Rect
                     key={`box-${callout.index}`}
@@ -508,17 +525,28 @@ export function ImageMaskEditor(props: ImageMaskEditorProps) {
                     fill="#0f172a"
                   />
                 ))}
-                {mode === "crop" ? (
-                  <Rect
-                    x={crop.x}
-                    y={crop.y}
-                    width={crop.width}
-                    height={crop.height}
-                    stroke="#38bdf8"
-                    strokeWidth={2}
-                    dash={[6, 4]}
+                {arrows.map((arrow) => (
+                  <Arrow
+                    key={arrow.id}
+                    points={[arrow.x1, arrow.y1, arrow.x2, arrow.y2]}
+                    stroke={arrow.color ?? "#38bdf8"}
+                    fill={arrow.color ?? "#38bdf8"}
+                    strokeWidth={3}
+                    pointerLength={10}
+                    pointerWidth={8}
                   />
-                ) : null}
+                ))}
+                {textLabels.map((item) => (
+                  <Text
+                    key={item.id}
+                    x={item.x}
+                    y={item.y}
+                    text={item.text}
+                    fontSize={14}
+                    fontStyle="bold"
+                    fill={item.color ?? "#f8fafc"}
+                  />
+                ))}
               </Layer>
             </Stage>
           ) : (
@@ -553,23 +581,34 @@ export function ImageMaskEditor(props: ImageMaskEditorProps) {
                   </text>
                 </g>
               ))}
-              {mode === "crop" ? (
-                <rect
-                  x={crop.x}
-                  y={crop.y}
-                  width={crop.width}
-                  height={crop.height}
-                  stroke="#38bdf8"
-                  strokeWidth={2}
-                  strokeDasharray="6 4"
-                  fill="none"
+              {arrows.map((arrow) => (
+                <line
+                  key={`svg-arrow-${arrow.id}`}
+                  x1={arrow.x1}
+                  y1={arrow.y1}
+                  x2={arrow.x2}
+                  y2={arrow.y2}
+                  stroke={arrow.color ?? "#38bdf8"}
+                  strokeWidth={3}
                 />
-              ) : null}
+              ))}
+              {textLabels.map((item) => (
+                <text
+                  key={`svg-text-${item.id}`}
+                  x={item.x}
+                  y={item.y}
+                  fontSize={14}
+                  fontWeight="bold"
+                  fill={item.color ?? "#f8fafc"}
+                >
+                  {item.text}
+                </text>
+              ))}
             </svg>
           )}
         </div>
 
-        {callouts.length > 0 ? (
+        {callouts.length > 0 || textLabels.length > 0 ? (
           <div className="kfc-callout-list">
             {callouts.map((callout, idx) => (
               <div key={callout.index} className="kfc-callout-item">
@@ -583,6 +622,24 @@ export function ImageMaskEditor(props: ImageMaskEditorProps) {
                     setCallouts((prev) =>
                       prev.map((item, i) =>
                         i === idx ? { ...item, note: nextNote } : item,
+                      ),
+                    );
+                  }}
+                />
+              </div>
+            ))}
+            {textLabels.map((item, idx) => (
+              <div key={item.id} className="kfc-callout-item">
+                <span>文字</span>
+                <input
+                  type="text"
+                  value={item.text}
+                  aria-label={`文字标注 ${idx + 1}`}
+                  onChange={(e) => {
+                    const nextText = e.target.value;
+                    setTextLabels((prev) =>
+                      prev.map((entry, i) =>
+                        i === idx ? { ...entry, text: nextText } : entry,
                       ),
                     );
                   }}

@@ -1,6 +1,6 @@
 import { createCanvasStore, KenFutCanvas } from "@kenfut/canvas/engine";
 import { createNodeRegistry } from "@kenfut/canvas/registry";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
   PREVIS3D_NODE_TYPE,
@@ -11,7 +11,7 @@ import {
 import { createDefaultPrevis3DScene } from "../src/schema/index.js";
 
 describe("Previs3DNodeCard UI", () => {
-  it("renders collapsed state, expands to interactive viewport, updates camera/sun, and exports storyboard", () => {
+  it("renders collapsed state, expands to interactive viewport, updates camera/sun, and exports storyboard", async () => {
     const registry = createNodeRegistry();
     registerPrevis3DNode(registry);
 
@@ -84,8 +84,10 @@ describe("Previs3DNodeCard UI", () => {
 
     // Export storyboard to canvas
     fireEvent.click(screen.getByTestId("previs3d-export-canvas-previs-ui-1"));
+    await waitFor(() => {
+      expect(store.getState().document.nodes.length).toBe(4);
+    });
     const finalDoc = store.getState().document;
-    expect(finalDoc.nodes.length).toBe(4); // previs + 2 shot images + 1 EDL text
     expect(finalDoc.edges.length).toBe(3);
     expect(
       screen.getByTestId("previs3d-export-status-previs-ui-1"),

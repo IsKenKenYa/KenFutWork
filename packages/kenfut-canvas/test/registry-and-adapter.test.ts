@@ -87,13 +87,38 @@ describe("NodeRegistry, NodeActionDispatcher & DemoHostAdapter", () => {
     expect(store.getState().document.nodes[0]?.data.params?.prompt).toBe(
       "Sunlit mountain lake",
     );
+
+    expect(registry.unregisterNodeType("prompt")).toBe(true);
+    expect(registry.unregisterNodeType("prompt")).toBe(false);
+    expect(registry.getNodeType("prompt")).toBeUndefined();
   });
 
   it("provides full in-memory storage, assets, models, generation, aiText & mediaProcess in demo adapter", async () => {
-    const adapter = createDemoHostAdapter();
+    const adapter = createDemoHostAdapter({
+      libraryAssets: [
+        {
+          assetId: "lib-hero",
+          url: "https://assets.example.test/lib-hero.png",
+          mimeType: "image/png",
+          name: "角色参考",
+          kind: "image",
+        },
+      ],
+    });
     const doc = createEmptyCanvasDocument({ id: "c-demo", title: "Demo" });
 
-    await adapter.storage.saveDocument("c-demo", doc);
+    const savedGraph = await adapter.storage.saveGraph?.("c-demo", doc);
+    expect(savedGraph?.revision).toBeTruthy();
+    const loadedGraph = await adapter.storage.loadGraph?.("c-demo");
+    expect(loadedGraph?.document.title).toBe("Demo");
+    expect(loadedGraph?.revision).toBe(savedGraph?.revision);
+
+    await expect(
+      adapter.storage.saveDocument("c-demo", doc, {
+        expectedRevision: "stale-rev",
+      }),
+    ).rejects.toThrow();
+
     const loaded = await adapter.storage.loadDocument("c-demo");
     expect(loaded?.title).toBe("Demo");
     expect((await adapter.storage.listDocuments?.()) ?? []).toHaveLength(1);
@@ -108,6 +133,14 @@ describe("NodeRegistry, NodeActionDispatcher & DemoHostAdapter", () => {
     expect(await adapter.assets.resolveAssetUrl(uploaded.assetId)).toBe(
       uploaded.url,
     );
+    const nodeAssets = await adapter.assets.listNodeAssets?.("c-demo", "n1");
+    expect(nodeAssets).toHaveLength(1);
+    const libAssets = await adapter.assets.listLibraryAssets?.();
+    expect(libAssets).toHaveLength(1);
+    await adapter.assets.deleteNodeAsset?.("c-demo", "n1", "ref.png");
+    expect(await adapter.assets.listNodeAssets?.("c-demo", "n1")).toHaveLength(
+      0,
+    );
     await adapter.assets.deleteAsset?.(uploaded.assetId);
     await expect(
       adapter.assets.resolveAssetUrl(uploaded.assetId),
@@ -117,6 +150,8 @@ describe("NodeRegistry, NodeActionDispatcher & DemoHostAdapter", () => {
     const firstModel = imageModels[0];
     expect(firstModel).toBeDefined();
     if (!firstModel) return;
+    const schema = await adapter.models.getModelSchema?.(firstModel.id);
+    expect(schema).toBeTruthy();
 
     const { jobId } = await adapter.generation.submitGeneration({
       canvasId: "c-demo",
@@ -124,13 +159,26 @@ describe("NodeRegistry, NodeActionDispatcher & DemoHostAdapter", () => {
       modality: "image",
       modelId: firstModel.id,
       prompt: "Cyberpunk cafe",
+      params: { count: 2 },
     });
     const status = await adapter.generation.getGenerationStatus(jobId);
     expect(status.status).toBe("succeeded");
     expect(status.outputs?.image?.url).toContain("data:image/svg+xml");
+    expect(status.outputs?.image_1?.url).toContain("data:image/svg+xml");
 
-    const refined = await adapter.aiText?.complete({ prompt: "Neon sign" });
+    const refined = await adapter.aiText?.complete({
+      prompt: "Neon sign",
+      images: ["https://assets.example.test/ref.png"],
+    });
     expect(refined?.text).toContain("Neon sign");
+    expect(refined?.text).toContain("1 images");
+
+    const caps = await adapter.mediaProcess?.getCapabilities?.();
+    expect(caps?.available).toBe(true);
+    const concatRes = await adapter.mediaProcess?.trimAndConcat?.({
+      clips: [{ sourceUrl: "demo://a.mp4", startSec: 0, endSec: 2 }],
+    });
+    expect(concatRes?.url).toContain("demo://video/");
 
     const scenes = await adapter.mediaProcess?.detectScenes?.({
       sourceUrl: "demo://clip.mp4",

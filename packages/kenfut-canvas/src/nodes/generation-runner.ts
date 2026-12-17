@@ -45,6 +45,16 @@ export async function runNodeGeneration(input: RunGenerationParams): Promise<{
   });
 
   try {
+    const mediaDriverId =
+      typeof params?.mediaDriverId === "string"
+        ? params.mediaDriverId
+        : undefined;
+    const driverParameters =
+      params?.driverParameters &&
+      typeof params.driverParameters === "object" &&
+      !Array.isArray(params.driverParameters)
+        ? (params.driverParameters as Record<string, unknown>)
+        : undefined;
     const { jobId } = await adapter.generation.submitGeneration({
       canvasId: store.getState().document.id ?? "canvas",
       nodeId: node.id,
@@ -53,6 +63,8 @@ export async function runNodeGeneration(input: RunGenerationParams): Promise<{
       prompt,
       ...(params ? { params } : {}),
       ...(maskUrl ? { maskUrl } : {}),
+      ...(mediaDriverId ? { mediaDriverId } : {}),
+      ...(driverParameters ? { driverParameters } : {}),
       references: resolvedInputs.references.map((ref) => ({
         kind: ref.output?.kind ?? "any",
         order: ref.order,

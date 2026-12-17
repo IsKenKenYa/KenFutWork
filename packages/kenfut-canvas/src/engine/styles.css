@@ -577,11 +577,67 @@
   background: #0b0e16;
 }
 
-.kfc-callout-list,
-.kfc-crop-fields {
+.kfc-callout-list {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.kfc-scene-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kfc-scene-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--kfc-border);
+  border-radius: 6px;
+  background: var(--kfc-bg);
+  font-size: 10px;
+  color: var(--kfc-text-muted);
+}
+
+.kfc-scene-thumb {
+  width: 36px;
+  height: 22px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.kfc-output-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.kfc-output-thumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px;
+  border: 1px solid var(--kfc-border);
+  border-radius: 6px;
+  background: var(--kfc-bg);
+  color: var(--kfc-text-muted);
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.kfc-output-thumb--active {
+  border-color: var(--kfc-accent);
+  color: var(--kfc-text);
+  background: rgba(59, 130, 246, 0.2);
+}
+
+.kfc-output-thumb img {
+  width: 20px;
+  height: 20px;
+  object-fit: cover;
+  border-radius: 3px;
 }
 
 .kfc-callout-item,

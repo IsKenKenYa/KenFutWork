@@ -76,6 +76,12 @@ export class DefaultNodeRegistry implements NodeRegistry {
     });
   }
 
+  unregisterNodeType(type: string): boolean {
+    const normalized = type.trim();
+    if (!normalized) return false;
+    return this.definitions.delete(normalized);
+  }
+
   getNodeType(type: string): NodeTypeDefinition | undefined {
     return this.definitions.get(type);
   }

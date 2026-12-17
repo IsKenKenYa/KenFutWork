@@ -123,4 +123,44 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
     });
     expect(store.getState().canUndo()).toBe(false);
   });
+
+  it("expands only the focused node and ignores multi-selection expansion", async () => {
+    const registry = createDemoNodeRegistry();
+    const doc = createDemoCanvasDocument();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: doc,
+    });
+
+    render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    expect(
+      screen.queryByTestId("expanded-panel-text-1"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("expanded-panel-image-gen-1"),
+    ).not.toBeInTheDocument();
+
+    act(() => {
+      store.getState().setFocusedNode("text-1");
+    });
+    expect(screen.getByTestId("expanded-panel-text-1")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("expanded-panel-image-gen-1"),
+    ).not.toBeInTheDocument();
+
+    act(() => {
+      store.getState().setFocusedNode("image-gen-1");
+    });
+    expect(
+      screen.queryByTestId("expanded-panel-text-1"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByTestId("expanded-panel-image-gen-1"),
+    ).toBeInTheDocument();
+  });
 });

@@ -1,6 +1,7 @@
 import { Handle, Position } from "@xyflow/react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { ReactNode } from "react";
+import { useStore } from "zustand";
 import { useCanvasEngine } from "../engine/context.js";
 import type {
   CanvasNodeData,
@@ -47,7 +48,8 @@ export function NodeShell(props: NodeShellProps) {
   } = props;
 
   const { store } = useCanvasEngine();
-  const isExpanded = data.expanded ?? selected;
+  const focusedNodeId = useStore(store, (state) => state.focusedNodeId);
+  const isExpanded = data.expanded ?? focusedNodeId === id;
   const status: NodeStatus = data.status ?? "idle";
 
   const toggleExpanded = () => {

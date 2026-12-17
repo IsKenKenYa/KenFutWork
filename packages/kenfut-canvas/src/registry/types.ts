@@ -49,6 +49,7 @@ export interface NodeRegistry {
     definition: NodeTypeDefinition,
     options?: RegisterNodeTypeOptions,
   ): void;
+  unregisterNodeType(type: string): boolean;
   getNodeType(type: string): NodeTypeDefinition | undefined;
   listNodeTypes(): NodeTypeDefinition[];
   getNodeTools(nodeType?: string): NodeToolDescriptor[];

@@ -395,6 +395,12 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
         }}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
+        onNodeClick={(_event, node) => {
+          store.getState().setFocusedNode(node.id);
+        }}
+        onPaneClick={() => {
+          store.getState().setFocusedNode(null);
+        }}
         onConnect={onConnect}
         isValidConnection={isValidConnection}
         onlyRenderVisibleElements={onlyRenderVisibleElements}

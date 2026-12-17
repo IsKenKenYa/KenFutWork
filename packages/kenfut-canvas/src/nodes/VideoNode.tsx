@@ -13,8 +13,20 @@ import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
 import { findOpenPosition } from "../engine/layout.js";
 import type { NodeTypeDefinition } from "../registry/types.js";
 import type { CanvasNodeData } from "../schema/index.js";
+import type { VideoSceneSlice } from "./FrameAnalysisNode.js";
 import { HistoryStrip } from "./HistoryStrip.js";
 import { NodeShell } from "./NodeShell.js";
+
+function readVideoScenes(data: CanvasNodeData): VideoSceneSlice[] {
+  if (!Array.isArray(data.scenes)) return [];
+  return data.scenes.filter(
+    (item): item is VideoSceneSlice =>
+      Boolean(item) &&
+      typeof item === "object" &&
+      typeof (item as VideoSceneSlice).startSec === "number" &&
+      typeof (item as VideoSceneSlice).endSec === "number",
+  );
+}
 
 export const videoNodeDefinition: NodeTypeDefinition = {
   type: "video",
@@ -44,23 +56,28 @@ export const videoNodeDefinition: NodeTypeDefinition = {
         },
         mutatesOutputs: true,
       },
-      async execute({ node, args, store, adapter }) {
-        const videoUrl = node.data.outputs?.video?.url ?? "demo://video.mp4";
+      async execute({ node, args, store, adapter, resolvedInputs }) {
+        const videoUrl =
+          node.data.outputs?.video?.url ??
+          resolvedInputs.byHandle.in?.[0]?.output?.url;
+        if (!videoUrl) {
+          throw new Error("缺少视频输入");
+        }
+        if (!adapter?.mediaProcess?.extractFrame) {
+          throw new Error("宿主未配置抽帧能力");
+        }
         const mode =
           args.mode === "last" || args.mode === "timestamp"
             ? args.mode
             : "first";
-        let frameUrl = videoUrl;
-        if (adapter?.mediaProcess?.extractFrame) {
-          const asset = await adapter.mediaProcess.extractFrame({
-            sourceUrl: videoUrl,
-            position: mode,
-            ...(typeof args.timestampSec === "number"
-              ? { timestampSec: args.timestampSec }
-              : {}),
-          });
-          frameUrl = asset.url;
-        }
+        const asset = await adapter.mediaProcess.extractFrame({
+          sourceUrl: videoUrl,
+          position: mode,
+          ...(typeof args.timestampSec === "number"
+            ? { timestampSec: args.timestampSec }
+            : {}),
+        });
+        const frameUrl = asset.url;
         const doc = store.getState().document;
         const position = findOpenPosition(doc, {
           anchor: { x: node.position.x + 320, y: node.position.y },
@@ -141,7 +158,9 @@ export function VideoNode(props: NodeProps) {
   const resolvedInputs = useNodeInputs(store, id);
   const outputs = useNodeOutputs(store, id);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [mediaAvailable, setMediaAvailable] = useState(false);
+  const [mediaAvailable, setMediaAvailable] = useState(
+    Boolean(adapter?.mediaProcess),
+  );
 
   const videoOutput = outputs.video ?? resolvedInputs.byHandle.in?.[0]?.output;
   const videoUrl = videoOutput?.url;
@@ -149,10 +168,18 @@ export function VideoNode(props: NodeProps) {
   const prompt = typeof params.prompt === "string" ? params.prompt : "";
   const modelId =
     typeof params.modelId === "string" ? params.modelId : "demo-video-motion";
+  const scenes = readVideoScenes(data);
 
   useEffect(() => {
     setMediaAvailable(Boolean(adapter?.mediaProcess));
   }, [adapter]);
+
+  const canExtractFrame =
+    mediaAvailable && Boolean(adapter?.mediaProcess?.extractFrame);
+  const canDetectScenes =
+    mediaAvailable && Boolean(adapter?.mediaProcess?.detectScenes);
+  const canExtractAudio =
+    mediaAvailable && Boolean(adapter?.mediaProcess?.extractAudio);
 
   const label =
     typeof data.label === "string" && data.label ? data.label : "视频卡片";
@@ -169,18 +196,14 @@ export function VideoNode(props: NodeProps) {
   };
 
   const captureFrame = async (mode: "first" | "last" | "timestamp") => {
-    const sourceUrl = videoUrl ?? "demo://video.mp4";
+    if (!videoUrl || !adapter?.mediaProcess?.extractFrame) return;
     const currentSec = videoRef.current?.currentTime ?? 0;
-    let frameUrl = `demo://frame/${id}-${mode}.png`;
-
-    if (adapter?.mediaProcess?.extractFrame) {
-      const asset = await adapter.mediaProcess.extractFrame({
-        sourceUrl,
-        position: mode,
-        ...(mode === "timestamp" ? { timestampSec: currentSec } : {}),
-      });
-      frameUrl = asset.url;
-    }
+    const asset = await adapter.mediaProcess.extractFrame({
+      sourceUrl: videoUrl,
+      position: mode,
+      ...(mode === "timestamp" ? { timestampSec: currentSec } : {}),
+    });
+    const frameUrl = asset.url;
 
     const doc = store.getState().document;
     const selfNode = doc.nodes.find((item) => item.id === id);
@@ -235,14 +258,79 @@ export function VideoNode(props: NodeProps) {
 
   const handleDetectScenes = async () => {
     if (!adapter?.mediaProcess?.detectScenes || !videoUrl) return;
-    const scenes = await adapter.mediaProcess.detectScenes({
+    const nextScenes = await adapter.mediaProcess.detectScenes({
       sourceUrl: videoUrl,
     });
     store.getState().dispatch({
       type: "updateNode",
       nodeId: id,
-      patch: { data: { scenes } },
+      patch: { data: { scenes: nextScenes } },
     });
+  };
+
+  const handleDeriveFrameAnalysis = () => {
+    const doc = store.getState().document;
+    const selfNode = doc.nodes.find((item) => item.id === id);
+    const position = findOpenPosition(doc, {
+      anchor: {
+        x: (selfNode?.position.x ?? 80) + 320,
+        y: (selfNode?.position.y ?? 80) + 80,
+      },
+      width: 300,
+      height: 240,
+      ...(selfNode?.parentId ? { parentId: selfNode.parentId } : {}),
+    });
+    const newId = `frame-analysis-${Date.now().toString(36)}`;
+    const firstKeyframe = scenes.find((s) =>
+      Boolean(s.keyframeUrl),
+    )?.keyframeUrl;
+    store.getState().dispatchBatch([
+      {
+        type: "addNode",
+        node: {
+          id: newId,
+          type: "frame-analysis",
+          position,
+          ...(selfNode?.parentId ? { parentId: selfNode.parentId } : {}),
+          size: { width: 300, height: 240 },
+          data: {
+            label: "拉片分析",
+            status: "succeeded",
+            scenes,
+            params: {
+              ...(videoUrl ? { sourceUrl: videoUrl } : {}),
+              scenes,
+            },
+            ...(firstKeyframe
+              ? {
+                  outputs: {
+                    frames: {
+                      id: `${newId}-frames`,
+                      kind: "image",
+                      url: firstKeyframe,
+                      mimeType: "image/png",
+                      label: `${scenes.length} 关键帧`,
+                    },
+                  },
+                }
+              : {}),
+          },
+        },
+      },
+      {
+        type: "connectEdge",
+        edge: {
+          id: `edge-${id}-${newId}-${Date.now().toString(36)}`,
+          source: id,
+          sourceHandle: "video",
+          target: newId,
+          targetHandle: "video",
+          order: 0,
+          dataType: "video",
+          kind: "data",
+        },
+      },
+    ]);
   };
 
   const handleExtractAudio = async () => {
@@ -313,45 +401,95 @@ export function VideoNode(props: NodeProps) {
             >
               下一帧 <ChevronRight size={11} />
             </button>
-            <button
-              type="button"
-              className="kfc-btn"
-              onClick={() => void captureFrame("first")}
-            >
-              <Camera size={11} /> 首帧
-            </button>
-            <button
-              type="button"
-              className="kfc-btn"
-              onClick={() => void captureFrame("last")}
-            >
-              <Camera size={11} /> 尾帧
-            </button>
-            <button
-              type="button"
-              className="kfc-btn"
-              onClick={() => void captureFrame("timestamp")}
-            >
-              <Camera size={11} /> 当前帧
-            </button>
+            {canExtractFrame ? (
+              <>
+                <button
+                  type="button"
+                  className="kfc-btn"
+                  disabled={!videoUrl}
+                  onClick={() => void captureFrame("first")}
+                >
+                  <Camera size={11} /> 首帧
+                </button>
+                <button
+                  type="button"
+                  className="kfc-btn"
+                  disabled={!videoUrl}
+                  onClick={() => void captureFrame("last")}
+                >
+                  <Camera size={11} /> 尾帧
+                </button>
+                <button
+                  type="button"
+                  className="kfc-btn"
+                  disabled={!videoUrl}
+                  onClick={() => void captureFrame("timestamp")}
+                >
+                  <Camera size={11} /> 当前帧
+                </button>
+              </>
+            ) : null}
           </div>
 
-          {mediaAvailable ? (
+          {canDetectScenes || canExtractAudio ? (
             <div className="kfc-action-row">
-              <button
-                type="button"
-                className="kfc-btn"
-                onClick={() => void handleDetectScenes()}
-              >
-                <Clapperboard size={11} /> 拉片分析
-              </button>
-              <button
-                type="button"
-                className="kfc-btn"
-                onClick={() => void handleExtractAudio()}
-              >
-                <Music size={11} /> 分离音轨
-              </button>
+              {canDetectScenes ? (
+                <button
+                  type="button"
+                  className="kfc-btn"
+                  disabled={!videoUrl}
+                  onClick={() => void handleDetectScenes()}
+                >
+                  <Clapperboard size={11} /> 拉片分析
+                </button>
+              ) : null}
+              {canExtractAudio ? (
+                <button
+                  type="button"
+                  className="kfc-btn"
+                  disabled={!videoUrl}
+                  onClick={() => void handleExtractAudio()}
+                >
+                  <Music size={11} /> 分离音轨
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {scenes.length > 0 ? (
+            <div
+              className="kfc-expanded-stack"
+              data-testid={`video-scenes-${id}`}
+            >
+              <div className="kfc-action-row">
+                <span className="kfc-node__preview-text">
+                  {`分镜片段 ${scenes.length}`}
+                </span>
+                <button
+                  type="button"
+                  className="kfc-btn"
+                  onClick={handleDeriveFrameAnalysis}
+                >
+                  <Clapperboard size={11} /> 派生拉片节点
+                </button>
+              </div>
+              <div className="kfc-scene-list">
+                {scenes.map((scene, idx) => (
+                  <div
+                    key={`${scene.startSec}-${scene.endSec}-${scene.keyframeUrl ?? ""}`}
+                    className="kfc-scene-item"
+                  >
+                    {scene.keyframeUrl ? (
+                      <img
+                        src={scene.keyframeUrl}
+                        alt={`分镜 ${idx + 1}`}
+                        className="kfc-scene-thumb"
+                      />
+                    ) : null}
+                    <span>{`${scene.startSec.toFixed(1)}s-${scene.endSec.toFixed(1)}s`}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           ) : null}
 

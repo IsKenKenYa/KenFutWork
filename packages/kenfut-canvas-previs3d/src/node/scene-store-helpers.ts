@@ -1,3 +1,4 @@
+import type { KenFutCanvasHostAdapter } from "@kenfut/canvas/adapter";
 import { type CanvasStoreApi, findOpenPosition } from "@kenfut/canvas/engine";
 import type { NodeRegistry } from "@kenfut/canvas/registry";
 import type {
@@ -50,6 +51,30 @@ export function writeSceneToNodeCommand(
   };
 }
 
+export async function uploadRenderedFrameAsset(params: {
+  adapter?: KenFutCanvasHostAdapter;
+  canvasId: string;
+  nodeId: string;
+  fileName: string;
+  dataUrl: string;
+}): Promise<{ url: string; assetId?: string }> {
+  const { adapter, canvasId, nodeId, fileName, dataUrl } = params;
+  if (!adapter?.assets?.uploadAsset) {
+    return { url: dataUrl };
+  }
+  const uploaded = await adapter.assets.uploadAsset({
+    canvasId,
+    nodeId,
+    fileName,
+    mimeType: "image/png",
+    data: dataUrl,
+  });
+  return {
+    url: uploaded.url,
+    assetId: uploaded.assetId,
+  };
+}
+
 function resolveTargetInputHandle(
   registry: NodeRegistry | undefined,
   targetNodeType: string,
@@ -71,6 +96,7 @@ function resolveTargetInputHandle(
 export interface ExportStoryboardOptions {
   store: CanvasStoreApi;
   registry?: NodeRegistry;
+  adapter?: KenFutCanvasHostAdapter;
   nodeId: string;
   scene?: Previs3DScene;
   renderer?: Previs3DRenderer;
@@ -86,10 +112,10 @@ export interface ExportStoryboardResult {
   edl: EdlGenerationResult;
 }
 
-export function exportStoryboardToCanvas(
+export async function exportStoryboardToCanvas(
   options: ExportStoryboardOptions,
-): ExportStoryboardResult {
-  const { store, registry, nodeId } = options;
+): Promise<ExportStoryboardResult> {
+  const { store, registry, adapter, nodeId } = options;
   const doc = store.getState().document;
   const sourceNode = doc.nodes.find((n) => n.id === nodeId);
   if (!sourceNode) {
@@ -111,6 +137,7 @@ export function exportStoryboardToCanvas(
     const createdImageNodeIds: string[] = [];
     const edgeIds: string[] = [];
 
+    const canvasId = doc.id ?? "canvas";
     const baseX = sourceNode.position.x + (sourceNode.size?.width ?? 340) + 120;
     const baseY = sourceNode.position.y;
     const imageTargetHandle = resolveTargetInputHandle(
@@ -122,7 +149,11 @@ export function exportStoryboardToCanvas(
     const stamp = Date.now().toString(36);
     const workingDoc = structuredClone(doc);
 
-    frames.forEach((frame, index) => {
+    const uploadedFrames: Array<{ url: string; assetId?: string }> = [];
+
+    for (let index = 0; index < frames.length; index += 1) {
+      const frame = frames[index];
+      if (!frame) continue;
       const shot = scene.shots.find((s) => s.id === frame.shotId);
       const camera = scene.cameras.find((c) => c.id === frame.cameraId);
       const imageNodeId = `${nodeId}-shot-${frame.shotNumber.toLowerCase()}-${stamp}-${index}`;
@@ -132,6 +163,15 @@ export function exportStoryboardToCanvas(
         anchor: { x: baseX, y: baseY + index * 224 },
         columns: 2,
       });
+
+      const uploaded = await uploadRenderedFrameAsset({
+        ...(adapter ? { adapter } : {}),
+        canvasId,
+        nodeId: imageNodeId,
+        fileName: `${frame.shotNumber.toLowerCase()}.png`,
+        dataUrl: frame.dataUrl,
+      });
+      uploadedFrames.push(uploaded);
 
       const imageNode: CanvasNode = {
         id: imageNodeId,
@@ -152,7 +192,8 @@ export function exportStoryboardToCanvas(
             image: {
               id: `${imageNodeId}-img`,
               kind: "image",
-              url: frame.dataUrl,
+              url: uploaded.url,
+              ...(uploaded.assetId ? { assetId: uploaded.assetId } : {}),
               mimeType: "image/png",
               label: `${frame.shotNumber} ${camera?.shotSize ?? "MS"}`,
               metadata: {
@@ -188,7 +229,7 @@ export function exportStoryboardToCanvas(
         commands.push({ type: "connectEdge", edge });
         edgeIds.push(edgeId);
       }
-    });
+    }
 
     const edlNodeId = `${nodeId}-edl-${stamp}`;
     const edlPos = findOpenPosition(workingDoc, {
@@ -245,7 +286,7 @@ export function exportStoryboardToCanvas(
       edgeIds.push(edlEdgeId);
     }
 
-    const firstFrame = frames[0];
+    const firstUploaded = uploadedFrames[0];
     commands.push({
       type: "setNodeOutput",
       nodeId,
@@ -258,22 +299,19 @@ export function exportStoryboardToCanvas(
           label: scene.title,
           createdAt: new Date().toISOString(),
         },
-        ...(firstFrame
+        ...(firstUploaded
           ? {
               frames: {
                 id: `${nodeId}-frames`,
                 kind: "image",
-                url: firstFrame.dataUrl,
+                url: firstUploaded.url,
+                ...(firstUploaded.assetId
+                  ? { assetId: firstUploaded.assetId }
+                  : {}),
                 mimeType: "image/png",
                 label: `${frames.length} Shots`,
                 metadata: {
                   shotCount: frames.length,
-                  frames: frames.map((f) => ({
-                    shotId: f.shotId,
-                    shotNumber: f.shotNumber,
-                    cameraId: f.cameraId,
-                    url: f.dataUrl,
-                  })),
                 },
                 createdAt: new Date().toISOString(),
               },
