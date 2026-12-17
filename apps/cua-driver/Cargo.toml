@@ -52,6 +52,10 @@ getrandom = "0.4"
 fs2 = "0.4"
 hmac = "0.12"
 
+# 依赖只保留行表调试信息，减少 debug target 的调试段；工作区成员保持完整信息。
+[profile.dev.package."*"]
+debug = "line-tables-only"
+
 [profile.release]
 strip = "symbols"
 lto = "fat"

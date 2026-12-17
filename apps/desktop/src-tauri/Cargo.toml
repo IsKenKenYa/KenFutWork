@@ -54,3 +54,8 @@ windows-sys = { version = "0.59", features = [
 [lib]
 name = "kenfutwork_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+# 依赖保留行表调试信息：回退栈仍有文件名与行号，但不再为每个依赖写入
+# 完整的变量和类型信息。工作区成员继续使用 dev 的完整调试信息。
+[profile.dev.package."*"]
+debug = "line-tables-only"

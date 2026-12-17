@@ -2,7 +2,7 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "outputs": ["out/**", ".next/**", "!.next/cache/**"]
+      "outputs": ["out/**"]
     }
   }
 }

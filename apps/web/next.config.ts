@@ -57,6 +57,10 @@ const nextConfig: NextConfig = {
     // 强制 Turbopack 激进回收非活跃编译图内存并定期清理持久化缓存中的不可达任务。
     turbopackMemoryEviction: "full",
     turbopackGc: true,
+    // 归档缓存只由 Turbo 输出控制；这里保留 dev 的热缓存以保证重启速度，
+    // 关闭 build 的持久化缓存，避免临时打包缓存长期占据项目目录。
+    turbopackFileSystemCacheForDev: true,
+    turbopackFileSystemCacheForBuild: false,
     // 启动时不预编译未访问的路由，减少冷启动卡顿与初始内存占用。
     preloadEntriesOnStart: false,
   },
