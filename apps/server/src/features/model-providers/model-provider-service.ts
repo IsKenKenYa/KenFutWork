@@ -5,15 +5,22 @@ import type {
   ProviderInstanceModel,
   ProviderInstanceResponse,
   ProviderInstanceUpdateRequest,
+  ProviderModelDiscoverRequest,
+  ProviderModelDiscoverResponse,
   ProviderPreset,
   ProviderProbeResult,
   ProviderProtocol,
 } from "@kenfutwork/shared";
 import { providerInstanceModelSchema } from "@kenfutwork/shared";
+import { renderInstanceHeaders } from "../../providers/instance-headers.js";
 import type {
   LocalActor,
   LocalInstanceService,
 } from "../local-instance/types.js";
+import {
+  type DiscoverFetch,
+  discoverRemoteModels,
+} from "./discover-models.js";
 import {
   createLocalCredentialStore,
   type LocalCredentialStore,
@@ -190,6 +197,11 @@ export interface ModelProviderService {
     providerId: string,
     fetchFn?: ProbeFetch,
   ): Promise<ProviderProbeResult>;
+  discoverModels(
+    actor: LocalActor,
+    input: ProviderModelDiscoverRequest,
+    fetchFn?: DiscoverFetch,
+  ): Promise<ProviderModelDiscoverResponse>;
   listProviderPresets(): ProviderPreset[];
 }
 
@@ -462,11 +474,17 @@ export function createModelProviderService(options: {
           "该实例未声明 baseUrl，无法探测（openai-compatible 协议必须显式配置）。",
         );
       }
+      const probeId = randomUUID();
+      const renderedHeaders = renderInstanceHeaders(resolved.headers, {
+        sessionId: probeId,
+        threadId: probeId,
+      });
       const target: ProbeTarget = {
         protocol: resolved.protocol,
         baseUrl,
         apiKey: resolved.apiKey,
         ...(chatModel ? { model: chatModel } : {}),
+        ...(renderedHeaders ? { headers: renderedHeaders } : {}),
       };
       const result = await probeInstance(fetchFn ?? fetch, target);
       const updated = await repository.setProbeResult(
@@ -481,6 +499,49 @@ export function createModelProviderService(options: {
           configRevision: Number(updated.config_revision),
         });
       return result;
+    },
+
+    async discoverModels(actor, input, fetchFn) {
+      let protocol = input.protocol;
+      let baseUrl = input.baseUrl;
+      let apiKey = input.apiKey;
+      let rawHeaders = input.headers;
+
+      if (input.instanceId) {
+        const context = await localInstance.resolve(actor);
+        const row = await findProvider(context, input.instanceId);
+        const storedKey = await readKey(context, row);
+        protocol = protocol ?? (row.protocol as ProviderProtocol);
+        baseUrl = baseUrl ?? row.base_url ?? undefined;
+        apiKey = apiKey ?? storedKey ?? undefined;
+        rawHeaders = rawHeaders ?? row.headers ?? undefined;
+      }
+      if (!protocol) {
+        throw new ModelProviderServiceError(
+          "instance_probe_failed",
+          "请先选择接口协议再拉取模型。",
+          400,
+        );
+      }
+      const probeId = randomUUID();
+      const renderedHeaders = renderInstanceHeaders(rawHeaders, {
+        sessionId: probeId,
+        threadId: probeId,
+      });
+      try {
+        return await discoverRemoteModels(fetchFn ?? fetch, {
+          protocol,
+          ...(baseUrl ? { baseUrl } : {}),
+          ...(apiKey ? { apiKey } : {}),
+          ...(renderedHeaders ? { headers: renderedHeaders } : {}),
+        });
+      } catch (error) {
+        throw new ModelProviderServiceError(
+          "instance_probe_failed",
+          error instanceof Error ? error.message : "拉取远端模型失败。",
+          502,
+        );
+      }
     },
   };
   return service;

@@ -231,6 +231,7 @@ import {
   mediaDriverEnabledRequestSchema,
   mediaDriverInstallRequestSchema,
   mediaDriverInstallResponseSchema,
+  mediaDriverListResponseSchema,
   mediaDriverPreviewRequestSchema,
   mediaDriverPreviewResponseSchema,
   mediaDriverRemoveResponseSchema,
@@ -327,6 +328,8 @@ import {
   providerInstanceListResponseSchema,
   providerInstanceResponseSchema,
   providerInstanceUpdateRequestSchema,
+  providerModelDiscoverRequestSchema,
+  providerModelDiscoverResponseSchema,
   providerPresetListResponseSchema,
   providerProbeResultSchema,
   runCancelResponseSchema,
@@ -3287,6 +3290,17 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
       "以 multipart 表单上传项目缩略图文件（上限 2MB），缺省 MIME 按 image/webp 处理并保存。",
   },
   {
+    method: "get",
+    path: "/api/media-drivers",
+    tag: "provider-instances",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: mediaDriverListResponseSchema,
+    summary: "列出已安装媒体供应商文件",
+    description:
+      "列出当前本地实例已安装的全部媒体驱动文件（含已停用项），用于设置页管理与启停恢复。",
+  },
+  {
     method: "post",
     path: "/api/media-drivers/preview",
     tag: "provider-instances",
@@ -3448,6 +3462,18 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "列出供应商预设",
     description:
       "返回 models.dev 供应商预设（供「从预设选择」）；非权威 UI 数据，capability 由模态推导，用户可改。公开端点。",
+  },
+  {
+    method: "post",
+    path: "/api/provider-instances/discover-models",
+    tag: "provider-instances",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: providerModelDiscoverRequestSchema,
+    responseSchema: providerModelDiscoverResponseSchema,
+    summary: "拉取远端网关可用模型列表",
+    description:
+      "调用上游 /models 接口拉取可用模型并结合内置能力快照自动分类；支持传入已保存 instanceId 或未保存草稿参数。",
   },
   {
     method: "post",

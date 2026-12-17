@@ -231,6 +231,14 @@ export const installedMediaDriverSchema = z
     currentVersion: mediaDriverVersionSchema,
   })
   .strict();
+export const mediaDriverListResponseSchema = z
+  .object({
+    drivers: z.array(installedMediaDriverSchema),
+  })
+  .strict();
+export type MediaDriverListResponse = z.infer<
+  typeof mediaDriverListResponseSchema
+>;
 export const mediaDriverInstallRequestSchema = z
   .object({
     installationId: z.uuid(),

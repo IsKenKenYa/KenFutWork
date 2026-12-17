@@ -26,7 +26,15 @@ it("实例模型默认无损承载聊天引用与图像手动候选，视频可�
   const result = instanceSettingsUpdateRequestSchema.parse({
     modelDefaults: defaults,
   });
-  expect(result).toEqual({ modelDefaults: defaults });
+  expect(result).toEqual({
+    modelDefaults: {
+      ...defaults,
+      asr: null,
+      tts: null,
+      embedding: null,
+      rerank: null,
+    },
+  });
 });
 
 it("手动候选拒绝重复模型身份，同名模型可来自不同供应商", () => {
@@ -40,6 +48,10 @@ it("手动候选拒绝重复模型身份，同名模型可来自不同供应商"
       approval: null,
       image: { mode: "manual", models },
       video: { mode: "auto" },
+      asr: null,
+      tts: null,
+      embedding: null,
+      rerank: null,
     },
   });
   expect(
@@ -87,6 +99,10 @@ it("UUID 大小写表示同一供应商，规范化后不能绕过候选去重",
         providerId: "c0a03eb2-d58c-4637-9fda-c796230a751a",
         modelId: "图片",
       },
+      asr: null,
+      tts: null,
+      embedding: null,
+      rerank: null,
     },
   });
   expect(
@@ -121,6 +137,10 @@ it("旧模型默认未配置审批时规范为空，不继承聊天模型", () =
     approval: null,
     image: { mode: "auto" },
     video: { mode: "auto" },
+    asr: null,
+    tts: null,
+    embedding: null,
+    rerank: null,
   });
 });
 

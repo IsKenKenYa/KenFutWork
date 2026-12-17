@@ -39,6 +39,10 @@ export const modelCapabilitySchema = z.enum([
   "image-edit",
   "video",
   "audio",
+  "asr",
+  "tts",
+  "embedding",
+  "rerank",
 ]);
 export type ModelCapability = z.infer<typeof modelCapabilitySchema>;
 
@@ -291,6 +295,14 @@ export const providerInstanceModelSchema = z.object({
   imageGeneration: imageGenerationCapsSchema.optional(),
   /** 视频生成任务级能力（可选；缺省 = 未知）。 */
   videoGeneration: videoGenerationCapsSchema.optional(),
+  /** 同步或异步执行模式声明（用于异构生图/生视频中转站标注）。 */
+  execution: z.enum(["sync", "async"]).optional(),
+  /** 语音合成默认音色（tts 模型可选）。 */
+  ttsVoice: z.string().min(1).optional(),
+  /** 向量输出维度（embedding 模型可选）。 */
+  embeddingDimensions: z.number().int().positive().optional(),
+  /** 重排默认返回条数（rerank 模型可选）。 */
+  rerankTopN: z.number().int().positive().optional(),
 });
 export type ProviderInstanceModel = z.infer<typeof providerInstanceModelSchema>;
 
@@ -378,7 +390,7 @@ export const providerPresetSchema = z.object({
     z.object({
       id: z.string().min(1),
       name: z.string().min(1),
-      capability: z.enum(["chat", "image", "video"]),
+      capability: modelCapabilitySchema,
     }),
   ),
 });
@@ -437,6 +449,45 @@ export const providerInstanceListResponseSchema = z.object({
 });
 export type ProviderInstanceListResponse = z.infer<
   typeof providerInstanceListResponseSchema
+>;
+
+/** 远端模型列表发现请求：支持按已保存实例拉取，也支持未保存草稿直接拉取。 */
+export const providerModelDiscoverRequestSchema = z
+  .object({
+    instanceId: identifier.optional(),
+    protocol: providerProtocolSchema.optional(),
+    baseUrl: z.string().optional(),
+    apiKey: z.string().min(1).optional(),
+    headers: providerInstanceHeadersSchema.optional(),
+  })
+  .refine(
+    (value) => Boolean(value.instanceId) || Boolean(value.protocol),
+    "请提供已保存供应商 ID 或接口协议。",
+  );
+export type ProviderModelDiscoverRequest = z.infer<
+  typeof providerModelDiscoverRequestSchema
+>;
+
+export const discoveredProviderModelSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  capability: modelCapabilitySchema,
+  contextWindow: z.number().int().positive().optional(),
+  maxOutputTokens: z.number().int().positive().optional(),
+  vision: z.boolean().optional(),
+  reasoning: z.boolean().optional(),
+  ownedBy: z.string().optional(),
+});
+export type DiscoveredProviderModel = z.infer<
+  typeof discoveredProviderModelSchema
+>;
+
+export const providerModelDiscoverResponseSchema = z.object({
+  endpoint: z.string().min(1),
+  models: z.array(discoveredProviderModelSchema),
+});
+export type ProviderModelDiscoverResponse = z.infer<
+  typeof providerModelDiscoverResponseSchema
 >;
 
 // --- 模型目录（modelCatalog 从用户实例推导） ---

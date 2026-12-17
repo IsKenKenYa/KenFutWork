@@ -10,6 +10,7 @@ import {
   mediaDriverIdParamsSchema,
   mediaDriverInstallRequestSchema,
   mediaDriverInstallResponseSchema,
+  mediaDriverListResponseSchema,
   mediaDriverPreviewRequestSchema,
   mediaDriverPreviewResponseSchema,
   mediaDriverRemoveResponseSchema,
@@ -89,6 +90,14 @@ export async function registerMediaDriverRoutes(
   const fileOptions = {
     bodyLimit: AGENT_GOVERNANCE_LIMITS.mediaDriverMaxSourceBytes.max * 6,
   };
+  app.get(
+    "/api/media-drivers",
+    guarded(200, async (actor) =>
+      mediaDriverListResponseSchema.parse({
+        drivers: await deps.mediaDrivers.listInstalled(actor),
+      }),
+    ),
+  );
   app.post(
     "/api/media-drivers/preview",
     fileOptions,

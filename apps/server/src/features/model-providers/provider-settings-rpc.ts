@@ -540,10 +540,16 @@ class ProviderSettingsRpc implements CodeUiProviderSettingsRpc {
       return { result: modelDefaultsSchema.parse(settings.modelDefaults) };
     }
     if (method === "saveModelDefaults") {
+      const parsed = modelDefaultsSchema.parse(args[0]);
       const settings = await this.deps.settings.updateInstanceSettings(
         actor,
         await this.deps.instanceId(actor),
-        { modelDefaults: modelDefaultsSchema.parse(args[0]) },
+        {
+          modelDefaults: parsed,
+          ...(parsed.chat
+            ? { defaultModel: `${parsed.chat.providerId}:${parsed.chat.modelId}` }
+            : {}),
+        },
       );
       await this.afterMutation(actor);
       return { result: modelDefaultsSchema.parse(settings.modelDefaults) };

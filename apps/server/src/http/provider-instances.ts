@@ -4,6 +4,8 @@ import {
   providerInstanceListResponseSchema,
   providerInstanceResponseSchema,
   providerInstanceUpdateRequestSchema,
+  providerModelDiscoverRequestSchema,
+  providerModelDiscoverResponseSchema,
   providerPresetListResponseSchema,
   providerProbeResultSchema,
   unauthenticatedErrorResponseSchema,
@@ -143,6 +145,34 @@ export async function registerProviderInstanceRoutes(
       }),
     );
   });
+
+  // POST /api/provider-instances/discover-models — 从远端网关拉取可用模型清单
+  // 支持按已保存实例拉取，也支持未保存草稿直接填写协议、网关地址与密钥拉取。
+  app.post(
+    "/api/provider-instances/discover-models",
+    async (request, reply) => {
+      try {
+        const user = await options.localAccess.authenticate(request);
+        if (!user) {
+          return reply.code(401).send(
+            unauthenticatedErrorResponseSchema.parse({
+              error: {
+                code: "unauthorized",
+                message: "Missing or invalid bearer token.",
+              },
+            }),
+          );
+        }
+        const input = providerModelDiscoverRequestSchema.parse(request.body);
+        const result = await options.modelProviders.discoverModels(user, input);
+        return reply
+          .code(200)
+          .send(providerModelDiscoverResponseSchema.parse(result));
+      } catch (error) {
+        return sendError(error, reply, "instance_probe_failed");
+      }
+    },
+  );
 
   // POST /api/provider-instances/:instanceId/probe — 能力探测（阶段 E）：
   // 连通性 + 中转方言四探测项，结果缓存到实例（运行期据此裁剪请求，fail open）。

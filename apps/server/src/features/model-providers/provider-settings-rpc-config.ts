@@ -114,13 +114,28 @@ const PRESET_BUILTIN_LOGO_KEYS: Readonly<Record<string, string>> = {
   "minimax-cn-coding-plan": "minimax",
 };
 
+/** 部分预设在快照中缺少 api 字段，在此显式补齐官方端点，避免误落到 OpenAI 默认地址。 */
+const PRESET_DEFAULT_BASE_URLS: Readonly<Record<string, string>> = {
+  groq: "https://api.groq.com/openai/v1",
+  xai: "https://api.x.ai/v1",
+  openrouter: "https://openrouter.ai/api/v1",
+  deepseek: "https://api.deepseek.com/v1",
+  together: "https://api.together.xyz/v1",
+  fireworks: "https://api.fireworks.ai/inference/v1",
+  perplexity: "https://api.perplexity.ai",
+};
+
 export function codeUiTemplateConfig(
   preset: ProviderPreset,
 ): ProviderConfigObject {
+  const apiUrl = preset.api ?? PRESET_DEFAULT_BASE_URLS[preset.id];
+  const isAnthropicEndpoint =
+    preset.id === "anthropic" ||
+    Boolean(apiUrl && /\/anthropic(?:\/|$)/i.test(apiUrl));
   const protocol: CodeChatProtocol =
     preset.id === "google"
       ? "gemini"
-      : preset.id === "anthropic"
+      : isAnthropicEndpoint
         ? "anthropic"
         : "openai-compatible";
   const apiType: ProviderApiType =
@@ -134,7 +149,7 @@ export function codeUiTemplateConfig(
     group: "standard-personal",
     ...(logoKey ? { logo: { type: "builtin" as const, key: logoKey } } : {}),
     access: { type: "api-key" },
-    api: { type: apiType, baseUrl: preset.api ?? defaultBaseUrls[protocol] },
+    api: { type: apiType, baseUrl: apiUrl ?? defaultBaseUrls[protocol] },
     personalModelIds: preset.models
       .filter((model) => model.capability === "chat")
       .map((model) => model.id),

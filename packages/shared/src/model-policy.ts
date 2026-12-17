@@ -35,6 +35,10 @@ export const modelDefaultsSchema = z
     approval: modelReferenceSchema.nullable().default(null),
     image: generationModelPolicySchema,
     video: generationModelPolicySchema,
+    asr: modelReferenceSchema.nullable().default(null),
+    tts: modelReferenceSchema.nullable().default(null),
+    embedding: modelReferenceSchema.nullable().default(null),
+    rerank: modelReferenceSchema.nullable().default(null),
   })
   .strict();
 export type ModelDefaults = z.infer<typeof modelDefaultsSchema>;

@@ -81,6 +81,7 @@ export interface MediaDriverService {
     versionId: string,
   ): Promise<{ source: string; sourceDigest: string }>;
   listEnabled(actor: LocalActor): Promise<InstalledMediaDriver[]>;
+  listInstalled(actor: LocalActor): Promise<InstalledMediaDriver[]>;
   prepareJobSubmission(
     actor: LocalActor,
     input: {
@@ -361,6 +362,10 @@ export function createMediaDriverService(deps: {
       return deps.repository.listInstalled(context.instanceId, {
         enabledOnly: true,
       });
+    },
+    async listInstalled(actor) {
+      const context = await deps.localInstance.resolve(actor);
+      return deps.repository.listInstalled(context.instanceId);
     },
     async prepareJobSubmission(actor, input) {
       const context = await deps.localInstance.resolve(actor);

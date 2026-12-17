@@ -26,6 +26,26 @@ export function validateModelDefaults(
       capabilities: ["video"],
       models: defaults.video.mode === "manual" ? defaults.video.models : [],
     },
+    {
+      label: "语音识别",
+      capabilities: ["asr", "audio"],
+      models: defaults.asr ? [defaults.asr] : [],
+    },
+    {
+      label: "语音合成",
+      capabilities: ["tts", "audio"],
+      models: defaults.tts ? [defaults.tts] : [],
+    },
+    {
+      label: "向量",
+      capabilities: ["embedding"],
+      models: defaults.embedding ? [defaults.embedding] : [],
+    },
+    {
+      label: "重排",
+      capabilities: ["rerank"],
+      models: defaults.rerank ? [defaults.rerank] : [],
+    },
   ];
   for (const selection of selections) {
     for (const reference of selection.models) {

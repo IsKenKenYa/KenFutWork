@@ -1,3 +1,4 @@
+import type { ModelCapability } from "@kenfutwork/shared";
 import { z } from "zod";
 
 /**
@@ -263,7 +264,7 @@ export function findModelsDevModel(
 export interface ProviderPresetModel {
   id: string;
   name: string;
-  capability: "chat" | "image" | "video";
+  capability: ModelCapability;
 }
 
 export interface ProviderPreset {
@@ -278,13 +279,27 @@ export interface ProviderPreset {
   models: ProviderPresetModel[];
 }
 
-/** 模型模态 → 任务 capability（output 决定；image-edit 留给用户在行编辑器调）。 */
+/** 模型模态与命名 → 任务 capability（区分向量、重排、语音与生成模型）。 */
 function deriveCapability(
   model: ModelsDevModel,
 ): ProviderPresetModel["capability"] {
+  const id = model.id.toLowerCase();
+  if (/(?:^|[/._-])(rerank|bge-reranker|jina-reranker)/i.test(id)) {
+    return "rerank";
+  }
+  if (/(?:^|[/._-])(embedding|embed|bge-m3|bge-large|text-embedding)/i.test(id)) {
+    return "embedding";
+  }
+  if (/(?:^|[/._-])(whisper|transcribe|asr|sensevoice|paraformer)/i.test(id)) {
+    return "asr";
+  }
+  if (/(?:^|[/._-])(tts|text-to-speech|kokoro|cosyvoice|speech-0)/i.test(id)) {
+    return "tts";
+  }
   const output = model.modalities?.output ?? [];
-  if (output.includes("image")) return "image";
   if (output.includes("video")) return "video";
+  if (output.includes("image") && !output.includes("text")) return "image";
+  if (output.includes("audio") && !output.includes("text")) return "tts";
   return "chat";
 }
 
