@@ -9,7 +9,7 @@
 | 内容优先 | 画布上的图像、视频、文本是主角；节点外壳低对比、少装饰，选中态才提高对比。 |
 | 一套语言 | 所有节点共用 `NodeShell`：标题栏、状态标签、端口、展开区位置固定，用户只学一次。 |
 | 即时反馈 | 点击、选中、拖拽、端口连接在单帧内有视觉变化；过渡 ≤ 140ms，尊重 `prefers-reduced-motion`。 |
-| 类型可读 | 端口颜色表示数据类型（text/image/video/audio/scene3d/file），颜色之外用形状或文字标签辅助，保证色弱可用。 |
+| 类型可读 | 端口圆点采用中性单色环（悬停或可连接状态亮出强调色），通过悬停或连线拖拽时出现的「名称 · 类型」胶囊标签辨识数据类型，不堆叠多色圆点。 |
 | 可换肤 | 全部视觉值来自 `--kfc-*` CSS 变量；宿主只覆盖变量，不改选择器。 |
 | 可发包 | 包内不依赖宿主 Tailwind 或全局样式；唯一样式入口 `@kenfut/canvas/styles.css`。 |
 
@@ -18,7 +18,7 @@
 | 类别 | Token |
 | --- | --- |
 | 颜色 | `--kfc-bg` `--kfc-surface` `--kfc-surface-elevated` `--kfc-border` `--kfc-border-active` `--kfc-text` `--kfc-text-muted` `--kfc-accent` `--kfc-accent-ring` `--kfc-danger` `--kfc-success` `--kfc-warning` |
-| 端口类型色 | `--kfc-port-text/image/video/audio/scene3d/file/any` |
+| 端口与栅格 | 端口环复用 `--kfc-surface` / `--kfc-text-muted` / `--kfc-accent`；点阵背景 `--kfc-grid` |
 | 分组 | `--kfc-group-bg` `--kfc-group-border` |
 | 间距（4px 栅格） | `--kfc-space-1..4` = 4 / 8 / 12 / 16 |
 | 圆角 | `--kfc-radius-sm` 8px、`--kfc-radius` 12px |
@@ -41,7 +41,7 @@
 
 - **节点卡片**：宽 220–320px；头部 8/12 内边距；选中态 = `--kfc-border-active` 边框 + 2px `--kfc-accent-ring`。
 - **状态标签**：idle 灰、queued/running 蓝（running 显示 `Loader2` 旋转）、succeeded 绿、failed 红；文字常显，不只靠颜色。
-- **端口**：圆点 12px（参考 ToonFlow 交互方式），静止态默认隐藏，悬停节点卡片、聚焦端口或进入连线拖拽时显现；连线兼容时放大脉冲，不兼容时隐藏圆点并淡化整张目标卡片；纯触屏设备常显。
+- **端口**：圆点 12px（参考 ToonFlow 交互方式），静止态默认隐藏，悬停节点卡片、聚焦端口或进入连线拖拽时显现单色圆环（`z-index` 高于边缘悬停过渡桥，防止拦截拖线）；悬停端口自身或进入有效连接态时切换为 `--kfc-accent`，不兼容时隐藏圆点并淡化整张目标卡片；纯触屏设备常显。
 - **工具栏**：左侧竖向胶囊快捷栏与左下角视图控制栏均提供抓手，支持按画布边界拖动调整位置、写入 `localStorage` 记忆偏移，双击抓手立即复位；超出边缘时自动翻转弹窗方向；图标按钮保留明确 `aria-label` 与 Tooltip，快捷键写在 Tooltip。
 - **弹窗**：焦点陷阱、`Esc` 关闭、关闭后焦点回到触发元素。
 - **键盘**：所有按钮可聚焦，`:focus-visible` 描边 2px；画布支持方向键微移、`Delete` 删除、`Cmd/Ctrl+Z` 撤销。
@@ -57,7 +57,7 @@
 ## 6. 参考
 
 - Figma / FigJam（浮动工具栏、选中态层次）
-- ComfyUI、Flora、Weavy（节点式生成画布的端口类型着色与折叠）
+- ComfyUI、Flora、Weavy、ToonFlow（节点式生成画布的端口悬停显现与参数折叠）
 - React Flow UI、Radix Themes（token 与无障碍约定）
 
 ## 7. 视觉方向（2026–2027）
@@ -65,7 +65,7 @@
 - 面板用半透明表面 + `backdrop-blur` + 1px 低对比描边，阴影只给浮层（工具栏、迷你地图、弹窗），节点卡片以描边为主。
 - 工具栏以图标为主，文字进入悬停提示并标注快捷键，不折行；窄屏横向收缩，不换行。
 - 端口与卡片分离：端口圆点挂载在卡片 `.kfc-node__card` 左右边框上（`.kfc-node__rail`），附带边缘悬停过渡区与扩大点击区，平时隐身减少视觉干扰，悬停卡片或连线时显现「名称 · 类型」。
-- 色彩克制：一个强调色（accent）+ 端口类型色；状态色只用于状态标签与错误。
+- 色彩克制：仅保留一个强调色（`--kfc-accent`）与单色端口环；状态色只用于状态标签与错误。
 - 交互约定：选中 = 描边 + 外环；拖拽中不触发重排；连线合法目标高亮；动效 ≤140ms 且遵循 `prefers-reduced-motion`。
 - 缩放分级（LOD）：根节点 `data-lod` 取 `near`（≥0.75）、`mid`（0.45–0.75，端口只显示圆点）、`far`（<0.45，只保留图标与标题）。
 - 本设计系统是应用内工作台界面，营销站点技能（`design-taste-frontend`）的页面规则（hero、整屏分段、真实照片）不适用，仅采用其「克制、统一、真实图标、微交互」原则；Web 平台能力（`color-mix`、`:focus-visible`、`prefers-reduced-motion`）按 modern-web-guidance 的 Baseline 范围使用。
@@ -120,6 +120,7 @@ flowchart TB
 - `ViewBar` 与 `ConnectMenu` 交互补充：`ViewBar` 增加水平缩放滑块与独立 `?` 快捷键弹窗，修复顶部失败提示弹窗入场动画横向位移偏移；`ConnectMenu` 支持画布边界坐标钳制及外部点击关闭。
 - 端口悬停显现与展开去空框：参考 ToonFlow 将 `.kfc-handle` 改为静止态默认隐藏，仅在卡片悬停、聚焦、触屏或连线中按兼容性显现（不兼容端保持隐藏），卡片边缘增加悬停过渡桥与热区；`NodeShell` 将 `.kfc-node__rail` 迁至 `.kfc-node__card` 并仅在存在预览或错误时渲染 `.kfc-node__main`，消除文本/批注节点展开后的顶部空白块。
 - 工具栏自由拖拽定位与新增节点单焦点：`ViewBar` 与左侧快捷栏均新增拖拽抓手，支持画布边界内自由拖动、`localStorage` 位置记忆、双击抓手复位及越界方向自动翻转；`addCanvasNode` 新建节点改为交由 `setFocusedNode(nodeId)` 单焦点展开，避免连续创建重叠堆叠。
+- 视口与节点尺寸稳定、单色端口及真实 Chrome 端到端验证：取消 `KenFutCanvas` 受控 `viewport` 对 `d3-zoom` 的拖拽回环干扰，改为初始 `defaultViewport` + 外部变更单向同步；保留 React Flow 测量所得 `measured` 尺寸与非分组节点 `initialWidth`/`initialHeight`（默认 `onlyRenderVisibleElements={false}`），修复拖动画布时节点与迷你地图丢失问题；移除 6 种多色端口背景改为单色环风格，并将端口层级置于边缘悬停过渡桥之上；在 `apps/web/test/kenfut-canvas-browser.integration.test.tsx` 建立 headless Chrome（CDP）交互验证。
 
 待办：
 - 第 8 节的多引擎渲染约定与第二个引擎。
