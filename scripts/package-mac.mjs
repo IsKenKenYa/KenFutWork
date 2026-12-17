@@ -228,6 +228,9 @@ function main() {
     "--external:@computer-use/node-mac-permissions",
     "--external:@napi-rs/canvas",
     "--external:@vscode/ripgrep",
+    // ssh2（数据库插件的 SSH 隧道）的可选原生依赖：它的入口无条件 require 未编译的 .node，
+    // 不排除时 esbuild 直接报错；ssh2 调用它的地方带 try/catch，运行时找不到就走纯 JS 实现。
+    "--external:cpu-features",
     `--outfile=${serverOut}`,
     "--log-level=warning",
   ]);

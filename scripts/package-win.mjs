@@ -303,6 +303,9 @@ function main() {
       // sherpa-onnx-node 同理（语音助手的内置「听」）：它 require 平台包（sherpa-onnx-win-x64）
       // 里的 .node，打进单文件后既丢了 .node 也丢了平台包解析路径。
       "--external:sherpa-onnx-node",
+      // ssh2（数据库插件的 SSH 隧道）的可选原生依赖：它的入口无条件 require 未编译的 .node，
+      // 不排除时 esbuild 直接报错；ssh2 调用它的地方带 try/catch，运行时找不到就走纯 JS 实现。
+      "--external:cpu-features",
       `--outfile=${join(BUILD, "server.cjs")}`,
       "--log-level=warning",
     ],

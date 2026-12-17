@@ -1610,5 +1610,10 @@ test("前端首屏样式、插件面板、品牌图与 OpenDesign 沙箱防回�
       /"--filter=@kenfutwork\/web\.\.\."/,
       `${script} 必须经 turbo 构建 web 及其依赖的全部工作区包——直接构建 web 会漏掉 voice-ui、画布包等共享包的 dist`,
     );
+    assert.match(
+      source,
+      /"--external:cpu-features"/,
+      `${script} 必须把 ssh2 的可选原生依赖 cpu-features 排除出服务端单文件——不排除时 esbuild 解析不到未编译的 .node 直接报错`,
+    );
   }
 });
