@@ -87,7 +87,9 @@ export const imageGenNodeDefinition: NodeTypeDefinition = {
           modelId,
           prompt,
           params,
-          ...(maskUrl ? { maskUrl } : {}),
+          ...(maskUrl
+            ? { maskUrl, maskFormat: "canvas-strokes" as const }
+            : {}),
           ...(args.enqueueOnly === true ? { enqueueOnly: true } : {}),
           store,
           ...(adapter ? { adapter } : {}),
@@ -230,13 +232,17 @@ export function ImageGenNode(props: NodeProps) {
       (typeof params.mediaDriverId === "string"
         ? params.mediaDriverId
         : undefined);
+    const { driverParameters: _ignoredDriverParams, ...restParams } = params;
+    const sanitizedParams = effectiveDriverParams
+      ? { ...restParams, driverParameters: effectiveDriverParams }
+      : restParams;
     await runNodeGeneration({
       node: selfNode,
       modality: "image",
       modelId,
       prompt: prompt || upstreamPrompt || label,
-      params,
-      ...(maskUrl ? { maskUrl } : {}),
+      params: sanitizedParams,
+      ...(maskUrl ? { maskUrl, maskFormat: "canvas-strokes" as const } : {}),
       ...(mediaDriverId ? { mediaDriverId } : {}),
       ...(effectiveDriverParams
         ? { driverParameters: effectiveDriverParams }
@@ -321,7 +327,13 @@ export function ImageGenNode(props: NodeProps) {
             <ModelPicker
               modality="image"
               value={modelId}
-              onChange={(nextModel) => updateParam({ modelId: nextModel })}
+              onChange={(nextModel) =>
+                updateParam({
+                  modelId: nextModel,
+                  driverParameters: {},
+                  mediaDriverId: undefined,
+                })
+              }
             />
             <label className="kfc-field">
               <span>比例</span>

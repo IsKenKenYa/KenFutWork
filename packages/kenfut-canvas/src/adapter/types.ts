@@ -109,6 +109,8 @@ export interface GenerationReferenceInput {
   assetId?: string;
 }
 
+export type CanvasMaskFormat = "canvas-strokes" | "openai-alpha";
+
 export interface GenerationSubmitInput {
   canvasId: string;
   nodeId: string;
@@ -118,6 +120,7 @@ export interface GenerationSubmitInput {
   params?: Record<string, unknown>;
   references?: GenerationReferenceInput[];
   maskUrl?: string;
+  maskFormat?: CanvasMaskFormat;
   mediaDriverId?: string;
   driverParameters?: Record<string, unknown>;
   signal?: AbortSignal;

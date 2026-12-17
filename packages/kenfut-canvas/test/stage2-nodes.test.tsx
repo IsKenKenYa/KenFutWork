@@ -632,9 +632,29 @@ describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
             type: "object",
             properties: {
               style: { type: "string", title: "画面风格" },
+              tags: {
+                type: "array",
+                items: { type: "string" },
+                title: "标签列表",
+              },
               steps: { type: "number", title: "步数", default: 20 },
             },
             required: ["style"],
+          },
+        },
+        {
+          id: "driver:drv-2:preset-img",
+          name: "预设驱动模型",
+          provider: "media-driver",
+          modalities: ["image"],
+          source: "driver",
+          mediaDriverId: "drv-2",
+          paramsSchema: {
+            type: "object",
+            properties: {
+              preset: { type: "string", title: "预设档位" },
+            },
+            required: ["preset"],
           },
         },
       ],
@@ -642,6 +662,7 @@ describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
 
     const submittedInputs: Array<{
       maskUrl?: string;
+      maskFormat?: string;
       mediaDriverId?: string;
       driverParameters?: Record<string, unknown>;
       references?: Array<{ url?: string }>;
@@ -654,6 +675,15 @@ describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
         outputs: Record<string, { id: string; kind: "image"; url: string }>;
       }) => void
     >();
+    const jobStatuses = new Map<
+      string,
+      {
+        jobId: string;
+        status: "running" | "succeeded";
+        outputs?: Record<string, { id: string; kind: "image"; url: string }>;
+      }
+    >();
+    let jobSeq = 0;
 
     const adapter = {
       ...baseAdapter,
@@ -661,8 +691,11 @@ describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
         async submitGeneration(
           input: Parameters<typeof baseAdapter.generation.submitGeneration>[0],
         ) {
+          jobSeq += 1;
+          const jobId = `drv-job-${jobSeq}`;
           submittedInputs.push({
             ...(input.maskUrl ? { maskUrl: input.maskUrl } : {}),
+            ...(input.maskFormat ? { maskFormat: input.maskFormat } : {}),
             ...(input.mediaDriverId
               ? { mediaDriverId: input.mediaDriverId }
               : {}),
@@ -671,10 +704,16 @@ describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
               : {}),
             ...(input.references ? { references: input.references } : {}),
           });
-          return { jobId: "drv-job-1" };
+          jobStatuses.set(jobId, { jobId, status: "running" });
+          return { jobId };
         },
-        async getGenerationStatus() {
-          return new Promise<never>(() => {});
+        async getGenerationStatus(jobId: string) {
+          return (
+            jobStatuses.get(jobId) ?? {
+              jobId,
+              status: "running" as const,
+            }
+          );
         },
         subscribeGeneration(
           jobId: string,
@@ -768,9 +807,39 @@ describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
     fireEvent.change(styleInput, { target: { value: "水墨" } });
     expect(generateBtn).not.toBeDisabled();
 
-    // 通过 nodeTool 验证 enqueueOnly 立即返回 running + jobId，且蒙版不混入 references。
+    // string-list 逐字输入时必须保留末尾逗号与空格，不回弹覆盖。
+    const tagsInput = screen.getByLabelText(/标签列表/i) as HTMLInputElement;
+    fireEvent.change(tagsInput, { target: { value: "a," } });
+    expect(tagsInput.value).toBe("a,");
+    fireEvent.change(tagsInput, { target: { value: "a, " } });
+    expect(tagsInput.value).toBe("a, ");
+    fireEvent.change(tagsInput, { target: { value: "a, b" } });
+    expect(tagsInput.value).toBe("a, b");
+
+    // 切换模型后旧字段必须清空隔离，仅提交新模型字段。
+    const modelSelect = screen.getByLabelText("模型") as HTMLSelectElement;
+    fireEvent.change(modelSelect, {
+      target: { value: "driver:drv-2:preset-img" },
+    });
+    const presetInput = await screen.findByLabelText(/预设档位/i);
+    fireEvent.change(presetInput, { target: { value: "cinema" } });
+    fireEvent.click(generateBtn);
+    await waitFor(() => {
+      expect(submittedInputs).toHaveLength(1);
+    });
+    expect(submittedInputs[0]?.mediaDriverId).toBe("drv-2");
+    expect(submittedInputs[0]?.driverParameters).toEqual({ preset: "cinema" });
+    expect(submittedInputs[0]?.maskFormat).toBe("canvas-strokes");
+
+    // 切回自定义模型并验证 enqueueOnly 后台唤醒与过期任务防覆盖。
+    fireEvent.change(modelSelect, {
+      target: { value: "driver:drv-1:custom-img" },
+    });
+    const styleInputReloaded = await screen.findByLabelText(/画面风格/i);
+    fireEvent.change(styleInputReloaded, { target: { value: "水墨" } });
+
     const dispatcher = new NodeActionDispatcher(store, registry, adapter);
-    const enqueued = await dispatcher.dispatchTool({
+    const enqueued1 = await dispatcher.dispatchTool({
       nodeId: "gen-drv",
       toolName: "generate",
       args: {
@@ -779,27 +848,58 @@ describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
         driverParameters: { style: "水墨", steps: 20 },
       },
     });
-    expect(enqueued.ok).toBe(true);
-    if (enqueued.ok) {
-      expect(enqueued.result.jobId).toBe("drv-job-1");
-      expect(enqueued.result.status).toBe("running");
+    expect(enqueued1.ok).toBe(true);
+    if (enqueued1.ok) {
+      expect(enqueued1.result.jobId).toBe("drv-job-2");
+      expect(enqueued1.result.status).toBe("running");
     }
-    expect(submittedInputs[0]?.maskUrl).toBe(
+    expect(submittedInputs[1]?.maskUrl).toBe(
       "https://assets.example.test/mask.png",
     );
-    expect(submittedInputs[0]?.references).toHaveLength(1);
-    expect(submittedInputs[0]?.references?.[0]?.url).toBe(
+    expect(submittedInputs[1]?.maskFormat).toBe("canvas-strokes");
+    expect(submittedInputs[1]?.references).toHaveLength(1);
+    expect(submittedInputs[1]?.references?.[0]?.url).toBe(
       "https://assets.example.test/ref.png",
     );
-    expect(submittedInputs[0]?.mediaDriverId).toBe("drv-1");
-    expect(submittedInputs[0]?.driverParameters).toEqual({
-      style: "水墨",
-      steps: 20,
-    });
 
-    // 模拟后台订阅推送完成事件，节点应自动写入产物。
-    subscribers.get("drv-job-1")?.({
-      jobId: "drv-job-1",
+    // 同一节点未完成 drv-job-2 时再发起 drv-job-3，先模拟 drv-job-2 迟到终态事件不得覆盖新任务。
+    const enqueued2 = await dispatcher.dispatchTool({
+      nodeId: "gen-drv",
+      toolName: "generate",
+      args: {
+        enqueueOnly: true,
+        mediaDriverId: "drv-1",
+        driverParameters: { style: "油画", steps: 24 },
+      },
+    });
+    expect(enqueued2.ok).toBe(true);
+
+    jobStatuses.set("drv-job-2", {
+      jobId: "drv-job-2",
+      status: "succeeded",
+      outputs: {
+        image: {
+          id: "stale-out",
+          kind: "image",
+          url: "https://assets.example.test/stale.png",
+        },
+      },
+    });
+    subscribers.get("drv-job-2")?.({
+      jobId: "drv-job-2",
+      status: "succeeded",
+      outputs: {},
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    const midGenNode = store
+      .getState()
+      .document.nodes.find((n) => n.id === "gen-drv");
+    expect(midGenNode?.data.activeJobId).toBe("drv-job-3");
+    expect(midGenNode?.data.status).toBe("running");
+
+    // 模拟订阅先发空 outputs 终态通知，getGenerationStatus 返回完整产物后写入节点。
+    jobStatuses.set("drv-job-3", {
+      jobId: "drv-job-3",
       status: "succeeded",
       outputs: {
         image: {
@@ -809,13 +909,20 @@ describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
         },
       },
     });
-    const finalGenNode = store
-      .getState()
-      .document.nodes.find((n) => n.id === "gen-drv");
-    expect(finalGenNode?.data.status).toBe("succeeded");
-    expect(finalGenNode?.data.outputs?.image?.url).toBe(
-      "https://assets.example.test/out.png",
-    );
+    subscribers.get("drv-job-3")?.({
+      jobId: "drv-job-3",
+      status: "succeeded",
+      outputs: {},
+    });
+    await waitFor(() => {
+      const node = store
+        .getState()
+        .document.nodes.find((n) => n.id === "gen-drv");
+      expect(node?.data.status).toBe("succeeded");
+      expect(node?.data.outputs?.image?.url).toBe(
+        "https://assets.example.test/out.png",
+      );
+    });
   });
 
   it("hides FrameAnalysisNode visual button without aiText and re-extracts scenes when video changes", async () => {

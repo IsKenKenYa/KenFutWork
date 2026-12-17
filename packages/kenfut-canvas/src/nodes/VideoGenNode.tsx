@@ -202,12 +202,16 @@ export function VideoGenNode(props: NodeProps) {
       (typeof params.mediaDriverId === "string"
         ? params.mediaDriverId
         : undefined);
+    const { driverParameters: _ignoredDriverParams, ...restParams } = params;
+    const sanitizedParams = effectiveDriverParams
+      ? { ...restParams, driverParameters: effectiveDriverParams }
+      : restParams;
     await runNodeGeneration({
       node: selfNode,
       modality: "video",
       modelId,
       prompt: prompt || upstreamPrompt || label,
-      params,
+      params: sanitizedParams,
       ...(mediaDriverId ? { mediaDriverId } : {}),
       ...(effectiveDriverParams
         ? { driverParameters: effectiveDriverParams }
@@ -264,7 +268,13 @@ export function VideoGenNode(props: NodeProps) {
             <ModelPicker
               modality="video"
               value={modelId}
-              onChange={(nextModel) => updateParam({ modelId: nextModel })}
+              onChange={(nextModel) =>
+                updateParam({
+                  modelId: nextModel,
+                  driverParameters: {},
+                  mediaDriverId: undefined,
+                })
+              }
             />
             <label className="kfc-field">
               <span>时长</span>

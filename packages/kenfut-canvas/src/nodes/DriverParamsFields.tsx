@@ -116,14 +116,21 @@ export function getMissingRequiredDriverParams(
     .map((field) => field.label);
 }
 
+/** 按当前模型 schema 裁剪参数并补齐默认值，隔离其他模型残留字段。 */
 export function resolveEffectiveDriverParams(
   model?: CanvasModelDescriptor,
   values?: Record<string, unknown>,
 ): Record<string, unknown> | undefined {
+  if (!shouldRenderDriverParams(model)) {
+    return undefined;
+  }
   const fields = readDriverSchemaFields(model?.paramsSchema);
-  const resolved: Record<string, unknown> = { ...(values ?? {}) };
+  const resolved: Record<string, unknown> = {};
   for (const field of fields) {
-    if (resolved[field.key] === undefined && field.defaultValue !== undefined) {
+    const candidate = values?.[field.key];
+    if (candidate !== undefined) {
+      resolved[field.key] = candidate;
+    } else if (field.defaultValue !== undefined) {
       resolved[field.key] = field.defaultValue;
     }
   }
@@ -178,6 +185,66 @@ export function useSelectedModelDescriptor(
   return selectedModel;
 }
 
+function parseStringList(text: string): string[] {
+  return text
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function formatStringList(raw: unknown): string {
+  if (Array.isArray(raw)) {
+    return raw.map(String).join(", ");
+  }
+  return typeof raw === "string" ? raw : "";
+}
+
+function arraysEqual(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((val, idx) => val === b[idx]);
+}
+
+function StringListDriverInput(props: {
+  fieldLabel: string;
+  value: unknown;
+  onCommit: (nextItems: string[] | undefined) => void;
+}) {
+  const { fieldLabel, value, onCommit } = props;
+  const [draftText, setDraftText] = useState(() => formatStringList(value));
+
+  useEffect(() => {
+    const incoming = Array.isArray(value)
+      ? value.map(String)
+      : parseStringList(formatStringList(value));
+    setDraftText((prev) => {
+      if (arraysEqual(parseStringList(prev), incoming)) {
+        return prev;
+      }
+      return formatStringList(incoming);
+    });
+  }, [value]);
+
+  return (
+    <label className="kfc-field">
+      <span>{fieldLabel}</span>
+      <input
+        type="text"
+        className="kfc-input"
+        value={draftText}
+        onChange={(e) => {
+          const nextText = e.target.value;
+          setDraftText(nextText);
+          const items = parseStringList(nextText);
+          onCommit(items.length > 0 ? items : undefined);
+        }}
+        onBlur={() => {
+          setDraftText((prev) => formatStringList(parseStringList(prev)));
+        }}
+      />
+    </label>
+  );
+}
+
 export interface DriverParamsFieldsProps {
   model?: CanvasModelDescriptor | undefined;
   values: Record<string, unknown>;
@@ -192,7 +259,13 @@ export function DriverParamsFields(props: DriverParamsFieldsProps) {
   const missing = getMissingRequiredDriverParams(model, values);
 
   const updateKey = (key: string, nextVal: unknown) => {
-    const next = { ...values };
+    const allowedKeys = new Set(fields.map((f) => f.key));
+    const next: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(values)) {
+      if (allowedKeys.has(k)) {
+        next[k] = v;
+      }
+    }
     if (nextVal === undefined || nextVal === "") {
       delete next[key];
     } else {
@@ -264,27 +337,13 @@ export function DriverParamsFields(props: DriverParamsFieldsProps) {
         }
 
         if (field.type === "string-list") {
-          const listText = Array.isArray(raw)
-            ? raw.map(String).join(",")
-            : typeof raw === "string"
-              ? raw
-              : "";
           return (
-            <label key={field.key} className="kfc-field">
-              <span>{fieldLabel}</span>
-              <input
-                type="text"
-                className="kfc-input"
-                value={listText}
-                onChange={(e) => {
-                  const items = e.target.value
-                    .split(",")
-                    .map((s) => s.trim())
-                    .filter(Boolean);
-                  updateKey(field.key, items.length > 0 ? items : undefined);
-                }}
-              />
-            </label>
+            <StringListDriverInput
+              key={`${model?.id ?? ""}-${field.key}`}
+              fieldLabel={fieldLabel}
+              value={raw}
+              onCommit={(nextItems) => updateKey(field.key, nextItems)}
+            />
           );
         }
 

@@ -1,4 +1,5 @@
 import type {
+  CanvasMaskFormat,
   CanvasModality,
   GenerationJobStatus,
   KenFutCanvasHostAdapter,
@@ -14,12 +15,25 @@ export interface RunGenerationParams {
   prompt: string;
   params?: Record<string, unknown>;
   maskUrl?: string;
+  maskFormat?: CanvasMaskFormat;
   mediaDriverId?: string;
   driverParameters?: Record<string, unknown>;
   enqueueOnly?: boolean;
   store: CanvasStoreApi;
   adapter?: KenFutCanvasHostAdapter;
   resolvedInputs: ResolvedNodeInputs;
+}
+
+function isCurrentActiveJob(
+  store: CanvasStoreApi,
+  nodeId: string,
+  jobId: string,
+): boolean {
+  const currentNode = store
+    .getState()
+    .document.nodes.find((item) => item.id === nodeId);
+  if (!currentNode) return false;
+  return currentNode.data.activeJobId === jobId;
 }
 
 function finalizeNodeGenerationJob(params: {
@@ -31,6 +45,11 @@ function finalizeNodeGenerationJob(params: {
   jobStatus: GenerationJobStatus;
 }): Record<string, unknown> {
   const { store, nodeId, jobId, prompt, nodeParams, jobStatus } = params;
+  // 写入终态前复核节点仍存在且当前 activeJobId 未被后续任务覆盖。
+  if (!isCurrentActiveJob(store, nodeId, jobId)) {
+    return {};
+  }
+
   if (jobStatus.status === "failed") {
     store.getState().dispatch({
       type: "updateNode",
@@ -104,12 +123,26 @@ export async function runNodeGeneration(input: RunGenerationParams): Promise<{
         ? params.mediaDriverId
         : undefined);
     const driverParameters =
-      input.driverParameters ??
-      (params?.driverParameters &&
-      typeof params.driverParameters === "object" &&
-      !Array.isArray(params.driverParameters)
-        ? (params.driverParameters as Record<string, unknown>)
-        : undefined);
+      "driverParameters" in input
+        ? input.driverParameters
+        : params?.driverParameters &&
+            typeof params.driverParameters === "object" &&
+            !Array.isArray(params.driverParameters)
+          ? (params.driverParameters as Record<string, unknown>)
+          : undefined;
+
+    const hasMaskPortInput = resolvedInputs.references.some(
+      (ref) => ref.targetHandle === "mask" && ref.output?.url === maskUrl,
+    );
+    const maskFormat: CanvasMaskFormat | undefined = maskUrl
+      ? (input.maskFormat ??
+        (params?.maskFormat === "canvas-strokes" ||
+        params?.maskFormat === "openai-alpha"
+          ? params.maskFormat
+          : hasMaskPortInput
+            ? "canvas-strokes"
+            : undefined))
+      : undefined;
 
     // 过滤独立蒙版端口，避免同一蒙版既进参考图列表又进 maskUrl。
     const references = resolvedInputs.references
@@ -130,6 +163,7 @@ export async function runNodeGeneration(input: RunGenerationParams): Promise<{
       prompt,
       ...(params ? { params } : {}),
       ...(maskUrl ? { maskUrl } : {}),
+      ...(maskFormat ? { maskFormat } : {}),
       ...(mediaDriverId ? { mediaDriverId } : {}),
       ...(driverParameters ? { driverParameters } : {}),
       references,
@@ -143,38 +177,68 @@ export async function runNodeGeneration(input: RunGenerationParams): Promise<{
 
     if (enqueueOnly) {
       let settled = false;
+      let polling = false;
+      let pendingRefresh = false;
       let unsubscribe: (() => void) | undefined;
-      const applyTerminalStatus = (status: GenerationJobStatus) => {
-        if (
-          settled ||
-          (status.status !== "succeeded" &&
-            status.status !== "failed" &&
-            status.status !== "cancelled")
-        ) {
+
+      // 仅将 subscribeGeneration 作为唤醒信号，始终经 getGenerationStatus 拉取完整批次产物。
+      const pollFullStatus = async () => {
+        if (settled) return;
+        if (polling) {
+          pendingRefresh = true;
           return;
         }
-        settled = true;
-        unsubscribe?.();
-        finalizeNodeGenerationJob({
-          store,
-          nodeId: node.id,
-          jobId,
-          prompt,
-          ...(params ? { nodeParams: params } : {}),
-          jobStatus: status,
-        });
+        polling = true;
+        try {
+          if (!isCurrentActiveJob(store, node.id, jobId)) {
+            settled = true;
+            unsubscribe?.();
+            return;
+          }
+          const fullStatus =
+            await adapter.generation.getGenerationStatus(jobId);
+          if (
+            settled ||
+            (fullStatus.status !== "succeeded" &&
+              fullStatus.status !== "failed" &&
+              fullStatus.status !== "cancelled")
+          ) {
+            return;
+          }
+          settled = true;
+          unsubscribe?.();
+          finalizeNodeGenerationJob({
+            store,
+            nodeId: node.id,
+            jobId,
+            prompt,
+            ...(params ? { nodeParams: params } : {}),
+            jobStatus: fullStatus,
+          });
+        } catch {
+          // 后台单次拉取失败不打断运行态，保留订阅唤醒机会。
+        } finally {
+          polling = false;
+          if (pendingRefresh && !settled) {
+            pendingRefresh = false;
+            void pollFullStatus();
+          }
+        }
       };
 
       if (adapter.generation.subscribeGeneration) {
-        unsubscribe = adapter.generation.subscribeGeneration(
-          jobId,
-          applyTerminalStatus,
-        );
+        unsubscribe = adapter.generation.subscribeGeneration(jobId, (event) => {
+          if (settled) return;
+          if (
+            event.status === "succeeded" ||
+            event.status === "failed" ||
+            event.status === "cancelled"
+          ) {
+            void pollFullStatus();
+          }
+        });
       }
-      void adapter.generation
-        .getGenerationStatus(jobId)
-        .then(applyTerminalStatus)
-        .catch(() => {});
+      void pollFullStatus();
 
       return { jobId, status: "running", outputs: {} };
     }
