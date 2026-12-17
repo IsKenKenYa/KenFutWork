@@ -215,11 +215,23 @@ async function prepareMediaOutputDir(
   return resolvedOutputDir;
 }
 
+function assertNotAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new MediaProcessError(
+      "execution_aborted",
+      "媒体处理任务已中止，拒绝写出目标文件。",
+      499,
+    );
+  }
+}
+
 async function commitStagedFile(
   tempPath: string,
   targetPath: string,
   overwrite: boolean,
+  signal?: AbortSignal,
 ): Promise<number> {
+  assertNotAborted(signal);
   if (overwrite) {
     await rename(tempPath, targetPath);
   } else {
@@ -674,6 +686,7 @@ export function createMediaProcessService(
           tempOutput,
           resolvedOutput,
           overwrite,
+          signal,
         );
         const resolvedTimestamp =
           input.mode === "first"
@@ -786,6 +799,17 @@ export function createMediaProcessService(
         timeoutMs: limits.timeoutMs,
         signal,
       });
+      if (signal?.aborted) {
+        const currentFiles = (await readdir(resolvedOutputDir)).filter((name) =>
+          /^scene_\d+\.png$/u.test(name),
+        );
+        await Promise.all(
+          currentFiles.map((name) =>
+            unlink(join(resolvedOutputDir, name)).catch(() => undefined),
+          ),
+        );
+        assertNotAborted(signal);
+      }
 
       const generatedFiles = (await readdir(resolvedOutputDir))
         .filter((name) => /^scene_\d+\.png$/u.test(name))
@@ -916,6 +940,7 @@ export function createMediaProcessService(
           tempOutput,
           resolvedOutput,
           overwrite,
+          signal,
         );
         return {
           outputPath: resolvedOutput,
@@ -972,6 +997,7 @@ export function createMediaProcessService(
           tempOutput,
           resolvedOutput,
           overwrite,
+          signal,
         );
         return {
           outputPath: resolvedOutput,

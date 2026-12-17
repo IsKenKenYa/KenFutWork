@@ -93,6 +93,7 @@ async function acceptGeneration(
     modelProviders: ModelProviderService;
   },
   grant?: CanvasRpcGrant,
+  requestOrigin?: string,
 ) {
   const release = options.localInstance.beginAdmission();
   try {
@@ -136,6 +137,7 @@ async function acceptGeneration(
             }
           : { interactiveRequest: true as const }),
         requestId,
+        ...(requestOrigin ? { requestOrigin } : {}),
         ...(payload.projectId ? { projectId: payload.projectId } : {}),
         ...(payload.canvasId ? { canvasId: payload.canvasId } : {}),
         ...(effectiveSessionId ? { sessionId: effectiveSessionId } : {}),
@@ -195,6 +197,7 @@ async function acceptGeneration(
           }
         : { interactiveRequest: true as const }),
       requestId,
+      ...(requestOrigin ? { requestOrigin } : {}),
       ...(payload.projectId ? { projectId: payload.projectId } : {}),
       ...(payload.canvasId ? { canvasId: payload.canvasId } : {}),
       ...(effectiveSessionId ? { sessionId: effectiveSessionId } : {}),
@@ -324,6 +327,11 @@ function createGenerateHandler(
         );
       }
     }
+    const hostHeader = request.headers.host;
+    const requestOrigin =
+      typeof hostHeader === "string" && hostHeader.trim()
+        ? `${request.protocol}://${hostHeader.trim()}`
+        : undefined;
     try {
       return reply.code(202).send(
         await acceptGeneration(
@@ -336,6 +344,7 @@ function createGenerateHandler(
             modelProviders: options.modelProviders,
           },
           grant,
+          requestOrigin,
         ),
       );
     } catch (error) {

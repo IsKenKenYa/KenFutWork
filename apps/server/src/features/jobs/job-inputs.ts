@@ -17,7 +17,10 @@ export class JobInputError extends Error {
   }
 }
 
-function parseCanvasNodeAssetReference(source: string):
+function parseCanvasNodeAssetReference(
+  source: string,
+  requestOrigin?: string,
+):
   | {
       kind: "canvas_asset";
       canvasId: string;
@@ -26,12 +29,39 @@ function parseCanvasNodeAssetReference(source: string):
     }
   | { kind: "unsupported_api_path" }
   | null {
-  if (!source.startsWith("/api/")) return null;
-  const parsed = new URL(source, "http://127.0.0.1");
-  if (parsed.search || parsed.hash) {
+  let pathname: string | null = null;
+  let hasSuffix = false;
+  if (source.startsWith("/api/")) {
+    const parsed = new URL(source, "http://127.0.0.1");
+    pathname = parsed.pathname;
+    hasSuffix = Boolean(parsed.search || parsed.hash);
+  } else if (/^https?:\/\//i.test(source) && requestOrigin) {
+    let parsed: URL;
+    try {
+      parsed = new URL(source);
+    } catch {
+      throw new JobInputError("参考素材链接格式无效，请检查后重试。");
+    }
+    let expectedOrigin: string | undefined;
+    try {
+      expectedOrigin = new URL(requestOrigin).origin;
+    } catch {
+      expectedOrigin = undefined;
+    }
+    if (
+      expectedOrigin &&
+      parsed.origin === expectedOrigin &&
+      parsed.pathname.startsWith("/api/canvases/")
+    ) {
+      pathname = parsed.pathname;
+      hasSuffix = Boolean(parsed.search || parsed.hash);
+    }
+  }
+  if (!pathname) return null;
+  if (hasSuffix) {
     return { kind: "unsupported_api_path" };
   }
-  const match = CANVAS_NODE_ASSET_PATH_PATTERN.exec(parsed.pathname);
+  const match = CANVAS_NODE_ASSET_PATH_PATTERN.exec(pathname);
   if (!match) return { kind: "unsupported_api_path" };
   const [, canvasId, nodeId, assetName] = match;
   if (
@@ -61,6 +91,7 @@ export async function persistJobInputs(
   uploads?: UploadService,
   projectId?: string,
   readCanvasNodeAsset?: ReadCanvasNodeAsset,
+  requestOrigin?: string,
 ) {
   const created: string[] = [];
   const discard = async () => {
@@ -79,7 +110,7 @@ export async function persistJobInputs(
       await uploads.getAssetUrl(actor, source.slice("asset://".length));
       return source;
     }
-    const canvasRef = parseCanvasNodeAssetReference(source);
+    const canvasRef = parseCanvasNodeAssetReference(source, requestOrigin);
     if (canvasRef?.kind === "unsupported_api_path") {
       throw new JobInputError(
         "不支持的相对接口参考素材路径，请使用画布节点资产或已上传素材。",

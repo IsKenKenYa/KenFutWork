@@ -15,6 +15,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { describeZodIssues, isZodError } from "../../http/zod-error.js";
 import {
   CANVAS_RPC_GRANT_HEADER,
+  type CanvasRpcGrant,
   CanvasRpcGrantError,
   type CanvasRpcGrantRegistry,
 } from "../canvas/rpc-grant.js";
@@ -164,7 +165,7 @@ async function resolveMediaProcessAuthority(
   request: FastifyRequest,
   actor: LocalActor,
   scope: { taskId?: string | undefined; projectId?: string | undefined },
-): Promise<MediaPathAuthority> {
+): Promise<{ authority: MediaPathAuthority; grant?: CanvasRpcGrant }> {
   const rawGrant = request.headers[CANVAS_RPC_GRANT_HEADER];
   const grantId =
     typeof rawGrant === "string" && rawGrant.trim()
@@ -188,9 +189,27 @@ async function resolveMediaProcessAuthority(
         403,
       );
     }
-    return { kind: "scope", scopeHandle: grant.scopeHandle };
+    return {
+      authority: { kind: "scope", scopeHandle: grant.scopeHandle },
+      grant,
+    };
   }
-  return resolveHttpAuthority(deps, actor, scope);
+  return { authority: await resolveHttpAuthority(deps, actor, scope) };
+}
+
+async function runWithMediaSignal<T>(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  grant: CanvasRpcGrant | undefined,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  return withRequestAbortSignal(request, reply, async (requestSignal) => {
+    const combinedSignal = grant
+      ? AbortSignal.any([requestSignal, grant.signal])
+      : requestSignal;
+    await grant?.assertActive();
+    return run(combinedSignal);
+  });
 }
 
 export async function withRequestAbortSignal<T>(
@@ -242,11 +261,11 @@ export async function registerMediaProcessRoutes(
       const actor = await deps.localAccess.authenticate(request);
       if (!actor) return sendUnauthorized(reply);
       const payload = mediaProcessExtractFrameRequestSchema.parse(request.body);
-      const [authority, limits] = await Promise.all([
+      const [{ authority, grant }, limits] = await Promise.all([
         resolveMediaProcessAuthority(deps, request, actor, payload),
         resolveRouteLimits(deps, actor),
       ]);
-      const result = await withRequestAbortSignal(request, reply, (signal) =>
+      const result = await runWithMediaSignal(request, reply, grant, (signal) =>
         deps.mediaProcess.extractFrame(
           authority,
           {
@@ -273,11 +292,11 @@ export async function registerMediaProcessRoutes(
       const actor = await deps.localAccess.authenticate(request);
       if (!actor) return sendUnauthorized(reply);
       const payload = mediaProcessDetectScenesRequestSchema.parse(request.body);
-      const [authority, limits] = await Promise.all([
+      const [{ authority, grant }, limits] = await Promise.all([
         resolveMediaProcessAuthority(deps, request, actor, payload),
         resolveRouteLimits(deps, actor),
       ]);
-      const result = await withRequestAbortSignal(request, reply, (signal) =>
+      const result = await runWithMediaSignal(request, reply, grant, (signal) =>
         deps.mediaProcess.detectScenes(
           authority,
           {
@@ -304,11 +323,11 @@ export async function registerMediaProcessRoutes(
       const actor = await deps.localAccess.authenticate(request);
       if (!actor) return sendUnauthorized(reply);
       const payload = mediaProcessClipRequestSchema.parse(request.body);
-      const [authority, limits] = await Promise.all([
+      const [{ authority, grant }, limits] = await Promise.all([
         resolveMediaProcessAuthority(deps, request, actor, payload),
         resolveRouteLimits(deps, actor),
       ]);
-      const result = await withRequestAbortSignal(request, reply, (signal) =>
+      const result = await runWithMediaSignal(request, reply, grant, (signal) =>
         deps.mediaProcess.trimAndConcatClips(
           authority,
           {
@@ -332,11 +351,11 @@ export async function registerMediaProcessRoutes(
       const actor = await deps.localAccess.authenticate(request);
       if (!actor) return sendUnauthorized(reply);
       const payload = mediaProcessExtractAudioRequestSchema.parse(request.body);
-      const [authority, limits] = await Promise.all([
+      const [{ authority, grant }, limits] = await Promise.all([
         resolveMediaProcessAuthority(deps, request, actor, payload),
         resolveRouteLimits(deps, actor),
       ]);
-      const result = await withRequestAbortSignal(request, reply, (signal) =>
+      const result = await runWithMediaSignal(request, reply, grant, (signal) =>
         deps.mediaProcess.extractAudioTrack(
           authority,
           {

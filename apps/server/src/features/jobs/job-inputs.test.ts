@@ -178,7 +178,17 @@ describe("persistJobInputs 画布节点资产解析", () => {
     ]);
   });
 
-  it("未识别的相对 /api/... 路径立即抛出 JobInputError，绝对 http(s):// 本机路径走正常 fetch", async () => {
+  it("未识别的相对 /api/... 路径立即抛出 JobInputError，同源绝对 URL 走内部读取，不同端口走正常 fetch", async () => {
+    const projectRoot = await mkdtemp(join(tmpdir(), "kfw-job-inputs-origin-"));
+    tempDirs.push(projectRoot);
+    const assetStore = createCanvasNodeAssetStore({ projectRoot });
+    const sameOriginBytes = new Uint8Array([137, 80, 78, 71, 7, 8, 9]);
+    const saved = await assetStore.saveAsset("canvas-1", "node-a", {
+      bytes: sameOriginBytes,
+      mimeType: "image/png",
+      filename: "same-origin.png",
+    });
+
     const { service: uploads, stored } = createInMemoryUploadService();
     await expect(
       persistJobInputs(
@@ -190,7 +200,10 @@ describe("persistJobInputs 画布节点资产解析", () => {
 
     const extBytes = Buffer.from([137, 80, 78, 71, 42, 43]);
     const server = createServer((req, res) => {
-      if (req.url === "/api/projects/1/file") {
+      if (
+        req.url === "/api/projects/1/file" ||
+        req.url === "/api/canvases/canvas-ext/nodes/node-1/assets/other.png"
+      ) {
         res.setHeader("content-type", "image/png");
         res.end(extBytes);
         return;
@@ -203,18 +216,32 @@ describe("persistJobInputs 画布节点资产解析", () => {
     );
     const addr = server.address();
     if (!addr || typeof addr === "string") throw new Error("server failed");
+    let readAssetCalls = 0;
     try {
       const persisted = await persistJobInputs(
         ACTOR,
         {
-          input_images: [`http://127.0.0.1:${addr.port}/api/projects/1/file`],
+          mask_url: `http://127.0.0.1:3001${saved.url}`,
+          input_images: [
+            `http://127.0.0.1:${addr.port}/api/projects/1/file`,
+            `http://127.0.0.1:${addr.port}/api/canvases/canvas-ext/nodes/node-1/assets/other.png`,
+          ],
         },
         uploads,
+        "proj-origin",
+        (_actor, canvasId, nodeId, assetName) => {
+          readAssetCalls += 1;
+          return assetStore.readAsset(canvasId, nodeId, assetName);
+        },
+        "http://127.0.0.1:3001",
       );
+      expect(readAssetCalls).toBe(1);
+      expect(persisted.payload.mask_url).toMatch(/^asset:\/\/asset-id-\d+$/);
       expect(persisted.payload.input_images).toEqual([
         expect.stringMatching(/^asset:\/\/asset-id-\d+$/),
+        expect.stringMatching(/^asset:\/\/asset-id-\d+$/),
       ]);
-      expect(stored.size).toBe(1);
+      expect(stored.size).toBe(3);
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((err) => (err ? reject(err) : resolve())),

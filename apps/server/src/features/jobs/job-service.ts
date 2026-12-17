@@ -76,6 +76,8 @@ export type CreateJobInput = {
   interactiveRequest?: true;
   expectedScopeGeneration?: number;
   expectedBranchGeneration?: number;
+  /** HTTP 入站请求来源（同源画布节点资产绝对 URL 解析用，不进入幂等指纹）。 */
+  requestOrigin?: string;
   projectId?: string;
   canvasId?: string;
   sessionId?: string;
@@ -368,7 +370,12 @@ export function createJobService(options: {
           );
         throw error;
       });
-    const { requestId, requestIndex, ...request } = input;
+    const {
+      requestId,
+      requestIndex,
+      requestOrigin: _requestOrigin,
+      ...request
+    } = input;
     const fingerprint = requestId
       ? requestFingerprint({ ...request, fileTarget })
       : undefined;
@@ -421,6 +428,7 @@ export function createJobService(options: {
       options.uploads,
       input.projectId,
       options.readCanvasNodeAsset,
+      input.requestOrigin,
     ).catch((error: unknown) => {
       if (error instanceof JobInputError)
         throw new JobServiceError("job_create_failed", error.message, 400);

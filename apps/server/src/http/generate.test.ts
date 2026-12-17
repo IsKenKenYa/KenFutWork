@@ -316,7 +316,10 @@ describe("直连生成：会话上下文落进 job 行（§4.8 占位符渲染�
       const ok = await app.inject({
         method: "POST",
         url: "/api/agent/generate-image",
-        headers: { [CANVAS_RPC_GRANT_HEADER]: issued.grant.grantId },
+        headers: {
+          host: "127.0.0.1:3001",
+          [CANVAS_RPC_GRANT_HEADER]: issued.grant.grantId,
+        },
         payload: {
           prompt: "画一只猫",
           model: "image",
@@ -329,6 +332,7 @@ describe("直连生成：会话上下文落进 job 行（§4.8 占位符渲染�
         runId: "run-frozen-1",
         expectedScopeGeneration: 1,
         expectedBranchGeneration: 1,
+        requestOrigin: "http://127.0.0.1:3001",
       });
       expect(createdJobs[0]?.interactiveRequest).toBeUndefined();
 

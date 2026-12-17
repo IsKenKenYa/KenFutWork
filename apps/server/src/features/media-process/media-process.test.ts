@@ -1152,6 +1152,95 @@ if (outArg.includes("%04d")) {
         },
       });
       expect(aborted.statusCode).toBe(409);
+
+      // 执行中撤销授权或中止 Run 信号，立即中止写入且不写出目标文件
+      runActive = true;
+      let revokeDuringRun: (() => void) | undefined;
+      const abortableService = createMediaProcessService({
+        probeOptions: {
+          env: {
+            PATH: "",
+            [MEDIA_PROCESS_CONFIG.envFfmpegPathKey]: fakeFfmpeg,
+            [MEDIA_PROCESS_CONFIG.envFfprobePathKey]: fakeFfprobe,
+          },
+        },
+        runner: async ({ args, signal: runSignal }) => {
+          const out = args[args.length - 1];
+          if (out) await writeFile(out, Buffer.from("should-not-commit"));
+          revokeDuringRun?.();
+          expect(runSignal?.aborted).toBe(true);
+          return { stdout: "", stderr: "" };
+        },
+      });
+      const parentAbort = new AbortController();
+      const midFlightIssued = rpcGrantRegistry.issue({
+        actor,
+        instanceId,
+        scopeHandle,
+        runId: "run-mp-2",
+        signal: parentAbort.signal,
+      });
+      revokeDuringRun = () => midFlightIssued.revoke();
+
+      const appMid = Fastify({ logger: false });
+      await registerMediaProcessRoutes(appMid, {
+        localAccess: { authenticate: async () => actor },
+        localInstance,
+        projects: {
+          getProject: async () => {
+            throw new Error("unused");
+          },
+        } as never,
+        rpcGrantRegistry,
+        mediaProcess: abortableService,
+      });
+      try {
+        const midAborted = await appMid.inject({
+          method: "POST",
+          url: "/api/media-process/extract-frame",
+          headers: { [CANVAS_RPC_GRANT_HEADER]: midFlightIssued.grant.grantId },
+          payload: {
+            taskId,
+            inputPath: "in.mp4",
+            outputPath: "aborted-out.png",
+            mode: "first",
+          },
+        });
+        expect(midAborted.statusCode).toBe(499);
+        await expect(
+          stat(join(workspace, "aborted-out.png")),
+        ).rejects.toThrow();
+
+        // 父 Run signal 中止同样阻断写盘
+        const parentAbortIssued = rpcGrantRegistry.issue({
+          actor,
+          instanceId,
+          scopeHandle,
+          runId: "run-mp-3",
+          signal: parentAbort.signal,
+        });
+        revokeDuringRun = () => parentAbort.abort();
+        const runStopped = await appMid.inject({
+          method: "POST",
+          url: "/api/media-process/extract-frame",
+          headers: {
+            [CANVAS_RPC_GRANT_HEADER]: parentAbortIssued.grant.grantId,
+          },
+          payload: {
+            taskId,
+            inputPath: "in.mp4",
+            outputPath: "run-stopped-out.png",
+            mode: "first",
+          },
+        });
+        expect(runStopped.statusCode).toBe(499);
+        await expect(
+          stat(join(workspace, "run-stopped-out.png")),
+        ).rejects.toThrow();
+        parentAbortIssued.revoke();
+      } finally {
+        await appMid.close();
+      }
     } finally {
       issued.revoke();
       await app.close();

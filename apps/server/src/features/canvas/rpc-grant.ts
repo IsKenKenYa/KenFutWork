@@ -36,7 +36,9 @@ export interface CanvasRpcGrant {
   readonly expectedScopeGeneration: number;
   readonly expectedBranchGeneration: number;
   readonly expiresAt: number;
+  readonly signal: AbortSignal;
   readonly isRunAborted: () => boolean;
+  assertActive(): Promise<void>;
 }
 
 export interface IssueCanvasRpcGrantInput {
@@ -71,12 +73,82 @@ export function createCanvasRpcGrantRegistry(
     isRunActive?: ((runId: string) => boolean) | undefined;
   } = {},
 ): CanvasRpcGrantRegistry {
-  const grants = new Map<string, CanvasRpcGrant>();
+  const grants = new Map<
+    string,
+    { grant: CanvasRpcGrant; controller: AbortController }
+  >();
   const defaultTtlMs = options.ttlMs ?? DEFAULT_RPC_GRANT_TTL_MS;
   const resolveExecutionScopes = () =>
     typeof options.executionScopes === "function"
       ? options.executionScopes()
       : options.executionScopes;
+
+  async function verifyGrantEntry(
+    grantId: string,
+    instanceId: string,
+  ): Promise<CanvasRpcGrant> {
+    const entry = grants.get(grantId);
+    if (!entry) {
+      throw new CanvasRpcGrantError(
+        "rpc_grant_invalid",
+        "节点工具执行授权不存在或已失效，请重新触发。",
+        403,
+      );
+    }
+    const { grant, controller } = entry;
+    if (grant.instanceId !== instanceId) {
+      throw new CanvasRpcGrantError(
+        "rpc_grant_forbidden",
+        "节点工具执行授权与当前实例不匹配。",
+        403,
+      );
+    }
+    if (Date.now() > grant.expiresAt) {
+      const expiredError = new CanvasRpcGrantError(
+        "rpc_grant_expired",
+        "节点工具执行授权已过期，请重新触发。",
+        403,
+      );
+      controller.abort(expiredError);
+      grants.delete(grantId);
+      throw expiredError;
+    }
+    if (grant.isRunAborted() || grant.signal.aborted) {
+      const abortedError = new CanvasRpcGrantError(
+        "rpc_grant_run_aborted",
+        "原运行已停止，拒绝继续受理节点工具请求。",
+        409,
+      );
+      if (!controller.signal.aborted) controller.abort(abortedError);
+      throw abortedError;
+    }
+
+    const executionScopes = resolveExecutionScopes();
+    if (executionScopes) {
+      const currentHandle = await executionScopes.openTask(
+        grant.actor,
+        grant.taskId,
+      );
+      const currentScope = currentHandle.describe();
+      if (
+        currentScope.generation !== grant.expectedScopeGeneration ||
+        currentHandle.branchGeneration !== grant.expectedBranchGeneration ||
+        currentHandle.preset !== grant.scopeHandle.preset
+      ) {
+        const staleError = new CanvasRpcGrantError(
+          "rpc_grant_stale",
+          "原运行绑定的 Task 授权代际已变更，请重新发起任务。",
+          409,
+        );
+        controller.abort(staleError);
+        throw staleError;
+      }
+    } else {
+      await grant.scopeHandle.resolvePath(".", "read");
+    }
+
+    return grant;
+  }
 
   return {
     issue(input) {
@@ -97,6 +169,34 @@ export function createCanvasRpcGrantRegistry(
 
       const scope = input.scopeHandle.describe();
       const grantId = randomUUID();
+      const ttlMs = input.ttlMs ?? defaultTtlMs;
+      const controller = new AbortController();
+      const onParentAbort = () => {
+        if (!controller.signal.aborted) {
+          controller.abort(
+            new CanvasRpcGrantError(
+              "rpc_grant_run_aborted",
+              "原运行已停止，中止节点工具执行。",
+              409,
+            ),
+          );
+        }
+      };
+      input.signal?.addEventListener("abort", onParentAbort, { once: true });
+      const expiryTimer = setTimeout(() => {
+        if (!controller.signal.aborted) {
+          controller.abort(
+            new CanvasRpcGrantError(
+              "rpc_grant_expired",
+              "节点工具执行授权已过期。",
+              403,
+            ),
+          );
+        }
+        grants.delete(grantId);
+      }, ttlMs);
+      expiryTimer.unref?.();
+
       const grant: CanvasRpcGrant = {
         grantId,
         instanceId: input.instanceId,
@@ -106,73 +206,35 @@ export function createCanvasRpcGrantRegistry(
         scopeHandle: input.scopeHandle,
         expectedScopeGeneration: scope.generation,
         expectedBranchGeneration: input.scopeHandle.branchGeneration,
-        expiresAt: Date.now() + (input.ttlMs ?? defaultTtlMs),
+        expiresAt: Date.now() + ttlMs,
+        signal: controller.signal,
         isRunAborted: checkAborted,
+        async assertActive() {
+          await verifyGrantEntry(grantId, input.instanceId);
+        },
       };
-      grants.set(grantId, grant);
+      grants.set(grantId, { grant, controller });
       return {
         grant,
         revoke: () => {
+          clearTimeout(expiryTimer);
+          input.signal?.removeEventListener("abort", onParentAbort);
+          if (!controller.signal.aborted) {
+            controller.abort(
+              new CanvasRpcGrantError(
+                "rpc_grant_invalid",
+                "节点工具执行授权已撤销。",
+                403,
+              ),
+            );
+          }
           grants.delete(grantId);
         },
       };
     },
 
-    async verify(grantId, instanceId) {
-      const grant = grants.get(grantId);
-      if (!grant) {
-        throw new CanvasRpcGrantError(
-          "rpc_grant_invalid",
-          "节点工具执行授权不存在或已失效，请重新触发。",
-          403,
-        );
-      }
-      if (grant.instanceId !== instanceId) {
-        throw new CanvasRpcGrantError(
-          "rpc_grant_forbidden",
-          "节点工具执行授权与当前实例不匹配。",
-          403,
-        );
-      }
-      if (Date.now() > grant.expiresAt) {
-        grants.delete(grantId);
-        throw new CanvasRpcGrantError(
-          "rpc_grant_expired",
-          "节点工具执行授权已过期，请重新触发。",
-          403,
-        );
-      }
-      if (grant.isRunAborted()) {
-        throw new CanvasRpcGrantError(
-          "rpc_grant_run_aborted",
-          "原运行已停止，拒绝继续受理节点工具请求。",
-          409,
-        );
-      }
-
-      const executionScopes = resolveExecutionScopes();
-      if (executionScopes) {
-        const currentHandle = await executionScopes.openTask(
-          grant.actor,
-          grant.taskId,
-        );
-        const currentScope = currentHandle.describe();
-        if (
-          currentScope.generation !== grant.expectedScopeGeneration ||
-          currentHandle.branchGeneration !== grant.expectedBranchGeneration ||
-          currentHandle.preset !== grant.scopeHandle.preset
-        ) {
-          throw new CanvasRpcGrantError(
-            "rpc_grant_stale",
-            "原运行绑定的 Task 授权代际已变更，请重新发起任务。",
-            409,
-          );
-        }
-      } else {
-        await grant.scopeHandle.resolvePath(".", "read");
-      }
-
-      return grant;
+    verify(grantId, instanceId) {
+      return verifyGrantEntry(grantId, instanceId);
     },
   };
 }
