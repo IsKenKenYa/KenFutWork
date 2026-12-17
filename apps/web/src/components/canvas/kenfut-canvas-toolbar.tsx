@@ -280,7 +280,7 @@ export function KenFutCanvasToolbar(props: KenFutCanvasToolbarProps) {
         role="toolbar"
         aria-label="画布节点工具栏"
         aria-orientation="vertical"
-        className="pointer-events-auto flex flex-col items-center rounded-full border border-border/70 bg-card/90 p-1.5 shadow-xl backdrop-blur-xl"
+        className="pointer-events-auto flex flex-col items-center rounded-full border border-black/[0.08] bg-card/88 p-1.5 shadow-[0_10px_28px_rgba(15,23,42,0.1),0_1px_2px_rgba(15,23,42,0.05)] backdrop-blur-xl dark:border-white/[0.09] dark:shadow-[0_12px_32px_rgba(0,0,0,0.42)]"
       >
         <button
           type="button"
@@ -364,7 +364,7 @@ export function KenFutCanvasToolbar(props: KenFutCanvasToolbarProps) {
         role="menu"
         aria-label={openGroup?.label}
         data-open={Boolean(openGroup)}
-        className={`pointer-events-none flex min-w-[144px] scale-95 flex-col gap-0.5 rounded-2xl border border-border/70 bg-card/90 p-1.5 opacity-0 shadow-xl backdrop-blur-xl transition-[opacity,transform] duration-150 data-[open=true]:pointer-events-auto data-[open=true]:translate-x-0 data-[open=true]:scale-100 data-[open=true]:opacity-100 ${
+        className={`pointer-events-none flex min-w-[144px] scale-95 flex-col gap-0.5 rounded-[14px] border border-black/[0.08] bg-card/92 p-1.5 opacity-0 shadow-[0_10px_28px_rgba(15,23,42,0.1),0_1px_2px_rgba(15,23,42,0.05)] backdrop-blur-xl transition-[opacity,transform] duration-150 data-[open=true]:pointer-events-auto data-[open=true]:translate-x-0 data-[open=true]:scale-100 data-[open=true]:opacity-100 dark:border-white/[0.09] dark:shadow-[0_12px_32px_rgba(0,0,0,0.42)] ${
           openLeft
             ? "mr-2.5 origin-right translate-x-1"
             : "ml-2.5 origin-left -translate-x-1"
