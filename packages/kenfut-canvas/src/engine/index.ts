@@ -6,4 +6,6 @@ export * from "./GroupNode.js";
 export * from "./KenFutCanvas.js";
 export * from "./layout.js";
 export * from "./store.js";
+export * from "./ToolRail.js";
+export * from "./themes.js";
 export * from "./validation.js";

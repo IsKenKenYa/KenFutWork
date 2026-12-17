@@ -1,74 +1,367 @@
 @import "@xyflow/react/dist/style.css";
 
-:root {
-  --kfc-grid: rgba(148, 163, 184, 0.16);
-  --kfc-bg: #0c0d10;
-  --kfc-surface: #15171c;
-  --kfc-surface-elevated: #1c1f26;
-  --kfc-field-bg: rgba(255, 255, 255, 0.045);
-  --kfc-border: rgba(255, 255, 255, 0.09);
-  --kfc-border-subtle: rgba(255, 255, 255, 0.06);
-  --kfc-border-hover: rgba(255, 255, 255, 0.18);
-  --kfc-border-active: #60a5fa;
-  --kfc-text: #f3f4f6;
-  --kfc-text-muted: #8b93a7;
-  --kfc-accent: #3b82f6;
-  --kfc-primary-bg: #f3f4f6;
-  --kfc-primary-text: #111318;
-  --kfc-danger: #ef4444;
-  --kfc-success: #22c55e;
-  --kfc-warning: #f59e0b;
-  --kfc-note-bg: #1c1914;
-  --kfc-note-border: rgba(251, 191, 36, 0.2);
-  --kfc-group-bg: rgba(255, 255, 255, 0.02);
-  --kfc-group-border: rgba(255, 255, 255, 0.11);
+/*
+ * 主题令牌。默认主题为「石墨」(graphite)。
+ * 每个主题只覆盖令牌；节点、浮条、表单的选择器不随主题变化，个别主题的形态差异集中在文件末尾。
+ * 旧值 data-kfc-theme="dark" / "light" 分别等同 graphite / paper。
+ */
+:root,
+[data-kfc-theme="graphite"],
+[data-kfc-theme="dark"] {
+  color-scheme: dark;
+  --kfc-font-ui:
+    "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, "PingFang SC",
+    "HarmonyOS Sans SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+  --kfc-font-title: var(--kfc-font-ui);
+  --kfc-font-mono:
+    "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --kfc-title-size: 12.5px;
+  --kfc-title-weight: 600;
+  --kfc-title-tracking: -0.005em;
+
+  --kfc-bg: #121211;
+  --kfc-grid: rgba(242, 240, 234, 0.075);
+  --kfc-surface: #1b1b1a;
+  --kfc-surface-elevated: #242422;
+  --kfc-field-bg: rgba(242, 240, 234, 0.05);
+  --kfc-chrome-bg: rgba(29, 29, 27, 0.86);
+  --kfc-border: rgba(242, 240, 234, 0.085);
+  --kfc-border-subtle: rgba(242, 240, 234, 0.055);
+  --kfc-border-hover: rgba(242, 240, 234, 0.2);
+  --kfc-border-active: #f2f0ea;
+  --kfc-border-width: 1px;
+  --kfc-text: #f2f0ea;
+  --kfc-text-muted: #9a9890;
+  --kfc-accent: #f2f0ea;
+  --kfc-accent-ring: rgba(242, 240, 234, 0.16);
+  --kfc-primary-bg: #f2f0ea;
+  --kfc-primary-text: #141413;
+  --kfc-danger: #ef6b5b;
+  --kfc-success: #8fc28a;
+  --kfc-warning: #e2b25c;
+  --kfc-note-bg: #24211b;
+  --kfc-note-border: rgba(226, 178, 92, 0.22);
+  --kfc-group-bg: rgba(242, 240, 234, 0.018);
+  --kfc-group-border: rgba(242, 240, 234, 0.1);
+  --kfc-edge: rgba(242, 240, 234, 0.28);
+  --kfc-edge-width: 1.25px;
+
+  --kfc-cat-input: #d9a15b;
+  --kfc-cat-media: #7fa7a0;
+  --kfc-cat-generate: #c58fd0;
+  --kfc-cat-edit: #e07f62;
+  --kfc-cat-utility: #a8a69c;
+  --kfc-cat-group: #a8a69c;
+
+  --kfc-port-text: #d9a15b;
+  --kfc-port-image: #7fa7a0;
+  --kfc-port-video: #e07f62;
+  --kfc-port-audio: #9cbf7d;
+  --kfc-port-scene3d: #c58fd0;
+  --kfc-port-file: #a8a69c;
+  --kfc-port-any: #f2f0ea;
+
   --kfc-radius: 14px;
+  --kfc-radius-sm: 9px;
+  --kfc-blur: 18px;
   --kfc-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.28),
-    0 8px 24px rgba(0, 0, 0, 0.24);
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 8px 22px rgba(0, 0, 0, 0.22);
   --kfc-shadow-float:
-    0 12px 32px rgba(0, 0, 0, 0.42),
-    0 1px 2px rgba(0, 0, 0, 0.28);
-  --kfc-accent-ring: rgba(96, 165, 250, 0.24);
+    0 14px 34px rgba(0, 0, 0, 0.45),
+    0 1px 2px rgba(0, 0, 0, 0.3);
+  --kfc-shadow-selected: 0 0 0 3px var(--kfc-accent-ring);
+
   --kfc-space-1: 4px;
   --kfc-space-2: 8px;
   --kfc-space-3: 12px;
   --kfc-space-4: 16px;
-  --kfc-radius-sm: 10px;
   --kfc-duration: 150ms;
   --kfc-ease: cubic-bezier(0.2, 0, 0, 1);
   --kfc-icon-size: 14px;
   --kfc-icon-stroke: 1.75;
 }
 
-/* 浅色主题：画廊浅灰画布 + 纯白卡片 + 细密层次阴影 */
-.kfc-canvas-root[data-kfc-theme="light"],
+/* 纸面：暖白纸色 + 墨黑文字，标题用衬线，适合剧本与分镜 */
+[data-kfc-theme="paper"],
 [data-kfc-theme="light"] {
-  --kfc-bg: #f5f5f7;
-  --kfc-surface: #ffffff;
-  --kfc-surface-elevated: #f3f4f6;
-  --kfc-field-bg: #f3f4f6;
-  --kfc-border: rgba(15, 23, 42, 0.08);
-  --kfc-border-subtle: rgba(15, 23, 42, 0.055);
-  --kfc-border-hover: rgba(15, 23, 42, 0.16);
-  --kfc-border-active: #2563eb;
-  --kfc-text: #111827;
-  --kfc-text-muted: #6b7280;
-  --kfc-accent: #2563eb;
-  --kfc-primary-bg: #18181b;
-  --kfc-primary-text: #ffffff;
-  --kfc-accent-ring: rgba(37, 99, 235, 0.18);
-  --kfc-note-bg: #fffcf2;
-  --kfc-note-border: rgba(217, 119, 6, 0.22);
-  --kfc-grid: rgba(15, 23, 42, 0.11);
-  --kfc-group-bg: rgba(15, 23, 42, 0.02);
-  --kfc-group-border: rgba(15, 23, 42, 0.11);
+  color-scheme: light;
+  --kfc-font-title:
+    "Iowan Old Style", "Songti SC", "Noto Serif SC", "Source Han Serif SC",
+    Georgia, serif;
+  --kfc-title-size: 13.5px;
+  --kfc-title-weight: 600;
+  --kfc-title-tracking: 0;
+
+  --kfc-bg: #f3f1ec;
+  --kfc-grid: rgba(28, 27, 24, 0.11);
+  --kfc-surface: #fffefb;
+  --kfc-surface-elevated: #f6f4ef;
+  --kfc-field-bg: #f3f1eb;
+  --kfc-chrome-bg: rgba(255, 254, 251, 0.9);
+  --kfc-border: rgba(28, 27, 24, 0.1);
+  --kfc-border-subtle: rgba(28, 27, 24, 0.065);
+  --kfc-border-hover: rgba(28, 27, 24, 0.22);
+  --kfc-border-active: #1c1b18;
+  --kfc-text: #1c1b18;
+  --kfc-text-muted: #6f6c64;
+  --kfc-accent: #1c1b18;
+  --kfc-accent-ring: rgba(28, 27, 24, 0.1);
+  --kfc-primary-bg: #1c1b18;
+  --kfc-primary-text: #fffefb;
+  --kfc-danger: #c2412d;
+  --kfc-success: #4d7f45;
+  --kfc-warning: #a8741d;
+  --kfc-note-bg: #fbf3dc;
+  --kfc-note-border: rgba(168, 116, 29, 0.28);
+  --kfc-group-bg: rgba(28, 27, 24, 0.022);
+  --kfc-group-border: rgba(28, 27, 24, 0.14);
+  --kfc-edge: rgba(28, 27, 24, 0.32);
+
+  --kfc-cat-input: #b8572f;
+  --kfc-cat-media: #3f6f8f;
+  --kfc-cat-generate: #7a4f9a;
+  --kfc-cat-edit: #a8741d;
+  --kfc-cat-utility: #6f6c64;
+  --kfc-cat-group: #6f6c64;
+
+  --kfc-port-text: #b8572f;
+  --kfc-port-image: #3f6f8f;
+  --kfc-port-video: #a8741d;
+  --kfc-port-audio: #4d7f45;
+  --kfc-port-scene3d: #7a4f9a;
+  --kfc-port-file: #6f6c64;
+  --kfc-port-any: #1c1b18;
+
   --kfc-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 6px 20px rgba(15, 23, 42, 0.055);
+    0 1px 1px rgba(28, 27, 24, 0.04),
+    0 6px 18px rgba(28, 27, 24, 0.05);
   --kfc-shadow-float:
-    0 10px 28px rgba(15, 23, 42, 0.1),
-    0 1px 2px rgba(15, 23, 42, 0.05);
+    0 12px 30px rgba(28, 27, 24, 0.1),
+    0 1px 2px rgba(28, 27, 24, 0.06);
+}
+
+/* 节点工坊：纯色节点头、类型色端口、细网格线，参考 Blender 节点编辑器 */
+[data-kfc-theme="blender"] {
+  color-scheme: dark;
+  --kfc-title-size: 12px;
+  --kfc-title-weight: 600;
+
+  --kfc-bg: #1f1f1f;
+  --kfc-grid: rgba(255, 255, 255, 0.045);
+  --kfc-surface: #2f2f2f;
+  --kfc-surface-elevated: #3a3a3a;
+  --kfc-field-bg: #222222;
+  --kfc-chrome-bg: rgba(45, 45, 45, 0.96);
+  --kfc-border: #171717;
+  --kfc-border-subtle: rgba(255, 255, 255, 0.06);
+  --kfc-border-hover: #0d0d0d;
+  --kfc-border-active: #ff9a2e;
+  --kfc-text: #e8e8e8;
+  --kfc-text-muted: #a3a3a3;
+  --kfc-accent: #ff9a2e;
+  --kfc-accent-ring: rgba(255, 154, 46, 0.32);
+  --kfc-primary-bg: #4772b3;
+  --kfc-primary-text: #ffffff;
+  --kfc-danger: #e5484d;
+  --kfc-success: #5fb35f;
+  --kfc-warning: #e5a33a;
+  --kfc-note-bg: #3b3627;
+  --kfc-note-border: #171717;
+  --kfc-group-bg: rgba(255, 255, 255, 0.025);
+  --kfc-group-border: rgba(255, 255, 255, 0.09);
+  --kfc-edge: #8d8d8d;
+  --kfc-edge-width: 1.6px;
+
+  --kfc-cat-input: #9c3349;
+  --kfc-cat-media: #3f6a96;
+  --kfc-cat-generate: #3e7a55;
+  --kfc-cat-edit: #a8642a;
+  --kfc-cat-utility: #5b5b74;
+  --kfc-cat-group: #4a4a4a;
+
+  --kfc-port-text: #a1a1a1;
+  --kfc-port-image: #c7c729;
+  --kfc-port-video: #e5862c;
+  --kfc-port-audio: #63c763;
+  --kfc-port-scene3d: #6363c7;
+  --kfc-port-file: #8f8f8f;
+  --kfc-port-any: #cccccc;
+
+  --kfc-radius: 6px;
+  --kfc-radius-sm: 4px;
+  --kfc-blur: 0px;
+  --kfc-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  --kfc-shadow-float: 0 6px 18px rgba(0, 0, 0, 0.5);
+  --kfc-shadow-selected: 0 0 0 1px var(--kfc-accent);
+}
+
+/* 孔版印刷：米色纸、墨线描边、硬投影与荧光套色 */
+[data-kfc-theme="riso"] {
+  color-scheme: light;
+  --kfc-title-size: 12.5px;
+  --kfc-title-weight: 700;
+  --kfc-title-tracking: 0.01em;
+
+  --kfc-bg: #efe9dc;
+  --kfc-grid: rgba(30, 28, 23, 0.16);
+  --kfc-surface: #fbf8f1;
+  --kfc-surface-elevated: #f3eee2;
+  --kfc-field-bg: #f1ebdd;
+  --kfc-chrome-bg: #fbf8f1;
+  --kfc-border: #1e1c17;
+  --kfc-border-subtle: rgba(30, 28, 23, 0.16);
+  --kfc-border-hover: #1e1c17;
+  --kfc-border-active: #1e1c17;
+  --kfc-border-width: 1.5px;
+  --kfc-text: #1e1c17;
+  --kfc-text-muted: #5f5a4e;
+  --kfc-accent: #ff4fa3;
+  --kfc-accent-ring: rgba(255, 79, 163, 0.22);
+  --kfc-primary-bg: #1e1c17;
+  --kfc-primary-text: #fbf8f1;
+  --kfc-danger: #e8402f;
+  --kfc-success: #00955a;
+  --kfc-warning: #e89b00;
+  --kfc-note-bg: #ffe97a;
+  --kfc-note-border: #1e1c17;
+  --kfc-group-bg: rgba(31, 123, 193, 0.05);
+  --kfc-group-border: rgba(30, 28, 23, 0.5);
+  --kfc-edge: #1e1c17;
+  --kfc-edge-width: 1.5px;
+
+  --kfc-cat-input: #ffd23f;
+  --kfc-cat-media: #1f7bc1;
+  --kfc-cat-generate: #ff4fa3;
+  --kfc-cat-edit: #ff6c2f;
+  --kfc-cat-utility: #00a368;
+  --kfc-cat-group: #1e1c17;
+
+  --kfc-port-text: #ffd23f;
+  --kfc-port-image: #1f7bc1;
+  --kfc-port-video: #ff6c2f;
+  --kfc-port-audio: #00a368;
+  --kfc-port-scene3d: #765ba7;
+  --kfc-port-file: #5f5a4e;
+  --kfc-port-any: #1e1c17;
+
+  --kfc-radius: 6px;
+  --kfc-radius-sm: 4px;
+  --kfc-blur: 0px;
+  --kfc-shadow: 3px 3px 0 #1e1c17;
+  --kfc-shadow-float: 4px 4px 0 #1e1c17;
+  --kfc-shadow-selected: 3px 3px 0 var(--kfc-accent);
+}
+
+/* 暗房：暖黑底与安全灯红，等宽元数据，适合影像、MV 与调色 */
+[data-kfc-theme="darkroom"] {
+  color-scheme: dark;
+  --kfc-title-size: 12.5px;
+  --kfc-title-weight: 500;
+  --kfc-title-tracking: 0.01em;
+
+  --kfc-bg: #13100e;
+  --kfc-grid: rgba(238, 229, 216, 0.06);
+  --kfc-surface: #1d1916;
+  --kfc-surface-elevated: #27221d;
+  --kfc-field-bg: rgba(238, 229, 216, 0.05);
+  --kfc-chrome-bg: rgba(31, 27, 24, 0.9);
+  --kfc-border: rgba(238, 229, 216, 0.08);
+  --kfc-border-subtle: rgba(238, 229, 216, 0.05);
+  --kfc-border-hover: rgba(238, 229, 216, 0.18);
+  --kfc-border-active: #e2553f;
+  --kfc-text: #eee5d8;
+  --kfc-text-muted: #9c9182;
+  --kfc-accent: #e2553f;
+  --kfc-accent-ring: rgba(226, 85, 63, 0.22);
+  --kfc-primary-bg: #e2553f;
+  --kfc-primary-text: #1a0f0b;
+  --kfc-danger: #ff6b55;
+  --kfc-success: #8fae7a;
+  --kfc-warning: #d6a24f;
+  --kfc-note-bg: #2a2117;
+  --kfc-note-border: rgba(214, 162, 79, 0.26);
+  --kfc-group-bg: rgba(238, 229, 216, 0.018);
+  --kfc-group-border: rgba(238, 229, 216, 0.1);
+  --kfc-edge: rgba(226, 85, 63, 0.45);
+
+  --kfc-cat-input: #c79a52;
+  --kfc-cat-media: #6f9488;
+  --kfc-cat-generate: #e2553f;
+  --kfc-cat-edit: #b07a5a;
+  --kfc-cat-utility: #8f8577;
+  --kfc-cat-group: #8f8577;
+
+  --kfc-port-text: #c79a52;
+  --kfc-port-image: #6f9488;
+  --kfc-port-video: #e2553f;
+  --kfc-port-audio: #8fae7a;
+  --kfc-port-scene3d: #a88cc2;
+  --kfc-port-file: #8f8577;
+  --kfc-port-any: #eee5d8;
+
+  --kfc-radius: 10px;
+  --kfc-radius-sm: 7px;
+  --kfc-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 10px 26px rgba(0, 0, 0, 0.3);
+  --kfc-shadow-float: 0 16px 36px rgba(0, 0, 0, 0.5);
+}
+
+/* 瑞士：纯白、黑色细线、零圆角、信号红 */
+[data-kfc-theme="swiss"] {
+  color-scheme: light;
+  --kfc-title-size: 12.5px;
+  --kfc-title-weight: 700;
+  --kfc-title-tracking: -0.015em;
+
+  --kfc-bg: #ffffff;
+  --kfc-grid: rgba(17, 17, 17, 0.06);
+  --kfc-surface: #ffffff;
+  --kfc-surface-elevated: #f4f4f4;
+  --kfc-field-bg: #f4f4f4;
+  --kfc-chrome-bg: #ffffff;
+  --kfc-border: #111111;
+  --kfc-border-subtle: rgba(17, 17, 17, 0.12);
+  --kfc-border-hover: #111111;
+  --kfc-border-active: #ff3b1f;
+  --kfc-text: #111111;
+  --kfc-text-muted: #6b6b6b;
+  --kfc-accent: #ff3b1f;
+  --kfc-accent-ring: rgba(255, 59, 31, 0.18);
+  --kfc-primary-bg: #111111;
+  --kfc-primary-text: #ffffff;
+  --kfc-danger: #ff3b1f;
+  --kfc-success: #0a8a4a;
+  --kfc-warning: #e09a00;
+  --kfc-note-bg: #fff6c9;
+  --kfc-note-border: #111111;
+  --kfc-group-bg: transparent;
+  --kfc-group-border: #111111;
+  --kfc-edge: #111111;
+  --kfc-edge-width: 1px;
+
+  --kfc-cat-input: #111111;
+  --kfc-cat-media: #2457ff;
+  --kfc-cat-generate: #ff3b1f;
+  --kfc-cat-edit: #e09a00;
+  --kfc-cat-utility: #6b6b6b;
+  --kfc-cat-group: #111111;
+
+  --kfc-port-text: #111111;
+  --kfc-port-image: #2457ff;
+  --kfc-port-video: #ff3b1f;
+  --kfc-port-audio: #0a8a4a;
+  --kfc-port-scene3d: #8a2be2;
+  --kfc-port-file: #6b6b6b;
+  --kfc-port-any: #111111;
+
+  --kfc-radius: 0px;
+  --kfc-radius-sm: 0px;
+  --kfc-blur: 0px;
+  --kfc-shadow: none;
+  --kfc-shadow-float: none;
+  --kfc-shadow-selected: 0 0 0 1px var(--kfc-accent);
 }
 
 .kfc-canvas-root :where(button, [role="button"], input, textarea, select):focus-visible {
@@ -83,15 +376,36 @@
 }
 
 .kfc-node {
+  --kfc-cat: var(--kfc-cat-utility);
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   min-width: 220px;
   max-width: 340px;
   color: var(--kfc-text);
   font-size: 12px;
   overflow: visible;
+}
+
+.kfc-node[data-category="input"] {
+  --kfc-cat: var(--kfc-cat-input);
+}
+
+.kfc-node[data-category="media"] {
+  --kfc-cat: var(--kfc-cat-media);
+}
+
+.kfc-node[data-category="generate"] {
+  --kfc-cat: var(--kfc-cat-generate);
+}
+
+.kfc-node[data-category="edit"] {
+  --kfc-cat: var(--kfc-cat-edit);
+}
+
+.kfc-node[data-category="group"] {
+  --kfc-cat: var(--kfc-cat-group);
 }
 
 .kfc-node__topbar {
@@ -101,15 +415,16 @@
   gap: 8px;
   padding: 0 3px;
   min-height: 22px;
-  color: var(--kfc-text-muted);
+  color: var(--kfc-text);
 }
 
+/* 图标用分类色描线，是卡片上唯一常驻的颜色信息 */
 .kfc-node__icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  opacity: 0.72;
   flex-shrink: 0;
+  color: var(--kfc-cat);
 }
 
 .kfc-node:hover .kfc-node__topbar,
@@ -121,7 +436,7 @@
 .kfc-node__card {
   position: relative;
   background: var(--kfc-surface);
-  border: 1px solid var(--kfc-border);
+  border: var(--kfc-border-width) solid var(--kfc-border);
   border-radius: var(--kfc-radius);
   box-shadow: var(--kfc-shadow);
   overflow: visible;
@@ -142,22 +457,26 @@
 .kfc-node--selected .kfc-node__card,
 .kfc-node--selected:hover .kfc-node__card {
   border-color: var(--kfc-border-active);
-  box-shadow: 0 0 0 3px var(--kfc-accent-ring), var(--kfc-shadow);
+  box-shadow: var(--kfc-shadow-selected), var(--kfc-shadow);
 }
 
 .kfc-node__title {
-  font-weight: 500;
-  font-size: 11.5px;
-  letter-spacing: -0.01em;
+  font-family: var(--kfc-font-title);
+  font-weight: var(--kfc-title-weight);
+  font-size: var(--kfc-title-size);
+  line-height: 1.3;
+  letter-spacing: var(--kfc-title-tracking);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+/* 模型名、字数、时长等元数据用等宽小字，和标题拉开层级 */
 .kfc-node__meta {
-  font-size: 10.5px;
+  font-family: var(--kfc-font-mono);
+  font-size: 10px;
+  letter-spacing: 0;
   color: var(--kfc-text-muted);
-  opacity: 0.75;
   max-width: 110px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -206,7 +525,7 @@
   align-items: center;
   gap: 3px;
   font-size: 10px;
-  font-weight: 500;
+  font-weight: 600;
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--kfc-field-bg);
@@ -251,7 +570,7 @@
   width: 100%;
   max-height: 210px;
   object-fit: cover;
-  border-radius: 10px;
+  border-radius: var(--kfc-radius-sm);
 }
 
 .kfc-node__preview-text {
@@ -283,7 +602,9 @@
   background: var(--kfc-bg);
   color: var(--kfc-text);
   outline: none;
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--kfc-font-ui);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
 }
 
 /* 端点默认隐身，悬停卡片或连线时显现（参考 ToonFlow）；标签悬停或连线时出现 */
@@ -532,10 +853,10 @@
   align-items: center;
   gap: 2px;
   padding: 4px 6px;
-  border: 1px solid var(--kfc-border);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--kfc-surface) 88%, transparent);
-  backdrop-filter: blur(16px);
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  border-radius: var(--kfc-chrome-radius, 999px);
+  background: var(--kfc-chrome-bg);
+  backdrop-filter: blur(var(--kfc-blur));
   box-shadow: var(--kfc-shadow-float);
 }
 
@@ -573,9 +894,9 @@
   height: 36px;
   min-width: 36px;
   padding: 0;
-  border: 1px solid var(--kfc-border);
-  background: color-mix(in srgb, var(--kfc-surface) 88%, transparent);
-  backdrop-filter: blur(16px);
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  background: var(--kfc-chrome-bg);
+  backdrop-filter: blur(var(--kfc-blur));
   box-shadow: var(--kfc-shadow-float);
 }
 
@@ -644,10 +965,10 @@
 .kfc-shortcuts-popover {
   min-width: 220px;
   padding: 10px 12px;
-  border: 1px solid var(--kfc-border);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--kfc-surface) 94%, transparent);
-  backdrop-filter: blur(16px);
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  border-radius: calc(var(--kfc-radius-sm) + 4px);
+  background: var(--kfc-chrome-bg);
+  backdrop-filter: blur(var(--kfc-blur));
   box-shadow: var(--kfc-shadow-float);
   animation: kfc-pop 140ms var(--kfc-ease);
 }
@@ -693,10 +1014,10 @@
   z-index: 30;
   min-width: 168px;
   padding: 6px;
-  border: 1px solid var(--kfc-border);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--kfc-surface) 92%, transparent);
-  backdrop-filter: blur(16px);
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  border-radius: calc(var(--kfc-radius-sm) + 4px);
+  background: var(--kfc-chrome-bg);
+  backdrop-filter: blur(var(--kfc-blur));
   box-shadow: var(--kfc-shadow-float);
   animation: kfc-pop 140ms var(--kfc-ease);
 }
@@ -788,9 +1109,9 @@
 .kfc-canvas-root .react-flow__minimap {
   background: color-mix(in srgb, var(--kfc-surface) 92%, transparent);
   border: 1px solid var(--kfc-border);
-  border-radius: 12px;
+  border-radius: var(--kfc-radius-sm);
   box-shadow: var(--kfc-shadow-float);
-  backdrop-filter: blur(16px);
+  backdrop-filter: blur(var(--kfc-blur));
   overflow: hidden;
 }
 
@@ -824,8 +1145,8 @@
 }
 
 .kfc-canvas-root .react-flow__edge-path {
-  stroke: color-mix(in srgb, var(--kfc-text-muted) 65%, transparent);
-  stroke-width: 1.25;
+  stroke: var(--kfc-edge);
+  stroke-width: var(--kfc-edge-width);
   transition:
     stroke var(--kfc-duration) var(--kfc-ease),
     stroke-width var(--kfc-duration) var(--kfc-ease);
@@ -834,12 +1155,12 @@
 .kfc-canvas-root .react-flow__edge:hover .react-flow__edge-path,
 .kfc-canvas-root .react-flow__edge.selected .react-flow__edge-path {
   stroke: var(--kfc-border-active);
-  stroke-width: 1.75;
+  stroke-width: calc(var(--kfc-edge-width) + 0.5px);
 }
 
 .kfc-canvas-root .react-flow__connection-path {
   stroke: var(--kfc-border-active);
-  stroke-width: 1.75;
+  stroke-width: calc(var(--kfc-edge-width) + 0.5px);
 }
 
 .kfc-group-node {
@@ -848,8 +1169,8 @@
   height: 100%;
   min-width: 240px;
   min-height: 180px;
-  border-radius: 18px;
-  border: 1px solid var(--kfc-group-border);
+  border-radius: calc(var(--kfc-radius) + 4px);
+  border: var(--kfc-border-width) solid var(--kfc-group-border);
   background: var(--kfc-group-bg);
   color: var(--kfc-text);
   box-sizing: border-box;
@@ -913,7 +1234,7 @@
   display: block;
   width: 100%;
   max-height: 210px;
-  border-radius: 10px;
+  border-radius: var(--kfc-radius-sm);
   background: #0b0d12;
 }
 
@@ -926,7 +1247,7 @@
   min-height: 108px;
   padding: 16px 12px;
   text-align: center;
-  border-radius: 10px;
+  border-radius: var(--kfc-radius-sm);
   background: var(--kfc-field-bg);
   color: var(--kfc-text-muted);
   font-size: 11px;
@@ -1037,7 +1358,7 @@
   width: 100%;
   box-sizing: border-box;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--kfc-radius-sm);
   background: var(--kfc-field-bg);
   color: var(--kfc-text);
   font-family: inherit;
@@ -1065,7 +1386,7 @@
 }
 
 .kfc-textarea {
-  border-radius: 10px;
+  border-radius: var(--kfc-radius-sm);
   padding: 8px 10px;
   line-height: 1.55;
   resize: none;
@@ -1098,8 +1419,8 @@
   gap: 5px;
   height: 28px;
   padding: 0 10px;
-  border: 1px solid var(--kfc-border);
-  border-radius: 8px;
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  border-radius: var(--kfc-radius-sm);
   background: var(--kfc-surface);
   color: var(--kfc-text);
   font-size: 11px;
@@ -1135,7 +1456,7 @@
 
 .kfc-btn--active {
   border-color: var(--kfc-border-active);
-  background: rgba(59, 130, 246, 0.2);
+  background: color-mix(in srgb, var(--kfc-accent) 18%, transparent);
 }
 
 .kfc-btn--ghost {
@@ -1188,7 +1509,7 @@
 }
 
 .kfc-mention-item:hover {
-  background: rgba(59, 130, 246, 0.16);
+  background: color-mix(in srgb, var(--kfc-accent) 14%, transparent);
 }
 
 .kfc-mention-item__tag {
@@ -1261,7 +1582,7 @@
 
 .kfc-history-chip--active {
   border-color: var(--kfc-accent);
-  background: rgba(59, 130, 246, 0.2);
+  background: color-mix(in srgb, var(--kfc-accent) 18%, transparent);
 }
 
 .kfc-history-chip__thumb {
@@ -1402,7 +1723,7 @@
 .kfc-output-thumb--active {
   border-color: var(--kfc-accent);
   color: var(--kfc-text);
-  background: rgba(59, 130, 246, 0.2);
+  background: color-mix(in srgb, var(--kfc-accent) 18%, transparent);
 }
 
 .kfc-output-thumb img {
@@ -1422,4 +1743,533 @@
 
 .kfc-modal__footer {
   justify-content: flex-end;
+}
+
+/* 端口类型色：多数主题只在悬停和连线时显示，节点工坊主题常显 */
+.kfc-handle {
+  --kfc-port-color: var(--kfc-port-any);
+}
+
+.kfc-handle[data-port-type="text"] {
+  --kfc-port-color: var(--kfc-port-text);
+}
+
+.kfc-handle[data-port-type="image"] {
+  --kfc-port-color: var(--kfc-port-image);
+}
+
+.kfc-handle[data-port-type="video"] {
+  --kfc-port-color: var(--kfc-port-video);
+}
+
+.kfc-handle[data-port-type="audio"] {
+  --kfc-port-color: var(--kfc-port-audio);
+}
+
+.kfc-handle[data-port-type="scene3d"] {
+  --kfc-port-color: var(--kfc-port-scene3d);
+}
+
+.kfc-handle[data-port-type="file"] {
+  --kfc-port-color: var(--kfc-port-file);
+}
+
+.kfc-handle__label em::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  border-radius: 50%;
+  background: var(--kfc-port-color);
+  vertical-align: 1px;
+}
+
+.kfc-group-node__header {
+  font-family: var(--kfc-font-title);
+  letter-spacing: var(--kfc-title-tracking);
+}
+
+/* 左侧竖向工具栏：分组按钮 + 向侧边展开的节点菜单 */
+.kfc-rail {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.kfc-rail[data-side="left"] {
+  flex-direction: row-reverse;
+}
+
+.kfc-rail__capsule {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px;
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  border-radius: var(--kfc-chrome-radius, 999px);
+  background: var(--kfc-chrome-bg);
+  backdrop-filter: blur(var(--kfc-blur));
+  box-shadow: var(--kfc-shadow-float);
+  pointer-events: auto;
+}
+
+.kfc-rail__grip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--kfc-chrome-radius, 999px);
+  background: transparent;
+  color: var(--kfc-text-muted);
+  opacity: 0.6;
+  cursor: grab;
+  touch-action: none;
+  transition: opacity var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-rail__grip:hover {
+  opacity: 1;
+}
+
+.kfc-rail__grip:active {
+  cursor: grabbing;
+}
+
+.kfc-rail__btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--kfc-chrome-radius, 999px);
+  background: transparent;
+  color: var(--kfc-text-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--kfc-duration) var(--kfc-ease),
+    color var(--kfc-duration) var(--kfc-ease),
+    transform var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-rail__btn:hover,
+.kfc-rail__btn[aria-pressed="true"] {
+  background: var(--kfc-field-bg);
+  color: var(--kfc-text);
+}
+
+.kfc-rail__btn:active {
+  transform: scale(0.94);
+}
+
+.kfc-rail__btn--solid,
+.kfc-rail__btn--solid:hover {
+  background: var(--kfc-primary-bg);
+  color: var(--kfc-primary-text);
+}
+
+.kfc-rail__btn svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+
+.kfc-rail__sep {
+  width: 18px;
+  height: 1px;
+  margin: 4px 0;
+  flex-shrink: 0;
+  background: var(--kfc-border-subtle);
+}
+
+.kfc-rail__collapse {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 220ms var(--kfc-ease),
+    opacity 180ms var(--kfc-ease);
+}
+
+.kfc-rail__collapse[data-collapsed="true"] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.kfc-rail__collapse > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.kfc-rail__menu {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 156px;
+  margin-left: 10px;
+  padding: 6px;
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  border-radius: calc(var(--kfc-radius-sm) + 4px);
+  background: var(--kfc-chrome-bg);
+  backdrop-filter: blur(var(--kfc-blur));
+  box-shadow: var(--kfc-shadow-float);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-4px) scale(0.97);
+  transform-origin: left center;
+  transition:
+    opacity 150ms var(--kfc-ease),
+    transform 150ms var(--kfc-ease);
+}
+
+.kfc-rail[data-side="left"] .kfc-rail__menu {
+  margin-left: 0;
+  margin-right: 10px;
+  transform: translateX(4px) scale(0.97);
+  transform-origin: right center;
+}
+
+.kfc-rail__menu[data-open="true"] {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+
+.kfc-rail__menu-title {
+  padding: 4px 8px 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--kfc-text-muted);
+}
+
+.kfc-rail__item {
+  --kfc-cat: var(--kfc-cat-utility);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--kfc-radius-sm);
+  background: transparent;
+  color: var(--kfc-text);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-rail__item:hover {
+  background: var(--kfc-field-bg);
+}
+
+.kfc-rail__item svg {
+  color: var(--kfc-cat);
+}
+
+.kfc-rail__item[data-category="input"] {
+  --kfc-cat: var(--kfc-cat-input);
+}
+
+.kfc-rail__item[data-category="media"] {
+  --kfc-cat: var(--kfc-cat-media);
+}
+
+.kfc-rail__item[data-category="generate"] {
+  --kfc-cat: var(--kfc-cat-generate);
+}
+
+.kfc-rail__item[data-category="edit"] {
+  --kfc-cat: var(--kfc-cat-edit);
+}
+
+.kfc-tip {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 10px);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--kfc-radius-sm);
+  background: var(--kfc-primary-bg);
+  color: var(--kfc-primary-text);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-rail[data-side="left"] .kfc-tip {
+  left: auto;
+  right: calc(100% + 10px);
+}
+
+.kfc-tip kbd {
+  font-family: var(--kfc-font-mono);
+  font-size: 10px;
+  opacity: 0.6;
+}
+
+.kfc-rail__btn:hover .kfc-tip,
+.kfc-rail__btn:focus-visible .kfc-tip {
+  opacity: 1;
+}
+
+/* 主题选择器 */
+.kfc-theme-picker {
+  width: 300px;
+  padding: 10px;
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  border-radius: calc(var(--kfc-radius-sm) + 4px);
+  background: var(--kfc-chrome-bg);
+  backdrop-filter: blur(var(--kfc-blur));
+  box-shadow: var(--kfc-shadow-float);
+  animation: kfc-pop 140ms var(--kfc-ease);
+}
+
+.kfc-theme-picker__title {
+  margin: 0 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--kfc-text);
+}
+
+.kfc-theme-picker__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.kfc-theme-option {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--kfc-radius-sm);
+  background: transparent;
+  color: var(--kfc-text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--kfc-duration) var(--kfc-ease),
+    border-color var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-theme-option:hover {
+  background: var(--kfc-field-bg);
+}
+
+.kfc-theme-option[aria-checked="true"] {
+  border-color: var(--kfc-border-active);
+}
+
+.kfc-theme-option__swatch {
+  display: grid;
+  grid-template-columns: 2fr 2fr 1fr 1fr 1fr;
+  height: 28px;
+  overflow: hidden;
+  border-radius: calc(var(--kfc-radius-sm) - 3px);
+  box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.25);
+}
+
+.kfc-theme-option__name {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.kfc-theme-option__desc {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--kfc-text-muted);
+}
+
+/* ───────── 各主题的形态差异 ───────── */
+
+/* 节点工坊：标题栏变为纯色节点头，端口常显并按类型着色 */
+[data-kfc-theme="blender"] {
+  --kfc-chrome-radius: 6px;
+}
+
+[data-kfc-theme="blender"] .kfc-node {
+  gap: 0;
+  border-radius: var(--kfc-radius);
+}
+
+[data-kfc-theme="blender"] .kfc-node__topbar {
+  min-height: 26px;
+  padding: 0 6px 0 8px;
+  border-radius: var(--kfc-radius) var(--kfc-radius) 0 0;
+  background: var(--kfc-cat);
+  color: #ffffff;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+}
+
+[data-kfc-theme="blender"] .kfc-node__icon,
+[data-kfc-theme="blender"] .kfc-node__meta {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+[data-kfc-theme="blender"] .kfc-node__status {
+  background: rgba(0, 0, 0, 0.28);
+  color: #ffffff;
+}
+
+[data-kfc-theme="blender"] .kfc-node__expand-toggle {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+[data-kfc-theme="blender"] .kfc-node__card {
+  border-top: 0;
+  border-radius: 0 0 var(--kfc-radius) var(--kfc-radius);
+}
+
+[data-kfc-theme="blender"] .kfc-node--selected .kfc-node__card,
+[data-kfc-theme="blender"] .kfc-node--selected:hover .kfc-node__card {
+  border-color: var(--kfc-border);
+  box-shadow: var(--kfc-shadow);
+}
+
+[data-kfc-theme="blender"] .kfc-node--selected {
+  outline: 1.5px solid var(--kfc-accent);
+  outline-offset: 1px;
+}
+
+[data-kfc-theme="blender"] .kfc-handle {
+  opacity: 1;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid #141414;
+  background: var(--kfc-port-color);
+}
+
+[data-kfc-theme="blender"] .kfc-handle[data-connect="invalid"] {
+  opacity: 0.18;
+}
+
+/* 孔版印刷：标题做成套色标签，悬停卡片轻微抬起 */
+[data-kfc-theme="riso"] {
+  --kfc-chrome-radius: 6px;
+}
+
+[data-kfc-theme="riso"] .kfc-node__title-wrap {
+  padding: 1px 7px 1px 6px;
+  border: 1.5px solid var(--kfc-border);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--kfc-cat) 48%, var(--kfc-surface));
+}
+
+[data-kfc-theme="riso"] .kfc-node__icon {
+  color: var(--kfc-text);
+}
+
+[data-kfc-theme="riso"] .kfc-node__card {
+  transition:
+    transform var(--kfc-duration) var(--kfc-ease),
+    box-shadow var(--kfc-duration) var(--kfc-ease);
+}
+
+[data-kfc-theme="riso"] .kfc-node:hover .kfc-node__card {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--kfc-border);
+}
+
+[data-kfc-theme="riso"] .kfc-node--selected .kfc-node__card,
+[data-kfc-theme="riso"] .kfc-node--selected:hover .kfc-node__card {
+  box-shadow: 4px 4px 0 var(--kfc-accent);
+}
+
+[data-kfc-theme="riso"] .kfc-handle {
+  border: 1.5px solid var(--kfc-border);
+  background: var(--kfc-surface);
+}
+
+[data-kfc-theme="riso"] .kfc-handle:hover,
+[data-kfc-theme="riso"] .kfc-handle[data-connect="valid"],
+[data-kfc-theme="riso"] .kfc-handle[data-connect="origin"] {
+  background: var(--kfc-port-color);
+  border-color: var(--kfc-border);
+}
+
+[data-kfc-theme="riso"] .kfc-node__status,
+[data-kfc-theme="riso"] .kfc-handle__label {
+  border: 1.5px solid var(--kfc-border);
+  box-shadow: none;
+}
+
+/* 暗房：等宽大写元数据，选中用安全灯红 */
+[data-kfc-theme="darkroom"] .kfc-node__meta {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+[data-kfc-theme="darkroom"] .kfc-node__status--running {
+  background: transparent;
+  color: var(--kfc-accent);
+}
+
+/* 瑞士：零圆角、黑色细线、无阴影，选中用信号红 */
+[data-kfc-theme="swiss"] {
+  --kfc-chrome-radius: 0px;
+}
+
+[data-kfc-theme="swiss"] .kfc-node__topbar {
+  padding: 0 0 3px;
+  border-bottom: 2px solid var(--kfc-text);
+}
+
+[data-kfc-theme="swiss"] .kfc-node--selected .kfc-node__topbar {
+  border-bottom-color: var(--kfc-accent);
+}
+
+[data-kfc-theme="swiss"] :is(
+    .kfc-node__status,
+    .kfc-node__expand-toggle,
+    .kfc-handle__label,
+    .kfc-viewbar__btn,
+    .kfc-viewbar__zoom,
+    .kfc-viewbar__help-btn,
+    .kfc-viewbar__drag,
+    .kfc-btn,
+    .kfc-rail__item,
+    .kfc-theme-option,
+    .kfc-tip
+  ) {
+  border-radius: 0;
+}
+
+[data-kfc-theme="swiss"] .kfc-handle {
+  border-radius: 0;
+  border: 1.5px solid var(--kfc-text);
+  background: var(--kfc-surface);
+}
+
+[data-kfc-theme="swiss"] .kfc-handle:hover,
+[data-kfc-theme="swiss"] .kfc-handle[data-connect="valid"],
+[data-kfc-theme="swiss"] .kfc-handle[data-connect="origin"] {
+  background: var(--kfc-accent);
+  border-color: var(--kfc-accent);
 }

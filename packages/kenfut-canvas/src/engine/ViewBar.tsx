@@ -5,6 +5,7 @@ import {
   Map as MapIcon,
   Maximize,
   Minus,
+  Palette,
   Plus,
 } from "lucide-react";
 import {
@@ -14,10 +15,14 @@ import {
   useRef,
   useState,
 } from "react";
+import { type KenFutCanvasThemeId, KFC_THEMES } from "./themes.js";
 
 export interface ViewBarProps {
   zoom: number;
   showMiniMap: boolean;
+  /** 当前主题；与 onThemeChange 同时提供时显示主题选择器 */
+  theme?: KenFutCanvasThemeId | undefined;
+  onThemeChange?: ((theme: KenFutCanvasThemeId) => void) | undefined;
 }
 
 interface ViewBarOffset {
@@ -69,10 +74,11 @@ function writeStoredOffset(offset: ViewBarOffset): void {
  * 左下角视图控制：小地图开关（带展开动画）、缩放滑块与快捷按钮、独立快捷键帮助入口，并支持拖拽调位与双击复位。
  */
 export function ViewBar(props: ViewBarProps) {
-  const { zoom, showMiniMap } = props;
+  const { zoom, showMiniMap, theme, onThemeChange } = props;
   const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow();
   const [miniMapOpen, setMiniMapOpen] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(false);
+  const [popover, setPopover] = useState<"help" | "theme" | null>(null);
+  const helpOpen = popover === "help";
   const [offset, setOffset] = useState<ViewBarOffset>(() => readStoredOffset());
   const [placeBelow, setPlaceBelow] = useState(false);
   const barRef = useRef<HTMLDivElement>(null);
@@ -94,14 +100,14 @@ export function ViewBar(props: ViewBarProps) {
   const zoomPercent = Math.min(250, Math.max(10, Math.round(zoom * 100)));
 
   useEffect(() => {
-    if (!helpOpen) return;
+    if (!popover) return;
     const onPointerDown = (event: PointerEvent) => {
       if (!barRef.current?.contains(event.target as Node)) {
-        setHelpOpen(false);
+        setPopover(null);
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setHelpOpen(false);
+      if (event.key === "Escape") setPopover(null);
     };
     window.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
@@ -109,7 +115,7 @@ export function ViewBar(props: ViewBarProps) {
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [helpOpen]);
+  }, [popover]);
 
   const handleDragPointerDown = (
     event: ReactPointerEvent<HTMLButtonElement>,
@@ -222,6 +228,37 @@ export function ViewBar(props: ViewBarProps) {
             </ul>
           </div>
         ) : null}
+        {popover === "theme" && onThemeChange ? (
+          <div role="dialog" aria-label="画布主题" className="kfc-theme-picker">
+            <div className="kfc-theme-picker__title">画布主题</div>
+            <div className="kfc-theme-picker__grid" role="radiogroup">
+              {KFC_THEMES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={item.id === theme}
+                  className="kfc-theme-option"
+                  onClick={() => onThemeChange(item.id)}
+                >
+                  <span className="kfc-theme-option__swatch" aria-hidden="true">
+                    {item.swatch.map((color, index) => (
+                      <span
+                        // biome-ignore lint/suspicious/noArrayIndexKey: 色样顺序固定
+                        key={index}
+                        style={{ background: color }}
+                      />
+                    ))}
+                  </span>
+                  <span className="kfc-theme-option__name">{item.label}</span>
+                  <span className="kfc-theme-option__desc">
+                    {item.description}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
         {showMiniMap ? (
           <div className="kfc-minimap-wrap" data-open={miniMapOpen}>
             <MiniMap
@@ -316,13 +353,29 @@ export function ViewBar(props: ViewBarProps) {
               <Maximize size={16} />
             </button>
           </div>
+          {onThemeChange ? (
+            <button
+              type="button"
+              className="kfc-viewbar__help-btn"
+              aria-pressed={popover === "theme"}
+              aria-label="画布主题"
+              title="画布主题"
+              onClick={() =>
+                setPopover((open) => (open === "theme" ? null : "theme"))
+              }
+            >
+              <Palette size={16} />
+            </button>
+          ) : null}
           <button
             type="button"
             className="kfc-viewbar__help-btn"
             aria-pressed={helpOpen}
             aria-label="快捷键说明"
             title="快捷键说明"
-            onClick={() => setHelpOpen((open) => !open)}
+            onClick={() =>
+              setPopover((open) => (open === "help" ? null : "help"))
+            }
           >
             <HelpCircle size={16} />
           </button>

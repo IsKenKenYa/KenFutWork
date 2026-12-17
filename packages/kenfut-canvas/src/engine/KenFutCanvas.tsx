@@ -1,5 +1,6 @@
 import {
   Background,
+  BackgroundVariant,
   type Connection,
   type Edge,
   type EdgeChange,
@@ -35,6 +36,7 @@ import { ConnectMenu } from "./ConnectMenu.js";
 import { CanvasEngineContext } from "./context.js";
 import { DefaultCanvasNode } from "./DefaultCanvasNode.js";
 import type { CanvasStoreApi } from "./store.js";
+import { getCanvasTheme, type KenFutCanvasThemeId } from "./themes.js";
 import { ViewBar } from "./ViewBar.js";
 import {
   type ConnectableNodeType,
@@ -54,6 +56,12 @@ export interface KenFutCanvasProps {
   showControls?: boolean;
   showBackground?: boolean;
   className?: string;
+  /**
+   * 画布主题。省略时不在根节点写 data-kfc-theme，继承祖先元素或默认主题。
+   */
+  theme?: KenFutCanvasThemeId;
+  /** 提供后视图栏显示主题选择器，由宿主保存选择 */
+  onThemeChange?: (theme: KenFutCanvasThemeId) => void;
   onSelectionChange?: (selection: {
     nodeIds: string[];
     edgeIds: string[];
@@ -123,9 +131,12 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
     showControls = true,
     showBackground = true,
     className,
+    theme,
+    onThemeChange,
     onSelectionChange,
     children,
   } = props;
+  const themeMeta = getCanvasTheme(theme);
 
   const document = useStore(store, (state) => state.document);
   const zoom = document.viewport.zoom;
@@ -620,6 +631,7 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
       aria-label="KenFutCanvas"
       data-testid="kenfut-canvas-root"
       data-lod={lod}
+      {...(theme ? { "data-kfc-theme": theme } : {})}
       className={className ? `kfc-canvas-root ${className}` : "kfc-canvas-root"}
       onKeyDown={onKeyDown}
     >
@@ -650,10 +662,25 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
         maxZoom={2.5}
       >
         {showBackground ? (
-          <Background gap={24} size={1.2} color="var(--kfc-grid)" />
+          <Background
+            variant={
+              themeMeta?.grid === "lines"
+                ? BackgroundVariant.Lines
+                : BackgroundVariant.Dots
+            }
+            gap={themeMeta?.gridGap ?? 24}
+            size={1.2}
+            lineWidth={1}
+            color="var(--kfc-grid)"
+          />
         ) : null}
         {showControls ? (
-          <ViewBar zoom={zoom} showMiniMap={showMiniMap} />
+          <ViewBar
+            zoom={zoom}
+            showMiniMap={showMiniMap}
+            theme={themeMeta?.id}
+            onThemeChange={onThemeChange}
+          />
         ) : null}
         {children}
       </ReactFlow>

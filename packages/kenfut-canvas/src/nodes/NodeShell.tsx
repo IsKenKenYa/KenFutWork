@@ -85,9 +85,8 @@ export function NodeShell(props: NodeShellProps) {
   } = props;
 
   const { store, registry } = useCanvasEngine();
-  const RegistryIcon = nodeType
-    ? registry?.getNodeType(nodeType)?.icon
-    : undefined;
+  const definition = nodeType ? registry?.getNodeType(nodeType) : undefined;
+  const RegistryIcon = definition?.icon;
   const iconNode = icon ?? (RegistryIcon ? <RegistryIcon size={13} /> : null);
   const focusedNodeId = useStore(store, (state) => state.focusedNodeId);
   const isExpanded = data.expanded ?? focusedNodeId === id;
@@ -157,6 +156,7 @@ export function NodeShell(props: NodeShellProps) {
     <div
       data-testid={`kenfut-node-${id}`}
       data-node-type={nodeType}
+      data-category={definition?.category}
       data-expanded={isExpanded ? "true" : "false"}
       data-connect={
         connecting ? (hasValidPort ? "candidate" : "incompatible") : undefined
