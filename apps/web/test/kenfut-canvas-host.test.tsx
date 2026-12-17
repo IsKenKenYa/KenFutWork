@@ -810,7 +810,8 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
 
     expect(mocks.registerPrevis3DNode).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "3D 预演" }));
+    fireEvent.click(screen.getByRole("button", { name: "生成与分析" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "3D 预演" }));
     await waitFor(() =>
       expect(mocks.registerPrevis3DNode).toHaveBeenCalledOnce(),
     );
@@ -885,7 +886,8 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     );
 
     // 验证工具栏包含拉片分析入口并能创建 frame-analysis 节点
-    fireEvent.click(screen.getByRole("button", { name: "拉片分析" }));
+    fireEvent.click(screen.getByRole("button", { name: "生成与分析" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "拉片分析" }));
     await waitFor(() =>
       expect(
         mountedStore
@@ -1356,5 +1358,41 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
 
     getContextSpy.mockRestore();
     toDataUrlSpy.mockRestore();
+  });
+
+  it("supports left vertical quick bar collapse/expand and Esc dismissal of group menu", () => {
+    const ws = createWsStub();
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-1"
+        projectId="project-1"
+        revision="rev-1"
+        accessToken={null}
+        initialContent={createEmptyCanvasDocument({ id: "canvas-1" })}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        ws={ws}
+      />,
+    );
+
+    const toolbar = screen.getByRole("toolbar", { name: "画布节点工具栏" });
+    expect(toolbar.getAttribute("aria-orientation")).toBe("vertical");
+
+    fireEvent.click(screen.getByRole("button", { name: "素材" }));
+    const menu = screen.getByRole("menu", { name: "素材" });
+    expect(menu.getAttribute("data-open")).toBe("true");
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(menu.getAttribute("data-open")).toBe("false");
+
+    const collapseBtn = screen.getByRole("button", { name: "收起工具栏" });
+    fireEvent.click(collapseBtn);
+    expect(
+      screen
+        .getByRole("button", { name: "展开工具栏" })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
   });
 });

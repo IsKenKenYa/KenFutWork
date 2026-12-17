@@ -10,6 +10,7 @@ import {
   registerBuiltinNodes,
 } from "@kenfut/canvas";
 import type { CanvasContent } from "@kenfutwork/shared";
+import { useTheme } from "next-themes";
 import {
   type ComponentProps,
   useCallback,
@@ -96,6 +97,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   } = props;
 
   const containerRef = useRef<HTMLElement>(null);
+  const { resolvedTheme } = useTheme();
   const accessTokenRef = useRef(accessToken);
   accessTokenRef.current = accessToken;
   const onRevisionChangedRef = useRef(onRevisionChanged);
@@ -329,6 +331,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
       ref={containerRef}
       aria-label="画布工作区"
       data-testid="kenfut-canvas-host"
+      data-kfc-theme={resolvedTheme === "light" ? "light" : "dark"}
       className="relative h-full w-full overflow-hidden bg-background"
       onDragOver={(event) => {
         if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
@@ -345,9 +348,9 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         onSelectionChange={handleSelectionChange}
       >
         <KenFutCanvasToolbar
+          registry={registry}
           onAddNode={(type) => void addCanvasNode(type)}
           onAutoLayout={autoLayout}
-          onFitView={fitView}
           onUndo={() => store.getState().undo()}
           onRedo={() => store.getState().redo()}
         />
