@@ -1395,4 +1395,76 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
         .getAttribute("aria-expanded"),
     ).toBe("false");
   });
+
+  it("allows dragging left quick bar and resetting position on double-click, while newly added nodes take single focus", async () => {
+    window.localStorage.removeItem("kenfut-canvas:toolbar-offset");
+    const ws = createWsStub();
+    let mountedStore: CanvasStoreApi | null = null;
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-1"
+        projectId="project-1"
+        revision="rev-1"
+        accessToken={null}
+        initialContent={createEmptyCanvasDocument({ id: "canvas-1" })}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        onStoreReady={(s) => {
+          mountedStore = s;
+        }}
+        ws={ws}
+      />,
+    );
+
+    const dragHandle = screen.getByRole("button", { name: "拖动工具栏位置" });
+    const toolbar = screen.getByRole("toolbar", { name: "画布节点工具栏" });
+    const container = toolbar.parentElement as HTMLElement;
+    expect(toolbar.getAttribute("aria-orientation")).toBe("vertical");
+
+    fireEvent.pointerDown(dragHandle, {
+      clientX: 20,
+      clientY: 200,
+      pointerId: 1,
+    });
+    fireEvent.pointerMove(dragHandle, {
+      clientX: 95,
+      clientY: 160,
+      pointerId: 1,
+    });
+    fireEvent.pointerUp(dragHandle, {
+      clientX: 95,
+      clientY: 160,
+      pointerId: 1,
+    });
+    expect(container.style.transform).toBe(
+      "translate3d(75px, calc(-50% + -40px), 0)",
+    );
+
+    fireEvent.doubleClick(dragHandle);
+    expect(container.style.transform).toBe(
+      "translate3d(0px, calc(-50% + 0px), 0)",
+    );
+
+    // 连续创建两个节点，仅后创建的节点处于展开聚焦态
+    fireEvent.click(screen.getByRole("button", { name: "素材" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "文本" }));
+    await waitFor(() => {
+      const store = mountedStore as CanvasStoreApi | null;
+      expect(store?.getState().document.nodes.length).toBe(1);
+    });
+    const activeStore = mountedStore as CanvasStoreApi | null;
+    const firstId = activeStore?.getState().document.nodes[0]?.id;
+    expect(activeStore?.getState().focusedNodeId).toBe(firstId);
+
+    fireEvent.click(screen.getByRole("button", { name: "素材" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "图像" }));
+    await waitFor(() => {
+      expect(activeStore?.getState().document.nodes.length).toBe(2);
+    });
+    const secondId = activeStore?.getState().document.nodes[1]?.id;
+    expect(activeStore?.getState().focusedNodeId).toBe(secondId);
+    expect(screen.queryByTestId(`expanded-panel-${firstId}`)).toBeNull();
+  });
 });

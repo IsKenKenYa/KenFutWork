@@ -119,10 +119,11 @@ export function useKenFutCanvasActions(options: UseKenFutCanvasActionsOptions) {
       const def = registry.getNodeType(type);
       const size = def?.defaultSize ?? { width: 280, height: 220 };
       const position = findOpenPosition(doc, size);
+      const nodeId = createNodeId(type);
       store.getState().dispatch({
         type: "addNode",
         node: {
-          id: createNodeId(type),
+          id: nodeId,
           type,
           position,
           size,
@@ -130,10 +131,10 @@ export function useKenFutCanvasActions(options: UseKenFutCanvasActionsOptions) {
             ...(def?.defaultData ? structuredClone(def.defaultData) : {}),
             label: def?.label ?? type,
             status: "idle",
-            expanded: true,
           },
         },
       });
+      store.getState().setFocusedNode(nodeId);
     },
     [ensurePrevis3D, registry, store],
   );

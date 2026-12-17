@@ -5,6 +5,7 @@ import {
   Box,
   ChevronsUpDown,
   FolderKanban,
+  GripHorizontal,
   ImagePlus,
   Plus,
   Redo2,
@@ -15,7 +16,9 @@ import {
 } from "lucide-react";
 import {
   type ComponentType,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  type PointerEvent as ReactPointerEvent,
   useEffect,
   useRef,
   useState,
@@ -30,6 +33,42 @@ export interface KenFutCanvasToolbarProps {
 }
 
 const PREVIS3D_NODE_TYPE = "previs3d";
+const TOOLBAR_OFFSET_STORAGE_KEY = "kenfut-canvas:toolbar-offset";
+
+interface ToolbarOffset {
+  x: number;
+  y: number;
+}
+
+function readStoredToolbarOffset(): ToolbarOffset {
+  try {
+    const raw = window.localStorage.getItem(TOOLBAR_OFFSET_STORAGE_KEY);
+    if (!raw) return { x: 0, y: 0 };
+    const parsed = JSON.parse(raw) as Partial<ToolbarOffset>;
+    if (
+      typeof parsed.x === "number" &&
+      Number.isFinite(parsed.x) &&
+      typeof parsed.y === "number" &&
+      Number.isFinite(parsed.y)
+    ) {
+      return { x: parsed.x, y: parsed.y };
+    }
+  } catch {
+    // 忽略受限环境或无效缓存
+  }
+  return { x: 0, y: 0 };
+}
+
+function writeStoredToolbarOffset(offset: ToolbarOffset): void {
+  try {
+    window.localStorage.setItem(
+      TOOLBAR_OFFSET_STORAGE_KEY,
+      JSON.stringify(offset),
+    );
+  } catch {
+    // 忽略受限环境写入失败
+  }
+}
 
 type IconComponent = ComponentType<{ className?: string }>;
 
@@ -82,13 +121,33 @@ const TOOL_GROUPS: ToolGroup[] = [
 ];
 
 /**
- * 画布左侧竖向快捷栏（TapNow 风格）：同类节点收进分组，点击向右展开；整条工具栏可收起。
+ * 画布左侧竖向快捷栏（TapNow 风格）：支持拖拽定位与双击复位，同类节点收进分组展开，整条工具栏可收起。
  * 节点图标来自 registry，与节点卡片保持一致。
  */
 export function KenFutCanvasToolbar(props: KenFutCanvasToolbarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [openGroupId, setOpenGroupId] = useState<string | null>(null);
+  const [offset, setOffset] = useState<ToolbarOffset>(() =>
+    readStoredToolbarOffset(),
+  );
+  const [openLeft, setOpenLeft] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const capsuleRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    lastOffset: ToolbarOffset;
+    minDx: number;
+    maxDx: number;
+    minDy: number;
+    maxDy: number;
+    parentLeft: number;
+    parentWidth: number;
+    barLeft: number;
+    barWidth: number;
+  } | null>(null);
   const openGroup = TOOL_GROUPS.find((group) => group.id === openGroupId);
 
   useEffect(() => {
@@ -114,17 +173,130 @@ export function KenFutCanvasToolbar(props: KenFutCanvasToolbarProps) {
     setCollapsed((value) => !value);
   };
 
+  const handleDragPointerDown = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
+    event.stopPropagation();
+    const capsuleEl = capsuleRef.current;
+    const parentEl =
+      (rootRef.current?.offsetParent as HTMLElement | null) ??
+      rootRef.current?.parentElement;
+    const parentRect = parentEl?.getBoundingClientRect();
+    const barRect = capsuleEl?.getBoundingClientRect();
+    const hasBounds = Boolean(
+      parentRect &&
+        barRect &&
+        parentRect.width > 0 &&
+        parentRect.height > 0 &&
+        barRect.width > 0 &&
+        barRect.height > 0,
+    );
+    dragRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: offset.x,
+      originY: offset.y,
+      lastOffset: offset,
+      minDx:
+        hasBounds && parentRect && barRect
+          ? parentRect.left + 8 - barRect.left
+          : Number.NEGATIVE_INFINITY,
+      maxDx:
+        hasBounds && parentRect && barRect
+          ? parentRect.right - 8 - barRect.right
+          : Number.POSITIVE_INFINITY,
+      minDy:
+        hasBounds && parentRect && barRect
+          ? parentRect.top + 8 - barRect.top
+          : Number.NEGATIVE_INFINITY,
+      maxDy:
+        hasBounds && parentRect && barRect
+          ? parentRect.bottom - 8 - barRect.bottom
+          : Number.POSITIVE_INFINITY,
+      parentLeft: parentRect?.left ?? 0,
+      parentWidth: parentRect?.width ?? 0,
+      barLeft: barRect?.left ?? 0,
+      barWidth: barRect?.width ?? 0,
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+
+  const handleDragPointerMove = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const dx = Math.min(
+      drag.maxDx,
+      Math.max(drag.minDx, event.clientX - drag.startX),
+    );
+    const dy = Math.min(
+      drag.maxDy,
+      Math.max(drag.minDy, event.clientY - drag.startY),
+    );
+    const nextOffset = { x: drag.originX + dx, y: drag.originY + dy };
+    drag.lastOffset = nextOffset;
+    setOffset(nextOffset);
+    if (drag.parentWidth > 0) {
+      setOpenLeft(
+        drag.barLeft + dx + drag.barWidth / 2 - drag.parentLeft >
+          drag.parentWidth * 0.5,
+      );
+    }
+  };
+
+  const handleDragPointerEnd = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    dragRef.current = null;
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
+    writeStoredToolbarOffset(drag.lastOffset);
+  };
+
+  const handleDragReset = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    const zero = { x: 0, y: 0 };
+    setOffset(zero);
+    setOpenLeft(false);
+    writeStoredToolbarOffset(zero);
+  };
+
+  const tipSide = openLeft ? "left" : "right";
+
   return (
     <div
       ref={rootRef}
-      className="pointer-events-none absolute top-1/2 left-3.5 z-20 flex -translate-y-1/2 items-center"
+      style={{
+        transform: `translate3d(${offset.x}px, calc(-50% + ${offset.y}px), 0)`,
+      }}
+      className={`pointer-events-none absolute top-1/2 left-3.5 z-20 flex items-center ${
+        openLeft ? "flex-row-reverse" : ""
+      }`}
     >
       <div
+        ref={capsuleRef}
         role="toolbar"
         aria-label="画布节点工具栏"
         aria-orientation="vertical"
         className="pointer-events-auto flex flex-col items-center rounded-full border border-border/70 bg-card/90 p-1.5 shadow-xl backdrop-blur-xl"
       >
+        <button
+          type="button"
+          aria-label="拖动工具栏位置"
+          title="拖动调整位置（双击复位）"
+          onPointerDown={handleDragPointerDown}
+          onPointerMove={handleDragPointerMove}
+          onPointerUp={handleDragPointerEnd}
+          onPointerCancel={handleDragPointerEnd}
+          onDoubleClick={handleDragReset}
+          className="flex h-5 w-7 shrink-0 cursor-grab items-center justify-center rounded-full text-foreground/45 transition-colors hover:text-foreground active:cursor-grabbing focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+          style={{ touchAction: "none" }}
+        >
+          <GripHorizontal className="h-3.5 w-3.5" />
+        </button>
+
         <button
           type="button"
           aria-label={collapsed ? "展开工具栏" : "收起工具栏"}
@@ -137,7 +309,7 @@ export function KenFutCanvasToolbar(props: KenFutCanvasToolbarProps) {
           ) : (
             <ChevronsUpDown className="h-4 w-4" />
           )}
-          <Tip label={collapsed ? "展开工具栏" : "收起工具栏"} />
+          <Tip label={collapsed ? "展开工具栏" : "收起工具栏"} side={tipSide} />
         </button>
 
         <div
@@ -156,6 +328,7 @@ export function KenFutCanvasToolbar(props: KenFutCanvasToolbarProps) {
                 key={group.id}
                 label={group.label}
                 active={openGroupId === group.id}
+                tipSide={tipSide}
                 icon={<group.icon className="h-4 w-4" />}
                 onClick={() =>
                   setOpenGroupId((id) => (id === group.id ? null : group.id))
@@ -165,18 +338,21 @@ export function KenFutCanvasToolbar(props: KenFutCanvasToolbarProps) {
             <span className="my-1 h-px w-5 shrink-0 bg-border/70" />
             <ToolbarButton
               label="自动整理"
+              tipSide={tipSide}
               icon={<Workflow className="h-4 w-4" />}
               onClick={props.onAutoLayout}
             />
             <ToolbarButton
               label="撤销"
               shortcut="⌘Z"
+              tipSide={tipSide}
               icon={<Undo2 className="h-4 w-4" />}
               onClick={props.onUndo}
             />
             <ToolbarButton
               label="重做"
               shortcut="⇧⌘Z"
+              tipSide={tipSide}
               icon={<Redo2 className="h-4 w-4" />}
               onClick={props.onRedo}
             />
@@ -188,7 +364,11 @@ export function KenFutCanvasToolbar(props: KenFutCanvasToolbarProps) {
         role="menu"
         aria-label={openGroup?.label}
         data-open={Boolean(openGroup)}
-        className="pointer-events-none ml-2.5 flex min-w-[144px] origin-left -translate-x-1 scale-95 flex-col gap-0.5 rounded-2xl border border-border/70 bg-card/90 p-1.5 opacity-0 shadow-xl backdrop-blur-xl transition-[opacity,transform] duration-150 data-[open=true]:pointer-events-auto data-[open=true]:translate-x-0 data-[open=true]:scale-100 data-[open=true]:opacity-100"
+        className={`pointer-events-none flex min-w-[144px] scale-95 flex-col gap-0.5 rounded-2xl border border-border/70 bg-card/90 p-1.5 opacity-0 shadow-xl backdrop-blur-xl transition-[opacity,transform] duration-150 data-[open=true]:pointer-events-auto data-[open=true]:translate-x-0 data-[open=true]:scale-100 data-[open=true]:opacity-100 ${
+          openLeft
+            ? "mr-2.5 origin-right translate-x-1"
+            : "ml-2.5 origin-left -translate-x-1"
+        }`}
       >
         {openGroup?.items.map((item) => {
           const Icon =
@@ -214,11 +394,17 @@ export function KenFutCanvasToolbar(props: KenFutCanvasToolbarProps) {
   );
 }
 
-function Tip(props: { label: string; shortcut?: string | undefined }) {
+function Tip(props: {
+  label: string;
+  shortcut?: string | undefined;
+  side?: "left" | "right";
+}) {
+  const posClass =
+    props.side === "left" ? "right-full mr-2.5" : "left-full ml-2.5";
   return (
     <span
       role="tooltip"
-      className="pointer-events-none absolute top-1/2 left-full z-10 ml-2.5 flex -translate-y-1/2 items-center gap-1.5 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-[11px] font-medium text-background opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+      className={`pointer-events-none absolute top-1/2 z-10 flex -translate-y-1/2 items-center gap-1.5 whitespace-nowrap rounded-md bg-foreground px-2 py-1 text-[11px] font-medium text-background opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 ${posClass}`}
     >
       {props.label}
       {props.shortcut ? (
@@ -233,6 +419,7 @@ function ToolbarButton(props: {
   shortcut?: string;
   icon: ReactNode;
   active?: boolean;
+  tipSide?: "left" | "right";
   onClick: () => void;
 }) {
   return (
@@ -245,7 +432,11 @@ function ToolbarButton(props: {
     >
       {props.icon}
       {props.active ? null : (
-        <Tip label={props.label} shortcut={props.shortcut} />
+        <Tip
+          label={props.label}
+          shortcut={props.shortcut}
+          {...(props.tipSide ? { side: props.tipSide } : {})}
+        />
       )}
     </button>
   );
