@@ -1,0 +1,212 @@
+:root {
+  --kfc-bg: #0f1117;
+  --kfc-surface: #181b24;
+  --kfc-surface-elevated: #202534;
+  --kfc-border: #2c3347;
+  --kfc-border-active: #60a5fa;
+  --kfc-text: #f1f5f9;
+  --kfc-text-muted: #94a3b8;
+  --kfc-accent: #3b82f6;
+  --kfc-danger: #ef4444;
+  --kfc-success: #22c55e;
+  --kfc-warning: #f59e0b;
+  --kfc-group-bg: rgba(59, 130, 246, 0.08);
+  --kfc-group-border: rgba(96, 165, 250, 0.45);
+  --kfc-port-text: #38bdf8;
+  --kfc-port-image: #a855f7;
+  --kfc-port-video: #f97316;
+  --kfc-port-audio: #22c55e;
+  --kfc-port-scene3d: #eab308;
+  --kfc-port-file: #94a3b8;
+  --kfc-port-any: #e2e8f0;
+  --kfc-radius: 12px;
+  --kfc-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+}
+
+.kfc-canvas-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 360px;
+  background: var(--kfc-bg);
+  color: var(--kfc-text);
+  outline: none;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.kfc-node {
+  min-width: 220px;
+  max-width: 320px;
+  background: var(--kfc-surface);
+  border: 1px solid var(--kfc-border);
+  border-radius: var(--kfc-radius);
+  box-shadow: var(--kfc-shadow);
+  color: var(--kfc-text);
+  font-size: 12px;
+  overflow: visible;
+}
+
+.kfc-node--selected {
+  border-color: var(--kfc-border-active);
+  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.25), var(--kfc-shadow);
+}
+
+.kfc-node__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--kfc-border);
+  background: var(--kfc-surface-elevated);
+  border-top-left-radius: var(--kfc-radius);
+  border-top-right-radius: var(--kfc-radius);
+}
+
+.kfc-node__title {
+  font-weight: 600;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kfc-node__status {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--kfc-text-muted);
+  text-transform: uppercase;
+}
+
+.kfc-node__status--succeeded {
+  background: rgba(34, 197, 94, 0.18);
+  color: var(--kfc-success);
+}
+
+.kfc-node__status--running,
+.kfc-node__status--queued {
+  background: rgba(59, 130, 246, 0.2);
+  color: var(--kfc-accent);
+}
+
+.kfc-node__status--failed {
+  background: rgba(239, 68, 68, 0.2);
+  color: var(--kfc-danger);
+}
+
+.kfc-node__body {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kfc-node__preview-image {
+  width: 100%;
+  max-height: 140px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--kfc-border);
+}
+
+.kfc-node__preview-text {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--kfc-text-muted);
+  word-break: break-word;
+}
+
+.kfc-node__ports {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px 10px;
+}
+
+.kfc-node__port-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kfc-node__port-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 18px;
+  font-size: 11px;
+  color: var(--kfc-text-muted);
+}
+
+.kfc-node__port-item--out {
+  justify-content: flex-end;
+}
+
+.kfc-handle {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--kfc-bg);
+  background: var(--kfc-port-any);
+}
+
+.kfc-handle[data-port-type="text"] {
+  background: var(--kfc-port-text);
+}
+
+.kfc-handle[data-port-type="image"] {
+  background: var(--kfc-port-image);
+}
+
+.kfc-handle[data-port-type="video"] {
+  background: var(--kfc-port-video);
+}
+
+.kfc-handle[data-port-type="audio"] {
+  background: var(--kfc-port-audio);
+}
+
+.kfc-handle[data-port-type="scene3d"] {
+  background: var(--kfc-port-scene3d);
+}
+
+.kfc-handle[data-port-type="file"] {
+  background: var(--kfc-port-file);
+}
+
+.kfc-group-node {
+  width: 100%;
+  height: 100%;
+  min-width: 240px;
+  min-height: 180px;
+  border-radius: 14px;
+  border: 1.5px dashed var(--kfc-group-border);
+  background: var(--kfc-group-bg);
+  color: var(--kfc-text);
+  box-sizing: border-box;
+}
+
+.kfc-group-node--selected {
+  border-style: solid;
+  border-color: var(--kfc-border-active);
+}
+
+.kfc-group-node__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--kfc-text);
+  border-bottom: 1px solid rgba(96, 165, 250, 0.2);
+}
+
+.kfc-group-node__badge {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--kfc-text-muted);
+}
