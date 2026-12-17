@@ -547,7 +547,9 @@ class ProviderSettingsRpc implements CodeUiProviderSettingsRpc {
         {
           modelDefaults: parsed,
           ...(parsed.chat
-            ? { defaultModel: `${parsed.chat.providerId}:${parsed.chat.modelId}` }
+            ? {
+                defaultModel: `${parsed.chat.providerId}:${parsed.chat.modelId}`,
+              }
             : {}),
         },
       );

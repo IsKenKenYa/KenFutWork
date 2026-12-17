@@ -157,7 +157,7 @@ export function ProviderConnectionPanel({
         { method: "POST" },
       );
       setLatestProbe(result);
-      await providerSettingsService.refresh().catch(() => undefined);
+      await providerSettingsService.refresh("probe").catch(() => undefined);
     } catch (reason) {
       setProbeError(
         reason instanceof Error ? reason.message : "能力探测失败，请检查连接。",

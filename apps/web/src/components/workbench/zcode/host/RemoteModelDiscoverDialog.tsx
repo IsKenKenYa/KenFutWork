@@ -157,7 +157,7 @@ export function RemoteModelDiscoverDialog({
           }),
         },
       );
-      await providerSettingsService.refresh();
+      await providerSettingsService.refresh("discover-sync");
       onOpenChange(false);
     } catch (reason) {
       setError(

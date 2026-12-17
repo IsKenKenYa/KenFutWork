@@ -17,10 +17,7 @@ import type {
   LocalActor,
   LocalInstanceService,
 } from "../local-instance/types.js";
-import {
-  type DiscoverFetch,
-  discoverRemoteModels,
-} from "./discover-models.js";
+import { type DiscoverFetch, discoverRemoteModels } from "./discover-models.js";
 import {
   createLocalCredentialStore,
   type LocalCredentialStore,

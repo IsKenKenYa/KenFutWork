@@ -59,11 +59,13 @@ export function ModelProviderSectionLayout({
           <SegmentPill
             active={activeView === "providers"}
             label="供应商与模型"
+            testId="model-provider-tab-providers"
             onClick={() => setActiveView("providers")}
           />
           <SegmentPill
             active={activeView === "drivers"}
             label="媒体驱动"
+            testId="model-provider-tab-drivers"
             onClick={() => setActiveView("drivers")}
           />
         </div>
