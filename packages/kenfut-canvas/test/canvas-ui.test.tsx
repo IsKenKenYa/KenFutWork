@@ -258,4 +258,39 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
     fireEvent.doubleClick(dragHandle);
     expect(stack.style.transform).toBe("translate3d(0px, 0px, 0)");
   });
+
+  it("retains initial node dimensions for MiniMap and syncs external store viewport updates", async () => {
+    const registry = createDemoNodeRegistry();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: createDemoCanvasDocument(),
+    });
+
+    const { container } = render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "打开小地图" }));
+    await waitFor(() => {
+      expect(
+        container.querySelectorAll(".react-flow__minimap-node").length,
+      ).toBe(5);
+    });
+
+    act(() => {
+      store.getState().setViewport({ x: 140, y: 90, zoom: 0.64 });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("kenfut-canvas-root")).toHaveAttribute(
+        "data-lod",
+        "mid",
+      );
+      expect(screen.getByRole("slider", { name: "缩放比例" })).toHaveValue(
+        "64",
+      );
+    });
+  });
 });

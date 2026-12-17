@@ -26,7 +26,11 @@ import { useStore } from "zustand";
 import type { KenFutCanvasHostAdapter } from "../adapter/types.js";
 import { createBuiltinNodeTypes } from "../nodes/index.js";
 import type { NodeRegistry } from "../registry/types.js";
-import type { CanvasNode, CanvasPosition } from "../schema/index.js";
+import type {
+  CanvasNode,
+  CanvasPosition,
+  CanvasViewport,
+} from "../schema/index.js";
 import { ConnectMenu } from "./ConnectMenu.js";
 import { CanvasEngineContext } from "./context.js";
 import { DefaultCanvasNode } from "./DefaultCanvasNode.js";
@@ -57,6 +61,8 @@ export interface KenFutCanvasProps {
   children?: ReactNode;
 }
 
+const BUILTIN_NODE_TYPES = createBuiltinNodeTypes();
+
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
@@ -70,8 +76,12 @@ function toFlowNode(
   node: CanvasNode,
   selectedIds: Set<string>,
   dragPositions: Record<string, CanvasPosition>,
+  measuredDimensions: Record<string, { width: number; height: number }>,
 ): Node {
   const position = dragPositions[node.id] ?? node.position;
+  const measured = measuredDimensions[node.id];
+  const fallbackWidth = node.size?.width ?? 280;
+  const fallbackHeight = node.size?.height ?? 200;
   return {
     id: node.id,
     type: node.type,
@@ -82,18 +92,23 @@ function toFlowNode(
     ...(node.extent !== undefined ? { extent: node.extent } : {}),
     ...(node.zIndex !== undefined ? { zIndex: node.zIndex } : {}),
     ...(node.hidden !== undefined ? { hidden: node.hidden } : {}),
-    ...(node.size !== undefined
-      ? node.type === "group"
-        ? {
-            width: node.size.width,
-            height: node.size.height,
-            style: { width: node.size.width, height: node.size.height },
-          }
-        : {
-            width: node.size.width,
-            style: { width: node.size.width },
-          }
-      : {}),
+    ...(measured ? { measured } : {}),
+    ...(node.type === "group"
+      ? {
+          width: fallbackWidth,
+          height: fallbackHeight,
+          style: { width: fallbackWidth, height: fallbackHeight },
+        }
+      : {
+          initialWidth: fallbackWidth,
+          initialHeight: fallbackHeight,
+          ...(node.size !== undefined
+            ? {
+                width: node.size.width,
+                style: { width: node.size.width },
+              }
+            : {}),
+        }),
   };
 }
 
@@ -103,7 +118,7 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
     registry,
     nodeTypes,
     edgeTypes,
-    onlyRenderVisibleElements = true,
+    onlyRenderVisibleElements = false,
     showMiniMap = true,
     showControls = true,
     showBackground = true,
@@ -115,8 +130,14 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
   const document = useStore(store, (state) => state.document);
   const zoom = document.viewport.zoom;
   const lod = zoom < 0.45 ? "far" : zoom < 0.75 ? "mid" : "near";
-  const { fitView, screenToFlowPosition } = useReactFlow();
+  const {
+    fitView,
+    screenToFlowPosition,
+    setViewport: setRfViewport,
+  } = useReactFlow();
   const rootRef = useRef<HTMLDivElement>(null);
+  const initialViewportRef = useRef(document.viewport);
+  const lastSyncedViewportRef = useRef(document.viewport);
   const [notice, setNotice] = useState<string | null>(null);
   const [menu, setMenu] = useState<{
     x: number;
@@ -139,6 +160,30 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
   const [dragPositions, setDragPositions] = useState<
     Record<string, CanvasPosition>
   >({});
+  const [measuredDimensions, setMeasuredDimensions] = useState<
+    Record<string, { width: number; height: number }>
+  >({});
+
+  // 仅当 store 中的 viewport 被外部动作（如自适应视图或加载文档）改写时才同步进 React Flow，避免拖拽中重建 d3-zoom。
+  useEffect(() => {
+    const prev = lastSyncedViewportRef.current;
+    const next = document.viewport;
+    const changed =
+      Math.abs(next.x - prev.x) > 0.01 ||
+      Math.abs(next.y - prev.y) > 0.01 ||
+      Math.abs(next.zoom - prev.zoom) > 0.001;
+    if (!changed) return;
+    lastSyncedViewportRef.current = next;
+    void setRfViewport(next);
+  }, [document.viewport, setRfViewport]);
+
+  const handleViewportChange = useCallback(
+    (viewport: CanvasViewport) => {
+      lastSyncedViewportRef.current = viewport;
+      store.getState().setViewport(viewport);
+    },
+    [store],
+  );
 
   const selectedNodeSet = useMemo(
     () => new Set(selectedNodeIds),
@@ -152,9 +197,9 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
   const flowNodes = useMemo(
     () =>
       document.nodes.map((node) =>
-        toFlowNode(node, selectedNodeSet, dragPositions),
+        toFlowNode(node, selectedNodeSet, dragPositions, measuredDimensions),
       ),
-    [document.nodes, selectedNodeSet, dragPositions],
+    [document.nodes, selectedNodeSet, dragPositions, measuredDimensions],
   );
 
   const flowEdges: Edge[] = useMemo(
@@ -177,10 +222,20 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
     [document.edges, selectedEdgeSet],
   );
 
+  const unknownTypesKey = Array.from(
+    new Set(
+      document.nodes
+        .map((node) => node.type)
+        .filter((type) => !(type in BUILTIN_NODE_TYPES)),
+    ),
+  )
+    .sort()
+    .join("\u0000");
+
   const mergedNodeTypes = useMemo<NodeTypes>(() => {
     const resolved: NodeTypes = {
       default: DefaultCanvasNode,
-      ...createBuiltinNodeTypes(),
+      ...BUILTIN_NODE_TYPES,
     };
     if (registry) {
       for (const def of registry.listNodeTypes()) {
@@ -189,22 +244,24 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
         }
       }
     }
-    for (const node of document.nodes) {
-      if (!(node.type in resolved)) {
-        resolved[node.type] = DefaultCanvasNode;
+    for (const nodeType of unknownTypesKey.split("\u0000")) {
+      if (nodeType && !(nodeType in resolved)) {
+        resolved[nodeType] = DefaultCanvasNode;
       }
     }
     return {
       ...resolved,
       ...nodeTypes,
     };
-  }, [registry, document.nodes, nodeTypes]);
+  }, [registry, unknownTypesKey, nodeTypes]);
 
   const onNodesChange = useCallback(
     (changes: NodeChange[]) => {
       const movedUpdates: Array<{ nodeId: string; position: CanvasPosition }> =
         [];
       const removedIds: string[] = [];
+      const dimUpdates: Record<string, { width: number; height: number }> = {};
+      let hasDimUpdates = false;
       let selectionChanged = false;
       const nextSelected = new Set(selectedNodeIds);
 
@@ -230,6 +287,15 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
               });
             }
           }
+        } else if (change.type === "dimensions") {
+          const dims = change.dimensions;
+          if (dims && dims.width > 0 && dims.height > 0) {
+            dimUpdates[change.id] = {
+              width: dims.width,
+              height: dims.height,
+            };
+            hasDimUpdates = true;
+          }
         } else if (change.type === "remove") {
           removedIds.push(change.id);
           nextSelected.delete(change.id);
@@ -242,6 +308,31 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
           }
           selectionChanged = true;
         }
+      }
+
+      if (hasDimUpdates || removedIds.length > 0) {
+        setMeasuredDimensions((prev) => {
+          let next: Record<string, { width: number; height: number }> | null =
+            null;
+          for (const [id, dims] of Object.entries(dimUpdates)) {
+            const current = prev[id];
+            if (
+              !current ||
+              Math.abs(current.width - dims.width) > 0.5 ||
+              Math.abs(current.height - dims.height) > 0.5
+            ) {
+              if (!next) next = { ...prev };
+              next[id] = dims;
+            }
+          }
+          for (const id of removedIds) {
+            if (id in (next ?? prev)) {
+              if (!next) next = { ...prev };
+              delete next[id];
+            }
+          }
+          return next ?? prev;
+        });
       }
 
       if (movedUpdates.length > 0) {
@@ -537,10 +628,8 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
         edges={flowEdges}
         nodeTypes={mergedNodeTypes}
         {...(edgeTypes ? { edgeTypes } : {})}
-        viewport={document.viewport}
-        onViewportChange={(viewport) => {
-          store.getState().setViewport(viewport);
-        }}
+        defaultViewport={initialViewportRef.current}
+        onViewportChange={handleViewportChange}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeClick={(_event, node) => {
