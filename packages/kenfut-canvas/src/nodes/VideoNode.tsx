@@ -384,7 +384,10 @@ export function VideoNode(props: NodeProps) {
             }}
           />
         ) : (
-          <div className="kfc-empty-media">暂无视频</div>
+          <div className="kfc-empty-media">
+            <Film size={20} strokeWidth={1.5} />
+            <span>暂无视频</span>
+          </div>
         )
       }
       renderExpanded={() => (

@@ -293,4 +293,36 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
       );
     });
   });
+
+  it("places expand toggle in topbar without footer bar, hides idle status pill, and folds ImageNode secondary params", () => {
+    const registry = createDemoNodeRegistry();
+    const doc = createDemoCanvasDocument();
+    doc.nodes.push({
+      id: "image-idle-1",
+      type: "image",
+      position: { x: 40, y: 420 },
+      size: { width: 270, height: 220 },
+      data: { label: "参考角色", status: "idle", params: {} },
+    });
+    const store = createCanvasStore({ registry, initialDocument: doc });
+
+    const { container } = render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    expect(container.querySelector(".kfc-node__footer-bar")).toBeNull();
+    const imgNode = screen.getByTestId("kenfut-node-image-idle-1");
+    expect(imgNode.querySelector(".kfc-node__status")).toBeNull();
+    const topbar = imgNode.querySelector(".kfc-node__topbar");
+    const toggleBtn = screen.getByTestId("toggle-expand-image-idle-1");
+    expect(topbar?.contains(toggleBtn)).toBe(true);
+
+    fireEvent.click(toggleBtn);
+    const expanded = screen.getByTestId("expanded-panel-image-idle-1");
+    const details = expanded.querySelector("details");
+    expect(details).not.toBeNull();
+    expect(details?.hasAttribute("open")).toBe(false);
+  });
 });

@@ -88,7 +88,7 @@ export function NodeShell(props: NodeShellProps) {
   const RegistryIcon = nodeType
     ? registry?.getNodeType(nodeType)?.icon
     : undefined;
-  const iconNode = icon ?? (RegistryIcon ? <RegistryIcon size={14} /> : null);
+  const iconNode = icon ?? (RegistryIcon ? <RegistryIcon size={13} /> : null);
   const focusedNodeId = useStore(store, (state) => state.focusedNodeId);
   const isExpanded = data.expanded ?? focusedNodeId === id;
   const status: NodeStatus = data.status ?? "idle";
@@ -156,6 +156,7 @@ export function NodeShell(props: NodeShellProps) {
   return (
     <div
       data-testid={`kenfut-node-${id}`}
+      data-node-type={nodeType}
       data-expanded={isExpanded ? "true" : "false"}
       data-connect={
         connecting ? (hasValidPort ? "candidate" : "incompatible") : undefined
@@ -171,19 +172,33 @@ export function NodeShell(props: NodeShellProps) {
     >
       <div className="kfc-node__topbar">
         <div className="kfc-node__title-wrap">
-          {iconNode}
+          {iconNode ? <span className="kfc-node__icon">{iconNode}</span> : null}
           <span className="kfc-node__title">{title}</span>
         </div>
         <div className="kfc-node__badges">
           {modelLabel ? (
-            <span className="kfc-node__model-badge">{modelLabel}</span>
+            <span className="kfc-node__meta">{modelLabel}</span>
           ) : null}
-          <span className={`kfc-node__status kfc-node__status--${status}`}>
-            {status === "running" ? (
-              <Loader2 size={11} className="kfc-spin" />
-            ) : null}
-            {STATUS_LABELS[status]}
-          </span>
+          {status !== "idle" ? (
+            <span className={`kfc-node__status kfc-node__status--${status}`}>
+              {status === "running" ? (
+                <Loader2 size={10} className="kfc-spin" />
+              ) : null}
+              {STATUS_LABELS[status]}
+            </span>
+          ) : null}
+          {renderExpanded ? (
+            <button
+              type="button"
+              className="kfc-node__expand-toggle nodrag"
+              data-testid={`toggle-expand-${id}`}
+              aria-label={isExpanded ? "收起面板" : "展开参数"}
+              title={isExpanded ? "收起面板" : "展开参数"}
+              onClick={toggleExpanded}
+            >
+              {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -224,20 +239,6 @@ export function NodeShell(props: NodeShellProps) {
             />
           ))}
         </div>
-
-        {renderExpanded ? (
-          <div className="kfc-node__footer-bar">
-            <button
-              type="button"
-              className="kfc-expand-btn nodrag"
-              data-testid={`toggle-expand-${id}`}
-              onClick={toggleExpanded}
-            >
-              {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-              <span>{isExpanded ? "收起面板" : "展开参数"}</span>
-            </button>
-          </div>
-        ) : null}
 
         {isExpanded && renderExpanded ? (
           <div

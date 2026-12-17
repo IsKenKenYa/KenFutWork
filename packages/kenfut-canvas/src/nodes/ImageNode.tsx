@@ -23,7 +23,7 @@ import type { CanvasNodeData } from "../schema/index.js";
 import { runNodeGeneration } from "./generation-runner.js";
 import { HistoryStrip } from "./HistoryStrip.js";
 import { ModelPicker } from "./ModelPicker.js";
-import { NodeShell } from "./NodeShell.js";
+import { NodeShell, ParamSection } from "./NodeShell.js";
 
 export const imageNodeDefinition: NodeTypeDefinition = {
   type: "image",
@@ -414,7 +414,10 @@ export function ImageNode(props: NodeProps) {
               ) : null}
             </div>
           ) : (
-            <div className="kfc-empty-media">暂无图像</div>
+            <div className="kfc-empty-media">
+              <ImageIcon size={20} strokeWidth={1.5} />
+              <span>暂无图像</span>
+            </div>
           )
         }
         renderExpanded={() => (
@@ -428,50 +431,63 @@ export function ImageNode(props: NodeProps) {
                 onChange={(e) => updateParam({ prompt: e.target.value })}
               />
             </label>
-            <label className="kfc-field">
-              <span>负向词</span>
-              <input
-                type="text"
-                className="kfc-input"
-                value={negativePrompt}
-                onChange={(e) =>
-                  updateParam({ negativePrompt: e.target.value })
-                }
-              />
-            </label>
-            <div className="kfc-grid-2">
-              <ModelPicker
-                modality="image"
-                value={modelId}
-                onChange={(nextModel) => updateParam({ modelId: nextModel })}
-              />
-              <label className="kfc-field">
-                <span>比例</span>
-                <select
-                  className="kfc-select"
-                  value={aspectRatio}
-                  onChange={(e) => updateParam({ aspectRatio: e.target.value })}
-                >
-                  <option value="1:1">1:1</option>
-                  <option value="16:9">16:9</option>
-                  <option value="9:16">9:16</option>
-                  <option value="4:3">4:3</option>
-                </select>
-              </label>
-            </div>
-            <label className="kfc-field">
-              <span>种子</span>
-              <input
-                type="number"
-                className="kfc-input"
-                value={seed}
-                onChange={(e) =>
-                  updateParam({
-                    seed: e.target.value ? Number(e.target.value) : undefined,
-                  })
-                }
-              />
-            </label>
+            <ParamSection
+              title="更多参数"
+              summary={`${modelId} · ${aspectRatio}`}
+            >
+              <div className="kfc-expanded-stack">
+                <label className="kfc-field">
+                  <span>负向词</span>
+                  <input
+                    type="text"
+                    className="kfc-input"
+                    value={negativePrompt}
+                    onChange={(e) =>
+                      updateParam({ negativePrompt: e.target.value })
+                    }
+                  />
+                </label>
+                <div className="kfc-grid-2">
+                  <ModelPicker
+                    modality="image"
+                    value={modelId}
+                    onChange={(nextModel) =>
+                      updateParam({ modelId: nextModel })
+                    }
+                  />
+                  <label className="kfc-field">
+                    <span>比例</span>
+                    <select
+                      className="kfc-select"
+                      value={aspectRatio}
+                      onChange={(e) =>
+                        updateParam({ aspectRatio: e.target.value })
+                      }
+                    >
+                      <option value="1:1">1:1</option>
+                      <option value="16:9">16:9</option>
+                      <option value="9:16">9:16</option>
+                      <option value="4:3">4:3</option>
+                    </select>
+                  </label>
+                </div>
+                <label className="kfc-field">
+                  <span>种子</span>
+                  <input
+                    type="number"
+                    className="kfc-input"
+                    value={seed}
+                    onChange={(e) =>
+                      updateParam({
+                        seed: e.target.value
+                          ? Number(e.target.value)
+                          : undefined,
+                      })
+                    }
+                  />
+                </label>
+              </div>
+            </ParamSection>
 
             {resolvedInputs.references.length > 0 ? (
               <div className="kfc-ref-summary">

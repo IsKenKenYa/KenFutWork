@@ -422,12 +422,16 @@ export function FrameAnalysisNode(props: NodeProps) {
               className="kfc-node__preview-image"
             />
           ) : null}
-          <p className="kfc-node__preview-text">
-            {summary ||
-              (scenes.length > 0
-                ? formatScenesSummary(scenes)
-                : "等待拉片分析")}
-          </p>
+          {summary || scenes.length > 0 ? (
+            <p className="kfc-node__preview-text">
+              {summary || formatScenesSummary(scenes)}
+            </p>
+          ) : (
+            <div className="kfc-empty-media">
+              <Clapperboard size={20} strokeWidth={1.5} />
+              <span>等待拉片分析</span>
+            </div>
+          )}
         </div>
       }
       renderExpanded={() => (

@@ -123,7 +123,7 @@ export function AnnotationNode(props: NodeProps) {
       }
       renderExpanded={() => (
         <div className="kfc-expanded-stack">
-          <div className="kfc-grid-2">
+          <div className="kfc-grid-2 kfc-grid-2--end">
             <label className="kfc-field">
               <span>分类</span>
               <select

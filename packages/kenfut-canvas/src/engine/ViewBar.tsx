@@ -227,6 +227,7 @@ export function ViewBar(props: ViewBarProps) {
             <MiniMap
               pannable
               zoomable
+              nodeBorderRadius={6}
               style={{ width: 148, height: 96, position: "static", margin: 0 }}
             />
           </div>
@@ -251,16 +252,19 @@ export function ViewBar(props: ViewBarProps) {
               <GripVertical size={14} />
             </button>
             {showMiniMap ? (
-              <button
-                type="button"
-                className="kfc-viewbar__btn"
-                aria-pressed={miniMapOpen}
-                aria-label={miniMapOpen ? "关闭小地图" : "打开小地图"}
-                title={miniMapOpen ? "关闭小地图" : "打开小地图"}
-                onClick={() => setMiniMapOpen((open) => !open)}
-              >
-                <MapIcon size={16} />
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="kfc-viewbar__btn"
+                  aria-pressed={miniMapOpen}
+                  aria-label={miniMapOpen ? "关闭小地图" : "打开小地图"}
+                  title={miniMapOpen ? "关闭小地图" : "打开小地图"}
+                  onClick={() => setMiniMapOpen((open) => !open)}
+                >
+                  <MapIcon size={15} />
+                </button>
+                <span className="kfc-viewbar__sep" aria-hidden="true" />
+              </>
             ) : null}
             <button
               type="button"
