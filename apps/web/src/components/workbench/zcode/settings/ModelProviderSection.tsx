@@ -66,6 +66,9 @@ import {
   type SettingsModelProviderTarget,
 } from "@zui/lib/settingsNavigation.js";
 import { useEnterpriseCodingPlanProducts } from "@zui/settings/model-provider-section/useEnterpriseCodingPlanProducts.js";
+import type { ProviderInstanceResponse } from "@kenfutwork/shared";
+import type { ParsedProviderConfig } from "@zui/host/providerPasteParser.js";
+import { surfaceJson } from "@zui/host/surfaceApi.js";
 
 export {
   fuzzyMatch,
@@ -1009,6 +1012,46 @@ export function ModelProviderSection({
     [createPersonalProvider, locale],
   );
 
+  const handleCreateFromParsed = useCallback(
+    async (parsed: ParsedProviderConfig) => {
+      setCreatingProvider(true);
+      try {
+        const created = await surfaceJson<ProviderInstanceResponse>("/api/provider-instances", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            name: parsed.name,
+            protocol: parsed.protocol,
+            baseUrl: parsed.baseUrl,
+            ...(parsed.apiKey ? { apiKey: parsed.apiKey } : {}),
+            ...(parsed.protocol === "openai-compatible"
+              ? {
+                  compat: {
+                    chatApi:
+                      parsed.apiFormat === "openai-responses" ? "responses" : "completions",
+                  },
+                }
+              : {}),
+            models: parsed.modelId
+              ? [{ id: parsed.modelId, name: parsed.modelId, capability: "chat" }]
+              : [],
+            enabled: true,
+          }),
+        });
+        await refresh();
+        setPendingCreatedProviderId(created.id);
+        setSelectedNodeKey(createCustomProviderNodeKey(created.id));
+        setTemplatePickerOpen(false);
+      } catch (error) {
+        setPendingCreatedProviderId(null);
+        throw error;
+      } finally {
+        setCreatingProvider(false);
+      }
+    },
+    [refresh],
+  );
+
   const handleReorderProviderIds = useCallback(
     async (orderedGroupProviderIds: string[]) => {
       const groupProviderIdSet = new Set(orderedGroupProviderIds);
@@ -1102,6 +1145,7 @@ export function ModelProviderSection({
           onCreateCustom={(label) => {
             return handleCreateProvider({ providerName: label });
           }}
+          onCreateFromParsed={handleCreateFromParsed}
         />
       ) : navigationEmpty ? (
         <ModelProviderEmptyState onAddProvider={() => setTemplatePickerOpen(true)} />

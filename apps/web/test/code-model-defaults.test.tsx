@@ -152,6 +152,10 @@ it("默认图片模型按供应商实例和原生ID保存，保留其他用途�
           models: [{ providerId: ids[1], modelId: "same-model" }],
         },
         video: { mode: "auto" },
+        asr: null,
+        tts: null,
+        embedding: null,
+        rerank: null,
       },
     ]),
   );
@@ -229,6 +233,10 @@ it("帮我批准独立选择启用对话模型，切回人工审批仍保留对�
         approval: { providerId: ids[1], modelId: "chat-model" },
         image: { mode: "auto" },
         video: { mode: "auto" },
+        asr: null,
+        tts: null,
+        embedding: null,
+        rerank: null,
       },
     ]),
   );
@@ -245,6 +253,10 @@ it("帮我批准独立选择启用对话模型，切回人工审批仍保留对�
       approval: { providerId: ids[1], modelId: "chat-model" },
       image: { mode: "auto" },
       video: { mode: "auto" },
+      asr: null,
+      tts: null,
+      embedding: null,
+      rerank: null,
     }),
   );
 
@@ -259,6 +271,10 @@ it("帮我批准独立选择启用对话模型，切回人工审批仍保留对�
       approval: null,
       image: { mode: "auto" },
       video: { mode: "auto" },
+      asr: null,
+      tts: null,
+      embedding: null,
+      rerank: null,
     }),
   );
   expect(approval.textContent).toContain("人工审批");

@@ -17,6 +17,8 @@ import { type ProviderInstanceResponse, type ProviderInstanceModel, type Provide
 import { MODEL_GROUPS, modelGroup, type ModelGroup } from "@zui/host/ModelSettingsSummary.js";
 import { Tabs, TabsList, TabsTrigger } from "@zui/components/ui/tabs.js";
 import { GenerationModelFields, parseGenerationModelDraft } from "@zui/host/GenerationModelFields.js";
+import { computeEffectiveRequestUrl } from "@zui/host/providerPasteParser.js";
+import { RemoteModelDiscoverDialog } from "@zui/host/RemoteModelDiscoverDialog.js";
 import {
   TID_MODEL_PROVIDER_ADD_MODEL_BUTTON,
   TID_MODEL_PROVIDER_BASE_URL_INPUT,
@@ -26,7 +28,7 @@ import {
   TID_MODEL_PROVIDER_NAME_INPUT,
   testId,
 } from "@zcode/shared";
-import { InfoIcon, LockKeyholeIcon, Plus, Pencil, Trash2, MoreHorizontal } from "lucide-react";
+import { InfoIcon, LockKeyholeIcon, Plus, Pencil, Trash2, MoreHorizontal, Download } from "lucide-react";
 import { Button } from "@zui/components/ui/button.js";
 import { Input } from "@zui/components/ui/input.js";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@zui/components/ui/select.js";
@@ -250,27 +252,43 @@ export function ProviderConnectionSection({
     );
   }
 
+  const effectiveUrl = computeEffectiveRequestUrl(
+    nativeProtocol ?? provider.native?.protocol,
+    apiFormat,
+    baseUrlValue,
+  );
+
   return (
     <>
       <div>
         <label className="mb-1 block text-ui-base text-foreground-subtle">
           {intl.formatMessage({ id: "settings.modelProvider.baseUrl" })}
         </label>
-        <Input
-          {...TECHNICAL_INPUT_ATTRIBUTES}
-          type="text"
-          size="lg"
-          data-testid={TID_MODEL_PROVIDER_BASE_URL_INPUT}
-          value={baseUrlValue}
-          placeholder={intl.formatMessage({
-            id: "settings.modelProvider.baseUrlPlaceholder",
-          })}
-          onChange={(event) => onBaseUrlChange(event.target.value)}
-          onBlur={onBaseUrlBlur}
-          onKeyDown={onBaseUrlKeyDown}
-          onCompositionStart={onBaseUrlCompositionStart}
-          onCompositionEnd={onBaseUrlCompositionEnd}
-        />
+        <div className="space-y-1.5">
+          <Input
+            {...TECHNICAL_INPUT_ATTRIBUTES}
+            type="text"
+            size="lg"
+            data-testid={TID_MODEL_PROVIDER_BASE_URL_INPUT}
+            value={baseUrlValue}
+            placeholder={intl.formatMessage({
+              id: "settings.modelProvider.baseUrlPlaceholder",
+            })}
+            onChange={(event) => onBaseUrlChange(event.target.value)}
+            onBlur={onBaseUrlBlur}
+            onKeyDown={onBaseUrlKeyDown}
+            onCompositionStart={onBaseUrlCompositionStart}
+            onCompositionEnd={onBaseUrlCompositionEnd}
+          />
+          {effectiveUrl ? (
+            <div
+              className="truncate rounded-md bg-surface px-2 py-1 font-mono text-ui-xs text-foreground-subtle"
+              title={effectiveUrl}
+            >
+              {effectiveUrl}
+            </div>
+          ) : null}
+        </div>
       </div>
       {showApiFormat ? (
         <div>
@@ -403,6 +421,7 @@ export function ProviderModelsSection({
   );
   const { providerSettingsService } = useServices();
   const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [discoverDialogOpen, setDiscoverDialogOpen] = useState(false);
   const [addSaving, setAddSaving] = useState(false);
   const addSavingRef = useRef(false);
   const [addCommitError, setAddCommitError] = useState<string | null>(null);
@@ -435,13 +454,18 @@ export function ProviderModelsSection({
   const { draft: addDraft } = editor;
 
   const openAddDialog = useCallback(() => {
-    // 页签是两大类，新建对话框吃的是具体能力值：文字页签 → chat，
-    // 图片视频页签 → 沿用该供应商的默认生成能力。
+    const capabilityByGroup: Record<ModelGroup | "all", ProviderInstanceModel["capability"]> = {
+      all: defaultCapability,
+      text: "chat",
+      image: "image",
+      video: "video",
+      voice: "tts",
+      retrieval: "embedding",
+    };
     changeNativeDraft({
       id: "",
       name: "",
-      capability:
-        kind === "all" || kind === "text" ? defaultCapability : "image",
+      capability: capabilityByGroup[kind],
     });
     addRevisionRef.current = providerRevision;
     editor.reset(createEmptyModel());
@@ -524,17 +548,31 @@ export function ProviderModelsSection({
       </Tabs>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <Input size="lg" aria-label="搜索模型" placeholder="搜索名称或模型 ID" value={query} onChange={event => setQuery(event.target.value)} className="w-64 max-w-full" />
-        <Button
-          type="button"
-          variant="secondary"
-          size="default"
-          className="rounded-lg"
-          data-testid={TID_MODEL_PROVIDER_ADD_MODEL_BUTTON}
-          onClick={openAddDialog}
-        >
-          <Plus data-icon="inline-start" aria-hidden="true" />
-          {intl.formatMessage({ id: "settings.modelProvider.addModel" })}
-        </Button>
+        <div className="flex items-center gap-2">
+          {nativeProvider && nativeProvider.protocol !== "comfyui" && nativeProvider.protocol !== "dify-engine" ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="default"
+              className="rounded-lg"
+              onClick={() => setDiscoverDialogOpen(true)}
+            >
+              <Download data-icon="inline-start" aria-hidden="true" />
+              拉取模型
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="secondary"
+            size="default"
+            className="rounded-lg"
+            data-testid={TID_MODEL_PROVIDER_ADD_MODEL_BUTTON}
+            onClick={openAddDialog}
+          >
+            <Plus data-icon="inline-start" aria-hidden="true" />
+            {intl.formatMessage({ id: "settings.modelProvider.addModel" })}
+          </Button>
+        </div>
       </div>
       {visibleModels.length > 0 ? (
         <div className="overflow-hidden rounded-lg border border-input-border bg-input">
@@ -614,6 +652,10 @@ export function ProviderModelsSection({
                 <SelectItem value="image">图像</SelectItem>
                 <SelectItem value="image-edit">图像编辑</SelectItem>
                 <SelectItem value="video">视频</SelectItem>
+                <SelectItem value="asr">语音识别</SelectItem>
+                <SelectItem value="tts">语音合成</SelectItem>
+                <SelectItem value="embedding">向量</SelectItem>
+                <SelectItem value="rerank">重排</SelectItem>
                 <SelectItem value="audio">音频</SelectItem>
               </SelectContent>
             </Select>
@@ -645,6 +687,13 @@ export function ProviderModelsSection({
             void editor.flush().catch(() => undefined);
           }}
         />
+        {nativeProvider ? (
+          <RemoteModelDiscoverDialog
+            open={discoverDialogOpen}
+            onOpenChange={setDiscoverDialogOpen}
+            provider={nativeProvider}
+          />
+        ) : null}
       </>
     </div>
   );

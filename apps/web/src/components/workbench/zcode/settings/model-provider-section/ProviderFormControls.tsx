@@ -162,15 +162,17 @@ export function ModelRowInput({
       durationMs: 0,
     });
     setIsTesting(true);
+    const startedAt = Date.now();
     try {
       const result = await onTest(modelId);
+      const elapsedMs = Math.max(1, Date.now() - startedAt);
       if (result.success) {
         showFeedback({
           key: dedupeKey,
-          message: intl.formatMessage(
+          message: `${intl.formatMessage(
             { id: "settings.modelProvider.testModel.successWithIdentity" },
             { provider: providerName, model: modelId },
-          ),
+          )} · ${elapsedMs}ms`,
           state: "success",
           successEmphasis: true,
           dismissible: true,
@@ -185,6 +187,7 @@ export function ModelRowInput({
               : result.error.message.trim();
         const reason =
           localizedReason || intl.formatMessage({ id: "settings.modelProvider.testModel.failed" });
+        const fullError = `${providerName}/${modelId}: ${reason}`;
         showFeedback({
           key: dedupeKey,
           message: intl.formatMessage(
@@ -192,12 +195,23 @@ export function ModelRowInput({
             { provider: providerName, model: modelId, reason },
           ),
           state: "failure",
-          durationMs: 8_000,
+          durationMs: 10_000,
+          actionLabel: "复制错误",
+          onAction: () => {
+            if (typeof navigator !== "undefined" && navigator.clipboard) {
+              void navigator.clipboard.writeText(fullError).catch(() => undefined);
+            }
+          },
           dismissible: true,
           dismissLabel: intl.formatMessage({ id: "common.close" }),
         });
       }
     } catch (error) {
+      const reason =
+        error instanceof Error
+          ? error.message
+          : intl.formatMessage({ id: "settings.modelProvider.testModel.failed" });
+      const fullError = `${providerName}/${modelId}: ${reason}`;
       showFeedback({
         key: dedupeKey,
         message: intl.formatMessage(
@@ -205,14 +219,17 @@ export function ModelRowInput({
           {
             provider: providerName,
             model: modelId,
-            reason:
-              error instanceof Error
-                ? error.message
-                : intl.formatMessage({ id: "settings.modelProvider.testModel.failed" }),
+            reason,
           },
         ),
         state: "failure",
-        durationMs: 8_000,
+        durationMs: 10_000,
+        actionLabel: "复制错误",
+        onAction: () => {
+          if (typeof navigator !== "undefined" && navigator.clipboard) {
+            void navigator.clipboard.writeText(fullError).catch(() => undefined);
+          }
+        },
         dismissible: true,
         dismissLabel: intl.formatMessage({ id: "common.close" }),
       });

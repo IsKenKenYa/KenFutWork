@@ -4,36 +4,56 @@ export const MODEL_KIND_LABELS = {
   chat: "对话",
   image: "图片",
   video: "视频",
+  asr: "语音识别",
+  tts: "语音合成",
   audio: "音频",
+  embedding: "向量",
+  rerank: "重排",
 } as const;
 export type ModelKind = keyof typeof MODEL_KIND_LABELS;
+
 export function modelKind(model: ProviderSettingsFormModel): ModelKind {
   const capability = model.native?.capability ?? "chat";
   return capability === "image-edit" ? "image" : capability;
 }
 
-/**
- * 模型配置的两大类（用户口径）：文字模型 vs 图片视频模型。
- *
- * 为什么按两类而不是四类：音频与图片/视频在配置面上都是「非文字生成」——
- * 需要宽高、时长、参考图这类字段，而文字模型只需要上下文窗口与输出上限。
- * 分成四个页签时每个都只有一两条，用户要在四个空页签之间点来点去。
- */
+/** 按能力分组的动态页签：仅在当前供应商拥有该类模型时显示，避免空页签干扰。 */
 export const MODEL_GROUPS = {
   text: {
-    label: "文字模型",
+    label: "对话",
     kinds: ["chat"] as const satisfies readonly ModelKind[],
     hint: "对话与推理",
   },
-  media: {
-    label: "图片视频模型",
-    kinds: ["image", "video", "audio"] as const satisfies readonly ModelKind[],
-    hint: "生成图片、视频与音频",
+  image: {
+    label: "图片",
+    kinds: ["image"] as const satisfies readonly ModelKind[],
+    hint: "生图与编辑",
+  },
+  video: {
+    label: "视频",
+    kinds: ["video"] as const satisfies readonly ModelKind[],
+    hint: "视频生成",
+  },
+  voice: {
+    label: "语音",
+    kinds: ["asr", "tts", "audio"] as const satisfies readonly ModelKind[],
+    hint: "识别与合成",
+  },
+  retrieval: {
+    label: "向量与重排",
+    kinds: ["embedding", "rerank"] as const satisfies readonly ModelKind[],
+    hint: "检索引擎",
   },
 } as const;
 export type ModelGroup = keyof typeof MODEL_GROUPS;
+
 export function modelGroup(model: ProviderSettingsFormModel): ModelGroup {
-  return modelKind(model) === "chat" ? "text" : "media";
+  const kind = modelKind(model);
+  if (kind === "chat") return "text";
+  if (kind === "image") return "image";
+  if (kind === "video") return "video";
+  if (kind === "embedding" || kind === "rerank") return "retrieval";
+  return "voice";
 }
 
 export function modelCapabilitySummary(
@@ -44,6 +64,11 @@ export function modelCapabilitySummary(
     const caps = native.videoGeneration;
     return (
       [
+        native.execution === "sync"
+          ? "同步直返"
+          : native.execution === "async"
+            ? "异步轮询"
+            : undefined,
         caps?.firstLastFrame === true ? "首尾帧" : undefined,
         caps?.referenceImages ? "参考图" : undefined,
         caps?.resolutions?.join(" / "),
@@ -51,7 +76,7 @@ export function modelCapabilitySummary(
         caps?.audio === true ? "生成音频" : undefined,
       ]
         .filter(Boolean)
-        .join(" · ") || "能力待确认"
+        .join(" · ") || "视频生成"
     );
   }
   if (native?.capability === "image" || native?.capability === "image-edit") {
@@ -65,15 +90,32 @@ export function modelCapabilitySummary(
     };
     return (
       [
+        native.execution === "async"
+          ? "异步任务"
+          : native.execution === "sync"
+            ? "同步直返"
+            : undefined,
         caps?.modes?.map((mode) => modes[mode]).join(" / "),
         caps?.qualities?.join(" / "),
         caps?.maxOutputs ? `单次${caps.maxOutputs}张` : undefined,
       ]
         .filter(Boolean)
-        .join(" · ") || "能力待确认"
+        .join(" · ") || "图像生成"
     );
   }
+  if (native?.capability === "asr") return "语音转文本";
+  if (native?.capability === "tts") {
+    return native.ttsVoice ? `音色 ${native.ttsVoice}` : "文本转语音";
+  }
   if (native?.capability === "audio") return "音频";
+  if (native?.capability === "embedding") {
+    return native.embeddingDimensions
+      ? `${native.embeddingDimensions} 维`
+      : "文本向量";
+  }
+  if (native?.capability === "rerank") {
+    return native.rerankTopN ? `Top ${native.rerankTopN}` : "结果重排";
+  }
   const properties = model.config.properties;
   return (
     [
@@ -124,9 +166,11 @@ export function ModelSettingsSummary({
 export function ProviderNavigationSummary({
   label,
   models,
+  matchedModelId,
 }: {
   label: string;
   models?: readonly ProviderSettingsFormModel[] | undefined;
+  matchedModelId?: string | undefined;
 }) {
   const counts = Object.entries(MODEL_KIND_LABELS).flatMap(([key, name]) => {
     const count =
@@ -134,9 +178,13 @@ export function ProviderNavigationSummary({
     return count ? [`${name} ${count}`] : [];
   });
   return (
-    <span className="flex min-w-0 flex-1 flex-col gap-1 max-md:sr-only">
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5 max-md:sr-only">
       <span className="truncate">{label}</span>
-      {models ? (
+      {matchedModelId ? (
+        <span className="truncate font-mono text-ui-xs font-normal text-brand">
+          命中 {matchedModelId}
+        </span>
+      ) : models ? (
         <span className="truncate text-ui-xs font-normal text-foreground-subtle">
           {counts.join(" · ") || "未添加模型"}
         </span>

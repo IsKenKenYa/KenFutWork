@@ -3,7 +3,9 @@ import { providerProtocolSchema, type ProviderProtocol } from "@kenfutwork/share
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@zui/components/ui/select.js";
@@ -21,12 +23,16 @@ const PROVIDER_CONNECTION_API_FORMATS: readonly ProviderApiType[] = [
   "google-generative-language",
 ];
 const NATIVE_PROTOCOL_LABELS: Partial<Record<ProviderProtocol, string>> = {
-  "openai-compatible": "OpenAI 兼容", anthropic: "Anthropic", gemini: "Gemini", apimart: "APIMart",
+  "openai-compatible": "OpenAI 兼容",
+  anthropic: "Anthropic",
+  gemini: "Gemini",
+  apimart: "APIMart",
   "google-image": "Google Image",
   replicate: "Replicate",
   volces: "Volcengine",
   metaso: "Metaso",
   grsai: "GRSAI",
+  comfyui: "ComfyUI",
   "dify-engine": "Dify",
 };
 
@@ -79,8 +85,7 @@ export function ProviderApiFormatSelect({
   onNativeProtocolChange?: ((value: ProviderProtocol) => void) | undefined;
 }) {
   const { intl } = useZCodeIntl();
-  const options = nativeProtocol ? NATIVE_PROTOCOLS
-    : [...apiFormatOptions, ...(onNativeProtocolChange ? NATIVE_PROTOCOLS : [])];
+  const showMediaProtocols = Boolean(nativeProtocol || onNativeProtocolChange);
 
   return (
     <Select value={nativeProtocol ?? value} onValueChange={(nextValue) => {
@@ -97,15 +102,34 @@ export function ProviderApiFormatSelect({
         <SelectValue />
       </SelectTrigger>
       <SelectContent align="start">
-        {options.map((format) => (
-          <SelectItem
-            key={format}
-            value={format}
-            data-testid={testId(TID_MODEL_PROVIDER_API_FORMAT_ITEM, format)}
-          >
-            {resolveProviderConnectionApiFormatDisplayLabel(intl, format)}
-          </SelectItem>
-        ))}
+        {!nativeProtocol ? (
+          <SelectGroup>
+            <SelectLabel>对话接口格式</SelectLabel>
+            {apiFormatOptions.map((format) => (
+              <SelectItem
+                key={format}
+                value={format}
+                data-testid={testId(TID_MODEL_PROVIDER_API_FORMAT_ITEM, format)}
+              >
+                {resolveProviderConnectionApiFormatDisplayLabel(intl, format)}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        ) : null}
+        {showMediaProtocols ? (
+          <SelectGroup>
+            <SelectLabel>媒体与专用协议</SelectLabel>
+            {NATIVE_PROTOCOLS.map((format) => (
+              <SelectItem
+                key={format}
+                value={format}
+                data-testid={testId(TID_MODEL_PROVIDER_API_FORMAT_ITEM, format)}
+              >
+                {resolveProviderConnectionApiFormatDisplayLabel(intl, format)}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        ) : null}
       </SelectContent>
     </Select>
   );
