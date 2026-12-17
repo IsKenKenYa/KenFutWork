@@ -116,11 +116,14 @@ export function getMissingRequiredDriverParams(
     .map((field) => field.label);
 }
 
-/** 按当前模型 schema 裁剪参数并补齐默认值，隔离其他模型残留字段。 */
+/** 按当前模型 schema 裁剪参数并补齐默认值，模型尚未加载完成时保留已保存参数。 */
 export function resolveEffectiveDriverParams(
   model?: CanvasModelDescriptor,
   values?: Record<string, unknown>,
 ): Record<string, unknown> | undefined {
+  if (!model) {
+    return values && Object.keys(values).length > 0 ? { ...values } : undefined;
+  }
   if (!shouldRenderDriverParams(model)) {
     return undefined;
   }

@@ -8,6 +8,7 @@ import {
 } from "../src/components/ImageMaskEditor.js";
 import { KenFutCanvas } from "../src/engine/KenFutCanvas.js";
 import { createCanvasStore } from "../src/engine/store.js";
+import { resolveEffectiveDriverParams } from "../src/nodes/DriverParamsFields.js";
 import { registerBuiltinNodes } from "../src/registry/builtin.js";
 import { NodeActionDispatcher } from "../src/registry/dispatcher.js";
 import { createEmptyCanvasDocument } from "../src/schema/index.js";
@@ -1025,5 +1026,95 @@ describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
       .getState()
       .document.nodes.find((n) => n.id === "fa-node");
     expect(updatedFa?.data.params?.scenesSourceUrl).toBe("demo://video-v2.mp4");
+  });
+
+  it("preserves saved driverParameters when model is undefined and prunes stale fields once loaded", async () => {
+    const modelB = {
+      id: "driver:drv-2:preset-img",
+      name: "预设模型",
+      provider: "media-driver",
+      modalities: ["image" as const],
+      source: "driver" as const,
+      mediaDriverId: "drv-2",
+      paramsSchema: {
+        type: "object",
+        properties: {
+          preset: { type: "string", title: "预设" },
+          quality: { type: "string", default: "high" },
+        },
+        required: ["preset"],
+      },
+    };
+
+    expect(
+      resolveEffectiveDriverParams(undefined, { style: "水墨", preset: "p1" }),
+    ).toEqual({ style: "水墨", preset: "p1" });
+    expect(
+      resolveEffectiveDriverParams(modelB, { style: "水墨", preset: "p1" }),
+    ).toEqual({ preset: "p1", quality: "high" });
+
+    const registry = registerBuiltinNodes();
+    const baseAdapter = createDemoHostAdapter();
+    const submitted: Array<Record<string, unknown> | undefined> = [];
+    let resolveModels!: (list: (typeof modelB)[]) => void;
+    const adapter = {
+      ...baseAdapter,
+      models: {
+        ...baseAdapter.models,
+        listModels() {
+          return new Promise<(typeof modelB)[]>((resolve) => {
+            resolveModels = resolve;
+          });
+        },
+      },
+      generation: {
+        ...baseAdapter.generation,
+        async submitGeneration(
+          input: Parameters<typeof baseAdapter.generation.submitGeneration>[0],
+        ) {
+          submitted.push(input.driverParameters);
+          return baseAdapter.generation.submitGeneration(input);
+        },
+      },
+    };
+
+    const doc = createEmptyCanvasDocument({ id: "pending-model-test" });
+    doc.nodes.push({
+      id: "gen-pending",
+      type: "image-gen",
+      position: { x: 80, y: 80 },
+      data: {
+        expanded: true,
+        params: {
+          modelId: "driver:drv-2:preset-img",
+          prompt: "山水画",
+          driverParameters: { style: "水墨", preset: "p1" },
+        },
+      },
+    });
+    const store = createCanvasStore({ registry, initialDocument: doc });
+    render(
+      <div style={{ width: 960, height: 640 }}>
+        <KenFutCanvas store={store} registry={registry} adapter={adapter} />
+      </div>,
+    );
+
+    // 模型列表尚未返回时点击生成，必须保留节点已保存的 driverParameters。
+    fireEvent.click(await screen.findByRole("button", { name: /生成图像/i }));
+    await waitFor(() => {
+      expect(submitted).toHaveLength(1);
+    });
+    expect(submitted[0]).toEqual({ style: "水墨", preset: "p1" });
+
+    // 模型定义返回后再次点击生成，仅保留当前模型字段并补齐默认值。
+    resolveModels([modelB]);
+    await waitFor(() => {
+      expect(screen.getByTestId("driver-params-fields")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /生成图像/i }));
+    await waitFor(() => {
+      expect(submitted).toHaveLength(2);
+    });
+    expect(submitted[1]).toEqual({ preset: "p1", quality: "high" });
   });
 });
