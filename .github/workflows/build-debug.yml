@@ -1,14 +1,23 @@
-name: 出包（Windows / macOS）
+name: CD 出包（非 tag 推送 / 手动 · Windows / macOS）
 
-# 只由手动触发驱动：出包链跑一次十几分钟，且必须在**对应平台的真实 runner** 上跑
+# 两种触发：
+#   1. push 到 main 与 啃啃在开发：出 debug 包并上传 Actions 产物。`branches` 只匹配分支推送，
+#      tag 推送由 release.yml 负责，所以这里的推送全是非 release 构建。每次出包收尾时在
+#      「清理旧产物」job 里按次清理：所有分支的非 release 产物合计只留最近 10 次构建。
+#   2. 手动 workflow_dispatch：可选平台、通道与 ref，`channel=rc` 另建 draft Release。
+#
+# 出包链跑一次十几分钟，且必须在**对应平台的真实 runner** 上跑
 #（scripts/package-mac.mjs:135 只认 darwin/arm64，package-win.mjs:79 只认 win32，
-# fetch-runtimes.mjs 也没有交叉下载能力）。挂在 push 上会让每次提交都烧双平台时长，
-# 而出包失败也不该染红 PR——PR 的门禁在 ci.yml。
+# fetch-runtimes.mjs 也没有交叉下载能力）。
 #
 # 平台过滤放在**调用方的 job 级 `if`** 上用 `inputs` 表达；被调方 _package-platform.yml
 # 里不许用 `matrix` 做 job 级过滤（`matrix` 上下文在 job 级 `if` 不可用，会得到空值，
-# 结果是「工作流显示成功但整个 job 被跳过」）。
+# 结果是「工作流显示成功但整个 job 被跳过」）。push 事件没有 inputs，两个平台都出。
 on:
+  push:
+    branches:
+      - main
+      - 啃啃在开发
   workflow_dispatch:
     inputs:
       platform:
@@ -31,6 +40,7 @@ permissions:
   contents: read
 
 concurrency:
+  # 分组带 github.ref：main 与 啃啃在开发 各排各的队，一条分支的排队不会挤掉另一条分支的构建。
   group: package-${{ github.ref }}
   # 出包中途取消只会留下半截产物，且不省时间
   cancel-in-progress: false
@@ -42,22 +52,60 @@ jobs:
   # 实际只有 rc 那一步会用到它。
   macos:
     name: macOS
-    if: github.repository == 'IsKenKenYa/KenFutWork' && github.event.inputs.platform != 'windows'
+    # push 事件没有 inputs：两个平台都出。手动触发时按 platform 输入过滤。
+    if: github.repository == 'IsKenKenYa/KenFutWork' && (github.event_name == 'push' || github.event.inputs.platform != 'windows')
     uses: ./.github/workflows/_package-platform.yml
     with:
       platform: macos
-      channel: ${{ github.event.inputs.channel }}
-      checkout_ref: ${{ github.event.inputs.ref }}
+      # push 一律走 debug 通道（只传 Actions 产物）；通道与 ref 只在手动触发时有值。
+      channel: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.channel || 'debug' }}
+      checkout_ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ref || '' }}
     permissions:
       contents: write
 
   windows:
     name: Windows
-    if: github.repository == 'IsKenKenYa/KenFutWork' && github.event.inputs.platform != 'macos'
+    if: github.repository == 'IsKenKenYa/KenFutWork' && (github.event_name == 'push' || github.event.inputs.platform != 'macos')
     uses: ./.github/workflows/_package-platform.yml
     with:
       platform: windows
-      channel: ${{ github.event.inputs.channel }}
-      checkout_ref: ${{ github.event.inputs.ref }}
+      channel: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.channel || 'debug' }}
+      checkout_ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.ref || '' }}
     permissions:
       contents: write
+
+  cleanup:
+    name: 清理旧产物
+    # 出包成功与否都清：清理对象是历史产物，与本次是否出成功无关。
+    needs: [macos, windows]
+    if: always() && github.repository == 'IsKenKenYa/KenFutWork'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # 删除产物要 actions: write，拉取清理脚本要 contents: read。
+    permissions:
+      contents: read
+      actions: write
+    # 清理是「读一次全量清单再删除」：两个分支的出包同时收尾时若并行清理，后到的一方会对
+    # 刚被删掉的产物再发一次删除而报错。同一个组内一次只跑一个，后到的读到删除后的清单。
+    concurrency:
+      group: debug-artifact-cleanup
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: 删除保留次数以外的 debug 产物
+        # 保留次数写在这一行：所有分支的非 release 产物合计留最近 10 次构建，
+        # release 产物（kenfutwork-<平台>-<提交号>）不参与清理。
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/cleanup-debug-artifacts.mjs --repo "$GITHUB_REPOSITORY" --keep 10

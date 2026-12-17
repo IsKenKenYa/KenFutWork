@@ -1,7 +1,7 @@
 name: CI 门禁
 
 # 只做「静态门禁 + 各包测试 + 迁移重放」三件事，**不含任何打包**：
-# 出包失败不该染红 PR，打包链在 build-debug.yml（手动触发）里跑。
+# 出包失败不该染红 PR，打包链在 build-debug.yml（非 tag 推送与手动触发）里跑。
 on:
   pull_request:
     branches: [main, 啃啃在开发]

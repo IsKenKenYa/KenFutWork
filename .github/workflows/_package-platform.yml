@@ -202,7 +202,9 @@ jobs:
       - name: 上传安装包与清单
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: kenfutwork-${{ inputs.platform }}-${{ github.sha }}
+          # debug 档的产物名带 debug 段：build-debug.yml 的「清理旧产物」job 按这一段识别非 release
+          # 产物，只留最近 10 次构建；rc 档（release.yml 与手动 rc）沿用不带段的旧名，不参与清理。
+          name: ${{ inputs.channel == 'debug' && 'kenfutwork-debug' || 'kenfutwork' }}-${{ inputs.platform }}-${{ github.sha }}
           # 上一步已断言清单存在；两平台的安装包 glob 各只在一侧命中。
           path: |
             KenFutWork_*.dmg

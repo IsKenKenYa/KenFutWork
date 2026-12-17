@@ -20,7 +20,7 @@
 | 文件 | 触发 | 干什么 | 不干什么 |
 | --- | --- | --- | --- |
 | `.github/workflows/ci.yml` | PR / push 到 `main`、`啃啃在开发` | 根门禁（`pnpm test:workspace`）、**只判改动文件**的 Biome、`typecheck`、各包 vitest（`--concurrency=1`）、迁移空库重放 + 二次 no-op + 篡改自检 | 不打包。出包失败不许染红 PR |
-| `.github/workflows/build-debug.yml` | 仅手动 `workflow_dispatch` | 矩阵出 mac / win 安装包，产 `dist-manifest.json`，跑打包态冒烟；`channel=rc` 另建 draft Release | 不挂 push |
+| `.github/workflows/build-debug.yml` | push 到 `main`、`啃啃在开发`（`branches` 过滤只匹配分支推送）+ 手动 `workflow_dispatch` | 出 mac / win 安装包，产 `dist-manifest.json`，跑打包态冒烟；push 一律走 debug 通道，产物名 `kenfutwork-debug-<平台>-<提交号>`，收尾时清理：所有分支的非 release 产物合计只留最近 10 次构建（`scripts/cleanup-debug-artifacts.mjs`）；手动 `channel=rc` 另建 draft Release | 不处理 tag 推送（归 `release.yml`）；不清理 release 产物与冒烟日志 |
 | `.github/workflows/codeql.yml` + `.github/codeql/codeql-config.yml` | PR / push / 每日 schedule | 四门语言（js-ts、python、rust、actions），扫描面排除测试、夹具与 vendored ZCode UI | 不扫 swift / csharp（见 §五） |
 | `.github/dependabot.yml` | weekly | npm(pnpm workspace 根) / cargo(两处 manifest) / github-actions | 不开 majors 自动 PR |
 
@@ -89,9 +89,18 @@ CI 侧的两个必修点：`bundle_dmg.sh --skip-jenkins`（脚本自述「跳�
 
 | 档 | tag / 载体 | 状态 |
 | --- | --- | --- |
-| debug | Actions 产物（retention 30 天，公开仓库直接下载） | 本轮落地 |
+| debug | Actions 产物 `kenfutwork-debug-<平台>-<提交号>`（retention 30 天，公开仓库直接下载）；所有分支合计只留最近 10 次构建，超出部分由 `build-debug.yml` 的「清理旧产物」job 删除 | 本轮落地；2026-12-17 起 push 到 `main`、`啃啃在开发` 自动出包并清理 |
 | rc | `v<版本>-rc.<时间戳>` 的 draft Release（prerelease） | 本轮落地 |
 | 正式 | `v<版本>` + 签名 + 公证 + CHANGELOG + 源码归档 | **流水线已有，正式发布条件待验**：当前 [release.yml](../../.github/workflows/release.yml) 校验 tag 与版本并复用双平台打包，产出 rc 通道 draft；签名、公证、源码归档及正式安装体验仍按实际产物核验 |
+
+debug 产物的按次清理（[cleanup-debug-artifacts.mjs](../../scripts/cleanup-debug-artifacts.mjs)，用户口径 2026-12-17）：
+
+1. 只认名字形如 `kenfutwork-debug-<平台>-<提交号>` 的产物，由 `_package-platform.yml` 在 `channel=debug` 时生成。rc 档的 `kenfutwork-<平台>-<提交号>` 与冒烟日志不在清理范围内，仍按各自的 retention 过期。
+2. 一次构建是一个 workflow run，macOS 与 Windows 的产物同留同删；只出了一个平台的构建也算一次。
+3. 新旧按产物的 `created_at` 判定，所有分支放进同一个池子排序，不按分支各留一份。
+4. 已过期的产物（`expired=true`）不计数，也不再删除。
+
+清理 job 在出包成功与否时都执行（`if: always()`），并用 job 级 `concurrency` 串行：两个分支的出包同时收尾时，后到的一方读到的是前一方删除后的清单。令牌权限为 `actions: write`。保留次数只写在 `build-debug.yml` 的清理步骤里（`--keep 10`），脚本没有默认值。
 
 后续验证（2026-10-22 更新）：① 从版本修改、tag 校验到双平台 draft 的完整产物流程；② 使用停机备份的数据目录验证新版首启迁移和再次启动，数据库测试与安装包升级分别记录；③ Windows 安装、原生依赖与桌面操作；④ 签名服务、macOS 公证、CHANGELOG 和源码归档的发布条件。当前源码中的流水线不证明这些条件已完成。安全修复状态见[安全告警核验](../调研/21-GitHub安全告警核验与修复.md)，不使用本节旧待办推断漏洞仍然存在；文档站、公共镜像和资助入口作为独立建议，不属于正式包验收。
 
@@ -109,6 +118,10 @@ gh workflow run ci.yml
 gh workflow run build-debug.yml -f platform=both -f channel=debug
 gh run list --workflow CodeQL                          # 应只剩 4 个 job，无 swift 恒红
 gh api repos/IsKenKenYa/KenFutWork/code-scanning/alerts?state=open --jq 'length'
+
+# debug 产物清理（本机试运行，只列待删清单不删除）
+GH_TOKEN=$(gh auth token) node scripts/cleanup-debug-artifacts.mjs --repo IsKenKenYa/KenFutWork --keep 10 --dry-run
+node --test tests/cleanup-debug-artifacts.test.mjs    # 选择逻辑与工作流接线的夹具测试
 ```
 
 ## 九、依赖补丁与升级复核
