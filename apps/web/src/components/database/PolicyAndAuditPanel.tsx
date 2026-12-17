@@ -777,7 +777,7 @@ export function AuditLogPanel({
       };
     if (status === "blocked")
       return {
-        label: "已拦截",
+        label: "拦截",
         className: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
       };
     return {
@@ -836,7 +836,7 @@ export function AuditLogPanel({
               试跑
             </SelectItem>
             <SelectItem value="blocked" className="py-1 text-xs">
-              已拦截
+              拦截
             </SelectItem>
             <SelectItem value="failed" className="py-1 text-xs">
               失败
@@ -915,14 +915,18 @@ export function AuditLogPanel({
                   <td className="px-3 py-2 font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums first:pl-3.5">
                     {new Date(item.createdAt).toLocaleString()}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2">
-                    <span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px]">
-                      {item.actorKind === "agent" ? (
-                        <Bot className="size-3 text-primary" />
-                      ) : (
-                        <User className="size-3 text-muted-foreground" />
-                      )}
-                      {item.actorKind === "agent" ? "AI" : "人工"}
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    <span className="inline-flex w-[44px] items-center gap-1.5 text-left text-[11px] leading-none text-foreground/85">
+                      <span className="inline-flex size-3.5 shrink-0 items-center justify-center text-muted-foreground">
+                        {item.actorKind === "agent" ? (
+                          <Bot className="size-3.5" strokeWidth={1.65} />
+                        ) : (
+                          <User className="size-3.5" strokeWidth={1.65} />
+                        )}
+                      </span>
+                      <span className="leading-none">
+                        {item.actorKind === "agent" ? "AI" : "人工"}
+                      </span>
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 font-medium">
