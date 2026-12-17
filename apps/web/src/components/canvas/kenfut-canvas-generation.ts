@@ -48,7 +48,7 @@ function splitDriverSpecifier(
 function buildDriverParamsSchema(
   parameters?: MediaDriverParameter[],
 ): Record<string, unknown> | undefined {
-  if (!parameters || parameters.length === 0) return undefined;
+  if (!parameters?.length) return undefined;
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
   for (const field of parameters) {
@@ -56,32 +56,26 @@ function buildDriverParamsSchema(
       title: field.label,
       ...(field.default !== undefined ? { default: field.default } : {}),
     };
-    if (field.type === "number") {
-      properties[field.key] = {
+    const schemaByType: Record<
+      MediaDriverParameter["type"],
+      Record<string, unknown>
+    > = {
+      number: {
         type: "number",
-        ...base,
         ...(field.min !== undefined ? { minimum: field.min } : {}),
         ...(field.max !== undefined ? { maximum: field.max } : {}),
-      };
-    } else if (field.type === "boolean") {
-      properties[field.key] = { type: "boolean", ...base };
-    } else if (field.type === "string-list") {
-      properties[field.key] = {
-        type: "array",
-        items: { type: "string" },
-        ...base,
-      };
-    } else if (field.type === "select") {
-      properties[field.key] = {
+      },
+      boolean: { type: "boolean" },
+      "string-list": { type: "array", items: { type: "string" } },
+      select: {
         type: "string",
-        ...base,
         ...(field.options
           ? { enum: field.options.map((opt) => opt.value) }
           : {}),
-      };
-    } else {
-      properties[field.key] = { type: "string", ...base };
-    }
+      },
+      string: { type: "string" },
+    };
+    properties[field.key] = { ...schemaByType[field.type], ...base };
     if (field.required) required.push(field.key);
   }
   return {
@@ -130,14 +124,22 @@ function isTerminalJob(job: BackgroundJob): boolean {
   );
 }
 
+export interface TrackedGenerationSubmission {
+  requestId: string;
+  jobIds: string[];
+  modality: CanvasModality;
+}
+
 /** 构造画布模型目录与媒体驱动/BYOK 多模态生成适配器。 */
 export function createKenFutModelsAndGenerationAdapters(options: {
   canvasId: string;
   projectId: string;
   accessToken: string | null;
   sessionId?: string | undefined;
+  rpcGrantId?: string | undefined;
   onJobStatus?: ((cb: (status: WsJobStatus) => void) => () => void) | undefined;
   activeAwaitedJobIds?: Set<string> | undefined;
+  trackedSubmissions?: Map<string, TrackedGenerationSubmission> | undefined;
 }): {
   models: CanvasModelsAdapter;
   generation: CanvasGenerationAdapter;
@@ -146,10 +148,9 @@ export function createKenFutModelsAndGenerationAdapters(options: {
     CanvasModality | "all",
     Promise<CanvasModelDescriptor[]>
   >();
-  const trackedSubmissions = new Map<
-    string,
-    { requestId: string; jobIds: string[]; modality: CanvasModality }
-  >();
+  const trackedSubmissions =
+    options.trackedSubmissions ??
+    new Map<string, TrackedGenerationSubmission>();
 
   async function fetchAllModelsForModality(
     modality?: CanvasModality,
@@ -360,6 +361,7 @@ export function createKenFutModelsAndGenerationAdapters(options: {
           : {}),
         ...(inputImages.length > 0 ? { inputImages } : {}),
         ...(options.sessionId ? { sessionId: options.sessionId } : {}),
+        ...(options.rpcGrantId ? { rpcGrantId: options.rpcGrantId } : {}),
       };
 
       const submission =
@@ -379,6 +381,7 @@ export function createKenFutModelsAndGenerationAdapters(options: {
                 ? { height: params.height }
                 : {}),
               ...(input.maskUrl ? { maskUrl: input.maskUrl } : {}),
+              ...(input.maskFormat ? { maskFormat: input.maskFormat } : {}),
             })
           : await generateVideoDirect(options.accessToken, input.prompt, {
               ...common,

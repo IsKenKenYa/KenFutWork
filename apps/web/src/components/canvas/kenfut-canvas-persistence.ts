@@ -332,6 +332,9 @@ export function useKenFutCanvasPersistence(
       const currentRevision = saveSession.revision ?? revisionRef.current;
       if (!expectedRevision || currentRevision === expectedRevision) return;
       const { canvas } = await fetchCanvas(accessTokenRef.current, canvasId);
+      if (canvas.revision !== expectedRevision) {
+        throw new Error("画布版本已变更，取消触发以免基于旧状态执行");
+      }
       if (
         canvas.content.nodes.some((node) => node.type === PREVIS3D_NODE_TYPE)
       ) {
@@ -342,7 +345,7 @@ export function useKenFutCanvasPersistence(
         false,
       );
       if (!applied) {
-        throw new Error("画布存在本地冲突，无法同步服务端修订版本");
+        throw new Error("画布版本已变更，取消触发以免基于旧状态执行");
       }
     },
     [

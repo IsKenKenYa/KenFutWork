@@ -99,9 +99,13 @@ export function createKenFutMediaProcessAdapter(options: {
   projectId: string;
   accessToken: string | null;
   sessionId?: string | undefined;
+  rpcGrantId?: string | undefined;
   uploadAsset: (input: UploadAssetInput) => Promise<CanvasAssetDescriptor>;
   cacheAssetUrl: (assetId: string, url: string) => void;
 }): CanvasMediaProcessAdapter {
+  const rpcRequestOptions = options.rpcGrantId
+    ? ({ rpcGrantId: options.rpcGrantId } as const)
+    : undefined;
   async function resolveMediaInputPath(sourceUrl: string): Promise<string> {
     const candidate = stripKnownOrigin(sourceUrl);
     const assetMatch = NODE_ASSET_URL_PATTERN.exec(candidate);
@@ -177,17 +181,21 @@ export function createKenFutMediaProcessAdapter(options: {
     async extractFrame(input) {
       const fileName = `frame-${makeMediaStamp()}.png`;
       const inputPath = await resolveMediaInputPath(input.sourceUrl);
-      const res = await extractMediaFrame(options.accessToken, {
-        projectId: options.projectId,
-        ...(options.sessionId ? { taskId: options.sessionId } : {}),
-        inputPath,
-        outputPath: `.kenfutwork/canvases/${options.canvasId}.assets/_media-extract/${fileName}`,
-        mode: input.position ?? "first",
-        ...(input.timestampSec !== undefined
-          ? { timestampSeconds: input.timestampSec }
-          : {}),
-        overwrite: true,
-      });
+      const res = await extractMediaFrame(
+        options.accessToken,
+        {
+          projectId: options.projectId,
+          ...(options.sessionId ? { taskId: options.sessionId } : {}),
+          inputPath,
+          outputPath: `.kenfutwork/canvases/${options.canvasId}.assets/_media-extract/${fileName}`,
+          mode: input.position ?? "first",
+          ...(input.timestampSec !== undefined
+            ? { timestampSeconds: input.timestampSec }
+            : {}),
+          overwrite: true,
+        },
+        ...(rpcRequestOptions ? [rpcRequestOptions] : []),
+      );
       const url = nodeAssetHttpUrl(
         options.canvasId,
         "_media-extract",
@@ -207,16 +215,20 @@ export function createKenFutMediaProcessAdapter(options: {
     async detectScenes(input) {
       const scenesNodeId = `_media-scenes-${makeMediaStamp()}`;
       const inputPath = await resolveMediaInputPath(input.sourceUrl);
-      const res = await detectMediaScenes(options.accessToken, {
-        projectId: options.projectId,
-        ...(options.sessionId ? { taskId: options.sessionId } : {}),
-        inputPath,
-        outputDir: `.kenfutwork/canvases/${options.canvasId}.assets/${scenesNodeId}`,
-        ...(input.threshold !== undefined
-          ? { threshold: input.threshold }
-          : {}),
-        overwrite: true,
-      });
+      const res = await detectMediaScenes(
+        options.accessToken,
+        {
+          projectId: options.projectId,
+          ...(options.sessionId ? { taskId: options.sessionId } : {}),
+          inputPath,
+          outputDir: `.kenfutwork/canvases/${options.canvasId}.assets/${scenesNodeId}`,
+          ...(input.threshold !== undefined
+            ? { threshold: input.threshold }
+            : {}),
+          overwrite: true,
+        },
+        ...(rpcRequestOptions ? [rpcRequestOptions] : []),
+      );
       return res.shots.map((shot) => {
         const fileName =
           shot.imagePath.split(/[\\/]/).pop() || `shot-${shot.index}.png`;
@@ -235,14 +247,18 @@ export function createKenFutMediaProcessAdapter(options: {
     async extractAudio(input) {
       const fileName = `audio-${makeMediaStamp()}.mp3`;
       const inputPath = await resolveMediaInputPath(input.sourceUrl);
-      const res = await extractMediaAudio(options.accessToken, {
-        projectId: options.projectId,
-        ...(options.sessionId ? { taskId: options.sessionId } : {}),
-        inputPath,
-        outputPath: `.kenfutwork/canvases/${options.canvasId}.assets/_media-audio/${fileName}`,
-        format: "mp3",
-        overwrite: true,
-      });
+      const res = await extractMediaAudio(
+        options.accessToken,
+        {
+          projectId: options.projectId,
+          ...(options.sessionId ? { taskId: options.sessionId } : {}),
+          inputPath,
+          outputPath: `.kenfutwork/canvases/${options.canvasId}.assets/_media-audio/${fileName}`,
+          format: "mp3",
+          overwrite: true,
+        },
+        ...(rpcRequestOptions ? [rpcRequestOptions] : []),
+      );
       const url = nodeAssetHttpUrl(options.canvasId, "_media-audio", fileName);
       const assetId = encodeNodeAssetId("_media-audio", fileName);
       options.cacheAssetUrl(assetId, url);
@@ -266,13 +282,17 @@ export function createKenFutMediaProcessAdapter(options: {
           ...(clip.endSec !== undefined ? { endSeconds: clip.endSec } : {}),
         })),
       );
-      const res = await clipMedia(options.accessToken, {
-        projectId: options.projectId,
-        ...(options.sessionId ? { taskId: options.sessionId } : {}),
-        clips,
-        outputPath: `.kenfutwork/canvases/${options.canvasId}.assets/_media-clip/${fileName}`,
-        overwrite: true,
-      });
+      const res = await clipMedia(
+        options.accessToken,
+        {
+          projectId: options.projectId,
+          ...(options.sessionId ? { taskId: options.sessionId } : {}),
+          clips,
+          outputPath: `.kenfutwork/canvases/${options.canvasId}.assets/_media-clip/${fileName}`,
+          overwrite: true,
+        },
+        ...(rpcRequestOptions ? [rpcRequestOptions] : []),
+      );
       const url = nodeAssetHttpUrl(options.canvasId, "_media-clip", fileName);
       const assetId = encodeNodeAssetId("_media-clip", fileName);
       options.cacheAssetUrl(assetId, url);

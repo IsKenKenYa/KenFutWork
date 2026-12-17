@@ -33,6 +33,7 @@ import {
   encodeNodeAssetId,
   normalizeCanvasDocument,
 } from "./kenfut-canvas-adapter";
+import type { TrackedGenerationSubmission } from "./kenfut-canvas-generation";
 import { useKenFutCanvasPersistence } from "./kenfut-canvas-persistence";
 import { registerKenFutCanvasRpcHandlers } from "./kenfut-canvas-rpc";
 import { renderDocumentScreenshot } from "./kenfut-canvas-screenshot";
@@ -105,6 +106,9 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   onSelectionIdsChangeRef.current = onSelectionIdsChange;
 
   const activeAwaitedJobIdsRef = useRef(new Set<string>());
+  const trackedSubmissionsRef = useRef(
+    new Map<string, TrackedGenerationSubmission>(),
+  );
   const selectedNodeIdsRef = useRef<string[]>([]);
   const [previsNodeCard, setPrevisNodeCard] = useState<
     ComponentProps<typeof KenFutCanvas>["nodeTypes"] | undefined
@@ -214,7 +218,10 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   });
 
   const buildHostAdapter = useCallback(
-    (scopedSessionId?: string) =>
+    (scope?: {
+      sessionId?: string | undefined;
+      rpcGrantId?: string | undefined;
+    }) =>
       createKenFutCanvasHostAdapter({
         canvasId,
         projectId,
@@ -227,7 +234,9 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         brandKitId,
         onJobStatus: ws.onJobStatus,
         activeAwaitedJobIds: activeAwaitedJobIdsRef.current,
-        sessionId: scopedSessionId,
+        trackedSubmissions: trackedSubmissionsRef.current,
+        sessionId: scope?.sessionId,
+        rpcGrantId: scope?.rpcGrantId,
         mediaProcessEnabled: mediaProcessAvailable,
         saveDocumentOverride: async (_id, doc) => {
           await performSave(doc);
@@ -247,13 +256,17 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   );
 
   const adapter = useMemo(
-    () => buildHostAdapter(sessionId),
+    () => buildHostAdapter({ sessionId }),
     [buildHostAdapter, sessionId],
   );
 
   const createScopedAdapter = useCallback(
-    (taskId: string) => buildHostAdapter(taskId),
-    [buildHostAdapter],
+    (scope: { taskId?: string | undefined; rpcGrantId?: string | undefined }) =>
+      buildHostAdapter({
+        sessionId: scope.taskId ?? sessionId,
+        rpcGrantId: scope.rpcGrantId,
+      }),
+    [buildHostAdapter, sessionId],
   );
 
   useCanvasGenerationJobs({

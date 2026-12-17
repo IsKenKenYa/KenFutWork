@@ -21,7 +21,10 @@ import {
   saveCanvas,
   uploadCanvasNodeAsset,
 } from "../../lib/server-api";
-import { createKenFutModelsAndGenerationAdapters } from "./kenfut-canvas-generation";
+import {
+  createKenFutModelsAndGenerationAdapters,
+  type TrackedGenerationSubmission,
+} from "./kenfut-canvas-generation";
 import {
   createKenFutMediaProcessAdapter,
   encodeNodeAssetId,
@@ -41,7 +44,9 @@ export interface CreateKenFutCanvasHostAdapterOptions {
   brandKitId?: string | null | undefined;
   onJobStatus?: ((cb: (status: WsJobStatus) => void) => () => void) | undefined;
   activeAwaitedJobIds?: Set<string> | undefined;
+  trackedSubmissions?: Map<string, TrackedGenerationSubmission> | undefined;
   sessionId?: string | undefined;
+  rpcGrantId?: string | undefined;
   mediaProcessEnabled?: boolean | undefined;
   saveDocumentOverride?:
     | ((
@@ -385,8 +390,10 @@ export function createKenFutCanvasHostAdapter(
     projectId: options.projectId,
     accessToken: options.accessToken,
     sessionId: options.sessionId,
+    rpcGrantId: options.rpcGrantId,
     onJobStatus: options.onJobStatus,
     activeAwaitedJobIds: options.activeAwaitedJobIds,
+    trackedSubmissions: options.trackedSubmissions,
   });
 
   const mediaProcess =
@@ -397,6 +404,7 @@ export function createKenFutCanvasHostAdapter(
           projectId: options.projectId,
           accessToken: options.accessToken,
           sessionId: options.sessionId,
+          rpcGrantId: options.rpcGrantId,
           uploadAsset: assets.uploadAsset,
           cacheAssetUrl: (assetId, url) => {
             assetUrlCache.set(assetId, url);

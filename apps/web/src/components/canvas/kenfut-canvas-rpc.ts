@@ -17,7 +17,10 @@ export interface RegisterKenFutCanvasRpcOptions {
   ensurePrevis3D?: (() => Promise<void>) | undefined;
   syncToRevision?: ((expectedRevision: string) => Promise<void>) | undefined;
   createScopedAdapter?:
-    | ((taskId: string) => KenFutCanvasHostAdapter)
+    | ((scope: {
+        taskId?: string | undefined;
+        rpcGrantId?: string | undefined;
+      }) => KenFutCanvasHostAdapter)
     | undefined;
 }
 
@@ -108,6 +111,7 @@ export function registerKenFutCanvasRpcHandlers(
       const expectedRevisionRaw =
         params.expectedRevision ?? params.expected_revision;
       const taskIdRaw = params.taskId ?? params.task_id;
+      const rpcGrantIdRaw = params.rpcGrantId ?? params.rpc_grant_id;
       const enqueueOnlyRaw = params.enqueueOnly ?? params.enqueue_only;
       const nodeId = typeof nodeIdRaw === "string" ? nodeIdRaw : "";
       const toolName = typeof toolNameRaw === "string" ? toolNameRaw : "";
@@ -118,6 +122,10 @@ export function registerKenFutCanvasRpcHandlers(
       const taskId =
         typeof taskIdRaw === "string" && taskIdRaw.trim()
           ? taskIdRaw.trim()
+          : undefined;
+      const rpcGrantId =
+        typeof rpcGrantIdRaw === "string" && rpcGrantIdRaw.trim()
+          ? rpcGrantIdRaw.trim()
           : undefined;
       const args =
         params.args &&
@@ -149,7 +157,9 @@ export function registerKenFutCanvasRpcHandlers(
       }
 
       const scopedAdapter =
-        taskId && createScopedAdapter ? createScopedAdapter(taskId) : adapter;
+        (taskId || rpcGrantId) && createScopedAdapter
+          ? createScopedAdapter({ taskId, rpcGrantId })
+          : adapter;
 
       const response = await executeCanvasTool(
         store,

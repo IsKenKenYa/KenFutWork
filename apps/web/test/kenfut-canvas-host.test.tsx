@@ -510,6 +510,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       modelId: "driver:drv-img:sdxl-inpaint",
       references: imageRefs,
       maskUrl: "https://example.test/mask.png",
+      maskFormat: "canvas-strokes",
       driverParameters: { steps: 32 },
     });
 
@@ -522,6 +523,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
         driverParameters: { steps: 32 },
         inputImages: ["https://example.test/base.png"],
         maskUrl: "https://example.test/mask.png",
+        maskFormat: "canvas-strokes",
       }),
     );
 
@@ -1056,6 +1058,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       toolName: "generate",
       expectedRevision: "rev-2",
       taskId: "task-rpc-frozen",
+      rpcGrantId: "grant-gen-1",
       enqueueOnly: true,
     })) as {
       ok: boolean;
@@ -1072,6 +1075,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       "晨雾松林",
       expect.objectContaining({
         sessionId: "task-rpc-frozen",
+        rpcGrantId: "grant-gen-1",
       }),
     );
 
@@ -1081,6 +1085,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       toolName: "extract_keyframes",
       expectedRevision: "rev-2",
       taskId: "task-rpc-media",
+      rpcGrantId: "grant-media-1",
       args: { threshold: 0.25 },
     })) as { ok: boolean; result?: { sceneCount?: number } };
 
@@ -1092,7 +1097,119 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       expect.objectContaining({
         taskId: "task-rpc-media",
       }),
+      { rpcGrantId: "grant-media-1" },
     );
+  });
+
+  it("rejects invoke_node_tool on expectedRevision mismatch and cancels full RPC batch from host UI", async () => {
+    const ws = createWsStub();
+    mocks.fetchModels.mockResolvedValue({ models: [] });
+    mocks.fetchImageModels.mockResolvedValue({
+      models: [
+        {
+          id: "inst-img:flux-pro",
+          providerInstanceId: "inst-img",
+          modelId: "flux-pro",
+          displayName: "Flux Pro",
+          provider: "BlackForest",
+        },
+      ],
+    });
+    mocks.fetchVideoModels.mockResolvedValue({ models: [] });
+    mocks.fetchCanvas.mockResolvedValue({
+      canvas: {
+        id: "canvas-1",
+        project_id: "project-1",
+        title: "冲突画布",
+        revision: "rev-newer",
+        content: createEmptyCanvasDocument({ id: "canvas-1" }),
+      },
+    });
+    mocks.generateImageDirect.mockResolvedValue({
+      request_id: "req-batch-1",
+      jobs: [
+        { job_id: "job-b1", status: "queued" },
+        { job_id: "job-b2", status: "queued" },
+      ],
+    });
+    mocks.fetchJob.mockResolvedValue({
+      job: makeJob({ id: "job-b1", status: "succeeded" }),
+    });
+    mocks.cancelBackgroundJob.mockResolvedValue({ ok: true });
+
+    const doc = createEmptyCanvasDocument({ id: "canvas-1" });
+    doc.nodes.push({
+      id: "gen-batch-1",
+      type: "image-gen",
+      position: { x: 80, y: 80 },
+      size: { width: 290, height: 240 },
+      data: {
+        label: "多图节点",
+        params: {
+          prompt: "双图生成",
+          modelId: "inst-img:flux-pro",
+          count: 2,
+        },
+      },
+    });
+
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-1"
+        projectId="project-1"
+        revision="rev-1"
+        accessToken="tok"
+        sessionId="task-ui"
+        initialContent={doc}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        ws={ws}
+      />,
+    );
+
+    const initialRpc = ws.rpcHandlers.get("canvas.invoke_node_tool");
+    await waitFor(() => {
+      const latestRpc = ws.rpcHandlers.get("canvas.invoke_node_tool");
+      expect(latestRpc).toBeTypeOf("function");
+      expect(latestRpc).not.toBe(initialRpc);
+    });
+
+    const invokeRpc = ws.rpcHandlers.get("canvas.invoke_node_tool");
+    const conflictResp = (await invokeRpc?.({
+      nodeId: "gen-batch-1",
+      toolName: "generate",
+      expectedRevision: "rev-expected",
+    })) as { ok: boolean; code?: string; error?: string };
+
+    expect(conflictResp.ok).toBe(false);
+    expect(conflictResp.code).toBe("revision_sync_failed");
+    expect(conflictResp.error).toContain("画布版本已变更");
+    expect(mocks.generateImageDirect).not.toHaveBeenCalled();
+
+    const batchResp = (await invokeRpc?.({
+      nodeId: "gen-batch-1",
+      toolName: "generate",
+      expectedRevision: "rev-1",
+      taskId: "task-rpc-batch",
+      rpcGrantId: "grant-batch-1",
+      enqueueOnly: true,
+    })) as { ok: boolean; result?: { jobId?: string; status?: string } };
+
+    expect(batchResp.ok).toBe(true);
+    expect(batchResp.result?.jobId).toBe("job-b1");
+    expect(batchResp.result?.status).toBe("running");
+
+    // 模拟主宿主适配器发起取消（不带 taskId/rpcGrantId），验证共享 trackedSubmissions 取消整批 jobIds
+    const cancelResp = (await invokeRpc?.({
+      nodeId: "gen-batch-1",
+      toolName: "cancel",
+    })) as { ok: boolean };
+
+    expect(cancelResp.ok).toBe(true);
+    expect(mocks.cancelBackgroundJob).toHaveBeenCalledWith("tok", "job-b1");
+    expect(mocks.cancelBackgroundJob).toHaveBeenCalledWith("tok", "job-b2");
   });
 
   it("draws same-origin image and video previews in renderDocumentScreenshot while skipping cross-origin URLs", async () => {

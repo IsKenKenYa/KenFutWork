@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  detectMediaScenes,
   generateImageDirect,
   generateVideoDirect,
 } from "../src/lib/server-api";
@@ -91,4 +92,57 @@ it("非UUID的36位前缀仍是原生模型名", async () => {
   expect(body).toMatchObject({
     model: "------------------------------------:custom-model",
   });
+});
+
+it("透传 X-KenFut-Rpc-Grant 请求头与 maskFormat 字段", async () => {
+  const captured: Array<{
+    url: string;
+    headers: Record<string, string>;
+    body: Record<string, unknown>;
+  }> = [];
+  vi.stubGlobal("fetch", async (url: unknown, init: RequestInit) => {
+    const rawHeaders = (init.headers ?? {}) as Record<string, string>;
+    captured.push({
+      url: String(url),
+      headers: rawHeaders,
+      body: JSON.parse(String(init.body)) as Record<string, unknown>,
+    });
+    if (String(url).includes("/api/media-process/")) {
+      return Response.json({ shots: [] }, { status: 200 });
+    }
+    return Response.json(
+      {
+        request_id: "cccccccc-1111-4111-8111-111111111111",
+        jobs: [
+          { job_id: "dddddddd-1111-4111-8111-111111111111", status: "queued" },
+        ],
+      },
+      { status: 202 },
+    );
+  });
+
+  await generateImageDirect(null, "局部重绘", {
+    model: "11111111-1111-4111-8111-111111111111:gpt-image-1",
+    maskUrl: "https://assets.example/mask.png",
+    maskFormat: "canvas-strokes",
+    rpcGrantId: "grant-img-1",
+  });
+  await generateVideoDirect(null, "镜头移动", {
+    model: "11111111-1111-4111-8111-111111111111:sora-2",
+    rpcGrantId: "grant-vid-1",
+  });
+  await detectMediaScenes(
+    null,
+    {
+      projectId: "proj-1",
+      inputPath: ".kenfutwork/canvases/c1.assets/v1/a.mp4",
+      outputDir: ".kenfutwork/canvases/c1.assets/s1",
+    },
+    { rpcGrantId: "grant-media-1" },
+  );
+
+  expect(captured[0]?.headers["X-KenFut-Rpc-Grant"]).toBe("grant-img-1");
+  expect(captured[0]?.body.maskFormat).toBe("canvas-strokes");
+  expect(captured[1]?.headers["X-KenFut-Rpc-Grant"]).toBe("grant-vid-1");
+  expect(captured[2]?.headers["X-KenFut-Rpc-Grant"]).toBe("grant-media-1");
 });

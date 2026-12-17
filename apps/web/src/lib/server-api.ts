@@ -141,6 +141,14 @@ function authJsonHeaders(
   };
 }
 
+function rpcJsonHeaders(
+  accessToken: string | null | undefined,
+  rpcGrantId?: string,
+): Record<string, string> {
+  const base = authJsonHeaders(accessToken);
+  return rpcGrantId ? { ...base, "X-KenFut-Rpc-Grant": rpcGrantId } : base;
+}
+
 async function handleErrorResponse(response: Response): Promise<never> {
   if (response.status === 401) {
     throw new ApiAccessError();
@@ -353,12 +361,13 @@ export async function fetchMediaProcessCapabilities(
 export async function extractMediaFrame(
   accessToken: string | null | undefined,
   input: MediaProcessExtractFrameRequest,
+  requestOptions?: { rpcGrantId?: string },
 ): Promise<MediaProcessExtractFrameResponse> {
   const response = await serverFetch(
     `${getServerBaseUrl()}/api/media-process/extract-frame`,
     {
       method: "POST",
-      headers: authJsonHeaders(accessToken),
+      headers: rpcJsonHeaders(accessToken, requestOptions?.rpcGrantId),
       body: JSON.stringify(input),
     },
   );
@@ -369,12 +378,13 @@ export async function extractMediaFrame(
 export async function detectMediaScenes(
   accessToken: string | null | undefined,
   input: MediaProcessDetectScenesRequest,
+  requestOptions?: { rpcGrantId?: string },
 ): Promise<MediaProcessDetectScenesResponse> {
   const response = await serverFetch(
     `${getServerBaseUrl()}/api/media-process/scene-detect`,
     {
       method: "POST",
-      headers: authJsonHeaders(accessToken),
+      headers: rpcJsonHeaders(accessToken, requestOptions?.rpcGrantId),
       body: JSON.stringify(input),
     },
   );
@@ -385,12 +395,13 @@ export async function detectMediaScenes(
 export async function clipMedia(
   accessToken: string | null | undefined,
   input: MediaProcessClipRequest,
+  requestOptions?: { rpcGrantId?: string },
 ): Promise<MediaProcessClipResponse> {
   const response = await serverFetch(
     `${getServerBaseUrl()}/api/media-process/clip`,
     {
       method: "POST",
-      headers: authJsonHeaders(accessToken),
+      headers: rpcJsonHeaders(accessToken, requestOptions?.rpcGrantId),
       body: JSON.stringify(input),
     },
   );
@@ -401,12 +412,13 @@ export async function clipMedia(
 export async function extractMediaAudio(
   accessToken: string | null | undefined,
   input: MediaProcessExtractAudioRequest,
+  requestOptions?: { rpcGrantId?: string },
 ): Promise<MediaProcessExtractAudioResponse> {
   const response = await serverFetch(
     `${getServerBaseUrl()}/api/media-process/extract-audio`,
     {
       method: "POST",
-      headers: authJsonHeaders(accessToken),
+      headers: rpcJsonHeaders(accessToken, requestOptions?.rpcGrantId),
       body: JSON.stringify(input),
     },
   );
@@ -1084,16 +1096,19 @@ export async function generateImageDirect(
     height?: number;
     inputImages?: string[];
     maskUrl?: string;
+    maskFormat?: "canvas-strokes" | "openai-alpha";
     outputFormat?: "png" | "jpg" | "webp";
     /** 会话标识（§4.8）：实例自定义头里的 `{{sessionId}}` 按它渲染。 */
     sessionId?: string;
+    /** 节点 RPC 临时授权标识（仅放入 `X-KenFut-Rpc-Grant` 请求头）。 */
+    rpcGrantId?: string;
   },
 ): Promise<GenerateImageResponse> {
   const response = await serverFetch(
     `${getServerBaseUrl()}/api/agent/generate-image`,
     {
       method: "POST",
-      headers: authJsonHeaders(accessToken),
+      headers: rpcJsonHeaders(accessToken, options?.rpcGrantId),
       body: JSON.stringify({
         prompt,
         ...(options?.count !== undefined ? { count: options.count } : {}),
@@ -1117,6 +1132,7 @@ export async function generateImageDirect(
           ? { inputImages: options.inputImages }
           : {}),
         ...(options?.maskUrl ? { maskUrl: options.maskUrl } : {}),
+        ...(options?.maskFormat ? { maskFormat: options.maskFormat } : {}),
         ...(options?.outputFormat
           ? { outputFormat: options.outputFormat }
           : {}),
@@ -1155,13 +1171,15 @@ export async function generateVideoDirect(
     enableAudio?: boolean;
     /** 会话标识（§4.8）：随任务落库，worker 侧按它渲染自定义头占位符。 */
     sessionId?: string;
+    /** 节点 RPC 临时授权标识（仅放入 `X-KenFut-Rpc-Grant` 请求头）。 */
+    rpcGrantId?: string;
   },
 ): Promise<GenerateVideoSubmission> {
   const response = await serverFetch(
     `${getServerBaseUrl()}/api/agent/generate-video`,
     {
       method: "POST",
-      headers: authJsonHeaders(accessToken),
+      headers: rpcJsonHeaders(accessToken, options?.rpcGrantId),
       body: JSON.stringify({
         prompt,
         ...(options?.requestId ? { requestId: options.requestId } : {}),
