@@ -17,6 +17,14 @@ const ROOT = join(import.meta.dirname, "..", "src", "components");
 
 const FILES = [
   join("canvas", "kenfut-canvas-host.tsx"),
+  join("canvas", "kenfut-canvas-toolbar.tsx"),
+  join("canvas", "kenfut-canvas-actions.ts"),
+  join("canvas", "kenfut-canvas-persistence.ts"),
+  join("canvas", "kenfut-canvas-adapter.ts"),
+  join("canvas", "kenfut-canvas-generation.ts"),
+  join("canvas", "kenfut-canvas-media-process.ts"),
+  join("canvas", "kenfut-canvas-rpc.ts"),
+  join("canvas", "kenfut-canvas-screenshot.ts"),
   "canvas-files-panel.tsx",
   "canvas-inspector.tsx",
   "canvas-logo-menu.tsx",
@@ -107,7 +115,7 @@ describe("画布与对话区文案已汉化", () => {
 
   it("KenFutCanvasHost 工具栏使用中文标签", () => {
     const content = readFileSync(
-      join(ROOT, "canvas", "kenfut-canvas-host.tsx"),
+      join(ROOT, "canvas", "kenfut-canvas-toolbar.tsx"),
       "utf-8",
     );
     expect(content).toContain('aria-label="画布节点工具栏"');

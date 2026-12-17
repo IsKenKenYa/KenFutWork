@@ -4,6 +4,7 @@ import type {
   CanvasAssetRestoreReceipt,
   CanvasContent,
   CanvasDetail,
+  CanvasNodeAssetDeleteResponse,
   CanvasNodeAssetListResponse,
   CanvasNodeAssetUploadRequest,
   CanvasNodeAssetUploadResponse,
@@ -15,6 +16,8 @@ import type {
   InstanceSettingsResponse,
   InstanceSkillListResponse,
   JobResponse,
+  MediaDriverParameter,
+  MediaDriverParameterValue,
   MediaProcessCapabilitiesResponse,
   MediaProcessClipRequest,
   MediaProcessClipResponse,
@@ -254,10 +257,14 @@ export async function relinkProjectDirectory(
 export async function fetchCanvas(
   accessToken: string | null | undefined,
   canvasId: string,
+  options?: { signal?: AbortSignal },
 ): Promise<{ canvas: CanvasDetail }> {
   const response = await serverFetch(
     `${getServerBaseUrl()}/api/canvases/${canvasId}`,
-    { headers: authHeaders(accessToken) },
+    {
+      headers: authHeaders(accessToken),
+      ...(options?.signal ? { signal: options.signal } : {}),
+    },
   );
   if (!response.ok) return handleErrorResponse(response);
   return (await response.json()) as { canvas: CanvasDetail };
@@ -268,7 +275,7 @@ export async function saveCanvas(
   canvasId: string,
   content: CanvasContent,
   expectedRevision: string | null,
-  options?: { keepalive?: boolean },
+  options?: { keepalive?: boolean; signal?: AbortSignal },
 ): Promise<CanvasSaveResponse> {
   const response = await serverFetch(
     `${getServerBaseUrl()}/api/canvases/${canvasId}`,
@@ -277,6 +284,7 @@ export async function saveCanvas(
       headers: authJsonHeaders(accessToken),
       body: JSON.stringify({ content, expectedRevision }),
       ...(options?.keepalive ? { keepalive: true } : {}),
+      ...(options?.signal ? { signal: options.signal } : {}),
     },
   );
   if (!response.ok) return handleErrorResponse(response);
@@ -312,6 +320,23 @@ export async function uploadCanvasNodeAsset(
   );
   if (!response.ok) return handleErrorResponse(response);
   return (await response.json()) as CanvasNodeAssetUploadResponse;
+}
+
+export async function deleteNodeAsset(
+  accessToken: string | null | undefined,
+  canvasId: string,
+  nodeId: string,
+  assetName: string,
+): Promise<CanvasNodeAssetDeleteResponse> {
+  const response = await serverFetch(
+    `${getServerBaseUrl()}/api/canvases/${encodeURIComponent(canvasId)}/nodes/${encodeURIComponent(nodeId)}/assets/${encodeURIComponent(assetName)}`,
+    {
+      method: "DELETE",
+      headers: authHeaders(accessToken),
+    },
+  );
+  if (!response.ok) return handleErrorResponse(response);
+  return (await response.json()) as CanvasNodeAssetDeleteResponse;
 }
 
 export async function fetchMediaProcessCapabilities(
@@ -919,9 +944,12 @@ export type GenerateImageResponse =
   import("@kenfutwork/shared").GenerationSubmission;
 
 export type ImageModelInfo = {
+  source?: "provider" | "driver";
   providerInstanceId?: string;
+  mediaDriverId?: string;
   modelId?: string;
   imageGeneration?: ImageGenerationCaps;
+  parameters?: MediaDriverParameter[];
   id: string;
   displayName: string;
   description: string;
@@ -941,9 +969,12 @@ export async function fetchImageModels(): Promise<{
 }
 
 export type VideoModelInfo = {
+  source?: "provider" | "driver";
   providerInstanceId?: string;
+  mediaDriverId?: string;
   modelId?: string;
   videoGeneration?: VideoGenerationCaps;
+  parameters?: MediaDriverParameter[];
   id: string;
   displayName: string;
   description: string;
@@ -1045,11 +1076,14 @@ export async function generateImageDirect(
     placement?: { x: number; y: number; width: number; height: number };
     model?: string;
     providerInstanceId?: string;
+    mediaDriverId?: string;
+    driverParameters?: Record<string, MediaDriverParameterValue>;
     aspectRatio?: string;
     quality?: string;
     width?: number;
     height?: number;
     inputImages?: string[];
+    maskUrl?: string;
     outputFormat?: "png" | "jpg" | "webp";
     /** 会话标识（§4.8）：实例自定义头里的 `{{sessionId}}` 按它渲染。 */
     sessionId?: string;
@@ -1069,6 +1103,12 @@ export async function generateImageDirect(
         ...(options?.generatorId ? { generatorId: options.generatorId } : {}),
         ...(options?.placement ? { placement: options.placement } : {}),
         ...generationModel(options?.model, options?.providerInstanceId),
+        ...(options?.mediaDriverId
+          ? { mediaDriverId: options.mediaDriverId }
+          : {}),
+        ...(options?.driverParameters
+          ? { driverParameters: options.driverParameters }
+          : {}),
         ...(options?.aspectRatio ? { aspectRatio: options.aspectRatio } : {}),
         ...(options?.quality ? { quality: options.quality } : {}),
         ...(options?.width !== undefined ? { width: options.width } : {}),
@@ -1076,6 +1116,7 @@ export async function generateImageDirect(
         ...(options?.inputImages?.length
           ? { inputImages: options.inputImages }
           : {}),
+        ...(options?.maskUrl ? { maskUrl: options.maskUrl } : {}),
         ...(options?.outputFormat
           ? { outputFormat: options.outputFormat }
           : {}),
@@ -1104,6 +1145,8 @@ export async function generateVideoDirect(
     placement?: { x: number; y: number; width: number; height: number };
     model?: string;
     providerInstanceId?: string;
+    mediaDriverId?: string;
+    driverParameters?: Record<string, MediaDriverParameterValue>;
     duration?: number;
     resolution?: string;
     aspectRatio?: string;
@@ -1127,6 +1170,12 @@ export async function generateVideoDirect(
         ...(options?.generatorId ? { generatorId: options.generatorId } : {}),
         ...(options?.placement ? { placement: options.placement } : {}),
         ...generationModel(options?.model, options?.providerInstanceId),
+        ...(options?.mediaDriverId
+          ? { mediaDriverId: options.mediaDriverId }
+          : {}),
+        ...(options?.driverParameters
+          ? { driverParameters: options.driverParameters }
+          : {}),
         ...(options?.duration != null ? { duration: options.duration } : {}),
         ...(options?.resolution ? { resolution: options.resolution } : {}),
         ...(options?.aspectRatio ? { aspectRatio: options.aspectRatio } : {}),

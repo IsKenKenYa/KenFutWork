@@ -20,6 +20,7 @@ import {
   createKenFutCanvasHostAdapter,
   KenFutCanvasHost,
   type KenFutCanvasHostActions,
+  renderDocumentScreenshot,
 } from "../src/components/canvas/kenfut-canvas-host";
 import type { WebSocketHandle } from "../src/hooks/use-websocket";
 
@@ -27,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   fetchCanvas: vi.fn(),
   saveCanvas: vi.fn(),
   uploadCanvasNodeAsset: vi.fn(),
+  listCanvasNodeAssets: vi.fn(),
+  deleteNodeAsset: vi.fn(),
   fetchModels: vi.fn(),
   fetchImageModels: vi.fn(),
   fetchVideoModels: vi.fn(),
@@ -38,6 +41,9 @@ const mocks = vi.hoisted(() => ({
   extractMediaFrame: vi.fn(),
   detectMediaScenes: vi.fn(),
   extractMediaAudio: vi.fn(),
+  clipMedia: vi.fn(),
+  fetchProject: vi.fn(),
+  fetchBrandKit: vi.fn(),
   registerPrevis3DNode: vi.fn((registry) => {
     registry.registerNodeType(
       {
@@ -60,6 +66,8 @@ vi.mock("../src/lib/server-api", async (importOriginal) => {
     fetchCanvas: mocks.fetchCanvas,
     saveCanvas: mocks.saveCanvas,
     uploadCanvasNodeAsset: mocks.uploadCanvasNodeAsset,
+    listCanvasNodeAssets: mocks.listCanvasNodeAssets,
+    deleteNodeAsset: mocks.deleteNodeAsset,
     fetchModels: mocks.fetchModels,
     fetchImageModels: mocks.fetchImageModels,
     fetchVideoModels: mocks.fetchVideoModels,
@@ -71,6 +79,17 @@ vi.mock("../src/lib/server-api", async (importOriginal) => {
     extractMediaFrame: mocks.extractMediaFrame,
     detectMediaScenes: mocks.detectMediaScenes,
     extractMediaAudio: mocks.extractMediaAudio,
+    clipMedia: mocks.clipMedia,
+    fetchProject: mocks.fetchProject,
+  };
+});
+
+vi.mock("../src/lib/brand-kit-api", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../src/lib/brand-kit-api")>();
+  return {
+    ...actual,
+    fetchBrandKit: mocks.fetchBrandKit,
   };
 });
 
@@ -121,8 +140,16 @@ function makeJob(overrides: Partial<BackgroundJob> = {}): BackgroundJob {
 
 function createWsStub(): WebSocketHandle & {
   emitJobStatus: (status: WsJobStatus) => void;
+  rpcHandlers: Map<
+    string,
+    (params: Record<string, unknown>) => Promise<unknown> | unknown
+  >;
 } {
   const listeners = new Set<(status: WsJobStatus) => void>();
+  const rpcHandlers = new Map<
+    string,
+    (params: Record<string, unknown>) => Promise<unknown> | unknown
+  >();
   return {
     connected: true,
     startRun: vi.fn(),
@@ -146,7 +173,13 @@ function createWsStub(): WebSocketHandle & {
     resizeTerminal: vi.fn(),
     stopTerminal: vi.fn(),
     reconnectNow: vi.fn(),
-    registerRPC: () => () => {},
+    registerRPC(method, handler) {
+      rpcHandlers.set(method, handler);
+      return () => {
+        rpcHandlers.delete(method);
+      };
+    },
+    rpcHandlers,
   };
 }
 
@@ -208,9 +241,296 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
         filename: "ref.png",
       },
     );
-    expect(descriptor.assetId).toBe("ref.png");
-    await expect(adapter.assets.resolveAssetUrl("ref.png")).resolves.toBe(
-      "/api/canvases/canvas-1/nodes/node-img/assets/ref.png",
+    expect(descriptor.assetId).toBe("node-img/ref.png");
+    await expect(
+      adapter.assets.resolveAssetUrl("node-img/ref.png"),
+    ).resolves.toBe("/api/canvases/canvas-1/nodes/node-img/assets/ref.png");
+
+    // 模拟页面刷新后的新适配器实例（内存缓存未命中），仍需解析到真实节点资源路由
+    const reloadedAdapter = createKenFutCanvasHostAdapter({
+      canvasId: "canvas-1",
+      projectId: "project-1",
+      accessToken: "tok",
+      getRevision: () => revision,
+      onRevisionChanged: (next) => {
+        revision = next;
+      },
+    });
+    await expect(
+      reloadedAdapter.assets.resolveAssetUrl("node-img/ref.png"),
+    ).resolves.toBe("/api/canvases/canvas-1/nodes/node-img/assets/ref.png");
+    await expect(
+      reloadedAdapter.assets.resolveAssetUrl("canvas-2/node-9/hero.png"),
+    ).resolves.toBe("/api/canvases/canvas-2/nodes/node-9/assets/hero.png");
+  });
+
+  it("supports node asset listing/deletion, library assets, revision CAS and trimAndConcat", async () => {
+    const controller = new AbortController();
+    mocks.fetchCanvas.mockResolvedValue({
+      canvas: {
+        id: "canvas-1",
+        project_id: "project-1",
+        title: "测试画布",
+        revision: "rev-2",
+        content: createEmptyCanvasDocument({ id: "canvas-1" }),
+      },
+    });
+    mocks.saveCanvas.mockResolvedValue({
+      ok: true,
+      id: "canvas-1",
+      revision: "rev-3",
+      updatedAt: "2026-10-15T00:00:00.000Z",
+    });
+    mocks.listCanvasNodeAssets.mockResolvedValue({
+      assets: [
+        {
+          nodeId: "node-1",
+          assetName: "shot.png",
+          mimeType: "image/png",
+          sizeBytes: 256,
+          createdAt: "2026-10-15T00:00:00.000Z",
+          url: "/api/canvases/canvas-1/nodes/node-1/assets/shot.png",
+        },
+      ],
+    });
+    mocks.deleteNodeAsset.mockResolvedValue({ ok: true });
+    mocks.fetchBrandKit.mockResolvedValue({
+      id: "kit-1",
+      name: "品牌库",
+      assets: [
+        {
+          id: "bk-1",
+          kind: "logo",
+          display_name: "主 Logo",
+          file_url: "/api/uploads/logo.png",
+          metadata: { mimeType: "image/png" },
+        },
+      ],
+    });
+    mocks.fetchProject.mockResolvedValue({
+      project: {
+        id: "project-1",
+        name: "项目",
+        rootDir: "/tmp/proj",
+      },
+    });
+    mocks.clipMedia.mockResolvedValue({
+      outputPath: ".kenfutwork/canvases/canvas-1.assets/_media-clip/cut.mp4",
+      sizeBytes: 4096,
+    });
+
+    let revision = "rev-1";
+    const adapter = createKenFutCanvasHostAdapter({
+      canvasId: "canvas-1",
+      projectId: "project-1",
+      brandKitId: "kit-1",
+      accessToken: "tok",
+      getRevision: () => revision,
+      onRevisionChanged: (next) => {
+        revision = next;
+      },
+    });
+
+    const loaded = await adapter.storage.loadDocument("canvas-1", {
+      signal: controller.signal,
+    });
+    expect(loaded?.id).toBe("canvas-1");
+    if (!loaded) throw new Error("missing loaded document");
+    expect(mocks.fetchCanvas).toHaveBeenCalledWith("tok", "canvas-1", {
+      signal: controller.signal,
+    });
+    expect(revision).toBe("rev-2");
+
+    await adapter.storage.saveDocument("canvas-1", loaded, {
+      expectedRevision: "rev-2",
+      signal: controller.signal,
+    });
+    expect(mocks.saveCanvas).toHaveBeenCalledWith(
+      "tok",
+      "canvas-1",
+      expect.any(Object),
+      "rev-2",
+      { signal: controller.signal },
+    );
+    expect(revision).toBe("rev-3");
+
+    const listed = await adapter.assets.listNodeAssets?.("canvas-1", "node-1");
+    expect(listed?.[0]?.assetId).toBe("node-1/shot.png");
+
+    await adapter.assets.deleteNodeAsset?.("canvas-1", "node-1", "shot.png");
+    expect(mocks.deleteNodeAsset).toHaveBeenCalledWith(
+      "tok",
+      "canvas-1",
+      "node-1",
+      "shot.png",
+    );
+
+    const library = await adapter.assets.listLibraryAssets?.();
+    expect(library?.some((item) => item.assetId === "brand-kit:bk-1")).toBe(
+      true,
+    );
+    expect(
+      library?.some((item) =>
+        item.url.endsWith("/nodes/node-1/assets/shot.png"),
+      ),
+    ).toBe(true);
+
+    const trimResult = await adapter.mediaProcess?.trimAndConcat?.({
+      outputFileName: "cut.mp4",
+      clips: [
+        {
+          sourceUrl: "/api/canvases/canvas-1/nodes/n1/assets/a.mp4",
+          startSec: 1,
+          endSec: 4,
+        },
+        {
+          sourceUrl: "/api/canvases/canvas-1/nodes/n1/assets/b.mp4",
+        },
+      ],
+    });
+    expect(mocks.clipMedia).toHaveBeenCalledWith("tok", {
+      projectId: "project-1",
+      clips: [
+        {
+          inputPath: ".kenfutwork/canvases/canvas-1.assets/n1/a.mp4",
+          startSeconds: 1,
+          endSeconds: 4,
+        },
+        {
+          inputPath: ".kenfutwork/canvases/canvas-1.assets/n1/b.mp4",
+        },
+      ],
+      outputPath: ".kenfutwork/canvases/canvas-1.assets/_media-clip/cut.mp4",
+      overwrite: true,
+    });
+    expect(trimResult?.url).toBe(
+      "/api/canvases/canvas-1/nodes/_media-clip/assets/cut.mp4",
+    );
+  });
+
+  it("includes media-driver models and submits mediaDriverId, driverParameters, and explicit maskUrl", async () => {
+    mocks.fetchModels.mockResolvedValue({
+      providers: [
+        {
+          id: "prov-1",
+          name: "OpenAI",
+          models: [{ id: "gpt-image-1", label: "GPT Image 1" }],
+        },
+      ],
+    });
+    mocks.fetchImageModels.mockResolvedValue({
+      models: [
+        {
+          id: "driver:drv-img:sdxl-inpaint",
+          name: "SDXL Inpaint",
+          providerId: "drv-img",
+          providerName: "ComfyDriver",
+          source: "driver",
+          mediaDriverId: "drv-img",
+          modelId: "sdxl-inpaint",
+          parameters: [
+            {
+              key: "steps",
+              label: "步数",
+              type: "number",
+              defaultValue: 28,
+            },
+          ],
+          capabilities: {
+            supportsInpainting: true,
+          },
+        },
+      ],
+    });
+    mocks.fetchVideoModels.mockResolvedValue({
+      models: [
+        {
+          id: "driver:drv-vid:wan-v2",
+          name: "Wan V2",
+          providerId: "drv-vid",
+          providerName: "VideoDriver",
+          source: "driver",
+          mediaDriverId: "drv-vid",
+          modelId: "wan-v2",
+          parameters: [
+            {
+              key: "fps",
+              label: "帧率",
+              type: "number",
+              defaultValue: 24,
+            },
+          ],
+        },
+      ],
+    });
+    mocks.generateImageDirect.mockResolvedValue({
+      request_id: "req-img-drv",
+      jobs: [{ job_id: "job-img-drv", status: "queued" }],
+    });
+    mocks.generateVideoDirect.mockResolvedValue({
+      request_id: "req-vid-drv",
+      jobs: [{ job_id: "job-vid-drv", status: "queued" }],
+    });
+
+    const adapter = createKenFutCanvasHostAdapter({
+      canvasId: "canvas-1",
+      projectId: "project-1",
+      accessToken: "tok",
+      getRevision: () => "rev-1",
+      onRevisionChanged: vi.fn(),
+    });
+
+    const imageModels = await adapter.models.listModels("image");
+    expect(imageModels).toHaveLength(1);
+    expect(imageModels[0]?.source).toBe("driver");
+    expect(imageModels[0]?.mediaDriverId).toBe("drv-img");
+    expect(imageModels[0]?.paramsSchema).toBeDefined();
+
+    const videoModels = await adapter.models.listModels("video");
+    expect(videoModels[0]?.mediaDriverId).toBe("drv-vid");
+
+    await adapter.generation.submitGeneration({
+      canvasId: "canvas-1",
+      nodeId: "node-img-drv",
+      modality: "image",
+      prompt: "局部重绘背景",
+      modelId: "driver:drv-img:sdxl-inpaint",
+      references: [
+        { kind: "image", order: 0, url: "https://example.test/base.png" },
+      ],
+      maskUrl: "https://example.test/mask.png",
+      driverParameters: { steps: 32 },
+    });
+
+    expect(mocks.generateImageDirect).toHaveBeenCalledWith(
+      "tok",
+      "局部重绘背景",
+      expect.objectContaining({
+        model: "sdxl-inpaint",
+        mediaDriverId: "drv-img",
+        driverParameters: { steps: 32 },
+        inputImages: ["https://example.test/base.png"],
+        maskUrl: "https://example.test/mask.png",
+      }),
+    );
+
+    await adapter.generation.submitGeneration({
+      canvasId: "canvas-1",
+      nodeId: "node-vid-drv",
+      modality: "video",
+      prompt: "镜头推进",
+      modelId: "driver:drv-vid:wan-v2",
+      driverParameters: { fps: 30 },
+    });
+
+    expect(mocks.generateVideoDirect).toHaveBeenCalledWith(
+      "tok",
+      "镜头推进",
+      expect.objectContaining({
+        model: "wan-v2",
+        mediaDriverId: "drv-vid",
+        driverParameters: { fps: 30 },
+      }),
     );
   });
 
@@ -527,5 +847,244 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       "utf-8",
     );
     expect(hostSource.toLowerCase()).not.toContain("excalidraw");
+  });
+
+  it("registers canvas.get_node_tools & canvas.invoke_node_tool WS RPCs delegating to executeCanvasTool", async () => {
+    const ws = createWsStub();
+    let mountedStore: CanvasStoreApi | null = null;
+
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-1"
+        projectId="project-1"
+        revision="rev-1"
+        accessToken={null}
+        initialContent={createEmptyCanvasDocument({ id: "canvas-1" })}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        onStoreReady={(s) => {
+          mountedStore = s;
+        }}
+        ws={ws}
+      />,
+    );
+
+    // 验证工具栏包含拉片分析入口并能创建 frame-analysis 节点
+    fireEvent.click(screen.getByRole("button", { name: "拉片分析" }));
+    await waitFor(() =>
+      expect(
+        mountedStore
+          ?.getState()
+          .document.nodes.some((n) => n.type === "frame-analysis"),
+      ).toBe(true),
+    );
+
+    mocks.detectMediaScenes.mockResolvedValue({
+      shots: [
+        {
+          index: 0,
+          startSeconds: 0,
+          endSeconds: 2.5,
+          timestampSeconds: 0.5,
+          imagePath: ".kenfutwork/canvases/canvas-1.assets/kf1.png",
+        },
+      ],
+    });
+
+    const getToolsRpc = ws.rpcHandlers.get("canvas.get_node_tools");
+    const invokeToolRpc = ws.rpcHandlers.get("canvas.invoke_node_tool");
+    expect(getToolsRpc).toBeTypeOf("function");
+    expect(invokeToolRpc).toBeTypeOf("function");
+
+    const toolsResp = (await getToolsRpc?.({
+      nodeType: "frame-analysis",
+    })) as { ok: boolean; tools?: Array<{ name: string }> };
+    expect(toolsResp.ok).toBe(true);
+    expect(
+      toolsResp.tools?.some((tool) => tool.name === "extract_keyframes"),
+    ).toBe(true);
+
+    const activeStore = mountedStore as CanvasStoreApi | null;
+    const frameNode = activeStore
+      ?.getState()
+      .document.nodes.find((n) => n.type === "frame-analysis");
+    if (!activeStore || !frameNode) {
+      throw new Error("missing mounted frame-analysis node");
+    }
+    act(() => {
+      activeStore.getState().dispatch({
+        type: "updateNode",
+        nodeId: frameNode.id,
+        patch: {
+          params: {
+            sourceUrl: "/api/canvases/canvas-1/nodes/v1/assets/clip.mp4",
+          },
+        },
+      });
+    });
+
+    const invokeResp = (await invokeToolRpc?.({
+      nodeId: frameNode.id,
+      toolName: "extract_keyframes",
+      args: { threshold: 0.3 },
+    })) as {
+      ok: boolean;
+      toolName?: string;
+      nodeId?: string;
+      result?: { sceneCount?: number };
+    };
+    expect(invokeResp.ok).toBe(true);
+    expect(invokeResp.nodeId).toBe(frameNode.id);
+    expect(invokeResp.toolName).toBe("extract_keyframes");
+    expect(invokeResp.result?.sceneCount).toBe(1);
+    expect(mocks.detectMediaScenes).toHaveBeenCalledOnce();
+  });
+
+  it("draws same-origin image and video previews in renderDocumentScreenshot while skipping cross-origin URLs", async () => {
+    const drawImage = vi.fn();
+    const fillRect = vi.fn();
+    const strokeRect = vi.fn();
+    const fillText = vi.fn();
+    const beginPath = vi.fn();
+    const moveTo = vi.fn();
+    const lineTo = vi.fn();
+    const stroke = vi.fn();
+    const save = vi.fn();
+    const restore = vi.fn();
+    const clearRect = vi.fn();
+    const getContextSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue({
+        fillStyle: "",
+        strokeStyle: "",
+        lineWidth: 1,
+        font: "",
+        fillRect,
+        strokeRect,
+        fillText,
+        beginPath,
+        moveTo,
+        lineTo,
+        stroke,
+        save,
+        restore,
+        clearRect,
+        drawImage,
+        scale: vi.fn(),
+        translate: vi.fn(),
+        roundRect: vi.fn(),
+        fill: vi.fn(),
+      } as unknown as CanvasRenderingContext2D);
+    const toDataUrlSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "toDataURL")
+      .mockReturnValue("data:image/png;base64,SCREENSHOT_OK");
+
+    class MockImage {
+      naturalWidth = 640;
+      naturalHeight = 360;
+      width = 640;
+      height = 360;
+      crossOrigin: string | null = null;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => {
+          this.onload?.();
+        });
+      }
+    }
+    vi.stubGlobal("Image", MockImage);
+
+    const originalCreateElement = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation(((
+      tagName: string,
+    ) => {
+      if (tagName.toLowerCase() === "video") {
+        const videoMock = {
+          preload: "",
+          muted: false,
+          playsInline: false,
+          crossOrigin: null as string | null,
+          videoWidth: 1280,
+          videoHeight: 720,
+          currentTime: 0,
+          onloadeddata: null as (() => void) | null,
+          oncanplay: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          set src(_val: string) {
+            queueMicrotask(() => {
+              this.onloadeddata?.();
+            });
+          },
+          load: vi.fn(),
+          removeAttribute: vi.fn(),
+        };
+        return videoMock as unknown as HTMLVideoElement;
+      }
+      return originalCreateElement(tagName);
+    }) as typeof document.createElement);
+
+    const doc = createEmptyCanvasDocument({ id: "canvas-shot-1" });
+    doc.nodes.push(
+      {
+        id: "img-same",
+        type: "image",
+        position: { x: 20, y: 20 },
+        size: { width: 240, height: 180 },
+        data: {
+          label: "同源图像",
+          outputs: {
+            image: {
+              id: "out-img-1",
+              kind: "image",
+              url: "/api/canvases/canvas-shot-1/nodes/img-same/assets/a.png",
+            },
+          },
+        },
+      },
+      {
+        id: "vid-same",
+        type: "video",
+        position: { x: 300, y: 20 },
+        size: { width: 240, height: 180 },
+        data: {
+          label: "同源视频",
+          outputs: {
+            video: {
+              id: "out-vid-1",
+              kind: "video",
+              url: "/api/canvases/canvas-shot-1/nodes/vid-same/assets/clip.mp4",
+            },
+          },
+        },
+      },
+      {
+        id: "img-cross",
+        type: "image",
+        position: { x: 580, y: 20 },
+        size: { width: 240, height: 180 },
+        data: {
+          label: "跨域图像",
+          outputs: {
+            image: {
+              id: "out-img-cross",
+              kind: "image",
+              url: "https://cdn.example.test/external.png",
+            },
+          },
+        },
+      },
+    );
+
+    const shot = await renderDocumentScreenshot(doc, { max_dimension: 1024 });
+    expect(shot.url).toBe("data:image/png;base64,SCREENSHOT_OK");
+    expect(shot.width).toBeGreaterThan(0);
+    expect(shot.height).toBeGreaterThan(0);
+    expect(drawImage).toHaveBeenCalledTimes(2);
+
+    getContextSpy.mockRestore();
+    toDataUrlSpy.mockRestore();
   });
 });

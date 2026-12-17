@@ -655,6 +655,7 @@ export function CanvasWorkspaceEditor({
           ws={ws}
           onSelectionChange={handleSelectionChange}
           sessionId={activeTaskId ?? undefined}
+          brandKitId={brandKitId}
         />
         <CanvasInspector
           canvasId={canvasData.id}
