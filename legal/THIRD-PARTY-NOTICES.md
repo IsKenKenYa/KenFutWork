@@ -47,7 +47,7 @@
 
 ### A5. 图标库 lucide-react（ISC）
 
-npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/package.json`、`apps/landing/package.json`）。上游 [lucide-icons/lucide](https://github.com/lucide-icons/lucide)，许可 ISC。义务按 B 段随依赖清单一并履行。
+npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/package.json`、`apps/landing/package.json`、`packages/kenfut-canvas/package.json`、`packages/kenfut-canvas-previs3d/package.json`）。上游 [lucide-icons/lucide](https://github.com/lucide-icons/lucide)，许可 ISC。义务按 B 段随依赖清单一并履行。
 
 ### A6. Loomic（MIT，项目前身）
 
@@ -126,7 +126,7 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | [Excalidraw](https://github.com/excalidraw/excalidraw) | MIT | Design 模式无限画布 |
 | [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) | MIT | 样式系统 |
 | [zod](https://github.com/colinhacks/zod) | MIT | 跨端契约（`packages/shared`） |
-| [xyflow/react](https://github.com/xyflow/xyflow) | MIT | 流程图/画布节点渲染；由 `packages/kenfut-canvas`（`@xyflow/react ^12.10.1`）与移植包（`apps/web/src/components/workbench/zcode/package.json`）声明依赖 |
+| [xyflow/react](https://github.com/xyflow/xyflow) | MIT | 流程图/画布节点渲染；由 `packages/kenfut-canvas`（`@xyflow/react ^12.10.1`）、`packages/kenfut-canvas-previs3d`（`peerDependencies` `@xyflow/react ^12.10.1`）与移植包（`apps/web/src/components/workbench/zcode/package.json`）声明依赖 |
 | [@dagrejs/dagre](https://github.com/dagrejs/dagre) `^3.1.5` | MIT | KenFutCanvas 有向无环图自动布局（`packages/kenfut-canvas`） |
 | [react-konva](https://github.com/konvajs/react-konva) `^19.3.2` / [konva](https://github.com/konvajs/konva) `^10.14.0` | MIT | KenFutCanvas 局部蒙版涂抹与编号标注画布层（`packages/kenfut-canvas`） |
 | [wavesurfer.js](https://github.com/katspaugh/wavesurfer.js) `^8.1.2` | BSD-3-Clause | KenFutCanvas 音频节点波形渲染与区间裁剪（`packages/kenfut-canvas`） |
