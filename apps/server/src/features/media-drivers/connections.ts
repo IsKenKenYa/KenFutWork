@@ -149,6 +149,27 @@ export function createMediaDriverConnections(
           : {},
       }));
     },
+    readForExecution(
+      instanceId: string,
+      dataDir: string,
+      driverId: string,
+      options: { providerId?: string; connectionId?: string },
+    ) {
+      return stored.readForExecution(
+        instanceId,
+        driverId,
+        options,
+        async (row) => {
+          if (!row) return null;
+          const connection = connectionFromRow(row);
+          const secrets = await createMediaDriverConnectionFiles(dataDir).read(
+            row.id,
+            row.credential_digest,
+          );
+          return { connection, secrets };
+        },
+      );
+    },
     async recover(instanceId: string, dataDir: string) {
       const files = createMediaDriverConnectionFiles(dataDir);
       for (const record of await files.records())

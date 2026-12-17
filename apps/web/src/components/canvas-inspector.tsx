@@ -1,12 +1,110 @@
 "use client";
 
-import { FolderOpen, Layers, X } from "lucide-react";
-import { useState } from "react";
+import type { CanvasNode, CanvasStoreApi } from "@kenfut/canvas";
+import { Eye, EyeOff, FolderOpen, Layers, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import {
   CanvasFilesPanel,
   type CanvasFilesPanelProps,
 } from "./canvas-files-panel";
-import { CanvasLayersPanel } from "./canvas-layers-panel";
+
+function NodeLayersPanel({
+  store,
+  selectedNodeIds,
+  active,
+}: {
+  store: CanvasStoreApi | null;
+  selectedNodeIds?: readonly string[];
+  active: boolean;
+}) {
+  const [nodes, setNodes] = useState<CanvasNode[]>([]);
+
+  useEffect(() => {
+    if (!active || !store) return;
+    const sync = () => {
+      setNodes(store.getState().document.nodes);
+    };
+    sync();
+    return store.subscribe((state, prev) => {
+      if (state.document.nodes !== prev.document.nodes) {
+        setNodes(state.document.nodes);
+      }
+    });
+  }, [active, store]);
+
+  if (!active) return null;
+
+  const selectedSet = new Set(selectedNodeIds ?? []);
+
+  if (nodes.length === 0) {
+    return (
+      <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+        暂无节点
+      </p>
+    );
+  }
+
+  return (
+    <div className="flex-1 overflow-y-auto px-2 pb-4">
+      <div className="flex flex-col gap-1">
+        {nodes.map((node) => {
+          const isSelected = selectedSet.has(node.id) || Boolean(node.selected);
+          const title =
+            typeof node.data.label === "string" && node.data.label
+              ? node.data.label
+              : node.type;
+          return (
+            <div
+              key={node.id}
+              className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs transition-colors ${
+                isSelected ? "bg-muted text-foreground" : "hover:bg-muted/60"
+              }`}
+            >
+              <button
+                type="button"
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                onClick={() => {
+                  if (!store) return;
+                  const all = store.getState().document.nodes;
+                  store.getState().dispatchBatch(
+                    all.map((item) => ({
+                      type: "updateNode" as const,
+                      nodeId: item.id,
+                      patch: { selected: item.id === node.id },
+                    })),
+                  );
+                }}
+              >
+                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                  {node.type}
+                </span>
+                <span className="truncate">{title}</span>
+              </button>
+              <button
+                type="button"
+                aria-label={node.hidden ? "显示节点" : "隐藏节点"}
+                className="shrink-0 rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground"
+                onClick={() => {
+                  store?.getState().dispatch({
+                    type: "updateNode",
+                    nodeId: node.id,
+                    patch: { hidden: !node.hidden },
+                  });
+                }}
+              >
+                {node.hidden ? (
+                  <EyeOff className="h-3.5 w-3.5" />
+                ) : (
+                  <Eye className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 /** 画布自己的图层与素材控件；与会话状态无关。 */
 export function CanvasInspector(props: Omit<CanvasFilesPanelProps, "active">) {
@@ -64,8 +162,11 @@ export function CanvasInspector(props: Omit<CanvasFilesPanelProps, "active">) {
             inert={tab !== "layers"}
             className="flex min-h-0 flex-1 flex-col [&[hidden]]:hidden"
           >
-            <CanvasLayersPanel
-              excalidrawApi={props.excalidrawApi}
+            <NodeLayersPanel
+              store={props.store}
+              {...(props.selectedNodeIds
+                ? { selectedNodeIds: props.selectedNodeIds }
+                : {})}
               active={tab === "layers"}
             />
           </div>

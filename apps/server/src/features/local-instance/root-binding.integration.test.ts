@@ -422,16 +422,32 @@ describe.skipIf(process.env.KENFUTWORK_LOCAL_ROOT_PG_TEST !== "1")(
         await createCanvasFileStore({ projectRoot: root }).save(
           canonical.canvas.id,
           {
-            elements: [],
-            appState: {},
-            files: {
-              image: {
-                assetId,
-                relativePath: "image.png",
-                version: hash(bytes.toString()),
-                storageRef: `oss://project-assets/${database.instanceId}/project-files/${assetId}`,
+            schemaVersion: 1,
+            viewport: { x: 0, y: 0, zoom: 1 },
+            nodes: [
+              {
+                id: "image-node",
+                type: "image",
+                position: { x: 0, y: 0 },
+                data: {
+                  outputs: {
+                    primary: {
+                      id: "primary",
+                      kind: "image",
+                      assetId,
+                      url: `oss://project-assets/${database.instanceId}/project-files/${assetId}`,
+                      metadata: {
+                        assetId,
+                        relativePath: "image.png",
+                        version: hash(bytes.toString()),
+                        storageRef: `oss://project-assets/${database.instanceId}/project-files/${assetId}`,
+                      },
+                    },
+                  },
+                },
               },
-            },
+            ],
+            edges: [],
           },
           null,
         );
@@ -474,7 +490,7 @@ describe.skipIf(process.env.KENFUTWORK_LOCAL_ROOT_PG_TEST !== "1")(
             await createCanvasFileStore({ projectRoot: expected }).read(
               fact.canonical.canvas.id,
             )
-          )?.content.files.image?.assetId,
+          )?.content.nodes[0]?.data.outputs?.primary?.assetId,
         ).toBe(fact.assetId);
         expect(await fact.canonical.readGoal()).toEqual(fact.before);
         await fact.canonical.recover();

@@ -39,6 +39,9 @@ import {
   canvasGetResponseSchema,
   canvasListRequestSchema,
   canvasListResponseSchema,
+  canvasNodeAssetListResponseSchema,
+  canvasNodeAssetUploadRequestSchema,
+  canvasNodeAssetUploadResponseSchema,
   canvasRenameRequestSchema,
   canvasSaveRequestSchema,
   canvasSaveResponseSchema,
@@ -196,6 +199,15 @@ import {
   mediaDriverSourceResponseSchema,
   mediaDriverUpdateRequestSchema,
   mediaDriverVersionListResponseSchema,
+  mediaProcessCapabilitiesResponseSchema,
+  mediaProcessClipRequestSchema,
+  mediaProcessClipResponseSchema,
+  mediaProcessDetectScenesRequestSchema,
+  mediaProcessDetectScenesResponseSchema,
+  mediaProcessExtractAudioRequestSchema,
+  mediaProcessExtractAudioResponseSchema,
+  mediaProcessExtractFrameRequestSchema,
+  mediaProcessExtractFrameResponseSchema,
   messageCreateResponseSchema,
   messageListResponseSchema,
   modelCatalogResponseSchema,
@@ -1260,6 +1272,39 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "保存画布内容",
     description:
       "携带 expectedRevision 原子保存项目画布文件并返回新版本。版本必须使用最近读取或保存回执中的值；相同内容的显式保存也产生新版本。旧版本、其它编辑或 Git 修改导致版本不符时返回 409，不能静默覆盖。新增图片可含 base64 数据，请求体上限 50MB。",
+  },
+  {
+    method: "get",
+    path: "/api/canvases/:canvasId/nodes/:nodeId/assets",
+    tag: "canvases",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: canvasNodeAssetListResponseSchema,
+    summary: "列出画布节点资产",
+    description:
+      "返回指定画布节点目录下已保存的独立资产文件列表（蒙版、历史生成物或中间帧），仅保留安全文件名与访问路径。",
+  },
+  {
+    method: "post",
+    path: "/api/canvases/:canvasId/nodes/:nodeId/assets",
+    tag: "canvases",
+    auth: "local",
+    successStatus: 201,
+    requestSchema: canvasNodeAssetUploadRequestSchema,
+    responseSchema: canvasNodeAssetUploadResponseSchema,
+    summary: "上传画布节点资产",
+    description:
+      "将节点蒙版 PNG 或独立产物写入项目画布的 .assets/<nodeId>/ 目录并更新索引，拒绝路径穿越与超大载荷。",
+  },
+  {
+    method: "get",
+    path: "/api/canvases/:canvasId/nodes/:nodeId/assets/:assetName",
+    tag: "canvases",
+    auth: "local",
+    successStatus: 200,
+    summary: "读取画布节点资产",
+    description:
+      "按规范化文件名从节点资产目录读取二进制字节并返回对应 Content-Type，文件缺失返回 404。",
   },
   // ---- chat.ts（会话与消息）----
   {
@@ -4073,5 +4118,65 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "外部编辑器 ACP 协议入口",
     description:
       "供 Zed、JetBrains 等支持 Agent Client Protocol 的外部客户端以 JSON-RPC 2.0 接入本机实例：initialize 协商协议版本与能力、session/new 用真实 Task id 建立会话（可选 cwd 只作核对）、session/prompt 运行一轮并回传本轮 session/update 更新与停止原因、session/cancel 取消在途一轮。无 id 的通知回 204 空响应；信封与方法参数错误分别回 -32600 与 -32602，未实现方法回 -32601，会话错误回 -32000，HTTP 状态仍为 200。未携带本机凭据返回 401。",
+  },
+  // ---- media-process（本地 FFmpeg 音视频处理）----
+  {
+    method: "get",
+    path: "/api/media-process/capabilities",
+    tag: "media-process",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: mediaProcessCapabilitiesResponseSchema,
+    summary: "探测本地 FFmpeg 处理能力",
+    description:
+      "检测本机环境变量或 PATH 中的 ffmpeg / ffprobe 可执行文件是否可用，并返回检测状态与可执行文件路径或缺失说明。",
+  },
+  {
+    method: "post",
+    path: "/api/media-process/extract-frame",
+    tag: "media-process",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: mediaProcessExtractFrameRequestSchema,
+    responseSchema: mediaProcessExtractFrameResponseSchema,
+    summary: "提取视频单帧画面",
+    description:
+      "在授权的任务或项目目录内读取视频，按首帧（first）、尾帧（last）或指定时间戳（timestamp）抽取静态 PNG 图像。",
+  },
+  {
+    method: "post",
+    path: "/api/media-process/scene-detect",
+    tag: "media-process",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: mediaProcessDetectScenesRequestSchema,
+    responseSchema: mediaProcessDetectScenesResponseSchema,
+    summary: "镜头转场检测与关键帧提取",
+    description:
+      "使用 FFmpeg 场景变化阈值分析视频镜头切分点，并在授权输出目录生成关键帧图片与结构化镜头时间轴列表。",
+  },
+  {
+    method: "post",
+    path: "/api/media-process/clip",
+    tag: "media-process",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: mediaProcessClipRequestSchema,
+    responseSchema: mediaProcessClipResponseSchema,
+    summary: "裁剪并拼接视频片段",
+    description:
+      "在授权目录内按给定起止时间或时长裁剪多个视频片段并安全拼接为新视频文件，支持自动或强制重编码对齐参数。",
+  },
+  {
+    method: "post",
+    path: "/api/media-process/extract-audio",
+    tag: "media-process",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: mediaProcessExtractAudioRequestSchema,
+    responseSchema: mediaProcessExtractAudioResponseSchema,
+    summary: "分离提取视频音轨",
+    description:
+      "在授权目录内从视频文件中分离音轨并导出为指定音频格式（mp3 / wav / aac / flac），输入不含音轨时显式报错。",
   },
 ];

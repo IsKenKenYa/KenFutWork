@@ -22,7 +22,19 @@ const canvas: CanvasDetail = {
   id: canvasId,
   projectId,
   name: "海报",
-  content: { elements: [{ id: "rectangle" }], appState: {}, files: {} },
+  content: {
+    schemaVersion: 1,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    nodes: [
+      {
+        id: "node-1",
+        type: "text",
+        position: { x: 0, y: 0 },
+        data: { params: { text: "海报" } },
+      },
+    ],
+    edges: [],
+  },
   revision,
 };
 const listUrl = `/api/projects/${projectId}/canvases`;

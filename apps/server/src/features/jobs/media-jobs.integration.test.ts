@@ -872,20 +872,19 @@ describe.skipIf(process.env.KENFUTWORK_MEDIA_JOBS_TEST_PG !== "1")(
           db.actor,
           document.id,
           {
-            elements: [
+            schemaVersion: 1,
+            viewport: { x: 0, y: 0, zoom: 1 },
+            nodes: [
               {
                 id: generatorId,
-                type: "rectangle",
-                x: 0,
-                y: 0,
-                width: 200,
-                height: 200,
-                isDeleted: false,
-                customData: { type: "image-generator", status: "idle" },
+                type: "image-gen",
+                position: { x: 0, y: 0 },
+                size: { width: 200, height: 200 },
+                hidden: false,
+                data: { status: "idle" },
               },
             ],
-            appState: {},
-            files: {},
+            edges: [],
           },
           document.revision,
         );
@@ -955,8 +954,8 @@ describe.skipIf(process.env.KENFUTWORK_MEDIA_JOBS_TEST_PG !== "1")(
           { timeout: 5000 },
         );
         const before = await canvas.getCanvas(db.actor, document.id);
-        const first = before.content.elements.find(
-          (element) => element.type === "image" && !element.isDeleted,
+        const first = before.content.nodes.find(
+          (node) => node.type === "image" && !node.hidden,
         );
         expect(first).toMatchObject({ id: expect.any(String) });
         await jobs.cancelJob(db.actor, job.id);
@@ -977,8 +976,8 @@ describe.skipIf(process.env.KENFUTWORK_MEDIA_JOBS_TEST_PG !== "1")(
         expect(downloads).toEqual(["/first.png", "/middle.png"]);
         const after = await canvas.getCanvas(db.actor, document.id);
         expect(
-          after.content.elements.filter(
-            (element) => element.type === "image" && !element.isDeleted,
+          after.content.nodes.filter(
+            (node) => node.type === "image" && !node.hidden,
           ),
         ).toEqual([first]);
         expect(await projectFiles.read(db.actor, job.id)).toEqual(

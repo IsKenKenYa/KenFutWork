@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { createEmptyCanvasDocument } from "@kenfutwork/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -351,9 +352,23 @@ describe("Canvas CAS API", () => {
       json: async () => response,
     });
     const content = {
-      elements: [{ id: "image" }],
-      appState: {},
-      files: { image: { dataURL: "data:image/png;base64,bytes" } },
+      ...createEmptyCanvasDocument({ id: "canvas-1" }),
+      nodes: [
+        {
+          id: "node-1",
+          type: "image",
+          position: { x: 0, y: 0 },
+          data: {
+            outputs: {
+              image: {
+                id: "image",
+                kind: "image" as const,
+                url: "data:image/png;base64,bytes",
+              },
+            },
+          },
+        },
+      ],
     };
 
     await expect(
@@ -385,7 +400,7 @@ describe("Canvas CAS API", () => {
     await saveCanvas(
       "token_abc",
       "canvas-1",
-      { elements: [], appState: {}, files: {} },
+      createEmptyCanvasDocument({ id: "canvas-1" }),
       null,
       { keepalive: true },
     );

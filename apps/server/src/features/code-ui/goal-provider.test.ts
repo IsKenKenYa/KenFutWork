@@ -985,9 +985,17 @@ it("已认证Goal子会话工具事实一并进入审计", async () => {
 function canvasEvidenceStore() {
   const canvasId = "00000000-0000-4000-8000-000000000004";
   let content: CanvasContent = {
-    elements: [{ id: "unrelated", type: "rectangle", x: 0, version: 1 }],
-    appState: {},
-    files: {},
+    schemaVersion: 1,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    nodes: [
+      {
+        id: "unrelated",
+        type: "text",
+        position: { x: 0, y: 0 },
+        data: { label: "unrelated" },
+      },
+    ],
+    edges: [],
   };
   let revision = "a".repeat(64);
   let activeRunId = "r";
@@ -1036,8 +1044,7 @@ function canvasEvidenceStore() {
       },
     ),
   };
-  const created = () =>
-    content.elements.filter((element) => element.id !== "unrelated");
+  const created = () => content.nodes.filter((node) => node.id !== "unrelated");
   return {
     canvasId,
     access,
@@ -1047,21 +1054,17 @@ function canvasEvidenceStore() {
       access.authorize.mockClear();
     },
     remove: () => {
-      content.elements = content.elements.filter(
-        (element) => element.id === "unrelated",
-      );
+      content.nodes = content.nodes.filter((node) => node.id === "unrelated");
     },
     change: (kind: "shape" | "label" | "unrelated" | "tombstone") => {
-      const element =
+      const node =
         kind === "unrelated"
-          ? content.elements.find((entry) => entry.id === "unrelated")!
-          : created().find(
-              (entry) =>
-                entry.type === (kind === "label" ? "text" : "rectangle"),
-            )!;
-      if (kind === "label") element.text = "changed label";
-      else if (kind === "tombstone") element.isDeleted = true;
-      else element.x = Number(element.x) + 1;
+          ? content.nodes.find((entry) => entry.id === "unrelated")!
+          : created()[0]!;
+      if (kind === "label")
+        node.data = { ...node.data, label: "changed label" };
+      else if (kind === "tombstone") node.hidden = true;
+      else node.position = { ...node.position, x: node.position.x + 1 };
       revision = "c".repeat(64);
     },
     revoke: () => {
@@ -1071,8 +1074,9 @@ function canvasEvidenceStore() {
       revokeDuringRead = true;
     },
     reorderProperties: () => {
-      content.elements = content.elements.map((element) =>
-        Object.fromEntries(Object.entries(element).reverse()),
+      content.nodes = content.nodes.map(
+        (node) =>
+          Object.fromEntries(Object.entries(node).reverse()) as typeof node,
       );
       revision = "c".repeat(64);
     },
@@ -1100,13 +1104,14 @@ async function canvasGoalFixture() {
       const input = {
         operations: [
           {
-            action: "add_shape",
-            shape: "rectangle",
+            action: "add_node",
+            node_type: "text",
             x: 10,
             y: 20,
             width: 120,
             height: 60,
-            label: { text: "Goal成果" },
+            label: "Goal成果",
+            text: "Goal内容",
           },
         ],
       };
@@ -1251,12 +1256,12 @@ it.each(["before", "evaluation"])(
   },
 );
 
-it.each(["canvasId", "revision", "createdElements", "elementVersion"])(
-  "旧画布回执缺少%s时不能补造版本证明或进入候选",
+it.each(["canvasId", "revision", "createdNodes", "elementVersion"])(
+  "画布回执缺少%s时不能补造版本证明或进入候选",
   async (missing) => {
     const f = await canvasGoalFixture();
     const output = JSON.parse(f.receipt.output!.text);
-    if (missing === "elementVersion") delete output.createdElements[0].version;
+    if (missing === "elementVersion") delete output.createdNodes[0].version;
     else delete output[missing];
     f.receipt.output!.text = JSON.stringify(output);
     expect(

@@ -143,20 +143,19 @@ describe.skipIf(process.env.KENFUTWORK_MEDIA_JOBS_TEST_PG !== "1")(
           db.actor,
           document.id,
           {
-            elements: [
+            schemaVersion: 1,
+            viewport: { x: 0, y: 0, zoom: 1 },
+            nodes: [
               {
                 id: generatorId,
-                type: "rectangle",
-                x: 0,
-                y: 0,
-                width: 200,
-                height: 200,
-                isDeleted: false,
-                customData: { type: "image-generator", status: "idle" },
+                type: "image-gen",
+                position: { x: 0, y: 0 },
+                size: { width: 200, height: 200 },
+                hidden: false,
+                data: { status: "idle" },
               },
             ],
-            appState: {},
-            files: {},
+            edges: [],
           },
           document.revision,
         );
@@ -277,8 +276,8 @@ describe.skipIf(process.env.KENFUTWORK_MEDIA_JOBS_TEST_PG !== "1")(
           });
         const outputs = completed.flatMap((job) => job.result?.outputs ?? []);
         const published = await canvas.getCanvas(db.actor, document.id);
-        const images = published.content.elements.filter(
-          (element) => element.type === "image" && !element.isDeleted,
+        const images = published.content.nodes.filter(
+          (node) => node.type === "image" && !node.hidden,
         );
         expect([...submissions].sort()).toEqual([1, 2, 2]);
         expect(outputs).toHaveLength(5);
@@ -298,10 +297,10 @@ describe.skipIf(process.env.KENFUTWORK_MEDIA_JOBS_TEST_PG !== "1")(
             const image = images.find(({ id }) => id === output.element_id);
             return image
               ? {
-                  x: image.x,
-                  y: image.y,
-                  width: image.width,
-                  height: image.height,
+                  x: image.position.x,
+                  y: image.position.y,
+                  width: image.size?.width,
+                  height: image.size?.height,
                 }
               : undefined;
           }),
@@ -312,14 +311,19 @@ describe.skipIf(process.env.KENFUTWORK_MEDIA_JOBS_TEST_PG !== "1")(
           { x: 610, y: 20, width: 200, height: 200 },
           { x: 810, y: 20, width: 200, height: 200 },
         ]);
-        expect(Object.values(published.content.files)).toHaveLength(5);
-        expect(new Set(images.map((image) => image.fileId)).size).toBe(5);
+        const imageOutputs = images.flatMap((image) =>
+          Object.values(image.data.outputs ?? {}),
+        );
+        expect(imageOutputs).toHaveLength(5);
         expect(
-          Object.values(published.content.files)
-            .map((file) => file.assetId)
-            .sort(),
-        ).toEqual(outputs.map((output) => output.asset_id).sort());
-        expect(Object.values(published.content.files)).toEqual(
+          new Set(
+            imageOutputs.map((item) => item.metadata?.storageRef ?? item.url),
+          ).size,
+        ).toBe(5);
+        expect(imageOutputs.map((item) => item.assetId).sort()).toEqual(
+          outputs.map((output) => output.asset_id).sort(),
+        );
+        expect(imageOutputs).toEqual(
           expect.arrayContaining(
             outputs.map((output) =>
               expect.objectContaining({

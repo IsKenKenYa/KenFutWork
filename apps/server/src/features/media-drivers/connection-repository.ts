@@ -99,6 +99,30 @@ export function createMediaDriverConnectionRepository(
         read(await current(sql, driverId, providerId)),
       );
     },
+    readForExecution<T>(
+      instanceId: string,
+      driverId: string,
+      options: { providerId?: string; connectionId?: string },
+      read: (row: MediaConnectionRow | null) => Promise<T>,
+    ) {
+      return repository.withDriver(instanceId, driverId, async (sql) => {
+        if (options.connectionId) {
+          const row = await sql.queryOne<MediaConnectionRow>(
+            "select * from public.media_driver_connections where instance_id=:instance and driver_id=$1 and id=$2 limit 1",
+            [driverId, options.connectionId],
+          );
+          return read(row);
+        }
+        if (options.providerId) {
+          return read(await current(sql, driverId, options.providerId));
+        }
+        const latest = await sql.queryOne<MediaConnectionRow>(
+          "select * from public.media_driver_connections where instance_id=:instance and driver_id=$1 order by created_at desc, revision desc limit 1",
+          [driverId],
+        );
+        return read(latest);
+      });
+    },
     save(
       instanceId: string,
       driverId: string,

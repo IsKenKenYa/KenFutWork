@@ -1,140 +1,164 @@
-import type { CanvasContent, CanvasSaveResponse } from "@kenfutwork/shared";
+import {
+  type CanvasContent,
+  type CanvasSaveResponse,
+  createEmptyCanvasDocument,
+} from "@kenfutwork/shared";
 import { describe, expect, it, vi } from "vitest";
 import {
   createCanvasSaveSession,
   initialCanvasFileReferences,
-} from "@/lib/canvas-save-session";
+  serializeCanvasSaveContent,
+} from "../src/lib/canvas-save-session";
 
 const content: CanvasContent = {
-  elements: [],
-  appState: {},
-  files: {
-    existing: {
-      id: "existing",
-      mimeType: "image/png",
-      created: 1,
-      dataURL: "data:image/png;base64,existing-bytes",
+  ...createEmptyCanvasDocument({ id: "canvas-1" }),
+  nodes: [
+    {
+      id: "node-1",
+      type: "image",
+      position: { x: 10, y: 20 },
+      data: {
+        label: "图像",
+        outputs: {
+          image: {
+            id: "img-1",
+            kind: "image",
+            url: "data:image/png;base64,new-image",
+            mimeType: "image/png",
+          },
+        },
+      },
     },
-    added: {
-      id: "added",
-      mimeType: "image/png",
-      created: 2,
-      dataURL: "data:image/png;base64,new-bytes",
-    },
-  },
+  ],
 };
 
-describe("canvas save session", () => {
-  it("serializes saves with the latest revision and stops resending uploaded file bytes", async () => {
-    const session = createCanvasSaveSession({
-      revision: "revision-1",
-      fileReferences: { existing: "opaque://existing" },
-    });
-    const calls: Array<{
-      content: CanvasContent;
-      revision: string | null;
-    }> = [];
-    let finishFirst: ((result: CanvasSaveResponse) => void) | undefined;
-    const firstResponse = new Promise<CanvasSaveResponse>((resolve) => {
-      finishFirst = resolve;
-    });
-    const send = async (
-      savedContent: CanvasContent,
-      revision: string | null,
-    ): Promise<CanvasSaveResponse> => {
-      calls.push({ content: savedContent, revision });
-      if (calls.length === 1) return firstResponse;
-      return {
-        ok: true,
-        revision: "revision-3",
-        fileReferences: {},
-      };
-    };
-
-    const first = session.save(content, send);
-    const second = session.save(content, send);
-    await Promise.resolve();
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.revision).toBe("revision-1");
-    expect(calls[0]?.content.files.existing).toMatchObject({
-      storageRef: "opaque://existing",
-    });
-    expect(calls[0]?.content.files.existing).not.toHaveProperty("dataURL");
-    expect(calls[0]?.content.files.added).toHaveProperty(
-      "dataURL",
-      "data:image/png;base64,new-bytes",
-    );
-    if (!finishFirst) throw new Error("first save did not start");
-    finishFirst({
-      ok: true,
-      revision: "revision-2",
-      fileReferences: { added: "project-file://added" },
-    });
-    await Promise.all([first, second]);
-
-    expect(calls).toHaveLength(2);
-    expect(calls[1]?.revision).toBe("revision-2");
-    expect(calls[1]?.content.files.added).toMatchObject({
-      storageRef: "project-file://added",
-    });
-    expect(calls[1]?.content.files.added).not.toHaveProperty("dataURL");
-    expect(session.revision).toBe("revision-3");
-  });
-
-  it("seeds stable refs from GET content", () => {
-    expect(
-      initialCanvasFileReferences({
-        existing: {
-          storageRef: "oss://stable-reference",
-          storageUrl: "https://signed",
+describe("createCanvasSaveSession", () => {
+  it("extracts initial storageRef file references from node outputs", () => {
+    const doc: CanvasContent = {
+      ...createEmptyCanvasDocument({ id: "canvas-1" }),
+      nodes: [
+        {
+          id: "n1",
+          type: "image",
+          position: { x: 0, y: 0 },
+          data: {
+            outputs: {
+              image: {
+                id: "a1",
+                kind: "image",
+                url: "https://example.test/signed",
+                metadata: { storageRef: "oss://bucket/key.png" },
+              },
+            },
+          },
         },
-        inline: { dataURL: "data:image/png;base64,bytes" },
-      }),
-    ).toEqual({ existing: "oss://stable-reference" });
+      ],
+    };
+    expect(initialCanvasFileReferences(doc)).toEqual({
+      "n1:image": "oss://bucket/key.png",
+    });
   });
 
-  it("accepts a remote snapshot only while idle and replaces revision and file state", async () => {
+  it("chains compare-and-swap revisions and strips transient selected field", async () => {
     const session = createCanvasSaveSession({
       revision: "revision-1",
       fileReferences: {},
-      files: content.files,
     });
-    const snapshot = {
-      revision: "revision-2",
-      fileReferences: { image: "oss://image" },
-      files: { image: { storageRef: "oss://image" } },
-    };
-    expect(session.acceptRemoteSnapshot(snapshot)).toBe(true);
-    expect(session.revision).toBe("revision-2");
-    expect(session.fileReferences).toEqual({ image: "oss://image" });
+    const send = vi.fn(
+      async (_payload: CanvasContent, revision: string | null) => ({
+        ok: true as const,
+        revision: revision === "revision-1" ? "revision-2" : "revision-3",
+        fileReferences: {
+          "node-1:image": "oss://stable-image",
+        },
+      }),
+    );
 
-    let finish: ((value: CanvasSaveResponse) => void) | undefined;
-    const pending = new Promise<CanvasSaveResponse>((resolve) => {
-      finish = resolve;
-    });
-    const save = session.save(content, () => pending);
-    expect(session.acceptRemoteSnapshot(snapshot)).toBe(false);
-    if (!finish) throw new Error("save did not start");
-    finish({ ok: true, revision: "revision-3", fileReferences: {} });
-    await save;
+    const firstNode = content.nodes[0];
+    if (!firstNode) throw new Error("missing node");
+    const withSelected: CanvasContent = {
+      ...content,
+      nodes: [{ ...firstNode, selected: true }],
+    };
+
+    const first = await session.save(withSelected, send);
+    const second = await session.save(withSelected, send);
+
+    expect(first.revision).toBe("revision-2");
+    expect(second.revision).toBe("revision-3");
+    expect(send).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ schemaVersion: 1 }),
+      "revision-1",
+    );
+    expect(send.mock.calls[0]?.[0]?.nodes[0]?.selected).toBeUndefined();
+    expect(send).toHaveBeenNthCalledWith(2, expect.any(Object), "revision-2");
+    expect(send.mock.calls[1]?.[0]?.nodes[0]?.data.outputs?.image?.url).toBe(
+      "oss://stable-image",
+    );
+    expect(
+      send.mock.calls[1]?.[0]?.nodes[0]?.data.outputs?.image?.metadata
+        ?.storageRef,
+    ).toBe("oss://stable-image");
   });
 
-  it("preserves known files omitted during incomplete hydration", async () => {
+  it("preserves known outputs metadata omitted during partial save", async () => {
+    const initialDoc: CanvasContent = {
+      ...createEmptyCanvasDocument({ id: "canvas-1" }),
+      nodes: [
+        {
+          id: "node-1",
+          type: "image",
+          position: { x: 0, y: 0 },
+          data: {
+            outputs: {
+              image: {
+                id: "existing",
+                kind: "image",
+                mimeType: "image/png",
+                metadata: { width: 1024 },
+              },
+            },
+          },
+        },
+      ],
+    };
     const session = createCanvasSaveSession({
       revision: "revision-1",
-      fileReferences: { existing: "oss://stable" },
-      files: { existing: { id: "existing", mimeType: "image/png" } },
+      fileReferences: { "node-1:image": "oss://stable" },
+      content: initialDoc,
     });
     const send = vi.fn(async (_content: CanvasContent) => ({
       ok: true as const,
       revision: "revision-2",
       fileReferences: {},
     }));
-    await session.save({ ...content, files: {} }, send);
-    expect(send.mock.calls[0]?.[0]?.files.existing).toMatchObject({
+    const partialDoc: CanvasContent = {
+      ...initialDoc,
+      nodes: [
+        {
+          id: "node-1",
+          type: "image",
+          position: { x: 0, y: 0 },
+          data: {
+            outputs: {
+              image: {
+                id: "existing",
+                kind: "image",
+              },
+            },
+          },
+        },
+      ],
+    };
+    await session.save(partialDoc, send);
+    expect(
+      send.mock.calls[0]?.[0]?.nodes[0]?.data.outputs?.image,
+    ).toMatchObject({
       id: "existing",
-      storageRef: "oss://stable",
+      mimeType: "image/png",
+      url: "oss://stable",
+      metadata: { width: 1024, storageRef: "oss://stable" },
     });
   });
 
@@ -143,12 +167,9 @@ describe("canvas save session", () => {
       revision: "revision-1",
       fileReferences: {},
     });
-    const conflict = Object.assign(
-      new Error("画布已改变，请重新加载后保存。"),
-      {
-        code: "canvas_revision_conflict",
-      },
-    );
+    const conflict = Object.assign(new Error("画布已改变请刷新"), {
+      code: "canvas_revision_conflict",
+    });
     const send = vi.fn(async () => {
       throw conflict;
     });
@@ -168,7 +189,7 @@ describe("canvas save session", () => {
     expect(session.revision).toBe("revision-1");
   });
 
-  it("keepalive sends immediately with the current revision and stable refs", async () => {
+  it("keepalive sends immediately with the current revision", async () => {
     const session = createCanvasSaveSession({
       revision: "revision-1",
       fileReferences: {},
@@ -187,7 +208,9 @@ describe("canvas save session", () => {
 
     expect(send).toHaveBeenNthCalledWith(1, expect.any(Object), "revision-1");
     expect(send).toHaveBeenNthCalledWith(2, expect.any(Object), "revision-2");
-    expect(send.mock.calls[1]?.[0].files.added).toHaveProperty("dataURL");
+    expect(
+      send.mock.calls[1]?.[0]?.nodes[0]?.data.outputs?.image?.url,
+    ).toContain("data:image/png");
   });
 
   it("keepalive racing an in-flight save uses the same compare-and-swap revision", async () => {
@@ -228,7 +251,7 @@ describe("canvas save session", () => {
     await regularSave;
   });
 
-  it("defers new saves until remote acceptance and reads the latest merged content when resumed", async () => {
+  it("defers new saves until remote acceptance and reads latest merged content when resumed", async () => {
     const session = createCanvasSaveSession({
       revision: "r1",
       fileReferences: {},
@@ -247,18 +270,29 @@ describe("canvas save session", () => {
     expect(session.saveKeepalive(content, send)).toBe(false);
     latest = {
       ...content,
-      elements: [{ id: "local", x: 30 }, { id: "remote-image" }],
+      nodes: [
+        ...content.nodes,
+        {
+          id: "remote-node",
+          type: "text",
+          position: { x: 80, y: 80 },
+          data: { label: "远端节点" },
+        },
+      ],
     };
     expect(
       session.acceptRemoteSnapshot({
         revision: "r2",
         fileReferences: {},
-        files: {},
+        content: latest,
       }),
     ).toBe(true);
     release();
     await save;
-    expect(send).toHaveBeenCalledWith(latest, "r2");
+    expect(send).toHaveBeenCalledWith(
+      serializeCanvasSaveContent(latest, {}),
+      "r2",
+    );
     expect(session.isAcceptingRemote).toBe(false);
   });
 
@@ -291,7 +325,7 @@ describe("canvas save session", () => {
       session.acceptRemoteSnapshot({
         revision: "r3",
         fileReferences: {},
-        files: {},
+        content,
       }),
     ).toBe(true);
     release();
@@ -326,7 +360,7 @@ describe("canvas save session", () => {
       session.acceptRemoteSnapshot({
         revision: "r2",
         fileReferences: {},
-        files: {},
+        content,
       }),
     ).toBe(false);
     expect(session.revision).toBe("r1");

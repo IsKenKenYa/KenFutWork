@@ -54,7 +54,12 @@ async function fixture() {
         name: input.name,
         root_directory: root,
         is_primary: rows.size === 0,
-        content: { elements: [], appState: {}, files: {} },
+        content: {
+          schemaVersion: 1,
+          viewport: { x: 0, y: 0, zoom: 1 },
+          nodes: [],
+          edges: [],
+        },
       };
       rows.set(row.id, row);
       return row;
@@ -128,7 +133,12 @@ it("项目文档显式创建，按同请求重放与名称字面搜索，不创�
   expect(await f.service.listCanvases(f.actor, "project", "missing")).toEqual(
     [],
   );
-  expect(first.content).toEqual({ elements: [], appState: {}, files: {} });
+  expect(first.content).toEqual({
+    schemaVersion: 1,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    nodes: [],
+    edges: [],
+  });
 });
 
 it("改名核对名称和文件版本，过期改名或删除不会覆盖新成果", async () => {
@@ -152,7 +162,14 @@ it("改名核对名称和文件版本，过期改名或删除不会覆盖新成�
   const saved = await f.service.saveCanvasContent(
     f.actor,
     first.id,
-    { elements: [{ id: "latest" }], appState: {}, files: {} },
+    {
+      schemaVersion: 1,
+      viewport: { x: 0, y: 0, zoom: 1 },
+      nodes: [
+        { id: "latest", type: "text", position: { x: 0, y: 0 }, data: {} },
+      ],
+      edges: [],
+    },
     first.revision,
   );
   await expect(
@@ -180,7 +197,14 @@ it("删除只移除活跃文档索引，保留源文件并阻止迟到保存或�
     f.service.saveCanvasContent(
       f.actor,
       first.id,
-      { elements: [{ id: "late" }], appState: {}, files: {} },
+      {
+        schemaVersion: 1,
+        viewport: { x: 0, y: 0, zoom: 1 },
+        nodes: [
+          { id: "late", type: "text", position: { x: 0, y: 0 }, data: {} },
+        ],
+        edges: [],
+      },
       first.revision,
     ),
   ).rejects.toThrow("已删除");
@@ -241,7 +265,17 @@ it("显式保存的新提交广播一次，重放创建、读取和过期修改�
     f.service.saveCanvasContent(
       f.actor,
       first.id,
-      { ...first.content, elements: [{ id: "late-update" }] },
+      {
+        ...first.content,
+        nodes: [
+          {
+            id: "late-update",
+            type: "text",
+            position: { x: 0, y: 0 },
+            data: {},
+          },
+        ],
+      },
       first.revision,
     ),
   ).rejects.toMatchObject({ code: "revision_conflict" });
@@ -251,7 +285,19 @@ it("显式保存的新提交广播一次，重放创建、读取和过期修改�
   const saved = await f.service.saveCanvasContent(
     f.actor,
     first.id,
-    { elements: [{ id: "actual-update" }], appState: {}, files: {} },
+    {
+      schemaVersion: 1,
+      viewport: { x: 0, y: 0, zoom: 1 },
+      nodes: [
+        {
+          id: "actual-update",
+          type: "text",
+          position: { x: 0, y: 0 },
+          data: {},
+        },
+      ],
+      edges: [],
+    },
     confirmed.revision,
   );
   expect(saved.revision).not.toBe(confirmed.revision);
@@ -295,8 +341,8 @@ it("生成事实重放保留用户移动后的提交且不重复广播，读取�
   const inserted = await f.service.insertVideoElement(f.actor, input);
   const generated = await f.service.getCanvas(f.actor, first.id);
   expect(generated.revision).not.toBe(first.revision);
-  expect(generated.content.elements).toHaveLength(1);
-  expect(generated.content.elements[0]?.id).toBe(inserted.elementId);
+  expect(generated.content.nodes).toHaveLength(1);
+  expect(generated.content.nodes[0]?.id).toBe(inserted.elementId);
   expect(f.repository.notifyChanged).toHaveBeenCalledTimes(2);
   expect(f.repository.notifyChanged).toHaveBeenNthCalledWith(
     2,
@@ -305,9 +351,9 @@ it("生成事实重放保留用户移动后的提交且不重复广播，读取�
   );
   const movedContent = {
     ...generated.content,
-    elements: generated.content.elements.map((element) => ({
-      ...element,
-      x: 25,
+    nodes: generated.content.nodes.map((node) => ({
+      ...node,
+      position: { ...node.position, x: 25 },
     })),
   };
   const moved = await f.service.saveCanvasContent(

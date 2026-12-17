@@ -9,7 +9,7 @@ import { SETTINGS_ROW, SETTINGS_TITLE } from "@/lib/settings-layout";
  * 设置 → 外观（R5-2：参考图里的「外观」条目）。
  *
  * 机制本来就在（`next-themes` 的 `attribute="class"` + `globals.css` 的 `.dark` 令牌集 +
- * 画布按 `resolvedTheme` 切 Excalidraw 主题），缺的一直是**入口**。这一页只做三件事：
+ * 画布按 `resolvedTheme` 切主题），缺的一直是**入口**。这一页只做三件事：
  * 三选一写 `theme`（`light` / `dark` / `system`）、把当前解析结果如实显示出来、
  * 说明哪些地方会跟着变（含画布）。
  *

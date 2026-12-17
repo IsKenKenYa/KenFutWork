@@ -26,10 +26,11 @@ describe("provider-contracts（BYOK 供应商缝）", () => {
     expect(providerScopeSchema.safeParse("system").success).toBe(false);
   });
 
-  it("协议是封闭集合：未知协议拒绝", () => {
+  it("协议是封闭集合：未知协议拒绝，comfyui 可用", () => {
     expect(providerProtocolSchema.safeParse("openai-compatible").success).toBe(
       true,
     );
+    expect(providerProtocolSchema.safeParse("comfyui").success).toBe(true);
     expect(providerProtocolSchema.safeParse("not-a-protocol").success).toBe(
       false,
     );

@@ -1,3 +1,4 @@
+import { createEmptyCanvasDocument } from "@kenfutwork/shared";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DocumentPaneRendererProps } from "../src/components/workbench/zcode/host/DocumentPane.js";
@@ -39,7 +40,7 @@ function canvas(id = canvasId, name = "画布 A") {
       name,
       projectId,
       revision,
-      content: { elements: [], appState: {}, files: {} },
+      content: createEmptyCanvasDocument({ id: canvasId }),
     },
   };
 }

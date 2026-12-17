@@ -9,15 +9,19 @@ import type {
 import { type ExecutorContext, registerExecutor } from "../job-executor.js";
 import { resolveJobMediaInputs } from "../job-inputs.js";
 import { readJobExecution } from "../job-progress.js";
-import { resolveInstanceImageProviderFromPayload } from "./instance-provider.js";
+import {
+  resolveInstanceImageProviderFromPayload,
+  resolveMediaDriverImageProviderFromPayload,
+} from "./instance-provider.js";
 import { completeMediaJob } from "./media-result.js";
 
 type ImageJobPayload = {
   count?: number;
   prompt: string;
   model: string;
-  provider_instance_id: string;
+  provider_instance_id?: string;
   provider_config_revision?: number;
+  _media_driver?: Record<string, unknown>;
   aspect_ratio?: string;
   quality?: string;
   width?: number;
@@ -138,18 +142,25 @@ registerExecutor(
     if (
       typeof payload.prompt !== "string" ||
       !payload.model ||
-      !payload.provider_instance_id
+      (!payload.provider_instance_id && !payload._media_driver)
     )
       throw jobError("invalid_input", "请先选择供应商和图片模型。");
-    const instance = await resolveInstanceImageProviderFromPayload(
-      payload.provider_instance_id,
-      ctx,
-      {
-        ...(job.session_id ? { sessionId: job.session_id } : {}),
-        ...(job.thread_id ? { threadId: job.thread_id } : {}),
-      },
-      payload.model,
-    );
+    const instance = payload._media_driver
+      ? await resolveMediaDriverImageProviderFromPayload(
+          job.payload,
+          job.instance_id,
+          payload.model,
+          ctx,
+        )
+      : await resolveInstanceImageProviderFromPayload(
+          payload.provider_instance_id,
+          ctx,
+          {
+            ...(job.session_id ? { sessionId: job.session_id } : {}),
+            ...(job.thread_id ? { threadId: job.thread_id } : {}),
+          },
+          payload.model,
+        );
     if (!instance) throw jobError("invalid_input", "图片供应商不可用。");
     return completeMediaJob(
       job,

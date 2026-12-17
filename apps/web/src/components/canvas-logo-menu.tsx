@@ -1,10 +1,5 @@
 "use client";
 
-import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
-import type {
-  BinaryFileData,
-  ExcalidrawImperativeAPI,
-} from "@excalidraw/excalidraw/types";
 import {
   Copy,
   Download,
@@ -27,12 +22,8 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  createExcalidrawImageElement,
-  getViewportCenter,
-  scaleToFit,
-} from "@/lib/canvas-elements";
 import { exportCanvasAssets, restoreCanvasAssets } from "@/lib/server-api";
+import type { KenFutCanvasHostActions } from "./canvas/kenfut-canvas-host";
 
 interface CanvasLogoMenuProps {
   accessToken: string | null;
@@ -44,32 +35,7 @@ interface CanvasLogoMenuProps {
   onDeleteCanvas: () => void;
   /** 项目名——导出画布时用作文件名（缺省回落到 canvas）。 */
   projectName?: string | undefined;
-  excalidrawApi: ExcalidrawImperativeAPI | null;
-}
-
-function dispatchKeyToExcalidraw(
-  key: string,
-  opts: { metaKey?: boolean; shiftKey?: boolean } = {},
-) {
-  const el = document.querySelector(".excalidraw-container");
-  if (!el) return;
-  el.dispatchEvent(
-    new KeyboardEvent("keydown", {
-      key,
-      code: `Key${key.toUpperCase()}`,
-      metaKey: opts.metaKey ?? false,
-      ctrlKey: opts.metaKey ?? false,
-      shiftKey: opts.shiftKey ?? false,
-      bubbles: true,
-      cancelable: true,
-    }),
-  );
-}
-
-function generateFileId(): string {
-  return (
-    Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)
-  ).slice(0, 20);
+  hostActions: KenFutCanvasHostActions | null;
 }
 
 export function CanvasLogoMenu({
@@ -80,77 +46,36 @@ export function CanvasLogoMenu({
   onNewCanvas,
   onDeleteCanvas,
   projectName,
-  excalidrawApi,
+  hostActions,
 }: CanvasLogoMenuProps) {
   const { error: toastError } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-  const handleDuplicateElements = useCallback(() => {
-    if (!excalidrawApi) return;
-    const appState = excalidrawApi.getAppState();
-    const selectedIds: Record<string, boolean> =
-      appState.selectedElementIds ?? {};
-    const allElements = excalidrawApi.getSceneElements();
-    const selected = allElements.filter(
-      (el) => selectedIds[el.id] && !el.isDeleted,
-    );
-
-    if (!selected.length) return;
-
-    const OFFSET = 10;
-    const newSelectedIds: Record<string, true> = {};
-    const clones = selected.map((el) => {
-      const newId = generateFileId();
-      newSelectedIds[newId] = true;
-      return { ...el, id: newId, x: el.x + OFFSET, y: el.y + OFFSET };
-    });
-
-    excalidrawApi.updateScene({
-      // 克隆体由原场景元素展开而来，仍是同一批元素类型，故按元素类型收窄。
-      elements: [...allElements, ...clones] as ExcalidrawElement[],
-      appState: { selectedElementIds: newSelectedIds },
-      captureUpdate: "IMMEDIATELY",
-    });
-  }, [excalidrawApi]);
-
-  /**
-   * 导出画布：用 Excalidraw 官方的 `serializeAsJSON` 产出 **.excalidraw 原生文件**
-   * （就是本项目画布组件的存储格式：type/version/source/elements/appState/files），
-   * 下载到本地后可以直接拖回 Excalidraw / 本画布继续编辑。
-   *
-   * 注意与「保存画布」的区别：保存是写服务端数据库（Ctrl+S），导出是落一个可带走、
-   * 可再导入的文件——用户要的「保存成 ex 啥的文件」说的是后者。
-   */
-  const handleExportCanvas = useCallback(async () => {
-    if (!excalidrawApi) return;
+  const handleExportCanvas = useCallback(() => {
+    if (!hostActions) return;
     try {
-      const { serializeAsJSON } = await import("@excalidraw/excalidraw");
-      const json = serializeAsJSON(
-        excalidrawApi.getSceneElements(),
-        excalidrawApi.getAppState(),
-        excalidrawApi.getFiles(),
-        "local",
-      );
+      const doc = hostActions.exportDocument();
+      const json = JSON.stringify(doc, null, 2);
       const blob = new Blob([json], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${projectName || "canvas"}.excalidraw`;
+      a.download = `${projectName || "canvas"}.canvas.json`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
       console.warn("Export canvas failed:", err);
       toastError("导出画布失败");
     }
-  }, [excalidrawApi, projectName, toastError]);
+  }, [hostActions, projectName, toastError]);
 
   const handleExportAssets = useCallback(async () => {
     try {
       const currentRevision = await prepareCanvas();
       if (!currentRevision) {
-        toastError("画布保存失败，未导出素材");
+        toastError("画布保存失败未导出");
         return;
       }
       const blob = await exportCanvasAssets(
@@ -174,7 +99,7 @@ export function CanvasLogoMenu({
     try {
       const currentRevision = await prepareCanvas();
       if (!currentRevision) {
-        toastError("画布保存失败，未恢复素材");
+        toastError("画布保存失败未恢复");
         return;
       }
       await restoreCanvasAssets(accessToken, canvasId, currentRevision);
@@ -186,60 +111,17 @@ export function CanvasLogoMenu({
   }, [accessToken, canvasId, onCanvasSync, prepareCanvas, toastError]);
 
   const handleFileImport = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
-      if (!file || !excalidrawApi) return;
-
-      const reader = new FileReader();
-      reader.onload = () => {
-        const dataURL = reader.result as string;
-        const img = new Image();
-        img.onload = () => {
-          const fileId = generateFileId();
-
-          excalidrawApi.addFiles([
-            {
-              // id/dataURL/mimeType 在 Excalidraw 类型里是品牌字符串，这里的数据源是
-              // 本地文件与 FileReader 产物，故在边界处断言。
-              id: fileId as BinaryFileData["id"],
-              dataURL: dataURL as BinaryFileData["dataURL"],
-              mimeType: (file.type ||
-                "image/png") as BinaryFileData["mimeType"],
-              created: Date.now(),
-            },
-          ]);
-
-          const scaled = scaleToFit(img.width, img.height, 600);
-          const center = getViewportCenter(excalidrawApi.getAppState());
-          const x = center.x - scaled.width / 2;
-          const y = center.y - scaled.height / 2;
-
-          const element = createExcalidrawImageElement({
-            fileId,
-            x,
-            y,
-            width: scaled.width,
-            height: scaled.height,
-            title: file.name,
-          });
-
-          excalidrawApi.updateScene({
-            // lib 生成器产出的是不透明记录（服务端契约口径），入场景时按官方元素类型收窄
-            elements: [
-              ...excalidrawApi.getSceneElements(),
-              element as unknown as ExcalidrawElement,
-            ],
-            captureUpdate: "IMMEDIATELY",
-          });
-        };
-        img.src = dataURL;
-      };
-      reader.readAsDataURL(file);
-
-      // Reset input so the same file can be selected again
       e.target.value = "";
+      if (!file || !hostActions) return;
+      try {
+        await hostActions.importImageFile(file);
+      } catch (err) {
+        toastError(err instanceof Error ? err.message : "导入图片失败");
+      }
     },
-    [excalidrawApi],
+    [hostActions, toastError],
   );
 
   return (
@@ -252,14 +134,13 @@ export function CanvasLogoMenu({
         }}
       >
         <DropdownMenuTrigger
-          className="flex items-center justify-center size-8 rounded-xl bg-card shadow-sm border border-border hover:bg-card transition-colors cursor-pointer outline-none"
+          className="flex size-8 cursor-pointer items-center justify-center rounded-xl border border-border bg-card shadow-sm outline-none transition-colors hover:bg-card"
           aria-label="菜单"
         >
           <Menu className="size-4 text-foreground" />
         </DropdownMenuTrigger>
 
         <DropdownMenuContent align="start" sideOffset={6} className="w-56">
-          {/* Group 1 — Canvas actions */}
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={onNewCanvas}>
               <Plus className="size-4" />
@@ -284,16 +165,15 @@ export function CanvasLogoMenu({
 
           <DropdownMenuSeparator />
 
-          {/* Group 2 — Canvas import / export */}
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
               <ImagePlus className="size-4" />
               导入图片
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => void handleExportCanvas()}>
+            <DropdownMenuItem onClick={handleExportCanvas}>
               <Download className="size-4" />
               导出画布
-              <DropdownMenuShortcut>.excalidraw</DropdownMenuShortcut>
+              <DropdownMenuShortcut>.canvas.json</DropdownMenuShortcut>
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => void handleExportAssets()}>
               <Download className="size-4" />
@@ -307,28 +187,18 @@ export function CanvasLogoMenu({
 
           <DropdownMenuSeparator />
 
-          {/* Group 3 — Edit operations */}
           <DropdownMenuGroup>
-            <DropdownMenuItem
-              onClick={() => dispatchKeyToExcalidraw("z", { metaKey: true })}
-            >
+            <DropdownMenuItem onClick={() => hostActions?.undo()}>
               <Undo2 className="size-4" />
               撤销
               <DropdownMenuShortcut>⌘Z</DropdownMenuShortcut>
             </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() =>
-                dispatchKeyToExcalidraw("z", {
-                  metaKey: true,
-                  shiftKey: true,
-                })
-              }
-            >
+            <DropdownMenuItem onClick={() => hostActions?.redo()}>
               <Redo2 className="size-4" />
               重做
               <DropdownMenuShortcut>⇧⌘Z</DropdownMenuShortcut>
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={handleDuplicateElements}>
+            <DropdownMenuItem onClick={() => hostActions?.duplicateSelected()}>
               <Copy className="size-4" />
               复制对象
               <DropdownMenuShortcut>⌘D</DropdownMenuShortcut>
@@ -337,9 +207,8 @@ export function CanvasLogoMenu({
 
           <DropdownMenuSeparator />
 
-          {/* Group 4 — View controls */}
           <DropdownMenuGroup>
-            <DropdownMenuItem onClick={() => excalidrawApi?.scrollToContent()}>
+            <DropdownMenuItem onClick={() => hostActions?.fitView()}>
               <Maximize2 className="size-4" />
               显示画布所有元素
             </DropdownMenuItem>
@@ -352,7 +221,7 @@ export function CanvasLogoMenu({
         type="file"
         accept="image/*"
         className="hidden"
-        onChange={handleFileImport}
+        onChange={(e) => void handleFileImport(e)}
       />
     </>
   );

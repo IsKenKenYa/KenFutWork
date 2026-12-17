@@ -3,6 +3,21 @@ import { z } from "zod";
 
 import { toolArtifactSchema } from "./artifacts.js";
 import { brandKitAssetTypeSchema } from "./brand-kit-contracts.js";
+import {
+  type CanvasContent,
+  type CanvasDocument,
+  canvasContentSchema,
+  canvasDocumentSchema,
+  createEmptyCanvasDocument,
+} from "./canvas-contracts.js";
+
+export {
+  type CanvasDocument,
+  canvasContentSchema,
+  canvasDocumentSchema,
+  createEmptyCanvasDocument,
+};
+
 import { additionalDirectorySchema } from "./execution-contracts.js";
 import {
   governanceBoolSetting,
@@ -174,12 +189,6 @@ export const projectSummarySchema = z
     message: "默认工作方式必须已启用",
     path: ["enabledModes"],
   });
-
-export const canvasContentSchema = z.object({
-  elements: z.array(z.record(z.string(), z.unknown())).default([]),
-  appState: z.record(z.string(), z.unknown()).default({}),
-  files: z.record(z.string(), z.record(z.string(), z.unknown())).default({}),
-});
 
 export const canvasDetailSchema = z.object({
   id: canvasIdSchema,
@@ -767,5 +776,5 @@ export type RunCreateRequest = z.infer<typeof runCreateRequestSchema>;
 export type RunCreateResponse = z.infer<typeof runCreateResponseSchema>;
 export type CanvasSummary = z.infer<typeof canvasSummarySchema>;
 export type ProjectSummary = z.infer<typeof projectSummarySchema>;
-export type CanvasContent = z.infer<typeof canvasContentSchema>;
+export type { CanvasContent };
 export type CanvasDetail = z.infer<typeof canvasDetailSchema>;

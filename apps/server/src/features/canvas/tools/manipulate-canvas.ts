@@ -1,4 +1,12 @@
-import { canvasContentSchema } from "@kenfutwork/shared";
+import {
+  type CanvasContent,
+  type CanvasEdge,
+  type CanvasNode,
+  canvasContentSchema,
+  canvasEdgeKindSchema,
+  canvasNodeStatusSchema,
+  canvasPortDataTypeSchema,
+} from "@kenfutwork/shared";
 import { z } from "zod";
 import type { ToolDefinition } from "../../../kernel/types.js";
 import type { LocalInstanceService } from "../../local-instance/types.js";
@@ -7,124 +15,109 @@ import type { CanvasService } from "../canvas-service.js";
 import type { CanvasDocumentAccess } from "../document-access.js";
 import { canvasElementVersion } from "../goal-evidence.js";
 import {
-  BINDING_GAP,
-  bumpVersion,
-  type CanvasElement,
-  coerceColor,
-  computeEdgePoint,
-  computeFixedPoint,
-  createElementBase,
-  ensureBoundElements,
-  findElement,
+  computeTopologicalNodePositions,
+  defaultSizeForNodeType,
+  findNode,
   generateId,
-  getElementCenter,
+  getAbsoluteNodePosition,
+  getNodeBounds,
   type HandlerResult,
-  measureTextWidth,
-  shortLabel,
-  validateBindings,
+  shortNodeLabel,
+  wouldCreateCycle,
 } from "./canvas-element-helpers.js";
 
-// Re-export for consumers that import measureTextWidth from this module
-// (e.g. the test suite). New code should import directly from canvas-element-helpers.
 export { measureTextWidth } from "./canvas-element-helpers.js";
 
-// ---------------------------------------------------------------------------
-// Schema
-// ---------------------------------------------------------------------------
+const GROUP_PADDING = 40;
+const DEFAULT_GROUP_GAP = 24;
 
-// Note: color coercion (number → hex string) moved to runtime handler.
-// Gemini cannot represent z.preprocess/z.transform in JSON Schema.
-
-const labelSchema = z
-  .object({
-    text: z.string().min(1).describe("Label text centered inside the shape"),
-    fontSize: z.number().default(20).describe("Label font size"),
-    strokeColor: z.string().default("#000000").describe("Label text color hex"),
-  })
-  .optional()
-  .describe("Optional centered text label inside the shape");
-
-// Flat object schema — Gemini doesn't support union/oneOf/anyOf in tool params.
-// All fields are optional; which ones are required depends on `action`.
 const operationSchema = z.object({
   action: z
     .enum([
+      "add_node",
+      "update_node",
       "move",
       "resize",
       "delete",
-      "update_style",
-      "add_text",
-      "add_shape",
-      "add_line",
-      "reorder",
+      "connect",
+      "disconnect",
+      "group",
+      "ungroup",
       "align",
       "distribute",
-      "update_text",
+      "auto_layout",
+      "trigger_node",
     ])
-    .describe("The operation to perform"),
+    .describe("The KenFutCanvas graph operation to perform"),
 
-  // Common: target element ID (move, resize, delete, update_style, reorder)
-  element_id: z.string().optional().describe("ID of element to operate on"),
-
-  // Position / size
-  x: z.number().optional().describe("X coordinate"),
-  y: z.number().optional().describe("Y coordinate"),
-  width: z.number().optional().describe("Width"),
-  height: z.number().optional().describe("Height"),
-
-  // Style (update_style, add_shape, add_line, add_text)
-  strokeColor: z
+  node_id: z
     .string()
     .optional()
-    .describe("Stroke/text color hex, e.g. #FF0000"),
-  backgroundColor: z.string().optional().describe("Fill color hex"),
-  opacity: z.number().optional().describe("Opacity 0-100"),
-  fontSize: z.number().optional().describe("Font size"),
-  strokeWidth: z.number().optional().describe("Stroke width"),
-  fillStyle: z
-    .enum(["solid", "hachure", "cross-hatch"])
-    .optional()
-    .describe("Fill style"),
-
-  // add_text / update_text
-  text: z.string().optional().describe("Text content (add_text / update_text)"),
-
-  // add_shape
-  shape: z
-    .enum(["rectangle", "ellipse", "diamond"])
-    .optional()
-    .describe("Shape type (add_shape)"),
-  label: labelSchema,
-
-  // add_line
-  line_type: z
-    .enum(["line", "arrow"])
-    .optional()
-    .describe("Line or arrow (add_line)"),
-  points: z
-    .array(z.object({ x: z.number(), y: z.number() }))
-    .optional()
-    .describe("Array of {x,y} points (add_line, optional when using bindings)"),
-  start_element_id: z
+    .describe("Target node ID (or alias element_id)"),
+  element_id: z.string().optional().describe("Alias of node_id"),
+  node_type: z
     .string()
     .optional()
-    .describe("Bind arrow start to this element ID"),
-  end_element_id: z
+    .describe(
+      "Node type for add_node (e.g. group, text, image, video, audio, image-gen, video-gen, audio-gen, annotation, previs3d)",
+    ),
+  parent_id: z.string().optional().describe("Optional parent group node ID"),
+
+  x: z.number().optional().describe("X position"),
+  y: z.number().optional().describe("Y position"),
+  width: z.number().positive().optional().describe("Node width"),
+  height: z.number().positive().optional().describe("Node height"),
+
+  label: z.string().optional().describe("Node display label/title"),
+  prompt: z
     .string()
     .optional()
-    .describe("Bind arrow end to this element ID"),
-
-  // reorder
-  position: z
-    .enum(["front", "back"])
+    .describe("Prompt text written to data.params.prompt"),
+  text: z
+    .string()
     .optional()
-    .describe("Bring to front or send to back (reorder)"),
+    .describe("Text content written to data.params.text"),
+  status: canvasNodeStatusSchema.optional().describe("Node status"),
+  active_history_id: z
+    .string()
+    .optional()
+    .describe("Switch active history version ID on the node"),
+  expanded: z.boolean().optional().describe("Dual-state card expanded flag"),
+  params: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("Additional node parameters merged into data.params"),
+  data: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("Additional node data fields merged into node.data"),
 
-  // align / distribute
-  element_ids: z
+  edge_id: z.string().optional().describe("Edge ID for disconnect"),
+  source: z
+    .string()
+    .optional()
+    .describe("Source node ID for connect/disconnect"),
+  source_handle: z.string().optional().describe("Source port handle ID"),
+  target: z
+    .string()
+    .optional()
+    .describe("Target node ID for connect/disconnect"),
+  target_handle: z.string().optional().describe("Target port handle ID"),
+  order: z
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
+    .describe("Reference order on target input (for {{ref N}})"),
+  kind: canvasEdgeKindSchema.optional().describe("Edge kind: data or visual"),
+  data_type: canvasPortDataTypeSchema
+    .optional()
+    .describe("Optional port data type annotation"),
+
+  node_ids: z
     .array(z.string())
     .optional()
-    .describe("IDs of elements (align/distribute)"),
+    .describe("List of node IDs for group, align, or distribute"),
   alignment: z
     .enum(["left", "right", "center", "top", "bottom", "middle"])
     .optional()
@@ -145,685 +138,428 @@ const manipulateCanvasSchema = z.object({
   operations: z
     .array(operationSchema)
     .min(1)
-    .describe("List of operations to apply"),
+    .describe("List of KenFutCanvas graph operations to apply atomically"),
 });
 
-// Flat operation type — all fields optional except `action`.
 type Operation = z.infer<typeof operationSchema>;
 
-// ---------------------------------------------------------------------------
-// Operation handlers
-// ---------------------------------------------------------------------------
-
-function applyMove(elements: CanvasElement[], op: Operation): HandlerResult {
-  const el = findElement(elements, op.element_id);
-  if (!el) return { description: `[skip] element ${op.element_id} not found` };
-  el.x = op.x;
-  el.y = op.y;
-  bumpVersion(el);
-  return { description: `moved ${shortLabel(el)} to (${op.x}, ${op.y})` };
+function targetNodeId(op: Operation): string | undefined {
+  return op.node_id ?? op.element_id;
 }
 
-function applyResize(elements: CanvasElement[], op: Operation): HandlerResult {
-  const el = findElement(elements, op.element_id);
-  if (!el) return { description: `[skip] element ${op.element_id} not found` };
-  el.width = op.width;
-  el.height = op.height;
-  bumpVersion(el);
-  return {
-    description: `resized ${shortLabel(el)} to ${op.width}x${op.height}`,
+function applyAddNode(nodes: CanvasNode[], op: Operation): HandlerResult {
+  const type = op.node_type ?? "text";
+  const id = targetNodeId(op) ?? generateId();
+  if (nodes.some((n) => n.id === id)) {
+    return { description: `[skip] node ${id} already exists` };
+  }
+  const defaultSize = defaultSizeForNodeType(type);
+  const size = {
+    width: op.width ?? defaultSize.width,
+    height: op.height ?? defaultSize.height,
   };
-}
-
-/**
- * Delete an element with full cascade:
- * - Marks the target as deleted
- * - Cascades deletion to bound text elements (label cleanup)
- * - Clears startBinding / endBinding on arrows pointing to deleted element
- */
-function applyDelete(elements: CanvasElement[], op: Operation): HandlerResult {
-  const el = findElement(elements, op.element_id);
-  if (!el) return { description: `[skip] element ${op.element_id} not found` };
-  el.isDeleted = true;
-  bumpVersion(el);
-
-  const cascaded: string[] = [];
-
-  // Cascade to bound text children (labels)
-  if (Array.isArray(el.boundElements)) {
-    for (const bound of el.boundElements as Array<{
-      type: string;
-      id: string;
-    }>) {
-      if (bound.type === "text") {
-        const textEl = findElement(elements, bound.id);
-        if (textEl) {
-          textEl.isDeleted = true;
-          bumpVersion(textEl);
-          cascaded.push(`text(${bound.id})`);
-        }
-      }
-    }
-  }
-
-  // Clean up arrow bindings pointing at the deleted element
-  for (const other of elements) {
-    if (other.isDeleted) continue;
-    const startBinding = other.startBinding as { elementId: string } | null;
-    const endBinding = other.endBinding as { elementId: string } | null;
-    if (startBinding?.elementId === op.element_id) {
-      other.startBinding = null;
-      bumpVersion(other);
-    }
-    if (endBinding?.elementId === op.element_id) {
-      other.endBinding = null;
-      bumpVersion(other);
-    }
-  }
-
-  const cascadeInfo =
-    cascaded.length > 0 ? ` (cascaded: ${cascaded.join(", ")})` : "";
-  return { description: `deleted ${shortLabel(el)}${cascadeInfo}` };
-}
-
-function applyUpdateStyle(
-  elements: CanvasElement[],
-  op: Operation,
-): HandlerResult {
-  const el = findElement(elements, op.element_id);
-  if (!el) return { description: `[skip] element ${op.element_id} not found` };
-
-  const applied: string[] = [];
-  const props = [
-    "strokeColor",
-    "backgroundColor",
-    "opacity",
-    "fontSize",
-    "strokeWidth",
-  ] as const;
-  for (const key of props) {
-    if (op[key] !== undefined) {
-      el[key] = op[key];
-      applied.push(key);
-    }
-  }
-  bumpVersion(el);
-  return {
-    description: `updated ${shortLabel(el)} style: ${applied.join(", ")}`,
+  const params: Record<string, unknown> = {
+    ...(op.params ?? {}),
+    ...(op.prompt !== undefined ? { prompt: op.prompt } : {}),
+    ...(op.text !== undefined ? { text: op.text } : {}),
   };
-}
-
-function applyAddText(elements: CanvasElement[], op: Operation): HandlerResult {
-  // add_text 没有 element_id 那样的查找失败兜底：缺 text 时直接跳过，不落残缺元素
-  const text = op.text;
-  if (typeof text !== "string") {
-    return { description: "[skip] add_text requires text" };
-  }
-  const id = generateId();
-  const el: CanvasElement = {
-    ...createElementBase(),
+  const node: CanvasNode = {
     id,
-    type: "text",
-    text,
-    x: op.x,
-    y: op.y,
-    width: measureTextWidth(text, op.fontSize ?? 20),
-    height: (op.fontSize ?? 20) * 1.25,
-    fontSize: op.fontSize ?? 20,
-    fontFamily: 1,
-    textAlign: "left",
-    verticalAlign: "top",
-    strokeColor: op.strokeColor ?? "#000000",
-    containerId: null,
-    originalText: text,
-    autoResize: true,
-    lineHeight: 1.25,
+    type,
+    position: { x: op.x ?? 0, y: op.y ?? 0 },
+    size,
+    ...(op.parent_id
+      ? { parentId: op.parent_id, extent: "parent" as const }
+      : {}),
+    data: {
+      ...(op.data ?? {}),
+      ...(op.label !== undefined ? { label: op.label } : {}),
+      status: op.status ?? "idle",
+      ...(op.expanded !== undefined ? { expanded: op.expanded } : {}),
+      ...(Object.keys(params).length > 0 ? { params } : {}),
+    },
   };
-  elements.push(el);
-  const short = text.length > 20 ? `${text.slice(0, 17)}...` : text;
+  nodes.push(node);
   return {
-    description: `added text '${short}' at (${op.x}, ${op.y}) [id=${id}]`,
+    description: `added ${shortNodeLabel(node)} at (${node.position.x}, ${node.position.y})`,
     createdId: id,
   };
 }
 
-/**
- * Update the text content of a standalone text element or a shape's label.
- * Resizes the text element and expands the container if needed.
- */
-function applyUpdateText(
-  elements: CanvasElement[],
-  op: Operation,
-): HandlerResult {
-  const el = findElement(elements, op.element_id);
-  if (!el) return { description: `[skip] element ${op.element_id} not found` };
+function applyUpdateNode(nodes: CanvasNode[], op: Operation): HandlerResult {
+  const id = targetNodeId(op);
+  const node = findNode(nodes, id);
+  if (!node) return { description: `[skip] node ${id} not found` };
 
-  let textEl: CanvasElement | undefined;
-  if (el.type === "text") {
-    textEl = el;
-  } else if (Array.isArray(el.boundElements)) {
-    const boundText = (
-      el.boundElements as Array<{ type: string; id: string }>
-    ).find((b) => b.type === "text");
-    if (boundText) textEl = findElement(elements, boundText.id);
-  }
+  const currentParams = (node.data.params ?? {}) as Record<string, unknown>;
+  const nextParams = {
+    ...currentParams,
+    ...(op.params ?? {}),
+    ...(op.prompt !== undefined ? { prompt: op.prompt } : {}),
+    ...(op.text !== undefined ? { text: op.text } : {}),
+  };
 
-  if (!textEl)
-    return { description: `[skip] no text found for element ${op.element_id}` };
+  node.data = {
+    ...node.data,
+    ...(op.data ?? {}),
+    ...(op.label !== undefined ? { label: op.label } : {}),
+    ...(op.status !== undefined ? { status: op.status } : {}),
+    ...(op.expanded !== undefined ? { expanded: op.expanded } : {}),
+    ...(op.active_history_id !== undefined
+      ? { activeHistoryId: op.active_history_id }
+      : {}),
+    ...(Object.keys(nextParams).length > 0 ? { params: nextParams } : {}),
+  };
 
-  const newText = op.text;
-  if (typeof newText !== "string") {
-    return {
-      description: `[skip] update_text requires text for element ${op.element_id}`,
-    };
-  }
-  const fontSize = (op.fontSize ?? textEl.fontSize ?? 20) as number;
-  textEl.text = newText;
-  textEl.originalText = newText;
-
-  const lines = newText.split("\n");
-  const textWidth = Math.max(
-    ...lines.map((l) => measureTextWidth(l, fontSize)),
-  );
-  const textHeight = lines.length * fontSize * 1.25;
-  textEl.width = textWidth;
-  textEl.height = textHeight;
-
-  if (op.fontSize !== undefined) textEl.fontSize = fontSize;
-  bumpVersion(textEl);
-
-  // Expand container if text no longer fits
-  const containerId = textEl.containerId as string | null;
-  if (containerId) {
-    const container = findElement(elements, containerId);
-    if (container) {
-      const paddingX = Math.max(fontSize * 1.5, 30);
-      const paddingY = Math.max(fontSize * 1.2, 24);
-      const minWidth = textWidth + paddingX * 2;
-      const minHeight = textHeight + paddingY * 2;
-      let resized = false;
-      if ((Number(container.width) || 0) < minWidth) {
-        container.width = minWidth;
-        resized = true;
-      }
-      if ((Number(container.height) || 0) < minHeight) {
-        container.height = minHeight;
-        resized = true;
-      }
-      if (resized) {
-        // Re-center text within the (possibly expanded) container
-        textEl.x =
-          Number(container.x) + (Number(container.width) - textWidth) / 2;
-        textEl.y =
-          Number(container.y) + (Number(container.height) - textHeight) / 2;
-        bumpVersion(container);
-      }
+  if (op.active_history_id !== undefined && Array.isArray(node.data.history)) {
+    const entry = node.data.history.find((h) => h.id === op.active_history_id);
+    if (entry) {
+      node.data.outputs = structuredClone(entry.outputs);
     }
   }
 
-  const short = newText.length > 20 ? `${newText.slice(0, 17)}...` : newText;
-  return { description: `updated text to '${short}' on ${op.element_id}` };
+  return { description: `updated ${shortNodeLabel(node)}` };
 }
 
-/**
- * Add a shape with optional centered label.
- * Uses proportional padding based on fontSize to ensure text never overflows.
- * Enforces absolute minimum sizes per shape type.
- */
-function applyAddShape(
-  elements: CanvasElement[],
+function applyMove(nodes: CanvasNode[], op: Operation): HandlerResult {
+  const id = targetNodeId(op);
+  const node = findNode(nodes, id);
+  if (!node) return { description: `[skip] node ${id} not found` };
+  node.position = {
+    x: op.x ?? node.position.x,
+    y: op.y ?? node.position.y,
+  };
+  return {
+    description: `moved ${shortNodeLabel(node)} to (${node.position.x}, ${node.position.y})`,
+  };
+}
+
+function applyResize(nodes: CanvasNode[], op: Operation): HandlerResult {
+  const id = targetNodeId(op);
+  const node = findNode(nodes, id);
+  if (!node) return { description: `[skip] node ${id} not found` };
+  const current = getNodeBounds(node);
+  node.size = {
+    width: op.width ?? current.width,
+    height: op.height ?? current.height,
+  };
+  return {
+    description: `resized ${shortNodeLabel(node)} to ${node.size.width}x${node.size.height}`,
+  };
+}
+
+function applyDelete(
+  nodes: CanvasNode[],
+  edges: CanvasEdge[],
   op: Operation,
 ): HandlerResult {
-  const shapeId = generateId();
-  const el: CanvasElement = {
-    ...createElementBase(),
-    id: shapeId,
-    type: op.shape,
-    x: op.x,
-    y: op.y,
-    width: op.width,
-    height: op.height,
-    strokeColor: coerceColor(op.strokeColor, "#000000"),
-    backgroundColor: coerceColor(op.backgroundColor, "transparent"),
-    fillStyle: op.fillStyle ?? "solid",
-  };
+  const id = targetNodeId(op);
+  const index = nodes.findIndex((node) => node.id === id && !node.hidden);
+  if (index === -1) return { description: `[skip] node ${id} not found` };
+  const target = nodes[index];
+  if (!target) return { description: `[skip] node ${id} not found` };
 
-  if (op.label) {
-    const textId = generateId();
-    const fontSize = op.label.fontSize;
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  nodes.splice(index, 1);
 
-    // For multi-line labels, measure the longest line and compute total height
-    const lines = op.label.text.split("\n");
-    const textWidth = Math.max(
-      ...lines.map((l) => measureTextWidth(l, fontSize)),
-    );
-    const textHeight = lines.length * fontSize * 1.25;
-
-    // Proportional padding — scales with font size to avoid overflow at any size
-    const paddingX = Math.max(fontSize * 1.5, 30);
-    const paddingY = Math.max(fontSize * 1.2, 24);
-    const minWidth = textWidth + paddingX * 2;
-    const minHeight = textHeight + paddingY * 2;
-
-    // Enforce minimum shape size so text never overflows, plus absolute floor
-    el.width = Math.max(Number(el.width) || 0, minWidth, 120);
-    el.height = Math.max(Number(el.height) || 0, minHeight, 60);
-
-    // Bind text to shape
-    ensureBoundElements(el).push({ type: "text", id: textId });
-
-    const textEl: CanvasElement = {
-      ...createElementBase(),
-      id: textId,
-      type: "text",
-      text: op.label.text,
-      originalText: op.label.text,
-      x: Number(el.x) + (Number(el.width) - textWidth) / 2,
-      y: Number(el.y) + (Number(el.height) - textHeight) / 2,
-      width: textWidth,
-      height: textHeight,
-      fontSize,
-      fontFamily: 1,
-      textAlign: "center",
-      verticalAlign: "middle",
-      strokeColor: coerceColor(op.label.strokeColor, "#000000"),
-      containerId: shapeId,
-      autoResize: true,
-      lineHeight: 1.25,
-    };
-
-    elements.push(el);
-    elements.push(textEl);
-
-    const short =
-      op.label.text.length > 20
-        ? `${op.label.text.slice(0, 17)}...`
-        : op.label.text;
-    return {
-      description: `added ${op.shape} ${el.width}x${el.height} with label '${short}' at (${op.x}, ${op.y}) [id=${shapeId}]`,
-      createdId: shapeId,
-    };
+  for (const child of nodes) {
+    if (child.parentId === target.id) {
+      const abs = getAbsoluteNodePosition(child, nodeMap);
+      child.position = abs;
+      delete child.parentId;
+      delete child.extent;
+    }
   }
 
-  // No label — enforce minimum sizes per shape type
-  const shapeType = op.shape as string;
-  if (shapeType === "ellipse") {
-    el.width = Math.max(Number(el.width) || 0, 140);
-    el.height = Math.max(Number(el.height) || 0, 70);
-  } else {
-    el.width = Math.max(Number(el.width) || 0, 120);
-    el.height = Math.max(Number(el.height) || 0, 60);
+  for (let i = edges.length - 1; i >= 0; i -= 1) {
+    const edge = edges[i];
+    if (edge && (edge.source === target.id || edge.target === target.id)) {
+      edges.splice(i, 1);
+    }
   }
 
-  elements.push(el);
-  return {
-    description: `added ${op.shape} ${el.width}x${el.height} at (${op.x}, ${op.y}) [id=${shapeId}]`,
-    createdId: shapeId,
-  };
+  return { description: `deleted ${shortNodeLabel(target)}` };
 }
 
-function applyAddLine(elements: CanvasElement[], op: Operation): HandlerResult {
-  const hasBinding = op.start_element_id || op.end_element_id;
-
-  if (hasBinding) {
-    return applyAddBoundLine(elements, op);
-  }
-
-  // Non-binding path: points are required
-  const points = op.points;
-  const firstPoint = points?.at(0);
-  if (!points || !firstPoint || points.length < 2) {
-    return {
-      description: "[skip] add_line without bindings requires points (>= 2)",
-    };
-  }
-
-  // Auto-derive origin from first point if x/y not provided.
-  // Excalidraw stores points relative to the element's x/y origin.
-  const originX = op.x ?? firstPoint.x;
-  const originY = op.y ?? firstPoint.y;
-  // 二元组形状使后续 relX/relY 读取无需下标断言
-  const excalidrawPoints: Array<[number, number]> = points.map((p) => [
-    p.x - originX,
-    p.y - originY,
-  ]);
-
-  const relXs = excalidrawPoints.map((p) => p[0]);
-  const relYs = excalidrawPoints.map((p) => p[1]);
-  const width = Math.abs(Math.max(...relXs) - Math.min(...relXs));
-  const height = Math.abs(Math.max(...relYs) - Math.min(...relYs));
-
-  const arrowId = generateId();
-  const el: CanvasElement = {
-    ...createElementBase(),
-    id: arrowId,
-    type: op.line_type ?? "arrow",
-    x: originX,
-    y: originY,
-    width,
-    height,
-    points: excalidrawPoints,
-    strokeColor: coerceColor(op.strokeColor, "#000000"),
-    strokeWidth: op.strokeWidth ?? 2,
-    lastCommittedPoint: excalidrawPoints[excalidrawPoints.length - 1],
-    startBinding: null,
-    endBinding: null,
-    startArrowhead: null,
-    endArrowhead: op.line_type === "arrow" ? "arrow" : null,
-  };
-  elements.push(el);
-  return {
-    description: `added ${op.line_type} with ${points.length} points at (${originX}, ${originY}) [id=${arrowId}]`,
-    createdId: arrowId,
-  };
-}
-
-/**
- * Add an arrow/line with element bindings.
- * Uses computeFixedPoint to set stable fixedPoint values so Excalidraw does
- * not recompute endpoints when bound shapes are resized.
- */
-function applyAddBoundLine(
-  elements: CanvasElement[],
+function applyConnect(
+  nodes: CanvasNode[],
+  edges: CanvasEdge[],
   op: Operation,
 ): HandlerResult {
-  const startEl = op.start_element_id
-    ? findElement(elements, op.start_element_id)
-    : null;
-  const endEl = op.end_element_id
-    ? findElement(elements, op.end_element_id)
-    : null;
-
-  if (op.start_element_id && !startEl) {
+  if (!op.source || !op.target) {
+    return { description: "[skip] connect requires source and target" };
+  }
+  const sourceNode = findNode(nodes, op.source);
+  const targetNode = findNode(nodes, op.target);
+  if (!sourceNode || !targetNode) {
     return {
-      description: `[skip] start element ${op.start_element_id} not found`,
+      description: `[skip] connect node not found (${op.source} -> ${op.target})`,
     };
   }
-  if (op.end_element_id && !endEl) {
+  const kind = op.kind ?? "data";
+  if (kind === "data" && wouldCreateCycle(edges, op.source, op.target)) {
     return {
-      description: `[skip] end element ${op.end_element_id} not found`,
+      description: `[skip] connect ${op.source} -> ${op.target} would create cycle`,
     };
   }
 
-  const startCenter = startEl
-    ? getElementCenter(startEl)
-    : { cx: op.x ?? 0, cy: op.y ?? 0 };
-  const endCenter = endEl
-    ? getElementCenter(endEl)
-    : { cx: (op.x ?? 0) + 100, cy: op.y ?? 0 };
-
-  const startPoint = startEl
-    ? computeEdgePoint(startEl, { x: endCenter.cx, y: endCenter.cy })
-    : { x: startCenter.cx, y: startCenter.cy };
-
-  const endPoint = endEl
-    ? computeEdgePoint(endEl, { x: startCenter.cx, y: startCenter.cy })
-    : { x: endCenter.cx, y: endCenter.cy };
-
-  const arrowId = generateId();
-  const relEnd = {
-    x: endPoint.x - startPoint.x,
-    y: endPoint.y - startPoint.y,
+  const edgeId = op.edge_id ?? `edge-${generateId()}`;
+  const incomingCount = edges.filter((e) => e.target === op.target).length;
+  const edge: CanvasEdge = {
+    id: edgeId,
+    source: op.source,
+    sourceHandle: op.source_handle ?? "output",
+    target: op.target,
+    targetHandle: op.target_handle ?? "input",
+    order: op.order ?? incomingCount,
+    kind,
+    ...(op.data_type ? { dataType: op.data_type } : {}),
+    ...(op.label ? { label: op.label } : {}),
   };
-
-  let startBinding: unknown = null;
-  let endBinding: unknown = null;
-
-  if (startEl) {
-    const fixedPoint = endEl
-      ? computeFixedPoint(startEl, endEl)
-      : ([1, 0.5] as [number, number]);
-    startBinding = {
-      elementId: op.start_element_id,
-      focus: 0,
-      gap: BINDING_GAP,
-      fixedPoint,
-    };
-    ensureBoundElements(startEl).push({ type: "arrow", id: arrowId });
-    bumpVersion(startEl);
-  }
-
-  if (endEl) {
-    const fixedPoint = startEl
-      ? computeFixedPoint(endEl, startEl)
-      : ([0, 0.5] as [number, number]);
-    endBinding = {
-      elementId: op.end_element_id,
-      focus: 0,
-      gap: BINDING_GAP,
-      fixedPoint,
-    };
-    ensureBoundElements(endEl).push({ type: "arrow", id: arrowId });
-    bumpVersion(endEl);
-  }
-
-  const el: CanvasElement = {
-    ...createElementBase(),
-    id: arrowId,
-    type: op.line_type ?? "arrow",
-    x: startPoint.x,
-    y: startPoint.y,
-    width: Math.abs(relEnd.x),
-    height: Math.abs(relEnd.y),
-    points: [
-      [0, 0],
-      [relEnd.x, relEnd.y],
-    ],
-    strokeColor: coerceColor(op.strokeColor, "#000000"),
-    strokeWidth: op.strokeWidth ?? 2,
-    lastCommittedPoint: [relEnd.x, relEnd.y],
-    startBinding,
-    endBinding,
-    startArrowhead: null,
-    endArrowhead: op.line_type === "arrow" || !op.line_type ? "arrow" : null,
-  };
-  elements.push(el);
-
-  const fromLabel = op.start_element_id ?? "free";
-  const toLabel = op.end_element_id ?? "free";
+  edges.push(edge);
   return {
-    description: `added bound ${op.line_type ?? "arrow"} ${fromLabel} → ${toLabel} [id=${arrowId}]`,
-    createdId: arrowId,
+    description: `connected ${op.source}:${edge.sourceHandle} -> ${op.target}:${edge.targetHandle}`,
+    createdId: edge.id,
   };
 }
 
-function applyReorder(elements: CanvasElement[], op: Operation): HandlerResult {
-  const idx = elements.findIndex(
-    (el) => el.id === op.element_id && !el.isDeleted,
-  );
-  if (idx === -1)
-    return { description: `[skip] element ${op.element_id} not found` };
-
-  const el = elements.splice(idx, 1).at(0);
-  if (!el) return { description: `[skip] element ${op.element_id} not found` };
-  if (op.position === "front") {
-    elements.push(el);
-  } else {
-    elements.unshift(el);
+function applyDisconnect(edges: CanvasEdge[], op: Operation): HandlerResult {
+  const before = edges.length;
+  if (op.edge_id) {
+    const idx = edges.findIndex((e) => e.id === op.edge_id);
+    if (idx === -1)
+      return { description: `[skip] edge ${op.edge_id} not found` };
+    edges.splice(idx, 1);
+    return { description: `disconnected edge ${op.edge_id}` };
   }
-  bumpVersion(el);
-  return { description: `reordered ${shortLabel(el)} to ${op.position}` };
+  if (!op.source || !op.target) {
+    return {
+      description: "[skip] disconnect requires edge_id or source+target",
+    };
+  }
+  for (let i = edges.length - 1; i >= 0; i -= 1) {
+    const edge = edges[i];
+    if (edge && edge.source === op.source && edge.target === op.target) {
+      edges.splice(i, 1);
+    }
+  }
+  const removed = before - edges.length;
+  if (removed === 0) {
+    return {
+      description: `[skip] no edge between ${op.source} and ${op.target}`,
+    };
+  }
+  return {
+    description: `disconnected ${removed} edge(s) ${op.source} -> ${op.target}`,
+  };
 }
 
-function applyAlign(elements: CanvasElement[], op: Operation): HandlerResult {
-  const targets = (op.element_ids ?? [])
-    .map((id) => findElement(elements, id))
-    .filter((el): el is CanvasElement => el !== undefined);
+function applyGroup(nodes: CanvasNode[], op: Operation): HandlerResult {
+  const ids = op.node_ids ?? [];
+  const members = ids
+    .map((id) => findNode(nodes, id))
+    .filter((n): n is CanvasNode => Boolean(n));
+  if (members.length === 0) {
+    return { description: "[skip] group requires valid node_ids" };
+  }
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  for (const m of members) {
+    const abs = getAbsoluteNodePosition(m, nodeMap);
+    const b = getNodeBounds(m);
+    if (abs.x < minX) minX = abs.x;
+    if (abs.y < minY) minY = abs.y;
+    if (abs.x + b.width > maxX) maxX = abs.x + b.width;
+    if (abs.y + b.height > maxY) maxY = abs.y + b.height;
+  }
 
+  const groupX = minX - GROUP_PADDING;
+  const groupY = minY - GROUP_PADDING;
+  const groupId = targetNodeId(op) ?? `group-${generateId()}`;
+  const groupNode: CanvasNode = {
+    id: groupId,
+    type: "group",
+    position: { x: groupX, y: groupY },
+    size: {
+      width: Math.max(240, maxX - minX + GROUP_PADDING * 2),
+      height: Math.max(160, maxY - minY + GROUP_PADDING * 2),
+    },
+    data: {
+      label: op.label ?? "分组",
+      status: "idle",
+    },
+  };
+
+  for (const m of members) {
+    const abs = getAbsoluteNodePosition(m, nodeMap);
+    m.parentId = groupId;
+    m.extent = "parent";
+    m.position = {
+      x: abs.x - groupX,
+      y: abs.y - groupY,
+    };
+  }
+  nodes.unshift(groupNode);
+  return {
+    description: `grouped ${members.length} nodes into ${groupId}`,
+    createdId: groupId,
+  };
+}
+
+function applyUngroup(nodes: CanvasNode[], op: Operation): HandlerResult {
+  const id = targetNodeId(op);
+  const idx = nodes.findIndex((n) => n.id === id && n.type === "group");
+  if (idx === -1) return { description: `[skip] group node ${id} not found` };
+  const group = nodes[idx];
+  if (!group) return { description: `[skip] group node ${id} not found` };
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  let released = 0;
+  for (const child of nodes) {
+    if (child.parentId !== group.id) continue;
+    if (group.parentId) {
+      child.parentId = group.parentId;
+      child.extent = group.extent;
+      child.position = {
+        x: group.position.x + child.position.x,
+        y: group.position.y + child.position.y,
+      };
+    } else {
+      child.position = getAbsoluteNodePosition(child, nodeMap);
+      delete child.parentId;
+      delete child.extent;
+    }
+    released++;
+  }
+  nodes.splice(idx, 1);
+  return { description: `ungrouped ${group.id} (${released} children)` };
+}
+
+function applyAlign(nodes: CanvasNode[], op: Operation): HandlerResult {
+  const targets = (op.node_ids ?? [])
+    .map((id) => findNode(nodes, id))
+    .filter((n): n is CanvasNode => Boolean(n));
   if (targets.length < 2) {
-    return {
-      description: `[skip] need >= 2 valid elements to align, found ${targets.length}`,
-    };
+    return { description: "[skip] align requires at least 2 valid node_ids" };
+  }
+  const direction = op.alignment ?? "left";
+  const bounds = targets.map((n) => ({ node: n, ...getNodeBounds(n) }));
+
+  if (direction === "left") {
+    const anchor = Math.min(...bounds.map((b) => b.x));
+    for (const b of bounds) b.node.position.x = anchor;
+  } else if (direction === "right") {
+    const anchor = Math.max(...bounds.map((b) => b.x + b.width));
+    for (const b of bounds) b.node.position.x = anchor - b.width;
+  } else if (direction === "center") {
+    const anchor =
+      bounds.reduce((acc, b) => acc + b.x + b.width / 2, 0) / bounds.length;
+    for (const b of bounds) b.node.position.x = anchor - b.width / 2;
+  } else if (direction === "top") {
+    const anchor = Math.min(...bounds.map((b) => b.y));
+    for (const b of bounds) b.node.position.y = anchor;
+  } else if (direction === "bottom") {
+    const anchor = Math.max(...bounds.map((b) => b.y + b.height));
+    for (const b of bounds) b.node.position.y = anchor - b.height;
+  } else if (direction === "middle") {
+    const anchor =
+      bounds.reduce((acc, b) => acc + b.y + b.height / 2, 0) / bounds.length;
+    for (const b of bounds) b.node.position.y = anchor - b.height / 2;
   }
 
-  switch (op.alignment) {
-    case "left": {
-      const minX = Math.min(...targets.map((el) => Number(el.x) || 0));
-      for (const el of targets) {
-        el.x = minX;
-        bumpVersion(el);
-      }
-      break;
-    }
-    case "right": {
-      const maxRight = Math.max(
-        ...targets.map((el) => (Number(el.x) || 0) + (Number(el.width) || 0)),
-      );
-      for (const el of targets) {
-        el.x = maxRight - (Number(el.width) || 0);
-        bumpVersion(el);
-      }
-      break;
-    }
-    case "center": {
-      const centers = targets.map(
-        (el) => (Number(el.x) || 0) + (Number(el.width) || 0) / 2,
-      );
-      const avg = centers.reduce((a, b) => a + b, 0) / centers.length;
-      for (const el of targets) {
-        el.x = avg - (Number(el.width) || 0) / 2;
-        bumpVersion(el);
-      }
-      break;
-    }
-    case "top": {
-      const minY = Math.min(...targets.map((el) => Number(el.y) || 0));
-      for (const el of targets) {
-        el.y = minY;
-        bumpVersion(el);
-      }
-      break;
-    }
-    case "bottom": {
-      const maxBottom = Math.max(
-        ...targets.map((el) => (Number(el.y) || 0) + (Number(el.height) || 0)),
-      );
-      for (const el of targets) {
-        el.y = maxBottom - (Number(el.height) || 0);
-        bumpVersion(el);
-      }
-      break;
-    }
-    case "middle": {
-      const middles = targets.map(
-        (el) => (Number(el.y) || 0) + (Number(el.height) || 0) / 2,
-      );
-      const avg = middles.reduce((a, b) => a + b, 0) / middles.length;
-      for (const el of targets) {
-        el.y = avg - (Number(el.height) || 0) / 2;
-        bumpVersion(el);
-      }
-      break;
-    }
-  }
-
-  return {
-    description: `aligned ${targets.length} elements ${op.alignment}`,
-  };
+  return { description: `aligned ${targets.length} nodes (${direction})` };
 }
 
-function applyDistribute(
-  elements: CanvasElement[],
-  op: Operation,
-): HandlerResult {
-  const targets = (op.element_ids ?? [])
-    .map((id) => findElement(elements, id))
-    .filter((el): el is CanvasElement => el !== undefined);
-
+function applyDistribute(nodes: CanvasNode[], op: Operation): HandlerResult {
+  const targets = (op.node_ids ?? [])
+    .map((id) => findNode(nodes, id))
+    .filter((n): n is CanvasNode => Boolean(n));
   if (targets.length < 3) {
     return {
-      description: `[skip] need >= 3 valid elements to distribute, found ${targets.length}`,
+      description: "[skip] distribute requires at least 3 valid node_ids",
     };
   }
-
-  // 排序后取首尾（两分支共用，比较键按方向选轴）；length >= 3 已保证首尾存在，判空仅为收窄类型
-  const horizontal = op.direction === "horizontal";
-  targets.sort((a, b) =>
-    horizontal
-      ? (Number(a.x) || 0) - (Number(b.x) || 0)
-      : (Number(a.y) || 0) - (Number(b.y) || 0),
-  );
-  const first = targets[0];
-  const last = targets.at(-1);
-  if (!first || !last) {
-    return {
-      description: `[skip] need >= 3 valid elements to distribute, found ${targets.length}`,
-    };
-  }
-
-  if (horizontal) {
-    const totalSpan =
-      (Number(last.x) || 0) +
-      (Number(last.width) || 0) -
-      (Number(first.x) || 0);
+  const direction = op.direction ?? "horizontal";
+  if (direction === "horizontal") {
+    targets.sort((a, b) => a.position.x - b.position.x);
+    let cursorX = targets[0]?.position.x ?? 0;
     const totalWidths = targets.reduce(
-      (sum, el) => sum + (Number(el.width) || 0),
+      (sum, n) => sum + getNodeBounds(n).width,
       0,
     );
-    const gap = (totalSpan - totalWidths) / (targets.length - 1);
-
-    let currentX = Number(first.x) || 0;
-    for (const el of targets) {
-      el.x = currentX;
-      bumpVersion(el);
-      currentX += (Number(el.width) || 0) + gap;
+    const last = targets.at(-1);
+    const totalSpan = last
+      ? last.position.x + getNodeBounds(last).width - cursorX
+      : totalWidths;
+    const gap = Math.max(
+      DEFAULT_GROUP_GAP,
+      (totalSpan - totalWidths) / (targets.length - 1),
+    );
+    for (const node of targets) {
+      node.position.x = cursorX;
+      cursorX += getNodeBounds(node).width + gap;
     }
   } else {
-    const totalSpan =
-      (Number(last.y) || 0) +
-      (Number(last.height) || 0) -
-      (Number(first.y) || 0);
+    targets.sort((a, b) => a.position.y - b.position.y);
+    let cursorY = targets[0]?.position.y ?? 0;
     const totalHeights = targets.reduce(
-      (sum, el) => sum + (Number(el.height) || 0),
+      (sum, n) => sum + getNodeBounds(n).height,
       0,
     );
-    const gap = (totalSpan - totalHeights) / (targets.length - 1);
-
-    let currentY = Number(first.y) || 0;
-    for (const el of targets) {
-      el.y = currentY;
-      bumpVersion(el);
-      currentY += (Number(el.height) || 0) + gap;
+    const last = targets.at(-1);
+    const totalSpan = last
+      ? last.position.y + getNodeBounds(last).height - cursorY
+      : totalHeights;
+    const gap = Math.max(
+      DEFAULT_GROUP_GAP,
+      (totalSpan - totalHeights) / (targets.length - 1),
+    );
+    for (const node of targets) {
+      node.position.y = cursorY;
+      cursorY += getNodeBounds(node).height + gap;
     }
   }
-
-  return {
-    description: `distributed ${targets.length} elements ${op.direction}ly`,
-  };
+  return { description: `distributed ${targets.length} nodes (${direction})` };
 }
 
-// ---------------------------------------------------------------------------
-// Dispatcher
-// ---------------------------------------------------------------------------
+function applyAutoLayout(
+  nodes: CanvasNode[],
+  edges: CanvasEdge[],
+): HandlerResult {
+  const positions = computeTopologicalNodePositions(nodes, edges);
+  for (const node of nodes) {
+    const nextPos = positions.get(node.id);
+    if (nextPos) {
+      node.position = nextPos;
+    }
+  }
+  return { description: `auto-laid out ${positions.size} top-level nodes` };
+}
 
-const handlers: Record<
-  Operation["action"],
-  (elements: CanvasElement[], op: Operation) => HandlerResult
-> = {
-  move: applyMove,
-  resize: applyResize,
-  delete: applyDelete,
-  update_style: applyUpdateStyle,
-  add_text: applyAddText,
-  add_shape: applyAddShape,
-  add_line: applyAddLine,
-  reorder: applyReorder,
-  align: applyAlign,
-  distribute: applyDistribute,
-  update_text: applyUpdateText,
-};
-
-// ---------------------------------------------------------------------------
-// Tool factory
-// ---------------------------------------------------------------------------
+function applyTriggerNode(nodes: CanvasNode[], op: Operation): HandlerResult {
+  const id = targetNodeId(op);
+  const node = findNode(nodes, id);
+  if (!node) return { description: `[skip] node ${id} not found` };
+  const currentParams = (node.data.params ?? {}) as Record<string, unknown>;
+  node.data = {
+    ...node.data,
+    status: "queued",
+    params: {
+      ...currentParams,
+      ...(op.params ?? {}),
+      ...(op.prompt !== undefined ? { prompt: op.prompt } : {}),
+      triggeredAt: new Date().toISOString(),
+    },
+  };
+  return { description: `queued execution on ${shortNodeLabel(node)}` };
+}
 
 /**
- * `manipulate_canvas`（design preset）：画布写入工具，经内核工具注册表
- * （`ctx.tools`）贡献。画布上下文从 `execCtx.canvasId` 取（= run.canvasId），
- * 与读取工具同口径。
+ * `manipulate_canvas`（design preset）：原生操作 KenFutCanvas 节点、连边、分组与排版。
  */
 export function createManipulateCanvasToolDefinition(deps: {
-  /** 画布数据访问（工作区作用域）：内容读写不再直连 SDK。 */
   canvasService?: Pick<CanvasService, "getCanvas" | "saveCanvasContent">;
   localInstance: LocalInstanceService;
   documentAccess: Pick<CanvasDocumentAccess, "authorize">;
@@ -831,7 +567,7 @@ export function createManipulateCanvasToolDefinition(deps: {
   return {
     name: "manipulate_canvas",
     description:
-      "Manipulate elements on the canvas. Supports: move, resize, delete (cascades to bound text), update_style, update_text (modify text content of any element or its label), add_text, add_shape (with optional label for centered text), add_line (with optional element binding for auto-connected arrows), align, distribute, reorder. Use inspect_canvas first to understand the current layout. Returns created element IDs for subsequent binding.",
+      "Manipulate KenFutCanvas nodes and edges. Supports: add_node, update_node (prompt/params/status/history), move, resize, delete, connect (validates acyclic data edges), disconnect, group, ungroup, align, distribute, auto_layout, and trigger_node. Returns created node IDs and versions.",
     scope: "design",
     access: "write",
     zodSchema: manipulateCanvasSchema,
@@ -848,7 +584,6 @@ export function createManipulateCanvasToolDefinition(deps: {
         });
       }
 
-      // --- Read current canvas -------------------------------------------------
       const actor = await resolveCanvasActor(
         deps.localInstance,
         execCtx,
@@ -859,33 +594,64 @@ export function createManipulateCanvasToolDefinition(deps: {
       const service = deps.canvasService;
       const canvasRow = await service?.getCanvas(actor, canvasId);
 
-      const data = canvasRow
-        ? { content: canvasRow.content as { elements?: unknown[] } }
-        : null;
-
-      if (!data || !canvasRow || !service) {
+      if (!canvasRow || !service) {
         return JSON.stringify({
           error: "canvas_not_found",
           message: "Canvas not found or access denied.",
         });
       }
 
-      const content = data.content as {
-        elements?: CanvasElement[];
-        appState?: Record<string, unknown>;
-      };
-      const elements: CanvasElement[] = content.elements ?? [];
-      const previousIds = new Set(elements.map((element) => element.id));
-
-      // --- Apply operations ----------------------------------------------------
+      const content: CanvasContent = structuredClone(canvasRow.content);
+      const previousNodeIds = new Set(content.nodes.map((n) => n.id));
       const descriptions: string[] = [];
       const errors: string[] = [];
       const createdIds: Record<string, string> = {};
 
       for (const [i, op] of input.operations.entries()) {
         try {
-          const handler = handlers[op.action];
-          const result = handler(elements, op);
+          let result: HandlerResult;
+          switch (op.action) {
+            case "add_node":
+              result = applyAddNode(content.nodes, op);
+              break;
+            case "update_node":
+              result = applyUpdateNode(content.nodes, op);
+              break;
+            case "move":
+              result = applyMove(content.nodes, op);
+              break;
+            case "resize":
+              result = applyResize(content.nodes, op);
+              break;
+            case "delete":
+              result = applyDelete(content.nodes, content.edges, op);
+              break;
+            case "connect":
+              result = applyConnect(content.nodes, content.edges, op);
+              break;
+            case "disconnect":
+              result = applyDisconnect(content.edges, op);
+              break;
+            case "group":
+              result = applyGroup(content.nodes, op);
+              break;
+            case "ungroup":
+              result = applyUngroup(content.nodes, op);
+              break;
+            case "align":
+              result = applyAlign(content.nodes, op);
+              break;
+            case "distribute":
+              result = applyDistribute(content.nodes, op);
+              break;
+            case "auto_layout":
+              result = applyAutoLayout(content.nodes, content.edges);
+              break;
+            case "trigger_node":
+              result = applyTriggerNode(content.nodes, op);
+              break;
+          }
+
           if (result.description.startsWith("[skip]")) {
             errors.push(result.description);
           } else {
@@ -894,18 +660,15 @@ export function createManipulateCanvasToolDefinition(deps: {
               createdIds[`op_${i}`] = result.createdId;
             }
           }
-        } catch (e) {
-          errors.push(`[error] ${op.action}: ${(e as Error).message}`);
+        } catch (error) {
+          errors.push(
+            `[error] ${op.action}: ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
       }
 
-      // --- Post-processing: clean up orphan bindings ---------------------------
-      // Must run after all operations so cascaded deletes are visible.
-      validateBindings(elements);
-
-      // --- Write back ----------------------------------------------------------
-      const updatedContent = { ...content, elements };
       let revision: string;
+      const parsedContent = canvasContentSchema.parse(content);
       try {
         await resolveCanvasActor(
           deps.localInstance,
@@ -917,7 +680,7 @@ export function createManipulateCanvasToolDefinition(deps: {
         const saved = await service.saveCanvasContent(
           actor,
           canvasId,
-          canvasContentSchema.parse(updatedContent),
+          parsedContent,
           canvasRow.revision,
           async () => {
             await resolveCanvasActor(
@@ -937,28 +700,33 @@ export function createManipulateCanvasToolDefinition(deps: {
         });
       }
 
-      // --- Build result --------------------------------------------------------
-      const result: Record<string, unknown> = {
+      const createdNodes = parsedContent.nodes.flatMap((node) =>
+        !node.hidden && !previousNodeIds.has(node.id)
+          ? [
+              {
+                id: node.id,
+                version: canvasElementVersion(node as Record<string, unknown>),
+              },
+            ]
+          : [],
+      );
+
+      const output: Record<string, unknown> = {
         success: true,
         applied: descriptions.length,
         summary: descriptions.join("; "),
         canvasId,
         revision,
-        createdElements: updatedContent.elements.flatMap((element) =>
-          typeof element.id === "string" &&
-          !element.isDeleted &&
-          !previousIds.has(element.id)
-            ? [{ id: element.id, version: canvasElementVersion(element) }]
-            : [],
-        ),
+        createdNodes,
+        createdElements: createdNodes,
       };
       if (Object.keys(createdIds).length > 0) {
-        result.createdIds = createdIds;
+        output.createdIds = createdIds;
       }
       if (errors.length > 0) {
-        result.errors = errors;
+        output.errors = errors;
       }
-      return JSON.stringify(result);
+      return JSON.stringify(output);
     },
   };
 }

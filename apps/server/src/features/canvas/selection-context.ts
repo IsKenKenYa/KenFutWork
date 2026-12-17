@@ -1,90 +1,65 @@
-import type { CanvasContent } from "@kenfutwork/shared";
+import type { CanvasNode, CanvasNodeOutputItem } from "@kenfutwork/shared";
 
-const stringFields = [
-  "id",
-  "type",
-  "text",
-  "textAlign",
-  "strokeColor",
-  "backgroundColor",
-  "fileId",
-];
-const numberFields = [
-  "x",
-  "y",
-  "width",
-  "height",
-  "angle",
-  "version",
-  "fontSize",
-  "fontFamily",
-  "opacity",
-];
+function sanitizeOutputReference(
+  output: CanvasNodeOutputItem,
+): Record<string, unknown> {
+  const meta = output.metadata ?? {};
+  const assetId =
+    typeof output.assetId === "string"
+      ? output.assetId
+      : typeof meta.assetId === "string"
+        ? meta.assetId
+        : undefined;
+  const relativePath =
+    typeof meta.relativePath === "string" ? meta.relativePath : undefined;
+  const assetVersion =
+    typeof meta.version === "string" ? meta.version : undefined;
 
-/** 文件表签发素材引用；元素ID与文件ID不当作素材身份。 */
-export function withCanvasAssetReference(
-  element: Record<string, unknown>,
-  files: CanvasContent["files"],
-) {
-  const file =
-    typeof element.fileId === "string" ? files[element.fileId] : undefined;
-  if (!file || typeof file.assetId !== "string") return element;
   return {
-    ...element,
-    customData: {
-      ...(element.customData as Record<string, unknown> | undefined),
-      assetId: file.assetId,
-      ...(typeof file.version === "string"
-        ? { assetVersion: file.version }
-        : {}),
-      ...(typeof file.mimeType === "string" ? { mimeType: file.mimeType } : {}),
-    },
+    id: output.id,
+    kind: output.kind,
+    ...(output.mimeType ? { mimeType: output.mimeType } : {}),
+    ...(output.label ? { label: output.label } : {}),
+    ...(assetId ? { assetId } : {}),
+    ...(relativePath ? { relativePath } : {}),
+    ...(assetVersion ? { assetVersion } : {}),
   };
 }
 
-/** 持久选区仅保留几何/文字与真实引用，排除data URI、下载URL和编辑器私有状态。 */
+/** 持久选区仅保留节点结构、参数与真实素材引用，排除 data URI、下载 URL 与运行时私有状态。 */
 export function selectedCanvasElement(
-  element: Record<string, unknown>,
-  files: CanvasContent["files"],
-) {
-  const source = withCanvasAssetReference(element, files);
-  const selected: Record<string, unknown> = Object.fromEntries([
-    ...stringFields.flatMap((key) =>
-      typeof source[key] === "string" ? [[key, source[key]]] : [],
-    ),
-    ...numberFields.flatMap((key) =>
-      typeof source[key] === "number" && Number.isFinite(source[key])
-        ? [[key, source[key]]]
-        : [],
-    ),
-  ]);
-  if (Array.isArray(source.groupIds))
-    selected.groupIds = source.groupIds.filter((id) => typeof id === "string");
-  if (
-    Array.isArray(source.points) &&
-    source.points.every(
-      (point) =>
-        Array.isArray(point) &&
-        point.length === 2 &&
-        point.every(
-          (value) => typeof value === "number" && Number.isFinite(value),
-        ),
-    )
-  )
-    selected.points = structuredClone(source.points);
-  const metadata = source.customData as Record<string, unknown> | undefined;
-  if (metadata) {
-    const reference: Record<string, unknown> = Object.fromEntries(
-      ["assetId", "assetVersion", "mimeType"].flatMap((key) =>
-        typeof metadata[key] === "string" ? [[key, metadata[key]]] : [],
-      ),
-    );
-    if (metadata.isVideo === true) {
-      reference.isVideo = true;
-      if (typeof metadata.version === "string")
-        reference.assetVersion = metadata.version;
-    }
-    if (Object.keys(reference).length) selected.customData = reference;
-  }
-  return selected;
+  node: CanvasNode | Record<string, unknown>,
+): Record<string, unknown> {
+  const typed = node as Partial<CanvasNode>;
+  const data = (typed.data ?? {}) as Record<string, unknown>;
+  const outputs = data.outputs as
+    | Record<string, CanvasNodeOutputItem>
+    | undefined;
+  const sanitizedOutputs = outputs
+    ? Object.fromEntries(
+        Object.entries(outputs).map(([key, item]) => [
+          key,
+          sanitizeOutputReference(item),
+        ]),
+      )
+    : undefined;
+
+  const params =
+    data.params && typeof data.params === "object"
+      ? (data.params as Record<string, unknown>)
+      : undefined;
+
+  return {
+    ...(typeof typed.id === "string" ? { id: typed.id } : {}),
+    ...(typeof typed.type === "string" ? { type: typed.type } : {}),
+    ...(typed.position ? { position: typed.position } : {}),
+    ...(typed.size ? { size: typed.size } : {}),
+    ...(typeof typed.parentId === "string" ? { parentId: typed.parentId } : {}),
+    data: {
+      ...(typeof data.label === "string" ? { label: data.label } : {}),
+      ...(typeof data.status === "string" ? { status: data.status } : {}),
+      ...(params ? { params: structuredClone(params) } : {}),
+      ...(sanitizedOutputs ? { outputs: sanitizedOutputs } : {}),
+    },
+  };
 }

@@ -324,7 +324,7 @@ describe("内置提示段的模式互斥（装配契约）", () => {
     for (const required of [
       "画布感知",
       "manipulate_canvas 操作",
-      "## 尺寸计算",
+      "## 坐标系与间距",
       "当前项目已绑定品牌套件",
     ]) {
       expect(prompt, `design 提示应包含「${required}」`).toContain(required);

@@ -130,7 +130,7 @@ export function useCanvasDrafts(projectId: string, canvasId: string) {
                   latest.base.revision === snapshot.base.revision;
                 const content = sharesBase
                   ? serializeCanvasSaveContent(latest.content, {
-                      ...initialCanvasFileReferences(latest.content.files),
+                      ...initialCanvasFileReferences(latest.content),
                       ...confirmed.fileReferences,
                     })
                   : latest.content;

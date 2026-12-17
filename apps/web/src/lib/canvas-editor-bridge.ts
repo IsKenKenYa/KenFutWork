@@ -1,5 +1,19 @@
 import type { CanvasDocumentUpdatedMessage } from "@kenfutwork/shared";
-import type { CanvasSelectedElement } from "@/components/canvas-editor";
+
+export interface CanvasSelectedElement {
+  [key: string]: unknown;
+  id: string;
+  type: string;
+  position: { x: number; y: number };
+  size?: { width: number; height: number };
+  parentId?: string;
+  data: {
+    label?: string;
+    status?: string;
+    params?: Record<string, unknown>;
+    outputs?: Record<string, Record<string, unknown>>;
+  };
+}
 
 export interface CanvasEditorTarget {
   canvasId: string;

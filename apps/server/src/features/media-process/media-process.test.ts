@@ -1,0 +1,999 @@
+import { EventEmitter } from "node:events";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { FastifyReply, FastifyRequest } from "fastify";
+import Fastify from "fastify";
+import { afterEach, describe, expect, it } from "vitest";
+import { createRuntimeTestInstance } from "../../agent/runtime-test-fixtures.js";
+import type { ServerEnv } from "../../config/env.js";
+import { composePlugins } from "../../kernel/compose.js";
+import type { StoredExecutionScope } from "../execution/scope-repository.js";
+import { createExecutionScopes } from "../execution/scope-service.js";
+import type { LocalAccessRequest } from "../local-access/types.js";
+import { MEDIA_PROCESS_CONFIG, MediaProcessError } from "./config.js";
+import { createMediaProcessPlugin, mediaProcessToolSchema } from "./plugin.js";
+import { getCapabilities, requireFfmpeg, requireFfprobe } from "./probe.js";
+import {
+  registerMediaProcessRoutes,
+  withRequestAbortSignal,
+} from "./routes.js";
+import { resolveBoundedPath, runMediaCommand } from "./runner.js";
+import {
+  buildConcatDemuxerArgs,
+  buildDetectScenesArgs,
+  buildExtractAudioArgs,
+  buildExtractFrameArgs,
+  buildTrimClipArgs,
+  createMediaProcessService,
+  parseSceneShowinfoOutput,
+} from "./service.js";
+
+const tempDirs: string[] = [];
+
+async function makeTempDir(prefix: string): Promise<string> {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), prefix)));
+  tempDirs.push(dir);
+  return dir;
+}
+
+async function createExecutableScript(
+  dir: string,
+  name: string,
+  body: string,
+): Promise<string> {
+  const filePath = join(dir, name);
+  await writeFile(filePath, `#!${process.execPath}\n${body}\n`, "utf8");
+  await chmod(filePath, 0o755);
+  return filePath;
+}
+
+async function createTestScope(rootDirectory: string) {
+  const instanceId = "00000000-0000-4000-8000-000000000001";
+  const localInstance = createRuntimeTestInstance(instanceId);
+  const actor = { instanceId, accessClientId: null };
+  const stored: StoredExecutionScope = {
+    preset: "code",
+    branchGeneration: 1,
+    scope: {
+      instanceId,
+      projectId: "00000000-0000-4000-8000-000000000002",
+      taskId: "00000000-0000-4000-8000-000000000003",
+      rootDirectory,
+      additionalDirectories: [],
+      sandboxMode: "workspace-write",
+      generation: 1,
+    },
+    state: "ready",
+  };
+  const scopes = createExecutionScopes({
+    localInstance,
+    repository: {
+      load: async () => structuredClone(stored),
+    },
+  });
+  return {
+    instanceId,
+    actor,
+    localInstance,
+    scopes,
+    scopeHandle: await scopes.openTask(actor, stored.scope.taskId),
+  };
+}
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+describe("media-process probe", () => {
+  it("reports missing binaries with actionable Chinese error and fails fast", async () => {
+    const emptyBinDir = await makeTempDir("kfw-mp-empty-");
+    const env = { PATH: emptyBinDir } as NodeJS.ProcessEnv;
+
+    const caps = await getCapabilities({ env, platform: "linux" });
+    expect(caps).toEqual({
+      available: false,
+      ffmpegPath: null,
+      ffprobePath: null,
+      reason: expect.stringContaining("未检测到系统 FFmpeg"),
+    });
+    expect(caps.reason).toContain("KENFUTWORK_FFMPEG_PATH");
+
+    await expect(requireFfmpeg({ env, platform: "linux" })).rejects.toThrow(
+      MediaProcessError,
+    );
+    await expect(
+      requireFfprobe({ env, platform: "linux" }),
+    ).rejects.toMatchObject({
+      code: "ffprobe_unavailable",
+      statusCode: 503,
+    });
+  });
+
+  it("resolves executables from KENFUTWORK_FFMPEG_PATH and KENFUTWORK_FFPROBE_PATH overrides", async () => {
+    const binDir = await makeTempDir("kfw-mp-bin-");
+    const fakeFfmpeg = await createExecutableScript(
+      binDir,
+      "ffmpeg",
+      "process.exit(0);",
+    );
+    const fakeFfprobe = await createExecutableScript(
+      binDir,
+      "ffprobe",
+      "process.exit(0);",
+    );
+
+    const caps = await getCapabilities({
+      env: {
+        PATH: "",
+        [MEDIA_PROCESS_CONFIG.envFfmpegPathKey]: fakeFfmpeg,
+        [MEDIA_PROCESS_CONFIG.envFfprobePathKey]: fakeFfprobe,
+      },
+    });
+    expect(caps).toEqual({
+      available: true,
+      ffmpegPath: fakeFfmpeg,
+      ffprobePath: fakeFfprobe,
+      reason: null,
+    });
+  });
+
+  it("fails explicitly when env override points to non-existent binary", async () => {
+    const dir = await makeTempDir("kfw-mp-bad-override-");
+    const missing = join(dir, "missing-ffmpeg");
+    const caps = await getCapabilities({
+      env: {
+        PATH: "",
+        [MEDIA_PROCESS_CONFIG.envFfmpegPathKey]: missing,
+      },
+    });
+    expect(caps.available).toBe(false);
+    expect(caps.ffmpegPath).toBeNull();
+    expect(caps.reason).toContain(MEDIA_PROCESS_CONFIG.envFfmpegPathKey);
+  });
+
+  it("discovers binaries on PATH when env overrides are absent", async () => {
+    const binDir = await makeTempDir("kfw-mp-path-");
+    const fakeFfmpeg = await createExecutableScript(
+      binDir,
+      "ffmpeg",
+      "process.exit(0);",
+    );
+    const fakeFfprobe = await createExecutableScript(
+      binDir,
+      "ffprobe",
+      "process.exit(0);",
+    );
+
+    const caps = await getCapabilities({
+      env: { PATH: binDir },
+      platform: "darwin",
+    });
+    expect(caps.available).toBe(true);
+    expect(caps.ffmpegPath).toBe(fakeFfmpeg);
+    expect(caps.ffprobePath).toBe(fakeFfprobe);
+  });
+});
+
+describe("media-process path boundary & runner", () => {
+  it("rejects path traversal, out-of-root absolute paths, NUL bytes, and escaping symlinks", async () => {
+    const baseDir = await makeTempDir("kfw-mp-root-");
+    const workspace = join(baseDir, "workspace");
+    const outside = join(baseDir, "outside");
+    await mkdir(workspace, { recursive: true });
+    await mkdir(outside, { recursive: true });
+
+    const insideVideo = join(workspace, "clip.mp4");
+    const outsideSecret = join(outside, "secret.mp4");
+    await writeFile(insideVideo, "inside");
+    await writeFile(outsideSecret, "outside");
+
+    await symlink(outsideSecret, join(workspace, "escape-file.mp4"));
+    await symlink(outside, join(workspace, "escape-dir"));
+    await symlink(
+      join(outside, "nonexistent.mp4"),
+      join(workspace, "dangling.mp4"),
+    );
+
+    expect(await resolveBoundedPath(workspace, "clip.mp4", "read")).toBe(
+      insideVideo,
+    );
+    expect(
+      await resolveBoundedPath(workspace, "out/frames/frame.png", "write"),
+    ).toBe(join(workspace, "out", "frames", "frame.png"));
+
+    await expect(
+      resolveBoundedPath(workspace, "../outside/secret.mp4", "read"),
+    ).rejects.toMatchObject({ code: "path_outside_root", statusCode: 403 });
+
+    await expect(
+      resolveBoundedPath(workspace, outsideSecret, "read"),
+    ).rejects.toMatchObject({ code: "path_outside_root", statusCode: 403 });
+
+    await expect(
+      resolveBoundedPath(workspace, "escape-file.mp4", "read"),
+    ).rejects.toMatchObject({ code: "path_outside_root", statusCode: 403 });
+
+    await expect(
+      resolveBoundedPath(workspace, "escape-dir/output.png", "write"),
+    ).rejects.toMatchObject({ code: "path_outside_root", statusCode: 403 });
+
+    await expect(
+      resolveBoundedPath(workspace, "dangling.mp4", "write"),
+    ).rejects.toMatchObject({ code: "invalid_path", statusCode: 400 });
+
+    await expect(
+      resolveBoundedPath(workspace, "bad\0name.mp4", "read"),
+    ).rejects.toMatchObject({ code: "invalid_path", statusCode: 400 });
+
+    await expect(
+      resolveBoundedPath(workspace, "   ", "read"),
+    ).rejects.toMatchObject({ code: "invalid_path", statusCode: 400 });
+  });
+
+  it("passes arguments without shell interpolation and supports timeout & abort", async () => {
+    const dir = await makeTempDir("kfw-mp-runner-");
+    const marker = join(dir, "pwned");
+    const injectedArg = `foo; touch ${marker}`;
+
+    const echoResult = await runMediaCommand({
+      binaryPath: process.execPath,
+      args: [
+        "-e",
+        "process.stdout.write(JSON.stringify(process.argv.slice(1)));",
+        injectedArg,
+      ],
+    });
+    expect(JSON.parse(echoResult.stdout)).toEqual([injectedArg]);
+    await expect(stat(marker)).rejects.toThrow();
+
+    await expect(
+      runMediaCommand({
+        binaryPath: process.execPath,
+        args: ["-e", "setTimeout(() => {}, 5000);"],
+        timeoutMs: 80,
+      }),
+    ).rejects.toMatchObject({
+      code: "execution_timeout",
+      statusCode: 504,
+    });
+
+    const controller = new AbortController();
+    const pending = runMediaCommand({
+      binaryPath: process.execPath,
+      args: ["-e", "setTimeout(() => {}, 5000);"],
+      signal: controller.signal,
+    });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({
+      code: "execution_aborted",
+      statusCode: 499,
+    });
+  });
+});
+
+describe("media-process argument builders and scene parser", () => {
+  it("builds extractFrame arguments for first, timestamp, and last modes", () => {
+    expect(
+      buildExtractFrameArgs({
+        inputPath: "/w/in.mp4",
+        outputPath: "/w/out.png",
+        mode: "first",
+      }),
+    ).toEqual([
+      "-y",
+      "-i",
+      "/w/in.mp4",
+      "-frames:v",
+      "1",
+      "-f",
+      "image2",
+      "/w/out.png",
+    ]);
+
+    expect(
+      buildExtractFrameArgs({
+        inputPath: "/w/in.mp4",
+        outputPath: "/w/out.png",
+        mode: "timestamp",
+        timestampSeconds: 12.5,
+      }),
+    ).toEqual([
+      "-y",
+      "-ss",
+      "12.5",
+      "-i",
+      "/w/in.mp4",
+      "-frames:v",
+      "1",
+      "-f",
+      "image2",
+      "/w/out.png",
+    ]);
+
+    expect(
+      buildExtractFrameArgs({
+        inputPath: "/w/in.mp4",
+        outputPath: "/w/out.png",
+        mode: "last",
+        durationSeconds: 10,
+      }),
+    ).toEqual([
+      "-y",
+      "-ss",
+      "9.9",
+      "-i",
+      "/w/in.mp4",
+      "-frames:v",
+      "1",
+      "-f",
+      "image2",
+      "/w/out.png",
+    ]);
+
+    expect(
+      buildExtractFrameArgs({
+        inputPath: "/w/in.mp4",
+        outputPath: "/w/out.png",
+        mode: "last",
+        durationSeconds: null,
+      }),
+    ).toEqual([
+      "-y",
+      "-sseof",
+      `-${MEDIA_PROCESS_CONFIG.lastFrameSeekOffsetSeconds}`,
+      "-i",
+      "/w/in.mp4",
+      "-frames:v",
+      "1",
+      "-f",
+      "image2",
+      "/w/out.png",
+    ]);
+  });
+
+  it("builds detectScenes arguments and parses showinfo stderr into shot list", () => {
+    const args = buildDetectScenesArgs({
+      inputPath: "/w/in.mp4",
+      outputPattern: "/w/scenes/scene_%04d.png",
+      threshold: 0.35,
+      maxScenes: 50,
+    });
+    expect(args).toEqual([
+      "-y",
+      "-i",
+      "/w/in.mp4",
+      "-vf",
+      "select='eq(n,0)+gt(scene,0.35)',showinfo",
+      "-vsync",
+      "vfr",
+      "-frames:v",
+      "50",
+      "/w/scenes/scene_%04d.png",
+    ]);
+
+    const stderr = [
+      "[Parsed_showinfo_1 @ 0x600001] n:   0 pts:      0 pts_time:0       pos:48 fmt:yuv420p",
+      "[Parsed_showinfo_1 @ 0x600001] n:  45 pts:  45000 pts_time:1.5     pos:91200 fmt:yuv420p",
+      "[Parsed_showinfo_1 @ 0x600001] n: 120 pts: 120000 pts_time:4       pos:240000 fmt:yuv420p",
+    ].join("\n");
+
+    const shots = parseSceneShowinfoOutput(
+      stderr,
+      [
+        "/w/scenes/scene_0001.png",
+        "/w/scenes/scene_0002.png",
+        "/w/scenes/scene_0003.png",
+      ],
+      6.2,
+    );
+
+    expect(shots).toEqual([
+      {
+        index: 1,
+        frameNumber: 0,
+        timestampSeconds: 0,
+        startSeconds: 0,
+        endSeconds: 1.5,
+        imagePath: "/w/scenes/scene_0001.png",
+      },
+      {
+        index: 2,
+        frameNumber: 45,
+        timestampSeconds: 1.5,
+        startSeconds: 1.5,
+        endSeconds: 4,
+        imagePath: "/w/scenes/scene_0002.png",
+      },
+      {
+        index: 3,
+        frameNumber: 120,
+        timestampSeconds: 4,
+        startSeconds: 4,
+        endSeconds: 6.2,
+        imagePath: "/w/scenes/scene_0003.png",
+      },
+    ]);
+  });
+
+  it("builds trim, concat, and audio extraction arguments", () => {
+    expect(
+      buildTrimClipArgs({
+        inputPath: "/w/a.mp4",
+        outputPath: "/tmp/seg.mp4",
+        startSeconds: 2,
+        endSeconds: 5.5,
+        reencode: false,
+      }),
+    ).toEqual([
+      "-y",
+      "-ss",
+      "2",
+      "-i",
+      "/w/a.mp4",
+      "-t",
+      "3.5",
+      "-c",
+      "copy",
+      "/tmp/seg.mp4",
+    ]);
+
+    expect(
+      buildConcatDemuxerArgs({
+        listFilePath: "/tmp/concat.txt",
+        outputPath: "/w/merged.mp4",
+        reencode: true,
+      }),
+    ).toEqual([
+      "-y",
+      "-f",
+      "concat",
+      "-safe",
+      "0",
+      "-i",
+      "/tmp/concat.txt",
+      "-c:v",
+      MEDIA_PROCESS_CONFIG.defaultClipVideoCodec,
+      "-pix_fmt",
+      MEDIA_PROCESS_CONFIG.defaultClipPixelFormat,
+      "-c:a",
+      MEDIA_PROCESS_CONFIG.defaultClipAudioCodec,
+      "/w/merged.mp4",
+    ]);
+
+    expect(
+      buildExtractAudioArgs({
+        inputPath: "/w/in.mp4",
+        outputPath: "/w/out.mp3",
+        format: "mp3",
+      }),
+    ).toEqual([
+      "-y",
+      "-i",
+      "/w/in.mp4",
+      "-vn",
+      "-c:a",
+      "libmp3lame",
+      "/w/out.mp3",
+    ]);
+  });
+});
+
+describe("media-process service, HTTP routes, and plugin", () => {
+  it("fails fast when ffmpeg is missing and succeeds with executable binary shim", async () => {
+    const workspace = await makeTempDir("kfw-mp-svc-");
+    const binDir = await makeTempDir("kfw-mp-shim-");
+    const videoPath = join(workspace, "demo.mp4");
+    await writeFile(videoPath, "dummy-video");
+
+    const missingService = createMediaProcessService({
+      probeOptions: { env: { PATH: binDir } },
+    });
+    await expect(
+      missingService.extractFrame(
+        { kind: "root", rootDir: workspace },
+        { inputPath: "demo.mp4", outputPath: "frame.png", mode: "first" },
+      ),
+    ).rejects.toMatchObject({
+      code: "ffmpeg_unavailable",
+      statusCode: 503,
+    });
+
+    const shimFfmpeg = await createExecutableScript(
+      binDir,
+      "ffmpeg",
+      `
+const fs = require("node:fs");
+const path = require("node:path");
+const args = process.argv.slice(2);
+const outArg = args[args.length - 1];
+if (outArg.includes("%04d")) {
+  const dir = path.dirname(outArg);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "scene_0001.png"), Buffer.from("png1"));
+  fs.writeFileSync(path.join(dir, "scene_0002.png"), Buffer.from("png2"));
+  process.stderr.write("[Parsed_showinfo_1 @ 0x1] n:   0 pts:      0 pts_time:0\\n");
+  process.stderr.write("[Parsed_showinfo_1 @ 0x1] n:  30 pts:  30000 pts_time:1.2\\n");
+} else {
+  fs.mkdirSync(path.dirname(outArg), { recursive: true });
+  fs.writeFileSync(outArg, Buffer.from("output-bytes"));
+}
+`,
+    );
+    const shimFfprobe = await createExecutableScript(
+      binDir,
+      "ffprobe",
+      `process.stdout.write("2.5\\n");`,
+    );
+
+    const shimService = createMediaProcessService({
+      probeOptions: {
+        env: {
+          PATH: "",
+          [MEDIA_PROCESS_CONFIG.envFfmpegPathKey]: shimFfmpeg,
+          [MEDIA_PROCESS_CONFIG.envFfprobePathKey]: shimFfprobe,
+        },
+      },
+    });
+
+    const frame = await shimService.extractFrame(
+      { kind: "root", rootDir: workspace },
+      { inputPath: "demo.mp4", outputPath: "out/first.png", mode: "first" },
+    );
+    expect(frame.sizeBytes).toBe(Buffer.byteLength("output-bytes"));
+    expect(await readFile(frame.outputPath, "utf8")).toBe("output-bytes");
+
+    await expect(
+      shimService.extractFrame(
+        { kind: "root", rootDir: workspace },
+        { inputPath: "demo.mp4", outputPath: "out/first.png", mode: "first" },
+      ),
+    ).rejects.toMatchObject({ code: "file_conflict", statusCode: 409 });
+
+    const scenes = await shimService.detectScenes(
+      { kind: "root", rootDir: workspace },
+      { inputPath: "demo.mp4", outputDir: "scenes", threshold: 0.3 },
+    );
+    expect(scenes.totalDurationSeconds).toBe(2.5);
+    expect(scenes.shots).toHaveLength(2);
+    expect(scenes.shots[0]?.endSeconds).toBe(1.2);
+    expect(scenes.shots[1]?.endSeconds).toBe(2.5);
+
+    const clipped = await shimService.trimAndConcatClips(
+      { kind: "root", rootDir: workspace },
+      {
+        clips: [
+          { inputPath: "demo.mp4", startSeconds: 0, durationSeconds: 1 },
+          { inputPath: "demo.mp4", startSeconds: 1, endSeconds: 2 },
+        ],
+        outputPath: "out/merged.mp4",
+      },
+    );
+    expect(clipped.clipCount).toBe(2);
+    expect(clipped.sizeBytes).toBe(Buffer.byteLength("output-bytes"));
+
+    const audio = await shimService.extractAudioTrack(
+      { kind: "root", rootDir: workspace },
+      { inputPath: "demo.mp4", outputPath: "out/audio.mp3" },
+    );
+    expect(audio.format).toBe("mp3");
+    expect(audio.sizeBytes).toBe(Buffer.byteLength("output-bytes"));
+  });
+
+  it("enforces auth, path traversal, and missing-binary errors on HTTP routes and tool registry", async () => {
+    const workspace = await makeTempDir("kfw-mp-http-");
+    const emptyBin = await makeTempDir("kfw-mp-http-bin-");
+    await writeFile(join(workspace, "video.mp4"), "video");
+
+    const { instanceId, actor, localInstance, scopes, scopeHandle } =
+      await createTestScope(workspace);
+
+    const projectRecord = {
+      id: "00000000-0000-4000-8000-000000000002",
+      kind: "design" as const,
+      enabled_modes: ["design" as const],
+      name: "Media Project",
+      slug: "media-project",
+      description: null,
+      instance_id: instanceId,
+      brand_kit_id: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      work_dir: workspace,
+      additional_directories: [],
+    };
+
+    const appMissing = Fastify();
+    await registerMediaProcessRoutes(appMissing, {
+      localAccess: {
+        authenticate: async (req: LocalAccessRequest) =>
+          req.headers.authorization === "Bearer valid" ? actor : null,
+      },
+      localInstance,
+      executionScopes: scopes,
+      projects: {
+        getProject: async () => projectRecord,
+      },
+      mediaProcess: createMediaProcessService({
+        probeOptions: { env: { PATH: emptyBin } },
+      }),
+    });
+
+    const unauth = await appMissing.inject({
+      method: "GET",
+      url: "/api/media-process/capabilities",
+    });
+    expect(unauth.statusCode).toBe(401);
+
+    const capsRes = await appMissing.inject({
+      method: "GET",
+      url: "/api/media-process/capabilities",
+      headers: { authorization: "Bearer valid" },
+    });
+    expect(capsRes.statusCode).toBe(200);
+    expect(capsRes.json().available).toBe(false);
+
+    const missingScopeRes = await appMissing.inject({
+      method: "POST",
+      url: "/api/media-process/extract-frame",
+      headers: { authorization: "Bearer valid" },
+      payload: {
+        inputPath: "video.mp4",
+        outputPath: "frame.png",
+        mode: "first",
+      },
+    });
+    expect(missingScopeRes.statusCode).toBe(400);
+    expect(missingScopeRes.json().error.code).toBe("invalid_input");
+
+    const missingBinRes = await appMissing.inject({
+      method: "POST",
+      url: "/api/media-process/extract-frame",
+      headers: { authorization: "Bearer valid" },
+      payload: {
+        projectId: projectRecord.id,
+        inputPath: "video.mp4",
+        outputPath: "frame.png",
+        mode: "first",
+      },
+    });
+    expect(missingBinRes.statusCode).toBe(503);
+    expect(missingBinRes.json().error.code).toBe("ffmpeg_unavailable");
+    await appMissing.close();
+
+    // Test HTTP routes with an executable FFmpeg shim to cover 403 path traversal & 200 endpoints.
+    const shimDir = await makeTempDir("kfw-mp-http-shim-");
+    const shimFfmpeg = await createExecutableScript(
+      shimDir,
+      "ffmpeg",
+      `
+const fs = require("node:fs");
+const path = require("node:path");
+const outArg = process.argv[process.argv.length - 1];
+if (outArg.includes("%04d")) {
+  const dir = path.dirname(outArg);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "scene_0001.png"), Buffer.from("png1"));
+  process.stderr.write("[Parsed_showinfo_1 @ 0x1] n:   0 pts:      0 pts_time:0\\n");
+} else {
+  fs.mkdirSync(path.dirname(outArg), { recursive: true });
+  fs.writeFileSync(outArg, Buffer.from("ok"));
+}
+`,
+    );
+    const shimFfprobe = await createExecutableScript(
+      shimDir,
+      "ffprobe",
+      `process.stdout.write("1.0\\n");`,
+    );
+
+    const appShim = Fastify();
+    await registerMediaProcessRoutes(appShim, {
+      localAccess: {
+        authenticate: async (req: LocalAccessRequest) =>
+          req.headers.authorization === "Bearer valid" ? actor : null,
+      },
+      localInstance,
+      executionScopes: scopes,
+      projects: {
+        getProject: async () => projectRecord,
+      },
+      mediaProcess: createMediaProcessService({
+        probeOptions: {
+          env: {
+            PATH: "",
+            [MEDIA_PROCESS_CONFIG.envFfmpegPathKey]: shimFfmpeg,
+            [MEDIA_PROCESS_CONFIG.envFfprobePathKey]: shimFfprobe,
+          },
+        },
+      }),
+    });
+
+    const traversalRes = await appShim.inject({
+      method: "POST",
+      url: "/api/media-process/extract-frame",
+      headers: { authorization: "Bearer valid" },
+      payload: {
+        taskId: "00000000-0000-4000-8000-000000000003",
+        inputPath: "../outside.mp4",
+        outputPath: "frame.png",
+        mode: "first",
+      },
+    });
+    expect(traversalRes.statusCode).toBe(403);
+    expect(traversalRes.json().error.code).toBe("path_outside_root");
+
+    const okFrameRes = await appShim.inject({
+      method: "POST",
+      url: "/api/media-process/extract-frame",
+      headers: { authorization: "Bearer valid" },
+      payload: {
+        projectId: projectRecord.id,
+        inputPath: "video.mp4",
+        outputPath: "http-out/frame.png",
+        mode: "first",
+      },
+    });
+    expect(okFrameRes.statusCode).toBe(200);
+    expect(okFrameRes.json().sizeBytes).toBe(2);
+
+    const okSceneRes = await appShim.inject({
+      method: "POST",
+      url: "/api/media-process/scene-detect",
+      headers: { authorization: "Bearer valid" },
+      payload: {
+        projectId: projectRecord.id,
+        inputPath: "video.mp4",
+        outputDir: "http-scenes",
+      },
+    });
+    expect(okSceneRes.statusCode).toBe(200);
+    expect(okSceneRes.json().shots).toHaveLength(1);
+
+    const okClipRes = await appShim.inject({
+      method: "POST",
+      url: "/api/media-process/clip",
+      headers: { authorization: "Bearer valid" },
+      payload: {
+        projectId: projectRecord.id,
+        clips: [
+          { inputPath: "video.mp4", startSeconds: 0, durationSeconds: 0.5 },
+        ],
+        outputPath: "http-out/clip.mp4",
+      },
+    });
+    expect(okClipRes.statusCode).toBe(200);
+    expect(okClipRes.json().clipCount).toBe(1);
+
+    const okAudioRes = await appShim.inject({
+      method: "POST",
+      url: "/api/media-process/extract-audio",
+      headers: { authorization: "Bearer valid" },
+      payload: {
+        projectId: projectRecord.id,
+        inputPath: "video.mp4",
+        outputPath: "http-out/audio.wav",
+      },
+    });
+    expect(okAudioRes.statusCode).toBe(200);
+    expect(okAudioRes.json().format).toBe("wav");
+
+    await appShim.close();
+
+    const kernel = composePlugins({} as ServerEnv, [
+      createMediaProcessPlugin({
+        withRoutes: false,
+        serviceOptions: { probeOptions: { env: { PATH: emptyBin } } },
+      }),
+    ]);
+
+    const tools = kernel.get("tools");
+    const tool = tools.require("media_process");
+    expect(tool.name).toBe("media_process");
+    expect(
+      mediaProcessToolSchema.safeParse({ action: "capabilities" }).success,
+    ).toBe(true);
+
+    const toolCaps = await tool.execute(
+      { action: "capabilities" },
+      { scopeHandle },
+    );
+    expect((toolCaps as { available: boolean }).available).toBe(false);
+
+    await expect(
+      tool.execute(
+        {
+          action: "extract_frame",
+          input_path: "../outside.mp4",
+          output_path: "out.png",
+          mode: "first",
+        },
+        { scopeHandle },
+      ),
+    ).rejects.toThrow(MediaProcessError);
+
+    // Without per-call approval context, guarded execution through ToolRegistryImpl denies access.
+    await expect(
+      tools.execute(
+        "media_process",
+        { action: "capabilities" },
+        { scopeHandle },
+      ),
+    ).rejects.toThrow("缺少可信逐调用审批上下文");
+
+    await kernel.dispose();
+  });
+
+  it("aborts signal when HTTP client closes early and uses mp4 segments when reencoding webm clips", async () => {
+    const reqRaw = new EventEmitter();
+    const replyRaw = Object.assign(new EventEmitter(), {
+      writableFinished: false,
+    });
+    let observedSignal: AbortSignal | null = null;
+    await withRequestAbortSignal(
+      { raw: reqRaw } as unknown as FastifyRequest,
+      { raw: replyRaw } as unknown as FastifyReply,
+      async (signal) => {
+        observedSignal = signal;
+        expect(signal.aborted).toBe(false);
+        replyRaw.emit("close");
+        expect(signal.aborted).toBe(true);
+      },
+    );
+    expect(observedSignal).not.toBeNull();
+    expect(reqRaw.listenerCount("aborted")).toBe(0);
+    expect(replyRaw.listenerCount("close")).toBe(0);
+
+    const workspace = await makeTempDir("kfw-mp-webm-");
+    const binDir = await makeTempDir("kfw-mp-webm-bin-");
+    await writeFile(join(workspace, "a.webm"), "webm-a");
+    await writeFile(join(workspace, "b.webm"), "webm-b");
+    const fakeFfmpeg = await createExecutableScript(
+      binDir,
+      "ffmpeg",
+      "process.exit(0);",
+    );
+    const fakeFfprobe = await createExecutableScript(
+      binDir,
+      "ffprobe",
+      "process.exit(0);",
+    );
+    const recordedTargets: string[] = [];
+    const service = createMediaProcessService({
+      probeOptions: {
+        env: {
+          PATH: "",
+          [MEDIA_PROCESS_CONFIG.envFfmpegPathKey]: fakeFfmpeg,
+          [MEDIA_PROCESS_CONFIG.envFfprobePathKey]: fakeFfprobe,
+        },
+      },
+      runner: async ({ args }) => {
+        const out = args[args.length - 1];
+        if (out) {
+          recordedTargets.push(out);
+          await writeFile(out, Buffer.from("mp4-bytes"));
+        }
+        return { stdout: "", stderr: "" };
+      },
+    });
+
+    const result = await service.trimAndConcatClips(
+      { kind: "root", rootDir: workspace },
+      {
+        clips: [
+          { inputPath: "a.webm", startSeconds: 0, durationSeconds: 1 },
+          { inputPath: "b.webm", startSeconds: 0, durationSeconds: 1 },
+        ],
+        outputPath: "merged.mp4",
+        reencode: true,
+      },
+    );
+    expect(result.reencoded).toBe(true);
+    expect(recordedTargets[0]).toMatch(/seg_0000\.mp4$/u);
+    expect(recordedTargets[1]).toMatch(/seg_0001\.mp4$/u);
+  });
+});
+
+describe("media-process conditional real ffmpeg smoke test", async () => {
+  const caps = await getCapabilities();
+
+  it.skipIf(!caps.available)(
+    "extracts frames, detects scenes, trims/concats clips, and extracts audio using real ffmpeg",
+    async () => {
+      const workspace = await makeTempDir("kfw-mp-real-");
+      const service = createMediaProcessService();
+      const inputVideo = join(workspace, "synthetic.mp4");
+
+      await runMediaCommand({
+        binaryPath: caps.ffmpegPath ?? "ffmpeg",
+        args: [
+          "-y",
+          "-f",
+          "lavfi",
+          "-i",
+          "testsrc2=duration=2:size=160x120:rate=10",
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=frequency=440:duration=2",
+          "-c:v",
+          "libx264",
+          "-pix_fmt",
+          "yuv420p",
+          "-c:a",
+          "aac",
+          inputVideo,
+        ],
+      });
+
+      const firstFrame = await service.extractFrame(
+        { kind: "root", rootDir: workspace },
+        {
+          inputPath: "synthetic.mp4",
+          outputPath: "frames/first.png",
+          mode: "first",
+        },
+      );
+      expect(firstFrame.sizeBytes).toBeGreaterThan(0);
+
+      const lastFrame = await service.extractFrame(
+        { kind: "root", rootDir: workspace },
+        {
+          inputPath: "synthetic.mp4",
+          outputPath: "frames/last.png",
+          mode: "last",
+        },
+      );
+      expect(lastFrame.sizeBytes).toBeGreaterThan(0);
+
+      const scenes = await service.detectScenes(
+        { kind: "root", rootDir: workspace },
+        { inputPath: "synthetic.mp4", outputDir: "scenes", threshold: 0.3 },
+      );
+      expect(scenes.shots.length).toBeGreaterThanOrEqual(1);
+      expect(scenes.shots[0]?.imagePath).toContain("scene_0001.png");
+
+      const clipped = await service.trimAndConcatClips(
+        { kind: "root", rootDir: workspace },
+        {
+          clips: [
+            {
+              inputPath: "synthetic.mp4",
+              startSeconds: 0,
+              durationSeconds: 0.5,
+            },
+            {
+              inputPath: "synthetic.mp4",
+              startSeconds: 1,
+              durationSeconds: 0.5,
+            },
+          ],
+          outputPath: "merged.mp4",
+          reencode: true,
+        },
+      );
+      expect(clipped.sizeBytes).toBeGreaterThan(0);
+
+      const audio = await service.extractAudioTrack(
+        { kind: "root", rootDir: workspace },
+        { inputPath: "synthetic.mp4", outputPath: "audio.wav", format: "wav" },
+      );
+      expect(audio.sizeBytes).toBeGreaterThan(0);
+    },
+  );
+});

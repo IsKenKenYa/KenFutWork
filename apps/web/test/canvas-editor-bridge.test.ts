@@ -49,11 +49,9 @@ test("选区、品牌及共享会话动作通过直接宿主发送，不包含�
     {
       id: "text-a",
       type: "text",
-      x: 1,
-      y: 2,
-      width: 3,
-      height: 4,
-      text: "海报",
+      position: { x: 1, y: 2 },
+      size: { width: 3, height: 4 },
+      data: { label: "海报" },
     },
   ];
   bridge.publishContext(selected, "brand-a");

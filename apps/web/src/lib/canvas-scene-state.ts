@@ -1,9 +1,9 @@
-import type { CanvasContent } from "@kenfutwork/shared";
-
-type CanvasScene = {
-  elements: readonly Record<string, unknown>[];
-  appState: Record<string, unknown>;
-};
+import {
+  type CanvasContent,
+  type CanvasEdge,
+  type CanvasNode,
+  createEmptyCanvasDocument,
+} from "@kenfutwork/shared";
 
 function sameValue(left: unknown, right: unknown): boolean {
   if (left === right) return true;
@@ -33,69 +33,30 @@ function mergeValue<T>(base: T, local: T, remote: T): { value: T } | null {
   return null;
 }
 
-function liveElements(scene: CanvasScene) {
-  return scene.elements.filter((element) => !element.isDeleted);
+function normalizeNodeForKey(node: CanvasNode): CanvasNode {
+  const { selected: _selected, ...rest } = node;
+  return rest;
 }
 
-/** 只继承同一确认快照在 hydrate 时产生的表示差异；远端真实字段变化仍保留。 */
-function projectRemoteElement(
-  confirmed: Record<string, unknown> | undefined,
-  hydrated: Record<string, unknown> | undefined,
-  remote: Record<string, unknown>,
-) {
-  if (sameValue(confirmed, remote)) return hydrated;
-  if (!confirmed || !hydrated) return remote;
-  const projected = { ...remote };
-  for (const [key, value] of Object.entries(hydrated)) {
-    if (sameValue(confirmed[key], remote[key])) projected[key] = value;
-  }
-  return projected;
-}
-
-function hasUniqueElementIds(elements: CanvasScene["elements"]) {
-  const ids = elements.map((element) => element.id);
+function hasUniqueIds<T extends { id: string }>(items: readonly T[]): boolean {
+  const ids = items.map((item) => item.id);
   return (
-    ids.every((id) => typeof id === "string") &&
+    ids.every((id) => typeof id === "string" && id.length > 0) &&
     new Set(ids).size === ids.length
   );
 }
 
-function mergeDocumentSettings(
-  confirmed: CanvasScene["appState"],
-  baseline: CanvasScene["appState"],
-  local: CanvasScene["appState"],
-  remote: CanvasScene["appState"],
-) {
-  const merged: Record<string, unknown> = {};
-  const projected: Record<string, unknown> = {};
-  for (const key of ["viewBackgroundColor", "gridModeEnabled"] as const) {
-    const incoming = remote[key] ?? confirmed[key];
-    const remoteValue = sameValue(confirmed[key], incoming)
-      ? baseline[key]
-      : incoming;
-    const result = mergeValue(
-      baseline[key],
-      local[key] ?? baseline[key],
-      remoteValue,
-    );
-    if (!result) return null;
-    merged[key] = result.value;
-    projected[key] = remoteValue;
-  }
-  return { merged, projected };
-}
-
-function mergeElementOrder(
-  base: CanvasScene["elements"],
-  local: CanvasScene["elements"],
-  remote: CanvasScene["elements"],
-  merged: Map<unknown, Record<string, unknown>>,
-) {
-  const baseIds = new Set(base.map((element) => element.id));
-  const survivingOrder = (elements: CanvasScene["elements"]) =>
-    elements
-      .filter((element) => baseIds.has(element.id) && merged.has(element.id))
-      .map((element) => element.id);
+function mergeOrderedItems<T extends { id: string }>(
+  base: readonly T[],
+  local: readonly T[],
+  remote: readonly T[],
+  merged: Map<string, T>,
+): T[] | null {
+  const baseIds = new Set(base.map((item) => item.id));
+  const survivingOrder = (items: readonly T[]) =>
+    items
+      .filter((item) => baseIds.has(item.id) && merged.has(item.id))
+      .map((item) => item.id);
   const localOrder = survivingOrder(local);
   const remoteOrder = survivingOrder(remote);
   const localReordered = !sameValue(survivingOrder(base), localOrder);
@@ -104,67 +65,46 @@ function mergeElementOrder(
   }
   const primary = localReordered ? local : remote;
   const secondary = localReordered ? remote : local;
-  const ordered = primary.filter((element) => merged.has(element.id));
-  const orderedIds = new Set(ordered.map((element) => element.id));
+  const ordered = primary.filter((item) => merged.has(item.id));
+  const orderedIds = new Set(ordered.map((item) => item.id));
   for (let index = 0; index < secondary.length; index++) {
-    const element = secondary[index]!;
-    if (!merged.has(element.id) || orderedIds.has(element.id)) continue;
+    const item = secondary[index];
+    if (!item || !merged.has(item.id) || orderedIds.has(item.id)) continue;
     const preceding = secondary
       .slice(0, index)
       .reverse()
-      .find((item) => orderedIds.has(item.id));
+      .find((candidate) => orderedIds.has(candidate.id));
     const following = secondary
       .slice(index + 1)
-      .find((item) => orderedIds.has(item.id));
+      .find((candidate) => orderedIds.has(candidate.id));
     const before = preceding
-      ? ordered.findIndex((item) => item.id === preceding.id)
+      ? ordered.findIndex((candidate) => candidate.id === preceding.id)
       : -1;
     const after = following
-      ? ordered.findIndex((item) => item.id === following.id)
+      ? ordered.findIndex((candidate) => candidate.id === following.id)
       : ordered.length;
     if (before >= after) return null;
-    ordered.splice(before + 1, 0, element);
-    orderedIds.add(element.id);
+    ordered.splice(before + 1, 0, item);
+    orderedIds.add(item.id);
   }
-  return ordered.map((element) => merged.get(element.id)!);
+  return ordered.flatMap((item) => {
+    const value = merged.get(item.id);
+    return value ? [value] : [];
+  });
 }
 
-/** 缺席/墓碑均表示删除；同一元素的不同改动不能自动覆盖。 */
-export function reconcileCanvasScene(options: {
-  base: CanvasScene;
-  localBase?: CanvasScene;
-  local: CanvasScene;
-  remote: CanvasScene;
-}): { remote: CanvasScene; merged: CanvasScene } | null {
-  const localBaseline = options.localBase ?? options.base;
-  const confirmed = liveElements(options.base);
-  const base = liveElements(localBaseline);
-  const local = liveElements(options.local);
-  const rawRemote = liveElements(options.remote);
-  const confirmedById = new Map(
-    confirmed.map((element) => [element.id, element]),
-  );
-  const baseById = new Map(base.map((element) => [element.id, element]));
-  const localById = new Map(local.map((element) => [element.id, element]));
-  const localAllById = new Map(
-    options.local.elements.map((element) => [element.id, element]),
-  );
-  if (
-    [confirmed, base, local, rawRemote].some(
-      (elements) => !hasUniqueElementIds(elements),
-    )
-  )
+function mergeRecordsById<T extends { id: string }>(
+  base: readonly T[],
+  local: readonly T[],
+  remote: readonly T[],
+): T[] | null {
+  if ([base, local, remote].some((collection) => !hasUniqueIds(collection))) {
     return null;
-  const remote = rawRemote.flatMap((element) => {
-    const projected = projectRemoteElement(
-      confirmedById.get(element.id),
-      baseById.get(element.id),
-      element,
-    );
-    return projected ? [projected] : [];
-  });
-  const remoteById = new Map(remote.map((element) => [element.id, element]));
-  const merged = new Map<unknown, Record<string, unknown>>();
+  }
+  const baseById = new Map(base.map((item) => [item.id, item]));
+  const localById = new Map(local.map((item) => [item.id, item]));
+  const remoteById = new Map(remote.map((item) => [item.id, item]));
+  const merged = new Map<string, T>();
   const ids = new Set([
     ...baseById.keys(),
     ...localById.keys(),
@@ -179,55 +119,98 @@ export function reconcileCanvasScene(options: {
     if (!result) return null;
     if (result.value) merged.set(id, result.value);
   }
-  const elements = mergeElementOrder(base, local, remote, merged);
-  if (!elements) return null;
-  // 未保存的本地删除仍需墓碑，空场景保存才能区分显式删除与初始化空帧。
-  const deletions = base
-    .filter((element) => !merged.has(element.id) && remoteById.has(element.id))
-    .map((element) => ({
-      ...(localAllById.get(element.id) ?? element),
-      isDeleted: true,
-    }));
-  const settings = mergeDocumentSettings(
-    options.base.appState,
-    localBaseline.appState,
-    options.local.appState,
-    options.remote.appState,
+  return mergeOrderedItems(base, local, remote, merged);
+}
+
+/** 保持 React Flow 父组节点排在子节点之前。 */
+export function ensureParentOrder(nodes: CanvasNode[]): CanvasNode[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const visited = new Set<string>();
+  const ordered: CanvasNode[] = [];
+  const visit = (node: CanvasNode) => {
+    if (visited.has(node.id)) return;
+    if (node.parentId) {
+      const parent = byId.get(node.parentId);
+      if (parent) visit(parent);
+    }
+    if (!visited.has(node.id)) {
+      visited.add(node.id);
+      ordered.push(node);
+    }
+  };
+  for (const node of nodes) visit(node);
+  return ordered;
+}
+
+/** 同一节点或连边的冲突修改不自动覆盖，返回 null 交由上层保留草稿。 */
+export function reconcileCanvasScene(options: {
+  base: CanvasContent;
+  localBase?: CanvasContent;
+  local: CanvasContent;
+  remote: CanvasContent;
+}): { remote: CanvasContent; merged: CanvasContent } | null {
+  const localBaseline = options.localBase ?? options.base;
+  const baseNodes = localBaseline.nodes.map(normalizeNodeForKey);
+  const localNodes = options.local.nodes.map(normalizeNodeForKey);
+  const remoteNodes = options.remote.nodes.map(normalizeNodeForKey);
+
+  const mergedNodes = mergeRecordsById(baseNodes, localNodes, remoteNodes);
+  if (!mergedNodes) return null;
+
+  const mergedEdges = mergeRecordsById<CanvasEdge>(
+    localBaseline.edges,
+    options.local.edges,
+    options.remote.edges,
   );
-  if (!settings) return null;
+  if (!mergedEdges) return null;
+
+  const titleMerge = mergeValue(
+    localBaseline.title ?? options.base.title,
+    options.local.title ?? localBaseline.title,
+    options.remote.title ?? options.base.title,
+  );
+  if (!titleMerge) return null;
+
+  const mergedDoc: CanvasContent = {
+    schemaVersion: 1,
+    ...((options.remote.id ?? options.local.id ?? options.base.id)
+      ? { id: options.remote.id ?? options.local.id ?? options.base.id }
+      : {}),
+    ...(titleMerge.value !== undefined ? { title: titleMerge.value } : {}),
+    viewport: options.local.viewport,
+    nodes: ensureParentOrder(mergedNodes),
+    edges: mergedEdges,
+  };
+
   return {
-    remote: { elements: remote, appState: settings.projected },
-    merged: {
-      elements: [...elements, ...deletions],
-      appState: settings.merged,
+    remote: {
+      ...options.remote,
+      nodes: remoteNodes,
     },
+    merged: mergedDoc,
   };
 }
 
-/** 文档设置与视口/选区分开；后者始终留在当前编辑器。 */
-export function canvasDocumentSettings(appState: {
-  viewBackgroundColor?: unknown;
-  gridModeEnabled?: unknown;
-}) {
-  return {
-    viewBackgroundColor: appState.viewBackgroundColor,
-    gridModeEnabled: appState.gridModeEnabled,
-  };
-}
-
-export function canvasSceneKey(scene: CanvasScene): string {
+/** 视口与选区保留在本地，不触发持久文档变更。 */
+export function canvasSceneKey(scene: CanvasContent): string {
   return JSON.stringify([
-    scene.elements.filter((element) => !element.isDeleted),
-    canvasDocumentSettings(scene.appState),
+    scene.title ?? "",
+    scene.nodes.map(normalizeNodeForKey),
+    scene.edges,
   ]);
 }
 
-export function canvasSceneFromKey(key: string): CanvasScene {
-  const [elements, appState] = JSON.parse(key) as [
-    CanvasScene["elements"],
-    CanvasScene["appState"],
+export function canvasSceneFromKey(key: string): CanvasContent {
+  const [title, nodes, edges] = JSON.parse(key) as [
+    string,
+    CanvasNode[],
+    CanvasEdge[],
   ];
-  return { elements, appState };
+  return {
+    ...createEmptyCanvasDocument(title ? { title } : undefined),
+    nodes,
+    edges,
+  };
 }
 
 export function createCanvasSceneState(initial: {
@@ -237,24 +220,29 @@ export function createCanvasSceneState(initial: {
   let currentKey = canvasSceneKey(initial.content);
   let savedKey = currentKey;
   let confirmedKey = currentKey;
+  let confirmedNodeCount = initial.content.nodes.length;
   let version = 0;
   let savedVersion = 0;
   const knownRevisions = new Set([initial.revision]);
-  const observe = (scene: CanvasScene): boolean => {
+
+  const observe = (scene: CanvasContent): boolean => {
     const next = canvasSceneKey(scene);
     if (next === currentKey) return false;
     currentKey = next;
     version++;
     return true;
   };
+
   return {
     observe,
-    hydrate(scene: CanvasScene) {
+    hydrate(scene: CanvasContent) {
       observe(scene);
       savedKey = currentKey;
+      confirmedKey = currentKey;
+      confirmedNodeCount = scene.nodes.length;
       savedVersion = version;
     },
-    captureSave(scene: CanvasScene) {
+    captureSave(scene: CanvasContent) {
       observe(scene);
       return { key: currentKey, version };
     },
@@ -266,16 +254,22 @@ export function createCanvasSceneState(initial: {
       if (snapshot.version < savedVersion) return;
       savedKey = snapshot.key;
       confirmedKey = snapshot.key;
+      confirmedNodeCount = canvasSceneFromKey(snapshot.key).nodes.length;
       savedVersion = snapshot.version;
     },
-    acceptRemote(scene: CanvasScene, revision: string, confirmed = scene) {
+    acceptRemote(
+      scene: CanvasContent,
+      revision: string,
+      confirmed: CanvasContent = scene,
+    ) {
       observe(scene);
       savedKey = currentKey;
       confirmedKey = canvasSceneKey(confirmed);
+      confirmedNodeCount = confirmed.nodes.length;
       savedVersion = version;
       knownRevisions.add(revision);
     },
-    reconcileRemote(local: CanvasScene, remote: CanvasScene) {
+    reconcileRemote(local: CanvasContent, remote: CanvasContent) {
       return reconcileCanvasScene({
         base: canvasSceneFromKey(confirmedKey),
         localBase: canvasSceneFromKey(savedKey),
@@ -285,6 +279,9 @@ export function createCanvasSceneState(initial: {
     },
     hasKnownRevision(revision: string) {
       return knownRevisions.has(revision);
+    },
+    get confirmedNodeCount() {
+      return confirmedNodeCount;
     },
     get isDirty() {
       return currentKey !== savedKey;

@@ -5,10 +5,17 @@ import type {
   CanvasContent,
   CanvasCreateRequest,
   CanvasDetail,
+  CanvasNode,
+  CanvasNodeAssetSummary,
+  CanvasNodeAssetUploadRequest,
+  CanvasNodeOutputItem,
   CanvasRenameRequest,
   CanvasSummary,
 } from "@kenfutwork/shared";
-import { canvasContentSchema } from "@kenfutwork/shared";
+import {
+  canvasContentSchema,
+  createEmptyCanvasDocument,
+} from "@kenfutwork/shared";
 import type { BlobStore } from "../blob/types.js";
 import type {
   LocalActor,
@@ -24,6 +31,7 @@ import {
   insertVideoElement,
 } from "./canvas-element-writer.js";
 import { CanvasFileStoreError, createCanvasFileStore } from "./file-store.js";
+import { createCanvasNodeAssetStore } from "./node-asset-store.js";
 import type { CanvasRepository } from "./repository.js";
 
 export class CanvasServiceError extends Error {
@@ -105,7 +113,7 @@ export type CanvasService = {
     canvasId: string,
     beforePublish?: () => Promise<void>,
   ): Promise<CanvasDetail>;
-  /** 只读轻量获取当前权威文件修订号（供 WS 恢复订阅核对版本，避免无变更时重复全量拉取）。 */
+  /** 只读轻量获取当前权威文件修订号（供 WS 恢复订阅核对版本）。 */
   readCanvasRevision?(
     actor: LocalActor,
     canvasId: string,
@@ -117,7 +125,7 @@ export type CanvasService = {
     expectedRevision: string | null,
     beforePublish?: () => Promise<void>,
   ): Promise<{ revision: string; fileReferences: Record<string, string> }>;
-  /** 生成物落画布：读-改-写内容并追加元素（工作区作用域由服务解析）。 */
+  /** 生成物落画布：读-改-写内容并追加节点（工作区作用域由服务解析）。 */
   insertImageElement(
     actor: LocalActor,
     request: ImageInsertRequest,
@@ -128,15 +136,35 @@ export type CanvasService = {
     request: VideoInsertRequest,
     beforePublish?: () => Promise<void>,
   ): Promise<{ elementId: string }>;
+  listNodeAssets?(
+    actor: LocalActor,
+    canvasId: string,
+    nodeId: string,
+  ): Promise<CanvasNodeAssetSummary[]>;
+  uploadNodeAsset?(
+    actor: LocalActor,
+    canvasId: string,
+    nodeId: string,
+    input: CanvasNodeAssetUploadRequest,
+  ): Promise<CanvasNodeAssetSummary>;
+  readNodeAsset?(
+    actor: LocalActor,
+    canvasId: string,
+    nodeId: string,
+    assetName: string,
+  ): Promise<{
+    assetName: string;
+    mimeType: string;
+    sizeBytes: number;
+    bytes: Uint8Array;
+  } | null>;
 };
 
-/** Stable blob-namespace reference for a registered project file. */
 const OSS_MARKER_PREFIX = "oss://";
 const PROJECT_FILE_BUCKET = "project-assets";
 const PROJECT_FILE_ASSET_ID =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
 
-/** list 只做存在性探测：文件或目录缺失都算缺失，不创建、不抛错。 */
 async function canvasFilePresent(
   projectRoot: string,
   canvasId: string,
@@ -153,7 +181,6 @@ async function canvasFilePresent(
 }
 
 export function createCanvasService(options: {
-  /** Canvas asset metadata and project-relative paths. */
   blob: BlobStore;
   repository: CanvasRepository;
   localInstance: LocalInstanceService;
@@ -161,6 +188,7 @@ export function createCanvasService(options: {
   projectFiles: ProjectFileService;
 }): CanvasService {
   const { repository, localInstance, projects } = options;
+
   const owned = async (
     actor: LocalActor,
     canvasId: string,
@@ -168,12 +196,13 @@ export function createCanvasService(options: {
   ) => {
     const instance = await localInstance.resolve(actor);
     const row = await repository.findById(instance.instanceId, canvasId);
-    if (!row)
+    if (!row) {
       throw new CanvasServiceError(
         "canvas_not_found",
         "画布不存在或已删除。",
         404,
       );
+    }
     const project = await projects.getProject(actor, row.project_id);
     const resolveDefault = (workDir: string | null) =>
       resolveProjectWorkDirectory({
@@ -182,7 +211,7 @@ export function createCanvasService(options: {
         sandboxRoot: join(instance.dataDir, "sandbox"),
         workDir,
       });
-    // 只读快速路径：画布已绑定稳定根目录且项目模式合法时直接核验目录，跳过写入型 SELECT FOR UPDATE 事务。
+
     if (
       readOnly &&
       typeof row.root_directory === "string" &&
@@ -214,11 +243,7 @@ export function createCanvasService(options: {
     );
     return { instanceId: instance.instanceId, row, project, projectRoot };
   };
-  /**
-   * 无锁只读快照路径：已登记到项目文件且所有素材引用都已是规范结构时，
-   * 原子发布的磁盘文件自身构成完整只读快照，无需加数据库顾问锁或执行回写迁移。
-   * 仅在未登记或检测到旧格式需要迁移时返回 null，交由加锁路径升级执行。
-   */
+
   const tryReadCleanSnapshot = async (
     actor: LocalActor,
     canvasId: string,
@@ -232,15 +257,17 @@ export function createCanvasService(options: {
     if (!indexed) return null;
     const store = createCanvasFileStore({ projectRoot: location.projectRoot });
     const snapshot = await store.read(canvasId);
-    if (!snapshot)
+    if (!snapshot) {
       throw new CanvasServiceError(
         "canvas_file_missing",
         "画布文件缺失，请恢复项目中的画布文件。",
         409,
       );
+    }
     if (needsLoadMigration(snapshot.content)) return null;
     return { ...location, snapshot };
   };
+
   const load = async (
     actor: LocalActor,
     canvasId: string,
@@ -253,23 +280,25 @@ export function createCanvasService(options: {
       beforePublish: async () => {
         await beforePublish?.();
         const current = await owned(actor, canvasId);
-        if (current.projectRoot !== location.projectRoot)
+        if (current.projectRoot !== location.projectRoot) {
           throw new CanvasFileStoreError(
             "revision_conflict",
             "项目目录已改变，请重新加载画布。",
           );
+        }
       },
     });
     let snapshot = await store.read(canvasId);
     const indexed =
       (location.row.content as { storage?: string } | null)?.storage ===
       "project-files";
-    if (!snapshot && indexed)
+    if (!snapshot && indexed) {
       throw new CanvasServiceError(
         "canvas_file_missing",
         "画布文件缺失，请恢复项目中的画布文件。",
         409,
       );
+    }
     if (!snapshot && !indexed) {
       const legacy = await extractFilesToStorage(
         options.blob,
@@ -277,7 +306,10 @@ export function createCanvasService(options: {
         actor,
         location.row.project_id,
         canvasId,
-        toCanvasContent(location.row.content),
+        toCanvasContent(location.row.content, {
+          id: canvasId,
+          title: location.row.name,
+        }),
       );
       try {
         snapshot = await store.save(canvasId, legacy, null);
@@ -285,24 +317,21 @@ export function createCanvasService(options: {
         if (
           !(error instanceof CanvasFileStoreError) ||
           error.code !== "revision_conflict"
-        )
+        ) {
           throw error;
+        }
         snapshot = await store.read(canvasId);
         if (!snapshot) throw error;
       }
     }
-    if (!snapshot && indexed)
+    if (!snapshot) {
       throw new CanvasServiceError(
         "canvas_file_missing",
         "画布文件缺失，请恢复项目中的画布文件。",
         409,
       );
-    if (!snapshot)
-      throw new CanvasServiceError(
-        "canvas_file_missing",
-        "画布文件缺失，请恢复项目中的画布文件。",
-        409,
-      );
+    }
+
     let migrated: CanvasContent;
     try {
       migrated = await extractFilesToStorage(
@@ -317,9 +346,9 @@ export function createCanvasService(options: {
       );
     } catch (error) {
       if (!missingRegisteredFile(error)) throw error;
-      // 布局仍可打开并显式重新关联；不猜测文件、不改写缺失引用。
       migrated = snapshot.content;
     }
+
     migrated = await refreshVideoReferences(
       options.projectFiles,
       actor,
@@ -331,15 +360,17 @@ export function createCanvasService(options: {
     }
     if (!indexed) {
       await owned(actor, canvasId);
-      if (!(await repository.recordFileIndex(location.instanceId, canvasId)))
+      if (!(await repository.recordFileIndex(location.instanceId, canvasId))) {
         throw new CanvasServiceError(
           "canvas_not_found",
           "画布已删除，导入未登记。",
           404,
         );
+      }
     }
     return { ...location, store, snapshot };
   };
+
   const contentStore = (
     actor: LocalActor,
     beforePublish?: () => Promise<void>,
@@ -352,21 +383,27 @@ export function createCanvasService(options: {
         canvasId,
         beforePublish,
       );
+      if (!input.nodes?.length && !input.edges?.length) return;
       const prepared = await extractFilesToStorage(
         options.blob,
         options.projectFiles,
         actor,
         row.project_id,
         canvasId,
-        { elements: [], appState: {}, files: input.files ?? {} },
+        {
+          ...createEmptyCanvasDocument({ id: canvasId }),
+          nodes: [...(input.nodes ?? [])],
+          edges: [...(input.edges ?? [])],
+        },
         snapshot.content,
       );
       await store.appendLatest(canvasId, {
-        ...input,
-        files: prepared.files,
+        nodes: prepared.nodes,
+        edges: prepared.edges,
       });
     },
   });
+
   const service: CanvasService = {
     async listCanvases(actor, projectId, query) {
       const instance = await localInstance.resolve(actor);
@@ -397,18 +434,20 @@ export function createCanvasService(options: {
         ),
       );
     },
+
     async createCanvas(actor, projectId, input, beforePublish) {
       await localInstance.resolve(actor);
       const project = await projects.getProject(actor, projectId);
       if (
         !project.enabled_modes.includes("design") &&
         !project.enabled_modes.includes("flow")
-      )
+      ) {
         throw new CanvasServiceError(
           "canvas_save_failed",
           "请先为项目启用Design。",
           403,
         );
+      }
       await beforePublish?.();
       const row = await repository.create({
         instanceId: actor.instanceId,
@@ -416,15 +455,17 @@ export function createCanvasService(options: {
         canvasId: input.requestId ?? randomUUID(),
         name: input.name,
       });
-      if (!row)
+      if (!row) {
         throw new CanvasServiceError(
           "canvas_save_failed",
           "画布创建请求已失效，请重新创建。",
           409,
         );
+      }
       await load(actor, row.id, beforePublish);
       return this.getCanvas(actor, row.id, beforePublish);
     },
+
     async renameCanvas(actor, canvasId, input, beforePublish) {
       const { store } = await load(actor, canvasId, beforePublish);
       await store.mutateIndex(canvasId, input.expectedRevision, async () => {
@@ -436,28 +477,33 @@ export function createCanvasService(options: {
             input.expectedName,
             input.name,
           ))
-        )
+        ) {
           throw new CanvasFileStoreError(
             "revision_conflict",
             "画布名称已改变，请重新加载后命名。",
           );
+        }
       });
       return this.getCanvas(actor, canvasId, beforePublish);
     },
+
     async deleteCanvas(actor, canvasId, expectedRevision, beforePublish) {
       const { store } = await load(actor, canvasId, beforePublish);
       await store.mutateIndex(canvasId, expectedRevision, async () => {
         await beforePublish?.();
-        if (!(await repository.remove(actor.instanceId, canvasId)))
+        if (!(await repository.remove(actor.instanceId, canvasId))) {
           throw new CanvasServiceError(
             "canvas_not_found",
             "画布已删除，请选择其他画布。",
             404,
           );
+        }
       });
     },
+
     readCanvasContent: async (actor, canvasId, beforePublish) =>
       (await load(actor, canvasId, beforePublish)).snapshot.content,
+
     async getCanvas(actor, canvasId, beforePublish) {
       const { row, snapshot } = await load(actor, canvasId, beforePublish);
       return {
@@ -473,6 +519,7 @@ export function createCanvasService(options: {
         revision: snapshot.revision,
       };
     },
+
     async saveCanvasContent(
       actor,
       canvasId,
@@ -485,11 +532,12 @@ export function createCanvasService(options: {
         canvasId,
         beforePublish,
       );
-      if (snapshot.revision !== expectedRevision)
+      if (snapshot.revision !== expectedRevision) {
         throw new CanvasFileStoreError(
           "revision_conflict",
           "画布文件已改变，请重新加载后保存。",
         );
+      }
       const extracted = await extractFilesToStorage(
         options.blob,
         options.projectFiles,
@@ -508,40 +556,37 @@ export function createCanvasService(options: {
       const saved = await store.save(canvasId, lean, expectedRevision);
       return {
         revision: saved.revision,
-        fileReferences: Object.fromEntries(
-          Object.entries(saved.content.files).flatMap(([id, file]) =>
-            typeof file.storageRef === "string" &&
-            file.storageRef.startsWith(OSS_MARKER_PREFIX)
-              ? [[id, file.storageRef]]
-              : [],
-          ),
-        ),
+        fileReferences: collectFileReferences(saved.content),
       };
     },
+
     insertImageElement: (actor, request, beforePublish) =>
       insertImageElement(
         contentStore(actor, beforePublish),
         request,
         request.placement,
       ),
+
     insertVideoElement: async (actor, request, beforePublish) => {
-      if (!request.assetId)
+      if (!request.assetId) {
         return insertVideoElement(
           contentStore(actor, beforePublish),
           request,
           request.placement,
         );
+      }
       const { row } = await owned(actor, request.canvasId);
       const location = await options.projectFiles.inspect(
         actor,
         request.assetId,
       );
-      if (location.projectId !== row.project_id)
+      if (location.projectId !== row.project_id) {
         throw new CanvasServiceError(
           "canvas_save_failed",
           "视频文件不属于当前画布项目。",
           409,
         );
+      }
       return insertVideoElement(
         contentStore(actor, beforePublish),
         {
@@ -555,7 +600,35 @@ export function createCanvasService(options: {
         request.placement,
       );
     },
+
+    async listNodeAssets(actor, canvasId, nodeId) {
+      const location = await owned(actor, canvasId, true);
+      return createCanvasNodeAssetStore({
+        projectRoot: location.projectRoot,
+      }).listAssets(canvasId, nodeId);
+    },
+
+    async uploadNodeAsset(actor, canvasId, nodeId, input) {
+      const location = await owned(actor, canvasId);
+      const decoded = parseBase64Payload(input.contentBase64);
+      return createCanvasNodeAssetStore({
+        projectRoot: location.projectRoot,
+      }).saveAsset(canvasId, nodeId, {
+        bytes: decoded,
+        mimeType: input.mimeType,
+        filename: input.filename,
+        historyId: input.historyId,
+      });
+    },
+
+    async readNodeAsset(actor, canvasId, nodeId, assetName) {
+      const location = await owned(actor, canvasId, true);
+      return createCanvasNodeAssetStore({
+        projectRoot: location.projectRoot,
+      }).readAsset(canvasId, nodeId, assetName);
+    },
   };
+
   const locked = <T>(
     actor: LocalActor,
     canvasId: string,
@@ -569,6 +642,7 @@ export function createCanvasService(options: {
         signal.throwIfAborted();
       }),
     );
+
   return {
     ...service,
     readCanvasContent: async (actor, id, guard) => {
@@ -619,8 +693,9 @@ export function createCanvasService(options: {
           request,
           authorize,
         );
-        if (!previous)
+        if (!previous) {
           await repository.notifyChanged(actor.instanceId, created.id);
+        }
         return created;
       });
     },
@@ -633,15 +708,17 @@ export function createCanvasService(options: {
           revision,
           authorize,
         );
-        if (saved.revision !== revision)
+        if (saved.revision !== revision) {
           await repository.notifyChanged(actor.instanceId, id);
+        }
         return saved;
       }),
     renameCanvas: (actor, id, input, guard) =>
       locked(actor, id, guard, async (authorize) => {
         const renamed = await service.renameCanvas(actor, id, input, authorize);
-        if (input.expectedName !== input.name)
+        if (input.expectedName !== input.name) {
           await repository.notifyChanged(actor.instanceId, id);
+        }
         return renamed;
       }),
     deleteCanvas: (actor, id, revision, guard) =>
@@ -666,8 +743,9 @@ export function createCanvasService(options: {
           input.canvasId,
           authorize,
         );
-        if (previous.revision !== current.revision)
+        if (previous.revision !== current.revision) {
           await repository.notifyChanged(actor.instanceId, input.canvasId);
+        }
         return inserted;
       }),
     insertVideoElement: (actor, input, guard) =>
@@ -687,11 +765,28 @@ export function createCanvasService(options: {
           input.canvasId,
           authorize,
         );
-        if (previous.revision !== current.revision)
+        if (previous.revision !== current.revision) {
           await repository.notifyChanged(actor.instanceId, input.canvasId);
+        }
         return inserted;
       }),
   };
+}
+
+function parseBase64Payload(raw: string): Buffer {
+  const cleaned = raw.trim();
+  if (
+    !cleaned ||
+    cleaned.length % 4 !== 0 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/u.test(cleaned)
+  ) {
+    throw new CanvasServiceError(
+      "canvas_save_failed",
+      "节点资产 Base64 内容格式无效。",
+      400,
+    );
+  }
+  return Buffer.from(cleaned, "base64");
 }
 
 function missingRegisteredFile(error: unknown): boolean {
@@ -701,131 +796,217 @@ function missingRegisteredFile(error: unknown): boolean {
   );
 }
 
+function toCanvasContent(
+  value: unknown,
+  fallback?: { id?: string; title?: string },
+): CanvasContent {
+  if (
+    value === null ||
+    value === undefined ||
+    (typeof value === "object" &&
+      !Array.isArray(value) &&
+      Object.keys(value).length === 0)
+  ) {
+    return createEmptyCanvasDocument(fallback);
+  }
+  return canvasContentSchema.parse(value);
+}
+
+function canonicalOutputReference(output: CanvasNodeOutputItem): boolean {
+  const meta = output.metadata;
+  return Boolean(
+    meta &&
+      typeof meta.assetId === "string" &&
+      typeof meta.relativePath === "string" &&
+      typeof meta.version === "string",
+  );
+}
+
+function getOutputStorageRef(output: CanvasNodeOutputItem): string | undefined {
+  const metaRef = output.metadata?.storageRef;
+  if (typeof metaRef === "string" && metaRef.startsWith(OSS_MARKER_PREFIX)) {
+    return metaRef;
+  }
+  if (
+    typeof output.url === "string" &&
+    output.url.startsWith(OSS_MARKER_PREFIX)
+  ) {
+    return output.url;
+  }
+  return undefined;
+}
+
+function collectFileReferences(content: CanvasContent): Record<string, string> {
+  const refs: Record<string, string> = {};
+  for (const node of content.nodes) {
+    for (const [key, output] of Object.entries(node.data.outputs ?? {})) {
+      const ref = getOutputStorageRef(output);
+      if (ref) refs[`${node.id}:${key}`] = ref;
+    }
+  }
+  return refs;
+}
+
+async function mapOutputsRecord(
+  record: Record<string, CanvasNodeOutputItem>,
+  transform: (
+    key: string,
+    output: CanvasNodeOutputItem,
+  ) => Promise<CanvasNodeOutputItem>,
+): Promise<{
+  changed: boolean;
+  outputs: Record<string, CanvasNodeOutputItem>;
+}> {
+  let changed = false;
+  const entries = await Promise.all(
+    Object.entries(record).map(async ([key, item]) => {
+      const next = await transform(key, item);
+      if (next !== item) changed = true;
+      return [key, next] as const;
+    }),
+  );
+  return {
+    changed,
+    outputs: changed ? Object.fromEntries(entries) : record,
+  };
+}
+
+async function mapDocumentOutputs(
+  content: CanvasContent,
+  transform: (
+    node: CanvasNode,
+    key: string,
+    output: CanvasNodeOutputItem,
+  ) => Promise<CanvasNodeOutputItem>,
+): Promise<CanvasContent> {
+  let anyChanged = false;
+  const nodes = await Promise.all(
+    content.nodes.map(async (node) => {
+      let nodeChanged = false;
+      let nextOutputs = node.data.outputs;
+      if (node.data.outputs) {
+        const result = await mapOutputsRecord(node.data.outputs, (key, item) =>
+          transform(node, key, item),
+        );
+        nodeChanged = result.changed;
+        if (result.changed) nextOutputs = result.outputs;
+      }
+
+      let historyChanged = false;
+      let nextHistory = node.data.history;
+      if (node.data.history) {
+        nextHistory = await Promise.all(
+          node.data.history.map(async (entry) => {
+            const result = await mapOutputsRecord(entry.outputs, (key, item) =>
+              transform(node, key, item),
+            );
+            if (!result.changed) return entry;
+            historyChanged = true;
+            return { ...entry, outputs: result.outputs };
+          }),
+        );
+      }
+
+      if (!nodeChanged && !historyChanged) return node;
+      anyChanged = true;
+      return {
+        ...node,
+        data: {
+          ...node.data,
+          ...(nextOutputs ? { outputs: nextOutputs } : {}),
+          ...(nextHistory ? { history: nextHistory } : {}),
+        },
+      };
+    }),
+  );
+  return anyChanged ? { ...content, nodes } : content;
+}
+
+function needsLoadMigration(content: CanvasContent): boolean {
+  for (const node of content.nodes) {
+    const check = (output: CanvasNodeOutputItem): boolean => {
+      if (typeof output.url === "string" && output.url.startsWith("data:")) {
+        return true;
+      }
+      if (canonicalOutputReference(output)) return false;
+      if (typeof output.assetId === "string") return true;
+      if (getOutputStorageRef(output)) return true;
+      return false;
+    };
+    for (const output of Object.values(node.data.outputs ?? {})) {
+      if (check(output)) return true;
+    }
+    for (const entry of node.data.history ?? []) {
+      for (const output of Object.values(entry.outputs)) {
+        if (check(output)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 async function refreshVideoReferences(
   projectFiles: ProjectFileService,
   actor: LocalActor,
   content: CanvasContent,
   allowMissing: boolean,
 ): Promise<CanvasContent> {
-  const elements = await Promise.all(
-    content.elements.map(async (element) => {
-      const custom = element.customData;
+  return mapDocumentOutputs(content, async (_node, _key, output) => {
+    if (output.kind !== "video") return output;
+    const assetId =
+      output.assetId ??
+      (typeof output.metadata?.assetId === "string"
+        ? output.metadata.assetId
+        : undefined);
+    if (!assetId) return output;
+    if (allowMissing && canonicalOutputReference(output)) return output;
+    if (!PROJECT_FILE_ASSET_ID.test(assetId)) {
+      throw new CanvasServiceError(
+        "canvas_save_failed",
+        "视频素材标识无效。",
+        409,
+      );
+    }
+    try {
+      const receipt = await projectFiles.describe(actor, assetId);
+      const meta = output.metadata ?? {};
       if (
-        !custom ||
-        typeof custom !== "object" ||
-        Array.isArray(custom) ||
-        !("isVideo" in custom) ||
-        custom.isVideo !== true ||
-        !("assetId" in custom) ||
-        typeof custom.assetId !== "string"
-      )
-        return element;
-      if (allowMissing && canonicalReference(custom)) return element;
-      if (!PROJECT_FILE_ASSET_ID.test(custom.assetId))
+        canonicalOutputReference(output) &&
+        (receipt.relativePath !== meta.relativePath ||
+          receipt.version !== meta.version)
+      ) {
+        throw new ProjectFileError(
+          "file_conflict",
+          "素材索引与布局不同，请恢复素材索引",
+        );
+      }
+      if (
+        receipt.assetId !== assetId ||
+        receipt.bucket !== PROJECT_FILE_BUCKET ||
+        receipt.objectPath !== `${actor.instanceId}/project-files/${assetId}`
+      ) {
         throw new CanvasServiceError(
           "canvas_save_failed",
-          "视频素材标识无效。",
+          "视频素材登记信息与画布引用不匹配。",
           409,
         );
-      try {
-        const receipt = await projectFiles.describe(actor, custom.assetId);
-        if (
-          canonicalReference(custom) &&
-          (receipt.relativePath !== custom.relativePath ||
-            receipt.version !== custom.version)
-        )
-          throw new ProjectFileError(
-            "file_conflict",
-            "素材索引与布局不同，请恢复素材索引",
-          );
-        if (
-          receipt.assetId !== custom.assetId ||
-          receipt.bucket !== PROJECT_FILE_BUCKET ||
-          receipt.objectPath !==
-            `${actor.instanceId}/project-files/${custom.assetId}`
-        )
-          throw new CanvasServiceError(
-            "canvas_save_failed",
-            "视频素材登记信息与画布引用不匹配。",
-            409,
-          );
-        return {
-          ...element,
-          customData: {
-            ...custom,
-            relativePath: receipt.relativePath,
-            ...(receipt.version ? { version: receipt.version } : {}),
-          },
-        };
-      } catch (error) {
-        if (!allowMissing || !missingRegisteredFile(error)) throw error;
-        return element;
       }
-    }),
-  );
-  return { ...content, elements };
-}
-
-function toCanvasContent(value: unknown): CanvasContent {
-  return canvasContentSchema.parse(value ?? {});
-}
-
-// ---------------------------------------------------------------------------
-// File extraction (save path): base64 or legacy blob → project-file reference
-// ---------------------------------------------------------------------------
-
-type CanvasFileRecord = Record<string, Record<string, unknown>>;
-function canonicalReference(file: Record<string, unknown>): file is Record<
-  string,
-  unknown
-> & {
-  assetId: string;
-  relativePath: string;
-  version: string;
-} {
-  return (
-    typeof file.assetId === "string" &&
-    typeof file.relativePath === "string" &&
-    typeof file.version === "string"
-  );
-}
-
-/** 判断画布快照是否仍含未规范化的旧素材或内联 base64 引用，决定读取时是否需升级加锁迁移。 */
-function needsLoadMigration(content: CanvasContent): boolean {
-  const files = (content as { files?: CanvasFileRecord }).files;
-  if (files) {
-    for (const fileData of Object.values(files)) {
-      if (canonicalReference(fileData)) continue;
-      if (typeof fileData.assetId === "string") return true;
-      if (
-        typeof fileData.storageRef === "string" &&
-        fileData.storageRef.startsWith(OSS_MARKER_PREFIX)
-      )
-        return true;
-      if (
-        typeof fileData.dataURL === "string" &&
-        (fileData.dataURL.startsWith(OSS_MARKER_PREFIX) ||
-          fileData.dataURL.startsWith("data:"))
-      )
-        return true;
+      return {
+        ...output,
+        assetId: receipt.assetId,
+        metadata: {
+          ...meta,
+          isVideo: true,
+          assetId: receipt.assetId,
+          relativePath: receipt.relativePath,
+          ...(receipt.version ? { version: receipt.version } : {}),
+        },
+      };
+    } catch (error) {
+      if (!allowMissing || !missingRegisteredFile(error)) throw error;
+      return output;
     }
-  }
-  for (const element of content.elements) {
-    const custom = element.customData;
-    if (
-      custom &&
-      typeof custom === "object" &&
-      !Array.isArray(custom) &&
-      "isVideo" in custom &&
-      custom.isVideo === true &&
-      "assetId" in custom &&
-      typeof custom.assetId === "string" &&
-      !canonicalReference(custom)
-    ) {
-      return true;
-    }
-  }
-  return false;
+  });
 }
 
 async function extractFilesToStorage(
@@ -838,93 +1019,88 @@ async function extractFilesToStorage(
   previous?: CanvasContent,
   preserveCanonical = false,
 ): Promise<CanvasContent> {
-  const files = (content as { files?: CanvasFileRecord }).files;
-  if (!files || Object.keys(files).length === 0) return content;
+  const previousOutputs = new Map<string, CanvasNodeOutputItem>();
+  if (previous) {
+    for (const node of previous.nodes) {
+      for (const [key, item] of Object.entries(node.data.outputs ?? {})) {
+        previousOutputs.set(`${node.id}:${key}`, item);
+      }
+    }
+  }
 
-  const updatedFiles: CanvasFileRecord = {};
-  await Promise.all(
-    Object.entries(files).map(async ([fileId, incoming]) => {
-      const previousFile = previous?.files[fileId] ?? {};
-      const fileData = { ...previousFile, ...incoming };
-      if (preserveCanonical && canonicalReference(fileData)) {
-        updatedFiles[fileId] = fileData;
-        return;
-      }
-      const knownStorageRef =
-        typeof fileData.storageRef === "string" &&
-        fileData.storageRef.startsWith(OSS_MARKER_PREFIX)
-          ? fileData.storageRef
-          : typeof fileData.dataURL === "string" &&
-              fileData.dataURL.startsWith(OSS_MARKER_PREFIX)
-            ? fileData.dataURL
-            : undefined;
-      if (typeof fileData.assetId === "string") {
-        updatedFiles[fileId] = await describeProjectFileReference(
-          projectFiles,
-          actor,
-          fileData,
-          fileData.assetId,
-          knownStorageRef,
-        );
-        return;
-      }
+  return mapDocumentOutputs(content, async (node, key, incoming) => {
+    const prev = previousOutputs.get(`${node.id}:${key}`);
+    const output: CanvasNodeOutputItem = prev
+      ? {
+          ...prev,
+          ...incoming,
+          metadata: {
+            ...(prev.metadata ?? {}),
+            ...(incoming.metadata ?? {}),
+          },
+        }
+      : incoming;
 
-      const storageRef =
-        typeof fileData.storageRef === "string" &&
-        fileData.storageRef.startsWith(OSS_MARKER_PREFIX)
-          ? fileData.storageRef
-          : undefined;
-      const dataURL =
-        typeof fileData.dataURL === "string" ? fileData.dataURL : undefined;
-      if (storageRef || dataURL?.startsWith(OSS_MARKER_PREFIX)) {
-        const migrated = await migrateLegacyBlobReference(
-          blob,
-          projectFiles,
-          actor,
-          projectId,
-          canvasId,
-          fileData,
-          storageRef ?? dataURL!,
-        );
-        updatedFiles[fileId] = migrated;
-        return;
-      }
+    if (preserveCanonical && canonicalOutputReference(output)) {
+      return output;
+    }
 
-      if (dataURL?.startsWith("data:")) {
-        if (!/^[A-Za-z0-9_-]{1,128}$/u.test(fileId))
-          throw new CanvasServiceError(
-            "canvas_save_failed",
-            "素材标识无效，请重新添加素材。",
-            400,
-          );
-        const { buffer, mimeType } = parseDataURL(dataURL);
-        updatedFiles[fileId] = await writeProjectFile(
-          blob,
-          projectFiles,
-          actor,
-          projectId,
-          canvasId,
-          fileData,
-          buffer,
-          mimeType,
-        );
-        return;
-      }
-      updatedFiles[fileId] = fileData;
-    }),
-  );
-  return { ...content, files: updatedFiles } as CanvasContent;
+    const storageRef = getOutputStorageRef(output);
+    const assetId =
+      output.assetId ??
+      (typeof output.metadata?.assetId === "string"
+        ? output.metadata.assetId
+        : undefined);
+
+    if (assetId) {
+      return describeOutputProjectFile(
+        projectFiles,
+        actor,
+        output,
+        assetId,
+        storageRef,
+      );
+    }
+
+    if (storageRef) {
+      return migrateLegacyOutputStorageRef(
+        blob,
+        projectFiles,
+        actor,
+        projectId,
+        canvasId,
+        output,
+        storageRef,
+      );
+    }
+
+    if (typeof output.url === "string" && output.url.startsWith("data:")) {
+      const { buffer, mimeType } = parseDataURL(output.url);
+      return writeOutputProjectFile(
+        blob,
+        projectFiles,
+        actor,
+        projectId,
+        canvasId,
+        output,
+        buffer,
+        mimeType,
+      );
+    }
+
+    return output;
+  });
 }
 
-async function migrateLegacyBlobReference(
+async function migrateLegacyOutputStorageRef(
   blob: BlobStore,
   projectFiles: ProjectFileService,
   actor: LocalActor,
   projectId: string,
   canvasId: string,
-  fileData: Record<string, unknown>,
+  output: CanvasNodeOutputItem,
   storageRef: string,
-) {
+): Promise<CanvasNodeOutputItem> {
   const { bucket, objectPath } = parseStorageRef(storageRef);
   const namespacePrefix = `${actor.instanceId}/project-files/`;
   if (
@@ -935,63 +1111,61 @@ async function migrateLegacyBlobReference(
     if (
       !PROJECT_FILE_ASSET_ID.test(assetId) ||
       objectPath !== `${namespacePrefix}${assetId}`
-    )
+    ) {
       throw new CanvasServiceError(
         "canvas_save_failed",
         "项目素材引用无效，无法读取登记信息。",
         409,
       );
-    return describeProjectFileReference(
+    }
+    return describeOutputProjectFile(
       projectFiles,
       actor,
-      fileData,
+      output,
       assetId,
       storageRef,
     );
   }
   const bytes = await blob.bucket(bucket).download(objectPath);
-  const mimeType =
-    typeof fileData.mimeType === "string"
-      ? fileData.mimeType
-      : "application/octet-stream";
-  return writeProjectFile(
+  const mimeType = output.mimeType ?? "application/octet-stream";
+  return writeOutputProjectFile(
     blob,
     projectFiles,
     actor,
     projectId,
     canvasId,
-    fileData,
+    output,
     Buffer.from(bytes),
     mimeType,
   );
 }
 
-async function describeProjectFileReference(
+async function describeOutputProjectFile(
   projectFiles: ProjectFileService,
   actor: LocalActor,
-  fileData: Record<string, unknown>,
+  output: CanvasNodeOutputItem,
   assetId: string,
   expectedStorageRef?: string,
-) {
-  if (
-    !PROJECT_FILE_ASSET_ID.test(assetId) ||
-    (typeof fileData.assetId === "string" && fileData.assetId !== assetId)
-  )
+): Promise<CanvasNodeOutputItem> {
+  if (!PROJECT_FILE_ASSET_ID.test(assetId)) {
     throw new CanvasServiceError(
       "canvas_save_failed",
       "项目素材标识无效，无法读取登记信息。",
       409,
     );
+  }
   const receipt = await projectFiles.describe(actor, assetId);
+  const meta = output.metadata ?? {};
   if (
-    canonicalReference(fileData) &&
-    (receipt.relativePath !== fileData.relativePath ||
-      receipt.version !== fileData.version)
-  )
+    canonicalOutputReference(output) &&
+    (receipt.relativePath !== meta.relativePath ||
+      receipt.version !== meta.version)
+  ) {
     throw new ProjectFileError(
       "file_conflict",
       "素材索引与布局不同，请恢复素材索引",
     );
+  }
   const objectPath = `${actor.instanceId}/project-files/${assetId}`;
   const storageRef = `${OSS_MARKER_PREFIX}${PROJECT_FILE_BUCKET}/${objectPath}`;
   if (
@@ -999,33 +1173,37 @@ async function describeProjectFileReference(
     receipt.bucket !== PROJECT_FILE_BUCKET ||
     receipt.objectPath !== objectPath ||
     (expectedStorageRef !== undefined && expectedStorageRef !== storageRef)
-  )
+  ) {
     throw new CanvasServiceError(
       "canvas_save_failed",
       "项目素材登记信息与画布引用不匹配。",
       409,
     );
-  return projectFileMarkerRecord(
-    {
-      ...fileData,
+  }
+  return {
+    ...output,
+    assetId: receipt.assetId,
+    url: storageRef,
+    metadata: {
+      ...meta,
       assetId: receipt.assetId,
       relativePath: receipt.relativePath,
       ...(receipt.version ? { version: receipt.version } : {}),
+      storageRef,
     },
-    storageRef,
-  );
+  };
 }
 
-async function writeProjectFile(
+async function writeOutputProjectFile(
   blob: BlobStore,
   projectFiles: ProjectFileService,
   actor: LocalActor,
   projectId: string,
   canvasId: string,
-  fileData: Record<string, unknown>,
+  output: CanvasNodeOutputItem,
   bytes: Uint8Array,
   mimeType: string,
-) {
+): Promise<CanvasNodeOutputItem> {
   const assetId = randomUUID();
   const relativePath = `canvas-${assetId}.${mimeToExt(mimeType)}`;
   const writeFingerprint = createHash("sha256").update(bytes).digest("hex");
@@ -1036,12 +1214,13 @@ async function writeProjectFile(
     mimeType,
     writeFingerprint,
   });
-  if (receipt.assetId !== assetId || receipt.relativePath !== relativePath)
+  if (receipt.assetId !== assetId || receipt.relativePath !== relativePath) {
     throw new CanvasServiceError(
       "canvas_save_failed",
       "项目素材登记结果不匹配。",
       409,
     );
+  }
   await blob.bucket(receipt.bucket).upload(receipt.objectPath, bytes, {
     contentType: mimeType,
     upsert: true,
@@ -1049,51 +1228,46 @@ async function writeProjectFile(
   const verified = await projectFiles.read(actor, receipt.assetId, {
     maxBytes: bytes.byteLength + 1,
   });
-  if (createHash("sha256").update(verified).digest("hex") !== writeFingerprint)
+  if (
+    createHash("sha256").update(verified).digest("hex") !== writeFingerprint
+  ) {
     throw new CanvasServiceError(
       "canvas_save_failed",
       "项目素材校验失败，画布未保存。",
       409,
     );
+  }
   const storageRef = `${OSS_MARKER_PREFIX}${receipt.bucket}/${receipt.objectPath}`;
-  return projectFileMarkerRecord(
-    {
-      ...fileData,
+  return {
+    ...output,
+    assetId: receipt.assetId,
+    mimeType,
+    url: storageRef,
+    metadata: {
+      ...(output.metadata ?? {}),
       assetId: receipt.assetId,
       relativePath: receipt.relativePath,
       ...(receipt.version ? { version: receipt.version } : {}),
-      mimeType,
+      storageRef,
     },
-    storageRef,
-  );
-}
-
-function projectFileMarkerRecord(
-  fileData: Record<string, unknown>,
-  storageRef: string,
-) {
-  const { storageUrl: _url, ...rest } = fileData;
-  return { ...rest, dataURL: storageRef, storageRef };
+  };
 }
 
 function parseStorageRef(storageRef: string) {
   const ref = storageRef.slice(OSS_MARKER_PREFIX.length);
   const slashIdx = ref.indexOf("/");
-  if (slashIdx < 1 || slashIdx === ref.length - 1)
+  if (slashIdx < 1 || slashIdx === ref.length - 1) {
     throw new CanvasServiceError(
       "canvas_save_failed",
       "素材引用无效，无法迁移到项目文件。",
       409,
     );
+  }
   return {
     bucket: ref.slice(0, slashIdx),
     objectPath: ref.slice(slashIdx + 1),
   };
 }
-
-// ---------------------------------------------------------------------------
-// File resolution (load path): project-file reference → accessible URL
-// ---------------------------------------------------------------------------
 
 async function resolveFilesFromStorage(
   blob: BlobStore,
@@ -1101,8 +1275,6 @@ async function resolveFilesFromStorage(
   actor: LocalActor,
   content: CanvasContent,
 ): Promise<CanvasContent> {
-  const files = (content as { files?: CanvasFileRecord }).files;
-  // 同一次画布读取内复用相同素材编号的查询结果，避免重复查库与文件系统探测。
   const describeCache = new Map<
     string,
     Promise<Awaited<ReturnType<ProjectFileService["describe"]>>>
@@ -1115,88 +1287,56 @@ async function resolveFilesFromStorage(
     }
     return pending;
   };
-  async function matches(file: Record<string, unknown>): Promise<boolean> {
-    if (!canonicalReference(file)) return true;
-    if (!PROJECT_FILE_ASSET_ID.test(file.assetId)) return false;
+
+  async function matches(output: CanvasNodeOutputItem): Promise<boolean> {
+    if (!canonicalOutputReference(output)) return true;
+    const meta = output.metadata ?? {};
+    const assetId = String(meta.assetId);
+    if (!PROJECT_FILE_ASSET_ID.test(assetId)) return false;
+    const storageRef = getOutputStorageRef(output);
     try {
-      const receipt = await describeAsset(String(file.assetId));
+      const receipt = await describeAsset(assetId);
       return (
-        receipt.assetId === file.assetId &&
+        receipt.assetId === assetId &&
         receipt.bucket === PROJECT_FILE_BUCKET &&
-        receipt.objectPath ===
-          `${actor.instanceId}/project-files/${file.assetId}` &&
-        (file.storageRef === undefined ||
-          file.storageRef ===
+        receipt.objectPath === `${actor.instanceId}/project-files/${assetId}` &&
+        (storageRef === undefined ||
+          storageRef ===
             `${OSS_MARKER_PREFIX}${PROJECT_FILE_BUCKET}/${receipt.objectPath}`) &&
-        receipt.relativePath === file.relativePath &&
-        receipt.version === file.version
+        receipt.relativePath === meta.relativePath &&
+        receipt.version === meta.version
       );
     } catch (error) {
       if (missingRegisteredFile(error)) return false;
       throw error;
     }
   }
-  const [resolvedEntries, elements] = await Promise.all([
-    Promise.all(
-      Object.entries(files ?? {}).map(
-        async ([fileId, fileData]): Promise<
-          [string, Record<string, unknown>]
-        > => {
-          if (!(await matches(fileData))) {
-            const { storageUrl: _url, ...reference } = fileData;
-            return [fileId, { ...reference, assetError: "请恢复素材索引" }];
-          }
-          const storageRef =
-            typeof fileData.storageRef === "string"
-              ? fileData.storageRef
-              : typeof fileData.dataURL === "string" &&
-                  fileData.dataURL.startsWith(OSS_MARKER_PREFIX)
-                ? fileData.dataURL
-                : undefined;
-          if (!storageRef) {
-            return [fileId, fileData];
-          }
-          const { bucket, objectPath } = parseStorageRef(storageRef);
-          const storageUrl = await blob.bucket(bucket).resolveUrl(objectPath);
-          return [
-            fileId,
-            {
-              ...fileData,
-              dataURL: undefined,
-              storageUrl,
-              storageRef,
-            },
-          ];
-        },
-      ),
-    ),
-    Promise.all(
-      content.elements.map(async (element) => {
-        const custom = element.customData;
-        if (
-          !custom ||
-          typeof custom !== "object" ||
-          Array.isArray(custom) ||
-          !("isVideo" in custom) ||
-          custom.isVideo !== true ||
-          (await matches(custom))
-        )
-          return element;
-        return {
-          ...element,
-          link: null,
-          customData: { ...custom, assetError: "请恢复素材索引" },
-        };
-      }),
-    ),
-  ]);
-  const updatedFiles: CanvasFileRecord = Object.fromEntries(resolvedEntries);
-  return { ...content, files: updatedFiles, elements } as CanvasContent;
-}
 
-// ---------------------------------------------------------------------------
-// Utilities
-// ---------------------------------------------------------------------------
+  return mapDocumentOutputs(content, async (_node, _key, output) => {
+    if (!(await matches(output))) {
+      const { url: _url, ...rest } = output;
+      return {
+        ...rest,
+        metadata: {
+          ...(output.metadata ?? {}),
+          assetError: "请恢复素材索引",
+        },
+      };
+    }
+    const storageRef = getOutputStorageRef(output);
+    if (!storageRef) return output;
+    const { bucket, objectPath } = parseStorageRef(storageRef);
+    const resolvedUrl = await blob.bucket(bucket).resolveUrl(objectPath);
+    return {
+      ...output,
+      url: resolvedUrl,
+      metadata: {
+        ...(output.metadata ?? {}),
+        storageRef,
+      },
+    };
+  });
+}
 
 function parseDataURL(dataURL: string): { buffer: Buffer; mimeType: string } {
   const match = dataURL.match(/^data:([^;]+);base64,(.+)$/s);
@@ -1207,12 +1347,13 @@ function parseDataURL(dataURL: string): { buffer: Buffer; mimeType: string } {
     !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(
       match[2],
     )
-  )
+  ) {
     throw new CanvasServiceError(
       "canvas_save_failed",
       "素材内容无效，请重新添加素材。",
       400,
     );
+  }
   return { mimeType: match[1], buffer: Buffer.from(match[2], "base64") };
 }
 

@@ -5,6 +5,7 @@ import * as openaiAudio from "../features/voice/providers/openai-audio.js";
 import type { VoiceProvider } from "../features/voice/types.js";
 import type { ImageProvider, VideoProvider } from "../generation/types.js";
 import * as apimart from "./apimart/index.js";
+import * as comfyui from "./comfyui/index.js";
 import * as googleImage from "./google-image/index.js";
 import * as grsai from "./grsai/index.js";
 import { createFirstPartyLlmClient } from "./llm/resolve.js";
@@ -38,6 +39,7 @@ const IMAGE_ADAPTERS: Partial<
   apimart: apimart.createInstanceImageProvider,
   replicate: replicate.createInstanceImageProvider,
   volces: volces.createInstanceImageProvider,
+  comfyui: comfyui.createInstanceImageProvider,
 };
 
 const VIDEO_ADAPTERS: Partial<
@@ -51,6 +53,7 @@ const VIDEO_ADAPTERS: Partial<
   grsai: grsai.createInstanceVideoProvider,
   apimart: apimart.createInstanceVideoProvider,
   volces: volces.createInstanceVideoProvider,
+  comfyui: comfyui.createInstanceVideoProvider,
 };
 
 /**

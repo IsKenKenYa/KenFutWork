@@ -7,8 +7,13 @@ import {
   insertVideoElement,
 } from "./canvas-element-writer.js";
 
-it("相同生成Job重复发布只创建一个元素，不复活用户删除或覆盖用户调整", async () => {
-  let content: CanvasContent = { elements: [], files: {}, appState: {} };
+it("相同生成Job重复发布只创建一个节点，不复活用户删除或覆盖用户调整", async () => {
+  let content: CanvasContent = {
+    schemaVersion: 1,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    nodes: [],
+    edges: [],
+  };
   let writes = 0;
   const store: CanvasContentStore = {
     readContent: async () => structuredClone(content),
@@ -16,8 +21,8 @@ it("相同生成Job重复发布只创建一个元素，不复活用户删除或�
       writes++;
       content = {
         ...content,
-        elements: [...content.elements, ...input.elements],
-        files: { ...content.files, ...input.files },
+        nodes: [...content.nodes, ...(input.nodes ?? [])],
+        edges: [...content.edges, ...(input.edges ?? [])],
       };
     },
   };
@@ -33,24 +38,32 @@ it("相同生成Job重复发布只创建一个元素，不复活用户删除或�
   const second = await insertImageElement(store, input);
   expect(second).toEqual(first);
   expect(writes).toBe(1);
-  const element = content.elements[0];
-  if (!element) throw new Error("测试前置缺失");
-  element.x = 999;
-  element.isDeleted = true;
+  const node = content.nodes[0];
+  if (!node) throw new Error("测试前置缺失");
+  node.position.x = 999;
+  node.hidden = true;
   expect(await insertImageElement(store, input)).toEqual(first);
   expect(writes).toBe(1);
-  expect(content.elements[0]).toMatchObject({ x: 999, isDeleted: true });
+  expect(content.nodes[0]).toMatchObject({
+    position: { x: 999 },
+    hidden: true,
+  });
   await expect(
     insertImageElement(store, { ...input, objectPath: "different-source" }),
   ).rejects.toThrow("身份冲突");
 });
 
-it("同一视频Job的URL刷新不创建新元素，素材身份变化则拒绝", async () => {
-  const content: CanvasContent = { elements: [], files: {}, appState: {} };
+it("同一视频Job的URL刷新不创建新节点，素材身份变化则拒绝", async () => {
+  const content: CanvasContent = {
+    schemaVersion: 1,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    nodes: [],
+    edges: [],
+  };
   const store: CanvasContentStore = {
     readContent: async () => content,
     appendContent: async (_id, input) => {
-      content.elements.push(...input.elements);
+      content.nodes.push(...(input.nodes ?? []));
     },
   };
   const input = {
@@ -69,7 +82,7 @@ it("同一视频Job的URL刷新不创建新元素，素材身份变化则拒绝"
       signedUrl: "http://file?sig=fresh",
     }),
   ).toEqual(first);
-  expect(content.elements).toHaveLength(1);
+  expect(content.nodes).toHaveLength(1);
   await expect(
     insertVideoElement(store, { ...input, assetId: "other-asset" }),
   ).rejects.toThrow("身份冲突");
@@ -77,13 +90,12 @@ it("同一视频Job的URL刷新不创建新元素，素材身份变化则拒绝"
 
 /**
  * 落画布必须走「原子追加」，不能「读-改-写」。
- * 回归锁：曾经是 read → append → writeContent(整份覆盖)，并发任务互相覆盖（丢元素）。
+ * 回归锁：曾经是 read → append → writeContent(整份覆盖)，并发任务互相覆盖（丢节点）。
  */
 function createRecordingStore(
   options: { content?: unknown; emptyContent?: boolean } = {},
 ) {
-  const calls: Array<{ elements: unknown[]; files?: Record<string, unknown> }> =
-    [];
+  const calls: Array<{ nodes: unknown[]; edges?: unknown[] }> = [];
 
   const store: CanvasContentStore = {
     async readContent() {
@@ -91,28 +103,35 @@ function createRecordingStore(
         return null;
       }
       return (options.content ?? {
-        appState: {},
-        elements: [{ id: "existing" }],
-        files: {},
+        schemaVersion: 1,
+        viewport: { x: 0, y: 0, zoom: 1 },
+        nodes: [
+          {
+            id: "existing",
+            type: "text",
+            position: { x: 0, y: 0 },
+            data: {},
+          },
+        ],
+        edges: [],
       }) as CanvasContent;
     },
     async appendContent(_canvasId, input) {
       calls.push({
-        elements: [...input.elements],
-        ...(input.files ? { files: input.files } : {}),
+        nodes: [...(input.nodes ?? [])],
+        ...(input.edges ? { edges: [...input.edges] } : {}),
       });
     },
   };
 
   return {
     calls,
-
     store,
   };
 }
 
-describe("画布元素写入器：原子追加", () => {
-  it("图片：只追加新元素与新文件项，不整份覆盖写", async () => {
+describe("画布节点写入器：原子追加", () => {
+  it("图片：只追加新图片节点，不整份覆盖写", async () => {
     const recorder = createRecordingStore();
 
     const result = await insertImageElement(recorder.store, {
@@ -128,26 +147,21 @@ describe("画布元素写入器：原子追加", () => {
     if (!appended) {
       throw new Error("未记录到追加写调用");
     }
-    // 只带新增的一个元素（不是整份元素表）
-    expect(appended.elements).toHaveLength(1);
-    expect((appended.elements[0] as { id: string }).id).toBe(result.elementId);
-    // 只带新增的一个文件项，保留原对象引用（不下载重编码）
-    const fileKeys = Object.keys(appended.files ?? {});
-    expect(fileKeys).toHaveLength(1);
-    const fileKey = fileKeys[0];
-    if (fileKey === undefined) {
-      throw new Error("未记录到文件项");
-    }
-    expect(appended.files?.[fileKey]).toMatchObject({
-      id: fileKey,
+    expect(appended.nodes).toHaveLength(1);
+    const createdNode = appended.nodes[0] as {
+      id: string;
+      type: string;
+      data: { outputs?: { image?: { mimeType?: string; url?: string } } };
+    };
+    expect(createdNode.id).toBe(result.elementId);
+    expect(createdNode.type).toBe("image");
+    expect(createdNode.data.outputs?.image).toMatchObject({
       mimeType: "image/png",
+      url: "oss://project-assets/project-assets/canvas-1/a.png",
     });
-    expect(
-      (appended.files?.[fileKey] as { dataURL: string } | undefined)?.dataURL,
-    ).toBe("oss://project-assets/project-assets/canvas-1/a.png");
   });
 
-  it("视频：只追加新元素，不写 files（可嵌入类型无需文件表项）", async () => {
+  it("视频：只追加新视频节点，保留资源元信息", async () => {
     const recorder = createRecordingStore();
 
     await insertVideoElement(recorder.store, {
@@ -162,13 +176,22 @@ describe("画布元素写入器：原子追加", () => {
     });
 
     expect(recorder.calls).toHaveLength(1);
-    expect(recorder.calls[0]?.elements).toHaveLength(1);
-    expect(recorder.calls[0]?.files).toBeUndefined();
-    expect(recorder.calls[0]?.elements[0]).toMatchObject({
-      customData: {
-        assetId: "video-asset",
-        relativePath: "clips/video.mp4",
-        version: "sha256-original",
+    expect(recorder.calls[0]?.nodes).toHaveLength(1);
+    expect(recorder.calls[0]?.edges).toBeUndefined();
+    expect(recorder.calls[0]?.nodes[0]).toMatchObject({
+      type: "video",
+      data: {
+        outputs: {
+          video: {
+            kind: "video",
+            assetId: "video-asset",
+            metadata: {
+              assetId: "video-asset",
+              relativePath: "clips/video.mp4",
+              version: "sha256-original",
+            },
+          },
+        },
       },
     });
   });
@@ -189,7 +212,9 @@ describe("画布元素写入器：原子追加", () => {
       placement,
     );
 
-    expect(recorder.calls[0]?.elements[0]).toMatchObject({ x: 7, y: 9 });
+    expect(recorder.calls[0]?.nodes[0]).toMatchObject({
+      position: { x: 7, y: 9 },
+    });
   });
 
   it("画布不存在时抛错且不写（读回 null 即中止）", async () => {

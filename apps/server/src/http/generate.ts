@@ -18,6 +18,9 @@ import type {
   LocalActor,
   LocalInstanceService,
 } from "../features/local-instance/types.js";
+import { MediaDriverRegistryError } from "../features/media-drivers/errors.js";
+import { MediaDriverFileError } from "../features/media-drivers/preview.js";
+import type { MediaDriverService } from "../features/media-drivers/service.js";
 import type { ModelProviderService } from "../features/model-providers/model-provider-service.js";
 import { resolveInstanceImageProvider } from "../providers/resolve.js";
 
@@ -25,6 +28,7 @@ type GenerateOptions = {
   localAccess: LocalAccessVerifier;
   jobService?: JobService;
   modelProviders?: ModelProviderService;
+  mediaDrivers?: MediaDriverService;
   localInstance: LocalInstanceService;
 };
 type MediaRequest = GenerateImageRequest | GenerateVideoRequest;
@@ -48,7 +52,9 @@ function jobPayload(payload: MediaRequest): Record<string, unknown> {
   const result: Record<string, unknown> = {
     prompt: payload.prompt,
     model: payload.model,
-    provider_instance_id: payload.providerInstanceId,
+    ...(payload.providerInstanceId
+      ? { provider_instance_id: payload.providerInstanceId }
+      : {}),
   };
   for (const [name, value] of Object.entries(payload)) {
     const key = PARAM_NAMES[name];
@@ -80,17 +86,87 @@ async function acceptGeneration(
   const release = options.localInstance.beginAdmission();
   try {
     await options.localInstance.resolve(actor);
-    if (!payload.providerInstanceId)
+    if (!payload.providerInstanceId && !payload.mediaDriverId)
       throw new JobServiceError(
         "job_create_failed",
         "请先选择供应商和模型。",
         400,
       );
+    const requestId = payload.requestId ?? randomUUID();
+    const rawPayload = jobPayload(payload);
+
+    if (payload.mediaDriverId) {
+      if (!options.mediaDrivers) {
+        throw new JobServiceError(
+          "job_create_failed",
+          "媒体驱动服务未启用，无法提交驱动生成任务。",
+          503,
+        );
+      }
+      const prepared = await options.mediaDrivers.prepareJobSubmission(actor, {
+        driverId: payload.mediaDriverId,
+        modelId: payload.model,
+        capability: kind,
+        ...(payload.providerInstanceId
+          ? { providerInstanceId: payload.providerInstanceId }
+          : {}),
+        ...(payload.driverParameters
+          ? { parameters: payload.driverParameters }
+          : {}),
+      });
+      rawPayload._media_driver = prepared.frozen;
+      const input = {
+        interactiveRequest: true as const,
+        requestId,
+        ...(payload.projectId ? { projectId: payload.projectId } : {}),
+        ...(payload.canvasId ? { canvasId: payload.canvasId } : {}),
+        ...(payload.sessionId ? { sessionId: payload.sessionId } : {}),
+        ...(payload.threadId ? { threadId: payload.threadId } : {}),
+        jobType:
+          kind === "image"
+            ? ("image_generation" as const)
+            : ("video_generation" as const),
+        payload: rawPayload,
+      };
+      let jobs: BackgroundJob[];
+      if (kind === "image") {
+        const imageRequest = payload as GenerateImageRequest;
+        const maxOutputs = prepared.model.imageGeneration?.maxOutputs ?? 1;
+        const limit =
+          prepared.model.execution === "async" && maxOutputs > 1
+            ? maxOutputs
+            : 1;
+        const counts = Array.from(
+          { length: Math.ceil(imageRequest.count / limit) },
+          (_, index) => Math.min(limit, imageRequest.count - index * limit),
+        );
+        jobs = await options.jobService.createJobs(actor, input, counts, () => {
+          if (
+            !hasImageGenerationInput(
+              imageRequest.prompt,
+              imageRequest.inputImages,
+              prepared.model.imageGeneration,
+            )
+          )
+            throw new JobServiceError(
+              "job_create_failed",
+              "请输入提示词；无需提示词的模型请添加参考图。",
+              400,
+            );
+        });
+      } else {
+        jobs = [await options.jobService.createJob(actor, input)];
+      }
+      return generationSubmissionSchema.parse({
+        request_id: requestId,
+        jobs: jobs.map((job) => ({ job_id: job.id, status: job.status })),
+      });
+    }
+
     const credentials = await options.modelProviders.resolveCredentials(
       actor,
-      payload.providerInstanceId,
+      payload.providerInstanceId!,
     );
-    const requestId = payload.requestId ?? randomUUID();
     const input = {
       interactiveRequest: true as const,
       requestId,
@@ -102,7 +178,7 @@ async function acceptGeneration(
         kind === "image"
           ? ("image_generation" as const)
           : ("video_generation" as const),
-      payload: jobPayload(payload),
+      payload: rawPayload,
     };
     let jobs: BackgroundJob[];
     if (kind === "image") {
@@ -176,7 +252,7 @@ function createGenerateHandler(
         "service_unavailable",
         "生成服务未配置，请检查实例设置。",
       );
-    if (!parsed.data.providerInstanceId)
+    if (!parsed.data.providerInstanceId && !parsed.data.mediaDriverId)
       return sendError(
         reply,
         400,
@@ -194,6 +270,11 @@ function createGenerateHandler(
     } catch (error) {
       if (error instanceof LocalInstanceMaintenanceError)
         return sendError(reply, 503, error.code, error.message);
+      if (
+        error instanceof MediaDriverRegistryError ||
+        error instanceof MediaDriverFileError
+      )
+        return sendError(reply, error.statusCode, error.code, error.message);
       if (error instanceof JobServiceError)
         return sendError(reply, error.statusCode, error.code, error.message);
       return sendError(

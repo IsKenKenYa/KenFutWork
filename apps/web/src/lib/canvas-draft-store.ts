@@ -16,7 +16,7 @@ export interface CanvasDraftInput {
   base: {
     revision: string;
     content: CanvasContent;
-    /** 同一确认快照在 Excalidraw hydrate 后的本地表示。 */
+    /** 同一确认快照在本地装载后的表示。 */
     localContent?: CanvasContent;
   };
   submitted: { revision: string; sceneKey: string } | null;
@@ -30,15 +30,10 @@ type DraftRecord = CanvasDraftScope & {
 };
 
 function durableContent(content: CanvasContent): CanvasContent {
-  const snapshot = serializeCanvasSaveContent(
+  return serializeCanvasSaveContent(
     content,
-    initialCanvasFileReferences(content.files),
+    initialCanvasFileReferences(content),
   );
-  for (const file of Object.values(snapshot.files)) {
-    if (typeof file.dataURL === "string" && !file.dataURL.startsWith("data:"))
-      delete file.dataURL;
-  }
-  return snapshot;
 }
 
 /** 每个客户端一份草稿；清稿保留代际水位，迟到写入不能使旧草稿复活。 */

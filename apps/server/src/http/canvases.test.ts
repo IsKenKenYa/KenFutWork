@@ -16,7 +16,10 @@ const actor = {
 const revision = "a".repeat(64);
 const nextRevision = "b".repeat(64);
 const content = canvasContentSchema.parse({
-  elements: [{ id: "shape", type: "rectangle" }],
+  schemaVersion: 1,
+  viewport: { x: 0, y: 0, zoom: 1 },
+  nodes: [{ id: "shape", type: "text", position: { x: 0, y: 0 }, data: {} }],
+  edges: [],
 });
 
 async function fixture(
@@ -56,6 +59,33 @@ async function fixture(
     saveCanvasContent: save,
     insertImageElement: async () => ({ elementId: "image" }),
     insertVideoElement: async () => ({ elementId: "video" }),
+    listNodeAssets: async (_actor, canvasId, nodeId) => [
+      {
+        assetName: "mask.png",
+        nodeId,
+        mimeType: "image/png",
+        sizeBytes: 4,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        url: `/api/canvases/${canvasId}/nodes/${nodeId}/assets/mask.png`,
+      },
+    ],
+    uploadNodeAsset: async (_actor, canvasId, nodeId, input) => ({
+      assetName: input.filename ?? "asset.png",
+      nodeId,
+      mimeType: input.mimeType,
+      sizeBytes: Buffer.from(input.contentBase64, "base64").byteLength,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      url: `/api/canvases/${canvasId}/nodes/${nodeId}/assets/${input.filename ?? "asset.png"}`,
+    }),
+    readNodeAsset: async (_actor, _canvasId, _nodeId, assetName) =>
+      assetName === "mask.png"
+        ? {
+            assetName,
+            mimeType: "image/png",
+            sizeBytes: 4,
+            bytes: Buffer.from([137, 80, 78, 71]),
+          }
+        : null,
   };
   const app = Fastify();
   await registerCanvasRoutes(app, {
@@ -211,6 +241,45 @@ describe("画布文件版本的HTTP边界", () => {
     } finally {
       await missing.app.close();
       await denied.app.close();
+    }
+  });
+
+  it("节点资产路由支持列出、上传与读取并在缺失时返回404", async () => {
+    const { app } = await fixture();
+    try {
+      const listed = await app.inject({
+        method: "GET",
+        url: "/api/canvases/canvas/nodes/n1/assets",
+      });
+      expect(listed.statusCode).toBe(200);
+      expect(listed.json().assets).toHaveLength(1);
+
+      const uploaded = await app.inject({
+        method: "POST",
+        url: "/api/canvases/canvas/nodes/n1/assets",
+        payload: {
+          mimeType: "image/png",
+          filename: "mask.png",
+          contentBase64: Buffer.from([137, 80, 78, 71]).toString("base64"),
+        },
+      });
+      expect(uploaded.statusCode).toBe(201);
+      expect(uploaded.json().asset.assetName).toBe("mask.png");
+
+      const fetched = await app.inject({
+        method: "GET",
+        url: "/api/canvases/canvas/nodes/n1/assets/mask.png",
+      });
+      expect(fetched.statusCode).toBe(200);
+      expect(fetched.headers["content-type"]).toContain("image/png");
+
+      const missing = await app.inject({
+        method: "GET",
+        url: "/api/canvases/canvas/nodes/n1/assets/missing.png",
+      });
+      expect(missing.statusCode).toBe(404);
+    } finally {
+      await app.close();
     }
   });
 });

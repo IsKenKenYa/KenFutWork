@@ -142,14 +142,13 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           .app()
           .kernel.get("canvas")
           .getCanvas(f.actor, f.canvasId);
+        const imageNodes = canvas.content.nodes.filter(
+          (node) => node.type === "image" && !node.hidden,
+        );
+        expect(imageNodes).toHaveLength(1);
         expect(
-          canvas.content.elements.filter(
-            (element) => element.type === "image" && !element.isDeleted,
-          ),
-        ).toHaveLength(1);
-        expect(
-          Object.values(canvas.content.files).filter(
-            (file) => file.assetId === assetId,
+          Object.values(imageNodes[0]?.data.outputs ?? {}).filter(
+            (output) => output.assetId === assetId,
           ),
         ).toHaveLength(1);
         expect(f.model.requests).toHaveLength(1);
@@ -249,8 +248,8 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
             .app()
             .kernel.get("canvas")
             .getCanvas(f.actor, f.canvasId);
-          expect(canvas.content.elements).toEqual([]);
-          expect(canvas.content.files).toEqual({});
+          expect(canvas.content.nodes).toEqual([]);
+          expect(canvas.content.edges).toEqual([]);
           expect(f.model.requests).toHaveLength(1);
         } finally {
           await f.close();
@@ -330,8 +329,8 @@ describe.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
           .app()
           .kernel.get("canvas")
           .getCanvas(f.actor, f.canvasId);
-        expect(canvas.content.elements).toEqual([]);
-        expect(canvas.content.files).toEqual({});
+        expect(canvas.content.nodes).toEqual([]);
+        expect(canvas.content.edges).toEqual([]);
         await expect(
           f.app().kernel.get("projectFiles").describe(f.actor, f.jobId),
         ).rejects.toThrow();

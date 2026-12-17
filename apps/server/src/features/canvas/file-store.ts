@@ -11,12 +11,18 @@ import {
 } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { type CanvasContent, canvasContentSchema } from "@kenfutwork/shared";
+import {
+  type CanvasContent,
+  type CanvasEdge,
+  type CanvasNode,
+  canvasContentSchema,
+  createEmptyCanvasDocument,
+} from "@kenfutwork/shared";
 
 export type CanvasFileSnapshot = { content: CanvasContent; revision: string };
 export type CanvasFileAppend = {
-  elements: readonly Record<string, unknown>[];
-  files?: Record<string, Record<string, unknown>> | undefined;
+  nodes?: readonly CanvasNode[] | undefined;
+  edges?: readonly CanvasEdge[] | undefined;
 };
 export type CanvasFileStore = {
   /** 元数据变更与内容写入共用锁；CAS通过后才提交索引变更。 */
@@ -319,7 +325,7 @@ export function createCanvasFileStore(options: {
         expectedRevision,
         (previous) =>
           mergeAppend(
-            previous?.content ?? { elements: [], appState: {}, files: {} },
+            previous?.content ?? createEmptyCanvasDocument({ id: canvasId }),
             input,
           ),
         { preserveUnchanged: true },
@@ -333,30 +339,33 @@ function mergeAppend(
   content: CanvasContent,
   input: CanvasFileAppend,
 ): CanvasContent {
-  const elements = [...content.elements];
-  for (const element of input.elements) {
-    const previous =
-      typeof element.id === "string"
-        ? elements.find((entry) => entry.id === element.id)
-        : undefined;
+  const nodes = [...content.nodes];
+  for (const node of input.nodes ?? []) {
+    const previous = nodes.find((entry) => entry.id === node.id);
     if (previous) {
       const published = (
-        previous.customData as Record<string, unknown> | undefined
+        previous.data.params as Record<string, unknown> | undefined
       )?.generationFingerprint;
-      const incoming = (
-        element.customData as Record<string, unknown> | undefined
-      )?.generationFingerprint;
+      const incoming = (node.data.params as Record<string, unknown> | undefined)
+        ?.generationFingerprint;
       if (
         !(typeof published === "string" && published === incoming) &&
-        !isDeepStrictEqual(previous, element)
-      )
+        !isDeepStrictEqual(previous, node)
+      ) {
         throw conflict();
-    } else elements.push(element);
+      }
+    } else {
+      nodes.push(node);
+    }
   }
-  const files = { ...content.files };
-  for (const [id, file] of Object.entries(input.files ?? {})) {
-    if (files[id] && !isDeepStrictEqual(files[id], file)) throw conflict();
-    files[id] = file;
+  const edges = [...content.edges];
+  for (const edge of input.edges ?? []) {
+    const previous = edges.find((entry) => entry.id === edge.id);
+    if (previous) {
+      if (!isDeepStrictEqual(previous, edge)) throw conflict();
+    } else {
+      edges.push(edge);
+    }
   }
-  return { ...content, elements, files };
+  return { ...content, nodes, edges };
 }

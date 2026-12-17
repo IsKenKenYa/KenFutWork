@@ -15,11 +15,9 @@ export function recoverCanvasDrafts(
   for (const draft of drafts) {
     let base = draft.base.content;
     let localBase = draft.base.localContent;
-    let submittedScene: ReturnType<typeof canvasSceneFromKey> | null = null;
     if (draft.submitted) {
       try {
         const submitted = canvasSceneFromKey(draft.submitted.sceneKey);
-        submittedScene = submitted;
         const applied = reconcileCanvasScene({
           base,
           localBase: localBase ?? base,
@@ -27,9 +25,9 @@ export function recoverCanvasDrafts(
           remote: content,
         });
         if (!applied) return null;
-        // 服务端已接纳请求、客户端没收到 ACK：以已提交的场景恢复随后反转。
+        // 服务端已接纳请求但客户端未收到 ACK 时，以已提交场景作为基线恢复。
         if (canvasSceneKey(applied.merged) === canvasSceneKey(applied.remote)) {
-          base = { ...submitted, elements: [...submitted.elements], files: {} };
+          base = submitted;
           localBase = base;
         }
       } catch {
@@ -43,28 +41,7 @@ export function recoverCanvasDrafts(
       remote: content,
     });
     if (!result) return null;
-    const mergedIds = new Set(
-      result.merged.elements.map((element) => element.id),
-    );
-    const liveIds = new Set(
-      draft.content.elements
-        .filter((element) => !element.isDeleted)
-        .map((element) => element.id),
-    );
-    // 未落库的旧请求也可能新增元素；保留对它们的显式删除，空意图才可通过同一护栏保存。
-    const deletions = (submittedScene?.elements ?? [])
-      .filter(
-        (element) =>
-          !element.isDeleted &&
-          !liveIds.has(element.id) &&
-          !mergedIds.has(element.id),
-      )
-      .map((element) => ({ ...element, isDeleted: true }));
-    content = {
-      ...result.merged,
-      elements: [...result.merged.elements, ...deletions],
-      files: { ...draft.content.files, ...content.files },
-    };
+    content = result.merged;
   }
   return content;
 }

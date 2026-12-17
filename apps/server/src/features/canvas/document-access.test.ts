@@ -118,9 +118,17 @@ function fixture() {
         projectId: canvasProject,
         revision: "a".repeat(64),
         content: {
-          elements: [{ id: "element", text: "真实内容" }],
-          files: {},
-          appState: {},
+          schemaVersion: 1,
+          viewport: { x: 0, y: 0, zoom: 1 },
+          nodes: [
+            {
+              id: "element",
+              type: "text",
+              position: { x: 0, y: 0 },
+              data: { label: "真实内容", params: { text: "真实内容" } },
+            },
+          ],
+          edges: [],
         },
       }),
     },
@@ -166,11 +174,23 @@ it("选区从权威文档重新解析，模型提交的内容不能签发事实�
     context: {
       preset: "design",
       canvasId: "canvas",
-      selectedCanvasElements: [{ id: "element", text: "伪造内容" }],
+      selectedCanvasElements: [
+        {
+          id: "element",
+          type: "text",
+          position: { x: 0, y: 0 },
+          data: { label: "伪造内容", params: { text: "伪造内容" } },
+        },
+      ],
     },
   });
   expect(prepared.selectedCanvasElements).toEqual([
-    { id: "element", text: "真实内容" },
+    {
+      id: "element",
+      type: "text",
+      position: { x: 0, y: 0 },
+      data: { label: "真实内容", params: { text: "真实内容" } },
+    },
   ]);
   expect(f.resolvePath).not.toHaveBeenCalled();
   await expect(

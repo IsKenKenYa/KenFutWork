@@ -1,3 +1,4 @@
+import { createEmptyCanvasDocument } from "@kenfutwork/shared";
 import type { PersistenceService } from "../persistence/types.js";
 import { claimCanvasRootInTransaction } from "./root-directory.js";
 
@@ -142,7 +143,12 @@ export function createCanvasRepository(
             input.canvasId,
             input.projectId,
             input.name,
-            JSON.stringify({ elements: [], appState: {}, files: {} }),
+            JSON.stringify(
+              createEmptyCanvasDocument({
+                id: input.canvasId,
+                title: input.name,
+              }),
+            ),
           ],
         );
       });

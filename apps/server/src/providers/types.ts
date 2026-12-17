@@ -22,7 +22,11 @@ export interface InstanceCredentials {
 export interface InstanceImageAdapterOptions {
   credentials: InstanceCredentials;
   /** 实例声明的模型清单（BYOK 用户自定义），id 须与生成任务 payload.model 一致。 */
-  models: ReadonlyArray<{ id: string; name: string }>;
+  models: ReadonlyArray<{
+    id: string;
+    name: string;
+    extraBody?: Record<string, unknown>;
+  }>;
 }
 
 export interface InstanceVideoAdapterOptions

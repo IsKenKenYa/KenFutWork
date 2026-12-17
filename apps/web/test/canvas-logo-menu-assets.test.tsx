@@ -28,7 +28,7 @@ const props = {
   accessToken: "token",
   canvasId: "canvas-1",
   projectName: "Canvas",
-  excalidrawApi: null,
+  hostActions: null,
   onCanvasSync: vi.fn(async () => {}),
   onNewCanvas: vi.fn(),
   onDeleteCanvas: vi.fn(),

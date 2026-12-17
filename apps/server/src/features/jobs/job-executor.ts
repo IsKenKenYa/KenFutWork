@@ -3,6 +3,7 @@ import type { ServerEnv } from "../../config/env.js";
 import type { BlobStore } from "../blob/types.js";
 import type { CanvasService } from "../canvas/canvas-service.js";
 import type { GenerationTargets } from "../generation/file-targets.js";
+import type { MediaDriverService } from "../media-drivers/service.js";
 import type { ModelProviderService } from "../model-providers/model-provider-service.js";
 import type { ProjectFileService } from "../project-files/types.js";
 import type { QueueClient } from "../queue/types.js";
@@ -25,6 +26,8 @@ export type ExecutorContext = {
   env: ServerEnv;
   /** BYOK：任务携带 provider_instance_id 时经此解析凭证（P4）。 */
   modelProviders?: ModelProviderService;
+  /** 可安装媒体驱动：任务冻结 _media_driver 时经此在受限子进程执行。 */
+  mediaDrivers?: MediaDriverService;
   /** 用量落账（DEC-6 直连生成链路采集点）。 */
   usageService?: UsageService;
   /** 生成物元数据写入：executor 无用户身份，按任务记录的工作区写。 */

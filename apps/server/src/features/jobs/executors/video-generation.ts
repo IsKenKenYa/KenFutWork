@@ -3,7 +3,10 @@ import type { VideoGenerateParams } from "../../../generation/types.js";
 import { type ExecutorContext, registerExecutor } from "../job-executor.js";
 import { resolveJobMediaInputs } from "../job-inputs.js";
 import { readJobExecution } from "../job-progress.js";
-import { resolveInstanceVideoProviderFromPayload } from "./instance-provider.js";
+import {
+  resolveInstanceVideoProviderFromPayload,
+  resolveMediaDriverVideoProviderFromPayload,
+} from "./instance-provider.js";
 import { completeMediaJob } from "./media-result.js";
 
 /**
@@ -75,28 +78,39 @@ registerExecutor(
       enable_audio?: boolean;
       provider_instance_id?: string;
       provider_config_revision?: number;
+      _media_driver?: Record<string, unknown>;
     };
 
     if (!payload.prompt)
       throw new Error(`Job ${jobId} has no prompt in payload`);
 
-    // BYOK-only：生成任务必须携带供应商实例（内置目录/遗留 env 注册已退役）。
-    if (!payload.provider_instance_id || !payload.model) {
+    // BYOK-only：生成任务必须携带供应商实例或可安装媒体驱动。
+    if (
+      (!payload.provider_instance_id && !payload._media_driver) ||
+      !payload.model
+    ) {
       throw fatal(
         "invalid_input",
         "生成任务缺少 provider_instance_id 或 model（请先在设置 → 供应商添加实例后再发起生成）",
       );
     }
     const model = payload.model;
-    const instance = await resolveInstanceVideoProviderFromPayload(
-      payload.provider_instance_id,
-      ctx,
-      // 自定义头（§4.8）的会话占位符按本条 job 的会话取值
-      {
-        ...(jobRow.session_id ? { sessionId: jobRow.session_id } : {}),
-        ...(jobRow.thread_id ? { threadId: jobRow.thread_id } : {}),
-      },
-    );
+    const instance = payload._media_driver
+      ? await resolveMediaDriverVideoProviderFromPayload(
+          jobRow.payload,
+          jobRow.instance_id,
+          model,
+          ctx,
+        )
+      : await resolveInstanceVideoProviderFromPayload(
+          payload.provider_instance_id,
+          ctx,
+          // 自定义头（§4.8）的会话占位符按本条 job 的会话取值
+          {
+            ...(jobRow.session_id ? { sessionId: jobRow.session_id } : {}),
+            ...(jobRow.thread_id ? { threadId: jobRow.thread_id } : {}),
+          },
+        );
     if (!instance) {
       throw fatal(
         "invalid_input",

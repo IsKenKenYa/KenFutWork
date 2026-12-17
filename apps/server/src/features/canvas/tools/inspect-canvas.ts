@@ -1,10 +1,11 @@
+import type { CanvasContent, CanvasEdge, CanvasNode } from "@kenfutwork/shared";
 import { z } from "zod";
 import type { ToolDefinition } from "../../../kernel/types.js";
 import type { LocalInstanceService } from "../../local-instance/types.js";
 import { resolveCanvasActor } from "../canvas-actor.js";
 import type { CanvasService } from "../canvas-service.js";
 import type { CanvasDocumentAccess } from "../document-access.js";
-import { withCanvasAssetReference } from "../selection-context.js";
+import { getNodeBounds } from "./canvas-element-helpers.js";
 
 const inspectCanvasSchema = z.object({
   canvas_id: z
@@ -17,14 +18,18 @@ const inspectCanvasSchema = z.object({
     .enum(["summary", "full"])
     .default("summary")
     .describe(
-      "Level of detail: summary (id, type, position, size) or full (all properties)",
+      "Level of detail: summary (id, type, position, size, label, status, ports/outputs summary) or full (complete node & edge objects)",
     ),
-  element_id: z.string().optional().describe("Query a specific element by ID"),
+  node_id: z.string().optional().describe("Query a specific node by ID"),
+  element_id: z
+    .string()
+    .optional()
+    .describe("Alias of node_id for backwards compatibility"),
   filter_type: z
     .array(z.string())
     .optional()
     .describe(
-      "Filter by element type(s), e.g. ['text', 'image', 'video', 'rectangle']. Use 'video' to match video elements (stored internally as image elements with isVideo metadata).",
+      "Filter by node type(s), e.g. ['text', 'image', 'video', 'audio', 'image-gen', 'video-gen', 'group', 'previs3d'].",
     ),
   filter_region: z
     .object({
@@ -34,153 +39,123 @@ const inspectCanvasSchema = z.object({
       max_y: z.number(),
     })
     .optional()
-    .describe("Filter to elements within a bounding box region"),
+    .describe("Filter to nodes overlapping a bounding box region"),
 });
 
-type CanvasElement = Record<string, unknown>;
+function summarizeNode(node: CanvasNode) {
+  const bounds = getNodeBounds(node);
+  const data = node.data;
+  const params = (data.params ?? {}) as Record<string, unknown>;
+  const outputs = data.outputs ?? {};
 
-const DEFAULT_STROKE_COLOR = "#1e1e1e";
-const DEFAULT_BACKGROUND_COLOR = "transparent";
-const SHAPE_TYPES = new Set(["rectangle", "ellipse", "diamond"]);
-
-function summarizeElement(el: CanvasElement) {
-  const base: Record<string, unknown> = {
-    id: el.id,
-    type: el.type,
-    x: el.x,
-    y: el.y,
-    width: el.width,
-    height: el.height,
+  const summary: Record<string, unknown> = {
+    id: node.id,
+    type: node.type,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
   };
 
-  if (el.type === "text" && typeof el.text === "string") {
-    base.text = el.text.length > 50 ? `${el.text.slice(0, 47)}...` : el.text;
-    base.fontSize = el.fontSize;
+  if (typeof data.label === "string" && data.label) {
+    summary.label =
+      data.label.length > 60 ? `${data.label.slice(0, 57)}...` : data.label;
   }
-
-  if (el.type === "image") {
-    const customData = el.customData as Record<string, unknown> | undefined;
-    if (typeof customData?.assetId === "string")
-      base.assetId = customData.assetId;
-    // Video elements are stored as Excalidraw image elements with customData.isVideo = true
-    if (customData?.isVideo === true) {
-      base.type = "video";
-      if (customData.videoUrl) base.videoUrl = customData.videoUrl;
-      if (customData.mimeType) base.mimeType = customData.mimeType;
-      if (customData.durationSeconds !== undefined)
-        base.durationSeconds = customData.durationSeconds;
-    } else {
-      if (customData?.title) {
-        base.title = customData.title;
-      }
-    }
+  if (typeof data.status === "string") summary.status = data.status;
+  if (node.parentId) summary.parentId = node.parentId;
+  if (typeof params.prompt === "string" && params.prompt) {
+    summary.prompt =
+      params.prompt.length > 120
+        ? `${params.prompt.slice(0, 117)}...`
+        : params.prompt;
   }
-
-  // Embeddable elements: video elements are stored as Excalidraw embeddable with customData.isVideo
-  if (el.type === "embeddable") {
-    const customData = el.customData as Record<string, unknown> | undefined;
-    if (customData?.isVideo === true) {
-      if (typeof customData.assetId === "string")
-        base.assetId = customData.assetId;
-      base.type = "video";
-      if (customData.title) base.title = customData.title;
-      if (customData.prompt) base.prompt = customData.prompt;
-      if (customData.mimeType) base.mimeType = customData.mimeType;
-      if (customData.durationSeconds !== undefined)
-        base.durationSeconds = customData.durationSeconds;
-    }
+  if (typeof params.text === "string" && params.text) {
+    summary.text =
+      params.text.length > 80 ? `${params.text.slice(0, 77)}...` : params.text;
   }
-
-  if (SHAPE_TYPES.has(el.type as string)) {
-    if (el.strokeColor && el.strokeColor !== DEFAULT_STROKE_COLOR) {
-      base.strokeColor = el.strokeColor;
-    }
-    if (el.backgroundColor && el.backgroundColor !== DEFAULT_BACKGROUND_COLOR) {
-      base.backgroundColor = el.backgroundColor;
-    }
+  const outputEntries = Object.entries(outputs);
+  if (outputEntries.length > 0) {
+    summary.outputs = outputEntries.map(([key, item]) => ({
+      key,
+      kind: item.kind,
+      ...(item.assetId ? { assetId: item.assetId } : {}),
+      ...(item.mimeType ? { mimeType: item.mimeType } : {}),
+    }));
   }
-
-  const groupIds = el.groupIds as unknown[] | undefined;
-  if (Array.isArray(groupIds) && groupIds.length > 0) {
-    base.grouped = true;
+  if (Array.isArray(data.history) && data.history.length > 0) {
+    summary.historyCount = data.history.length;
+    if (data.activeHistoryId) summary.activeHistoryId = data.activeHistoryId;
   }
-
-  return base;
+  return summary;
 }
 
-function computeBoundingBox(elements: CanvasElement[]) {
-  if (elements.length === 0) return { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+function summarizeEdge(edge: CanvasEdge) {
+  return {
+    id: edge.id,
+    source: edge.source,
+    sourceHandle: edge.sourceHandle,
+    target: edge.target,
+    targetHandle: edge.targetHandle,
+    order: edge.order,
+    kind: edge.kind,
+    ...(edge.dataType ? { dataType: edge.dataType } : {}),
+  };
+}
+
+function computeBoundingBox(nodes: readonly CanvasNode[]) {
+  if (nodes.length === 0) return { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   let minX = Infinity,
     minY = Infinity,
     maxX = -Infinity,
     maxY = -Infinity;
-  for (const el of elements) {
-    const x = Number(el.x) || 0;
-    const y = Number(el.y) || 0;
-    const w = Number(el.width) || 0;
-    const h = Number(el.height) || 0;
-    if (x < minX) minX = x;
-    if (y < minY) minY = y;
-    if (x + w > maxX) maxX = x + w;
-    if (y + h > maxY) maxY = y + h;
+  for (const node of nodes) {
+    const b = getNodeBounds(node);
+    if (b.x < minX) minX = b.x;
+    if (b.y < minY) minY = b.y;
+    if (b.x + b.width > maxX) maxX = b.x + b.width;
+    if (b.y + b.height > maxY) maxY = b.y + b.height;
   }
   return { minX, minY, maxX, maxY };
 }
 
-/**
- * Build a compact canvas summary for injecting into user message context.
- * Reuses the existing summarizeElement / computeBoundingBox helpers so the
- * format stays consistent with inspect_canvas output.
- * Returns null if canvas is empty (no visible elements).
- */
+/** 生成紧凑的 KenFutCanvas 节点上下文摘要，注入设计模式对话。 */
 export function buildCanvasSummaryForContext(
-  elements: Array<Record<string, unknown>>,
+  nodesInput: ReadonlyArray<CanvasNode | Record<string, unknown>>,
 ): string | null {
-  const visible = elements.filter((el) => !el.isDeleted);
-  if (visible.length === 0) return null;
+  const nodes = nodesInput.filter(
+    (item) => !(item as Partial<CanvasNode>).hidden,
+  ) as CanvasNode[];
+  if (nodes.length === 0) return null;
 
-  const bbox = computeBoundingBox(visible);
-  const summaries = visible.map((el) => summarizeElement(el));
-
-  // Compact format: element count + bounding box + per-element one-liner
+  const bbox = computeBoundingBox(nodes);
+  const summaries = nodes.map(summarizeNode);
   const lines: string[] = [
-    `Canvas: ${visible.length} elements, bounds (${Math.round(bbox.minX)},${Math.round(bbox.minY)})→(${Math.round(bbox.maxX)},${Math.round(bbox.maxY)})`,
+    `Canvas: ${nodes.length} nodes, bounds (${Math.round(bbox.minX)},${Math.round(bbox.minY)})→(${Math.round(bbox.maxX)},${Math.round(bbox.maxY)})`,
   ];
 
-  // Cap at 30 elements to avoid bloating the context window
   const toShow = summaries.slice(0, 30);
   for (const s of toShow) {
-    const parts = [`${s.type}#${s.id}`];
-    parts.push(`@(${Math.round(s.x as number)},${Math.round(s.y as number)})`);
-    parts.push(
+    const parts = [
+      `${s.type}#${s.id}`,
+      `@(${Math.round(s.x as number)},${Math.round(s.y as number)})`,
       `${Math.round(s.width as number)}x${Math.round(s.height as number)}`,
-    );
-    if (s.text) parts.push(`"${s.text}"`);
-    if (s.title) parts.push(`title="${s.title}"`);
-    if (s.assetId) parts.push(`asset_id=${s.assetId}`);
-    if (s.type === "video") {
-      if (s.durationSeconds) parts.push(`${s.durationSeconds}s`);
-      if (s.prompt)
-        parts.push(`prompt="${(s.prompt as string).slice(0, 120)}"`);
-    }
-    if (s.strokeColor) parts.push(`stroke=${s.strokeColor}`);
-    if (s.backgroundColor) parts.push(`fill=${s.backgroundColor}`);
+    ];
+    if (s.status) parts.push(`status=${s.status}`);
+    if (s.label) parts.push(`"${s.label}"`);
+    if (s.prompt) parts.push(`prompt="${s.prompt}"`);
+    if (s.text) parts.push(`text="${s.text}"`);
     lines.push(`  ${parts.join(" ")}`);
   }
   if (summaries.length > 30) {
-    lines.push(`  ... and ${summaries.length - 30} more elements`);
+    lines.push(`  ... and ${summaries.length - 30} more nodes`);
   }
-
   return lines.join("\n");
 }
 
 /**
- * `inspect_canvas`（design preset）：画布读取工具，经内核工具注册表
- * （`ctx.tools`）贡献。画布与工作区上下文从 `execCtx` 取——与 agent 运行时
- * 填充的 `runToolContext` 同源（run.canvasId）。
+ * `inspect_canvas`（design preset）：读取 KenFutCanvas 节点、连边与视口状态。
  */
 export function createInspectCanvasToolDefinition(deps: {
-  /** 画布数据访问（工作区作用域）：内容读取不再直连 SDK。 */
   canvasService?: Pick<CanvasService, "getCanvas" | "saveCanvasContent">;
   localInstance: LocalInstanceService;
   documentAccess: Pick<CanvasDocumentAccess, "authorize">;
@@ -188,7 +163,7 @@ export function createInspectCanvasToolDefinition(deps: {
   return {
     name: "inspect_canvas",
     description:
-      "Inspect the current canvas state. Returns element positions, sizes, and types. Use before placing new elements to avoid overlaps. Set detail_level='full' for complete properties, or query a specific element_id. Use filter_type to narrow by element type(s) and filter_region to narrow by spatial area.",
+      "Inspect the current KenFutCanvas document (nodes, edges, viewport, outputs, and history count). Use before placing or connecting nodes. Set detail_level='full' for complete properties, or query a specific node_id.",
     scope: "design",
     access: "read",
     zodSchema: inspectCanvasSchema,
@@ -206,7 +181,6 @@ export function createInspectCanvasToolDefinition(deps: {
       }
 
       if (!deps.canvasService) {
-        // 缺数据访问必须说清原因，不能伪装成「画布不存在」
         return JSON.stringify({
           error: "canvas_context_unavailable",
           message:
@@ -214,7 +188,6 @@ export function createInspectCanvasToolDefinition(deps: {
         });
       }
 
-      // 经 projects 父链解析工作区，再按工作区作用域取内容（不直连 SDK）
       const actor = await resolveCanvasActor(
         deps.localInstance,
         execCtx,
@@ -222,7 +195,7 @@ export function createInspectCanvasToolDefinition(deps: {
         "read",
         canvasId,
       );
-      const canvasRow = await deps.canvasService?.getCanvas(actor, canvasId);
+      const canvasRow = await deps.canvasService.getCanvas(actor, canvasId);
 
       if (!canvasRow) {
         return JSON.stringify({
@@ -231,82 +204,73 @@ export function createInspectCanvasToolDefinition(deps: {
         });
       }
 
-      const content = canvasRow.content as {
-        elements?: CanvasElement[];
-        appState?: Record<string, unknown>;
-        files?: Record<string, Record<string, unknown>>;
-      };
+      const content: CanvasContent = canvasRow.content;
+      const visibleNodes = content.nodes.filter((node) => !node.hidden);
+      const targetNodeId = input.node_id ?? input.element_id;
 
-      const elements = (content.elements ?? [])
-        .filter((el) => !el.isDeleted)
-        .map((element) =>
-          withCanvasAssetReference(element, content.files ?? {}),
-        );
-
-      if (input.element_id) {
-        const found = elements.find((el) => el.id === input.element_id);
+      if (targetNodeId) {
+        const found = visibleNodes.find((node) => node.id === targetNodeId);
         if (!found) {
           return JSON.stringify({
-            error: "element_not_found",
-            message: `Element ${input.element_id} not found on canvas.`,
+            error: "node_not_found",
+            message: `Node ${targetNodeId} not found on canvas.`,
           });
         }
         return JSON.stringify(
-          input.detail_level === "full" ? found : summarizeElement(found),
+          input.detail_level === "full"
+            ? {
+                ...found,
+                incomingEdges: content.edges.filter(
+                  (e) => e.target === found.id,
+                ),
+                outgoingEdges: content.edges.filter(
+                  (e) => e.source === found.id,
+                ),
+              }
+            : summarizeNode(found),
         );
       }
 
-      // Apply optional filters
-      let filtered = elements;
-
+      let filtered = visibleNodes;
       if (input.filter_type && input.filter_type.length > 0) {
-        const filterTypes = input.filter_type;
-        filtered = filtered.filter((el) => {
-          // Resolve logical type: image/embeddable elements with customData.isVideo are treated as "video"
-          const customData = el.customData as
-            | Record<string, unknown>
-            | undefined;
-          const isVideoElement =
-            (el.type === "image" || el.type === "embeddable") &&
-            customData?.isVideo === true;
-          const logicalType = isVideoElement ? "video" : (el.type as string);
-          return filterTypes.includes(logicalType);
-        });
+        const filterTypes = new Set(input.filter_type);
+        filtered = filtered.filter((node) => filterTypes.has(node.type));
       }
 
       if (input.filter_region) {
         const r = input.filter_region;
-        filtered = filtered.filter((el) => {
-          const ex = Number(el.x) || 0;
-          const ey = Number(el.y) || 0;
-          const ew = Number(el.width) || 0;
-          const eh = Number(el.height) || 0;
-          // Element overlaps region if it's not completely outside
+        filtered = filtered.filter((node) => {
+          const b = getNodeBounds(node);
           return !(
-            ex + ew < r.min_x ||
-            ex > r.max_x ||
-            ey + eh < r.min_y ||
-            ey > r.max_y
+            b.x + b.width < r.min_x ||
+            b.x > r.max_x ||
+            b.y + b.height < r.min_y ||
+            b.y > r.max_y
           );
         });
       }
 
-      const summaryElements =
-        input.detail_level === "full"
-          ? filtered
-          : filtered.map(summarizeElement);
+      const filteredIds = new Set(filtered.map((n) => n.id));
+      const matchedEdges = content.edges.filter(
+        (edge) => filteredIds.has(edge.source) || filteredIds.has(edge.target),
+      );
 
       return JSON.stringify({
         canvasId,
-        elementCount: elements.length,
+        schemaVersion: content.schemaVersion,
+        nodeCount: visibleNodes.length,
+        edgeCount: content.edges.length,
         matchedCount: filtered.length,
         boundingBox: computeBoundingBox(filtered),
-        viewport: {
-          backgroundColor:
-            (content.appState as { viewBackgroundColor?: string })
-              ?.viewBackgroundColor ?? "#ffffff",
-        },
-        elements: summaryElements,
+        viewport: content.viewport,
+        nodes:
+          input.detail_level === "full"
+            ? filtered
+            : filtered.map(summarizeNode),
+        edges:
+          input.detail_level === "full"
+            ? matchedEdges
+            : matchedEdges.map(summarizeEdge),
       });
     },
   };

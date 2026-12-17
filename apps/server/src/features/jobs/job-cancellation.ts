@@ -2,6 +2,8 @@ import type { BackgroundJob } from "@kenfutwork/shared";
 import {
   resolveInstanceImageProviderFromPayload,
   resolveInstanceVideoProviderFromPayload,
+  resolveMediaDriverImageProviderFromPayload,
+  resolveMediaDriverVideoProviderFromPayload,
 } from "./executors/instance-provider.js";
 import type { ExecutorContext } from "./job-executor.js";
 import { classifyJobFailure } from "./job-failure.js";
@@ -45,8 +47,23 @@ export async function executeJobCancellation(
       ...(job.session_id ? { sessionId: job.session_id } : {}),
       ...(job.thread_id ? { threadId: job.thread_id } : {}),
     };
-    const instance =
-      job.job_type === "image_generation"
+    const modelId =
+      typeof job.payload.model === "string" ? job.payload.model : "";
+    const instance = job.payload._media_driver
+      ? job.job_type === "image_generation"
+        ? await resolveMediaDriverImageProviderFromPayload(
+            job.payload,
+            job.instance_id,
+            modelId,
+            ctx,
+          )
+        : await resolveMediaDriverVideoProviderFromPayload(
+            job.payload,
+            job.instance_id,
+            modelId,
+            ctx,
+          )
+      : job.job_type === "image_generation"
         ? await resolveInstanceImageProviderFromPayload(
             instanceId,
             ctx,

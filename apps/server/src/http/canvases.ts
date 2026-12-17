@@ -7,6 +7,9 @@ import {
   canvasGetResponseSchema,
   canvasListRequestSchema,
   canvasListResponseSchema,
+  canvasNodeAssetListResponseSchema,
+  canvasNodeAssetUploadRequestSchema,
+  canvasNodeAssetUploadResponseSchema,
   canvasRenameRequestSchema,
   canvasSaveRequestSchema,
   canvasSaveResponseSchema,
@@ -149,6 +152,105 @@ export async function registerCanvasRoutes(
           { canvasId: request.params.canvasId, err: error },
           "canvas.save FAILED",
         );
+        return sendCanvasError(error, reply);
+      }
+    },
+  );
+
+  app.get<{ Params: { canvasId: string; nodeId: string } }>(
+    "/api/canvases/:canvasId/nodes/:nodeId/assets",
+    async (request, reply) => {
+      try {
+        const actor = await options.localAccess.authenticate(request);
+        if (!actor) return sendUnauthorized(reply);
+        if (!options.canvasService.listNodeAssets) {
+          throw new CanvasServiceError(
+            "canvas_save_failed",
+            "节点资产存储未启用。",
+            503,
+          );
+        }
+        const assets = await options.canvasService.listNodeAssets(
+          actor,
+          request.params.canvasId,
+          request.params.nodeId,
+        );
+        return reply.code(200).send(
+          canvasNodeAssetListResponseSchema.parse({
+            canvasId: request.params.canvasId,
+            nodeId: request.params.nodeId,
+            assets,
+          }),
+        );
+      } catch (error) {
+        return sendCanvasError(error, reply);
+      }
+    },
+  );
+
+  app.post<{ Params: { canvasId: string; nodeId: string } }>(
+    "/api/canvases/:canvasId/nodes/:nodeId/assets",
+    { bodyLimit: 28 * 1024 * 1024 },
+    async (request, reply) => {
+      try {
+        const actor = await options.localAccess.authenticate(request);
+        if (!actor) return sendUnauthorized(reply);
+        if (!options.canvasService.uploadNodeAsset) {
+          throw new CanvasServiceError(
+            "canvas_save_failed",
+            "节点资产存储未启用。",
+            503,
+          );
+        }
+        const input = canvasNodeAssetUploadRequestSchema.parse(request.body);
+        const asset = await options.canvasService.uploadNodeAsset(
+          actor,
+          request.params.canvasId,
+          request.params.nodeId,
+          input,
+        );
+        return reply
+          .code(201)
+          .send(canvasNodeAssetUploadResponseSchema.parse({ asset }));
+      } catch (error) {
+        return sendCanvasError(error, reply);
+      }
+    },
+  );
+
+  app.get<{ Params: { canvasId: string; nodeId: string; assetName: string } }>(
+    "/api/canvases/:canvasId/nodes/:nodeId/assets/:assetName",
+    async (request, reply) => {
+      try {
+        const actor = await options.localAccess.authenticate(request);
+        if (!actor) return sendUnauthorized(reply);
+        if (!options.canvasService.readNodeAsset) {
+          throw new CanvasServiceError(
+            "canvas_save_failed",
+            "节点资产存储未启用。",
+            503,
+          );
+        }
+        const asset = await options.canvasService.readNodeAsset(
+          actor,
+          request.params.canvasId,
+          request.params.nodeId,
+          request.params.assetName,
+        );
+        if (!asset) {
+          return reply.code(404).send(
+            applicationErrorResponseSchema.parse({
+              error: {
+                code: "canvas_file_missing",
+                message: "节点资产文件不存在。",
+              },
+            }),
+          );
+        }
+        reply.header("Content-Type", asset.mimeType);
+        reply.header("Cache-Control", "private, max-age=60");
+        return reply.code(200).send(Buffer.from(asset.bytes));
+      } catch (error) {
         return sendCanvasError(error, reply);
       }
     },

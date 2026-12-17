@@ -235,10 +235,8 @@ export async function resolveCanvasStateForRun(
       run.actor,
       run.canvasId,
     );
-    if (content?.elements) {
-      return buildCanvasSummaryForContext(
-        content.elements as Array<Record<string, unknown>>,
-      );
+    if (content?.nodes) {
+      return buildCanvasSummaryForContext(content.nodes);
     }
     return null;
   } catch {
@@ -1258,6 +1256,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                 ? { output_format: input.outputFormat }
                 : {}),
               ...(input.inputImages ? { input_images: input.inputImages } : {}),
+              ...(input.generatorId ? { generator_id: input.generatorId } : {}),
               ...(input.placementX != null && input.placementY != null
                 ? {
                     placement: {
@@ -1372,6 +1371,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
               ...(input.enableAudio != null
                 ? { enable_audio: input.enableAudio }
                 : {}),
+              ...(input.generatorId ? { generator_id: input.generatorId } : {}),
               ...(input.placementX != null && input.placementY != null
                 ? {
                     placement: {

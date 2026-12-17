@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
+  type InstalledMediaDriver,
+  installedMediaDriverSchema,
   type MediaDriverInstallation,
   type MediaDriverInstallResponse,
   type MediaDriverRemoveResponse,
@@ -546,6 +548,71 @@ export function createMediaDriverRepository(persistence: PersistenceService) {
           [driverId, versionId],
         );
       return row ? versionFromRow(row) : null;
+    },
+    async listInstalled(
+      instanceId: string,
+      options: { enabledOnly?: boolean } = {},
+    ): Promise<InstalledMediaDriver[]> {
+      const rows = await persistence.forInstance(instanceId).query<
+        VersionRow & {
+          registry_generation: string;
+          registry_revision: string;
+          enabled: boolean;
+        }
+      >(
+        `select v.*, d.generation as registry_generation, d.revision as registry_revision, d.enabled
+           from public.media_driver_registry d
+           join public.media_driver_versions v
+             on v.instance_id = d.instance_id
+             and v.driver_id = d.driver_id
+             and v.id = d.current_version
+           where d.instance_id = :instance
+             and d.deleted_at is null
+             ${options.enabledOnly ? "and d.enabled = true" : ""}
+           order by d.driver_id asc`,
+      );
+      return rows.map((row) =>
+        installedMediaDriverSchema.parse({
+          id: String(row.driver_id),
+          installationId: row.installation_id,
+          generation: Number(row.registry_generation),
+          revision: Number(row.registry_revision),
+          enabled: Boolean(row.enabled),
+          currentVersion: versionFromRow(row),
+        }),
+      );
+    },
+    async findInstalled(
+      instanceId: string,
+      driverId: string,
+    ): Promise<InstalledMediaDriver | null> {
+      const row = await persistence.forInstance(instanceId).queryOne<
+        VersionRow & {
+          registry_generation: string;
+          registry_revision: string;
+          enabled: boolean;
+        }
+      >(
+        `select v.*, d.generation as registry_generation, d.revision as registry_revision, d.enabled
+           from public.media_driver_registry d
+           join public.media_driver_versions v
+             on v.instance_id = d.instance_id
+             and v.driver_id = d.driver_id
+             and v.id = d.current_version
+           where d.instance_id = :instance
+             and d.driver_id = $1
+             and d.deleted_at is null`,
+        [driverId],
+      );
+      if (!row) return null;
+      return installedMediaDriverSchema.parse({
+        id: driverId,
+        installationId: row.installation_id,
+        generation: Number(row.registry_generation),
+        revision: Number(row.registry_revision),
+        enabled: Boolean(row.enabled),
+        currentVersion: versionFromRow(row),
+      });
     },
     async recoverArtifact(
       instanceId: string,

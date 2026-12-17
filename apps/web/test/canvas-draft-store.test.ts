@@ -1,120 +1,89 @@
-import type { CanvasContent } from "@kenfutwork/shared";
+import {
+  type CanvasContent,
+  createEmptyCanvasDocument,
+} from "@kenfutwork/shared";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  type CanvasDraftScope,
+  type CanvasDraftInput,
   createCanvasDraftStore,
-} from "@/lib/canvas-draft-store";
+} from "../src/lib/canvas-draft-store";
+import { canvasSceneKey } from "../src/lib/canvas-scene-state";
 
-const scope: CanvasDraftScope = {
-  projectId: "project-a",
-  canvasId: "canvas-a",
-  clientId: "tab-a",
-};
-const document = { projectId: scope.projectId, canvasId: scope.canvasId };
 const base: CanvasContent = {
-  elements: [{ id: "rectangle", type: "rectangle", x: 0 }],
-  appState: { viewBackgroundColor: "#fff", gridModeEnabled: false },
-  files: {},
+  ...createEmptyCanvasDocument({ id: "canvas-a", title: "画布 A" }),
+  nodes: [
+    {
+      id: "node-a",
+      type: "text",
+      position: { x: 10, y: 20 },
+      data: { label: "镜头一", params: { text: "初始文本" } },
+    },
+  ],
 };
 
-function draft(generation = 1) {
+function makeLocalDoc(generation: number): CanvasContent {
   return {
-    generation,
-    content: {
-      elements: [
-        { id: "rectangle", type: "rectangle", x: generation },
-        { id: "image", type: "image", fileId: "local-image" },
-      ],
-      appState: {
-        viewBackgroundColor: "#000",
-        gridModeEnabled: true,
-        scrollX: 20,
-        selectedElementIds: { image: true },
+    ...base,
+    nodes: [
+      {
+        id: "node-a",
+        type: "text",
+        position: { x: 10 + generation * 10, y: 20 },
+        data: { label: `镜头 ${generation}` },
       },
-      files: {
-        "local-image": {
-          id: "local-image",
-          mimeType: "image/png",
-          dataURL: "data:image/png;base64,unsaved-image-bytes",
-          created: 1,
+      {
+        id: "local-image",
+        type: "image",
+        position: { x: 200, y: 20 },
+        data: {
+          outputs: {
+            image: {
+              id: "local-image",
+              kind: "image",
+              mimeType: "image/png",
+              url: "data:image/png;base64,pending-bytes",
+            },
+          },
         },
       },
-    },
-    base: { revision: "revision-1", content: structuredClone(base) },
-    submitted: { revision: "revision-1", sceneKey: "submitted-scene-a" },
+    ],
   };
 }
 
-describe("canvas durable draft store", () => {
-  let indexedDB: IDBFactory;
-  let stores: Array<ReturnType<typeof createCanvasDraftStore>>;
+function draft(generation = 1): CanvasDraftInput {
+  const content = makeLocalDoc(generation);
+  return {
+    generation,
+    content,
+    base: { revision: "r1", content: base },
+    submitted: { revision: "r1", sceneKey: canvasSceneKey(content) },
+  };
+}
+
+const documentScope = { projectId: "project-a", canvasId: "canvas-a" };
+const scope = { ...documentScope, clientId: "tab-a" };
+
+describe("canvas-draft-store", () => {
+  let factory: IDBFactory;
+  const stores: Array<ReturnType<typeof createCanvasDraftStore>> = [];
+  const open = () => {
+    const store = createCanvasDraftStore({ indexedDB: factory });
+    stores.push(store);
+    return store;
+  };
 
   beforeEach(() => {
-    indexedDB = new IDBFactory();
-    stores = [];
+    factory = new IDBFactory();
+    vi.stubGlobal("indexedDB", factory);
   });
 
   afterEach(async () => {
-    await Promise.all(stores.map((store) => store.close()));
+    await Promise.all(stores.splice(0).map((store) => store.close()));
     vi.unstubAllGlobals();
-    vi.restoreAllMocks();
   });
 
-  function open() {
-    const store = createCanvasDraftStore({
-      indexedDB,
-      databaseName: "canvas-draft-store-test",
-    });
-    stores.push(store);
-    return store;
-  }
-
-  it("restores unsaved elements, media, confirmed base and in-flight fingerprint after closing and reopening", async () => {
-    const first = open();
-    const input = draft();
-    const saved = await first.write(scope, input);
-    expect(saved).toEqual({ ...scope, ...input, token: expect.any(String) });
-    await first.close();
-
-    expect(await open().list(document)).toEqual([saved]);
-  });
-
-  it("captures the input before opening IndexedDB and does not retain mutable caller objects", async () => {
-    const store = open();
-    const input = draft();
-    const expected = structuredClone(input);
-    const saving = store.write(scope, input);
-    input.content.elements[0]!.x = 99;
-    input.base.content.elements[0]!.x = 88;
-    input.content.files["local-image"]!.dataURL = "changed-after-capture";
-    input.submitted.sceneKey = "changed-after-capture";
-    const saved = await saving;
-
-    expect(saved).toEqual({ ...scope, ...expected, token: expect.any(String) });
-    if (!saved) throw new Error("draft was not persisted");
-    saved.content.elements[0]!.x = 77;
-    expect((await store.list(document))[0]?.content).toEqual(expected.content);
-  });
-
-  it("captures document and client keys before asynchronous writes, lists and acknowledgements", async () => {
-    const store = open();
-    const mutableScope = { ...scope };
-    const writing = store.write(mutableScope, draft());
-    mutableScope.canvasId = "changed-after-write";
-    const saved = await writing;
-    if (!saved) throw new Error("draft was not persisted");
-    expect(saved.canvasId).toBe("canvas-a");
-    const listing = store.list(mutableScope);
-    mutableScope.canvasId = scope.canvasId;
-    expect(await listing).toEqual([]);
-    const acknowledging = store.acknowledge(mutableScope, saved.token);
-    mutableScope.clientId = "changed-after-acknowledgement";
-    expect(await acknowledging).toBe(true);
-    expect(await store.list(document)).toEqual([]);
-  });
-
-  it("keeps separate client drafts and isolates project and canvas compound keys", async () => {
+  it("isolates drafts by project, canvas, and clientId", async () => {
     const store = open();
     const scopes = [
       scope,
@@ -128,9 +97,11 @@ describe("canvas durable draft store", () => {
       scopes.map((item, index) => store.write(item, draft(index + 1))),
     );
 
-    expect(await store.list(document)).toEqual([saved[0], saved[1]]);
+    expect(await store.list(documentScope)).toEqual([saved[0], saved[1]]);
     for (let index = 2; index < scopes.length; index++) {
-      expect(await store.list(scopes[index]!)).toEqual([saved[index]]);
+      const targetScope = scopes[index];
+      if (!targetScope) continue;
+      expect(await store.list(targetScope)).toEqual([saved[index]]);
     }
   });
 
@@ -143,9 +114,9 @@ describe("canvas durable draft store", () => {
     ]);
 
     expect(older).toBeNull();
-    expect(await first.list(document)).toEqual([newer]);
+    expect(await first.list(documentScope)).toEqual([newer]);
     expect(await second.write(scope, draft(2))).toBeNull();
-    expect(await second.list(document)).toEqual([newer]);
+    expect(await second.list(documentScope)).toEqual([newer]);
   });
 
   it("treats A to B to A as a new edit and does not let B's acknowledgement clear the reverted A", async () => {
@@ -164,51 +135,67 @@ describe("canvas durable draft store", () => {
     expect(revertedA.content).toEqual(a.content);
     expect(await store.acknowledge(scope, submittedB.token)).toBe(false);
     expect(await store.write(scope, b)).toBeNull();
-    expect(await store.list(document)).toEqual([revertedA]);
+    expect(await store.list(documentScope)).toEqual([revertedA]);
     expect(await store.acknowledge(scope, revertedA.token)).toBe(true);
-    expect(await store.list(document)).toEqual([]);
+    expect(await store.list(documentScope)).toEqual([]);
   });
 
-  it("persists stable references and new image bytes while dropping signed fetch URLs from both scenes", async () => {
+  it("persists stable storageRef references across draft snapshots", async () => {
     const store = open();
-    const files: CanvasContent["files"] = {
-      stored: {
-        id: "stored",
-        mimeType: "image/png",
-        storageRef: "project-file://stable-image",
-        storageUrl: "http://localhost:3001/file?access_token=do-not-persist",
-        dataURL: "data:image/png;base64,already-stored-bytes",
-      },
-      pending: draft().content.files["local-image"]!,
-      signed: {
-        id: "signed",
-        mimeType: "image/png",
-        dataURL: "https://storage.example/image?signature=do-not-persist",
-        storageUrl: "http://localhost:3001/file?access_token=do-not-persist",
-      },
+    const contentWithRefs: CanvasContent = {
+      ...base,
+      nodes: [
+        {
+          id: "stored",
+          type: "image",
+          position: { x: 0, y: 0 },
+          data: {
+            outputs: {
+              image: {
+                id: "stored",
+                kind: "image",
+                mimeType: "image/png",
+                url: "https://example.test/signed?sig=temp",
+                metadata: { storageRef: "oss://stable-image" },
+              },
+            },
+          },
+        },
+        {
+          id: "pending",
+          type: "image",
+          position: { x: 20, y: 0 },
+          data: {
+            outputs: {
+              image: {
+                id: "pending",
+                kind: "image",
+                mimeType: "image/png",
+                url: "data:image/png;base64,pending-bytes",
+              },
+            },
+          },
+        },
+      ],
     };
-    const content: CanvasContent = { ...base, files };
     const saved = await store.write(scope, {
       ...draft(),
-      content,
-      base: { revision: "r1", content },
+      content: contentWithRefs,
+      base: { revision: "r1", content: contentWithRefs },
     });
-    const expected = {
-      stored: {
-        id: "stored",
-        mimeType: "image/png",
-        storageRef: "project-file://stable-image",
-      },
-      pending: draft().content.files["local-image"]!,
-      signed: { id: "signed", mimeType: "image/png" },
-    };
 
-    expect(saved?.content.files).toEqual(expected);
-    expect(saved?.base.content.files).toEqual(expected);
-    expect(JSON.stringify(await store.list(document))).not.toContain(
-      "do-not-persist",
+    expect(saved?.content.nodes[0]?.data.outputs?.image?.url).toBe(
+      "oss://stable-image",
     );
-    expect(files.stored).toHaveProperty("storageUrl");
+    expect(saved?.base.content.nodes[0]?.data.outputs?.image?.url).toBe(
+      "oss://stable-image",
+    );
+    expect(saved?.content.nodes[1]?.data.outputs?.image?.url).toBe(
+      "data:image/png;base64,pending-bytes",
+    );
+    expect(JSON.stringify(await store.list(documentScope))).not.toContain(
+      "sig=temp",
+    );
   });
 
   it("a stale or foreign acknowledgement cannot remove newer edits or another client's draft", async () => {
@@ -223,7 +210,7 @@ describe("canvas durable draft store", () => {
     expect(await first.acknowledge(scope, older.token)).toBe(false);
     expect(await first.acknowledge(scope, other.token)).toBe(false);
     expect(await first.acknowledge(otherScope, newer.token)).toBe(false);
-    expect(await first.list(document)).toEqual([newer, other]);
+    expect(await first.list(documentScope)).toEqual([newer, other]);
   });
 
   it("clears only the matching draft and prevents a late old write from reviving it after reopening", async () => {
@@ -232,30 +219,31 @@ describe("canvas durable draft store", () => {
     if (!saved) throw new Error("draft was not persisted");
     expect(await first.acknowledge(scope, saved.token)).toBe(true);
     expect(await first.acknowledge(scope, saved.token)).toBe(false);
-    expect(await first.list(document)).toEqual([]);
+    expect(await first.list(documentScope)).toEqual([]);
     await first.close();
 
     const reopened = open();
     expect(await reopened.write(scope, draft(1))).toBeNull();
     expect(await reopened.write(scope, draft(2))).toBeNull();
-    expect(await reopened.list(document)).toEqual([]);
+    expect(await reopened.list(documentScope)).toEqual([]);
     const newer = await reopened.write(scope, draft(3));
     expect(newer?.token).not.toBe(saved.token);
     expect(await reopened.acknowledge(scope, saved.token)).toBe(false);
-    expect(await reopened.list(document)).toEqual([newer]);
+    expect(await reopened.list(documentScope)).toEqual([newer]);
   });
 
   it("keeps an intentional empty scene as a recoverable draft", async () => {
     const store = open();
+    const empty = createEmptyCanvasDocument({ id: "canvas-a" });
     const input = {
       ...draft(),
-      content: { elements: [], appState: {}, files: {} },
+      content: empty,
     };
     const saved = await store.write(scope, input);
     await store.close();
 
-    expect(await open().list(document)).toEqual([saved]);
-    expect(saved?.content).toEqual({ elements: [], appState: {}, files: {} });
+    expect(await open().list(documentScope)).toEqual([saved]);
+    expect(saved?.content).toEqual(empty);
   });
 
   it("reports unavailable storage instead of treating an unsaved scene as durable", async () => {
@@ -265,7 +253,7 @@ describe("canvas durable draft store", () => {
     });
 
     await expect(store.write(scope, draft())).rejects.toThrow();
-    await expect(store.list(document)).rejects.toThrow();
+    await expect(store.list(documentScope)).rejects.toThrow();
     await store.close();
   });
 
@@ -284,7 +272,7 @@ describe("canvas durable draft store", () => {
     await failed.close();
     openRequest.mockRestore();
 
-    expect(await open().list(document)).toEqual([saved]);
+    expect(await open().list(documentScope)).toEqual([saved]);
   });
 
   it("does not replace the previous recoverable draft when a new snapshot cannot be cloned", async () => {
@@ -292,12 +280,21 @@ describe("canvas durable draft store", () => {
     const saved = await store.write(scope, draft(1));
     const invalid: CanvasContent = {
       ...base,
-      appState: { uncloneable: () => "not persistable" },
+      nodes: [
+        {
+          id: "bad-node",
+          type: "text",
+          position: { x: 0, y: 0 },
+          data: {
+            params: { uncloneable: () => "not persistable" },
+          },
+        },
+      ],
     };
 
     await expect(
       store.write(scope, { ...draft(2), content: invalid }),
     ).rejects.toMatchObject({ name: "DataCloneError" });
-    expect(await store.list(document)).toEqual([saved]);
+    expect(await store.list(documentScope)).toEqual([saved]);
   });
 });

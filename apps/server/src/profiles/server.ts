@@ -56,6 +56,7 @@ import {
   createMediaDriverRoutesPlugin,
   createMediaDriversPlugin,
 } from "../features/media-drivers/plugin.js";
+import { createMediaProcessPlugin } from "../features/media-process/plugin.js";
 import type { ModelProviderService } from "../features/model-providers/model-provider-service.js";
 import {
   createModelProviderRoutesPlugin,
@@ -303,6 +304,7 @@ export function serverProfile(deps: ServerProfileDeps): PluginDefinition[] {
     // Work Office 文档工具（检查与转换）与 Design 工作室静态预检（design_lint）
     createOfficeKitPlugin(),
     createDesignStudioPlugin(),
+    createMediaProcessPlugin(),
     // 语音助手（内建插件，默认开启）：听/说走内置 sherpa 或 BYOK 实例端点
     createVoicePlugin(),
     // 动态 UI（对话流可视化）：只贡献提示段（mermaid / viz 两种块；渲染在两端）

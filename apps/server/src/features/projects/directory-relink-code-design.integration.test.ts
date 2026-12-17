@@ -80,9 +80,30 @@ async function fixture() {
   const layout = await createCanvasFileStore({ projectRoot: oldRoot }).save(
     canvas.id,
     {
-      elements: [],
-      appState: {},
-      files: { image: { assetId, relativePath: "image.png", version } },
+      schemaVersion: 1,
+      viewport: { x: 0, y: 0, zoom: 1 },
+      nodes: [
+        {
+          id: "image-node",
+          type: "image",
+          position: { x: 0, y: 0 },
+          data: {
+            outputs: {
+              primary: {
+                id: "primary",
+                kind: "image",
+                assetId,
+                metadata: {
+                  assetId,
+                  relativePath: "image.png",
+                  version,
+                },
+              },
+            },
+          },
+        },
+      ],
+      edges: [],
     },
     null,
   );

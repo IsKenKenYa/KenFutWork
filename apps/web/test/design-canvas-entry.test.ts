@@ -1,3 +1,4 @@
+import { createEmptyCanvasDocument } from "@kenfutwork/shared";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ json: vi.fn() }));
@@ -60,7 +61,10 @@ describe("ensureDesignCanvasEntry", () => {
         name: "未命名画布",
         projectId,
         revision,
-        content: { elements: [], appState: {}, files: {} },
+        content: createEmptyCanvasDocument({
+          id: primaryId,
+          title: "未命名画布",
+        }),
       },
     });
     await expect(ensureDesignCanvasEntry(projectId)).resolves.toEqual({
@@ -83,7 +87,7 @@ describe("ensureDesignCanvasEntry", () => {
         name: "别人的",
         projectId: "99999999-0000-4000-8000-000000000009",
         revision,
-        content: { elements: [], appState: {}, files: {} },
+        content: createEmptyCanvasDocument({ id: primaryId, title: "别人的" }),
       },
     });
     await expect(ensureDesignCanvasEntry(projectId)).rejects.toThrow(
@@ -151,7 +155,10 @@ describe("ensureDesignCanvasEntry", () => {
           name: "未命名画布",
           projectId,
           revision,
-          content: { elements: [], appState: {}, files: {} },
+          content: createEmptyCanvasDocument({
+            id: primaryId,
+            title: "未命名画布",
+          }),
         },
       });
     await expect(ensureDesignCanvasEntry(projectId, secondId)).resolves.toEqual(

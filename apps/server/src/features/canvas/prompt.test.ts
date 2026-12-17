@@ -5,11 +5,10 @@ it("选区提示只消费已冻结输入，后续界面选择不进入本Run上�
   const selected = [
     {
       id: "frozen-element",
-      type: "rectangle",
-      x: 10,
-      y: 20,
-      width: 30,
-      height: 40,
+      type: "text",
+      position: { x: 10, y: 20 },
+      size: { width: 30, height: 40 },
+      data: { label: "frozen-element" },
     },
   ];
   const frozen = structuredClone({

@@ -3,7 +3,13 @@ import type { PluginDefinition } from "../../kernel/types.js";
 import { createMediaDriverRepository } from "./repository.js";
 import { createMediaDriverService } from "./service.js";
 
-export function createMediaDriversPlugin(): PluginDefinition {
+export interface MediaDriversPluginOptions {
+  withHttpLifecycle?: boolean;
+}
+
+export function createMediaDriversPlugin(
+  options: MediaDriversPluginOptions = {},
+): PluginDefinition {
   return {
     name: "media-drivers",
     inject: ["localInstance", "settings", "persistence"],
@@ -17,6 +23,7 @@ export function createMediaDriversPlugin(): PluginDefinition {
       );
     },
     mounted(ctx) {
+      if (options.withHttpLifecycle === false) return;
       ctx.app.addHook("onReady", async () => ctx.get("mediaDrivers").recover());
     },
   };

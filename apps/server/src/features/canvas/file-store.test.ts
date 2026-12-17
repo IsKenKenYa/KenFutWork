@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  mkdir,
   mkdtemp,
   readdir,
   readFile,
@@ -10,8 +11,10 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { CanvasContent } from "@kenfutwork/shared";
 import { afterEach, expect, it, vi } from "vitest";
 import { canvasContentPath, createCanvasFileStore } from "./file-store.js";
+import { createCanvasNodeAssetStore } from "./node-asset-store.js";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -35,17 +38,32 @@ async function fixture(beforePublish?: () => Promise<void>) {
     }),
   };
 }
-const content = {
-  elements: [],
-  appState: { viewBackgroundColor: "#fff" },
-  files: {},
+const content: CanvasContent = {
+  schemaVersion: 1,
+  viewport: { x: 0, y: 0, zoom: 1 },
+  nodes: [],
+  edges: [],
 };
+
+function makeNode(
+  id: string,
+  x = 0,
+  extra: Partial<CanvasContent["nodes"][number]> = {},
+): CanvasContent["nodes"][number] {
+  return {
+    id,
+    type: "text",
+    position: { x, y: 0 },
+    data: {},
+    ...extra,
+  };
+}
 
 it.each([
   { kind: "empty", value: content },
   {
     kind: "nonempty",
-    value: { ...content, elements: [{ id: "original", x: 0 }] },
+    value: { ...content, nodes: [makeNode("original", 0)] },
   },
 ])("同内容确认保存必须推进提交身份并拒绝迟到B：$kind", async ({ value }) => {
   const { root, store } = await fixture();
@@ -54,7 +72,7 @@ it.each([
   const confirmed = await otherProvider.save("canvas", value, initial.revision);
   const cold = createCanvasFileStore({ projectRoot: root });
   expect(await cold.read("canvas")).toEqual(confirmed);
-  const late = { ...value, elements: [{ id: "late-B", x: 40 }] };
+  const late = { ...value, nodes: [makeNode("late-B", 40)] };
 
   await expect(
     cold.save("canvas", late, initial.revision),
@@ -70,11 +88,11 @@ it.each([
 
 it("A→B→A的ABA不能复活最初提交令牌，跨provider冷读取保持当前身份", async () => {
   const { root, store } = await fixture();
-  const a = { ...content, elements: [{ id: "original", x: 0 }] };
+  const a = { ...content, nodes: [makeNode("original", 0)] };
   const first = await store.save("canvas", a, null);
   const b = await createCanvasFileStore({ projectRoot: root }).save(
     "canvas",
-    { ...a, elements: [{ id: "original", x: 25 }] },
+    { ...a, nodes: [makeNode("original", 25)] },
     first.revision,
   );
   const restored = await createCanvasFileStore({ projectRoot: root }).save(
@@ -88,7 +106,7 @@ it("A→B→A的ABA不能复活最初提交令牌，跨provider冷读取保持�
   await expect(
     cold.save(
       "canvas",
-      { ...a, elements: [{ id: "late", x: 40 }] },
+      { ...a, nodes: [makeNode("late", 40)] },
       first.revision,
     ),
   ).rejects.toMatchObject({ code: "revision_conflict" });
@@ -99,29 +117,29 @@ it("A→B→A的ABA不能复活最初提交令牌，跨provider冷读取保持�
 it("相同insertion生成事实重放保留用户移动后的快照与提交身份", async () => {
   const { root, store } = await fixture();
   await store.save("canvas", content, null);
-  const generated = {
-    id: "image",
+  const generated = makeNode("image", 0, {
     type: "image",
-    x: 0,
-    customData: { generationFingerprint: "insertion-1" },
-  };
-  const first = await store.appendLatest("canvas", { elements: [generated] });
+    data: { params: { generationFingerprint: "insertion-1" } },
+  });
+  const first = await store.appendLatest("canvas", { nodes: [generated] });
   const moved = await store.save(
     "canvas",
     {
       ...first.content,
-      elements: [{ ...generated, x: 25 }],
+      nodes: [{ ...generated, position: { x: 25, y: 0 } }],
     },
     first.revision,
   );
   const cold = createCanvasFileStore({ projectRoot: root });
-  expect(await cold.appendLatest("canvas", { elements: [generated] })).toEqual(
+  expect(await cold.appendLatest("canvas", { nodes: [generated] })).toEqual(
     moved,
   );
   expect(
     await createCanvasFileStore({ projectRoot: root }).read("canvas"),
   ).toEqual(moved);
-  expect(moved.content.elements).toEqual([{ ...generated, x: 25 }]);
+  expect(moved.content.nodes).toEqual([
+    { ...generated, position: { x: 25, y: 0 } },
+  ]);
 });
 
 it("同内容update仍执行发布前操作并推进提交身份", async () => {
@@ -164,21 +182,21 @@ it("同内容update的发布前拒绝必须保留原始文件与提交身份", a
   expect(await readFile(canvasContentPath(root, "canvas"))).toEqual(bytes);
 });
 
-it("appendLatest并发不丢元素，同内容同ID重放幂等而冲突ID拒绝", async () => {
+it("appendLatest并发不丢节点，同内容同ID重放幂等而冲突ID拒绝", async () => {
   const { store } = await fixture();
   await store.save("canvas", content, null);
   await Promise.all([
-    store.appendLatest("canvas", { elements: [{ id: "a", x: 1 }] }),
-    store.appendLatest("canvas", { elements: [{ id: "b", x: 2 }] }),
+    store.appendLatest("canvas", { nodes: [makeNode("a", 1)] }),
+    store.appendLatest("canvas", { nodes: [makeNode("b", 2)] }),
   ]);
   const current = (await store.read("canvas"))!;
   const replay = await store.appendLatest("canvas", {
-    elements: [{ x: 1, id: "a" }],
+    nodes: [makeNode("a", 1)],
   });
   expect(replay).toEqual(current);
-  expect(current.content.elements).toHaveLength(2);
+  expect(current.content.nodes).toHaveLength(2);
   await expect(
-    store.appendLatest("canvas", { elements: [{ id: "a", x: 3 }] }),
+    store.appendLatest("canvas", { nodes: [makeNode("a", 3)] }),
   ).rejects.toMatchObject({ statusCode: 409 });
 });
 
@@ -193,9 +211,12 @@ it("update holds the canvas CAS through its operation and publishes afterward", 
   const held = new Promise<void>((resolve) => {
     releaseOperation = resolve;
   });
+  const updatedNode = makeNode("image", 0, {
+    data: { label: "updated" },
+  });
   const update = store.update(
     "canvas",
-    { ...content, files: { image: { relativePath: "new.png" } } },
+    { ...content, nodes: [updatedNode] },
     saved.revision,
     async () => {
       operationStarted();
@@ -206,7 +227,7 @@ it("update holds the canvas CAS through its operation and publishes afterward", 
 
   const competingSave = store.save(
     "canvas",
-    { ...content, appState: { late: true } },
+    { ...content, viewport: { ...content.viewport, x: 99 } },
     saved.revision,
   );
   expect((await store.read("canvas"))?.revision).toBe(saved.revision);
@@ -215,7 +236,7 @@ it("update holds the canvas CAS through its operation and publishes afterward", 
   await expect(competingSave).rejects.toMatchObject({
     code: "revision_conflict",
   });
-  expect(updated.content.files.image).toEqual({ relativePath: "new.png" });
+  expect(updated.content.nodes).toEqual([updatedNode]);
 });
 
 it("update rejects a stale revision before invoking its operation", async () => {
@@ -223,7 +244,7 @@ it("update rejects a stale revision before invoking its operation", async () => 
   const saved = await store.save("canvas", content, null);
   await store.save(
     "canvas",
-    { ...content, appState: { changed: true } },
+    { ...content, viewport: { ...content.viewport, zoom: 2 } },
     saved.revision,
   );
   const beforePublish = vi.fn(async () => {});
@@ -242,7 +263,7 @@ it("缺失只返回null，显式create原子写入固定路径且已有文件不
   expect(saved.revision).toBe(createHash("sha256").update(bytes).digest("hex"));
   expect(await store.read("canvas")).toEqual(saved);
   await expect(
-    store.save("canvas", { ...content, elements: [{}] }, null),
+    store.save("canvas", { ...content, nodes: [makeNode("n1")] }, null),
   ).rejects.toMatchObject({ statusCode: 409 });
   expect(await readdir(join(root, ".kenfutwork", "canvases"))).toEqual([
     "canvas.json",
@@ -290,8 +311,12 @@ it("save和append跨provider共享同画布CAS，竞争同revision只能一个�
   const saved = await store.save("canvas", content, null);
   const other = createCanvasFileStore({ projectRoot: root });
   const results = await Promise.allSettled([
-    store.save("canvas", { ...content, appState: { zoom: 2 } }, saved.revision),
-    other.append("canvas", { elements: [{ id: "new" }] }, saved.revision),
+    store.save(
+      "canvas",
+      { ...content, viewport: { ...content.viewport, zoom: 2 } },
+      saved.revision,
+    ),
+    other.append("canvas", { nodes: [makeNode("new")] }, saved.revision),
   ]);
   expect(
     results.filter((result) => result.status === "fulfilled"),
@@ -301,25 +326,33 @@ it("save和append跨provider共享同画布CAS，竞争同revision只能一个�
   ).toMatchObject([{ reason: { statusCode: 409 } }]);
 });
 
-it("append保留appState和既有素材原值，并合并新元素与文件", async () => {
+it("append保留viewport和既有节点，并合并新节点与连线", async () => {
   const { store } = await fixture();
+  const existing = makeNode("old");
+  const nextNode = makeNode("new", 120);
+  const edge = {
+    id: "e1",
+    source: "old",
+    sourceHandle: "out",
+    target: "new",
+    targetHandle: "in",
+    order: 0,
+    kind: "data" as const,
+  };
   const saved = await store.save(
     "canvas",
-    { ...content, files: { old: { dataURL: "asset://original" } } },
+    { ...content, nodes: [existing] },
     null,
   );
   const appended = await store.append(
     "canvas",
-    { elements: [{ id: "new" }], files: { new: { dataURL: "asset://new" } } },
+    { nodes: [nextNode], edges: [edge] },
     saved.revision,
   );
   expect(appended.content).toEqual({
     ...content,
-    elements: [{ id: "new" }],
-    files: {
-      old: { dataURL: "asset://original" },
-      new: { dataURL: "asset://new" },
-    },
+    nodes: [existing, nextNode],
+    edges: [edge],
   });
 });
 
@@ -347,7 +380,10 @@ it("发布前授权检查期间外部改动不被覆盖", async () => {
     if (external)
       await writeFile(
         canvasContentPath(root, "canvas"),
-        JSON.stringify({ ...content, appState: { external: true } }),
+        JSON.stringify({
+          ...content,
+          viewport: { x: 88, y: 0, zoom: 1 },
+        }),
       );
   });
   const saved = await store.save("canvas", content, null);
@@ -355,8 +391,10 @@ it("发布前授权检查期间外部改动不被覆盖", async () => {
   await expect(
     store.save("canvas", content, saved.revision),
   ).rejects.toMatchObject({ statusCode: 409 });
-  expect((await store.read("canvas"))!.content.appState).toEqual({
-    external: true,
+  expect((await store.read("canvas"))!.content.viewport).toEqual({
+    x: 88,
+    y: 0,
+    zoom: 1,
   });
   expect(await readdir(join(root, ".kenfutwork", "canvases"))).toEqual([
     "canvas.json",
@@ -395,7 +433,10 @@ it.each(["create", "replace"] as const)(
     const { root, store } = await fixture();
     const previous =
       mode === "replace" ? await store.save("canvas", content, null) : null;
-    const changed = { ...content, appState: { committed: mode } };
+    const changed: CanvasContent = {
+      ...content,
+      nodes: [makeNode(`committed-${mode}`)],
+    };
     vi.mocked(unlink).mockRejectedValueOnce(
       Object.assign(new Error("temporary file is locked"), { code: "EPERM" }),
     );
@@ -425,7 +466,7 @@ it("retains the original prepublication rejection when temporary cleanup also fa
   await expect(
     store.update(
       "canvas",
-      { ...content, appState: { denied: true } },
+      { ...content, viewport: { ...content.viewport, zoom: 1.5 } },
       saved.revision,
       async () => {
         throw denied;
@@ -433,4 +474,63 @@ it("retains the original prepublication rejection when temporary cleanup also fa
     ),
   ).rejects.toBe(denied);
   expect(await store.read("canvas")).toEqual(saved);
+});
+
+it("node-asset store 读写列表与路径穿越拒绝", async () => {
+  const { root } = await fixture();
+  const assets = createCanvasNodeAssetStore({ projectRoot: root });
+  const written = await assets.saveAsset("canvas-1", "node-1", {
+    bytes: Buffer.from("png-bytes"),
+    mimeType: "image/png",
+    filename: "mask.png",
+  });
+  expect(written.assetName).toMatch(/^mask-[a-f0-9]{8}\.png$/u);
+  expect(written.sizeBytes).toBe(9);
+  const listed = await assets.listAssets("canvas-1", "node-1");
+  expect(listed).toHaveLength(1);
+  expect(listed[0]?.assetName).toBe(written.assetName);
+  const readBack = await assets.readAsset(
+    "canvas-1",
+    "node-1",
+    written.assetName,
+  );
+  expect(readBack ? Buffer.from(readBack.bytes).toString("utf8") : null).toBe(
+    "png-bytes",
+  );
+  await expect(
+    assets.readAsset("canvas-1", "node-1", "../escape.png"),
+  ).rejects.toMatchObject({ code: "invalid_path" });
+  await expect(
+    assets.readAsset("canvas-1", "../escape", "mask.png"),
+  ).rejects.toMatchObject({ code: "invalid_path" });
+});
+
+it("node-asset store 无 index.json 元数据时按扩展名推断媒体 MIME 类型", async () => {
+  const { root } = await fixture();
+  const assets = createCanvasNodeAssetStore({ projectRoot: root });
+  const mediaDir = join(
+    root,
+    ".kenfutwork",
+    "canvases",
+    "canvas-1.assets",
+    "_media-extract",
+  );
+  await mkdir(mediaDir, { recursive: true });
+  const cases = [
+    ["frame-1.png", "image/png"],
+    ["shot-1.jpg", "image/jpeg"],
+    ["thumb-1.webp", "image/webp"],
+    ["audio-1.mp3", "audio/mpeg"],
+    ["audio-2.wav", "audio/wav"],
+    ["clip-1.mp4", "video/mp4"],
+    ["clip-2.webm", "video/webm"],
+    ["raw.unknown", "application/octet-stream"],
+  ] as const;
+
+  for (const [name, expectedMime] of cases) {
+    await writeFile(join(mediaDir, name), Buffer.from("sample-bytes"));
+    const loaded = await assets.readAsset("canvas-1", "_media-extract", name);
+    expect(loaded?.mimeType).toBe(expectedMime);
+    expect(loaded?.sizeBytes).toBe(12);
+  }
 });

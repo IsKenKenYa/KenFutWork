@@ -1,11 +1,12 @@
 "use client";
 
-import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import type { CanvasStoreApi } from "@kenfut/canvas";
 import type {
   CanvasContent,
   CanvasDetail,
   CanvasDocumentUpdatedMessage,
 } from "@kenfutwork/shared";
+import { createEmptyCanvasDocument } from "@kenfutwork/shared";
 import { PanelsTopLeft } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PluginPanelButtons } from "@/lib/plugin-panels";
@@ -24,10 +25,13 @@ import {
 } from "../lib/server-api";
 import { BrandKitModal } from "./brand-kit-modal";
 import { BrandKitSelector } from "./brand-kit-selector";
-import { CanvasEditor, type CanvasSelectedElement } from "./canvas-editor";
+import {
+  type CanvasSelectedElement,
+  KenFutCanvasHost,
+  type KenFutCanvasHostActions,
+} from "./canvas/kenfut-canvas-host";
 import { CanvasInspector } from "./canvas-inspector";
 import { CanvasLogoMenu } from "./canvas-logo-menu";
-import { CanvasToolMenu } from "./canvas-tool-menu";
 import { EditableCanvasName } from "./editable-canvas-name";
 import { LoadingScreen } from "./loading-screen";
 import type { InlineCanvasEditorProps } from "./workbench/zcode/host/CanvasDocumentView";
@@ -122,8 +126,10 @@ export function CanvasWorkspaceEditor({
   const remoteSyncWaitersRef = useRef(new Map<string, () => void>());
   const activeCanvasIdRef = useRef(canvasId);
   activeCanvasIdRef.current = canvasData?.id === canvasId ? canvasId : null;
-  const [excalidrawApi, setExcalidrawApi] =
-    useState<ExcalidrawImperativeAPI | null>(null);
+  const [canvasStore, setCanvasStore] = useState<CanvasStoreApi | null>(null);
+  const [hostActions, setHostActions] =
+    useState<KenFutCanvasHostActions | null>(null);
+  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const accessToken = null;
   // 画布截图 RPC 仍由真实编辑器提供；会话运行与消息由共享宿主持有。
   const ws = useWebSocket({ documentScope: canvasId ?? undefined });
@@ -153,14 +159,14 @@ export function CanvasWorkspaceEditor({
     [],
   );
 
-  // 同页隐藏标签重新切回可见时，通知 Excalidraw 重新量取容器边界，避免坐标偏移。
+  // 同页隐藏标签重新切回可见时触发容器尺寸重算，避免画布视口偏移。
   useEffect(() => {
-    if (!isInline || !isVisible || !excalidrawApi) return;
+    if (!isInline || !isVisible) return;
     const frameId = requestAnimationFrame(() => {
-      excalidrawApi.refresh();
+      window.dispatchEvent(new Event("resize"));
     });
     return () => cancelAnimationFrame(frameId);
-  }, [excalidrawApi, isInline, isVisible]);
+  }, [isInline, isVisible]);
 
   const handleRevisionChanged = useCallback((revision: string) => {
     canvasRevisionRef.current = revision;
@@ -226,9 +232,8 @@ export function CanvasWorkspaceEditor({
       setRemoteSnapshot({
         revision: canvas.revision,
         content: {
-          elements: canvas.content.elements ?? [],
-          appState: canvas.content.appState ?? {},
-          files: canvas.content.files ?? {},
+          ...createEmptyCanvasDocument({ id: canvas.id }),
+          ...canvas.content,
         },
       });
     });
@@ -510,9 +515,8 @@ export function CanvasWorkspaceEditor({
         setCanvasData({
           ...canvas,
           content: {
-            elements: canvas.content.elements ?? [],
-            appState: canvas.content.appState ?? {},
-            files: canvas.content.files ?? {},
+            ...createEmptyCanvasDocument({ id: canvas.id }),
+            ...canvas.content,
           },
         });
         handleRevisionChanged(canvas.revision);
@@ -601,7 +605,7 @@ export function CanvasWorkspaceEditor({
           onNewCanvas={handleNewCanvas}
           onDeleteCanvas={handleDeleteCanvas}
           projectName={projectName}
-          excalidrawApi={excalidrawApi}
+          hostActions={hostActions}
         />
         <EditableCanvasName
           accessToken={accessToken}
@@ -634,7 +638,7 @@ export function CanvasWorkspaceEditor({
         />
       </div>
       <div className="relative min-w-0 flex-1 overflow-hidden">
-        <CanvasEditor
+        <KenFutCanvasHost
           key={canvasData.id}
           canvasId={canvasData.id}
           projectId={canvasData.projectId}
@@ -645,25 +649,18 @@ export function CanvasWorkspaceEditor({
           onRemoteSnapshotHandled={handleRemoteSnapshotHandled}
           onRevisionChanged={handleEditorRevisionChanged}
           onPrepareAssetOperation={registerCanvasAssetOperation}
-          onApiReady={setExcalidrawApi}
+          onStoreReady={setCanvasStore}
+          onHostActionsReady={setHostActions}
+          onSelectionIdsChange={setSelectedNodeIds}
           ws={ws}
           onSelectionChange={handleSelectionChange}
+          sessionId={activeTaskId ?? undefined}
         />
-        {excalidrawApi && (
-          <CanvasToolMenu
-            canvasId={canvasData.id}
-            projectId={canvasData.projectId}
-            prepare={prepareCanvasAssetOperation}
-            refresh={handleCanvasSync}
-            accessToken={accessToken}
-            excalidrawApi={excalidrawApi}
-            sessionId={activeTaskId ?? undefined}
-          />
-        )}
         <CanvasInspector
           canvasId={canvasData.id}
           prepareCanvasAssetOperation={prepareCanvasAssetOperation}
-          excalidrawApi={excalidrawApi}
+          store={canvasStore}
+          selectedNodeIds={selectedNodeIds}
           accessToken={accessToken}
           onCanvasSync={handleCanvasSync}
           onRestoreAssets={handleRestoreCanvasAssets}

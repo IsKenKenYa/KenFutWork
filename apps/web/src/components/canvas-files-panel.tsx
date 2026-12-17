@@ -1,15 +1,14 @@
 "use client";
 
-import type {
-  BinaryFiles,
-  ExcalidrawImperativeAPI,
-} from "@excalidraw/excalidraw/types";
+import type { CanvasStoreApi, NodeOutputItem } from "@kenfut/canvas";
+import type { CanvasNodeAssetSummary } from "@kenfutwork/shared";
 import { memo, useCallback, useEffect, useState } from "react";
 import { useToast } from "@/components/toast";
 import { triggerDownload } from "@/lib/download";
 import {
   ApiApplicationError,
   inspectProjectFile,
+  listCanvasNodeAssets,
   moveCanvasAsset,
   relinkProjectFile,
 } from "@/lib/server-api";
@@ -17,39 +16,13 @@ import {
 export type CanvasFilesPanelProps = {
   canvasId: string;
   prepareCanvasAssetOperation: () => Promise<string | null>;
-  excalidrawApi: ExcalidrawImperativeAPI | null;
-  /** 面板是否可见：不可见时退订画布变更（隐藏的列表没必要跟着重算）。 */
+  store: CanvasStoreApi | null;
+  selectedNodeIds?: readonly string[];
   active: boolean;
   accessToken: string | null;
   onCanvasSync: () => Promise<void>;
   onRestoreAssets: () => Promise<void>;
 };
-
-/* -- Throttle utility -- */
-function throttle<T extends (...args: never[]) => void>(
-  fn: T,
-  ms: number,
-): T & { cancel: () => void } {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let lastArgs: Parameters<T> | null = null;
-  const throttled = ((...args: Parameters<T>) => {
-    lastArgs = args;
-    if (timer) return;
-    timer = setTimeout(() => {
-      timer = null;
-      if (lastArgs) fn(...lastArgs);
-      lastArgs = null;
-    }, ms);
-  }) as T & { cancel: () => void };
-  throttled.cancel = () => {
-    if (timer) {
-      clearTimeout(timer);
-      timer = null;
-    }
-    lastArgs = null;
-  };
-  return throttled;
-}
 
 const DownloadIcon = ({ className }: { className?: string }) => (
   <svg
@@ -63,7 +36,13 @@ const DownloadIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 
-type ImageFile = { id: string; name: string; dataURL: string };
+type MediaFileEntry = {
+  id: string;
+  name: string;
+  url: string;
+  kind: "image" | "video" | "audio";
+};
+
 type RegisteredAsset = {
   assetId: string;
   path: string;
@@ -74,13 +53,35 @@ type RegisteredAsset = {
   error?: string;
 };
 
-/** Memoized file row to prevent re-renders when other files change */
+function readOutputAssetMeta(item: NodeOutputItem): {
+  assetId: string;
+  relativePath: string;
+  version: string;
+  assetError?: string;
+} | null {
+  const meta = item.metadata;
+  if (!meta) return null;
+  const assetId = typeof meta.assetId === "string" ? meta.assetId : "";
+  const relativePath =
+    typeof meta.relativePath === "string" ? meta.relativePath : "";
+  const version = typeof meta.version === "string" ? meta.version : "";
+  if (!assetId || !relativePath || !version) return null;
+  const assetError =
+    typeof meta.assetError === "string" ? meta.assetError : undefined;
+  return {
+    assetId,
+    relativePath,
+    version,
+    ...(assetError ? { assetError } : {}),
+  };
+}
+
 const FileRow = memo(function FileRow({
   file,
   onDownload,
 }: {
-  file: ImageFile;
-  onDownload: (file: ImageFile) => void;
+  file: MediaFileEntry;
+  onDownload: (file: MediaFileEntry) => void;
 }) {
   const handleDownload = useCallback(
     () => onDownload(file),
@@ -89,26 +90,26 @@ const FileRow = memo(function FileRow({
 
   return (
     <div
-      className="group flex items-center gap-3 rounded-lg px-2 py-1 hover:bg-muted transition-colors"
+      className="group flex items-center gap-3 rounded-lg px-2 py-1 transition-colors hover:bg-muted"
       style={{ contentVisibility: "auto", containIntrinsicSize: "auto 56px" }}
     >
       <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg shadow-subtle">
-        {file.dataURL ? (
-          // biome-ignore lint/performance/noImgElement: 运行时 URL（data:/blob:/签名），尺寸未知，静态导出（output: "export"）下 next/image 不能用
+        {file.url && file.kind === "image" ? (
+          // biome-ignore lint/performance/noImgElement: 运行时 URL（data:/blob:/签名），尺寸未知，静态导出下 next/image 不能用
           <img
             alt={file.name}
             className="h-full w-full object-cover"
             draggable={false}
-            src={file.dataURL}
+            src={file.url}
             loading="lazy"
           />
         ) : (
-          <div className="flex h-full w-full items-center justify-center bg-muted text-muted-foreground text-xs">
-            N/A
+          <div className="flex h-full w-full items-center justify-center bg-muted text-xs text-muted-foreground">
+            {file.kind.toUpperCase()}
           </div>
         )}
       </div>
-      <div className="flex-1 overflow-hidden text-sm leading-[22px] text-foreground min-w-0">
+      <div className="min-w-0 flex-1 overflow-hidden text-sm leading-[22px] text-foreground">
         <div className="overflow-hidden text-ellipsis whitespace-nowrap">
           {file.name}
         </div>
@@ -116,9 +117,9 @@ const FileRow = memo(function FileRow({
       <button
         type="button"
         onClick={handleDownload}
-        className="flex h-4 w-4 shrink-0 items-center justify-center text-foreground hover:text-muted-foreground transition-colors"
+        className="flex h-4 w-4 shrink-0 items-center justify-center text-foreground transition-colors hover:text-muted-foreground"
         title="下载"
-        aria-label={`Download ${file.name}`}
+        aria-label={`下载 ${file.name}`}
       >
         <DownloadIcon className="h-4 w-4" />
       </button>
@@ -129,92 +130,75 @@ const FileRow = memo(function FileRow({
 export function CanvasFilesPanel({
   canvasId,
   prepareCanvasAssetOperation,
-  excalidrawApi,
+  store,
+  selectedNodeIds,
   active,
   accessToken,
   onCanvasSync,
   onRestoreAssets,
 }: CanvasFilesPanelProps) {
   const { error: toastError } = useToast();
-  const [imageFiles, setImageFiles] = useState<ImageFile[]>([]);
+  const [mediaFiles, setMediaFiles] = useState<MediaFileEntry[]>([]);
+  const [nodeAssets, setNodeAssets] = useState<CanvasNodeAssetSummary[]>([]);
   const [assets, setAssets] = useState<RegisteredAsset[]>([]);
   const [targetPaths, setTargetPaths] = useState<Record<string, string>>({});
   const [busyAsset, setBusyAsset] = useState<string | null>(null);
   const [restoringAssets, setRestoringAssets] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
 
+  const selectedNodeId = selectedNodeIds?.[0] ?? null;
+
   const refreshFiles = useCallback(() => {
-    if (!excalidrawApi) return;
-    const allElements = excalidrawApi.getSceneElements();
-    const files: BinaryFiles = excalidrawApi.getFiles() ?? {};
-    const images: ImageFile[] = [];
+    if (!store) return;
+    const nodes = store.getState().document.nodes;
+    const media: MediaFileEntry[] = [];
     const registered: RegisteredAsset[] = [];
-    const seen = new Set<string>();
+    const seenAssets = new Set<string>();
+    const seenMedia = new Set<string>();
     let idx = 0;
-    for (const el of allElements) {
-      if (el.isDeleted || el.type !== "image" || !el.fileId) continue;
-      const file = files[el.fileId];
-      const metadata = file as
-        | (typeof file & {
-            assetId?: string;
-            relativePath?: string;
-            version?: string;
-            assetError?: string;
-          })
-        | undefined;
-      if (
-        metadata?.assetId &&
-        metadata.relativePath &&
-        metadata.version &&
-        !seen.has(metadata.assetId)
-      ) {
-        seen.add(metadata.assetId);
-        registered.push({
-          assetId: metadata.assetId,
-          path: metadata.relativePath,
-          version: metadata.version,
-          status: "checking",
-          ...(metadata.assetError ? { assetError: metadata.assetError } : {}),
-        });
+
+    for (const node of nodes) {
+      if (node.hidden) continue;
+      const outputs = node.data.outputs ?? {};
+      for (const [key, item] of Object.entries(outputs)) {
+        const meta = readOutputAssetMeta(item);
+        if (meta && !seenAssets.has(meta.assetId)) {
+          seenAssets.add(meta.assetId);
+          registered.push({
+            assetId: meta.assetId,
+            path: meta.relativePath,
+            version: meta.version,
+            status: "checking",
+            ...(meta.assetError ? { assetError: meta.assetError } : {}),
+          });
+        }
+        if (
+          item.url &&
+          (item.kind === "image" ||
+            item.kind === "video" ||
+            item.kind === "audio") &&
+          !seenMedia.has(`${node.id}:${key}`)
+        ) {
+          seenMedia.add(`${node.id}:${key}`);
+          idx += 1;
+          const label =
+            item.label ??
+            (typeof node.data.label === "string" && node.data.label
+              ? node.data.label
+              : `素材 ${idx}`);
+          media.push({
+            id: `${node.id}:${key}`,
+            name: label,
+            url: item.url,
+            kind: item.kind,
+          });
+        }
       }
-      // Only show AI-generated images, not user-uploaded ones
-      if (el.customData?.source !== "generated" && !el.customData?.title)
-        continue;
-      idx++;
-      const title =
-        el.customData?.title || el.customData?.label || `Image ${idx}`;
-      images.push({ id: el.id, name: title, dataURL: file?.dataURL ?? "" });
     }
-    for (const el of allElements) {
-      const custom = el.customData as
-        | {
-            assetId?: string;
-            relativePath?: string;
-            version?: string;
-            assetError?: string;
-          }
-        | null
-        | undefined;
-      if (
-        el.isDeleted ||
-        !custom?.assetId ||
-        !custom.relativePath ||
-        !custom.version ||
-        seen.has(custom.assetId)
-      )
-        continue;
-      seen.add(custom.assetId);
-      registered.push({
-        assetId: custom.assetId,
-        path: custom.relativePath,
-        version: custom.version,
-        status: "checking",
-        ...(custom.assetError ? { assetError: custom.assetError } : {}),
-      });
-    }
-    setImageFiles(images.reverse());
+
+    setMediaFiles(media.reverse());
     setAssets(registered);
-  }, [excalidrawApi]);
+  }, [store]);
 
   const assetRefs = assets.map(({ assetId, path, version, assetError }) => ({
     assetId,
@@ -223,6 +207,7 @@ export function CanvasFilesPanel({
     ...(assetError ? { assetError } : {}),
   }));
   const assetRefsKey = JSON.stringify(assetRefs);
+
   useEffect(() => {
     const refs = JSON.parse(assetRefsKey) as typeof assetRefs;
     if (!active || refs.length === 0) return;
@@ -234,7 +219,7 @@ export function CanvasFilesPanel({
           const changed =
             location.relativePath !== asset.path ||
             location.version !== asset.version;
-          const available = {
+          return {
             ...asset,
             status:
               changed || asset.assetError
@@ -242,14 +227,12 @@ export function CanvasFilesPanel({
                 : ("available" as const),
             ...(changed ? { serverPath: location.relativePath } : {}),
           };
-          return available;
         } catch (error) {
           if (
             error instanceof ApiApplicationError &&
             ["file_missing", "not_found"].includes(error.code)
           ) {
-            const missing = { ...asset, status: "missing" as const };
-            return missing;
+            return { ...asset, status: "missing" as const };
           }
           return {
             ...asset,
@@ -266,23 +249,48 @@ export function CanvasFilesPanel({
     };
   }, [accessToken, active, assetRefsKey]);
 
-  // Throttle refresh to avoid excessive re-renders during canvas operations
   useEffect(() => {
-    if (!active || !excalidrawApi) return;
-    refreshFiles();
-    const throttledRefresh = throttle(refreshFiles, 200);
-    const unsubscribe = excalidrawApi.onChange(() => throttledRefresh());
+    if (!active || !selectedNodeId) {
+      setNodeAssets([]);
+      return;
+    }
+    let cancelled = false;
+    void listCanvasNodeAssets(accessToken, canvasId, selectedNodeId)
+      .then((res) => {
+        if (!cancelled) setNodeAssets(res.assets);
+      })
+      .catch(() => {
+        if (!cancelled) setNodeAssets([]);
+      });
     return () => {
-      throttledRefresh.cancel();
-      if (typeof unsubscribe === "function") unsubscribe();
+      cancelled = true;
     };
-  }, [active, excalidrawApi, refreshFiles]);
+  }, [accessToken, active, canvasId, selectedNodeId]);
 
-  const handleDownload = useCallback(async (file: ImageFile) => {
-    if (!file.dataURL) return;
-    // dataURL → blob：统一走 triggerDownload（桌面形态落系统下载目录 + 定位）
-    const blob = await (await fetch(file.dataURL)).blob();
-    await triggerDownload(`${file.name}.png`, blob);
+  useEffect(() => {
+    if (!active || !store) return;
+    refreshFiles();
+    const timer = { current: null as ReturnType<typeof setTimeout> | null };
+    const unsubscribe = store.subscribe((state, prevState) => {
+      if (state.document === prevState.document) return;
+      if (timer.current) return;
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        refreshFiles();
+      }, 200);
+    });
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+      unsubscribe();
+    };
+  }, [active, refreshFiles, store]);
+
+  const handleDownload = useCallback(async (file: MediaFileEntry) => {
+    if (!file.url) return;
+    const blob = await (await fetch(file.url)).blob();
+    const ext =
+      file.kind === "video" ? "mp4" : file.kind === "audio" ? "mp3" : "png";
+    await triggerDownload(`${file.name}.${ext}`, blob);
   }, []);
 
   const handleRestoreAssets = useCallback(async () => {
@@ -292,7 +300,7 @@ export function CanvasFilesPanel({
       await onRestoreAssets();
     } catch (error) {
       setRestoreError(
-        error instanceof Error ? error.message : "素材索引恢复失败。",
+        error instanceof Error ? error.message : "素材索引恢复失败",
       );
     } finally {
       setRestoringAssets(false);
@@ -300,7 +308,7 @@ export function CanvasFilesPanel({
   }, [onRestoreAssets]);
 
   const mutateAsset = useCallback(
-    async (asset: (typeof assets)[number], relink: boolean) => {
+    async (asset: RegisteredAsset, relink: boolean) => {
       const relativePath = targetPaths[asset.assetId]?.trim();
       if (!relativePath) return;
       setBusyAsset(asset.assetId);
@@ -310,14 +318,16 @@ export function CanvasFilesPanel({
           expectedRelativePath: asset.path,
           expectedVersion: asset.version,
         };
-        if (relink)
+        if (relink) {
           await relinkProjectFile(accessToken, asset.assetId, {
             ...request,
             fileVersion: asset.version,
           });
-        else {
+        } else {
           const expectedRevision = await prepareCanvasAssetOperation();
-          if (!expectedRevision) throw new Error("画布保存失败，素材未移动。");
+          if (!expectedRevision) {
+            throw new Error("画布保存失败未移动");
+          }
           await moveCanvasAsset(accessToken, canvasId, asset.assetId, {
             ...request,
             expectedRevision,
@@ -359,7 +369,7 @@ export function CanvasFilesPanel({
             (asset) => asset.status === "moved" || asset.assetError,
           ) ? (
             <div className="rounded-md border border-border p-2 text-xs">
-              <span>素材索引需要恢复</span>
+              <span>素材索引需恢复</span>
               <button
                 type="button"
                 disabled={restoringAssets}
@@ -427,13 +437,35 @@ export function CanvasFilesPanel({
           ))}
         </div>
       )}
-      {imageFiles.length === 0 ? (
+      {nodeAssets.length > 0 && (
+        <div className="mb-3 flex flex-col gap-1 border-b border-border px-2 pb-3">
+          <div className="text-xs font-medium text-muted-foreground">
+            节点资产记录
+          </div>
+          {nodeAssets.map((asset) => (
+            <div
+              key={asset.assetName}
+              className="flex items-center justify-between gap-2 rounded-md bg-muted/30 px-2 py-1 text-xs"
+            >
+              <span className="truncate">{asset.assetName}</span>
+              <a
+                href={asset.url}
+                download={asset.assetName}
+                className="shrink-0 text-primary hover:underline"
+              >
+                下载
+              </a>
+            </div>
+          ))}
+        </div>
+      )}
+      {mediaFiles.length === 0 ? (
         <p className="px-2 py-8 text-center text-sm text-muted-foreground">
           暂无生成文件
         </p>
       ) : (
         <div className="flex flex-col gap-1">
-          {imageFiles.map((file) => (
+          {mediaFiles.map((file) => (
             <FileRow key={file.id} file={file} onDownload={handleDownload} />
           ))}
           <p className="py-2 text-center text-sm text-muted-foreground">

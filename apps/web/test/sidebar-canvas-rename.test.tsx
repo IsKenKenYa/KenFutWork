@@ -1,3 +1,4 @@
+import { createEmptyCanvasDocument } from "@kenfutwork/shared";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -24,7 +25,7 @@ const detail = (name: string) => ({
     name,
     projectId,
     revision,
-    content: { elements: [], appState: {}, files: {} },
+    content: createEmptyCanvasDocument({ id: canvasId, title: name }),
   },
 });
 

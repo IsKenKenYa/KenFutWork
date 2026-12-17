@@ -1,10 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  type InstalledMediaDriver,
   type MediaDriverConnection,
   type MediaDriverConnectionSave,
   type MediaDriverEnabledRequest,
   type MediaDriverInstallRequest,
   type MediaDriverInstallResponse,
+  type MediaDriverJobFrozen,
+  type MediaDriverParameterValue,
   type MediaDriverRemoveResponse,
   type MediaDriverRevisionRequest,
   type MediaDriverUpdateRequest,
@@ -22,8 +25,9 @@ import {
 } from "./artifacts.js";
 import { describeMediaDriverChanges } from "./changes.js";
 import { createMediaDriverConnections } from "./connections.js";
+import type { MediaDriverExecutionContext } from "./driver-adapter.js";
 import { MediaDriverRegistryError } from "./errors.js";
-import { previewMediaDriverSource } from "./preview.js";
+import { MediaDriverFileError, previewMediaDriverSource } from "./preview.js";
 import type { MediaDriverRepository } from "./repository.js";
 
 export type MediaDriverFile = Awaited<
@@ -76,6 +80,26 @@ export interface MediaDriverService {
     driverId: string,
     versionId: string,
   ): Promise<{ source: string; sourceDigest: string }>;
+  listEnabled(actor: LocalActor): Promise<InstalledMediaDriver[]>;
+  prepareJobSubmission(
+    actor: LocalActor,
+    input: {
+      driverId: string;
+      modelId: string;
+      capability: "image" | "video";
+      providerInstanceId?: string;
+      parameters?: Record<string, MediaDriverParameterValue>;
+    },
+  ): Promise<{
+    frozen: MediaDriverJobFrozen;
+    driver: InstalledMediaDriver;
+    model: MediaDriverVersion["manifest"]["models"][number];
+  }>;
+  resolveFrozenExecution(input: {
+    instanceId?: string;
+    frozen: MediaDriverJobFrozen;
+    modelId: string;
+  }): Promise<MediaDriverExecutionContext>;
   recover(): Promise<void>;
 }
 
@@ -332,8 +356,190 @@ export function createMediaDriverService(deps: {
         sourceDigest: version.sourceDigest,
       };
     },
+    async listEnabled(actor) {
+      const context = await deps.localInstance.resolve(actor);
+      return deps.repository.listInstalled(context.instanceId, {
+        enabledOnly: true,
+      });
+    },
+    async prepareJobSubmission(actor, input) {
+      const context = await deps.localInstance.resolve(actor);
+      const installed = await deps.repository.findInstalled(
+        context.instanceId,
+        input.driverId,
+      );
+      if (!installed) {
+        throw new MediaDriverRegistryError(
+          "media_driver_not_found",
+          `媒体驱动 ${input.driverId} 未安装或已卸载。`,
+          404,
+        );
+      }
+      if (!installed.enabled) {
+        throw new MediaDriverRegistryError(
+          "media_driver_conflict",
+          `媒体驱动 ${input.driverId} 已停用，请先启用后再发起生成。`,
+          409,
+        );
+      }
+      const model = installed.currentVersion.manifest.models.find(
+        (m) => m.id === input.modelId && m.capability === input.capability,
+      );
+      if (!model) {
+        throw new MediaDriverFileError(
+          `媒体驱动 ${input.driverId} 未声明兼容模型 ${input.modelId}。`,
+        );
+      }
+      const parameters = normalizeDriverParameters(
+        model.parameters,
+        input.parameters ?? {},
+      );
+      const resolvedConnection = await connections.readForExecution(
+        context.instanceId,
+        context.dataDir,
+        input.driverId,
+        input.providerInstanceId
+          ? { providerId: input.providerInstanceId }
+          : {},
+      );
+      if (
+        installed.currentVersion.manifest.connectionFields.some(
+          (f) => f.required,
+        ) &&
+        !resolvedConnection
+      ) {
+        throw new MediaDriverRegistryError(
+          "media_driver_permissions",
+          `媒体驱动 ${input.driverId} 尚未配置必需的连接凭据，请在模型设置中完成连接配置。`,
+          400,
+        );
+      }
+      const frozen: MediaDriverJobFrozen = {
+        installationId: installed.installationId,
+        driverId: installed.id,
+        driverVersionId: installed.currentVersion.id,
+        compiledDigest: installed.currentVersion.compiledDigest,
+        ...(resolvedConnection
+          ? {
+              providerId: resolvedConnection.connection.providerId,
+              connectionId: resolvedConnection.connection.id,
+              connectionRevision: resolvedConnection.connection.revision,
+            }
+          : input.providerInstanceId
+            ? { providerId: input.providerInstanceId }
+            : {}),
+        parameters,
+      };
+      return { frozen, driver: installed, model };
+    },
+    async resolveFrozenExecution(input) {
+      const context = await deps.localInstance.getContext();
+      const instanceId = input.instanceId ?? context.instanceId;
+      const version = await deps.repository.version(
+        instanceId,
+        input.frozen.driverId,
+        input.frozen.driverVersionId,
+      );
+      if (!version) {
+        throw new MediaDriverRegistryError(
+          "media_driver_not_found",
+          `媒体驱动 ${input.frozen.driverId} 冻结版本 ${input.frozen.driverVersionId} 已不可用。`,
+          404,
+        );
+      }
+      if (version.compiledDigest !== input.frozen.compiledDigest) {
+        throw new MediaDriverRegistryError(
+          "media_driver_storage_error",
+          "媒体驱动编译摘要与任务冻结记录不匹配，拒绝执行。",
+          503,
+        );
+      }
+      const compiledCode = await createMediaDriverArtifacts(
+        context.dataDir,
+      ).readCompiled(input.frozen.driverId, version);
+      const resolvedConnection =
+        input.frozen.connectionId || input.frozen.providerId
+          ? await connections.readForExecution(
+              instanceId,
+              context.dataDir,
+              input.frozen.driverId,
+              {
+                ...(input.frozen.connectionId
+                  ? { connectionId: input.frozen.connectionId }
+                  : {}),
+                ...(input.frozen.providerId
+                  ? { providerId: input.frozen.providerId }
+                  : {}),
+              },
+            )
+          : null;
+      if (input.frozen.connectionId && !resolvedConnection) {
+        throw new MediaDriverRegistryError(
+          "media_driver_not_found",
+          "任务绑定的媒体驱动连接记录缺失，无法执行。",
+          404,
+        );
+      }
+      const values = resolvedConnection?.connection.values ?? {};
+      const secrets = resolvedConnection?.secrets ?? {};
+      const credentialOrigins =
+        resolvedConnection?.connection.credentialOrigins ?? [];
+      return {
+        driverId: input.frozen.driverId,
+        installationId: input.frozen.installationId,
+        version,
+        compiledCode,
+        connectionValues: values,
+        connectionSecrets: secrets,
+        credentialOrigins,
+        frozenParameters: input.frozen.parameters ?? {},
+        modelId: input.modelId,
+      };
+    },
     recover,
   };
+}
+
+function normalizeDriverParameters(
+  declared: MediaDriverVersion["manifest"]["models"][number]["parameters"],
+  provided: Record<string, MediaDriverParameterValue>,
+): Record<string, MediaDriverParameterValue> {
+  const byKey = new Map(declared.map((field) => [field.key, field]));
+  for (const key of Object.keys(provided)) {
+    if (!byKey.has(key)) {
+      throw new MediaDriverFileError(`不支持的媒体驱动参数：${key}`);
+    }
+  }
+  const result: Record<string, MediaDriverParameterValue> = {};
+  for (const field of declared) {
+    const raw = Object.hasOwn(provided, field.key)
+      ? provided[field.key]
+      : field.default;
+    if (raw === undefined) {
+      if (field.required) {
+        throw new MediaDriverFileError(`缺少必需的媒体驱动参数：${field.key}`);
+      }
+      continue;
+    }
+    if (
+      (field.type === "string" && typeof raw !== "string") ||
+      (field.type === "boolean" && typeof raw !== "boolean") ||
+      (field.type === "number" &&
+        (typeof raw !== "number" ||
+          (field.min !== undefined && raw < field.min) ||
+          (field.max !== undefined && raw > field.max))) ||
+      (field.type === "string-list" && !Array.isArray(raw)) ||
+      (field.type === "select" &&
+        (typeof raw !== "string" ||
+          !field.options?.some((opt) => opt.value === raw)))
+    ) {
+      throw new MediaDriverFileError(
+        `媒体驱动参数 ${field.key} 不符合模型声明。`,
+      );
+    }
+    result[field.key] = raw;
+  }
+  return result;
 }
 function confirmPreview(
   file: MediaDriverFile,

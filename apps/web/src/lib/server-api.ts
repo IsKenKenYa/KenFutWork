@@ -2,7 +2,11 @@ import type {
   AssetSignedUrlResponse,
   CanvasAssetMoveRequest,
   CanvasAssetRestoreReceipt,
+  CanvasContent,
   CanvasDetail,
+  CanvasNodeAssetListResponse,
+  CanvasNodeAssetUploadRequest,
+  CanvasNodeAssetUploadResponse,
   CanvasSaveResponse,
   ChatMessageCreateRequest,
   DirectoryPickerStatus,
@@ -11,6 +15,15 @@ import type {
   InstanceSettingsResponse,
   InstanceSkillListResponse,
   JobResponse,
+  MediaProcessCapabilitiesResponse,
+  MediaProcessClipRequest,
+  MediaProcessClipResponse,
+  MediaProcessDetectScenesRequest,
+  MediaProcessDetectScenesResponse,
+  MediaProcessExtractAudioRequest,
+  MediaProcessExtractAudioResponse,
+  MediaProcessExtractFrameRequest,
+  MediaProcessExtractFrameResponse,
   MessageCreateResponse,
   MessageListResponse,
   ModelListResponse,
@@ -253,11 +266,7 @@ export async function fetchCanvas(
 export async function saveCanvas(
   accessToken: string | null | undefined,
   canvasId: string,
-  content: {
-    elements: Record<string, unknown>[];
-    appState: Record<string, unknown>;
-    files: Record<string, Record<string, unknown>>;
-  },
+  content: CanvasContent,
   expectedRevision: string | null,
   options?: { keepalive?: boolean },
 ): Promise<CanvasSaveResponse> {
@@ -272,6 +281,112 @@ export async function saveCanvas(
   );
   if (!response.ok) return handleErrorResponse(response);
   return (await response.json()) as CanvasSaveResponse;
+}
+
+export async function listCanvasNodeAssets(
+  accessToken: string | null | undefined,
+  canvasId: string,
+  nodeId: string,
+): Promise<CanvasNodeAssetListResponse> {
+  const response = await serverFetch(
+    `${getServerBaseUrl()}/api/canvases/${encodeURIComponent(canvasId)}/nodes/${encodeURIComponent(nodeId)}/assets`,
+    { headers: authHeaders(accessToken) },
+  );
+  if (!response.ok) return handleErrorResponse(response);
+  return (await response.json()) as CanvasNodeAssetListResponse;
+}
+
+export async function uploadCanvasNodeAsset(
+  accessToken: string | null | undefined,
+  canvasId: string,
+  nodeId: string,
+  input: CanvasNodeAssetUploadRequest,
+): Promise<CanvasNodeAssetUploadResponse> {
+  const response = await serverFetch(
+    `${getServerBaseUrl()}/api/canvases/${encodeURIComponent(canvasId)}/nodes/${encodeURIComponent(nodeId)}/assets`,
+    {
+      method: "POST",
+      headers: authJsonHeaders(accessToken),
+      body: JSON.stringify(input),
+    },
+  );
+  if (!response.ok) return handleErrorResponse(response);
+  return (await response.json()) as CanvasNodeAssetUploadResponse;
+}
+
+export async function fetchMediaProcessCapabilities(
+  accessToken: string | null | undefined,
+): Promise<MediaProcessCapabilitiesResponse> {
+  const response = await serverFetch(
+    `${getServerBaseUrl()}/api/media-process/capabilities`,
+    { headers: authHeaders(accessToken) },
+  );
+  if (!response.ok) return handleErrorResponse(response);
+  return (await response.json()) as MediaProcessCapabilitiesResponse;
+}
+
+export async function extractMediaFrame(
+  accessToken: string | null | undefined,
+  input: MediaProcessExtractFrameRequest,
+): Promise<MediaProcessExtractFrameResponse> {
+  const response = await serverFetch(
+    `${getServerBaseUrl()}/api/media-process/extract-frame`,
+    {
+      method: "POST",
+      headers: authJsonHeaders(accessToken),
+      body: JSON.stringify(input),
+    },
+  );
+  if (!response.ok) return handleErrorResponse(response);
+  return (await response.json()) as MediaProcessExtractFrameResponse;
+}
+
+export async function detectMediaScenes(
+  accessToken: string | null | undefined,
+  input: MediaProcessDetectScenesRequest,
+): Promise<MediaProcessDetectScenesResponse> {
+  const response = await serverFetch(
+    `${getServerBaseUrl()}/api/media-process/scene-detect`,
+    {
+      method: "POST",
+      headers: authJsonHeaders(accessToken),
+      body: JSON.stringify(input),
+    },
+  );
+  if (!response.ok) return handleErrorResponse(response);
+  return (await response.json()) as MediaProcessDetectScenesResponse;
+}
+
+export async function clipMedia(
+  accessToken: string | null | undefined,
+  input: MediaProcessClipRequest,
+): Promise<MediaProcessClipResponse> {
+  const response = await serverFetch(
+    `${getServerBaseUrl()}/api/media-process/clip`,
+    {
+      method: "POST",
+      headers: authJsonHeaders(accessToken),
+      body: JSON.stringify(input),
+    },
+  );
+  if (!response.ok) return handleErrorResponse(response);
+  return (await response.json()) as MediaProcessClipResponse;
+}
+
+export async function extractMediaAudio(
+  accessToken: string | null | undefined,
+  input: MediaProcessExtractAudioRequest,
+): Promise<MediaProcessExtractAudioResponse> {
+  const response = await serverFetch(
+    `${getServerBaseUrl()}/api/media-process/extract-audio`,
+    {
+      method: "POST",
+      headers: authJsonHeaders(accessToken),
+      body: JSON.stringify(input),
+    },
+  );
+  if (!response.ok) return handleErrorResponse(response);
+  return (await response.json()) as MediaProcessExtractAudioResponse;
 }
 
 /**

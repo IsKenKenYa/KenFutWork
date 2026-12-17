@@ -5,10 +5,14 @@ import type {
   StreamEvent,
   TerminalShellId,
   WsCommandAck,
+  WsJobStatus,
   WsRpcRequest,
   WsRunCommand,
 } from "@kenfutwork/shared";
-import { canvasDocumentUpdatedMessageSchema } from "@kenfutwork/shared";
+import {
+  canvasDocumentUpdatedMessageSchema,
+  wsJobStatusSchema,
+} from "@kenfutwork/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LOCAL_ACCESS_LOST_EVENT } from "@/lib/local-access";
 import { getServerBaseUrl } from "../lib/env";
@@ -40,6 +44,7 @@ export type TerminalChannelEvent =
 
 type TerminalCallback = (event: TerminalChannelEvent) => void;
 type DocumentUpdatedCallback = (message: CanvasDocumentUpdatedMessage) => void;
+type JobStatusCallback = (status: WsJobStatus) => void;
 type RPCHandler = (
   params: Record<string, unknown>,
 ) => Promise<Record<string, unknown>>;
@@ -63,6 +68,7 @@ export type WebSocketHandle = {
   ) => void;
   onEvent: (cb: EventCallback) => () => void;
   onDocumentUpdated: (cb: DocumentUpdatedCallback) => () => void;
+  onJobStatus?: (cb: JobStatusCallback) => () => void;
   /** 起一个持久 shell 会话（同一个 id 重复起时服务端复用已有会话）。 */
   startTerminal: (payload: {
     sessionId: string;
@@ -130,6 +136,7 @@ export function useWebSocket(options?: {
   const documentUpdatedListeners = useRef<Set<DocumentUpdatedCallback>>(
     new Set(),
   );
+  const jobStatusListeners = useRef<Set<JobStatusCallback>>(new Set());
   const terminalListeners = useRef<Set<TerminalCallback>>(new Set());
   const ackListeners = useRef(
     new Map<
@@ -224,6 +231,16 @@ export function useWebSocket(options?: {
             cb(parsed.data);
           } catch (listenerErr) {
             console.error("[ws] document listener threw:", listenerErr);
+          }
+        }
+      } else if (msg.type === "job.status") {
+        const parsed = wsJobStatusSchema.safeParse(msg);
+        if (!parsed.success) return;
+        for (const cb of jobStatusListeners.current) {
+          try {
+            cb(parsed.data);
+          } catch (listenerErr) {
+            console.error("[ws] job status listener threw:", listenerErr);
           }
         }
       } else if (msg.type === "event") {
@@ -549,6 +566,13 @@ export function useWebSocket(options?: {
     };
   }, []);
 
+  const onJobStatus = useCallback((cb: JobStatusCallback) => {
+    jobStatusListeners.current.add(cb);
+    return () => {
+      jobStatusListeners.current.delete(cb);
+    };
+  }, []);
+
   const registerRPC = useCallback((method: string, handler: RPCHandler) => {
     rpcHandlers.current.set(method, handler);
     return () => {
@@ -562,6 +586,7 @@ export function useWebSocket(options?: {
     cancelRun,
     onEvent,
     onDocumentUpdated,
+    onJobStatus,
     registerRPC,
     resumeTask,
     resumeCanvas,

@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  mediaDriverManifestSchema,
+  mediaDriverParameterValueSchema,
+} from "./media-driver-contracts.js";
 
 // --- Enums ---
 
@@ -180,6 +184,12 @@ export const generateImageRequestSchema = z.object({
   model: z.string().min(1),
   /** BYOK：本地供应商实例 id；携带时按实例实例化协议适配器（P4）。 */
   providerInstanceId: z.string().uuid().optional(),
+  /** 可安装媒体驱动标识；携带时任务冻结驱动版本并在隔离沙箱执行。 */
+  mediaDriverId: mediaDriverManifestSchema.shape.id.optional(),
+  /** 媒体驱动声明的扩展参数键值。 */
+  driverParameters: z
+    .record(z.string(), mediaDriverParameterValueSchema)
+    .optional(),
   aspectRatio: z.string().min(1).optional(),
   quality: z.string().min(1).optional(),
   width: z.number().int().positive().optional(),
@@ -207,6 +217,12 @@ export const generateVideoRequestSchema = z.object({
   model: z.string().min(1),
   /** BYOK：本地供应商实例 id；携带时任务载荷透传，worker 按实例实例化适配器。 */
   providerInstanceId: z.string().uuid().optional(),
+  /** 可安装媒体驱动标识；携带时任务冻结驱动版本并在隔离沙箱执行。 */
+  mediaDriverId: mediaDriverManifestSchema.shape.id.optional(),
+  /** 媒体驱动声明的扩展参数键值。 */
+  driverParameters: z
+    .record(z.string(), mediaDriverParameterValueSchema)
+    .optional(),
   duration: z.number().int().positive().optional(),
   resolution: z.string().min(1).optional(),
   aspectRatio: z.string().min(1).optional(),

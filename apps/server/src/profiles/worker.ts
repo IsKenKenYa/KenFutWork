@@ -5,6 +5,7 @@ import { createGenerationTargetsPlugin } from "../features/generation/file-targe
 import { createJobLoopPlugin } from "../features/jobs/job-loop-plugin.js";
 import { createJobsPlugin } from "../features/jobs/plugin.js";
 import { createLocalInstancePlugin } from "../features/local-instance/plugin.js";
+import { createMediaDriversPlugin } from "../features/media-drivers/plugin.js";
 import { createModelProvidersPlugin } from "../features/model-providers/plugin.js";
 import { persistencePlugin } from "../features/persistence/plugin.js";
 import { createProjectFilesPlugin } from "../features/project-files/plugin.js";
@@ -33,6 +34,7 @@ export function workerProfile(): PluginDefinition[] {
     // 只取 assetWriter 缝（生成物元数据写入）；路由与上传服务不注册
     createUploadsPlugin({ withRoutes: false }),
     createModelProvidersPlugin(),
+    createMediaDriversPlugin({ withHttpLifecycle: false }),
     createSettingsPlugin(),
     createProjectsPlugin({ withRoutes: false }),
     createCanvasPlugin({ withRoutes: false }),

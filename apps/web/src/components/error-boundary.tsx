@@ -24,7 +24,7 @@ type ErrorBoundaryState = {
  *
  * Usage:
  *   <ErrorBoundary>
- *     <Excalidraw ... />
+ *     <KenFutCanvasHost ... />
  *   </ErrorBoundary>
  */
 export class ErrorBoundary extends React.Component<

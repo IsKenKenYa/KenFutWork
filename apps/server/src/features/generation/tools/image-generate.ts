@@ -50,6 +50,11 @@ function buildImageGenerateSchema(models: AvailableModel[]) {
       .describe(
         "Target canvas document in the current project; defaults to the input canvas.",
       ),
+    node_id: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Optional generator node ID on the target KenFutCanvas."),
     title: z
       .string()
       .min(1)
@@ -111,6 +116,7 @@ function buildImageGenerateSchema(models: AvailableModel[]) {
 
 type ImageGenerateInput = {
   canvas_id?: string | undefined;
+  node_id?: string | undefined;
   title: string;
   prompt: string;
   model: string;
@@ -129,6 +135,7 @@ type ImageGenerateResult = {
   display?: protocol.GeneratedMediaDisplay;
   summary: string;
   title?: string;
+  nodeId?: string;
   elementId?: string;
   imageUrl?: string;
   mimeType?: string;
@@ -173,6 +180,7 @@ export async function runImageGenerate(
       lap("job_submit", { model: input.model });
       const jobResult = await submitImageJob({
         ...(input.canvas_id ? { canvasId: input.canvas_id } : {}),
+        ...(input.node_id ? { generatorId: input.node_id } : {}),
         prompt: input.prompt,
         title: input.title,
         model: input.model,
@@ -215,7 +223,7 @@ export async function runImageGenerate(
             : `Generated image via ${input.model}`,
         title: input.title,
         ...(jobResult.elementId != null
-          ? { elementId: jobResult.elementId }
+          ? { nodeId: jobResult.elementId, elementId: jobResult.elementId }
           : {}),
         ...(jobResult.imageUrl != null ? { imageUrl: jobResult.imageUrl } : {}),
         ...(jobResult.mimeType != null ? { mimeType: jobResult.mimeType } : {}),

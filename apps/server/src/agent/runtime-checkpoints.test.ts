@@ -301,11 +301,10 @@ it("共享Code Task的Design Run沿真实提示执行上下文保留冻结画布
     selectedCanvasElements: [
       {
         id: "accepted-shape",
-        type: "rectangle",
-        x: 10,
-        y: 20,
-        width: 120,
-        height: 60,
+        type: "image",
+        position: { x: 10, y: 20 },
+        size: { width: 120, height: 60 },
+        data: { label: "accepted-shape" },
       },
     ],
   };

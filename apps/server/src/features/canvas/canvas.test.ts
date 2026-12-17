@@ -36,9 +36,25 @@ it("素材处理期间Task撤权，原子发布拒绝旧布局并保留原版本
       ACTOR,
       CANVAS_ID,
       {
-        elements: [{ id: "late-layout" }],
-        appState: {},
-        files: { image: { dataURL: "data:image/png;base64,YQ==" } },
+        schemaVersion: 1,
+        viewport: { x: 0, y: 0, zoom: 1 },
+        nodes: [
+          {
+            id: "late-layout",
+            type: "image",
+            position: { x: 0, y: 0 },
+            data: {
+              outputs: {
+                primary: {
+                  id: "primary",
+                  kind: "image",
+                  url: "data:image/png;base64,YQ==",
+                },
+              },
+            },
+          },
+        ],
+        edges: [],
       },
       before.revision,
       async () => {
@@ -48,7 +64,7 @@ it("素材处理期间Task撤权，原子发布拒绝旧布局并保留原版本
   ).rejects.toThrow("权限已撤销");
   const after = await f.service.getCanvas(ACTOR, CANVAS_ID);
   expect(after.revision).toBe(before.revision);
-  expect(after.content.elements).toEqual(before.content.elements);
+  expect(after.content.nodes).toEqual(before.content.nodes);
 });
 it.each(["moved", "version", "missing"] as const)(
   "Git恢复image/video布局后%s索引不能改写权威引用，显式恢复后才提供URL",
@@ -87,30 +103,56 @@ it.each(["moved", "version", "missing"] as const)(
     const marker = (assetId: string) =>
       `oss://project-assets/${INSTANCE_ID}/project-files/${assetId}`;
     const content = {
-      elements: [
-        { id: "image", type: "image", fileId: "image" },
+      schemaVersion: 1 as const,
+      viewport: { x: 0, y: 0, zoom: 1 },
+      nodes: [
+        {
+          id: "image",
+          type: "image",
+          position: { x: 0, y: 0 },
+          data: {
+            outputs: {
+              primary: {
+                id: "primary",
+                kind: "image" as const,
+                assetId: image,
+                url: marker(image),
+                mimeType: "image/png",
+                metadata: {
+                  assetId: image,
+                  relativePath: "old-image.png",
+                  version,
+                  storageRef: marker(image),
+                },
+              },
+            },
+          },
+        },
         {
           id: "video",
-          link: marker(video),
-          customData: {
-            isVideo: true,
-            assetId: video,
-            relativePath: "old-video.mp4",
-            version,
+          type: "video",
+          position: { x: 200, y: 0 },
+          data: {
+            outputs: {
+              primary: {
+                id: "primary",
+                kind: "video" as const,
+                assetId: video,
+                url: marker(video),
+                mimeType: "video/mp4",
+                metadata: {
+                  isVideo: true,
+                  assetId: video,
+                  relativePath: "old-video.mp4",
+                  version,
+                  storageRef: marker(video),
+                },
+              },
+            },
           },
         },
       ],
-      appState: {},
-      files: {
-        image: {
-          assetId: image,
-          relativePath: "old-image.png",
-          version,
-          mimeType: "image/png",
-          storageRef: marker(image),
-          dataURL: marker(image),
-        },
-      },
+      edges: [],
     };
     const store = createCanvasFileStore({ projectRoot: f.root });
     const saved = await store.save(CANVAS_ID, content, initial.revision);
@@ -119,19 +161,19 @@ it.each(["moved", "version", "missing"] as const)(
     const view = await f.service.getCanvas(ACTOR, CANVAS_ID);
     expect(view.revision).toBe(saved.revision);
     expect(await readFile(path)).toEqual(before);
-    expect(view.content.files.image).toMatchObject({
+    const imageOutput = view.content.nodes[0]?.data.outputs?.primary;
+    expect(imageOutput?.url).toBeUndefined();
+    expect(imageOutput?.metadata).toMatchObject({
       relativePath: "old-image.png",
       version,
       assetError: "请恢复素材索引",
     });
-    expect(view.content.files.image?.storageUrl).toBeUndefined();
-    expect(view.content.elements[1]).toMatchObject({
-      link: null,
-      customData: {
-        relativePath: "old-video.mp4",
-        version,
-        assetError: "请恢复素材索引",
-      },
+    const videoOutput = view.content.nodes[1]?.data.outputs?.primary;
+    expect(videoOutput?.url).toBeUndefined();
+    expect(videoOutput?.metadata).toMatchObject({
+      relativePath: "old-video.mp4",
+      version,
+      assetError: "请恢复素材索引",
     });
     expect(await f.service.readCanvasContent(ACTOR, CANVAS_ID)).toEqual(
       content,
@@ -186,9 +228,11 @@ it.each(["moved", "version", "missing"] as const)(
     } as unknown as Parameters<typeof createCanvasAssetLocations>[0]);
     await assets.restoreReferences(ACTOR, CANVAS_ID, saved.revision);
     const recovered = await f.service.getCanvas(ACTOR, CANVAS_ID);
-    expect(recovered.content.files.image?.storageUrl).toContain(image);
-    expect(recovered.content.files.image?.relativePath).toBe("old-image.png");
-    expect(recovered.content.elements[1]?.link).toBe(marker(video));
+    const recImage = recovered.content.nodes[0]?.data.outputs?.primary;
+    const recVideo = recovered.content.nodes[1]?.data.outputs?.primary;
+    expect(recImage?.url).toContain(image);
+    expect(recImage?.metadata?.relativePath).toBe("old-image.png");
+    expect(recVideo?.url).toContain(video);
     expect(recovered.revision).toBe(saved.revision);
     expect(await readFile(path)).toEqual(before);
   },
@@ -219,24 +263,26 @@ it("登记视频保存稳定位置与版本，跨项目视频拒绝插入", asyn
   };
   await f.service.insertVideoElement(ACTOR, request);
   const saved = await f.service.readCanvasContent(ACTOR, CANVAS_ID);
-  expect(saved.elements[0]?.customData).toMatchObject({
+  expect(saved.nodes[0]?.data.outputs?.video).toMatchObject({
     assetId,
-    relativePath: "clips/video.mp4",
-    version: "original-sha",
+    url: `oss://project-assets/${INSTANCE_ID}/project-files/${assetId}`,
+    metadata: {
+      assetId,
+      relativePath: "clips/video.mp4",
+      version: "original-sha",
+    },
   });
-  expect(saved.elements[0]?.link).toBe(
-    `https://assets.test/${INSTANCE_ID}/project-files/${assetId}`,
-  );
   relativePath = "renamed/video.mp4";
   const moved = await f.service.getCanvas(ACTOR, CANVAS_ID);
-  expect(moved.content.elements[0]?.customData).toMatchObject({
+  const movedVideo = moved.content.nodes[0]?.data.outputs?.video;
+  expect(movedVideo?.url).toBeUndefined();
+  expect(movedVideo?.metadata).toMatchObject({
     relativePath: "clips/video.mp4",
     version: "original-sha",
     assetError: "请恢复素材索引",
   });
-  expect(moved.content.elements[0]?.link).toBeNull();
   const stored = await f.service.readCanvasContent(ACTOR, CANVAS_ID);
-  expect(stored.elements[0]?.customData).toMatchObject({
+  expect(stored.nodes[0]?.data.outputs?.video?.metadata).toMatchObject({
     relativePath: "clips/video.mp4",
   });
   projectId = "other-project";
@@ -244,7 +290,7 @@ it("登记视频保存稳定位置与版本，跨项目视频拒绝插入", asyn
     "不属于",
   );
   expect(
-    (await f.service.readCanvasContent(ACTOR, CANVAS_ID)).elements,
+    (await f.service.readCanvasContent(ACTOR, CANVAS_ID)).nodes,
   ).toHaveLength(1);
   expect(f.uploads).toHaveLength(0);
 });
@@ -256,9 +302,25 @@ it("外部移走登记图片后仍可打开布局，保存拒绝缺失引用且�
     ACTOR,
     CANVAS_ID,
     {
-      elements: [{ id: "image", type: "image", fileId: "image" }],
-      appState: {},
-      files: { image: { dataURL: "data:image/png;base64,YQ==" } },
+      schemaVersion: 1,
+      viewport: { x: 0, y: 0, zoom: 1 },
+      nodes: [
+        {
+          id: "image",
+          type: "image",
+          position: { x: 0, y: 0 },
+          data: {
+            outputs: {
+              primary: {
+                id: "primary",
+                kind: "image",
+                url: "data:image/png;base64,YQ==",
+              },
+            },
+          },
+        },
+      ],
+      edges: [],
     },
     initial.revision,
   );
@@ -267,8 +329,12 @@ it("外部移走登记图片后仍可打开布局，保存拒绝缺失引用且�
     throw new ProjectFileError("file_missing", "素材缺失，请重新关联");
   };
   const view = await f.service.getCanvas(ACTOR, CANVAS_ID);
-  expect(view.content.elements).toEqual(before.elements);
-  expect(view.content.files.image?.assetId).toBe(before.files.image?.assetId);
+  expect(view.content.nodes.map((n) => n.id)).toEqual(
+    before.nodes.map((n) => n.id),
+  );
+  expect(view.content.nodes[0]?.data.outputs?.primary?.assetId).toBe(
+    before.nodes[0]?.data.outputs?.primary?.assetId,
+  );
   const writes = f.writes.length;
   await expect(
     f.service.saveCanvasContent(ACTOR, CANVAS_ID, before, view.revision),
@@ -340,7 +406,12 @@ const CANVAS_ROW = {
   id: CANVAS_ID,
   name: "Main Canvas",
   project_id: "project-1",
-  content: { elements: [], appState: {} },
+  content: {
+    schemaVersion: 1,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    nodes: [],
+    edges: [],
+  },
 };
 
 describe("canvas repository（canvases 无 instance_id 列 → JOIN projects）", () => {
@@ -431,7 +502,12 @@ async function fileService(options: { uploadFails?: boolean } = {}) {
     id: CANVAS_ID,
     name: "画布",
     project_id: "project",
-    content: { elements: [], appState: {}, files: {} },
+    content: {
+      schemaVersion: 1,
+      viewport: { x: 0, y: 0, zoom: 1 },
+      nodes: [],
+      edges: [],
+    },
   };
   let active = true;
   const uploads: string[] = [];
@@ -621,7 +697,12 @@ it("项目文件已丢失的画布在列表标 fileMissing，避免恢复旧标�
   await mkdir(directory, { recursive: true });
   await writeFile(
     join(directory, `${CANVAS_ID}.json`),
-    JSON.stringify({ elements: [], appState: {}, files: {} }),
+    JSON.stringify({
+      schemaVersion: 1,
+      viewport: { x: 0, y: 0, zoom: 1 },
+      nodes: [],
+      edges: [],
+    }),
   );
   await expect(f.service.listCanvases(ACTOR, "project")).resolves.toEqual([
     { id: CANVAS_ID, name: "画布", isPrimary: false, fileMissing: false },
@@ -630,7 +711,12 @@ it("项目文件已丢失的画布在列表标 fileMissing，避免恢复旧标�
 
 it("旧内容未登记项目文件索引的画布不算缺失", async () => {
   const f = await fileService();
-  f.row()!.content = { elements: [], appState: {}, files: {} };
+  f.row()!.content = {
+    schemaVersion: 1,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    nodes: [],
+    edges: [],
+  };
   await expect(f.service.listCanvases(ACTOR, "project")).resolves.toEqual([
     { id: CANVAS_ID, name: "画布", isPrimary: false, fileMissing: false },
   ]);
@@ -639,27 +725,40 @@ it("旧内容未登记项目文件索引的画布不算缺失", async () => {
 it("显式读取首次导入旧内容，DB仅索引，GET返回文件revision与轻量素材引用", async () => {
   const f = await fileService();
   f.row()!.content = {
-    elements: [],
-    appState: { theme: "dark" },
-    files: {
-      image: {
-        dataURL: "oss://project-assets/existing.png",
-        mimeType: "image/png",
+    schemaVersion: 1,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    nodes: [
+      {
+        id: "image",
+        type: "image",
+        position: { x: 0, y: 0 },
+        data: {
+          outputs: {
+            primary: {
+              id: "primary",
+              kind: "image",
+              url: "oss://project-assets/existing.png",
+              mimeType: "image/png",
+            },
+          },
+        },
       },
-    },
+    ],
+    edges: [],
   };
   const detail = await f.service.getCanvas(ACTOR, CANVAS_ID);
   expect(detail.revision).toMatch(/^[a-f0-9]{64}$/u);
-  expect(detail.content.files.image).toMatchObject({
-    relativePath: expect.stringMatching(/^canvas-[a-f0-9-]{36}\.png$/u),
-    storageRef: expect.stringMatching(
-      /^oss:\/\/project-assets\/instance-1\/project-files\/[a-f0-9-]{36}$/u,
-    ),
+  const output = detail.content.nodes[0]?.data.outputs?.primary;
+  expect(output).toMatchObject({
+    assetId: expect.any(String),
+    metadata: {
+      relativePath: expect.stringMatching(/^canvas-[a-f0-9-]{36}\.png$/u),
+      storageRef: expect.stringMatching(
+        /^oss:\/\/project-assets\/instance-1\/project-files\/[a-f0-9-]{36}$/u,
+      ),
+    },
   });
-  expect(detail.content.files.image).toHaveProperty("assetId");
-  expect(detail.content.files.image?.storageUrl).toContain(
-    "/instance-1/project-files/",
-  );
+  expect(output?.url).toContain("/instance-1/project-files/");
   expect(f.writes).toHaveLength(1);
   expect(f.writes[0]?.projectId).toBe("project");
   expect(f.writes[0]?.writeFingerprint).toBe(
@@ -667,12 +766,14 @@ it("显式读取首次导入旧内容，DB仅索引，GET返回文件revision与
   );
   expect(f.hasSource("existing.png")).toBe(true);
   const lean = await f.service.readCanvasContent(ACTOR, CANVAS_ID);
-  expect(lean.files.image).toMatchObject({
+  expect(lean.nodes[0]?.data.outputs?.primary).toMatchObject({
     assetId: expect.any(String),
-    relativePath: expect.stringMatching(/^canvas-[a-f0-9-]{36}\.png$/u),
-    storageRef: expect.stringMatching(
-      /^oss:\/\/project-assets\/instance-1\/project-files\//u,
-    ),
+    metadata: {
+      relativePath: expect.stringMatching(/^canvas-[a-f0-9-]{36}\.png$/u),
+      storageRef: expect.stringMatching(
+        /^oss:\/\/project-assets\/instance-1\/project-files\//u,
+      ),
+    },
   });
   expect(f.row()!.content).toEqual({
     storage: "project-files",
@@ -686,14 +787,23 @@ it("显式读取首次导入旧内容，DB仅索引，GET返回文件revision与
       ),
     ),
   ).toMatchObject({
-    appState: { theme: "dark" },
-    files: {
-      image: {
-        storageRef: expect.stringMatching(
-          /^oss:\/\/project-assets\/instance-1\/project-files\//u,
-        ),
+    viewport: { x: 0, y: 0, zoom: 1 },
+    nodes: [
+      {
+        id: "image",
+        data: {
+          outputs: {
+            primary: {
+              metadata: {
+                storageRef: expect.stringMatching(
+                  /^oss:\/\/project-assets\/instance-1\/project-files\//u,
+                ),
+              },
+            },
+          },
+        },
       },
-    },
+    ],
   });
 });
 it("生成的project-files namespace引用直连索引，不下载或复制素材", async () => {
@@ -712,13 +822,13 @@ it("生成的project-files namespace引用直连索引，不下载或复制素�
   });
 
   const detail = await f.service.getCanvas(ACTOR, CANVAS_ID);
-  expect(Object.values(detail.content.files)).toEqual([
-    expect.objectContaining({
-      assetId,
+  expect(detail.content.nodes[0]?.data.outputs?.image).toMatchObject({
+    assetId,
+    metadata: {
       relativePath,
       storageRef: `oss://project-assets/${INSTANCE_ID}/project-files/${assetId}`,
-    }),
-  ]);
+    },
+  });
   expect(f.descriptions).toContain(assetId);
   expect(f.reads).toEqual([]);
   expect(f.uploads).toEqual([]);
@@ -731,25 +841,41 @@ it("已登记素材读取时用describe同步移动后的relativePath，不读�
   const storageRef = `oss://project-assets/${INSTANCE_ID}/project-files/${assetId}`;
   f.seedProjectFile(assetId, "media/current.png");
   f.row()!.content = {
-    elements: [],
-    appState: {},
-    files: {
-      image: {
+    schemaVersion: 1,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    nodes: [
+      {
         id: "image",
-        assetId,
-        relativePath: "media/old.png",
-        storageRef,
-        dataURL: storageRef,
-        mimeType: "image/png",
+        type: "image",
+        position: { x: 0, y: 0 },
+        data: {
+          outputs: {
+            primary: {
+              id: "primary",
+              kind: "image",
+              assetId,
+              url: storageRef,
+              mimeType: "image/png",
+              metadata: {
+                assetId,
+                relativePath: "media/old.png",
+                storageRef,
+              },
+            },
+          },
+        },
       },
-    },
+    ],
+    edges: [],
   };
 
   const detail = await f.service.getCanvas(ACTOR, CANVAS_ID);
-  expect(detail.content.files.image).toMatchObject({
+  expect(detail.content.nodes[0]?.data.outputs?.primary).toMatchObject({
     assetId,
-    relativePath: "media/current.png",
-    storageRef,
+    metadata: {
+      relativePath: "media/current.png",
+      storageRef,
+    },
   });
   expect(f.downloads).toEqual([]);
   expect(f.reads).toEqual([]);
@@ -761,16 +887,39 @@ it("namespace素材describe失败时不伪造引用或登记Canvas索引", async
   const assetId = randomUUID();
   const storageRef = `oss://project-assets/${INSTANCE_ID}/project-files/${assetId}`;
   f.row()!.content = {
-    elements: [],
-    appState: {},
-    files: { image: { dataURL: storageRef, mimeType: "image/png" } },
+    schemaVersion: 1,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    nodes: [
+      {
+        id: "image",
+        type: "image",
+        position: { x: 0, y: 0 },
+        data: {
+          outputs: {
+            primary: {
+              id: "primary",
+              kind: "image",
+              url: storageRef,
+              mimeType: "image/png",
+            },
+          },
+        },
+      },
+    ],
+    edges: [],
   };
 
   await expect(f.service.getCanvas(ACTOR, CANVAS_ID)).rejects.toThrow(
     "项目素材不存在",
   );
   expect(f.row()!.content).toMatchObject({
-    files: { image: { dataURL: storageRef } },
+    nodes: [
+      {
+        data: {
+          outputs: { primary: { url: storageRef } },
+        },
+      },
+    ],
   });
   expect(f.row()!.content).not.toHaveProperty("storage");
   expect(f.descriptions).toContain(assetId);
@@ -784,7 +933,22 @@ it("用户save强制字节CAS，冲突发生在素材上传之前", async () => 
   const initial = await f.service.getCanvas(ACTOR, CANVAS_ID);
   const input = {
     ...initial.content,
-    files: { image: { dataURL: "data:image/png;base64,YQ==" } },
+    nodes: [
+      {
+        id: "image",
+        type: "image",
+        position: { x: 0, y: 0 },
+        data: {
+          outputs: {
+            primary: {
+              id: "primary",
+              kind: "image" as const,
+              url: "data:image/png;base64,YQ==",
+            },
+          },
+        },
+      },
+    ],
   };
   await expect(
     f.service.saveCanvasContent(ACTOR, CANVAS_ID, input, null),
@@ -796,7 +960,7 @@ it("用户save强制字节CAS，冲突发生在素材上传之前", async () => 
     input,
     initial.revision,
   );
-  expect(saved.fileReferences.image).toEqual(
+  expect(saved.fileReferences["image:primary"]).toEqual(
     expect.stringMatching(
       /^oss:\/\/project-assets\/instance-1\/project-files\/[a-f0-9-]{36}$/u,
     ),
@@ -825,7 +989,22 @@ it("新base64上传失败不降级保存内联内容", async () => {
       CANVAS_ID,
       {
         ...initial.content,
-        files: { image: { dataURL: "data:image/png;base64,YQ==" } },
+        nodes: [
+          {
+            id: "image",
+            type: "image",
+            position: { x: 0, y: 0 },
+            data: {
+              outputs: {
+                primary: {
+                  id: "primary",
+                  kind: "image",
+                  url: "data:image/png;base64,YQ==",
+                },
+              },
+            },
+          },
+        ],
       },
       initial.revision,
     ),
@@ -837,25 +1016,43 @@ it("新base64上传失败不降级保存内联内容", async () => {
 it("旧blob迁移失败时不登记项目文件索引", async () => {
   const f = await fileService({ uploadFails: true });
   f.row()!.content = {
-    elements: [],
-    appState: {},
-    files: {
-      image: {
-        dataURL: "oss://project-assets/existing.png",
-        mimeType: "image/png",
+    schemaVersion: 1,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    nodes: [
+      {
+        id: "image",
+        type: "image",
+        position: { x: 0, y: 0 },
+        data: {
+          outputs: {
+            primary: {
+              id: "primary",
+              kind: "image",
+              url: "oss://project-assets/existing.png",
+              mimeType: "image/png",
+            },
+          },
+        },
       },
-    },
+    ],
+    edges: [],
   };
   await expect(f.service.getCanvas(ACTOR, CANVAS_ID)).rejects.toThrow(
     "素材上传失败",
   );
   expect(f.row()!.content).toMatchObject({
-    files: {
-      image: {
-        dataURL: "oss://project-assets/existing.png",
-        mimeType: "image/png",
+    nodes: [
+      {
+        data: {
+          outputs: {
+            primary: {
+              url: "oss://project-assets/existing.png",
+              mimeType: "image/png",
+            },
+          },
+        },
       },
-    },
+    ],
   });
   expect(f.row()!.content).not.toHaveProperty("storage");
 });
@@ -879,14 +1076,19 @@ it("生成图片与视频接文件追加，已有图片blob迁移一次并保留
     }),
   ]);
   const detail = await f.service.getCanvas(ACTOR, CANVAS_ID);
-  expect(detail.content.elements).toHaveLength(2);
-  expect(Object.values(detail.content.files)).toMatchObject([
+  expect(detail.content.nodes).toHaveLength(2);
+  const imageOutputs = detail.content.nodes
+    .flatMap((n) => Object.values(n.data.outputs ?? {}))
+    .filter((o) => o.kind === "image");
+  expect(imageOutputs).toMatchObject([
     {
       assetId: expect.any(String),
-      relativePath: expect.stringMatching(/^canvas-[a-f0-9-]{36}\.png$/u),
-      storageRef: expect.stringMatching(
-        /^oss:\/\/project-assets\/instance-1\/project-files\//u,
-      ),
+      metadata: {
+        relativePath: expect.stringMatching(/^canvas-[a-f0-9-]{36}\.png$/u),
+        storageRef: expect.stringMatching(
+          /^oss:\/\/project-assets\/instance-1\/project-files\//u,
+        ),
+      },
     },
   ]);
   expect(f.uploads).toHaveLength(1);

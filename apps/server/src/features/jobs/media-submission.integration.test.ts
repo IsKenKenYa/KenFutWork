@@ -120,28 +120,32 @@ async function createGeneratorCanvasFixture(db: SubmissionDatabase) {
   const deletedId = "image-generator-deleted";
   const videoId = "video-generator-present";
   const content = {
-    elements: [
+    schemaVersion: 1 as const,
+    viewport: { x: 0, y: 0, zoom: 1 },
+    nodes: [
       {
         id: generatorId,
-        type: "rectangle",
-        isDeleted: false,
-        customData: { type: "image-generator" },
+        type: "image-gen",
+        position: { x: 0, y: 0 },
+        hidden: false,
+        data: { status: "idle" as const },
       },
       {
         id: deletedId,
-        type: "rectangle",
-        isDeleted: true,
-        customData: { type: "image-generator" },
+        type: "image-gen",
+        position: { x: 0, y: 0 },
+        hidden: true,
+        data: { status: "idle" as const },
       },
       {
         id: videoId,
-        type: "rectangle",
-        isDeleted: false,
-        customData: { type: "video-generator" },
+        type: "video-gen",
+        position: { x: 0, y: 0 },
+        hidden: false,
+        data: { status: "idle" as const },
       },
     ],
-    appState: {},
-    files: {},
+    edges: [],
   };
   await db.persistence.forInstance(db.instanceId).execute(
     `update public.canvases c set content=$2::jsonb from public.projects p
@@ -455,7 +459,7 @@ describe.skipIf(process.env.KENFUTWORK_MEDIA_JOBS_TEST_PG !== "1")(
         const store = createCanvasFileStore({ projectRoot: root });
         let snapshot = await store.save(
           canvas.id,
-          { ...content, elements: [] },
+          { ...content, nodes: [] },
           null,
         );
         const unindexedRequestId = randomUUID();
@@ -486,9 +490,9 @@ describe.skipIf(process.env.KENFUTWORK_MEDIA_JOBS_TEST_PG !== "1")(
           canvas.id,
           {
             ...content,
-            elements: content.elements.map((element) => ({
-              ...element,
-              isDeleted: true,
+            nodes: content.nodes.map((node) => ({
+              ...node,
+              hidden: true,
             })),
           },
           snapshot.revision,

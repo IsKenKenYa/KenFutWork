@@ -186,18 +186,33 @@ async function fixture(
     bytes,
   );
   const content = {
-    elements: [{ id: "element", type: "image", fileId: "image" }],
-    appState: { scrollX: 42 },
-    files: {
-      image: {
-        id: "image",
-        assetId,
-        relativePath: "image.png",
-        version,
-        mimeType: "image/png",
-        storageRef: `oss://project-assets/${receipt.objectPath}`,
+    schemaVersion: 1 as const,
+    viewport: { x: 42, y: 0, zoom: 1 },
+    nodes: [
+      {
+        id: "element",
+        type: "image" as const,
+        position: { x: 0, y: 0 },
+        data: {
+          outputs: {
+            primary: {
+              id: "primary",
+              kind: "image" as const,
+              assetId,
+              mimeType: "image/png",
+              url: `oss://project-assets/${receipt.objectPath}`,
+              metadata: {
+                assetId,
+                relativePath: "image.png",
+                version,
+                storageRef: `oss://project-assets/${receipt.objectPath}`,
+              },
+            },
+          },
+        },
       },
-    },
+    ],
+    edges: [],
   };
   const store = createCanvasFileStore({ projectRoot: root });
   const snapshot = await store.save(canvasId, content, null);
@@ -333,10 +348,12 @@ it("HTTP Canvas move publishes actual bytes and matching layout/index", async ()
   });
   expect(await readFile(join(f.root, f.move.relativePath))).toEqual(f.bytes);
   const snapshot = await f.store.read(f.canvasId);
-  expect(snapshot?.content.files.image).toMatchObject({
+  expect(snapshot?.content.nodes[0]?.data.outputs?.primary).toMatchObject({
     assetId: f.assetId,
-    relativePath: f.move.relativePath,
-    version: f.version,
+    metadata: {
+      relativePath: f.move.relativePath,
+      version: f.version,
+    },
   });
   expect(snapshot?.revision).not.toBe(f.snapshot.revision);
   expect(f.rows.get(f.assetId)).toMatchObject({
@@ -367,13 +384,17 @@ it("HTTP export has actual tar bytes and headers, with no layout/index mutation"
     await readFile(join(extracted, "layout.json"), "utf8"),
   );
   const relativePath = `assets/${f.assetId}.png`;
-  expect(layout.files.image).toMatchObject({
+  expect(layout.nodes[0].data.outputs.primary).toMatchObject({
     assetId: f.assetId,
-    relativePath,
-    dataURL: relativePath,
-    version: f.version,
+    url: relativePath,
+    metadata: {
+      relativePath,
+      version: f.version,
+    },
   });
-  expect(layout.files.image.storageRef).toBeUndefined();
+  expect(
+    layout.nodes[0].data.outputs.primary.metadata.storageRef,
+  ).toBeUndefined();
   expect(await readFile(join(extracted, relativePath))).toEqual(f.bytes);
   expect((await f.store.read(f.canvasId))?.revision).toBe(f.snapshot.revision);
   expect([...f.rows]).toEqual(before);
@@ -403,11 +424,28 @@ it.each([
   "HTTP restore refuses exact invalid/missing path $path without touching files/index",
   async ({ path, status, code }) => {
     const f = await fixture();
+    const firstNode = f.content.nodes[0]!;
     const current = await f.store.save(
       f.canvasId,
       {
         ...f.content,
-        files: { image: { ...f.content.files.image, relativePath: path } },
+        nodes: [
+          {
+            ...firstNode,
+            data: {
+              ...firstNode.data,
+              outputs: {
+                primary: {
+                  ...firstNode.data.outputs!.primary!,
+                  metadata: {
+                    ...firstNode.data.outputs!.primary!.metadata,
+                    relativePath: path,
+                  },
+                },
+              },
+            },
+          },
+        ],
       },
       f.snapshot.revision,
     );

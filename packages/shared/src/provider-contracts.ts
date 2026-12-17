@@ -23,6 +23,7 @@ export const providerProtocolSchema = z.enum([
   "metaso",
   "grsai",
   "apimart",
+  "comfyui",
   "dify-engine",
 ]);
 export type ProviderProtocol = z.infer<typeof providerProtocolSchema>;

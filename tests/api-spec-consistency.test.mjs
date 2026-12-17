@@ -33,6 +33,7 @@ const CLOSED_TAGS = [
   "instance",
   "local-access",
   "mcp",
+  "media-process",
   "models",
   "open-design",
   "permissions",

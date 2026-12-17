@@ -1,4 +1,4 @@
-import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
+import { createEmptyCanvasDocument } from "@kenfutwork/shared";
 import {
   act,
   cleanup,
@@ -7,9 +7,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { CanvasEditor } from "../src/components/canvas-editor";
+import type { KenFutCanvasHostProps } from "../src/components/canvas/kenfut-canvas-host";
 import type { CanvasFilesPanelProps } from "../src/components/canvas-files-panel";
-import type { CanvasToolMenu } from "../src/components/canvas-tool-menu";
 import type { WebSocketHandle } from "../src/hooks/use-websocket";
 import { ApiApplicationError } from "../src/lib/server-api";
 
@@ -67,16 +66,17 @@ vi.mock("../src/hooks/use-websocket", () => ({
   }),
 }));
 vi.mock("@/lib/plugin-panels", () => ({ PluginPanelButtons: () => null }));
-vi.mock("../src/components/canvas-editor", async () => {
+vi.mock("../src/components/canvas/kenfut-canvas-host", async () => {
   const { useEffect } = await import("react");
   return {
-    CanvasEditor(props: Parameters<typeof CanvasEditor>[0]) {
+    KenFutCanvasHost(props: KenFutCanvasHostProps) {
       mocks.editorRender(props);
       useEffect(() => {
         mocks.editorMount(props.canvasId);
         props.onPrepareAssetOperation?.(mocks.prepareAssets);
-        if (mocks.editorApiReady)
-          props.onApiReady?.({} as ExcalidrawImperativeAPI);
+        if (mocks.editorApiReady) {
+          props.onStoreReady?.(null);
+        }
         return () => {
           mocks.editorUnmount(props.canvasId);
         };
@@ -105,18 +105,16 @@ vi.mock("../src/components/canvas-editor", async () => {
               props.onSelectionChange?.([
                 {
                   id: "shape-a",
-                  type: "rectangle",
-                  x: 1,
-                  y: 2,
-                  width: 30,
-                  height: 40,
+                  type: "text",
+                  position: { x: 1, y: 2 },
+                  size: { width: 30, height: 40 },
+                  data: { label: "文本" },
                 },
               ])
             }
           >
             选择图层
           </button>
-          {props.overlay}
         </div>
       );
     },
@@ -130,16 +128,27 @@ vi.mock("../src/components/canvas-inspector", async () => {
     void pending.catch(mocks.assetOperationError);
   };
   return {
-    CanvasInspector: ({ onRestoreAssets }: CanvasFilesPanelProps) => {
+    CanvasInspector: ({
+      onRestoreAssets,
+      onCanvasSync,
+    }: Omit<CanvasFilesPanelProps, "active">) => {
       useEffect(() => {
         if (!mocks.restoreOnEditorReady) return;
         mocks.restoreOnEditorReady = false;
         restore(onRestoreAssets);
       }, [onRestoreAssets]);
       return (
-        <button type="button" onClick={() => restore(onRestoreAssets)}>
-          恢复素材
-        </button>
+        <>
+          <button type="button" onClick={() => restore(onRestoreAssets)}>
+            恢复素材
+          </button>
+          <button
+            type="button"
+            onClick={() => mocks.toolRefresh(onCanvasSync())}
+          >
+            生成结果刷新
+          </button>
+        </>
       );
     },
   };
@@ -160,13 +169,6 @@ vi.mock("../src/components/canvas-logo-menu", () => ({
         删除画布
       </button>
     </>
-  ),
-}));
-vi.mock("../src/components/canvas-tool-menu", () => ({
-  CanvasToolMenu: ({ refresh }: Parameters<typeof CanvasToolMenu>[0]) => (
-    <button type="button" onClick={() => mocks.toolRefresh(refresh())}>
-      生成结果刷新
-    </button>
   ),
 }));
 vi.mock("../src/components/brand-kit-modal", () => ({
@@ -203,7 +205,7 @@ function canvas(
       projectId,
       name: "画布",
       revision,
-      content: { elements: [], appState: {}, files: {} },
+      content: createEmptyCanvasDocument({ id }),
     },
   };
 }
@@ -284,7 +286,13 @@ test("编辑器向共享宿主发真实选区、品牌与建/删画布动作", a
       canvasId: "canvas-a",
       projectId: "project-a",
       selectedCanvasElements: [
-        { id: "shape-a", type: "rectangle", x: 1, y: 2, width: 30, height: 40 },
+        {
+          id: "shape-a",
+          type: "text",
+          position: { x: 1, y: 2 },
+          size: { width: 30, height: 40 },
+          data: { label: "文本" },
+        },
       ],
       brandKitId: "brand-a",
     },
@@ -490,7 +498,7 @@ test("切文档后旧编辑器保存回执不能覆盖新revision或干扰素材
   mocks.editorApiReady = true;
   const view = render(<CanvasPage />);
   await view.findByTestId("editor");
-  const oldEditor: Parameters<typeof CanvasEditor>[0] =
+  const oldEditor: KenFutCanvasHostProps =
     mocks.editorRender.mock.calls.at(-1)?.[0];
 
   mocks.query = new URLSearchParams("id=canvas-b&editor=1");
@@ -536,7 +544,7 @@ test("跨文档相同revision的旧快照回执不能提前确认新画布刷新
   const view = render(<CanvasPage />);
   fireEvent.click(await view.findByRole("button", { name: "生成结果刷新" }));
   await waitFor(() => expect(mocks.applySnapshot).toHaveBeenCalledOnce());
-  const oldEditor: Parameters<typeof CanvasEditor>[0] =
+  const oldEditor: KenFutCanvasHostProps =
     mocks.editorRender.mock.calls.at(-1)?.[0];
 
   mocks.query = new URLSearchParams("id=canvas-b&editor=1");
@@ -557,7 +565,7 @@ test("跨文档相同revision的旧快照回执不能提前确认新画布刷新
     expect(mocks.applySnapshot).toHaveBeenCalledTimes(
       snapshotsBeforeRefresh + 1,
     );
-    const editor: Parameters<typeof CanvasEditor>[0] =
+    const editor: KenFutCanvasHostProps =
       mocks.editorRender.mock.calls.at(-1)?.[0];
     expect(editor.canvasId).toBe("canvas-b");
     expect(editor.remoteSnapshot?.revision).toBe("shared-revision");
@@ -569,7 +577,7 @@ test("跨文档相同revision的旧快照回执不能提前确认新画布刷新
 
   await act(async () => oldEditor.onRemoteSnapshotHandled?.("shared-revision"));
   expect(finished).not.toHaveBeenCalled();
-  const editor: Parameters<typeof CanvasEditor>[0] =
+  const editor: KenFutCanvasHostProps =
     mocks.editorRender.mock.calls.at(-1)?.[0];
   expect(editor.remoteSnapshot?.revision).toBe("shared-revision");
   expect(view.getByTestId("editor").textContent).toContain(

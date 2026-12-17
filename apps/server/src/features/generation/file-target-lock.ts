@@ -53,20 +53,16 @@ async function assertCanvasGenerator(
   const parsed = canvasContentSchema.safeParse(content ?? {});
   if (!parsed.success)
     throw new GenerationTargetError("画布内容无效，请重新加载后重试");
-  const expectedType =
+  const expectedTypes =
     jobType === "image_generation"
-      ? "image-generator"
+      ? new Set(["image-gen", "image-generator"])
       : jobType === "video_generation"
-        ? "video-generator"
+        ? new Set(["video-gen", "video-generator"])
         : null;
-  const generator = parsed.data.elements.find(
-    (element) => element.id === generatorId && !element.isDeleted,
+  const generator = parsed.data.nodes.find(
+    (node) => node.id === generatorId && !node.hidden,
   );
-  if (
-    !expectedType ||
-    (generator?.customData as { type?: unknown } | undefined)?.type !==
-      expectedType
-  )
+  if (!expectedTypes || !generator || !expectedTypes.has(generator.type))
     throw new GenerationTargetError("生成器已删除或类型不匹配，请重新选择");
 }
 

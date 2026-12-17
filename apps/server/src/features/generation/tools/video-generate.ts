@@ -137,6 +137,13 @@ function buildVideoGenerateSchema(models: AvailableVideoModel[]) {
       .number()
       .optional()
       .describe("Height on canvas (default: 360)"),
+    node_id: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "Optional video-gen node ID on the canvas to update its output and history directly instead of creating a separate node.",
+      ),
   });
 }
 
@@ -187,6 +194,7 @@ type VideoGenerateResult = {
   summary: string;
   title?: string;
   prompt?: string;
+  nodeId?: string;
   elementId?: string;
   videoUrl?: string;
   mimeType?: string;
@@ -284,6 +292,7 @@ export async function runVideoGenerate(
         ...(input.placementHeight !== undefined
           ? { placementHeight: input.placementHeight }
           : {}),
+        ...(input.node_id ? { generatorId: input.node_id } : {}),
       });
 
       if (jobResult.issue) {
@@ -308,7 +317,7 @@ export async function runVideoGenerate(
         title: input.title,
         prompt: input.prompt,
         ...(jobResult.elementId != null
-          ? { elementId: jobResult.elementId }
+          ? { nodeId: jobResult.elementId, elementId: jobResult.elementId }
           : {}),
         ...(jobResult.mimeType != null ? { mimeType: jobResult.mimeType } : {}),
         ...(jobResult.videoUrl != null ? { videoUrl: jobResult.videoUrl } : {}),

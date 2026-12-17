@@ -171,11 +171,11 @@ export function createCanvasDocumentAccess(deps: {
           ? (await deps.canvas.getCanvas(input.actor, canvas.id)).content
           : null;
         const selected = context.selectedCanvasElements.map((element) => {
-          const current = content?.elements.find(
-            (candidate) => candidate.id === element.id && !candidate.isDeleted,
+          const current = content?.nodes.find(
+            (candidate) => candidate.id === element.id && !candidate.hidden,
           );
           if (!current) throw new Error("画布选区已改变，请重新选择。 ");
-          return selectedCanvasElement(current, content?.files ?? {});
+          return selectedCanvasElement(current);
         });
         return { ...context, selectedCanvasElements: selected };
       }

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify from "fastify";
@@ -22,7 +22,9 @@ afterEach(async () => {
 
 describe("创作画布无锁快速读取、并发素材解析与缓存边界", () => {
   it("已登记的规范画布读取不加顾问锁、不进 claimRoot 写事务，且并发解析去重素材", async () => {
-    const root = await mkdtemp(join(tmpdir(), "canvas-fast-read-"));
+    const root = await realpath(
+      await mkdtemp(join(tmpdir(), "canvas-fast-read-")),
+    );
     roots.push(root);
     const actor = { instanceId: "instance-fast", accessClientId: "client-1" };
     const rows = new Map<string, CanvasRow>();
@@ -47,7 +49,12 @@ describe("创作画布无锁快速读取、并发素材解析与缓存边界", (
           name: input.name,
           root_directory: root,
           is_primary: true,
-          content: { elements: [], appState: {}, files: {} },
+          content: {
+            schemaVersion: 1,
+            viewport: { x: 0, y: 0, zoom: 1 },
+            nodes: [],
+            edges: [],
+          },
         };
         rows.set(row.id, row);
         return row;
@@ -122,32 +129,57 @@ describe("创作画布无锁快速读取、并发素材解析与缓存边界", (
       actor,
       created.id,
       {
-        elements: [{ id: "el-1", type: "image", fileId: "f1" }],
-        appState: {},
-        files: {
-          f1: {
-            assetId: assetA,
-            relativePath: "a.png",
-            version: versionA,
-            storageRef: marker(assetA),
-            dataURL: marker(assetA),
+        schemaVersion: 1,
+        viewport: { x: 0, y: 0, zoom: 1 },
+        nodes: [
+          {
+            id: "el-1",
+            type: "image",
+            position: { x: 0, y: 0 },
+            data: {
+              outputs: {
+                f1: {
+                  id: "f1",
+                  kind: "image",
+                  assetId: assetA,
+                  url: marker(assetA),
+                  metadata: {
+                    assetId: assetA,
+                    relativePath: "a.png",
+                    version: versionA,
+                    storageRef: marker(assetA),
+                  },
+                },
+                f2: {
+                  id: "f2",
+                  kind: "image",
+                  assetId: assetB,
+                  url: marker(assetB),
+                  metadata: {
+                    assetId: assetB,
+                    relativePath: "b.png",
+                    version: versionB,
+                    storageRef: marker(assetB),
+                  },
+                },
+                // 重复引用同一素材，验证单次读取内去重
+                f3: {
+                  id: "f3",
+                  kind: "image",
+                  assetId: assetA,
+                  url: marker(assetA),
+                  metadata: {
+                    assetId: assetA,
+                    relativePath: "a.png",
+                    version: versionA,
+                    storageRef: marker(assetA),
+                  },
+                },
+              },
+            },
           },
-          f2: {
-            assetId: assetB,
-            relativePath: "b.png",
-            version: versionB,
-            storageRef: marker(assetB),
-            dataURL: marker(assetB),
-          },
-          // 重复引用同一素材，验证单次读取内去重
-          f3: {
-            assetId: assetA,
-            relativePath: "a.png",
-            version: versionA,
-            storageRef: marker(assetA),
-            dataURL: marker(assetA),
-          },
-        },
+        ],
+        edges: [],
       },
       created.revision,
     );
@@ -164,9 +196,10 @@ describe("创作画布无锁快速读取、并发素材解析与缓存边界", (
     expect(claimRoot).not.toHaveBeenCalled();
     expect(maxConcurrency).toBe(2);
     expect(describedIds).toHaveLength(2);
-    expect(loaded.content.files.f1?.storageUrl).toContain(assetA);
-    expect(loaded.content.files.f2?.storageUrl).toContain(assetB);
-    expect(loaded.content.files.f3?.storageUrl).toContain(assetA);
+    const outputs = loaded.content.nodes[0]?.data.outputs;
+    expect(outputs?.f1?.url).toContain(assetA);
+    expect(outputs?.f2?.url).toContain(assetB);
+    expect(outputs?.f3?.url).toContain(assetA);
 
     // 轻量修订号读取同样无锁且精确反映最新保存版本
     expect(await service.readCanvasRevision?.(actor, created.id)).toBe(
@@ -184,23 +217,29 @@ describe("创作画布无锁快速读取、并发素材解析与缓存边界", (
     await writeFile(
       canvasPath,
       JSON.stringify({
-        elements: [{ id: "ext-1" }],
-        appState: {},
-        files: {},
+        schemaVersion: 1,
+        viewport: { x: 0, y: 0, zoom: 1 },
+        nodes: [
+          { id: "ext-1", type: "text", position: { x: 0, y: 0 }, data: {} },
+        ],
+        edges: [],
       }),
     );
     const firstExternal = await service.readCanvasContent(actor, created.id);
-    expect(firstExternal.elements[0]?.id).toBe("ext-1");
+    expect(firstExternal.nodes[0]?.id).toBe("ext-1");
     await writeFile(
       canvasPath,
       JSON.stringify({
-        elements: [{ id: "ext-2" }],
-        appState: {},
-        files: {},
+        schemaVersion: 1,
+        viewport: { x: 0, y: 0, zoom: 1 },
+        nodes: [
+          { id: "ext-2", type: "text", position: { x: 0, y: 0 }, data: {} },
+        ],
+        edges: [],
       }),
     );
     const secondExternal = await service.readCanvasContent(actor, created.id);
-    expect(secondExternal.elements[0]?.id).toBe("ext-2");
+    expect(secondExternal.nodes[0]?.id).toBe("ext-2");
   });
 
   it("签名链接按时间桶量化保持缓存稳定，且本地 blob 路由支持 Cache-Control 与 304 协商", async () => {

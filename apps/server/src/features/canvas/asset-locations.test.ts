@@ -34,18 +34,33 @@ async function fixture(maximum = 256 * 1024 * 1024) {
   let currentPath = "image.png";
   await writeFile(join(root, "image.png"), bytes);
   const content = {
-    elements: [{ id: "element", type: "image", fileId: "image" }],
-    appState: { scrollX: 42 },
-    files: {
-      image: {
-        id: "image",
-        assetId,
-        relativePath: "image.png",
-        version,
-        mimeType: "image/png",
-        storageRef: `oss://project-assets/${actor.instanceId}/project-files/${assetId}`,
+    schemaVersion: 1 as const,
+    viewport: { x: 42, y: 0, zoom: 1 },
+    nodes: [
+      {
+        id: "element",
+        type: "image" as const,
+        position: { x: 0, y: 0 },
+        data: {
+          outputs: {
+            primary: {
+              id: "primary",
+              kind: "image" as const,
+              assetId,
+              mimeType: "image/png",
+              url: `oss://project-assets/${actor.instanceId}/project-files/${assetId}`,
+              metadata: {
+                assetId,
+                relativePath: "image.png",
+                version,
+                storageRef: `oss://project-assets/${actor.instanceId}/project-files/${assetId}`,
+              },
+            },
+          },
+        },
       },
-    },
+    ],
+    edges: [],
   };
   const store = createCanvasFileStore({ projectRoot: root });
   const snapshot = await store.save(canvasId, content, null);
@@ -148,11 +163,12 @@ it("exports standalone tar with actual binary bytes and relative layout referenc
     await readFile(join(extracted, "layout.json"), "utf8"),
   );
   const relativePath = `assets/${f.assetId}.png`;
-  expect(layout.files.image.relativePath).toBe(relativePath);
-  expect(layout.files.image.dataURL).toBe(relativePath);
-  expect(layout.files.image.storageRef).toBeUndefined();
-  expect(layout.files.image.version).toBe(f.version);
-  expect(layout.elements).toEqual(f.content.elements);
+  const exportedOutput = layout.nodes[0].data.outputs.primary;
+  expect(exportedOutput.metadata.relativePath).toBe(relativePath);
+  expect(exportedOutput.url).toBe(relativePath);
+  expect(exportedOutput.metadata.storageRef).toBeUndefined();
+  expect(exportedOutput.metadata.version).toBe(f.version);
+  expect(layout.nodes[0].id).toEqual(f.content.nodes[0]?.id);
   expect(await readFile(join(extracted, relativePath))).toEqual(f.bytes);
   expect((await f.store.read(f.canvasId))?.revision).toBe(f.snapshot.revision);
 });
@@ -189,7 +205,7 @@ it("revision change during byte read rejects export and does not modify current 
   f.read.mockImplementationOnce(async () => {
     await f.store.save(
       f.canvasId,
-      { ...f.content, appState: { scrollX: 99 } },
+      { ...f.content, viewport: { ...f.content.viewport, x: 99 } },
       f.snapshot.revision,
     );
     return f.bytes;
@@ -197,15 +213,30 @@ it("revision change during byte read rejects export and does not modify current 
   await expect(
     f.service.export(f.actor, f.canvasId, f.snapshot.revision),
   ).rejects.toMatchObject({ code: "file_conflict" });
-  expect((await f.store.read(f.canvasId))?.content.appState.scrollX).toBe(99);
+  expect((await f.store.read(f.canvasId))?.content.viewport.x).toBe(99);
 });
 it("unknown material identity fails before any filesystem enumeration or byte lookup", async () => {
   const f = await fixture();
+  const baseNode = f.content.nodes[0]!;
   const stored = await f.store.save(
     f.canvasId,
     {
       ...f.content,
-      files: { unknown: { dataURL: "https://example.test/file.png" } },
+      nodes: [
+        {
+          ...baseNode,
+          data: {
+            ...baseNode.data,
+            outputs: {
+              unknown: {
+                id: "unknown",
+                kind: "image" as const,
+                url: "https://example.test/file.png",
+              },
+            },
+          },
+        },
+      ],
     },
     f.snapshot.revision,
   );
@@ -227,7 +258,9 @@ it("moves an image and updates only its canonical file path", async () => {
 
   const saved = await f.store.read(f.canvasId);
   expect(result.relativePath).toBe("renamed/image.png");
-  expect(saved?.content.files.image).toMatchObject({
+  expect(
+    saved?.content.nodes[0]?.data.outputs?.primary?.metadata,
+  ).toMatchObject({
     relativePath: "renamed/image.png",
     version: f.version,
     storageRef: `oss://project-assets/${f.actor.instanceId}/project-files/${f.assetId}`,
@@ -236,24 +269,33 @@ it("moves an image and updates only its canonical file path", async () => {
   expect(f.move).toHaveBeenCalledTimes(1);
 });
 
-it("moves a video and updates only its canonical custom-data path", async () => {
+it("moves a video and updates only its canonical output path", async () => {
   const f = await fixture();
   const videoContent = {
     ...f.content,
-    elements: [
+    nodes: [
       {
         id: "video",
-        type: "video",
-        link: `oss://project-assets/${f.actor.instanceId}/project-files/${f.assetId}`,
-        customData: {
-          isVideo: true,
-          assetId: f.assetId,
-          relativePath: "image.png",
-          version: f.version,
+        type: "video" as const,
+        position: { x: 0, y: 0 },
+        data: {
+          outputs: {
+            primary: {
+              id: "primary",
+              kind: "video" as const,
+              url: `oss://project-assets/${f.actor.instanceId}/project-files/${f.assetId}`,
+              assetId: f.assetId,
+              metadata: {
+                isVideo: true,
+                assetId: f.assetId,
+                relativePath: "image.png",
+                version: f.version,
+              },
+            },
+          },
         },
       },
     ],
-    files: {},
   };
   const snapshot = await f.store.save(
     f.canvasId,
@@ -268,11 +310,13 @@ it("moves a video and updates only its canonical custom-data path", async () => 
     expectedRevision: snapshot.revision,
   });
 
-  expect((await f.store.read(f.canvasId))?.content.elements[0]).toMatchObject({
-    link: videoContent.elements[0]?.link,
-    customData: {
-      isVideo: true,
-      assetId: f.assetId,
+  expect(
+    (await f.store.read(f.canvasId))?.content.nodes[0]?.data.outputs?.primary,
+  ).toMatchObject({
+    url: videoContent.nodes[0]?.data.outputs?.primary?.url,
+    kind: "video",
+    assetId: f.assetId,
+    metadata: {
       relativePath: "video/clip.mp4",
       version: f.version,
     },
@@ -284,7 +328,7 @@ it("rejects stale layout revisions before moving the asset", async () => {
   const f = await fixture();
   await f.store.save(
     f.canvasId,
-    { ...f.content, appState: { changed: true } },
+    { ...f.content, viewport: { ...f.content.viewport, zoom: 2 } },
     f.snapshot.revision,
   );
 
@@ -338,7 +382,10 @@ it("compensates the file move when an external layout change wins publication", 
     const moved = await originalMove(...args);
     await writeFile(
       canvasContentPath(f.root, f.canvasId),
-      JSON.stringify({ ...f.content, appState: { external: true } }),
+      JSON.stringify({
+        ...f.content,
+        viewport: { ...f.content.viewport, zoom: 1.5 },
+      }),
     );
     return moved;
   });
@@ -378,7 +425,7 @@ it("compensates the file move when an external layout change wins publication", 
   });
   expect(
     JSON.parse(await readFile(canvasContentPath(f.root, f.canvasId), "utf8")),
-  ).toEqual({ ...f.content, appState: { external: true } });
+  ).toEqual({ ...f.content, viewport: { ...f.content.viewport, zoom: 1.5 } });
 });
 
 it("preserves externally changed move bytes and reports repair when compensation is unsafe", async () => {
@@ -391,7 +438,10 @@ it("preserves externally changed move bytes and reports repair when compensation
     await writeFile(join(f.root, "new.png"), externalBytes);
     await writeFile(
       canvasContentPath(f.root, f.canvasId),
-      JSON.stringify({ ...f.content, appState: { external: true } }),
+      JSON.stringify({
+        ...f.content,
+        viewport: { ...f.content.viewport, zoom: 1.5 },
+      }),
     );
     return moved;
   });
@@ -429,9 +479,12 @@ it("rejects a late save using the original revision after the move", async () =>
     f.store.save(f.canvasId, f.content, f.snapshot.revision),
   ).rejects.toMatchObject({ code: "revision_conflict" });
   expect(
-    (await f.store.read(f.canvasId))?.content.files.image?.relativePath,
+    (await f.store.read(f.canvasId))?.content.nodes[0]?.data.outputs?.primary
+      ?.metadata?.relativePath,
   ).toBe("new.png");
-  expect(afterMove?.content.files.image?.relativePath).toBe("new.png");
+  expect(
+    afterMove?.content.nodes[0]?.data.outputs?.primary?.metadata?.relativePath,
+  ).toBe("new.png");
 });
 
 it("publishes real Canvas CAS references for a committed move even when the source copy remains", async () => {
@@ -453,10 +506,12 @@ it("publishes real Canvas CAS references for a committed move even when the sour
   expect(result.relativePath).toBe("assets/moved.png");
   const layout = await f.store.read(f.canvasId);
   expect(layout?.revision).not.toBe(f.snapshot.revision);
-  expect(layout?.content.files.image).toMatchObject({
+  expect(layout?.content.nodes[0]?.data.outputs?.primary).toMatchObject({
     assetId: f.assetId,
-    relativePath: "assets/moved.png",
-    version: f.version,
+    metadata: {
+      relativePath: "assets/moved.png",
+      version: f.version,
+    },
   });
   expect(await readFile(join(f.root, "image.png"))).toEqual(f.bytes);
   expect(await readFile(join(f.root, "assets/moved.png"))).toEqual(f.bytes);

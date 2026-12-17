@@ -1,5 +1,9 @@
 import { extname, join } from "node:path";
-import type { CanvasContent } from "@kenfutwork/shared";
+import type {
+  CanvasContent,
+  CanvasNode,
+  CanvasNodeOutputItem,
+} from "@kenfutwork/shared";
 import type {
   LocalActor,
   LocalInstanceService,
@@ -44,23 +48,84 @@ export interface CanvasAssetLocations {
     beforePublish?: () => Promise<void>,
   ): Promise<{ revision: string; assetIds: string[] }>;
 }
+
 const conflict = () =>
   new ProjectFileError("file_conflict", "画布布局已改变，请重新加载");
 const fileIdPattern =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
-const knownVideo = (actor: LocalActor, link: unknown) => {
-  const prefix = `oss://project-assets/${actor.instanceId}/project-files/`;
+
+function outputAssetId(
+  actor: LocalActor,
+  output: CanvasNodeOutputItem,
+): string | null {
   if (
-    typeof link !== "string" ||
-    !link.startsWith(prefix) ||
-    !fileIdPattern.test(link.slice(prefix.length))
-  )
-    throw new ProjectFileError(
-      "file_missing",
-      "视频没有已登记的本地素材，请重新关联",
+    typeof output.assetId === "string" &&
+    fileIdPattern.test(output.assetId)
+  ) {
+    return output.assetId;
+  }
+  const metaAssetId = output.metadata?.assetId;
+  if (typeof metaAssetId === "string" && fileIdPattern.test(metaAssetId)) {
+    return metaAssetId;
+  }
+  const prefix = `oss://project-assets/${actor.instanceId}/project-files/`;
+  const storageRef =
+    typeof output.metadata?.storageRef === "string"
+      ? output.metadata.storageRef
+      : output.url;
+  if (typeof storageRef === "string" && storageRef.startsWith(prefix)) {
+    const id = storageRef.slice(prefix.length);
+    if (fileIdPattern.test(id)) return id;
+  }
+  return null;
+}
+
+async function mapNodeOutputsAsync(
+  node: CanvasNode,
+  transform: (output: CanvasNodeOutputItem) => Promise<CanvasNodeOutputItem>,
+): Promise<CanvasNode> {
+  let changed = false;
+  let nextOutputs = node.data.outputs;
+  if (node.data.outputs) {
+    const mapped: Record<string, CanvasNodeOutputItem> = {};
+    for (const [key, item] of Object.entries(node.data.outputs)) {
+      const nextItem = await transform(item);
+      if (nextItem !== item) changed = true;
+      mapped[key] = nextItem;
+    }
+    if (changed) nextOutputs = mapped;
+  }
+
+  let historyChanged = false;
+  let nextHistory = node.data.history;
+  if (node.data.history) {
+    nextHistory = await Promise.all(
+      node.data.history.map(async (entry) => {
+        const mappedOutputs: Record<string, CanvasNodeOutputItem> = {};
+        let entryChanged = false;
+        for (const [key, item] of Object.entries(entry.outputs)) {
+          const nextItem = await transform(item);
+          if (nextItem !== item) entryChanged = true;
+          mappedOutputs[key] = nextItem;
+        }
+        if (!entryChanged) return entry;
+        historyChanged = true;
+        return { ...entry, outputs: mappedOutputs };
+      }),
     );
-  return link.slice(prefix.length);
-};
+  }
+
+  if (!changed && !historyChanged) return node;
+  return {
+    ...node,
+    data: {
+      ...node.data,
+      ...(nextOutputs ? { outputs: nextOutputs } : {}),
+      ...(nextHistory ? { history: nextHistory } : {}),
+    },
+  };
+}
+
 export function createCanvasAssetLocations(deps: {
   canvases: Pick<
     CanvasRepository,
@@ -108,6 +173,7 @@ export function createCanvasAssetLocations(deps: {
     await beforePublish?.();
     return { content: stored.content, projectId: row.project_id, root };
   }
+
   async function unchanged(
     actor: LocalActor,
     canvasId: string,
@@ -115,6 +181,7 @@ export function createCanvasAssetLocations(deps: {
   ) {
     await snapshot(actor, canvasId, revision);
   }
+
   const service: CanvasAssetLocations = {
     async move(actor, canvasId, assetId, input, beforePublish) {
       const { content, projectId, root } = await snapshot(
@@ -129,51 +196,39 @@ export function createCanvasAssetLocations(deps: {
         location.relativePath !== input.expectedRelativePath ||
         location.version !== input.expectedVersion ||
         (location.canvasId != null && location.canvasId !== canvasId)
-      )
+      ) {
         throw new ProjectFileError(
           "file_conflict",
           "素材归属、位置或版本已改变，请重新加载",
         );
-
-      let references = 0;
-      const files = { ...content.files };
-      for (const [fileId, file] of Object.entries(files)) {
-        if (file.assetId !== assetId) continue;
-        if (
-          file.relativePath !== input.expectedRelativePath ||
-          file.version !== input.expectedVersion
-        )
-          throw new ProjectFileError(
-            "file_conflict",
-            "画布中的素材位置或版本已改变，请重新加载",
-          );
-        files[fileId] = { ...file, relativePath: input.relativePath };
-        references++;
       }
 
-      const elements = content.elements.map((element) => {
-        const custom = element.customData as
-          | Record<string, unknown>
-          | undefined;
-        if (custom?.assetId !== assetId) return element;
-        if (
-          custom.isVideo !== true ||
-          knownVideo(actor, element.link) !== assetId ||
-          custom.relativePath !== input.expectedRelativePath ||
-          custom.version !== input.expectedVersion
-        )
-          throw new ProjectFileError(
-            "file_conflict",
-            "画布中的视频素材位置或版本已改变，请重新加载",
-          );
-        references++;
-        return {
-          ...element,
-          customData: { ...custom, relativePath: input.relativePath },
-        };
-      });
-      if (references === 0)
+      let references = 0;
+      const nodes = await Promise.all(
+        content.nodes.map((node) =>
+          mapNodeOutputsAsync(node, async (output) => {
+            if (outputAssetId(actor, output) !== assetId) return output;
+            const meta = output.metadata ?? {};
+            if (
+              meta.relativePath !== input.expectedRelativePath ||
+              meta.version !== input.expectedVersion
+            ) {
+              throw new ProjectFileError(
+                "file_conflict",
+                "画布中的素材位置或版本已改变，请重新加载",
+              );
+            }
+            references++;
+            return {
+              ...output,
+              metadata: { ...meta, relativePath: input.relativePath },
+            };
+          }),
+        ),
+      );
+      if (references === 0) {
         throw new ProjectFileError("file_missing", "该素材不在当前画布中");
+      }
 
       let moved = false;
       try {
@@ -182,7 +237,7 @@ export function createCanvasAssetLocations(deps: {
           ...(beforePublish ? { beforePublish } : {}),
         }).update(
           canvasId,
-          { ...content, files, elements },
+          { ...content, nodes },
           input.expectedRevision,
           async () => {
             await beforePublish?.();
@@ -221,6 +276,7 @@ export function createCanvasAssetLocations(deps: {
       }
       return deps.projectFiles.inspect(actor, assetId);
     },
+
     async export(actor, canvasId, expectedRevision, beforePublish) {
       const { content, projectId } = await snapshot(
         actor,
@@ -229,7 +285,7 @@ export function createCanvasAssetLocations(deps: {
         beforePublish,
       );
       const maximum = await deps.exportMaxBytes(actor);
-      let archiveSize = 1024; // ustar 以两个512字节块结束。
+      let archiveSize = 1024;
       const oversized = () =>
         new ProjectFileError(
           "file_conflict",
@@ -237,7 +293,7 @@ export function createCanvasAssetLocations(deps: {
           413,
         );
       if (archiveSize > maximum) throw oversized();
-      const files: CanvasContent["files"] = {};
+
       const assets = new Map<string, { path: string; bytes: Uint8Array }>();
       async function asset(assetId: string, expectedVersion?: unknown) {
         const location = await deps.projectFiles.inspect(actor, assetId);
@@ -245,77 +301,69 @@ export function createCanvasAssetLocations(deps: {
           location.projectId !== projectId ||
           (typeof expectedVersion === "string" &&
             expectedVersion !== location.version)
-        )
+        ) {
           throw new ProjectFileError(
             "file_conflict",
             "画布素材归属或版本已改变",
           );
+        }
         if (!assets.has(assetId)) {
-          const remaining = maximum - archiveSize - 512; // 每个文件的ustar头。
+          const remaining = maximum - archiveSize - 512;
           if (remaining < 0) throw oversized();
           const bytes = await deps.projectFiles.read(actor, assetId, {
             maxBytes: remaining,
           });
           archiveSize += 512 + Math.ceil(bytes.byteLength / 512) * 512;
           if (archiveSize > maximum) throw oversized();
-          if (fingerprintOf(bytes) !== location.version)
+          if (fingerprintOf(bytes) !== location.version) {
             throw new ProjectFileError(
               "file_conflict",
               "素材文件已改变，请确认该版本",
             );
+          }
           const extension = extname(location.relativePath);
           const path = `assets/${assetId}${/^\.[a-zA-Z0-9]{1,10}$/u.test(extension) ? extension : ""}`;
           assets.set(assetId, { path, bytes });
         }
-        return { ...location, archivePath: assets.get(assetId)!.path };
+        const stored = assets.get(assetId);
+        if (!stored) throw new Error("导出素材缓存缺失。");
+        return { ...location, archivePath: stored.path };
       }
-      for (const [fileId, file] of Object.entries(content.files)) {
-        if (typeof file.assetId !== "string")
-          throw new ProjectFileError(
-            "file_missing",
-            "画布素材没有已登记的本地文件，请重新关联",
-          );
-        const location = await asset(file.assetId, file.version);
-        const {
-          dataURL: _data,
-          storageRef: _ref,
-          storageUrl: _url,
-          ...metadata
-        } = file;
-        files[fileId] = {
-          ...metadata,
-          assetId: location.assetId,
-          version: location.version,
-          relativePath: location.archivePath,
-          dataURL: location.archivePath,
-        };
-      }
-      const elements: CanvasContent["elements"] = [];
-      for (const element of content.elements) {
-        const custom = element.customData as
-          | Record<string, unknown>
-          | undefined;
-        if (custom?.isVideo === true) {
-          const location = await asset(
-            knownVideo(actor, element.link),
-            custom.version,
-          );
-          elements.push({
-            ...element,
-            link: location.archivePath,
-            customData: {
-              ...custom,
+
+      const nodes = await Promise.all(
+        content.nodes.map((node) =>
+          mapNodeOutputsAsync(node, async (output) => {
+            const id = outputAssetId(actor, output);
+            if (!id) {
+              if (output.kind === "image" || output.kind === "video") {
+                throw new ProjectFileError(
+                  "file_missing",
+                  "画布素材没有已登记的本地文件，请重新关联",
+                );
+              }
+              return output;
+            }
+            const location = await asset(id, output.metadata?.version);
+            const { storageRef: _ref, ...meta } = output.metadata ?? {};
+            return {
+              ...output,
               assetId: location.assetId,
-              version: location.version,
-            },
-          });
-        } else elements.push(element);
-      }
+              url: location.archivePath,
+              metadata: {
+                ...meta,
+                assetId: location.assetId,
+                version: location.version,
+                relativePath: location.archivePath,
+              },
+            };
+          }),
+        ),
+      );
+
       await unchanged(actor, canvasId, expectedRevision);
       await beforePublish?.();
-      const layout = Buffer.from(
-        JSON.stringify({ ...content, elements, files }),
-      );
+      const exportedDoc: CanvasContent = { ...content, nodes };
+      const layout = Buffer.from(JSON.stringify(exportedDoc));
       archiveSize += 512 + Math.ceil(layout.byteLength / 512) * 512;
       if (archiveSize > maximum) throw oversized();
       return {
@@ -327,6 +375,7 @@ export function createCanvasAssetLocations(deps: {
         ]),
       };
     },
+
     async restoreReferences(actor, canvasId, expectedRevision, beforePublish) {
       const { content, projectId } = await snapshot(
         actor,
@@ -334,47 +383,50 @@ export function createCanvasAssetLocations(deps: {
         expectedRevision,
         beforePublish,
       );
-      const references = Object.values(content.files).map((file) => {
-        if (
-          typeof file.assetId !== "string" ||
-          typeof file.relativePath !== "string"
-        )
+      const references: Array<{
+        assetId: string;
+        relativePath: string;
+        version?: string;
+      }> = [];
+
+      const collect = (output: CanvasNodeOutputItem) => {
+        const assetId = outputAssetId(actor, output);
+        if (!assetId) {
+          if (output.kind === "image" || output.kind === "video") {
+            throw new ProjectFileError(
+              "file_missing",
+              "布局缺少素材身份或确切路径",
+            );
+          }
+          return;
+        }
+        const relativePath = output.metadata?.relativePath;
+        if (typeof relativePath !== "string") {
           throw new ProjectFileError(
             "file_missing",
             "布局缺少素材身份或确切路径",
           );
-        validateRelativePath(file.relativePath);
-        return {
-          assetId: file.assetId,
-          relativePath: file.relativePath,
-          ...(typeof file.version === "string"
-            ? { version: file.version }
-            : {}),
-        };
-      });
-      for (const element of content.elements) {
-        const custom = element.customData as
-          | Record<string, unknown>
-          | undefined;
-        if (custom?.isVideo !== true) continue;
-        const assetId = knownVideo(actor, element.link);
-        if (
-          custom.assetId !== assetId ||
-          typeof custom.relativePath !== "string"
-        )
-          throw new ProjectFileError(
-            "file_missing",
-            "视频布局缺少已登记素材的确切路径",
-          );
-        validateRelativePath(custom.relativePath);
+        }
+        validateRelativePath(relativePath);
+        const version = output.metadata?.version;
         references.push({
           assetId,
-          relativePath: custom.relativePath,
-          ...(typeof custom.version === "string"
-            ? { version: custom.version }
-            : {}),
+          relativePath,
+          ...(typeof version === "string" ? { version } : {}),
         });
+      };
+
+      for (const node of content.nodes) {
+        for (const output of Object.values(node.data.outputs ?? {})) {
+          collect(output);
+        }
+        for (const entry of node.data.history ?? []) {
+          for (const output of Object.values(entry.outputs)) {
+            collect(output);
+          }
+        }
       }
+
       const restored = await deps.projectFiles.restoreIndex(
         actor,
         projectId,
@@ -393,6 +445,7 @@ export function createCanvasAssetLocations(deps: {
       };
     },
   };
+
   const locked = <T>(
     actor: LocalActor,
     canvasId: string,
@@ -406,12 +459,14 @@ export function createCanvasAssetLocations(deps: {
         signal.throwIfAborted();
       }),
     );
+
   return {
     move: (actor, id, assetId, input, guard) =>
       locked(actor, id, guard, async (authorize) => {
         const moved = await service.move(actor, id, assetId, input, authorize);
-        if (input.relativePath !== input.expectedRelativePath)
+        if (input.relativePath !== input.expectedRelativePath) {
           await deps.canvases.notifyChanged(actor.instanceId, id);
+        }
         return moved;
       }),
     export: (actor, id, revision, guard) =>
@@ -426,8 +481,9 @@ export function createCanvasAssetLocations(deps: {
           revision,
           authorize,
         );
-        if (restored.assetIds.length)
+        if (restored.assetIds.length) {
           await deps.canvases.notifyChanged(actor.instanceId, id);
+        }
         return restored;
       }),
   };

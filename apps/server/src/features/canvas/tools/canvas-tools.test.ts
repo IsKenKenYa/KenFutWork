@@ -61,41 +61,46 @@ const documentAccess: Pick<CanvasDocumentAccess, "authorize"> = {
   },
 };
 
-function canvasRow(elements: unknown[]): CanvasRow {
+function canvasRow(nodes: unknown[]): CanvasRow {
   return {
     id: CANVAS_ID,
     name: "画布",
     project_id: PROJECT_ID,
-    content: { appState: { viewBackgroundColor: "#fafafa" }, elements },
+    content: {
+      schemaVersion: 1,
+      viewport: { x: 0, y: 0, zoom: 1 },
+      nodes,
+      edges: [],
+    },
   };
 }
 
 function rect(id: string, x: number, y: number, w = 100, h = 50) {
   return {
     id,
-    type: "rectangle",
-    x,
-    y,
-    width: w,
-    height: h,
-    strokeColor: "#1e1e1e",
-    backgroundColor: "transparent",
+    type: "text",
+    position: { x, y },
+    size: { width: w, height: h },
+    data: { label: id, params: { text: id } },
   };
 }
 
 function videoEl(id: string) {
   return {
     id,
-    type: "image",
-    x: 0,
-    y: 0,
-    width: 320,
-    height: 180,
-    customData: {
-      isVideo: true,
-      durationSeconds: 5,
-      mimeType: "video/mp4",
-      videoUrl: "https://cdn.test/v.mp4",
+    type: "video",
+    position: { x: 0, y: 0 },
+    size: { width: 320, height: 180 },
+    data: {
+      outputs: {
+        primary: {
+          id: "primary",
+          kind: "video",
+          durationSeconds: 5,
+          mimeType: "video/mp4",
+          url: "https://cdn.test/v.mp4",
+        },
+      },
     },
   };
 }
@@ -247,16 +252,18 @@ describe("inspect_canvas：内容读取经 canvas repository（不再直连 SDK�
 
     expect(seen).toEqual([[INSTANCE_ID, CANVAS_ID]]);
     expect(output.canvasId).toBe(CANVAS_ID);
-    expect(output.elementCount).toBe(1);
-    expect(output.viewport).toEqual({ backgroundColor: "#fafafa" });
-    expect(output.elements).toEqual([
+    expect(output.nodeCount).toBe(1);
+    expect(output.viewport).toEqual({ x: 0, y: 0, zoom: 1 });
+    expect(output.nodes).toEqual([
       {
         id: "r1",
-        type: "rectangle",
+        type: "text",
         x: 10,
         y: 20,
         width: 100,
         height: 50,
+        label: "r1",
+        text: "r1",
       },
     ]);
   });
@@ -283,39 +290,39 @@ describe("inspect_canvas：内容读取经 canvas repository（不再直连 SDK�
     ).rejects.toBe(failure);
   });
 
-  it("已删除元素不进统计，但保留在原始计数之外（elementCount = 存活数）", async () => {
+  it("已隐藏节点不进统计，但保留在原始计数之外（nodeCount = 可见数）", async () => {
     const output = await invokeInspect(
       repo({
         findById: async () =>
           canvasRow([
             rect("alive", 0, 0),
-            { ...rect("dead", 0, 0), isDeleted: true },
+            { ...rect("dead", 0, 0), hidden: true },
           ]),
       }),
       { canvasId: CANVAS_ID, instanceId: INSTANCE_ID, actor: ACTOR },
     );
 
-    expect(output.elementCount).toBe(1);
-    expect(output.elements.map((e: { id: string }) => e.id)).toEqual(["alive"]);
+    expect(output.nodeCount).toBe(1);
+    expect(output.nodes.map((e: { id: string }) => e.id)).toEqual(["alive"]);
   });
 
-  it("element_id 命中给单个元素；未命中给 element_not_found", async () => {
+  it("node_id 命中给单个节点；未命中给 node_not_found", async () => {
     const hit = await invokeInspect(
       repo({ findById: async () => canvasRow([rect("r1", 1, 2)]) }),
       { canvasId: CANVAS_ID },
-      { element_id: "r1" },
+      { node_id: "r1" },
     );
     const miss = await invokeInspect(
       repo({ findById: async () => canvasRow([rect("r1", 1, 2)]) }),
       { canvasId: CANVAS_ID },
-      { element_id: "nope" },
+      { node_id: "nope" },
     );
 
     expect(hit.id).toBe("r1");
-    expect(miss.error).toBe("element_not_found");
+    expect(miss.error).toBe("node_not_found");
   });
 
-  it("filter_type 用逻辑类型：customData.isVideo 的图片元素按 video 匹配", async () => {
+  it("filter_type 按节点类型匹配 video 节点", async () => {
     const output = await invokeInspect(
       repo({
         findById: async () => canvasRow([rect("r1", 0, 0), videoEl("v1")]),
@@ -325,11 +332,11 @@ describe("inspect_canvas：内容读取经 canvas repository（不再直连 SDK�
     );
 
     expect(output.matchedCount).toBe(1);
-    expect(output.elements[0].type).toBe("video");
-    expect(output.elements[0].videoUrl).toBe("https://cdn.test/v.mp4");
+    expect(output.nodes[0].type).toBe("video");
+    expect(output.nodes[0].outputs[0].kind).toBe("video");
   });
 
-  it("filter_region 只留与区域相交的元素", async () => {
+  it("filter_region 只留与区域相交的节点", async () => {
     const output = await invokeInspect(
       repo({
         findById: async () =>
@@ -341,15 +348,15 @@ describe("inspect_canvas：内容读取经 canvas repository（不再直连 SDK�
       },
     );
 
-    expect(output.elements.map((e: { id: string }) => e.id)).toEqual([
-      "inside",
-    ]);
+    expect(output.nodes.map((e: { id: string }) => e.id)).toEqual(["inside"]);
   });
 });
 
 describe("manipulate_canvas：读写经 canvas repository", () => {
-  it("创建成果回执包含已保存图形及绑定文字，不把原有元素计入创建", async () => {
-    const saved: Array<{ elements: Record<string, unknown>[] }> = [];
+  it("创建成果回执包含已保存节点，不把原有节点计入创建", async () => {
+    const saved: Array<{
+      nodes: Array<{ id: string; data: Record<string, unknown> }>;
+    }> = [];
     const output = await invokeManipulate(
       repo({
         findById: async () => canvasRow([rect("existing", 0, 0)]),
@@ -361,20 +368,18 @@ describe("manipulate_canvas：读写经 canvas repository", () => {
       {
         operations: [
           {
-            action: "add_shape",
-            shape: "rectangle",
+            action: "add_node",
+            node_type: "text",
             x: 10,
             y: 20,
-            label: { text: "Goal成果" },
+            label: "Goal成果",
+            text: "Goal文本内容",
           },
         ],
       },
     );
-    const shape = saved[0]!.elements.find(
-      (element) => element.id === output.createdIds.op_0,
-    )!;
-    const label = saved[0]!.elements.find(
-      (element) => element.containerId === shape.id,
+    const created = saved[0]!.nodes.find(
+      (node) => node.id === output.createdIds.op_0,
     )!;
     expect(output).toMatchObject({
       success: true,
@@ -382,14 +387,14 @@ describe("manipulate_canvas：读写经 canvas repository", () => {
       canvasId: CANVAS_ID,
       revision: "1".repeat(64),
     });
-    expect(output.createdElements).toEqual([
-      { id: shape.id, version: expect.stringMatching(/^[a-f0-9]{64}$/u) },
-      { id: label.id, version: expect.stringMatching(/^[a-f0-9]{64}$/u) },
+    expect(output.createdNodes).toEqual([
+      { id: created.id, version: expect.stringMatching(/^[a-f0-9]{64}$/u) },
     ]);
-    expect(label.text).toBe("Goal成果");
+    expect(output.createdElements).toEqual(output.createdNodes);
+    expect(created.data.label).toBe("Goal成果");
   });
 
-  it("移动元素后按解析出的实例覆盖写，不回退直连客户端", async () => {
+  it("移动节点后按解析出的实例覆盖写，不回退直连客户端", async () => {
     const saved: Array<[string, string, unknown]> = [];
     const output = await invokeManipulate(
       repo({
@@ -399,7 +404,7 @@ describe("manipulate_canvas：读写经 canvas repository", () => {
           return 1;
         },
       }),
-      { operations: [{ action: "move", element_id: "r1", x: 33, y: 44 }] },
+      { operations: [{ action: "move", node_id: "r1", x: 33, y: 44 }] },
     );
 
     expect(output.success).toBe(true);
@@ -408,10 +413,10 @@ describe("manipulate_canvas：读写经 canvas repository", () => {
     const [instanceId, canvasId, content] = saved.at(0) ?? [];
     expect(instanceId).toBe(INSTANCE_ID);
     expect(canvasId).toBe(CANVAS_ID);
-    // 写回内容保留原 appState，仅替换 elements
+    // 写回内容保留原 viewport，仅更新节点位置
     expect(content).toMatchObject({
-      appState: { viewBackgroundColor: "#fafafa" },
-      elements: [{ id: "r1", x: 33, y: 44 }],
+      viewport: { x: 0, y: 0, zoom: 1 },
+      nodes: [{ id: "r1", position: { x: 33, y: 44 } }],
     });
   });
 
@@ -462,7 +467,7 @@ describe("manipulate_canvas：读写经 canvas repository", () => {
     );
 
     expect(output.applied).toBe(1);
-    expect(output.errors).toEqual(["[skip] element missing not found"]);
+    expect(output.errors).toEqual(["[skip] node missing not found"]);
     expect(saved).toHaveLength(1);
   });
 

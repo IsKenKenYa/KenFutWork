@@ -58,8 +58,8 @@ export function createCanvasPublicationRelay(deps: {
         throw new Error("画布文档归属已改变。");
       if (
         expectedElementId &&
-        !canvas.content.elements.some(
-          (element) => element.id === expectedElementId && !element.isDeleted,
+        !canvas.content.nodes.some(
+          (node) => node.id === expectedElementId && !node.hidden,
         )
       )
         return;

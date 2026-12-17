@@ -1,301 +1,213 @@
-/**
- * canvas-element-helpers.ts
- *
- * Shared helper functions and types extracted from manipulate-canvas.ts.
- * Covers:
- *   - Core type aliases (CanvasElement, HandlerResult)
- *   - ID / version utilities (generateId, bumpVersion)
- *   - Text measurement (measureTextWidth)
- *   - Color coercion (coerceColor)
- *   - Element construction base (createElementBase)
- *   - Element lookup and labelling (findElement, shortLabel)
- *   - Binding utilities (ensureBoundElements, validateBindings)
- *   - Arrow geometry constants and helpers
- *     (BINDING_GAP, getElementCenter, computeEdgePoint, computeFixedPoint)
- */
+import { randomUUID } from "node:crypto";
+import type { CanvasEdge, CanvasNode } from "@kenfutwork/shared";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
+export const DEFAULT_NODE_SIZES: Readonly<
+  Record<string, { width: number; height: number }>
+> = {
+  group: { width: 640, height: 420 },
+  text: { width: 320, height: 200 },
+  image: { width: 320, height: 240 },
+  video: { width: 360, height: 240 },
+  audio: { width: 320, height: 140 },
+  "image-gen": { width: 340, height: 280 },
+  "video-gen": { width: 340, height: 280 },
+  "audio-gen": { width: 320, height: 240 },
+  annotation: { width: 260, height: 160 },
+  previs3d: { width: 400, height: 300 },
+};
 
-/** Loose typed canvas element matching Excalidraw's JSON structure. */
-export type CanvasElement = Record<string, unknown>;
+const FALLBACK_NODE_SIZE = { width: 280, height: 180 };
+const AUTO_LAYOUT_X_GAP = 80;
+const AUTO_LAYOUT_Y_GAP = 48;
 
-/** Result returned by every operation handler. */
 export type HandlerResult = {
   description: string;
   createdId?: string;
 };
 
-// ---------------------------------------------------------------------------
-// ID / version utilities
-// ---------------------------------------------------------------------------
-
-/** Generate a 20-character random alphanumeric ID (matches Excalidraw format). */
 export function generateId(): string {
-  return (
-    Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)
-  ).slice(0, 20);
+  return randomUUID().replace(/-/gu, "").slice(0, 16);
 }
 
-/** Increment element version and refresh versionNonce + updated timestamp. */
-export function bumpVersion(el: CanvasElement): void {
-  el.version = ((el.version as number) ?? 0) + 1;
-  el.versionNonce = Math.floor(Math.random() * 2_000_000_000);
-  el.updated = Date.now();
+export function defaultSizeForNodeType(type: string): {
+  width: number;
+  height: number;
+} {
+  return DEFAULT_NODE_SIZES[type] ?? FALLBACK_NODE_SIZE;
 }
 
-// ---------------------------------------------------------------------------
-// Text measurement
-// ---------------------------------------------------------------------------
+export function getNodeBounds(node: CanvasNode): {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+} {
+  const fallback = defaultSizeForNodeType(node.type);
+  return {
+    x: node.position.x,
+    y: node.position.y,
+    width: node.size?.width ?? fallback.width,
+    height: node.size?.height ?? fallback.height,
+  };
+}
 
-/**
- * Estimate text width accounting for CJK characters.
- * Calibrated for Excalidraw's Virgil font:
- *   CJK characters ≈ 1.05× fontSize; Latin/ASCII ≈ 0.65× fontSize.
- * A 15% safety margin is applied to avoid text overflow.
- */
+export function findNode(
+  nodes: readonly CanvasNode[],
+  id: string | undefined,
+): CanvasNode | undefined {
+  if (!id) return undefined;
+  return nodes.find((node) => node.id === id && !node.hidden);
+}
+
+export function shortNodeLabel(node: CanvasNode): string {
+  const label = typeof node.data.label === "string" ? node.data.label : "";
+  if (label) {
+    const clipped = label.length > 24 ? `${label.slice(0, 21)}...` : label;
+    return `${node.type}(${node.id}, "${clipped}")`;
+  }
+  return `${node.type}(${node.id})`;
+}
+
+/** 估算中英文混排文本宽度（用于文本与标注节点自动计算建议尺寸）。 */
 export function measureTextWidth(text: string, fontSize: number): number {
   let width = 0;
   for (const char of text) {
     const code = char.codePointAt(0) ?? 0;
     const isCJK =
-      (code >= 0x4e00 && code <= 0x9fff) || // CJK Unified Ideographs
-      (code >= 0x3400 && code <= 0x4dbf) || // CJK Extension A
-      (code >= 0x3000 && code <= 0x303f) || // CJK Symbols & Punctuation
-      (code >= 0x3040 && code <= 0x309f) || // Hiragana
-      (code >= 0x30a0 && code <= 0x30ff) || // Katakana
-      (code >= 0xac00 && code <= 0xd7af) || // Hangul Syllables
-      (code >= 0xff00 && code <= 0xffef) || // Fullwidth Forms
-      (code >= 0xf900 && code <= 0xfaff) || // CJK Compatibility Ideographs
-      (code >= 0x20000 && code <= 0x2a6df); // CJK Extension B
+      (code >= 0x4e00 && code <= 0x9fff) ||
+      (code >= 0x3400 && code <= 0x4dbf) ||
+      (code >= 0x3000 && code <= 0x303f) ||
+      (code >= 0x3040 && code <= 0x309f) ||
+      (code >= 0x30a0 && code <= 0x30ff) ||
+      (code >= 0xac00 && code <= 0xd7af) ||
+      (code >= 0xff00 && code <= 0xffef) ||
+      (code >= 0xf900 && code <= 0xfaff) ||
+      (code >= 0x20000 && code <= 0x2a6df);
     width += isCJK ? fontSize * 1.05 : fontSize * 0.65;
   }
-  // +15% safety margin so text never clips on real render
   return width * 1.15;
 }
 
-// ---------------------------------------------------------------------------
-// Color coercion
-// ---------------------------------------------------------------------------
-
-/**
- * Coerce numeric color values to hex strings at runtime.
- * LLMs (particularly Gemini) sometimes emit color values as integers
- * instead of "#RRGGBB" strings.
- */
-export function coerceColor(v: unknown, fallback: string): string {
-  if (typeof v === "number") return `#${v.toString(16).padStart(6, "0")}`;
-  if (typeof v === "string" && v.length > 0) return v;
-  return fallback;
-}
-
-// ---------------------------------------------------------------------------
-// Element construction
-// ---------------------------------------------------------------------------
-
-/**
- * Return a base element object with all mandatory Excalidraw fields populated.
- * Callers spread this and add type-specific fields.
- */
-export function createElementBase(): CanvasElement {
-  return {
-    id: generateId(),
-    angle: 0,
-    strokeColor: "#000000",
-    backgroundColor: "transparent",
-    fillStyle: "solid",
-    strokeWidth: 1,
-    strokeStyle: "solid",
-    roughness: 0,
-    opacity: 100,
-    groupIds: [],
-    roundness: null,
-    boundElements: [],
-    frameId: null,
-    index: null,
-    seed: Math.floor(Math.random() * 2_000_000_000),
-    version: 1,
-    versionNonce: Math.floor(Math.random() * 2_000_000_000),
-    isDeleted: false,
-    updated: Date.now(),
-    link: null,
-    locked: false,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Element lookup and labelling
-// ---------------------------------------------------------------------------
-
-/**
- * Find an active (non-deleted) element by ID.
- * `id` 允许 undefined：工具入参的 `element_id` 是可选项，缺省时按「找不到」处理。
- */
-export function findElement(
-  elements: CanvasElement[],
-  id: string | undefined,
-): CanvasElement | undefined {
-  return elements.find((el) => el.id === id && !el.isDeleted);
-}
-
-/** Return a short human-readable label for log / result messages. */
-export function shortLabel(el: CanvasElement): string {
-  if (el.type === "text" && typeof el.text === "string") {
-    const short = el.text.length > 20 ? `${el.text.slice(0, 17)}...` : el.text;
-    return `text '${short}'`;
+/** 检查添加 source → target 的 data 边是否会构成有向环。 */
+export function wouldCreateCycle(
+  edges: readonly CanvasEdge[],
+  source: string,
+  target: string,
+): boolean {
+  if (source === target) return true;
+  const adjacency = new Map<string, string[]>();
+  for (const edge of edges) {
+    const list = adjacency.get(edge.source) ?? [];
+    list.push(edge.target);
+    adjacency.set(edge.source, list);
   }
-  return `${el.type ?? "element"}(${el.id})`;
-}
-
-// ---------------------------------------------------------------------------
-// Binding utilities
-// ---------------------------------------------------------------------------
-
-/**
- * Ensure `el.boundElements` is an array and return it.
- * Mutates the element in-place if the field was missing or non-array.
- */
-export function ensureBoundElements(el: CanvasElement): unknown[] {
-  if (!Array.isArray(el.boundElements)) {
-    el.boundElements = [];
+  // 若从 target 已可达 source，再加 source → target 即形成环。
+  const visited = new Set<string>();
+  const stack = [target];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current || visited.has(current)) continue;
+    if (current === source) return true;
+    visited.add(current);
+    for (const next of adjacency.get(current) ?? []) {
+      stack.push(next);
+    }
   }
-  return el.boundElements as unknown[];
+  return false;
 }
 
-/**
- * Post-processing pass: remove stale binding references after any batch of
- * operations (e.g. after delete). Fixes orphaned boundElements, containerId,
- * and arrow bindings pointing to deleted elements.
- *
- * Must be called after all operations in a batch have been applied so that
- * cascaded deletes are fully visible before cleanup runs.
- */
-export function validateBindings(elements: CanvasElement[]): void {
-  const activeIds = new Set(
-    elements.filter((el) => !el.isDeleted).map((el) => el.id as string),
-  );
-  for (const el of elements) {
-    if (el.isDeleted) continue;
-    if (Array.isArray(el.boundElements)) {
-      const before = (el.boundElements as Array<{ id: string }>).length;
-      el.boundElements = (
-        el.boundElements as Array<{ id: string; type: string }>
-      ).filter((b) => activeIds.has(b.id));
-      if ((el.boundElements as unknown[]).length !== before) bumpVersion(el);
-    }
-    if (el.containerId && !activeIds.has(el.containerId as string)) {
-      el.containerId = null;
-      bumpVersion(el);
-    }
-    if (el.startBinding) {
-      const binding = el.startBinding as { elementId: string };
-      if (!activeIds.has(binding.elementId)) {
-        el.startBinding = null;
-        bumpVersion(el);
+/** 基于有向边对顶层节点执行分层（DAG 左→右）自动排布。 */
+export function computeTopologicalNodePositions(
+  nodes: readonly CanvasNode[],
+  edges: readonly CanvasEdge[],
+): Map<string, { x: number; y: number }> {
+  const topLevel = nodes.filter((node) => !node.hidden && !node.parentId);
+  const topIds = new Set(topLevel.map((node) => node.id));
+  const inDegree = new Map<string, number>();
+  const outgoing = new Map<string, string[]>();
+
+  for (const node of topLevel) {
+    inDegree.set(node.id, 0);
+    outgoing.set(node.id, []);
+  }
+  for (const edge of edges) {
+    if (!topIds.has(edge.source) || !topIds.has(edge.target)) continue;
+    outgoing.get(edge.source)?.push(edge.target);
+    inDegree.set(edge.target, (inDegree.get(edge.target) ?? 0) + 1);
+  }
+
+  const layerByNode = new Map<string, number>();
+  const queue = topLevel
+    .filter((node) => (inDegree.get(node.id) ?? 0) === 0)
+    .map((node) => node.id);
+  for (const id of queue) layerByNode.set(id, 0);
+
+  let cursor = 0;
+  while (cursor < queue.length) {
+    const current = queue[cursor++];
+    if (!current) continue;
+    const currentLayer = layerByNode.get(current) ?? 0;
+    for (const next of outgoing.get(current) ?? []) {
+      const candidateLayer = currentLayer + 1;
+      if (candidateLayer > (layerByNode.get(next) ?? 0)) {
+        layerByNode.set(next, candidateLayer);
       }
-    }
-    if (el.endBinding) {
-      const binding = el.endBinding as { elementId: string };
-      if (!activeIds.has(binding.elementId)) {
-        el.endBinding = null;
-        bumpVersion(el);
+      const remaining = (inDegree.get(next) ?? 1) - 1;
+      inDegree.set(next, remaining);
+      if (remaining === 0) {
+        queue.push(next);
       }
     }
   }
+
+  for (const node of topLevel) {
+    if (!layerByNode.has(node.id)) {
+      layerByNode.set(node.id, 0);
+    }
+  }
+
+  const layers = new Map<number, CanvasNode[]>();
+  for (const node of topLevel) {
+    const layer = layerByNode.get(node.id) ?? 0;
+    const list = layers.get(layer) ?? [];
+    list.push(node);
+    layers.set(layer, list);
+  }
+
+  const positions = new Map<string, { x: number; y: number }>();
+  const sortedLayers = [...layers.keys()].sort((a, b) => a - b);
+  let currentX = 0;
+  for (const layer of sortedLayers) {
+    const column = layers.get(layer) ?? [];
+    let currentY = 0;
+    let maxColWidth = 0;
+    for (const node of column) {
+      const bounds = getNodeBounds(node);
+      positions.set(node.id, { x: currentX, y: currentY });
+      currentY += bounds.height + AUTO_LAYOUT_Y_GAP;
+      if (bounds.width > maxColWidth) maxColWidth = bounds.width;
+    }
+    currentX += maxColWidth + AUTO_LAYOUT_X_GAP;
+  }
+
+  return positions;
 }
 
-// ---------------------------------------------------------------------------
-// Arrow binding geometry
-// ---------------------------------------------------------------------------
-
-/**
- * Gap (in canvas units) between a bound shape's edge and the arrow endpoint.
- * Matches Excalidraw's default binding gap so arrows look naturally attached.
- */
-export const BINDING_GAP = 8;
-
-/** Return the center point of a canvas element. */
-export function getElementCenter(el: CanvasElement): {
-  cx: number;
-  cy: number;
-} {
-  const x = Number(el.x) || 0;
-  const y = Number(el.y) || 0;
-  const w = Number(el.width) || 0;
-  const h = Number(el.height) || 0;
-  return { cx: x + w / 2, cy: y + h / 2 };
-}
-
-/**
- * Compute the point on a shape's edge where a ray from its center toward
- * `target` exits, plus a `BINDING_GAP` offset.
- * Handles rectangle, ellipse, and diamond shapes.
- */
-export function computeEdgePoint(
-  shape: CanvasElement,
-  target: { x: number; y: number },
+export function getAbsoluteNodePosition(
+  node: CanvasNode,
+  nodeMap: ReadonlyMap<string, CanvasNode>,
 ): { x: number; y: number } {
-  const { cx, cy } = getElementCenter(shape);
-  const hw = (Number(shape.width) || 0) / 2;
-  const hh = (Number(shape.height) || 0) / 2;
-  const dx = target.x - cx;
-  const dy = target.y - cy;
-  const len = Math.sqrt(dx * dx + dy * dy);
-  if (len === 0) return { x: cx, y: cy - hh - BINDING_GAP };
-  const nx = dx / len;
-  const ny = dy / len;
-
-  const shapeType = shape.type as string;
-
-  if (shapeType === "ellipse") {
-    const angle = Math.atan2(ny * hw, nx * hh);
-    return {
-      x: cx + (hw + BINDING_GAP) * Math.cos(angle),
-      y: cy + (hh + BINDING_GAP) * Math.sin(angle),
-    };
+  let x = node.position.x;
+  let y = node.position.y;
+  let parentId = node.parentId;
+  const visited = new Set<string>([node.id]);
+  while (parentId && !visited.has(parentId)) {
+    visited.add(parentId);
+    const parent = nodeMap.get(parentId);
+    if (!parent) break;
+    x += parent.position.x;
+    y += parent.position.y;
+    parentId = parent.parentId;
   }
-
-  if (shapeType === "diamond") {
-    const absDx = Math.abs(nx);
-    const absDy = Math.abs(ny);
-    const denom = absDx * hh + absDy * hw;
-    const t = denom > 0 ? (hw * hh) / denom : 1;
-    return {
-      x: cx + nx * (t + BINDING_GAP),
-      y: cy + ny * (t + BINDING_GAP),
-    };
-  }
-
-  // Rectangle: ray-box intersection
-  const tx = nx !== 0 ? hw / Math.abs(nx) : Infinity;
-  const ty = ny !== 0 ? hh / Math.abs(ny) : Infinity;
-  const t = Math.min(tx, ty);
-  return {
-    x: cx + nx * (t + BINDING_GAP),
-    y: cy + ny * (t + BINDING_GAP),
-  };
-}
-
-/**
- * Compute the normalized fixedPoint [x, y] on `fromShape`'s boundary that
- * best faces `toShape`. Values are in [0, 1] space (top-left = [0, 0]).
- * This stabilises arrow endpoints so Excalidraw does not recompute them when
- * bound shapes are resized.
- */
-export function computeFixedPoint(
-  fromShape: CanvasElement,
-  toShape: CanvasElement,
-): [number, number] {
-  const fromCenter = getElementCenter(fromShape);
-  const toCenter = getElementCenter(toShape);
-  const dx = toCenter.cx - fromCenter.cx;
-  const dy = toCenter.cy - fromCenter.cy;
-  const absDx = Math.abs(dx);
-  const absDy = Math.abs(dy);
-  if (absDx > absDy) {
-    return dx > 0 ? [1, 0.5] : [0, 0.5];
-  } else {
-    return dy > 0 ? [0.5, 1] : [0.5, 0];
-  }
+  return { x, y };
 }

@@ -91,10 +91,12 @@ export function createGenerationPlugin(_deps: {
         localAccess: ctx.get("localAccess"),
         modelCatalog: ctx.get("modelCatalog"),
       });
+      const mediaDrivers = ctx.tryGet("mediaDrivers");
       void registerGenerateRoutes(ctx.app, {
         localAccess: ctx.get("localAccess"),
         localInstance: ctx.get("localInstance"),
         modelProviders: ctx.get("modelProviders"),
+        ...(mediaDrivers ? { mediaDrivers } : {}),
         jobService: ctx.get("jobs"),
       });
     },

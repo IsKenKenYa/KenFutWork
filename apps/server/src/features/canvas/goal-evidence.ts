@@ -5,17 +5,18 @@ import type { CanvasService } from "./canvas-service.js";
 import type { CanvasDocumentAccess } from "./document-access.js";
 
 const version = z.string().regex(/^[a-f0-9]{64}$/u);
+const nodeReceiptEntry = z.object({ id: z.string().min(1), version });
 const creationReceipt = z.object({
   success: z.literal(true),
   applied: z.number().int().positive(),
   canvasId: z.uuid(),
   revision: version,
-  createdElements: z.array(z.object({ id: z.string().min(1), version })).min(1),
+  createdNodes: z.array(nodeReceiptEntry).min(1),
 });
 
-/** Full persisted element content is versioned; Excalidraw's numeric version alone is insufficient. */
-export function canvasElementVersion(element: Record<string, unknown>): string {
-  const normalized = JSON.stringify(element, (_key, value) =>
+/** 对完整持久化节点对象计算规范化 SHA-256 指纹。 */
+export function canvasElementVersion(node: Record<string, unknown>): string {
+  const normalized = JSON.stringify(node, (_key, value) =>
     value && typeof value === "object" && !Array.isArray(value)
       ? Object.fromEntries(
           Object.keys(value)
@@ -35,7 +36,7 @@ function receipt(outputText: string) {
   }
 }
 
-/** The caller supplies the current VerifyGoal Task/Run, never the historical creation Run. */
+/** 校验目标节点仍真实存在于最新画布快照中且内容版本未漂移。 */
 export function createCanvasGoalToolEvidenceValidator(deps: {
   canvas: Pick<CanvasService, "readCanvasContent">;
   access: Pick<CanvasDocumentAccess, "authorize">;
@@ -47,6 +48,7 @@ export function createCanvasGoalToolEvidenceValidator(deps: {
       if (!parsed?.success)
         throw new Error("画布成果缺少版本证明，请重新核验。");
       const proof = parsed.data;
+      const items = proof.createdNodes;
       const authorize = () =>
         deps.access.authorize(context, proof.canvasId, "read");
       const guard = async () => {
@@ -61,16 +63,16 @@ export function createCanvasGoalToolEvidenceValidator(deps: {
       );
       await authorize();
       context.signal?.throwIfAborted();
-      for (const created of proof.createdElements) {
-        const current = content.elements.find(
-          (element) => element.id === created.id,
-        );
+      for (const created of items) {
+        const current = content.nodes.find((node) => node.id === created.id);
         if (
           !current ||
-          current.isDeleted ||
-          canvasElementVersion(current) !== created.version
-        )
+          current.hidden ||
+          canvasElementVersion(current as Record<string, unknown>) !==
+            created.version
+        ) {
           throw new Error("画布成果已删除或变化，请重新核验。");
+        }
       }
     },
   };

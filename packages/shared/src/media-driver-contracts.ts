@@ -17,6 +17,10 @@ const parameterValue = z.union([
   z.boolean(),
   z.array(z.string()),
 ]);
+export const mediaDriverParameterValueSchema = parameterValue;
+export type MediaDriverParameterValue = z.infer<
+  typeof mediaDriverParameterValueSchema
+>;
 
 const parameterShape = z
   .object({
@@ -401,6 +405,20 @@ export const mediaDriverQueryResultSchema = z.discriminatedUnion("state", [
   failed,
 ]);
 
+export const mediaDriverJobFrozenSchema = z
+  .object({
+    installationId: z.uuid(),
+    driverId: mediaDriverManifestSchema.shape.id,
+    driverVersionId: z.uuid(),
+    compiledDigest: z.string().regex(/^[a-f0-9]{64}$/),
+    providerId: z.uuid().optional(),
+    connectionId: z.uuid().optional(),
+    connectionRevision: z.number().int().positive().safe().optional(),
+    parameters: z.record(z.string(), parameterValue).default({}),
+  })
+  .strict();
+
+export type MediaDriverJobFrozen = z.infer<typeof mediaDriverJobFrozenSchema>;
 export type MediaDriverManifest = z.infer<typeof mediaDriverManifestSchema>;
 export type MediaDriverVersion = z.infer<typeof mediaDriverVersionSchema>;
 export type InstalledMediaDriver = z.infer<typeof installedMediaDriverSchema>;

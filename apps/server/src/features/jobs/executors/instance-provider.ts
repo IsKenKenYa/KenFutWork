@@ -1,4 +1,7 @@
-import type { ProviderInstanceModel } from "@kenfutwork/shared";
+import {
+  mediaDriverJobFrozenSchema,
+  type ProviderInstanceModel,
+} from "@kenfutwork/shared";
 import type {
   ImageProvider,
   VideoProvider,
@@ -11,6 +14,11 @@ import {
   resolveInstanceImageProvider,
   resolveInstanceVideoProvider,
 } from "../../../providers/resolve.js";
+import {
+  createMediaDriverImageProvider,
+  createMediaDriverVideoProvider,
+} from "../../media-drivers/driver-adapter.js";
+import type { MediaDriverService } from "../../media-drivers/service.js";
 import type { ModelProviderService } from "../../model-providers/model-provider-service.js";
 
 /**
@@ -21,7 +29,10 @@ import type { ModelProviderService } from "../../model-providers/model-provider-
  * 必须逐会话取值，否则亲和类头会塌成实例级常量。
  */
 
-type ExecutorCtx = { modelProviders?: ModelProviderService };
+type ExecutorCtx = {
+  modelProviders?: ModelProviderService;
+  mediaDrivers?: MediaDriverService;
+};
 
 async function resolveCredentials(instanceId: string, ctx: ExecutorCtx) {
   if (!ctx.modelProviders) {
@@ -57,7 +68,11 @@ export async function resolveInstanceImageProviderFromPayload(
     },
     models: credentials.models
       .filter((m) => m.capability === "image" || m.capability === "image-edit")
-      .map((m) => ({ id: m.id, name: m.name })),
+      .map((m) => ({
+        id: m.id,
+        name: m.name,
+        ...(m.extraBody ? { extraBody: m.extraBody } : {}),
+      })),
   });
   const modelConfig = credentials.models.find((model) => model.id === modelId);
   return {
@@ -88,7 +103,79 @@ export async function resolveInstanceVideoProviderFromPayload(
     },
     models: credentials.models
       .filter((m) => m.capability === "video")
-      .map((m) => ({ id: m.id, name: m.name })),
+      .map((m) => ({
+        id: m.id,
+        name: m.name,
+        ...(m.extraBody ? { extraBody: m.extraBody } : {}),
+      })),
   });
   return { provider, configRevision: credentials.configRevision };
+}
+
+export async function resolveMediaDriverImageProviderFromPayload(
+  payload: Record<string, unknown>,
+  instanceId: string,
+  modelId: string,
+  ctx: ExecutorCtx,
+): Promise<
+  | {
+      provider: ImageProvider;
+      configRevision: number;
+      modelConfig?: ProviderInstanceModel;
+    }
+  | undefined
+> {
+  if (!payload._media_driver) return undefined;
+  if (!ctx.mediaDrivers) {
+    throw new Error(
+      "任务携带 _media_driver，但当前进程未装配 mediaDrivers 缝（fail loud）。",
+    );
+  }
+  const frozen = mediaDriverJobFrozenSchema.parse(payload._media_driver);
+  const execCtx = await ctx.mediaDrivers.resolveFrozenExecution({
+    instanceId,
+    frozen,
+    modelId,
+  });
+  const model = execCtx.version.manifest.models.find((m) => m.id === modelId);
+  return {
+    provider: createMediaDriverImageProvider(execCtx),
+    configRevision: execCtx.version.revision,
+    ...(model
+      ? {
+          modelConfig: {
+            id: model.id,
+            name: model.name,
+            capability: "image" as const,
+            ...(model.imageGeneration
+              ? { imageGeneration: model.imageGeneration }
+              : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+export async function resolveMediaDriverVideoProviderFromPayload(
+  payload: Record<string, unknown>,
+  instanceId: string,
+  modelId: string,
+  ctx: ExecutorCtx,
+): Promise<{ provider: VideoProvider; configRevision: number } | undefined> {
+  if (!payload._media_driver) return undefined;
+  if (!ctx.mediaDrivers) {
+    throw new Error(
+      "任务携带 _media_driver，但当前进程未装配 mediaDrivers 缝（fail loud）。",
+    );
+  }
+  const frozen = mediaDriverJobFrozenSchema.parse(payload._media_driver);
+  const execCtx = await ctx.mediaDrivers.resolveFrozenExecution({
+    instanceId,
+    frozen,
+    modelId,
+  });
+  return {
+    provider: createMediaDriverVideoProvider(execCtx),
+    configRevision: execCtx.version.revision,
+  };
 }

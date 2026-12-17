@@ -63,7 +63,19 @@ function fixture() {
     name: "文档",
     projectId,
     revision: "a".repeat(64),
-    content: { elements: [{ id: "actual-element" }], files: {}, appState: {} },
+    content: {
+      schemaVersion: 1 as const,
+      viewport: { x: 0, y: 0, zoom: 1 },
+      nodes: [
+        {
+          id: "actual-element",
+          type: "image",
+          position: { x: 0, y: 0 },
+          data: {},
+        },
+      ],
+      edges: [],
+    },
   }));
   const push = vi.fn(),
     sse = vi.fn(async () => {}),
@@ -142,7 +154,12 @@ it("成果元素已被删除、跨项目或Job取消时不发送成果更新", a
     name: "文档",
     projectId: f.projectId,
     revision: "a".repeat(64),
-    content: { elements: [], files: {}, appState: {} },
+    content: {
+      schemaVersion: 1 as const,
+      viewport: { x: 0, y: 0, zoom: 1 },
+      nodes: [],
+      edges: [],
+    },
   });
   await f.relay.start();
   f.notify();

@@ -1,7 +1,13 @@
 import { z } from "zod";
 import {
-  assetObjectSchema,
   canvasContentSchema,
+  canvasNodeAssetListResponseSchema,
+  canvasNodeAssetSummarySchema,
+  canvasNodeAssetUploadRequestSchema,
+  canvasNodeAssetUploadResponseSchema,
+} from "./canvas-contracts.js";
+import {
+  assetObjectSchema,
   canvasDetailSchema,
   canvasSummarySchema,
   chatMessageSchema,
@@ -1045,6 +1051,12 @@ export type CanvasDeleteRequest = z.infer<typeof canvasDeleteRequestSchema>;
 export type CanvasDeleteResponse = z.infer<typeof canvasDeleteResponseSchema>;
 export type CanvasSaveRequest = z.infer<typeof canvasSaveRequestSchema>;
 export type CanvasSaveResponse = z.infer<typeof canvasSaveResponseSchema>;
+export {
+  canvasNodeAssetListResponseSchema,
+  canvasNodeAssetSummarySchema,
+  canvasNodeAssetUploadRequestSchema,
+  canvasNodeAssetUploadResponseSchema,
+};
 export type InstanceSettingsResponse = z.infer<
   typeof instanceSettingsResponseSchema
 >;

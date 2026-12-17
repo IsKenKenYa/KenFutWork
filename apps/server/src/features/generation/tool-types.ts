@@ -27,6 +27,7 @@ export type SubmitImageJobFn = (input: {
   placementY?: number;
   placementWidth?: number;
   placementHeight?: number;
+  generatorId?: string;
 }) => Promise<{
   jobId: string;
   assetId?: string;
@@ -55,6 +56,7 @@ export type SubmitVideoJobFn = (input: {
   placementY?: number;
   placementWidth?: number;
   placementHeight?: number;
+  generatorId?: string;
 }) => Promise<{
   jobId: string;
   assetId?: string;

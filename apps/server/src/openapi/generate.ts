@@ -96,6 +96,11 @@ const TAG_META: Record<string, { folder: string; description: string }> = {
     folder: "MCP 服务器",
     description: "MCP server 配置管理（已授权本机客户端管理）与注册表检索。",
   },
+  "media-process": {
+    folder: "音视频处理",
+    description:
+      "基于系统 FFmpeg 的本地音视频处理能力：环境探测、抽帧、镜头检测、裁剪拼接与音轨分离。",
+  },
   models: {
     folder: "模型",
     description: "对话/图像/视频模型清单与动态模型目录。",

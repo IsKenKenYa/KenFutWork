@@ -170,7 +170,12 @@ async function recordUsage(
     provider: "instance",
     model: String(job.payload.model),
     capability: job.job_type === "image_generation" ? "image" : "video",
-    providerInstanceId: String(job.payload.provider_instance_id),
+    providerInstanceId: String(
+      job.payload.provider_instance_id ??
+        (job.payload._media_driver as { driverId?: string } | undefined)
+          ?.driverId ??
+        "media-driver",
+    ),
     jobId: job.id,
   });
   const checkpoint = { ...execution, usageRecorded: true };

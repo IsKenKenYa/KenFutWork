@@ -70,7 +70,19 @@ describe.skipIf(process.env.KENFUTWORK_CRUD_TEST_PG !== "1")(
         const published = worker.saveCanvasContent(
           db.actor,
           first.id,
-          { elements: [{ id: "actual-result" }], appState: {}, files: {} },
+          {
+            schemaVersion: 1,
+            viewport: { x: 0, y: 0, zoom: 1 },
+            nodes: [
+              {
+                id: "actual-result",
+                type: "text",
+                position: { x: 0, y: 0 },
+                data: {},
+              },
+            ],
+            edges: [],
+          },
           first.revision,
           async () => {
             enter();
@@ -95,7 +107,7 @@ describe.skipIf(process.env.KENFUTWORK_CRUD_TEST_PG !== "1")(
         expect(await deleted).toBeInstanceOf(Error);
         const current = await server.getCanvas(db.actor, first.id);
         expect(current.revision).toBe(latest.revision);
-        expect(current.content.elements).toEqual([{ id: "actual-result" }]);
+        expect(current.content.nodes).toMatchObject([{ id: "actual-result" }]);
         const path = join(
           db.context.scope.rootDirectory,
           ".kenfutwork",
@@ -163,7 +175,19 @@ describe.skipIf(process.env.KENFUTWORK_CRUD_TEST_PG !== "1")(
           worker.saveCanvasContent(
             db.actor,
             canvas.id,
-            { elements: [{ id: `actual-${index}` }], files: {}, appState: {} },
+            {
+              schemaVersion: 1,
+              viewport: { x: 0, y: 0, zoom: 1 },
+              nodes: [
+                {
+                  id: `actual-${index}`,
+                  type: "text",
+                  position: { x: 0, y: 0 },
+                  data: {},
+                },
+              ],
+              edges: [],
+            },
             canvas.revision,
             async () => {
               entered++;
@@ -177,11 +201,11 @@ describe.skipIf(process.env.KENFUTWORK_CRUD_TEST_PG !== "1")(
         release();
         await Promise.all(work);
         expect(
-          (await worker.getCanvas(db.actor, canvases[0]!.id)).content.elements,
-        ).toEqual([{ id: "actual-0" }]);
+          (await worker.getCanvas(db.actor, canvases[0]!.id)).content.nodes,
+        ).toMatchObject([{ id: "actual-0" }]);
         expect(
-          (await worker.getCanvas(db.actor, canvases[1]!.id)).content.elements,
-        ).toEqual([{ id: "actual-1" }]);
+          (await worker.getCanvas(db.actor, canvases[1]!.id)).content.nodes,
+        ).toMatchObject([{ id: "actual-1" }]);
       } finally {
         release();
         await workerDb.close();
@@ -290,9 +314,17 @@ describe.skipIf(process.env.KENFUTWORK_CRUD_TEST_PG !== "1")(
               db.actor,
               canvas.id,
               {
-                elements: [{ id: "published-before-stop" }],
-                files: {},
-                appState: {},
+                schemaVersion: 1,
+                viewport: { x: 0, y: 0, zoom: 1 },
+                nodes: [
+                  {
+                    id: "published-before-stop",
+                    type: "text",
+                    position: { x: 0, y: 0 },
+                    data: {},
+                  },
+                ],
+                edges: [],
               },
               canvas.revision,
               async () => {
@@ -335,9 +367,8 @@ describe.skipIf(process.env.KENFUTWORK_CRUD_TEST_PG !== "1")(
             }),
           ).rejects.toThrow();
           expect(
-            (await canvasService.getCanvas(db.actor, canvas.id)).content
-              .elements,
-          ).toEqual([{ id: "published-before-stop" }]);
+            (await canvasService.getCanvas(db.actor, canvas.id)).content.nodes,
+          ).toMatchObject([{ id: "published-before-stop" }]);
         } finally {
           release();
           await db.close();
@@ -394,7 +425,19 @@ describe.skipIf(process.env.KENFUTWORK_CRUD_TEST_PG !== "1")(
         const saved = await worker.saveCanvasContent(
           db.actor,
           first.id,
-          { elements: [{ id: "real-agent-result" }], files: {}, appState: {} },
+          {
+            schemaVersion: 1,
+            viewport: { x: 0, y: 0, zoom: 1 },
+            nodes: [
+              {
+                id: "real-agent-result",
+                type: "text",
+                position: { x: 0, y: 0 },
+                data: {},
+              },
+            ],
+            edges: [],
+          },
           first.revision,
         );
         await createCanvasRepository(workerDb).notifyChanged(

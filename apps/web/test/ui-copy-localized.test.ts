@@ -16,15 +16,11 @@ import { describe, expect, it } from "vitest";
 const ROOT = join(import.meta.dirname, "..", "src", "components");
 
 const FILES = [
-  "canvas-editor.tsx",
-
-  "canvas-bottom-bar.tsx",
+  join("canvas", "kenfut-canvas-host.tsx"),
   "canvas-files-panel.tsx",
-
-  "canvas-layers-panel.tsx",
-  "canvas-tool-menu.tsx",
-  join("canvas", "image-generator-panel.tsx"),
-  join("canvas", "video-generator-panel.tsx"),
+  "canvas-inspector.tsx",
+  "canvas-logo-menu.tsx",
+  "canvas-workspace-editor.tsx",
   join("brand-kit", "brand-kit-editor.tsx"),
   join("brand-kit", "brand-kit-sidebar.tsx"),
   join("brand-kit", "asset-card.tsx"),
@@ -109,74 +105,24 @@ describe("画布与对话区文案已汉化", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("Excalidraw 指定了中文语言（原生 chrome 不指定即英文）", () => {
-    const content = readFileSync(join(ROOT, "canvas-editor.tsx"), "utf-8");
-    expect(content).toContain('langCode="zh-CN"');
+  it("KenFutCanvasHost 工具栏使用中文标签", () => {
+    const content = readFileSync(
+      join(ROOT, "canvas", "kenfut-canvas-host.tsx"),
+      "utf-8",
+    );
+    expect(content).toContain('aria-label="画布节点工具栏"');
+    expect(content).toContain('label="生图"');
+    expect(content).toContain('label="生视频"');
   });
 });
 
-/**
- * 画布右键菜单：无用项隐藏 + 网格入口自绘中文。
- *
- * 背景：Excalidraw 自带的 zh-CN 语言包缺 `toggleGrid`/`fullTitle`/
- * `copyElementLink`/`linkToElement`/`wrapSelectionInFrame` 等键，这些项必然回落
- * 英文（且 Excalidraw 未导出 setLanguage、也无自定义语言对象入参，配置层修不了）。
- * 处理方式是按 action 名隐藏，并为我们想保留的能力（网格）自绘中文入口。
- */
-describe("画布右键菜单：无关项按 action 名隐藏", () => {
-  /** Excalidraw 菜单项 li 上带 data-testid={actionName}。 */
-  const HIDDEN_ACTIONS = [
-    "zenMode", // 禅模式（用户点名移除）
-    "viewMode", // 查看模式（用户点名移除）
-    "linkToElement", // Add link / Link to object（英文 + 小众）
-    "copyElementLink", // Copy link to object（英文 + 小众）
-    "wrapSelectionInFrame", // Wrap selection in frame（英文）
-    "toggleLinearEditor", // 编辑箭头（labels.lineEditor.editArrow 缺中文键；Enter/双击仍可编辑）
-  ];
-
-  it("隐藏规则覆盖全部目标动作（避免升级依赖后静默回退）", () => {
+describe("全局文字选中与主题令牌保留", () => {
+  it("全局文字选中保留主色高亮且清理遗留第三方画布覆盖", () => {
     const css = readFileSync(join(ROOT, "..", "app", "globals.css"), "utf-8");
-    for (const action of HIDDEN_ACTIONS) {
-      expect(css, action).toContain(
-        `.context-menu li[data-testid="${action}"]`,
-      );
-    }
-  });
-
-  it("保留项的中文标签覆盖存在（gridMode/stats 语言包缺键，用 CSS 兜）", () => {
-    const css = readFileSync(join(ROOT, "..", "app", "globals.css"), "utf-8");
-    expect(css).toContain(
-      'li[data-testid="gridMode"] .context-menu-item__label',
-    );
-    expect(css).toContain('"显示/隐藏网格"');
-    expect(css).toContain('li[data-testid="stats"] .context-menu-item__label');
-    expect(css).toContain('"画布与元素属性"');
-    // 这两项不得再被隐藏（用户要求保留）
-    expect(css).not.toContain('.context-menu li[data-testid="gridMode"],');
-    expect(css).not.toContain('.context-menu li[data-testid="stats"],');
-  });
-
-  it("画布菜单样式与应用内菜单一致（字体/卡片底/hover 色/圆角）", () => {
-    const css = readFileSync(join(ROOT, "..", "app", "globals.css"), "utf-8");
-    // 与应用内菜单同源的设计 token
-    expect(css).toContain("font-family: var(--font-sans");
-    expect(css).toContain("background-color: var(--card)");
-    // 选中态：主色底 + 文字变白（与应用内菜单同款；Excalidraw 原生只改文字色）
+    expect(css).toContain("::selection {");
     expect(css).toContain("background-color: var(--primary)");
     expect(css).toContain("color: var(--primary-foreground)");
-    // 全站文字选中同样是主色底 + 主色前景（输入框选中文字会变白）
-    expect(css).toContain("::selection {");
-    expect(css).toContain(".excalidraw .context-menu .context-menu-item:hover");
-    expect(css).toContain(".excalidraw .context-menu.context-menu {");
-    expect(css).toContain("border-radius: 0.5rem");
-  });
-
-  it("网格能力仍可用：底部栏有中文「网格」开关（第二种便捷入口）", () => {
-    const bar = readFileSync(join(ROOT, "canvas-bottom-bar.tsx"), "utf-8");
-    expect(bar).toContain('aria-label="网格"');
-    expect(bar).toContain("gridSize");
-    // 不把 Excalidraw 的英文文案渲染成界面标签（注释里提到它不算违规）
-    expect(bar).not.toContain('aria-label="Toggle grid"');
-    expect(bar).not.toContain('title="Toggle grid"');
+    expect(css).toContain(".react-flow__node");
+    expect(css).not.toContain(".excalidraw");
   });
 });

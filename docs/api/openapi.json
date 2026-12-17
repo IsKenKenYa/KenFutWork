@@ -103,6 +103,11 @@
       "x-apifox-folder": "MCP 服务器"
     },
     {
+      "name": "media-process",
+      "description": "基于系统 FFmpeg 的本地音视频处理能力：环境探测、抽帧、镜头检测、裁剪拼接与音轨分离。",
+      "x-apifox-folder": "音视频处理"
+    },
+    {
       "name": "models",
       "description": "对话/图像/视频模型清单与动态模型目录。",
       "x-apifox-folder": "模型"
@@ -4890,6 +4895,226 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/canvases/{canvasId}/nodes/{nodeId}/assets": {
+      "get": {
+        "operationId": "getCanvasesByCanvasIdNodesByNodeIdAssets",
+        "summary": "列出画布节点资产",
+        "description": "返回指定画布节点目录下已保存的独立资产文件列表（蒙版、历史生成物或中间帧），仅保留安全文件名与访问路径。",
+        "tags": [
+          "canvases"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "canvasId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          },
+          {
+            "name": "nodeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/canvasNodeAssetListResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postCanvasesByCanvasIdNodesByNodeIdAssets",
+        "summary": "上传画布节点资产",
+        "description": "将节点蒙版 PNG 或独立产物写入项目画布的 .assets/<nodeId>/ 目录并更新索引，拒绝路径穿越与超大载荷。",
+        "tags": [
+          "canvases"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "canvasId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          },
+          {
+            "name": "nodeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/canvasNodeAssetUploadRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/canvasNodeAssetUploadResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/canvases/{canvasId}/nodes/{nodeId}/assets/{assetName}": {
+      "get": {
+        "operationId": "getCanvasesByCanvasIdNodesByNodeIdAssetsByAssetName",
+        "summary": "读取画布节点资产",
+        "description": "按规范化文件名从节点资产目录读取二进制字节并返回对应 Content-Type，文件缺失返回 404。",
+        "tags": [
+          "canvases"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "canvasId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          },
+          {
+            "name": "nodeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          },
+          {
+            "name": "assetName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功"
           },
           "401": {
             "description": "未认证或令牌无效",
@@ -18919,6 +19144,296 @@
           }
         }
       }
+    },
+    "/api/media-process/capabilities": {
+      "get": {
+        "operationId": "getMediaProcessCapabilities",
+        "summary": "探测本地 FFmpeg 处理能力",
+        "description": "检测本机环境变量或 PATH 中的 ffmpeg / ffprobe 可执行文件是否可用，并返回检测状态与可执行文件路径或缺失说明。",
+        "tags": [
+          "media-process"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/mediaProcessCapabilitiesResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/media-process/extract-frame": {
+      "post": {
+        "operationId": "postMediaProcessExtractFrame",
+        "summary": "提取视频单帧画面",
+        "description": "在授权的任务或项目目录内读取视频，按首帧（first）、尾帧（last）或指定时间戳（timestamp）抽取静态 PNG 图像。",
+        "tags": [
+          "media-process"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/mediaProcessExtractFrameRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/mediaProcessExtractFrameResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/media-process/scene-detect": {
+      "post": {
+        "operationId": "postMediaProcessSceneDetect",
+        "summary": "镜头转场检测与关键帧提取",
+        "description": "使用 FFmpeg 场景变化阈值分析视频镜头切分点，并在授权输出目录生成关键帧图片与结构化镜头时间轴列表。",
+        "tags": [
+          "media-process"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/mediaProcessDetectScenesRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/mediaProcessDetectScenesResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/media-process/clip": {
+      "post": {
+        "operationId": "postMediaProcessClip",
+        "summary": "裁剪并拼接视频片段",
+        "description": "在授权目录内按给定起止时间或时长裁剪多个视频片段并安全拼接为新视频文件，支持自动或强制重编码对齐参数。",
+        "tags": [
+          "media-process"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/mediaProcessClipRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/mediaProcessClipResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/media-process/extract-audio": {
+      "post": {
+        "operationId": "postMediaProcessExtractAudio",
+        "summary": "分离提取视频音轨",
+        "description": "在授权目录内从视频文件中分离音轨并导出为指定音频格式（mp3 / wav / aac / flac），输入不含音轨时显式报错。",
+        "tags": [
+          "media-process"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/mediaProcessExtractAudioRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/mediaProcessExtractAudioResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -20285,44 +20800,390 @@
               "content": {
                 "type": "object",
                 "properties": {
-                  "elements": {
-                    "default": [],
+                  "schemaVersion": {
+                    "type": "number",
+                    "const": 1
+                  },
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "viewport": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "zoom": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "zoom"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "nodes": {
                     "type": "array",
                     "items": {
                       "type": "object",
-                      "propertyNames": {
-                        "type": "string"
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "type": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "position": {
+                          "type": "object",
+                          "properties": {
+                            "x": {
+                              "type": "number"
+                            },
+                            "y": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "x",
+                            "y"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "size": {
+                          "type": "object",
+                          "properties": {
+                            "width": {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            },
+                            "height": {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            }
+                          },
+                          "required": [
+                            "width",
+                            "height"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "parentId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "extent": {
+                          "type": "string",
+                          "const": "parent"
+                        },
+                        "zIndex": {
+                          "type": "number"
+                        },
+                        "selected": {
+                          "type": "boolean"
+                        },
+                        "hidden": {
+                          "type": "boolean"
+                        },
+                        "data": {
+                          "default": {},
+                          "type": "object",
+                          "properties": {
+                            "label": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "idle",
+                                "queued",
+                                "running",
+                                "succeeded",
+                                "failed",
+                                "stale"
+                              ]
+                            },
+                            "params": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            "inputs": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            "outputs": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "text",
+                                      "image",
+                                      "video",
+                                      "audio",
+                                      "scene3d",
+                                      "file",
+                                      "any"
+                                    ]
+                                  },
+                                  "url": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "mimeType": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "assetId": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "data": {},
+                                  "metadata": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "createdAt": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "kind"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "history": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "createdAt": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "prompt": {
+                                    "type": "string"
+                                  },
+                                  "params": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {}
+                                  },
+                                  "outputs": {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "kind": {
+                                          "type": "string",
+                                          "enum": [
+                                            "text",
+                                            "image",
+                                            "video",
+                                            "audio",
+                                            "scene3d",
+                                            "file",
+                                            "any"
+                                          ]
+                                        },
+                                        "url": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "text": {
+                                          "type": "string"
+                                        },
+                                        "mimeType": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "assetId": {
+                                          "type": "string",
+                                          "minLength": 1
+                                        },
+                                        "label": {
+                                          "type": "string"
+                                        },
+                                        "data": {},
+                                        "metadata": {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {}
+                                        },
+                                        "createdAt": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "kind"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "createdAt",
+                                  "outputs"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "activeHistoryId": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "expanded": {
+                              "type": "boolean"
+                            },
+                            "error": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": {}
+                        }
                       },
-                      "additionalProperties": {}
+                      "required": [
+                        "id",
+                        "type",
+                        "position",
+                        "data"
+                      ],
+                      "additionalProperties": false
                     }
                   },
-                  "appState": {
-                    "default": {},
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string"
-                    },
-                    "additionalProperties": {}
-                  },
-                  "files": {
-                    "default": {},
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string"
-                    },
-                    "additionalProperties": {
+                  "edges": {
+                    "type": "array",
+                    "items": {
                       "type": "object",
-                      "propertyNames": {
-                        "type": "string"
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "source": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "sourceHandle": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "target": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "targetHandle": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "order": {
+                          "default": 0,
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "dataType": {
+                          "type": "string",
+                          "enum": [
+                            "text",
+                            "image",
+                            "video",
+                            "audio",
+                            "scene3d",
+                            "file",
+                            "any"
+                          ]
+                        },
+                        "kind": {
+                          "default": "data",
+                          "type": "string",
+                          "enum": [
+                            "data",
+                            "visual"
+                          ]
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "animated": {
+                          "type": "boolean"
+                        }
                       },
-                      "additionalProperties": {}
+                      "required": [
+                        "id",
+                        "source",
+                        "sourceHandle",
+                        "target",
+                        "targetHandle",
+                        "order",
+                        "kind"
+                      ],
+                      "additionalProperties": false
                     }
                   }
                 },
                 "required": [
-                  "elements",
-                  "appState",
-                  "files"
+                  "schemaVersion",
+                  "viewport",
+                  "nodes",
+                  "edges"
                 ],
                 "additionalProperties": false
               },
@@ -20411,6 +21272,153 @@
         ],
         "additionalProperties": false
       },
+      "canvasNodeAssetListResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "canvasId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "nodeId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "assetName": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "nodeId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "mimeType": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "sizeBytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "createdAt": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "historyId": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "assetName",
+                "nodeId",
+                "mimeType",
+                "sizeBytes",
+                "createdAt",
+                "url"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "canvasId",
+          "nodeId",
+          "assets"
+        ],
+        "additionalProperties": false
+      },
+      "canvasNodeAssetUploadRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "mimeType": {
+            "type": "string",
+            "minLength": 1
+          },
+          "contentBase64": {
+            "type": "string",
+            "minLength": 1
+          },
+          "filename": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "historyId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "mimeType",
+          "contentBase64"
+        ]
+      },
+      "canvasNodeAssetUploadResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "asset": {
+            "type": "object",
+            "properties": {
+              "assetName": {
+                "type": "string",
+                "minLength": 1
+              },
+              "nodeId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "mimeType": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sizeBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "createdAt": {
+                "type": "string",
+                "minLength": 1
+              },
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "historyId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "assetName",
+              "nodeId",
+              "mimeType",
+              "sizeBytes",
+              "createdAt",
+              "url"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "asset"
+        ],
+        "additionalProperties": false
+      },
       "canvasRenameRequestSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -20443,40 +21451,380 @@
           "content": {
             "type": "object",
             "properties": {
-              "elements": {
-                "default": [],
+              "schemaVersion": {
+                "type": "number",
+                "const": 1
+              },
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string"
+              },
+              "viewport": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "zoom": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "zoom"
+                ]
+              },
+              "nodes": {
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "propertyNames": {
-                    "type": "string"
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "type": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "position": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "type": "number"
+                        },
+                        "y": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y"
+                      ]
+                    },
+                    "size": {
+                      "type": "object",
+                      "properties": {
+                        "width": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "height": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "width",
+                        "height"
+                      ]
+                    },
+                    "parentId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "extent": {
+                      "type": "string",
+                      "const": "parent"
+                    },
+                    "zIndex": {
+                      "type": "number"
+                    },
+                    "selected": {
+                      "type": "boolean"
+                    },
+                    "hidden": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "default": {},
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "queued",
+                            "running",
+                            "succeeded",
+                            "failed",
+                            "stale"
+                          ]
+                        },
+                        "params": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "inputs": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "outputs": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "text",
+                                  "image",
+                                  "video",
+                                  "audio",
+                                  "scene3d",
+                                  "file",
+                                  "any"
+                                ]
+                              },
+                              "url": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "text": {
+                                "type": "string"
+                              },
+                              "mimeType": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "assetId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "data": {},
+                              "metadata": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              },
+                              "createdAt": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind"
+                            ]
+                          }
+                        },
+                        "history": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "prompt": {
+                                "type": "string"
+                              },
+                              "params": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {}
+                              },
+                              "outputs": {
+                                "type": "object",
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "additionalProperties": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "text",
+                                        "image",
+                                        "video",
+                                        "audio",
+                                        "scene3d",
+                                        "file",
+                                        "any"
+                                      ]
+                                    },
+                                    "url": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "text": {
+                                      "type": "string"
+                                    },
+                                    "mimeType": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "assetId": {
+                                      "type": "string",
+                                      "minLength": 1
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "data": {},
+                                    "metadata": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string"
+                                      },
+                                      "additionalProperties": {}
+                                    },
+                                    "createdAt": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "kind"
+                                  ]
+                                }
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "createdAt",
+                              "outputs"
+                            ]
+                          }
+                        },
+                        "activeHistoryId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "expanded": {
+                          "type": "boolean"
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": {}
+                    }
                   },
-                  "additionalProperties": {}
+                  "required": [
+                    "id",
+                    "type",
+                    "position"
+                  ]
                 }
               },
-              "appState": {
-                "default": {},
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {}
-              },
-              "files": {
-                "default": {},
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
+              "edges": {
+                "type": "array",
+                "items": {
                   "type": "object",
-                  "propertyNames": {
-                    "type": "string"
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "source": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "sourceHandle": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "target": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "targetHandle": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "order": {
+                      "default": 0,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "dataType": {
+                      "type": "string",
+                      "enum": [
+                        "text",
+                        "image",
+                        "video",
+                        "audio",
+                        "scene3d",
+                        "file",
+                        "any"
+                      ]
+                    },
+                    "kind": {
+                      "default": "data",
+                      "type": "string",
+                      "enum": [
+                        "data",
+                        "visual"
+                      ]
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "animated": {
+                      "type": "boolean"
+                    }
                   },
-                  "additionalProperties": {}
+                  "required": [
+                    "id",
+                    "source",
+                    "sourceHandle",
+                    "target",
+                    "targetHandle"
+                  ]
                 }
               }
-            }
+            },
+            "required": [
+              "schemaVersion",
+              "viewport",
+              "nodes",
+              "edges"
+            ]
           },
           "expectedRevision": {
             "anyOf": [
@@ -28385,6 +29733,35 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
+          "mediaDriverId": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,127}$"
+          },
+          "driverParameters": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
           "aspectRatio": {
             "type": "string",
             "minLength": 1
@@ -28492,6 +29869,35 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "mediaDriverId": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,127}$"
+          },
+          "driverParameters": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
           },
           "duration": {
             "type": "integer",
@@ -34454,6 +35860,395 @@
         ],
         "additionalProperties": false
       },
+      "mediaProcessCapabilitiesResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "ffmpegPath": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ffprobePath": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "ffmpegPath",
+          "ffprobePath",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "mediaProcessClipRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "description": "当前 Task ID（优先用于打开 Task 授权工作目录）",
+            "type": "string",
+            "minLength": 1
+          },
+          "projectId": {
+            "description": "项目 ID（未提供 taskId 时用于解析项目授权根目录）",
+            "type": "string",
+            "minLength": 1
+          },
+          "clips": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "inputPath": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "startSeconds": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "endSeconds": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "durationSeconds": {
+                  "type": "number",
+                  "minimum": 0.01
+                }
+              },
+              "required": [
+                "inputPath"
+              ]
+            }
+          },
+          "outputPath": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reencode": {
+            "type": "boolean"
+          },
+          "overwrite": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "clips",
+          "outputPath"
+        ]
+      },
+      "mediaProcessClipResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "outputPath": {
+            "type": "string"
+          },
+          "clipCount": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "reencoded": {
+            "type": "boolean"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "outputPath",
+          "clipCount",
+          "reencoded",
+          "sizeBytes"
+        ],
+        "additionalProperties": false
+      },
+      "mediaProcessDetectScenesRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "description": "当前 Task ID（优先用于打开 Task 授权工作目录）",
+            "type": "string",
+            "minLength": 1
+          },
+          "projectId": {
+            "description": "项目 ID（未提供 taskId 时用于解析项目授权根目录）",
+            "type": "string",
+            "minLength": 1
+          },
+          "inputPath": {
+            "type": "string",
+            "minLength": 1
+          },
+          "outputDir": {
+            "type": "string",
+            "minLength": 1
+          },
+          "threshold": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 0.99
+          },
+          "maxScenes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "overwrite": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "inputPath",
+          "outputDir"
+        ]
+      },
+      "mediaProcessDetectScenesResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "outputDir": {
+            "type": "string"
+          },
+          "threshold": {
+            "type": "number"
+          },
+          "totalDurationSeconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "shots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "frameNumber": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "timestampSeconds": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "startSeconds": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "endSeconds": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "imagePath": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "index",
+                "frameNumber",
+                "timestampSeconds",
+                "startSeconds",
+                "endSeconds",
+                "imagePath"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "outputDir",
+          "threshold",
+          "totalDurationSeconds",
+          "shots"
+        ],
+        "additionalProperties": false
+      },
+      "mediaProcessExtractAudioRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "description": "当前 Task ID（优先用于打开 Task 授权工作目录）",
+            "type": "string",
+            "minLength": 1
+          },
+          "projectId": {
+            "description": "项目 ID（未提供 taskId 时用于解析项目授权根目录）",
+            "type": "string",
+            "minLength": 1
+          },
+          "inputPath": {
+            "type": "string",
+            "minLength": 1
+          },
+          "outputPath": {
+            "type": "string",
+            "minLength": 1
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "mp3",
+              "wav",
+              "aac",
+              "m4a",
+              "flac",
+              "ogg"
+            ]
+          },
+          "overwrite": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "inputPath",
+          "outputPath"
+        ]
+      },
+      "mediaProcessExtractAudioResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "outputPath": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "mp3",
+              "wav",
+              "aac",
+              "m4a",
+              "flac",
+              "ogg"
+            ]
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "outputPath",
+          "format",
+          "sizeBytes"
+        ],
+        "additionalProperties": false
+      },
+      "mediaProcessExtractFrameRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "description": "当前 Task ID（优先用于打开 Task 授权工作目录）",
+            "type": "string",
+            "minLength": 1
+          },
+          "projectId": {
+            "description": "项目 ID（未提供 taskId 时用于解析项目授权根目录）",
+            "type": "string",
+            "minLength": 1
+          },
+          "inputPath": {
+            "type": "string",
+            "minLength": 1
+          },
+          "outputPath": {
+            "type": "string",
+            "minLength": 1
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "first",
+              "last",
+              "timestamp"
+            ]
+          },
+          "timestampSeconds": {
+            "type": "number",
+            "minimum": 0
+          },
+          "overwrite": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "inputPath",
+          "outputPath",
+          "mode"
+        ]
+      },
+      "mediaProcessExtractFrameResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "outputPath": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "first",
+              "last",
+              "timestamp"
+            ]
+          },
+          "timestampSeconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "outputPath",
+          "mode",
+          "timestampSeconds",
+          "sizeBytes"
+        ],
+        "additionalProperties": false
+      },
       "messageCreateResponseSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -36174,6 +37969,7 @@
                         "metaso",
                         "grsai",
                         "apimart",
+                        "comfyui",
                         "dify-engine"
                       ]
                     },
@@ -41599,6 +43395,7 @@
               "metaso",
               "grsai",
               "apimart",
+              "comfyui",
               "dify-engine"
             ]
           },
@@ -42159,6 +43956,7 @@
                     "metaso",
                     "grsai",
                     "apimart",
+                    "comfyui",
                     "dify-engine"
                   ]
                 },
@@ -42761,6 +44559,7 @@
               "metaso",
               "grsai",
               "apimart",
+              "comfyui",
               "dify-engine"
             ]
           },
@@ -43346,6 +45145,7 @@
               "metaso",
               "grsai",
               "apimart",
+              "comfyui",
               "dify-engine"
             ]
           },
