@@ -126,7 +126,13 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | [Excalidraw](https://github.com/excalidraw/excalidraw) | MIT | Design 模式无限画布 |
 | [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) | MIT | 样式系统 |
 | [zod](https://github.com/colinhacks/zod) | MIT | 跨端契约（`packages/shared`） |
-| [xyflow/react](https://github.com/xyflow/xyflow) | MIT | 流程图/画布节点渲染；由移植包自己声明依赖（`apps/web/src/components/workbench/zcode/package.json` 的 `@xyflow/react ^12.10.1`，lock 解析 12.12.0） |
+| [xyflow/react](https://github.com/xyflow/xyflow) | MIT | 流程图/画布节点渲染；由 `packages/kenfut-canvas`（`@xyflow/react ^12.10.1`）与移植包（`apps/web/src/components/workbench/zcode/package.json`）声明依赖 |
+| [@dagrejs/dagre](https://github.com/dagrejs/dagre) `^3.1.5` | MIT | KenFutCanvas 有向无环图自动布局（`packages/kenfut-canvas`） |
+| [react-konva](https://github.com/konvajs/react-konva) `^19.3.2` / [konva](https://github.com/konvajs/konva) `^10.14.0` | MIT | KenFutCanvas 局部蒙版涂抹与编号标注画布层（`packages/kenfut-canvas`） |
+| [wavesurfer.js](https://github.com/katspaugh/wavesurfer.js) `^8.1.2` | BSD-3-Clause | KenFutCanvas 音频节点波形渲染与区间裁剪（`packages/kenfut-canvas`） |
+| [zustand](https://github.com/pmndrs/zustand) `^5.0.15` / [immer](https://github.com/immerjs/immer) `^11.1.18` | MIT | KenFutCanvas 与前端工作台状态管理及不可变历史快照 |
+| [three](https://github.com/mrdoob/three.js) `^0.187.0` | MIT | KenFutCanvas 三维白模预演视口与离线帧渲染（`packages/kenfut-canvas-previs3d`） |
+| [suncalc](https://github.com/mourner/suncalc) `^2.1.4` | BSD-2-Clause | 三维预演太阳高度角/方位角光照计算（`packages/kenfut-canvas-previs3d`；npm 元数据未声明 `license` 字段，以 `mourner/suncalc` 仓库 `LICENSE` 为准） |
 | [embedded-postgres](https://github.com/leinelissen/aeonik-embedded-postgres) | MIT | 桌面形态内嵌 Postgres |
 | PostgreSQL 服务端 | PostgreSQL License | 数据库与内嵌实例 |
 | [Tauri 官方目录组件](https://github.com/tauri-apps/plugins-workspace/tree/6aa2854f314481a459be1189b02c65a2450789ab/plugins/dialog)：tauri-plugin-dialog 2.7.3、tauri-plugin-fs 2.5.2、tauri-plugin 2.6.3 | Apache-2.0 OR MIT，本次选择 MIT | 原生目录选择及其运行、构建依赖。版权为 2017–Present Tauri Apps Contributors、2019–2022 The Tauri Programme 及 2019–2024 Tauri Programme；许可原文保存于 `licenses/tauri-dialog-MIT.txt`，随包进入 `legal/upstream/tauri-dialog-MIT.txt`。MIT 允许商业使用，分发保留版权和许可全文。 |
@@ -206,7 +212,9 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | Dify（flow 的执行引擎方向，`DEC-11`） | Apache-2.0 + 附加条款（source-available） | 以**独立容器 + API 通信**接入，属聚合而非衍生作品；**禁止把 Dify 的 Python 代码复制进本 monorepo**，保持容器边界，分发时附其 `LICENSE`/`NOTICE` |
 | OpenDesign（伴随容器，规划 §9-3 于 2026-10-15 拍板） | Apache-2.0（上游 [nexu-io/open-design](https://github.com/nexu-io/open-design)） | 以**独立伴随容器 + API 通信**接入，属聚合而非衍生作品。本仓仅收录伴随 compose `docker/open-design/docker-compose.open-design.yml`（派生自上游 release `open-design-v0.24.1` 的 `deploy/docker-compose.yml`，改动：端口写死伴随 origin、restart 改 `unless-stopped`、去掉自托管透传项）；镜像按 digest 钉死 `ghcr.io/nexu-io/od@sha256:587a992857d0f8b71011e4bc55c5851e33ef9fc4c169fc17e6447700ac428f22`（2026-10-15 观测的 `latest`，registry 无版本形态 tag）；**不把上游源码克隆进 monorepo**，Apache-2.0 义务在镜像层内履行 |
 | `references/` 全部子模块（Codex、Cherry Studio、Jaaz、kimi-code、langgraph、MCP SDK、Octop、nomifun-tauri、Loomic 等） | 各自许可（Apache-2.0/MIT 等） | **只作方向参考，未复制代码、schema、字段名与素材**（`flow/` 与 Code 模式的 ZCode 全量移植是明确例外，见 `AGENTS.md`）。子模块内容不随本仓库产物分发 |
-| [Toonflow-app](https://github.com/HBAI-Ltd/Toonflow-app)，`references/toonflow-app`，固定 `d2e94aca7b59659ff6b4ca15f03cf134ec7f0e1d` | MIT；Copyright (c) 2026 HBAI-Ltd，见[上游许可](https://github.com/HBAI-Ltd/Toonflow-app/blob/d2e94aca7b59659ff6b4ca15f03cf134ec7f0e1d/LICENSE) | depth 1 只读参考；用于核验本地画布、媒体文件保存与任务恢复，不安装或执行上游，不复制实现，内容不随本仓库产物分发 |
+| [Toonflow-app](https://github.com/HBAI-Ltd/Toonflow-app)，`references/toonflow-app`，固定 `d2e94aca7b59659ff6b4ca15f03cf134ec7f0e1d` | MIT；Copyright (c) 2026 HBAI-Ltd，见[上游许可](https://github.com/HBAI-Ltd/Toonflow-app/blob/d2e94aca7b59659ff6b4ca15f03cf134ec7f0e1d/LICENSE) | depth 1 只读参考；用于核验本地画布、媒体文件保存与任务恢复（及 KenFutCanvas 节点协议对比），不安装或执行上游，不复制实现，内容不随本仓库产物分发 |
+| [node-banana](https://github.com/shrimbly/node-banana)（外部只读参考目录 `node-banana`） | MIT；Copyright (c) 2026 William Falloon | depth 1 只读设计参考（`docs/方案设计/KenFutCanvas架构方案.md`）：参考双态节点控件、Comfy 端口派生与 Agent 图批处理模式；未复制源码与素材，内容不随本仓库产物分发 |
+| [TapCanvas](https://github.com/anymouschina/TapCanvas)（外部只读参考目录 `TapCanvas`） | MIT；Copyright (c) 2025 Beq | depth 1 只读设计参考（`docs/方案设计/KenFutCanvas架构方案.md`）：参考单焦点懒挂载性能模型、`@` 自动连线与类型分列排布模式；未复制源码与素材，内容不随本仓库产物分发 |
 | [trycua/cua](https://github.com/trycua/cua)（`cua-driver` 0.73.3，@ `8c419c0`） | MIT；Copyright (c) 2025–2026 Cua AI, Inc.，全文见 [`licenses/cua-MIT.txt`](../licenses/cua-MIT.txt) 与 `apps/cua-driver/THIRD_PARTY_NOTICES.md` | 仅吸收 `libs/cua-driver/rust` 下的 MIT 核心 crate 到 `apps/cua-driver/`（排除 FSL-1.1-MIT 的 `cua-spaces*` 与 AGPL 的 `cua-perception`）；本地隔离 `cua-telemetry` 与 `cua-agent-setup` 为无外发、无外部配置改写的桩实现；随包分发时保留 `licenses/cua-MIT.txt`（产物内为 `legal/upstream/cua-MIT.txt`）及 `apps/cua-driver/THIRD_PARTY_NOTICES.md`（产物内为 `legal/upstream/cua-driver-THIRD-PARTY-NOTICES.md`） |
 | 技能市场与 MCP 目录下载的第三方技能/server | 各自许可 | 由你在市场/注册表安装，安装时应核对；本仓库不为其许可背书 |
 
@@ -261,6 +269,7 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | shadcn/ui | MIT | 绿 | 保留来源注释与 MIT |
 | lucide-react | ISC | 绿 | 保留 ISC |
 | Excalidraw / Next.js / React / Tailwind / Base UI / embedded-postgres / PostgreSQL | MIT / PostgreSQL License | 绿 | 随包保留各自许可与版权 |
+| `@xyflow/react` / `@dagrejs/dagre` / `react-konva` / `konva` / `wavesurfer.js` / `zustand` / `immer` / `three` / `suncalc` | MIT / BSD-3-Clause / BSD-2-Clause | 绿 | KenFutCanvas（`packages/kenfut-canvas`、`packages/kenfut-canvas-previs3d` 自身亦为 MIT）随包保留各自版权与许可全文（含 `suncalc` BSD-2-Clause 与 `wavesurfer.js` BSD-3-Clause） |
 | Momo Trust Display | OFL-1.1 | 绿 | 保留 OFL；确认无保留字体名冲突 |
 | sharp / libvips | Apache-2.0 / LGPL-3.0-or-later | 黄 | 确认 libvips 链接方式；提供 LGPL 声明、对应源码/修改与重链接方式，或替换为宽松许可库 |
 | Temurin JDK 21 | GPLv2+CE | 黄 | 独立 runtime；保留 NOTICE，提供源码获取方式；CE 允许闭源分发 |
