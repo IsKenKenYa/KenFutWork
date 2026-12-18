@@ -10,7 +10,7 @@ Code/Design先统一为一个原ZCode会话UI、Task宿主与Harness。项目是
 
 > **交付状态（2026-10-25，日志 §258/§259）**：W0（契约 `work` 进 `projectKindSchema`/导航桥 + 库 CHECK 前向迁移）、W1（服务端 `features/work` 注册表+探针路由、产品插件 `plugins/work`、壳层四模式 + 只读「Work 引擎」信息页 + 父页双路探针）与 **W2（首个编辑器 `gridcraft` v0.11.1 按需下载 + WASM 静态托管 + 主区 iframe 内嵌，真机模拟点击走通「装插件→Work 模式→下载→打开编辑器→可编辑」全链路）已落地**——提交 `9fcbee3c` / `9d21608f` / `c689103c` / `4d3eb023` / `bd9e016d`。W3（图片/视频编辑器锚定 + 原生窗口档）起**仍是后续方案**。
 
-> **交付状态（2026-12-18，日志 §554）**：`WD-8` 已实现——四个工具的注册表、流式下载安装器与五个接口，Work 引擎页的办公工具区（状态、版本、占用、「Agent 使用内置版本」开关、删除），以及安装 Work 插件后第一次进入的 office 引擎选择弹窗；office-kit 的 `office_convert` 与 `office_pdf` 经解析缝使用内置副本或电脑上已安装的那一份。当前平台覆盖：qpdf 六个平台；Pandoc 五个平台（上游没有 Windows arm64 包）；Poppler 与 LibreOffice 只有 Windows x64，其余平台只支持使用电脑上已安装的那一份，界面如实说明。
+> **交付状态（2026-12-18，日志 §554）**：`WD-8` 已实现——四个工具的注册表、流式下载安装器与五个接口，Work 引擎页的办公工具区（状态、版本、占用、「Agent 使用内置版本」开关、删除），以及安装 Work 插件后第一次进入的 office 引擎选择弹窗（内置 LibreOffice、使用已安装的 LibreOffice、内置 Office 编辑器 WordCraft / GridCraft / DeckCraft）；office-kit 的 `office_convert` 与 `office_pdf` 经解析缝使用内置副本或电脑上已安装的那一份。当前平台覆盖：qpdf 六个平台；Pandoc 五个平台（上游没有 Windows arm64 包）；Poppler 与 LibreOffice 只有 Windows x64，其余平台只支持使用电脑上已安装的那一份，界面如实说明。
 
 ## 1. 背景与定位
 
@@ -32,7 +32,7 @@ Code/Design先统一为一个原ZCode会话UI、Task宿主与Harness。项目是
 | `WD-5` | 编辑器**内嵌两档**：① **WASM iframe**（craft 系列提供 `*-web-<ver>.zip` 静态站点，web / 桌面都能内嵌）② **原生窗口**（桌面完整体验，子进程 / sidecar 拉起，同 flow 引擎承载思路） | 内嵌缝与 flow `/canvas` iframe 同源鉴权 + postMessage 复用；原生档走 `engineRuntime` 式 Provider |
 | `WD-6` | 工作方式扩展必须**契约枚举 + 默认工作方式/启用列表 + 库 CHECK 同改**，由 `tests/workspace.test.mjs`「契约枚举 ↔ 库 CHECK」门禁对账 | 前向迁移 `projects_kind_check` 加 `work`；`projectKindSchema` 加 `work`；`contracts.test.ts` 补封闭枚举断言 |
 | `WD-7` | 编辑器**双向驱动**：界面内嵌（给人用）之外，agent 经编辑器官方 **MCP / CLI** 直接生成与编辑产物（craft 系列 README 明确 "Every button is also a command that the CLI and AI agents (through MCP) can drive"，wordcraft 带 "Agent-drivable over MCP" 徽章） | 工具面走本仓 `ctx.tools` + `apps/server/src/features/mcp/`（stdio / http 两传输现成）；编辑器自身早期（v0.3.x），契约锚定版本 + 回归 |
-| `WD-8` | 办公命令行工具（qpdf / Pandoc / Poppler / LibreOffice）以**托管副本按需下载**交付，不随安装包（2026-12-18 用户确认）；安装 Work 插件后第一次进入弹窗选 office 引擎（内置 LibreOffice，或使用电脑上已安装的 LibreOffice），四个工具逐个选择安装、可删除；Agent 默认用内置副本，可切换为电脑上已安装的那一份 | 复用编辑器安装的「锚定校验和 + 原子放置 + 幂等」范式，另加流式下载与 zip / tar-gz / msi 三种解包；注册表、安装器与接口在 `apps/server/src/features/work/office-tools.ts`、`office-tool-install.ts` 与 `/api/work/host/office-tools/*`；office-kit 经解析缝使用（`office_convert` 的 Word → Markdown、PDF → 图片，`office_pdf` 的合并 / 拆分 / 加密 / 解密 / 修复） |
+| `WD-8` | 办公命令行工具（qpdf / Pandoc / Poppler / LibreOffice）以**托管副本按需下载**交付，不随安装包（2026-12-18 用户确认）；安装 Work 插件后第一次进入弹窗选 office 引擎（内置 LibreOffice，或使用电脑上已安装的 LibreOffice，或内置 Office 编辑器 WordCraft / GridCraft / DeckCraft），四个工具逐个选择安装、可删除；Agent 默认用内置副本，可切换为电脑上已安装的那一份 | 复用编辑器安装的「锚定校验和 + 原子放置 + 幂等」范式，另加流式下载与 zip / tar-gz / msi 三种解包；注册表、安装器与接口在 `apps/server/src/features/work/office-tools.ts`、`office-tool-install.ts` 与 `/api/work/host/office-tools/*`；office-kit 经解析缝使用（`office_convert` 的 Word → Markdown、PDF → 图片，`office_pdf` 的合并 / 拆分 / 加密 / 解密 / 修复） |
 
 ## 3. 外部依赖核实（ArtCraft 系列，2026-10-09 复核）
 
