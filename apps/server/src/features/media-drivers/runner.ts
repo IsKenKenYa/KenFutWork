@@ -1,16 +1,17 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   AGENT_GOVERNANCE_DEFAULTS,
   resolveGovernanceEnvOverrides,
 } from "@kenfutwork/shared";
+import { resolveEntryRoot } from "../../desktop/entry-root.js";
+import { resolveBundledNodePath } from "../process-sandbox/runtime-paths.js";
 import { MediaDriverRegistryError } from "./errors.js";
 import { MediaDriverFileError } from "./preview.js";
 
-const WORKER_PATH = fileURLToPath(
-  new URL("./sandbox-worker.mjs", import.meta.url),
-);
 const DEFAULT_EXECUTION_TIMEOUT_MS =
   AGENT_GOVERNANCE_DEFAULTS.mediaDriverExecutionTimeoutMs;
 const DEFAULT_HTTP_TIMEOUT_MS =
@@ -57,6 +58,64 @@ function sandboxError(
     return new MediaDriverFileError(message);
   }
   return new MediaDriverRegistryError(code, message, statusCode);
+}
+
+/**
+ * 沙箱子进程的启动方式，规则与进程 helper 一致：
+ * - Node 可执行文件：随包 runtime/node 优先，SEA 服务本体不能当 Node 用；
+ * - worker 脚本：打包态在 `<资源根>/process-helper/sandbox-worker.mjs`（build-helper.mjs
+ *   负责复制），源码态在本目录。打包后 import.meta.url 被替换成入口文件路径，
+ *   `new URL(相对路径, import.meta.url)` 不再可用，所以按资源根定位。
+ * 资源根与源码路径由调用处注入，便于单测。
+ */
+export function resolveMediaDriverSandbox(input: {
+  resourceRoot: string;
+  env: Record<string, string | undefined>;
+  sourceWorkerPath?: string | null;
+}): { nodePath: string; workerPath: string } {
+  const nodePath = resolveBundledNodePath({
+    resourceRoot: input.resourceRoot,
+    env: input.env,
+  });
+  if (!nodePath)
+    throw sandboxError(
+      "media_driver_storage_error",
+      "发布包缺少独立 Node runtime，不能启动媒体驱动沙箱。",
+      503,
+    );
+  const packaged = join(
+    input.resourceRoot,
+    "process-helper",
+    "sandbox-worker.mjs",
+  );
+  if (existsSync(packaged)) return { nodePath, workerPath: packaged };
+  const source = input.sourceWorkerPath;
+  if (source && existsSync(source)) return { nodePath, workerPath: source };
+  throw sandboxError(
+    "media_driver_storage_error",
+    "媒体驱动沙箱脚本不存在，请重新安装应用。",
+    503,
+  );
+}
+
+/** 当前进程形态下的沙箱启动方式：源码环境取仓库根与本目录脚本，打包态取发布目录。 */
+function currentMediaDriverSandbox() {
+  const sourceFileUrl = import.meta.url.startsWith("file:")
+    ? import.meta.url
+    : null;
+  return resolveMediaDriverSandbox({
+    resourceRoot: resolveEntryRoot({
+      // 打包后 import.meta.url 是入口文件路径；源码环境要先换算到入口 server.ts 再上溯。
+      entryFileUrl: sourceFileUrl
+        ? new URL("../../server.ts", sourceFileUrl).href
+        : import.meta.url,
+      execPath: process.execPath,
+    }),
+    env: process.env,
+    sourceWorkerPath: sourceFileUrl
+      ? fileURLToPath(new URL("./sandbox-worker.mjs", sourceFileUrl))
+      : null,
+  });
 }
 
 function isRedirectStatus(status: number): boolean {
@@ -411,9 +470,10 @@ export async function executeMediaDriverMethod<T = unknown>(
       ? process.env.NODE_ENV
       : "production";
 
+  const { nodePath, workerPath } = currentMediaDriverSandbox();
   const child = spawn(
-    process.execPath,
-    ["--permission", `--allow-fs-read=${WORKER_PATH}`, WORKER_PATH],
+    nodePath,
+    ["--permission", `--allow-fs-read=${workerPath}`, workerPath],
     {
       env: { NODE_ENV: sandboxNodeEnv },
       stdio: ["ignore", "pipe", "pipe", "ipc"],

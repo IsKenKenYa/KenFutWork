@@ -30,6 +30,26 @@ const BUNDLED_RUNTIME_NAMES: readonly RuntimeName[] = [
   "git",
 ];
 
+/**
+ * 启动随包 Node 脚本用的 Node 可执行文件：随包 runtime/node 优先，未捆绑时用当前 Node。
+ * SEA 服务本体不能当 Node 用（它的 process.execPath 是服务端自己），此时随包缺失返回 null。
+ * 进程 helper 与媒体驱动沙箱共用这一处判定。
+ */
+export function resolveBundledNodePath(input: {
+  resourceRoot: string;
+  env: Record<string, string | undefined>;
+}): string | null {
+  const bundledNode = resolveRuntime("node", {
+    env: input.env,
+    exeDir: input.resourceRoot,
+  });
+  return bundledNode
+    ? join(bundledNode.binDir, runtimeLayout("node", process.platform).probe)
+    : isSea()
+      ? null
+      : process.execPath;
+}
+
 /** Profile 私有启动资源；不接受模型路径，不另造运行时配置或目录真相。 */
 export function resolveProcessRuntime(input: {
   resourceRoot: string;
@@ -56,13 +76,10 @@ export function resolveProcessRuntime(input: {
         ? dirname(dirname(input.gitBinDir))
         : dirname(input.gitBinDir)
       : null;
-  const bundledNode =
-    bundledRuntimes.find((root) => root.name === "node") ?? null;
-  const nodePath = bundledNode
-    ? join(bundledNode.binDir, runtimeLayout("node", process.platform).probe)
-    : isSea()
-      ? null
-      : process.execPath;
+  const nodePath = resolveBundledNodePath({
+    resourceRoot: input.resourceRoot,
+    env: input.env,
+  });
   if (!nodePath)
     throw new ProcessSandboxError(
       "enforcement_unavailable",

@@ -1665,6 +1665,17 @@ test("打包态冒烟：sendText 命令信封必须携带 Task 控制值", async
   }
 });
 
+test("进程 helper 构建必须带上媒体驱动沙箱脚本", async () => {
+  const source = await readText(
+    "apps/server/src/features/process-sandbox/build-helper.mjs",
+  );
+  assert.match(
+    source,
+    /"sandbox-worker\.mjs"/,
+    "build-helper.mjs 必须把 media-drivers/sandbox-worker.mjs 复制进 process-helper——服务端单文件里没有这个脚本，缺了打包后的媒体驱动无法执行",
+  );
+});
+
 test("打包态冒烟：会话增量帧按协议施加到视图", async () => {
   const { projectConversationFrame } = await import(
     "../scripts/desktop-offline-smoke.mjs"

@@ -61,6 +61,12 @@ await build({
   external: ["@anthropic-ai/sandbox-runtime", "node-pty"],
   sourcemap: false,
 });
+// 媒体驱动沙箱子进程脚本：只 import 内置模块，原样复制即可随包。服务端单文件里没有它的
+// 副本；media-drivers/runner.ts 打包态按 <资源根>/process-helper/sandbox-worker.mjs 取用。
+await copyFile(
+  join(source, "..", "media-drivers", "sandbox-worker.mjs"),
+  join(output, "sandbox-worker.mjs"),
+);
 
 async function packageRoot(name, resolver) {
   let entry;
