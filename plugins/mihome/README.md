@@ -73,7 +73,7 @@
    `api.mijia.tech`（设备 API）。`api.mijia.tech` 的归属证据是「与 `api.io.mi.com` 对同一请求返回逐字节相同的响应
    + 同 CA 族证书 + 小米官方项目用同父域子域」，**不是**小米公开文档里的端点；2026-09 曾一度按「未验证域名」禁用它，
    但真机实测 `api.io.mi.com` 对 `sid=mijia` 会话一律 auth error，禁用它等于功能不可用。不接受这一点就别装这个插件。
-5. 面板是 `sidebar` 槽位的 iframe 弹层（插件 UI 缝的既有形态），不是常驻右栏标签；全屏观看依赖宿主 iframe 开启 `allow="fullscreen; autoplay"`。
+5. 面板是 `sidebar` 槽位的 iframe 弹层（插件 UI 缝的既有形态），不是常驻右栏标签；实时画面打开即自动进入浏览器全屏（顶层），点「退出全屏」切回面板内弹窗，全屏观看依赖宿主 iframe 开启 `allow="fullscreen; autoplay"`。
 6. 摄像头远程实时流仅支持 CS2 P2P 协议（`vendor === 4`）的机型（如 C700 `chuangmi.camera.81ac1`）；使用 TUTK / Agora / MTP 协议的老机型会明确提示协议不支持（HTTP 422）。音频解码依赖浏览器 WebCodecs `AudioDecoder`（Opus）或 WebAudio（G.711 A-law PCMA）；视频解码依赖浏览器 WebCodecs `VideoDecoder` 支持 H.264 / H.265 Annex-B。
 7. **UDP 与代理软件（Clash Verge TUN 等）提示**：CS2 云中继走原生 UDP（`:32100` 调度 + `:25000`/会话端口转发），不走 HTTP。若本机开启了虚拟网卡 TUN 模式且劫持了全部流量（或 gVisor 栈限制 UDP 打洞），中继握手或长连接可能超时——请将小米中继 IP 或 UDP 直连放行。若手机米家 App 同时正在观看同一台摄像头，摄像头可能会拒收第二路中继请求，关闭 App 预览后重试即可。
 8. **真机待验证口径**：C700 的 MIoT Spec 已从实时规格库核实，`miss_get_vendor` 与 CS2 + MISS + WebCodecs 链路已由假米家云、回环 UDP 中继与真实 ffmpeg Annex-B 码流验证收发及解码一致；受当前无真实登录凭据/实体相机环境限制，真实小米账号下 C700 端到端出画与云台实测仍需在真实客户端环境首次连接验证。
