@@ -345,6 +345,11 @@ export function officeToolDir(toolsDir: string, toolId: string): string {
   return join(toolsDir, toolId);
 }
 
+/** 托管副本的根目录：实例数据目录下的 `work/office-tools`（Work 宿主与 office-kit 共用这一处口径）。 */
+export function workOfficeToolsDir(dataRoot: string): string {
+  return join(dataRoot, "work", "office-tools");
+}
+
 /** 偏好文件路径（工具目录下的一个文件，不与任何工具目录重名）。 */
 export function officePreferencesPath(toolsDir: string): string {
   return join(toolsDir, PREFERENCES_FILE);

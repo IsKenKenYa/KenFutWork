@@ -19,6 +19,13 @@ import type { DOMParser as XmlDomParser } from "@xmldom/xmldom";
 import { strFromU8, unzipSync } from "fflate";
 import type { WorkBook } from "xlsx";
 import type { ExecutionScopeHandle } from "../execution/scope-service.js";
+import { defaultSofficeCandidates } from "../work/office-tools.js";
+import {
+  docxToMarkdownWithPandoc,
+  isValidPageRange,
+  renderPdfPageWithPoppler,
+  runPdfOperationWithQpdf,
+} from "./cli-tools.js";
 
 // 重型文档解析库按需懒加载：服务端冷启动不加载 pdfjs / xlsx / mammoth / xmldom / marked。
 let xmlDomPromise: Promise<typeof import("@xmldom/xmldom")> | null = null;
@@ -93,6 +100,8 @@ const CONVERT_TARGET_FORMATS = new Set<OfficeConvertFormat>([
   "md",
   "csv",
   "json",
+  "png",
+  "jpg",
 ]);
 
 function normalizeExt(filePath: string): string {
@@ -465,33 +474,13 @@ function defaultExecFile(
   });
 }
 
-function defaultSofficeCandidates(): string[] {
-  const candidates: string[] = [];
-  if (process.env.LIBREOFFICE_BIN?.trim()) {
-    candidates.push(process.env.LIBREOFFICE_BIN.trim());
-  }
-  candidates.push("soffice", "libreoffice");
-  if (process.platform === "darwin") {
-    candidates.push(
-      "/Applications/LibreOffice.app/Contents/MacOS/soffice",
-      "/opt/homebrew/bin/soffice",
-    );
-  } else if (process.platform === "win32") {
-    candidates.push(
-      "C:\\Program Files\\LibreOffice\\program\\soffice.exe",
-      "C:\\Program Files (x86)\\LibreOffice\\program\\soffice.exe",
-    );
-  }
-  return candidates;
-}
-
 function missingSofficeMessage(
   sourceFormat: string,
   targetFormat: string,
 ): string {
   return [
     `未检测到 LibreOffice（soffice）命令行工具，无法执行 ${sourceFormat} → ${targetFormat} 转换。`,
-    "请先安装 LibreOffice 并确保 soffice 可执行：",
+    "请在工作台「Work 引擎」的办公工具里安装内置的 LibreOffice，或自行安装后确保 soffice 可执行：",
     "- macOS：brew install --cask libreoffice",
     "- Windows：winget install TheDocumentFoundation.LibreOffice",
     "- Linux：sudo apt install libreoffice",
@@ -590,6 +579,10 @@ export function createOfficeKitService(
   async function resolveSofficeBinary(
     signal?: AbortSignal,
   ): Promise<string | null> {
+    // 办公工具解析缝优先：内置副本或电脑上已安装的那一份都已在这里判定过。
+    const resolved = await options.officeTools?.resolve("libreoffice");
+    const resolvedSoffice = resolved?.commands.soffice;
+    if (resolvedSoffice) return resolvedSoffice;
     for (const candidate of sofficeCandidates) {
       if (candidate.includes("/") || candidate.includes("\\")) {
         const exists = await access(candidate, fsConstants.X_OK)
@@ -702,6 +695,54 @@ export function createOfficeKitService(
         () => undefined,
       );
     }
+  }
+
+  const targetExistsError = (rawTarget: string): Error =>
+    new Error(`目标文件已存在：${rawTarget}。如需覆盖请设置 overwrite=true。`);
+  const isEexist = (error: unknown): boolean =>
+    Boolean(
+      error &&
+        typeof error === "object" &&
+        "code" in error &&
+        error.code === "EEXIST",
+    );
+
+  /** 解析输出位置：目标已存在且未允许覆盖时提前报错，不白做一次转换。 */
+  async function resolveTargetForWrite(
+    scopeHandle: ExecutionScopeHandle,
+    rawTarget: string,
+    overwrite: boolean | undefined,
+  ): Promise<string> {
+    const resolvedTarget = await scopeHandle.resolvePath(rawTarget, "write");
+    const targetExists = await stat(resolvedTarget)
+      .then(() => true)
+      .catch(() => false);
+    if (targetExists && overwrite !== true) throw targetExistsError(rawTarget);
+    return resolvedTarget;
+  }
+
+  /** 写入结果：写之前复验授权；未允许覆盖时用排他创建，并发写同一目标只有一方成功。 */
+  async function writeTarget(
+    scopeHandle: ExecutionScopeHandle,
+    rawTarget: string,
+    resolvedTarget: string,
+    content: string | Buffer,
+    overwrite: boolean | undefined,
+  ): Promise<number> {
+    if ((await scopeHandle.resolvePath(rawTarget, "write")) !== resolvedTarget)
+      throw new Error(`输出路径授权复验失败：${rawTarget}`);
+    await mkdir(dirname(resolvedTarget), { recursive: true });
+    try {
+      await writeFile(
+        resolvedTarget,
+        content,
+        overwrite === true ? undefined : { flag: "wx" },
+      );
+    } catch (error) {
+      if (isEexist(error)) throw targetExistsError(rawTarget);
+      throw error;
+    }
+    return (await stat(resolvedTarget)).size;
   }
 
   return {
@@ -828,56 +869,51 @@ export function createOfficeKitService(
       const { resolvedPath: resolvedSource, bytes } =
         await readAuthorizedBinary(scopeHandle, rawSource, signal);
       signal?.throwIfAborted();
-      const resolvedTarget = await scopeHandle.resolvePath(rawTarget, "write");
+      const resolvedTarget = await resolveTargetForWrite(
+        scopeHandle,
+        rawTarget,
+        input.overwrite,
+      );
       signal?.throwIfAborted();
-
-      const targetExistsError = (): Error =>
-        new Error(
-          `目标文件已存在：${rawTarget}。如需覆盖请设置 overwrite=true。`,
-        );
-      const isEexist = (error: unknown): boolean =>
-        Boolean(
-          error &&
-            typeof error === "object" &&
-            "code" in error &&
-            error.code === "EEXIST",
-        );
-      const targetExists = await stat(resolvedTarget)
-        .then(() => true)
-        .catch(() => false);
-      if (targetExists && input.overwrite !== true) throw targetExistsError();
 
       const writeOutput = async (
         content: string | Buffer,
         converter: OfficeConvertResult["converter"],
       ): Promise<OfficeConvertResult> => {
-        if (
-          (await scopeHandle.resolvePath(rawTarget, "write")) !== resolvedTarget
-        ) {
-          throw new Error(`输出路径授权复验失败：${rawTarget}`);
-        }
-        await mkdir(dirname(resolvedTarget), { recursive: true });
-        try {
-          await writeFile(
-            resolvedTarget,
-            content,
-            // overwrite=false 用 wx 原子排他创建：并发写同一目标时只有一方能成功
-            input.overwrite === true ? undefined : { flag: "wx" },
-          );
-        } catch (error) {
-          if (isEexist(error)) throw targetExistsError();
-          throw error;
-        }
-        const outStat = await stat(resolvedTarget);
+        const sizeBytes = await writeTarget(
+          scopeHandle,
+          rawTarget,
+          resolvedTarget,
+          content,
+          input.overwrite,
+        );
         return {
           sourcePath: resolvedSource,
           targetPath: resolvedTarget,
           sourceFormat,
           targetFormat,
           converter,
-          sizeBytes: outStat.size,
+          sizeBytes,
         };
       };
+      const cliDeps = {
+        execFileFn,
+        resolver: options.officeTools,
+        timeoutMs: conversionTimeoutMs,
+        signal,
+      };
+
+      // 0) DOCX → MD：有 Pandoc 时用它（保留标题、列表、表格）；没有时走下面的 mammoth 纯文本
+      if (
+        sourceFormat === "docx" &&
+        targetFormat === "md" &&
+        (await options.officeTools?.resolve("pandoc"))
+      ) {
+        return writeOutput(
+          await docxToMarkdownWithPandoc(cliDeps, resolvedSource),
+          "pandoc",
+        );
+      }
 
       // 1) DOCX → HTML / TXT / MD（使用 mammoth）
       if (
@@ -979,7 +1015,25 @@ export function createOfficeKitService(
         );
       }
 
-      // 7) 其余版式转换（如 Markdown/HTML → DOCX/PDF，DOCX/XLSX/PPTX → PDF）走 LibreOffice
+      // 7) PDF → PNG / JPG（使用 Poppler 的 pdftoppm，只取指定的一页）
+      if (
+        sourceFormat === "pdf" &&
+        (targetFormat === "png" || targetFormat === "jpg")
+      ) {
+        const page = input.page === undefined ? 1 : Math.trunc(input.page);
+        if (!Number.isInteger(page) || page < 1)
+          throw new Error("page 必须是从 1 开始的页码。");
+        return writeOutput(
+          await renderPdfPageWithPoppler(cliDeps, {
+            sourceFile: resolvedSource,
+            page,
+            format: targetFormat,
+          }),
+          "poppler",
+        );
+      }
+
+      // 8) 其余版式转换（如 Markdown/HTML → DOCX/PDF，DOCX/XLSX/PPTX → PDF）走 LibreOffice
       try {
         return await convertViaLibreOffice({
           sourceFile: resolvedSource,
@@ -990,9 +1044,84 @@ export function createOfficeKitService(
           signal,
         });
       } catch (error) {
-        if (isEexist(error)) throw targetExistsError();
+        if (isEexist(error)) throw targetExistsError(rawTarget);
         throw error;
       }
+    },
+
+    async pdf(scopeHandle, input, signal) {
+      if (!scopeHandle) {
+        throw new Error(
+          "PDF 整理必须绑定有效的 Task 执行作用域（scopeHandle）。",
+        );
+      }
+      const rawSources =
+        input.action === "merge"
+          ? (input.sourcePaths ?? [])
+          : input.sourcePath
+            ? [input.sourcePath]
+            : [];
+      if (rawSources.length === 0)
+        throw new Error(
+          input.action === "merge"
+            ? "merge 需要至少一个输入文件（source_paths）。"
+            : `${input.action} 需要源文件（source_path）。`,
+        );
+      const pages = input.pages?.trim() ?? "";
+      if (input.action === "split" && !isValidPageRange(pages))
+        throw new Error("split 需要页码范围 pages，例如 1-3,7。");
+      const userPassword = input.userPassword ?? "";
+      if (input.action === "encrypt" && !userPassword)
+        throw new Error("encrypt 需要打开密码（user_password）。");
+      const rawTarget = input.targetPath.trim();
+      if (!rawTarget) throw new Error("target_path 不能为空。");
+
+      // 源文件逐个解析为授权目录内的可读路径（与转换同一套体积上限）
+      const resolvedSources: string[] = [];
+      for (const rawSource of rawSources) {
+        const { resolvedPath } = await readAuthorizedBinary(
+          scopeHandle,
+          rawSource,
+          signal,
+        );
+        resolvedSources.push(resolvedPath);
+      }
+      signal?.throwIfAborted();
+      const resolvedTarget = await resolveTargetForWrite(
+        scopeHandle,
+        rawTarget,
+        input.overwrite,
+      );
+      signal?.throwIfAborted();
+
+      const output = await runPdfOperationWithQpdf(
+        {
+          execFileFn,
+          resolver: options.officeTools,
+          timeoutMs: conversionTimeoutMs,
+          signal,
+        },
+        {
+          action: input.action,
+          sources: resolvedSources,
+          pages,
+          userPassword,
+          ownerPassword: input.ownerPassword || userPassword,
+        },
+      );
+      const sizeBytes = await writeTarget(
+        scopeHandle,
+        rawTarget,
+        resolvedTarget,
+        output,
+        input.overwrite,
+      );
+      return {
+        action: input.action,
+        sourcePaths: resolvedSources,
+        targetPath: resolvedTarget,
+        sizeBytes,
+      };
     },
   };
 }
