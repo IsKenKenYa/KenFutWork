@@ -9,6 +9,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConnectionFormDialog } from "@/components/database/ConnectionFormDialog";
@@ -805,7 +806,9 @@ describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
     expect(dialog.textContent).toContain(
       "55555555-5555-4555-8555-555555555555",
     );
-    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    // 底部没有关闭按钮，由右上角关闭按钮收起弹窗
+    expect(within(dialog).queryByRole("button", { name: "关闭" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "关闭审计详情" }));
     expect(screen.queryByTestId("database-audit-detail-dialog")).toBeNull();
 
     // 失败记录点「详情」能看到完整错误原因
@@ -813,8 +816,112 @@ describe("SQL 草稿持久化、查询取消与应用内弹窗", () => {
     expect(
       screen.getByTestId("database-audit-detail-dialog").textContent,
     ).toContain("查询已被取消。");
-    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    fireEvent.click(screen.getByRole("button", { name: "关闭审计详情" }));
     expect(screen.queryByTestId("database-audit-detail-dialog")).toBeNull();
+  });
+
+  it("审计详情：成功失败都展示执行日志且不变色，两个「复制」分别复制语句与日志，底部没有关闭按钮", async () => {
+    const statement = 'INSERT INTO public.__kfw_ai_size_tmp ("id") VALUES (1);';
+    const blockedReason = "命中禁止访问的 Schema「pgmq」";
+    const makeEntry = (
+      id: string,
+      status: "succeeded" | "failed" | "blocked",
+      errorMessage: string | null,
+    ) => ({
+      id,
+      connectionId: "11111111-1111-4111-8111-111111111111",
+      connectionName: "本机内嵌 PG17",
+      engine: "postgresql",
+      environment: "development",
+      actorKind: "agent",
+      sessionId: null,
+      taskId: null,
+      toolCallId: null,
+      category: "DATA_READ",
+      policyDecision: "allow",
+      statementText: statement,
+      affectedRows: null,
+      durationMs: 4,
+      status,
+      errorMessage,
+      createdAt: "2026-12-16T01:00:00.000Z",
+    });
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            entries: [
+              makeEntry(
+                "44444444-4444-4444-8444-444444444444",
+                "succeeded",
+                null,
+              ),
+              makeEntry(
+                "66666666-6666-4666-8666-666666666666",
+                "failed",
+                "查询已被取消。",
+              ),
+              makeEntry(
+                "77777777-7777-4777-8777-777777777777",
+                "blocked",
+                blockedReason,
+              ),
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    ) as typeof fetch;
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(<AuditLogPanel connectionId={null} />);
+    await waitFor(() => {
+      expect(screen.getAllByRole("button", { name: "详情" })).toHaveLength(3);
+    });
+    const detailBtns = screen.getAllByRole("button", { name: "详情" });
+    // 执行语句区与执行日志区共用同一套样式，仅最大高度不同
+    const styleWithoutHeight = (el: HTMLElement) =>
+      el.className.replace(/\s*max-h-\S+/, "");
+    const expectedLogs = ["执行成功。", "查询已被取消。", blockedReason];
+
+    for (const [index, expectedLog] of expectedLogs.entries()) {
+      fireEvent.click(detailBtns[index]!);
+      const dialog = screen.getByTestId("database-audit-detail-dialog");
+      const logBlock = screen.getByTestId("database-audit-log");
+      expect(logBlock.textContent).toBe(expectedLog);
+      expect(styleWithoutHeight(logBlock)).toBe(
+        styleWithoutHeight(screen.getByTestId("database-audit-sql")),
+      );
+      expect(logBlock.className).not.toContain("destructive");
+      expect(within(dialog).queryByRole("button", { name: "关闭" })).toBeNull();
+      expect(within(dialog).queryByText("复制日志")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "关闭审计详情" }));
+      expect(screen.queryByTestId("database-audit-detail-dialog")).toBeNull();
+    }
+
+    // 「执行语句」「执行日志」各有一个「复制」，分别复制各自区域的内容
+    fireEvent.click(detailBtns[1]!);
+    const dialog = screen.getByTestId("database-audit-detail-dialog");
+    expect(
+      within(dialog).getAllByRole("button", { name: "复制" }),
+    ).toHaveLength(2);
+    fireEvent.click(
+      within(dialog).getAllByRole("button", { name: "复制" })[0]!,
+    );
+    expect(writeText).toHaveBeenLastCalledWith(statement);
+    fireEvent.click(within(dialog).getByRole("button", { name: "复制" }));
+    expect(writeText).toHaveBeenLastCalledWith("查询已被取消。");
+    // 只有最近复制的一个显示「已复制」
+    expect(
+      within(dialog).getAllByRole("button", { name: "已复制" }),
+    ).toHaveLength(1);
+    expect(
+      within(dialog).getAllByRole("button", { name: "复制" }),
+    ).toHaveLength(1);
+    Reflect.deleteProperty(navigator, "clipboard");
   });
 
   it("DriverManagerPanel 排除 JDBC 运行时计数、展示待绑定 JAR 状态并支持卸载/移除确认", async () => {

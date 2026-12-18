@@ -1009,6 +1009,33 @@ const ENV_LABEL: Record<DatabaseAuditLogEntry["environment"], string> = {
   development: "开发",
 };
 
+/** 执行语句与执行日志共用的内容块样式，日志区不随成功或失败变色。 */
+const AUDIT_BLOCK_CLASS =
+  "overflow-auto rounded-xl border border-border/70 bg-muted/20 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground [scrollbar-gutter:stable]";
+
+function AuditCopyButton({
+  copied,
+  onCopy,
+}: {
+  copied: boolean;
+  onCopy: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onCopy}
+      className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+    >
+      {copied ? (
+        <Check className="size-3 text-emerald-600" />
+      ) : (
+        <Copy className="size-3" />
+      )}
+      {copied ? "已复制" : "复制"}
+    </button>
+  );
+}
+
 function AuditDetailDialog({
   entry,
   badge,
@@ -1051,13 +1078,14 @@ function AuditDetailDialog({
       : []),
   ];
 
+  // 成功与失败都保留一条日志：有错误原因时记录原因，否则按状态给出说明
   const logSummary = entry.errorMessage
     ? entry.errorMessage
     : entry.status === "dry_run"
       ? "试跑完成，事务已自动回滚，未修改数据。"
       : entry.status === "blocked"
         ? "已由权限策略拦截，未发送到数据库执行。"
-        : "执行成功，无错误日志。";
+        : "执行成功。";
 
   return (
     <DatabaseDialogPortal>
@@ -1169,35 +1197,33 @@ function AuditDetailDialog({
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <span className="font-medium text-foreground">执行语句</span>
-                <button
-                  type="button"
-                  onClick={() => copyText("sql", entry.statementText)}
-                  className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                >
-                  {copiedKey === "sql" ? (
-                    <Check className="size-3 text-emerald-600" />
-                  ) : (
-                    <Copy className="size-3" />
-                  )}
-                  {copiedKey === "sql" ? "已复制" : "复制"}
-                </button>
+                <AuditCopyButton
+                  copied={copiedKey === "sql"}
+                  onCopy={() => copyText("sql", entry.statementText)}
+                />
               </div>
-              <pre className="max-h-56 overflow-auto rounded-xl border border-border/70 bg-muted/20 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground [scrollbar-gutter:stable]">
+              <pre
+                data-testid="database-audit-sql"
+                className={`max-h-56 ${AUDIT_BLOCK_CLASS}`}
+              >
                 {entry.statementText}
               </pre>
             </div>
 
             <div>
-              <div className="mb-1.5 font-medium text-foreground">执行日志</div>
-              {entry.errorMessage ? (
-                <pre className="max-h-40 overflow-auto rounded-xl border border-destructive/30 bg-destructive/5 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-destructive [scrollbar-gutter:stable]">
-                  {entry.errorMessage}
-                </pre>
-              ) : (
-                <div className="rounded-xl border border-border/70 bg-muted/20 px-3 py-2.5 text-[11px] text-muted-foreground">
-                  {logSummary}
-                </div>
-              )}
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="font-medium text-foreground">执行日志</span>
+                <AuditCopyButton
+                  copied={copiedKey === "log"}
+                  onCopy={() => copyText("log", logSummary)}
+                />
+              </div>
+              <pre
+                data-testid="database-audit-log"
+                className={`max-h-40 ${AUDIT_BLOCK_CLASS}`}
+              >
+                {logSummary}
+              </pre>
             </div>
 
             <div className="space-y-1.5 rounded-xl border border-border/60 bg-background p-3">
@@ -1220,28 +1246,6 @@ function AuditDetailDialog({
                 ))}
               </div>
             </div>
-          </div>
-
-          <div className="flex items-center justify-end gap-2 border-t border-border/70 px-5 py-3">
-            <button
-              type="button"
-              onClick={() => copyText("log", JSON.stringify(entry, null, 2))}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent"
-            >
-              {copiedKey === "log" ? (
-                <Check className="size-3 text-emerald-600" />
-              ) : (
-                <Copy className="size-3 text-muted-foreground" />
-              )}
-              {copiedKey === "log" ? "已复制日志" : "复制日志"}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="inline-flex h-8 items-center rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-            >
-              关闭
-            </button>
           </div>
         </div>
       </div>
