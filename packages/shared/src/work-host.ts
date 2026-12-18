@@ -258,7 +258,7 @@ export type WorkOfficePinnedPackage = z.infer<
 >;
 
 /**
- * 办公命令行工具（注册表事实 + 本机落位事实）。`pinned` 为 null 表示当前平台没有
+ * 办公命令行工具（注册表事实 + 本机安装事实）。`pinned` 为 null 表示当前平台没有
  * 提供下载，只能使用电脑上已安装的那一份，界面如实说明。
  */
 export const workOfficeToolSchema = z.object({
@@ -316,7 +316,7 @@ export type WorkOfficePreferencesUpdate = z.infer<
   typeof workOfficePreferencesUpdateSchema
 >;
 
-/** `GET /api/work/host/office-tools`：注册表 + 落位事实 + 安装状态 + 偏好。 */
+/** `GET /api/work/host/office-tools`：注册表 + 本机安装事实 + 安装状态 + 偏好。 */
 export const workOfficeToolsResponseSchema = z.object({
   tools: z.array(workOfficeToolSchema),
   preferences: workOfficePreferencesSchema,

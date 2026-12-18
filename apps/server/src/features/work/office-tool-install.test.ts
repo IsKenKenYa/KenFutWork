@@ -18,7 +18,7 @@ import {
 import { readOfficeToolMarker } from "./office-tools.js";
 
 /**
- * 托管安装器的回归：真实 HTTP 本地上游 + 真实 zip / tar.gz 包 + 真实落盘，
+ * 托管安装器的回归：真实 HTTP 本地上游 + 真实 zip / tar.gz 包 + 真实写盘，
  * 不替换下载、解包与放置中的任何一步。
  */
 

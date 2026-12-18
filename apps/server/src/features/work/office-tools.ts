@@ -321,7 +321,7 @@ export function officeExecutableName(name: string): string {
 const INSTALL_MARKER = ".kenfutwork-install.json";
 const PREFERENCES_FILE = "preferences.json";
 
-/** 托管副本的落位标记：安装器写入，版本与校验和用于幂等判断，`bin` 是主程序相对路径。 */
+/** 托管副本的安装标记：安装器写入，版本与校验和用于幂等判断，`bin` 是主程序相对路径。 */
 export interface OfficeToolInstallMarker {
   toolId: WorkOfficeToolId;
   version: string;
@@ -562,7 +562,7 @@ export async function resolveOfficeTool(input: {
   };
 }
 
-/** 清单：注册表事实 + 落位事实 + 偏好，供界面一次取全。 */
+/** 清单：注册表事实 + 本机安装事实 + 偏好，供界面一次取全。 */
 export async function listOfficeTools(input: {
   toolsDir: string;
 }): Promise<WorkOfficeTool[]> {

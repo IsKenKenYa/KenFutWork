@@ -34,7 +34,7 @@ import {
  * 与编辑器安装的差别：办公工具的包有几百 MB（LibreOffice），所以下载直接写盘并
  * 带进度，不在内存里整包缓冲；解包方式按包类型分 zip / tar-gz / msi 三种。
  *
- * 状态机是内存单例（与编辑器同口径）：重启归零，`installed` 由数据目录的落位标记
+ * 状态机是内存单例（与编辑器同口径）：重启归零，`installed` 由数据目录里的安装标记
  * 重新计算，不丢真相。
  */
 
@@ -291,7 +291,7 @@ async function extractPackage(
     await extractZipPayload(readFileSync(archivePath), payloadDir);
     await markExecutables(join(payloadDir, pinned.bin));
   } else if (pinned.kind === "tar-gz") {
-    // tar 保留文件权限；上游包是「单顶层目录」结构，剥掉后主程序落在 payloadDir/bin。
+    // tar 保留文件权限；上游包是「单顶层目录」结构，剥掉后主程序位于 payloadDir/bin。
     await extractTar({ file: archivePath, cwd: payloadDir, strip: 1 });
   } else {
     await extractMsi(archivePath, payloadDir);

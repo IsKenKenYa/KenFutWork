@@ -7,7 +7,7 @@ import { createExecutionScopes } from "../execution/scope-service.js";
 
 /**
  * office-kit 测试共用的真实执行作用域：在临时目录里建一个可写的 Task 工作目录，
- * 另建一个落在授权范围之外的目录，用来验证越界路径被拒绝。
+ * 另建一个位于授权范围之外的目录，用来验证越界路径被拒绝。
  */
 export async function createRealScopeFixture(
   sandboxMode: "workspace-write" | "read-only" = "workspace-write",

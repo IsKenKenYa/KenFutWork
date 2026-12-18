@@ -8,7 +8,7 @@ import type { ExecFileFn, OfficeToolResolver } from "./types.js";
 /**
  * office-kit 调用外部办公命令行工具（qpdf / Pandoc / Poppler）的执行层。
  * 工具从哪来由 `OfficeToolResolver` 决定（内置副本或电脑上已安装的那一份）；
- * 这里只负责拼参数、执行、把输出收进临时目录再交给调用方落到授权目录。
+ * 这里只负责拼参数、执行、把输出收进临时目录再交给调用方写进授权目录。
  */
 
 /** 这台机器上没有这个工具：内置副本未安装，电脑上也没有。 */
