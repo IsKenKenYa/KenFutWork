@@ -1212,12 +1212,16 @@ async function verifyByokCodeRun(
     command(envelope),
     command(envelope),
   ]);
+  // 失败时带上两次受理的实际返回：只有状态名单看不出是哪一步把输入挡住的。
+  const acknowledgementSummary = acknowledgements
+    .map((entry) => JSON.stringify(entry.result))
+    .join("；");
   requireCondition(
     acknowledgements
       .map((entry) => entry.result.status)
       .sort()
       .join(",") === "accepted,duplicate",
-    "原V4同键输入未返回一次accepted与一次duplicate。",
+    `原V4同键输入未返回一次accepted与一次duplicate：${acknowledgementSummary}`,
   );
   const completed = await waitForCompletedByokConversation(
     stream,
