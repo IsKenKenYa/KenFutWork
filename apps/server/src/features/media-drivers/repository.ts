@@ -528,6 +528,42 @@ export function createMediaDriverRepository(persistence: PersistenceService) {
         removeDriver(scoped, signal, input, prepare),
       );
     },
+    async listInstalled(instanceId: string): Promise<InstalledMediaDriver[]> {
+      type InstalledRow = VersionRow & {
+        driver_id: string;
+        registry_installation_id: string;
+        registry_generation: string;
+        registry_revision: string;
+        enabled: boolean;
+      };
+      const rows = await persistence
+        .forInstance(instanceId)
+        .query<InstalledRow>(
+          `select v.*, d.driver_id,
+                  d.installation_id as registry_installation_id,
+                  d.generation as registry_generation,
+                  d.revision as registry_revision,
+                  d.enabled
+           from public.media_driver_registry d
+           join public.media_driver_versions v
+             on v.instance_id = d.instance_id
+            and v.driver_id = d.driver_id
+            and v.id = d.current_version
+           where d.instance_id = :instance and d.deleted_at is null
+           order by d.driver_id asc`,
+          [],
+        );
+      return rows.map((row) =>
+        installedMediaDriverSchema.parse({
+          id: row.driver_id,
+          installationId: row.registry_installation_id,
+          generation: Number(row.registry_generation),
+          revision: Number(row.registry_revision),
+          enabled: row.enabled,
+          currentVersion: versionFromRow(row),
+        }),
+      );
+    },
     async versions(instanceId: string, driverId: string) {
       const rows = await persistence.forInstance(instanceId).query<VersionRow>(
         `select v.* from public.media_driver_versions v

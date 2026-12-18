@@ -51,6 +51,9 @@ export interface MediaDriverService {
     driverId: string,
     providerId: string,
   ): Promise<{ secrets: { [key: string]: string } }>;
+  listInstalled(
+    actor: LocalActor,
+  ): Promise<{ drivers: InstalledMediaDriver[] }>;
   preview(actor: LocalActor, source: string): Promise<MediaDriverFile>;
   install(
     actor: LocalActor,
@@ -288,6 +291,12 @@ export function createMediaDriverService(deps: {
         driverId,
         providerId,
       );
+    },
+    async listInstalled(actor) {
+      const context = await deps.localInstance.resolve(actor);
+      return {
+        drivers: await deps.repository.listInstalled(context.instanceId),
+      };
     },
     preview,
     install: (actor, input) => saveVersion(actor, input),
