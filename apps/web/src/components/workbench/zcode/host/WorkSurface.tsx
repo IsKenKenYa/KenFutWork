@@ -317,6 +317,10 @@ function EditorsInfoView({
           ) : null}
         </div>
 
+        {/* 探针失败时顶部已透出可读原因，字体面板不再重复请求与叠加错误。 */}
+        <WorkOfficeToolsSection active={active && !loadError} />
+        <WorkFontsSection active={active && !loadError} />
+
         {editors ? (
           <div className="mt-4 overflow-hidden rounded-xl border border-border bg-card text-sm">
             <div className="grid grid-cols-2 items-center gap-3 border-b border-border px-4 py-2 text-xs text-foreground-subtle">
@@ -336,10 +340,6 @@ function EditorsInfoView({
             </div>
           </div>
         ) : null}
-
-        {/* 探针失败时顶部已透出可读原因，字体面板不再重复请求与叠加错误。 */}
-        <WorkOfficeToolsSection active={active && !loadError} />
-        <WorkFontsSection active={active && !loadError} />
       </div>
     </div>
   );
@@ -355,7 +355,6 @@ function EditorsInfoView({
  */
 function WorkFontsSection({ active }: { active: boolean }) {
   const [fonts, setFonts] = useState<WorkFontsResponse | null>(null);
-  const [dir, setDir] = useState<string>("");
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -363,7 +362,6 @@ function WorkFontsSection({ active }: { active: boolean }) {
     try {
       const data = await surfaceJson<WorkFontsResponse>("/api/work/host/fonts");
       setFonts(data);
-      setDir(data.dir);
       setNotice(null);
     } catch (error) {
       // 自动首载失败静默：引擎探针失败时顶部已透出可读原因，这里不再叠加同一错误。
@@ -483,14 +481,6 @@ function WorkFontsSection({ active }: { active: boolean }) {
           </div>
         ))
       )}
-      {dir ? (
-        <p
-          className="truncate border-t border-border px-4 py-2 text-center font-mono text-[11px] text-foreground-subtle"
-          title={dir}
-        >
-          数据目录：{dir}
-        </p>
-      ) : null}
       {notice ? (
         <p className="border-t border-border px-4 py-2 text-xs text-destructive">
           {notice}
