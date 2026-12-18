@@ -924,15 +924,17 @@ export function AuditLogPanel({
                           <User className="size-3.5" strokeWidth={1.65} />
                         )}
                       </span>
-                      <span
-                        className={
-                          item.actorKind === "agent"
-                            ? "text-[12px] leading-none tracking-[0.06em]"
-                            : "text-[11px] leading-none"
-                        }
-                      >
-                        {item.actorKind === "agent" ? "AI" : "人工"}
-                      </span>
+                      {/* 文字框固定为两个汉字的宽度：AI 的两个字母分到两端，与「人工」左右重合。 */}
+                      {item.actorKind === "agent" ? (
+                        <span className="inline-flex w-[22px] justify-between text-[12px] leading-none">
+                          <span>A</span>
+                          <span>I</span>
+                        </span>
+                      ) : (
+                        <span className="w-[22px] text-[11px] leading-none">
+                          人工
+                        </span>
+                      )}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 font-medium">
