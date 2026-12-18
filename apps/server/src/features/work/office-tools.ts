@@ -17,7 +17,8 @@ import {
  * 办公命令行工具注册表与本机事实（WD-8）。
  *
  * 四个工具不随安装包分发：注册表登记上游锚定的安装包（版本 / 体积 / sha256 以上游
- * 发布为准，2026-12-18 逐个下载核对），按需下载到 `<dataRoot>/work/office-tools/<id>`。
+ * 发布为准，2026-12-18 逐个下载核对；installedBytes 是解包后的文件总量，界面对未安装
+ * 的工具显示「占用约」），按需下载到 `<dataRoot>/work/office-tools/<id>`。
  * Agent 用哪一份由偏好决定：默认使用托管副本，关闭后改用电脑上已安装的那一份。
  * 当前平台没有登记安装包的工具如实返回 `pinned: null`，只支持使用已安装的那一份。
  */
@@ -125,6 +126,7 @@ const WORK_OFFICE_TOOL_REGISTRY: readonly WorkOfficeToolRegistration[] = [
         kind: "zip",
         asset: `qpdf-${QPDF_VERSION}-msvc64.zip`,
         bytes: 28114690,
+        installedBytes: 87320967,
         sha256:
           "ca71e0cf021ba87613d791ac4c5ce735c10b6e21aee3ed1dae40a87f48cb7e30",
         url: `${QPDF_RELEASE}/qpdf-${QPDF_VERSION}-msvc64.zip`,
@@ -135,6 +137,7 @@ const WORK_OFFICE_TOOL_REGISTRY: readonly WorkOfficeToolRegistration[] = [
         kind: "zip",
         asset: `qpdf-${QPDF_VERSION}-msvc-arm64.zip`,
         bytes: 29308453,
+        installedBytes: 87320967,
         sha256:
           "b3dbb3a1e478b3cecdb9d0b35fefc5477e06eb3aeeede91443998c6885dc39b6",
         url: `${QPDF_RELEASE}/qpdf-${QPDF_VERSION}-msvc-arm64.zip`,
@@ -145,6 +148,7 @@ const WORK_OFFICE_TOOL_REGISTRY: readonly WorkOfficeToolRegistration[] = [
         kind: "zip",
         asset: `qpdf-${QPDF_VERSION}-bin-macos-x86_64.zip`,
         bytes: 2978864,
+        installedBytes: 9281700,
         sha256:
           "0cb25c87144b084f4b964c032490c89d4af174cd6fde58204194250726f29778",
         url: `${QPDF_RELEASE}/qpdf-${QPDF_VERSION}-bin-macos-x86_64.zip`,
@@ -155,6 +159,7 @@ const WORK_OFFICE_TOOL_REGISTRY: readonly WorkOfficeToolRegistration[] = [
         kind: "zip",
         asset: `qpdf-${QPDF_VERSION}-bin-macos-arm64.zip`,
         bytes: 3230004,
+        installedBytes: 8553092,
         sha256:
           "037bd95c5ebce1fea87ee4da7e4c03a0fa1dd3aba048965e0fd666280154f7bb",
         url: `${QPDF_RELEASE}/qpdf-${QPDF_VERSION}-bin-macos-arm64.zip`,
@@ -165,6 +170,7 @@ const WORK_OFFICE_TOOL_REGISTRY: readonly WorkOfficeToolRegistration[] = [
         kind: "zip",
         asset: `qpdf-${QPDF_VERSION}-bin-linux-x86_64.zip`,
         bytes: 4045728,
+        installedBytes: 11322497,
         sha256:
           "03de273657212297dd27d1c7d827e30b181a96dac7f0ce8466f20b38455c1781",
         url: `${QPDF_RELEASE}/qpdf-${QPDF_VERSION}-bin-linux-x86_64.zip`,
@@ -175,6 +181,7 @@ const WORK_OFFICE_TOOL_REGISTRY: readonly WorkOfficeToolRegistration[] = [
         kind: "zip",
         asset: `qpdf-${QPDF_VERSION}-bin-linux-aarch64.zip`,
         bytes: 3875582,
+        installedBytes: 10663209,
         sha256:
           "6141a6ab3e94f48de878748981c3a14601f56d504fca972fea642dc17595d67d",
         url: `${QPDF_RELEASE}/qpdf-${QPDF_VERSION}-bin-linux-aarch64.zip`,
@@ -197,6 +204,7 @@ const WORK_OFFICE_TOOL_REGISTRY: readonly WorkOfficeToolRegistration[] = [
         kind: "zip",
         asset: `pandoc-${PANDOC_VERSION}-windows-x86_64.zip`,
         bytes: 46261717,
+        installedBytes: 251298374,
         sha256:
           "e2a4ef90759932b574f4e4afcf624b7f8b9b14cbba8744e86266a9096d351247",
         url: `${PANDOC_RELEASE}/pandoc-${PANDOC_VERSION}-windows-x86_64.zip`,
@@ -207,6 +215,7 @@ const WORK_OFFICE_TOOL_REGISTRY: readonly WorkOfficeToolRegistration[] = [
         kind: "zip",
         asset: `pandoc-${PANDOC_VERSION}-x86_64-macOS.zip`,
         bytes: 30539068,
+        installedBytes: 136382289,
         sha256:
           "90e0c66d00fb4dd2333c11d26498f57093548a68e58a1d0f5ffe874dd8624ca8",
         url: `${PANDOC_RELEASE}/pandoc-${PANDOC_VERSION}-x86_64-macOS.zip`,
@@ -217,6 +226,7 @@ const WORK_OFFICE_TOOL_REGISTRY: readonly WorkOfficeToolRegistration[] = [
         kind: "zip",
         asset: `pandoc-${PANDOC_VERSION}-arm64-macOS.zip`,
         bytes: 46507246,
+        installedBytes: 205315121,
         sha256:
           "71b87dae3a842e217588afcc2a263562eed7e97c262b15793721d7a687f17903",
         url: `${PANDOC_RELEASE}/pandoc-${PANDOC_VERSION}-arm64-macOS.zip`,
@@ -227,6 +237,7 @@ const WORK_OFFICE_TOOL_REGISTRY: readonly WorkOfficeToolRegistration[] = [
         kind: "tar-gz",
         asset: `pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz`,
         bytes: 38867415,
+        installedBytes: 176211313,
         sha256:
           "b1b952cf00581713d9141f571b1855bc40fc766061ea97e51bba6f48efa0ddac",
         url: `${PANDOC_RELEASE}/pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz`,
@@ -237,6 +248,7 @@ const WORK_OFFICE_TOOL_REGISTRY: readonly WorkOfficeToolRegistration[] = [
         kind: "tar-gz",
         asset: `pandoc-${PANDOC_VERSION}-linux-arm64.tar.gz`,
         bytes: 41672664,
+        installedBytes: 188726321,
         sha256:
           "715e5137b7594c243c4f5462ebae6d62d9d3f5bfa826f4ae833ade5e40a07052",
         url: `${PANDOC_RELEASE}/pandoc-${PANDOC_VERSION}-linux-arm64.tar.gz`,
@@ -259,6 +271,7 @@ const WORK_OFFICE_TOOL_REGISTRY: readonly WorkOfficeToolRegistration[] = [
         kind: "zip",
         asset: POPPLER_ASSET,
         bytes: 43709956,
+        installedBytes: 126544679,
         sha256:
           "7a6f256a0ddf7536182246a5733331bf4677cbcc34f4663774947ad34556c8d0",
         url: `https://github.com/oschwartz10612/poppler-windows/releases/download/v${POPPLER_VERSION}-0/${POPPLER_ASSET}`,
@@ -281,6 +294,7 @@ const WORK_OFFICE_TOOL_REGISTRY: readonly WorkOfficeToolRegistration[] = [
         kind: "msi",
         asset: LIBREOFFICE_ASSET,
         bytes: 376311808,
+        installedBytes: 943718400,
         sha256:
           "0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94",
         url: `https://download.documentfoundation.org/libreoffice/stable/${LIBREOFFICE_VERSION}/win/x86_64/${LIBREOFFICE_ASSET}`,

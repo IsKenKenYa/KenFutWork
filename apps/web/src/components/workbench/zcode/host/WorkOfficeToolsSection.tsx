@@ -174,7 +174,6 @@ function OfficeToolRow({
   onRemove: () => void;
   onPreferBundled: (next: boolean) => void;
 }) {
-  const installMb = tool.pinned ? formatMb(tool.pinned.bytes) : null;
   return (
     <div
       className={`grid grid-cols-[1fr_210px] items-center gap-3 px-4 py-2.5 ${className}`}
@@ -190,15 +189,12 @@ function OfficeToolRow({
         ) : (
           <StatusBadge>本平台未提供</StatusBadge>
         )}
-        {!tool.installed && tool.systemAvailable ? (
-          <StatusBadge>已安装于本机</StatusBadge>
-        ) : null}
         <span className="truncate text-xs text-foreground-subtle">
           {tool.purpose}
           {tool.installed
             ? ` · 版本 ${tool.installedVersion ?? "—"} · 占用 ${formatMb(tool.diskBytes)}`
-            : installMb
-              ? ` · 下载 ${installMb}`
+            : tool.pinned
+              ? ` · 占用约 ${formatMb(tool.pinned.installedBytes)}`
               : ""}
         </span>
         {snapshot.state === "installing" ? (

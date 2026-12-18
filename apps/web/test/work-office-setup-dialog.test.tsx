@@ -39,6 +39,7 @@ function tool(id: string, overrides: Record<string, unknown> = {}) {
       kind: "zip",
       asset: `${id}.zip`,
       bytes: id === "libreoffice" ? 376311808 : 28114690,
+      installedBytes: id === "libreoffice" ? 943718400 : 87320967,
       sha256: "a".repeat(64),
       url: `https://example.invalid/${id}.zip`,
       bin: "bin/tool",
