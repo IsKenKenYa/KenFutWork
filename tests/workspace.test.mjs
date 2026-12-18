@@ -674,6 +674,40 @@ test("桌面版本四处一致，且 SEA 宿主与 .nvmrc 钉死", async () => {
   }
 });
 
+// --- 随包 Node 与项目 Node 版本一致 ---
+//
+// 随包服务端在 macOS 上由 `runtime/node` 里的 node 直接启动。项目把 `.nvmrc` 与 `engines.node`
+// 升到 24.x 之后，`fetch-runtimes.mjs` 的版本常量和锁文件条目停在 22.x，服务端一启动就因为
+// `using` 语法解析失败退出（2026-12-18 出包冒烟实测）。随包 Node 只能等于 `.nvmrc`。
+test("随包 Node：各平台版本常量与锁文件条目都必须等于 .nvmrc", async () => {
+  const pin = (await readText(".nvmrc")).trim();
+  assert.match(pin, /^\d+\.\d+\.\d+$/u, ".nvmrc 必须是精确版本");
+  const fetchScript = await readText("scripts/fetch-runtimes.mjs");
+  const versions = [
+    ...fetchScript.matchAll(/node: \{\s*version: "([^"]+)"/gu),
+  ].map((match) => match[1]);
+  assert.ok(
+    versions.length >= 2,
+    "fetch-runtimes.mjs 应有两个平台的 node 条目",
+  );
+  for (const version of versions) {
+    assert.equal(
+      version,
+      pin,
+      `fetch-runtimes.mjs 的随包 Node ${version} 与 .nvmrc 不一致`,
+    );
+  }
+  const lock = JSON.parse(await readText("runtime-lock.json"));
+  for (const [target, entry] of Object.entries(lock.targets)) {
+    if (!entry.node) continue;
+    assert.equal(
+      entry.node.version,
+      pin,
+      `runtime-lock.json 里 ${target} 的随包 Node 与 .nvmrc 不一致`,
+    );
+  }
+});
+
 // --- 随包运行时锁定表：对账规则与合并写 ---
 //
 // `fetch-runtimes.mjs` 的 python/uv/jdk/git 都解析「最新发布」，同一 commit 隔天出包可以拿到

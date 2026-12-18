@@ -11,10 +11,10 @@
   "targets": {
     "darwin-arm64": {
       "node": {
-        "version": "22.23.4",
-        "fileName": "node-v22.23.4-darwin-arm64.tar.gz",
-        "sha256": "c9e1dbc748b33ed2d14f42445191ecaf14c56259c7a9a26d0042c49ec2b66428",
-        "url": "https://nodejs.org/dist/v22.23.4/node-v22.23.4-darwin-arm64.tar.gz"
+        "version": "24.22.1",
+        "fileName": "node-v24.22.1-darwin-arm64.tar.gz",
+        "sha256": "89c682593d76cd44233fa53b1563264e7de9cbb189cad169135c5b4fadfbc0a7",
+        "url": "https://nodejs.org/dist/v24.22.1/node-v24.22.1-darwin-arm64.tar.gz"
       },
       "python": {
         "version": "3.12",
