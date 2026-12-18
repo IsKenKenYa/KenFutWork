@@ -889,36 +889,60 @@ export function createDatabaseService(
           `当前数据库类型（${conn.engine}）暂不支持表格暂存编辑。`,
         );
       }
+      const category = request.changes.some((c) => c.kind === "delete")
+        ? "DATA_DELETE"
+        : "DATA_WRITE_SAFE";
       const started = Date.now();
-      const res = await withEffectiveTarget(
-        conn,
-        conn.policy.queryTimeoutMs,
-        (target) => applyStaged(target, request, conn.policy.queryTimeoutMs),
-      );
-      const durationMs = Date.now() - started;
-      if (!request.previewOnly) {
-        const hasDelete = request.changes.some((c) => c.kind === "delete");
-        await safeAudit({
-          instanceId: ctx.instanceId,
-          connectionId: conn.id,
-          connectionName: conn.name,
-          engine: conn.engine,
-          environment: conn.environment,
-          actorKind: ctx.actorKind,
-          category: hasDelete ? "DATA_DELETE" : "DATA_WRITE_SAFE",
-          policyDecision: "allow",
-          statementText: res.statements.join("\n"),
+      try {
+        const res = await withEffectiveTarget(
+          conn,
+          conn.policy.queryTimeoutMs,
+          (target) => applyStaged(target, request, conn.policy.queryTimeoutMs),
+        );
+        const durationMs = Date.now() - started;
+        if (!request.previewOnly) {
+          await safeAudit({
+            instanceId: ctx.instanceId,
+            connectionId: conn.id,
+            connectionName: conn.name,
+            engine: conn.engine,
+            environment: conn.environment,
+            actorKind: ctx.actorKind,
+            category,
+            policyDecision: "allow",
+            statementText: res.statements.join("\n"),
+            affectedRows: res.affectedRows,
+            durationMs,
+            status: "succeeded",
+          });
+        }
+        return {
+          previewOnly: request.previewOnly,
+          statements: res.statements,
           affectedRows: res.affectedRows,
           durationMs,
-          status: "succeeded",
-        });
+        };
+      } catch (error) {
+        // 提交失败同样留下审计；驱动没有返回语句，按请求描述本次尝试
+        if (!request.previewOnly) {
+          await safeAudit({
+            instanceId: ctx.instanceId,
+            connectionId: conn.id,
+            connectionName: conn.name,
+            engine: conn.engine,
+            environment: conn.environment,
+            actorKind: ctx.actorKind,
+            category,
+            policyDecision: "allow",
+            statementText: `表格编辑 ${request.schema ? `${request.schema}.` : ""}${request.table}（${request.changes.length} 处改动）`,
+            affectedRows: null,
+            durationMs: Date.now() - started,
+            status: "failed",
+            errorMessage: sanitizeDatabaseErrorMessage(error),
+          });
+        }
+        throw error;
       }
-      return {
-        previewOnly: request.previewOnly,
-        statements: res.statements,
-        affectedRows: res.affectedRows,
-        durationMs,
-      };
     },
 
     async redisScan(
@@ -992,27 +1016,49 @@ export function createDatabaseService(
           "当前驱动未实现 Redis 键值编辑接口。",
         );
       }
-      const res = await withEffectiveTarget(
-        conn,
-        conn.policy.queryTimeoutMs,
-        (target) => mutateKeyFn(target, request, conn.policy.queryTimeoutMs),
-      );
-      await safeAudit({
-        instanceId: ctx.instanceId,
-        connectionId: conn.id,
-        connectionName: conn.name,
-        engine: conn.engine,
-        environment: conn.environment,
-        actorKind: ctx.actorKind,
-        category:
-          request.action === "delete" ? "DATA_DELETE" : "DATA_WRITE_SAFE",
-        policyDecision: "allow",
-        statementText: `REDIS ${request.action.toUpperCase()} ${request.key}`,
-        affectedRows: 1,
-        durationMs: Date.now() - started,
-        status: "succeeded",
-      });
-      return res;
+      const statementText = `REDIS ${request.action.toUpperCase()} ${request.key}`;
+      const category =
+        request.action === "delete" ? "DATA_DELETE" : "DATA_WRITE_SAFE";
+      try {
+        const res = await withEffectiveTarget(
+          conn,
+          conn.policy.queryTimeoutMs,
+          (target) => mutateKeyFn(target, request, conn.policy.queryTimeoutMs),
+        );
+        await safeAudit({
+          instanceId: ctx.instanceId,
+          connectionId: conn.id,
+          connectionName: conn.name,
+          engine: conn.engine,
+          environment: conn.environment,
+          actorKind: ctx.actorKind,
+          category,
+          policyDecision: "allow",
+          statementText,
+          affectedRows: 1,
+          durationMs: Date.now() - started,
+          status: "succeeded",
+        });
+        return res;
+      } catch (error) {
+        // 编辑失败同样留下审计
+        await safeAudit({
+          instanceId: ctx.instanceId,
+          connectionId: conn.id,
+          connectionName: conn.name,
+          engine: conn.engine,
+          environment: conn.environment,
+          actorKind: ctx.actorKind,
+          category,
+          policyDecision: "allow",
+          statementText,
+          affectedRows: null,
+          durationMs: Date.now() - started,
+          status: "failed",
+          errorMessage: sanitizeDatabaseErrorMessage(error),
+        });
+        throw error;
+      }
     },
 
     async listAuditLogs(
