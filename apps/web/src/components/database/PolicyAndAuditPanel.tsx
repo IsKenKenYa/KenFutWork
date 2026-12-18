@@ -916,7 +916,7 @@ export function AuditLogPanel({
                     {new Date(item.createdAt).toLocaleString()}
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap">
-                    <span className="inline-flex w-[44px] items-center gap-1.5 text-left text-[11px] leading-none text-foreground/85">
+                    <span className="inline-flex w-[40px] items-center justify-between leading-none text-foreground/85">
                       <span className="inline-flex size-3.5 shrink-0 items-center justify-center text-muted-foreground">
                         {item.actorKind === "agent" ? (
                           <Bot className="size-3.5" strokeWidth={1.65} />
@@ -924,7 +924,13 @@ export function AuditLogPanel({
                           <User className="size-3.5" strokeWidth={1.65} />
                         )}
                       </span>
-                      <span className="leading-none">
+                      <span
+                        className={
+                          item.actorKind === "agent"
+                            ? "text-[12px] leading-none tracking-[0.06em]"
+                            : "text-[11px] leading-none"
+                        }
+                      >
                         {item.actorKind === "agent" ? "AI" : "人工"}
                       </span>
                     </span>
