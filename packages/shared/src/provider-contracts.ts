@@ -476,6 +476,7 @@ export const discoveredProviderModelSchema = z.object({
   maxOutputTokens: z.number().int().positive().optional(),
   vision: z.boolean().optional(),
   reasoning: z.boolean().optional(),
+  reasoningEfforts: z.array(z.string().min(1)).optional(),
   ownedBy: z.string().optional(),
 });
 export type DiscoveredProviderModel = z.infer<

@@ -83,30 +83,15 @@ function resolveModelProviderSideNavLabel(item: ModelProviderNavItem): string {
   return item.label;
 }
 
-function findMatchedModelId(
-  item: ModelProviderNavItem,
-  query: string,
-): string | undefined {
-  if (!query || !("provider" in item) || !item.provider) return undefined;
-  const hit = item.provider.models.find(
-    (model) =>
-      model.modelId.toLocaleLowerCase().includes(query) ||
-      (model.native?.name ?? "").toLocaleLowerCase().includes(query),
-  );
-  return hit?.modelId;
-}
-
 function ModelProviderNavigationButton({
   item,
   label,
-  matchedModelId,
   selectedNodeKey,
   onSelectNavItem,
   showIcon = true,
 }: {
   item: ModelProviderNavItem;
   label: string;
-  matchedModelId?: string;
   selectedNodeKey: string | null;
   onSelectNavItem: (item: ModelProviderNavItem) => void;
   showIcon?: boolean;
@@ -141,11 +126,7 @@ function ModelProviderNavigationButton({
         ) : showIcon ? (
           <span className="shrink-0 text-current">{renderModelProviderNavIcon(item)}</span>
         ) : null}
-        <ProviderNavigationSummary
-          label={label}
-          models={"provider" in item ? item.provider?.models : undefined}
-          matchedModelId={matchedModelId}
-        />
+        <ProviderNavigationSummary label={label} models={"provider" in item ? item.provider?.models : undefined} />
         {"provider" in item ? (
           <ProviderStatusIndicator
             provider={item.type === "preset" ? item.statusProvider : item.provider}
@@ -177,14 +158,12 @@ function SortableModelProviderNavigationButton({
   providerId,
   item,
   label,
-  matchedModelId,
   selectedNodeKey,
   onSelectNavItem,
 }: {
   providerId: string;
   item: ModelProviderNavItem;
   label: string;
-  matchedModelId?: string;
   selectedNodeKey: string | null;
   onSelectNavItem: (item: ModelProviderNavItem) => void;
 }) {
@@ -225,11 +204,7 @@ function SortableModelProviderNavigationButton({
         <span className="shrink-0 text-current" aria-hidden="true">
           {renderModelProviderNavIcon(item)}
         </span>
-        <ProviderNavigationSummary
-          label={label}
-          models={"provider" in item ? item.provider?.models : undefined}
-          matchedModelId={matchedModelId}
-        />
+        <ProviderNavigationSummary label={label} models={"provider" in item ? item.provider?.models : undefined} />
         {"provider" in item ? (
           <ProviderStatusIndicator
             provider={item.type === "preset" ? item.statusProvider : item.provider}
@@ -242,41 +217,30 @@ function SortableModelProviderNavigationButton({
 
 function PresetProviderCardNavigation({
   group,
-  query,
   selectedNodeKey,
   onSelectNavItem,
 }: {
   group: ModelProviderNavGroup;
-  query: string;
   selectedNodeKey: string | null;
   onSelectNavItem: (item: ModelProviderNavItem) => void;
 }) {
   return (
     <div className="flex flex-col gap-2 max-md:items-center max-md:gap-1">
-      {group.items.map((item) => {
-        const label = resolveModelProviderSideNavLabel(item);
-        const matchedModelId =
-          query && !label.toLocaleLowerCase().includes(query)
-            ? findMatchedModelId(item, query)
-            : undefined;
-        return (
-          <ModelProviderNavigationButton
-            key={item.key}
-            item={item}
-            label={label}
-            matchedModelId={matchedModelId}
-            selectedNodeKey={selectedNodeKey}
-            onSelectNavItem={onSelectNavItem}
-          />
-        );
-      })}
+      {group.items.map((item) => (
+        <ModelProviderNavigationButton
+          key={item.key}
+          item={item}
+          label={resolveModelProviderSideNavLabel(item)}
+          selectedNodeKey={selectedNodeKey}
+          onSelectNavItem={onSelectNavItem}
+        />
+      ))}
     </div>
   );
 }
 
 function SortableProviderNavigationGroup({
   group,
-  query,
   selectedNodeKey,
   onSelectNavItem,
   onReorderProviderIds,
@@ -284,7 +248,6 @@ function SortableProviderNavigationGroup({
   sensors,
 }: {
   group: ModelProviderNavGroup;
-  query: string;
   selectedNodeKey: string | null;
   onSelectNavItem: (item: ModelProviderNavItem) => void;
   onReorderProviderIds?: (providerIds: string[]) => Promise<void>;
@@ -343,17 +306,12 @@ function SortableProviderNavigationGroup({
         <div className="flex flex-col gap-1 max-md:items-center">
           {renderedItems.map((item) => {
             const providerId = getSortableProviderId(item, reorderableProviderIds);
-            const matchedModelId =
-              query && !item.label.toLocaleLowerCase().includes(query)
-                ? findMatchedModelId(item, query)
-                : undefined;
             if (!providerId) {
               return (
                 <ModelProviderNavigationButton
                   key={item.key}
                   item={item}
                   label={item.label}
-                  matchedModelId={matchedModelId}
                   selectedNodeKey={selectedNodeKey}
                   onSelectNavItem={onSelectNavItem}
                 />
@@ -365,7 +323,6 @@ function SortableProviderNavigationGroup({
                 providerId={providerId}
                 item={item}
                 label={item.label}
-                matchedModelId={matchedModelId}
                 selectedNodeKey={selectedNodeKey}
                 onSelectNavItem={onSelectNavItem}
               />
@@ -418,18 +375,7 @@ export function ModelProviderSectionNavigation({
   reorderableProviderIds?: ReadonlySet<string>;
 }) {
   const [query, setQuery] = useState("");
-  const normalizedQuery = query.trim().toLocaleLowerCase();
-  const filteredGroups = navigationGroups.map((group) => ({
-    ...group,
-    items: group.items.filter(
-      (item) =>
-        !normalizedQuery ||
-        resolveModelProviderSideNavLabel(item)
-          .toLocaleLowerCase()
-          .includes(normalizedQuery) ||
-        Boolean(findMatchedModelId(item, normalizedQuery)),
-    ),
-  }));
+  const filteredGroups = navigationGroups.map(group => ({ ...group, items: group.items.filter(item => resolveModelProviderSideNavLabel(item).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) }));
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, {
@@ -439,7 +385,7 @@ export function ModelProviderSectionNavigation({
 
   return (
     <aside className="px-1.5 py-3 md:py-2 md:px-2">
-      <Input size="lg" aria-label="搜索供应商或模型" placeholder="搜索供应商或模型 ID" value={query} onChange={event => setQuery(event.target.value)} className="mb-3 hidden md:flex" />
+      <Input size="lg" aria-label="搜索供应商" placeholder="搜索供应商" value={query} onChange={event => setQuery(event.target.value)} className="mb-3 hidden md:flex" />
       <div className="flex min-h-0 flex-col gap-3 max-md:gap-1">
         {filteredGroups
           .filter((group) => group.id !== "custom" || group.items.length > 0)
@@ -459,17 +405,15 @@ export function ModelProviderSectionNavigation({
               {group.id === "preset" ? (
                 <PresetProviderCardNavigation
                   group={group}
-                  query={normalizedQuery}
                   selectedNodeKey={selectedNodeKey}
                   onSelectNavItem={onSelectNavItem}
                 />
               ) : (
                 <SortableProviderNavigationGroup
                   group={group}
-                  query={normalizedQuery}
                   selectedNodeKey={selectedNodeKey}
                   onSelectNavItem={onSelectNavItem}
-                  onReorderProviderIds={normalizedQuery ? undefined : onReorderProviderIds}
+                  onReorderProviderIds={query.trim() ? undefined : onReorderProviderIds}
                   reorderableProviderIds={reorderableProviderIds}
                   sensors={sensors}
                 />
