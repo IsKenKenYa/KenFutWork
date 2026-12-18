@@ -179,44 +179,42 @@ function OfficeToolRow({
     <div
       className={`grid grid-cols-[1fr_210px] items-center gap-3 px-4 py-2.5 ${className}`}
     >
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <span className="truncate font-medium">{tool.title}</span>
-          {snapshot.state === "installing" ? (
-            <StatusBadge>安装中</StatusBadge>
-          ) : tool.installed ? (
-            <StatusBadge>已就绪</StatusBadge>
-          ) : tool.pinned ? (
-            <StatusBadge>未安装</StatusBadge>
-          ) : (
-            <StatusBadge>本平台未提供</StatusBadge>
-          )}
-          {!tool.installed && tool.systemAvailable ? (
-            <StatusBadge>已安装于本机</StatusBadge>
-          ) : null}
-        </div>
-        <p className="truncate text-center text-xs text-foreground-subtle">
+      <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-2 gap-y-1">
+        <span className="truncate font-medium">{tool.title}</span>
+        {snapshot.state === "installing" ? (
+          <StatusBadge>安装中</StatusBadge>
+        ) : tool.installed ? (
+          <StatusBadge>已就绪</StatusBadge>
+        ) : tool.pinned ? (
+          <StatusBadge>未安装</StatusBadge>
+        ) : (
+          <StatusBadge>本平台未提供</StatusBadge>
+        )}
+        {!tool.installed && tool.systemAvailable ? (
+          <StatusBadge>已安装于本机</StatusBadge>
+        ) : null}
+        <span className="truncate text-xs text-foreground-subtle">
           {tool.purpose}
           {tool.installed
             ? ` · 版本 ${tool.installedVersion ?? "—"} · 占用 ${formatMb(tool.diskBytes)}`
             : installMb
               ? ` · 下载 ${installMb}`
               : ""}
-        </p>
+        </span>
         {snapshot.state === "installing" ? (
-          <p className="truncate text-center text-xs text-foreground-subtle">
+          <span className="truncate text-xs text-foreground-subtle">
             {snapshot.receivedBytes !== undefined && snapshot.totalBytes
               ? `已下载 ${formatMb(snapshot.receivedBytes)} / ${formatMb(snapshot.totalBytes)}`
               : (snapshot.logTail.at(-1) ?? "安装中")}
-          </p>
+          </span>
         ) : null}
         {snapshot.state === "error" ? (
-          <p
-            className="truncate text-center text-xs text-destructive"
+          <span
+            className="truncate text-xs text-destructive"
             title={snapshot.error}
           >
             {snapshot.error}
-          </p>
+          </span>
         ) : null}
       </div>
       <span className="flex shrink-0 items-center justify-center gap-2">

@@ -485,10 +485,10 @@ function WorkFontsSection({ active }: { active: boolean }) {
       )}
       {dir ? (
         <p
-          className="truncate border-t border-border px-4 py-2 font-mono text-[11px] text-foreground-subtle"
+          className="truncate border-t border-border px-4 py-2 text-center font-mono text-[11px] text-foreground-subtle"
           title={dir}
         >
-          {dir}
+          数据目录：{dir}
         </p>
       ) : null}
       {notice ? (
