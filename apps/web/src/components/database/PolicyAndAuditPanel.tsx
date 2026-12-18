@@ -924,11 +924,11 @@ export function AuditLogPanel({
                           <User className="size-3.5" strokeWidth={1.65} />
                         )}
                       </span>
-                      {/* 文字框固定为两个汉字的宽度；AI 两个字母之间的间隙取两端分开时的一半，图标与字母的间隙为 6px（人工为 4px）。 */}
+                      {/* 文字框固定为两个汉字的宽度；AI 两个字母之间的间隙取两端分开时的一半，图标与字母的间隙为 6px（人工为 4px）；I 用衬线体带上下横杠，与竖线形的字母区分。 */}
                       {item.actorKind === "agent" ? (
                         <span className="inline-flex w-[22px] items-center gap-[5.35px] pl-[2px] text-[12px] leading-none">
                           <span>A</span>
-                          <span>I</span>
+                          <span className="font-serif">I</span>
                         </span>
                       ) : (
                         <span className="w-[22px] text-[11px] leading-none">
