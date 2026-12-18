@@ -135,6 +135,22 @@ async function expectStatus(base, path, status, init = {}) {
   return result;
 }
 
+/** 读取会话当前的 Task 控制值：服务端据此拒绝发给旧 Task 代际的输入，发送前取最新值。 */
+async function readTaskControl(base, headers, sessionId) {
+  const { body } = await expectStatus(
+    base,
+    `/api/code-ui/sessions/${sessionId}`,
+    200,
+    { headers },
+  );
+  const { taskControl } = JSON.parse(body).snapshot;
+  requireCondition(
+    taskControl?.projectId && taskControl?.branchGeneration,
+    `会话快照没有公开 Task 控制值。响应：${body.slice(0, 500)}`,
+  );
+  return taskControl;
+}
+
 async function waitForReady(base, child, readSpawnError) {
   const deadline = Date.now() + 120_000;
   let lastError = "尚未收到健康响应";
@@ -660,6 +676,18 @@ async function waitForByokResult(read, description, diagnose) {
   );
 }
 
+/** 等一个后台job到终态：失败类终态立即报错，成功后返回job。 */
+async function waitForByokJob(base, headers, jobId, description, label) {
+  return waitForByokResult(async () => {
+    const job = JSON.parse(
+      (await expectStatus(base, `/api/jobs/${jobId}`, 200, { headers })).body,
+    ).job;
+    if (["failed", "canceled", "dead_letter"].includes(job.status))
+      throw new Error(`${label}失败：${job.error_code ?? job.status}。`);
+    return job.status === "succeeded" ? job : undefined;
+  }, description);
+}
+
 /**
  * 原生沙箱强制不可用的证据（Windows build 缺 PSEC 读取域时的 fail-closed：设计内
  * 「缺少能力就不裸跑」，见 docs/日志.md §一百三十七）。
@@ -706,6 +734,8 @@ async function openByokCodeStream(base, headers) {
   }
   const reader = response.body.getReader();
   const events = [];
+  /** 事件流上最近一次会话视图：服务端优先发增量帧，完整快照只在首次、恢复与无法表达差异时发出。 */
+  let conversationSnapshot;
   let failure;
   const pumping = (async () => {
     const decoder = new TextDecoder();
@@ -725,7 +755,17 @@ async function openByokCodeStream(base, headers) {
             .filter((line) => line.startsWith("data:"))
             .map((line) => line.slice(5).trimStart())
             .join("\n");
-          if (data) events.push(JSON.parse(data));
+          if (data) {
+            const event = JSON.parse(data);
+            // 会话帧在解析时立即施加到视图，并把施加后的快照挂在事件上供断言读取。
+            if (event.event === "onDynamicConversationFrame")
+              conversationSnapshot = projectConversationFrame(
+                conversationSnapshot,
+                event.frame,
+              );
+            event.conversationSnapshot = conversationSnapshot;
+            events.push(event);
+          }
         }
       }
     } catch (error) {
@@ -735,14 +775,22 @@ async function openByokCodeStream(base, headers) {
     }
   })();
   const waitFor = (predicate, description) =>
-    waitForByokResult(() => {
-      if (failure) throw failure;
-      requireCondition(
-        !controller.signal.aborted,
-        "真实Code SSE达到验收期限或已关闭。",
-      );
-      return events.find(predicate);
-    }, description);
+    waitForByokResult(
+      () => {
+        if (failure) throw failure;
+        requireCondition(
+          !controller.signal.aborted,
+          "真实Code SSE达到验收期限或已关闭。",
+        );
+        return events.find(predicate);
+      },
+      description,
+      () => {
+        const last = events.findLast((event) => codeSnapshotFromEvent(event));
+        const phase = last ? codeSnapshotFromEvent(last)?.control?.phase : "";
+        return `已收到 ${events.length} 个事件，最近会话视图的阶段为 ${phase || "（没有会话帧）"}。`;
+      },
+    );
   const ready = await waitFor(
     (event) => event.event === "ready",
     "Code原协议hello",
@@ -947,10 +995,57 @@ async function saveByokSmokeProvider(
   return provider.id;
 }
 
+/** 事件之后的会话视图：完整快照帧是快照本身，增量帧是逐条施加后的结果。 */
 function codeSnapshotFromEvent(event) {
   return event.event === "onDynamicConversationFrame"
-    ? event.frame?.frame?.payload?.snapshot
+    ? event.conversationSnapshot
     : undefined;
+}
+
+/** 流式文本追加的目标字段：正文与摘要在行上，工具输出在 output 里。 */
+export function appendRowText(row, path, append) {
+  if (path === "output.text")
+    return {
+      ...row,
+      output: { ...row.output, text: `${row.output?.text ?? ""}${append}` },
+    };
+  return { ...row, [path]: `${row[path] ?? ""}${append}` };
+}
+
+/**
+ * 把一帧会话数据施加到当前视图，语义与客户端一致（packages/zcode-shared 的
+ * zcode-protocol-v4/apply.ts）：追加行、按 rowId 整行替换、删除某行及其后、
+ * 流式文本追加、状态键整体替换。workflowRun 两类增量只改 workflowRuns，
+ * 不影响这里读取的行与运行阶段。
+ */
+export function projectConversationFrame(snapshot, frame) {
+  const payload = frame?.frame?.payload;
+  if (payload?.kind === "snapshot") return payload.snapshot;
+  if (payload?.kind !== "deltas" || !snapshot) return snapshot;
+  const next = {
+    ...snapshot,
+    rows: { ...snapshot.rows, window: [...snapshot.rows.window] },
+  };
+  for (const delta of payload.deltas) {
+    // row.delta 的行号在增量顶层，其余带行增量在 row 里。
+    const rowId = delta.op === "row.delta" ? delta.rowId : delta.row?.rowId;
+    const index = next.rows.window.findIndex((row) => row.rowId === rowId);
+    if (delta.op === "row.appended") next.rows.window.push(delta.row);
+    else if (delta.op === "row.upserted" && index >= 0)
+      next.rows.window[index] = delta.row;
+    else if (delta.op === "row.removed")
+      next.rows.window = next.rows.window.filter(
+        (row) => row.rowId < delta.fromRowId,
+      );
+    else if (delta.op === "row.delta" && index >= 0)
+      next.rows.window[index] = appendRowText(
+        next.rows.window[index],
+        delta.path,
+        delta.append,
+      );
+    else if (delta.op === "state.updated") Object.assign(next, delta.patch);
+  }
+  return next;
 }
 
 function waitForCompletedByokConversation(stream, expectedText, description) {
@@ -1202,6 +1297,8 @@ async function verifyByokCodeRun(
     clientId,
     sessionId,
     type: "sendText",
+    // 服务端只接受发给当前 Task 代际的输入；控制值取自最新会话快照，与真实界面一致。
+    taskControl: await readTaskControl(base, headers, sessionId),
     payload: {
       text: `这是本机协议验收 ${SMOKE_TOOL_PROMPT}。用Write在当前Task目录创建${SMOKE_TOOL_FILE}，内容为${SMOKE_TOOL_CONTENT.trim()}，再用Read核对内容，最后回复${SMOKE_CHAT_TEXT}。`,
       modelSelection: selection,
@@ -1352,12 +1449,26 @@ async function verifyByokStoredArtifact(
       .some((part) => part === ".." || part === "."),
     "产物对象路径不在本机blob根内。",
   );
+  // 绑定 Code 会话的生成产物是项目文件，存放在 Task 目录；其余产物在数据目录的 blob 根下。
+  const [, namespace] = relativeObject.split("/");
+  const storedPath =
+    namespace === "project-files"
+      ? await findSmokeProjectFile(dataDir, assetId)
+      : join(dataDir, "blobs", "project-assets", relativeObject);
   requireCondition(
-    (
-      await readFile(join(dataDir, "blobs", "project-assets", relativeObject))
-    ).equals(expectedBytes),
-    "下载产物未真实持久化到本机数据目录。",
+    (await readFile(storedPath)).equals(expectedBytes),
+    "下载产物未真实持久化到本机。",
   );
+}
+
+/** Task 目录里以该资产身份开头的文件；扩展名由产物类型决定。 */
+async function findSmokeProjectFile(dataDir, assetId) {
+  const directory = join(dataDir, "sandbox", "byok-smoke-code");
+  const name = (await readdir(directory)).find((entry) =>
+    entry.startsWith(`${assetId}.`),
+  );
+  requireCondition(name, "Task 目录里没有生成产物文件。");
+  return join(directory, name);
 }
 
 async function verifyByokImages(
@@ -1368,12 +1479,13 @@ async function verifyByokImages(
   task,
   upstream,
 ) {
-  const generated = JSON.parse(
+  // 生成接口统一异步受理：返回 202 与job身份，产物从job终态读取。
+  const submitted = JSON.parse(
     (
       await expectStatus(
         base,
         "/api/agent/generate-image",
-        200,
+        202,
         jsonRequest(
           {
             prompt: "BYOK_DESKTOP_IMAGE_DIRECT",
@@ -1387,12 +1499,24 @@ async function verifyByokImages(
       )
     ).body,
   );
+  requireCondition(
+    submitted.jobs?.length === 1,
+    "生成接口没有受理唯一的图像job。",
+  );
+  const direct = await waitForByokJob(
+    base,
+    headers,
+    submitted.jobs[0].job_id,
+    "生成接口受理的真实图像job终态",
+    "真实图像job",
+  );
   await verifyByokStoredArtifact(
     base,
     dataDir,
     headers,
-    generated.url,
-    generated.assetId,
+    direct.result.signed_url,
+    direct.result.asset_id,
+    direct.result.object_path,
   );
   const accepted = JSON.parse(
     (
@@ -1414,20 +1538,13 @@ async function verifyByokImages(
       )
     ).body,
   );
-  const completed = await waitForByokResult(async () => {
-    const current = JSON.parse(
-      (
-        await expectStatus(base, `/api/jobs/${accepted.job.id}`, 200, {
-          headers,
-        })
-      ).body,
-    ).job;
-    if (["failed", "canceled", "dead_letter"].includes(current.status))
-      throw new Error(
-        `真实图像job失败：${current.error_code ?? current.status}。`,
-      );
-    return current.status === "succeeded" ? current : undefined;
-  }, "同一BYOK供应商的真实图像job终态");
+  const completed = await waitForByokJob(
+    base,
+    headers,
+    accepted.job.id,
+    "同一BYOK供应商的真实图像job终态",
+    "真实图像job",
+  );
   requireCondition(
     completed.project_id === task.projectId &&
       completed.session_id === task.sessionId &&
@@ -1444,13 +1561,13 @@ async function verifyByokImages(
   );
   requireCondition(
     upstream.calls.images.length === 2 && upstream.calls.downloads === 2,
-    "图像直连与后台job没有各自完成实际adapter请求与产物下载。",
+    "生成接口与job接口的图像任务没有各自完成实际adapter请求与产物下载。",
   );
   log(
-    "✓ 同一BYOK图像adapter直连与真实后台job均完成，产物下载、资产记录与本机文件持久化一致",
+    "✓ 同一BYOK图像adapter经生成接口与job接口提交的任务均完成，产物下载、资产记录与本机文件持久化一致",
   );
   return {
-    directAssetId: generated.assetId,
+    directAssetId: direct.result.asset_id,
     imageJobId: completed.id,
     imageAssetId: completed.result.asset_id,
     imageObjectPath: completed.result.object_path,
@@ -1562,20 +1679,13 @@ async function verifyByokVideo(base, dataDir, headers, task, upstream) {
       )
     ).body,
   );
-  const completed = await waitForByokResult(async () => {
-    const job = JSON.parse(
-      (
-        await expectStatus(base, `/api/jobs/${accepted.job.id}`, 200, {
-          headers,
-        })
-      ).body,
-    ).job;
-    if (["failed", "canceled", "dead_letter"].includes(job.status))
-      throw new Error(
-        `Metaso真实视频job失败：${job.error_code ?? job.status}。`,
-      );
-    return job.status === "succeeded" ? job : undefined;
-  }, "Metaso实际视频adapter与真实job终态");
+  const completed = await waitForByokJob(
+    base,
+    headers,
+    accepted.job.id,
+    "Metaso实际视频adapter与真实job终态",
+    "Metaso真实视频job",
+  );
   requireCondition(
     completed.project_id === task.projectId &&
       completed.session_id === task.sessionId &&
@@ -2005,13 +2115,12 @@ async function verifyRestoredTaskAndKeys(base, dataDir, headers, fixture) {
     scopeRoot,
     fixture.task.checkpointIds,
   );
+  // 影子仓库短布局：<checkpointRoot>/<taskId>-<根路径哈希前16位>.git，
+  // 公式属主是 checkpoints/shadow-repo-path.ts；数据根迁移后按新 Task 根重新命名。
   const shadow = join(
     dataDir,
     "checkpoints",
-    fixture.instanceId,
-    fixture.task.projectId,
-    `${fixture.task.sessionId}.git`,
-    createHash("sha256").update(scopeRoot).digest("hex"),
+    `${fixture.task.sessionId}-${createHash("sha256").update(scopeRoot).digest("hex").slice(0, 16)}.git`,
   );
   if (sandboxEnforcementUnavailable) {
     // 缺能力的宿主从未产出过 checkpoint，影子仓库不存在是能力拒绝的必然结果，
@@ -2270,6 +2379,7 @@ async function continueRestoredCodeConversation(
             clientId: stream.clientId,
             sessionId,
             type: "sendText",
+            taskControl: await readTaskControl(base, headers, sessionId),
             issuedAt: Date.now(),
             payload: {
               text: `继续此前的会话。这是恢复后的新输入 ${SMOKE_RESUME_PROMPT}，不要调用工具。`,
@@ -2488,9 +2598,12 @@ async function main() {
   );
 }
 
-void main().catch((error) => {
-  console.error(
-    `[冒烟] ✗ ${error instanceof Error ? error.message : "冒烟失败。"}`,
-  );
-  process.exitCode = 1;
-});
+// 被测试导入时不启动冒烟，只有直接执行才运行。
+if (import.meta.main) {
+  void main().catch((error) => {
+    console.error(
+      `[冒烟] ✗ ${error instanceof Error ? error.message : "冒烟失败。"}`,
+    );
+    process.exitCode = 1;
+  });
+}

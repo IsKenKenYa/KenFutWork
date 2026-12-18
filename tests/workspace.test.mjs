@@ -1651,3 +1651,102 @@ test("前端首屏样式、插件面板、品牌图与 OpenDesign 沙箱防回�
     );
   }
 });
+
+test("打包态冒烟：sendText 命令信封必须携带 Task 控制值", async () => {
+  const source = await readText("scripts/desktop-offline-smoke.mjs");
+  const envelopes = source.split('type: "sendText"').slice(1);
+  assert.ok(envelopes.length > 0, "冒烟脚本里没有找到 sendText 发送点");
+  for (const [index, rest] of envelopes.entries()) {
+    assert.match(
+      rest.slice(0, rest.indexOf("payload:")),
+      /taskControl: await readTaskControl\(/u,
+      `第 ${index + 1} 处 sendText 缺少 Task 控制值——服务端对不带它的输入直接返回 proto.missingTaskControl，出包冒烟要等整轮打包结束才暴露`,
+    );
+  }
+});
+
+test("打包态冒烟：会话增量帧按协议施加到视图", async () => {
+  const { projectConversationFrame } = await import(
+    "../scripts/desktop-offline-smoke.mjs"
+  );
+  const frame = (payload) => ({ frame: { payload } });
+  const initial = {
+    control: { phase: "running" },
+    rows: { window: [{ rowId: 1, kind: "userInput", text: "你好" }] },
+  };
+
+  // 完整快照帧直接替换视图。
+  const replaced = projectConversationFrame(
+    initial,
+    frame({
+      kind: "snapshot",
+      snapshot: { control: { phase: "idle" }, rows: { window: [] } },
+    }),
+  );
+  assert.deepEqual(replaced, {
+    control: { phase: "idle" },
+    rows: { window: [] },
+  });
+
+  // 增量帧：追加行、流式文本追加、整行替换、状态键替换；未加载的行不追加。
+  const projected = projectConversationFrame(
+    initial,
+    frame({
+      kind: "deltas",
+      deltas: [
+        {
+          op: "row.appended",
+          row: { rowId: 2, kind: "assistantText", text: "" },
+        },
+        { op: "row.delta", rowId: 2, path: "text", append: "BYOK_" },
+        { op: "row.delta", rowId: 2, path: "text", append: "OK" },
+        {
+          op: "row.upserted",
+          row: { rowId: 1, kind: "userInput", text: "改写" },
+        },
+        {
+          op: "row.upserted",
+          row: { rowId: 9, kind: "toolCall", inputText: "" },
+        },
+        {
+          op: "state.updated",
+          patch: { control: { phase: "completedSuccess" } },
+        },
+      ],
+    }),
+  );
+  assert.equal(projected.control.phase, "completedSuccess");
+  assert.deepEqual(
+    projected.rows.window.map((row) => row.text),
+    ["改写", "BYOK_OK"],
+  );
+  // 原视图不被修改。
+  assert.deepEqual(initial, {
+    control: { phase: "running" },
+    rows: { window: [{ rowId: 1, kind: "userInput", text: "你好" }] },
+  });
+
+  // 工具输出的流式追加与删除某行及其后。
+  const appended = projectConversationFrame(
+    projected,
+    frame({
+      kind: "deltas",
+      deltas: [
+        {
+          op: "row.appended",
+          row: { rowId: 3, kind: "toolCall", output: { text: "" } },
+        },
+        { op: "row.delta", rowId: 3, path: "output.text", append: "结果" },
+      ],
+    }),
+  );
+  assert.equal(appended.rows.window[2].output.text, "结果");
+  const removed = projectConversationFrame(
+    appended,
+    frame({ kind: "deltas", deltas: [{ op: "row.removed", fromRowId: 2 }] }),
+  );
+  assert.deepEqual(
+    removed.rows.window.map((row) => row.rowId),
+    [1],
+  );
+});
