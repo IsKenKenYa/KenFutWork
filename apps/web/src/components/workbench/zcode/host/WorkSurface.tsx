@@ -469,7 +469,7 @@ function WorkFontsSection({ active }: { active: boolean }) {
               index === families.length - 1 ? "" : "border-b border-border"
             }`}
           >
-            <span className="min-w-0 truncate text-center">{family.name}</span>
+            <span className="min-w-0 truncate">{family.name}</span>
             <span className="flex items-center justify-center gap-2">
               <button
                 type="button"
