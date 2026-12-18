@@ -21,6 +21,7 @@ import {
 import { fontFamilies } from "./fontFamilies";
 import { hasWorkSaveHandler, requestWorkSave } from "./hostBridge";
 import { getSurfaceApiBase, surfaceFetch, surfaceJson } from "./surfaceApi";
+import { WorkOfficeToolsSection } from "./WorkOfficeToolsSection";
 import {
   chooseWorkDirectory,
   getWorkDirectory,
@@ -337,6 +338,7 @@ function EditorsInfoView({
         ) : null}
 
         {/* 探针失败时顶部已透出可读原因，字体面板不再重复请求与叠加错误。 */}
+        <WorkOfficeToolsSection active={active && !loadError} />
         <WorkFontsSection active={active && !loadError} />
       </div>
     </div>
