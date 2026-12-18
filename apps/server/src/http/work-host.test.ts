@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -13,7 +14,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import multipart from "@fastify/multipart";
-import type { WorkEditorPinnedRelease } from "@kenfutwork/shared";
+import type {
+  WorkEditorPinnedRelease,
+  WorkOfficePinnedPackage,
+  WorkOfficeToolsResponse,
+} from "@kenfutwork/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import { zipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
@@ -27,6 +32,13 @@ import {
   getWorkEditorInstallSnapshot,
   startWorkEditorInstall,
 } from "../features/work/install.js";
+import { getOfficeToolInstallSnapshot } from "../features/work/office-tool-install.js";
+import {
+  currentOfficePlatform,
+  findOfficeToolRegistration,
+  officeToolDir,
+  readOfficePreferences,
+} from "../features/work/office-tools.js";
 import {
   injectEditorShell,
   registerWorkHostRoutes,
@@ -84,6 +96,7 @@ afterEach(async () => {
 });
 
 let currentEditorsDir = "";
+let currentOfficeToolsDir = "";
 
 async function emptyEditorsDir(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "work-host-"));
@@ -98,8 +111,15 @@ async function fixture(options: {
   /** 替换 gridcraft 的锚定发布（假上游），路由级全链路不触真实网络。 */
   pinnedOverride?: WorkEditorPinnedRelease | null;
   projectFiles?: ProjectFileService;
+  /** 替换办公工具的锚定安装包（假上游），办公工具安装全链路不触真实网络。 */
+  officeToolPinned?: (
+    toolId: string,
+    pinned: WorkOfficePinnedPackage | null,
+  ) => WorkOfficePinnedPackage | null;
 }) {
   currentEditorsDir = options.editorsDir ?? (await emptyEditorsDir());
+  // 办公工具目录与编辑器目录放在同一个临时目录下（随 afterEach 一起清理）。
+  currentOfficeToolsDir = join(currentEditorsDir, "..", "office-tools");
   const app = Fastify();
   // 与 app.ts 同口径：全局 multipart 上限 10MB，路由按各自护栏再放行。
   await app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024 } });
@@ -119,6 +139,10 @@ async function fixture(options: {
     },
     dataDir: options.dataDir ?? "/tmp/kenfutwork-data",
     editorsDir: currentEditorsDir,
+    officeToolsDir: currentOfficeToolsDir,
+    ...(options.officeToolPinned
+      ? { officeToolPinned: options.officeToolPinned }
+      : {}),
     projectFiles: options.projectFiles ?? createRecordingProjectFiles(),
   });
   return app;
@@ -312,6 +336,197 @@ describe("work 宿主路由", () => {
     expect(
       await readFile(join(editorsDir, "gridcraft", "index.html"), "utf8"),
     ).toBe("<html>gridcraft</html>");
+  });
+
+  it("办公工具：清单返回四个工具的注册事实、落位事实与默认偏好；无本机接入 → 401", async () => {
+    const app = await fixture({});
+    const response = await app.inject({
+      method: "get",
+      path: "/api/work/host/office-tools",
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json() as WorkOfficeToolsResponse;
+    expect(body.tools.map((tool) => tool.id)).toEqual([
+      "qpdf",
+      "pandoc",
+      "poppler",
+      "libreoffice",
+    ]);
+    expect(body.preferences).toEqual({
+      setupDone: false,
+      preferBundled: {
+        qpdf: true,
+        pandoc: true,
+        poppler: true,
+        libreoffice: true,
+      },
+    });
+    expect(body.dataDir).toBe(currentOfficeToolsDir);
+    expect(body.install).toEqual({});
+    expect(body.tools.every((tool) => !tool.installed)).toBe(true);
+    expect(body.tools.find((tool) => tool.id === "qpdf")?.pinned).toMatchObject(
+      { version: "12.4.3" },
+    );
+
+    const denied = await fixture({ authenticated: false });
+    expect(
+      (
+        await denied.inject({
+          method: "get",
+          path: "/api/work/host/office-tools",
+        })
+      ).statusCode,
+    ).toBe(401);
+  });
+
+  it("办公工具：偏好只改传入的字段并写盘；非法取值 → 400", async () => {
+    const app = await fixture({});
+    const patched = await app.inject({
+      method: "patch",
+      path: "/api/work/host/office-tools/preferences",
+      payload: { setupDone: true, preferBundled: { poppler: false } },
+    });
+    expect(patched.statusCode).toBe(200);
+    const expected = {
+      setupDone: true,
+      preferBundled: {
+        qpdf: true,
+        pandoc: true,
+        poppler: false,
+        libreoffice: true,
+      },
+    };
+    expect(patched.json()).toEqual(expected);
+    expect(await readOfficePreferences(currentOfficeToolsDir)).toEqual(
+      expected,
+    );
+
+    const invalid = await app.inject({
+      method: "patch",
+      path: "/api/work/host/office-tools/preferences",
+      payload: { preferBundled: { nope: true } },
+    });
+    expect(invalid.statusCode).toBe(400);
+    // 非法更新不改变已保存的偏好
+    expect(await readOfficePreferences(currentOfficeToolsDir)).toEqual(
+      expected,
+    );
+  });
+
+  it("办公工具：安装全链路（下载→校验→落位→installed 翻转→删除清除）；进行中 409；未知工具 404", async () => {
+    const platform = currentOfficePlatform();
+    const registered = platform
+      ? findOfficeToolRegistration("qpdf")?.packages[platform]
+      : undefined;
+    if (!registered) return;
+    const payload = zipOf({
+      [`qpdf-12.4.3-msvc64/${registered.bin}`]: "fake qpdf",
+      "qpdf-12.4.3-msvc64/share/readme.txt": "readme",
+    });
+    const sha = createHash("sha256").update(payload).digest("hex");
+    let requests = 0;
+    // 上游先不回包：测试在安装进行中断言 409，再放行。
+    const gate: { release: (() => void) | null } = { release: null };
+    const url = await fakeUpstream((req, res) => {
+      if (req.url !== "/payload.zip") {
+        res.end("");
+        return;
+      }
+      requests += 1;
+      gate.release = () => {
+        res.writeHead(200, { "content-length": payload.length });
+        res.end(payload);
+      };
+    });
+    const app = await fixture({
+      officeToolPinned: (toolId, pinned) =>
+        toolId === "qpdf" && pinned
+          ? { ...pinned, bytes: payload.length, sha256: sha, url }
+          : pinned,
+    });
+
+    const start = await app.inject({
+      method: "post",
+      path: "/api/work/host/office-tools/qpdf/install",
+    });
+    expect(start.statusCode).toBe(200);
+    expect(start.json()).toMatchObject({
+      state: "installing",
+      totalBytes: payload.length,
+    });
+    const again = await app.inject({
+      method: "post",
+      path: "/api/work/host/office-tools/qpdf/install",
+    });
+    expect(again.statusCode).toBe(409);
+    const removeWhileInstalling = await app.inject({
+      method: "delete",
+      path: "/api/work/host/office-tools/qpdf",
+    });
+    expect(removeWhileInstalling.statusCode).toBe(409);
+
+    expect(removeWhileInstalling.statusCode).toBe(409);
+
+    // 等上游收到下载请求后再放行（安装任务在路由响应之后才发起连接）
+    for (let i = 0; i < 200 && !gate.release; i += 1)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(gate.release).not.toBeNull();
+    gate.release?.();
+    let snapshot = getOfficeToolInstallSnapshot("qpdf");
+    for (let i = 0; i < 400 && snapshot.state === "installing"; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      snapshot = getOfficeToolInstallSnapshot("qpdf");
+    }
+    expect(snapshot.state).toBe("ready");
+    const status = await app.inject({
+      method: "get",
+      path: "/api/work/host/office-tools/qpdf/install/status",
+    });
+    expect(status.json()).toMatchObject({ state: "ready" });
+
+    // 落位事实：清单里 installed 翻转，主程序在工具目录内
+    const listed = (
+      await app.inject({
+        method: "get",
+        path: "/api/work/host/office-tools",
+      })
+    ).json() as WorkOfficeToolsResponse;
+    const qpdf = listed.tools.find((tool) => tool.id === "qpdf");
+    expect(qpdf).toMatchObject({
+      installed: true,
+      installedVersion: registered.version,
+      preferBundled: true,
+    });
+    expect(qpdf?.diskBytes).toBeGreaterThan(0);
+    expect(
+      (
+        await stat(join(currentOfficeToolsDir, "qpdf", registered.bin))
+      ).isFile(),
+    ).toBe(true);
+
+    // 删除：目录移除、清单回到未安装、状态清空
+    const removed = await app.inject({
+      method: "delete",
+      path: "/api/work/host/office-tools/qpdf",
+    });
+    expect(removed.statusCode).toBe(200);
+    expect(
+      (removed.json() as WorkOfficeToolsResponse).tools.find(
+        (tool) => tool.id === "qpdf",
+      )?.installed,
+    ).toBe(false);
+    expect(existsSync(officeToolDir(currentOfficeToolsDir, "qpdf"))).toBe(
+      false,
+    );
+    expect(requests).toBe(1);
+
+    for (const [method, path] of [
+      ["post", "/api/work/host/office-tools/nope/install"],
+      ["get", "/api/work/host/office-tools/nope/install/status"],
+      ["delete", "/api/work/host/office-tools/nope"],
+    ] as const) {
+      expect((await app.inject({ method, path })).statusCode).toBe(404);
+    }
   });
 
   it("自建中文包：安装请求不覆盖（避免退回官方英文包）", async () => {

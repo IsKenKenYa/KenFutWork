@@ -33,6 +33,9 @@ export function createWorkHostPlugin(): PluginDefinition {
         },
         dataDir: dataRoot,
         editorsDir,
+        // 办公命令行工具（qpdf / Pandoc / Poppler / LibreOffice）的托管副本
+        // 落位在这里；office-kit 按同一口径读取，不经过路由。
+        officeToolsDir: join(dataRoot, "work", "office-tools"),
         projectFiles: ctx.get("projectFiles"),
       });
     },

@@ -211,3 +211,120 @@ export const workSaveResponseSchema = z.object({
   relativePath: z.string().min(1),
 });
 export type WorkSaveResponse = z.infer<typeof workSaveResponseSchema>;
+
+/**
+ * 办公命令行工具的托管副本（WD-8）：qpdf / Pandoc / Poppler / LibreOffice 不随安装包
+ * 分发，按需从上游锚定发布下载到实例数据目录 `<dataRoot>/work/office-tools/<id>`，
+ * 可逐个安装与删除。Agent 默认使用托管副本；关闭后改用电脑上已安装的那一份。
+ */
+
+/** 办公命令行工具（封闭集合；新增工具先扩这里，再登记服务端注册表）。 */
+export const workOfficeToolIdSchema = z.enum([
+  "qpdf",
+  "pandoc",
+  "poppler",
+  "libreoffice",
+]);
+export type WorkOfficeToolId = z.infer<typeof workOfficeToolIdSchema>;
+
+/** 平台标识 = Node 的 `${process.platform}-${process.arch}`。 */
+export const workOfficePlatformSchema = z.enum([
+  "win32-x64",
+  "win32-arm64",
+  "darwin-x64",
+  "darwin-arm64",
+  "linux-x64",
+  "linux-arm64",
+]);
+export type WorkOfficePlatform = z.infer<typeof workOfficePlatformSchema>;
+
+/** 安装包的解包方式：zip 直接解压；tar-gz 解压并保留可执行权限；msi 用管理安装方式解包。 */
+export const workOfficePackageKindSchema = z.enum(["zip", "tar-gz", "msi"]);
+export type WorkOfficePackageKind = z.infer<typeof workOfficePackageKindSchema>;
+
+/** 某个平台上锚定的上游安装包（版本 / 体积 / sha256 以上游发布为准）。 */
+export const workOfficePinnedPackageSchema = z.object({
+  version: z.string().min(1).max(32),
+  kind: workOfficePackageKindSchema,
+  asset: z.string().min(1).max(128),
+  bytes: z.number().int().positive(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  url: z.string().url(),
+  /** 主程序在安装目录内的相对路径（统一用正斜杠）。 */
+  bin: z.string().min(1).max(256),
+});
+export type WorkOfficePinnedPackage = z.infer<
+  typeof workOfficePinnedPackageSchema
+>;
+
+/**
+ * 办公命令行工具（注册表事实 + 本机落位事实）。`pinned` 为 null 表示当前平台没有
+ * 提供下载，只能使用电脑上已安装的那一份，界面如实说明。
+ */
+export const workOfficeToolSchema = z.object({
+  id: workOfficeToolIdSchema,
+  /** 界面用名。 */
+  title: z.string().min(1).max(64),
+  /** 用途（标签口径）。 */
+  purpose: z.string().min(1).max(64),
+  homepage: z.string().url(),
+  /** 上游 SPDX 许可证表达式。 */
+  license: z.string().min(1).max(64),
+  pinned: workOfficePinnedPackageSchema.nullable(),
+  /** 托管副本是否已安装。 */
+  installed: z.boolean(),
+  installedVersion: z.string().min(1).max(32).nullable(),
+  /** 托管副本占用的磁盘字节数（未安装为 0）。 */
+  diskBytes: z.number().int().min(0),
+  /** Agent 是否使用内置副本；关闭后使用电脑上已安装的那一份。 */
+  preferBundled: z.boolean(),
+  /** 电脑上是否检测到可用的已安装副本。 */
+  systemAvailable: z.boolean(),
+});
+export type WorkOfficeTool = z.infer<typeof workOfficeToolSchema>;
+
+/** 安装状态机（与编辑器扩展包同一套枚举；重启归零，`installed` 按数据目录重新计算）。 */
+export const workOfficeToolInstallStatusSchema = z.object({
+  state: z.enum(["idle", "installing", "ready", "error"]),
+  /** 下载阶段已收到的字节数与总字节数。 */
+  receivedBytes: z.number().int().min(0).optional(),
+  totalBytes: z.number().int().min(0).optional(),
+  logTail: z.array(z.string()),
+  error: z.string().optional(),
+  startedAt: z.string().optional(),
+});
+export type WorkOfficeToolInstallStatus = z.infer<
+  typeof workOfficeToolInstallStatusSchema
+>;
+
+/** 偏好：安装 Work 插件时的 office 引擎选择，以及各工具 Agent 用哪一份。 */
+export const workOfficePreferencesSchema = z.object({
+  /** 安装 Work 插件后的 office 引擎选择是否已完成。 */
+  setupDone: z.boolean(),
+  preferBundled: z.record(workOfficeToolIdSchema, z.boolean()),
+});
+export type WorkOfficePreferences = z.infer<typeof workOfficePreferencesSchema>;
+
+/** `PATCH /api/work/host/office-tools/preferences`：只传要改的字段。 */
+export const workOfficePreferencesUpdateSchema = z.object({
+  setupDone: z.boolean().optional(),
+  preferBundled: z
+    .partialRecord(workOfficeToolIdSchema, z.boolean())
+    .optional(),
+});
+export type WorkOfficePreferencesUpdate = z.infer<
+  typeof workOfficePreferencesUpdateSchema
+>;
+
+/** `GET /api/work/host/office-tools`：注册表 + 落位事实 + 安装状态 + 偏好。 */
+export const workOfficeToolsResponseSchema = z.object({
+  tools: z.array(workOfficeToolSchema),
+  preferences: workOfficePreferencesSchema,
+  /** 托管副本的数据目录（绝对路径）。 */
+  dataDir: z.string().min(1),
+  /** 各工具安装状态机快照（key = toolId；未发起过的工具不在表内）。 */
+  install: z.record(z.string(), workOfficeToolInstallStatusSchema),
+});
+export type WorkOfficeToolsResponse = z.infer<
+  typeof workOfficeToolsResponseSchema
+>;

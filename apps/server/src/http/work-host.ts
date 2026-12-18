@@ -7,9 +7,14 @@ import {
   type WorkEditor,
   type WorkHostEditorsResponse,
   type WorkHostStatusResponse,
+  type WorkOfficePinnedPackage,
+  type WorkOfficeToolsResponse,
   workEditorSchema,
   workHostEditorsResponseSchema,
   workHostStatusResponseSchema,
+  workOfficePreferencesUpdateSchema,
+  workOfficeToolInstallStatusSchema,
+  workOfficeToolsResponseSchema,
   workSaveFieldsSchema,
   workSaveResponseSchema,
 } from "@kenfutwork/shared";
@@ -35,6 +40,20 @@ import {
   getWorkEditorInstallSnapshots,
   startWorkEditorInstall,
 } from "../features/work/install.js";
+import {
+  getOfficeToolInstallSnapshot,
+  getOfficeToolInstallSnapshots,
+  OfficeToolBusyError,
+  removeOfficeTool,
+  startOfficeToolInstall,
+} from "../features/work/office-tool-install.js";
+import {
+  currentOfficePlatform,
+  findOfficeToolRegistration,
+  listOfficeTools,
+  readOfficePreferences,
+  updateOfficePreferences,
+} from "../features/work/office-tools.js";
 import { listWorkEditorRegistrations } from "../features/work/registry.js";
 import { isZodError } from "./zod-error.js";
 
@@ -66,6 +85,15 @@ export async function registerWorkHostRoutes(
     dataDir: string;
     /** 扩展包落位根（= dataDir/work/editors；安装与托管共用）。 */
     editorsDir: string;
+    /** 办公命令行工具托管副本的目录（= dataDir/work/office-tools）。 */
+    officeToolsDir: string;
+    /**
+     * 替换某工具在当前平台的锚定安装包（测试把下载指向本机假上游）；生产不传。
+     */
+    officeToolPinned?: (
+      toolId: string,
+      pinned: WorkOfficePinnedPackage | null,
+    ) => WorkOfficePinnedPackage | null;
     /** 项目文件缝：Work 文档按 projectId 落到项目主目录。 */
     projectFiles: ProjectFileService;
   },
@@ -154,6 +182,100 @@ export async function registerWorkHostRoutes(
       return reply.send(getWorkEditorInstallSnapshot(editorId));
     },
   );
+
+  // ---- 办公命令行工具（qpdf / Pandoc / Poppler / LibreOffice 的托管副本）----
+
+  const officeToolsSnapshot = async () => {
+    const body: WorkOfficeToolsResponse = workOfficeToolsResponseSchema.parse({
+      tools: await listOfficeTools({ toolsDir: options.officeToolsDir }),
+      preferences: await readOfficePreferences(options.officeToolsDir),
+      dataDir: options.officeToolsDir,
+      install: getOfficeToolInstallSnapshots(),
+    });
+    return body;
+  };
+  const officeToolId = (request: FastifyRequest): string =>
+    String((request.params as { toolId: string }).toolId);
+
+  app.get("/api/work/host/office-tools", async (request, reply) => {
+    if (!(await requireLocalAccess(request, reply))) return;
+    return reply.send(await officeToolsSnapshot());
+  });
+
+  app.patch(
+    "/api/work/host/office-tools/preferences",
+    async (request, reply) => {
+      if (!(await requireLocalAccess(request, reply))) return;
+      const parsed = workOfficePreferencesUpdateSchema.safeParse(
+        request.body ?? {},
+      );
+      if (!parsed.success)
+        return applicationError(reply, 400, "偏好参数无效。");
+      return reply.send(
+        await updateOfficePreferences(options.officeToolsDir, parsed.data),
+      );
+    },
+  );
+
+  app.post(
+    "/api/work/host/office-tools/:toolId/install",
+    async (request, reply) => {
+      if (!(await requireLocalAccess(request, reply))) return;
+      const registration = findOfficeToolRegistration(officeToolId(request));
+      if (!registration) return applicationError(reply, 404, "没有这个工具。");
+      const platform = currentOfficePlatform();
+      const registered = platform ? registration.packages[platform] : undefined;
+      const pinned = options.officeToolPinned
+        ? options.officeToolPinned(registration.id, registered ?? null)
+        : registered;
+      if (!pinned)
+        return applicationError(
+          reply,
+          400,
+          `${registration.title} 在当前平台没有提供下载，请使用电脑上已安装的那一份。`,
+        );
+      const { started, snapshot } = startOfficeToolInstall({
+        toolsDir: options.officeToolsDir,
+        toolId: registration.id,
+        pinned,
+      });
+      if (!started)
+        return applicationError(reply, 409, "安装已在进行中，请轮询状态。");
+      return reply.send(workOfficeToolInstallStatusSchema.parse(snapshot));
+    },
+  );
+
+  app.get(
+    "/api/work/host/office-tools/:toolId/install/status",
+    async (request, reply) => {
+      if (!(await requireLocalAccess(request, reply))) return;
+      const toolId = officeToolId(request);
+      if (!findOfficeToolRegistration(toolId))
+        return applicationError(reply, 404, "没有这个工具。");
+      return reply.send(
+        workOfficeToolInstallStatusSchema.parse(
+          getOfficeToolInstallSnapshot(toolId),
+        ),
+      );
+    },
+  );
+
+  app.delete("/api/work/host/office-tools/:toolId", async (request, reply) => {
+    if (!(await requireLocalAccess(request, reply))) return;
+    const registration = findOfficeToolRegistration(officeToolId(request));
+    if (!registration) return applicationError(reply, 404, "没有这个工具。");
+    try {
+      await removeOfficeTool({
+        toolsDir: options.officeToolsDir,
+        toolId: registration.id,
+      });
+    } catch (error) {
+      if (error instanceof OfficeToolBusyError)
+        return applicationError(reply, 409, error.message);
+      throw error;
+    }
+    return reply.send(await officeToolsSnapshot());
+  });
 
   // ---- 文档保存到项目目录（Work 面绑定的那个项目）----
   // 路径不在客户端给：只接 projectId + 项目内相对路径，根目录由项目文件服务按

@@ -8954,6 +8954,299 @@
         }
       }
     },
+    "/api/work/host/office-tools": {
+      "get": {
+        "operationId": "getWorkHostOfficeTools",
+        "summary": "查询办公命令行工具清单",
+        "description": "返回 qpdf / Pandoc / Poppler / LibreOffice 的注册信息（用途、许可证、当前平台锚定的安装包）、托管副本的安装事实（版本、磁盘占用）、电脑上是否检测到已安装副本、安装状态机快照与偏好。当前平台没有提供下载的工具 pinned 为 null。",
+        "tags": [
+          "work"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/workOfficeToolsResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/work/host/office-tools/preferences": {
+      "patch": {
+        "operationId": "patchWorkHostOfficeToolsPreferences",
+        "summary": "更新办公命令行工具偏好",
+        "description": "只传要改的字段：office 引擎选择是否已完成，以及各工具 Agent 是否使用内置副本。写入实例数据目录的偏好文件并返回完整偏好。",
+        "tags": [
+          "work"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/workOfficePreferencesUpdateSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/workOfficePreferencesSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/work/host/office-tools/{toolId}/install": {
+      "post": {
+        "operationId": "postWorkHostOfficeToolsByToolIdInstall",
+        "summary": "下载并安装办公命令行工具",
+        "description": "按当前平台锚定的安装包流式下载到数据目录，核验字节数与 sha256 后解包并原子放置（幂等：已安装且校验和一致直接就绪）。未知工具返回 404；当前平台没有提供下载返回 400；安装进行中返回 409（轮询状态端点）。",
+        "tags": [
+          "work"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "toolId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/workOfficeToolInstallStatusSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/work/host/office-tools/{toolId}/install/status": {
+      "get": {
+        "operationId": "getWorkHostOfficeToolsByToolIdInstallStatus",
+        "summary": "查询办公命令行工具安装状态",
+        "description": "返回该工具安装状态机快照（idle/installing/ready/error、下载进度与日志尾部）。未知工具返回 404。",
+        "tags": [
+          "work"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "toolId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/workOfficeToolInstallStatusSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/work/host/office-tools/{toolId}": {
+      "delete": {
+        "operationId": "deleteWorkHostOfficeToolsByToolId",
+        "summary": "删除办公命令行工具的内置副本",
+        "description": "删除数据目录中该工具的托管副本并返回更新后的清单。安装进行中返回 409；未知工具返回 404。",
+        "tags": [
+          "work"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "toolId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/workOfficeToolsResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/design-review": {
       "get": {
         "operationId": "getDesignReview",
@@ -55474,6 +55767,339 @@
           "enabled",
           "registeredEditors",
           "reasons"
+        ],
+        "additionalProperties": false
+      },
+      "workOfficePreferencesSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "setupDone": {
+            "type": "boolean"
+          },
+          "preferBundled": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "enum": [
+                "qpdf",
+                "pandoc",
+                "poppler",
+                "libreoffice"
+              ]
+            },
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "required": [
+              "qpdf",
+              "pandoc",
+              "poppler",
+              "libreoffice"
+            ]
+          }
+        },
+        "required": [
+          "setupDone",
+          "preferBundled"
+        ],
+        "additionalProperties": false
+      },
+      "workOfficePreferencesUpdateSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "setupDone": {
+            "type": "boolean"
+          },
+          "preferBundled": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "enum": [
+                "qpdf",
+                "pandoc",
+                "poppler",
+                "libreoffice"
+              ]
+            },
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "workOfficeToolInstallStatusSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "installing",
+              "ready",
+              "error"
+            ]
+          },
+          "receivedBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "totalBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "logTail": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "logTail"
+        ],
+        "additionalProperties": false
+      },
+      "workOfficeToolsResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "qpdf",
+                    "pandoc",
+                    "poppler",
+                    "libreoffice"
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "purpose": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "homepage": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "license": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "pinned": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 32
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "zip",
+                            "tar-gz",
+                            "msi"
+                          ]
+                        },
+                        "asset": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "bytes": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "sha256": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{64}$"
+                        },
+                        "url": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "bin": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "kind",
+                        "asset",
+                        "bytes",
+                        "sha256",
+                        "url",
+                        "bin"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "installed": {
+                  "type": "boolean"
+                },
+                "installedVersion": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "diskBytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "preferBundled": {
+                  "type": "boolean"
+                },
+                "systemAvailable": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "purpose",
+                "homepage",
+                "license",
+                "pinned",
+                "installed",
+                "installedVersion",
+                "diskBytes",
+                "preferBundled",
+                "systemAvailable"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "preferences": {
+            "type": "object",
+            "properties": {
+              "setupDone": {
+                "type": "boolean"
+              },
+              "preferBundled": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "enum": [
+                    "qpdf",
+                    "pandoc",
+                    "poppler",
+                    "libreoffice"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "boolean"
+                },
+                "required": [
+                  "qpdf",
+                  "pandoc",
+                  "poppler",
+                  "libreoffice"
+                ]
+              }
+            },
+            "required": [
+              "setupDone",
+              "preferBundled"
+            ],
+            "additionalProperties": false
+          },
+          "dataDir": {
+            "type": "string",
+            "minLength": 1
+          },
+          "install": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "idle",
+                    "installing",
+                    "ready",
+                    "error"
+                  ]
+                },
+                "receivedBytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "totalBytes": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "logTail": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "error": {
+                  "type": "string"
+                },
+                "startedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "state",
+                "logTail"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "tools",
+          "preferences",
+          "dataDir",
+          "install"
         ],
         "additionalProperties": false
       },
