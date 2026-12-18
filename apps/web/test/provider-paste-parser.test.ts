@@ -1,87 +1,137 @@
 import { describe, expect, it } from "vitest";
 import {
   computeEffectiveRequestUrl,
-  parsePastedProviderConfig,
+  deriveProviderNameFromUrl,
+  discoveredToNativeModel,
+  isMagpieGatewayUrl,
+  parseProviderPaste,
   sanitizeApiKeyInput,
 } from "../src/components/workbench/zcode/host/providerPasteParser";
 
 describe("providerPasteParser", () => {
-  it("从 curl 命令识别 OpenAI Responses 协议、地址、Key 与模型", () => {
-    const parsed = parsePastedProviderConfig(`
-      curl https://relay.example.test/v1/responses \\
-        -H "Authorization: Bearer sk-live-9988776655" \\
-        -d '{"model": "gpt-5.4", "input": "hello"}'
-    `);
+  it("清理粘贴的 API Key（Bearer、变量赋值、引号与换行）", () => {
+    expect(sanitizeApiKeyInput("Bearer sk-test-123")).toBe("sk-test-123");
+    expect(sanitizeApiKeyInput('OPENAI_API_KEY="sk-quoted-456"')).toBe(
+      "sk-quoted-456",
+    );
+    expect(sanitizeApiKeyInput("Authorization: Bearer sk-auth-789\n")).toBe(
+      "sk-auth-789",
+    );
+  });
+
+  it("解析多行 curl 命令并识别协议、地址、密钥、模型与自定义请求头", () => {
+    const parsed =
+      parseProviderPaste(`curl https://relay.example.test/v1/chat/completions \\
+      -H "Authorization: Bearer sk-curl-key" \\
+      -H "X-Title: KenFutWork" \\
+      -d '{"model":"deepseek-r1","messages":[]}'`);
     expect(parsed).toEqual({
-      name: "Relay",
-      protocol: "openai-compatible",
-      apiFormat: "openai-responses",
       baseUrl: "https://relay.example.test/v1",
-      apiKey: "sk-live-9988776655",
-      modelId: "gpt-5.4",
-      sourceKind: "curl",
+      protocol: "openai-compatible",
+      chatApi: "completions",
+      apiKey: "sk-curl-key",
+      headers: { "X-Title": "KenFutWork" },
+      modelIds: ["deepseek-r1"],
+      name: "example.test",
     });
+
+    const anthropic = parseProviderPaste(
+      `curl https://claude-proxy.example.test/v1/messages -H "x-api-key: sk-ant-1" -d '{"model":"claude-sonnet-4-5"}'`,
+    );
+    expect(anthropic?.protocol).toBe("anthropic");
+    expect(anthropic?.baseUrl).toBe("https://claude-proxy.example.test");
+    expect(anthropic?.apiKey).toBe("sk-ant-1");
+    expect(anthropic?.modelIds).toEqual(["claude-sonnet-4-5"]);
   });
 
-  it("从环境变量行识别 Anthropic 配置并过滤占位 Key", () => {
-    const parsed = parsePastedProviderConfig(`
-      export ANTHROPIC_BASE_URL="https://claude-gw.example.test/v1/messages"
-      export ANTHROPIC_API_KEY="$YOUR_API_KEY"
-      export ANTHROPIC_MODEL="claude-sonnet-4-6"
+  it("解析 .env / export 与 JSON 片段", () => {
+    const envParsed = parseProviderPaste(`
+      export OPENAI_BASE_URL="http://127.0.0.1:3425/v1"
+      export OPENAI_API_KEY=magpie
+      OPENAI_MODEL=group/coding
     `);
-    expect(parsed).toEqual({
-      name: "Claude-gw",
-      protocol: "anthropic",
-      apiFormat: "anthropic-messages",
-      baseUrl: "https://claude-gw.example.test",
-      modelId: "claude-sonnet-4-6",
-      sourceKind: "env",
+    expect(envParsed).toEqual({
+      baseUrl: "http://127.0.0.1:3425/v1",
+      protocol: "openai-compatible",
+      apiKey: "magpie",
+      modelIds: ["group/coding"],
+      name: "Magpie",
     });
+
+    const jsonParsed = parseProviderPaste(
+      JSON.stringify({
+        base_url: "https://api.deepseek.com/v1",
+        api_key: "sk-ds",
+        models: ["deepseek-chat", "deepseek-reasoner"],
+      }),
+    );
+    expect(jsonParsed?.name).toBe("DeepSeek");
+    expect(jsonParsed?.apiKey).toBe("sk-ds");
+    expect(jsonParsed?.modelIds).toEqual([
+      "deepseek-chat",
+      "deepseek-reasoner",
+    ]);
   });
 
-  it("从 JSON 片段识别配置并兼容尾逗号", () => {
-    const parsed = parsePastedProviderConfig(`{
-      "env": {
-        "OPENAI_BASE_URL": "https://oneapi.example.test/v1",
-        "OPENAI_API_KEY": "sk-test-1234567890",
-      }
-    }`);
-    expect(parsed?.baseUrl).toBe("https://oneapi.example.test/v1");
-    expect(parsed?.apiKey).toBe("sk-test-1234567890");
-    expect(parsed?.sourceKind).toBe("json");
-  });
-
-  it("自动清理误粘贴的变量名、引号与 Bearer 前缀", () => {
+  it("计算实时请求地址并支持 # 跳过自动补 /v1", () => {
     expect(
-      sanitizeApiKeyInput('export OPENAI_API_KEY="Bearer sk-abc123456"'),
+      computeEffectiveRequestUrl({
+        protocol: "openai-compatible",
+        chatApi: "completions",
+        baseUrl: "https://relay.example.test",
+      }),
+    ).toBe("https://relay.example.test/v1/chat/completions");
+    expect(
+      computeEffectiveRequestUrl({
+        protocol: "openai-compatible",
+        chatApi: "completions",
+        baseUrl: "https://relay.example.test/custom#",
+      }),
+    ).toBe("https://relay.example.test/custom/chat/completions");
+    expect(
+      computeEffectiveRequestUrl({
+        protocol: "openai-compatible",
+        chatApi: "responses",
+        baseUrl: "https://api.openai.com/v1",
+      }),
+    ).toBe("https://api.openai.com/v1/responses");
+    expect(
+      computeEffectiveRequestUrl({
+        protocol: "anthropic",
+        baseUrl: "http://127.0.0.1:3425",
+      }),
+    ).toBe("http://127.0.0.1:3425/v1/messages");
+  });
+
+  it("识别本机 Magpie 网关并完整转换模型元信息", () => {
+    expect(isMagpieGatewayUrl("http://127.0.0.1:3425/v1")).toBe(true);
+    expect(isMagpieGatewayUrl("http://localhost:3425")).toBe(true);
+    expect(isMagpieGatewayUrl("https://api.openai.com/v1")).toBe(false);
+    expect(deriveProviderNameFromUrl("http://127.0.0.1:3425/v1")).toBe(
+      "Magpie",
+    );
+
+    expect(
+      discoveredToNativeModel({
+        id: "deepseek/deepseek-reasoner",
+        name: "DeepSeek Reasoner",
+        capability: "chat",
+        contextWindow: 131072,
+        maxOutputTokens: 16384,
+        vision: true,
+        reasoning: true,
+        reasoningEfforts: ["low", "medium", "high"],
+        ownedBy: "deepseek",
+      }),
     ).toEqual({
-      cleaned: "sk-abc123456",
-      changed: true,
-      reason: "变量名 / 引号 / Bearer 前缀",
+      id: "deepseek/deepseek-reasoner",
+      name: "DeepSeek Reasoner",
+      capability: "chat",
+      contextWindow: 131072,
+      maxOutputTokens: 16384,
+      vision: true,
+      reasoningEfforts: ["low", "medium", "high"],
+      enabled: true,
     });
-  });
-
-  it("计算最终请求路径预览并支持末尾 # 禁用自动 /v1", () => {
-    expect(
-      computeEffectiveRequestUrl(
-        "openai-compatible",
-        "openai-chat-completions",
-        "https://api.deepseek.com",
-      ),
-    ).toBe("https://api.deepseek.com/v1/chat/completions");
-    expect(
-      computeEffectiveRequestUrl(
-        "openai-compatible",
-        "openai-chat-completions",
-        "https://gateway.example.test/custom#",
-      ),
-    ).toBe("https://gateway.example.test/custom/chat/completions");
-    expect(
-      computeEffectiveRequestUrl(
-        "anthropic",
-        "anthropic-messages",
-        "https://api.minimaxi.com/anthropic",
-      ),
-    ).toBe("https://api.minimaxi.com/anthropic/v1/messages");
   });
 });

@@ -1,0 +1,438 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { TooltipProvider } from "@zui/components/ui/tooltip";
+import { PlatformProvider } from "@zui/hooks/usePlatform";
+import { ServiceProvider } from "@zui/hooks/useServices";
+import { ZCodeIntlProvider } from "@zui/i18n/IntlProvider";
+import { CodingPlanUpgradeDialogProvider } from "@zui/settings/CodingPlanUpgradeDialogProvider";
+import { ModelProviderSection } from "@zui/settings/ModelProviderSection";
+import { StoreProvider } from "@zui/store/StoreProvider";
+import { afterEach, expect, it, vi } from "vitest";
+import { CodeHttpChannelClient } from "../src/components/workbench/zcode/host/httpChannelClient";
+import { createCodePlatform } from "../src/components/workbench/zcode/host/platform";
+import { setSurfaceApiBase } from "../src/components/workbench/zcode/host/surfaceApi";
+import { codeHostNotificationResponse } from "./setup/code-host-http";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function buildProviderView(overrides?: {
+  providers?: unknown[];
+  providerTemplates?: unknown[];
+}) {
+  return {
+    revision: 1,
+    providerTemplates: overrides?.providerTemplates ?? [
+      {
+        templateId: "deepseek",
+        templateNameMap: { "zh-CN": "DeepSeek", "en-US": "DeepSeek" },
+        config: {
+          group: "standard-personal",
+          access: { type: "api-key" },
+          api: {
+            type: "openai-chat-completions",
+            baseUrl: "https://api.deepseek.com/v1",
+          },
+          personalModelIds: ["deepseek-chat"],
+        },
+      },
+    ],
+    providerOrder: (overrides?.providers ?? []).map(
+      (item) => (item as { providerId: string }).providerId,
+    ),
+    providers: overrides?.providers ?? [],
+  };
+}
+
+function renderSection(client: CodeHttpChannelClient) {
+  return render(
+    <ServiceProvider services={client.services}>
+      <PlatformProvider platform={createCodePlatform(client)}>
+        <ZCodeIntlProvider initialLocale="zh-CN">
+          <StoreProvider broadcastService={client.services.broadcastService}>
+            <TooltipProvider>
+              <CodingPlanUpgradeDialogProvider>
+                <ModelProviderSection workspacePath="/fixture" />
+              </CodingPlanUpgradeDialogProvider>
+            </TooltipProvider>
+          </StoreProvider>
+        </ZCodeIntlProvider>
+      </PlatformProvider>
+    </ServiceProvider>,
+  );
+}
+
+it("单列供应商列表折叠已停用项、支持按模型 ID 搜索并点击弹出聚焦编辑弹窗", async () => {
+  const activeId = "11111111-1111-4111-8111-111111111111";
+  const disabledId = "22222222-2222-4222-8222-222222222222";
+  const view = buildProviderView({
+    providers: [
+      {
+        providerId: activeId,
+        providerName: "主中转站",
+        enabled: true,
+        executable: true,
+        credentialConfigured: true,
+        configRevision: 1,
+        effectiveConfig: {
+          group: "standard-personal",
+          access: { type: "api-key" },
+          api: {
+            type: "openai-chat-completions",
+            baseUrl: "https://relay.example.test/v1",
+          },
+        },
+        personalConfig: {
+          group: "standard-personal",
+          access: { type: "api-key" },
+          api: {
+            type: "openai-chat-completions",
+            baseUrl: "https://relay.example.test/v1",
+          },
+        },
+        native: {
+          id: activeId,
+          scope: "local",
+          name: "主中转站",
+          protocol: "openai-compatible",
+          baseUrl: "https://relay.example.test/v1",
+          hasCredential: true,
+          configRevision: 1,
+          headerKeys: [],
+          enabled: true,
+          models: [
+            { id: "deepseek-r1", name: "DeepSeek R1", capability: "chat" },
+          ],
+        },
+        models: [
+          {
+            kind: "candidate",
+            modelId: "deepseek-r1",
+            builtin: false,
+            effectiveBuiltinConfig: {},
+            personalExactConfig: {},
+            effectiveConfig: { enabled: true },
+            enabled: true,
+            executable: true,
+            selectable: true,
+            issues: [],
+          },
+        ],
+        issues: [],
+      },
+      {
+        providerId: disabledId,
+        providerName: "备用网关",
+        enabled: false,
+        executable: false,
+        credentialConfigured: false,
+        configRevision: 1,
+        effectiveConfig: {
+          group: "standard-personal",
+          access: { type: "api-key" },
+          api: {
+            type: "anthropic-messages",
+            baseUrl: "https://backup.example.test",
+          },
+        },
+        personalConfig: {
+          group: "standard-personal",
+          access: { type: "api-key" },
+          api: {
+            type: "anthropic-messages",
+            baseUrl: "https://backup.example.test",
+          },
+        },
+        models: [],
+        issues: [],
+      },
+    ],
+  });
+
+  setSurfaceApiBase("http://localhost:3001");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input, options) => {
+      if (String(input).endsWith("/events")) {
+        return codeHostNotificationResponse(options?.signal);
+      }
+      const call = JSON.parse(String(options?.body ?? "{}"));
+      if (call.service === "providerSettingsService") {
+        return Response.json({ result: view });
+      }
+      return Response.json({ result: {} });
+    }),
+  );
+
+  const client = new CodeHttpChannelClient({
+    apiBase: "http://localhost:3001",
+  });
+  await client.connect();
+  renderSection(client);
+
+  try {
+    // 已启用行立即可见；已停用行默认折叠在底部。
+    await screen.findByTestId(`provider-row-${activeId}`);
+    expect(screen.queryByTestId(`provider-row-${disabledId}`)).toBeNull();
+    await userEvent.click(screen.getByTestId("disabled-providers-toggle"));
+    expect(screen.getByTestId(`provider-row-${disabledId}`)).toBeTruthy();
+
+    // 按模型 ID 搜索时展示「命中 deepseek-r1」标记。
+    const searchInput = screen.getByRole("textbox", {
+      name: "搜索供应商或模型",
+    });
+    await userEvent.type(searchInput, "deepseek-r1");
+    expect(screen.getByText("命中 deepseek-r1")).toBeTruthy();
+    expect(screen.queryByTestId(`provider-row-${disabledId}`)).toBeNull();
+
+    // 点击供应商行弹出聚焦编辑弹窗。
+    await userEvent.click(screen.getByRole("button", { name: "主中转站" }));
+    const editor = await screen.findByTestId("provider-editor-dialog");
+    expect(within(editor).getByText("deepseek-r1")).toBeTruthy();
+  } finally {
+    client.dispose();
+  }
+});
+
+it("添加供应商默认打开手动表单、支持草稿拉取模型，预设模板收纳在二级弹窗内", async () => {
+  const createdPayloads: unknown[] = [];
+  const discoverPayloads: unknown[] = [];
+  const view = buildProviderView();
+
+  setSurfaceApiBase("http://localhost:3001");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input, options) => {
+      const url = String(input);
+      if (url.endsWith("/events")) {
+        return codeHostNotificationResponse(options?.signal);
+      }
+      if (url.endsWith("/api/provider-instances/discover-models")) {
+        discoverPayloads.push(JSON.parse(String(options?.body)));
+        return Response.json({
+          endpoint: "https://relay.example.test/v1/models",
+          models: [
+            {
+              id: "gpt-4.1",
+              name: "GPT-4.1",
+              capability: "chat",
+              contextWindow: 1047576,
+            },
+          ],
+        });
+      }
+      if (
+        url.endsWith("/api/provider-instances") &&
+        options?.method === "POST"
+      ) {
+        const body = JSON.parse(String(options.body));
+        createdPayloads.push(body);
+        return Response.json(
+          {
+            id: "33333333-3333-4333-8333-333333333333",
+            scope: "local",
+            name: body.name,
+            protocol: body.protocol,
+            baseUrl: body.baseUrl,
+            hasCredential: true,
+            configRevision: 1,
+            models: body.models,
+            headerKeys: [],
+            enabled: true,
+          },
+          { status: 201 },
+        );
+      }
+      const call = JSON.parse(String(options?.body ?? "{}"));
+      if (call.service === "providerSettingsService") {
+        return Response.json({ result: view });
+      }
+      return Response.json({ result: {} });
+    }),
+  );
+
+  const client = new CodeHttpChannelClient({
+    apiBase: "http://localhost:3001",
+  });
+  await client.connect();
+  renderSection(client);
+
+  try {
+    const emptyState = await screen.findByTestId("model-provider-empty-state");
+    // 主界面没有铺满预设模板卡。
+    expect(screen.queryByText("DeepSeek")).toBeNull();
+
+    await userEvent.click(
+      within(emptyState).getByRole("button", { name: "添加供应商" }),
+    );
+    const dialog = await screen.findByTestId("add-provider-dialog");
+
+    // 填写地址与 Key 后直接在未保存草稿上拉取模型。
+    fireEvent.change(within(dialog).getByLabelText("网关地址"), {
+      target: { value: "https://relay.example.test/v1" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("API Key"), {
+      target: { value: "sk-draft-key" },
+    });
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "拉取模型" }),
+    );
+    await within(dialog).findByRole("button", { name: "gpt-4.1" });
+    expect(discoverPayloads).toEqual([
+      {
+        protocol: "openai-compatible",
+        baseUrl: "https://relay.example.test/v1",
+        apiKey: "sk-draft-key",
+      },
+    ]);
+
+    // 点选模型并保存。
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "gpt-4.1" }),
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "保存供应商" }),
+    );
+    await waitFor(() => expect(createdPayloads).toHaveLength(1));
+    expect(createdPayloads[0]).toMatchObject({
+      protocol: "openai-compatible",
+      baseUrl: "https://relay.example.test/v1",
+      apiKey: "sk-draft-key",
+      models: [
+        expect.objectContaining({ id: "gpt-4.1", contextWindow: 1047576 }),
+      ],
+    });
+
+    // 二级「从模板选择」入口打开独立模板弹窗。
+    await userEvent.click(
+      screen.getByTestId("model-provider-add-provider-button"),
+    );
+    const addAgain = await screen.findByTestId("add-provider-dialog");
+    await userEvent.click(
+      within(addAgain).getByTestId("add-provider-open-templates"),
+    );
+    const templateDialog = await screen.findByTestId(
+      "provider-templates-dialog",
+    );
+    expect(within(templateDialog).getByText("DeepSeek")).toBeTruthy();
+  } finally {
+    client.dispose();
+  }
+});
+
+it("一键接入本机 Magpie 自动探测 127.0.0.1:3425 并写入完整模型池与元数据", async () => {
+  const createdPayloads: unknown[] = [];
+  const view = buildProviderView();
+
+  setSurfaceApiBase("http://localhost:3001");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input, options) => {
+      const url = String(input);
+      if (url.endsWith("/events")) {
+        return codeHostNotificationResponse(options?.signal);
+      }
+      if (url.endsWith("/api/provider-instances/discover-models")) {
+        return Response.json({
+          endpoint: "http://127.0.0.1:3425/v1/models",
+          models: [
+            {
+              id: "group/daily-coding",
+              name: "Daily Coding",
+              capability: "chat",
+              contextWindow: 200000,
+              ownedBy: "group",
+            },
+            {
+              id: "deepseek/deepseek-reasoner",
+              name: "DeepSeek Reasoner",
+              capability: "chat",
+              contextWindow: 131072,
+              maxOutputTokens: 16384,
+              reasoning: true,
+              reasoningEfforts: ["low", "medium", "high"],
+              ownedBy: "deepseek",
+            },
+          ],
+        });
+      }
+      if (
+        url.endsWith("/api/provider-instances") &&
+        options?.method === "POST"
+      ) {
+        const body = JSON.parse(String(options.body));
+        createdPayloads.push(body);
+        return Response.json(
+          {
+            id: "44444444-4444-4444-8444-444444444444",
+            scope: "local",
+            name: body.name,
+            protocol: body.protocol,
+            baseUrl: body.baseUrl,
+            hasCredential: true,
+            configRevision: 1,
+            models: body.models,
+            headerKeys: [],
+            enabled: true,
+          },
+          { status: 201 },
+        );
+      }
+      const call = JSON.parse(String(options?.body ?? "{}"));
+      if (call.service === "providerSettingsService") {
+        return Response.json({ result: view });
+      }
+      return Response.json({ result: {} });
+    }),
+  );
+
+  const client = new CodeHttpChannelClient({
+    apiBase: "http://localhost:3001",
+  });
+  await client.connect();
+  renderSection(client);
+
+  try {
+    await screen.findByTestId("model-provider-empty-state");
+    await userEvent.click(
+      screen.getByTestId("model-provider-connect-magpie-button"),
+    );
+    const dialog = await screen.findByTestId("magpie-connect-dialog");
+    await within(dialog).findByText("group/daily-coding");
+    expect(within(dialog).getByText("deepseek/deepseek-reasoner")).toBeTruthy();
+
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "接入 Magpie" }),
+    );
+    await waitFor(() => expect(createdPayloads).toHaveLength(1));
+    expect(createdPayloads[0]).toMatchObject({
+      name: "Magpie",
+      protocol: "openai-compatible",
+      baseUrl: "http://127.0.0.1:3425/v1",
+      apiKey: "magpie",
+      models: [
+        expect.objectContaining({
+          id: "group/daily-coding",
+          contextWindow: 200000,
+        }),
+        expect.objectContaining({
+          id: "deepseek/deepseek-reasoner",
+          contextWindow: 131072,
+          maxOutputTokens: 16384,
+          reasoningEfforts: ["low", "medium", "high"],
+        }),
+      ],
+    });
+  } finally {
+    client.dispose();
+  }
+});

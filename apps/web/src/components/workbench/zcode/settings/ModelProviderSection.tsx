@@ -1,74 +1,64 @@
-/* eslint-disable max-lines -- Model Provider 设置页需要集中编排导航、表单和 OAuth 交互，后续整体拆分时再收敛。 */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  getProviderFormApiKey,
-  type ProviderSettingsFormProvider,
-} from "@zui/lib/providerSettingsFormTypes.js";
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
-  BIGMODEL_PROVIDER_ID,
-  BUILTIN_MODEL_PROVIDER_IDS,
-  DesktopCommandIds,
-  isStartPlanModelProviderId,
-  type BuiltinModelProviderId,
+  TID_MODEL_PROVIDER_ADD_PROVIDER_BUTTON,
+  TID_MODEL_PROVIDER_TEMPLATE_ITEM,
+  testId,
   type ModelConnectivityResult,
-  type ProviderFamilyConnectionSelection,
-  type ProviderFamilyConnectionSelectionSettings,
-  type ProviderFamilyDomain,
-  type OAuthProviderId,
-  resolveModelProviderFamilyIdByProviderId,
-  resolveModelProviderFamilySpecByProviderId,
-  resolveProviderFamilyDomainFromOAuthProvider,
-  ZAI_PROVIDER_ID,
 } from "@zcode/shared";
-import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import { resolveProviderTemplateName } from "@zcode/provider";
+import type { ProviderInstanceResponse } from "@kenfutwork/shared";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  KeyRoundIcon,
+  Loader2Icon,
+  PlusIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  ZapIcon,
+} from "lucide-react";
 import { Button } from "@zui/components/ui/button.js";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@zui/components/ui/dialog.js";
+import { Input } from "@zui/components/ui/input.js";
+import { Switch } from "@zui/components/ui/switch.js";
 import { useConfirmDialog } from "@zui/hooks/useConfirmDialog.js";
 import { useModelProviders } from "@zui/hooks/useModelProviders.js";
-import { resolveEntitledAccountProviderAccess } from "@zui/lib/accountProviderAccess.js";
-import { usePlatform } from "@zui/hooks/usePlatform.js";
-import { useServices } from "@zui/hooks/useServices.js";
-import { useZCodeStore } from "@zui/store/StoreProvider.js";
-import { logger } from "@zui/logger.js";
-import {
-  PRESET_PROVIDER_SPECS,
-  PRESET_SUBSCRIPTION_TIMEOUT_MS,
-  BIGMODEL_REGISTRATION_URL,
-  type CodingPlanStatus,
-  type ModelProviderNavGroup,
-} from "./model-provider-section/constants";
-import { ModelProviderSectionDetail } from "./model-provider-section/Detail";
-import { ModelProviderEmptyState } from "./model-provider-section/EmptyState";
-import { ModelProviderSectionLayout } from "./model-provider-section/SectionLayout";
-import { ProviderTemplatePicker } from "./model-provider-section/ProviderTemplatePicker";
-import type { CodingPlanLoginOptions } from "./model-provider-section/codingPlanPricingCards";
-import { useModelProviderNavigation } from "./model-provider-section/useModelProviderNavigation";
-import { reportPresetSubscriptionSuccess } from "./model-provider-section/oauthActions";
-import {
-  createCodingPlanProviderNodeKey,
-  createCustomProviderNodeKey,
-  createPresetProviderNodeKey,
-} from "./model-provider-section/utils";
-import {
-  confirmAndDeleteModelProvider,
-  refreshModelProviderSection,
-  refreshProviderPanelAfterAuthChange as refreshModelProviderPanelAfterAuthChange,
-} from "./model-provider-section/modelProviderActions";
-import {
-  useCodingPlanAccessRefresh,
-  useCodingPlanEntitlements,
-} from "./model-provider-section/useCodingPlanEntitlements";
+import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { sortModelProvidersForDisplay } from "@zui/lib/modelProviderOrdering.js";
-import { useSettings } from "@zui/hooks/useSettingService.js";
-import { resolveLogoutProviderFamilyDomain } from "@zui/lib/providerFamilyDomainSettings.js";
+import type { ProviderSettingsFormProvider } from "@zui/lib/providerSettingsFormTypes.js";
+import type { SettingsModelProviderTarget } from "@zui/lib/settingsNavigation.js";
+import { logger } from "@zui/logger.js";
+import { AddProviderDialog } from "@zui/host/AddProviderDialog.js";
+import { MagpieConnectDialog } from "@zui/host/MagpieConnectDialog.js";
+import { MediaDriversPanel } from "@zui/host/MediaDriversPanel.js";
+import { ModelDefaultsSection } from "@zui/host/ModelDefaultsSection.js";
 import {
-  addPendingSettingsSectionListener,
-  consumePendingSettingsModelProviderTarget,
-  type SettingsModelProviderTarget,
-} from "@zui/lib/settingsNavigation.js";
-import { useEnterpriseCodingPlanProducts } from "@zui/settings/model-provider-section/useEnterpriseCodingPlanProducts.js";
-import type { ProviderInstanceResponse } from "@kenfutwork/shared";
-import type { ParsedProviderConfig } from "@zui/host/providerPasteParser.js";
-import { surfaceJson } from "@zui/host/surfaceApi.js";
+  MODEL_KIND_LABELS,
+  modelKind,
+} from "@zui/host/ModelSettingsSummary.js";
+import {
+  isMagpieGatewayUrl,
+  parseProviderPaste,
+  type ParsedProviderPaste,
+} from "@zui/host/providerPasteParser.js";
+import { SettingsSegmentedTabs } from "./SettingsSegmentedTabs";
+import { InlineEditableProviderCard } from "./model-provider-section/InlineEditableProviderCard";
+import { ProviderDetailFeedbackBoundary } from "./model-provider-section/ProviderDetailFeedback";
+import { ProviderLogo } from "./model-provider-section/ProviderLogo";
+import { resolveProviderConnectionApiFormatDisplayLabel } from "./model-provider-section/ProviderApiFormatSelect";
+import { resolveModelProviderDisplayName } from "./model-provider-section/constants";
+import { confirmAndDeleteModelProvider } from "./model-provider-section/modelProviderActions";
 
 export {
   fuzzyMatch,
@@ -76,164 +66,119 @@ export {
   resolveEndpointSuggestionOpenRequest,
 } from "./model-provider-section/utils";
 
-type CodingPlanConnectionNavItem = Extract<
-  ModelProviderNavGroup["items"][number],
-  { type: "codingPlan" | "teamPlan" }
->;
+type ModelSettingsTab = "providers" | "drivers" | "defaults";
 
-function resolveCodingPlanProviderSyncAttemptKey({
-  activeOAuthProvider,
-  oauthProviderId,
-  providerId,
+function extractHost(baseUrl: string | undefined): string {
+  if (!baseUrl?.trim()) return "默认地址";
+  try {
+    const parsed = new URL(baseUrl.trim().replace(/#$/, ""));
+    return parsed.host;
+  } catch {
+    return baseUrl.trim();
+  }
+}
+
+function summarizeProviderModels(provider: ProviderSettingsFormProvider): string {
+  const counts = Object.entries(MODEL_KIND_LABELS).flatMap(([key, label]) => {
+    const count = provider.models.filter((model) => modelKind(model) === key).length;
+    return count > 0 ? [`${label} ${count}`] : [];
+  });
+  return counts.join(" · ") || "未添加模型";
+}
+
+function ProviderListRow({
+  provider,
+  matchedModelId,
+  protocolLabel,
+  onSelect,
+  onToggleEnabled,
 }: {
-  activeOAuthProvider: OAuthProviderId | null;
-  oauthProviderId: OAuthProviderId;
-  providerId: BuiltinModelProviderId;
-}): string | null {
-  if (activeOAuthProvider !== oauthProviderId) {
-    return null;
-  }
-  // 操作身份只由稳定的 provider/auth 事实组成，禁止把 checking 等展示状态放入 key。
-  return `${providerId}:${activeOAuthProvider}`;
-}
+  provider: ProviderSettingsFormProvider;
+  matchedModelId?: string;
+  protocolLabel: string;
+  onSelect: () => void;
+  onToggleEnabled: (enabled: boolean) => void;
+}) {
+  const name = resolveModelProviderDisplayName(provider);
+  const baseUrl =
+    provider.native?.baseUrl ?? provider.config.api?.baseUrl ?? undefined;
+  const isMagpie =
+    isMagpieGatewayUrl(baseUrl) || name.trim().toLowerCase() === "magpie";
+  const metaParts = [
+    extractHost(baseUrl),
+    protocolLabel,
+    summarizeProviderModels(provider),
+  ];
 
-function shouldRetryUnchangedCodingPlanProviderSync({
-  attemptKey,
-  attemptStatus,
-  modeUnchanged,
-  selectedKeyUnchanged,
-}: {
-  attemptKey: string | null;
-  attemptStatus: "inFlight" | "succeeded" | "failed" | undefined;
-  modeUnchanged: boolean;
-  selectedKeyUnchanged: boolean;
-}): boolean {
-  return modeUnchanged && selectedKeyUnchanged && attemptKey !== null && attemptStatus === "failed";
-}
-
-function resolveCodingPlanIntentProviderId(
-  target: SettingsModelProviderTarget | undefined,
-): BuiltinModelProviderId | null {
-  switch (target?.providerId) {
-    case BUILTIN_MODEL_PROVIDER_IDS.zaiIndividualCodingPlan:
-    case BUILTIN_MODEL_PROVIDER_IDS.zaiTeamCodingPlan:
-    case BUILTIN_MODEL_PROVIDER_IDS.zaiStartPlan:
-    case BUILTIN_MODEL_PROVIDER_IDS.bigmodelIndividualCodingPlan:
-    case BUILTIN_MODEL_PROVIDER_IDS.bigmodelTeamCodingPlan:
-    case BUILTIN_MODEL_PROVIDER_IDS.bigmodelStartPlan:
-      return target.providerId;
-    default:
-      return null;
-  }
-}
-
-function shouldRefreshCodingPlanEntitlementsAfterSave(
-  previousProvider: ProviderSettingsFormProvider | undefined,
-  nextProvider: ProviderSettingsFormProvider,
-): boolean {
-  const isCodingPlanProvider =
-    nextProvider.providerId === BUILTIN_MODEL_PROVIDER_IDS.zaiIndividualCodingPlan ||
-    nextProvider.providerId === BUILTIN_MODEL_PROVIDER_IDS.zaiTeamCodingPlan ||
-    nextProvider.providerId === BUILTIN_MODEL_PROVIDER_IDS.zaiStartPlan ||
-    nextProvider.providerId === BUILTIN_MODEL_PROVIDER_IDS.bigmodelIndividualCodingPlan ||
-    nextProvider.providerId === BUILTIN_MODEL_PROVIDER_IDS.bigmodelTeamCodingPlan ||
-    nextProvider.providerId === BUILTIN_MODEL_PROVIDER_IDS.bigmodelStartPlan;
-  if (!isCodingPlanProvider) {
-    return false;
-  }
-
-  // enabled/name/models 这类 UI 配置不会改变权益查询凭据。
-  // 之前保存任意 Coding Plan 字段都会刷新状态，导致侧栏短暂进入 loading 并冲掉当前选中。
   return (
-    (previousProvider ? getProviderFormApiKey(previousProvider).trim() : "") !==
-    getProviderFormApiKey(nextProvider).trim()
+    <div
+      data-testid={`provider-row-${provider.providerId}`}
+      className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-hover/60"
+    >
+      <button
+        type="button"
+        aria-label={name}
+        onClick={onSelect}
+        className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 rounded-md"
+      >
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface">
+          <ProviderLogo logo={provider.config.logo} className="size-5" />
+        </span>
+        <span className="min-w-0 flex-1 space-y-0.5">
+          <span className="flex items-center gap-2">
+            <span className="truncate text-ui-base font-medium text-foreground">
+              {name}
+            </span>
+            {isMagpie ? (
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-primary/10 px-1.5 py-0.5 text-ui-xs text-primary">
+                <ZapIcon className="size-3" aria-hidden="true" />
+                Magpie
+              </span>
+            ) : null}
+            {matchedModelId ? (
+              <span className="truncate rounded bg-surface px-1.5 py-0.5 font-mono text-ui-xs text-foreground-subtle">
+                命中 {matchedModelId}
+              </span>
+            ) : null}
+          </span>
+          <span className="block truncate text-ui-xs text-foreground-subtle">
+            {metaParts.join(" · ")}
+          </span>
+        </span>
+      </button>
+
+      <div className="flex shrink-0 items-center gap-3">
+        <span
+          className={`hidden items-center gap-1 text-ui-xs sm:inline-flex ${
+            provider.credentialConfigured
+              ? "text-foreground-subtle"
+              : "text-amber-600 dark:text-amber-400"
+          }`}
+        >
+          <KeyRoundIcon className="size-3" aria-hidden="true" />
+          {provider.credentialConfigured ? "已配 Key" : "未填 Key"}
+        </span>
+        <Switch
+          size="sm"
+          checked={provider.enabled}
+          aria-label={provider.enabled ? `停用 ${name}` : `启用 ${name}`}
+          onCheckedChange={onToggleEnabled}
+        />
+        <button
+          type="button"
+          aria-label={`编辑 ${name}`}
+          onClick={onSelect}
+          className="flex size-6 items-center justify-center rounded text-foreground-subtlest hover:text-foreground"
+        >
+          <ChevronRightIcon className="size-4" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
   );
 }
 
-function resolveBuiltinPresetOAuthProvider(
-  presetId: BuiltinModelProviderId,
-): OAuthProviderId | null {
-  if (
-    presetId === BUILTIN_MODEL_PROVIDER_IDS.zaiIndividualCodingPlan ||
-    presetId === BUILTIN_MODEL_PROVIDER_IDS.zaiTeamCodingPlan ||
-    presetId === BUILTIN_MODEL_PROVIDER_IDS.zaiStartPlan
-  ) {
-    return ZAI_PROVIDER_ID;
-  }
-  if (
-    presetId === BUILTIN_MODEL_PROVIDER_IDS.bigmodelIndividualCodingPlan ||
-    presetId === BUILTIN_MODEL_PROVIDER_IDS.bigmodelTeamCodingPlan ||
-    presetId === BUILTIN_MODEL_PROVIDER_IDS.bigmodelStartPlan
-  ) {
-    return BIGMODEL_PROVIDER_ID;
-  }
-  return null;
-}
-
-function shouldShowPresetProviderForActiveOAuth(
-  presetId: BuiltinModelProviderId,
-  providerFamilyDomain: ProviderFamilyDomain | null | undefined,
-): boolean {
-  const presetOAuthProvider = resolveBuiltinPresetOAuthProvider(presetId);
-  if (!providerFamilyDomain || !presetOAuthProvider) {
-    return true;
-  }
-  return resolveModelProviderFamilyIdByProviderId(presetId) === providerFamilyDomain;
-}
-
-function clearPendingProviderFamilyConnectionSelection(
-  selections: ProviderFamilyConnectionSelectionSettings,
-  familyId: ProviderFamilyDomain,
-  selection: ProviderFamilyConnectionSelection,
-): ProviderFamilyConnectionSelectionSettings {
-  if (JSON.stringify(selections[familyId]) !== JSON.stringify(selection)) {
-    return selections;
-  }
-  const { [familyId]: _removed, ...rest } = selections;
-  return rest;
-}
-
-function resolveProviderFamilySideNodeKey(providerId: BuiltinModelProviderId): string | null {
-  if (isStartPlanModelProviderId(providerId)) return createCodingPlanProviderNodeKey(providerId);
-  const familySpec = resolveModelProviderFamilySpecByProviderId(providerId);
-  return familySpec ? createPresetProviderNodeKey(familySpec.startPlanProviderId) : null;
-}
-
-function resolveConnectionSelectionForNavItem(
-  item: Extract<
-    ModelProviderNavGroup["items"][number],
-    { type: "preset" | "codingPlan" | "teamPlan" }
-  >,
-): ProviderFamilyConnectionSelection | null {
-  if (item.type === "preset") return null;
-  if (item.type === "teamPlan") {
-    const productId = item.currentProductId?.trim() ?? "";
-    const organizationId = item.organizationId?.trim() ?? "";
-    const projectId = item.projectId?.trim() ?? "";
-    return productId && organizationId && projectId
-      ? { kind: "team-coding-plan", productId, organizationId, projectId }
-      : null;
-  }
-  return isStartPlanModelProviderId(item.presetId) ? null : { kind: "individual-coding-plan" };
-}
-
-function resolveModelProviderSideSelectionKey(
-  item: ModelProviderNavGroup["items"][number],
-): string {
-  if (item.type !== "preset" && item.type !== "codingPlan" && item.type !== "teamPlan") {
-    return item.key;
-  }
-  if (
-    item.type === "preset" ||
-    (item.type === "codingPlan" && isStartPlanModelProviderId(item.presetId))
-  )
-    return item.key;
-  return resolveProviderFamilySideNodeKey(item.presetId) ?? item.key;
-}
-
 /**
- * 模型 Provider 设置只由 SettingsPage 注入 Local Host；这里不接收 workspaceIdentity，
- * 防止远程 workspace 误将 Provider Settings 的读写路由到远端 Environment。
+ * 模型供应商配置页（单列清爽列表 + 聚焦编辑弹窗 + 本机 Magpie 一键接入 + 二级模板弹窗）。
  */
 export function ModelProviderSection({
   workspacePath = "",
@@ -250,9 +195,6 @@ export function ModelProviderSection({
 } = {}) {
   const { intl, locale } = useZCodeIntl();
   const confirmDialog = useConfirmDialog();
-  const platform = usePlatform();
-  const supportsCloudAccounts = platform.supportsCloudAccounts !== false;
-  const { modelSelectionService, oauthService, credentialService } = useServices();
   const {
     modelProviders,
     providerTemplates,
@@ -260,7 +202,7 @@ export function ModelProviderSection({
     loading,
     loadError,
     reload,
-    refreshing: modelProvidersRefreshing,
+    refreshing,
     refresh,
     saveProvider,
     createPersonalProvider,
@@ -270,8 +212,6 @@ export function ModelProviderSection({
     deletePersonalModel,
     deleteProvider,
     reorderProviderModels,
-    saveDisplayOrder,
-    reorderableProviderIds,
     testModelConnectivity,
     providerSettingsView,
   } = useModelProviders({
@@ -282,492 +222,118 @@ export function ModelProviderSection({
       id: "settings.modelProvider.testModel.localWorkspaceUnavailable",
     }),
   });
-  const entitledAccountProviderIds = useMemo<ReadonlySet<string>>(() => {
-    return new Set(
-      (providerSettingsView?.providers ?? [])
-        .filter(
-          (provider) =>
-            provider.effectiveConfig.access?.type === "zhipu-account" &&
-            provider.effectiveConfig.access.entitled === true,
-        )
-        .map((provider) => provider.providerId),
-    );
-  }, [providerSettingsView]);
-  const providerConnectionRefreshSignal = providerSettingsView?.revision;
-  const [initialModelProviderTarget] = useState(() => consumePendingSettingsModelProviderTarget());
-  const [invalidProviderTarget, setInvalidProviderTarget] = useState(() =>
-    Boolean(
-      initialModelProviderTarget && !resolveCodingPlanIntentProviderId(initialModelProviderTarget),
-    ),
-  );
-  const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(() => {
-    const providerId = resolveCodingPlanIntentProviderId(initialModelProviderTarget);
-    return providerId ? resolveProviderFamilySideNodeKey(providerId) : null;
-  });
-  const [presetSubscriptionProviderId, setPresetSubscriptionProviderId] =
-    useState<BuiltinModelProviderId | null>(null);
-  const [codingPlanStatusSyncProviderId, setCodingPlanStatusSyncProviderId] =
-    useState<BuiltinModelProviderId | null>(null);
-  const [codingPlanDisconnectProviderId, setCodingPlanDisconnectProviderId] =
-    useState<BuiltinModelProviderId | null>(null);
-  // 死代码清理：refreshToken 只被已下线的原生购买面板消费，这里仅保留 setter 供
-  // 登录/解绑后的 refreshCodingPlanProducts 契约调用（保持共享 helper 签名不变）。
-  const [, setCodingPlanProductsRefreshToken] = useState(0);
-  const [pendingCreatedProviderId, setPendingCreatedProviderId] = useState<string | null>(null);
-  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
-  const [creatingProvider, setCreatingProvider] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<ModelSettingsTab>("providers");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [editingProviderId, setEditingProviderId] = useState<string | null>(null);
+  const [disabledExpanded, setDisabledExpanded] = useState(false);
+  const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [initialPaste, setInitialPaste] = useState<ParsedProviderPaste | null>(null);
+  const [magpieDialogOpen, setMagpieDialogOpen] = useState(false);
+  const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
+  const [templateSearch, setTemplateSearch] = useState("");
+  const [creatingFromTemplate, setCreatingFromTemplate] = useState(false);
+  const [templateError, setTemplateError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!pendingModelProviderTarget) return;
+    setActiveTab("providers");
     if (
-      !pendingCreatedProviderId ||
-      !modelProviders.some((provider) => provider.providerId === pendingCreatedProviderId)
+      modelProviders.some(
+        (item) => item.providerId === pendingModelProviderTarget.providerId,
+      )
     ) {
-      return;
+      setEditingProviderId(pendingModelProviderTarget.providerId);
     }
-    // saveProvider 会先发布共享快照，再异步落盘；React 在高负载下可能先提交
-    // selectedNodeKey、后提交 provider 列表。导航校正会把暂时不存在的 custom key 回退，
-    // 新 provider 随后出现也不会再自动选中。只在列表事实可见后完成选中与草稿清理。
-    setSelectedNodeKey(createCustomProviderNodeKey(pendingCreatedProviderId));
-    setPendingCreatedProviderId(null);
-  }, [modelProviders, pendingCreatedProviderId]);
+    onConsumePendingModelProviderTarget?.();
+  }, [modelProviders, onConsumePendingModelProviderTarget, pendingModelProviderTarget]);
 
-  const applyModelProviderTarget = useCallback(
-    (target: SettingsModelProviderTarget | undefined) => {
-      if (!target) return false;
-      const providerId = resolveCodingPlanIntentProviderId(target);
-      if (!providerId) {
-        // 未知 ID 不能只静默忽略：pending 指令不消费的话，外部输入错误会困住导航。
-        // 仅显示错误，保留当前可操作页面和持久连接，后续合法导航/手动选择可恢复。
-        logger.warn("[ModelProviderSection] 无法打开目标供应商", { providerId: target.providerId });
-        setInvalidProviderTarget(true);
-        setTemplatePickerOpen(false);
-        return true;
-      }
-
-      setInvalidProviderTarget(false);
-      setTemplatePickerOpen(false);
-      setSelectedNodeKey(resolveProviderFamilySideNodeKey(providerId));
-      return true;
-    },
-    [],
+  const orderedProviders = useMemo(
+    () => sortModelProvidersForDisplay(modelProviders, displayOrder),
+    [modelProviders, displayOrder],
   );
 
-  useEffect(() => {
-    if (!pendingModelProviderTarget) {
-      return;
-    }
-    if (applyModelProviderTarget(pendingModelProviderTarget)) {
-      onConsumePendingModelProviderTarget?.();
-    }
-  }, [applyModelProviderTarget, onConsumePendingModelProviderTarget, pendingModelProviderTarget]);
-
-  useEffect(
+  const nativeProviders = useMemo<ProviderInstanceResponse[]>(
     () =>
-      addPendingSettingsSectionListener((section, detail) => {
-        if (section !== "modelProvider") {
-          return;
-        }
-        applyModelProviderTarget(
-          detail?.modelProviderId
-            ? {
-                providerId: detail.modelProviderId,
-              }
-            : undefined,
-        );
-      }),
-    [applyModelProviderTarget],
-  );
-  const [
-    codingPlanPurchaseTokenAuthenticatedByProviderId,
-    setCodingPlanPurchaseTokenAuthenticatedByProviderId,
-  ] = useState<Partial<Record<BuiltinModelProviderId, boolean>>>({});
-  const [activeOAuthProvider, setActiveOAuthProvider] = useState<OAuthProviderId | null>(null);
-  const [pendingConnectionSelections, setPendingConnectionSelections] =
-    useState<ProviderFamilyConnectionSelectionSettings>({});
-  const presetSubscriptionCompletionProviderIdRef = useRef<BuiltinModelProviderId | null>(null);
-  const codingPlanStatusSyncAttemptsRef = useRef(
-    new Map<string, "inFlight" | "succeeded" | "failed">(),
-  );
-  const requestLoginEntry = useZCodeStore((state) => state.requestLoginEntry);
-  const setUser = useZCodeStore((state) => state.setUser);
-  const oauthError = useZCodeStore((state) => state.oauthError);
-  const setOAuthError = useZCodeStore((state) => state.setOAuthError);
-  const {
-    settings: sharedSettings,
-    loading: sharedSettingsLoading,
-    error: sharedSettingsError,
-    update: updateSharedSettings,
-  } = useSettings();
-  const authenticatedEnterpriseProducts = useEnterpriseCodingPlanProducts({
-    enabled:
-      supportsCloudAccounts &&
-      codingPlanPurchaseTokenAuthenticatedByProviderId[
-        BUILTIN_MODEL_PROVIDER_IDS.bigmodelTeamCodingPlan
-      ] === true,
-    authenticated: true,
-    family: "bigmodel",
-  });
-  // zai 与 bigmodel Team Plan 对称化。原仅 bigmodel 调 hook，
-  // zai 团队订阅永远拉不到、也无法展示对应团队。
-  // zai 独立调 hook（zai family 走 zai provider），下游合并两 family 的订阅产品。
-  const authenticatedZaiEnterpriseProducts = useEnterpriseCodingPlanProducts({
-    enabled:
-      supportsCloudAccounts &&
-      codingPlanPurchaseTokenAuthenticatedByProviderId[
-        BUILTIN_MODEL_PROVIDER_IDS.zaiTeamCodingPlan
-      ] === true,
-    authenticated: true,
-    family: "zai",
-  });
-  const refreshAuthenticatedEnterpriseProducts = useCallback(async () => {
-    await Promise.all([
-      authenticatedEnterpriseProducts.refresh(),
-      authenticatedZaiEnterpriseProducts.refresh(),
-    ]);
-  }, [authenticatedEnterpriseProducts, authenticatedZaiEnterpriseProducts]);
-  const subscribedTeamProducts = useMemo(
-    () => [
-      ...(authenticatedEnterpriseProducts.snapshot?.productList.filter(
-        (product) => product.subscribed === true,
-      ) ?? []),
-      ...(authenticatedZaiEnterpriseProducts.snapshot?.productList.filter(
-        (product) => product.subscribed === true,
-      ) ?? []),
-    ],
-    [
-      authenticatedEnterpriseProducts.snapshot?.productList,
-      authenticatedZaiEnterpriseProducts.snapshot?.productList,
-    ],
-  );
-  const connectionSelections = sharedSettings?.providerFamilyConnectionSelections ?? {};
-  const familyConnectionSettingsFailed = sharedSettingsError !== null && sharedSettings === null;
-  const effectiveConnectionSelections = useMemo(
-    () => ({
-      ...connectionSelections,
-      ...pendingConnectionSelections,
-    }),
-    [connectionSelections, pendingConnectionSelections],
-  );
-  // 原仅检查 bigmodel selectedKey 是否为 team plan，zai team key
-  // 永远不会触发已购团队 fallback（断裂）。改为任一 family 有持久化 team key 即显示。
-  const showPurchasedTeamPlanFallback = Boolean(
-    effectiveConnectionSelections.bigmodel?.kind === "team-coding-plan" ||
-    effectiveConnectionSelections.zai?.kind === "team-coding-plan",
-  );
-  const effectiveProviderFamilyDomain =
-    sharedSettings?.providerFamilyDomain ??
-    resolveProviderFamilyDomainFromOAuthProvider(activeOAuthProvider);
-  const { entitlements: codingPlanEntitlements, refresh: refreshCodingPlanEntitlements } =
-    useCodingPlanEntitlements({
-      providerSettingsView: supportsCloudAccounts ? providerSettingsView : null,
-      connectionSelections: effectiveConnectionSelections,
-      suppressProviderFingerprintAutoRefresh: codingPlanStatusSyncProviderId !== null,
-    });
-  useEffect(() => {
-    setPendingConnectionSelections((current) => {
-      let next = current;
-      for (const [familyId, selection] of Object.entries(current) as Array<
-        [ProviderFamilyDomain, ProviderFamilyConnectionSelection]
-      >) {
-        if (JSON.stringify(connectionSelections[familyId]) !== JSON.stringify(selection)) {
-          continue;
-        }
-        // API Key/Coding Plan tab 点击后 settings 落盘和 hook 刷新是异步的。
-        // 等持久化快照真的追上再清 pending，避免旧 mode 把选中项短暂纠偏回去造成闪烁。
-        next = clearPendingProviderFamilyConnectionSelection(next, familyId, selection);
-      }
-      return next;
-    });
-  }, [connectionSelections]);
-
-  const refreshCodingPlanProducts = useCallback(() => {
-    setCodingPlanProductsRefreshToken((current) => current + 1);
-  }, []);
-
-  const refreshCodingPlanPurchaseTokenState = useCallback(
-    async (
-      options: {
-        clearUserWhenLoggedOut?: boolean;
-        shouldApply?: () => boolean;
-      } = {},
-    ) => {
-      if (!supportsCloudAccounts) return null;
-      const [activeProvider, zaiToken, bigmodelToken] = await Promise.all([
-        credentialService.load("oauth:active_provider"),
-        credentialService.load(`oauth:${ZAI_PROVIDER_ID}:access_token`),
-        credentialService.load(`oauth:${BIGMODEL_PROVIDER_ID}:access_token`),
-      ]);
-      if (options.shouldApply && !options.shouldApply()) {
-        return null;
-      }
-      const normalizedActiveProvider =
-        activeProvider === ZAI_PROVIDER_ID || activeProvider === BIGMODEL_PROVIDER_ID
-          ? activeProvider
-          : null;
-      setActiveOAuthProvider(normalizedActiveProvider);
-      setCodingPlanPurchaseTokenAuthenticatedByProviderId({
-        [BUILTIN_MODEL_PROVIDER_IDS.zaiIndividualCodingPlan]:
-          normalizedActiveProvider === ZAI_PROVIDER_ID && (zaiToken?.trim().length ?? 0) > 0,
-        [BUILTIN_MODEL_PROVIDER_IDS.zaiTeamCodingPlan]:
-          normalizedActiveProvider === ZAI_PROVIDER_ID && (zaiToken?.trim().length ?? 0) > 0,
-        [BUILTIN_MODEL_PROVIDER_IDS.zaiStartPlan]:
-          normalizedActiveProvider === ZAI_PROVIDER_ID && (zaiToken?.trim().length ?? 0) > 0,
-        [BUILTIN_MODEL_PROVIDER_IDS.bigmodelIndividualCodingPlan]:
-          normalizedActiveProvider === BIGMODEL_PROVIDER_ID &&
-          (bigmodelToken?.trim().length ?? 0) > 0,
-        [BUILTIN_MODEL_PROVIDER_IDS.bigmodelTeamCodingPlan]:
-          normalizedActiveProvider === BIGMODEL_PROVIDER_ID &&
-          (bigmodelToken?.trim().length ?? 0) > 0,
-        [BUILTIN_MODEL_PROVIDER_IDS.bigmodelStartPlan]:
-          normalizedActiveProvider === BIGMODEL_PROVIDER_ID &&
-          (bigmodelToken?.trim().length ?? 0) > 0,
-      });
-      if (!normalizedActiveProvider && options.clearUserWhenLoggedOut) {
-        // provider Unlink 已等价于 App logout。
-        // 服务端 token 已清理后，设置页也要同步清掉 Zustand user，否则侧边栏会一直显示旧登录态直到重启。
-        setUser(null);
-        setOAuthError(null);
-      }
-      return normalizedActiveProvider;
-    },
-    [credentialService, setOAuthError, setUser, supportsCloudAccounts],
+      orderedProviders.flatMap((item) => (item.native ? [item.native] : [])),
+    [orderedProviders],
   );
 
-  const refreshProviderPanelAfterAuthChange = useCallback(
-    async ({
-      refreshPlanSnapshots = true,
-      refreshReason = "auth",
-    }: {
-      refreshPlanSnapshots?: boolean;
-      refreshReason?: "auth" | "purchase";
-    }) => {
-      await refreshModelProviderPanelAfterAuthChange({
-        refreshModelProviders: refresh,
-        refreshCodingPlanEntitlements: () =>
-          refreshCodingPlanEntitlements({ force: true, reason: refreshReason }),
-        refreshTeamPlanProducts: refreshAuthenticatedEnterpriseProducts,
-        refreshCodingPlanProducts,
-        refreshPurchaseTokenState: refreshCodingPlanPurchaseTokenState,
-        refreshPlanSnapshots,
-      });
-    },
-    [
-      refresh,
-      refreshAuthenticatedEnterpriseProducts,
-      refreshCodingPlanEntitlements,
-      refreshCodingPlanProducts,
-      refreshCodingPlanPurchaseTokenState,
-      refreshModelProviderPanelAfterAuthChange,
-    ],
-  );
-
-  const syncCodingPlanProviderOnce = useCallback(
-    async (
-      item: CodingPlanConnectionNavItem,
-      options: { userTransition?: boolean; refreshPlanSnapshots?: boolean } = {},
-    ) => {
-      const attemptKey = resolveCodingPlanProviderSyncAttemptKey({
-        activeOAuthProvider,
-        oauthProviderId: item.oauthProviderId,
-        providerId: item.presetId,
-      });
-      if (!attemptKey) {
-        return;
-      }
-      if (
-        options.userTransition !== true &&
-        codingPlanStatusSyncAttemptsRef.current.has(attemptKey)
-      ) {
-        return;
-      }
-      codingPlanStatusSyncAttemptsRef.current.set(attemptKey, "inFlight");
-      setCodingPlanStatusSyncProviderId(item.presetId);
-      try {
-        await refreshProviderPanelAfterAuthChange({
-          refreshPlanSnapshots: options.refreshPlanSnapshots,
-        });
-        codingPlanStatusSyncAttemptsRef.current.set(attemptKey, "succeeded");
-      } catch (error) {
-        // 失败状态必须显式保留。自动水合看到 failed 后不循环重试，
-        // 用户再次点击同一连接项时则可以按 failed 状态主动恢复。
-        codingPlanStatusSyncAttemptsRef.current.set(attemptKey, "failed");
-        throw error;
-      } finally {
-        setCodingPlanStatusSyncProviderId((current) =>
-          current === item.presetId ? null : current,
-        );
-      }
-    },
-    [activeOAuthProvider, refreshProviderPanelAfterAuthChange],
-  );
-
-  useEffect(() => {
-    let disposed = false;
-
-    void refreshCodingPlanPurchaseTokenState({
-      shouldApply: () => !disposed,
-    });
-
-    return () => {
-      disposed = true;
-    };
-  }, [providerConnectionRefreshSignal, refreshCodingPlanPurchaseTokenState]);
-
-  const presetProviders = useMemo(
+  const editingProvider = useMemo(
     () =>
-      PRESET_PROVIDER_SPECS.filter((preset) =>
-        supportsCloudAccounts && shouldShowPresetProviderForActiveOAuth(preset.id, effectiveProviderFamilyDomain),
-      ).map((preset) => ({
-        ...preset,
-        provider: modelProviders.find((provider) => provider.providerId === preset.id) ?? null,
-      })),
-    [effectiveProviderFamilyDomain, modelProviders, supportsCloudAccounts],
+      editingProviderId
+        ? orderedProviders.find((item) => item.providerId === editingProviderId) ??
+          null
+        : null,
+    [editingProviderId, orderedProviders],
   );
 
-  useEffect(() => {
-    if (!presetSubscriptionProviderId) {
-      return;
-    }
-
-    const accountEntitled = Boolean(
-      resolveEntitledAccountProviderAccess(providerSettingsView, presetSubscriptionProviderId),
-    );
-    if (accountEntitled) {
-      if (presetSubscriptionCompletionProviderIdRef.current === presetSubscriptionProviderId) {
-        return;
+  const filteredEntries = useMemo<
+    Array<{ provider: ProviderSettingsFormProvider; matchedModelId?: string }>
+  >(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return orderedProviders.flatMap((provider) => {
+      if (!q) return [{ provider }];
+      const name = resolveModelProviderDisplayName(provider).toLowerCase();
+      const baseUrl = (
+        provider.native?.baseUrl ||
+        provider.config.api?.baseUrl ||
+        ""
+      ).toLowerCase();
+      if (name.includes(q) || baseUrl.includes(q)) {
+        return [{ provider }];
       }
-
-      presetSubscriptionCompletionProviderIdRef.current = presetSubscriptionProviderId;
-      void (async () => {
-        void reportPresetSubscriptionSuccess({
-          platform,
-          presetId: presetSubscriptionProviderId,
-        });
-        try {
-          // 连接/重新授权成功后 provider apiKey 会先于权益接口结果落盘。
-          // pending 必须等本轮权益刷新完成后再清，否则 Plan Card 会短暂显示旧套餐态或非 loading 状态。
-          await refreshProviderPanelAfterAuthChange({});
-        } finally {
-          presetSubscriptionCompletionProviderIdRef.current = null;
-          setCodingPlanStatusSyncProviderId((current) =>
-            current === presetSubscriptionProviderId ? null : current,
-          );
-          setPresetSubscriptionProviderId((current) =>
-            current === presetSubscriptionProviderId ? null : current,
-          );
-        }
-      })();
-    }
-  }, [
-    platform,
-    presetSubscriptionProviderId,
-    providerSettingsView,
-    refreshProviderPanelAfterAuthChange,
-  ]);
-
-  useEffect(() => {
-    if (!presetSubscriptionProviderId) {
-      return;
-    }
-
-    const timeoutId = setTimeout(() => {
-      setCodingPlanStatusSyncProviderId((current) =>
-        current === presetSubscriptionProviderId ? null : current,
+      const matchedModel = provider.models.find(
+        (model) =>
+          model.modelId.toLowerCase().includes(q) ||
+          (model.native?.name ?? "").toLowerCase().includes(q),
       );
-      setPresetSubscriptionProviderId((current) => {
-        if (current !== presetSubscriptionProviderId) {
-          return current;
-        }
-        return null;
-      });
-    }, PRESET_SUBSCRIPTION_TIMEOUT_MS);
-
-    return () => {
-      clearTimeout(timeoutId);
-    };
-  }, [presetSubscriptionProviderId]);
-
-  const { navigationGroups, navigationItems, selectedNavItem, navigationUnavailable } =
-    useModelProviderNavigation({
-      supportsCloudAccounts,
-      presetProviders,
-      modelProviders,
-      entitledAccountProviderIds,
-      modelProvidersLoading: loading,
-      displayOrder,
-      codingPlanEntitlements,
-      subscribedTeamProducts,
-      providerFamilyDomain: effectiveProviderFamilyDomain,
-      connectionSelections: effectiveConnectionSelections,
-      pendingConnectionSelections,
-      showPurchasedTeamPlanFallback,
-      familyConnectionSettingsLoading: sharedSettingsLoading && sharedSettings === null,
-      familyConnectionSettingsFailed,
-      selectedNodeKey,
-      setSelectedNodeKey,
-      intl,
+      if (matchedModel) {
+        return [{ provider, matchedModelId: matchedModel.modelId }];
+      }
+      return [];
     });
-  const selectedPlanAccessKey =
-    selectedNavItem?.type === "codingPlan" || selectedNavItem?.type === "teamPlan"
-      ? selectedNavItem.key
-      : null;
-  // 套餐卡每次被用户打开时按需校正；共享 freshness window 保证一分钟内切换返回
-  // 不会放大 quota 请求。权益展示更新不等于用户重新打开套餐。
-  useCodingPlanAccessRefresh({
-    refresh: refreshCodingPlanEntitlements,
-    selectedPlanKey: selectedPlanAccessKey,
-  });
+  }, [orderedProviders, searchQuery]);
 
-  useEffect(() => {
-    if (selectedNavItem?.type !== "codingPlan" && selectedNavItem?.type !== "teamPlan") {
-      return;
-    }
-    if (
-      activeOAuthProvider !== selectedNavItem.oauthProviderId ||
-      presetSubscriptionProviderId === selectedNavItem.presetId ||
-      codingPlanDisconnectProviderId === selectedNavItem.presetId
-    ) {
-      return;
-    }
+  const activeEntries = useMemo(
+    () => filteredEntries.filter((entry) => entry.provider.enabled),
+    [filteredEntries],
+  );
+  const disabledEntries = useMemo(
+    () => filteredEntries.filter((entry) => !entry.provider.enabled),
+    [filteredEntries],
+  );
 
-    const accountEntitled = selectedNavItem.accountEntitled === true;
-    if (accountEntitled) {
-      return;
-    }
+  const showDisabledList =
+    disabledExpanded ||
+    activeEntries.length === 0 ||
+    searchQuery.trim().length > 0;
 
-    // 这是首次水合校正，不是由详情 status 驱动的状态机。
-    // 同一 provider/OAuth 组合只执行一次，checking 与最终状态来回切换不能重启刷新。
-    void syncCodingPlanProviderOnce(selectedNavItem).catch((error) => {
-      logger.warn("[ModelProviderSection] 自动同步 Coding Plan provider 失败", {
-        providerId: selectedNavItem.presetId,
-        error,
-      });
+  const filteredTemplates = useMemo(() => {
+    const q = templateSearch.trim().toLowerCase();
+    if (!q) return providerTemplates;
+    return providerTemplates.filter((template) => {
+      const label = resolveProviderTemplateName(
+        template.templateId,
+        template,
+        locale,
+      ).toLowerCase();
+      return (
+        label.includes(q) || template.templateId.toLowerCase().includes(q)
+      );
     });
-  }, [
-    activeOAuthProvider,
-    codingPlanDisconnectProviderId,
-    presetSubscriptionProviderId,
-    selectedNavItem,
-    syncCodingPlanProviderOnce,
-  ]);
+  }, [providerTemplates, templateSearch, locale]);
 
   const handleSave = useCallback(
     async (config: ProviderSettingsFormProvider) => {
       try {
-        const previousProvider = modelProviders.find(
-          (provider) => provider.providerId === config.providerId,
-        );
-        // 配置不可执行不是用户退出账号；保存不得顺带清空账号域，否则套餐再选也无法就绪。
         await saveProvider(config);
-        if (shouldRefreshCodingPlanEntitlementsAfterSave(previousProvider, config)) {
-          refreshCodingPlanEntitlements();
-        }
       } catch (error) {
         logger.error("[ModelProviderSection] 保存模型供应商失败", error);
         throw error;
       }
     },
-    [modelProviders, refreshCodingPlanEntitlements, saveProvider],
+    [saveProvider],
   );
 
   const handleDelete = useCallback(
@@ -776,320 +342,44 @@ export function ModelProviderSection({
         provider,
         confirmDialog,
         intl,
-        deleteProvider,
+        deleteProvider: async (providerId) => {
+          await deleteProvider(providerId);
+          setEditingProviderId((current) =>
+            current === providerId ? null : current,
+          );
+        },
       });
     },
     [confirmDialog, deleteProvider, intl],
   );
 
-  const handleOpenApiKeyUrl = useCallback(
-    (url: string) => {
-      const normalizedUrl = url.trim();
-      if (!normalizedUrl) {
-        return;
-      }
-      platform.openExternal(normalizedUrl);
-    },
-    [platform],
-  );
-
-  const handleCodingPlanLogin = useCallback(
-    (
-      presetId: BuiltinModelProviderId,
-      providerId: OAuthProviderId,
-      providerName: string,
-      status: CodingPlanStatus,
-      options?: CodingPlanLoginOptions,
-    ) => {
-      setPresetSubscriptionProviderId(presetId);
-      setCodingPlanStatusSyncProviderId(presetId);
-      logger.info("[ModelProviderSection] 请求通过统一登录入口登录并连接 Coding Plan", {
-        presetId,
-        providerId,
-        providerName,
-        status,
-        forceOAuth: options?.forceOAuth === true,
-      });
-      if (activeOAuthProvider === providerId && options?.forceOAuth !== true) {
-        void refreshProviderPanelAfterAuthChange({}).finally(() => {
-          setPresetSubscriptionProviderId((current) => (current === presetId ? null : current));
-          setCodingPlanStatusSyncProviderId((current) => (current === presetId ? null : current));
-        });
-        return;
-      }
-      // ZAI/BigModel provider 不再有独立 connection，Connect 必须切换 App active provider。
-      return requestLoginEntry(providerId);
-    },
-    [activeOAuthProvider, refreshProviderPanelAfterAuthChange, requestLoginEntry],
-  );
-
-  const handleCodingPlanDisconnect = useCallback(
-    async (presetId: BuiltinModelProviderId, providerId: OAuthProviderId, providerName: string) => {
-      if (providerId !== BIGMODEL_PROVIDER_ID && providerId !== ZAI_PROVIDER_ID) {
-        return;
-      }
-
-      setCodingPlanDisconnectProviderId(presetId);
-      setCodingPlanStatusSyncProviderId(presetId);
-      try {
-        logger.info("[ModelProviderSection] 请求解绑 Coding Plan provider", {
-          presetId,
-          providerId,
-          providerName,
-        });
-        // ZAI/BigModel provider 已恢复为 App 登录镜像。
-        // 这里的 Unlink 必须走 provider logout，退出当前 active provider 并触发另一组 provider 恢复 Connect。
-        const nextProviderFamilyDomain = resolveLogoutProviderFamilyDomain({
-          currentDomain: sharedSettings?.providerFamilyDomain,
-        });
-        await oauthService.logout(providerId);
-        // Coding Plan 官网 webview 使用独立持久 partition，provider Unlink 也属于账号边界。
-        if (typeof platform.executeDesktopCommand === "function") {
-          await platform.executeDesktopCommand(DesktopCommandIds.ClearCodingPlanWebviewStorage);
-        }
-        await updateSharedSettings({
-          providerFamilyDomain: (nextProviderFamilyDomain ?? "") as never,
-          providerFamilyDomainUpdatedAt: Date.now(),
-          providerFamilyDomainMigrated: true,
-        });
-        await refreshCodingPlanPurchaseTokenState({ clearUserWhenLoggedOut: true });
-        await refresh();
-        // 解绑后 batch-preview 的订阅/鉴权态已经失效，套餐卡片内部缓存必须刷新，
-        // 否则按钮会继续沿用解绑前的 purchased 或 authenticated 状态。
-        refreshCodingPlanProducts();
-        // unlink 前的 React 闭包里仍可能保留旧 Start/Coding provider key。
-        // 解绑按钮只等待本地 logout 和 provider 列表刷新；权益 hook 会在新 provider 快照落地后清空旧状态。
-      } catch (error) {
-        logger.error("[ModelProviderSection] 解绑 Coding Plan provider 失败", {
-          presetId,
-          providerId,
-          providerName,
-          error,
-        });
-      } finally {
-        setCodingPlanDisconnectProviderId((current) => (current === presetId ? null : current));
-        setCodingPlanStatusSyncProviderId((current) => (current === presetId ? null : current));
-      }
-    },
-    [
-      oauthService,
-      platform,
-      updateSharedSettings,
-      sharedSettings?.providerFamilyDomain,
-      modelSelectionService,
-      refresh,
-      refreshCodingPlanEntitlements,
-      refreshCodingPlanProducts,
-      refreshCodingPlanPurchaseTokenState,
-    ],
-  );
-
-  const persistProviderFamilyModeForNavItem = useCallback(
-    async (item: (typeof navigationItems)[number]) => {
-      if (item.type !== "preset" && item.type !== "codingPlan" && item.type !== "teamPlan") {
-        return;
-      }
-      const familySpec = resolveModelProviderFamilySpecByProviderId(item.presetId);
-      if (!familySpec) {
-        return;
-      }
-      const selection = resolveConnectionSelectionForNavItem(item);
-      if (!selection) return;
-      const selectionUnchanged =
-        JSON.stringify(connectionSelections[familySpec.id]) === JSON.stringify(selection);
-      // 同套餐仍可能缺少持久账号域；用户重选必须补齐，不能用页面展示兜底值去重。
-      const modeUnchanged = sharedSettings?.providerFamilyDomain === familySpec.id;
-      const selectedKeyUnchanged = selectionUnchanged;
-      const planSyncAttemptKey =
-        item.type === "codingPlan" || item.type === "teamPlan"
-          ? resolveCodingPlanProviderSyncAttemptKey({
-              activeOAuthProvider,
-              oauthProviderId: item.oauthProviderId,
-              providerId: item.presetId,
-            })
-          : null;
-      if (modeUnchanged && selectedKeyUnchanged) {
-        const isPlanItem = item.type === "codingPlan" || item.type === "teamPlan";
-        const planSyncAttemptStatus = planSyncAttemptKey
-          ? codingPlanStatusSyncAttemptsRef.current.get(planSyncAttemptKey)
-          : undefined;
-        if (
-          isPlanItem &&
-          shouldRetryUnchangedCodingPlanProviderSync({
-            attemptKey: planSyncAttemptKey,
-            attemptStatus: planSyncAttemptStatus,
-            modeUnchanged,
-            selectedKeyUnchanged,
-          })
-        ) {
-          try {
-            await syncCodingPlanProviderOnce(item, {
-              userTransition: true,
-              refreshPlanSnapshots: false,
-            });
-          } catch (error) {
-            logger.warn("[ModelProviderSection] 重试同步 Coding Plan provider 失败", {
-              providerId: item.presetId,
-              error,
-            });
-          }
-        }
-        return;
-      }
-      setPendingConnectionSelections((current) => ({
-        ...current,
-        [familySpec.id]: selection,
-      }));
-      if (planSyncAttemptKey) {
-        // pending state 会先触发渲染；先占位，避免水合 effect 在设置落盘前重复发起同步。
-        codingPlanStatusSyncAttemptsRef.current.set(planSyncAttemptKey, "inFlight");
-      }
-      try {
-        await updateSharedSettings({
-          providerFamilyDomain: familySpec.id,
-          providerFamilyDomainUpdatedAt: Date.now(),
-          providerFamilyDomainMigrated: true,
-          providerFamilyConnectionSelections: {
-            ...connectionSelections,
-            [familySpec.id]: selection,
-          },
-        });
-        if (item.type === "codingPlan" || item.type === "teamPlan") {
-          // 用户动作拥有连接方式 transition：设置落盘后只刷新一次目标 Plan provider。
-          await syncCodingPlanProviderOnce(item, {
-            userTransition: true,
-            refreshPlanSnapshots: false,
-          });
-        }
-      } catch (error) {
-        if (planSyncAttemptKey) {
-          // 设置落盘或后续 provider 同步失败时必须允许同项重试。
-          codingPlanStatusSyncAttemptsRef.current.set(planSyncAttemptKey, "failed");
-        }
-        logger.warn("[ModelProviderSection] 保存模型供应商连接方式失败", {
-          familyId: familySpec.id,
-          error,
-        });
-        setPendingConnectionSelections((current) =>
-          clearPendingProviderFamilyConnectionSelection(current, familySpec.id, selection),
-        );
-      }
-    },
-    [
-      activeOAuthProvider,
-      connectionSelections,
-      sharedSettings?.providerFamilyDomain,
-      syncCodingPlanProviderOnce,
-      updateSharedSettings,
-    ],
-  );
-
-  const handleSelectNavItem = useCallback(
-    (item: (typeof navigationItems)[number]) => {
-      setInvalidProviderTarget(false);
-      setSelectedNodeKey(resolveModelProviderSideSelectionKey(item));
-      setTemplatePickerOpen(false);
-      void persistProviderFamilyModeForNavItem(item);
-    },
-    [persistProviderFamilyModeForNavItem],
-  );
-
-  const handleCreateProvider = useCallback(
-    async (input: { templateId?: string; providerName?: string }) => {
-      setCreatingProvider(true);
-      try {
-        const created = await createPersonalProvider({ ...input, locale });
-        setPendingCreatedProviderId(created.providerId);
-        setSelectedNodeKey(createCustomProviderNodeKey(created.providerId));
-        setTemplatePickerOpen(false);
-      } catch (error) {
-        setPendingCreatedProviderId(null);
-        throw error;
-      } finally {
-        setCreatingProvider(false);
-      }
-    },
-    [createPersonalProvider, locale],
-  );
-
-  const handleCreateFromParsed = useCallback(
-    async (parsed: ParsedProviderConfig) => {
-      setCreatingProvider(true);
-      try {
-        const created = await surfaceJson<ProviderInstanceResponse>("/api/provider-instances", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            name: parsed.name,
-            protocol: parsed.protocol,
-            baseUrl: parsed.baseUrl,
-            ...(parsed.apiKey ? { apiKey: parsed.apiKey } : {}),
-            ...(parsed.protocol === "openai-compatible"
-              ? {
-                  compat: {
-                    chatApi:
-                      parsed.apiFormat === "openai-responses" ? "responses" : "completions",
-                  },
-                }
-              : {}),
-            models: parsed.modelId
-              ? [{ id: parsed.modelId, name: parsed.modelId, capability: "chat" }]
-              : [],
-            enabled: true,
-          }),
-        });
-        await refresh();
-        setPendingCreatedProviderId(created.id);
-        setSelectedNodeKey(createCustomProviderNodeKey(created.id));
-        setTemplatePickerOpen(false);
-      } catch (error) {
-        setPendingCreatedProviderId(null);
-        throw error;
-      } finally {
-        setCreatingProvider(false);
-      }
-    },
-    [refresh],
-  );
-
-  const handleReorderProviderIds = useCallback(
-    async (orderedGroupProviderIds: string[]) => {
-      const groupProviderIdSet = new Set(orderedGroupProviderIds);
-      const currentProviderIds = sortModelProvidersForDisplay(modelProviders, displayOrder).map(
-        (provider) => provider.providerId,
+  const handleCreateFromTemplate = async (templateId: string) => {
+    if (creatingFromTemplate) return;
+    setCreatingFromTemplate(true);
+    setTemplateError(null);
+    try {
+      const created = await createPersonalProvider({ templateId, locale });
+      setTemplatesModalOpen(false);
+      setEditingProviderId(created.providerId);
+    } catch (error) {
+      setTemplateError(
+        error instanceof Error ? error.message : "从模板创建失败，请重试。",
       );
-      const insertionIndex = currentProviderIds.findIndex((providerId) =>
-        groupProviderIdSet.has(providerId),
-      );
-      if (insertionIndex < 0) {
-        return;
-      }
-      const nextProviderIds = currentProviderIds.filter(
-        (providerId) => !groupProviderIdSet.has(providerId),
-      );
-      nextProviderIds.splice(insertionIndex, 0, ...orderedGroupProviderIds);
-      await saveDisplayOrder({
-        providerIds: nextProviderIds,
-      });
-    },
-    [displayOrder, modelProviders, saveDisplayOrder],
-  );
+    } finally {
+      setCreatingFromTemplate(false);
+    }
+  };
 
   const handleTestModel = useCallback(
-    async (providerId: string, modelId: string): Promise<ModelConnectivityResult> => {
-      return testModelConnectivity(providerId, modelId);
-    },
+    async (
+      providerId: string,
+      modelId: string,
+    ): Promise<ModelConnectivityResult> =>
+      testModelConnectivity(providerId, modelId),
     [testModelConnectivity],
   );
 
-  // 首屏慢网时之前直接 return null，导致整块模型供应商页空白，
-  // 已有的左侧分组 loading 和刷新按钮 loading 都没有机会渲染。
-  // 这里改为始终先渲染布局壳子，再按分组展示 loading，避免用户误以为页面坏了。
-  const presetLoading = loading || modelProvidersRefreshing;
-  const customLoading = loading || modelProvidersRefreshing;
-  // KenFutWork 宿主偏差：BYOK-only 关闭云账号后，零供应商是合法稳态而非加载态，
-  // 原渲染会让 Detail 的 !selectedNavItem 分支永久显示加载占位。
-  const navigationEmpty = !presetLoading && navigationItems.length === 0;
+  const isBusyLoading = loading || refreshing;
 
   if (loadError) {
     return (
@@ -1103,113 +393,345 @@ export function ModelProviderSection({
   }
 
   return (
-    <ModelProviderSectionLayout
-      refreshLabel={intl.formatMessage({ id: "settings.modelProvider.refresh" })}
-      loadingLabel={intl.formatMessage({ id: "common.loading" })}
-      presetLoading={presetLoading}
-      customLoading={customLoading}
-      onRefresh={() => {
-        void refreshModelProviderSection({
-          refresh,
-          // 手动刷新设置页时也要同时刷新 Z.ai / BigModel Team Plan 快照；
-          // 原来只刷新 BigModel，Z.ai Team Plan 购买或订阅变化后会继续显示旧项目。
-          refreshTeamPlanProducts: refreshAuthenticatedEnterpriseProducts,
-        });
-        refreshCodingPlanEntitlements();
-      }}
-      addProviderLabel={intl.formatMessage({ id: "settings.modelProvider.addProviderAction" })}
-      onAddProvider={() => setTemplatePickerOpen(true)}
-      navigationGroups={navigationGroups}
-      selectedNodeKey={selectedNodeKey}
-      onSelectNavItem={handleSelectNavItem}
-      onReorderProviderIds={handleReorderProviderIds}
-      reorderableProviderIds={reorderableProviderIds}
-    >
-      {(invalidProviderTarget || navigationUnavailable) && !templatePickerOpen ? (
-        <p role="alert" className="mb-3 text-ui-base text-destructive">
-          {intl.formatMessage({
-            id: invalidProviderTarget
-              ? "settings.modelProvider.navigationUnavailable"
-              : "settings.modelProvider.connectionUnavailable",
-          })}
-        </p>
-      ) : null}
-      {templatePickerOpen ? (
-        <ProviderTemplatePicker
-          templates={providerTemplates}
-          creating={creatingProvider}
-          onBack={() => setTemplatePickerOpen(false)}
-          onCreateFromTemplate={(templateId) => {
-            return handleCreateProvider({ templateId });
-          }}
-          onCreateCustom={(label) => {
-            return handleCreateProvider({ providerName: label });
-          }}
-          onCreateFromParsed={handleCreateFromParsed}
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SettingsSegmentedTabs<ModelSettingsTab>
+          value={activeTab}
+          onValueChange={setActiveTab}
+          items={[
+            { value: "providers", label: "供应商" },
+            { value: "drivers", label: "媒体驱动" },
+            { value: "defaults", label: "默认模型" },
+          ]}
         />
-      ) : navigationEmpty ? (
-        <ModelProviderEmptyState onAddProvider={() => setTemplatePickerOpen(true)} />
+
+        {activeTab === "providers" ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="model-provider-connect-magpie-button"
+              onClick={() => setMagpieDialogOpen(true)}
+            >
+              <ZapIcon className="size-3.5" aria-hidden="true" />
+              接入 Magpie
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isBusyLoading}
+              aria-label={intl.formatMessage({
+                id: "settings.modelProvider.refresh",
+              })}
+              onClick={() => {
+                void refresh();
+              }}
+            >
+              <RefreshCwIcon
+                className={`size-3.5 ${isBusyLoading ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+              {intl.formatMessage({ id: "settings.modelProvider.refresh" })}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              data-testid={TID_MODEL_PROVIDER_ADD_PROVIDER_BUTTON}
+              onClick={() => {
+                setInitialPaste(null);
+                setAddDialogOpen(true);
+              }}
+            >
+              <PlusIcon className="size-3.5" aria-hidden="true" />
+              {intl.formatMessage({
+                id: "settings.modelProvider.addProviderAction",
+              })}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+
+      {activeTab === "drivers" ? (
+        <MediaDriversPanel providers={nativeProviders} />
+      ) : activeTab === "defaults" ? (
+        <ModelDefaultsSection showHeading={false} />
+      ) : loading && orderedProviders.length === 0 ? (
+        <div className="flex min-h-48 items-center justify-center gap-2 rounded-xl border border-border bg-card text-ui-base text-foreground-subtle">
+          <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+          {intl.formatMessage({ id: "common.loading" })}
+        </div>
+      ) : orderedProviders.length === 0 ? (
+        <div
+          data-testid="model-provider-empty-state"
+          className="flex flex-col items-center justify-center gap-4 rounded-xl border border-border bg-card px-6 py-12 text-center"
+        >
+          <div className="text-ui-lg font-semibold text-foreground">
+            {intl.formatMessage({ id: "settings.modelProvider.emptyTitle" })}
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button
+              type="button"
+              onClick={() => {
+                setInitialPaste(null);
+                setAddDialogOpen(true);
+              }}
+            >
+              <PlusIcon className="size-3.5" aria-hidden="true" />
+              {intl.formatMessage({
+                id: "settings.modelProvider.addProviderAction",
+              })}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setMagpieDialogOpen(true)}
+            >
+              <ZapIcon className="size-3.5" aria-hidden="true" />
+              接入本机 Magpie
+            </Button>
+          </div>
+        </div>
       ) : (
-        <ModelProviderSectionDetail
-          connectionSelections={effectiveConnectionSelections}
-          providerSettingsView={providerSettingsView}
-          selectedNavItem={selectedNavItem}
-          navigationItems={navigationItems}
-          connectionSettingsFailed={familyConnectionSettingsFailed}
-          startPlanSubscriptionCount={(() => {
-            const providerId =
-              selectedNavItem && "presetId" in selectedNavItem ? selectedNavItem.presetId : null;
-            const family = providerId
-              ? resolveModelProviderFamilySpecByProviderId(providerId)
-              : null;
-            const entitlement = family ? codingPlanEntitlements[family.startPlanProviderId] : null;
-            // 只展示当前 Family 已查询到的权益，不用当前是否选中 Start 代替拥有数量。
-            return entitlement?.error
-              ? 0
-              : (entitlement?.snapshot?.subscription?.details.length ?? 0);
-          })()}
-          presetLoading={presetLoading}
-          codingPlanAuthError={oauthError}
-          codingPlanPurchaseTokenAuthenticatedByProviderId={
-            codingPlanPurchaseTokenAuthenticatedByProviderId
-          }
-          presetSubscriptionProviderId={presetSubscriptionProviderId}
-          codingPlanStatusSyncProviderId={codingPlanStatusSyncProviderId}
-          codingPlanDisconnectProviderId={codingPlanDisconnectProviderId}
-          onSave={handleSave}
-          onAddPersonalModel={addPersonalModel}
-          onSavePersonalModelDraft={savePersonalModelDraft}
-          onSetPersonalModelEnabled={setPersonalModelEnabled}
-          onDeletePersonalModel={deletePersonalModel}
-          onDelete={handleDelete}
-          // Provider 的左栏排序权限被误复用成模型排序门禁，导致 Built-in / Account
-          // Provider 的 Effective 模型无法写入 Personal modelOrder。模型调序独立于成员来源。
-          onReorderProviderModels={reorderProviderModels}
-          onTestModel={handleTestModel}
-          onCodingPlanLogin={handleCodingPlanLogin}
-          onRetryCodingPlan={() => {
-            // 取 Key 失败不等于登录失效；沿用 Host 手动刷新，不清除 OAuth 或重新登录。
-            logger.info("[ModelProviderSection] 重试获取套餐状态");
-            return refresh().then(() =>
-              refreshCodingPlanEntitlements({ force: true, reason: "manual" }),
-            );
-          }}
-          onCodingPlanDisconnect={handleCodingPlanDisconnect}
-          onOpenApiKeyUrl={handleOpenApiKeyUrl}
-          onSelectNavItem={handleSelectNavItem}
-          onOpenBigModelRegistration={() => {
-            // 未注册提示来自一次失败的 OAuth checking 状态；跳转注册后要恢复普通状态，避免提示卡住。
-            setOAuthError(null);
-            setPresetSubscriptionProviderId((current) =>
-              current === BUILTIN_MODEL_PROVIDER_IDS.bigmodelIndividualCodingPlan ? null : current,
-            );
-            platform.openExternal(BIGMODEL_REGISTRATION_URL);
-          }}
-          onCodingPlanPurchaseComplete={async () => {
-            await refreshProviderPanelAfterAuthChange({ refreshReason: "purchase" });
-          }}
-        />
+        <div className="space-y-3">
+          <div className="relative">
+            <SearchIcon
+              className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-foreground-subtlest"
+              aria-hidden="true"
+            />
+            <Input
+              aria-label="搜索供应商或模型"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              onPaste={(event) => {
+                const text = event.clipboardData.getData("text");
+                const parsed = parseProviderPaste(text);
+                if (parsed) {
+                  event.preventDefault();
+                  setInitialPaste(parsed);
+                  setAddDialogOpen(true);
+                }
+              }}
+              placeholder="搜索供应商 / 模型 ID · 粘贴 curl 或 .env 直接导入"
+              className="h-9 pl-9 text-ui-sm"
+            />
+          </div>
+
+          {filteredEntries.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-surface/40 px-4 py-8 text-center text-ui-sm text-foreground-subtle">
+              没有匹配的供应商或模型
+            </div>
+          ) : (
+            <>
+              {activeEntries.length > 0 ? (
+                <div
+                  data-testid="active-providers-list"
+                  className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
+                >
+                  {activeEntries.map(({ provider, matchedModelId }) => (
+                    <ProviderListRow
+                      key={provider.providerId}
+                      provider={provider}
+                      matchedModelId={matchedModelId}
+                      protocolLabel={resolveProviderConnectionApiFormatDisplayLabel(
+                        intl,
+                        provider.native?.protocol ??
+                          provider.config.api?.type ??
+                          "openai-chat-completions",
+                      )}
+                      onSelect={() => setEditingProviderId(provider.providerId)}
+                      onToggleEnabled={(enabled) => {
+                        void handleSave({ ...provider, enabled }).catch(
+                          () => undefined,
+                        );
+                      }}
+                    />
+                  ))}
+                </div>
+              ) : null}
+
+              {disabledEntries.length > 0 ? (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    data-testid="disabled-providers-toggle"
+                    onClick={() => setDisabledExpanded((value) => !value)}
+                    className="inline-flex items-center gap-1.5 text-ui-xs font-medium text-foreground-subtle hover:text-foreground"
+                  >
+                    {showDisabledList ? (
+                      <ChevronDownIcon className="size-3.5" />
+                    ) : (
+                      <ChevronRightIcon className="size-3.5" />
+                    )}
+                    已停用 ({disabledEntries.length})
+                  </button>
+                  {showDisabledList ? (
+                    <div
+                      data-testid="disabled-providers-list"
+                      className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/70 opacity-85"
+                    >
+                      {disabledEntries.map(({ provider, matchedModelId }) => (
+                        <ProviderListRow
+                          key={provider.providerId}
+                          provider={provider}
+                          matchedModelId={matchedModelId}
+                          protocolLabel={resolveProviderConnectionApiFormatDisplayLabel(
+                            intl,
+                            provider.native?.protocol ??
+                              provider.config.api?.type ??
+                              "openai-chat-completions",
+                          )}
+                          onSelect={() =>
+                            setEditingProviderId(provider.providerId)
+                          }
+                          onToggleEnabled={(enabled) => {
+                            void handleSave({ ...provider, enabled }).catch(
+                              () => undefined,
+                            );
+                          }}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
       )}
-    </ModelProviderSectionLayout>
+
+      <Dialog
+        open={editingProvider !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditingProviderId(null);
+        }}
+      >
+        <DialogContent
+          data-testid="provider-editor-dialog"
+          className="max-h-[88vh] sm:max-w-3xl grid-rows-[auto_minmax(0,1fr)] overflow-clip"
+        >
+          <DialogHeader className="sr-only">
+            <DialogTitle>
+              {editingProvider
+                ? resolveModelProviderDisplayName(editingProvider)
+                : "编辑供应商"}
+            </DialogTitle>
+            <DialogDescription>供应商连接与模型配置</DialogDescription>
+          </DialogHeader>
+          {editingProvider ? (
+            <div className="relative min-h-0 overflow-y-auto pr-1 pb-12">
+              <ProviderDetailFeedbackBoundary key={editingProvider.providerId}>
+                <InlineEditableProviderCard
+                  key={editingProvider.providerId}
+                  provider={editingProvider}
+                  nameEditable
+                  connectionCollapsed={false}
+                  headerVisible
+                  settingsRevision={providerSettingsView?.revision ?? 0}
+                  onSave={handleSave}
+                  onAddPersonalModel={addPersonalModel}
+                  onSavePersonalModelDraft={savePersonalModelDraft}
+                  onSetPersonalModelEnabled={setPersonalModelEnabled}
+                  onDeletePersonalModel={deletePersonalModel}
+                  onDelete={() => handleDelete(editingProvider)}
+                  onReorderModelIds={(modelIds) =>
+                    reorderProviderModels(editingProvider.providerId, modelIds)
+                  }
+                  onTestModel={handleTestModel}
+                />
+              </ProviderDetailFeedbackBoundary>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <AddProviderDialog
+        open={addDialogOpen}
+        onOpenChange={setAddDialogOpen}
+        initialPaste={initialPaste}
+        hasTemplates={providerTemplates.length > 0}
+        onCreated={(providerId) => setEditingProviderId(providerId)}
+        onOpenTemplates={() => {
+          setTemplateSearch("");
+          setTemplateError(null);
+          setTemplatesModalOpen(true);
+        }}
+        onOpenMagpie={() => setMagpieDialogOpen(true)}
+      />
+
+      <MagpieConnectDialog
+        open={magpieDialogOpen}
+        onOpenChange={setMagpieDialogOpen}
+        existingProviders={nativeProviders}
+        onConnected={(providerId) => setEditingProviderId(providerId)}
+      />
+
+      <Dialog open={templatesModalOpen} onOpenChange={setTemplatesModalOpen}>
+        <DialogContent
+          data-testid="provider-templates-dialog"
+          className="max-h-[82vh] sm:max-w-xl grid-rows-[auto_minmax(0,1fr)] overflow-clip"
+        >
+          <DialogHeader>
+            <DialogTitle>从模板选择供应商</DialogTitle>
+            <DialogDescription className="sr-only">
+              官方与推荐供应商预设列表
+            </DialogDescription>
+          </DialogHeader>
+          <div className="min-h-0 space-y-3 overflow-y-auto pr-1">
+            <Input
+              value={templateSearch}
+              onChange={(event) => setTemplateSearch(event.target.value)}
+              placeholder="搜索模板名称"
+              className="h-9 text-ui-sm"
+            />
+            {templateError ? (
+              <div
+                role="alert"
+                className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-sm text-destructive"
+              >
+                {templateError}
+              </div>
+            ) : null}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {filteredTemplates.map((template) => {
+                const label = resolveProviderTemplateName(
+                  template.templateId,
+                  template,
+                  locale,
+                );
+                return (
+                  <button
+                    key={template.templateId}
+                    type="button"
+                    disabled={creatingFromTemplate}
+                    data-testid={testId(
+                      TID_MODEL_PROVIDER_TEMPLATE_ITEM,
+                      template.templateId,
+                    )}
+                    onClick={() =>
+                      void handleCreateFromTemplate(template.templateId)
+                    }
+                    className="flex min-h-14 min-w-0 items-center gap-3 rounded-lg border border-border bg-surface px-3.5 py-2.5 text-left transition-colors hover:border-border-hover hover:bg-hover disabled:opacity-60"
+                  >
+                    <ProviderLogo
+                      logo={template.config.logo}
+                      className="size-7 shrink-0"
+                    />
+                    <span className="min-w-0 flex-1 truncate text-ui-base font-medium text-foreground">
+                      {label}
+                    </span>
+                    <ChevronRightIcon
+                      className="size-4 shrink-0 text-foreground-subtlest"
+                      aria-hidden="true"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }

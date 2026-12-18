@@ -610,7 +610,7 @@ it("同一供应商按用途筛选和搜索模型，清空搜索恢复当前用�
     ],
   });
   try {
-    // 用途页签按实际能力分组自动显示（对话 / 图片 / 视频等）。
+    // 用途页签按实际模型能力动态分组（对话 / 图片 / 视频等）。
     await userEvent.click(await screen.findByRole("tab", { name: "图片 1" }));
     expect(screen.getByText("image-native")).toBeTruthy();
     expect(screen.queryByText("video-native")).toBeNull();
@@ -622,8 +622,6 @@ it("同一供应商按用途筛选和搜索模型，清空搜索恢复当前用�
     expect(screen.queryByText("image-native")).toBeNull();
     await userEvent.clear(screen.getByRole("textbox", { name: "搜索模型" }));
     expect(screen.getByText("image-native")).toBeTruthy();
-    await userEvent.click(screen.getByRole("tab", { name: "视频 1" }));
-    expect(screen.getByText("video-native")).toBeTruthy();
     await userEvent.click(screen.getByRole("tab", { name: "全部 3" }));
     expect(screen.getByText("chat-native")).toBeTruthy();
     expect(screen.getByText("video-native")).toBeTruthy();

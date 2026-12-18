@@ -6,6 +6,7 @@ import {
   SelectGroup,
   SelectItem,
   SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@zui/components/ui/select.js";
@@ -23,16 +24,12 @@ const PROVIDER_CONNECTION_API_FORMATS: readonly ProviderApiType[] = [
   "google-generative-language",
 ];
 const NATIVE_PROTOCOL_LABELS: Partial<Record<ProviderProtocol, string>> = {
-  "openai-compatible": "OpenAI 兼容",
-  anthropic: "Anthropic",
-  gemini: "Gemini",
-  apimart: "APIMart",
+  "openai-compatible": "OpenAI 兼容", anthropic: "Anthropic", gemini: "Gemini", apimart: "APIMart",
   "google-image": "Google Image",
   replicate: "Replicate",
   volces: "Volcengine",
   metaso: "Metaso",
   grsai: "GRSAI",
-  comfyui: "ComfyUI",
   "dify-engine": "Dify",
 };
 
@@ -85,7 +82,7 @@ export function ProviderApiFormatSelect({
   onNativeProtocolChange?: ((value: ProviderProtocol) => void) | undefined;
 }) {
   const { intl } = useZCodeIntl();
-  const showMediaProtocols = Boolean(nativeProtocol || onNativeProtocolChange);
+  const showMediaGroup = Boolean(nativeProtocol || onNativeProtocolChange);
 
   return (
     <Select value={nativeProtocol ?? value} onValueChange={(nextValue) => {
@@ -116,7 +113,8 @@ export function ProviderApiFormatSelect({
             ))}
           </SelectGroup>
         ) : null}
-        {showMediaProtocols ? (
+        {!nativeProtocol && showMediaGroup ? <SelectSeparator /> : null}
+        {showMediaGroup ? (
           <SelectGroup>
             <SelectLabel>媒体与专用协议</SelectLabel>
             {NATIVE_PROTOCOLS.map((format) => (

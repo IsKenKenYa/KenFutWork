@@ -17,32 +17,26 @@ export function modelKind(model: ProviderSettingsFormModel): ModelKind {
   return capability === "image-edit" ? "image" : capability;
 }
 
-/** 按能力分组的动态页签：仅在当前供应商拥有该类模型时显示，避免空页签干扰。 */
 export const MODEL_GROUPS = {
   text: {
     label: "对话",
     kinds: ["chat"] as const satisfies readonly ModelKind[],
-    hint: "对话与推理",
   },
   image: {
     label: "图片",
     kinds: ["image"] as const satisfies readonly ModelKind[],
-    hint: "生图与编辑",
   },
   video: {
     label: "视频",
     kinds: ["video"] as const satisfies readonly ModelKind[],
-    hint: "视频生成",
   },
   voice: {
     label: "语音",
     kinds: ["asr", "tts", "audio"] as const satisfies readonly ModelKind[],
-    hint: "识别与合成",
   },
   retrieval: {
     label: "向量与重排",
     kinds: ["embedding", "rerank"] as const satisfies readonly ModelKind[],
-    hint: "检索引擎",
   },
 } as const;
 export type ModelGroup = keyof typeof MODEL_GROUPS;
@@ -52,23 +46,26 @@ export function modelGroup(model: ProviderSettingsFormModel): ModelGroup {
   if (kind === "chat") return "text";
   if (kind === "image") return "image";
   if (kind === "video") return "video";
-  if (kind === "embedding" || kind === "rerank") return "retrieval";
-  return "voice";
+  if (kind === "asr" || kind === "tts" || kind === "audio") return "voice";
+  return "retrieval";
+}
+
+function executionLabel(execution: "auto" | "sync" | "async" | undefined) {
+  if (execution === "async") return "异步任务";
+  if (execution === "sync") return "同步直出";
+  return undefined;
 }
 
 export function modelCapabilitySummary(
   model: ProviderSettingsFormModel,
 ): string {
   const native = model.native;
+  const execTag = executionLabel(native?.execution);
   if (native?.capability === "video") {
     const caps = native.videoGeneration;
     return (
       [
-        native.execution === "sync"
-          ? "同步直返"
-          : native.execution === "async"
-            ? "异步轮询"
-            : undefined,
+        execTag,
         caps?.firstLastFrame === true ? "首尾帧" : undefined,
         caps?.referenceImages ? "参考图" : undefined,
         caps?.resolutions?.join(" / "),
@@ -76,7 +73,7 @@ export function modelCapabilitySummary(
         caps?.audio === true ? "生成音频" : undefined,
       ]
         .filter(Boolean)
-        .join(" · ") || "视频生成"
+        .join(" · ") || "能力待确认"
     );
   }
   if (native?.capability === "image" || native?.capability === "image-edit") {
@@ -90,31 +87,33 @@ export function modelCapabilitySummary(
     };
     return (
       [
-        native.execution === "async"
-          ? "异步任务"
-          : native.execution === "sync"
-            ? "同步直返"
-            : undefined,
+        execTag,
         caps?.modes?.map((mode) => modes[mode]).join(" / "),
         caps?.qualities?.join(" / "),
         caps?.maxOutputs ? `单次${caps.maxOutputs}张` : undefined,
       ]
         .filter(Boolean)
-        .join(" · ") || "图像生成"
+        .join(" · ") || "能力待确认"
     );
   }
-  if (native?.capability === "asr") return "语音转文本";
   if (native?.capability === "tts") {
-    return native.ttsVoice ? `音色 ${native.ttsVoice}` : "文本转语音";
+    return (
+      [execTag, native.ttsVoice ? `音色 ${native.ttsVoice}` : "语音合成"]
+        .filter(Boolean)
+        .join(" · ") || "语音合成"
+    );
+  }
+  if (native?.capability === "asr") {
+    return [execTag, "语音转文字"].filter(Boolean).join(" · ");
   }
   if (native?.capability === "audio") return "音频";
   if (native?.capability === "embedding") {
     return native.embeddingDimensions
-      ? `${native.embeddingDimensions} 维`
+      ? `${native.embeddingDimensions} 维向量`
       : "文本向量";
   }
   if (native?.capability === "rerank") {
-    return native.rerankTopN ? `Top ${native.rerankTopN}` : "结果重排";
+    return native.rerankTopN ? `Top ${native.rerankTopN}` : "语义重排";
   }
   const properties = model.config.properties;
   return (
@@ -166,11 +165,9 @@ export function ModelSettingsSummary({
 export function ProviderNavigationSummary({
   label,
   models,
-  matchedModelId,
 }: {
   label: string;
   models?: readonly ProviderSettingsFormModel[] | undefined;
-  matchedModelId?: string | undefined;
 }) {
   const counts = Object.entries(MODEL_KIND_LABELS).flatMap(([key, name]) => {
     const count =
@@ -178,13 +175,9 @@ export function ProviderNavigationSummary({
     return count ? [`${name} ${count}`] : [];
   });
   return (
-    <span className="flex min-w-0 flex-1 flex-col gap-0.5 max-md:sr-only">
+    <span className="flex min-w-0 flex-1 flex-col gap-1 max-md:sr-only">
       <span className="truncate">{label}</span>
-      {matchedModelId ? (
-        <span className="truncate font-mono text-ui-xs font-normal text-brand">
-          命中 {matchedModelId}
-        </span>
-      ) : models ? (
+      {models ? (
         <span className="truncate text-ui-xs font-normal text-foreground-subtle">
           {counts.join(" · ") || "未添加模型"}
         </span>

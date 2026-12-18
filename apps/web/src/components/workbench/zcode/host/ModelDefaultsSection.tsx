@@ -34,29 +34,26 @@ const MODEL_DEFAULT_LABELS = {
   rerank: "重排",
 } as const;
 type ModelDefaultKind = keyof typeof MODEL_DEFAULT_LABELS;
-const CORE_DEFAULT_KINDS: readonly ModelDefaultKind[] = [
+
+const CORE_KINDS: readonly ModelDefaultKind[] = [
   "chat",
   "approval",
   "image",
   "video",
 ];
-const EXTENDED_DEFAULT_KINDS: readonly ModelDefaultKind[] = [
+const EXTENDED_KINDS: readonly ModelDefaultKind[] = [
   "asr",
   "tts",
   "embedding",
   "rerank",
 ];
-const SINGLE_REF_KINDS = new Set<ModelDefaultKind>([
-  "chat",
-  "approval",
-  "asr",
-  "tts",
-  "embedding",
-  "rerank",
-]);
 
 const referenceValue = (reference: ModelReference) =>
   JSON.stringify([reference.providerId, reference.modelId]);
+
+function isPolicyKind(kind: ModelDefaultKind): kind is "image" | "video" {
+  return kind === "image" || kind === "video";
+}
 
 /** 与运行时消费的实例 modelDefaults 共用原ProviderSettings通道。 */
 function useModelDefaults() {
@@ -110,11 +107,11 @@ function useModelDefaults() {
     setError(null);
     const next = {
       ...defaults,
-      [kind]: SINGLE_REF_KINDS.has(kind)
+      [kind]: isPolicyKind(kind)
         ? reference
-        : reference
           ? { mode: "manual", models: [reference] }
-          : { mode: "auto" },
+          : { mode: "auto" }
+        : reference,
     };
     try {
       const saved = await service.saveModelDefaults(
@@ -157,16 +154,6 @@ export function ModelDefaultsSection({
     ? projectProviderSettingsViewToFormProviders(view)
     : [];
 
-  const matchesKind = (
-    capability: ReturnType<typeof modelKind>,
-    kind: ModelDefaultKind,
-  ): boolean => {
-    if (kind === "approval") return capability === "chat";
-    if (kind === "asr") return capability === "asr" || capability === "audio";
-    if (kind === "tts") return capability === "tts" || capability === "audio";
-    return capability === kind;
-  };
-
   /** 某一类可选的模型（启用供应商 + 该用途已启用的模型）。 */
   const choicesFor = (kind: ModelDefaultKind) =>
     providers
@@ -177,11 +164,15 @@ export function ModelDefaultsSection({
       )
       .flatMap((provider) =>
         provider.models
-          .filter(
-            (model) =>
-              model.config.enabled !== false &&
-              matchesKind(modelKind(model), kind),
-          )
+          .filter((model) => {
+            if (model.config.enabled === false) return false;
+            const k = modelKind(model);
+            if (kind === "approval") return k === "chat";
+            if (kind === "asr" || kind === "tts") {
+              return k === kind || k === "audio";
+            }
+            return k === kind;
+          })
           .map((model) => ({
             reference: {
               providerId: provider.providerId,
@@ -191,23 +182,21 @@ export function ModelDefaultsSection({
           })),
       );
 
+  const visibleExtended = EXTENDED_KINDS.filter(
+    (kind) => choicesFor(kind).length > 0 || Boolean(defaults?.[kind]),
+  );
   const kinds: readonly ModelDefaultKind[] = approvalOnly
     ? ["approval"]
-    : [
-        ...CORE_DEFAULT_KINDS,
-        ...EXTENDED_DEFAULT_KINDS.filter(
-          (kind) => choicesFor(kind).length > 0 || Boolean(defaults?.[kind]),
-        ),
-      ];
+    : [...CORE_KINDS, ...visibleExtended];
 
   const currentValue = (kind: ModelDefaultKind) => {
     const policy = defaults?.[kind];
-    const references: ModelReference[] = SINGLE_REF_KINDS.has(kind)
-      ? policy && "providerId" in policy
-        ? [policy]
-        : []
-      : policy && "mode" in policy && policy.mode === "manual"
+    const references = isPolicyKind(kind)
+      ? policy && "mode" in policy && policy.mode === "manual"
         ? policy.models
+        : []
+      : policy && "providerId" in policy
+        ? [policy]
         : [];
     return {
       references,
@@ -230,7 +219,6 @@ export function ModelDefaultsSection({
           {approvalOnly ? "审批" : "默认模型"}
         </SettingsSubheading>
       ) : null}
-      {/* 与权限页同一套行样式：标签在左、控件在右（用户口径：不要现在这样）。 */}
       <SettingsGroupCard>
         {kinds.map((kind) => {
           const { selected, references } = currentValue(kind);

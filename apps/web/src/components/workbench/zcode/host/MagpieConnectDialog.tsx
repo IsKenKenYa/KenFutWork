@@ -1,0 +1,509 @@
+import type {
+  DiscoveredProviderModel,
+  ModelCapability,
+  ProviderInstanceModel,
+  ProviderInstanceResponse,
+  ProviderModelDiscoverResponse,
+} from "@kenfutwork/shared";
+import { Button } from "@zui/components/ui/button.js";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@zui/components/ui/dialog.js";
+import { Input } from "@zui/components/ui/input.js";
+import { useServices } from "@zui/hooks/useServices.js";
+import { CheckIcon, Loader2Icon, RefreshCwIcon, ZapIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  discoveredToNativeModel,
+  isMagpieGatewayUrl,
+  MAGPIE_DEFAULT_KEY,
+  MAGPIE_PROTOCOL_URLS,
+  sanitizeApiKeyInput,
+} from "./providerPasteParser";
+import { surfaceJson } from "./surfaceApi";
+
+type MagpieProtocol = keyof typeof MAGPIE_PROTOCOL_URLS;
+
+const MAGPIE_PROTOCOL_OPTIONS: readonly {
+  value: MagpieProtocol;
+  label: string;
+}[] = [
+  { value: "openai-compatible", label: "OpenAI 兼容" },
+  { value: "anthropic", label: "Anthropic" },
+  { value: "gemini", label: "Gemini" },
+];
+
+const CAPABILITY_LABELS: Record<ModelCapability, string> = {
+  chat: "对话",
+  image: "图片",
+  "image-edit": "修图",
+  video: "视频",
+  audio: "音频",
+  asr: "语音识别",
+  tts: "语音合成",
+  embedding: "向量",
+  rerank: "重排",
+};
+
+function formatTokenShort(tokens: number | undefined): string | null {
+  if (!tokens) return null;
+  if (tokens >= 1_000_000) {
+    const value = tokens / 1_000_000;
+    return `${Number.isInteger(value) ? value : value.toFixed(1)}M`;
+  }
+  return `${Math.round(tokens / 1000)}K`;
+}
+
+export function MagpieConnectDialog({
+  open,
+  onOpenChange,
+  existingProviders,
+  onConnected,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  existingProviders: readonly ProviderInstanceResponse[];
+  onConnected: (providerId: string) => void;
+}) {
+  const { providerSettingsService } = useServices();
+  const existingMagpie = useMemo(
+    () =>
+      existingProviders.find(
+        (item) =>
+          isMagpieGatewayUrl(item.baseUrl) ||
+          item.name.trim().toLowerCase() === "magpie",
+      ),
+    [existingProviders],
+  );
+  const [protocol, setProtocol] = useState<MagpieProtocol>("openai-compatible");
+  const [baseUrl, setBaseUrl] = useState<string>(
+    MAGPIE_PROTOCOL_URLS["openai-compatible"],
+  );
+  const [apiKey, setApiKey] = useState<string>(MAGPIE_DEFAULT_KEY);
+  const [probing, setProbing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [models, setModels] = useState<DiscoveredProviderModel[]>([]);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [query, setQuery] = useState("");
+  const [groupFilter, setGroupFilter] = useState<"all" | "groups" | "models">(
+    "all",
+  );
+
+  const probe = useCallback(
+    async (
+      targetProtocol: MagpieProtocol,
+      targetUrl: string,
+      targetKey: string,
+    ) => {
+      setProbing(true);
+      setError(null);
+      try {
+        const cleanUrl = targetUrl.trim();
+        const cleanKey = sanitizeApiKeyInput(targetKey) || MAGPIE_DEFAULT_KEY;
+        const result = await surfaceJson<ProviderModelDiscoverResponse>(
+          "/api/provider-instances/discover-models",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              protocol: targetProtocol,
+              baseUrl: cleanUrl,
+              apiKey: cleanKey,
+            }),
+          },
+        );
+        setModels(result.models);
+        setSelectedIds(new Set(result.models.map((item) => item.id)));
+      } catch (reason) {
+        setModels([]);
+        setSelectedIds(new Set());
+        setError(
+          reason instanceof Error
+            ? reason.message
+            : "无法连接本机 Magpie（127.0.0.1:3425），请先启动 Magpie。",
+        );
+      } finally {
+        setProbing(false);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const initialProtocol: MagpieProtocol =
+      existingMagpie?.protocol === "anthropic" ||
+      existingMagpie?.protocol === "gemini"
+        ? existingMagpie.protocol
+        : "openai-compatible";
+    const initialUrl =
+      existingMagpie?.baseUrl || MAGPIE_PROTOCOL_URLS[initialProtocol];
+    setProtocol(initialProtocol);
+    setBaseUrl(initialUrl);
+    setApiKey(MAGPIE_DEFAULT_KEY);
+    setQuery("");
+    setGroupFilter("all");
+    void probe(initialProtocol, initialUrl, MAGPIE_DEFAULT_KEY);
+  }, [open, existingMagpie, probe]);
+
+  const handleProtocolChange = (next: MagpieProtocol) => {
+    setProtocol(next);
+    const nextUrl = MAGPIE_PROTOCOL_URLS[next];
+    if (
+      Object.values(MAGPIE_PROTOCOL_URLS).includes(
+        baseUrl.trim() as (typeof MAGPIE_PROTOCOL_URLS)[MagpieProtocol],
+      )
+    ) {
+      setBaseUrl(nextUrl);
+      void probe(next, nextUrl, apiKey);
+    } else {
+      void probe(next, baseUrl, apiKey);
+    }
+  };
+
+  const visibleModels = useMemo(() => {
+    const lower = query.trim().toLowerCase();
+    return models.filter((item) => {
+      const isGroup = item.id.startsWith("group/");
+      if (groupFilter === "groups" && !isGroup) return false;
+      if (groupFilter === "models" && isGroup) return false;
+      if (!lower) return true;
+      return (
+        item.id.toLowerCase().includes(lower) ||
+        item.name.toLowerCase().includes(lower)
+      );
+    });
+  }, [models, query, groupFilter]);
+
+  const hasGroups = useMemo(
+    () => models.some((item) => item.id.startsWith("group/")),
+    [models],
+  );
+
+  const toggleModel = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleConnect = async () => {
+    if (saving || selectedIds.size === 0) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const cleanUrl = baseUrl.trim();
+      const cleanKey = sanitizeApiKeyInput(apiKey) || MAGPIE_DEFAULT_KEY;
+      const picked = models
+        .filter((item) => selectedIds.has(item.id))
+        .map(discoveredToNativeModel);
+
+      let savedId: string;
+      if (existingMagpie) {
+        const existingMap = new Map(
+          existingMagpie.models.map((item) => [item.id, item]),
+        );
+        const merged: ProviderInstanceModel[] = [...existingMagpie.models];
+        for (const item of picked) {
+          if (!existingMap.has(item.id)) {
+            merged.push(item);
+          }
+        }
+        const updated = await surfaceJson<ProviderInstanceResponse>(
+          `/api/provider-instances/${encodeURIComponent(existingMagpie.id)}`,
+          {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              protocol,
+              baseUrl: cleanUrl,
+              apiKey: cleanKey,
+              models: merged,
+              enabled: true,
+              expectedRevision: existingMagpie.configRevision,
+            }),
+          },
+        );
+        savedId = updated.id;
+      } else {
+        const created = await surfaceJson<ProviderInstanceResponse>(
+          "/api/provider-instances",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              name: "Magpie",
+              protocol,
+              baseUrl: cleanUrl,
+              apiKey: cleanKey,
+              models: picked,
+              enabled: true,
+            }),
+          },
+        );
+        savedId = created.id;
+      }
+
+      await providerSettingsService.refresh("magpie-connect");
+      onOpenChange(false);
+      onConnected(savedId);
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "接入 Magpie 失败，请重试。",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        data-testid="magpie-connect-dialog"
+        className="max-h-[86vh] sm:max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
+      >
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <ZapIcon className="size-4 text-primary" aria-hidden="true" />
+            接入本机 Magpie
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            Magpie 本地网关连接与模型同步
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="min-h-0 space-y-4 overflow-y-auto pr-1">
+          <div className="space-y-3 rounded-lg border border-border bg-surface/60 p-3">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-ui-base text-foreground-subtle">
+                接入协议
+              </span>
+              <div className="inline-flex rounded-lg border border-border bg-background p-0.5">
+                {MAGPIE_PROTOCOL_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => handleProtocolChange(option.value)}
+                    className={`rounded-md px-2.5 py-1 text-ui-sm font-medium transition-colors ${
+                      protocol === option.value
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-foreground-subtle hover:text-foreground"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <label
+                htmlFor="magpie-base-url"
+                className="shrink-0 text-ui-base text-foreground-subtle"
+              >
+                网关地址
+              </label>
+              <Input
+                id="magpie-base-url"
+                value={baseUrl}
+                onChange={(event) => setBaseUrl(event.target.value)}
+                className="w-72 max-w-full font-mono text-ui-sm"
+                placeholder="http://127.0.0.1:3425/v1"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <label
+                htmlFor="magpie-api-key"
+                className="shrink-0 text-ui-base text-foreground-subtle"
+              >
+                访问密钥
+              </label>
+              <div className="flex w-72 max-w-full items-center gap-2">
+                <Input
+                  id="magpie-api-key"
+                  value={apiKey}
+                  onChange={(event) => setApiKey(event.target.value)}
+                  className="min-w-0 flex-1 font-mono text-ui-sm"
+                  placeholder="magpie"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={probing}
+                  onClick={() => void probe(protocol, baseUrl, apiKey)}
+                >
+                  {probing ? (
+                    <Loader2Icon className="size-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCwIcon className="size-3.5" />
+                  )}
+                  探测
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          {error ? (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-sm text-destructive"
+            >
+              {error}
+            </div>
+          ) : null}
+
+          {probing ? (
+            <div className="flex items-center justify-center gap-2 py-8 text-ui-sm text-foreground-subtle">
+              <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+              正在连接 Magpie
+            </div>
+          ) : models.length > 0 ? (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-ui-sm font-medium text-foreground">
+                    已发现 {models.length} 个模型
+                  </span>
+                  {hasGroups ? (
+                    <div className="ml-2 inline-flex rounded-md border border-border bg-surface p-0.5 text-ui-xs">
+                      {(
+                        [
+                          { value: "all", label: "全部" },
+                          { value: "groups", label: "路由分组" },
+                          { value: "models", label: "单模型" },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.value}
+                          type="button"
+                          onClick={() => setGroupFilter(tab.value)}
+                          className={`rounded px-2 py-0.5 ${
+                            groupFilter === tab.value
+                              ? "bg-card text-foreground"
+                              : "text-foreground-subtle"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+                <div className="flex items-center gap-2 text-ui-xs">
+                  <button
+                    type="button"
+                    className="text-foreground-subtle hover:text-foreground"
+                    onClick={() =>
+                      setSelectedIds(
+                        new Set(visibleModels.map((item) => item.id)),
+                      )
+                    }
+                  >
+                    全选当前
+                  </button>
+                  <button
+                    type="button"
+                    className="text-foreground-subtle hover:text-foreground"
+                    onClick={() => setSelectedIds(new Set())}
+                  >
+                    清空
+                  </button>
+                </div>
+              </div>
+
+              <Input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="筛选模型或分组"
+                className="h-8 text-ui-sm"
+              />
+
+              <div className="max-h-60 divide-y divide-border overflow-y-auto rounded-lg border border-border bg-card">
+                {visibleModels.map((item) => {
+                  const checked = selectedIds.has(item.id);
+                  const isGroup = item.id.startsWith("group/");
+                  const ctx = formatTokenShort(item.contextWindow);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => toggleModel(item.id)}
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-hover"
+                    >
+                      <span
+                        className={`flex size-4 shrink-0 items-center justify-center rounded border ${
+                          checked
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-input-border bg-input"
+                        }`}
+                      >
+                        {checked ? <CheckIcon className="size-3" /> : null}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-mono text-ui-sm text-foreground">
+                            {item.id}
+                          </span>
+                          {isGroup ? (
+                            <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-ui-xs text-primary">
+                              分组
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-ui-xs text-foreground-subtle">
+                        {[
+                          CAPABILITY_LABELS[item.capability],
+                          ctx,
+                          item.vision ? "视觉" : null,
+                          item.reasoning ? "推理" : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
+          <span className="text-ui-xs text-foreground-subtle">
+            已选 {selectedIds.size} 个模型
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={saving}
+              onClick={() => onOpenChange(false)}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              disabled={saving || selectedIds.size === 0}
+              onClick={() => void handleConnect()}
+            >
+              {saving ? (
+                <Loader2Icon className="size-3.5 animate-spin" />
+              ) : null}
+              {existingMagpie ? "同步到现有 Magpie" : "接入 Magpie"}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

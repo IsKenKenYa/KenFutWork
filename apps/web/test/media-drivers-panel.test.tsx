@@ -6,24 +6,20 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ServiceProvider } from "@zui/hooks/useServices";
 import { afterEach, expect, it, vi } from "vitest";
-import { CodeHttpChannelClient } from "../src/components/workbench/zcode/host/httpChannelClient";
 import { MediaDriversPanel } from "../src/components/workbench/zcode/host/MediaDriversPanel";
-import { codeHostNotificationResponse } from "./setup/code-host-http";
+import { setSurfaceApiBase } from "../src/components/workbench/zcode/host/surfaceApi";
 
-let client: CodeHttpChannelClient | undefined;
 afterEach(() => {
   cleanup();
-  client?.dispose();
   vi.unstubAllGlobals();
 });
 
-it("媒体驱动面板列出已启用与已停用驱动，并支持预览审批后安装新驱动", async () => {
-  const installBodies: unknown[] = [];
+it("列出已安装与已停用驱动，并支持预览、域名授权与安装新驱动", async () => {
+  const installedCalls: unknown[] = [];
   const drivers = [
     {
-      id: "apimart-gpt-image",
+      id: "custom-gpt-image",
       installationId: "11111111-1111-4111-8111-111111111111",
       generation: 1,
       revision: 1,
@@ -35,118 +31,90 @@ it("媒体驱动面板列出已启用与已停用驱动，并支持预览审批�
         revision: 1,
         sourceDigest: "a".repeat(64),
         compiledDigest: "b".repeat(64),
-        sourceBytes: 128,
-        approvedOrigins: ["https://apimart.example.test"],
-        methods: ["submit", "query"],
-        createdAt: "2026-12-18T00:00:00.000Z",
+        sourceBytes: 120,
         manifest: {
           apiVersion: 1,
-          id: "apimart-gpt-image",
+          id: "custom-gpt-image",
           version: "1.0.0",
-          name: "APIMart GPT Image",
-          origins: ["https://apimart.example.test"],
-          connectionFields: [
-            { key: "apiKey", label: "API Key", secret: true, required: true },
-          ],
+          name: "中转 GPT Image",
+          origins: ["https://relay.example.test"],
+          connectionFields: [],
           models: [
-            {
-              id: "gpt-image-1",
-              name: "GPT Image 1",
-              capability: "image",
-              execution: "async",
-              parameters: [],
-            },
+            { id: "gpt-image-1", name: "GPT Image 1", capability: "image" },
           ],
         },
+        methods: ["generateImage"],
+        approvedOrigins: ["https://relay.example.test"],
+        createdAt: "2026-12-18T00:00:00.000Z",
       },
     },
   ];
 
+  setSurfaceApiBase("http://localhost:3001");
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input, init) => {
+    vi.fn(async (input, options) => {
       const url = String(input);
-      if (url.endsWith("/events"))
-        return codeHostNotificationResponse(init?.signal);
       if (
         url.endsWith("/api/media-drivers") &&
-        (!init?.method || init.method === "GET")
+        (!options?.method || options.method === "GET")
       ) {
         return Response.json({ drivers });
-      }
-      if (url.includes("/connections/")) {
-        return Response.json({ connection: null });
       }
       if (url.endsWith("/api/media-drivers/preview")) {
         return Response.json({
           manifest: {
             apiVersion: 1,
-            id: "yunwu-gpt-image",
+            id: "relay-kling",
             version: "1.0.0",
-            name: "云雾 GPT Image",
-            origins: ["https://yunwu.example.test"],
+            name: "中转 Kling",
+            origins: ["https://video.example.test"],
             connectionFields: [],
-            models: [
-              {
-                id: "gpt-image-1",
-                name: "GPT Image 1（异步）",
-                capability: "image",
-                execution: "async",
-                parameters: [],
-              },
-            ],
+            models: [{ id: "kling-v2", name: "Kling V2", capability: "video" }],
           },
-          methods: ["submit", "query"],
+          methods: ["generateVideo"],
           sourceDigest: "c".repeat(64),
           compiledDigest: "d".repeat(64),
-          sourceBytes: 256,
-          maxBytes: 262144,
+          sourceBytes: 90,
+          maxBytes: 65536,
           validation: "format_only",
         });
       }
-      if (url.endsWith("/api/media-drivers") && init?.method === "POST") {
-        installBodies.push(JSON.parse(String(init.body)));
+      if (url.endsWith("/api/media-drivers") && options?.method === "POST") {
+        const body = JSON.parse(String(options.body));
+        installedCalls.push(body);
         return Response.json(
           { driver: drivers[0], replayed: false },
           { status: 201 },
         );
       }
-      return Response.json({
-        result: {
-          revision: 1,
-          providerTemplates: [],
-          providerOrder: [],
-          providers: [],
-        },
-      });
+      return Response.json({}, { status: 404 });
     }),
   );
 
-  client = new CodeHttpChannelClient({ apiBase: "http://localhost:3001" });
-  render(
-    <ServiceProvider services={client.services}>
-      <MediaDriversPanel />
-    </ServiceProvider>,
-  );
+  render(<MediaDriversPanel providers={[]} />);
 
-  expect(
-    (await screen.findAllByText("APIMart GPT Image")).length,
-  ).toBeGreaterThan(0);
+  // 已停用驱动也会完整显示。
+  expect(await screen.findByText("中转 GPT Image")).toBeTruthy();
   expect(screen.getByText("已停用")).toBeTruthy();
 
-  await userEvent.click(screen.getByRole("button", { name: "导入媒体驱动" }));
+  // 打开安装弹窗 → 预览 → 勾选域名授权 → 确认安装。
+  await userEvent.click(screen.getByRole("button", { name: "安装驱动" }));
   fireEvent.change(screen.getByLabelText("驱动源码"), {
     target: { value: "export const manifest = {};" },
   });
-  await userEvent.click(screen.getByRole("button", { name: "安全预览" }));
+  await userEvent.click(screen.getByRole("button", { name: "校验并预览" }));
+  await screen.findByText("中转 Kling");
 
-  expect(await screen.findByText("静态预览通过")).toBeTruthy();
-  const installBtn = screen.getByRole("button", { name: "确认安装" });
-  expect(installBtn).toHaveProperty("disabled", true);
-
+  const confirmBtn = screen.getByRole("button", { name: "确认安装" });
+  expect(confirmBtn).toHaveProperty("disabled", true);
   await userEvent.click(screen.getByRole("checkbox"));
-  expect(installBtn).toHaveProperty("disabled", false);
+  expect(confirmBtn).toHaveProperty("disabled", false);
+  await userEvent.click(confirmBtn);
 
-  await userEvent.click(installBtn);
-  await waitFor(() => expect(installBodies).toHaveLength(1));
+  await waitFor(() => expect(installedCalls).toHaveLength(1));
+  expect(installedCalls[0]).toMatchObject({
+    approvedOrigins: ["https://video.example.test"],
+    sourceDigest: "c".repeat(64),
+  });
 });

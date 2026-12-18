@@ -13,12 +13,12 @@ import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { ProviderSettingsFormProvider } from "@zui/lib/providerSettingsFormTypes.js";
 import { resolveProviderConnectionApiFormatDisplayLabel } from "@zui/settings/model-provider-section/ProviderApiFormatSelect.js";
 import {
-  Activity,
+  ActivityIcon,
   KeyRound,
-  Loader2,
-  Plus,
+  Loader2Icon,
+  PlusIcon,
   SlidersHorizontal,
-  X,
+  Trash2Icon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useId, useRef, useState } from "react";
@@ -26,63 +26,319 @@ import { COMMON_HEADER_PRESETS } from "./providerPasteParser";
 import { surfaceJson } from "./surfaceApi";
 
 interface HeaderPair {
-  id: string;
+  id: number;
   key: string;
   value: string;
 }
 
-let nextHeaderPairId = 1;
-function createHeaderPair(key = "", value = ""): HeaderPair {
-  return { id: `hdr-${nextHeaderPairId++}`, key, value };
-}
-
-function pairsToJson(pairs: readonly HeaderPair[]): string {
-  const entries = pairs
-    .map((item) => [item.key.trim(), item.value] as const)
-    .filter(([key]) => key.length > 0);
-  if (entries.length === 0) return "";
-  return JSON.stringify(Object.fromEntries(entries), null, 2);
-}
-
-function parseJsonToPairs(raw: string): HeaderPair[] | null {
+function parseHeadersToPairs(raw: string): HeaderPair[] | null {
   const trimmed = raw.trim();
   if (!trimmed) return [];
   try {
     const parsed = JSON.parse(trimmed) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
       return null;
     }
     return Object.entries(parsed as Record<string, unknown>).map(
-      ([key, value]) =>
-        createHeaderPair(
-          key,
-          typeof value === "string" ? value : String(value ?? ""),
-        ),
+      ([key, value], index) => ({
+        id: index + 1,
+        key,
+        value: String(value ?? ""),
+      }),
     );
   } catch {
     return null;
   }
 }
 
-function ProbeBadge({
+function pairsToHeadersJson(pairs: readonly HeaderPair[]): string {
+  const obj: Record<string, string> = {};
+  for (const pair of pairs) {
+    const key = pair.key.trim();
+    if (key) obj[key] = pair.value;
+  }
+  return Object.keys(obj).length > 0 ? JSON.stringify(obj, null, 2) : "";
+}
+
+function ProbeChip({
   label,
   value,
 }: {
   label: string;
   value: boolean | undefined;
 }) {
-  if (value === undefined) return null;
+  const tone =
+    value === true
+      ? "border-success/30 bg-success/10 text-success"
+      : value === false
+        ? "border-destructive/30 bg-destructive/10 text-destructive"
+        : "border-border bg-surface text-foreground-subtle";
+  const status = value === true ? "支持" : value === false ? "不支持" : "未测";
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-ui-xs ${
-        value
-          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-          : "border-destructive/30 bg-destructive/10 text-destructive"
-      }`}
+      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-ui-xs ${tone}`}
     >
       <span>{label}</span>
-      <span>{value ? "支持" : "不支持"}</span>
+      <span>{status}</span>
     </span>
+  );
+}
+
+function AdvancedConfigBlock({
+  provider,
+  headersId,
+  headersText,
+  onHeadersChange,
+}: {
+  provider: ProviderSettingsFormProvider;
+  headersId: string;
+  headersText: string;
+  onHeadersChange: (next: string) => void;
+}) {
+  const { providerSettingsService } = useServices();
+  const [kvMode, setKvMode] = useState(false);
+  const [pairs, setPairs] = useState<HeaderPair[]>([]);
+  const nextIdRef = useRef(1);
+  const [probing, setProbing] = useState(false);
+  const [probeError, setProbeError] = useState<string | null>(null);
+  const [probeResult, setProbeResult] = useState<ProviderProbeResult | null>(
+    provider.native?.probe ?? null,
+  );
+
+  const supportsProbe =
+    provider.native?.protocol === "openai-compatible" ||
+    provider.native?.protocol === "anthropic";
+
+  const activeProbe = probeResult ?? provider.native?.probe ?? null;
+
+  const toggleMode = () => {
+    if (!kvMode) {
+      const parsed = parseHeadersToPairs(headersText);
+      if (parsed !== null) {
+        nextIdRef.current = parsed.length + 1;
+        setPairs(parsed.length > 0 ? parsed : [{ id: 1, key: "", value: "" }]);
+        setKvMode(true);
+      }
+    } else {
+      setKvMode(false);
+    }
+  };
+
+  const applyPreset = (presetHeaders: Record<string, string>) => {
+    const existing = parseHeadersToPairs(headersText) ?? [];
+    const merged: Record<string, string> = {};
+    for (const pair of existing) {
+      if (pair.key.trim()) merged[pair.key.trim()] = pair.value;
+    }
+    Object.assign(merged, presetHeaders);
+    const json = JSON.stringify(merged, null, 2);
+    onHeadersChange(json);
+    if (kvMode) {
+      const nextPairs = Object.entries(merged).map(([key, value], index) => ({
+        id: index + 1,
+        key,
+        value,
+      }));
+      nextIdRef.current = nextPairs.length + 1;
+      setPairs(nextPairs);
+    }
+  };
+
+  const updatePairs = (nextPairs: HeaderPair[]) => {
+    setPairs(nextPairs);
+    onHeadersChange(pairsToHeadersJson(nextPairs));
+  };
+
+  const runProbe = async () => {
+    if (!provider.native || probing) return;
+    setProbing(true);
+    setProbeError(null);
+    try {
+      const result = await surfaceJson<ProviderProbeResult>(
+        `/api/provider-instances/${encodeURIComponent(provider.native.id)}/probe`,
+        { method: "POST" },
+      );
+      setProbeResult(result);
+      await providerSettingsService.refresh("provider-probe");
+    } catch (reason) {
+      setProbeError(
+        reason instanceof Error ? reason.message : "能力探测失败，请重试。",
+      );
+    } finally {
+      setProbing(false);
+    }
+  };
+
+  return (
+    <details className="space-y-3 text-ui-base">
+      <summary className="cursor-pointer text-foreground-subtle">
+        高级配置
+      </summary>
+
+      <div className="space-y-3 pt-2">
+        {supportsProbe && provider.native ? (
+          <div className="space-y-2 rounded-lg border border-border bg-surface/50 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ui-sm font-medium text-foreground">
+                网关方言探测
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={probing}
+                onClick={() => void runProbe()}
+              >
+                {probing ? (
+                  <Loader2Icon className="size-3.5 animate-spin" />
+                ) : (
+                  <ActivityIcon className="size-3.5" />
+                )}
+                能力探测
+              </Button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {provider.native.protocol === "openai-compatible" ? (
+                <>
+                  <ProbeChip
+                    label="流式用量"
+                    value={activeProbe?.streamUsage}
+                  />
+                  <ProbeChip
+                    label="严格工具"
+                    value={activeProbe?.strictToolSchema}
+                  />
+                  <ProbeChip
+                    label="Responses"
+                    value={activeProbe?.responsesApi}
+                  />
+                </>
+              ) : (
+                <ProbeChip label="缓存透传" value={activeProbe?.cacheControl} />
+              )}
+            </div>
+            {probeError ? (
+              <p role="alert" className="text-ui-xs text-destructive">
+                {probeError}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor={headersId}
+              className="block text-ui-base text-foreground-subtle"
+            >
+              自定义请求头
+            </label>
+            <button
+              type="button"
+              onClick={toggleMode}
+              className="text-ui-xs text-foreground-subtle hover:text-foreground"
+            >
+              {kvMode ? "切换 JSON" : "切换表单"}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {COMMON_HEADER_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => applyPreset(preset.headers)}
+                className="rounded border border-border bg-surface px-2 py-0.5 text-ui-xs text-foreground-subtle hover:text-foreground"
+              >
+                + {preset.label}
+              </button>
+            ))}
+          </div>
+
+          {kvMode ? (
+            <div className="space-y-2">
+              {pairs.map((pair) => (
+                <div key={pair.id} className="flex items-center gap-2">
+                  <Input
+                    value={pair.key}
+                    placeholder="Header"
+                    className="w-40 font-mono text-ui-xs"
+                    onChange={(event) =>
+                      updatePairs(
+                        pairs.map((item) =>
+                          item.id === pair.id
+                            ? { ...item, key: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                  />
+                  <Input
+                    value={pair.value}
+                    placeholder="Value"
+                    className="min-w-0 flex-1 font-mono text-ui-xs"
+                    onChange={(event) =>
+                      updatePairs(
+                        pairs.map((item) =>
+                          item.id === pair.id
+                            ? { ...item, value: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="删除请求头"
+                    onClick={() =>
+                      updatePairs(pairs.filter((item) => item.id !== pair.id))
+                    }
+                  >
+                    <Trash2Icon className="size-3.5" />
+                  </Button>
+                </div>
+              ))}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  nextIdRef.current += 1;
+                  setPairs((prev) => [
+                    ...prev,
+                    { id: nextIdRef.current, key: "", value: "" },
+                  ]);
+                }}
+              >
+                <PlusIcon className="size-3.5" />
+                新增一行
+              </Button>
+            </div>
+          ) : (
+            <textarea
+              id={headersId}
+              value={headersText}
+              placeholder="留空则不改"
+              spellCheck={false}
+              className="min-h-24 w-full rounded-lg border border-input-border bg-input px-3 py-2 font-mono text-ui-base outline-none focus:border-input-border-focused"
+              onChange={(event) => onHeadersChange(event.target.value)}
+            />
+          )}
+
+          {provider.native?.headerKeys.length ? (
+            <p className="text-ui-sm text-foreground-subtle">
+              已存：{provider.native.headerKeys.join(" · ")}
+            </p>
+          ) : null}
+        </div>
+      </div>
+    </details>
   );
 }
 
@@ -101,70 +357,16 @@ export function ProviderConnectionPanel({
   children: ReactNode;
 }) {
   const { intl } = useZCodeIntl();
-  const { providerSettingsService } = useServices();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [probing, setProbing] = useState(false);
-  const [probeError, setProbeError] = useState<string | null>(null);
-  const [latestProbe, setLatestProbe] = useState<ProviderProbeResult | null>(
-    null,
-  );
   const busy = useRef(false);
   const headersId = useId();
-  const [headerMode, setHeaderMode] = useState<"rows" | "json">("json");
-  const [headerPairs, setHeaderPairs] = useState<HeaderPair[]>([]);
   const [headersText, setHeadersText] = useState("");
 
-  const probe = latestProbe ?? provider.native?.probe;
-  const supportsProbe =
-    provider.native?.protocol === "openai-compatible" ||
-    provider.native?.protocol === "anthropic";
-
-  const syncPairs = (nextPairs: HeaderPair[]) => {
-    setHeaderPairs(nextPairs);
-    const serialized = pairsToJson(nextPairs);
-    setHeadersText(serialized);
-    onHeadersChange(serialized);
-  };
-
-  const applyPreset = (presetHeaders: Record<string, string>) => {
-    const basePairs =
-      headerMode === "json"
-        ? (parseJsonToPairs(headersText) ?? [])
-        : headerPairs;
-    const existing = new Map(
-      basePairs
-        .filter((pair) => pair.key.trim().length > 0)
-        .map((pair) => [pair.key.trim().toLowerCase(), pair]),
-    );
-    const next = [...basePairs.filter((pair) => pair.key.trim().length > 0)];
-    for (const [key, value] of Object.entries(presetHeaders)) {
-      if (!existing.has(key.toLowerCase())) {
-        next.push(createHeaderPair(key, value));
-      }
-    }
-    syncPairs(next);
-  };
-
-  const runProbe = async () => {
-    if (probing || !supportsProbe) return;
-    setProbing(true);
-    setProbeError(null);
-    try {
-      const result = await surfaceJson<ProviderProbeResult>(
-        `/api/provider-instances/${encodeURIComponent(provider.providerId)}/probe`,
-        { method: "POST" },
-      );
-      setLatestProbe(result);
-      await providerSettingsService.refresh("probe").catch(() => undefined);
-    } catch (reason) {
-      setProbeError(
-        reason instanceof Error ? reason.message : "能力探测失败，请检查连接。",
-      );
-    } finally {
-      setProbing(false);
-    }
+  const handleHeadersUpdate = (next: string) => {
+    setHeadersText(next);
+    onHeadersChange(next);
   };
 
   const close = async () => {
@@ -185,75 +387,56 @@ export function ProviderConnectionPanel({
     }
   };
 
-  const probeBadges = probe ? (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <ProbeBadge label="流式 Usage" value={probe.streamUsage} />
-      <ProbeBadge label="Strict Tools" value={probe.strictToolSchema} />
-      <ProbeBadge label="Responses API" value={probe.responsesApi} />
-      <ProbeBadge label="Cache Control" value={probe.cacheControl} />
-    </div>
-  ) : null;
+  if (!collapsed) {
+    return (
+      <div className="space-y-3">
+        {children}
+        {provider.native ? (
+          <AdvancedConfigBlock
+            provider={provider}
+            headersId={headersId}
+            headersText={headersText}
+            onHeadersChange={handleHeadersUpdate}
+          />
+        ) : null}
+      </div>
+    );
+  }
 
-  if (!collapsed) return <>{children}</>;
   return (
     <>
-      <div className="space-y-2 rounded-lg border border-border bg-surface px-3 py-2 text-ui-sm text-foreground-subtle">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <span>
-            {resolveProviderConnectionApiFormatDisplayLabel(
-              intl,
-              provider.native?.protocol ??
-                provider.config.api?.type ??
-                "openai-chat-completions",
-            )}
-          </span>
-          <span
-            className="min-w-0 flex-1 truncate font-mono"
-            title={provider.native?.baseUrl}
-          >
-            {provider.native?.baseUrl ||
-              provider.config.api?.baseUrl ||
-              "默认地址"}
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <KeyRound className="size-3" />
-            {provider.credentialConfigured ? "Key 已设置" : "未设置 Key"}
-          </span>
-          {supportsProbe ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={probing || !provider.credentialConfigured}
-              onClick={() => void runProbe()}
-            >
-              {probing ? (
-                <Loader2 className="size-3.5 animate-spin" />
-              ) : (
-                <Activity className="size-3.5" />
-              )}
-              {probing ? "探测中" : "能力探测"}
-            </Button>
-          ) : null}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setError(null);
-              setOpen(true);
-            }}
-          >
-            <SlidersHorizontal />
-            连接设置
-          </Button>
-        </div>
-        {probeBadges}
-        {probeError ? (
-          <div role="alert" className="text-ui-xs text-destructive">
-            {probeError}
-          </div>
-        ) : null}
+      <div className="flex min-w-0 flex-wrap items-center gap-3 rounded-lg border border-border bg-surface px-3 py-2 text-ui-sm text-foreground-subtle">
+        <span>
+          {resolveProviderConnectionApiFormatDisplayLabel(
+            intl,
+            provider.native?.protocol ??
+              provider.config.api?.type ??
+              "openai-chat-completions",
+          )}
+        </span>
+        <span
+          className="min-w-0 flex-1 truncate font-mono"
+          title={provider.native?.baseUrl}
+        >
+          {provider.native?.baseUrl ||
+            provider.config.api?.baseUrl ||
+            "默认地址"}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <KeyRound className="size-3" />
+          {provider.credentialConfigured ? "Key 已设置" : "未设置 Key"}
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setError(null);
+            setOpen(true);
+          }}
+        >
+          <SlidersHorizontal />
+          连接设置
+        </Button>
       </div>
       <Dialog
         open={open}
@@ -262,7 +445,7 @@ export function ProviderConnectionPanel({
           else void close();
         }}
       >
-        <DialogContent className="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[calc(100vh-2rem)] sm:max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>连接设置</DialogTitle>
             <DialogDescription className="sr-only">
@@ -271,135 +454,15 @@ export function ProviderConnectionPanel({
           </DialogHeader>
           <fieldset
             disabled={saving}
-            className="space-y-4 border-0 p-0 [&>div]:grid [&>div]:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] [&>div]:items-start [&>div]:gap-4 [&>div>label]:mb-0 [&>div>label]:pt-2 [&>div>input]:min-w-0 [&>div>div]:min-w-0"
+            className="space-y-4 border-0 p-0 [&>div]:grid [&>div]:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] [&>div]:items-center [&>div]:gap-4 [&>div>label]:mb-0 [&>div>input]:min-w-0 [&>div>div]:min-w-0"
           >
             {children}
-            <details className="space-y-3 text-ui-base">
-              <summary className="cursor-pointer text-foreground-subtle">
-                高级配置
-              </summary>
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {COMMON_HEADER_PRESETS.map((preset) => (
-                    <Button
-                      key={preset.id}
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => applyPreset(preset.headers)}
-                    >
-                      {preset.label}
-                    </Button>
-                  ))}
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    if (headerMode === "rows") {
-                      setHeaderMode("json");
-                    } else {
-                      const parsed = parseJsonToPairs(headersText);
-                      if (parsed) {
-                        setHeaderPairs(parsed);
-                        setHeaderMode("rows");
-                      } else {
-                        setError("请求头 JSON 格式无效，请检查后切换。");
-                      }
-                    }
-                  }}
-                >
-                  {headerMode === "rows" ? "切换 JSON" : "切换表单"}
-                </Button>
-              </div>
-              {headerMode === "rows" ? (
-                <div className="space-y-2">
-                  {headerPairs.map((pair, index) => (
-                    <div
-                      key={pair.id}
-                      className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-2"
-                    >
-                      <Input
-                        value={pair.key}
-                        placeholder="Header 名称"
-                        className="font-mono text-ui-sm"
-                        onChange={(event) => {
-                          const next = headerPairs.map((item, idx) =>
-                            idx === index
-                              ? { ...item, key: event.target.value }
-                              : item,
-                          );
-                          syncPairs(next);
-                        }}
-                      />
-                      <Input
-                        value={pair.value}
-                        placeholder="支持 {{sessionId}}"
-                        className="font-mono text-ui-sm"
-                        onChange={(event) => {
-                          const next = headerPairs.map((item, idx) =>
-                            idx === index
-                              ? { ...item, value: event.target.value }
-                              : item,
-                          );
-                          syncPairs(next);
-                        }}
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label="删除请求头"
-                        onClick={() =>
-                          syncPairs(
-                            headerPairs.filter((_, idx) => idx !== index),
-                          )
-                        }
-                      >
-                        <X className="size-3.5" />
-                      </Button>
-                    </div>
-                  ))}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      syncPairs([...headerPairs, createHeaderPair()])
-                    }
-                  >
-                    <Plus className="size-3.5" />
-                    添加请求头
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <label
-                    htmlFor={headersId}
-                    className="block text-ui-base text-foreground-subtle"
-                  >
-                    自定义请求头
-                  </label>
-                  <textarea
-                    id={headersId}
-                    value={headersText}
-                    placeholder="留空则不改"
-                    spellCheck={false}
-                    className="min-h-24 w-full rounded-lg border border-input-border bg-input px-3 py-2 font-mono text-ui-base outline-none focus:border-input-border-focused"
-                    onChange={(event) => {
-                      setHeadersText(event.target.value);
-                      onHeadersChange(event.target.value);
-                    }}
-                  />
-                </>
-              )}
-              {provider.native?.headerKeys.length ? (
-                <p className="text-ui-sm text-foreground-subtle">
-                  已存：{provider.native.headerKeys.join(" · ")}
-                </p>
-              ) : null}
-            </details>
+            <AdvancedConfigBlock
+              provider={provider}
+              headersId={headersId}
+              headersText={headersText}
+              onHeadersChange={handleHeadersUpdate}
+            />
           </fieldset>
           {error ? (
             <p role="alert" className="text-ui-sm text-destructive">
