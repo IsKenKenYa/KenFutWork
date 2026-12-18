@@ -9008,7 +9008,7 @@
       "patch": {
         "operationId": "patchWorkHostOfficeToolsPreferences",
         "summary": "更新办公命令行工具偏好",
-        "description": "只传要改的字段：office 引擎选择是否已完成，以及各工具 Agent 是否使用内置副本。写入实例数据目录的偏好文件并返回完整偏好。",
+        "description": "只传要改的字段：office 引擎选择是否已完成、选的是哪个 office 引擎，以及各工具 Agent 是否使用内置副本。写入实例数据目录的偏好文件并返回完整偏好。",
         "tags": [
           "work"
         ],
@@ -55777,6 +55777,22 @@
           "setupDone": {
             "type": "boolean"
           },
+          "officeEngine": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "bundled-libreoffice",
+                  "system-libreoffice",
+                  "builtin-editors"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "preferBundled": {
             "type": "object",
             "propertyNames": {
@@ -55801,6 +55817,7 @@
         },
         "required": [
           "setupDone",
+          "officeEngine",
           "preferBundled"
         ],
         "additionalProperties": false
@@ -55811,6 +55828,21 @@
         "properties": {
           "setupDone": {
             "type": "boolean"
+          },
+          "officeEngine": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "bundled-libreoffice",
+                  "system-libreoffice",
+                  "builtin-editors"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "preferBundled": {
             "type": "object",
@@ -56015,6 +56047,22 @@
               "setupDone": {
                 "type": "boolean"
               },
+              "officeEngine": {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "bundled-libreoffice",
+                      "system-libreoffice",
+                      "builtin-editors"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "preferBundled": {
                 "type": "object",
                 "propertyNames": {
@@ -56039,6 +56087,7 @@
             },
             "required": [
               "setupDone",
+              "officeEngine",
               "preferBundled"
             ],
             "additionalProperties": false

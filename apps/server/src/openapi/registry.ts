@@ -2122,7 +2122,7 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     responseSchema: workOfficePreferencesSchema,
     summary: "更新办公命令行工具偏好",
     description:
-      "只传要改的字段：office 引擎选择是否已完成，以及各工具 Agent 是否使用内置副本。写入实例数据目录的偏好文件并返回完整偏好。",
+      "只传要改的字段：office 引擎选择是否已完成、选的是哪个 office 引擎，以及各工具 Agent 是否使用内置副本。写入实例数据目录的偏好文件并返回完整偏好。",
   },
   {
     method: "post",

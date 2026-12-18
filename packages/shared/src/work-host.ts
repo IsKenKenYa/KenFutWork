@@ -297,10 +297,20 @@ export type WorkOfficeToolInstallStatus = z.infer<
   typeof workOfficeToolInstallStatusSchema
 >;
 
+/** 首启弹窗选的 office 引擎：内置 LibreOffice、电脑上已安装的 LibreOffice，或内置 Office 编辑器（WordCraft / GridCraft / DeckCraft）。 */
+export const workOfficeEngineSchema = z.enum([
+  "bundled-libreoffice",
+  "system-libreoffice",
+  "builtin-editors",
+]);
+export type WorkOfficeEngine = z.infer<typeof workOfficeEngineSchema>;
+
 /** 偏好：安装 Work 插件时的 office 引擎选择，以及各工具 Agent 用哪一份。 */
 export const workOfficePreferencesSchema = z.object({
   /** 安装 Work 插件后的 office 引擎选择是否已完成。 */
   setupDone: z.boolean(),
+  /** 已选的 office 引擎；旧偏好文件没有这一项时为 null。 */
+  officeEngine: workOfficeEngineSchema.nullable().default(null),
   preferBundled: z.record(workOfficeToolIdSchema, z.boolean()),
 });
 export type WorkOfficePreferences = z.infer<typeof workOfficePreferencesSchema>;
@@ -308,6 +318,7 @@ export type WorkOfficePreferences = z.infer<typeof workOfficePreferencesSchema>;
 /** `PATCH /api/work/host/office-tools/preferences`：只传要改的字段。 */
 export const workOfficePreferencesUpdateSchema = z.object({
   setupDone: z.boolean().optional(),
+  officeEngine: workOfficeEngineSchema.nullable().optional(),
   preferBundled: z
     .partialRecord(workOfficeToolIdSchema, z.boolean())
     .optional(),

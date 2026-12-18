@@ -415,6 +415,7 @@ export function measureDirBytes(dir: string): number {
 function defaultOfficePreferences(): WorkOfficePreferences {
   return {
     setupDone: false,
+    officeEngine: null,
     preferBundled: {
       qpdf: true,
       pandoc: true,
@@ -448,6 +449,10 @@ export async function updateOfficePreferences(
   const current = await readOfficePreferences(toolsDir);
   const next = workOfficePreferencesSchema.parse({
     setupDone: patch.setupDone ?? current.setupDone,
+    officeEngine:
+      patch.officeEngine === undefined
+        ? current.officeEngine
+        : patch.officeEngine,
     preferBundled: {
       ...current.preferBundled,
       ...(patch.preferBundled ?? {}),

@@ -126,6 +126,7 @@ describe("office tool preferences and installed facts", () => {
     const toolsDir = await makeToolsDir();
     expect(await readOfficePreferences(toolsDir)).toEqual({
       setupDone: false,
+      officeEngine: null,
       preferBundled: {
         qpdf: true,
         pandoc: true,
@@ -137,6 +138,7 @@ describe("office tool preferences and installed facts", () => {
     const first = await updateOfficePreferences(toolsDir, { setupDone: true });
     expect(first).toEqual({
       setupDone: true,
+      officeEngine: null,
       preferBundled: {
         qpdf: true,
         pandoc: true,
@@ -145,10 +147,12 @@ describe("office tool preferences and installed facts", () => {
       },
     });
     const second = await updateOfficePreferences(toolsDir, {
+      officeEngine: "builtin-editors",
       preferBundled: { poppler: false, libreoffice: false },
     });
     expect(second).toEqual({
       setupDone: true,
+      officeEngine: "builtin-editors",
       preferBundled: {
         qpdf: true,
         pandoc: true,
@@ -156,7 +160,20 @@ describe("office tool preferences and installed facts", () => {
         libreoffice: false,
       },
     });
-    expect(await readOfficePreferences(toolsDir)).toEqual(second);
+    // 再只改工具偏好时，已选的 office 引擎保持不变；显式传 null 才清空
+    const third = await updateOfficePreferences(toolsDir, {
+      preferBundled: { qpdf: false },
+    });
+    expect(third.officeEngine).toBe("builtin-editors");
+    expect(third.preferBundled.qpdf).toBe(false);
+    expect(
+      (await updateOfficePreferences(toolsDir, { officeEngine: null }))
+        .officeEngine,
+    ).toBeNull();
+    expect(await readOfficePreferences(toolsDir)).toEqual({
+      ...third,
+      officeEngine: null,
+    });
     // 只留下一个偏好文件，没有临时文件
     expect(await readdir(toolsDir)).toEqual(["preferences.json"]);
   });

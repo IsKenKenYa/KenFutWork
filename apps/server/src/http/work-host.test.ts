@@ -354,6 +354,7 @@ describe("work 宿主路由", () => {
     ]);
     expect(body.preferences).toEqual({
       setupDone: false,
+      officeEngine: null,
       preferBundled: {
         qpdf: true,
         pandoc: true,
@@ -384,11 +385,16 @@ describe("work 宿主路由", () => {
     const patched = await app.inject({
       method: "patch",
       path: "/api/work/host/office-tools/preferences",
-      payload: { setupDone: true, preferBundled: { poppler: false } },
+      payload: {
+        setupDone: true,
+        officeEngine: "builtin-editors",
+        preferBundled: { poppler: false },
+      },
     });
     expect(patched.statusCode).toBe(200);
     const expected = {
       setupDone: true,
+      officeEngine: "builtin-editors",
       preferBundled: {
         qpdf: true,
         pandoc: true,
@@ -404,9 +410,18 @@ describe("work 宿主路由", () => {
     const invalid = await app.inject({
       method: "patch",
       path: "/api/work/host/office-tools/preferences",
-      payload: { preferBundled: { nope: true } },
+      payload: { officeEngine: "nope" },
     });
     expect(invalid.statusCode).toBe(400);
+    expect(
+      (
+        await app.inject({
+          method: "patch",
+          path: "/api/work/host/office-tools/preferences",
+          payload: { preferBundled: { nope: true } },
+        })
+      ).statusCode,
+    ).toBe(400);
     // 非法更新不改变已保存的偏好
     expect(await readOfficePreferences(currentOfficeToolsDir)).toEqual(
       expected,
