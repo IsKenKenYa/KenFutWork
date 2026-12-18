@@ -51,6 +51,7 @@ afterEach(() => {
   cleanup();
   openWorkEditors();
   officePayload = null;
+  fontsPayload = null;
   host.surfaceJson.mockReset();
   host.surfaceFetch.mockReset();
   vi.restoreAllMocks();
@@ -59,6 +60,9 @@ afterEach(() => {
 
 /** 办公工具区的清单；为 null 时接口返回空清单（区里显示读取中）。 */
 let officePayload: unknown = null;
+
+/** 字体区的清单；为 null 时接口返回空字体。 */
+let fontsPayload: unknown = null;
 
 /** 办公工具清单里的一项（字段与 shared 的 workOfficeToolSchema 一致）。 */
 function officeTool(id: string, overrides: Record<string, unknown> = {}) {
@@ -91,6 +95,8 @@ function mockData(editors: unknown[], install = {}, projects: unknown[] = []) {
     if (path.includes("/api/projects")) return { projects };
     if (path.includes("/office-tools"))
       return officePayload ?? { tools: [], preferences: {}, install: {} };
+    if (path.includes("/host/fonts"))
+      return fontsPayload ?? { dir: "D:/data/work/fonts", fonts: [] };
     return path.includes("/status") ? STATUS : EDITORS(editors, install);
   });
 }
@@ -269,6 +275,43 @@ describe("HostWorkSurface 信息页", () => {
         "/api/work/host/office-tools/qpdf",
         { method: "DELETE" },
       ),
+    );
+  });
+
+  it("字体区：内置字体也有删除按钮，服务端拒绝时显示可读原因", async () => {
+    fontsPayload = {
+      dir: "D:/data/work/fonts",
+      fonts: [
+        {
+          fileName: "bundled-Inter-Regular.ttf",
+          family: "Inter",
+          format: "ttf",
+          bytes: 411640,
+          builtin: true,
+        },
+      ],
+    };
+    host.surfaceFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: "invalid_input",
+            message: "字体名不合法 请刷新字体列表",
+          },
+        }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    mockData([EDITOR({ installed: true })]);
+    render(<HostWorkSurface />);
+    await waitFor(() => expect(screen.getByText("Inter")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "删除" }));
+    await waitFor(() =>
+      expect(screen.getByText("字体名不合法 请刷新字体列表")).toBeTruthy(),
+    );
+    expect(host.surfaceFetch).toHaveBeenCalledWith(
+      "/api/work/host/fonts/bundled-Inter-Regular.ttf",
+      { method: "DELETE" },
     );
   });
 

@@ -117,9 +117,9 @@ export function WorkOfficeToolsSection({ active }: { active: boolean }) {
   const tools = data?.tools ?? [];
   return (
     <div className="mt-4 overflow-hidden rounded-xl border border-border bg-card text-sm">
-      <div className="flex items-center gap-3 border-b border-border px-4 py-2 text-xs text-foreground-subtle">
-        <span className="flex-1">办公工具</span>
-        <span>内置副本</span>
+      <div className="grid grid-cols-[1fr_210px] items-center gap-3 border-b border-border px-4 py-2 text-xs text-foreground-subtle">
+        <span className="text-center">办公工具</span>
+        <span className="text-center">内置副本</span>
       </div>
       {tools.length === 0 ? (
         <p className="px-4 py-3 text-center text-xs text-foreground-subtle">
@@ -177,10 +177,10 @@ function OfficeToolRow({
   const installMb = tool.pinned ? formatMb(tool.pinned.bytes) : null;
   return (
     <div
-      className={`grid grid-cols-[1fr_auto] items-center gap-3 px-4 py-2.5 ${className}`}
+      className={`grid grid-cols-[1fr_210px] items-center gap-3 px-4 py-2.5 ${className}`}
     >
       <div className="min-w-0">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-2">
           <span className="truncate font-medium">{tool.title}</span>
           {snapshot.state === "installing" ? (
             <StatusBadge>安装中</StatusBadge>
@@ -195,7 +195,7 @@ function OfficeToolRow({
             <StatusBadge>已安装于本机</StatusBadge>
           ) : null}
         </div>
-        <p className="truncate text-xs text-foreground-subtle">
+        <p className="truncate text-center text-xs text-foreground-subtle">
           {tool.purpose}
           {tool.installed
             ? ` · 版本 ${tool.installedVersion ?? "—"} · 占用 ${formatMb(tool.diskBytes)}`
@@ -204,7 +204,7 @@ function OfficeToolRow({
               : ""}
         </p>
         {snapshot.state === "installing" ? (
-          <p className="truncate text-xs text-foreground-subtle">
+          <p className="truncate text-center text-xs text-foreground-subtle">
             {snapshot.receivedBytes !== undefined && snapshot.totalBytes
               ? `已下载 ${formatMb(snapshot.receivedBytes)} / ${formatMb(snapshot.totalBytes)}`
               : (snapshot.logTail.at(-1) ?? "安装中")}
@@ -212,14 +212,14 @@ function OfficeToolRow({
         ) : null}
         {snapshot.state === "error" ? (
           <p
-            className="truncate text-xs text-destructive"
+            className="truncate text-center text-xs text-destructive"
             title={snapshot.error}
           >
             {snapshot.error}
           </p>
         ) : null}
       </div>
-      <span className="flex shrink-0 items-center gap-2">
+      <span className="flex shrink-0 items-center justify-center gap-2">
         {tool.installed ? (
           <>
             <label className="flex cursor-pointer items-center gap-1.5 text-xs text-foreground-subtle">
