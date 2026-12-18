@@ -924,9 +924,9 @@ export function AuditLogPanel({
                           <User className="size-3.5" strokeWidth={1.65} />
                         )}
                       </span>
-                      {/* 文字框固定为两个汉字的宽度：AI 的两个字母分到两端，与「人工」左右重合。 */}
+                      {/* 文字框固定为两个汉字的宽度、与「人工」左缘对齐；AI 两个字母之间的间隙取两端分开时的一半。 */}
                       {item.actorKind === "agent" ? (
-                        <span className="inline-flex w-[22px] justify-between text-[12px] leading-none">
+                        <span className="inline-flex w-[22px] items-center gap-[5.35px] text-[12px] leading-none">
                           <span>A</span>
                           <span>I</span>
                         </span>
