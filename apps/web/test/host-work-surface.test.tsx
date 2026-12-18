@@ -50,15 +50,53 @@ const EDITORS = (editors: unknown[], install = {}) => ({
 afterEach(() => {
   cleanup();
   openWorkEditors();
+  officePayload = null;
+  fontsPayload = null;
   host.surfaceJson.mockReset();
   host.surfaceFetch.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
+/** 办公工具区的清单；为 null 时接口返回空清单（区里显示读取中）。 */
+let officePayload: unknown = null;
+
+/** 字体区的清单；为 null 时接口返回空字体。 */
+let fontsPayload: unknown = null;
+
+/** 办公工具清单里的一项（字段与 shared 的 workOfficeToolSchema 一致）。 */
+function officeTool(id: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    title: id,
+    purpose: `用途 ${id}`,
+    homepage: `https://example.invalid/${id}`,
+    license: "Apache-2.0",
+    pinned: {
+      version: "1.0",
+      kind: "zip",
+      asset: `${id}.zip`,
+      bytes: 28114690,
+      sha256: "c".repeat(64),
+      url: `https://example.invalid/${id}.zip`,
+      bin: "bin/tool",
+    },
+    installed: false,
+    installedVersion: null,
+    diskBytes: 0,
+    preferBundled: true,
+    systemAvailable: false,
+    ...overrides,
+  };
+}
+
 function mockData(editors: unknown[], install = {}, projects: unknown[] = []) {
   host.surfaceJson.mockImplementation(async (path: string) => {
     if (path.includes("/api/projects")) return { projects };
+    if (path.includes("/office-tools"))
+      return officePayload ?? { tools: [], preferences: {}, install: {} };
+    if (path.includes("/host/fonts"))
+      return fontsPayload ?? { dir: "D:/data/work/fonts", fonts: [] };
     return path.includes("/status") ? STATUS : EDITORS(editors, install);
   });
 }
@@ -141,6 +179,140 @@ describe("HostWorkSurface 信息页", () => {
     expect(screen.getByText("未锚定")).toBeTruthy();
     expect(screen.getAllByText("v0.11.1").length).toBe(2);
     expect(screen.queryByText("已就绪")).toBeNull();
+  });
+
+  it("办公工具区：状态、版本与占用、开关和安装 / 删除动作如实呈现", async () => {
+    officePayload = {
+      tools: [
+        officeTool("qpdf", {
+          installed: true,
+          installedVersion: "12.4.3",
+          diskBytes: 9437184,
+        }),
+        officeTool("pandoc"),
+        officeTool("poppler", { pinned: null, systemAvailable: true }),
+        officeTool("libreoffice"),
+      ],
+      preferences: {
+        setupDone: true,
+        preferBundled: {
+          qpdf: true,
+          pandoc: true,
+          poppler: true,
+          libreoffice: true,
+        },
+      },
+      dataDir: "D:/data/work/office-tools",
+      install: {
+        libreoffice: {
+          state: "installing",
+          logTail: ["下载中"],
+          receivedBytes: 10485760,
+          totalBytes: 376311808,
+        },
+      },
+    };
+    host.surfaceFetch.mockImplementation(
+      async (_path: string, init?: RequestInit) =>
+        init?.method === "DELETE"
+          ? new Response(JSON.stringify(officePayload), { status: 200 })
+          : new Response("{}", { status: 200 }),
+    );
+    mockData([EDITOR({ installed: true })]);
+    render(<HostWorkSurface />);
+    await waitFor(() => expect(screen.getByText("办公工具")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("已就绪")).toBeTruthy());
+    // 已安装：版本与占用
+    expect(screen.getByText(/版本 12\.4\.3 · 占用 9 MB/u)).toBeTruthy();
+    // 未安装且有下载：下载体积（pandoc 与 libreoffice 各一处）
+    expect(screen.getAllByText(/· 下载 27 MB$/u).length).toBe(2);
+    // 当前平台没有提供下载：如实说明，本机装了就标出来
+    expect(screen.getByText("本平台未提供")).toBeTruthy();
+    expect(screen.getByText("已安装于本机")).toBeTruthy();
+    // 只有尚未开始安装的 pandoc 标「未安装」；libreoffice 正在进行中
+    expect(screen.getAllByText("未安装").length).toBe(1);
+    // 安装进行中：状态与下载进度
+    expect(
+      screen.getByText("安装中", { selector: "span.rounded-full" }),
+    ).toBeTruthy();
+    expect(screen.getByText("已下载 10 MB / 359 MB")).toBeTruthy();
+
+    // 未安装的工具：安装；已安装的工具：内置开关与删除，没有安装按钮
+    const enabledButtons = (name: string) =>
+      screen
+        .getAllByRole("button", { name })
+        .filter((button) => !button.hasAttribute("disabled"));
+    expect(enabledButtons("安装").length).toBe(1);
+    expect(screen.queryByRole("switch", { name: /pandoc/u })).toBeNull();
+    expect(
+      screen.getByRole("switch", { name: "Agent 使用内置版本 qpdf" }),
+    ).toBeTruthy();
+
+    fireEvent.click(enabledButtons("安装")[0] as HTMLElement);
+    await waitFor(() =>
+      expect(host.surfaceFetch).toHaveBeenCalledWith(
+        "/api/work/host/office-tools/pandoc/install",
+        { method: "POST" },
+      ),
+    );
+
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Agent 使用内置版本 qpdf" }),
+    );
+    await waitFor(() =>
+      expect(host.surfaceFetch).toHaveBeenCalledWith(
+        "/api/work/host/office-tools/preferences",
+        expect.objectContaining({
+          method: "PATCH",
+          body: JSON.stringify({ preferBundled: { qpdf: false } }),
+        }),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "删除" }));
+    await waitFor(() =>
+      expect(host.surfaceFetch).toHaveBeenCalledWith(
+        "/api/work/host/office-tools/qpdf",
+        { method: "DELETE" },
+      ),
+    );
+  });
+
+  it("字体区：内置字体也有删除按钮，服务端拒绝时显示可读原因", async () => {
+    fontsPayload = {
+      dir: "D:/data/work/fonts",
+      fonts: [
+        {
+          fileName: "bundled-Inter-Regular.ttf",
+          family: "Inter",
+          format: "ttf",
+          bytes: 411640,
+          builtin: true,
+        },
+      ],
+    };
+    host.surfaceFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: "invalid_input",
+            message: "字体名不合法 请刷新字体列表",
+          },
+        }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    mockData([EDITOR({ installed: true })]);
+    render(<HostWorkSurface />);
+    await waitFor(() => expect(screen.getByText("Inter")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "删除" }));
+    await waitFor(() =>
+      expect(screen.getByText("字体名不合法 请刷新字体列表")).toBeTruthy(),
+    );
+    expect(host.surfaceFetch).toHaveBeenCalledWith(
+      "/api/work/host/fonts/bundled-Inter-Regular.ttf",
+      { method: "DELETE" },
+    );
   });
 
   it("点「下载」→ POST install 且出现安装中状态行；error 态给可读原因与重试", async () => {

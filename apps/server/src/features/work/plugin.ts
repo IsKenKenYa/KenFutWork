@@ -5,6 +5,7 @@ import {
   resolveInstalledEditors,
 } from "../../http/work-host.js";
 import type { PluginDefinition } from "../../kernel/types.js";
+import { workOfficeToolsDir } from "./office-tools.js";
 
 /**
  * work-host 插件：Work 模式的宿主适配层（`/api/work/host/*`）。
@@ -33,6 +34,9 @@ export function createWorkHostPlugin(): PluginDefinition {
         },
         dataDir: dataRoot,
         editorsDir,
+        // 办公命令行工具（qpdf / Pandoc / Poppler / LibreOffice）的托管副本
+        // 落位在这里；office-kit 按同一口径读取，不经过路由。
+        officeToolsDir: workOfficeToolsDir(dataRoot),
         projectFiles: ctx.get("projectFiles"),
       });
     },

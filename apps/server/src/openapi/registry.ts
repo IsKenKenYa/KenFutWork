@@ -378,6 +378,10 @@ import {
   workFontsResponseSchema,
   workHostEditorsResponseSchema,
   workHostStatusResponseSchema,
+  workOfficePreferencesSchema,
+  workOfficePreferencesUpdateSchema,
+  workOfficeToolInstallStatusSchema,
+  workOfficeToolsResponseSchema,
   workSaveResponseSchema,
 } from "@kenfutwork/shared";
 import type { ZodType } from "zod";
@@ -2156,6 +2160,62 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "删除用户字体",
     description:
       "按存储文件名删除字体并返回剩余清单。文件名含路径分隔或不在库中返回 400。",
+  },
+  {
+    method: "get",
+    path: "/api/work/host/office-tools",
+    tag: "work",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: workOfficeToolsResponseSchema,
+    summary: "查询办公命令行工具清单",
+    description:
+      "返回 qpdf / Pandoc / Poppler / LibreOffice 的注册信息（用途、许可证、当前平台锚定的安装包）、托管副本的安装事实（版本、磁盘占用）、电脑上是否检测到已安装副本、安装状态机快照与偏好。当前平台没有提供下载的工具 pinned 为 null。",
+  },
+  {
+    method: "patch",
+    path: "/api/work/host/office-tools/preferences",
+    tag: "work",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: workOfficePreferencesUpdateSchema,
+    responseSchema: workOfficePreferencesSchema,
+    summary: "更新办公命令行工具偏好",
+    description:
+      "只传要改的字段：office 引擎选择是否已完成、选的是哪个 office 引擎，以及各工具 Agent 是否使用内置副本。写入实例数据目录的偏好文件并返回完整偏好。",
+  },
+  {
+    method: "post",
+    path: "/api/work/host/office-tools/:toolId/install",
+    tag: "work",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: workOfficeToolInstallStatusSchema,
+    summary: "下载并安装办公命令行工具",
+    description:
+      "按当前平台锚定的安装包流式下载到数据目录，核验字节数与 sha256 后解包并原子放置（幂等：已安装且校验和一致直接就绪）。未知工具返回 404；当前平台没有提供下载返回 400；安装进行中返回 409（轮询状态端点）。",
+  },
+  {
+    method: "get",
+    path: "/api/work/host/office-tools/:toolId/install/status",
+    tag: "work",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: workOfficeToolInstallStatusSchema,
+    summary: "查询办公命令行工具安装状态",
+    description:
+      "返回该工具安装状态机快照（idle/installing/ready/error、下载进度与日志尾部）。未知工具返回 404。",
+  },
+  {
+    method: "delete",
+    path: "/api/work/host/office-tools/:toolId",
+    tag: "work",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: workOfficeToolsResponseSchema,
+    summary: "删除办公命令行工具的内置副本",
+    description:
+      "删除数据目录中该工具的托管副本并返回更新后的清单。安装进行中返回 409；未知工具返回 404。",
   },
   // ---- design-review.ts（画布评论与标注；本仓自持数据面）----
   {

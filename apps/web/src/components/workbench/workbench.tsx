@@ -23,6 +23,7 @@ import { addModelSettingsOpenListener } from "@/lib/model-settings-navigation";
 import { prefetchWorkbenchBootstrap } from "@/lib/workbench-bootstrap";
 import { CodeWorkbenchFrame } from "./code-workbench-frame";
 import { ManagementDocumentFrame } from "./management-document-frame";
+import { WorkOfficeSetupDialog } from "./work-office-setup-dialog";
 import type { CodeHttpChannelClient } from "./zcode/host/httpChannelClient";
 
 /**
@@ -131,6 +132,8 @@ function WorkbenchModeSurface() {
         sharedClient={sharedHostClient}
         idlePrewarm={shellReady}
       />
+      {/* 安装 Work 插件后第一次进入：选 office 引擎与要一并安装的内置工具（只问一次）。 */}
+      <WorkOfficeSetupDialog enabled={workEntry?.available === true} />
     </>
   );
 }

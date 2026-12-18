@@ -1,29 +1,24 @@
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  stat,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { mkdtempSync } from "node:fs";
+import { readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { WorkOfficeToolId } from "@kenfutwork/shared";
 import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
-import { createRuntimeTestInstance } from "../../agent/runtime-test-fixtures.js";
 import {
   AgentRunEventBus,
   SystemPromptRegistryImpl,
   ToolRegistryImpl,
 } from "../../kernel/context.js";
-import type { StoredExecutionScope } from "../execution/scope-repository.js";
-import { createExecutionScopes } from "../execution/scope-service.js";
+import { createRealScopeFixture } from "./office-kit-test-fixtures.js";
 import { createOfficeKitPlugin } from "./plugin.js";
 import { createOfficeKitService } from "./service.js";
-import type { OfficeConvertResult, OfficeInspectResult } from "./types.js";
+import type {
+  OfficeConvertResult,
+  OfficeInspectResult,
+  OfficeToolResolver,
+} from "./types.js";
 
 function createMinimalValidPdf(text: string): Buffer {
   const escaped = text.replace(/[()\\]/g, (m) => `\\${m}`);
@@ -164,52 +159,35 @@ function createMinimalXlsx(): Buffer {
   return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
 }
 
-async function createRealScopeFixture(
-  sandboxMode: "workspace-write" | "read-only" = "workspace-write",
-) {
-  const baseDir = await mkdtemp(join(tmpdir(), "kfw-office-kit-"));
-  const workDir = join(baseDir, "workspace");
-  const outsideDir = join(baseDir, "outside");
-  await mkdir(workDir, { recursive: true });
-  await mkdir(outsideDir, { recursive: true });
-  const root = await realpath(workDir);
-  const outside = await realpath(outsideDir);
+/** 各用例挂载插件时建的临时数据目录（办公命令行工具的托管目录指向这里，随用例清理）。 */
+const pluginDataDirs: string[] = [];
 
-  const stored: StoredExecutionScope = {
-    preset: "code",
-    state: "ready",
-    branchGeneration: 1,
-    scope: {
-      instanceId: "00000000-0000-4000-8000-000000000001",
-      projectId: "00000000-0000-4000-8000-000000000002",
-      taskId: "00000000-0000-4000-8000-000000000003",
-      generation: 1,
-      rootDirectory: root,
-      additionalDirectories: [],
-      sandboxMode,
-    },
-  };
-  const scopes = createExecutionScopes({
-    repository: { load: async () => structuredClone(stored) },
-    localInstance: createRuntimeTestInstance(stored.scope.instanceId),
-  });
-  const scopeHandle = await scopes.openTask(
-    { instanceId: stored.scope.instanceId, accessClientId: null },
-    stored.scope.taskId,
-  );
+/** 解析缝替身：列出的工具指向固定命令路径，没列出的返回 null（视为这台机器上没有）。 */
+function resolverFor(
+  commands: Partial<Record<WorkOfficeToolId, readonly string[]>>,
+): OfficeToolResolver {
   return {
-    baseDir,
-    root,
-    outside,
-    scopeHandle,
-    cleanup: () => rm(baseDir, { recursive: true, force: true }),
+    resolve: async (toolId) => {
+      const executables = commands[toolId];
+      if (!executables) return null;
+      return {
+        source: "bundled",
+        commands: Object.fromEntries(
+          executables.map((name) => [name, `/tools/${toolId}/${name}`]),
+        ),
+      };
+    },
   };
 }
 
 function mountOfficeKitPlugin() {
   const tools = new ToolRegistryImpl(new AgentRunEventBus());
   const systemPrompt = new SystemPromptRegistryImpl();
+  // 托管副本目录指向空的临时目录：内置副本一律视为未安装，不读开发机的数据目录
+  const dataDir = mkdtempSync(join(tmpdir(), "office-kit-data-"));
+  pluginDataDirs.push(dataDir);
   const ctx = {
+    env: { desktopDataDir: dataDir },
     get(key: string) {
       if (key === "tools") return tools;
       if (key === "systemPrompt") return systemPrompt;
@@ -226,6 +204,11 @@ describe("office-kit 插件与工具", () => {
     for (const cleanup of cleanups.splice(0)) {
       await cleanup();
     }
+    await Promise.all(
+      pluginDataDirs
+        .splice(0)
+        .map((dir) => rm(dir, { recursive: true, force: true })),
+    );
   });
 
   it("注册 shared 工具权限（inspect=read / convert=write）与交付指引提示段", async () => {
@@ -615,5 +598,339 @@ describe("office-kit 插件与工具", () => {
     expect(await readFile(join(fixture.root, "race.pdf"))).toEqual(
       concurrentBytes,
     );
+  });
+
+  it("LibreOffice 经解析缝优先：有内置副本时直接用它，不再探测系统候选", async () => {
+    const fixture = await createRealScopeFixture();
+    cleanups.push(fixture.cleanup);
+    await writeFile(join(fixture.root, "note.md"), "# 方案\n\n内容。\n");
+
+    const capturedCalls: Array<{ file: string; args: readonly string[] }> = [];
+    const service = createOfficeKitService({
+      // 系统候选故意全部不可用：能转换成功说明走的是解析缝给出的内置副本
+      sofficeCandidates: ["__nonexistent_soffice_bin__"],
+      officeTools: resolverFor({ libreoffice: ["soffice"] }),
+      execFileFn: async (file, args) => {
+        capturedCalls.push({ file, args });
+        const outDir = args[args.indexOf("--outdir") + 1];
+        if (!outDir) throw new Error("缺少输出目录");
+        await writeFile(
+          join(outDir, "note.pdf"),
+          createMinimalValidPdf("Bundled LibreOffice"),
+        );
+        return { stdout: "", stderr: "" };
+      },
+    });
+    const result = await service.convert(fixture.scopeHandle, {
+      sourcePath: "note.md",
+      targetPath: "note.pdf",
+    });
+    expect(result.converter).toBe("libreoffice");
+    expect(capturedCalls).toHaveLength(1);
+    expect(capturedCalls[0]?.file).toBe("/tools/libreoffice/soffice");
+  });
+
+  it("DOCX → MD：有 Pandoc 时用 Pandoc 并原样写回它输出的 Markdown；没有时仍走 mammoth", async () => {
+    const fixture = await createRealScopeFixture();
+    cleanups.push(fixture.cleanup);
+    await writeFile(join(fixture.root, "doc.docx"), createMinimalDocx("正文"));
+
+    const markdown = "# 产品方案说明\n\n正文\n";
+    const pandocCalls: Array<{ file: string; args: readonly string[] }> = [];
+    const withPandoc = createOfficeKitService({
+      officeTools: resolverFor({ pandoc: ["pandoc"] }),
+      execFileFn: async (file, args) => {
+        pandocCalls.push({ file, args });
+        return { stdout: markdown, stderr: "" };
+      },
+    });
+    const result = await withPandoc.convert(fixture.scopeHandle, {
+      sourcePath: "doc.docx",
+      targetPath: "doc.md",
+    });
+    expect(result.converter).toBe("pandoc");
+    expect(await readFile(join(fixture.root, "doc.md"), "utf8")).toBe(markdown);
+    expect(pandocCalls[0]?.file).toBe("/tools/pandoc/pandoc");
+    expect(pandocCalls[0]?.args.slice(1)).toEqual(["--from=docx", "--to=gfm"]);
+
+    const withoutPandoc = createOfficeKitService({
+      officeTools: resolverFor({}),
+      execFileFn: async () => {
+        throw new Error("不应该调用外部程序");
+      },
+    });
+    const fallback = await withoutPandoc.convert(fixture.scopeHandle, {
+      sourcePath: "doc.docx",
+      targetPath: "doc-fallback.md",
+      overwrite: true,
+    });
+    expect(fallback.converter).toBe("mammoth");
+  });
+
+  it("PDF → PNG：pdftoppm 只渲染指定的那一页；没有 Poppler 或页码非法时给出可读原因", async () => {
+    const fixture = await createRealScopeFixture();
+    cleanups.push(fixture.cleanup);
+    await writeFile(join(fixture.root, "a.pdf"), createMinimalValidPdf("A"));
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+
+    const popplerCalls: Array<{ file: string; args: readonly string[] }> = [];
+    const service = createOfficeKitService({
+      officeTools: resolverFor({ poppler: ["pdftoppm", "pdftotext"] }),
+      execFileFn: async (file, args) => {
+        popplerCalls.push({ file, args });
+        // pdftoppm 的最后一个参数是输出前缀；-singlefile 时产物是 <前缀>.png
+        const prefix = args.at(-1);
+        if (!prefix) throw new Error("缺少输出前缀");
+        await writeFile(`${prefix}.png`, pngBytes);
+        return { stdout: "", stderr: "" };
+      },
+    });
+    const result = await service.convert(fixture.scopeHandle, {
+      sourcePath: "a.pdf",
+      targetPath: "a-page2.png",
+      page: 2,
+    });
+    expect(result.converter).toBe("poppler");
+    expect(result.targetFormat).toBe("png");
+    expect(await readFile(join(fixture.root, "a-page2.png"))).toEqual(pngBytes);
+    const args = popplerCalls[0]?.args ?? [];
+    expect(popplerCalls[0]?.file).toBe("/tools/poppler/pdftoppm");
+    expect(args.slice(0, 6)).toEqual(["-f", "2", "-l", "2", "-r", "150"]);
+    expect(args.slice(6, 8)).toEqual(["-png", "-singlefile"]);
+
+    // 页码非法：不调用外部程序
+    await expect(
+      service.convert(fixture.scopeHandle, {
+        sourcePath: "a.pdf",
+        targetPath: "bad.png",
+        page: 0,
+      }),
+    ).rejects.toThrow(/page 必须是从 1 开始的页码/);
+    expect(popplerCalls).toHaveLength(1);
+
+    const withoutPoppler = createOfficeKitService({
+      officeTools: resolverFor({}),
+      execFileFn: async () => {
+        throw new Error("不应该调用外部程序");
+      },
+    });
+    await expect(
+      withoutPoppler.convert(fixture.scopeHandle, {
+        sourcePath: "a.pdf",
+        targetPath: "b.png",
+      }),
+    ).rejects.toThrow(/没有可用的 Poppler.*Work 引擎/s);
+  });
+
+  it("office_pdf：合并按顺序传入多个输入；拆分、加密、解密、修复的参数正确；输出写新文件", async () => {
+    const fixture = await createRealScopeFixture();
+    cleanups.push(fixture.cleanup);
+    const pdfA = createMinimalValidPdf("A");
+    const pdfB = createMinimalValidPdf("B");
+    await writeFile(join(fixture.root, "a.pdf"), pdfA);
+    await writeFile(join(fixture.root, "b.pdf"), pdfB);
+    const produced = createMinimalValidPdf("Produced");
+
+    const qpdfCalls: Array<{ file: string; args: readonly string[] }> = [];
+    const service = createOfficeKitService({
+      officeTools: resolverFor({ qpdf: ["qpdf"] }),
+      execFileFn: async (file, args) => {
+        qpdfCalls.push({ file, args });
+        // qpdf 的输出是「--」之后的那一项
+        const output = args[args.indexOf("--") + 1];
+        if (!output) throw new Error("缺少输出路径");
+        await writeFile(output, produced);
+        return { stdout: "", stderr: "" };
+      },
+    });
+    const sourceA = join(fixture.root, "a.pdf");
+    const sourceB = join(fixture.root, "b.pdf");
+
+    const merged = await service.pdf(fixture.scopeHandle, {
+      action: "merge",
+      sourcePaths: [sourceA, sourceB],
+      targetPath: "merged.pdf",
+    });
+    expect(merged).toMatchObject({
+      action: "merge",
+      sourcePaths: [sourceA, sourceB],
+      sizeBytes: produced.length,
+    });
+    const withoutOutput = (args: readonly string[]) =>
+      args.slice(0, args.indexOf("--"));
+    expect(qpdfCalls[0]?.file).toBe("/tools/qpdf/qpdf");
+    expect(withoutOutput(qpdfCalls[0]?.args ?? [])).toEqual([
+      "--empty",
+      "--pages",
+      sourceA,
+      sourceB,
+    ]);
+
+    await service.pdf(fixture.scopeHandle, {
+      action: "split",
+      sourcePath: sourceA,
+      pages: "1-3,7",
+      targetPath: "split.pdf",
+    });
+    expect(withoutOutput(qpdfCalls[1]?.args ?? [])).toEqual([
+      sourceA,
+      "--pages",
+      sourceA,
+      "1-3,7",
+    ]);
+
+    await service.pdf(fixture.scopeHandle, {
+      action: "encrypt",
+      sourcePath: sourceA,
+      userPassword: "open",
+      targetPath: "enc.pdf",
+    });
+    // 没给权限密码时与打开密码相同
+    expect(withoutOutput(qpdfCalls[2]?.args ?? [])).toEqual([
+      sourceA,
+      "--encrypt",
+      "open",
+      "open",
+      "256",
+    ]);
+
+    await service.pdf(fixture.scopeHandle, {
+      action: "decrypt",
+      sourcePath: sourceA,
+      userPassword: "open",
+      targetPath: "dec.pdf",
+    });
+    expect(withoutOutput(qpdfCalls[3]?.args ?? [])).toEqual([
+      "--password=open",
+      "--decrypt",
+      sourceA,
+    ]);
+
+    await service.pdf(fixture.scopeHandle, {
+      action: "repair",
+      sourcePath: sourceA,
+      targetPath: "fixed.pdf",
+    });
+    expect(withoutOutput(qpdfCalls[4]?.args ?? [])).toEqual([sourceA]);
+
+    // 源文件始终不被修改
+    expect(await readFile(sourceA)).toEqual(pdfA);
+    expect(await readFile(sourceB)).toEqual(pdfB);
+    expect(await readFile(join(fixture.root, "merged.pdf"))).toEqual(produced);
+  });
+
+  it("office_pdf：缺必填项、越界路径、已存在目标与外部程序失败都如实拒绝", async () => {
+    const fixture = await createRealScopeFixture();
+    cleanups.push(fixture.cleanup);
+    await writeFile(join(fixture.root, "a.pdf"), createMinimalValidPdf("A"));
+    await writeFile(
+      join(fixture.outside, "secret.pdf"),
+      createMinimalValidPdf("S"),
+    );
+    const calls: Array<readonly string[]> = [];
+    const service = createOfficeKitService({
+      officeTools: resolverFor({ qpdf: ["qpdf"] }),
+      execFileFn: async (_file, args) => {
+        calls.push(args);
+        const output = args[args.indexOf("--") + 1];
+        if (output) await writeFile(output, createMinimalValidPdf("X"));
+        return { stdout: "", stderr: "" };
+      },
+    });
+    const sourceA = join(fixture.root, "a.pdf");
+
+    // 缺必填项：不调用外部程序
+    await expect(
+      service.pdf(fixture.scopeHandle, {
+        action: "split",
+        sourcePath: sourceA,
+        targetPath: "x.pdf",
+      }),
+    ).rejects.toThrow(/split 需要页码范围/);
+    await expect(
+      service.pdf(fixture.scopeHandle, {
+        action: "split",
+        sourcePath: sourceA,
+        pages: "0",
+        targetPath: "x.pdf",
+      }),
+    ).rejects.toThrow(/split 需要页码范围/);
+    await expect(
+      service.pdf(fixture.scopeHandle, {
+        action: "encrypt",
+        sourcePath: sourceA,
+        targetPath: "x.pdf",
+      }),
+    ).rejects.toThrow(/encrypt 需要打开密码/);
+    await expect(
+      service.pdf(fixture.scopeHandle, {
+        action: "repair",
+        targetPath: "x.pdf",
+      }),
+    ).rejects.toThrow(/repair 需要源文件/);
+    await expect(
+      service.pdf(fixture.scopeHandle, {
+        action: "merge",
+        targetPath: "x.pdf",
+      }),
+    ).rejects.toThrow(/merge 需要至少一个输入文件/);
+    expect(calls).toHaveLength(0);
+
+    // 越界源文件：授权目录之外读不到
+    await expect(
+      service.pdf(fixture.scopeHandle, {
+        action: "repair",
+        sourcePath: join(fixture.outside, "secret.pdf"),
+        targetPath: "x.pdf",
+      }),
+    ).rejects.toThrow();
+    expect(calls).toHaveLength(0);
+
+    // 已存在的目标：未允许覆盖时拒绝，源文件与原目标内容不变
+    const existing = createMinimalValidPdf("Existing");
+    await writeFile(join(fixture.root, "exists.pdf"), existing);
+    await expect(
+      service.pdf(fixture.scopeHandle, {
+        action: "repair",
+        sourcePath: sourceA,
+        targetPath: "exists.pdf",
+      }),
+    ).rejects.toThrow(/已存在/);
+    expect(await readFile(join(fixture.root, "exists.pdf"))).toEqual(existing);
+
+    // 外部程序失败：带上它的错误输出
+    const failing = createOfficeKitService({
+      officeTools: resolverFor({ qpdf: ["qpdf"] }),
+      execFileFn: async () => {
+        throw Object.assign(new Error("command failed"), {
+          stderr: "a.pdf: invalid PDF structure",
+        });
+      },
+    });
+    await expect(
+      failing.pdf(fixture.scopeHandle, {
+        action: "repair",
+        sourcePath: sourceA,
+        targetPath: "y.pdf",
+      }),
+    ).rejects.toThrow(/qpdf 执行失败：a\.pdf: invalid PDF structure/);
+
+    // 没有 qpdf：提示去哪里安装
+    const missing = createOfficeKitService({
+      officeTools: resolverFor({}),
+      execFileFn: async () => {
+        throw new Error("不应该调用外部程序");
+      },
+    });
+    await expect(
+      missing.pdf(fixture.scopeHandle, {
+        action: "repair",
+        sourcePath: sourceA,
+        targetPath: "z.pdf",
+      }),
+    ).rejects.toThrow(/没有可用的 qpdf.*Work 引擎/s);
+    await expect(
+      missing.pdf(undefined, { action: "repair", targetPath: "z.pdf" }),
+    ).rejects.toThrow(/必须绑定有效的 Task 执行作用域/);
   });
 });

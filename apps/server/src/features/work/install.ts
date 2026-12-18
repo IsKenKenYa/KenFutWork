@@ -177,7 +177,7 @@ async function runInstall(options: WorkEditorInstallOptions): Promise<void> {
 }
 
 /** zip 内单顶层目录是 craft 发行包的固定结构；剥掉后写平（index.html 在编辑器目录根）。 */
-async function extractZipPayload(
+export async function extractZipPayload(
   zip: Buffer,
   targetDir: string,
 ): Promise<void> {

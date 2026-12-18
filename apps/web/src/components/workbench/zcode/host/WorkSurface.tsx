@@ -21,6 +21,7 @@ import {
 import { fontFamilies } from "./fontFamilies";
 import { hasWorkSaveHandler, requestWorkSave } from "./hostBridge";
 import { getSurfaceApiBase, surfaceFetch, surfaceJson } from "./surfaceApi";
+import { WorkOfficeToolsSection } from "./WorkOfficeToolsSection";
 import {
   chooseWorkDirectory,
   getWorkDirectory,
@@ -337,6 +338,7 @@ function EditorsInfoView({
         ) : null}
 
         {/* 探针失败时顶部已透出可读原因，字体面板不再重复请求与叠加错误。 */}
+        <WorkOfficeToolsSection active={active && !loadError} />
         <WorkFontsSection active={active && !loadError} />
       </div>
     </div>
@@ -407,10 +409,16 @@ function WorkFontsSection({ active }: { active: boolean }) {
     async (fileName: string) => {
       setBusy(true);
       try {
-        await surfaceFetch(
+        const response = await surfaceFetch(
           `/api/work/host/fonts/${encodeURIComponent(fileName)}`,
           { method: "DELETE" },
         );
+        if (!response.ok) {
+          const payload = (await response.json().catch(() => ({}))) as {
+            error?: { message?: string };
+          };
+          throw new Error(payload.error?.message ?? `HTTP ${response.status}`);
+        }
         await load(false);
       } catch (error) {
         setNotice(error instanceof Error ? error.message : "删除失败");
@@ -430,22 +438,24 @@ function WorkFontsSection({ active }: { active: boolean }) {
 
   return (
     <div className="mt-4 overflow-hidden rounded-xl border border-border bg-card text-sm">
-      <div className="flex items-center gap-3 border-b border-border px-4 py-2 text-xs text-foreground-subtle">
-        <span className="flex-1">字体</span>
-        <label className="cursor-pointer rounded-md border border-border px-2 py-0.5 text-foreground transition-colors hover:border-foreground/30">
-          上传
-          <input
-            type="file"
-            accept=".ttf,.otf,.ttc"
-            className="hidden"
-            disabled={busy}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) void upload(file);
-            }}
-          />
-        </label>
+      <div className="grid grid-cols-[1fr_88px] items-center gap-3 border-b border-border px-4 py-2 text-xs text-foreground-subtle">
+        <span className="text-center">字体</span>
+        <span className="flex justify-center">
+          <label className="cursor-pointer rounded-md border border-border px-2 py-0.5 text-foreground transition-colors hover:border-foreground/30">
+            上传
+            <input
+              type="file"
+              accept=".ttf,.otf,.ttc"
+              className="hidden"
+              disabled={busy}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void upload(file);
+              }}
+            />
+          </label>
+        </span>
       </div>
       {families.length === 0 ? (
         <p className="px-4 py-3 text-center text-xs text-foreground-subtle">
@@ -455,12 +465,12 @@ function WorkFontsSection({ active }: { active: boolean }) {
         families.map((family, index) => (
           <div
             key={family.name}
-            className={`grid grid-cols-[1fr_auto] items-center gap-3 px-4 py-2.5 ${
+            className={`grid grid-cols-[1fr_88px] items-center gap-3 px-4 py-2.5 ${
               index === families.length - 1 ? "" : "border-b border-border"
             }`}
           >
-            <span className="min-w-0 truncate">{family.name}</span>
-            <span className="flex items-center gap-2">
+            <span className="min-w-0 truncate text-center">{family.name}</span>
+            <span className="flex items-center justify-center gap-2">
               <button
                 type="button"
                 disabled={busy}

@@ -298,6 +298,165 @@ describe("database service, routes, tool gating, and staged SQL compiler", () =>
     );
   });
 
+  it("records a failed audit when a staged mutation apply or a Redis key mutation fails, leaving previews unaudited", async () => {
+    let applyFails = true;
+    const fakePg: DatabaseDriver = {
+      ...createFakeSqlDriver("postgresql"),
+      async applyStagedMutations(_target, request) {
+        const compiled = compileStagedMutations(
+          "postgresql",
+          request.schema ?? "public",
+          request.table,
+          request.changes,
+        );
+        // 预览只编译语句；真实提交按开关失败
+        if (!request.previewOnly && applyFails) {
+          throw new Error(
+            'duplicate key value violates unique constraint "orders_pkey" (password=leak-secret)',
+          );
+        }
+        return {
+          statements: compiled.map((item) => item.previewSql),
+          affectedRows: request.previewOnly ? 0 : compiled.length,
+        };
+      },
+    };
+    let redisFails = true;
+    const fakeRedis: DatabaseDriver = {
+      ...createFakeSqlDriver("postgresql"),
+      engine: "redis",
+      async redisMutateKey(_target, request) {
+        if (redisFails) {
+          throw new Error(
+            "WRONGTYPE Operation against a key holding the wrong kind of value (password=redis-secret)",
+          );
+        }
+        return { ok: true, key: request.key, message: "OK" };
+      },
+    };
+    const service = createDatabaseService({
+      dataDir: makeTempDataDir(),
+      drivers: { postgresql: fakePg, redis: fakeRedis },
+    });
+    const ctx = { instanceId: "inst-a", actorKind: "human" as const };
+    const pgConn = await service.createConnection("inst-a", {
+      name: "测试库",
+      engine: "postgresql",
+      environment: "testing",
+      host: "127.0.0.1",
+      port: 5432,
+      database: "testdb",
+      schema: "public",
+      username: "postgres",
+      password: "pw",
+      notes: "",
+    });
+    const redisConn = await service.createConnection("inst-a", {
+      name: "缓存",
+      engine: "redis",
+      environment: "testing",
+      host: "127.0.0.1",
+      port: 6379,
+      database: "",
+      schema: "",
+      username: "",
+      password: "pw",
+      notes: "",
+    });
+    const auditTexts = async () =>
+      (await service.listAuditLogs("inst-a", { limit: 50 })).entries.map(
+        (entry) => entry.status,
+      );
+    const changes = [
+      { kind: "update" as const, match: { id: 1 }, changes: { status: "ok" } },
+      { kind: "delete" as const, match: { id: 2 } },
+    ];
+
+    // 预览只编译语句，不访问数据库，不写审计
+    const preview = await service.applyStagedMutations(ctx, pgConn.id, {
+      schema: "public",
+      table: "orders",
+      previewOnly: true,
+      changes,
+    });
+    expect(preview.statements).toHaveLength(2);
+    expect(await auditTexts()).toEqual([]);
+
+    // 真实提交失败：原错误照常抛出，同时留下一条失败审计
+    const applyRequest = {
+      schema: "public",
+      table: "orders",
+      previewOnly: false,
+      changes,
+    };
+    await expect(
+      service.applyStagedMutations(ctx, pgConn.id, applyRequest),
+    ).rejects.toThrow(/duplicate key value/u);
+    let audits = await service.listAuditLogs("inst-a", { limit: 50 });
+    expect(audits.entries).toHaveLength(1);
+    expect(audits.entries[0]).toMatchObject({
+      connectionId: pgConn.id,
+      actorKind: "human",
+      category: "DATA_DELETE",
+      policyDecision: "allow",
+      affectedRows: null,
+      status: "failed",
+      errorMessage:
+        'duplicate key value violates unique constraint "orders_pkey" (password=***',
+    });
+    expect(audits.entries[0]?.statementText).toContain("orders");
+
+    // 每次失败各留一条
+    await expect(
+      service.applyStagedMutations(ctx, pgConn.id, applyRequest),
+    ).rejects.toThrow(/duplicate key value/u);
+    expect(await auditTexts()).toEqual(["failed", "failed"]);
+
+    // 失败后再次提交成功，成功审计照常记录
+    applyFails = false;
+    await expect(
+      service.applyStagedMutations(ctx, pgConn.id, applyRequest),
+    ).resolves.toMatchObject({ affectedRows: 2 });
+    expect(await auditTexts()).toEqual(["succeeded", "failed", "failed"]);
+
+    // Redis 键值编辑失败同样留下失败审计
+    const redisRequest = {
+      action: "set" as const,
+      key: "session:1",
+      value: "1",
+    };
+    await expect(
+      service.redisMutateKey(ctx, redisConn.id, redisRequest),
+    ).rejects.toThrow(/WRONGTYPE/u);
+    audits = await service.listAuditLogs("inst-a", { limit: 50 });
+    expect(audits.entries[0]).toMatchObject({
+      connectionId: redisConn.id,
+      engine: "redis",
+      category: "DATA_WRITE_SAFE",
+      affectedRows: null,
+      status: "failed",
+      statementText: "REDIS SET session:1",
+      errorMessage:
+        "WRONGTYPE Operation against a key holding the wrong kind of value (password=***",
+    });
+    redisFails = false;
+    await expect(
+      service.redisMutateKey(ctx, redisConn.id, redisRequest),
+    ).resolves.toMatchObject({ ok: true });
+    expect(await auditTexts()).toEqual([
+      "succeeded",
+      "failed",
+      "succeeded",
+      "failed",
+      "failed",
+    ]);
+
+    // 其他实例看不到这些审计
+    expect(await service.listAuditLogs("inst-b", { limit: 50 })).toEqual({
+      entries: [],
+    });
+  });
+
   it("gates all 5 dynamic AI tools on bundle installation state", () => {
     const service = createDatabaseService({ dataDir: makeTempDataDir() });
     let loaded = false;
