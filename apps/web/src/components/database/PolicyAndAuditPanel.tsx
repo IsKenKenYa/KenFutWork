@@ -924,11 +924,11 @@ export function AuditLogPanel({
                           <User className="size-3.5" strokeWidth={1.65} />
                         )}
                       </span>
-                      {/* 文字框固定为两个汉字的宽度；AI 两个字母之间的间隙 5.35px，图标与字母的间隙为 6px（人工为 4px）；I 用同色矢量画成上下带横杠的字形，高度与 A 的字形一致（8.5px）。 */}
+                      {/* 文字框固定为两个汉字的宽度；AI 两个字母之间的间隙 4.01px（原 5.35px 的 75%），图标与字母的间隙为 6px（人工为 4px）；I 用同色矢量画成上下带横杠的字形，高 8.6px（12px Geist 大写字母高度），底边按基线对齐，上下与 A 的墨迹齐平。 */}
                       {item.actorKind === "agent" ? (
-                        <span className="inline-flex w-[22px] items-center gap-[5.35px] pl-[2px] text-[12px] leading-none">
+                        <span className="inline-flex w-[22px] items-baseline gap-[4.01px] pl-[2px] text-[12px] leading-none">
                           <span>A</span>
-                          <span className="inline-flex h-[8.5px] w-[4.72px] shrink-0 items-center">
+                          <span className="inline-flex h-[8.6px] w-[4.78px] shrink-0 items-center">
                             <svg
                               viewBox="0 0 5 9"
                               className="h-full w-full fill-current"
