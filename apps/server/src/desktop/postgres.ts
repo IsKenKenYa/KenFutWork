@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { basename, dirname, join } from "node:path";
@@ -601,7 +601,7 @@ function quoteLiteral(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
-async function defaultCopyTemplate(
+export async function defaultCopyTemplate(
   templateDir: string,
   dataDir: string,
 ): Promise<void> {
@@ -616,6 +616,9 @@ async function defaultCopyTemplate(
       );
     },
   });
+  // Postgres 只接受 0700 或 0750 的数据目录。initdb 路径会自行设成 0700；模板复制不经过
+  // initdb，而目标目录是 mkdir 默认的 0755（cp 不改已存在目录的权限），这里补上同一权限。
+  await chmod(dataDir, 0o700);
 }
 
 async function defaultRotatePassword(

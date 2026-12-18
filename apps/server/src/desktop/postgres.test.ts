@@ -1,3 +1,13 @@
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -7,6 +17,7 @@ import {
   buildInitdbArgs,
   buildStartArgs,
   buildStopArgs,
+  defaultCopyTemplate,
   type EmbeddedPostgresDeps,
   isClusterInitialised,
   parsePostmasterPid,
@@ -395,4 +406,37 @@ describe("内嵌 Postgres：预烘焙模板快速初始化与口令轮换", () =
       },
     ]);
   });
+
+  // Windows 的 Postgres 不检查数据目录权限，chmod 也不改变这组权限位。
+  it.skipIf(process.platform === "win32")(
+    "复制模板后数据目录权限为 0700——否则 Postgres 以 invalid permissions 拒绝启动",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "kfw-pg-template-"));
+      try {
+        const templateDir = join(root, "template");
+        const dataDir = join(root, "postgres");
+        await mkdir(templateDir, { mode: 0o700 });
+        await writeFile(join(templateDir, "PG_VERSION"), "17");
+        await writeFile(
+          join(templateDir, ".template-password"),
+          "build-time-secret",
+        );
+        await mkdir(join(templateDir, "global"), { mode: 0o700 });
+        // 目标目录按真实启动流程先行建好，权限是默认的 0755。
+        await mkdir(dataDir, { recursive: true });
+        await chmod(dataDir, 0o755);
+
+        await defaultCopyTemplate(templateDir, dataDir);
+
+        expect((await stat(dataDir)).mode & 0o777).toBe(0o700);
+        expect((await stat(join(dataDir, "global"))).mode & 0o777).toBe(0o700);
+        expect(await readFile(join(dataDir, "PG_VERSION"), "utf8")).toBe("17");
+        await expect(
+          stat(join(dataDir, ".template-password")),
+        ).rejects.toMatchObject({ code: "ENOENT" });
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
 });
