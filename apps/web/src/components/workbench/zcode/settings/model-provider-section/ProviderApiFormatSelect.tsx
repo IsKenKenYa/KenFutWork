@@ -30,6 +30,7 @@ const NATIVE_PROTOCOL_LABELS: Partial<Record<ProviderProtocol, string>> = {
   volces: "Volcengine",
   metaso: "Metaso",
   grsai: "GRSAI",
+  comfyui: "ComfyUI",
   "dify-engine": "Dify",
 };
 
