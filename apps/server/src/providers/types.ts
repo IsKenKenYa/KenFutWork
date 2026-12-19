@@ -26,6 +26,7 @@ export interface InstanceImageAdapterOptions {
     id: string;
     name: string;
     extraBody?: Record<string, unknown>;
+    execution?: "sync" | "async";
   }>;
   /** ComfyUI 单次请求超时覆盖（DEC-18：库值 ?? env ?? DEFAULTS）。 */
   comfyuiRequestTimeoutMs?: number | undefined;

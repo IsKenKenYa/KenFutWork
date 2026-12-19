@@ -10,8 +10,12 @@ import {
   type MediaDriverParameterValue,
   type MediaDriverRemoveResponse,
   type MediaDriverRevisionRequest,
+  type MediaDriverTestRequest,
+  type MediaDriverTestResponse,
   type MediaDriverUpdateRequest,
   type MediaDriverVersion,
+  mediaDriverQueryResultSchema,
+  mediaDriverSubmitResultSchema,
   mediaDriverVersionSchema,
 } from "@kenfutwork/shared";
 import type {
@@ -29,6 +33,7 @@ import type { MediaDriverExecutionContext } from "./driver-adapter.js";
 import { MediaDriverRegistryError } from "./errors.js";
 import { MediaDriverFileError, previewMediaDriverSource } from "./preview.js";
 import type { MediaDriverRepository } from "./repository.js";
+import { executeMediaDriverMethod } from "./runner.js";
 
 export type MediaDriverFile = Awaited<
   ReturnType<typeof previewMediaDriverSource>
@@ -53,6 +58,11 @@ export interface MediaDriverService {
   ): Promise<{ secrets: { [key: string]: string } }>;
   preview(actor: LocalActor, source: string): Promise<MediaDriverFile>;
   maxSourceBytes(actor: LocalActor): Promise<number>;
+  testRun(
+    actor: LocalActor,
+    driverId: string,
+    input: MediaDriverTestRequest,
+  ): Promise<MediaDriverTestResponse>;
   install(
     actor: LocalActor,
     input: MediaDriverInstallRequest,
@@ -524,6 +534,120 @@ export function createMediaDriverService(deps: {
             }
           : {}),
       };
+    },
+    async testRun(actor, driverId, input) {
+      const started = Date.now();
+      const context = await deps.localInstance.resolve(actor);
+      const installed = await deps.repository.findInstalled(
+        context.instanceId,
+        driverId,
+      );
+      if (!installed) {
+        throw new MediaDriverRegistryError(
+          "media_driver_not_found",
+          `媒体驱动 ${driverId} 未安装或已卸载。`,
+          404,
+        );
+      }
+      if (!installed.enabled) {
+        throw new MediaDriverRegistryError(
+          "media_driver_conflict",
+          `媒体驱动 ${driverId} 已停用，请先启用后再试跑。`,
+          409,
+        );
+      }
+      const model = installed.currentVersion.manifest.models.find(
+        (m) => m.id === input.modelId,
+      );
+      if (!model) {
+        throw new MediaDriverFileError(
+          `媒体驱动 ${driverId} 未声明模型 ${input.modelId}。`,
+        );
+      }
+      const parameters = normalizeDriverParameters(
+        model.parameters,
+        input.parameters ?? {},
+      );
+      const resolvedConnection = await connections.readForExecution(
+        context.instanceId,
+        context.dataDir,
+        driverId,
+        input.providerId ? { providerId: input.providerId } : {},
+      );
+      if (
+        installed.currentVersion.manifest.connectionFields.some(
+          (f) => f.required,
+        ) &&
+        !resolvedConnection
+      ) {
+        throw new MediaDriverRegistryError(
+          "media_driver_permissions",
+          `媒体驱动 ${driverId} 尚未配置必需的连接凭据，请先点击「连接绑定」填写。`,
+          400,
+        );
+      }
+      const compiledCode = await createMediaDriverArtifacts(
+        context.dataDir,
+      ).readCompiled(driverId, installed.currentVersion);
+      const settings = await deps.settings.getInstanceSettings(
+        actor,
+        context.instanceId,
+      );
+      const sharedExec = {
+        compiledCode,
+        compiledDigest: installed.currentVersion.compiledDigest,
+        approvedOrigins: installed.currentVersion.approvedOrigins,
+        connectionValues: resolvedConnection?.connection.values ?? {},
+        connectionSecrets: resolvedConnection?.secrets ?? {},
+        credentialOrigins:
+          resolvedConnection?.connection.credentialOrigins ?? [],
+        timeoutMs: settings.mediaDriverExecutionTimeoutMs,
+        requestTimeoutMs: settings.mediaDriverRequestTimeoutMs,
+        maxRequests: settings.mediaDriverMaxRequests,
+        maxResponseBytes: settings.mediaDriverMaxResponseBytes,
+      };
+      if (input.handle !== undefined) {
+        if (!installed.currentVersion.methods.includes("query")) {
+          throw new MediaDriverFileError(
+            `媒体驱动 ${driverId} 未导出 query 方法，无法轮询异步任务。`,
+          );
+        }
+        const raw = await executeMediaDriverMethod({
+          ...sharedExec,
+          method: "query",
+          arg: input.handle,
+        });
+        const parsed = mediaDriverQueryResultSchema.parse(raw);
+        const elapsedMs = Math.max(0, Date.now() - started);
+        if (parsed.state === "pending") {
+          return { state: "pending", handle: input.handle, elapsedMs };
+        }
+        if (parsed.state === "failed") {
+          return { state: "failed", error: parsed.error, elapsedMs };
+        }
+        return { state: "succeeded", outputs: parsed.outputs, elapsedMs };
+      }
+      const raw = await executeMediaDriverMethod({
+        ...sharedExec,
+        method: "submit",
+        arg: {
+          capability: model.capability,
+          model: model.id,
+          prompt: input.prompt ?? "",
+          count: 1,
+          parameters,
+          materials: [],
+        },
+      });
+      const parsed = mediaDriverSubmitResultSchema.parse(raw);
+      const elapsedMs = Math.max(0, Date.now() - started);
+      if (parsed.state === "pending") {
+        return { state: "pending", handle: parsed.handle, elapsedMs };
+      }
+      if (parsed.state === "failed") {
+        return { state: "failed", error: parsed.error, elapsedMs };
+      }
+      return { state: "succeeded", outputs: parsed.outputs, elapsedMs };
     },
     recover,
   };

@@ -11,6 +11,7 @@ import * as grsai from "./grsai/index.js";
 import { createFirstPartyLlmClient } from "./llm/resolve.js";
 import * as metaso from "./metaso/index.js";
 import { createInstanceImageProvider as openAiImage } from "./openai-compatible/image.js";
+import { createInstanceVideoProvider as openAiVideo } from "./openai-compatible/video.js";
 import * as replicate from "./replicate/index.js";
 import type {
   InstanceCredentials,
@@ -48,6 +49,7 @@ const VIDEO_ADAPTERS: Partial<
     (options: InstanceVideoAdapterOptions) => VideoProvider
   >
 > = {
+  "openai-compatible": openAiVideo,
   replicate: replicate.createInstanceVideoProvider,
   metaso: metaso.createInstanceVideoProvider,
   grsai: grsai.createInstanceVideoProvider,

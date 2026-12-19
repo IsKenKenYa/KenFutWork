@@ -102,6 +102,7 @@ export async function resolveInstanceImageProviderFromPayload(
         id: m.id,
         name: m.name,
         ...(m.extraBody ? { extraBody: m.extraBody } : {}),
+        ...(m.execution ? { execution: m.execution } : {}),
       })),
   });
   const modelConfig = credentials.models.find((model) => model.id === modelId);
@@ -120,7 +121,15 @@ export async function resolveInstanceVideoProviderFromPayload(
   instanceId: string | undefined,
   ctx: ExecutorCtx,
   headerContext: HeaderRenderContext = {},
-): Promise<{ provider: VideoProvider; configRevision: number } | undefined> {
+  modelId?: string,
+): Promise<
+  | {
+      provider: VideoProvider;
+      configRevision: number;
+      modelConfig?: ProviderInstanceModel;
+    }
+  | undefined
+> {
   if (!instanceId) {
     return undefined;
   }
@@ -142,9 +151,15 @@ export async function resolveInstanceVideoProviderFromPayload(
         id: m.id,
         name: m.name,
         ...(m.extraBody ? { extraBody: m.extraBody } : {}),
+        ...(m.execution ? { execution: m.execution } : {}),
       })),
   });
-  return { provider, configRevision: credentials.configRevision };
+  const modelConfig = credentials.models.find((model) => model.id === modelId);
+  return {
+    provider,
+    configRevision: credentials.configRevision,
+    ...(modelConfig ? { modelConfig } : {}),
+  };
 }
 
 export async function resolveMediaDriverImageProviderFromPayload(

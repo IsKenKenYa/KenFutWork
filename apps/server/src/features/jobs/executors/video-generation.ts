@@ -110,6 +110,7 @@ registerExecutor(
             ...(jobRow.session_id ? { sessionId: jobRow.session_id } : {}),
             ...(jobRow.thread_id ? { threadId: jobRow.thread_id } : {}),
           },
+          model,
         );
     if (!instance) {
       throw fatal(
@@ -124,7 +125,17 @@ registerExecutor(
 
     const startAsync = instance.provider.startAsync;
     const pollAsync = instance.provider.pollAsync;
-    const _canPollAsync = startAsync != null && pollAsync != null;
+    const declaredExecution =
+      "modelConfig" in instance ? instance.modelConfig?.execution : undefined;
+    if (declaredExecution === "async" && (!startAsync || !pollAsync)) {
+      throw fatal(
+        "unsupported_parameter",
+        "当前视频协议不支持异步轮询，请将该模型执行方式设为「自动」或「同步直出」，或改用自定义媒体驱动。",
+      );
+    }
+    const useAsyncPath =
+      Boolean(startAsync && pollAsync) &&
+      (Boolean(jobRow.provider_job_id) || declaredExecution !== "sync");
 
     // ── 跨修订防护：实例配置在任务落盘后变更过 → 旧句柄不得复用 ──
     if (instance && jobRow.provider_job_id) {
@@ -143,7 +154,7 @@ registerExecutor(
     }
 
     // ── 异步任务面：恢复续查 / 首次提交 ──
-    if (instance && startAsync && pollAsync) {
+    if (instance && useAsyncPath && startAsync && pollAsync) {
       const _provider = instance.provider;
       const pollDelaySeconds =
         ctx.env.videoPollDelaySeconds ?? DEFAULT_POLL_DELAY_SECONDS;

@@ -241,6 +241,8 @@ import {
   mediaDriverRemoveResponseSchema,
   mediaDriverRevisionRequestSchema,
   mediaDriverSourceResponseSchema,
+  mediaDriverTestRequestSchema,
+  mediaDriverTestResponseSchema,
   mediaDriverUpdateRequestSchema,
   mediaDriverVersionListResponseSchema,
   mediaProcessCapabilitiesResponseSchema,
@@ -3459,6 +3461,18 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "卸载媒体供应商文件",
     description:
       "没有在途生成或取消处理时卸载。删除安装、版本及操作信息，仅保留内部ID、代际和时间以拒绝迟到请求；重复卸载返回原回执。",
+  },
+  {
+    method: "post",
+    path: "/api/media-drivers/:driverId/test",
+    tag: "provider-instances",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: mediaDriverTestRequestSchema,
+    responseSchema: mediaDriverTestResponseSchema,
+    summary: "在线试跑已安装媒体驱动",
+    description:
+      "在真实隔离沙箱内执行已安装媒体驱动的 submit 或 query 方法，返回同步生成结果、异步句柄或上游错误信息，供设置页即时验证。",
   },
   {
     method: "get",

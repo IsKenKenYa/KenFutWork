@@ -94,7 +94,20 @@ async function generateImage(
       "图片供应商配置已变更，无法续查原任务，请核对供应商记录。",
     );
   }
-  if (!provider.startAsync || !provider.pollAsync) {
+  const startAsync = provider.startAsync;
+  const pollAsync = provider.pollAsync;
+  const declaredExecution = instance.modelConfig?.execution;
+  if (declaredExecution === "async" && (!startAsync || !pollAsync)) {
+    throw jobError(
+      "unsupported_parameter",
+      "当前图片协议仅支持同步直出，请将该模型执行方式设为「自动」或「同步直出」，或改用自定义媒体驱动。",
+    );
+  }
+  const useSync =
+    !startAsync ||
+    !pollAsync ||
+    (declaredExecution === "sync" && !job.provider_job_id);
+  if (useSync) {
     let params = await imageParams(job, payload, ctx, instance);
     if (provider.prepareInputs) params = await provider.prepareInputs(params);
     await ctx.assertExecution?.();
@@ -111,7 +124,7 @@ async function generateImage(
   }
   if (job.provider_job_id) {
     await ctx.assertExecution?.();
-    const result = await provider.pollAsync(job.provider_job_id);
+    const result = await pollAsync(job.provider_job_id);
     if (result.state === "failed")
       throw jobError("provider_task_failed", result.errorMessage);
     if (result.state === "succeeded") {
@@ -128,7 +141,7 @@ async function generateImage(
       job.id,
       instance.configRevision,
     );
-    const { providerJobId } = await provider.startAsync(params);
+    const { providerJobId } = await startAsync(params);
     await ctx.jobService.recordSubmission(job.id, attemptId, providerJobId);
     await ctx.assertExecution?.();
   }

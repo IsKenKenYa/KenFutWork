@@ -531,3 +531,47 @@ export const mediaDriverAgentChatResponseSchema = z
 export type MediaDriverAgentChatResponse = z.infer<
   typeof mediaDriverAgentChatResponseSchema
 >;
+
+export const mediaDriverTestRequestSchema = z
+  .object({
+    modelId: z.string().min(1),
+    providerId: z.uuid().optional(),
+    prompt: z.string().min(1).max(4000).optional(),
+    parameters: z.record(z.string(), parameterValue).optional(),
+    handle: mediaDriverHandleSchema.optional(),
+  })
+  .strict()
+  .refine(
+    (input) => input.handle !== undefined || Boolean(input.prompt?.trim()),
+    "试跑时请提供提示词或待查询的异步任务句柄",
+  );
+export type MediaDriverTestRequest = z.infer<
+  typeof mediaDriverTestRequestSchema
+>;
+
+export const mediaDriverTestResponseSchema = z.discriminatedUnion("state", [
+  z
+    .object({
+      state: z.literal("succeeded"),
+      outputs: z.array(mediaDriverOutputSchema).min(1),
+      elapsedMs: z.number().int().nonnegative(),
+    })
+    .strict(),
+  z
+    .object({
+      state: z.literal("pending"),
+      handle: mediaDriverHandleSchema,
+      elapsedMs: z.number().int().nonnegative(),
+    })
+    .strict(),
+  z
+    .object({
+      state: z.literal("failed"),
+      error: failed.shape.error,
+      elapsedMs: z.number().int().nonnegative(),
+    })
+    .strict(),
+]);
+export type MediaDriverTestResponse = z.infer<
+  typeof mediaDriverTestResponseSchema
+>;

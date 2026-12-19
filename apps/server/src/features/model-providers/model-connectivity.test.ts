@@ -286,3 +286,31 @@ it("取消终止无deadline的无限连接验证", async () => {
     clearTimeout(timer);
   }
 });
+
+it("支持校验多模态与检索模型（图片同步限制、向量与视频适配器）", async () => {
+  const { testInstanceModelConnectivity } = await import(
+    "./model-connectivity.js"
+  );
+  const res = await testInstanceModelConnectivity(
+    async () => ({
+      instanceId: "provider",
+      name: "Relay",
+      protocol: "openai-compatible",
+      baseUrl: "https://relay.example.test/v1",
+      apiKey: "TEST_TOKEN",
+      models: [
+        {
+          id: "gpt-image-1",
+          name: "GPT Image 1",
+          capability: "image",
+          execution: "async",
+        },
+      ],
+      configRevision: 1,
+    }),
+    { instanceId: "provider", modelId: "gpt-image-1" },
+    governance,
+  );
+  expect(res.success).toBe(false);
+  expect(res.error?.message).toContain("同步直出");
+});

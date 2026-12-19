@@ -5,6 +5,7 @@ import type {
   VideoProvider,
 } from "../../generation/types.js";
 import { GenerationError } from "../../generation/utils.js";
+import { validateInstanceModelExtraBody } from "../request-options.js";
 import type {
   InstanceImageAdapterOptions,
   InstanceVideoAdapterOptions,
@@ -14,7 +15,10 @@ import { ApimartClient } from "./client.js";
 function unsupported(message: string): never {
   throw new GenerationError("apimart", "unsupported_parameter", message);
 }
-function imageBody(params: ImageGenerateParams): Record<string, unknown> {
+function imageBody(
+  params: ImageGenerateParams,
+  extraBody?: Record<string, unknown>,
+): Record<string, unknown> {
   const gpt = params.model.startsWith("gpt-image-");
   const count = params.count ?? 1;
   if (!Number.isInteger(count) || count < 1 || count > (gpt ? 4 : 1))
@@ -28,6 +32,7 @@ function imageBody(params: ImageGenerateParams): Record<string, unknown> {
   if (params.outputFormat === "webp")
     unsupported("此APIMart模型不支持WebP，请选择PNG或JPG。");
   return {
+    ...extraBody,
     model: params.model,
     prompt: params.prompt,
     n: count,
@@ -45,6 +50,13 @@ export function createInstanceImageProvider(
   options: InstanceImageAdapterOptions,
 ): ImageProvider {
   const client = new ApimartClient(options.credentials);
+  const extraBodies = new Map<string, Record<string, unknown>>();
+  for (const model of options.models) {
+    if (model.extraBody) {
+      validateInstanceModelExtraBody(model.extraBody);
+      extraBodies.set(model.id, model.extraBody);
+    }
+  }
   return {
     name: "apimart",
     supportsAsyncBatch: true,
@@ -54,7 +66,7 @@ export function createInstanceImageProvider(
       description: "APIMart实例图片模型",
     })),
     async prepareInputs(params) {
-      imageBody(params);
+      imageBody(params, extraBodies.get(params.model));
       return params.model.startsWith("gpt-image-") && params.inputImages?.length
         ? {
             ...params,
@@ -80,7 +92,7 @@ export function createInstanceImageProvider(
         unsupported("此模型需先上传参考图，请重新准备图片后提交。");
       return client.submit(
         "images/generations",
-        imageBody(params),
+        imageBody(params, extraBodies.get(params.model)),
         params.signal,
       );
     },
@@ -107,7 +119,10 @@ export function createInstanceImageProvider(
   };
 }
 
-function videoBody(params: VideoGenerateParams): Record<string, unknown> {
+function videoBody(
+  params: VideoGenerateParams,
+  extraBody?: Record<string, unknown>,
+): Record<string, unknown> {
   if (params.inputVideo !== undefined)
     unsupported("此APIMart视频接入未声明参考视频，请移除参考视频。");
   if (params.enableAudio !== undefined)
@@ -134,6 +149,7 @@ function videoBody(params: VideoGenerateParams): Record<string, unknown> {
       unsupported("Veo Quality不支持参考图模式，请使用首尾帧或切换模型。");
   }
   return {
+    ...extraBody,
     model: params.model,
     prompt: params.prompt,
     ...(params.duration !== undefined ? { duration: params.duration } : {}),
@@ -146,6 +162,13 @@ export function createInstanceVideoProvider(
   options: InstanceVideoAdapterOptions,
 ): VideoProvider {
   const client = new ApimartClient(options.credentials);
+  const extraBodies = new Map<string, Record<string, unknown>>();
+  for (const model of options.models) {
+    if (model.extraBody) {
+      validateInstanceModelExtraBody(model.extraBody);
+      extraBodies.set(model.id, model.extraBody);
+    }
+  }
   return {
     name: "apimart",
     models: options.models.map((model) => ({
@@ -156,7 +179,7 @@ export function createInstanceVideoProvider(
       limits: {},
     })),
     async prepareInputs(params) {
-      videoBody(params);
+      videoBody(params, extraBodies.get(params.model));
       return params.inputImages?.length
         ? {
             ...params,
@@ -179,7 +202,7 @@ export function createInstanceVideoProvider(
         unsupported("此模型需先上传参考图，请重新准备图片后提交。");
       return client.submit(
         "videos/generations",
-        videoBody(params),
+        videoBody(params, extraBodies.get(params.model)),
         params.signal,
       );
     },

@@ -5,9 +5,13 @@ import {
   renderInstanceHeaders,
 } from "../../providers/instance-headers.js";
 import {
+  resolveInstanceAudioProvider,
+  resolveInstanceImageProvider,
   resolveInstanceLlmClient,
+  resolveInstanceVideoProvider,
   validateInstanceModelExtraBody,
 } from "../../providers/resolve.js";
+import { discoverRemoteModels } from "./discover-models.js";
 import type { ResolvedInstanceCredentials } from "./model-provider-service.js";
 
 export interface ModelConnectivityInput {
@@ -62,7 +66,7 @@ function failure(
   };
 }
 
-/** 真实协议调用：有限与无限重试共用宿主治理，服从取消/整体deadline。 */
+/** 真实协议调用：覆盖对话、向量、重排、图片(IGM)、视频(VGM)与语音模型。 */
 async function invoke(
   credentials: ResolvedInstanceCredentials,
   input: ModelConnectivityInput,
@@ -71,15 +75,186 @@ async function invoke(
   signal: AbortSignal | undefined,
 ): Promise<void> {
   const selected = credentials.models.find(
-    (model) =>
-      model.id === input.modelId &&
-      model.capability === "chat" &&
-      model.enabled !== false,
+    (model) => model.id === input.modelId && model.enabled !== false,
   );
-  if (!selected)
-    throw new Error("所选聊天模型未声明或已停用，请刷新供应商设置。");
+  if (!selected) {
+    throw new Error("所选模型未声明或已停用，请刷新供应商设置。");
+  }
   validateInstanceModelExtraBody(selected.extraBody);
   validateInstanceModelExtraBody(input.extraBody);
+
+  if (selected.capability === "embedding") {
+    if (credentials.protocol !== "openai-compatible") {
+      throw new Error(
+        `当前协议 ${credentials.protocol} 暂不支持直接探测向量接口，请改用 OpenAI 兼容网关。`,
+      );
+    }
+    const baseUrl = (
+      credentials.baseUrl ?? "https://api.openai.com/v1"
+    ).replace(/\/+$/, "");
+    const response = await fetch(`${baseUrl}/embeddings`, {
+      method: "POST",
+      headers: {
+        ...headers,
+        "content-type": "application/json",
+        Authorization: `Bearer ${credentials.apiKey}`,
+      },
+      body: JSON.stringify({
+        ...selected.extraBody,
+        model: selected.id,
+        input: "ping",
+      }),
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.ok) {
+      throw new Error(`向量接口探测失败：HTTP ${response.status}`);
+    }
+    const payload = (await response.json().catch(() => null)) as {
+      data?: Array<{ embedding?: unknown }>;
+    } | null;
+    if (!Array.isArray(payload?.data?.[0]?.embedding)) {
+      throw new Error("向量接口返回格式异常，未找到 embedding 数组。");
+    }
+    return;
+  }
+
+  if (selected.capability === "rerank") {
+    if (credentials.protocol !== "openai-compatible") {
+      throw new Error(
+        `当前协议 ${credentials.protocol} 暂不支持直接探测重排接口，请改用 OpenAI 兼容网关。`,
+      );
+    }
+    const baseUrl = (
+      credentials.baseUrl ?? "https://api.openai.com/v1"
+    ).replace(/\/+$/, "");
+    const response = await fetch(`${baseUrl}/rerank`, {
+      method: "POST",
+      headers: {
+        ...headers,
+        "content-type": "application/json",
+        Authorization: `Bearer ${credentials.apiKey}`,
+      },
+      body: JSON.stringify({
+        ...selected.extraBody,
+        model: selected.id,
+        query: "ping",
+        documents: ["pong"],
+        top_n: 1,
+      }),
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.ok) {
+      throw new Error(`重排接口探测失败：HTTP ${response.status}`);
+    }
+    return;
+  }
+
+  if (selected.capability === "image" || selected.capability === "image-edit") {
+    const adapter = resolveInstanceImageProvider(credentials.protocol, {
+      credentials: {
+        apiKey: credentials.apiKey,
+        ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
+        ...(headers ? { headers } : {}),
+      },
+      models: [
+        {
+          id: selected.id,
+          name: selected.name,
+          ...(selected.extraBody ? { extraBody: selected.extraBody } : {}),
+          ...(selected.execution ? { execution: selected.execution } : {}),
+        },
+      ],
+    });
+    if (
+      selected.execution === "async" &&
+      (!adapter.startAsync || !adapter.pollAsync)
+    ) {
+      throw new Error(
+        "当前图片协议仅支持同步直出，请将该模型执行方式设为「自动」或「同步直出」，或改用自定义媒体驱动。",
+      );
+    }
+    if (
+      credentials.protocol === "openai-compatible" ||
+      credentials.protocol === "google-image"
+    ) {
+      await discoverRemoteModels(fetch, {
+        protocol:
+          credentials.protocol === "google-image"
+            ? "gemini"
+            : credentials.protocol,
+        apiKey: credentials.apiKey,
+        ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
+        ...(headers ? { headers } : {}),
+      });
+    }
+    return;
+  }
+
+  if (selected.capability === "video") {
+    const adapter = resolveInstanceVideoProvider(credentials.protocol, {
+      credentials: {
+        apiKey: credentials.apiKey,
+        ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
+        ...(headers ? { headers } : {}),
+      },
+      models: [
+        {
+          id: selected.id,
+          name: selected.name,
+          ...(selected.extraBody ? { extraBody: selected.extraBody } : {}),
+          ...(selected.execution ? { execution: selected.execution } : {}),
+        },
+      ],
+    });
+    if (
+      selected.execution === "async" &&
+      (!adapter.startAsync || !adapter.pollAsync)
+    ) {
+      throw new Error(
+        "当前视频协议不支持异步轮询，请将该模型执行方式设为「自动」或「同步直出」，或改用自定义媒体驱动。",
+      );
+    }
+    if (credentials.protocol === "openai-compatible") {
+      await discoverRemoteModels(fetch, {
+        protocol: "openai-compatible",
+        apiKey: credentials.apiKey,
+        ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
+        ...(headers ? { headers } : {}),
+      });
+    }
+    return;
+  }
+
+  if (
+    selected.capability === "asr" ||
+    selected.capability === "tts" ||
+    selected.capability === "audio"
+  ) {
+    resolveInstanceAudioProvider(credentials.protocol, {
+      credentials: {
+        apiKey: credentials.apiKey,
+        ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
+        ...(headers ? { headers } : {}),
+      },
+      ...(selected.capability === "asr" || selected.capability === "audio"
+        ? { transcribeModel: selected.id }
+        : {}),
+      ...(selected.capability === "tts" || selected.capability === "audio"
+        ? { speechModel: selected.id }
+        : {}),
+      ...(selected.ttsVoice ? { voice: selected.ttsVoice } : {}),
+    });
+    if (credentials.protocol === "openai-compatible") {
+      await discoverRemoteModels(fetch, {
+        protocol: "openai-compatible",
+        apiKey: credentials.apiKey,
+        ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
+        ...(headers ? { headers } : {}),
+      });
+    }
+    return;
+  }
+
   const model = resolveInstanceLlmClient(
     credentials.protocol,
     selected.id,

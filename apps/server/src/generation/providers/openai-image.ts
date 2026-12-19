@@ -164,16 +164,19 @@ export class OpenAIImageProvider implements ImageProvider {
   private baseURL: string | undefined;
   private rawBaseURL: string | undefined;
   private headers: Record<string, string> | undefined;
+  private modelExtraBodies: ReadonlyMap<string, Record<string, unknown>>;
 
   constructor(
     apiKey: string,
     baseURL?: string,
     headers?: Record<string, string>,
+    modelExtraBodies?: ReadonlyMap<string, Record<string, unknown>>,
   ) {
     this.apiKey = apiKey;
     this.rawBaseURL = baseURL;
     this.baseURL = baseURL?.replace(/\/+$/, "");
     this.headers = headers;
+    this.modelExtraBodies = modelExtraBodies ?? new Map();
   }
 
   private async ensureClient(): Promise<{
@@ -214,6 +217,25 @@ export class OpenAIImageProvider implements ImageProvider {
     if (options.quality) form.append("quality", options.quality);
     if (options.output_format)
       form.append("output_format", options.output_format);
+    const extraBody = this.modelExtraBodies.get(params.model);
+    if (extraBody) {
+      for (const [key, value] of Object.entries(extraBody)) {
+        if (
+          value === undefined ||
+          key === "model" ||
+          key === "prompt" ||
+          key === "image" ||
+          key === "image[]" ||
+          key === "mask"
+        ) {
+          continue;
+        }
+        form.append(
+          key,
+          typeof value === "string" ? value : JSON.stringify(value),
+        );
+      }
+    }
     const inputSources = params.inputImages ?? [];
     const imageField = inputSources.length > 1 ? "image[]" : "image";
     const loadedInputs = await Promise.all(inputSources.map(fetchSourceBytes));
@@ -297,7 +319,9 @@ export class OpenAIImageProvider implements ImageProvider {
       }
 
       const { client } = await this.ensureClient();
+      const extraBody = this.modelExtraBodies.get(params.model);
       const response = await client.images.generate({
+        ...extraBody,
         model: params.model,
         prompt: params.prompt,
         size: options.size as "1024x1024",

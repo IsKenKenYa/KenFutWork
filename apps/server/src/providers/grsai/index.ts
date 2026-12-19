@@ -5,6 +5,7 @@ import type {
   VideoProvider,
 } from "../../generation/types.js";
 import { GenerationError } from "../../generation/utils.js";
+import { validateInstanceModelExtraBody } from "../request-options.js";
 import type {
   InstanceImageAdapterOptions,
   InstanceVideoAdapterOptions,
@@ -19,7 +20,10 @@ import {
 function unsupported(message: string): never {
   throw new GenerationError("grsai", "unsupported_parameter", message);
 }
-function imageBody(params: ImageGenerateParams): Record<string, unknown> {
+function imageBody(
+  params: ImageGenerateParams,
+  extraBody?: Record<string, unknown>,
+): Record<string, unknown> {
   if (params.outputFormat !== undefined)
     unsupported("此GRSAI接口不支持指定格式，请清除格式参数。");
   if ((params.count ?? 1) !== 1)
@@ -39,6 +43,7 @@ function imageBody(params: ImageGenerateParams): Record<string, unknown> {
   if (!gpt && quality && !["1K", "2K", "4K"].includes(quality))
     unsupported("GRSAI图片分辨率无效，请选择1K、2K或4K。");
   return {
+    ...extraBody,
     model: params.model,
     prompt: params.prompt,
     ...(params.inputImages?.length
@@ -78,6 +83,13 @@ export function createInstanceImageProvider(
   options: InstanceImageAdapterOptions,
 ): ImageProvider {
   const client = new GrsaiClient(options.credentials);
+  const extraBodies = new Map<string, Record<string, unknown>>();
+  for (const model of options.models) {
+    if (model.extraBody) {
+      validateInstanceModelExtraBody(model.extraBody);
+      extraBodies.set(model.id, model.extraBody);
+    }
+  }
   return {
     name: "grsai",
     models: options.models.map((model) => ({
@@ -86,13 +98,16 @@ export function createInstanceImageProvider(
       description: "GRSAI实例图片模型",
     })),
     async prepareInputs(params) {
-      imageBody(params);
+      imageBody(params, extraBodies.get(params.model));
       return params;
     },
     async generate(params) {
       const result = await client.request(
         "generate",
-        { ...imageBody(params), replyType: "json" },
+        {
+          ...imageBody(params, extraBodies.get(params.model)),
+          replyType: "json",
+        },
         params.signal,
       );
       assertGrsaiResult(result);
@@ -108,7 +123,10 @@ export function createInstanceImageProvider(
     async startAsync(params) {
       const result = await client.request(
         "generate",
-        { ...imageBody(params), replyType: "async" },
+        {
+          ...imageBody(params, extraBodies.get(params.model)),
+          replyType: "async",
+        },
         params.signal,
       );
       assertGrsaiResult(result);
@@ -124,7 +142,10 @@ export function createInstanceImageProvider(
   };
 }
 
-function videoBody(params: VideoGenerateParams): Record<string, unknown> {
+function videoBody(
+  params: VideoGenerateParams,
+  extraBody?: Record<string, unknown>,
+): Record<string, unknown> {
   if (params.inputVideo !== undefined)
     unsupported("此GRSAI接口未声明参考视频，请移除参考视频。");
   if (params.enableAudio !== undefined)
@@ -157,6 +178,7 @@ function videoBody(params: VideoGenerateParams): Record<string, unknown> {
   )
     unsupported("GRSAI H3参数无效，请检查比例、分辨率与时长。");
   return {
+    ...extraBody,
     model: params.model,
     prompt: params.prompt,
     duration: params.duration,
@@ -181,6 +203,13 @@ export function createInstanceVideoProvider(
   options: InstanceVideoAdapterOptions,
 ): VideoProvider {
   const client = new GrsaiClient(options.credentials);
+  const extraBodies = new Map<string, Record<string, unknown>>();
+  for (const model of options.models) {
+    if (model.extraBody) {
+      validateInstanceModelExtraBody(model.extraBody);
+      extraBodies.set(model.id, model.extraBody);
+    }
+  }
   return {
     name: "grsai",
     models: options.models.map((model) => ({
@@ -191,13 +220,16 @@ export function createInstanceVideoProvider(
       limits: {},
     })),
     async prepareInputs(params) {
-      videoBody(params);
+      videoBody(params, extraBodies.get(params.model));
       return params;
     },
     async generate(params) {
       const result = await client.request(
         "generate",
-        { ...videoBody(params), replyType: "json" },
+        {
+          ...videoBody(params, extraBodies.get(params.model)),
+          replyType: "json",
+        },
         params.signal,
       );
       assertGrsaiResult(result);
@@ -218,7 +250,10 @@ export function createInstanceVideoProvider(
     async startAsync(params) {
       const result = await client.request(
         "generate",
-        { ...videoBody(params), replyType: "async" },
+        {
+          ...videoBody(params, extraBodies.get(params.model)),
+          replyType: "async",
+        },
         params.signal,
       );
       assertGrsaiResult(result);

@@ -20,6 +20,8 @@ import {
   mediaDriverRemoveResponseSchema,
   mediaDriverRevisionRequestSchema,
   mediaDriverSourceResponseSchema,
+  mediaDriverTestRequestSchema,
+  mediaDriverTestResponseSchema,
   mediaDriverUpdateRequestSchema,
   mediaDriverVersionListResponseSchema,
   mediaDriverVersionParamsSchema,
@@ -208,6 +210,16 @@ export async function registerMediaDriverRoutes(
           driverId,
           mediaDriverRevisionRequestSchema.parse(request.body),
         ),
+      );
+    }),
+  );
+  app.post(
+    "/api/media-drivers/:driverId/test",
+    guarded(200, async (actor, request) => {
+      const { driverId } = mediaDriverIdParamsSchema.parse(request.params);
+      const input = mediaDriverTestRequestSchema.parse(request.body);
+      return mediaDriverTestResponseSchema.parse(
+        await deps.mediaDrivers.testRun(actor, driverId, input),
       );
     }),
   );
