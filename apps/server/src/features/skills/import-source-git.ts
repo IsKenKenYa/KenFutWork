@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { pipeline } from "node:stream/promises";
+import { Readable } from "node:stream";
 import { x as extractTar } from "tar";
 import {
   classifyArchiveEntryPath,
@@ -277,40 +277,6 @@ export async function fetchGitSkillSource(input: {
   const budget = new SourceBudget(input.limits);
   const rejected: string[] = [];
   let skippedEntries = 0;
-  const archive = extractTar({
-    cwd: input.destination,
-    // 绝对路径与 .. 由条目分类拒绝；溢出文件名只跳过该条目
-    preservePaths: false,
-    strict: false,
-    noMtime: true,
-    onwarn: () => {},
-    filter: (path, entry) => {
-      // 读归档（git archive 流）时 tar 恒传 ReadEntry；带 `type` 字段的才认得出文件/目录
-      const entryType = (entry as { type?: unknown }).type;
-      if (entryType !== "File" && entryType !== "Directory") {
-        skippedEntries += 1;
-        return false;
-      }
-      let entryPath: ReturnType<typeof classifyArchiveEntryPath>;
-      try {
-        entryPath = classifyArchiveEntryPath(path, {
-          backslashIsSeparator: false,
-          destination: input.destination,
-        });
-      } catch {
-        // 越界路径先记下、跳过落盘，整个来源在解包结束后拒绝
-        rejected.push(path);
-        return false;
-      }
-      if (entryPath.kind === "skipped") {
-        skippedEntries += 1;
-        return false;
-      }
-      budget.addEntry();
-      if (entryPath.kind === "file") budget.addBytes(entry.size);
-      return true;
-    },
-  });
 
   const gitArchive = spawn(
     input.binary,
@@ -340,16 +306,47 @@ export async function fetchGitSkillSource(input: {
   );
   const onAbort = () => {
     if (gitArchive.pid) killProcessTree(gitArchive.pid);
-    // Unpack 的类型声明不带 stream 方法；它实际是 Writable，可 destroy
-    (archive as unknown as { destroy(reason?: Error): void }).destroy(
-      input.signal.reason as Error,
-    );
+    gitArchive.stdout.destroy(input.signal.reason as Error);
   };
   input.signal.addEventListener("abort", onAbort, { once: true });
   if (input.signal.aborted) onAbort();
 
   try {
-    await pipeline(gitArchive.stdout, archive);
+    await extractTar({
+      input: Readable.toWeb(gitArchive.stdout) as ReadableStream<Uint8Array>,
+      cwd: input.destination,
+      // 绝对路径与 .. 由条目分类拒绝；溢出文件名只跳过该条目
+      preservePaths: false,
+      strict: false,
+      noMtime: true,
+      onwarn: () => {},
+      filter: (path, entry) => {
+        // 读归档（git archive 流）时 tar 恒传 ReadEntry；带 `type` 字段的才认得出文件/目录
+        const entryType = (entry as { type?: unknown }).type;
+        if (entryType !== "File" && entryType !== "Directory") {
+          skippedEntries += 1;
+          return false;
+        }
+        let entryPath: ReturnType<typeof classifyArchiveEntryPath>;
+        try {
+          entryPath = classifyArchiveEntryPath(path, {
+            backslashIsSeparator: false,
+            destination: input.destination,
+          });
+        } catch {
+          // 越界路径先记下、跳过落盘，整个来源在解包结束后拒绝
+          rejected.push(path);
+          return false;
+        }
+        if (entryPath.kind === "skipped") {
+          skippedEntries += 1;
+          return false;
+        }
+        budget.addEntry();
+        if (entryPath.kind === "file") budget.addBytes(entry.size);
+        return true;
+      },
+    });
     const exit = await archiveExit;
     if (exit.spawnError) {
       const spawnError: NodeJS.ErrnoException = exit.spawnError;
@@ -368,6 +365,9 @@ export async function fetchGitSkillSource(input: {
       );
     }
   } catch (error) {
+    if (gitArchive.pid) killProcessTree(gitArchive.pid);
+    gitArchive.stdout.destroy();
+    await archiveExit;
     if (input.signal.aborted) throw input.signal.reason;
     if (error instanceof SkillImportSourceError) throw error;
     throw new SkillImportSourceError(

@@ -14,7 +14,7 @@
     "@computer-use/node-mac-permissions": "^2.2.2",
     "@computer-use/nut-js": "4.2.0",
     "@fastify/multipart": "^10.1.4",
-    "@fastify/websocket": "^11.3.4",
+    "@fastify/websocket": "^11.3.8",
     "@google/genai": "^2.23.0",
     "@ioredis/commands": "^2.4.0",
     "@kenfutwork/shared": "workspace:*",
@@ -54,9 +54,9 @@
     "sharp": "^0.35.5",
     "sherpa-onnx-node": "^1.13.8",
     "ssh2": "^1.17.0",
-    "tar": "^7.5.22",
+    "tar": "^8.1.10",
     "undici": "^8.12.3",
-    "xlsx": "^0.18.5",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -68,7 +68,7 @@
     "@types/ws": "^8.18.2",
     "tsx": "^4.23.15",
     "vitest": "^4.1.12",
-    "ws": "^8.22.0"
+    "ws": "^8.23.4"
   },
   "scripts": {
     "api:spec": "node --import tsx ./src/openapi/generate.ts",

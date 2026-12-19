@@ -9,7 +9,7 @@
  */
 
 import { load as loadYaml } from "js-yaml";
-import { Parser as TarParser } from "tar";
+import { entries as readTarEntries } from "tar";
 import { readZipArchiveEntries } from "./zip-archive.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────
@@ -569,81 +569,58 @@ interface ArchiveEntry {
  * this is automatically detected and stripped.
  */
 async function extractTarballEntries(buffer: Buffer): Promise<ArchiveEntry[]> {
-  return new Promise((resolve, reject) => {
-    const entries: ArchiveEntry[] = [];
-    let rootPrefix: string | null = null;
+  const entries: ArchiveEntry[] = [];
+  let rootPrefix: string | null = null;
+  try {
+    for await (const entry of readTarEntries(buffer)) {
+      const entryPath = entry.path;
 
-    const parser = new TarParser({
-      // Let tar auto-detect gzip compression
-      onReadEntry(entry) {
-        const entryPath = entry.path;
-
-        // Skip directories
-        if (entry.type === "Directory") {
-          // Detect root prefix from first directory (e.g. "package/")
-          if (rootPrefix === null && entryPath.endsWith("/")) {
-            rootPrefix = entryPath;
-          }
-          entry.resume();
-          return;
+      // Skip directories
+      if (entry.type === "Directory") {
+        // Detect root prefix from first directory (e.g. "package/")
+        if (rootPrefix === null && entryPath.endsWith("/")) {
+          rootPrefix = entryPath;
         }
+        continue;
+      }
 
-        // Only process regular files
-        if (entry.type !== "File") {
-          entry.resume();
-          return;
-        }
+      // Only process regular files
+      if (entry.type !== "File") {
+        continue;
+      }
 
-        // Collect the entry's data chunks
-        const chunks: Buffer[] = [];
-        entry.on("data", (chunk: Buffer) => {
-          chunks.push(chunk);
-        });
-        entry.on("end", () => {
-          const fullContent = Buffer.concat(chunks);
+      const content = await entry.text();
 
-          // Detect root prefix from first file if we haven't seen a directory
-          if (rootPrefix === null) {
-            const firstSlash = entryPath.indexOf("/");
-            if (firstSlash !== -1) {
-              rootPrefix = entryPath.slice(0, firstSlash + 1);
-            }
-          }
-
-          entries.push({
-            path: entryPath,
-            content: fullContent.toString("utf-8"),
-          });
-        });
-      },
-    });
-
-    parser.on("error", (err: Error) => {
-      reject(
-        new SkillImportError(
-          "tarball_extract_error",
-          `Failed to extract tarball: ${err.message}`,
-        ),
-      );
-    });
-
-    parser.on("end", () => {
-      // Strip root prefix from all paths if one was detected
-      if (rootPrefix) {
-        for (const entry of entries) {
-          if (entry.path.startsWith(rootPrefix)) {
-            entry.path = entry.path.slice(rootPrefix.length);
-          }
+      // Detect root prefix from first file if we haven't seen a directory
+      if (rootPrefix === null) {
+        const firstSlash = entryPath.indexOf("/");
+        if (firstSlash !== -1) {
+          rootPrefix = entryPath.slice(0, firstSlash + 1);
         }
       }
 
-      resolve(entries);
-    });
+      entries.push({
+        path: entryPath,
+        content,
+      });
+    }
+  } catch (err) {
+    throw new SkillImportError(
+      "tarball_extract_error",
+      `Failed to extract tarball: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 
-    // Feed the buffer into the parser
-    parser.write(buffer);
-    parser.end();
-  });
+  // Strip root prefix from all paths if one was detected
+  if (rootPrefix) {
+    for (const entry of entries) {
+      if (entry.path.startsWith(rootPrefix)) {
+        entry.path = entry.path.slice(rootPrefix.length);
+      }
+    }
+  }
+
+  return entries;
 }
 
 /**

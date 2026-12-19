@@ -1,7 +1,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
-import { Parser as TarParser } from "tar";
+import { entries as readTarEntries } from "tar";
 import { readBinary } from "../code-tools/file-media.js";
 import type { ExecutionScopeHandle } from "../execution/scope-service.js";
 import { scopedPackageFiles } from "../execution/scoped-package-files.js";
@@ -297,41 +297,26 @@ async function readGitHubBundle(
   const archive = Buffer.from(await response.arrayBuffer());
 
   const files: BundleFiles = {};
-  await new Promise<void>((resolve, reject) => {
+  try {
     // tar 顶层目录固定为 `<repo>-<sha>`，按第一个路径段剥离
-    const parser = new TarParser({
-      onReadEntry(entry) {
-        const raw = entry.path.replace(/\\/g, "/");
-        const withoutRoot = raw.split("/").slice(1).join("/");
-        const skip =
-          entry.type !== "File" ||
-          !withoutRoot ||
-          shouldSkip(withoutRoot) ||
-          !isTextFile(withoutRoot, entry.size ?? 0) ||
-          Object.keys(files).length >= MAX_FILES;
-        if (skip) {
-          entry.resume();
-          return;
-        }
-        const chunks: Buffer[] = [];
-        entry.on("data", (chunk: Buffer) => chunks.push(chunk));
-        entry.on("end", () => {
-          files[withoutRoot] = Buffer.concat(chunks).toString("utf8");
-        });
-      },
-    });
-    parser.on("error", (error: Error) => {
-      reject(
-        new BundleSourceError(
-          `解包仓库归档失败：${error.message}`,
-          "fetch_failed",
-        ),
-      );
-    });
-    parser.on("end", () => resolve());
-    parser.write(archive);
-    parser.end();
-  });
+    for await (const entry of readTarEntries(archive)) {
+      const raw = entry.path.replace(/\\/g, "/");
+      const withoutRoot = raw.split("/").slice(1).join("/");
+      const skip =
+        entry.type !== "File" ||
+        !withoutRoot ||
+        shouldSkip(withoutRoot) ||
+        !isTextFile(withoutRoot, entry.size ?? 0) ||
+        Object.keys(files).length >= MAX_FILES;
+      if (skip) continue;
+      files[withoutRoot] = await entry.text();
+    }
+  } catch (error) {
+    throw new BundleSourceError(
+      `解包仓库归档失败：${error instanceof Error ? error.message : String(error)}`,
+      "fetch_failed",
+    );
+  }
 
   return { files: stripSubdir(files, subdir), headSha };
 }

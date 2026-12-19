@@ -15,7 +15,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Parser as TarParser } from "tar";
+import { entries as readTarEntries } from "tar";
 
 import {
   isSagCliPlatformSupported,
@@ -98,43 +98,25 @@ interface TarballEntries {
 }
 
 /** 只收集目标二进制与许可文本；npm tarball 的 `package/` 前缀自动剥离。 */
-function readTarballEntries(
+async function readTarballEntries(
   buffer: Buffer,
   wantedBinarySuffix: string,
   binaryName: string,
 ): Promise<TarballEntries> {
-  return new Promise((resolve, reject) => {
-    const entries: TarballEntries = {};
-    const parser = new TarParser({
-      onReadEntry(entry) {
-        if (entry.type !== "File") {
-          entry.resume();
-          return;
-        }
-        const normalized = entry.path.replace(/^package\//u, "");
-        const wanted =
-          normalized === `native/${wantedBinarySuffix}/${binaryName}` ||
-          normalized === `native/${wantedBinarySuffix}`;
-        const isLicense = /^licen[cs]e(\.txt|\.md)?$/iu.test(normalized);
-        if (!wanted && !isLicense) {
-          entry.resume();
-          return;
-        }
-        const chunks: Buffer[] = [];
-        entry.on("data", (chunk: Buffer) => chunks.push(chunk));
-        entry.on("end", () => {
-          const content = Buffer.concat(chunks);
-          if (wanted) entries.binary = content;
-          if (isLicense) entries.license = content;
-        });
-        entry.on("error", () => entry.resume());
-      },
-    });
-    parser.on("error", (error: Error) => reject(error));
-    parser.on("end", () => resolve(entries));
-    parser.write(buffer);
-    parser.end();
-  });
+  const entries: TarballEntries = {};
+  for await (const entry of readTarEntries(buffer)) {
+    if (entry.type !== "File") continue;
+    const normalized = entry.path.replace(/^package\//u, "");
+    const wanted =
+      normalized === `native/${wantedBinarySuffix}/${binaryName}` ||
+      normalized === `native/${wantedBinarySuffix}`;
+    const isLicense = /^licen[cs]e(\.txt|\.md)?$/iu.test(normalized);
+    if (!wanted && !isLicense) continue;
+    const content = Buffer.from(await entry.bytes());
+    if (wanted) entries.binary = content;
+    if (isLicense) entries.license = content;
+  }
+  return entries;
 }
 
 export function createSagCliInstaller(
