@@ -24,6 +24,7 @@ import {
 } from "@zui/components/ui/select.js";
 import { useServices } from "@zui/hooks/useServices.js";
 import {
+  ActivityIcon,
   ClipboardPasteIcon,
   EyeIcon,
   EyeOffIcon,
@@ -122,7 +123,7 @@ export function AddProviderDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialPaste?: ParsedProviderPaste | null | undefined;
-  onCreated: (providerId: string) => void;
+  onCreated: (providerId: string, modelCount: number) => void;
   onOpenTemplates: () => void;
   onOpenMagpie: () => void;
   hasTemplates: boolean;
@@ -147,6 +148,8 @@ export function AddProviderDialog({
   const [modelInput, setModelInput] = useState("");
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
   const [discovering, setDiscovering] = useState(false);
+  const [testingConn, setTestingConn] = useState(false);
+  const [connFeedback, setConnFeedback] = useState<string | null>(null);
   const [discovered, setDiscovered] = useState<DiscoveredProviderModel[]>([]);
   const [discoverFilter, setDiscoverFilter] = useState("");
   const [saving, setSaving] = useState(false);
@@ -212,6 +215,7 @@ export function AddProviderDialog({
     setModels([]);
     setModelInput("");
     setPasteNotice(null);
+    setConnFeedback(null);
     setDiscovered([]);
     setDiscoverFilter("");
     setError(null);
@@ -273,6 +277,48 @@ export function AddProviderDialog({
     });
   };
 
+  const handleTestConnection = async () => {
+    const cleanKey = sanitizeApiKeyInput(apiKey);
+    if (!cleanKey) {
+      setError("请先填写 API Key 再测试连接。");
+      return;
+    }
+    setTestingConn(true);
+    setError(null);
+    setConnFeedback(null);
+    const started = Date.now();
+    try {
+      const effectiveBase =
+        baseUrl.trim() || DEFAULT_BASE_URLS[protocol] || undefined;
+      const response = await surfaceJson<ProviderModelDiscoverResponse>(
+        "/api/provider-instances/discover-models",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            protocol,
+            ...(effectiveBase ? { baseUrl: effectiveBase } : {}),
+            apiKey: cleanKey,
+            ...(headers ? { headers } : {}),
+          }),
+        },
+      );
+      const elapsed = Math.max(1, Date.now() - started);
+      setConnFeedback(`连通 · ${response.models.length} 个模型 · ${elapsed}ms`);
+      if (discovered.length === 0 && response.models.length > 0) {
+        setDiscovered(response.models);
+      }
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "测试连接失败，请核对地址与密钥。",
+      );
+    } finally {
+      setTestingConn(false);
+    }
+  };
+
   const handleDiscover = async () => {
     const cleanKey = sanitizeApiKeyInput(apiKey);
     if (!cleanKey) {
@@ -308,17 +354,21 @@ export function AddProviderDialog({
     }
   };
 
-  const visibleDiscovered = useMemo(() => {
+  const filteredDiscovered = useMemo(() => {
     const lower = discoverFilter.trim().toLowerCase();
-    const list = lower
+    return lower
       ? discovered.filter(
           (item) =>
             item.id.toLowerCase().includes(lower) ||
             item.name.toLowerCase().includes(lower),
         )
       : discovered;
-    return list.slice(0, 60);
   }, [discovered, discoverFilter]);
+
+  const visibleDiscovered = useMemo(
+    () => filteredDiscovered.slice(0, 60),
+    [filteredDiscovered],
+  );
 
   const handleSave = async () => {
     if (saving) return;
@@ -360,7 +410,7 @@ export function AddProviderDialog({
       );
       await providerSettingsService.refresh("add-provider");
       onOpenChange(false);
-      onCreated(created.id);
+      onCreated(created.id, finalModels.length);
     } catch (reason) {
       setError(
         reason instanceof Error ? reason.message : "创建供应商失败，请重试。",
@@ -551,22 +601,41 @@ export function AddProviderDialog({
                 模型列表
               </label>
               {isChatProtocol ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={discovering}
-                  onClick={() => void handleDiscover()}
-                >
-                  {discovering ? (
-                    <Loader2Icon className="size-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCwIcon className="size-3.5" />
-                  )}
-                  拉取模型
-                </Button>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={testingConn || discovering}
+                    onClick={() => void handleTestConnection()}
+                  >
+                    {testingConn ? (
+                      <Loader2Icon className="size-3.5 animate-spin" />
+                    ) : (
+                      <ActivityIcon className="size-3.5" />
+                    )}
+                    测试连接
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={discovering || testingConn}
+                    onClick={() => void handleDiscover()}
+                  >
+                    {discovering ? (
+                      <Loader2Icon className="size-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCwIcon className="size-3.5" />
+                    )}
+                    拉取模型
+                  </Button>
+                </div>
               ) : null}
             </div>
+            {connFeedback ? (
+              <div className="text-ui-xs text-success">{connFeedback}</div>
+            ) : null}
 
             <div className="flex items-center gap-2">
               <Input
@@ -659,6 +728,12 @@ export function AddProviderDialog({
                     );
                   })}
                 </div>
+                {filteredDiscovered.length > visibleDiscovered.length ? (
+                  <div className="text-ui-xs text-foreground-subtle">
+                    显示前 {visibleDiscovered.length} / 共{" "}
+                    {filteredDiscovered.length} 个
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </div>

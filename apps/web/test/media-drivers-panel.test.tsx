@@ -382,3 +382,89 @@ it("保存连接时保留已有凭据授权范围，不自动扩大到新增域�
     }),
   ]);
 });
+
+it("支持在媒体驱动列表直接打开试跑弹窗执行真实沙箱测试并展示生成结果", async () => {
+  const testCalls: unknown[] = [];
+  const enabledDriver: InstalledMediaDriver = {
+    id: "acme-image",
+    installationId: "11111111-1111-4111-8111-111111111111",
+    generation: 1,
+    revision: 1,
+    enabled: true,
+    currentVersion: {
+      id: "22222222-2222-4222-8222-222222222222",
+      installationId: "11111111-1111-4111-8111-111111111111",
+      generation: 1,
+      revision: 1,
+      sourceDigest: "a".repeat(64),
+      compiledDigest: "b".repeat(64),
+      sourceBytes: 120,
+      manifest: {
+        apiVersion: 1,
+        id: "acme-image",
+        version: "1.0.0",
+        name: "Acme 图像驱动",
+        origins: ["https://api.acme.example.test"],
+        connectionFields: [],
+        models: [
+          {
+            id: "acme-v1",
+            name: "Acme V1",
+            capability: "image",
+            execution: "sync",
+            parameters: [],
+          },
+        ],
+      },
+      methods: ["submit"],
+      approvedOrigins: ["https://api.acme.example.test"],
+      createdAt: "2026-12-19T00:00:00.000Z",
+    },
+  };
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/media-drivers") && method === "GET") {
+        return Response.json({ drivers: [enabledDriver] });
+      }
+      if (
+        url.endsWith("/api/media-drivers/acme-image/test") &&
+        method === "POST"
+      ) {
+        testCalls.push(JSON.parse(String(init?.body ?? "{}")));
+        return Response.json({
+          state: "succeeded",
+          outputs: [
+            {
+              kind: "image",
+              url: "https://cdn.acme.example.test/sample.png",
+              mimeType: "image/png",
+            },
+          ],
+          elapsedMs: 128,
+        });
+      }
+      return Response.json({}, { status: 404 });
+    }),
+  );
+
+  render(<MediaDriversPanel providers={[SAMPLE_CHAT_PROVIDER]} />);
+  await screen.findByText("Acme 图像驱动");
+  await userEvent.click(screen.getByRole("button", { name: "试跑" }));
+
+  const testDialog = await screen.findByTestId("media-driver-test-dialog");
+  await userEvent.click(
+    within(testDialog).getByRole("button", { name: "运行试跑" }),
+  );
+
+  await within(testDialog).findByText("试跑成功");
+  expect(within(testDialog).getByText("128ms")).toBeTruthy();
+  expect(testCalls).toEqual([
+    expect.objectContaining({
+      modelId: "acme-v1",
+    }),
+  ]);
+});

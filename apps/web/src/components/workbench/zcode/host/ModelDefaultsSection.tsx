@@ -143,10 +143,14 @@ function useModelDefaults() {
 export function ModelDefaultsSection({
   approvalOnly = false,
   showHeading = true,
+  onOpenProviders,
+  onOpenDrivers,
 }: {
   approvalOnly?: boolean;
   /** 调用方已有同名分组标题时传 false，避免重复标题。 */
   showHeading?: boolean;
+  onOpenProviders?: () => void;
+  onOpenDrivers?: () => void;
 } = {}) {
   const { view, defaults, error, loading, saving, save, retry } =
     useModelDefaults();
@@ -182,12 +186,12 @@ export function ModelDefaultsSection({
           })),
       );
 
-  const visibleExtended = EXTENDED_KINDS.filter(
+  const hasExtendedConfigured = EXTENDED_KINDS.some(
     (kind) => choicesFor(kind).length > 0 || Boolean(defaults?.[kind]),
   );
-  const kinds: readonly ModelDefaultKind[] = approvalOnly
+  const coreList: readonly ModelDefaultKind[] = approvalOnly
     ? ["approval"]
-    : [...CORE_KINDS, ...visibleExtended];
+    : CORE_KINDS;
 
   const currentValue = (kind: ModelDefaultKind) => {
     const policy = defaults?.[kind];
@@ -209,6 +213,93 @@ export function ModelDefaultsSection({
     };
   };
 
+  const renderKindRow = (kind: ModelDefaultKind) => {
+    const { selected, references } = currentValue(kind);
+    const choices = choicesFor(kind);
+    return (
+      <SettingsRow
+        key={kind}
+        label={MODEL_DEFAULT_LABELS[kind]}
+        control={
+          <div className="flex items-center gap-2">
+            {choices.length === 0 && !approvalOnly ? (
+              kind === "image" || kind === "video" ? (
+                onOpenDrivers ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={onOpenDrivers}
+                  >
+                    媒体驱动
+                  </Button>
+                ) : null
+              ) : onOpenProviders ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={onOpenProviders}
+                >
+                  添加供应商
+                </Button>
+              ) : null
+            ) : null}
+            <Select
+              value={selected}
+              disabled={loading || saving || !defaults}
+              onValueChange={(value) => {
+                const reference =
+                  choices.find(
+                    (choice) => referenceValue(choice.reference) === value,
+                  )?.reference ?? null;
+                void save(kind, reference);
+              }}
+            >
+              <SelectTrigger
+                size="lg"
+                aria-label={
+                  kind === "approval"
+                    ? "帮我批准模型"
+                    : `默认${MODEL_DEFAULT_LABELS[kind]}模型`
+                }
+                className="w-56 min-w-0"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">
+                  {kind === "approval" ? "人工审批" : "自动"}
+                </SelectItem>
+                {selected === "multiple" ? (
+                  <SelectItem value="multiple" disabled>
+                    多模型（{references.length}）
+                  </SelectItem>
+                ) : null}
+                {references.length === 1 &&
+                !choices.some(
+                  (choice) => referenceValue(choice.reference) === selected,
+                ) ? (
+                  <SelectItem value={selected} disabled>
+                    模型不可用
+                  </SelectItem>
+                ) : null}
+                {choices.map((choice) => (
+                  <SelectItem
+                    key={referenceValue(choice.reference)}
+                    value={referenceValue(choice.reference)}
+                  >
+                    {choice.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        }
+      />
+    );
+  };
+
   return (
     <section
       aria-label={approvalOnly ? "审批" : "默认模型"}
@@ -220,67 +311,7 @@ export function ModelDefaultsSection({
         </SettingsSubheading>
       ) : null}
       <SettingsGroupCard>
-        {kinds.map((kind) => {
-          const { selected, references } = currentValue(kind);
-          const choices = choicesFor(kind);
-          return (
-            <SettingsRow
-              key={kind}
-              label={MODEL_DEFAULT_LABELS[kind]}
-              control={
-                <Select
-                  value={selected}
-                  disabled={loading || saving || !defaults}
-                  onValueChange={(value) => {
-                    const reference =
-                      choices.find(
-                        (choice) => referenceValue(choice.reference) === value,
-                      )?.reference ?? null;
-                    void save(kind, reference);
-                  }}
-                >
-                  <SelectTrigger
-                    size="lg"
-                    aria-label={
-                      kind === "approval"
-                        ? "帮我批准模型"
-                        : `默认${MODEL_DEFAULT_LABELS[kind]}模型`
-                    }
-                    className="w-56 min-w-0"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="auto">
-                      {kind === "approval" ? "人工审批" : "自动"}
-                    </SelectItem>
-                    {selected === "multiple" ? (
-                      <SelectItem value="multiple" disabled>
-                        多模型（{references.length}）
-                      </SelectItem>
-                    ) : null}
-                    {references.length === 1 &&
-                    !choices.some(
-                      (choice) => referenceValue(choice.reference) === selected,
-                    ) ? (
-                      <SelectItem value={selected} disabled>
-                        模型不可用
-                      </SelectItem>
-                    ) : null}
-                    {choices.map((choice) => (
-                      <SelectItem
-                        key={referenceValue(choice.reference)}
-                        value={referenceValue(choice.reference)}
-                      >
-                        {choice.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              }
-            />
-          );
-        })}
+        {coreList.map(renderKindRow)}
         {error ? (
           <div role="alert" className="px-4 py-3">
             <div className="flex items-center justify-between gap-3 text-ui-sm text-destructive">
@@ -292,6 +323,16 @@ export function ModelDefaultsSection({
           </div>
         ) : null}
       </SettingsGroupCard>
+      {!approvalOnly ? (
+        <details open={hasExtendedConfigured} className="space-y-2">
+          <summary className="w-fit cursor-pointer text-ui-sm text-foreground-subtle hover:text-foreground">
+            语音与检索模型
+          </summary>
+          <SettingsGroupCard>
+            {EXTENDED_KINDS.map(renderKindRow)}
+          </SettingsGroupCard>
+        </details>
+      ) : null}
     </section>
   );
 }

@@ -32,6 +32,29 @@ const CAPABILITY_LABELS: Record<ModelCapability, string> = {
   rerank: "重排",
 };
 
+const CAPABILITY_FILTERS = [
+  { value: "all", label: "全部" },
+  { value: "chat", label: "对话" },
+  { value: "image", label: "图片" },
+  { value: "video", label: "视频" },
+  { value: "voice", label: "语音" },
+  { value: "retrieval", label: "向量" },
+] as const;
+type CapabilityFilter = (typeof CAPABILITY_FILTERS)[number]["value"];
+
+function matchesCapabilityFilter(
+  cap: ModelCapability,
+  filter: CapabilityFilter,
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "chat") return cap === "chat";
+  if (filter === "image") return cap === "image" || cap === "image-edit";
+  if (filter === "video") return cap === "video";
+  if (filter === "voice")
+    return cap === "asr" || cap === "tts" || cap === "audio";
+  return cap === "embedding" || cap === "rerank";
+}
+
 export function RemoteModelDiscoverDialog({
   open,
   onOpenChange,
@@ -47,8 +70,9 @@ export function RemoteModelDiscoverDialog({
   const [error, setError] = useState<string | null>(null);
   const [endpoint, setEndpoint] = useState<string>("");
   const [models, setModels] = useState<DiscoveredProviderModel[]>([]);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
+  const [capFilter, setCapFilter] = useState<CapabilityFilter>("all");
 
   const existingIds = useMemo(
     () => new Set(provider.models.map((item) => item.id)),
@@ -69,7 +93,10 @@ export function RemoteModelDiscoverDialog({
       );
       setEndpoint(result.endpoint);
       setModels(result.models);
-      setSelectedIds(new Set());
+      const remoteSet = new Set(result.models.map((item) => item.id));
+      setCheckedIds(
+        new Set([...existingIds].filter((id) => remoteSet.has(id))),
+      );
     } catch (reason) {
       setError(
         reason instanceof Error ? reason.message : "拉取远端模型失败，请重试。",
@@ -78,32 +105,45 @@ export function RemoteModelDiscoverDialog({
     } finally {
       setLoading(false);
     }
-  }, [provider.id]);
+  }, [provider.id, existingIds]);
 
   useEffect(() => {
     if (!open) return;
     setQuery("");
+    setCapFilter("all");
     void load();
   }, [open, load]);
 
   const visibleModels = useMemo(() => {
     const lower = query.trim().toLowerCase();
-    if (!lower) return models;
-    return models.filter(
-      (item) =>
+    return models.filter((item) => {
+      if (!matchesCapabilityFilter(item.capability, capFilter)) return false;
+      if (!lower) return true;
+      return (
         item.id.toLowerCase().includes(lower) ||
-        item.name.toLowerCase().includes(lower),
-    );
-  }, [models, query]);
+        item.name.toLowerCase().includes(lower)
+      );
+    });
+  }, [models, query, capFilter]);
 
-  const selectableVisible = useMemo(
-    () => visibleModels.filter((item) => !existingIds.has(item.id)),
-    [visibleModels, existingIds],
+  const addedIds = useMemo(
+    () => [...checkedIds].filter((id) => !existingIds.has(id)),
+    [checkedIds, existingIds],
+  );
+  const remoteIdSet = useMemo(
+    () => new Set(models.map((item) => item.id)),
+    [models],
+  );
+  const removedIds = useMemo(
+    () =>
+      [...existingIds].filter(
+        (id) => remoteIdSet.has(id) && !checkedIds.has(id),
+      ),
+    [existingIds, remoteIdSet, checkedIds],
   );
 
   const toggleModel = (id: string) => {
-    if (existingIds.has(id)) return;
-    setSelectedIds((prev) => {
+    setCheckedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -112,12 +152,15 @@ export function RemoteModelDiscoverDialog({
   };
 
   const handleImport = async () => {
-    if (saving || selectedIds.size === 0) return;
+    if (saving || (addedIds.length === 0 && removedIds.length === 0)) return;
     setSaving(true);
     setError(null);
     try {
+      const removeSet = new Set(removedIds);
+      const kept = provider.models.filter((item) => !removeSet.has(item.id));
+      const addSet = new Set(addedIds);
       const additions: ProviderInstanceModel[] = models
-        .filter((item) => selectedIds.has(item.id) && !existingIds.has(item.id))
+        .filter((item) => addSet.has(item.id))
         .map(discoveredToNativeModel);
       await surfaceJson<ProviderInstanceResponse>(
         `/api/provider-instances/${encodeURIComponent(provider.id)}`,
@@ -125,7 +168,7 @@ export function RemoteModelDiscoverDialog({
           method: "PATCH",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            models: [...provider.models, ...additions],
+            models: [...kept, ...additions],
             expectedRevision: provider.configRevision,
           }),
         },
@@ -200,28 +243,52 @@ export function RemoteModelDiscoverDialog({
             </div>
           ) : models.length > 0 ? (
             <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {CAPABILITY_FILTERS.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    onClick={() => setCapFilter(item.value)}
+                    className={`rounded-md border px-2 py-0.5 text-ui-xs transition-colors ${
+                      capFilter === item.value
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border bg-surface text-foreground-subtle hover:text-foreground"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
               <div className="flex items-center justify-between text-ui-xs text-foreground-subtle">
                 <span>
-                  共 {models.length} 个 · 新增可选 {selectableVisible.length} 个
+                  共 {models.length} 个 · 当前 {visibleModels.length} 个
                 </span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     className="hover:text-foreground"
                     onClick={() =>
-                      setSelectedIds(
-                        new Set(selectableVisible.map((item) => item.id)),
-                      )
+                      setCheckedIds((prev) => {
+                        const next = new Set(prev);
+                        for (const item of visibleModels) next.add(item.id);
+                        return next;
+                      })
                     }
                   >
-                    全选新增
+                    全选当前
                   </button>
                   <button
                     type="button"
                     className="hover:text-foreground"
-                    onClick={() => setSelectedIds(new Set())}
+                    onClick={() =>
+                      setCheckedIds((prev) => {
+                        const next = new Set(prev);
+                        for (const item of visibleModels) next.delete(item.id);
+                        return next;
+                      })
+                    }
                   >
-                    清空
+                    取消当前
                   </button>
                 </div>
               </div>
@@ -229,14 +296,21 @@ export function RemoteModelDiscoverDialog({
               <div className="max-h-72 divide-y divide-border overflow-y-auto rounded-lg border border-border bg-card">
                 {visibleModels.map((item) => {
                   const alreadyAdded = existingIds.has(item.id);
-                  const checked = alreadyAdded || selectedIds.has(item.id);
+                  const checked = checkedIds.has(item.id);
+                  const statusLabel =
+                    alreadyAdded && !checked
+                      ? "将移除"
+                      : alreadyAdded
+                        ? "已添加"
+                        : checked
+                          ? "新增"
+                          : CAPABILITY_LABELS[item.capability];
                   return (
                     <button
                       key={item.id}
                       type="button"
-                      disabled={alreadyAdded}
                       onClick={() => toggleModel(item.id)}
-                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-hover disabled:opacity-60"
+                      className="flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-hover"
                     >
                       <span
                         className={`flex size-4 shrink-0 items-center justify-center rounded border ${
@@ -250,10 +324,16 @@ export function RemoteModelDiscoverDialog({
                       <span className="min-w-0 flex-1 truncate font-mono text-ui-sm text-foreground">
                         {item.id}
                       </span>
-                      <span className="shrink-0 text-ui-xs text-foreground-subtle">
-                        {alreadyAdded
-                          ? "已添加"
-                          : CAPABILITY_LABELS[item.capability]}
+                      <span
+                        className={`shrink-0 text-ui-xs ${
+                          alreadyAdded && !checked
+                            ? "text-destructive"
+                            : !alreadyAdded && checked
+                              ? "text-primary"
+                              : "text-foreground-subtle"
+                        }`}
+                      >
+                        {statusLabel}
                       </span>
                     </button>
                   );
@@ -265,7 +345,7 @@ export function RemoteModelDiscoverDialog({
 
         <div className="flex items-center justify-between border-t border-border pt-3">
           <span className="text-ui-xs text-foreground-subtle">
-            本次导入 {selectedIds.size} 个
+            新增 {addedIds.length} · 移除 {removedIds.length}
           </span>
           <div className="flex items-center gap-2">
             <Button
@@ -278,13 +358,15 @@ export function RemoteModelDiscoverDialog({
             </Button>
             <Button
               type="button"
-              disabled={saving || selectedIds.size === 0}
+              disabled={
+                saving || (addedIds.length === 0 && removedIds.length === 0)
+              }
               onClick={() => void handleImport()}
             >
               {saving ? (
                 <Loader2Icon className="size-3.5 animate-spin" />
               ) : null}
-              导入选中模型
+              应用更改
             </Button>
           </div>
         </div>

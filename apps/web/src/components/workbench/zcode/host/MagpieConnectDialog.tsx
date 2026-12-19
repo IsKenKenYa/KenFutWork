@@ -180,6 +180,22 @@ export function MagpieConnectDialog({
     });
   }, [models, query, groupFilter]);
 
+  const existingModelIds = useMemo(
+    () => new Set(existingMagpie?.models.map((item) => item.id) ?? []),
+    [existingMagpie],
+  );
+  const newSelectedCount = useMemo(
+    () => [...selectedIds].filter((id) => !existingModelIds.has(id)).length,
+    [selectedIds, existingModelIds],
+  );
+  const removedFromMagpieCount = useMemo(() => {
+    if (!existingMagpie || models.length === 0) return 0;
+    const remoteSet = new Set(models.map((item) => item.id));
+    return existingMagpie.models.filter((item) => !remoteSet.has(item.id))
+      .length;
+  }, [existingMagpie, models]);
+  const [pruneRemoved, setPruneRemoved] = useState(false);
+
   const hasGroups = useMemo(
     () => models.some((item) => item.id.startsWith("group/")),
     [models],
@@ -207,10 +223,12 @@ export function MagpieConnectDialog({
 
       let savedId: string;
       if (existingMagpie) {
-        const existingMap = new Map(
-          existingMagpie.models.map((item) => [item.id, item]),
-        );
-        const merged: ProviderInstanceModel[] = [...existingMagpie.models];
+        const remoteSet = new Set(models.map((item) => item.id));
+        const baseModels = pruneRemoved
+          ? existingMagpie.models.filter((item) => remoteSet.has(item.id))
+          : existingMagpie.models;
+        const existingMap = new Map(baseModels.map((item) => [item.id, item]));
+        const merged: ProviderInstanceModel[] = [...baseModels];
         for (const item of picked) {
           if (!existingMap.has(item.id)) {
             merged.push(item);
@@ -458,6 +476,11 @@ export function MagpieConnectDialog({
                               分组
                             </span>
                           ) : null}
+                          {existingMagpie && !existingModelIds.has(item.id) ? (
+                            <span className="shrink-0 rounded bg-success/10 px-1.5 py-0.5 text-ui-xs text-success">
+                              新增
+                            </span>
+                          ) : null}
                         </div>
                       </div>
                       <span className="shrink-0 text-ui-xs text-foreground-subtle">
@@ -478,10 +501,24 @@ export function MagpieConnectDialog({
           ) : null}
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
-          <span className="text-ui-xs text-foreground-subtle">
-            已选 {selectedIds.size} 个模型
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-ui-xs text-foreground-subtle">
+              {existingMagpie
+                ? `已选 ${selectedIds.size} · 新增 ${newSelectedCount}`
+                : `已选 ${selectedIds.size} 个模型`}
+            </span>
+            {removedFromMagpieCount > 0 ? (
+              <label className="flex items-center gap-1.5 text-ui-xs text-foreground-subtle">
+                <input
+                  type="checkbox"
+                  checked={pruneRemoved}
+                  onChange={(event) => setPruneRemoved(event.target.checked)}
+                />
+                清理已下线 ({removedFromMagpieCount})
+              </label>
+            ) : null}
+          </div>
           <div className="flex items-center gap-2">
             <Button
               type="button"

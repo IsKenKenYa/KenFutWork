@@ -79,6 +79,7 @@ function TextField({
   const [text, setText] = useState(value);
 
   const currentTokens = text
+    .replace(/，/g, ",")
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
@@ -202,6 +203,121 @@ function ExecutionField({
   );
 }
 
+function ExtraBodyField({
+  capability,
+  value,
+  onChange,
+}: {
+  capability: ProviderInstanceModel["capability"];
+  value: Record<string, unknown> | undefined;
+  onChange(value: Record<string, unknown> | undefined): void;
+}) {
+  const id = useId();
+  const [raw, setRaw] = useState(() =>
+    value && Object.keys(value).length > 0
+      ? JSON.stringify(value, null, 2)
+      : "",
+  );
+  const [parseError, setParseError] = useState<string | null>(null);
+
+  const presets: Array<{ label: string; patch: Record<string, unknown> }> =
+    capability === "video"
+      ? [
+          { label: "无水印", patch: { watermark: false } },
+          { label: "含音频", patch: { generate_audio: true } },
+        ]
+      : capability === "image" || capability === "image-edit"
+        ? [
+            { label: "透明背景", patch: { background: "transparent" } },
+            { label: "压缩 85", patch: { output_compression: 85 } },
+            { label: "生动风格", patch: { style: "vivid" } },
+          ]
+        : [];
+
+  const applyRaw = (nextText: string) => {
+    setRaw(nextText);
+    const trimmed = nextText.trim();
+    if (!trimmed) {
+      setParseError(null);
+      onChange(undefined);
+      return;
+    }
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (
+        typeof parsed !== "object" ||
+        parsed === null ||
+        Array.isArray(parsed)
+      ) {
+        setParseError("需填写 JSON 对象");
+        return;
+      }
+      setParseError(null);
+      onChange(parsed as Record<string, unknown>);
+    } catch {
+      setParseError("JSON 格式无效");
+    }
+  };
+
+  const mergePreset = (patch: Record<string, unknown>) => {
+    let base: Record<string, unknown> = {};
+    if (raw.trim()) {
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (
+          typeof parsed === "object" &&
+          parsed !== null &&
+          !Array.isArray(parsed)
+        ) {
+          base = parsed as Record<string, unknown>;
+        }
+      } catch {
+        base = {};
+      }
+    }
+    const merged = { ...base, ...patch };
+    applyRaw(JSON.stringify(merged, null, 2));
+  };
+
+  return (
+    <details className="space-y-2 border-t border-border pt-3 text-ui-base">
+      <summary className="w-fit cursor-pointer text-foreground-subtle hover:text-foreground">
+        自定义请求参数
+      </summary>
+      <div className="space-y-2 pt-1">
+        {presets.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {presets.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => mergePreset(preset.patch)}
+                className="rounded border border-border bg-surface px-2 py-0.5 text-ui-xs text-foreground-subtle hover:text-foreground"
+              >
+                + {preset.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <textarea
+          id={id}
+          rows={3}
+          aria-label="自定义请求参数 JSON"
+          value={raw}
+          onChange={(event) => applyRaw(event.target.value)}
+          placeholder='{"watermark": false}'
+          className="w-full rounded-lg border border-input-border bg-input px-3 py-2 font-mono text-ui-xs text-foreground outline-none focus:border-ring"
+        />
+        {parseError ? (
+          <div role="alert" className="text-ui-xs text-destructive">
+            {parseError}
+          </div>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
 /** 只编辑真实生成声明；空字段清除声明，不物化虚构能力。 */
 export function GenerationModelFields({
   model,
@@ -230,6 +346,7 @@ export function GenerationModelFields({
   const list = (value: string) =>
     value.trim()
       ? value
+          .replace(/，/g, ",")
           .split(",")
           .map((entry) => entry.trim())
           .filter(Boolean)
@@ -451,6 +568,19 @@ export function GenerationModelFields({
           />
         </Fragment>
       ) : null}
+      <ExtraBodyField
+        capability={model.capability}
+        value={model.extraBody}
+        onChange={(extraBody) => {
+          const next = { ...model };
+          if (extraBody && Object.keys(extraBody).length > 0) {
+            next.extraBody = extraBody;
+          } else {
+            delete next.extraBody;
+          }
+          onChange(next);
+        }}
+      />
     </div>
   );
 }

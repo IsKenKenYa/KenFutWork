@@ -1,27 +1,11 @@
+import type { ProviderInstanceResponse } from "@kenfutwork/shared";
+import { resolveProviderTemplateName } from "@zcode/provider";
 import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
-import {
+  type ModelConnectivityResult,
   TID_MODEL_PROVIDER_ADD_PROVIDER_BUTTON,
   TID_MODEL_PROVIDER_TEMPLATE_ITEM,
   testId,
-  type ModelConnectivityResult,
 } from "@zcode/shared";
-import { resolveProviderTemplateName } from "@zcode/provider";
-import type { ProviderInstanceResponse } from "@kenfutwork/shared";
-import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  KeyRoundIcon,
-  Loader2Icon,
-  PlusIcon,
-  RefreshCwIcon,
-  SearchIcon,
-  ZapIcon,
-} from "lucide-react";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Dialog,
@@ -34,31 +18,46 @@ import { Input } from "@zui/components/ui/input.js";
 import { Switch } from "@zui/components/ui/switch.js";
 import { useConfirmDialog } from "@zui/hooks/useConfirmDialog.js";
 import { useModelProviders } from "@zui/hooks/useModelProviders.js";
-import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import { sortModelProvidersForDisplay } from "@zui/lib/modelProviderOrdering.js";
-import type { ProviderSettingsFormProvider } from "@zui/lib/providerSettingsFormTypes.js";
-import type { SettingsModelProviderTarget } from "@zui/lib/settingsNavigation.js";
-import { logger } from "@zui/logger.js";
 import { AddProviderDialog } from "@zui/host/AddProviderDialog.js";
 import { MagpieConnectDialog } from "@zui/host/MagpieConnectDialog.js";
 import { MediaDriversPanel } from "@zui/host/MediaDriversPanel.js";
 import { ModelDefaultsSection } from "@zui/host/ModelDefaultsSection.js";
 import {
+  MODEL_GROUPS,
   MODEL_KIND_LABELS,
+  type ModelGroup,
+  modelGroup,
   modelKind,
 } from "@zui/host/ModelSettingsSummary.js";
 import {
   isMagpieGatewayUrl,
-  parseProviderPaste,
   type ParsedProviderPaste,
+  parseProviderPaste,
 } from "@zui/host/providerPasteParser.js";
-import { SettingsSegmentedTabs } from "./SettingsSegmentedTabs";
+import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import { sortModelProvidersForDisplay } from "@zui/lib/modelProviderOrdering.js";
+import type { ProviderSettingsFormProvider } from "@zui/lib/providerSettingsFormTypes.js";
+import type { SettingsModelProviderTarget } from "@zui/lib/settingsNavigation.js";
+import { logger } from "@zui/logger.js";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  KeyRoundIcon,
+  Loader2Icon,
+  PlusIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  ZapIcon,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { resolveModelProviderDisplayName } from "./model-provider-section/constants";
 import { InlineEditableProviderCard } from "./model-provider-section/InlineEditableProviderCard";
+import { confirmAndDeleteModelProvider } from "./model-provider-section/modelProviderActions";
+import { resolveProviderConnectionApiFormatDisplayLabel } from "./model-provider-section/ProviderApiFormatSelect";
 import { ProviderDetailFeedbackBoundary } from "./model-provider-section/ProviderDetailFeedback";
 import { ProviderLogo } from "./model-provider-section/ProviderLogo";
-import { resolveProviderConnectionApiFormatDisplayLabel } from "./model-provider-section/ProviderApiFormatSelect";
-import { resolveModelProviderDisplayName } from "./model-provider-section/constants";
-import { confirmAndDeleteModelProvider } from "./model-provider-section/modelProviderActions";
+import { SettingsSegmentedTabs } from "./SettingsSegmentedTabs";
 
 export {
   fuzzyMatch,
@@ -78,9 +77,13 @@ function extractHost(baseUrl: string | undefined): string {
   }
 }
 
-function summarizeProviderModels(provider: ProviderSettingsFormProvider): string {
+function summarizeProviderModels(
+  provider: ProviderSettingsFormProvider,
+): string {
   const counts = Object.entries(MODEL_KIND_LABELS).flatMap(([key, label]) => {
-    const count = provider.models.filter((model) => modelKind(model) === key).length;
+    const count = provider.models.filter(
+      (model) => modelKind(model) === key,
+    ).length;
     return count > 0 ? [`${label} ${count}`] : [];
   });
   return counts.join(" · ") || "未添加模型";
@@ -91,12 +94,16 @@ function ProviderListRow({
   matchedModelId,
   protocolLabel,
   onSelect,
+  onDuplicate,
+  onSyncMagpie,
   onToggleEnabled,
 }: {
   provider: ProviderSettingsFormProvider;
   matchedModelId?: string;
   protocolLabel: string;
   onSelect: () => void;
+  onDuplicate?: () => void;
+  onSyncMagpie?: () => void;
   onToggleEnabled: (enabled: boolean) => void;
 }) {
   const name = resolveModelProviderDisplayName(provider);
@@ -104,6 +111,11 @@ function ProviderListRow({
     provider.native?.baseUrl ?? provider.config.api?.baseUrl ?? undefined;
   const isMagpie =
     isMagpieGatewayUrl(baseUrl) || name.trim().toLowerCase() === "magpie";
+  const probeBadge = provider.native?.probe?.responsesApi
+    ? "Responses"
+    : provider.native?.probe
+      ? "已探测"
+      : null;
   const metaParts = [
     extractHost(baseUrl),
     protocolLabel,
@@ -135,6 +147,11 @@ function ProviderListRow({
                 Magpie
               </span>
             ) : null}
+            {probeBadge ? (
+              <span className="hidden shrink-0 rounded bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle sm:inline-flex">
+                {probeBadge}
+              </span>
+            ) : null}
             {matchedModelId ? (
               <span className="truncate rounded bg-surface px-1.5 py-0.5 font-mono text-ui-xs text-foreground-subtle">
                 命中 {matchedModelId}
@@ -147,7 +164,32 @@ function ProviderListRow({
         </span>
       </button>
 
-      <div className="flex shrink-0 items-center gap-3">
+      <div className="flex shrink-0 items-center gap-2">
+        {isMagpie && onSyncMagpie ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onSyncMagpie}
+          >
+            <RefreshCwIcon className="size-3" aria-hidden="true" />
+            同步
+          </Button>
+        ) : null}
+        {onDuplicate ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`复制 ${name}`}
+            onClick={onDuplicate}
+          >
+            <CopyIcon
+              className="size-3.5 text-foreground-subtle"
+              aria-hidden="true"
+            />
+          </Button>
+        ) : null}
         <span
           className={`hidden items-center gap-1 text-ui-xs sm:inline-flex ${
             provider.credentialConfigured
@@ -225,10 +267,15 @@ export function ModelProviderSection({
 
   const [activeTab, setActiveTab] = useState<ModelSettingsTab>("providers");
   const [searchQuery, setSearchQuery] = useState("");
-  const [editingProviderId, setEditingProviderId] = useState<string | null>(null);
+  const [groupFilter, setGroupFilter] = useState<ModelGroup | "all">("all");
+  const [editingProviderId, setEditingProviderId] = useState<string | null>(
+    null,
+  );
   const [disabledExpanded, setDisabledExpanded] = useState(false);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
-  const [initialPaste, setInitialPaste] = useState<ParsedProviderPaste | null>(null);
+  const [initialPaste, setInitialPaste] = useState<ParsedProviderPaste | null>(
+    null,
+  );
   const [magpieDialogOpen, setMagpieDialogOpen] = useState(false);
   const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
   const [templateSearch, setTemplateSearch] = useState("");
@@ -246,7 +293,11 @@ export function ModelProviderSection({
       setEditingProviderId(pendingModelProviderTarget.providerId);
     }
     onConsumePendingModelProviderTarget?.();
-  }, [modelProviders, onConsumePendingModelProviderTarget, pendingModelProviderTarget]);
+  }, [
+    modelProviders,
+    onConsumePendingModelProviderTarget,
+    pendingModelProviderTarget,
+  ]);
 
   const orderedProviders = useMemo(
     () => sortModelProvidersForDisplay(modelProviders, displayOrder),
@@ -262,8 +313,9 @@ export function ModelProviderSection({
   const editingProvider = useMemo(
     () =>
       editingProviderId
-        ? orderedProviders.find((item) => item.providerId === editingProviderId) ??
-          null
+        ? (orderedProviders.find(
+            (item) => item.providerId === editingProviderId,
+          ) ?? null)
         : null,
     [editingProviderId, orderedProviders],
   );
@@ -273,6 +325,12 @@ export function ModelProviderSection({
   >(() => {
     const q = searchQuery.trim().toLowerCase();
     return orderedProviders.flatMap((provider) => {
+      if (
+        groupFilter !== "all" &&
+        !provider.models.some((model) => modelGroup(model) === groupFilter)
+      ) {
+        return [];
+      }
       if (!q) return [{ provider }];
       const name = resolveModelProviderDisplayName(provider).toLowerCase();
       const baseUrl = (
@@ -285,15 +343,31 @@ export function ModelProviderSection({
       }
       const matchedModel = provider.models.find(
         (model) =>
-          model.modelId.toLowerCase().includes(q) ||
-          (model.native?.name ?? "").toLowerCase().includes(q),
+          (groupFilter === "all" || modelGroup(model) === groupFilter) &&
+          (model.modelId.toLowerCase().includes(q) ||
+            (model.native?.name ?? "").toLowerCase().includes(q)),
       );
       if (matchedModel) {
         return [{ provider, matchedModelId: matchedModel.modelId }];
       }
       return [];
     });
-  }, [orderedProviders, searchQuery]);
+  }, [orderedProviders, searchQuery, groupFilter]);
+
+  const handleDuplicateProvider = useCallback(
+    (provider: ProviderSettingsFormProvider) => {
+      const native = provider.native;
+      setInitialPaste({
+        name: `${resolveModelProviderDisplayName(provider)} 副本`,
+        protocol: native?.protocol ?? "openai-compatible",
+        ...(native?.compat?.chatApi ? { chatApi: native.compat.chatApi } : {}),
+        ...(native?.baseUrl ? { baseUrl: native.baseUrl } : {}),
+        modelIds: provider.models.map((item) => item.modelId),
+      });
+      setAddDialogOpen(true);
+    },
+    [],
+  );
 
   const activeEntries = useMemo(
     () => filteredEntries.filter((entry) => entry.provider.enabled),
@@ -318,9 +392,7 @@ export function ModelProviderSection({
         template,
         locale,
       ).toLowerCase();
-      return (
-        label.includes(q) || template.templateId.toLowerCase().includes(q)
-      );
+      return label.includes(q) || template.templateId.toLowerCase().includes(q);
     });
   }, [providerTemplates, templateSearch, locale]);
 
@@ -454,9 +526,24 @@ export function ModelProviderSection({
       </div>
 
       {activeTab === "drivers" ? (
-        <MediaDriversPanel providers={nativeProviders} />
+        <MediaDriversPanel
+          providers={nativeProviders}
+          onRequestAddProvider={() => {
+            setActiveTab("providers");
+            setInitialPaste(null);
+            setAddDialogOpen(true);
+          }}
+        />
       ) : activeTab === "defaults" ? (
-        <ModelDefaultsSection showHeading={false} />
+        <ModelDefaultsSection
+          showHeading={false}
+          onOpenProviders={() => {
+            setActiveTab("providers");
+            setInitialPaste(null);
+            setAddDialogOpen(true);
+          }}
+          onOpenDrivers={() => setActiveTab("drivers")}
+        />
       ) : loading && orderedProviders.length === 0 ? (
         <div className="flex min-h-48 items-center justify-center gap-2 rounded-xl border border-border bg-card text-ui-base text-foreground-subtle">
           <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
@@ -495,27 +582,54 @@ export function ModelProviderSection({
         </div>
       ) : (
         <div className="space-y-3">
-          <div className="relative">
-            <SearchIcon
-              className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-foreground-subtlest"
-              aria-hidden="true"
-            />
-            <Input
-              aria-label="搜索供应商或模型"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              onPaste={(event) => {
-                const text = event.clipboardData.getData("text");
-                const parsed = parseProviderPaste(text);
-                if (parsed) {
-                  event.preventDefault();
-                  setInitialPaste(parsed);
-                  setAddDialogOpen(true);
-                }
-              }}
-              placeholder="搜索供应商 / 模型 ID · 粘贴 curl 或 .env 直接导入"
-              className="h-9 pl-9 text-ui-sm"
-            />
+          <div className="space-y-2.5">
+            <div className="relative">
+              <SearchIcon
+                className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-foreground-subtlest"
+                aria-hidden="true"
+              />
+              <Input
+                aria-label="搜索供应商或模型"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                onPaste={(event) => {
+                  const text = event.clipboardData.getData("text");
+                  const parsed = parseProviderPaste(text);
+                  if (parsed) {
+                    event.preventDefault();
+                    setInitialPaste(parsed);
+                    setAddDialogOpen(true);
+                  }
+                }}
+                placeholder="搜索供应商 / 模型 ID · 粘贴 curl 或 .env 直接导入"
+                className="h-9 pl-9 text-ui-sm"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { value: "all", label: "全部" },
+                  ...(Object.keys(MODEL_GROUPS) as ModelGroup[]).map((key) => ({
+                    value: key,
+                    label: MODEL_GROUPS[key].label,
+                  })),
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  onClick={() => setGroupFilter(item.value)}
+                  className={`rounded-md border px-2.5 py-1 text-ui-xs transition-colors ${
+                    groupFilter === item.value
+                      ? "border-primary bg-primary/10 font-medium text-primary"
+                      : "border-border bg-surface text-foreground-subtle hover:text-foreground"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {filteredEntries.length === 0 ? (
@@ -541,6 +655,8 @@ export function ModelProviderSection({
                           "openai-chat-completions",
                       )}
                       onSelect={() => setEditingProviderId(provider.providerId)}
+                      onDuplicate={() => handleDuplicateProvider(provider)}
+                      onSyncMagpie={() => setMagpieDialogOpen(true)}
                       onToggleEnabled={(enabled) => {
                         void handleSave({ ...provider, enabled }).catch(
                           () => undefined,
@@ -585,6 +701,8 @@ export function ModelProviderSection({
                           onSelect={() =>
                             setEditingProviderId(provider.providerId)
                           }
+                          onDuplicate={() => handleDuplicateProvider(provider)}
+                          onSyncMagpie={() => setMagpieDialogOpen(true)}
                           onToggleEnabled={(enabled) => {
                             void handleSave({ ...provider, enabled }).catch(
                               () => undefined,
@@ -651,7 +769,11 @@ export function ModelProviderSection({
         onOpenChange={setAddDialogOpen}
         initialPaste={initialPaste}
         hasTemplates={providerTemplates.length > 0}
-        onCreated={(providerId) => setEditingProviderId(providerId)}
+        onCreated={(providerId, modelCount) => {
+          if (modelCount === 0) {
+            setEditingProviderId(providerId);
+          }
+        }}
         onOpenTemplates={() => {
           setTemplateSearch("");
           setTemplateError(null);

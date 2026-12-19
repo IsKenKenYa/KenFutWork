@@ -1,24 +1,13 @@
 /* eslint-disable max-lines -- 模型供应商卡片仍在迁移期集中维护多个紧耦合区块，后续拆分时再移除。 */
+
 import {
-  useCallback,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type RefObject,
-  type ReactNode,
-} from "react";
-import type {
-  ProviderSettingsFormProvider,
-  ProviderSettingsFormModel,
-} from "@zui/lib/providerSettingsFormTypes.js";
+  modelCapabilitySchema,
+  type ProviderInstanceModel,
+  type ProviderInstanceResponse,
+  type ProviderProtocol,
+} from "@kenfutwork/shared";
+import type { ProviderApiType, ProviderConfigObject } from "@zcode/provider";
 import type { ModelConnectivityResult } from "@zcode/shared";
-import type { ProviderApiType } from "@zcode/provider";
-import { type ProviderInstanceResponse, type ProviderInstanceModel, type ProviderProtocol } from "@kenfutwork/shared";
-import { MODEL_GROUPS, modelGroup, type ModelGroup } from "@zui/host/ModelSettingsSummary.js";
-import { computeEffectiveRequestUrl } from "@zui/host/providerPasteParser.js";
-import { RemoteModelDiscoverDialog } from "@zui/host/RemoteModelDiscoverDialog.js";
-import { Tabs, TabsList, TabsTrigger } from "@zui/components/ui/tabs.js";
-import { GenerationModelFields, parseGenerationModelDraft } from "@zui/host/GenerationModelFields.js";
 import {
   TID_MODEL_PROVIDER_ADD_MODEL_BUTTON,
   TID_MODEL_PROVIDER_BASE_URL_INPUT,
@@ -28,34 +17,70 @@ import {
   TID_MODEL_PROVIDER_NAME_INPUT,
   testId,
 } from "@zcode/shared";
-import { InfoIcon, LockKeyholeIcon, Plus, Pencil, RefreshCw, Trash2, MoreHorizontal } from "lucide-react";
 import { Button } from "@zui/components/ui/button.js";
-import { Input } from "@zui/components/ui/input.js";
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@zui/components/ui/select.js";
-import { modelCapabilitySchema } from "@kenfutwork/shared";
 import {
   DropdownMenu,
-  DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@zui/components/ui/dropdown-menu.js";
-import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import { Input } from "@zui/components/ui/input.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@zui/components/ui/select.js";
+import { Tabs, TabsList, TabsTrigger } from "@zui/components/ui/tabs.js";
 import { useServices } from "@zui/hooks/useServices.js";
+import {
+  GenerationModelFields,
+  parseGenerationModelDraft,
+} from "@zui/host/GenerationModelFields.js";
+import {
+  MODEL_GROUPS,
+  type ModelGroup,
+  modelGroup,
+} from "@zui/host/ModelSettingsSummary.js";
+import { computeEffectiveRequestUrl } from "@zui/host/providerPasteParser.js";
+import { RemoteModelDiscoverDialog } from "@zui/host/RemoteModelDiscoverDialog.js";
+import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import type {
+  ProviderSettingsFormModel,
+  ProviderSettingsFormProvider,
+} from "@zui/lib/providerSettingsFormTypes.js";
 import { TECHNICAL_INPUT_ATTRIBUTES } from "@zui/lib/technicalInputAttributes.js";
-import { ApiKeyInput } from "./ApiKeyInput";
-import { ModelRowInput } from "./ProviderFormControls";
-import { PresetProviderApiKeyBanner } from "./PresetProviderApiKeyBanner";
-import { type ProviderModelDraftValues } from "@zui/settings/model-provider-section/ProviderModelMetadata.js";
-import { ProviderModelMetadataDialog } from "@zui/settings/model-provider-section/ProviderModelMetadataDialog.js";
 import {
   ProviderApiFormatSelect,
   resolveProviderConnectionApiFormatDisplayLabel,
 } from "@zui/settings/model-provider-section/ProviderApiFormatSelect.js";
+import { ProviderLogo } from "@zui/settings/model-provider-section/ProviderLogo.js";
+import type { ProviderModelDraftValues } from "@zui/settings/model-provider-section/ProviderModelMetadata.js";
+import { ProviderModelMetadataDialog } from "@zui/settings/model-provider-section/ProviderModelMetadataDialog.js";
 import { SortableProviderModelList } from "@zui/settings/model-provider-section/SortableProviderModelList.js";
 import { useProviderModelDraft } from "@zui/settings/model-provider-section/useProviderModelDraft.js";
-import { ProviderLogo } from "@zui/settings/model-provider-section/ProviderLogo.js";
-import type { ProviderConfigObject } from "@zcode/provider";
+import {
+  InfoIcon,
+  LockKeyholeIcon,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useRef,
+  useState,
+} from "react";
+import { ApiKeyInput } from "./ApiKeyInput";
+import { PresetProviderApiKeyBanner } from "./PresetProviderApiKeyBanner";
+import { ModelRowInput } from "./ProviderFormControls";
 
 export { formatModelContextWindowLabel } from "@zui/lib/tokenNumberFormat.js";
 export {
@@ -104,10 +129,14 @@ export function ProviderCardHeader({
 }) {
   const { intl } = useZCodeIntl();
   const renameRequestedRef = useRef(false);
-  const secondaryActionsVisible = actionsVisible && (nameEditable || Boolean(onDelete));
+  const secondaryActionsVisible =
+    actionsVisible && (nameEditable || Boolean(onDelete));
 
   return (
-    <div className="flex items-center justify-between gap-3" data-testid="model-provider-header">
+    <div
+      className="flex items-center justify-between gap-3"
+      data-testid="model-provider-header"
+    >
       <div className="flex min-w-0 items-center gap-2">
         <ProviderLogo logo={logo} className="size-5" />
         {editingName ? (
@@ -167,7 +196,9 @@ export function ProviderCardHeader({
                   }}
                 >
                   <Pencil className="size-3.5" />
-                  {intl.formatMessage({ id: "settings.modelProvider.renameProvider" })}
+                  {intl.formatMessage({
+                    id: "settings.modelProvider.renameProvider",
+                  })}
                 </DropdownMenuItem>
               ) : null}
               {nameEditable && onDelete ? <DropdownMenuSeparator /> : null}
@@ -214,11 +245,19 @@ export function ProviderConnectionSection({
   const showApiFormat = shouldShowProviderApiFormat(provider);
   const readOnlyBaseUrl = provider.config.api?.baseUrl ?? "";
   const resolvedApiFormat = provider.config.api?.type ?? "anthropic-messages";
-  const nativeProtocol = provider.native && !["openai-compatible", "anthropic", "gemini"].includes(provider.native.protocol) ? provider.native.protocol : undefined;
+  const nativeProtocol =
+    provider.native &&
+    !["openai-compatible", "anthropic", "gemini"].includes(
+      provider.native.protocol,
+    )
+      ? provider.native.protocol
+      : undefined;
 
   const renderReadOnlyField = (label: string, value: string) => (
     <div>
-      <label className="mb-1 block text-ui-base text-foreground-subtle">{label}</label>
+      <label className="mb-1 block text-ui-base text-foreground-subtle">
+        {label}
+      </label>
       <div className="flex min-h-8 items-center gap-2 rounded-lg border border-input-border bg-input px-3 py-1.5 text-ui-base text-foreground">
         <span className="min-w-0 flex-1 break-all">{value || "-"}</span>
         <span
@@ -245,7 +284,10 @@ export function ProviderConnectionSection({
         {showApiFormat
           ? renderReadOnlyField(
               intl.formatMessage({ id: "settings.modelProvider.apiFormat" }),
-              resolveProviderConnectionApiFormatDisplayLabel(intl, nativeProtocol ?? resolvedApiFormat),
+              resolveProviderConnectionApiFormatDisplayLabel(
+                intl,
+                nativeProtocol ?? resolvedApiFormat,
+              ),
             )
           : null}
       </>
@@ -299,7 +341,14 @@ export function ProviderConnectionSection({
           <label className="mb-1 block text-ui-base text-foreground-subtle">
             {intl.formatMessage({ id: "settings.modelProvider.apiFormat" })}
           </label>
-          <ProviderApiFormatSelect value={apiFormat} onChange={onApiFormatChange} nativeProtocol={nativeProtocol} onNativeProtocolChange={provider.native ? onNativeProtocolChange : undefined} />
+          <ProviderApiFormatSelect
+            value={apiFormat}
+            onChange={onApiFormatChange}
+            nativeProtocol={nativeProtocol}
+            onNativeProtocolChange={
+              provider.native ? onNativeProtocolChange : undefined
+            }
+          />
         </div>
       ) : null}
     </>
@@ -408,7 +457,10 @@ export function ProviderModelsSection({
     basedOnRevision: number,
   ) => void | Promise<void>;
   onDeleteModel: (modelId: string) => void;
-  onModelEnabledChange?: (modelId: string, enabled: boolean) => void | Promise<void>;
+  onModelEnabledChange?: (
+    modelId: string,
+    enabled: boolean,
+  ) => void | Promise<void>;
   onAddModel: (model: ProviderSettingsFormModel) => void | Promise<void>;
   onReorderModelIds?: (modelIds: string[]) => void;
   settingsRevision?: number;
@@ -419,9 +471,12 @@ export function ProviderModelsSection({
   // 两个大类（用户口径）：文字模型 / 图片视频模型。「全部」仍保留，方便跨类排序。
   const [kind, setKind] = useState<ModelGroup | "all">("all");
   const [query, setQuery] = useState("");
-  const visibleModels = models.filter(model =>
-    (kind === "all" || modelGroup(model) === kind) &&
-    `${model.modelId} ${model.native?.name ?? ""}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  const visibleModels = models.filter(
+    (model) =>
+      (kind === "all" || modelGroup(model) === kind) &&
+      `${model.modelId} ${model.native?.name ?? ""}`
+        .toLocaleLowerCase()
+        .includes(query.trim().toLocaleLowerCase()),
   );
   const { providerSettingsService } = useServices();
   const [discoverDialogOpen, setDiscoverDialogOpen] = useState(false);
@@ -436,11 +491,26 @@ export function ProviderModelsSection({
   const addSavingRef = useRef(false);
   const [addCommitError, setAddCommitError] = useState<string | null>(null);
   const [addModel] = useState(createEmptyModel);
-  const defaultCapability = nativeProvider && !["openai-compatible", "anthropic", "gemini"].includes(nativeProvider.protocol) ? "image" : "chat";
-  const [nativeDraft, setNativeDraft] = useState<ProviderInstanceModel>({ id: "", name: "", capability: defaultCapability });
-  const generation = Boolean(nativeProvider && nativeDraft.capability !== "chat");
+  const defaultCapability =
+    nativeProvider &&
+    !["openai-compatible", "anthropic", "gemini"].includes(
+      nativeProvider.protocol,
+    )
+      ? "image"
+      : "chat";
+  const [nativeDraft, setNativeDraft] = useState<ProviderInstanceModel>({
+    id: "",
+    name: "",
+    capability: defaultCapability,
+  });
+  const generation = Boolean(
+    nativeProvider && nativeDraft.capability !== "chat",
+  );
   const nativeDraftRef = useRef(nativeDraft);
-  const changeNativeDraft = (model: ProviderInstanceModel) => { nativeDraftRef.current = model; setNativeDraft(model); };
+  const changeNativeDraft = (model: ProviderInstanceModel) => {
+    nativeDraftRef.current = model;
+    setNativeDraft(model);
+  };
   const addRevisionRef = useRef(providerRevision);
   const [addDraftErrorField, setAddDraftErrorField] = useState<
     | "id"
@@ -452,7 +522,8 @@ export function ProviderModelsSection({
     | null
   >(null);
   const resolveAddModelConfig = useCallback(
-    (modelId: string) => providerSettingsService.resolveModelConfig({ providerId, modelId }),
+    (modelId: string) =>
+      providerSettingsService.resolveModelConfig({ providerId, modelId }),
     [providerId, providerSettingsService],
   );
   const editor = useProviderModelDraft({
@@ -519,7 +590,12 @@ export function ProviderModelsSection({
     try {
       if (generation) {
         const native = parseGenerationModelDraft(nativeDraftRef.current);
-        await onAddModel({ ...createEmptyModel(), modelId: native.id, native, providerRevision: addRevisionRef.current });
+        await onAddModel({
+          ...createEmptyModel(),
+          modelId: native.id,
+          native,
+          providerRevision: addRevisionRef.current,
+        });
         setAddDialogOpen(false);
         return true;
       }
@@ -549,18 +625,74 @@ export function ProviderModelsSection({
 
   return (
     <div>
-      <Tabs className="max-w-full overflow-x-auto" value={kind} onValueChange={(value) => { setKind(value as ModelGroup | "all"); setQuery(""); }}>
+      <Tabs
+        className="max-w-full overflow-x-auto"
+        value={kind}
+        onValueChange={(value) => {
+          setKind(value as ModelGroup | "all");
+          setQuery("");
+        }}
+      >
         <TabsList variant="line" className="mb-4">
           <TabsTrigger value="all">全部 {models.length}</TabsTrigger>
-          {(Object.keys(MODEL_GROUPS) as ModelGroup[]).map(value => {
-            const count = models.filter(model => modelGroup(model) === value).length;
-            return count > 0 ? <TabsTrigger key={value} value={value}>{MODEL_GROUPS[value].label} {count}</TabsTrigger> : null;
+          {(Object.keys(MODEL_GROUPS) as ModelGroup[]).map((value) => {
+            const count = models.filter(
+              (model) => modelGroup(model) === value,
+            ).length;
+            return count > 0 ? (
+              <TabsTrigger key={value} value={value}>
+                {MODEL_GROUPS[value].label} {count}
+              </TabsTrigger>
+            ) : null;
           })}
         </TabsList>
       </Tabs>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <Input size="lg" aria-label="搜索模型" placeholder="搜索名称或模型 ID" value={query} onChange={event => setQuery(event.target.value)} className="w-64 max-w-full" />
-        <div className="flex items-center gap-2">
+        <Input
+          size="lg"
+          aria-label="搜索模型"
+          placeholder="搜索名称或模型 ID"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          className="w-64 max-w-full"
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          {visibleModels.length > 1 && onModelEnabledChange ? (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  for (const item of visibleModels) {
+                    if (item.config.enabled === false) {
+                      void Promise.resolve(
+                        onModelEnabledChange(item.modelId, true),
+                      ).catch(() => undefined);
+                    }
+                  }
+                }}
+              >
+                全启用
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  for (const item of visibleModels) {
+                    if (item.config.enabled !== false) {
+                      void Promise.resolve(
+                        onModelEnabledChange(item.modelId, false),
+                      ).catch(() => undefined);
+                    }
+                  }
+                }}
+              >
+                全停用
+              </Button>
+            </>
+          ) : null}
           {canDiscoverRemote ? (
             <Button
               type="button"
@@ -592,7 +724,9 @@ export function ProviderModelsSection({
           <SortableProviderModelList
             modelIds={visibleModels.map((model) => model.modelId)}
             sortableModelIds={visibleModels.map((model) => model.modelId)}
-            onReorder={kind === "all" && !query.trim() ? onReorderModelIds : undefined}
+            onReorder={
+              kind === "all" && !query.trim() ? onReorderModelIds : undefined
+            }
             renderModel={(_modelId, index) => {
               const model = visibleModels[index]!;
               const inputFormat = model.config.properties?.inputFormat;
@@ -614,8 +748,14 @@ export function ProviderModelsSection({
                     providerName={providerName}
                     providerEnabled={providerEnabled}
                     providerAccess={providerAccess}
-                    inputTestId={testId(TID_MODEL_PROVIDER_MODEL_INPUT, String(index))}
-                    deleteTestId={testId(TID_MODEL_PROVIDER_MODEL_DELETE_BUTTON, String(index))}
+                    inputTestId={testId(
+                      TID_MODEL_PROVIDER_MODEL_INPUT,
+                      String(index),
+                    )}
+                    deleteTestId={testId(
+                      TID_MODEL_PROVIDER_MODEL_DELETE_BUTTON,
+                      String(index),
+                    )}
                     model={model}
                     onCommit={(value, basedOnRevision) =>
                       onModelCommit(model.modelId, value, basedOnRevision)
@@ -629,20 +769,27 @@ export function ProviderModelsSection({
                       })
                     }
                     settingsRevision={settingsRevision}
-                    onDelete={!model.builtin ? () => onDeleteModel(model.modelId) : undefined}
+                    onDelete={
+                      !model.builtin
+                        ? () => onDeleteModel(model.modelId)
+                        : undefined
+                    }
                     onEnabledChange={(enabled) => {
-                      void Promise.resolve(onModelEnabledChange?.(model.modelId, enabled)).catch(
-                        () => undefined,
-                      );
+                      void Promise.resolve(
+                        onModelEnabledChange?.(model.modelId, enabled),
+                      ).catch(() => undefined);
                     }}
                     onTest={onTestModel}
                   />
-                  {(!model.native || model.native.capability === "chat") && !completeProperties && (
-                    <div className="px-3 pb-2 text-ui-sm text-destructive">
-                      {model.issues?.[0]?.message ??
-                        intl.formatMessage({ id: "settings.modelProvider.modelConfigIncomplete" })}
-                    </div>
-                  )}
+                  {(!model.native || model.native.capability === "chat") &&
+                    !completeProperties && (
+                      <div className="px-3 pb-2 text-ui-sm text-destructive">
+                        {model.issues?.[0]?.message ??
+                          intl.formatMessage({
+                            id: "settings.modelProvider.modelConfigIncomplete",
+                          })}
+                      </div>
+                    )}
                 </>
               );
             }}
@@ -651,36 +798,64 @@ export function ProviderModelsSection({
       ) : (
         <div className="mt-1 flex h-12 items-center justify-start gap-2 rounded-lg border border-dashed border-border px-4 text-left text-ui-base text-foreground-subtle">
           <InfoIcon className="size-4 shrink-0" aria-hidden="true" />
-          {query ? "没有匹配的模型" : intl.formatMessage({ id: "settings.modelProvider.modelsEmpty" })}
+          {query
+            ? "没有匹配的模型"
+            : intl.formatMessage({ id: "settings.modelProvider.modelsEmpty" })}
         </div>
       )}
       <>
         <ProviderModelMetadataDialog
-          headerContent={nativeProvider ? <div className="flex items-center justify-between gap-4 pt-2">
-            <span className="text-ui-base text-foreground-subtle">用途</span>
-            <Select value={nativeDraft.capability} onValueChange={value => changeNativeDraft({ ...nativeDraftRef.current, capability: modelCapabilitySchema.parse(value) })}>
-              <SelectTrigger aria-label="用途" className="w-56"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="chat">对话</SelectItem>
-                <SelectItem value="image">图像</SelectItem>
-                <SelectItem value="image-edit">图像编辑</SelectItem>
-                <SelectItem value="video">视频</SelectItem>
-                <SelectItem value="asr">语音识别</SelectItem>
-                <SelectItem value="tts">语音合成</SelectItem>
-                <SelectItem value="audio">音频</SelectItem>
-                <SelectItem value="embedding">向量</SelectItem>
-                <SelectItem value="rerank">重排</SelectItem>
-              </SelectContent>
-            </Select>
-          </div> : undefined}
-          editorContent={generation ? <GenerationModelFields hideCapability model={nativeDraft} onChange={changeNativeDraft} /> : undefined}
+          headerContent={
+            nativeProvider ? (
+              <div className="flex items-center justify-between gap-4 pt-2">
+                <span className="text-ui-base text-foreground-subtle">
+                  用途
+                </span>
+                <Select
+                  value={nativeDraft.capability}
+                  onValueChange={(value) =>
+                    changeNativeDraft({
+                      ...nativeDraftRef.current,
+                      capability: modelCapabilitySchema.parse(value),
+                    })
+                  }
+                >
+                  <SelectTrigger aria-label="用途" className="w-56">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="chat">对话</SelectItem>
+                    <SelectItem value="image">图像</SelectItem>
+                    <SelectItem value="image-edit">图像编辑</SelectItem>
+                    <SelectItem value="video">视频</SelectItem>
+                    <SelectItem value="asr">语音识别</SelectItem>
+                    <SelectItem value="tts">语音合成</SelectItem>
+                    <SelectItem value="audio">音频</SelectItem>
+                    <SelectItem value="embedding">向量</SelectItem>
+                    <SelectItem value="rerank">重排</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : undefined
+          }
+          editorContent={
+            generation ? (
+              <GenerationModelFields
+                hideCapability
+                model={nativeDraft}
+                onChange={changeNativeDraft}
+              />
+            ) : undefined
+          }
           onRestore={() => {
             setAddDraftErrorField(null);
             setAddCommitError(null);
             void editor
               .restore()
               .catch((error) =>
-                setAddCommitError(error instanceof Error ? error.message : String(error)),
+                setAddCommitError(
+                  error instanceof Error ? error.message : String(error),
+                ),
               );
           }}
           mode="add"

@@ -5,6 +5,7 @@ import {
   type MediaDriverFetchUrlResponse,
   type MediaDriverListResponse,
   type MediaDriverPreview,
+  type MediaDriverVersion,
   type ProviderInstanceResponse,
 } from "@kenfutwork/shared";
 import { Button } from "@zui/components/ui/button.js";
@@ -30,10 +31,12 @@ import {
   CopyIcon,
   FileCode2Icon,
   FolderOpenIcon,
+  HistoryIcon,
   Link2Icon,
   LinkIcon,
   Loader2Icon,
   PencilIcon,
+  PlayIcon,
   PlusIcon,
   RefreshCwIcon,
   SparklesIcon,
@@ -41,14 +44,17 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MediaDriverAgentDialog } from "./MediaDriverAgentDialog";
+import { MediaDriverTestDialog } from "./MediaDriverTestDialog";
 import { surfaceJson } from "./surfaceApi";
 
 type ImportTab = "file" | "code" | "url";
 
 export function MediaDriversPanel({
   providers,
+  onRequestAddProvider,
 }: {
   providers: readonly ProviderInstanceResponse[];
+  onRequestAddProvider?: () => void;
 }) {
   const [drivers, setDrivers] = useState<InstalledMediaDriver[]>([]);
   const [loading, setLoading] = useState(true);
@@ -74,6 +80,12 @@ export function MediaDriversPanel({
   const [sourceModal, setSourceModal] = useState<{
     title: string;
     source: string;
+  } | null>(null);
+  const [testingDriver, setTestingDriver] =
+    useState<InstalledMediaDriver | null>(null);
+  const [versionsModal, setVersionsModal] = useState<{
+    driver: InstalledMediaDriver;
+    versions: MediaDriverVersion[];
   } | null>(null);
 
   const [connectionDriver, setConnectionDriver] =
@@ -373,6 +385,46 @@ export function MediaDriversPanel({
     }
   };
 
+  const handleViewVersions = async (driver: InstalledMediaDriver) => {
+    setBusyDriverId(driver.id);
+    setError(null);
+    try {
+      const result = await surfaceJson<{ versions: MediaDriverVersion[] }>(
+        `/api/media-drivers/${encodeURIComponent(driver.id)}/versions`,
+      );
+      setVersionsModal({ driver, versions: result.versions });
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "读取版本历史失败，请重试。",
+      );
+    } finally {
+      setBusyDriverId(null);
+    }
+  };
+
+  const handleViewVersionSource = async (
+    driver: InstalledMediaDriver,
+    version: MediaDriverVersion,
+  ) => {
+    setBusyDriverId(driver.id);
+    setError(null);
+    try {
+      const result = await surfaceJson<{ source: string }>(
+        `/api/media-drivers/${encodeURIComponent(driver.id)}/versions/${encodeURIComponent(version.id)}/source`,
+      );
+      setSourceModal({
+        title: `${version.manifest.name} v${version.revision}`,
+        source: result.source,
+      });
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "读取源码失败，请重试。",
+      );
+    } finally {
+      setBusyDriverId(null);
+    }
+  };
+
   const handleViewSource = async (driver: InstalledMediaDriver) => {
     setBusyDriverId(driver.id);
     try {
@@ -652,6 +704,18 @@ export function MediaDriversPanel({
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {driver.enabled ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => setTestingDriver(driver)}
+                    >
+                      <PlayIcon className="size-3.5" aria-hidden="true" />
+                      试跑
+                    </Button>
+                  ) : null}
                   <Button
                     type="button"
                     variant="ghost"
@@ -662,8 +726,7 @@ export function MediaDriversPanel({
                     <PencilIcon className="size-3.5" aria-hidden="true" />
                     编辑代码
                   </Button>
-                  {manifest.connectionFields.length > 0 &&
-                  providers.length > 0 ? (
+                  {manifest.connectionFields.length > 0 ? (
                     <Button
                       type="button"
                       variant="ghost"
@@ -675,6 +738,16 @@ export function MediaDriversPanel({
                       连接绑定
                     </Button>
                   ) : null}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void handleViewVersions(driver)}
+                  >
+                    <HistoryIcon className="size-3.5" aria-hidden="true" />
+                    版本
+                  </Button>
                   <Button
                     type="button"
                     variant="ghost"
@@ -1041,26 +1114,47 @@ export function MediaDriversPanel({
               <span className="text-ui-base text-foreground-subtle">
                 绑定供应商
               </span>
-              <Select
-                value={selectedProviderId}
-                onValueChange={(value) => {
-                  setSelectedProviderId(value);
-                  if (connectionDriver) {
-                    void loadConnection(connectionDriver, value);
-                  }
-                }}
-              >
-                <SelectTrigger aria-label="绑定供应商" className="w-60">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {providers.map((item) => (
-                    <SelectItem key={item.id} value={item.id}>
-                      {item.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {providers.length > 0 ? (
+                <Select
+                  value={selectedProviderId}
+                  onValueChange={(value) => {
+                    setSelectedProviderId(value);
+                    if (connectionDriver) {
+                      void loadConnection(connectionDriver, value);
+                    }
+                  }}
+                >
+                  <SelectTrigger aria-label="绑定供应商" className="w-60">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {providers.map((item) => (
+                      <SelectItem key={item.id} value={item.id}>
+                        {item.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <span className="text-ui-xs text-foreground-subtle">
+                    暂无可绑定供应商
+                  </span>
+                  {onRequestAddProvider ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setConnectionDriver(null);
+                        onRequestAddProvider();
+                      }}
+                    >
+                      先添加供应商
+                    </Button>
+                  ) : null}
+                </div>
+              )}
             </div>
             {connectionDriver?.currentVersion.manifest.connectionFields.map(
               (field) => {
@@ -1166,6 +1260,71 @@ export function MediaDriversPanel({
               ) : null}
               保存连接
             </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <MediaDriverTestDialog
+        driver={testingDriver}
+        providers={providers}
+        onClose={() => setTestingDriver(null)}
+      />
+
+      <Dialog
+        open={versionsModal !== null}
+        onOpenChange={(open) => {
+          if (!open) setVersionsModal(null);
+        }}
+      >
+        <DialogContent className="max-h-[82vh] sm:max-w-lg grid-rows-[auto_minmax(0,1fr)] overflow-clip">
+          <DialogHeader>
+            <DialogTitle>
+              版本历史 ·{" "}
+              {versionsModal?.driver.currentVersion.manifest.name ?? ""}
+            </DialogTitle>
+            <DialogDescription className="sr-only">
+              查看媒体驱动的历史不可变版本
+            </DialogDescription>
+          </DialogHeader>
+          <div className="min-h-0 divide-y divide-border overflow-y-auto rounded-lg border border-border bg-card">
+            {(versionsModal?.versions ?? []).map((version) => (
+              <div
+                key={version.id}
+                className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2 text-ui-sm font-medium text-foreground">
+                    <span>v{version.revision}</span>
+                    <span className="font-mono text-ui-xs text-foreground-subtle">
+                      {version.manifest.version}
+                    </span>
+                    {version.id === versionsModal?.driver.currentVersion.id ? (
+                      <span className="rounded bg-primary/10 px-1.5 py-0.5 text-ui-xs text-primary">
+                        当前
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="text-ui-xs text-foreground-subtle">
+                    {version.manifest.models.length} 个模型 ·{" "}
+                    {version.createdAt.slice(0, 19).replace("T", " ")}
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    if (versionsModal) {
+                      void handleViewVersionSource(
+                        versionsModal.driver,
+                        version,
+                      );
+                    }
+                  }}
+                >
+                  查看源码
+                </Button>
+              </div>
+            ))}
           </div>
         </DialogContent>
       </Dialog>
