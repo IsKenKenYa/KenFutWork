@@ -473,6 +473,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           submodules: false
+          persist-credentials: false
       - uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4.9.0
         with:
           fail-on-severity: high
@@ -514,7 +515,10 @@ jobs:
           code=0
           "$RUNNER_TEMP/osv-scanner" scan source \
             -L pnpm-lock.yaml \
+            -L e2e/package-lock.json \
             -L apps/desktop/src-tauri/Cargo.lock \
+            -L apps/cua-driver/Cargo.lock \
+            -L apps/server/src/features/process-sandbox/native/Cargo.lock \
             --format sarif --output-file "$RUNNER_TEMP/osv.sarif" || code=$?
           # 退出码 1 = 发现公告（正常）；但没产出 SARIF 就是扫描器自己失败，必须说出来。
           if [ ! -s "$RUNNER_TEMP/osv.sarif" ]; then

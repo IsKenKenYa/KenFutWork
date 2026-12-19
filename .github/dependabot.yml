@@ -4,10 +4,13 @@ updates:
   # 所以只声明根目录一条；子包 package.json 由 workspace 解析覆盖。
   - package-ecosystem: npm_and_yarn
     directory: /
+    target-branch: "啃啃在开发"
     schedule:
       interval: weekly
       time: '03:00'
       timezone: Asia/Shanghai
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels:
       - dependencies
@@ -30,22 +33,42 @@ updates:
   # update_not_possible 里报「无冲突却不可更新」——那种情况靠这里显式升 tauri 线解决。
   - package-ecosystem: cargo
     directory: /apps/desktop/src-tauri
+    target-branch: "啃啃在开发"
     schedule:
       interval: weekly
       time: '03:00'
       timezone: Asia/Shanghai
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     labels:
       - dependencies
       - desktop
 
-  # 进程沙箱 broker（独立 crate，独立 Cargo.lock）
+  # 电脑控制驱动（cua-driver，独立 Cargo workspace）
   - package-ecosystem: cargo
-    directory: /apps/server/src/features/process-sandbox/native
+    directory: /apps/cua-driver
+    target-branch: "啃啃在开发"
     schedule:
       interval: weekly
       time: '03:00'
       timezone: Asia/Shanghai
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+
+  # 进程沙箱 broker（独立 crate，独立 Cargo.lock）
+  - package-ecosystem: cargo
+    directory: /apps/server/src/features/process-sandbox/native
+    target-branch: "啃啃在开发"
+    schedule:
+      interval: weekly
+      time: '03:00'
+      timezone: Asia/Shanghai
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     labels:
       - dependencies
@@ -53,10 +76,13 @@ updates:
   # workflow 自己引用的 action 版本也要盯（出包链的安全面之一）
   - package-ecosystem: github-actions
     directory: /
+    target-branch: "啃啃在开发"
     schedule:
       interval: weekly
       time: '03:00'
       timezone: Asia/Shanghai
+    cooldown:
+      default-days: 7
     labels:
       - dependencies
       - ci
