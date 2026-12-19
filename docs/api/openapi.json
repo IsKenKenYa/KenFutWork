@@ -19892,6 +19892,111 @@
         }
       }
     },
+    "/api/database/connections/{id}/object-definition": {
+      "get": {
+        "operationId": "getDatabaseConnections{id}ObjectDefinition",
+        "summary": "读取扩展对象的定义",
+        "description": "读取索引、存储过程、函数、序列、触发器或自定义数据类型的 CREATE 语句或源码；当前引擎不支持时返回说明。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          },
+          {
+            "name": "schema",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "index",
+                "procedure",
+                "function",
+                "sequence",
+                "trigger",
+                "data_type"
+              ]
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "tableName",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseObjectDefinitionResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/database/connections/{id}/table-data": {
       "post": {
         "operationId": "postDatabaseConnections{id}TableData",
@@ -31926,6 +32031,66 @@
         "required": [
           "id"
         ]
+      },
+      "databaseObjectDefinitionResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "index",
+              "procedure",
+              "function",
+              "sequence",
+              "trigger",
+              "data_type"
+            ]
+          },
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "tableName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "definition": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "schema",
+          "name",
+          "tableName",
+          "language",
+          "definition",
+          "note"
+        ],
+        "additionalProperties": false
       },
       "databaseObjectsResponseSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

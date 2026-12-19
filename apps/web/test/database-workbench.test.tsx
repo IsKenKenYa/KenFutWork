@@ -89,6 +89,7 @@ function resetStore() {
     activeConnectionId: null,
     activeTab: "sql",
     selectedTable: null,
+    selectedObject: null,
     schemaByConnection: {},
     expandedTreeKeys: [],
     schemaOverviewCache: {},
@@ -1239,6 +1240,20 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
       }
+      if (url.includes("/object-definition")) {
+        return new Response(
+          JSON.stringify({
+            kind: "sequence",
+            schema: "public",
+            name: "seq_order_id",
+            tableName: null,
+            language: "sql",
+            definition: 'CREATE SEQUENCE "public"."seq_order_id";',
+            note: null,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
       if (url.includes("/saved-queries")) {
         return new Response(JSON.stringify({ queries: [] }), {
           status: 200,
@@ -1277,6 +1292,44 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
         (u) => u.includes(`${connA.id}/objects`) && u.includes("kind=sequence"),
       ),
     ).toBe(true);
+
+    // 存储过程与函数使用不同目录图标
+    const procedureFolder = screen.getAllByRole("button", {
+      name: /^存储过程/u,
+    })[0];
+    const functionFolder = screen.getAllByRole("button", { name: /^函数/u })[0];
+    expect(procedureFolder?.querySelector("svg.lucide-braces")).toBeTruthy();
+    expect(
+      functionFolder?.querySelector("svg.lucide-function-square"),
+    ).toBeTruthy();
+
+    // 扩展对象条目带类型图标，单击打开「对象定义」页并读取定义
+    const seqItem = screen.getByText("seq_order_id");
+    expect(
+      seqItem.closest("button")?.querySelector("svg.lucide-hash"),
+    ).toBeTruthy();
+    fireEvent.click(seqItem);
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("database-object-definition").textContent,
+      ).toContain("CREATE SEQUENCE");
+    });
+    expect(
+      fetchedUrls.some(
+        (u) =>
+          u.includes(`${connA.id}/object-definition`) &&
+          u.includes("kind=sequence") &&
+          u.includes("name=seq_order_id"),
+      ),
+    ).toBe(true);
+
+    // 条目更多操作包含查看定义与删除
+    fireEvent.click(
+      screen.getByRole("button", { name: "序列 seq_order_id 更多操作" }),
+    );
+    expect(screen.getByRole("menuitem", { name: "查看定义" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "新建查询" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "删除序列" })).toBeTruthy();
 
     // 删除表弹窗需输入精确表名才启用确认按钮
     fireEvent.click(

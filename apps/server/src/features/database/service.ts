@@ -12,6 +12,8 @@ import {
   type DatabaseDriverInstallRequest,
   type DatabaseDriverStatusResponse,
   type DatabaseEngine,
+  type DatabaseObjectDefinitionQuery,
+  type DatabaseObjectDefinitionResponse,
   type DatabaseObjectsQuery,
   type DatabaseObjectsResponse,
   type DatabasePolicyUpdateRequest,
@@ -501,6 +503,51 @@ export function createDatabaseService(
         (target) => listObjects(target, query, conn.policy.queryTimeoutMs),
       );
       return { objects };
+    },
+
+    async getObjectDefinition(
+      ctx: DatabaseExecutionContext,
+      connectionId: string,
+      query: DatabaseObjectDefinitionQuery,
+    ): Promise<DatabaseObjectDefinitionResponse> {
+      const conn = await requireConnection(ctx.instanceId, connectionId);
+      if (ctx.actorKind === "agent") {
+        if (!conn.policy.aiVisible || conn.policy.rules.META_READ === "deny") {
+          throw new DatabaseServiceError(
+            "forbidden",
+            "该数据库连接策略禁止 AI 读取数据库对象。",
+          );
+        }
+        const targetSchema = query.schema?.trim().toLowerCase();
+        if (targetSchema) {
+          const denySchemas = new Set(
+            conn.policy.deniedSchemas.map((s) => s.toLowerCase()),
+          );
+          const allowSchemas = new Set(
+            conn.policy.allowedSchemas.map((s) => s.toLowerCase()),
+          );
+          if (
+            denySchemas.has(targetSchema) ||
+            (allowSchemas.size > 0 && !allowSchemas.has(targetSchema))
+          ) {
+            throw new DatabaseServiceError(
+              "forbidden",
+              "该模式不在当前数据库连接的可见范围内。",
+            );
+          }
+        }
+      }
+      const driver = resolveDriver(conn);
+      if (!driver.getObjectDefinition) {
+        throw new DatabaseServiceError(
+          "invalid_input",
+          `当前数据库类型（${conn.engine}）暂不支持读取对象定义。`,
+        );
+      }
+      const getObjectDefinition = driver.getObjectDefinition.bind(driver);
+      return withEffectiveTarget(conn, conn.policy.queryTimeoutMs, (target) =>
+        getObjectDefinition(target, query, conn.policy.queryTimeoutMs),
+      );
     },
 
     async readTableData(

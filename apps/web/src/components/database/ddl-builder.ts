@@ -1,5 +1,6 @@
 import type {
   DatabaseEngine,
+  DatabaseObjectDefinitionKind,
   DatabaseTableDetailResponse,
 } from "@kenfutwork/shared";
 
@@ -407,16 +408,55 @@ export function buildRenameTableDdl(
   return `ALTER TABLE ${qualifySqlName(engine, schema, cleanOld)} RENAME TO ${quoteSqlIdent(engine, cleanNew)};`;
 }
 
+export type DatabaseDroppableKind =
+  | "table"
+  | "view"
+  | "materialized_view"
+  | DatabaseObjectDefinitionKind;
+
 export function buildDropObjectDdl(
   engine: DatabaseEngine,
   schema: string | null | undefined,
   name: string,
-  kind: "table" | "view" | "materialized_view",
+  kind: DatabaseDroppableKind,
+  tableName?: string | null,
 ): string {
   const target = qualifySqlName(engine, schema, name);
-  if (kind === "materialized_view") return `DROP MATERIALIZED VIEW ${target};`;
-  if (kind === "view") return `DROP VIEW ${target};`;
-  return `DROP TABLE ${target};`;
+  switch (kind) {
+    case "materialized_view":
+      return `DROP MATERIALIZED VIEW ${target};`;
+    case "view":
+      return `DROP VIEW ${target};`;
+    case "index": {
+      if (engine === "mysql") {
+        const table = tableName?.trim();
+        if (!table) return "-- 缺少表名，无法生成删除索引语句";
+        return `DROP INDEX ${quoteSqlIdent(
+          engine,
+          name,
+        )} ON ${qualifySqlName(engine, schema, table)};`;
+      }
+      return `DROP INDEX ${target};`;
+    }
+    case "procedure":
+      return `DROP PROCEDURE ${target};`;
+    case "function":
+      return `DROP FUNCTION ${target};`;
+    case "sequence":
+      return `DROP SEQUENCE ${target};`;
+    case "trigger":
+      return engine === "mysql" || !tableName?.trim()
+        ? `DROP TRIGGER ${target};`
+        : `DROP TRIGGER ${target} ON ${qualifySqlName(
+            engine,
+            schema,
+            tableName.trim(),
+          )};`;
+    case "data_type":
+      return `DROP TYPE ${target};`;
+    default:
+      return `DROP TABLE ${target};`;
+  }
 }
 
 export function buildTruncateTableDdl(

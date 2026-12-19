@@ -119,6 +119,8 @@ import {
   databaseDriverRemoveJarRequestSchema,
   databaseDriverStatusResponseSchema,
   databaseDriverUninstallRequestSchema,
+  databaseObjectDefinitionQuerySchema,
+  databaseObjectDefinitionResponseSchema,
   databaseObjectsQuerySchema,
   databaseObjectsResponseSchema,
   databasePolicyUpdateRequestSchema,
@@ -4288,6 +4290,18 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "按类型懒加载数据库对象",
     description:
       "按指定模式与对象类型查询索引、存储过程、函数、序列、触发器、自定义数据类型或表空间。",
+  },
+  {
+    method: "get",
+    path: "/api/database/connections/{id}/object-definition",
+    tag: "database",
+    auth: "local",
+    successStatus: 200,
+    querySchema: databaseObjectDefinitionQuerySchema,
+    responseSchema: databaseObjectDefinitionResponseSchema,
+    summary: "读取扩展对象的定义",
+    description:
+      "读取索引、存储过程、函数、序列、触发器或自定义数据类型的 CREATE 语句或源码；当前引擎不支持时返回说明。",
   },
   {
     method: "post",

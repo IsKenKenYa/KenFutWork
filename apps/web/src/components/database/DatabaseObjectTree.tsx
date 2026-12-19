@@ -9,6 +9,7 @@ import {
   type DatabaseTableSummary,
 } from "@kenfutwork/shared";
 import {
+  Braces,
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
@@ -18,6 +19,7 @@ import {
   Database,
   Edit3,
   Eye,
+  FileCode2,
   Folder,
   FolderOpen,
   FunctionSquare,
@@ -65,7 +67,7 @@ import {
   treeTablespacesKey,
   useDatabaseWorkbenchStore,
 } from "./database-store";
-import { qualifySqlName } from "./ddl-builder";
+import { type DatabaseDroppableKind, qualifySqlName } from "./ddl-builder";
 
 export interface DatabaseObjectTreeProps {
   connections: DatabaseConnectionSummary[];
@@ -84,6 +86,11 @@ export interface DatabaseObjectTreeProps {
     table: string,
     tab: "table" | "schema",
   ) => void;
+  onOpenObject: (
+    conn: DatabaseConnectionSummary,
+    schema: string,
+    object: DatabaseObjectSummary,
+  ) => void;
   onCreateTable: (conn: DatabaseConnectionSummary, schema: string) => void;
   onRenameTable: (
     conn: DatabaseConnectionSummary,
@@ -99,7 +106,8 @@ export interface DatabaseObjectTreeProps {
     conn: DatabaseConnectionSummary,
     schema: string,
     name: string,
-    kind: "table" | "view" | "materialized_view",
+    kind: DatabaseDroppableKind,
+    tableName?: string | null,
   ) => void;
   onNewQuery: (
     conn: DatabaseConnectionSummary,
@@ -134,7 +142,7 @@ const EXTENDED_FOLDERS: ReadonlyArray<{
   icon: typeof ListTree;
 }> = [
   { kind: "index", label: "索引", icon: ListTree },
-  { kind: "procedure", label: "存储过程", icon: FunctionSquare },
+  { kind: "procedure", label: "存储过程", icon: Braces },
   { kind: "function", label: "函数", icon: FunctionSquare },
   { kind: "sequence", label: "序列", hideForMysql: true, icon: Hash },
   { kind: "trigger", label: "触发器", icon: Zap },
@@ -229,6 +237,7 @@ export function DatabaseObjectTree({
   onTestConnection,
   onSelectConnection,
   onOpenTable,
+  onOpenObject,
   onCreateTable,
   onRenameTable,
   onTruncateTable,
@@ -1705,53 +1714,126 @@ export function DatabaseObjectTree({
                                             空
                                           </div>
                                         ) : (
-                                          items.map((obj, idx) => (
-                                            <div
-                                              key={`${obj.name}-${obj.tableName ?? ""}-${obj.detail ?? ""}-${idx}`}
-                                              onContextMenu={(e) => {
-                                                e.preventDefault();
-                                                openContextMenu(
-                                                  e.clientX,
-                                                  e.clientY,
-                                                  [
-                                                    {
-                                                      type: "item",
-                                                      label: "复制名称",
-                                                      icon: (
-                                                        <Copy className="size-3.5" />
-                                                      ),
-                                                      onSelect: () =>
-                                                        copyName(obj.name),
-                                                    },
-                                                  ],
-                                                );
-                                              }}
-                                              style={{ paddingLeft: 38 }}
-                                              title={[
-                                                obj.name,
-                                                obj.tableName
-                                                  ? `表: ${obj.tableName}`
-                                                  : null,
-                                                obj.detail,
-                                              ]
-                                                .filter(Boolean)
-                                                .join(" · ")}
-                                              className="flex h-[24px] items-center gap-1.5 rounded-md pr-2 text-[11px] text-foreground/90 hover:bg-accent/50"
-                                            >
-                                              <span className="truncate font-mono">
-                                                {obj.name}
-                                              </span>
-                                              {obj.tableName ? (
-                                                <span className="ml-auto shrink-0 truncate text-[10px] text-muted-foreground/80">
-                                                  {obj.tableName}
-                                                </span>
-                                              ) : obj.detail ? (
-                                                <span className="ml-auto shrink-0 max-w-[90px] truncate font-mono text-[10px] text-muted-foreground/75">
-                                                  {obj.detail}
-                                                </span>
-                                              ) : null}
-                                            </div>
-                                          ))
+                                          items.map((obj, idx) => {
+                                            const objectMenu: ContextMenuItem[] =
+                                              [
+                                                {
+                                                  type: "item",
+                                                  label: "查看定义",
+                                                  icon: (
+                                                    <FileCode2 className="size-3.5" />
+                                                  ),
+                                                  onSelect: () =>
+                                                    onOpenObject(
+                                                      conn,
+                                                      schema,
+                                                      obj,
+                                                    ),
+                                                },
+                                                {
+                                                  type: "item",
+                                                  label: "复制名称",
+                                                  icon: (
+                                                    <Copy className="size-3.5" />
+                                                  ),
+                                                  onSelect: () =>
+                                                    copyName(obj.name),
+                                                },
+                                                {
+                                                  type: "item",
+                                                  label: "新建查询",
+                                                  icon: (
+                                                    <Code2 className="size-3.5" />
+                                                  ),
+                                                  onSelect: () =>
+                                                    onNewQuery(
+                                                      conn,
+                                                      `-- ${obj.name}`,
+                                                      obj.name,
+                                                    ),
+                                                },
+                                                { type: "separator" },
+                                                {
+                                                  type: "item",
+                                                  label: `删除${folder.label}`,
+                                                  icon: (
+                                                    <Trash2 className="size-3.5" />
+                                                  ),
+                                                  danger: true,
+                                                  onSelect: () =>
+                                                    onDropObject(
+                                                      conn,
+                                                      schema,
+                                                      obj.name,
+                                                      folder.kind,
+                                                      obj.tableName,
+                                                    ),
+                                                },
+                                              ];
+                                            return (
+                                              <div
+                                                key={`${obj.name}-${obj.tableName ?? ""}-${obj.detail ?? ""}-${idx}`}
+                                                onContextMenu={(e) => {
+                                                  e.preventDefault();
+                                                  openContextMenu(
+                                                    e.clientX,
+                                                    e.clientY,
+                                                    objectMenu,
+                                                  );
+                                                }}
+                                                style={{ paddingLeft: 38 }}
+                                                title={[
+                                                  obj.name,
+                                                  obj.tableName
+                                                    ? `表: ${obj.tableName}`
+                                                    : null,
+                                                  obj.detail,
+                                                ]
+                                                  .filter(Boolean)
+                                                  .join(" · ")}
+                                                className="group flex h-[24px] items-center gap-1.5 rounded-md pr-1 text-[11px] text-foreground/90 hover:bg-accent/50"
+                                              >
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    onOpenObject(
+                                                      conn,
+                                                      schema,
+                                                      obj,
+                                                    )
+                                                  }
+                                                  className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                                                >
+                                                  <Icon className="size-3 shrink-0 opacity-70" />
+                                                  <span className="truncate font-mono">
+                                                    {obj.name}
+                                                  </span>
+                                                  {obj.tableName ? (
+                                                    <span className="ml-auto shrink-0 truncate text-[10px] text-muted-foreground/80">
+                                                      {obj.tableName}
+                                                    </span>
+                                                  ) : obj.detail ? (
+                                                    <span className="ml-auto shrink-0 max-w-[90px] truncate font-mono text-[10px] text-muted-foreground/75">
+                                                      {obj.detail}
+                                                    </span>
+                                                  ) : null}
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  aria-label={`${folder.label} ${obj.name} 更多操作`}
+                                                  onClick={(e) =>
+                                                    openMenuAtButton(
+                                                      e,
+                                                      objectMenu,
+                                                    )
+                                                  }
+                                                  className="inline-flex h-5 w-0 shrink-0 items-center justify-center overflow-hidden rounded text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:w-5 group-hover:opacity-100 focus:w-5 focus:opacity-100"
+                                                >
+                                                  <MoreHorizontal className="size-3" />
+                                                </button>
+                                              </div>
+                                            );
+                                          })
                                         )}
                                       </div>
                                     ) : null}

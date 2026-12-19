@@ -2,6 +2,7 @@
 
 import type {
   DatabaseConnectionSummary,
+  DatabaseObjectDefinitionKind,
   DatabaseObjectKind,
   DatabaseObjectSummary,
   DatabaseQueryExecuteResponse,
@@ -33,10 +34,20 @@ export type DatabaseActiveTab =
   | "sql"
   | "table"
   | "schema"
+  | "object"
   | "redis"
   | "policy"
   | "audit"
   | "drivers";
+
+/** 当前在「对象定义」页查看的扩展对象。 */
+export interface DatabaseSelectedObject {
+  schema: string;
+  kind: DatabaseObjectDefinitionKind;
+  name: string;
+  tableName: string | null;
+  detail: string | null;
+}
 
 export interface SqlQueryTab {
   id: string;
@@ -248,6 +259,7 @@ interface DatabaseWorkbenchState {
   activeConnectionId: string | null;
   activeTab: DatabaseActiveTab;
   selectedTable: { schema: string; table: string } | null;
+  selectedObject: DatabaseSelectedObject | null;
   schemaByConnection: Record<string, DatabaseSchemaOverviewResponse>;
   /** 统一对象树展开节点（支持同时展开多个连接与多个模式）。 */
   expandedTreeKeys: string[];
@@ -281,6 +293,11 @@ interface DatabaseWorkbenchState {
     table: string,
     openTab?: "table" | "schema",
   ): void;
+  selectObjectInConnection(
+    connectionId: string,
+    target: DatabaseSelectedObject,
+  ): void;
+  clearSelectedObject(): void;
   setSchemaOverview(
     connectionId: string,
     overview: DatabaseSchemaOverviewResponse,
@@ -302,6 +319,11 @@ interface DatabaseWorkbenchState {
     kind: DatabaseObjectKind,
     objects: DatabaseObjectSummary[],
   ): void;
+  reloadObjects(
+    connectionId: string,
+    schema: string,
+    kind: DatabaseObjectKind,
+  ): Promise<void>;
   invalidateConnectionCache(connectionId: string, schema?: string): void;
   toggleTreeKey(key: string): void;
   setTreeKeysExpanded(keys: readonly string[], open: boolean): void;
@@ -331,6 +353,7 @@ export const useDatabaseWorkbenchStore = create<DatabaseWorkbenchState>(
     activeConnectionId: null,
     activeTab: "sql",
     selectedTable: null,
+    selectedObject: null,
     schemaByConnection: {},
     expandedTreeKeys: [],
     schemaOverviewCache: {},
@@ -386,7 +409,9 @@ export const useDatabaseWorkbenchStore = create<DatabaseWorkbenchState>(
           const activeConn = res.connections.find((c) => c.id === nextActive);
           const nextTab =
             activeConn?.engine === "redis" &&
-            (state.activeTab === "table" || state.activeTab === "schema")
+            (state.activeTab === "table" ||
+              state.activeTab === "schema" ||
+              state.activeTab === "object")
               ? "redis"
               : state.activeTab;
           return {
@@ -411,7 +436,7 @@ export const useDatabaseWorkbenchStore = create<DatabaseWorkbenchState>(
         let nextTab = state.activeTab;
         if (
           target?.engine === "redis" &&
-          (nextTab === "table" || nextTab === "schema")
+          (nextTab === "table" || nextTab === "schema" || nextTab === "object")
         ) {
           nextTab = "redis";
         } else if (target && target.engine !== "redis" && nextTab === "redis") {
@@ -421,6 +446,8 @@ export const useDatabaseWorkbenchStore = create<DatabaseWorkbenchState>(
           activeConnectionId: id,
           selectedTable:
             state.activeConnectionId === id ? state.selectedTable : null,
+          selectedObject:
+            state.activeConnectionId === id ? state.selectedObject : null,
           activeTab: nextTab,
         };
       });
@@ -440,6 +467,18 @@ export const useDatabaseWorkbenchStore = create<DatabaseWorkbenchState>(
         selectedTable: { schema, table },
         activeTab: openTab,
       });
+    },
+
+    selectObjectInConnection(connectionId, target) {
+      set({
+        activeConnectionId: connectionId,
+        selectedObject: target,
+        activeTab: "object",
+      });
+    },
+
+    clearSelectedObject() {
+      set({ selectedObject: null });
     },
 
     setSchemaOverview(connectionId, overview) {
@@ -504,6 +543,14 @@ export const useDatabaseWorkbenchStore = create<DatabaseWorkbenchState>(
           [objectsCacheKey(connectionId, schema, kind)]: objects,
         },
       }));
+    },
+
+    async reloadObjects(connectionId, schema, kind) {
+      const result = await databaseApi.listObjects(connectionId, {
+        schema,
+        kind,
+      });
+      get().setObjectsCached(connectionId, schema, kind, result.objects);
     },
 
     invalidateConnectionCache(connectionId, schema) {
@@ -638,6 +685,10 @@ export const useDatabaseWorkbenchStore = create<DatabaseWorkbenchState>(
           selectedTable:
             state.activeConnectionId === connectionId
               ? state.selectedTable
+              : null,
+          selectedObject:
+            state.activeConnectionId === connectionId
+              ? state.selectedObject
               : null,
           sqlTabs: nextTabs,
           activeSqlTabId: tab.id,
