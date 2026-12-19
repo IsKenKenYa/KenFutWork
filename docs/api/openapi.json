@@ -41196,8 +41196,7 @@
             }
           },
           "currentSource": {
-            "type": "string",
-            "maxLength": 1048576
+            "type": "string"
           },
           "editingDriverId": {
             "type": "string",

@@ -110,13 +110,11 @@ export async function registerMediaDriverRoutes(
   );
   app.post(
     "/api/media-drivers/fetch-url",
-    guarded(200, async (_actor, request) => {
+    guarded(200, async (actor, request) => {
       const input = mediaDriverFetchUrlRequestSchema.parse(request.body);
+      const maxBytes = await deps.mediaDrivers.maxSourceBytes(actor);
       return mediaDriverFetchUrlResponseSchema.parse(
-        await fetchMediaDriverFromUrl(
-          input.url,
-          AGENT_GOVERNANCE_LIMITS.mediaDriverMaxSourceBytes.max,
-        ),
+        await fetchMediaDriverFromUrl(input.url, maxBytes),
       );
     }),
   );

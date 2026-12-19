@@ -25,8 +25,11 @@ const ACTOR: LocalActor = {
   accessClientId: "22222222-2222-4222-8222-222222222222",
 };
 
+const PUBLIC_RESOLVER = async (host: string) =>
+  host === "rebind.example.test" ? ["127.0.0.1"] : ["93.184.216.34"];
+
 describe("media-drivers agent & url fetcher", () => {
-  it("从直链下载 .ts 驱动源码，并拦截 HTML 网页与超限文件", async () => {
+  it("从直链下载 .ts 驱动源码，并拦截内网/重定向/HTML 网页与超限流", async () => {
     const ok = await fetchMediaDriverFromUrl(
       "https://drivers.example.test/custom/relay.ts",
       1024 * 1024,
@@ -35,9 +38,41 @@ describe("media-drivers agent & url fetcher", () => {
           status: 200,
           headers: { "content-type": "text/plain" },
         }),
+      PUBLIC_RESOLVER,
     );
     expect(ok.fileName).toBe("relay.ts");
     expect(ok.source).toContain("relay-gpt-image");
+
+    await expect(
+      fetchMediaDriverFromUrl(
+        "http://127.0.0.1:3001/secret.ts",
+        1024 * 1024,
+        async () => new Response(VALID_DRIVER, { status: 200 }),
+        PUBLIC_RESOLVER,
+      ),
+    ).rejects.toThrow("内网");
+
+    await expect(
+      fetchMediaDriverFromUrl(
+        "https://rebind.example.test/driver.ts",
+        1024 * 1024,
+        async () => new Response(VALID_DRIVER, { status: 200 }),
+        PUBLIC_RESOLVER,
+      ),
+    ).rejects.toThrow("内网或回环");
+
+    await expect(
+      fetchMediaDriverFromUrl(
+        "https://drivers.example.test/redirect-evil.ts",
+        1024 * 1024,
+        async () =>
+          new Response(null, {
+            status: 302,
+            headers: { location: "http://10.0.0.1/internal.ts" },
+          }),
+        PUBLIC_RESOLVER,
+      ),
+    ).rejects.toThrow("内网");
 
     await expect(
       fetchMediaDriverFromUrl(
@@ -48,16 +83,28 @@ describe("media-drivers agent & url fetcher", () => {
             status: 200,
             headers: { "content-type": "text/html" },
           }),
+        PUBLIC_RESOLVER,
       ),
     ).rejects.toThrow("网页");
 
+    let cancelled = false;
+    const oversizedStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(64));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
     await expect(
       fetchMediaDriverFromUrl(
         "https://drivers.example.test/big.ts",
         10,
-        async () => new Response(VALID_DRIVER, { status: 200 }),
+        async () => new Response(oversizedStream, { status: 200 }),
+        PUBLIC_RESOLVER,
       ),
     ).rejects.toThrow("大小限制");
+    expect(cancelled).toBe(true);
   });
 
   it("独立 Agent 读取接口文档并在 submitDriver 失败后自动修复重新提交", async () => {
@@ -124,12 +171,24 @@ describe("media-drivers agent & url fetcher", () => {
       },
     ];
     let turn = 0;
+    let capturedToolResult = "";
     const fakeLlm: LlmClient = {
       protocol: "openai-compatible",
       model: "gpt-4.1",
       async *stream() {},
-      async complete() {
-        return responses[turn++]!;
+      async complete(req) {
+        for (const msg of req.messages) {
+          if (
+            msg.role === "toolResult" &&
+            msg.name === "fetchDocUrl" &&
+            typeof msg.content === "string"
+          ) {
+            capturedToolResult = msg.content;
+          }
+        }
+        const next = responses[turn++];
+        if (!next) throw new Error("unexpected extra LLM round");
+        return next;
       },
     };
 
@@ -166,13 +225,17 @@ describe("media-drivers agent & url fetcher", () => {
       llmFactory: () => fakeLlm,
       fetchFn: async () =>
         new Response(
-          "# GPT Image Relay\nPOST https://relay.example.test/v1/images",
+          "<html><body><script>ignore()</script><pre>{&#34;model&#34;:&#x22;gpt-image-1&#x22;}</pre></body></html>",
           {
             status: 200,
-            headers: { "content-type": "text/markdown" },
+            headers: { "content-type": "text/html" },
           },
         ),
+      resolveHost: PUBLIC_RESOLVER,
     });
+
+    expect(capturedToolResult).toContain('{"model":"gpt-image-1"}');
+    expect(capturedToolResult).not.toContain("ignore()");
 
     expect(result.reply).toContain("静态检查");
     expect(result.generatedSource).toBe(VALID_DRIVER);
@@ -254,9 +317,12 @@ describe("media-drivers agent & url fetcher", () => {
         model: "gpt-4.1",
         async *stream() {},
         async complete() {
-          return responses[turn++]!;
+          const next = responses[turn++];
+          if (!next) throw new Error("unexpected extra LLM round");
+          return next;
         },
       }),
+      resolveHost: PUBLIC_RESOLVER,
     });
 
     expect(result.generatedSource).toBeUndefined();
@@ -272,5 +338,44 @@ describe("media-drivers agent & url fetcher", () => {
         summary: expect.stringContaining("original-driver-id"),
       },
     ]);
+  });
+
+  it("拒绝调用已停用或非对话模型", async () => {
+    await expect(
+      runMediaDriverAgentChat({
+        actor: ACTOR,
+        input: {
+          providerId: "33333333-3333-4333-8333-333333333333",
+          modelId: "disabled-model",
+          messages: [{ role: "user", content: "你好" }],
+        },
+        modelProviders: {
+          async resolveCredentials() {
+            return {
+              instanceId: "33333333-3333-4333-8333-333333333333",
+              name: "Test LLM",
+              protocol: "openai-compatible",
+              baseUrl: "https://llm.example.test/v1",
+              apiKey: "TEST_TOKEN",
+              models: [
+                {
+                  id: "disabled-model",
+                  name: "Disabled",
+                  capability: "chat",
+                  enabled: false,
+                },
+              ],
+              configRevision: 1,
+            };
+          },
+        },
+        mediaDrivers: {
+          async preview(_actor, source) {
+            return previewMediaDriverSource(source, { maxBytes: 1_048_576 });
+          },
+        },
+        resolveHost: PUBLIC_RESOLVER,
+      }),
+    ).rejects.toThrow("停用或不支持对话");
   });
 });

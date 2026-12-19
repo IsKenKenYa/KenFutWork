@@ -1,0 +1,500 @@
+import type {
+  MediaDriverAgentChatResponse,
+  MediaDriverAgentToolEvent,
+  MediaDriverPreview,
+  ProviderInstanceResponse,
+} from "@kenfutwork/shared";
+import { Button } from "@zui/components/ui/button.js";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@zui/components/ui/dialog.js";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@zui/components/ui/select.js";
+import {
+  CheckCircle2Icon,
+  CircleAlertIcon,
+  DownloadIcon,
+  FileCode2Icon,
+  GlobeIcon,
+  Loader2Icon,
+  RotateCcwIcon,
+  SendIcon,
+  SparklesIcon,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { surfaceJson } from "./surfaceApi";
+
+interface ChatTurn {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  toolEvents?: MediaDriverAgentToolEvent[];
+}
+
+interface ChatModelChoice {
+  key: string;
+  providerId: string;
+  modelId: string;
+  label: string;
+}
+
+const TOOL_LABELS: Record<MediaDriverAgentToolEvent["name"], string> = {
+  fetchDocUrl: "读取文档",
+  readDriverSource: "读取源码",
+  submitDriver: "静态校验",
+};
+
+function makeGreeting(editingDriverId?: string): ChatTurn {
+  return {
+    id: "welcome",
+    role: "assistant",
+    content: editingDriverId
+      ? "已载入当前驱动源码。请直接说明要新增或调整的功能，也可以补充接口文档链接或返回示例。"
+      : "请发来要接入的图片或视频平台接口文档链接、curl 或请求返回示例（发送前请遮住密钥），我会一步步分析并生成可直接导入的 .ts 媒体驱动。",
+  };
+}
+
+export function MediaDriverAgentDialog({
+  open,
+  onOpenChange,
+  providers,
+  editingDriverId,
+  initialSource,
+  onApplySource,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  providers: readonly ProviderInstanceResponse[];
+  editingDriverId?: string | undefined;
+  initialSource?: string | undefined;
+  onApplySource: (result: {
+    source: string;
+    preview: MediaDriverPreview;
+  }) => void;
+}) {
+  const modelChoices = useMemo<ChatModelChoice[]>(
+    () =>
+      providers
+        .filter(
+          (provider) =>
+            provider.enabled &&
+            provider.hasCredential &&
+            (provider.protocol === "openai-compatible" ||
+              provider.protocol === "anthropic" ||
+              provider.protocol === "gemini"),
+        )
+        .flatMap((provider) =>
+          provider.models
+            .filter(
+              (model) => model.capability === "chat" && model.enabled !== false,
+            )
+            .map((model) => ({
+              key: `${provider.id}:${model.id}`,
+              providerId: provider.id,
+              modelId: model.id,
+              label: `${provider.name} / ${model.name || model.id}`,
+            })),
+        ),
+    [providers],
+  );
+
+  const [selectedModelKey, setSelectedModelKey] = useState<string>("");
+  const [turns, setTurns] = useState<ChatTurn[]>(() => [
+    makeGreeting(editingDriverId),
+  ]);
+  const [draftInput, setDraftInput] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [generatedSource, setGeneratedSource] = useState<string>("");
+  const [generatedPreview, setGeneratedPreview] =
+    useState<MediaDriverPreview | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setTurns([makeGreeting(editingDriverId)]);
+    setDraftInput("");
+    setError(null);
+    setGeneratedSource("");
+    setGeneratedPreview(null);
+  }, [open, editingDriverId]);
+
+  useEffect(() => {
+    if (
+      modelChoices.length > 0 &&
+      !modelChoices.some((choice) => choice.key === selectedModelKey)
+    ) {
+      setSelectedModelKey(modelChoices[0]?.key ?? "");
+    }
+  }, [modelChoices, selectedModelKey]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 新消息追加后自动滚动到底部。
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [turns, sending]);
+
+  const activeChoice = useMemo(
+    () => modelChoices.find((choice) => choice.key === selectedModelKey),
+    [modelChoices, selectedModelKey],
+  );
+
+  const currentSource = generatedSource || initialSource || "";
+
+  const handleSend = async () => {
+    const content = draftInput.trim();
+    if (!content || sending || !activeChoice) return;
+    const userTurn: ChatTurn = {
+      id: `user-${Date.now()}`,
+      role: "user",
+      content,
+    };
+    const nextTurns = [...turns, userTurn];
+    setTurns(nextTurns);
+    setDraftInput("");
+    setSending(true);
+    setError(null);
+
+    try {
+      const apiMessages = nextTurns
+        .filter((turn) => turn.id !== "welcome")
+        .slice(-40)
+        .map((turn) => ({ role: turn.role, content: turn.content }));
+      const response = await surfaceJson<MediaDriverAgentChatResponse>(
+        "/api/media-drivers/agent/chat",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            providerId: activeChoice.providerId,
+            modelId: activeChoice.modelId,
+            messages: apiMessages,
+            ...(currentSource.trim() ? { currentSource } : {}),
+            ...(editingDriverId ? { editingDriverId } : {}),
+          }),
+        },
+      );
+      setTurns((prev) => [
+        ...prev,
+        {
+          id: `assistant-${Date.now()}`,
+          role: "assistant",
+          content: response.reply,
+          ...(response.toolEvents.length > 0
+            ? { toolEvents: response.toolEvents }
+            : {}),
+        },
+      ]);
+      if (response.generatedSource && response.preview) {
+        setGeneratedSource(response.generatedSource);
+        setGeneratedPreview(response.preview);
+      }
+    } catch (reason) {
+      setTurns((prev) => prev.filter((turn) => turn.id !== userTurn.id));
+      setDraftInput(content);
+      setError(
+        reason instanceof Error ? reason.message : "助手调用失败，请重试。",
+      );
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleDownload = () => {
+    if (!generatedSource || !generatedPreview) return;
+    const blob = new Blob([generatedSource], {
+      type: "text/plain;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${generatedPreview.manifest.id}.ts`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleUseCode = () => {
+    if (!generatedSource || !generatedPreview) return;
+    onApplySource({ source: generatedSource, preview: generatedPreview });
+    onOpenChange(false);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        data-testid="media-driver-agent-dialog"
+        className="h-[min(86vh,760px)] w-[min(94vw,1040px)] max-w-[calc(100vw-2rem)] sm:max-w-5xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
+      >
+        <DialogHeader className="pr-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <DialogTitle className="flex items-center gap-2">
+              <SparklesIcon
+                className="size-4 text-primary"
+                aria-hidden="true"
+              />
+              {editingDriverId ? "AI 修改媒体驱动" : "AI 生成媒体驱动"}
+            </DialogTitle>
+            <div className="flex items-center gap-2">
+              {modelChoices.length > 0 ? (
+                <Select
+                  value={selectedModelKey}
+                  onValueChange={setSelectedModelKey}
+                >
+                  <SelectTrigger
+                    aria-label="对话模型"
+                    className="h-8 w-56 text-ui-xs"
+                  >
+                    <SelectValue placeholder="选择对话模型" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {modelChoices.map((choice) => (
+                      <SelectItem key={choice.key} value={choice.key}>
+                        {choice.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <span className="text-ui-xs text-amber-600 dark:text-amber-400">
+                  请先配置对话模型
+                </span>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={sending}
+                onClick={() => {
+                  setTurns([makeGreeting(editingDriverId)]);
+                  setError(null);
+                }}
+              >
+                <RotateCcwIcon className="size-3.5" aria-hidden="true" />
+                重置
+              </Button>
+            </div>
+          </div>
+          <DialogDescription className="sr-only">
+            独立媒体驱动接口分析与代码生成对话
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="grid min-h-0 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+          <div className="flex min-h-0 flex-col rounded-xl border border-border bg-surface/40">
+            <div
+              ref={scrollRef}
+              className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5"
+            >
+              {turns.map((turn) => (
+                <div
+                  key={turn.id}
+                  className={`flex flex-col gap-1.5 ${
+                    turn.role === "user" ? "items-end" : "items-start"
+                  }`}
+                >
+                  {turn.toolEvents?.length ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {turn.toolEvents.map((event) => (
+                        <span
+                          key={`${turn.id}-${event.name}-${event.status}-${event.summary}`}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-ui-xs ${
+                            event.status === "success"
+                              ? "border-border bg-card text-foreground-subtle"
+                              : "border-destructive/30 bg-destructive/10 text-destructive"
+                          }`}
+                        >
+                          {event.name === "fetchDocUrl" ? (
+                            <GlobeIcon className="size-3" aria-hidden="true" />
+                          ) : event.status === "success" ? (
+                            <CheckCircle2Icon
+                              className="size-3 text-success"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <CircleAlertIcon
+                              className="size-3"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>{TOOL_LABELS[event.name]}</span>
+                          <span className="max-w-52 truncate">
+                            {event.summary}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div
+                    className={`max-w-[88%] whitespace-pre-wrap break-words rounded-xl px-3.5 py-2 text-ui-sm leading-relaxed ${
+                      turn.role === "user"
+                        ? "bg-primary text-primary-foreground"
+                        : "border border-border bg-card text-foreground"
+                    }`}
+                  >
+                    {turn.content}
+                  </div>
+                </div>
+              ))}
+              {sending ? (
+                <div className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-ui-xs text-foreground-subtle">
+                  <Loader2Icon
+                    className="size-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                  正在分析并校验驱动
+                </div>
+              ) : null}
+            </div>
+
+            {error ? (
+              <div
+                role="alert"
+                className="mx-3 mb-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-ui-xs text-destructive"
+              >
+                {error}
+              </div>
+            ) : null}
+
+            <div className="flex items-end gap-2 border-t border-border p-2.5">
+              <textarea
+                aria-label="发送接口资料或需求"
+                rows={2}
+                value={draftInput}
+                disabled={sending || !activeChoice}
+                onChange={(event) => setDraftInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing
+                  ) {
+                    event.preventDefault();
+                    void handleSend();
+                  }
+                }}
+                placeholder="发送文档链接 / curl / 请求返回示例"
+                className="min-h-14 flex-1 resize-none rounded-lg border border-input-border bg-input px-3 py-2 text-ui-sm outline-none focus:border-input-border-focused"
+              />
+              <Button
+                type="button"
+                size="sm"
+                disabled={sending || !activeChoice || !draftInput.trim()}
+                onClick={() => void handleSend()}
+              >
+                <SendIcon className="size-3.5" aria-hidden="true" />
+                发送
+              </Button>
+            </div>
+          </div>
+
+          <div
+            data-testid="media-driver-agent-preview"
+            className="flex min-h-0 flex-col rounded-xl border border-border bg-card p-3.5"
+          >
+            {generatedPreview ? (
+              <div className="flex min-h-0 flex-1 flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-ui-base font-medium text-foreground">
+                      {generatedPreview.manifest.name}
+                    </div>
+                    <div className="truncate font-mono text-ui-xs text-foreground-subtle">
+                      {generatedPreview.manifest.id}.ts ·{" "}
+                      {generatedPreview.manifest.models.length} 个模型
+                    </div>
+                  </div>
+                  <span className="rounded bg-success/10 px-2 py-0.5 text-ui-xs text-success">
+                    静态校验通过
+                  </span>
+                </div>
+
+                <div className="max-h-28 divide-y divide-border overflow-y-auto rounded-lg border border-border bg-surface/40">
+                  {generatedPreview.manifest.models.map((model) => (
+                    <div
+                      key={model.id}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-ui-xs"
+                    >
+                      <span className="truncate font-mono text-foreground">
+                        {model.id}
+                      </span>
+                      <span className="shrink-0 text-foreground-subtle">
+                        {model.capability === "video" ? "视频" : "图片"} ·{" "}
+                        {model.execution === "async" ? "异步" : "同步"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap gap-1">
+                  {generatedPreview.manifest.origins.map((origin) => (
+                    <span
+                      key={origin}
+                      className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-ui-xs text-foreground-subtle"
+                    >
+                      {origin}
+                    </span>
+                  ))}
+                </div>
+
+                <textarea
+                  readOnly
+                  aria-label="生成的驱动源码"
+                  value={generatedSource}
+                  spellCheck={false}
+                  className="min-h-0 flex-1 resize-none rounded-lg border border-border bg-surface p-2.5 font-mono text-ui-xs text-foreground outline-none"
+                />
+              </div>
+            ) : (
+              <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center text-foreground-subtle">
+                <FileCode2Icon
+                  className="size-7 text-foreground-subtlest"
+                  aria-hidden="true"
+                />
+                <div className="text-ui-base font-medium text-foreground">
+                  等待生成驱动代码
+                </div>
+                <div className="text-ui-xs">校验通过后在此预览模型与源码</div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+          <span className="text-ui-xs text-foreground-subtle">
+            静态检查通过后仍需安装并绑定密钥测试
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!generatedPreview || sending}
+              onClick={handleDownload}
+            >
+              <DownloadIcon className="size-3.5" aria-hidden="true" />
+              下载 .ts 文件
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!generatedPreview || sending}
+              onClick={handleUseCode}
+            >
+              <FileCode2Icon className="size-3.5" aria-hidden="true" />
+              使用此代码
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

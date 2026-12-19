@@ -1,9 +1,14 @@
+import type {
+  InstalledMediaDriver,
+  ProviderInstanceResponse,
+} from "@kenfutwork/shared";
 import {
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
@@ -15,7 +20,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("列出已安装与已停用驱动，并支持预览、域名授权与安装新驱动", async () => {
+const SAMPLE_CHAT_PROVIDER: ProviderInstanceResponse = {
+  id: "33333333-3333-4333-8333-333333333333",
+  scope: "local",
+  name: "主对话网关",
+  protocol: "openai-compatible",
+  baseUrl: "https://llm.example.test/v1",
+  hasCredential: true,
+  configRevision: 1,
+  headerKeys: [],
+  enabled: true,
+  models: [{ id: "gpt-4.1", name: "GPT-4.1", capability: "chat" }],
+};
+
+it("列出已安装与已停用驱动，支持粘贴代码预览、直链获取与查看完整提示词", async () => {
   const installedCalls: unknown[] = [];
   const drivers = [
     {
@@ -43,7 +61,7 @@ it("列出已安装与已停用驱动，并支持预览、域名授权与安装�
             { id: "gpt-image-1", name: "GPT Image 1", capability: "image" },
           ],
         },
-        methods: ["generateImage"],
+        methods: ["submit"],
         approvedOrigins: ["https://relay.example.test"],
         createdAt: "2026-12-18T00:00:00.000Z",
       },
@@ -72,7 +90,7 @@ it("列出已安装与已停用驱动，并支持预览、域名授权与安装�
             connectionFields: [],
             models: [{ id: "kling-v2", name: "Kling V2", capability: "video" }],
           },
-          methods: ["generateVideo"],
+          methods: ["submit", "query"],
           sourceDigest: "c".repeat(64),
           compiledDigest: "d".repeat(64),
           sourceBytes: 90,
@@ -92,23 +110,34 @@ it("列出已安装与已停用驱动，并支持预览、域名授权与安装�
     }),
   );
 
-  render(<MediaDriversPanel providers={[]} />);
+  render(<MediaDriversPanel providers={[SAMPLE_CHAT_PROVIDER]} />);
 
-  // 已停用驱动也会完整显示。
   expect(await screen.findByText("中转 GPT Image")).toBeTruthy();
   expect(screen.getByText("已停用")).toBeTruthy();
 
-  // 打开安装弹窗 → 预览 → 勾选域名授权 → 确认安装。
   await userEvent.click(screen.getByRole("button", { name: "安装驱动" }));
-  fireEvent.change(screen.getByLabelText("驱动源码"), {
+  const dialog = await screen.findByTestId("media-driver-install-dialog");
+
+  // 展开查看完整提示词，包含 KenFutWork 沙箱 host.request 规范。
+  await userEvent.click(within(dialog).getByText("查看完整提示词"));
+  const promptBox = within(dialog).getByLabelText("媒体驱动开发提示词");
+  expect((promptBox as HTMLTextAreaElement).value).toContain("host.request");
+
+  // 切换到「粘贴代码」模式 → 预览 → 授权域名 → 确认安装。
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "粘贴代码" }),
+  );
+  fireEvent.change(within(dialog).getByLabelText("驱动源码"), {
     target: { value: "export const manifest = {};" },
   });
-  await userEvent.click(screen.getByRole("button", { name: "校验并预览" }));
-  await screen.findByText("中转 Kling");
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "校验并预览" }),
+  );
+  await within(dialog).findByText("中转 Kling");
 
-  const confirmBtn = screen.getByRole("button", { name: "确认安装" });
+  const confirmBtn = within(dialog).getByRole("button", { name: "确认安装" });
   expect(confirmBtn).toHaveProperty("disabled", true);
-  await userEvent.click(screen.getByRole("checkbox"));
+  await userEvent.click(within(dialog).getByRole("checkbox"));
   expect(confirmBtn).toHaveProperty("disabled", false);
   await userEvent.click(confirmBtn);
 
@@ -117,4 +146,239 @@ it("列出已安装与已停用驱动，并支持预览、域名授权与安装�
     approvedOrigins: ["https://video.example.test"],
     sourceDigest: "c".repeat(64),
   });
+});
+
+it("独立 AI 助手对话分析接口文档、右侧实时预览并一键回填到安装弹窗", async () => {
+  const agentCalls: unknown[] = [];
+  const generatedSource =
+    'export const manifest = { apiVersion: 1, id: "relay-gpt-image" };';
+
+  setSurfaceApiBase("http://localhost:3001");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input, options) => {
+      const url = String(input);
+      if (url.endsWith("/api/media-drivers") && !options?.method) {
+        return Response.json({ drivers: [] });
+      }
+      if (url.endsWith("/api/media-drivers/agent/chat")) {
+        agentCalls.push(JSON.parse(String(options?.body)));
+        return Response.json({
+          reply: "驱动文件已通过静态检查，请点击使用此代码。",
+          toolEvents: [
+            {
+              name: "fetchDocUrl",
+              status: "success",
+              summary: "已读取文档：https://docs.example.test/gpt-image",
+            },
+            {
+              name: "submitDriver",
+              status: "success",
+              summary: "校验通过：中转 GPT Image（1 个模型）",
+            },
+          ],
+          generatedSource,
+          preview: {
+            manifest: {
+              apiVersion: 1,
+              id: "relay-gpt-image",
+              version: "1.0.0",
+              name: "中转 GPT Image",
+              origins: ["https://relay.example.test"],
+              connectionFields: [
+                {
+                  key: "apiKey",
+                  label: "API Key",
+                  secret: true,
+                  required: true,
+                },
+              ],
+              models: [
+                {
+                  id: "gpt-image-1",
+                  name: "GPT Image 1",
+                  capability: "image",
+                  execution: "async",
+                  parameters: [],
+                },
+              ],
+            },
+            methods: ["submit", "query"],
+            sourceDigest: "e".repeat(64),
+            compiledDigest: "f".repeat(64),
+            sourceBytes: generatedSource.length,
+            maxBytes: 1048576,
+            validation: "format_only",
+          },
+        });
+      }
+      return Response.json({}, { status: 404 });
+    }),
+  );
+
+  render(<MediaDriversPanel providers={[SAMPLE_CHAT_PROVIDER]} />);
+
+  // 空态即提供 AI 生成驱动入口。
+  await screen.findByText("还没有安装媒体驱动");
+  await userEvent.click(screen.getByTestId("media-drivers-open-agent-button"));
+
+  const agentDialog = await screen.findByTestId("media-driver-agent-dialog");
+  fireEvent.change(within(agentDialog).getByLabelText("发送接口资料或需求"), {
+    target: { value: "帮我接入 https://docs.example.test/gpt-image" },
+  });
+  await userEvent.click(
+    within(agentDialog).getByRole("button", { name: "发送" }),
+  );
+
+  await within(agentDialog).findByText("中转 GPT Image");
+  expect(within(agentDialog).getByText("静态校验通过")).toBeTruthy();
+  expect(within(agentDialog).getByText("gpt-image-1")).toBeTruthy();
+  expect(agentCalls).toEqual([
+    expect.objectContaining({
+      providerId: SAMPLE_CHAT_PROVIDER.id,
+      modelId: "gpt-4.1",
+      messages: [
+        {
+          role: "user",
+          content: "帮我接入 https://docs.example.test/gpt-image",
+        },
+      ],
+    }),
+  ]);
+
+  // 点击「使用此代码」自动回到安装弹窗并带出已校验预览。
+  await userEvent.click(
+    within(agentDialog).getByRole("button", { name: "使用此代码" }),
+  );
+  const installDialog = await screen.findByTestId(
+    "media-driver-install-dialog",
+  );
+  expect(within(installDialog).getByText("中转 GPT Image")).toBeTruthy();
+  expect(
+    within(installDialog).getByText("https://relay.example.test"),
+  ).toBeTruthy();
+});
+
+it("保存连接时保留已有凭据授权范围，不自动扩大到新增域名", async () => {
+  const savedPayloads: unknown[] = [];
+  const driverWithTwoOrigins: InstalledMediaDriver = {
+    id: "acme-image",
+    installationId: "11111111-1111-4111-8111-111111111111",
+    generation: 1,
+    revision: 1,
+    enabled: true,
+    currentVersion: {
+      id: "22222222-2222-4222-8222-222222222222",
+      installationId: "11111111-1111-4111-8111-111111111111",
+      generation: 1,
+      revision: 1,
+      sourceDigest: "a".repeat(64),
+      compiledDigest: "b".repeat(64),
+      sourceBytes: 120,
+      manifest: {
+        apiVersion: 1,
+        id: "acme-image",
+        version: "1.0.0",
+        name: "Acme 图像驱动",
+        origins: [
+          "https://api.acme.example.test",
+          "https://cdn.acme.example.test",
+        ],
+        connectionFields: [
+          { key: "apiKey", label: "API Key", secret: true, required: true },
+        ],
+        models: [
+          {
+            id: "acme-v1",
+            name: "Acme V1",
+            capability: "image",
+            execution: "sync",
+            parameters: [],
+          },
+        ],
+      },
+      methods: ["submit"],
+      approvedOrigins: [
+        "https://api.acme.example.test",
+        "https://cdn.acme.example.test",
+      ],
+      createdAt: "2026-12-19T00:00:00.000Z",
+    },
+  };
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/media-drivers") && method === "GET") {
+        return Response.json({ drivers: [driverWithTwoOrigins] });
+      }
+      if (
+        url.includes("/api/media-drivers/acme-image/connections/") &&
+        method === "GET"
+      ) {
+        return Response.json({
+          connection: {
+            id: "44444444-4444-4444-8444-444444444444",
+            installationId: driverWithTwoOrigins.installationId,
+            providerId: SAMPLE_CHAT_PROVIDER.id,
+            generation: 1,
+            revision: 2,
+            credentialOrigins: ["https://api.acme.example.test"],
+            values: {},
+            secretKeys: ["apiKey"],
+            updatedAt: "2026-12-19T00:00:00.000Z",
+          },
+        });
+      }
+      if (
+        url.includes("/api/media-drivers/acme-image/connections/") &&
+        method === "PUT"
+      ) {
+        savedPayloads.push(JSON.parse(String(init?.body ?? "{}")));
+        return Response.json({
+          connection: {
+            id: "44444444-4444-4444-8444-444444444444",
+            installationId: driverWithTwoOrigins.installationId,
+            providerId: SAMPLE_CHAT_PROVIDER.id,
+            generation: 1,
+            revision: 3,
+            credentialOrigins: ["https://api.acme.example.test"],
+            values: {},
+            secretKeys: ["apiKey"],
+            updatedAt: "2026-12-19T00:00:01.000Z",
+          },
+          replayed: false,
+        });
+      }
+      return Response.json({}, { status: 404 });
+    }),
+  );
+
+  render(<MediaDriversPanel providers={[SAMPLE_CHAT_PROVIDER]} />);
+  await screen.findByText("Acme 图像驱动");
+  await userEvent.click(screen.getByRole("button", { name: "连接绑定" }));
+  const connDialog = await screen.findByRole("dialog");
+  await within(connDialog).findByText("凭据授权域名");
+
+  const apiCheckbox = within(connDialog).getByLabelText(
+    "https://api.acme.example.test",
+  ) as HTMLInputElement;
+  const cdnCheckbox = within(connDialog).getByLabelText(
+    "https://cdn.acme.example.test",
+  ) as HTMLInputElement;
+  expect(apiCheckbox.checked).toBe(true);
+  expect(cdnCheckbox.checked).toBe(false);
+
+  await userEvent.click(
+    within(connDialog).getByRole("button", { name: "保存连接" }),
+  );
+  expect(savedPayloads).toEqual([
+    expect.objectContaining({
+      expectedRevision: 1,
+      expectedConnectionRevision: 2,
+      credentialOrigins: ["https://api.acme.example.test"],
+    }),
+  ]);
 });

@@ -52,6 +52,7 @@ export interface MediaDriverService {
     providerId: string,
   ): Promise<{ secrets: { [key: string]: string } }>;
   preview(actor: LocalActor, source: string): Promise<MediaDriverFile>;
+  maxSourceBytes(actor: LocalActor): Promise<number>;
   install(
     actor: LocalActor,
     input: MediaDriverInstallRequest,
@@ -110,11 +111,16 @@ export function createMediaDriverService(deps: {
   repository: MediaDriverRepository;
 }): MediaDriverService {
   const connections = createMediaDriverConnections(deps.repository);
-  const preview = async (actor: LocalActor, source: string) => {
+  const maxSourceBytes = async (actor: LocalActor) => {
     const { instanceId } = await deps.localInstance.resolve(actor);
     const settings = await deps.settings.getInstanceSettings(actor, instanceId);
+    return settings.mediaDriverMaxSourceBytes;
+  };
+  const preview = async (actor: LocalActor, source: string) => {
+    const { instanceId } = await deps.localInstance.resolve(actor);
+    const maxBytes = await maxSourceBytes(actor);
     const file = await previewMediaDriverSource(source, {
-      maxBytes: settings.mediaDriverMaxSourceBytes,
+      maxBytes,
     });
     const installation = await deps.repository.installation(
       instanceId,
@@ -289,6 +295,7 @@ export function createMediaDriverService(deps: {
         providerId,
       );
     },
+    maxSourceBytes,
     preview,
     install: (actor, input) => saveVersion(actor, input),
     update: (actor, driverId, input) => saveVersion(actor, input, driverId),

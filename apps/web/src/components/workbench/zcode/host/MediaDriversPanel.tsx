@@ -1,9 +1,11 @@
-import type {
-  InstalledMediaDriver,
-  MediaDriverConnection,
-  MediaDriverListResponse,
-  mediaDriverPreviewResponseSchema,
-  ProviderInstanceResponse,
+import {
+  buildMediaDriverPrompt,
+  type InstalledMediaDriver,
+  type MediaDriverConnection,
+  type MediaDriverFetchUrlResponse,
+  type MediaDriverListResponse,
+  type MediaDriverPreview,
+  type ProviderInstanceResponse,
 } from "@kenfutwork/shared";
 import { Button } from "@zui/components/ui/button.js";
 import {
@@ -23,20 +25,25 @@ import {
 } from "@zui/components/ui/select.js";
 import { Switch } from "@zui/components/ui/switch.js";
 import {
+  CheckIcon,
   CodeIcon,
+  CopyIcon,
   FileCode2Icon,
+  FolderOpenIcon,
   Link2Icon,
+  LinkIcon,
   Loader2Icon,
+  PencilIcon,
   PlusIcon,
   RefreshCwIcon,
+  SparklesIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MediaDriverAgentDialog } from "./MediaDriverAgentDialog";
 import { surfaceJson } from "./surfaceApi";
 
-type MediaDriverPreview = ReturnType<
-  typeof mediaDriverPreviewResponseSchema.parse
->;
+type ImportTab = "file" | "code" | "url";
 
 export function MediaDriversPanel({
   providers,
@@ -49,12 +56,20 @@ export function MediaDriversPanel({
   const [busyDriverId, setBusyDriverId] = useState<string | null>(null);
 
   const [installOpen, setInstallOpen] = useState(false);
+  const [editingDriver, setEditingDriver] =
+    useState<InstalledMediaDriver | null>(null);
+  const [importTab, setImportTab] = useState<ImportTab>("file");
+  const [fileName, setFileName] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [fetchingUrl, setFetchingUrl] = useState(false);
   const [sourceDraft, setSourceDraft] = useState("");
   const [preview, setPreview] = useState<MediaDriverPreview | null>(null);
   const [originsApproved, setOriginsApproved] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [installError, setInstallError] = useState<string | null>(null);
+  const [promptCopied, setPromptCopied] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
 
   const [sourceModal, setSourceModal] = useState<{
     title: string;
@@ -72,8 +87,45 @@ export function MediaDriversPanel({
   const [connectionSecrets, setConnectionSecrets] = useState<
     Record<string, string>
   >({});
+  const [connectionCredentialOrigins, setConnectionCredentialOrigins] =
+    useState<string[]>([]);
   const [connectionBusy, setConnectionBusy] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const installSessionRef = useRef(0);
+  const fetchUrlAbortRef = useRef<AbortController | null>(null);
+
+  const cancelPendingUrlFetch = useCallback(() => {
+    installSessionRef.current += 1;
+    fetchUrlAbortRef.current?.abort();
+    fetchUrlAbortRef.current = null;
+    setFetchingUrl(false);
+  }, []);
+
+  const hasChatModel = useMemo(
+    () =>
+      providers.some(
+        (provider) =>
+          provider.enabled &&
+          provider.hasCredential &&
+          (provider.protocol === "openai-compatible" ||
+            provider.protocol === "anthropic" ||
+            provider.protocol === "gemini") &&
+          provider.models.some(
+            (model) => model.capability === "chat" && model.enabled !== false,
+          ),
+      ),
+    [providers],
+  );
+
+  const developmentPrompt = useMemo(
+    () =>
+      buildMediaDriverPrompt(
+        editingDriver
+          ? { editingDriverId: editingDriver.id, currentSource: sourceDraft }
+          : undefined,
+      ),
+    [editingDriver, sourceDraft],
+  );
 
   const loadDrivers = useCallback(async () => {
     setLoading(true);
@@ -95,9 +147,107 @@ export function MediaDriversPanel({
     void loadDrivers();
   }, [loadDrivers]);
 
-  const handlePreview = async () => {
-    if (!sourceDraft.trim()) {
-      setInstallError("请先粘贴或选择驱动源码。");
+  const openInstallDialog = (tab: ImportTab = "file") => {
+    cancelPendingUrlFetch();
+    setEditingDriver(null);
+    setImportTab(tab);
+    setFileName("");
+    setSourceUrl("");
+    setSourceDraft("");
+    setPreview(null);
+    setOriginsApproved(false);
+    setInstallError(null);
+    setInstallOpen(true);
+  };
+
+  const openEditDialog = async (driver: InstalledMediaDriver) => {
+    cancelPendingUrlFetch();
+    setBusyDriverId(driver.id);
+    setError(null);
+    try {
+      const result = await surfaceJson<{ source: string }>(
+        `/api/media-drivers/${encodeURIComponent(driver.id)}/versions/${encodeURIComponent(driver.currentVersion.id)}/source`,
+      );
+      setEditingDriver(driver);
+      setImportTab("code");
+      setFileName(`${driver.id}.ts`);
+      setSourceUrl("");
+      setSourceDraft(result.source);
+      setPreview(null);
+      setOriginsApproved(false);
+      setInstallError(null);
+      setInstallOpen(true);
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "读取驱动源码失败，请重试。",
+      );
+    } finally {
+      setBusyDriverId(null);
+    }
+  };
+
+  const handleCopyPrompt = async (includeEditingSource: boolean) => {
+    try {
+      const text = includeEditingSource
+        ? developmentPrompt
+        : buildMediaDriverPrompt();
+      await navigator.clipboard?.writeText(text);
+      setPromptCopied(true);
+      setTimeout(() => setPromptCopied(false), 1800);
+    } catch {
+      setInstallError("无法写入剪贴板，请展开下方完整提示词手动复制。");
+    }
+  };
+
+  const handleFetchFromUrl = async () => {
+    const trimmed = sourceUrl.trim();
+    if (!trimmed || fetchingUrl) return;
+    cancelPendingUrlFetch();
+    const sessionId = installSessionRef.current;
+    const controller = new AbortController();
+    fetchUrlAbortRef.current = controller;
+    setFetchingUrl(true);
+    setInstallError(null);
+    setPreview(null);
+    setOriginsApproved(false);
+    try {
+      const result = await surfaceJson<MediaDriverFetchUrlResponse>(
+        "/api/media-drivers/fetch-url",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ url: trimmed }),
+          signal: controller.signal,
+        },
+      );
+      if (installSessionRef.current !== sessionId) return;
+      setSourceDraft(result.source);
+      setFileName(result.fileName);
+      setImportTab("code");
+      await runPreview(result.source);
+    } catch (reason) {
+      if (
+        controller.signal.aborted ||
+        installSessionRef.current !== sessionId
+      ) {
+        return;
+      }
+      setInstallError(
+        reason instanceof Error ? reason.message : "拉取驱动链接失败，请重试。",
+      );
+    } finally {
+      if (fetchUrlAbortRef.current === controller) {
+        fetchUrlAbortRef.current = null;
+      }
+      if (installSessionRef.current === sessionId) {
+        setFetchingUrl(false);
+      }
+    }
+  };
+
+  const runPreview = async (sourceText: string) => {
+    if (!sourceText.trim()) {
+      setInstallError("请先选择文件、粘贴代码或拉取直链。");
       return;
     }
     setPreviewing(true);
@@ -110,9 +260,14 @@ export function MediaDriversPanel({
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ source: sourceDraft }),
+          body: JSON.stringify({ source: sourceText }),
         },
       );
+      if (editingDriver && result.manifest.id !== editingDriver.id) {
+        throw new Error(
+          `修改驱动时 manifest.id 必须保持为 ${editingDriver.id}`,
+        );
+      }
       setPreview(result);
     } catch (reason) {
       setInstallError(
@@ -129,14 +284,21 @@ export function MediaDriversPanel({
     setInstallError(null);
     try {
       const installation = preview.installation;
-      const isUpdate = installation?.state === "installed";
+      const isUpdate =
+        Boolean(editingDriver) || installation?.state === "installed";
       const payload = {
-        installationId: installation?.installationId ?? crypto.randomUUID(),
+        installationId:
+          editingDriver?.installationId ??
+          installation?.installationId ??
+          crypto.randomUUID(),
         source: sourceDraft,
         sourceDigest: preview.sourceDigest,
         compiledDigest: preview.compiledDigest,
-        expectedGeneration: installation?.generation ?? 0,
-        expectedRevision: isUpdate ? installation.revision : 0,
+        expectedGeneration:
+          editingDriver?.generation ?? installation?.generation ?? 0,
+        expectedRevision: isUpdate
+          ? (editingDriver?.revision ?? installation?.revision ?? 0)
+          : 0,
         approvedOrigins: preview.manifest.origins,
       };
       const path = isUpdate
@@ -148,6 +310,7 @@ export function MediaDriversPanel({
         body: JSON.stringify(payload),
       });
       setInstallOpen(false);
+      setEditingDriver(null);
       setSourceDraft("");
       setPreview(null);
       await loadDrivers();
@@ -250,6 +413,11 @@ export function MediaDriversPanel({
         }
         setConnectionValues(nextValues);
         setConnectionSecrets({});
+        const allowed = new Set(driver.currentVersion.approvedOrigins);
+        const existingOrigins = (
+          result.connection?.credentialOrigins ?? []
+        ).filter((origin) => allowed.has(origin));
+        setConnectionCredentialOrigins(existingOrigins);
       } catch (reason) {
         setConnectionError(
           reason instanceof Error ? reason.message : "读取连接失败，请重试。",
@@ -268,6 +436,7 @@ export function MediaDriversPanel({
     setConnectionData(null);
     setConnectionValues({});
     setConnectionSecrets({});
+    setConnectionCredentialOrigins([]);
     setConnectionError(null);
     if (initialProvider) {
       void loadConnection(driver, initialProvider);
@@ -299,8 +468,9 @@ export function MediaDriversPanel({
           body: JSON.stringify({
             installationId: connectionDriver.installationId,
             expectedGeneration: connectionDriver.generation,
-            expectedDriverRevision: connectionDriver.revision,
-            expectedRevision: connectionData?.revision ?? 0,
+            expectedRevision: connectionDriver.revision,
+            expectedConnectionRevision: connectionData?.revision ?? 0,
+            credentialOrigins: connectionCredentialOrigins,
             values,
             secrets,
           }),
@@ -322,11 +492,38 @@ export function MediaDriversPanel({
       aria-label="媒体驱动"
       className="space-y-4"
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-ui-sm text-foreground-subtle">
           已安装 {drivers.length} 个驱动
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="media-drivers-open-agent-button"
+            onClick={() => {
+              setEditingDriver(null);
+              setAgentOpen(true);
+            }}
+          >
+            <SparklesIcon className="size-3.5" aria-hidden="true" />
+            AI 生成驱动
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-testid="media-drivers-copy-prompt-button"
+            onClick={() => void handleCopyPrompt(false)}
+          >
+            {promptCopied ? (
+              <CheckIcon className="size-3.5 text-success" aria-hidden="true" />
+            ) : (
+              <CopyIcon className="size-3.5" aria-hidden="true" />
+            )}
+            {promptCopied ? "已复制提示词" : "复制提示词"}
+          </Button>
           <Button
             type="button"
             variant="ghost"
@@ -336,21 +533,16 @@ export function MediaDriversPanel({
           >
             <RefreshCwIcon
               className={`size-3.5 ${loading ? "animate-spin" : ""}`}
+              aria-hidden="true"
             />
             刷新
           </Button>
           <Button
             type="button"
             size="sm"
-            onClick={() => {
-              setSourceDraft("");
-              setPreview(null);
-              setOriginsApproved(false);
-              setInstallError(null);
-              setInstallOpen(true);
-            }}
+            onClick={() => openInstallDialog("file")}
           >
-            <PlusIcon className="size-3.5" />
+            <PlusIcon className="size-3.5" aria-hidden="true" />
             安装驱动
           </Button>
         </div>
@@ -367,24 +559,61 @@ export function MediaDriversPanel({
 
       {loading ? (
         <div className="flex items-center justify-center gap-2 rounded-xl border border-border bg-card py-10 text-ui-sm text-foreground-subtle">
-          <Loader2Icon className="size-4 animate-spin" />
+          <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
           正在加载媒体驱动
         </div>
       ) : drivers.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card px-6 py-10 text-center">
-          <FileCode2Icon className="size-6 text-foreground-subtlest" />
-          <div className="text-ui-base font-medium text-foreground">
-            还没有安装媒体驱动
+        <div className="flex flex-col items-center justify-center gap-4 rounded-xl border border-border bg-card px-6 py-10 text-center">
+          <FileCode2Icon
+            className="size-7 text-foreground-subtlest"
+            aria-hidden="true"
+          />
+          <div className="space-y-1">
+            <div className="text-ui-base font-medium text-foreground">
+              还没有安装媒体驱动
+            </div>
+            <div className="text-ui-xs text-foreground-subtle">
+              可由独立 AI 助手分析接口文档生成 .ts 驱动
+            </div>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setInstallOpen(true)}
-          >
-            <PlusIcon className="size-3.5" />
-            安装 .ts 驱动
-          </Button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setEditingDriver(null);
+                setAgentOpen(true);
+              }}
+            >
+              <SparklesIcon className="size-3.5" aria-hidden="true" />
+              AI 生成驱动
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => openInstallDialog("file")}
+            >
+              <PlusIcon className="size-3.5" aria-hidden="true" />
+              安装 .ts 驱动
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => void handleCopyPrompt(false)}
+            >
+              {promptCopied ? (
+                <CheckIcon
+                  className="size-3.5 text-success"
+                  aria-hidden="true"
+                />
+              ) : (
+                <CopyIcon className="size-3.5" aria-hidden="true" />
+              )}
+              {promptCopied ? "已复制提示词" : "复制提示词给其他 AI"}
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
@@ -423,6 +652,16 @@ export function MediaDriversPanel({
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void openEditDialog(driver)}
+                  >
+                    <PencilIcon className="size-3.5" aria-hidden="true" />
+                    编辑代码
+                  </Button>
                   {manifest.connectionFields.length > 0 &&
                   providers.length > 0 ? (
                     <Button
@@ -432,7 +671,7 @@ export function MediaDriversPanel({
                       disabled={busy}
                       onClick={() => openConnectionDialog(driver)}
                     >
-                      <Link2Icon className="size-3.5" />
+                      <Link2Icon className="size-3.5" aria-hidden="true" />
                       连接绑定
                     </Button>
                   ) : null}
@@ -443,7 +682,7 @@ export function MediaDriversPanel({
                     disabled={busy}
                     onClick={() => void handleViewSource(driver)}
                   >
-                    <CodeIcon className="size-3.5" />
+                    <CodeIcon className="size-3.5" aria-hidden="true" />
                     源码
                   </Button>
                   <Button
@@ -472,56 +711,148 @@ export function MediaDriversPanel({
         </div>
       )}
 
-      <Dialog open={installOpen} onOpenChange={setInstallOpen}>
-        <DialogContent className="max-h-[85vh] sm:max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip">
+      <Dialog
+        open={installOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            cancelPendingUrlFetch();
+          }
+          setInstallOpen(open);
+        }}
+      >
+        <DialogContent
+          data-testid="media-driver-install-dialog"
+          className="max-h-[88vh] sm:max-w-2xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
+        >
           <DialogHeader>
-            <DialogTitle>安装媒体驱动</DialogTitle>
+            <DialogTitle>
+              {editingDriver
+                ? `编辑驱动代码 · ${editingDriver.currentVersion.manifest.name}`
+                : "安装媒体驱动"}
+            </DialogTitle>
             <DialogDescription className="sr-only">
-              预览并安装媒体驱动文件
+              导入或编辑媒体驱动 TypeScript 文件
             </DialogDescription>
           </DialogHeader>
-          <div className="min-h-0 space-y-3 overflow-y-auto pr-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-ui-sm text-foreground-subtle">
-                TypeScript 驱动源码
-              </span>
-              <label className="cursor-pointer rounded-md border border-border bg-surface px-2.5 py-1 text-ui-xs text-foreground hover:bg-hover">
-                选择 .ts 文件
-                <input
-                  type="file"
-                  accept=".ts,.mts,text/plain"
-                  className="sr-only"
+
+          <div className="min-h-0 space-y-4 overflow-y-auto pr-1">
+            {!editingDriver ? (
+              <div className="grid grid-cols-3 rounded-lg border border-border bg-surface p-0.5">
+                {(
+                  [
+                    { value: "file", label: "文件导入", icon: FileCode2Icon },
+                    { value: "code", label: "粘贴代码", icon: CodeIcon },
+                    { value: "url", label: "通过链接获取", icon: LinkIcon },
+                  ] as const
+                ).map((tab) => {
+                  const Icon = tab.icon;
+                  return (
+                    <button
+                      key={tab.value}
+                      type="button"
+                      onClick={() => {
+                        cancelPendingUrlFetch();
+                        setImportTab(tab.value);
+                        setInstallError(null);
+                      }}
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-ui-xs font-medium transition-colors ${
+                        importTab === tab.value
+                          ? "bg-card text-foreground shadow-xs"
+                          : "text-foreground-subtle hover:text-foreground"
+                      }`}
+                    >
+                      <Icon className="size-3.5" aria-hidden="true" />
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            {importTab === "file" && !editingDriver ? (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <Input
+                    readOnly
+                    value={fileName}
+                    placeholder="尚未选择 .ts 驱动文件"
+                    className="min-w-0 flex-1 font-mono text-ui-sm"
+                  />
+                  <label className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-ui-sm text-foreground hover:bg-hover">
+                    <FolderOpenIcon className="size-3.5" aria-hidden="true" />
+                    选择文件
+                    <input
+                      type="file"
+                      accept=".ts,.mts,text/plain"
+                      className="sr-only"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (!file) return;
+                        setFileName(file.name);
+                        void file.text().then((text) => {
+                          setSourceDraft(text);
+                          setPreview(null);
+                          setOriginsApproved(false);
+                        });
+                      }}
+                    />
+                  </label>
+                </div>
+                <div className="text-ui-xs text-foreground-subtle">
+                  支持自包含 .ts 文件 · 最大 1 MB
+                </div>
+              </div>
+            ) : importTab === "url" && !editingDriver ? (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <Input
+                    aria-label="驱动文件直链"
+                    value={sourceUrl}
+                    onChange={(event) => setSourceUrl(event.target.value)}
+                    placeholder="https://.../driver.ts"
+                    className="min-w-0 flex-1 font-mono text-ui-sm"
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={fetchingUrl || !sourceUrl.trim()}
+                    onClick={() => void handleFetchFromUrl()}
+                  >
+                    {fetchingUrl ? (
+                      <Loader2Icon className="size-3.5 animate-spin" />
+                    ) : null}
+                    获取源码
+                  </Button>
+                </div>
+                <div className="text-ui-xs text-foreground-subtle">
+                  仅填 .ts 文件直链 · 勿填中转站或文档页地址
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <textarea
+                  aria-label="驱动源码"
+                  value={sourceDraft}
                   onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (!file) return;
-                    void file.text().then((text) => {
-                      setSourceDraft(text);
-                      setPreview(null);
-                      setOriginsApproved(false);
-                    });
+                    setSourceDraft(event.target.value);
+                    setPreview(null);
+                    setOriginsApproved(false);
                   }}
+                  placeholder="粘贴完整自包含 .ts 驱动源码"
+                  spellCheck={false}
+                  className="min-h-40 w-full rounded-lg border border-input-border bg-input p-3 font-mono text-ui-xs outline-none focus:border-input-border-focused"
                 />
-              </label>
-            </div>
-            <textarea
-              aria-label="驱动源码"
-              value={sourceDraft}
-              onChange={(event) => {
-                setSourceDraft(event.target.value);
-                setPreview(null);
-                setOriginsApproved(false);
-              }}
-              placeholder="粘贴驱动 .ts 源码"
-              spellCheck={false}
-              className="min-h-36 w-full rounded-lg border border-input-border bg-input p-3 font-mono text-ui-xs outline-none focus:border-input-border-focused"
-            />
+              </div>
+            )}
+
             <div className="flex justify-end">
               <Button
                 type="button"
                 variant="secondary"
                 size="sm"
                 disabled={previewing || !sourceDraft.trim()}
-                onClick={() => void handlePreview()}
+                onClick={() => void runPreview(sourceDraft)}
               >
                 {previewing ? (
                   <Loader2Icon className="size-3.5 animate-spin" />
@@ -572,6 +903,59 @@ export function MediaDriversPanel({
               </div>
             ) : null}
 
+            <div className="space-y-2.5 border-t border-border pt-3">
+              <div className="text-ui-sm font-medium text-foreground">
+                {editingDriver ? "使用 AI 修改驱动" : "还没有驱动文件？"}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="media-driver-dialog-open-agent"
+                  onClick={() => setAgentOpen(true)}
+                >
+                  <SparklesIcon className="size-3.5" aria-hidden="true" />
+                  {editingDriver ? "AI 修改驱动" : "AI 生成驱动"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  data-testid="media-driver-dialog-copy-prompt"
+                  onClick={() => void handleCopyPrompt(true)}
+                >
+                  {promptCopied ? (
+                    <CheckIcon
+                      className="size-3.5 text-success"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <CopyIcon className="size-3.5" aria-hidden="true" />
+                  )}
+                  {promptCopied ? "已复制提示词" : "复制提示词给其他 AI"}
+                </Button>
+                {!hasChatModel ? (
+                  <span className="text-ui-xs text-foreground-subtle">
+                    内置助手需先配置对话模型
+                  </span>
+                ) : null}
+              </div>
+
+              <details className="space-y-2 text-ui-xs">
+                <summary className="w-fit cursor-pointer text-foreground-subtle hover:text-foreground">
+                  查看完整提示词
+                </summary>
+                <textarea
+                  readOnly
+                  aria-label="媒体驱动开发提示词"
+                  value={developmentPrompt}
+                  rows={8}
+                  className="w-full rounded-lg border border-border bg-surface p-2.5 font-mono text-ui-xs text-foreground outline-none"
+                />
+              </details>
+            </div>
+
             {installError ? (
               <div
                 role="alert"
@@ -581,6 +965,7 @@ export function MediaDriversPanel({
               </div>
             ) : null}
           </div>
+
           <div className="flex justify-end gap-2 border-t border-border pt-3">
             <Button
               type="button"
@@ -597,11 +982,27 @@ export function MediaDriversPanel({
               {installing ? (
                 <Loader2Icon className="size-3.5 animate-spin" />
               ) : null}
-              确认安装
+              {editingDriver ? "保存新版本" : "确认安装"}
             </Button>
           </div>
         </DialogContent>
       </Dialog>
+
+      <MediaDriverAgentDialog
+        open={agentOpen}
+        onOpenChange={setAgentOpen}
+        providers={providers}
+        editingDriverId={editingDriver?.id}
+        initialSource={editingDriver ? sourceDraft : undefined}
+        onApplySource={({ source, preview: nextPreview }) => {
+          setSourceDraft(source);
+          setImportTab("code");
+          setPreview(nextPreview);
+          setOriginsApproved(false);
+          setInstallError(null);
+          setInstallOpen(true);
+        }}
+      />
 
       <Dialog
         open={sourceModal !== null}
@@ -702,6 +1103,42 @@ export function MediaDriversPanel({
                 );
               },
             )}
+            {connectionDriver &&
+            connectionDriver.currentVersion.approvedOrigins.length > 0 ? (
+              <div className="space-y-1.5 border-t border-border pt-3">
+                <div className="text-ui-xs text-foreground-subtle">
+                  凭据授权域名
+                </div>
+                <div className="space-y-1.5">
+                  {connectionDriver.currentVersion.approvedOrigins.map(
+                    (origin) => {
+                      const checked =
+                        connectionCredentialOrigins.includes(origin);
+                      return (
+                        <label
+                          key={origin}
+                          className="flex items-center gap-2 font-mono text-ui-xs text-foreground"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(event) => {
+                              const nextChecked = event.target.checked;
+                              setConnectionCredentialOrigins((prev) =>
+                                nextChecked
+                                  ? [...new Set([...prev, origin])]
+                                  : prev.filter((item) => item !== origin),
+                              );
+                            }}
+                          />
+                          {origin}
+                        </label>
+                      );
+                    },
+                  )}
+                </div>
+              </div>
+            ) : null}
             {connectionError ? (
               <div
                 role="alert"

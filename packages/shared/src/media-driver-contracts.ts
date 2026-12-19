@@ -512,7 +512,7 @@ export const mediaDriverAgentChatRequestSchema = z
     providerId: z.uuid(),
     modelId: z.string().min(1),
     messages: z.array(mediaDriverAgentMessageSchema).min(1).max(40),
-    currentSource: z.string().max(1_048_576).optional(),
+    currentSource: z.string().optional(),
     editingDriverId: mediaDriverManifestSchema.shape.id.optional(),
   })
   .strict();

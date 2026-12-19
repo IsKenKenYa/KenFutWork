@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import {
   buildMediaDriverAgentSystemPrompt,
   type MediaDriverAgentChatRequest,
@@ -7,6 +9,7 @@ import {
   type MediaDriverFetchUrlResponse,
   type MediaDriverPreview,
 } from "@kenfutwork/shared";
+import { type DefaultTreeAdapterTypes, parse } from "parse5";
 import { renderInstanceHeaders } from "../../providers/instance-headers.js";
 import type {
   LlmClient,
@@ -24,6 +27,14 @@ const DOC_FETCH_TIMEOUT_MS = 15_000;
 const DOC_MAX_BYTES = 2 * 1024 * 1024;
 const DOC_MAX_CHARS = 32_000;
 const MAX_AGENT_ROUNDS = 6;
+const MAX_REDIRECT_HOPS = 5;
+
+export type HostResolverFn = (hostname: string) => Promise<string[]>;
+
+async function defaultResolveHost(hostname: string): Promise<string[]> {
+  const records = await lookup(hostname, { all: true, verbatim: true });
+  return records.map((item) => item.address);
+}
 
 const AGENT_TOOLS: readonly LlmToolDefinition[] = [
   {
@@ -70,24 +81,126 @@ const AGENT_TOOLS: readonly LlmToolDefinition[] = [
   },
 ];
 
+const SKIP_HTML_TAGS = new Set([
+  "script",
+  "style",
+  "noscript",
+  "template",
+  "svg",
+]);
+const BLOCK_HTML_TAGS = new Set([
+  "p",
+  "div",
+  "li",
+  "tr",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "pre",
+  "section",
+  "article",
+  "blockquote",
+  "header",
+  "footer",
+  "main",
+  "table",
+  "br",
+  "hr",
+]);
+
 function stripHtmlToText(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
-    .replace(/<\/(?:p|div|li|tr|h[1-6]|pre|code|section|article|br)>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&amp;/gi, "&")
-    .replace(/&quot;/gi, '"')
+  const document = parse(html);
+  const chunks: string[] = [];
+
+  const walk = (node: DefaultTreeAdapterTypes.Node) => {
+    if ("value" in node && node.nodeName === "#text") {
+      chunks.push(node.value);
+      return;
+    }
+    if ("tagName" in node) {
+      const tag = node.tagName.toLowerCase();
+      if (SKIP_HTML_TAGS.has(tag)) return;
+      if (tag === "br" || tag === "hr") {
+        chunks.push("\n");
+        return;
+      }
+      const isBlock = BLOCK_HTML_TAGS.has(tag);
+      if (isBlock) chunks.push("\n");
+      if ("childNodes" in node && Array.isArray(node.childNodes)) {
+        for (const child of node.childNodes) walk(child);
+      }
+      if (isBlock) chunks.push("\n");
+      return;
+    }
+    if ("childNodes" in node && Array.isArray(node.childNodes)) {
+      for (const child of node.childNodes) walk(child);
+    }
+  };
+
+  walk(document);
+  return chunks
+    .join("")
+    .replace(/\r\n?/g, "\n")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
-function assertSafePublicUrl(rawUrl: string): URL {
+function isPublicIpv4(ip: string): boolean {
+  const parts = ip.split(".").map((segment) => Number(segment));
+  if (
+    parts.length !== 4 ||
+    parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)
+  ) {
+    return false;
+  }
+  const [a, b] = parts as [number, number, number, number];
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+  if (a === 100 && b >= 64 && b <= 127) return false;
+  if (a === 169 && b === 254) return false;
+  if (a === 172 && b >= 16 && b <= 31) return false;
+  if (a === 192 && b === 168) return false;
+  if (a === 192 && b === 0) return false;
+  if (a === 198 && (b === 18 || b === 19)) return false;
+  return true;
+}
+
+function isPublicIpAddress(rawIp: string): boolean {
+  const ip =
+    rawIp
+      .replace(/^\[|\]$/g, "")
+      .split("%")[0]
+      ?.toLowerCase() ?? "";
+  const version = isIP(ip);
+  if (version === 4) return isPublicIpv4(ip);
+  if (version !== 6) return false;
+  if (ip === "::" || ip === "::1") return false;
+  if (ip.startsWith("::ffff:")) {
+    const tail = ip.slice(7);
+    if (isIP(tail) === 4) return isPublicIpv4(tail);
+    const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(tail);
+    if (hexMatch) {
+      const hi = Number.parseInt(hexMatch[1] ?? "0", 16);
+      const lo = Number.parseInt(hexMatch[2] ?? "0", 16);
+      return isPublicIpv4(
+        `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`,
+      );
+    }
+    return false;
+  }
+  if (/^(?:fc|fd)[0-9a-f]{2}:/.test(ip)) return false;
+  if (/^fe[89ab][0-9a-f]:/.test(ip)) return false;
+  if (ip.startsWith("ff")) return false;
+  return true;
+}
+
+async function assertSafePublicUrl(
+  rawUrl: string,
+  resolveHost: HostResolverFn,
+): Promise<URL> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl.trim());
@@ -102,39 +215,150 @@ function assertSafePublicUrl(rawUrl: string): URL {
   if (parsed.username || parsed.password) {
     throw new MediaDriverFileError("链接不能包含账号或密码");
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+  const bareHost = host.replace(/^\[|\]$/g, "");
   if (
-    host === "169.254.169.254" ||
-    host === "metadata.google.internal" ||
-    host === "0.0.0.0"
+    !bareHost ||
+    bareHost === "localhost" ||
+    bareHost.endsWith(".localhost") ||
+    bareHost.endsWith(".local") ||
+    bareHost.endsWith(".internal") ||
+    bareHost.endsWith(".home.arpa")
   ) {
-    throw new MediaDriverFileError("拒绝访问受保护的内网元数据地址");
+    throw new MediaDriverFileError("拒绝访问本机或内网地址");
+  }
+  if (isIP(bareHost) !== 0) {
+    if (!isPublicIpAddress(bareHost)) {
+      throw new MediaDriverFileError("拒绝访问本机或内网地址");
+    }
+    return parsed;
+  }
+  let addresses: string[];
+  try {
+    addresses = await resolveHost(bareHost);
+  } catch {
+    throw new MediaDriverFileError("无法解析链接域名，请检查地址是否正确");
+  }
+  if (
+    addresses.length === 0 ||
+    addresses.some((addr) => !isPublicIpAddress(addr))
+  ) {
+    throw new MediaDriverFileError("拒绝访问解析到内网或回环地址的链接");
   }
   return parsed;
 }
 
-/** 从直接下载链接获取 .ts 媒体驱动源码（避免浏览器跨域，拦截网页/登录页）。 */
+async function readResponseBytesWithLimit(
+  response: Response,
+  maxBytes: number,
+  tooLargeMessage: string,
+): Promise<Buffer> {
+  const declaredLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    await response.body?.cancel().catch(() => {});
+    throw new MediaDriverFileError(tooLargeMessage);
+  }
+  if (!response.body) {
+    const buf = Buffer.from(await response.arrayBuffer());
+    if (buf.byteLength > maxBytes) {
+      throw new MediaDriverFileError(tooLargeMessage);
+    }
+    return buf;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new MediaDriverFileError(tooLargeMessage);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, totalBytes);
+}
+
+async function fetchPublicWithLimit(options: {
+  rawUrl: string;
+  headers: Record<string, string>;
+  maxBytes: number;
+  tooLargeMessage: string;
+  fetchFn: typeof fetch;
+  resolveHost: HostResolverFn;
+}): Promise<{ response: Response; body: Buffer; finalUrl: URL }> {
+  let currentUrl = await assertSafePublicUrl(
+    options.rawUrl,
+    options.resolveHost,
+  );
+  for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+    const response = await options.fetchFn(currentUrl.toString(), {
+      method: "GET",
+      headers: options.headers,
+      redirect: "manual",
+      signal: AbortSignal.timeout(DOC_FETCH_TIMEOUT_MS),
+    });
+    if (
+      response.status === 301 ||
+      response.status === 302 ||
+      response.status === 303 ||
+      response.status === 307 ||
+      response.status === 308
+    ) {
+      await response.body?.cancel().catch(() => {});
+      const location = response.headers.get("location");
+      if (!location) {
+        throw new MediaDriverFileError("重定向响应缺少目标地址");
+      }
+      if (hop === MAX_REDIRECT_HOPS) {
+        throw new MediaDriverFileError("链接重定向次数过多");
+      }
+      currentUrl = await assertSafePublicUrl(
+        new URL(location, currentUrl).toString(),
+        options.resolveHost,
+      );
+      continue;
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      throw new MediaDriverFileError(`请求链接失败：HTTP ${response.status}`);
+    }
+    const body = await readResponseBytesWithLimit(
+      response,
+      options.maxBytes,
+      options.tooLargeMessage,
+    );
+    return { response, body, finalUrl: currentUrl };
+  }
+  throw new MediaDriverFileError("链接重定向次数过多");
+}
+
+/** 从直接下载链接获取 .ts 媒体驱动源码（避免浏览器跨域，拦截内网地址与网页/登录页）。 */
 export async function fetchMediaDriverFromUrl(
   rawUrl: string,
   maxBytes: number,
   fetchFn: typeof fetch = fetch,
+  resolveHost: HostResolverFn = defaultResolveHost,
 ): Promise<MediaDriverFetchUrlResponse> {
-  const parsed = assertSafePublicUrl(rawUrl);
-  const response = await fetchFn(parsed.toString(), {
-    method: "GET",
+  const { response, body, finalUrl } = await fetchPublicWithLimit({
+    rawUrl,
     headers: { Accept: "text/plain, text/typescript, */*" },
-    signal: AbortSignal.timeout(DOC_FETCH_TIMEOUT_MS),
+    maxBytes,
+    tooLargeMessage: "下载的文件超过大小限制，请确认是否为 .ts 驱动直链",
+    fetchFn,
+    resolveHost,
   });
-  if (!response.ok) {
-    throw new MediaDriverFileError(`下载驱动文件失败：HTTP ${response.status}`);
+  if (body.byteLength === 0) {
+    throw new MediaDriverFileError("下载的文件为空，请确认是否为 .ts 驱动直链");
   }
-  const buf = Buffer.from(await response.arrayBuffer());
-  if (buf.byteLength === 0 || buf.byteLength > maxBytes) {
-    throw new MediaDriverFileError(
-      "下载的文件为空或超过大小限制，请确认是否为 .ts 驱动直链",
-    );
-  }
-  const source = buf.toString("utf8");
+  const source = body.toString("utf8");
   const trimmed = source.trimStart();
   if (
     /^<!doctype\s+html/i.test(trimmed) ||
@@ -146,7 +370,8 @@ export async function fetchMediaDriverFromUrl(
       "链接返回的是网页而不是 .ts 驱动源码，请填写原始文件直链",
     );
   }
-  const seg = parsed.pathname.split("/").filter(Boolean).at(-1) ?? "driver.ts";
+  const seg =
+    finalUrl.pathname.split("/").filter(Boolean).at(-1) ?? "driver.ts";
   const fileName = seg.endsWith(".ts") ? seg : `${seg}.ts`;
   return { source, fileName };
 }
@@ -154,24 +379,20 @@ export async function fetchMediaDriverFromUrl(
 async function fetchDocContent(
   rawUrl: string,
   fetchFn: typeof fetch,
+  resolveHost: HostResolverFn,
 ): Promise<string> {
-  const parsed = assertSafePublicUrl(rawUrl);
-  const response = await fetchFn(parsed.toString(), {
-    method: "GET",
+  const { response, body } = await fetchPublicWithLimit({
+    rawUrl,
     headers: {
       Accept: "text/markdown, text/plain, application/json, text/html;q=0.9",
       "User-Agent": "KenFutWork-MediaDriverAgent/1.0",
     },
-    signal: AbortSignal.timeout(DOC_FETCH_TIMEOUT_MS),
+    maxBytes: DOC_MAX_BYTES,
+    tooLargeMessage: "文档体积超过 2 MB，请提供具体的单个接口页面链接",
+    fetchFn,
+    resolveHost,
   });
-  if (!response.ok) {
-    throw new Error(`文档页面返回 HTTP ${response.status}`);
-  }
-  const buf = Buffer.from(await response.arrayBuffer());
-  if (buf.byteLength > DOC_MAX_BYTES) {
-    throw new Error("文档体积超过 2 MB，请提供具体的单个接口页面链接");
-  }
-  const rawText = buf.toString("utf8");
+  const rawText = body.toString("utf8");
   const contentType = response.headers.get("content-type") ?? "";
   const readable =
     contentType.includes("text/html") || /^\s*<(?:!doctype|html)/i.test(rawText)
@@ -205,7 +426,8 @@ export async function runMediaDriverAgentChat(options: {
   actor: LocalActor;
   input: MediaDriverAgentChatRequest;
   modelProviders: Pick<ModelProviderService, "resolveCredentials">;
-  mediaDrivers: Pick<MediaDriverService, "preview">;
+  mediaDrivers: Pick<MediaDriverService, "preview"> &
+    Partial<Pick<MediaDriverService, "maxSourceBytes">>;
   llmFactory?: (
     credentials: Awaited<
       ReturnType<ModelProviderService["resolveCredentials"]>
@@ -213,9 +435,20 @@ export async function runMediaDriverAgentChat(options: {
     modelId: string,
   ) => LlmClient;
   fetchFn?: typeof fetch;
+  resolveHost?: HostResolverFn;
 }): Promise<MediaDriverAgentChatResponse> {
   const { actor, input, modelProviders, mediaDrivers } = options;
   const fetchFn = options.fetchFn ?? fetch;
+  const resolveHost = options.resolveHost ?? defaultResolveHost;
+
+  if (input.currentSource && mediaDrivers.maxSourceBytes) {
+    const maxBytes = await mediaDrivers.maxSourceBytes(actor);
+    if (Buffer.byteLength(input.currentSource, "utf8") > maxBytes) {
+      throw new MediaDriverFileError(
+        `当前驱动源码超过实例大小限制（${maxBytes} 字节）`,
+      );
+    }
+  }
 
   const credentials = await modelProviders.resolveCredentials(
     actor,
@@ -230,6 +463,20 @@ export async function runMediaDriverAgentChat(options: {
       "请选择支持对话的语言模型供应商来运行驱动分析助手。",
     );
   }
+  const modelRow = credentials.models?.find(
+    (model) => model.id === input.modelId,
+  );
+  if (credentials.models && credentials.models.length > 0) {
+    if (
+      !modelRow ||
+      modelRow.enabled === false ||
+      modelRow.capability !== "chat"
+    ) {
+      throw new MediaDriverFileError(
+        "所选模型已停用或不支持对话，请在供应商设置中重新选择。",
+      );
+    }
+  }
 
   const probeId = randomUUID();
   const renderedHeaders = renderInstanceHeaders(credentials.headers, {
@@ -238,17 +485,22 @@ export async function runMediaDriverAgentChat(options: {
   });
   const llm = options.llmFactory
     ? options.llmFactory(credentials, input.modelId)
-    : resolveInstanceLlmClient(credentials.protocol, input.modelId, {
-        apiKey: credentials.apiKey,
-        ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
-        ...(renderedHeaders ? { headers: renderedHeaders } : {}),
-        ...(credentials.useResponsesApi !== undefined
-          ? { useResponsesApi: credentials.useResponsesApi }
-          : {}),
-        ...(credentials.responsesApi !== undefined
-          ? { responsesApi: credentials.responsesApi }
-          : {}),
-      });
+    : resolveInstanceLlmClient(
+        credentials.protocol,
+        input.modelId,
+        {
+          apiKey: credentials.apiKey,
+          ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
+          ...(renderedHeaders ? { headers: renderedHeaders } : {}),
+          ...(credentials.useResponsesApi !== undefined
+            ? { useResponsesApi: credentials.useResponsesApi }
+            : {}),
+          ...(credentials.responsesApi !== undefined
+            ? { responsesApi: credentials.responsesApi }
+            : {}),
+        },
+        structuredClone(modelRow?.extraBody),
+      );
 
   const systemPrompt = buildMediaDriverAgentSystemPrompt({
     editingDriverId: input.editingDriverId,
@@ -292,7 +544,7 @@ export async function runMediaDriverAgentChat(options: {
         const url =
           typeof call.arguments.url === "string" ? call.arguments.url : "";
         try {
-          const text = await fetchDocContent(url, fetchFn);
+          const text = await fetchDocContent(url, fetchFn, resolveHost);
           toolEvents.push({
             name: "fetchDocUrl",
             status: "success",

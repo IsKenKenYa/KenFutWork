@@ -8,7 +8,7 @@
  * 技术规范严格对应本仓 `preview.ts` + `sandbox-worker.mjs` + `runner.ts` 真实沙箱接口。
  */
 
-export const KENFUTWORK_MEDIA_DRIVER_TYPES = `export type MediaDriverParameterValue = string | number | boolean | string[];
+export const MEDIA_DRIVER_TYPES_DEFINITION = `export type MediaDriverParameterValue = string | number | boolean | string[];
 
 export interface MediaDriverParameter {
   key: string; // ^[a-zA-Z][a-zA-Z0-9_]*$
@@ -291,7 +291,7 @@ KenFutWork 媒体驱动（.ts）开发规范（由你内部遵守，无需让用
 以下是 KenFutWork 媒体驱动的完整接口类型定义：
 
 \`\`\`typescript
-${KENFUTWORK_MEDIA_DRIVER_TYPES}
+${MEDIA_DRIVER_TYPES_DEFINITION}
 \`\`\`
 
 以下是最小可运行结构示例（仅演示语法与返回结构，真实实现必须完全依据用户提供的平台资料）：
