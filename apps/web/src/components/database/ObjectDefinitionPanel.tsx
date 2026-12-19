@@ -15,9 +15,11 @@ import {
   ListTree,
   Loader2,
   type LucideIcon,
+  Pencil,
   Play,
   RefreshCw,
   Shapes,
+  X,
   Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -42,6 +44,8 @@ export interface ObjectDefinitionPanelProps {
   target: DatabaseSelectedObject | null;
   /** 递增时把焦点移到编辑器（对象菜单「编辑」）。 */
   editRequestSeq?: number;
+  /** 从菜单「编辑」打开时直接进入编辑态。 */
+  startEditing?: boolean;
   onOpenInSql: (sql: string, title: string) => void;
 }
 
@@ -49,6 +53,7 @@ export function ObjectDefinitionPanel({
   connection,
   target,
   editRequestSeq = 0,
+  startEditing = false,
   onOpenInSql,
 }: ObjectDefinitionPanelProps) {
   const [data, setData] = useState<DatabaseObjectDefinitionResponse | null>(
@@ -59,6 +64,8 @@ export function ObjectDefinitionPanel({
   const [copied, setCopied] = useState(false);
   const [definitionText, setDefinitionText] = useState("");
   const [saving, setSaving] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [focusSeq, setFocusSeq] = useState(0);
   const [notice, setNotice] = useState<{
     kind: "success" | "error";
     text: string;
@@ -99,12 +106,27 @@ export function ObjectDefinitionPanel({
     }
   }, [connection.id, target]);
 
+  const targetKey = target
+    ? `${target.schema}:${target.kind}:${target.name}:${target.tableName ?? ""}`
+    : "";
+
   useEffect(() => {
     void loadDefinition();
     return () => {
       requestSeqRef.current += 1;
     };
   }, [loadDefinition]);
+
+  useEffect(() => {
+    setIsEditing(false);
+    setNotice(null);
+  }, [targetKey]);
+
+  useEffect(() => {
+    if (!startEditing) return;
+    setIsEditing(true);
+    setFocusSeq((value) => value + 1);
+  }, [startEditing, editRequestSeq]);
 
   if (!target) {
     return (
@@ -121,14 +143,23 @@ export function ObjectDefinitionPanel({
   const meta = KIND_META[target.kind];
   const KindIcon = meta.icon;
   const qualified = `${target.schema}.${target.name}`;
-  const dirty =
-    Boolean(data?.definition) && definitionText !== data?.definition;
 
   const copyDefinition = async () => {
     if (!data?.definition) return;
     await navigator.clipboard?.writeText(definitionText || data.definition);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1500);
+  };
+
+  const startEditingObject = () => {
+    setIsEditing(true);
+    setFocusSeq((value) => value + 1);
+  };
+
+  const cancelEditing = () => {
+    setDefinitionText(data?.definition ?? "");
+    setIsEditing(false);
+    setNotice(null);
   };
 
   const runDefinition = async (sqlOverride?: string) => {
@@ -143,6 +174,7 @@ export function ObjectDefinitionPanel({
         dryRun: false,
         readOnly: false,
       });
+      setIsEditing(false);
       await loadDefinition();
       setNotice({ kind: "success", text: "已执行" });
     } catch (cause) {
@@ -172,8 +204,11 @@ export function ObjectDefinitionPanel({
           data-testid="database-object-definition-refresh"
           aria-label="刷新对象定义"
           title="刷新"
-          onClick={() => void loadDefinition()}
-          className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          onClick={() => {
+            setIsEditing(false);
+            void loadDefinition();
+          }}
+          className="inline-flex size-7 items-center justify-center rounded-md text-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
         >
           <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
         </button>
@@ -182,7 +217,7 @@ export function ObjectDefinitionPanel({
           data-testid="database-object-definition-copy"
           onClick={() => void copyDefinition()}
           disabled={!data?.definition}
-          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
+          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-foreground/80 transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
         >
           {copied ? (
             <Check className="size-3.5" />
@@ -193,26 +228,6 @@ export function ObjectDefinitionPanel({
         </button>
         <button
           type="button"
-          data-testid="database-object-definition-run"
-          onClick={() => void runDefinition()}
-          disabled={
-            !data?.definition || saving || definitionText.trim().length === 0
-          }
-          className={`inline-flex h-7 items-center gap-1 rounded-md px-2 transition-colors disabled:opacity-40 ${
-            dirty
-              ? "text-primary hover:bg-primary/10"
-              : "text-muted-foreground hover:bg-accent hover:text-foreground"
-          }`}
-        >
-          {saving ? (
-            <Loader2 className="size-3.5 animate-spin" />
-          ) : (
-            <Play className="size-3.5" />
-          )}
-          {saving ? "执行中" : "执行"}
-        </button>
-        <button
-          type="button"
           data-testid="database-object-definition-open-sql"
           onClick={() => {
             if (definitionText.trim()) {
@@ -220,10 +235,53 @@ export function ObjectDefinitionPanel({
             }
           }}
           disabled={!data?.definition}
-          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
+          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-foreground/80 transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
         >
           <FileCode2 className="size-3.5" />在 SQL 中打开
         </button>
+        {isEditing ? (
+          <>
+            <button
+              type="button"
+              data-testid="database-object-definition-cancel"
+              onClick={cancelEditing}
+              disabled={saving}
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-foreground/80 transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
+            >
+              <X className="size-3.5" />
+              取消
+            </button>
+            <button
+              type="button"
+              data-testid="database-object-definition-run"
+              onClick={() => void runDefinition()}
+              disabled={
+                !data?.definition ||
+                saving ||
+                definitionText.trim().length === 0
+              }
+              className="inline-flex h-7 items-center gap-1 rounded-md bg-primary px-3 font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-40"
+            >
+              {saving ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Play className="size-3.5" />
+              )}
+              {saving ? "执行中" : "执行"}
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            data-testid="database-object-definition-edit"
+            onClick={startEditingObject}
+            disabled={!data?.definition}
+            className="inline-flex h-7 items-center gap-1 rounded-md bg-primary px-3 font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-40"
+          >
+            <Pencil className="size-3.5" />
+            编辑
+          </button>
+        )}
       </div>
 
       {target.tableName || target.detail ? (
@@ -280,8 +338,15 @@ export function ObjectDefinitionPanel({
             onChange={setDefinitionText}
             engine={connection.engine}
             placeholder="编辑对象定义 SQL"
-            onRun={(text) => void runDefinition(text)}
-            focusRequest={editRequestSeq}
+            readOnly={!isEditing}
+            {...(isEditing
+              ? {
+                  onRun: (text: string) => {
+                    void runDefinition(text);
+                  },
+                }
+              : {})}
+            focusRequest={focusSeq}
           />
         </div>
       ) : (

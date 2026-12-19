@@ -132,6 +132,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
     selectedTable,
     selectedObject,
     objectEditSeq,
+    objectEditMode,
     schemaByConnection,
     schemaOverviewCache,
     tableDetailCache,
@@ -1204,6 +1205,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                 connection={activeConnection}
                 target={selectedObject}
                 editRequestSeq={objectEditSeq}
+                startEditing={objectEditMode}
                 onOpenInSql={(sql, title) =>
                   openSqlTabForConnection(activeConnection.id, sql, title)
                 }

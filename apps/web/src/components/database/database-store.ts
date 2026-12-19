@@ -262,6 +262,8 @@ interface DatabaseWorkbenchState {
   selectedObject: DatabaseSelectedObject | null;
   /** 每次从对象菜单选「编辑」递增，通知对象定义页聚焦编辑区。 */
   objectEditSeq: number;
+  /** 当前对象是否应直接进入编辑态（从菜单「编辑」打开时为 true）。 */
+  objectEditMode: boolean;
   schemaByConnection: Record<string, DatabaseSchemaOverviewResponse>;
   /** 统一对象树展开节点（支持同时展开多个连接与多个模式）。 */
   expandedTreeKeys: string[];
@@ -358,6 +360,7 @@ export const useDatabaseWorkbenchStore = create<DatabaseWorkbenchState>(
     selectedTable: null,
     selectedObject: null,
     objectEditSeq: 0,
+    objectEditMode: false,
     schemaByConnection: {},
     expandedTreeKeys: [],
     schemaOverviewCache: {},
@@ -481,11 +484,12 @@ export const useDatabaseWorkbenchStore = create<DatabaseWorkbenchState>(
         objectEditSeq: options?.edit
           ? state.objectEditSeq + 1
           : state.objectEditSeq,
+        objectEditMode: Boolean(options?.edit),
       }));
     },
 
     clearSelectedObject() {
-      set({ selectedObject: null });
+      set({ selectedObject: null, objectEditMode: false });
     },
 
     setSchemaOverview(connectionId, overview) {

@@ -91,6 +91,7 @@ function resetStore() {
     selectedTable: null,
     selectedObject: null,
     objectEditSeq: 0,
+    objectEditMode: false,
     schemaByConnection: {},
     expandedTreeKeys: [],
     schemaOverviewCache: {},
@@ -1347,9 +1348,6 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
     await waitFor(() => {
       const editor = screen.getByTestId("database-object-definition-editor");
       expect(editor.textContent).toContain("CREATE SEQUENCE");
-      expect(
-        editor.querySelector(".cm-content")?.getAttribute("contenteditable"),
-      ).toBe("true");
     });
     expect(seqItem.closest("button")?.getAttribute("aria-current")).toBe(
       "true",
@@ -1362,8 +1360,15 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
           u.includes("name=seq_order_id"),
       ),
     ).toBe(true);
+    // 查看态没有执行按钮，需先点编辑
+    expect(screen.queryByTestId("database-object-definition-run")).toBeNull();
+    fireEvent.click(screen.getByTestId("database-object-definition-edit"));
+    await waitFor(() => {
+      expect(screen.getByTestId("database-object-definition-run")).toBeTruthy();
+    });
+    expect(screen.queryByTestId("database-object-definition-edit")).toBeNull();
 
-    // 对象定义可从编辑器执行
+    // 编辑态点执行提交定义，成功后回到查看态
     fireEvent.click(screen.getByTestId("database-object-definition-run"));
     await waitFor(() => {
       expect(queryBodies.length).toBe(1);
@@ -1378,6 +1383,10 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
       expect(
         screen.getByTestId("database-object-definition-notice").textContent,
       ).toContain("已执行");
+      expect(screen.queryByTestId("database-object-definition-run")).toBeNull();
+      expect(
+        screen.getByTestId("database-object-definition-edit"),
+      ).toBeTruthy();
     });
 
     // 条目更多操作包含编辑、查看定义、新建查询与删除
@@ -1391,6 +1400,11 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
     fireEvent.click(screen.getByRole("menuitem", { name: "编辑" }));
     await waitFor(() => {
       expect(useDatabaseWorkbenchStore.getState().objectEditSeq).toBe(1);
+      expect(screen.getByTestId("database-object-definition-run")).toBeTruthy();
+    });
+    fireEvent.click(screen.getByTestId("database-object-definition-cancel"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("database-object-definition-run")).toBeNull();
     });
 
     // 删除表弹窗需输入精确表名才启用确认按钮
