@@ -24,9 +24,16 @@ import {
 } from "@zui/components/ui/select.js";
 import { Switch } from "@zui/components/ui/switch.js";
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@zui/components/ui/tooltip.js";
+import {
   SettingsGroupCard,
   SettingsSubheading,
 } from "@zui/settings/SettingsPageParts.js";
+import { Info } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { surfaceFetch } from "./surfaceApi";
 
@@ -87,6 +94,75 @@ const EXTRA_FIELD_KEYS: readonly AgentGovernanceNumericKey[] =
   AGENT_GOVERNANCE_FIELDS.map((field) => field.key).filter(
     (key) => !GROUPED_KEY_SET.has(key),
   );
+
+const FIELD_TOOLTIPS: Record<AgentGovernanceNumericKey, string> = {
+  subagentMaxDepth: "子任务可递归派生的最大层数",
+  subagentMaxConcurrency: "同时运行的后台子任务数量上限",
+  subagentMaxContinuations: "主任务等待后台结果的最大轮数",
+  agentMaxTurns: "单次对话轮询模型的最大步数",
+  executeTimeoutMs: "单条终端命令允许运行的最长时间",
+  agentStreamIdleTimeoutMs: "模型流式输出中断判定的静默时长",
+  llmRequestMaxRetries: "模型接口临时报错后的自动重试次数",
+  oscillationWarnThreshold: "检测到重复操作后发出提醒的次数",
+  oscillationStopThreshold: "重复操作达到该次数后自动中止",
+  compactKeepMessages: "已知上下文窗口压缩后保留的消息数",
+  compactFallbackKeepMessages: "未知上下文窗口压缩后保留的消息数",
+  canvasExportMaxBytes: "单次画布导出允许的最大文件体积",
+  harnessContentOffloadBytes: "超出该体积的工具输出自动存盘保存",
+  harnessSessionWarnBytes: "单个会话体积超过该值时触发告警",
+  harnessOrphanGraceMs: "无引用缓存文件清理前的保留时长",
+  harnessGcBatchSize: "每次后台垃圾回收最多清理的文件数",
+  harnessGcIntervalMs: "后台定时扫描并清理废弃缓存的间隔",
+  taskAutoArchiveScanIntervalMs: "定时扫描旧任务执行自动归档的间隔",
+};
+
+function ParamLabelWithTooltip({
+  label,
+  tip,
+  rangeText,
+  htmlFor,
+}: {
+  label: string;
+  tip: string;
+  rangeText?: string;
+  htmlFor?: string;
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-1.5">
+      {htmlFor ? (
+        <label
+          htmlFor={htmlFor}
+          className="min-w-0 text-ui-base font-medium text-foreground"
+        >
+          {label}
+        </label>
+      ) : (
+        <span className="min-w-0 text-ui-base font-medium text-foreground">
+          {label}
+        </span>
+      )}
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-label={`${label}说明`}
+            className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-foreground-subtle transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-input-border-focused"
+          >
+            <Info className="size-3.5" aria-hidden="true" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="top" align="start" sideOffset={6}>
+          <div className="space-y-0.5">
+            <div>{tip}</div>
+            {rangeText ? (
+              <div className="font-mono text-ui-xs opacity-75">{rangeText}</div>
+            ) : null}
+          </div>
+        </TooltipContent>
+      </Tooltip>
+    </div>
+  );
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -242,17 +318,18 @@ export function HostAgentGovernanceSection() {
     const field = FIELD_BY_KEY.get(key);
     if (!field) return null;
     const { min, max } = AGENT_GOVERNANCE_LIMITS[field.key];
+    const tip = FIELD_TOOLTIPS[field.key];
     return (
       <div
         key={field.key}
         className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0"
       >
-        <label
+        <ParamLabelWithTooltip
+          label={field.label}
+          tip={tip}
+          rangeText={`范围 ${min.toLocaleString()} – ${max.toLocaleString()}`}
           htmlFor={`zcode-gov-${field.key}`}
-          className="min-w-0 text-ui-base font-medium text-foreground"
-        >
-          {field.label}
-        </label>
+        />
         <Input
           id={`zcode-gov-${field.key}`}
           type="number"
@@ -277,129 +354,135 @@ export function HostAgentGovernanceSection() {
   );
 
   return (
-    <form className="space-y-5" onSubmit={(e) => void handleSave(e)}>
-      <section className="space-y-3">
-        <SettingsSubheading>存储与引擎</SettingsSubheading>
-        <SettingsGroupCard>
-          {metrics ? (
-            <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
-              <span className="min-w-0 text-ui-base font-medium text-foreground">
-                会话存储容量
-              </span>
-              <div className="flex shrink-0 flex-nowrap items-center justify-end gap-3">
-                <span className="truncate text-ui-base text-foreground-subtle tabular-nums">
-                  {`${formatBytes(metrics.instance.objectBytes + pgBytes)} · ${metrics.instance.objectCount} 个文件`}
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="lg"
-                  onClick={() => void loadAll()}
-                  className="shrink-0 bg-input"
-                >
-                  刷新
-                </Button>
+    <TooltipProvider delayDuration={200}>
+      <form className="space-y-5" onSubmit={(e) => void handleSave(e)}>
+        <section className="space-y-3">
+          <SettingsSubheading>存储与引擎</SettingsSubheading>
+          <SettingsGroupCard>
+            {metrics ? (
+              <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
+                <ParamLabelWithTooltip
+                  label="会话存储容量"
+                  tip="历史会话与对象缓存占用总量"
+                />
+                <div className="flex shrink-0 flex-nowrap items-center justify-end gap-3">
+                  <span className="truncate text-ui-base text-foreground-subtle tabular-nums">
+                    {`${formatBytes(metrics.instance.objectBytes + pgBytes)} · ${metrics.instance.objectCount} 个文件`}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="lg"
+                    onClick={() => void loadAll()}
+                    className="shrink-0 bg-input"
+                  >
+                    刷新
+                  </Button>
+                </div>
               </div>
-            </div>
-          ) : null}
-          <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
-            <span className="min-w-0 text-ui-base font-medium text-foreground">
-              执行引擎
-            </span>
-            <Select
-              value={harnessId}
-              disabled={saving}
-              onValueChange={(next) => {
-                if (next) setHarnessId(next);
-              }}
-            >
-              <SelectTrigger
-                size="lg"
-                aria-label="执行引擎"
-                className="w-44 shrink-0 justify-between"
+            ) : null}
+            <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
+              <ParamLabelWithTooltip
+                label="执行引擎"
+                tip="处理对话与工具调用的默认引擎"
+              />
+              <Select
+                value={harnessId}
+                disabled={saving}
+                onValueChange={(next) => {
+                  if (next) setHarnessId(next);
+                }}
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {harnessProviders.map((provider) => (
-                  <SelectItem key={provider.id} value={provider.id}>
-                    {provider.displayName}
-                  </SelectItem>
-                ))}
-                {!hasRegisteredHarness ? (
-                  <SelectItem value={harnessId} disabled>
-                    {`${harnessId}（未注册）`}
-                  </SelectItem>
-                ) : null}
-              </SelectContent>
-            </Select>
-          </div>
-        </SettingsGroupCard>
-      </section>
+                <SelectTrigger
+                  size="lg"
+                  aria-label="执行引擎"
+                  className="w-44 shrink-0 justify-between"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {harnessProviders.map((provider) => (
+                    <SelectItem key={provider.id} value={provider.id}>
+                      {provider.displayName}
+                    </SelectItem>
+                  ))}
+                  {!hasRegisteredHarness ? (
+                    <SelectItem value={harnessId} disabled>
+                      {`${harnessId}（未注册）`}
+                    </SelectItem>
+                  ) : null}
+                </SelectContent>
+              </Select>
+            </div>
+          </SettingsGroupCard>
+        </section>
 
-      <section className="space-y-3">
-        <SettingsSubheading>执行与重试</SettingsSubheading>
-        <SettingsGroupCard>
-          {EXECUTION_FIELD_KEYS.map(renderNumericRow)}
-          <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
-            <span className="min-w-0 text-ui-base font-medium text-foreground">
-              模型请求无限重试
-            </span>
-            <Switch
-              aria-label="模型请求无限重试"
-              checked={infiniteRetry}
-              disabled={saving}
-              onCheckedChange={setInfiniteRetry}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
-            <span className="min-w-0 text-ui-base font-medium text-foreground">
-              保存完整调试轨迹
-            </span>
-            <Switch
-              aria-label="保存完整调试轨迹"
-              checked={captureFullState}
-              disabled={saving}
-              onCheckedChange={setCaptureFullState}
-            />
-          </div>
-        </SettingsGroupCard>
-      </section>
+        <section className="space-y-3">
+          <SettingsSubheading>执行与重试</SettingsSubheading>
+          <SettingsGroupCard>
+            {EXECUTION_FIELD_KEYS.map(renderNumericRow)}
+            <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
+              <ParamLabelWithTooltip
+                label="模型请求无限重试"
+                tip="开启后模型接口报错将持续重试"
+              />
+              <Switch
+                aria-label="模型请求无限重试"
+                checked={infiniteRetry}
+                disabled={saving}
+                onCheckedChange={setInfiniteRetry}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
+              <ParamLabelWithTooltip
+                label="保存完整调试轨迹"
+                tip="记录完整运行状态供排查问题"
+              />
+              <Switch
+                aria-label="保存完整调试轨迹"
+                checked={captureFullState}
+                disabled={saving}
+                onCheckedChange={setCaptureFullState}
+              />
+            </div>
+          </SettingsGroupCard>
+        </section>
 
-      <section className="space-y-3">
-        <SettingsSubheading>上下文与清理</SettingsSubheading>
-        <SettingsGroupCard>
-          {[...STORAGE_AND_COMPACTION_FIELD_KEYS, ...EXTRA_FIELD_KEYS].map(
-            renderNumericRow,
-          )}
-        </SettingsGroupCard>
-      </section>
+        <section className="space-y-3">
+          <SettingsSubheading>上下文与清理</SettingsSubheading>
+          <SettingsGroupCard>
+            {[...STORAGE_AND_COMPACTION_FIELD_KEYS, ...EXTRA_FIELD_KEYS].map(
+              renderNumericRow,
+            )}
+          </SettingsGroupCard>
+        </section>
 
-      <div className="flex items-center justify-between gap-4 pt-1">
-        <div className="min-w-0 flex-1 text-ui-sm">
-          {validationError ? (
-            <span role="alert" className="text-destructive">
-              {validationError}
-            </span>
-          ) : error ? (
-            <span role="alert" className="text-destructive">
-              {error}
-            </span>
-          ) : feedback ? (
-            <span role="status" className="text-emerald-600">
-              {feedback}
-            </span>
-          ) : null}
+        <div className="flex items-center justify-between gap-4 pt-1">
+          <div className="min-w-0 flex-1 text-ui-sm">
+            {validationError ? (
+              <span role="alert" className="text-destructive">
+                {validationError}
+              </span>
+            ) : error ? (
+              <span role="alert" className="text-destructive">
+                {error}
+              </span>
+            ) : feedback ? (
+              <span role="status" className="text-emerald-600">
+                {feedback}
+              </span>
+            ) : null}
+          </div>
+          <Button
+            type="submit"
+            size="lg"
+            disabled={saving || Boolean(validationError)}
+            className="w-24 shrink-0"
+          >
+            {saving ? "保存中…" : "保存"}
+          </Button>
         </div>
-        <Button
-          type="submit"
-          size="lg"
-          disabled={saving || Boolean(validationError)}
-          className="w-24 shrink-0"
-        >
-          {saving ? "保存中…" : "保存"}
-        </Button>
-      </div>
-    </form>
+      </form>
+    </TooltipProvider>
   );
 }

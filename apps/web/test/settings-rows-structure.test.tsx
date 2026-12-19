@@ -183,7 +183,19 @@ describe("设置区结构：标签在左、控件在右（横排）", () => {
       const input = screen.getByRole("spinbutton", { name: field.label });
       expectControlRight(input, field.label);
       expect(input.parentElement?.querySelector("p")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: `${field.label}说明` }),
+      ).toBeInTheDocument();
     }
+    expect(
+      screen.getByRole("button", { name: "执行引擎说明" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "模型请求无限重试说明" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "保存完整调试轨迹说明" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("spinbutton", { name: "画布导出上限（字节）" }),
     ).toHaveValue(268_435_456);

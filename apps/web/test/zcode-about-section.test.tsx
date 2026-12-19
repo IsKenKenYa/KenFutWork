@@ -110,4 +110,15 @@ describe("ZCode 设置 → 关于（宿主件）", () => {
       DesktopCommandIds.CheckForUpdates,
     );
   });
+
+  it("点击复制服务地址按钮将当前地址写入剪贴板", async () => {
+    stubHealth({ ok: true, service: "kenfutwork-server", version: "1.2.3" });
+    renderAbout();
+    await screen.findByText("kenfutwork-server · v1.2.3");
+
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText");
+    await user.click(screen.getByRole("button", { name: "复制服务地址" }));
+    expect(writeText).toHaveBeenCalledWith(window.location.origin);
+  });
 });

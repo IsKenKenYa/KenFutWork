@@ -430,26 +430,28 @@ export function GeneralSectionContent({
             }
           />
         ) : null}
-        <SettingsRow
-          label={intl.formatMessage({
-            id: "settings.nativeSearchEnhancements",
-          })}
-          description={intl.formatMessage({
-            id: "settings.nativeSearchEnhancementsDescription",
-          })}
-          control={
-            <Switch
-              aria-label={intl.formatMessage({
-                id: "settings.nativeSearchEnhancements",
-              })}
-              checked={nativeSearchEnhancementsEnabled}
-              data-testid={TID_SETTINGS_NATIVE_SEARCH_SWITCH}
-              onCheckedChange={(checked) => {
-                void onNativeSearchEnhancementsEnabledChange(checked);
-              }}
-            />
-          }
-        />
+        {platform?.supportsAppRuntimePreferences !== false ? (
+          <SettingsRow
+            label={intl.formatMessage({
+              id: "settings.nativeSearchEnhancements",
+            })}
+            description={intl.formatMessage({
+              id: "settings.nativeSearchEnhancementsDescription",
+            })}
+            control={
+              <Switch
+                aria-label={intl.formatMessage({
+                  id: "settings.nativeSearchEnhancements",
+                })}
+                checked={nativeSearchEnhancementsEnabled}
+                data-testid={TID_SETTINGS_NATIVE_SEARCH_SWITCH}
+                onCheckedChange={(checked) => {
+                  void onNativeSearchEnhancementsEnabledChange(checked);
+                }}
+              />
+            }
+          />
+        ) : null}
       </SettingsGroupCard>
 
       <SettingsGroupCard>
@@ -560,7 +562,7 @@ export function GeneralSectionContent({
       </SettingsGroupCard>
 
       <SettingsGroupCard>
-        {isDesktop ? (
+        {isDesktop && platform?.supportsAppRuntimePreferences !== false ? (
           <>
             <SettingsRow
               label={intl.formatMessage({
@@ -646,7 +648,8 @@ export function GeneralSectionContent({
             />
           }
         />
-        {isWindowsDesktop ? (
+        {isWindowsDesktop &&
+        platform?.supportsAppRuntimePreferences !== false ? (
           <SettingsRow
             label={intl.formatMessage({ id: "settings.closeToTrayOnWindows" })}
             description={intl.formatMessage({
@@ -662,7 +665,7 @@ export function GeneralSectionContent({
             }
           />
         ) : null}
-        {isDesktop ? (
+        {isDesktop && platform?.supportsAppRuntimePreferences !== false ? (
           <SettingsRow
             label={intl.formatMessage({ id: "settings.keepAwakeWhileRunning" })}
             description={intl.formatMessage({
@@ -901,22 +904,24 @@ export function GeneralSectionContent({
       {/* 宿主实例设置：上下文自动压缩（instance_settings；vendored 无此配置项） */}
       <HostInstanceAutoCompactSetting />
 
-      <SettingsGroupCard>
-        <SettingsRow
-          label={intl.formatMessage({ id: "settings.dataBaseDir" })}
-          description={intl.formatMessage({
-            id: "settings.dataBaseDirDescription",
-          })}
-          control={
-            <DataBaseDirControl
-              dataBaseDir={dataBaseDir}
-              defaultHomeDir={defaultHomeDir}
-              onDataBaseDirChange={onDataBaseDirChange}
-              onSelectDataBaseDir={onSelectDataBaseDir}
-            />
-          }
-        />
-      </SettingsGroupCard>
+      {platform?.supportsAppRuntimePreferences !== false ? (
+        <SettingsGroupCard>
+          <SettingsRow
+            label={intl.formatMessage({ id: "settings.dataBaseDir" })}
+            description={intl.formatMessage({
+              id: "settings.dataBaseDirDescription",
+            })}
+            control={
+              <DataBaseDirControl
+                dataBaseDir={dataBaseDir}
+                defaultHomeDir={defaultHomeDir}
+                onDataBaseDirChange={onDataBaseDirChange}
+                onSelectDataBaseDir={onSelectDataBaseDir}
+              />
+            }
+          />
+        </SettingsGroupCard>
+      ) : null}
 
     </div>
   );
