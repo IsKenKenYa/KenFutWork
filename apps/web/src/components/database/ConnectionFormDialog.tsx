@@ -414,7 +414,7 @@ export function ConnectionFormDialog({
                 {editing ? "编辑数据库连接" : "新建数据库连接"}
               </h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                新连接默认仅对 AI 开放只读权限，可在创建后按细类调整
+                默认只读 · 创建后可调整
               </p>
             </div>
             <button
@@ -775,8 +775,7 @@ export function ConnectionFormDialog({
                   </select>
                 </div>
                 <div className="flex items-end text-xs text-muted-foreground">
-                  普通连接已内置支持；若启用国密认证，请在下方切换 JDBC
-                  桥接并选择 kingbase8.jar。
+                  普通连接内置 · 国密请切换 JDBC 桥接并选择 kingbase8.jar
                 </div>
               </div>
             ) : null}
@@ -1083,7 +1082,7 @@ export function ConnectionFormDialog({
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="例如：仅含业务报表表，禁止 AI 写操作"
+                placeholder="例如：报表库"
                 className={FIELD_INPUT_CLASS}
               />
             </div>

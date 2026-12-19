@@ -1969,7 +1969,7 @@ export function DatabaseObjectTree({
           <div className="p-2 text-destructive">{error}</div>
         ) : connections.length === 0 ? (
           <div className="px-3 py-8 text-center text-muted-foreground">
-            还没有数据库连接，点击上方「+」新建
+            暂无连接 · 点上方「+」新建
           </div>
         ) : renderedConnections.length === 0 ? (
           <div className="px-3 py-6 text-center text-muted-foreground">

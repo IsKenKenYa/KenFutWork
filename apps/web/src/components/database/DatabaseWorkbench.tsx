@@ -660,7 +660,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
   const handleSendContextToAi = () => {
     if (!activeConnection) return;
     const lines = [
-      `请帮我基于数据库连接「${activeConnection.name}」（ID: ${activeConnection.id}，类型: ${DATABASE_ENGINE_META[activeConnection.engine].label}）进行分析：`,
+      `请帮我基于数据库连接「${activeConnection.name}」（ID: ${activeConnection.id} · 类型: ${DATABASE_ENGINE_META[activeConnection.engine].label}）进行分析：`,
     ];
     if (activeTab === "sql" && activeSqlTab.sql.trim()) {
       lines.push("当前 SQL：", "```sql", activeSqlTab.sql.trim(), "```");
@@ -1106,8 +1106,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                 <div className="space-y-1">
                   <h3 className="text-base font-semibold">数据库</h3>
                   <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
-                    支持 6 种常用数据库，可浏览编辑数据、运行 SQL 并控制 AI
-                    权限。
+                    支持 6 种常用数据库 · 数据编辑 · SQL · AI 权限
                   </p>
                 </div>
                 <button
@@ -1284,7 +1283,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                       onClick={() =>
                         void runSql(activeSqlTab.sql, { dryRun: true })
                       }
-                      title="试跑，执行后自动回滚"
+                      title="试跑（执行后回滚）"
                       className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40"
                     >
                       <FlaskConical className="size-3.5" />
@@ -1472,9 +1471,9 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
         open={saveQueryDialogOpen}
         mode="prompt"
         title="收藏常用查询"
-        description="保存后可随时在当前连接的「已收藏」菜单中一键载入。"
+        description="保存后可在「已收藏」载入"
         initialValue={activeSqlTab.title}
-        placeholder="输入查询名称，例如：近 7 日订单汇总"
+        placeholder="例如：近 7 日订单汇总"
         confirmLabel="保存"
         onCancel={() => setSaveQueryDialogOpen(false)}
         onConfirm={confirmSaveCurrentQuery}
@@ -1488,7 +1487,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
         title="删除数据库连接"
         description={
           pendingDeleteConn
-            ? `确认删除「${pendingDeleteConn.name}」吗？该操作仅移除连接配置与本地凭据，不会删除远端数据库，历史审计记录也会保留。`
+            ? `确认删除「${pendingDeleteConn.name}」吗？仅移除连接配置与本地凭据 · 保留远端数据与审计记录`
             : ""
         }
         confirmLabel="删除连接"
@@ -1521,7 +1520,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
         title="清空表数据"
         description={
           pendingTruncateTable
-            ? `将执行 TRUNCATE 清空表「${pendingTruncateTable.table}」中的全部数据且无法恢复，确认继续吗？`
+            ? `将执行 TRUNCATE 清空表「${pendingTruncateTable.table}」 · 数据无法恢复`
             : ""
         }
         confirmLabel="确认清空"

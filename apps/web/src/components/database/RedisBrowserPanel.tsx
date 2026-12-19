@@ -489,7 +489,7 @@ export function RedisBrowserPanel({
             onKeyDown={(e) => {
               if (e.key === "Enter") void runScan(false, "0");
             }}
-            placeholder="筛选 Key，如 user:*"
+            placeholder="筛选 Key（如 user:*）"
             className="h-7 w-full rounded-md border border-border/80 bg-background pr-2.5 pl-8 font-mono text-xs outline-none focus:border-foreground/40"
           />
         </div>
@@ -595,7 +595,7 @@ export function RedisBrowserPanel({
                     value={ttlInput}
                     onChange={(e) => setTtlInput(e.target.value)}
                     className="w-20 rounded border border-border bg-background px-1.5 py-1 font-mono"
-                    title="过期时间（秒），-1 永不过期"
+                    title="过期秒数（-1 永不过期）"
                   />
                   <button
                     type="button"
@@ -683,7 +683,7 @@ export function RedisBrowserPanel({
                     onKeyDown={(e) => {
                       if (e.key === "Enter") void handleRunCommand();
                     }}
-                    placeholder="输入 Redis 命令，如 GET mykey / INFO server / HGETALL user:1"
+                    placeholder="Redis 命令（如 GET mykey）"
                     className="flex-1 rounded border border-border bg-background px-2.5 py-1 font-mono text-xs"
                   />
                   <button
@@ -734,7 +734,7 @@ export function RedisBrowserPanel({
                   type="text"
                   value={newKeyName}
                   onChange={(e) => setNewKeyName(e.target.value)}
-                  placeholder="Key 名称，例如 session:demo:1"
+                  placeholder="Key 名称（如 session:demo:1）"
                   className="w-full rounded border border-border bg-background px-2.5 py-1.5 font-mono"
                 />
                 <div className="grid grid-cols-2 gap-2">

@@ -414,7 +414,7 @@ export function TableStructureDesigner({
   if (!draft) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-xs text-muted-foreground">
-        <span>从左侧对象树选择一张表编辑结构，或直接新建表</span>
+        <span>从左侧选表编辑 · 或新建表</span>
         <button
           type="button"
           onClick={() => onStartCreateTable(targetSchema)}
@@ -1356,8 +1356,7 @@ export function TableStructureDesigner({
               </div>
               <div className="flex min-h-0 flex-1 flex-col gap-3 p-5 text-xs">
                 <p className="text-muted-foreground">
-                  执行前可直接修改下方 SQL，将按顺序提交到「{connection.name}
-                  」。
+                  执行前可修改 SQL · 提交至「{connection.name}」
                 </p>
                 <textarea
                   data-testid="designer-ddl-textarea"

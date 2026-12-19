@@ -31,7 +31,14 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Select,
   SelectContent,
@@ -302,7 +309,7 @@ export function DataGridPanel({
       } else {
         setPreviewSqls(null);
         setCommitMessage(
-          `事务提交成功：共执行 ${res.statements.length} 条变更，影响 ${res.affectedRows} 行（${res.durationMs} ms）`,
+          `已提交 ${res.statements.length} 条 · 影响 ${res.affectedRows} 行 · ${res.durationMs} ms`,
         );
         await fetchTablePage();
       }
@@ -383,7 +390,7 @@ export function DataGridPanel({
   }, []);
 
   // 捕获阶段处理 Esc：优先关闭 SQL 预览弹窗 / 单元格详情抽屉 / 正在编辑的单元格，避免误关外层工作台弹窗
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!previewSqls && !inspectCell) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -869,7 +876,7 @@ export function DataGridPanel({
                   </div>
                 ) : !canEdit && showReadonlyBadgeInline ? (
                   <span
-                    title="该表没有主键，暂仅支持只读浏览"
+                    title="无主键 · 仅只读浏览"
                     className="inline-flex h-6 shrink-0 items-center rounded-md border border-border/70 bg-muted/50 px-2 text-[11px] whitespace-nowrap text-muted-foreground"
                   >
                     无主键 · 只读
@@ -988,7 +995,7 @@ export function DataGridPanel({
           <div className="flex h-full items-center justify-center p-6 text-xs text-muted-foreground">
             {activeResult
               ? activeResult.affectedRows !== null
-                ? `执行完成，影响 ${activeResult.affectedRows} 行（${activeResult.durationMs} ms）`
+                ? `执行完成 · 影响 ${activeResult.affectedRows} 行 · ${activeResult.durationMs} ms`
                 : "查询成功，无返回行"
               : mode === "table"
                 ? "从左侧选择一张表查看数据"

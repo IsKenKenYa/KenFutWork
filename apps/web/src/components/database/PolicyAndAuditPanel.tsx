@@ -279,7 +279,7 @@ export function PolicyEditorPanel({
               AI 权限
             </h3>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              仅限制 AI 对话操作，不影响手动执行 SQL
+              仅限 AI 对话 · 不影响手动 SQL
             </p>
           </div>
           <div className="flex items-center gap-2.5">
@@ -386,9 +386,7 @@ export function PolicyEditorPanel({
                 >
                   定时任务允许写入
                 </label>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  默认仅只读，避免自动任务改坏数据
-                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">默认只读</p>
               </div>
               <ToggleSwitch
                 id="policy-automation-write"
@@ -423,14 +421,23 @@ export function PolicyEditorPanel({
                 />
               </div>
               {policy.maskSensitiveColumns ? (
-                <input
-                  type="text"
-                  aria-label="敏感字段关键词"
-                  value={sensitivePatternsText}
-                  onChange={(e) => setSensitivePatternsText(e.target.value)}
-                  placeholder="password, secret, token, api_key, id_card..."
-                  className="mt-2.5 h-8 w-full rounded-lg border border-border/80 bg-muted/20 px-2.5 font-mono text-[11px] text-foreground outline-none focus:border-foreground/40 focus:bg-background"
-                />
+                <div className="mt-2.5 flex items-center justify-between gap-4 border-t border-border/50 pt-2.5">
+                  <label
+                    htmlFor="policy-sensitive-patterns"
+                    className="text-xs text-muted-foreground"
+                  >
+                    敏感字段关键词
+                  </label>
+                  <input
+                    id="policy-sensitive-patterns"
+                    type="text"
+                    aria-label="敏感字段关键词"
+                    value={sensitivePatternsText}
+                    onChange={(e) => setSensitivePatternsText(e.target.value)}
+                    placeholder="password, secret, token, api_key, id_card..."
+                    className="h-8 w-64 shrink-0 rounded-lg border border-border/80 bg-muted/20 px-2.5 font-mono text-[11px] text-foreground outline-none focus:border-foreground/40 focus:bg-background"
+                  />
+                </div>
               ) : null}
             </div>
           </div>
@@ -716,7 +723,7 @@ export function PolicyEditorPanel({
                 </div>
               )}
               <p className="text-[11px] text-muted-foreground">
-                多个名称用逗号分隔，留空不限；禁止名单优先于允许名单。
+                逗号分隔 · 留空不限 · 禁止优先
               </p>
             </div>
           ) : null}
@@ -1422,7 +1429,7 @@ export function DriverManagerPanel() {
               驱动管理
             </h3>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              管理已内置及按需安装的数据库驱动与 JDBC JAR。
+              内置与按需驱动 · JDBC JAR
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -1696,15 +1703,15 @@ export function DriverManagerPanel() {
                         <div className="mt-2 space-y-1.5 rounded-lg bg-muted/40 p-3 text-[11px] leading-relaxed text-muted-foreground">
                           <p>
                             {driver.javaAvailable
-                              ? "当前仅检测到精简版 Java 运行环境（JRE），缺少编译器（javac）。"
-                              : "当前未检测到 Java 运行环境。"}
-                            如需使用 JDBC 桥接，请安装完整 JDK 11+（推荐 JDK 17
-                            或 21）并配置 JAVA_HOME 或加入
-                            PATH，然后点击「重新检测」。
+                              ? "当前仅检测到 JRE（缺少 javac）"
+                              : "未检测到 Java 环境"}
+                            {" · "}请安装 JDK 11+ 并配置 JAVA_HOME 或 PATH
+                            {" · "}
+                            点击「重新检测」
                           </p>
                           <p>
-                            也可以将预编译的 <code>JdbcBridgeRunner.class</code>{" "}
-                            放入驱动目录下的 <code>jdbc-bridge</code> 文件夹。
+                            或放置 <code>JdbcBridgeRunner.class</code> 至{" "}
+                            <code>jdbc-bridge</code> 目录
                           </p>
                         </div>
                       ) : null}
@@ -1776,8 +1783,8 @@ export function DriverManagerPanel() {
         description={
           pendingRemove?.kind === "driver"
             ? pendingRemove.linked
-              ? `仅解除 ${pendingRemove.title} 的路径绑定，不会删除磁盘上的原始驱动文件。`
-              : `将删除应用驱动目录中已安装的 ${pendingRemove.title} 文件，之后如需连接需重新安装。已保存的数据库连接配置不会被删除。`
+              ? `仅解除 ${pendingRemove.title} 的路径绑定 · 不会删除磁盘上的原始驱动文件`
+              : `删除应用驱动目录中已安装的 ${pendingRemove.title} · 连接配置保留`
             : pendingRemove?.kind === "jar"
               ? "仅解除该 JDBC JAR 的绑定记录，不会删除磁盘上的原始 JAR 文件。"
               : ""
