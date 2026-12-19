@@ -103,24 +103,47 @@ async function registryFetch(url: string): Promise<Response> {
  * Try to extract a GitHub repo URL from npm package metadata.
  * Looks at repository field and homepage.
  */
-function extractGitHubRepo(pkg: Record<string, unknown>): string | undefined {
+export function extractGitHubRepo(
+  pkg: Record<string, unknown>,
+): string | undefined {
   // Check repository field
   const repo = pkg.repository;
-  if (typeof repo === "string" && repo.includes("github.com")) {
-    return normalizeGitHubUrl(repo);
+  if (typeof repo === "string") {
+    const normalized = parseGitHubRepoUrl(repo);
+    if (normalized) return normalized;
   }
   if (repo && typeof repo === "object" && "url" in repo) {
-    const repoUrl = (repo as { url: string }).url;
-    if (repoUrl.includes("github.com")) {
-      return normalizeGitHubUrl(repoUrl);
+    const repoUrl = (repo as { url: unknown }).url;
+    if (typeof repoUrl === "string") {
+      const normalized = parseGitHubRepoUrl(repoUrl);
+      if (normalized) return normalized;
     }
   }
   // Check homepage
   const homepage = pkg.homepage;
-  if (typeof homepage === "string" && homepage.includes("github.com")) {
-    return normalizeGitHubUrl(homepage);
+  if (typeof homepage === "string") {
+    const normalized = parseGitHubRepoUrl(homepage);
+    if (normalized) return normalized;
   }
   return undefined;
+}
+
+function parseGitHubRepoUrl(raw: string): string | undefined {
+  const candidate = normalizeGitHubUrl(raw.trim());
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return undefined;
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  if (hostname !== "github.com" && hostname !== "www.github.com") {
+    return undefined;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return undefined;
+  }
+  return candidate;
 }
 
 function normalizeGitHubUrl(raw: string): string {
@@ -131,7 +154,7 @@ function normalizeGitHubUrl(raw: string): string {
     .replace(/^git:\/\//, "https://")
     .replace(/\.git$/, "");
   // Ensure https://
-  if (url.startsWith("github.com")) {
+  if (url.startsWith("github.com/")) {
     url = `https://${url}`;
   }
   return url;
@@ -257,7 +280,9 @@ export async function getMarketplaceDetail(
 ): Promise<MarketplaceSkillDetail> {
   console.log(`[marketplace] Fetching detail for package: ${packageName}`);
 
-  const encoded = encodeURIComponent(packageName).replace("%40", "@");
+  const encoded = packageName.startsWith("@")
+    ? `@${encodeURIComponent(packageName.slice(1))}`
+    : encodeURIComponent(packageName);
   const response = await registryFetch(`${NPM_REGISTRY_BASE}/${encoded}`);
   const data = (await response.json()) as Record<string, unknown>;
 

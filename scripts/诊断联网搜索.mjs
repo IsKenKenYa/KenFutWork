@@ -76,7 +76,7 @@ if (key === "local-dev-standin-key") {
 }
 
 console.log(
-  `端点：${endpoint}\n检索词：${query}\nKey：${key.slice(0, 6)}…（${key.length} 字符）\n`,
+  `端点：${endpoint}\n检索词：${query}\nKey：已配置（${key.length} 字符）\n`,
 );
 
 const response = await fetch(endpoint, {

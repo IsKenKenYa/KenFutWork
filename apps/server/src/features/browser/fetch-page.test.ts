@@ -88,8 +88,8 @@ describe("受控网页抓取", () => {
 
   it("元素提取：脚本/样式/注释先剥掉，上限截断", () => {
     const html =
-      "<script><a href='x'>假链接</a></script><style>a{}</style><!--<a>x</a>-->" +
-      "<a href='1'>真</a>";
+      "<script><a href='x'>假链接</a></script ><style>a{}</style><!--<a>x</a>-->" +
+      "<scr<script>ipt>bad</script><a href='1'>真</a>";
     expect(extractElements(html)).toEqual([
       { tag: "a", text: "真", hint: 'a[href="1"]' },
     ]);

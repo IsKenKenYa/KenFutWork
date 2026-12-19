@@ -144,10 +144,16 @@ export function decodeEntities(text: string): string {
  * 漏掉这一步时正文里会混进 JS 源码（实测 `var x = 1;` 出现在页面文本里）。
  */
 function stripNonContent(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<!--[\s\S]*?-->/g, " ");
+  let result = html;
+  let previous: string;
+  do {
+    previous = result;
+    result = result
+      .replace(/<script\b[\s\S]*?<\/script[^>]*>/gi, " ")
+      .replace(/<style\b[\s\S]*?<\/style[^>]*>/gi, " ")
+      .replace(/<!--[\s\S]*?-->/g, " ");
+  } while (result !== previous);
+  return result;
 }
 
 function stripTags(html: string): string {

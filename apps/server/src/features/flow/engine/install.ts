@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -136,20 +136,19 @@ const PASSWORD_ALPHABET = `${PASSWORD_UPPER}${PASSWORD_LOWER}${PASSWORD_DIGITS}`
  */
 export function generateCompliantPassword(length = 24): string {
   const safeLength = Math.max(length, 12);
-  const bytes = randomBytes(safeLength * 2);
-  const pick = (alphabet: string, byte: number | undefined) =>
-    alphabet.charAt((byte ?? 0) % alphabet.length);
+  const pick = (alphabet: string) =>
+    alphabet.charAt(randomInt(alphabet.length));
   const chars: string[] = [
-    pick(PASSWORD_UPPER, bytes[0]),
-    pick(PASSWORD_LOWER, bytes[1]),
-    pick(PASSWORD_DIGITS, bytes[2]),
+    pick(PASSWORD_UPPER),
+    pick(PASSWORD_LOWER),
+    pick(PASSWORD_DIGITS),
   ];
   for (let i = 3; i < safeLength; i += 1) {
-    chars.push(pick(PASSWORD_ALPHABET, bytes[i]));
+    chars.push(pick(PASSWORD_ALPHABET));
   }
   // Fisher-Yates 洗牌，避免固定前三位字符类别顺序。
   for (let i = chars.length - 1; i > 0; i -= 1) {
-    const j = (bytes[safeLength + (i % safeLength)] ?? 0) % (i + 1);
+    const j = randomInt(i + 1);
     const currentChar = chars[i] ?? "";
     const swapChar = chars[j] ?? "";
     chars[i] = swapChar;

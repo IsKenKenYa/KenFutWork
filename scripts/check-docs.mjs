@@ -72,7 +72,13 @@ async function listMarkdownFiles(rootDir) {
 
 /** 去掉 HTML 注释与围栏代码块，避免其中的示例链接/ID 被误判。 */
 function stripNoise(text) {
-  return text.replace(/<!--[\s\S]*?-->/g, "").replace(/^```[\s\S]*?^```/gm, "");
+  let result = text;
+  let previous;
+  do {
+    previous = result;
+    result = result.replace(/<!--[\s\S]*?-->/g, "");
+  } while (result !== previous);
+  return result.replace(/^```[\s\S]*?^```/gm, "");
 }
 
 function collectHeadings(text) {

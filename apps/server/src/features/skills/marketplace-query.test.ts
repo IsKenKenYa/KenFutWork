@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { matchesMarketQuery } from "./marketplace-service.js";
+import {
+  extractGitHubRepo,
+  matchesMarketQuery,
+} from "./marketplace-service.js";
 
 /**
  * 回归背景：npm 的 `text=` 对多词是**相关性排序**而非过滤——查一个精确包名仍返回
@@ -33,5 +36,42 @@ describe("市场查询过滤", () => {
   it("不相关查询被过滤掉", () => {
     expect(matchesMarketQuery(ITEM, "yahoo-finance")).toBe(false);
     expect(matchesMarketQuery(ITEM, "zzz-not-exist")).toBe(false);
+  });
+});
+
+describe("GitHub 仓库 URL 解析边界", () => {
+  it("接受合法的 github.com 仓库地址并规范化", () => {
+    expect(
+      extractGitHubRepo({
+        repository: "git+https://github.com/acme/demo.git",
+      }),
+    ).toBe("https://github.com/acme/demo");
+    expect(
+      extractGitHubRepo({
+        repository: { url: "git://github.com/acme/demo.git" },
+      }),
+    ).toBe("https://github.com/acme/demo");
+    expect(
+      extractGitHubRepo({
+        homepage: "github.com/acme/demo",
+      }),
+    ).toBe("https://github.com/acme/demo");
+  });
+
+  it("拒绝子串伪造与非 http/https 协议", () => {
+    expect(
+      extractGitHubRepo({ repository: "https://evil-github.com/acme/demo" }),
+    ).toBeUndefined();
+    expect(
+      extractGitHubRepo({
+        homepage: "https://example.com/?next=https://github.com/acme/demo",
+      }),
+    ).toBeUndefined();
+    expect(
+      extractGitHubRepo({ repository: "github.com-evil.test/acme/demo" }),
+    ).toBeUndefined();
+    expect(
+      extractGitHubRepo({ repository: "javascript://github.com/%0aalert(1)" }),
+    ).toBeUndefined();
   });
 });
