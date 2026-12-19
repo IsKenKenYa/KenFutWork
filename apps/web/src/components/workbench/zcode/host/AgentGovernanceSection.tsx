@@ -2,13 +2,20 @@ import {
   AGENT_GOVERNANCE_DEFAULTS,
   AGENT_GOVERNANCE_FIELDS,
   AGENT_GOVERNANCE_LIMITS,
+  AGENT_GOVERNANCE_PRESETS,
+  AGENT_SETTINGS_TUNING_POLICIES,
+  AGENT_SETTINGS_TUNING_POLICY_DEFAULT,
   type AgentGovernanceInputs,
   type AgentGovernanceNumericKey,
+  type AgentGovernancePresetId,
+  type AgentSettingsTuningPolicy,
+  buildPresetGovernanceSettings,
   governanceInputValues,
   harnessProviderListResponseSchema,
   harnessStorageMetricsResponseSchema,
   type InstanceSettings,
   instanceSettingsSchema,
+  matchAgentGovernancePreset,
   parseAgentGovernanceInputs,
   type RegisteredHarnessProviderSummary,
   selectAgentGovernanceSettings,
@@ -238,6 +245,9 @@ export function HostAgentGovernanceSection() {
   const [infiniteRetry, setInfiniteRetry] = useState(false);
   const [captureFullState, setCaptureFullState] = useState(false);
   const [harnessId, setHarnessId] = useState("first-party");
+  const [tuningPolicy, setTuningPolicy] = useState<AgentSettingsTuningPolicy>(
+    AGENT_SETTINGS_TUNING_POLICY_DEFAULT,
+  );
   const [harnessProviders, setHarnessProviders] = useState<
     RegisteredHarnessProviderSummary[]
   >([BUILT_IN_HARNESS]);
@@ -272,6 +282,7 @@ export function HostAgentGovernanceSection() {
       setInfiniteRetry(selected.llmInfiniteRetry);
       setCaptureFullState(selected.harnessCaptureFullState);
       setHarnessId(parsed.data.defaultHarnessId);
+      setTuningPolicy(parsed.data.agentSettingsTuningPolicy);
       if (providersRes?.ok) {
         const parsedProviders = harnessProviderListResponseSchema.safeParse(
           await providersRes.json(),
@@ -301,6 +312,15 @@ export function HostAgentGovernanceSection() {
     [inputs, settings],
   );
 
+  const activePreset = useMemo<AgentGovernancePresetId | "custom">(() => {
+    const parsed = parseAgentGovernanceInputs(
+      inputs,
+      infiniteRetry,
+      captureFullState,
+    );
+    return parsed ? matchAgentGovernancePreset(parsed) : "custom";
+  }, [captureFullState, infiniteRetry, inputs]);
+
   const isDirty = useMemo(() => {
     if (!settings) return false;
     const saved = selectAgentGovernanceSettings(settings);
@@ -309,22 +329,43 @@ export function HostAgentGovernanceSection() {
       infiniteRetry !== saved.llmInfiniteRetry ||
       captureFullState !== saved.harnessCaptureFullState ||
       harnessId !== settings.defaultHarnessId ||
+      tuningPolicy !== settings.agentSettingsTuningPolicy ||
       AGENT_GOVERNANCE_FIELDS.some(
         ({ key }) => inputs[key] !== savedInputs[key],
       )
     );
-  }, [captureFullState, harnessId, infiniteRetry, inputs, settings]);
+  }, [
+    captureFullState,
+    harnessId,
+    infiniteRetry,
+    inputs,
+    settings,
+    tuningPolicy,
+  ]);
 
   const isAtDefaults = useMemo(
     () =>
       infiniteRetry === AGENT_GOVERNANCE_DEFAULTS.llmInfiniteRetry &&
       captureFullState === AGENT_GOVERNANCE_DEFAULTS.harnessCaptureFullState &&
       harnessId === "first-party" &&
+      tuningPolicy === AGENT_SETTINGS_TUNING_POLICY_DEFAULT &&
       AGENT_GOVERNANCE_FIELDS.every(
         ({ key }) => inputs[key] === String(AGENT_GOVERNANCE_DEFAULTS[key]),
       ),
-    [captureFullState, harnessId, infiniteRetry, inputs],
+    [captureFullState, harnessId, infiniteRetry, inputs, tuningPolicy],
   );
+
+  const handleApplyPreset = (presetId: AgentGovernancePresetId) => {
+    const next = buildPresetGovernanceSettings(presetId);
+    setInputs(governanceInputValues(next));
+    setInfiniteRetry(next.llmInfiniteRetry);
+    setCaptureFullState(next.harnessCaptureFullState);
+    setError(null);
+    const label =
+      AGENT_GOVERNANCE_PRESETS.find((item) => item.id === presetId)?.label ??
+      presetId;
+    setFeedback(`已填入「${label}」预设 点击保存生效`);
+  };
 
   const handleResetDefaults = () => {
     setInputs(
@@ -338,6 +379,7 @@ export function HostAgentGovernanceSection() {
     setInfiniteRetry(AGENT_GOVERNANCE_DEFAULTS.llmInfiniteRetry);
     setCaptureFullState(AGENT_GOVERNANCE_DEFAULTS.harnessCaptureFullState);
     setHarnessId("first-party");
+    setTuningPolicy(AGENT_SETTINGS_TUNING_POLICY_DEFAULT);
     setError(null);
     setFeedback("已填入默认值 点击保存生效");
   };
@@ -365,7 +407,11 @@ export function HostAgentGovernanceSection() {
       const response = await surfaceFetch("/api/instance/settings", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...patch, defaultHarnessId: harnessId }),
+        body: JSON.stringify({
+          ...patch,
+          defaultHarnessId: harnessId,
+          agentSettingsTuningPolicy: tuningPolicy,
+        }),
       });
       if (!response.ok) {
         setError("保存失败");
@@ -376,6 +422,7 @@ export function HostAgentGovernanceSection() {
       if (parsed.success) {
         setSettings(parsed.data);
         setHarnessId(parsed.data.defaultHarnessId);
+        setTuningPolicy(parsed.data.agentSettingsTuningPolicy);
       }
       setFeedback("已保存");
     } catch {
@@ -472,6 +519,75 @@ export function HostAgentGovernanceSection() {
                 </div>
               </div>
             ) : null}
+            <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
+              <ParamLabelWithTooltip
+                label="推荐配置"
+                tip="按任务能力方向一键填入推荐参数"
+              />
+              <Select
+                value={activePreset}
+                disabled={saving}
+                onValueChange={(next) => {
+                  if (next && next !== "custom") {
+                    handleApplyPreset(next as AgentGovernancePresetId);
+                  }
+                }}
+              >
+                <SelectTrigger
+                  size="lg"
+                  aria-label="推荐配置"
+                  className="w-44 shrink-0 justify-between"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {AGENT_GOVERNANCE_PRESETS.map((preset) => (
+                    <SelectItem key={preset.id} value={preset.id}>
+                      {preset.label}
+                    </SelectItem>
+                  ))}
+                  {activePreset === "custom" ? (
+                    <SelectItem value="custom" disabled>
+                      自定义
+                    </SelectItem>
+                  ) : null}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
+              <ParamLabelWithTooltip
+                label="Agent 自调策略"
+                tip="控制 Agent 调整运行参数的审批方式"
+              />
+              <Select
+                value={tuningPolicy}
+                disabled={saving}
+                onValueChange={(next) => {
+                  if (
+                    next === "approve_global" ||
+                    next === "auto_safe_range" ||
+                    next === "read_only"
+                  ) {
+                    setTuningPolicy(next);
+                  }
+                }}
+              >
+                <SelectTrigger
+                  size="lg"
+                  aria-label="Agent 自调策略"
+                  className="w-44 shrink-0 justify-between"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {AGENT_SETTINGS_TUNING_POLICIES.map((item) => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <div className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0">
               <ParamLabelWithTooltip
                 label="执行引擎"

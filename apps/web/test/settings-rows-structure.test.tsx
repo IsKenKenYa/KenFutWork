@@ -179,6 +179,14 @@ describe("设置区结构：标签在左、控件在右（横排）", () => {
     const harness = screen.getByRole("combobox", { name: "执行引擎" });
     expect(harness.textContent).toContain("内置引擎");
     expectControlRight(harness, "执行引擎");
+    expectControlRight(
+      screen.getByRole("combobox", { name: "推荐配置" }),
+      "推荐配置",
+    );
+    expectControlRight(
+      screen.getByRole("combobox", { name: "Agent 自调策略" }),
+      "Agent 自调策略",
+    );
     for (const field of AGENT_GOVERNANCE_FIELDS) {
       const input = screen.getByRole("spinbutton", { name: field.label });
       expectControlRight(input, field.label);
