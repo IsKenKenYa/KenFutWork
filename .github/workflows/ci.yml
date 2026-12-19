@@ -318,9 +318,11 @@ jobs:
         # 时用例必须照常执行，不能按环境变量静默跳过；被排除的套件在 summary 里如实
         # 列名（blocked 不计通过）。降级分支直调 vitest：turbo 的 `--` 透传会把参数
         # 喂给包 script 而不是 vitest。
+        env:
+          SANDBOX_DEGRADED: ${{ steps.sandbox_probe.outputs.sandbox_degraded }}
         run: |
           set -euo pipefail
-          if [ "${{ steps.sandbox_probe.outputs.sandbox_degraded }}" = "true" ]; then
+          if [ "${SANDBOX_DEGRADED}" = "true" ]; then
             cd apps/server
             node ../../node_modules/vitest/vitest.mjs run --maxWorkers=1 \
               --exclude "src/features/process-sandbox/**" \

@@ -48,7 +48,7 @@ jobs:
           REQUESTED_REF: ${{ inputs.checkout_ref }}
         run: |
           set -euo pipefail
-          if [ -n "${REQUESTED_REF}" ] && ! printf '%s' "${REQUESTED_REF}" | grep -Eq '^[A-Za-z0-9._/-]+$'; then
+          if [ -n "${REQUESTED_REF}" ] && ! grep -Eq '^[A-Za-z0-9._/-]+$' <<< "${REQUESTED_REF}"; then
             echo "ref 只能是分支名或提交号"
             exit 1
           fi
