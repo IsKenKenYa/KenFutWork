@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import {
   mkdir,
   readdir,
@@ -236,8 +236,20 @@ async function readPackageVersion(pkgDir: string): Promise<string | null> {
   }
 }
 
+function normalizeForContainment(path: string): string {
+  const abs = resolve(path);
+  try {
+    return realpathSync(abs);
+  } catch {
+    return abs;
+  }
+}
+
 function isPathInsideDir(targetPath: string, parentDir: string): boolean {
-  const rel = relative(resolve(parentDir), resolve(targetPath));
+  const rel = relative(
+    normalizeForContainment(parentDir),
+    normalizeForContainment(targetPath),
+  );
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
