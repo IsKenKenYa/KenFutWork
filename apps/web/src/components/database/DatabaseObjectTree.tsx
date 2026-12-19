@@ -90,6 +90,7 @@ export interface DatabaseObjectTreeProps {
     conn: DatabaseConnectionSummary,
     schema: string,
     object: DatabaseObjectSummary,
+    mode?: "edit",
   ) => void;
   onCreateTable: (conn: DatabaseConnectionSummary, schema: string) => void;
   onRenameTable: (
@@ -1731,6 +1732,20 @@ export function DatabaseObjectTree({
                                               [
                                                 {
                                                   type: "item",
+                                                  label: "编辑",
+                                                  icon: (
+                                                    <Pencil className="size-3.5" />
+                                                  ),
+                                                  onSelect: () =>
+                                                    onOpenObject(
+                                                      conn,
+                                                      schema,
+                                                      obj,
+                                                      "edit",
+                                                    ),
+                                                },
+                                                {
+                                                  type: "item",
                                                   label: "查看定义",
                                                   icon: (
                                                     <FileCode2 className="size-3.5" />
@@ -1805,7 +1820,7 @@ export function DatabaseObjectTree({
                                                   .join(" · ")}
                                                 className={`group flex h-[24px] items-center gap-1.5 rounded-md pr-1 text-[11px] ${
                                                   isSelectedObject
-                                                    ? "bg-primary/12 font-medium text-primary"
+                                                    ? "bg-primary/15 font-medium text-primary ring-1 ring-primary/30 ring-inset"
                                                     : "text-foreground/90 hover:bg-accent/50"
                                                 }`}
                                               >

@@ -260,6 +260,8 @@ interface DatabaseWorkbenchState {
   activeTab: DatabaseActiveTab;
   selectedTable: { schema: string; table: string } | null;
   selectedObject: DatabaseSelectedObject | null;
+  /** 每次从对象菜单选「编辑」递增，通知对象定义页聚焦编辑区。 */
+  objectEditSeq: number;
   schemaByConnection: Record<string, DatabaseSchemaOverviewResponse>;
   /** 统一对象树展开节点（支持同时展开多个连接与多个模式）。 */
   expandedTreeKeys: string[];
@@ -296,6 +298,7 @@ interface DatabaseWorkbenchState {
   selectObjectInConnection(
     connectionId: string,
     target: DatabaseSelectedObject,
+    options?: { edit?: boolean },
   ): void;
   clearSelectedObject(): void;
   setSchemaOverview(
@@ -354,6 +357,7 @@ export const useDatabaseWorkbenchStore = create<DatabaseWorkbenchState>(
     activeTab: "sql",
     selectedTable: null,
     selectedObject: null,
+    objectEditSeq: 0,
     schemaByConnection: {},
     expandedTreeKeys: [],
     schemaOverviewCache: {},
@@ -469,12 +473,15 @@ export const useDatabaseWorkbenchStore = create<DatabaseWorkbenchState>(
       });
     },
 
-    selectObjectInConnection(connectionId, target) {
-      set({
+    selectObjectInConnection(connectionId, target, options) {
+      set((state) => ({
         activeConnectionId: connectionId,
         selectedObject: target,
         activeTab: "object",
-      });
+        objectEditSeq: options?.edit
+          ? state.objectEditSeq + 1
+          : state.objectEditSeq,
+      }));
     },
 
     clearSelectedObject() {

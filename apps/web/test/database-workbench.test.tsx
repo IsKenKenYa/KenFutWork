@@ -90,6 +90,7 @@ function resetStore() {
     activeTab: "sql",
     selectedTable: null,
     selectedObject: null,
+    objectEditSeq: 0,
     schemaByConnection: {},
     expandedTreeKeys: [],
     schemaOverviewCache: {},
@@ -1344,10 +1345,11 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
     expect(seqItem.closest("button")?.getAttribute("aria-current")).toBeNull();
     fireEvent.click(seqItem);
     await waitFor(() => {
-      const input = screen.getByTestId(
-        "database-object-definition-input",
-      ) as HTMLTextAreaElement;
-      expect(input.value).toContain("CREATE SEQUENCE");
+      const editor = screen.getByTestId("database-object-definition-editor");
+      expect(editor.textContent).toContain("CREATE SEQUENCE");
+      expect(
+        editor.querySelector(".cm-content")?.getAttribute("contenteditable"),
+      ).toBe("true");
     });
     expect(seqItem.closest("button")?.getAttribute("aria-current")).toBe(
       "true",
@@ -1361,21 +1363,13 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
       ),
     ).toBe(true);
 
-    // 对象定义可直接编辑并执行
-    const definitionInput = screen.getByTestId(
-      "database-object-definition-input",
-    ) as HTMLTextAreaElement;
-    const editedDefinition =
-      'CREATE SEQUENCE "public"."seq_order_id" START WITH 100;';
-    fireEvent.change(definitionInput, {
-      target: { value: editedDefinition },
-    });
+    // 对象定义可从编辑器执行
     fireEvent.click(screen.getByTestId("database-object-definition-run"));
     await waitFor(() => {
       expect(queryBodies.length).toBe(1);
     });
     expect(queryBodies[0]).toMatchObject({
-      sql: editedDefinition,
+      sql: 'CREATE SEQUENCE "public"."seq_order_id";',
       schema: "public",
       dryRun: false,
       readOnly: false,
@@ -1386,13 +1380,18 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
       ).toContain("已执行");
     });
 
-    // 条目更多操作包含查看定义与删除
+    // 条目更多操作包含编辑、查看定义、新建查询与删除
     fireEvent.click(
       screen.getByRole("button", { name: "序列 seq_order_id 更多操作" }),
     );
+    expect(screen.getByRole("menuitem", { name: "编辑" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "查看定义" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "新建查询" })).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "删除序列" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "编辑" }));
+    await waitFor(() => {
+      expect(useDatabaseWorkbenchStore.getState().objectEditSeq).toBe(1);
+    });
 
     // 删除表弹窗需输入精确表名才启用确认按钮
     fireEvent.click(

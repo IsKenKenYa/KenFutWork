@@ -23,6 +23,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { databaseApi } from "./database-api";
 import type { DatabaseSelectedObject } from "./database-store";
+import { SqlCodeEditor } from "./SqlCodeEditor";
 
 const KIND_META: Record<
   DatabaseObjectDefinitionKind,
@@ -39,12 +40,15 @@ const KIND_META: Record<
 export interface ObjectDefinitionPanelProps {
   connection: DatabaseConnectionSummary;
   target: DatabaseSelectedObject | null;
+  /** 递增时把焦点移到编辑器（对象菜单「编辑」）。 */
+  editRequestSeq?: number;
   onOpenInSql: (sql: string, title: string) => void;
 }
 
 export function ObjectDefinitionPanel({
   connection,
   target,
+  editRequestSeq = 0,
   onOpenInSql,
 }: ObjectDefinitionPanelProps) {
   const [data, setData] = useState<DatabaseObjectDefinitionResponse | null>(
@@ -127,8 +131,8 @@ export function ObjectDefinitionPanel({
     window.setTimeout(() => setCopied(false), 1500);
   };
 
-  const runDefinition = async () => {
-    const sql = definitionText.trim();
+  const runDefinition = async (sqlOverride?: string) => {
+    const sql = (sqlOverride ?? definitionText).trim();
     if (!sql || saving) return;
     setSaving(true);
     setNotice(null);
@@ -267,20 +271,19 @@ export function ObjectDefinitionPanel({
           {error}
         </div>
       ) : data?.definition ? (
-        <textarea
-          data-testid="database-object-definition-input"
-          aria-label="对象定义"
-          spellCheck={false}
-          value={definitionText}
-          onChange={(event) => setDefinitionText(event.target.value)}
-          onKeyDown={(event) => {
-            if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-              event.preventDefault();
-              void runDefinition();
-            }
-          }}
-          className="min-h-0 flex-1 resize-none overflow-auto bg-transparent p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground/90 outline-none [scrollbar-gutter:stable]"
-        />
+        <div
+          data-testid="database-object-definition-editor"
+          className="min-h-0 flex-1 overflow-hidden"
+        >
+          <SqlCodeEditor
+            value={definitionText}
+            onChange={setDefinitionText}
+            engine={connection.engine}
+            placeholder="编辑对象定义 SQL"
+            onRun={(text) => void runDefinition(text)}
+            focusRequest={editRequestSeq}
+          />
+        </div>
       ) : (
         <div className="flex flex-1 items-center justify-center px-6 text-center text-xs text-muted-foreground">
           {data?.note ?? "该对象暂无可显示的定义"}

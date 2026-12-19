@@ -131,6 +131,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
     activeTab,
     selectedTable,
     selectedObject,
+    objectEditSeq,
     schemaByConnection,
     schemaOverviewCache,
     tableDetailCache,
@@ -906,15 +907,19 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                     tableName: tableName ?? null,
                   })
                 }
-                onOpenObject={(conn, schema, object) => {
+                onOpenObject={(conn, schema, object, mode) => {
                   if (object.kind === "tablespace") return;
-                  selectObjectInConnection(conn.id, {
-                    schema,
-                    kind: object.kind as DatabaseObjectDefinitionKind,
-                    name: object.name,
-                    tableName: object.tableName,
-                    detail: object.detail,
-                  });
+                  selectObjectInConnection(
+                    conn.id,
+                    {
+                      schema,
+                      kind: object.kind as DatabaseObjectDefinitionKind,
+                      name: object.name,
+                      tableName: object.tableName,
+                      detail: object.detail,
+                    },
+                    { edit: mode === "edit" },
+                  );
                 }}
                 onNewQuery={(conn, initialSql, title) =>
                   openSqlTabForConnection(conn.id, initialSql, title)
@@ -1198,6 +1203,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
               <ObjectDefinitionPanel
                 connection={activeConnection}
                 target={selectedObject}
+                editRequestSeq={objectEditSeq}
                 onOpenInSql={(sql, title) =>
                   openSqlTabForConnection(activeConnection.id, sql, title)
                 }
