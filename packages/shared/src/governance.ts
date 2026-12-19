@@ -1162,3 +1162,162 @@ export function parseAgentGovernanceInputs(
     return null;
   return { ...numbers, llmInfiniteRetry, harnessCaptureFullState };
 }
+
+/**
+ * Agent 自主调整运行与 Harness 参数的动态策略：
+ * - `approve_global`（默认）：改动全局实例设置前触发用户审批确认；
+ * - `auto_safe_range`：在 `AGENT_GOVERNANCE_LIMITS` 安全区间内免审批直接写入，记录修改历史并支持一键还原；
+ * - `read_only`：仅允许 Agent 读取参数并给出建议，禁止直接写入。
+ */
+export const agentSettingsTuningPolicySchema = z.enum([
+  "approve_global",
+  "auto_safe_range",
+  "read_only",
+]);
+export type AgentSettingsTuningPolicy = z.infer<
+  typeof agentSettingsTuningPolicySchema
+>;
+export const AGENT_SETTINGS_TUNING_POLICY_DEFAULT: AgentSettingsTuningPolicy =
+  "approve_global";
+
+export const AGENT_SETTINGS_TUNING_POLICIES = [
+  {
+    id: "approve_global",
+    label: "全局改动需审批",
+    description: "Agent 改动全局参数前弹窗确认",
+  },
+  {
+    id: "auto_safe_range",
+    label: "安全区间内免审批",
+    description: "安全范围内直接生效并可一键还原",
+  },
+  {
+    id: "read_only",
+    label: "仅允许读取",
+    description: "Agent 仅可读取参数并给出建议",
+  },
+] as const satisfies readonly {
+  id: AgentSettingsTuningPolicy;
+  label: string;
+  description: string;
+}[];
+
+export const agentGovernancePresetIdSchema = z.enum([
+  "balanced",
+  "deep-coding",
+  "multi-agent",
+  "economy",
+  "resilient",
+]);
+export type AgentGovernancePresetId = z.infer<
+  typeof agentGovernancePresetIdSchema
+>;
+
+export interface AgentGovernancePreset {
+  readonly id: AgentGovernancePresetId;
+  readonly label: string;
+  readonly summary: string;
+  readonly overrides: Partial<AgentGovernanceSettings>;
+}
+
+/** 面向不同能力方向的推荐运行预设（前端设置页与 Agent 自调工具共用单源）。 */
+export const AGENT_GOVERNANCE_PRESETS: readonly AgentGovernancePreset[] = [
+  {
+    id: "balanced",
+    label: "日常均衡（默认）",
+    summary: "适合日常问答与常规修改",
+    overrides: {},
+  },
+  {
+    id: "deep-coding",
+    label: "深度编码 / 长任务",
+    summary: "提高轮次与超时上限 适合大重构",
+    overrides: {
+      agentMaxTurns: 150,
+      executeTimeoutMs: 300_000,
+      agentStreamIdleTimeoutMs: 300_000,
+      subagentMaxContinuations: 100,
+      compactKeepMessages: 30,
+      compactFallbackKeepMessages: 10,
+      llmRequestMaxRetries: 12,
+      llmInfiniteRetry: false,
+    },
+  },
+  {
+    id: "multi-agent",
+    label: "多代理并行",
+    summary: "开放两层嵌套与高并发 适合并行调研",
+    overrides: {
+      subagentMaxDepth: 2,
+      subagentMaxConcurrency: 8,
+      subagentMaxContinuations: 100,
+      agentMaxTurns: 100,
+      executeTimeoutMs: 180_000,
+      compactKeepMessages: 24,
+    },
+  },
+  {
+    id: "economy",
+    label: "省 Token 轻量",
+    summary: "收紧轮次与上下文保留 降低调用成本",
+    overrides: {
+      agentMaxTurns: 25,
+      subagentMaxDepth: 1,
+      subagentMaxConcurrency: 2,
+      subagentMaxContinuations: 20,
+      compactKeepMessages: 10,
+      compactFallbackKeepMessages: 4,
+      llmRequestMaxRetries: 5,
+      llmInfiniteRetry: false,
+    },
+  },
+  {
+    id: "resilient",
+    label: "弱网 / 抗限流",
+    summary: "开启无限重试并延长流空闲超时",
+    overrides: {
+      llmInfiniteRetry: true,
+      llmRequestMaxRetries: 20,
+      agentStreamIdleTimeoutMs: 300_000,
+      executeTimeoutMs: 180_000,
+      agentMaxTurns: 80,
+    },
+  },
+] as const;
+
+export function buildPresetGovernanceSettings(
+  presetId: AgentGovernancePresetId,
+): AgentGovernanceSettings {
+  const preset = AGENT_GOVERNANCE_PRESETS.find((item) => item.id === presetId);
+  const base = Object.fromEntries(
+    AGENT_GOVERNANCE_FIELDS.map(({ key }) => [
+      key,
+      AGENT_GOVERNANCE_DEFAULTS[key],
+    ]),
+  ) as Record<AgentGovernanceNumericKey, number>;
+  return {
+    ...base,
+    llmInfiniteRetry: AGENT_GOVERNANCE_DEFAULTS.llmInfiniteRetry,
+    harnessCaptureFullState: AGENT_GOVERNANCE_DEFAULTS.harnessCaptureFullState,
+    ...(preset?.overrides ?? {}),
+  };
+}
+
+export function matchAgentGovernancePreset(
+  settings: AgentGovernanceSettings,
+): AgentGovernancePresetId | "custom" {
+  for (const preset of AGENT_GOVERNANCE_PRESETS) {
+    const target = buildPresetGovernanceSettings(preset.id);
+    const sameNumbers = AGENT_GOVERNANCE_FIELDS.every(
+      ({ key }) => settings[key] === target[key],
+    );
+    if (
+      sameNumbers &&
+      settings.llmInfiniteRetry === target.llmInfiniteRetry &&
+      settings.harnessCaptureFullState === target.harnessCaptureFullState
+    ) {
+      return preset.id;
+    }
+  }
+  return "custom";
+}

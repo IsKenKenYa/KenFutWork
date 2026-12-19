@@ -20,6 +20,8 @@ export {
 
 import { additionalDirectorySchema } from "./execution-contracts.js";
 import {
+  AGENT_SETTINGS_TUNING_POLICY_DEFAULT,
+  agentSettingsTuningPolicySchema,
   governanceBoolSetting,
   governanceSetting,
   isValidOscillationThresholds,
@@ -331,6 +333,10 @@ export const instanceSettingsSchema = z
      * `RegisteredHarnessProvider` 清单。切换只影响后续 Run，不改变当前 Run。
      */
     defaultHarnessId: z.string().trim().min(1).max(100).default("first-party"),
+    /** Agent 自主调整运行与 Harness 参数的策略。 */
+    agentSettingsTuningPolicy: agentSettingsTuningPolicySchema.default(
+      AGENT_SETTINGS_TUNING_POLICY_DEFAULT,
+    ),
     /** 摘要后近期原始消息的保留目标；工具配对和溢出恢复可能调整实际数量。 */
     compactKeepMessages: governanceSetting("compactKeepMessages"),
     /** 窗口未知时的保留目标；自动与手动维护共用，独立于自动压缩开关。 */

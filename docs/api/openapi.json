@@ -37472,6 +37472,15 @@
                 "minLength": 1,
                 "maxLength": 100
               },
+              "agentSettingsTuningPolicy": {
+                "default": "approve_global",
+                "type": "string",
+                "enum": [
+                  "approve_global",
+                  "auto_safe_range",
+                  "read_only"
+                ]
+              },
               "compactKeepMessages": {
                 "default": 20,
                 "type": "integer",
@@ -38187,6 +38196,7 @@
               "commands",
               "autoCompactEnabled",
               "defaultHarnessId",
+              "agentSettingsTuningPolicy",
               "compactKeepMessages",
               "compactFallbackKeepMessages",
               "contextKeepRecentImages",
@@ -38705,6 +38715,14 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 100
+          },
+          "agentSettingsTuningPolicy": {
+            "type": "string",
+            "enum": [
+              "approve_global",
+              "auto_safe_range",
+              "read_only"
+            ]
           },
           "compactKeepMessages": {
             "type": "integer",
@@ -58357,6 +58375,15 @@
                     "minLength": 1,
                     "maxLength": 100
                   },
+                  "agentSettingsTuningPolicy": {
+                    "default": "approve_global",
+                    "type": "string",
+                    "enum": [
+                      "approve_global",
+                      "auto_safe_range",
+                      "read_only"
+                    ]
+                  },
                   "compactKeepMessages": {
                     "default": 20,
                     "type": "integer",
@@ -59072,6 +59099,7 @@
                   "commands",
                   "autoCompactEnabled",
                   "defaultHarnessId",
+                  "agentSettingsTuningPolicy",
                   "compactKeepMessages",
                   "compactFallbackKeepMessages",
                   "contextKeepRecentImages",
