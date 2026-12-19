@@ -133,7 +133,7 @@ services:
 
   redis:
     profiles: ["dify"]
-    image: redis:6-alpine
+    image: redis:7-alpine
     restart: unless-stopped
     environment:
       REDISCLI_AUTH: ${DIFY_REDIS_PASSWORD:-difyai123456}
