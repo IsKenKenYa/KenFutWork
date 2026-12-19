@@ -1169,10 +1169,43 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
       port: 5433,
     });
     const fetchedUrls: string[] = [];
+    const queryBodies: Array<Record<string, unknown>> = [];
 
-    globalThis.fetch = vi.fn(async (input) => {
+    globalThis.fetch = vi.fn(async (input, init) => {
       const url = String(input);
       fetchedUrls.push(url);
+      if (url.endsWith("/query") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
+        queryBodies.push(body);
+        return new Response(
+          JSON.stringify({
+            executionId: "exec-object-def",
+            columns: [],
+            rows: [],
+            rowCount: 0,
+            totalCount: null,
+            affectedRows: 1,
+            durationMs: 1,
+            truncated: false,
+            truncatedReason: null,
+            dryRun: false,
+            dryRunRolledBack: false,
+            classification: {
+              category: "DDL",
+              riskLevel: "medium",
+              statementCount: 1,
+              statements: [],
+              warnings: [],
+              failClosed: false,
+            },
+            warnings: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
       if (url.endsWith("/api/database/connections")) {
         return new Response(JSON.stringify({ connections: [connA, connB] }), {
           status: 200,
@@ -1308,12 +1341,17 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
     expect(
       seqItem.closest("button")?.querySelector("svg.lucide-hash"),
     ).toBeTruthy();
+    expect(seqItem.closest("button")?.getAttribute("aria-current")).toBeNull();
     fireEvent.click(seqItem);
     await waitFor(() => {
-      expect(
-        screen.getByTestId("database-object-definition").textContent,
-      ).toContain("CREATE SEQUENCE");
+      const input = screen.getByTestId(
+        "database-object-definition-input",
+      ) as HTMLTextAreaElement;
+      expect(input.value).toContain("CREATE SEQUENCE");
     });
+    expect(seqItem.closest("button")?.getAttribute("aria-current")).toBe(
+      "true",
+    );
     expect(
       fetchedUrls.some(
         (u) =>
@@ -1322,6 +1360,31 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
           u.includes("name=seq_order_id"),
       ),
     ).toBe(true);
+
+    // 对象定义可直接编辑并执行
+    const definitionInput = screen.getByTestId(
+      "database-object-definition-input",
+    ) as HTMLTextAreaElement;
+    const editedDefinition =
+      'CREATE SEQUENCE "public"."seq_order_id" START WITH 100;';
+    fireEvent.change(definitionInput, {
+      target: { value: editedDefinition },
+    });
+    fireEvent.click(screen.getByTestId("database-object-definition-run"));
+    await waitFor(() => {
+      expect(queryBodies.length).toBe(1);
+    });
+    expect(queryBodies[0]).toMatchObject({
+      sql: editedDefinition,
+      schema: "public",
+      dryRun: false,
+      readOnly: false,
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("database-object-definition-notice").textContent,
+      ).toContain("已执行");
+    });
 
     // 条目更多操作包含查看定义与删除
     fireEvent.click(

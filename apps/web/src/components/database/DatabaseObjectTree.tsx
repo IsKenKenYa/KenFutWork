@@ -255,6 +255,7 @@ export function DatabaseObjectTree({
     (s) => s.schemaOverviewCache,
   );
   const tableDetailCache = useDatabaseWorkbenchStore((s) => s.tableDetailCache);
+  const selectedObject = useDatabaseWorkbenchStore((s) => s.selectedObject);
   const objectsCache = useDatabaseWorkbenchStore((s) => s.objectsCache);
   const redisDbByConnection = useDatabaseWorkbenchStore(
     (s) => s.redisDbByConnection,
@@ -1715,6 +1716,17 @@ export function DatabaseObjectTree({
                                           </div>
                                         ) : (
                                           items.map((obj, idx) => {
+                                            const isSelectedObject =
+                                              activeConnectionId === conn.id &&
+                                              selectedObject?.schema ===
+                                                schema &&
+                                              selectedObject.kind ===
+                                                folder.kind &&
+                                              selectedObject.name ===
+                                                obj.name &&
+                                              (selectedObject.tableName ??
+                                                null) ===
+                                                (obj.tableName ?? null);
                                             const objectMenu: ContextMenuItem[] =
                                               [
                                                 {
@@ -1791,10 +1803,19 @@ export function DatabaseObjectTree({
                                                 ]
                                                   .filter(Boolean)
                                                   .join(" · ")}
-                                                className="group flex h-[24px] items-center gap-1.5 rounded-md pr-1 text-[11px] text-foreground/90 hover:bg-accent/50"
+                                                className={`group flex h-[24px] items-center gap-1.5 rounded-md pr-1 text-[11px] ${
+                                                  isSelectedObject
+                                                    ? "bg-primary/12 font-medium text-primary"
+                                                    : "text-foreground/90 hover:bg-accent/50"
+                                                }`}
                                               >
                                                 <button
                                                   type="button"
+                                                  aria-current={
+                                                    isSelectedObject
+                                                      ? "true"
+                                                      : undefined
+                                                  }
                                                   onClick={() =>
                                                     onOpenObject(
                                                       conn,

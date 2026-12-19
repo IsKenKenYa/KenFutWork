@@ -15,6 +15,7 @@ import {
   ListTree,
   Loader2,
   type LucideIcon,
+  Play,
   RefreshCw,
   Shapes,
   Zap,
@@ -52,6 +53,12 @@ export function ObjectDefinitionPanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [definitionText, setDefinitionText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<{
+    kind: "success" | "error";
+    text: string;
+  } | null>(null);
   const requestSeqRef = useRef(0);
 
   const loadDefinition = useCallback(async () => {
@@ -59,12 +66,15 @@ export function ObjectDefinitionPanel({
     requestSeqRef.current = seq;
     if (!target) {
       setData(null);
+      setDefinitionText("");
       setError(null);
+      setNotice(null);
       setLoading(false);
       return;
     }
     setLoading(true);
     setError(null);
+    setNotice(null);
     try {
       const result = await databaseApi.getObjectDefinition(connection.id, {
         schema: target.schema,
@@ -74,9 +84,11 @@ export function ObjectDefinitionPanel({
       });
       if (requestSeqRef.current !== seq) return;
       setData(result);
+      setDefinitionText(result.definition ?? "");
     } catch (cause) {
       if (requestSeqRef.current !== seq) return;
       setData(null);
+      setDefinitionText("");
       setError(cause instanceof Error ? cause.message : "读取对象定义失败");
     } finally {
       if (requestSeqRef.current === seq) setLoading(false);
@@ -94,7 +106,7 @@ export function ObjectDefinitionPanel({
     return (
       <div
         data-testid="database-object-definition-panel"
-        className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-muted-foreground"
+        className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-muted-foreground"
       >
         <FileCode2 className="size-8 opacity-50" />
         <span>从左侧选择对象</span>
@@ -105,12 +117,38 @@ export function ObjectDefinitionPanel({
   const meta = KIND_META[target.kind];
   const KindIcon = meta.icon;
   const qualified = `${target.schema}.${target.name}`;
+  const dirty =
+    Boolean(data?.definition) && definitionText !== data?.definition;
 
   const copyDefinition = async () => {
     if (!data?.definition) return;
-    await navigator.clipboard?.writeText(data.definition);
+    await navigator.clipboard?.writeText(definitionText || data.definition);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1500);
+  };
+
+  const runDefinition = async () => {
+    const sql = definitionText.trim();
+    if (!sql || saving) return;
+    setSaving(true);
+    setNotice(null);
+    try {
+      await databaseApi.executeQuery(connection.id, {
+        sql,
+        schema: target.schema,
+        dryRun: false,
+        readOnly: false,
+      });
+      await loadDefinition();
+      setNotice({ kind: "success", text: "已执行" });
+    } catch (cause) {
+      setNotice({
+        kind: "error",
+        text: cause instanceof Error ? cause.message : "执行失败",
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -151,10 +189,30 @@ export function ObjectDefinitionPanel({
         </button>
         <button
           type="button"
+          data-testid="database-object-definition-run"
+          onClick={() => void runDefinition()}
+          disabled={
+            !data?.definition || saving || definitionText.trim().length === 0
+          }
+          className={`inline-flex h-7 items-center gap-1 rounded-md px-2 transition-colors disabled:opacity-40 ${
+            dirty
+              ? "text-primary hover:bg-primary/10"
+              : "text-muted-foreground hover:bg-accent hover:text-foreground"
+          }`}
+        >
+          {saving ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <Play className="size-3.5" />
+          )}
+          {saving ? "执行中" : "执行"}
+        </button>
+        <button
+          type="button"
           data-testid="database-object-definition-open-sql"
           onClick={() => {
-            if (data?.definition) {
-              onOpenInSql(data.definition, `${meta.label} ${target.name}`);
+            if (definitionText.trim()) {
+              onOpenInSql(definitionText, `${meta.label} ${target.name}`);
             }
           }}
           disabled={!data?.definition}
@@ -185,6 +243,20 @@ export function ObjectDefinitionPanel({
         </div>
       ) : null}
 
+      {notice ? (
+        <div
+          data-testid="database-object-definition-notice"
+          role="status"
+          className={`shrink-0 border-b px-3 py-1.5 text-[11px] ${
+            notice.kind === "error"
+              ? "border-destructive/30 bg-destructive/10 text-destructive"
+              : "border-border/40 bg-muted/20 text-muted-foreground"
+          }`}
+        >
+          {notice.text}
+        </div>
+      ) : null}
+
       {loading && !data ? (
         <div className="flex flex-1 items-center justify-center gap-1.5 text-xs text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin" />
@@ -195,12 +267,20 @@ export function ObjectDefinitionPanel({
           {error}
         </div>
       ) : data?.definition ? (
-        <pre
-          data-testid="database-object-definition"
-          className="min-h-0 flex-1 overflow-auto p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground/90 [scrollbar-gutter:stable]"
-        >
-          {data.definition}
-        </pre>
+        <textarea
+          data-testid="database-object-definition-input"
+          aria-label="对象定义"
+          spellCheck={false}
+          value={definitionText}
+          onChange={(event) => setDefinitionText(event.target.value)}
+          onKeyDown={(event) => {
+            if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+              event.preventDefault();
+              void runDefinition();
+            }
+          }}
+          className="min-h-0 flex-1 resize-none overflow-auto bg-transparent p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground/90 outline-none [scrollbar-gutter:stable]"
+        />
       ) : (
         <div className="flex flex-1 items-center justify-center px-6 text-center text-xs text-muted-foreground">
           {data?.note ?? "该对象暂无可显示的定义"}
