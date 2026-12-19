@@ -32,12 +32,13 @@ export function createMediaDriversPlugin(
 export function createMediaDriverRoutesPlugin(): PluginDefinition {
   return {
     name: "media-drivers:http",
-    inject: ["localAccess", "mediaDrivers"],
+    inject: ["localAccess", "mediaDrivers", "modelProviders"],
     apply() {},
     mounted(ctx) {
       void registerMediaDriverRoutes(ctx.app, {
         localAccess: ctx.get("localAccess"),
         mediaDrivers: ctx.get("mediaDrivers"),
+        modelProviders: ctx.get("modelProviders"),
       });
     },
   };

@@ -1,12 +1,16 @@
 import {
   AGENT_GOVERNANCE_LIMITS,
   applicationErrorResponseSchema,
+  mediaDriverAgentChatRequestSchema,
+  mediaDriverAgentChatResponseSchema,
   mediaDriverConnectionParamsSchema,
   mediaDriverConnectionResponseSchema,
   mediaDriverConnectionSaveResponseSchema,
   mediaDriverConnectionSaveSchema,
   mediaDriverCredentialsResponseSchema,
   mediaDriverEnabledRequestSchema,
+  mediaDriverFetchUrlRequestSchema,
+  mediaDriverFetchUrlResponseSchema,
   mediaDriverIdParamsSchema,
   mediaDriverInstallRequestSchema,
   mediaDriverInstallResponseSchema,
@@ -24,11 +28,16 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { LocalAccessVerifier } from "../features/local-access/types.js";
 import type { LocalActor } from "../features/local-instance/types.js";
 import {
+  fetchMediaDriverFromUrl,
+  runMediaDriverAgentChat,
+} from "../features/media-drivers/agent.js";
+import {
   isMediaDriverStorageFailure,
   MediaDriverRegistryError,
 } from "../features/media-drivers/errors.js";
 import { MediaDriverFileError } from "../features/media-drivers/preview.js";
 import type { MediaDriverService } from "../features/media-drivers/service.js";
+import type { ModelProviderService } from "../features/model-providers/model-provider-service.js";
 import { isZodError } from "./zod-error.js";
 
 export async function registerMediaDriverRoutes(
@@ -36,6 +45,7 @@ export async function registerMediaDriverRoutes(
   deps: {
     localAccess: LocalAccessVerifier;
     mediaDrivers: MediaDriverService;
+    modelProviders?: ModelProviderService;
   },
 ) {
   const guarded =
@@ -97,6 +107,40 @@ export async function registerMediaDriverRoutes(
         drivers: await deps.mediaDrivers.listInstalled(actor),
       }),
     ),
+  );
+  app.post(
+    "/api/media-drivers/fetch-url",
+    guarded(200, async (_actor, request) => {
+      const input = mediaDriverFetchUrlRequestSchema.parse(request.body);
+      return mediaDriverFetchUrlResponseSchema.parse(
+        await fetchMediaDriverFromUrl(
+          input.url,
+          AGENT_GOVERNANCE_LIMITS.mediaDriverMaxSourceBytes.max,
+        ),
+      );
+    }),
+  );
+  app.post(
+    "/api/media-drivers/agent/chat",
+    fileOptions,
+    guarded(200, async (actor, request) => {
+      if (!deps.modelProviders) {
+        throw new MediaDriverRegistryError(
+          "media_driver_storage_error",
+          "当前服务端未装配模型供应商服务，无法启动驱动分析助手。",
+          503,
+        );
+      }
+      const input = mediaDriverAgentChatRequestSchema.parse(request.body);
+      return mediaDriverAgentChatResponseSchema.parse(
+        await runMediaDriverAgentChat({
+          actor,
+          input,
+          modelProviders: deps.modelProviders,
+          mediaDrivers: deps.mediaDrivers,
+        }),
+      );
+    }),
   );
   app.post(
     "/api/media-drivers/preview",

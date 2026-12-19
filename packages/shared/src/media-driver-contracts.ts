@@ -466,3 +466,68 @@ export type MediaDriverSubmitResult = z.infer<
 export type MediaDriverQueryResult = z.infer<
   typeof mediaDriverQueryResultSchema
 >;
+
+export const mediaDriverFetchUrlRequestSchema = z
+  .object({
+    url: z.url(),
+  })
+  .strict();
+export type MediaDriverFetchUrlRequest = z.infer<
+  typeof mediaDriverFetchUrlRequestSchema
+>;
+
+export const mediaDriverFetchUrlResponseSchema = z
+  .object({
+    source: z.string().min(1),
+    fileName: z.string().min(1),
+  })
+  .strict();
+export type MediaDriverFetchUrlResponse = z.infer<
+  typeof mediaDriverFetchUrlResponseSchema
+>;
+
+export const mediaDriverAgentMessageSchema = z
+  .object({
+    role: z.enum(["user", "assistant"]),
+    content: z.string().min(1).max(100_000),
+  })
+  .strict();
+export type MediaDriverAgentMessage = z.infer<
+  typeof mediaDriverAgentMessageSchema
+>;
+
+export const mediaDriverAgentToolEventSchema = z
+  .object({
+    name: z.enum(["fetchDocUrl", "readDriverSource", "submitDriver"]),
+    status: z.enum(["success", "error"]),
+    summary: z.string().min(1),
+  })
+  .strict();
+export type MediaDriverAgentToolEvent = z.infer<
+  typeof mediaDriverAgentToolEventSchema
+>;
+
+export const mediaDriverAgentChatRequestSchema = z
+  .object({
+    providerId: z.uuid(),
+    modelId: z.string().min(1),
+    messages: z.array(mediaDriverAgentMessageSchema).min(1).max(40),
+    currentSource: z.string().max(1_048_576).optional(),
+    editingDriverId: mediaDriverManifestSchema.shape.id.optional(),
+  })
+  .strict();
+export type MediaDriverAgentChatRequest = z.infer<
+  typeof mediaDriverAgentChatRequestSchema
+>;
+
+export const mediaDriverAgentChatResponseSchema = z
+  .object({
+    reply: z.string(),
+    toolEvents: z.array(mediaDriverAgentToolEventSchema),
+    generatedSource: z.string().optional(),
+    preview: mediaDriverPreviewResponseSchema.optional(),
+  })
+  .strict();
+export type MediaDriverAgentChatResponse = z.infer<
+  typeof mediaDriverAgentChatResponseSchema
+>;

@@ -35,6 +35,7 @@ export * from "./knowledge-contracts.js";
 export * from "./local-access-contracts.js";
 export * from "./mcp-contracts.js";
 export * from "./media-driver-contracts.js";
+export * from "./media-driver-prompt.js";
 export * from "./media-job-errors.js";
 export * from "./media-process-contracts.js";
 export * from "./model-context-windows.js";
