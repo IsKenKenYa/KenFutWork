@@ -1,4 +1,5 @@
 import {
+  AGENT_GOVERNANCE_DEFAULTS,
   AGENT_GOVERNANCE_FIELDS,
   AGENT_GOVERNANCE_LIMITS,
   type AgentGovernanceInputs,
@@ -172,6 +173,54 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
+function formatDurationMs(ms: number): string {
+  if (ms === 0) return "0（关闭）";
+  if (ms < 1000) return `${ms} 毫秒`;
+  const seconds = ms / 1000;
+  if (seconds < 60)
+    return `${Number.isInteger(seconds) ? seconds : seconds.toFixed(1)} 秒`;
+  const minutes = seconds / 60;
+  if (minutes < 60)
+    return `${Number.isInteger(minutes) ? minutes : minutes.toFixed(1)} 分钟`;
+  const hours = minutes / 60;
+  return `${Number.isInteger(hours) ? hours : hours.toFixed(1)} 小时`;
+}
+
+const BYTE_FIELD_KEYS = new Set<AgentGovernanceNumericKey>([
+  "canvasExportMaxBytes",
+  "harnessContentOffloadBytes",
+  "harnessSessionWarnBytes",
+]);
+
+const DURATION_MS_FIELD_KEYS = new Set<AgentGovernanceNumericKey>([
+  "executeTimeoutMs",
+  "agentStreamIdleTimeoutMs",
+  "harnessOrphanGraceMs",
+  "harnessGcIntervalMs",
+  "taskAutoArchiveScanIntervalMs",
+]);
+
+function formatNumericSummary(
+  key: AgentGovernanceNumericKey,
+  rawValue: string,
+): string {
+  const defaultVal = AGENT_GOVERNANCE_DEFAULTS[key];
+  const parsed = Number(rawValue);
+  const validNum =
+    rawValue.trim() !== "" && Number.isFinite(parsed) && parsed >= 0;
+  if (BYTE_FIELD_KEYS.has(key)) {
+    const defText = `默认 ${formatBytes(defaultVal)}`;
+    return validNum ? `当前约 ${formatBytes(parsed)} · ${defText}` : defText;
+  }
+  if (DURATION_MS_FIELD_KEYS.has(key)) {
+    const defText = `默认 ${formatDurationMs(defaultVal)}`;
+    return validNum
+      ? `当前约 ${formatDurationMs(parsed)} · ${defText}`
+      : defText;
+  }
+  return `默认 ${defaultVal.toLocaleString()}`;
+}
+
 /**
  * 线上设置页「运行参数」宿主分区：
  * 统一采用 SettingsSubheading + SettingsGroupCard + Radix Select/Input/Switch 卡片风格，
@@ -252,6 +301,47 @@ export function HostAgentGovernanceSection() {
     [inputs, settings],
   );
 
+  const isDirty = useMemo(() => {
+    if (!settings) return false;
+    const saved = selectAgentGovernanceSettings(settings);
+    const savedInputs = governanceInputValues(saved);
+    return (
+      infiniteRetry !== saved.llmInfiniteRetry ||
+      captureFullState !== saved.harnessCaptureFullState ||
+      harnessId !== settings.defaultHarnessId ||
+      AGENT_GOVERNANCE_FIELDS.some(
+        ({ key }) => inputs[key] !== savedInputs[key],
+      )
+    );
+  }, [captureFullState, harnessId, infiniteRetry, inputs, settings]);
+
+  const isAtDefaults = useMemo(
+    () =>
+      infiniteRetry === AGENT_GOVERNANCE_DEFAULTS.llmInfiniteRetry &&
+      captureFullState === AGENT_GOVERNANCE_DEFAULTS.harnessCaptureFullState &&
+      harnessId === "first-party" &&
+      AGENT_GOVERNANCE_FIELDS.every(
+        ({ key }) => inputs[key] === String(AGENT_GOVERNANCE_DEFAULTS[key]),
+      ),
+    [captureFullState, harnessId, infiniteRetry, inputs],
+  );
+
+  const handleResetDefaults = () => {
+    setInputs(
+      Object.fromEntries(
+        AGENT_GOVERNANCE_FIELDS.map(({ key }) => [
+          key,
+          String(AGENT_GOVERNANCE_DEFAULTS[key]),
+        ]),
+      ) as AgentGovernanceInputs,
+    );
+    setInfiniteRetry(AGENT_GOVERNANCE_DEFAULTS.llmInfiniteRetry);
+    setCaptureFullState(AGENT_GOVERNANCE_DEFAULTS.harnessCaptureFullState);
+    setHarnessId("first-party");
+    setError(null);
+    setFeedback("已填入默认值 点击保存生效");
+  };
+
   const pgBytes = useMemo(
     () =>
       metrics?.pgRelations.reduce((sum, item) => sum + item.physicalBytes, 0) ??
@@ -319,6 +409,7 @@ export function HostAgentGovernanceSection() {
     if (!field) return null;
     const { min, max } = AGENT_GOVERNANCE_LIMITS[field.key];
     const tip = FIELD_TOOLTIPS[field.key];
+    const summary = formatNumericSummary(field.key, inputs[field.key]);
     return (
       <div
         key={field.key}
@@ -327,7 +418,7 @@ export function HostAgentGovernanceSection() {
         <ParamLabelWithTooltip
           label={field.label}
           tip={tip}
-          rangeText={`范围 ${min.toLocaleString()} – ${max.toLocaleString()}`}
+          rangeText={`${summary} · 范围 ${min.toLocaleString()}–${max.toLocaleString()}`}
           htmlFor={`zcode-gov-${field.key}`}
         />
         <Input
@@ -457,7 +548,7 @@ export function HostAgentGovernanceSection() {
           </SettingsGroupCard>
         </section>
 
-        <div className="flex items-center justify-between gap-4 pt-1">
+        <div className="sticky bottom-0 z-10 -mx-1 flex items-center justify-between gap-4 border-t border-border bg-background/95 px-1 py-3 backdrop-blur-sm">
           <div className="min-w-0 flex-1 text-ui-sm">
             {validationError ? (
               <span role="alert" className="text-destructive">
@@ -471,16 +562,35 @@ export function HostAgentGovernanceSection() {
               <span role="status" className="text-emerald-600">
                 {feedback}
               </span>
+            ) : isDirty ? (
+              <span
+                role="status"
+                className="text-amber-600 dark:text-amber-400"
+              >
+                有未保存修改
+              </span>
             ) : null}
           </div>
-          <Button
-            type="submit"
-            size="lg"
-            disabled={saving || Boolean(validationError)}
-            className="w-24 shrink-0"
-          >
-            {saving ? "保存中…" : "保存"}
-          </Button>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              disabled={saving || isAtDefaults}
+              onClick={handleResetDefaults}
+              className="shrink-0 bg-input"
+            >
+              恢复默认
+            </Button>
+            <Button
+              type="submit"
+              size="lg"
+              disabled={saving || Boolean(validationError)}
+              className="w-24 shrink-0"
+            >
+              {saving ? "保存中…" : "保存"}
+            </Button>
+          </div>
         </div>
       </form>
     </TooltipProvider>

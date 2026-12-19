@@ -208,6 +208,7 @@ describe("设置区结构：标签在左、控件在右（横排）", () => {
     expect(
       screen.getByRole("switch", { name: "保存完整调试轨迹" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "恢复默认" })).toBeDisabled();
   });
 
   it("权限页：常规/自动化两组各五档**横排**（grid），不是一行一档的竖排", async () => {
