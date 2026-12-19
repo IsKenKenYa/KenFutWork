@@ -1,5 +1,6 @@
 import type {
   AgentGovernanceOverrides,
+  AgentSettingsTuningPolicy,
   InstanceSettings,
   ModelDefaults,
   RuntimeGovernanceKey,
@@ -8,6 +9,8 @@ import type {
 
 import {
   AGENT_GOVERNANCE_DEFAULTS,
+  AGENT_SETTINGS_TUNING_POLICY_DEFAULT,
+  agentSettingsTuningPolicySchema,
   CODE_AUTO_COMMIT_ENABLED_DEFAULT,
   clampCodeUiReconnectDelayMs,
   clampComputerUseActionTimeoutMs,
@@ -94,6 +97,7 @@ export type InstanceSettingsPatch = Partial<
   executeTimeoutMs?: number | undefined;
   harnessCaptureFullState?: boolean | undefined;
   defaultHarnessId?: string | undefined;
+  agentSettingsTuningPolicy?: AgentSettingsTuningPolicy | undefined;
   subagentModelOverrides?:
     | InstanceSettings["subagentModelOverrides"]
     | undefined;
@@ -373,6 +377,14 @@ export function createSettingsService(options: {
         runtimeValues.defaultHarnessId.trim()
           ? runtimeValues.defaultHarnessId.trim()
           : "first-party",
+      agentSettingsTuningPolicy: (() => {
+        const parsedPolicy = agentSettingsTuningPolicySchema.safeParse(
+          runtimeValues.agentSettingsTuningPolicy,
+        );
+        return parsedPolicy.success
+          ? parsedPolicy.data
+          : AGENT_SETTINGS_TUNING_POLICY_DEFAULT;
+      })(),
       // run 终态自动提交（G3/Q8）：默认值属主是 shared 的 CODE_AUTO_COMMIT_ENABLED_DEFAULT
       codeAutoCommitEnabled:
         storedCodeAutoCommit ?? CODE_AUTO_COMMIT_ENABLED_DEFAULT,

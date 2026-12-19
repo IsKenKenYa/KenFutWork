@@ -4,6 +4,7 @@ import { registerSettingsRoutes } from "../../http/settings.js";
 import type { PluginDefinition } from "../../kernel/types.js";
 import { toInstanceSpecifier } from "../model-providers/model-catalog-service.js";
 import { createSettingsRepository } from "./repository.js";
+import { createRuntimeSettingsToolEntries } from "./runtime-tools.js";
 import { createSettingsService } from "./settings-service.js";
 
 /** 设置服务只依赖实例、模型目录及存储；本机访问门可据此读取治理值。 */
@@ -63,6 +64,15 @@ export function createSettingsRoutesPlugin(): PluginDefinition {
         settingsService: ctx.get("settings"),
         modelCatalog: ctx.get("modelCatalog"),
       });
+      const tools = ctx.tryGet("tools");
+      if (tools) {
+        for (const entry of createRuntimeSettingsToolEntries({
+          settings: ctx.get("settings"),
+          localInstance: ctx.get("localInstance"),
+        })) {
+          tools.registerDynamic(entry);
+        }
+      }
     },
   };
 }

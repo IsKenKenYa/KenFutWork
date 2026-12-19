@@ -178,6 +178,9 @@ function governanceWrites({
     ...(patch.defaultHarnessId === undefined
       ? []
       : [["defaultHarnessId", patch.defaultHarnessId]]),
+    ...(patch.agentSettingsTuningPolicy === undefined
+      ? []
+      : [["agentSettingsTuningPolicy", patch.agentSettingsTuningPolicy]]),
   ]);
   if (Object.keys(runtimePatch).length > 0) {
     writes.push(writer.upsertRuntimeGovernance(instanceId, runtimePatch));
