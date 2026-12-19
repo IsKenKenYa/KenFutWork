@@ -38,7 +38,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # references/* 是 submodule 指针，不拉取即天然不在扫描面内
           submodules: false
@@ -62,7 +62,7 @@ jobs:
           echo "· Semgrep SARIF 已生成"
       - name: 上传 SARIF
         if: always()
-        uses: github/codeql-action/upload-sarif@9f759ee644a3e7c15c1390abf49868036c00067b # v3.38.3
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: semgrep.sarif
           category: semgrep
@@ -76,7 +76,7 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
           persist-credentials: false
@@ -94,7 +94,7 @@ jobs:
           skip-path: packages/zcode-cua/**,packages/zcode-model-option-map/**,packages/zcode-provider/**,packages/zcode-rpc/**,packages/zcode-services/**,packages/zcode-shared/**,packages/zcode-window-controller/**,packages/third-party/**,apps/web/src/components/workbench/zcode/**
       - name: 上传 SARIF
         if: always()
-        uses: github/codeql-action/upload-sarif@9f759ee644a3e7c15c1390abf49868036c00067b # v3.38.3
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: bearer.sarif
           category: bearer

@@ -53,23 +53,23 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.checkout_ref || github.sha }}
           # 参考仓是方向参考，不参与出包
           submodules: false
           persist-credentials: false
 
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       # SEA 宿主就是 process.execPath（package-win.mjs），脚本会把 process.version 与
       # .nvmrc 精确对账；出包必须用同一个 node，故按 pin 安装而不是用 runner 自带版本。
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: 缓存随包运行时
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: runtime
           key: runtime-${{ inputs.platform }}-${{ hashFiles('runtime-lock.json', 'scripts/fetch-runtimes.mjs') }}
@@ -168,7 +168,7 @@ jobs:
       - name: 上传打包态冒烟的服务端全量日志
         # 成功也要传：下一轮排查不必重跑 30 分钟出包。
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: smoke-server-log-${{ inputs.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: release/smoke-server.log
@@ -200,7 +200,7 @@ jobs:
           fi
 
       - name: 上传安装包与清单
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           # debug 档的产物名带 debug 段：build-debug.yml 的「清理旧产物」job 按这一段识别非 release
           # 产物，只留最近 10 次构建；rc 档（release.yml 与手动 rc）沿用不带段的旧名，不参与清理。
