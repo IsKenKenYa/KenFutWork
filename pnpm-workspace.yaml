@@ -48,3 +48,8 @@ onlyBuiltDependencies:
   # 而 appdmg 是普通 devDependency，白名单一开，Linux runner 也会照样 node-gyp 编译并炸
   # （实测 `#error This platform is not implemented yet`，CI 三个 job 全卡在 pnpm install）。
   # mac 侧由 scripts/collect-bundle.mjs 的 rebuildNativeDeps() 在需要时用当前 node 现编。
+
+# 供应链安全基线：阻止未满 7 天的新发布版本、降级信任策略与传递外链依赖。
+minimumReleaseAge: 10080
+trustPolicy: no-downgrade
+blockExoticSubdeps: true
