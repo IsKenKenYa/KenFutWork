@@ -72,7 +72,7 @@ const TARGET = (() => {
 const SPECS = {
   "win-x64": {
     node: {
-      version: "24.22.1",
+      version: "24.24.0",
       probe: "node.exe",
       resolve: async (version) => ({
         url: `https://nodejs.org/dist/v${version}/node-v${version}-win-x64.zip`,
@@ -110,7 +110,7 @@ const SPECS = {
   },
   "darwin-arm64": {
     node: {
-      version: "24.22.1",
+      version: "24.24.0",
       // darwin tarball 顶层是 node-v24…/bin/node（拍平后即 bin/node，非 Windows 的根上 node.exe）
       probe: join("bin", "node"),
       resolve: async (version) => ({
