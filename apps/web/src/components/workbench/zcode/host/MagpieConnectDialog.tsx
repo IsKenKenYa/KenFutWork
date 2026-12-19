@@ -285,7 +285,7 @@ export function MagpieConnectDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="magpie-connect-dialog"
-        className="max-h-[86vh] sm:max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
+        className="max-h-[90vh] w-[min(92vw,780px)] sm:max-w-[780px] p-6 gap-5 grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -297,19 +297,19 @@ export function MagpieConnectDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 space-y-4 overflow-y-auto pr-1">
-          <div className="space-y-3 rounded-lg border border-border bg-surface/60 p-3">
-            <div className="flex items-center justify-between gap-3">
+        <div className="min-h-0 space-y-5 overflow-y-auto pr-1">
+          <div className="space-y-3.5 rounded-lg border border-border bg-surface/60 p-4">
+            <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
               <span className="text-ui-base text-foreground-subtle">
                 接入协议
               </span>
-              <div className="inline-flex rounded-lg border border-border bg-background p-0.5">
+              <div className="inline-flex w-fit rounded-lg border border-border bg-background p-1">
                 {MAGPIE_PROTOCOL_OPTIONS.map((option) => (
                   <button
                     key={option.value}
                     type="button"
                     onClick={() => handleProtocolChange(option.value)}
-                    className={`rounded-md px-2.5 py-1 text-ui-sm font-medium transition-colors ${
+                    className={`rounded-md px-3.5 py-1.5 text-ui-base font-medium transition-colors ${
                       protocol === option.value
                         ? "bg-card text-foreground shadow-xs"
                         : "text-foreground-subtle hover:text-foreground"
@@ -321,10 +321,10 @@ export function MagpieConnectDialog({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3">
+            <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
               <label
                 htmlFor="magpie-base-url"
-                className="shrink-0 text-ui-base text-foreground-subtle"
+                className="text-ui-base text-foreground-subtle"
               >
                 网关地址
               </label>
@@ -332,37 +332,37 @@ export function MagpieConnectDialog({
                 id="magpie-base-url"
                 value={baseUrl}
                 onChange={(event) => setBaseUrl(event.target.value)}
-                className="w-72 max-w-full font-mono text-ui-sm"
+                className="h-10 w-full font-mono text-ui-base"
                 placeholder="http://127.0.0.1:3425/v1"
               />
             </div>
 
-            <div className="flex items-center justify-between gap-3">
+            <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
               <label
                 htmlFor="magpie-api-key"
-                className="shrink-0 text-ui-base text-foreground-subtle"
+                className="text-ui-base text-foreground-subtle"
               >
                 访问密钥
               </label>
-              <div className="flex w-72 max-w-full items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 <Input
                   id="magpie-api-key"
                   value={apiKey}
                   onChange={(event) => setApiKey(event.target.value)}
-                  className="min-w-0 flex-1 font-mono text-ui-sm"
+                  className="h-10 min-w-0 flex-1 font-mono text-ui-base"
                   placeholder="magpie"
                 />
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
+                  size="default"
                   disabled={probing}
                   onClick={() => void probe(protocol, baseUrl, apiKey)}
                 >
                   {probing ? (
-                    <Loader2Icon className="size-3.5 animate-spin" />
+                    <Loader2Icon className="size-4 animate-spin" />
                   ) : (
-                    <RefreshCwIcon className="size-3.5" />
+                    <RefreshCwIcon className="size-4" />
                   )}
                   探测
                 </Button>
@@ -392,7 +392,7 @@ export function MagpieConnectDialog({
                     已发现 {models.length} 个模型
                   </span>
                   {hasGroups ? (
-                    <div className="ml-2 inline-flex rounded-md border border-border bg-surface p-0.5 text-ui-xs">
+                    <div className="ml-2 inline-flex rounded-md border border-border bg-surface p-0.5 text-ui-sm">
                       {(
                         [
                           { value: "all", label: "全部" },
@@ -404,7 +404,7 @@ export function MagpieConnectDialog({
                           key={tab.value}
                           type="button"
                           onClick={() => setGroupFilter(tab.value)}
-                          className={`rounded px-2 py-0.5 ${
+                          className={`rounded px-2.5 py-1 ${
                             groupFilter === tab.value
                               ? "bg-card text-foreground"
                               : "text-foreground-subtle"
@@ -416,7 +416,7 @@ export function MagpieConnectDialog({
                     </div>
                   ) : null}
                 </div>
-                <div className="flex items-center gap-2 text-ui-xs">
+                <div className="flex items-center gap-2.5 text-ui-sm">
                   <button
                     type="button"
                     className="text-foreground-subtle hover:text-foreground"
@@ -442,10 +442,10 @@ export function MagpieConnectDialog({
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="筛选模型或分组"
-                className="h-8 text-ui-sm"
+                className="h-9 text-ui-base"
               />
 
-              <div className="max-h-60 divide-y divide-border overflow-y-auto rounded-lg border border-border bg-card">
+              <div className="max-h-72 divide-y divide-border overflow-y-auto rounded-lg border border-border bg-card">
                 {visibleModels.map((item) => {
                   const checked = selectedIds.has(item.id);
                   const isGroup = item.id.startsWith("group/");

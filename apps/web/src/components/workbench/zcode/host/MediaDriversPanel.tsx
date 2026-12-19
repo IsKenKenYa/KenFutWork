@@ -795,7 +795,7 @@ export function MediaDriversPanel({
       >
         <DialogContent
           data-testid="media-driver-install-dialog"
-          className="max-h-[88vh] sm:max-w-2xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
+          className="max-h-[90vh] w-[min(92vw,840px)] sm:max-w-[840px] p-6 gap-5 grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
         >
           <DialogHeader>
             <DialogTitle>
@@ -810,7 +810,7 @@ export function MediaDriversPanel({
 
           <div className="min-h-0 space-y-4 overflow-y-auto pr-1">
             {!editingDriver ? (
-              <div className="grid grid-cols-3 rounded-lg border border-border bg-surface p-0.5">
+              <div className="grid grid-cols-3 rounded-lg border border-border bg-surface p-1">
                 {(
                   [
                     { value: "file", label: "文件导入", icon: FileCode2Icon },
@@ -828,13 +828,13 @@ export function MediaDriversPanel({
                         setImportTab(tab.value);
                         setInstallError(null);
                       }}
-                      className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-ui-xs font-medium transition-colors ${
+                      className={`inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-ui-base font-medium transition-colors ${
                         importTab === tab.value
                           ? "bg-card text-foreground shadow-xs"
                           : "text-foreground-subtle hover:text-foreground"
                       }`}
                     >
-                      <Icon className="size-3.5" aria-hidden="true" />
+                      <Icon className="size-4" aria-hidden="true" />
                       {tab.label}
                     </button>
                   );
@@ -1083,7 +1083,7 @@ export function MediaDriversPanel({
           if (!open) setSourceModal(null);
         }}
       >
-        <DialogContent className="max-h-[85vh] sm:max-w-2xl grid-rows-[auto_minmax(0,1fr)] overflow-clip">
+        <DialogContent className="max-h-[88vh] w-[min(92vw,860px)] sm:max-w-[860px] p-6 grid-rows-[auto_minmax(0,1fr)] overflow-clip">
           <DialogHeader>
             <DialogTitle>{sourceModal?.title ?? "驱动源码"}</DialogTitle>
             <DialogDescription className="sr-only">
@@ -1102,7 +1102,7 @@ export function MediaDriversPanel({
           if (!open) setConnectionDriver(null);
         }}
       >
-        <DialogContent className="max-h-[85vh] sm:max-w-lg grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip">
+        <DialogContent className="max-h-[88vh] w-[min(92vw,720px)] sm:max-w-[720px] p-6 gap-5 grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip">
           <DialogHeader>
             <DialogTitle>连接绑定</DialogTitle>
             <DialogDescription className="sr-only">
@@ -1275,7 +1275,7 @@ export function MediaDriversPanel({
           if (!open) setVersionsModal(null);
         }}
       >
-        <DialogContent className="max-h-[82vh] sm:max-w-lg grid-rows-[auto_minmax(0,1fr)] overflow-clip">
+        <DialogContent className="max-h-[84vh] w-[min(92vw,720px)] sm:max-w-[720px] p-6 gap-5 grid-rows-[auto_minmax(0,1fr)] overflow-clip">
           <DialogHeader>
             <DialogTitle>
               版本历史 ·{" "}

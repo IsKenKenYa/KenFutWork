@@ -198,7 +198,7 @@ export function MediaDriverTestDialog({
     >
       <DialogContent
         data-testid="media-driver-test-dialog"
-        className="max-h-[86vh] sm:max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
+        className="max-h-[90vh] w-[min(92vw,780px)] sm:max-w-[780px] p-6 gap-5 grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
       >
         <DialogHeader>
           <DialogTitle>

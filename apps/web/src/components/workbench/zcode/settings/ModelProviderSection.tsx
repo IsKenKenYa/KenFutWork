@@ -620,7 +620,7 @@ export function ModelProviderSection({
                   key={item.value}
                   type="button"
                   onClick={() => setGroupFilter(item.value)}
-                  className={`rounded-md border px-2.5 py-1 text-ui-xs transition-colors ${
+                  className={`rounded-md border px-3 py-1 text-ui-sm transition-colors ${
                     groupFilter === item.value
                       ? "border-primary bg-primary/10 font-medium text-primary"
                       : "border-border bg-surface text-foreground-subtle hover:text-foreground"
@@ -727,7 +727,7 @@ export function ModelProviderSection({
       >
         <DialogContent
           data-testid="provider-editor-dialog"
-          className="max-h-[88vh] sm:max-w-3xl grid-rows-[auto_minmax(0,1fr)] overflow-clip"
+          className="max-h-[90vh] w-[min(92vw,920px)] sm:max-w-[920px] p-6 grid-rows-[auto_minmax(0,1fr)] overflow-clip"
         >
           <DialogHeader className="sr-only">
             <DialogTitle>
@@ -792,7 +792,7 @@ export function ModelProviderSection({
       <Dialog open={templatesModalOpen} onOpenChange={setTemplatesModalOpen}>
         <DialogContent
           data-testid="provider-templates-dialog"
-          className="max-h-[82vh] sm:max-w-xl grid-rows-[auto_minmax(0,1fr)] overflow-clip"
+          className="max-h-[86vh] w-[min(90vw,760px)] sm:max-w-[760px] p-6 gap-5 grid-rows-[auto_minmax(0,1fr)] overflow-clip"
         >
           <DialogHeader>
             <DialogTitle>从模板选择供应商</DialogTitle>

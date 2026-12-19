@@ -57,7 +57,7 @@ const CHAT_PROTOCOL_OPTIONS: readonly {
   label: string;
 }[] = [
   { value: "openai-chat", label: "OpenAI Chat" },
-  { value: "openai-responses", label: "Responses" },
+  { value: "openai-responses", label: "OpenAI Responses" },
   { value: "anthropic", label: "Anthropic" },
   { value: "gemini", label: "Gemini" },
 ];
@@ -424,7 +424,7 @@ export function AddProviderDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="add-provider-dialog"
-        className="max-h-[88vh] sm:max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
+        className="max-h-[90vh] w-[min(92vw,780px)] sm:max-w-[780px] p-6 gap-5 grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
       >
         <DialogHeader>
           <DialogTitle>添加供应商</DialogTitle>
@@ -433,10 +433,10 @@ export function AddProviderDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 space-y-4 overflow-y-auto pr-1">
-          <div className="flex items-center gap-2 rounded-lg border border-dashed border-border bg-surface/50 px-2.5 py-1.5">
+        <div className="min-h-0 space-y-5 overflow-y-auto pr-1">
+          <div className="flex items-center gap-2.5 rounded-lg border border-dashed border-border bg-surface/50 px-3.5 py-2.5">
             <ClipboardPasteIcon
-              className="size-3.5 shrink-0 text-foreground-subtle"
+              className="size-4 shrink-0 text-foreground-subtle"
               aria-hidden="true"
             />
             <input
@@ -456,26 +456,28 @@ export function AddProviderDialog({
                   applyParsed(parsed);
                 }
               }}
-              className="min-w-0 flex-1 bg-transparent text-ui-sm text-foreground placeholder:text-foreground-subtlest outline-none"
+              className="min-w-0 flex-1 bg-transparent text-ui-base text-foreground placeholder:text-foreground-subtlest outline-none"
             />
             {pasteNotice ? (
-              <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-ui-xs text-primary">
+              <span className="shrink-0 rounded bg-primary/10 px-2 py-0.5 text-ui-sm text-primary">
                 {pasteNotice}
               </span>
             ) : null}
           </div>
 
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-ui-base text-foreground-subtle">协议</span>
+          <div className="space-y-4">
+            <div className="grid grid-cols-[88px_minmax(0,1fr)] items-start gap-x-4">
+              <span className="pt-2 text-ui-base text-foreground-subtle">
+                协议
+              </span>
               <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
+                <div className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-surface p-1">
                   {CHAT_PROTOCOL_OPTIONS.map((option) => (
                     <button
                       key={option.value}
                       type="button"
                       onClick={() => setSelection(option.value)}
-                      className={`rounded-md px-2.5 py-1 text-ui-xs font-medium transition-colors ${
+                      className={`rounded-md px-3.5 py-1.5 text-ui-base font-medium transition-colors ${
                         selection === option.value
                           ? "bg-card text-foreground shadow-xs"
                           : "text-foreground-subtle hover:text-foreground"
@@ -493,7 +495,7 @@ export function AddProviderDialog({
                 >
                   <SelectTrigger
                     aria-label="媒体协议"
-                    className="h-8 w-28 text-ui-xs"
+                    className="h-9 w-36 text-ui-base"
                   >
                     <SelectValue placeholder="媒体协议" />
                   </SelectTrigger>
@@ -508,11 +510,11 @@ export function AddProviderDialog({
               </div>
             </div>
 
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-3">
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
                 <label
                   htmlFor={baseUrlId}
-                  className="shrink-0 text-ui-base text-foreground-subtle"
+                  className="text-ui-base text-foreground-subtle"
                 >
                   网关地址
                 </label>
@@ -521,12 +523,13 @@ export function AddProviderDialog({
                   value={baseUrl}
                   onChange={(event) => setBaseUrl(event.target.value)}
                   placeholder={DEFAULT_BASE_URLS[protocol] ?? "https://..."}
-                  className="w-80 max-w-full font-mono text-ui-sm"
+                  className="h-10 w-full font-mono text-ui-base"
                 />
               </div>
-              <div className="flex justify-end">
+              <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-4">
+                <span />
                 <span
-                  className="max-w-80 truncate font-mono text-ui-xs text-foreground-subtlest"
+                  className="truncate font-mono text-ui-sm text-foreground-subtlest"
                   title={previewUrl}
                 >
                   {previewUrl}
@@ -534,14 +537,14 @@ export function AddProviderDialog({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3">
+            <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
               <label
                 htmlFor={apiKeyId}
-                className="shrink-0 text-ui-base text-foreground-subtle"
+                className="text-ui-base text-foreground-subtle"
               >
                 API Key
               </label>
-              <div className="relative w-80 max-w-full">
+              <div className="relative min-w-0">
                 <Input
                   id={apiKeyId}
                   type={apiKeyVisible ? "text" : "password"}
@@ -556,29 +559,29 @@ export function AddProviderDialog({
                     }
                   }}
                   placeholder="sk-..."
-                  className="w-full pr-9 font-mono text-ui-sm"
+                  className="h-10 w-full pr-10 font-mono text-ui-base"
                 />
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon-sm"
                   aria-label={apiKeyVisible ? "隐藏密钥" : "显示密钥"}
-                  className="absolute top-1/2 right-1 -translate-y-1/2"
+                  className="absolute top-1/2 right-1.5 -translate-y-1/2"
                   onClick={() => setApiKeyVisible((value) => !value)}
                 >
                   {apiKeyVisible ? (
-                    <EyeOffIcon className="size-3.5" />
+                    <EyeOffIcon className="size-4" />
                   ) : (
-                    <EyeIcon className="size-3.5" />
+                    <EyeIcon className="size-4" />
                   )}
                 </Button>
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-3">
+            <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
               <label
                 htmlFor={nameId}
-                className="shrink-0 text-ui-base text-foreground-subtle"
+                className="text-ui-base text-foreground-subtle"
               >
                 名称
               </label>
@@ -587,21 +590,21 @@ export function AddProviderDialog({
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 placeholder={derivedName}
-                className="w-80 max-w-full text-ui-sm"
+                className="h-10 w-full text-ui-base"
               />
             </div>
           </div>
 
-          <div className="space-y-2.5 border-t border-border pt-3">
+          <div className="space-y-3 border-t border-border pt-4">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor={modelInputId}
-                className="text-ui-base text-foreground-subtle"
+                className="text-ui-base font-medium text-foreground"
               >
                 模型列表
               </label>
               {isChatProtocol ? (
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-2">
                   <Button
                     type="button"
                     variant="ghost"
@@ -634,7 +637,7 @@ export function AddProviderDialog({
               ) : null}
             </div>
             {connFeedback ? (
-              <div className="text-ui-xs text-success">{connFeedback}</div>
+              <div className="text-ui-sm text-success">{connFeedback}</div>
             ) : null}
 
             <div className="flex items-center gap-2">
@@ -649,25 +652,25 @@ export function AddProviderDialog({
                   }
                 }}
                 placeholder="输入模型 ID 回车添加"
-                className="min-w-0 flex-1 font-mono text-ui-sm"
+                className="h-10 min-w-0 flex-1 font-mono text-ui-base"
               />
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
+                size="default"
                 onClick={addManualModel}
               >
-                <PlusIcon className="size-3.5" />
+                <PlusIcon className="size-4" />
                 添加
               </Button>
             </div>
 
             {models.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-2">
                 {models.map((item) => (
                   <span
                     key={item.id}
-                    className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-0.5 font-mono text-ui-xs text-foreground"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1 font-mono text-ui-sm text-foreground"
                   >
                     {item.id}
                     <button
@@ -680,7 +683,7 @@ export function AddProviderDialog({
                       }
                       className="text-foreground-subtle hover:text-foreground"
                     >
-                      <XIcon className="size-3" />
+                      <XIcon className="size-3.5" />
                     </button>
                   </span>
                 ))}
@@ -688,17 +691,17 @@ export function AddProviderDialog({
             ) : null}
 
             {discovered.length > 0 ? (
-              <div className="space-y-2 rounded-lg border border-border bg-surface/40 p-2.5">
+              <div className="space-y-2.5 rounded-lg border border-border bg-surface/40 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <Input
                     value={discoverFilter}
                     onChange={(event) => setDiscoverFilter(event.target.value)}
                     placeholder={`筛选已发现 ${discovered.length} 个模型`}
-                    className="h-7 flex-1 text-ui-xs"
+                    className="h-8 flex-1 text-ui-sm"
                   />
                   <button
                     type="button"
-                    className="shrink-0 text-ui-xs text-foreground-subtle hover:text-foreground"
+                    className="shrink-0 text-ui-sm text-foreground-subtle hover:text-foreground"
                     onClick={() => {
                       const additions = visibleDiscovered
                         .filter((item) => !selectedModelIds.has(item.id))
@@ -709,7 +712,7 @@ export function AddProviderDialog({
                     全选显示
                   </button>
                 </div>
-                <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
+                <div className="flex max-h-48 flex-wrap gap-2 overflow-y-auto">
                   {visibleDiscovered.map((item) => {
                     const active = selectedModelIds.has(item.id);
                     return (
@@ -717,7 +720,7 @@ export function AddProviderDialog({
                         key={item.id}
                         type="button"
                         onClick={() => toggleDiscoveredModel(item)}
-                        className={`rounded-md border px-2 py-0.5 font-mono text-ui-xs transition-colors ${
+                        className={`rounded-md border px-2.5 py-1 font-mono text-ui-sm transition-colors ${
                           active
                             ? "border-primary bg-primary/10 text-primary"
                             : "border-border bg-card text-foreground-subtle hover:text-foreground"
@@ -729,7 +732,7 @@ export function AddProviderDialog({
                   })}
                 </div>
                 {filteredDiscovered.length > visibleDiscovered.length ? (
-                  <div className="text-ui-xs text-foreground-subtle">
+                  <div className="text-ui-sm text-foreground-subtle">
                     显示前 {visibleDiscovered.length} / 共{" "}
                     {filteredDiscovered.length} 个
                   </div>

@@ -188,7 +188,7 @@ export function RemoteModelDiscoverDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="remote-model-discover-dialog"
-        className="max-h-[84vh] sm:max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
+        className="max-h-[88vh] w-[min(92vw,780px)] sm:max-w-[780px] p-6 gap-5 grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
       >
         <DialogHeader>
           <DialogTitle>拉取远端模型</DialogTitle>
@@ -203,7 +203,7 @@ export function RemoteModelDiscoverDialog({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="筛选模型 ID"
-              className="h-8 flex-1 text-ui-sm"
+              className="h-9 flex-1 text-ui-base"
             />
             <Button
               type="button"
@@ -249,7 +249,7 @@ export function RemoteModelDiscoverDialog({
                     key={item.value}
                     type="button"
                     onClick={() => setCapFilter(item.value)}
-                    className={`rounded-md border px-2 py-0.5 text-ui-xs transition-colors ${
+                    className={`rounded-md border px-3 py-1 text-ui-sm transition-colors ${
                       capFilter === item.value
                         ? "border-primary bg-primary/10 text-primary"
                         : "border-border bg-surface text-foreground-subtle hover:text-foreground"
@@ -259,7 +259,7 @@ export function RemoteModelDiscoverDialog({
                   </button>
                 ))}
               </div>
-              <div className="flex items-center justify-between text-ui-xs text-foreground-subtle">
+              <div className="flex items-center justify-between text-ui-sm text-foreground-subtle">
                 <span>
                   共 {models.length} 个 · 当前 {visibleModels.length} 个
                 </span>
@@ -293,7 +293,7 @@ export function RemoteModelDiscoverDialog({
                 </div>
               </div>
 
-              <div className="max-h-72 divide-y divide-border overflow-y-auto rounded-lg border border-border bg-card">
+              <div className="max-h-96 divide-y divide-border overflow-y-auto rounded-lg border border-border bg-card">
                 {visibleModels.map((item) => {
                   const alreadyAdded = existingIds.has(item.id);
                   const checked = checkedIds.has(item.id);
@@ -321,11 +321,11 @@ export function RemoteModelDiscoverDialog({
                       >
                         {checked ? <CheckIcon className="size-3" /> : null}
                       </span>
-                      <span className="min-w-0 flex-1 truncate font-mono text-ui-sm text-foreground">
+                      <span className="min-w-0 flex-1 truncate font-mono text-ui-base text-foreground">
                         {item.id}
                       </span>
                       <span
-                        className={`shrink-0 text-ui-xs ${
+                        className={`shrink-0 text-ui-sm ${
                           alreadyAdded && !checked
                             ? "text-destructive"
                             : !alreadyAdded && checked

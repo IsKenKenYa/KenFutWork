@@ -232,7 +232,7 @@ export function MediaDriverAgentDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="media-driver-agent-dialog"
-        className="h-[min(86vh,760px)] w-[min(94vw,1040px)] max-w-[calc(100vw-2rem)] sm:max-w-5xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
+        className="h-[min(90vh,820px)] w-[min(94vw,1120px)] max-w-[calc(100vw-2rem)] sm:max-w-[1120px] p-6 gap-4 grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
       >
         <DialogHeader className="pr-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -251,7 +251,7 @@ export function MediaDriverAgentDialog({
                 >
                   <SelectTrigger
                     aria-label="对话模型"
-                    className="h-8 w-56 text-ui-xs"
+                    className="h-9 w-64 text-ui-sm"
                   >
                     <SelectValue placeholder="选择对话模型" />
                   </SelectTrigger>
