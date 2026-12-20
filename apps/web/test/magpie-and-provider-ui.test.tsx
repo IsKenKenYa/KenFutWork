@@ -345,24 +345,60 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
       ],
     });
 
-    // 二级「从模板选择」入口打开独立模板弹窗。
+    // 顶部栏不再重复出现独立的「接入 Magpie」按钮，统一收口在「添加供应商」四选项卡内。
+    expect(
+      screen.queryByTestId("model-provider-connect-magpie-button"),
+    ).toBeNull();
     await userEvent.click(
       screen.getByTestId("model-provider-add-provider-button"),
     );
     const addAgain = await screen.findByTestId("add-provider-dialog");
+    expect(
+      within(addAgain).getByRole("tab", { name: "选择模板" }),
+    ).toBeTruthy();
+    expect(
+      within(addAgain).getByRole("tab", { name: "读取配置" }),
+    ).toBeTruthy();
+    expect(
+      within(addAgain).getByRole("tab", { name: "从 Magpie 同步" }),
+    ).toBeTruthy();
+    expect(within(addAgain).getByRole("tab", { name: "自定义" })).toBeTruthy();
+
+    // 切换到「选择模板」页签直接展示预设模板网格。
     await userEvent.click(
-      within(addAgain).getByTestId("add-provider-open-templates"),
+      within(addAgain).getByTestId("add-provider-tab-templates"),
     );
-    const templateDialog = await screen.findByTestId(
-      "provider-templates-dialog",
+    const templatePanel = await within(addAgain).findByTestId(
+      "provider-templates-panel",
     );
-    expect(within(templateDialog).getByText("DeepSeek")).toBeTruthy();
+    expect(within(templatePanel).getByText("DeepSeek")).toBeTruthy();
+
+    // 切换到「读取配置」页签可解析 .env 并一键填入自定义表单。
+    await userEvent.click(
+      within(addAgain).getByTestId("add-provider-tab-import"),
+    );
+    const importPanel = await within(addAgain).findByTestId(
+      "provider-import-panel",
+    );
+    fireEvent.change(within(importPanel).getByLabelText("配置内容"), {
+      target: {
+        value:
+          "OPENAI_BASE_URL=https://env.example.test/v1\nOPENAI_API_KEY=sk-env-token-9999",
+      },
+    });
+    expect(within(importPanel).getByText("已识别配置")).toBeTruthy();
+    await userEvent.click(
+      within(importPanel).getByRole("button", { name: "填入并继续" }),
+    );
+    expect(
+      (within(addAgain).getByLabelText("网关地址") as HTMLInputElement).value,
+    ).toBe("https://env.example.test/v1");
   } finally {
     client.dispose();
   }
 });
 
-it("一键接入本机 Magpie 自动探测 127.0.0.1:3425 并写入完整模型池与元数据", async () => {
+it("在添加供应商内切换「从 Magpie 同步」自动探测 127.0.0.1:3425 并写入完整模型池与元数据", async () => {
   const createdPayloads: unknown[] = [];
   const view = buildProviderView();
 
@@ -437,14 +473,22 @@ it("一键接入本机 Magpie 自动探测 127.0.0.1:3425 并写入完整模型�
   try {
     await screen.findByTestId("model-provider-empty-state");
     await userEvent.click(
-      screen.getByTestId("model-provider-connect-magpie-button"),
+      screen.getByTestId("model-provider-add-provider-button"),
     );
-    const dialog = await screen.findByTestId("magpie-connect-dialog");
-    await within(dialog).findByText("group/daily-coding");
-    expect(within(dialog).getByText("deepseek/deepseek-reasoner")).toBeTruthy();
+    const dialog = await screen.findByTestId("add-provider-dialog");
+    await userEvent.click(
+      within(dialog).getByTestId("add-provider-tab-magpie"),
+    );
+    const magpiePanel = await within(dialog).findByTestId(
+      "magpie-connect-panel",
+    );
+    await within(magpiePanel).findByText("group/daily-coding");
+    expect(
+      within(magpiePanel).getByText("deepseek/deepseek-reasoner"),
+    ).toBeTruthy();
 
     await userEvent.click(
-      within(dialog).getByRole("button", { name: "接入 Magpie" }),
+      within(magpiePanel).getByRole("button", { name: "接入 Magpie" }),
     );
     await waitFor(() => expect(createdPayloads).toHaveLength(1));
     expect(createdPayloads[0]).toMatchObject({

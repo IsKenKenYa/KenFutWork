@@ -1,10 +1,7 @@
 import type { ProviderInstanceResponse } from "@kenfutwork/shared";
-import { resolveProviderTemplateName } from "@zcode/provider";
 import {
   type ModelConnectivityResult,
   TID_MODEL_PROVIDER_ADD_PROVIDER_BUTTON,
-  TID_MODEL_PROVIDER_TEMPLATE_ITEM,
-  testId,
 } from "@zcode/shared";
 import { Button } from "@zui/components/ui/button.js";
 import {
@@ -26,8 +23,10 @@ import { Switch } from "@zui/components/ui/switch.js";
 import { toast } from "@zui/components/ui/toast.js";
 import { useConfirmDialog } from "@zui/hooks/useConfirmDialog.js";
 import { useModelProviders } from "@zui/hooks/useModelProviders.js";
-import { AddProviderDialog } from "@zui/host/AddProviderDialog.js";
-import { MagpieConnectDialog } from "@zui/host/MagpieConnectDialog.js";
+import {
+  AddProviderDialog,
+  type AddProviderTab,
+} from "@zui/host/AddProviderDialog.js";
 import { MediaDriversPanel } from "@zui/host/MediaDriversPanel.js";
 import { ModelDefaultsSection } from "@zui/host/ModelDefaultsSection.js";
 import {
@@ -48,7 +47,6 @@ import type { SettingsModelProviderTarget } from "@zui/lib/settingsNavigation.js
 import { logger } from "@zui/logger.js";
 import {
   ActivityIcon,
-  ChevronRightIcon,
   CopyIcon,
   Loader2Icon,
   MoreHorizontalIcon,
@@ -57,7 +55,6 @@ import {
   SearchIcon,
   SettingsIcon,
   Trash2Icon,
-  ZapIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { resolveModelProviderDisplayName } from "./model-provider-section/constants";
@@ -310,14 +307,11 @@ export function ModelProviderSection({
     null,
   );
   const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [addDialogInitialTab, setAddDialogInitialTab] =
+    useState<AddProviderTab>("custom");
   const [initialPaste, setInitialPaste] = useState<ParsedProviderPaste | null>(
     null,
   );
-  const [magpieDialogOpen, setMagpieDialogOpen] = useState(false);
-  const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
-  const [templateSearch, setTemplateSearch] = useState("");
-  const [creatingFromTemplate, setCreatingFromTemplate] = useState(false);
-  const [templateError, setTemplateError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!pendingModelProviderTarget) return;
@@ -401,6 +395,7 @@ export function ModelProviderSection({
         ...(native?.baseUrl ? { baseUrl: native.baseUrl } : {}),
         modelIds: provider.models.map((item) => item.modelId),
       });
+      setAddDialogInitialTab("custom");
       setAddDialogOpen(true);
     },
     [],
@@ -418,19 +413,6 @@ export function ModelProviderSection({
       ...filteredEntries.filter((entry) => !entry.provider.enabled),
     ];
   }, [filteredEntries, statusFilter]);
-
-  const filteredTemplates = useMemo(() => {
-    const q = templateSearch.trim().toLowerCase();
-    if (!q) return providerTemplates;
-    return providerTemplates.filter((template) => {
-      const label = resolveProviderTemplateName(
-        template.templateId,
-        template,
-        locale,
-      ).toLowerCase();
-      return label.includes(q) || template.templateId.toLowerCase().includes(q);
-    });
-  }, [providerTemplates, templateSearch, locale]);
 
   const handleSave = useCallback(
     async (config: ProviderSettingsFormProvider) => {
@@ -461,22 +443,13 @@ export function ModelProviderSection({
     [confirmDialog, deleteProvider, intl],
   );
 
-  const handleCreateFromTemplate = async (templateId: string) => {
-    if (creatingFromTemplate) return;
-    setCreatingFromTemplate(true);
-    setTemplateError(null);
-    try {
+  const handleCreateFromTemplate = useCallback(
+    async (templateId: string) => {
       const created = await createPersonalProvider({ templateId, locale });
-      setTemplatesModalOpen(false);
       setEditingProviderId(created.providerId);
-    } catch (error) {
-      setTemplateError(
-        error instanceof Error ? error.message : "从模板创建失败，请重试。",
-      );
-    } finally {
-      setCreatingFromTemplate(false);
-    }
-  };
+    },
+    [createPersonalProvider, locale],
+  );
 
   const handleTestModel = useCallback(
     async (
@@ -495,7 +468,9 @@ export function ModelProviderSection({
       const isMagpie =
         isMagpieGatewayUrl(baseUrl) || name.trim().toLowerCase() === "magpie";
       if (isMagpie) {
-        setMagpieDialogOpen(true);
+        setInitialPaste(null);
+        setAddDialogInitialTab("magpie");
+        setAddDialogOpen(true);
         return;
       }
       if (provider.native) {
@@ -576,16 +551,6 @@ export function ModelProviderSection({
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              variant="outline"
-              size="sm"
-              data-testid="model-provider-connect-magpie-button"
-              onClick={() => setMagpieDialogOpen(true)}
-            >
-              <ZapIcon className="size-3.5" aria-hidden="true" />
-              接入 Magpie
-            </Button>
-            <Button
-              type="button"
               variant="ghost"
               size="sm"
               disabled={isBusyLoading}
@@ -608,6 +573,7 @@ export function ModelProviderSection({
               data-testid={TID_MODEL_PROVIDER_ADD_PROVIDER_BUTTON}
               onClick={() => {
                 setInitialPaste(null);
+                setAddDialogInitialTab("custom");
                 setAddDialogOpen(true);
               }}
             >
@@ -626,6 +592,7 @@ export function ModelProviderSection({
           onRequestAddProvider={() => {
             setActiveTab("providers");
             setInitialPaste(null);
+            setAddDialogInitialTab("custom");
             setAddDialogOpen(true);
           }}
         />
@@ -646,28 +613,19 @@ export function ModelProviderSection({
                   id: "settings.modelProvider.emptyTitle",
                 })}
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <Button
-                  type="button"
-                  onClick={() => {
-                    setInitialPaste(null);
-                    setAddDialogOpen(true);
-                  }}
-                >
-                  <PlusIcon className="size-3.5" aria-hidden="true" />
-                  {intl.formatMessage({
-                    id: "settings.modelProvider.addProviderAction",
-                  })}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setMagpieDialogOpen(true)}
-                >
-                  <ZapIcon className="size-3.5" aria-hidden="true" />
-                  接入本机 Magpie
-                </Button>
-              </div>
+              <Button
+                type="button"
+                onClick={() => {
+                  setInitialPaste(null);
+                  setAddDialogInitialTab("custom");
+                  setAddDialogOpen(true);
+                }}
+              >
+                <PlusIcon className="size-3.5" aria-hidden="true" />
+                {intl.formatMessage({
+                  id: "settings.modelProvider.addProviderAction",
+                })}
+              </Button>
             </div>
           ) : (
             <div className="space-y-3">
@@ -819,26 +777,17 @@ export function ModelProviderSection({
       <AddProviderDialog
         open={addDialogOpen}
         onOpenChange={setAddDialogOpen}
+        initialTab={addDialogInitialTab}
         initialPaste={initialPaste}
-        hasTemplates={providerTemplates.length > 0}
+        providerTemplates={providerTemplates}
+        existingProviders={nativeProviders}
         onCreated={(providerId, modelCount) => {
           if (modelCount === 0) {
             setEditingProviderId(providerId);
           }
         }}
-        onOpenTemplates={() => {
-          setTemplateSearch("");
-          setTemplateError(null);
-          setTemplatesModalOpen(true);
-        }}
-        onOpenMagpie={() => setMagpieDialogOpen(true)}
-      />
-
-      <MagpieConnectDialog
-        open={magpieDialogOpen}
-        onOpenChange={setMagpieDialogOpen}
-        existingProviders={nativeProviders}
-        onConnected={(providerId) => setEditingProviderId(providerId)}
+        onSelectTemplate={handleCreateFromTemplate}
+        onMagpieConnected={(providerId) => setEditingProviderId(providerId)}
       />
 
       {discoverProvider ? (
@@ -850,72 +799,6 @@ export function ModelProviderSection({
           provider={discoverProvider}
         />
       ) : null}
-
-      <Dialog open={templatesModalOpen} onOpenChange={setTemplatesModalOpen}>
-        <DialogContent
-          data-testid="provider-templates-dialog"
-          className="max-h-[86vh] w-[min(90vw,760px)] sm:max-w-[760px] p-6 gap-5 grid-rows-[auto_minmax(0,1fr)] overflow-clip"
-        >
-          <DialogHeader>
-            <DialogTitle>从模板选择供应商</DialogTitle>
-            <DialogDescription className="sr-only">
-              官方与推荐供应商预设列表
-            </DialogDescription>
-          </DialogHeader>
-          <div className="min-h-0 space-y-3 overflow-y-auto pr-1">
-            <Input
-              value={templateSearch}
-              onChange={(event) => setTemplateSearch(event.target.value)}
-              placeholder="搜索模板名称"
-              className="h-9 text-ui-sm"
-            />
-            {templateError ? (
-              <div
-                role="alert"
-                className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-sm text-destructive"
-              >
-                {templateError}
-              </div>
-            ) : null}
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {filteredTemplates.map((template) => {
-                const label = resolveProviderTemplateName(
-                  template.templateId,
-                  template,
-                  locale,
-                );
-                return (
-                  <button
-                    key={template.templateId}
-                    type="button"
-                    disabled={creatingFromTemplate}
-                    data-testid={testId(
-                      TID_MODEL_PROVIDER_TEMPLATE_ITEM,
-                      template.templateId,
-                    )}
-                    onClick={() =>
-                      void handleCreateFromTemplate(template.templateId)
-                    }
-                    className="flex min-h-14 min-w-0 items-center gap-3 rounded-lg border border-border bg-surface px-3.5 py-2.5 text-left transition-colors hover:border-border-hover hover:bg-hover disabled:opacity-60"
-                  >
-                    <ProviderLogo
-                      logo={template.config.logo}
-                      className="size-7 shrink-0"
-                    />
-                    <span className="min-w-0 flex-1 truncate text-ui-base font-medium text-foreground">
-                      {label}
-                    </span>
-                    <ChevronRightIcon
-                      className="size-4 shrink-0 text-foreground-subtlest"
-                      aria-hidden="true"
-                    />
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

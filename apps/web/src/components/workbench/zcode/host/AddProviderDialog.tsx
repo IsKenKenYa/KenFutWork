@@ -6,6 +6,9 @@ import type {
   ProviderModelDiscoverResponse,
   ProviderProtocol,
 } from "@kenfutwork/shared";
+import { resolveProviderTemplateName } from "@zcode/provider";
+import type { ProviderSettingsView } from "@zcode/services";
+import { TID_MODEL_PROVIDER_TEMPLATE_ITEM, testId } from "@zcode/shared";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Dialog,
@@ -23,19 +26,23 @@ import {
   SelectValue,
 } from "@zui/components/ui/select.js";
 import { useServices } from "@zui/hooks/useServices.js";
+import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import { ProviderLogo } from "@zui/settings/model-provider-section/ProviderLogo.js";
 import {
   ActivityIcon,
-  ClipboardPasteIcon,
+  ChevronRightIcon,
   EyeIcon,
   EyeOffIcon,
+  FileCode2Icon,
   LayoutGridIcon,
   Loader2Icon,
   PlusIcon,
   RefreshCwIcon,
+  SlidersHorizontalIcon,
   XIcon,
-  ZapIcon,
 } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
+import { MagpieConnectPanel } from "./MagpieConnectDialog";
 import {
   computeEffectiveRequestUrl,
   deriveProviderNameFromUrl,
@@ -45,6 +52,24 @@ import {
   sanitizeApiKeyInput,
 } from "./providerPasteParser";
 import { surfaceJson } from "./surfaceApi";
+
+export type AddProviderTab = "templates" | "import" | "magpie" | "custom";
+
+const ADD_PROVIDER_TABS: readonly {
+  value: AddProviderTab;
+  label: string;
+  icon: typeof LayoutGridIcon;
+}[] = [
+  { value: "templates", label: "选择模板", icon: LayoutGridIcon },
+  { value: "import", label: "读取配置", icon: FileCode2Icon },
+  { value: "magpie", label: "从 Magpie 同步", icon: RefreshCwIcon },
+  { value: "custom", label: "自定义", icon: SlidersHorizontalIcon },
+];
+
+function maskKeyPreview(key: string): string {
+  if (key.length <= 8) return "••••••••";
+  return `${key.slice(0, 4)}••••${key.slice(-4)}`;
+}
 
 type ChatProtocolOption =
   | "openai-chat"
@@ -114,25 +139,36 @@ function defaultModelCapability(protocol: ProviderProtocol): ModelCapability {
 export function AddProviderDialog({
   open,
   onOpenChange,
+  initialTab = "custom",
   initialPaste,
+  providerTemplates = [],
+  existingProviders = [],
   onCreated,
-  onOpenTemplates,
-  onOpenMagpie,
-  hasTemplates,
+  onSelectTemplate,
+  onMagpieConnected,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  initialTab?: AddProviderTab;
   initialPaste?: ParsedProviderPaste | null | undefined;
+  providerTemplates?: ProviderSettingsView["providerTemplates"];
+  existingProviders?: readonly ProviderInstanceResponse[];
   onCreated: (providerId: string, modelCount: number) => void;
-  onOpenTemplates: () => void;
-  onOpenMagpie: () => void;
-  hasTemplates: boolean;
+  onSelectTemplate: (templateId: string) => Promise<void>;
+  onMagpieConnected: (providerId: string) => void;
 }) {
   const { providerSettingsService } = useServices();
+  const { locale } = useZCodeIntl();
   const baseUrlId = useId();
   const apiKeyId = useId();
   const nameId = useId();
   const modelInputId = useId();
+
+  const [activeTab, setActiveTab] = useState<AddProviderTab>(initialTab);
+  const [templateSearch, setTemplateSearch] = useState("");
+  const [creatingFromTemplate, setCreatingFromTemplate] = useState(false);
+  const [templateError, setTemplateError] = useState<string | null>(null);
+  const [rawConfigText, setRawConfigText] = useState("");
 
   const [selection, setSelection] = useState<
     ChatProtocolOption | ProviderProtocol
@@ -203,9 +239,14 @@ export function AddProviderDialog({
     }
   };
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 每次打开弹窗时重置草稿并按需应用外部粘贴解析结果。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 每次打开弹窗时重置草稿并按需应用初始页签与粘贴解析结果。
   useEffect(() => {
     if (!open) return;
+    setActiveTab(initialPaste ? "custom" : initialTab);
+    setTemplateSearch("");
+    setCreatingFromTemplate(false);
+    setTemplateError(null);
+    setRawConfigText("");
     setSelection("openai-chat");
     setName("");
     setBaseUrl("");
@@ -222,7 +263,47 @@ export function AddProviderDialog({
     if (initialPaste) {
       applyParsed(initialPaste);
     }
-  }, [open, initialPaste]);
+  }, [open, initialTab, initialPaste]);
+
+  const filteredTemplates = useMemo(() => {
+    const q = templateSearch.trim().toLowerCase();
+    if (!q) return providerTemplates;
+    return providerTemplates.filter((template) => {
+      const label = resolveProviderTemplateName(
+        template.templateId,
+        template,
+        locale,
+      ).toLowerCase();
+      return label.includes(q) || template.templateId.toLowerCase().includes(q);
+    });
+  }, [providerTemplates, templateSearch, locale]);
+
+  const parsedConfigPreview = useMemo(
+    () => (rawConfigText.trim() ? parseProviderPaste(rawConfigText) : null),
+    [rawConfigText],
+  );
+
+  const handleChooseTemplate = async (templateId: string) => {
+    if (creatingFromTemplate) return;
+    setCreatingFromTemplate(true);
+    setTemplateError(null);
+    try {
+      await onSelectTemplate(templateId);
+      onOpenChange(false);
+    } catch (reason) {
+      setTemplateError(
+        reason instanceof Error ? reason.message : "从模板创建失败，请重试。",
+      );
+    } finally {
+      setCreatingFromTemplate(false);
+    }
+  };
+
+  const handleApplyRawConfig = () => {
+    if (!parsedConfigPreview) return;
+    applyParsed(parsedConfigPreview);
+    setActiveTab("custom");
+  };
 
   const { protocol, chatApi } = resolveSelectionProtocol(selection);
   const isChatProtocol =
@@ -424,384 +505,538 @@ export function AddProviderDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="add-provider-dialog"
-        className="max-h-[90vh] w-[min(92vw,780px)] sm:max-w-[780px] p-6 gap-5 grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
+        className="flex max-h-[90vh] w-[min(92vw,780px)] flex-col gap-5 overflow-clip p-6 sm:max-w-[780px]"
       >
         <DialogHeader>
           <DialogTitle>添加供应商</DialogTitle>
           <DialogDescription className="sr-only">
-            手动填写供应商连接与模型
+            选择模板、读取配置、从 Magpie 同步或自定义供应商
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 space-y-5 overflow-y-auto pr-1">
-          <div className="flex items-center gap-2.5 rounded-lg border border-dashed border-border bg-surface/50 px-3.5 py-2.5">
-            <ClipboardPasteIcon
-              className="size-4 shrink-0 text-foreground-subtle"
-              aria-hidden="true"
-            />
-            <input
-              type="text"
-              aria-label="智能粘贴导入"
-              placeholder="粘贴 curl / .env / JSON 自动填表"
-              value=""
-              onChange={(event) => {
-                const parsed = parseProviderPaste(event.target.value);
-                if (parsed) applyParsed(parsed);
-              }}
-              onPaste={(event) => {
-                const text = event.clipboardData.getData("text");
-                const parsed = parseProviderPaste(text);
-                if (parsed) {
-                  event.preventDefault();
-                  applyParsed(parsed);
-                }
-              }}
-              className="min-w-0 flex-1 bg-transparent text-ui-base text-foreground placeholder:text-foreground-subtlest outline-none"
-            />
-            {pasteNotice ? (
-              <span className="shrink-0 rounded bg-primary/10 px-2 py-0.5 text-ui-sm text-primary">
-                {pasteNotice}
-              </span>
-            ) : null}
-          </div>
-
-          <div className="space-y-4">
-            <div className="grid grid-cols-[88px_minmax(0,1fr)] items-start gap-x-4">
-              <span className="pt-2 text-ui-base text-foreground-subtle">
-                协议
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-surface p-1">
-                  {CHAT_PROTOCOL_OPTIONS.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => setSelection(option.value)}
-                      className={`rounded-md px-3.5 py-1.5 text-ui-base font-medium transition-colors ${
-                        selection === option.value
-                          ? "bg-card text-foreground shadow-xs"
-                          : "text-foreground-subtle hover:text-foreground"
-                      }`}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-                <Select
-                  value={selectedMediaProtocol}
-                  onValueChange={(value) =>
-                    setSelection(value as ProviderProtocol)
-                  }
-                >
-                  <SelectTrigger
-                    aria-label="媒体协议"
-                    className="h-9 w-36 text-ui-base"
-                  >
-                    <SelectValue placeholder="媒体协议" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {MEDIA_PROTOCOL_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
-                <label
-                  htmlFor={baseUrlId}
-                  className="text-ui-base text-foreground-subtle"
-                >
-                  网关地址
-                </label>
-                <Input
-                  id={baseUrlId}
-                  value={baseUrl}
-                  onChange={(event) => setBaseUrl(event.target.value)}
-                  placeholder={DEFAULT_BASE_URLS[protocol] ?? "https://..."}
-                  className="h-10 w-full font-mono text-ui-base"
-                />
-              </div>
-              <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-4">
-                <span />
-                <span
-                  className="truncate font-mono text-ui-sm text-foreground-subtlest"
-                  title={previewUrl}
-                >
-                  {previewUrl}
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
-              <label
-                htmlFor={apiKeyId}
-                className="text-ui-base text-foreground-subtle"
-              >
-                API Key
-              </label>
-              <div className="relative min-w-0">
-                <Input
-                  id={apiKeyId}
-                  type={apiKeyVisible ? "text" : "password"}
-                  value={apiKey}
-                  onChange={(event) => setApiKey(event.target.value)}
-                  onPaste={(event) => {
-                    const text = event.clipboardData.getData("text");
-                    const cleaned = sanitizeApiKeyInput(text);
-                    if (cleaned !== text) {
-                      event.preventDefault();
-                      setApiKey(cleaned);
-                    }
-                  }}
-                  placeholder="sk-..."
-                  className="h-10 w-full pr-10 font-mono text-ui-base"
-                />
-                <Button
+        <div className="flex shrink-0 justify-center">
+          <div
+            role="tablist"
+            aria-label="添加供应商方式"
+            className="inline-flex flex-wrap items-center justify-center gap-1 rounded-full border border-border bg-surface p-1"
+          >
+            {ADD_PROVIDER_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const selected = activeTab === tab.value;
+              return (
+                <button
+                  key={tab.value}
                   type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={apiKeyVisible ? "隐藏密钥" : "显示密钥"}
-                  className="absolute top-1/2 right-1.5 -translate-y-1/2"
-                  onClick={() => setApiKeyVisible((value) => !value)}
+                  role="tab"
+                  aria-selected={selected}
+                  data-testid={`add-provider-tab-${tab.value}`}
+                  onClick={() => setActiveTab(tab.value)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-ui-sm font-medium transition-colors ${
+                    selected
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-foreground-subtle hover:text-foreground"
+                  }`}
                 >
-                  {apiKeyVisible ? (
-                    <EyeOffIcon className="size-4" />
-                  ) : (
-                    <EyeIcon className="size-4" />
-                  )}
-                </Button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
-              <label
-                htmlFor={nameId}
-                className="text-ui-base text-foreground-subtle"
-              >
-                名称
-              </label>
-              <Input
-                id={nameId}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder={derivedName}
-                className="h-10 w-full text-ui-base"
-              />
-            </div>
+                  <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
+        </div>
 
-          <div className="space-y-3 border-t border-border pt-4">
-            <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor={modelInputId}
-                className="text-ui-base font-medium text-foreground"
-              >
-                模型列表
-              </label>
-              {isChatProtocol ? (
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={testingConn || discovering}
-                    onClick={() => void handleTestConnection()}
-                  >
-                    {testingConn ? (
-                      <Loader2Icon className="size-3.5 animate-spin" />
-                    ) : (
-                      <ActivityIcon className="size-3.5" />
-                    )}
-                    测试连接
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={discovering || testingConn}
-                    onClick={() => void handleDiscover()}
-                  >
-                    {discovering ? (
-                      <Loader2Icon className="size-3.5 animate-spin" />
-                    ) : (
-                      <RefreshCwIcon className="size-3.5" />
-                    )}
-                    拉取模型
-                  </Button>
+        {activeTab === "templates" ? (
+          <div
+            data-testid="provider-templates-panel"
+            className="flex min-h-0 flex-1 flex-col gap-4"
+          >
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+              <Input
+                value={templateSearch}
+                onChange={(event) => setTemplateSearch(event.target.value)}
+                placeholder="搜索模板名称"
+                className="h-9 text-ui-sm"
+              />
+              {templateError ? (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-sm text-destructive"
+                >
+                  {templateError}
                 </div>
               ) : null}
-            </div>
-            {connFeedback ? (
-              <div className="text-ui-sm text-success">{connFeedback}</div>
-            ) : null}
-
-            <div className="flex items-center gap-2">
-              <Input
-                id={modelInputId}
-                value={modelInput}
-                onChange={(event) => setModelInput(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    addManualModel();
-                  }
-                }}
-                placeholder="输入模型 ID 回车添加"
-                className="h-10 min-w-0 flex-1 font-mono text-ui-base"
-              />
-              <Button
-                type="button"
-                variant="secondary"
-                size="default"
-                onClick={addManualModel}
-              >
-                <PlusIcon className="size-4" />
-                添加
-              </Button>
-            </div>
-
-            {models.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {models.map((item) => (
-                  <span
-                    key={item.id}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1 font-mono text-ui-sm text-foreground"
-                  >
-                    {item.id}
-                    <button
-                      type="button"
-                      aria-label={`移除 ${item.id}`}
-                      onClick={() =>
-                        setModels((prev) =>
-                          prev.filter((entry) => entry.id !== item.id),
-                        )
-                      }
-                      className="text-foreground-subtle hover:text-foreground"
-                    >
-                      <XIcon className="size-3.5" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            ) : null}
-
-            {discovered.length > 0 ? (
-              <div className="space-y-2.5 rounded-lg border border-border bg-surface/40 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <Input
-                    value={discoverFilter}
-                    onChange={(event) => setDiscoverFilter(event.target.value)}
-                    placeholder={`筛选已发现 ${discovered.length} 个模型`}
-                    className="h-8 flex-1 text-ui-sm"
-                  />
-                  <button
-                    type="button"
-                    className="shrink-0 text-ui-sm text-foreground-subtle hover:text-foreground"
-                    onClick={() => {
-                      const additions = visibleDiscovered
-                        .filter((item) => !selectedModelIds.has(item.id))
-                        .map(discoveredToNativeModel);
-                      setModels((prev) => [...prev, ...additions]);
-                    }}
-                  >
-                    全选显示
-                  </button>
+              {filteredTemplates.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-border bg-surface/40 px-4 py-10 text-center text-ui-sm text-foreground-subtle">
+                  暂无可用模板
                 </div>
-                <div className="flex max-h-48 flex-wrap gap-2 overflow-y-auto">
-                  {visibleDiscovered.map((item) => {
-                    const active = selectedModelIds.has(item.id);
+              ) : (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {filteredTemplates.map((template) => {
+                    const label = resolveProviderTemplateName(
+                      template.templateId,
+                      template,
+                      locale,
+                    );
                     return (
                       <button
-                        key={item.id}
+                        key={template.templateId}
                         type="button"
-                        onClick={() => toggleDiscoveredModel(item)}
-                        className={`rounded-md border px-2.5 py-1 font-mono text-ui-sm transition-colors ${
-                          active
-                            ? "border-primary bg-primary/10 text-primary"
-                            : "border-border bg-card text-foreground-subtle hover:text-foreground"
-                        }`}
+                        disabled={creatingFromTemplate}
+                        data-testid={testId(
+                          TID_MODEL_PROVIDER_TEMPLATE_ITEM,
+                          template.templateId,
+                        )}
+                        onClick={() =>
+                          void handleChooseTemplate(template.templateId)
+                        }
+                        className="flex min-h-14 min-w-0 items-center gap-3 rounded-lg border border-border bg-surface px-3.5 py-2.5 text-left transition-colors hover:border-border-hover hover:bg-hover disabled:opacity-60"
                       >
-                        {item.id}
+                        <ProviderLogo
+                          logo={template.config.logo}
+                          className="size-7 shrink-0"
+                        />
+                        <span className="min-w-0 flex-1 truncate text-ui-base font-medium text-foreground">
+                          {label}
+                        </span>
+                        <ChevronRightIcon
+                          className="size-4 shrink-0 text-foreground-subtlest"
+                          aria-hidden="true"
+                        />
                       </button>
                     );
                   })}
                 </div>
-                {filteredDiscovered.length > visibleDiscovered.length ? (
-                  <div className="text-ui-sm text-foreground-subtle">
-                    显示前 {visibleDiscovered.length} / 共{" "}
-                    {filteredDiscovered.length} 个
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-
-          {error ? (
-            <div
-              role="alert"
-              className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-sm text-destructive"
-            >
-              {error}
+              )}
             </div>
-          ) : null}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-          <div className="flex items-center gap-1.5">
-            {hasTemplates ? (
+            <div className="flex shrink-0 items-center justify-end border-t border-border pt-3">
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
-                data-testid="add-provider-open-templates"
-                onClick={() => {
-                  onOpenChange(false);
-                  onOpenTemplates();
-                }}
+                disabled={creatingFromTemplate}
+                onClick={() => onOpenChange(false)}
               >
-                <LayoutGridIcon className="size-3.5" aria-hidden="true" />
-                从模板选择
+                取消
               </Button>
-            ) : null}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                onOpenChange(false);
-                onOpenMagpie();
-              }}
-            >
-              <ZapIcon className="size-3.5" aria-hidden="true" />
-              接入 Magpie
-            </Button>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={saving}
-              onClick={() => onOpenChange(false)}
-            >
-              取消
-            </Button>
-            <Button
-              type="button"
-              disabled={saving}
-              onClick={() => void handleSave()}
-            >
-              {saving ? (
-                <Loader2Icon className="size-3.5 animate-spin" />
+        ) : activeTab === "import" ? (
+          <div
+            data-testid="provider-import-panel"
+            className="flex min-h-0 flex-1 flex-col gap-4"
+          >
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+              <textarea
+                aria-label="配置内容"
+                value={rawConfigText}
+                onChange={(event) => setRawConfigText(event.target.value)}
+                placeholder="粘贴 curl 命令 · .env 或 JSON 配置"
+                rows={7}
+                className="w-full resize-none rounded-lg border border-input-border bg-input px-3.5 py-3 font-mono text-ui-sm text-foreground placeholder:text-foreground-subtlest outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20"
+              />
+
+              {rawConfigText.trim() ? (
+                parsedConfigPreview ? (
+                  <div className="space-y-2 rounded-lg border border-border bg-surface/60 p-3.5 text-ui-sm">
+                    <div className="font-medium text-foreground">
+                      已识别配置
+                    </div>
+                    <div className="space-y-1.5 text-foreground-subtle">
+                      {parsedConfigPreview.protocol ? (
+                        <div className="flex items-center justify-between gap-3">
+                          <span>协议</span>
+                          <span className="font-mono text-foreground">
+                            {parsedConfigPreview.protocol}
+                            {parsedConfigPreview.chatApi
+                              ? ` (${parsedConfigPreview.chatApi})`
+                              : ""}
+                          </span>
+                        </div>
+                      ) : null}
+                      {parsedConfigPreview.baseUrl ? (
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="shrink-0">网关地址</span>
+                          <span className="truncate font-mono text-foreground">
+                            {parsedConfigPreview.baseUrl}
+                          </span>
+                        </div>
+                      ) : null}
+                      {parsedConfigPreview.apiKey ? (
+                        <div className="flex items-center justify-between gap-3">
+                          <span>API Key</span>
+                          <span className="font-mono text-foreground">
+                            {maskKeyPreview(parsedConfigPreview.apiKey)}
+                          </span>
+                        </div>
+                      ) : null}
+                      {parsedConfigPreview.modelIds?.length ? (
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="shrink-0">模型</span>
+                          <span className="truncate font-mono text-foreground">
+                            {parsedConfigPreview.modelIds.join(" · ")}
+                          </span>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-dashed border-border bg-surface/40 px-3.5 py-3 text-ui-sm text-foreground-subtle">
+                    未能识别地址或密钥
+                  </div>
+                )
               ) : null}
-              保存供应商
-            </Button>
+            </div>
+
+            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border pt-3">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => onOpenChange(false)}
+              >
+                取消
+              </Button>
+              <Button
+                type="button"
+                disabled={!parsedConfigPreview}
+                onClick={handleApplyRawConfig}
+              >
+                填入并继续
+              </Button>
+            </div>
           </div>
-        </div>
+        ) : activeTab === "magpie" ? (
+          <MagpieConnectPanel
+            active={open && activeTab === "magpie"}
+            existingProviders={existingProviders}
+            onCancel={() => onOpenChange(false)}
+            onConnected={onMagpieConnected}
+          />
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col gap-5">
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
+              {pasteNotice ? (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3.5 py-2 text-ui-sm text-primary">
+                  <span>{pasteNotice}</span>
+                  <button
+                    type="button"
+                    aria-label="关闭提示"
+                    onClick={() => setPasteNotice(null)}
+                    className="text-primary/70 hover:text-primary"
+                  >
+                    <XIcon className="size-3.5" />
+                  </button>
+                </div>
+              ) : null}
+
+              <div className="space-y-4">
+                <div className="grid grid-cols-[88px_minmax(0,1fr)] items-start gap-x-4">
+                  <span className="pt-2 text-ui-base text-foreground-subtle">
+                    协议
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-surface p-1">
+                      {CHAT_PROTOCOL_OPTIONS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          onClick={() => setSelection(option.value)}
+                          className={`rounded-md px-3.5 py-1.5 text-ui-base font-medium transition-colors ${
+                            selection === option.value
+                              ? "bg-card text-foreground shadow-xs"
+                              : "text-foreground-subtle hover:text-foreground"
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                    <Select
+                      value={selectedMediaProtocol}
+                      onValueChange={(value) =>
+                        setSelection(value as ProviderProtocol)
+                      }
+                    >
+                      <SelectTrigger
+                        aria-label="媒体协议"
+                        className="h-9 w-36 text-ui-base"
+                      >
+                        <SelectValue placeholder="媒体协议" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {MEDIA_PROTOCOL_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
+                    <label
+                      htmlFor={baseUrlId}
+                      className="text-ui-base text-foreground-subtle"
+                    >
+                      网关地址
+                    </label>
+                    <Input
+                      id={baseUrlId}
+                      value={baseUrl}
+                      onChange={(event) => setBaseUrl(event.target.value)}
+                      placeholder={DEFAULT_BASE_URLS[protocol] ?? "https://..."}
+                      className="h-10 w-full font-mono text-ui-base"
+                    />
+                  </div>
+                  <div className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-4">
+                    <span />
+                    <span
+                      className="truncate font-mono text-ui-sm text-foreground-subtlest"
+                      title={previewUrl}
+                    >
+                      {previewUrl}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
+                  <label
+                    htmlFor={apiKeyId}
+                    className="text-ui-base text-foreground-subtle"
+                  >
+                    API Key
+                  </label>
+                  <div className="relative min-w-0">
+                    <Input
+                      id={apiKeyId}
+                      type={apiKeyVisible ? "text" : "password"}
+                      value={apiKey}
+                      onChange={(event) => setApiKey(event.target.value)}
+                      onPaste={(event) => {
+                        const text = event.clipboardData.getData("text");
+                        const cleaned = sanitizeApiKeyInput(text);
+                        if (cleaned !== text) {
+                          event.preventDefault();
+                          setApiKey(cleaned);
+                        }
+                      }}
+                      placeholder="sk-..."
+                      className="h-10 w-full pr-10 font-mono text-ui-base"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={apiKeyVisible ? "隐藏密钥" : "显示密钥"}
+                      className="absolute top-1/2 right-1.5 -translate-y-1/2"
+                      onClick={() => setApiKeyVisible((value) => !value)}
+                    >
+                      {apiKeyVisible ? (
+                        <EyeOffIcon className="size-4" />
+                      ) : (
+                        <EyeIcon className="size-4" />
+                      )}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
+                  <label
+                    htmlFor={nameId}
+                    className="text-ui-base text-foreground-subtle"
+                  >
+                    名称
+                  </label>
+                  <Input
+                    id={nameId}
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder={derivedName}
+                    className="h-10 w-full text-ui-base"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-3 border-t border-border pt-4">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor={modelInputId}
+                    className="text-ui-base font-medium text-foreground"
+                  >
+                    模型列表
+                  </label>
+                  {isChatProtocol ? (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={testingConn || discovering}
+                        onClick={() => void handleTestConnection()}
+                      >
+                        {testingConn ? (
+                          <Loader2Icon className="size-3.5 animate-spin" />
+                        ) : (
+                          <ActivityIcon className="size-3.5" />
+                        )}
+                        测试连接
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={discovering || testingConn}
+                        onClick={() => void handleDiscover()}
+                      >
+                        {discovering ? (
+                          <Loader2Icon className="size-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCwIcon className="size-3.5" />
+                        )}
+                        拉取模型
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+                {connFeedback ? (
+                  <div className="text-ui-sm text-success">{connFeedback}</div>
+                ) : null}
+
+                <div className="flex items-center gap-2">
+                  <Input
+                    id={modelInputId}
+                    value={modelInput}
+                    onChange={(event) => setModelInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        addManualModel();
+                      }
+                    }}
+                    placeholder="输入模型 ID 回车添加"
+                    className="h-10 min-w-0 flex-1 font-mono text-ui-base"
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="default"
+                    onClick={addManualModel}
+                  >
+                    <PlusIcon className="size-4" />
+                    添加
+                  </Button>
+                </div>
+
+                {models.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {models.map((item) => (
+                      <span
+                        key={item.id}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface px-2.5 py-1 font-mono text-ui-sm text-foreground"
+                      >
+                        {item.id}
+                        <button
+                          type="button"
+                          aria-label={`移除 ${item.id}`}
+                          onClick={() =>
+                            setModels((prev) =>
+                              prev.filter((entry) => entry.id !== item.id),
+                            )
+                          }
+                          className="text-foreground-subtle hover:text-foreground"
+                        >
+                          <XIcon className="size-3.5" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+
+                {discovered.length > 0 ? (
+                  <div className="space-y-2.5 rounded-lg border border-border bg-surface/40 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <Input
+                        value={discoverFilter}
+                        onChange={(event) =>
+                          setDiscoverFilter(event.target.value)
+                        }
+                        placeholder={`筛选已发现 ${discovered.length} 个模型`}
+                        className="h-8 flex-1 text-ui-sm"
+                      />
+                      <button
+                        type="button"
+                        className="shrink-0 text-ui-sm text-foreground-subtle hover:text-foreground"
+                        onClick={() => {
+                          const additions = visibleDiscovered
+                            .filter((item) => !selectedModelIds.has(item.id))
+                            .map(discoveredToNativeModel);
+                          setModels((prev) => [...prev, ...additions]);
+                        }}
+                      >
+                        全选显示
+                      </button>
+                    </div>
+                    <div className="flex max-h-48 flex-wrap gap-2 overflow-y-auto">
+                      {visibleDiscovered.map((item) => {
+                        const active = selectedModelIds.has(item.id);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => toggleDiscoveredModel(item)}
+                            className={`rounded-md border px-2.5 py-1 font-mono text-ui-sm transition-colors ${
+                              active
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-border bg-card text-foreground-subtle hover:text-foreground"
+                            }`}
+                          >
+                            {item.id}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {filteredDiscovered.length > visibleDiscovered.length ? (
+                      <div className="text-ui-sm text-foreground-subtle">
+                        显示前 {visibleDiscovered.length} / 共{" "}
+                        {filteredDiscovered.length} 个
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              {error ? (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-sm text-destructive"
+                >
+                  {error}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border pt-3">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={saving}
+                onClick={() => onOpenChange(false)}
+              >
+                取消
+              </Button>
+              <Button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSave()}
+              >
+                {saving ? (
+                  <Loader2Icon className="size-3.5 animate-spin" />
+                ) : null}
+                保存供应商
+              </Button>
+            </div>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );
