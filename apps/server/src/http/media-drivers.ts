@@ -40,7 +40,10 @@ import {
 } from "../features/media-drivers/errors.js";
 import { MediaDriverFileError } from "../features/media-drivers/preview.js";
 import type { MediaDriverService } from "../features/media-drivers/service.js";
-import type { ModelProviderService } from "../features/model-providers/model-provider-service.js";
+import {
+  type ModelProviderService,
+  ModelProviderServiceError,
+} from "../features/model-providers/model-provider-service.js";
 import { isZodError } from "./zod-error.js";
 
 export async function registerMediaDriverRoutes(
@@ -162,6 +165,16 @@ export async function registerMediaDriverRoutes(
       }
 
       const wantsSse = request.headers.accept?.includes("text/event-stream");
+      const controller = new AbortController();
+      const onDisconnect = () => {
+        if (!reply.raw.writableEnded) {
+          controller.abort();
+        }
+      };
+      const socket = request.raw.socket;
+      reply.raw.once("close", onDisconnect);
+      socket?.once("close", onDisconnect);
+
       if (!wantsSse) {
         try {
           const response = mediaDriverAgentChatResponseSchema.parse(
@@ -172,13 +185,15 @@ export async function registerMediaDriverRoutes(
               mediaDrivers: deps.mediaDrivers,
               browser: deps.browser,
               webSearch: deps.webSearch,
+              signal: controller.signal,
             }),
           );
           return reply.code(200).send(response);
         } catch (error) {
           if (
             error instanceof MediaDriverFileError ||
-            error instanceof MediaDriverRegistryError
+            error instanceof MediaDriverRegistryError ||
+            error instanceof ModelProviderServiceError
           ) {
             return reply.code(error.statusCode).send(
               applicationErrorResponseSchema.parse({
@@ -186,19 +201,22 @@ export async function registerMediaDriverRoutes(
               }),
             );
           }
+          if (isMediaDriverStorageFailure(error)) {
+            return reply.code(503).send(
+              applicationErrorResponseSchema.parse({
+                error: {
+                  code: "media_driver_storage_error",
+                  message: "供应商文件处理失败，请检查应用数据目录",
+                },
+              }),
+            );
+          }
           throw error;
+        } finally {
+          reply.raw.off("close", onDisconnect);
+          socket?.off("close", onDisconnect);
         }
       }
-
-      const controller = new AbortController();
-      const onDisconnect = () => {
-        if (!reply.raw.writableEnded) {
-          controller.abort();
-        }
-      };
-      const socket = request.raw.socket;
-      reply.raw.once("close", onDisconnect);
-      socket?.once("close", onDisconnect);
 
       reply.hijack();
       for (const [key, value] of Object.entries(reply.getHeaders())) {

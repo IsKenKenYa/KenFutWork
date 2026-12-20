@@ -305,6 +305,8 @@ export function applyUiTheme(
 ): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
+  // 清除首屏内联引导脚本写入的静态背景色，交由当前明暗与皮肤 CSS token 接管。
+  root.style.removeProperty("background-color");
   for (const prevKey of appliedPluginTokenKeys) {
     root.style.removeProperty(prevKey);
   }
@@ -324,6 +326,18 @@ export function applyUiTheme(
     }
   }
   applyUiFonts(readUiFontPreferences());
+
+  const meta = document.querySelector<HTMLMetaElement>(
+    'meta[name="theme-color"]',
+  );
+  if (meta) {
+    const computedBg = getComputedStyle(root)
+      .getPropertyValue("--color-background")
+      .trim();
+    if (computedBg) {
+      meta.content = computedBg;
+    }
+  }
 }
 
 export function applyCurrentUiTheme(colorScheme?: "light" | "dark"): void {

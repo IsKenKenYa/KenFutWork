@@ -17,10 +17,11 @@ import {
 import { THEME_MODES } from "@zui/settings/settingsPageConfig.js";
 import type { CodePreviewSettings } from "@zui/store/index.js";
 import type { Theme } from "@zui/useTheme.js";
-import { resolveTheme } from "@zui/useTheme.js";
+import { normalizeThemePreference, resolveTheme } from "@zui/useTheme.js";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
+  applyCurrentUiTheme,
   getActiveUiThemeId,
   listUiThemes,
   readUiFontPreferences,
@@ -85,6 +86,23 @@ function FontSizeInput({
   );
 }
 
+function getCheckForeground(hex: string): string {
+  const clean = hex.trim().replace(/^#/, "");
+  const full =
+    clean.length === 3
+      ? clean
+          .split("")
+          .map((c) => `${c}${c}`)
+          .join("")
+      : clean;
+  if (!/^[0-9a-f]{6}$/i.test(full)) return "#ffffff";
+  const r = Number.parseInt(full.slice(0, 2), 16);
+  const g = Number.parseInt(full.slice(2, 4), 16);
+  const b = Number.parseInt(full.slice(4, 6), 16);
+  const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+  return luma > 160 ? "#0d0d0d" : "#ffffff";
+}
+
 function UiThemeCard({
   themeDef,
   colorScheme,
@@ -97,6 +115,7 @@ function UiThemeCard({
   onSelect: () => void;
 }) {
   const [bg, sidebar, card, accent] = themeDef.swatches[colorScheme];
+  const checkFg = getCheckForeground(accent);
   return (
     <button
       type="button"
@@ -142,8 +161,8 @@ function UiThemeCard({
         </div>
         {active ? (
           <span
-            className="absolute right-1.5 bottom-1.5 flex size-4 items-center justify-center rounded-full text-white shadow-xs"
-            style={{ backgroundColor: accent }}
+            className="absolute right-1.5 bottom-1.5 flex size-4 items-center justify-center rounded-full shadow-xs"
+            style={{ backgroundColor: accent, color: checkFg }}
           >
             <CheckIcon className="size-2.5" aria-hidden="true" />
           </span>
@@ -215,7 +234,18 @@ export function AppearanceSectionContent({
   setUiFontSizePx: (fontSizePx: number) => void;
 }) {
   const { intl } = useZCodeIntl();
-  const activePreviewMode = resolveTheme(theme);
+  const normalizedTheme = normalizeThemePreference(theme);
+  const [systemSchemeTick, setSystemSchemeTick] = useState(0);
+  useEffect(() => {
+    if (normalizedTheme !== "system" || typeof window === "undefined") return;
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (!mq?.addEventListener) return;
+    const onChange = () => setSystemSchemeTick((tick) => tick + 1);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [normalizedTheme]);
+  void systemSchemeTick;
+  const activePreviewMode = resolveTheme(normalizedTheme);
   const [uiThemes, setUiThemes] = useState<UiThemeDefinition[]>(() =>
     listUiThemes(),
   );
@@ -226,16 +256,26 @@ export function AppearanceSectionContent({
   const [showMoreFonts, setShowMoreFonts] = useState(false);
 
   useEffect(() => {
-    const sync = () => {
+    const syncState = () => {
       setUiThemes(listUiThemes());
       setActiveUiThemeIdState(getActiveUiThemeId());
       setFontPrefs(readUiFontPreferences());
     };
-    const unsubscribe = subscribeUiThemes(sync);
-    window.addEventListener("storage", sync);
+    const onStorage = (event: StorageEvent) => {
+      if (
+        event.key === null ||
+        event.key === "kenfutwork-ui-theme" ||
+        event.key === "kenfutwork-ui-fonts"
+      ) {
+        applyCurrentUiTheme();
+        syncState();
+      }
+    };
+    const unsubscribe = subscribeUiThemes(syncState);
+    window.addEventListener("storage", onStorage);
     return () => {
       unsubscribe();
-      window.removeEventListener("storage", sync);
+      window.removeEventListener("storage", onStorage);
     };
   }, []);
 
@@ -255,7 +295,7 @@ export function AppearanceSectionContent({
               control={
                 <div className="grid w-full max-w-[300px] grid-cols-3 gap-2">
                   {THEME_MODES.map(({ mode, icon: Icon }) => {
-                    const selected = theme === mode;
+                    const selected = normalizedTheme === mode;
                     return (
                       <button
                         key={mode}

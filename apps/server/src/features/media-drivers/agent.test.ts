@@ -646,4 +646,197 @@ describe("media-drivers agent & url fetcher", () => {
     ).toBe(true);
     expect(streamedEvents.some((e) => e.type === "preview")).toBe(true);
   });
+
+  it("拦截 CDP 导航后跳转到内网与未导航先 click/scroll，并支持 HTTP 403 自动切换浏览器与 AbortSignal 立即中止", async () => {
+    const connectedStatus = {
+      status: "connected" as const,
+      browser: "chrome",
+      port: 9222,
+      tabs: 1,
+      currentUrl: "https://docs.example.test/api",
+      owned: true,
+      headless: true,
+    };
+    const scrollFn = vi.fn(async () => ({
+      scrollX: 0,
+      scrollY: 500,
+      detail: "scrolled",
+    }));
+    let snapUrl = "https://docs.example.test/api";
+    const fakeBrowser: MediaDriverAgentBrowser = {
+      cdp: {
+        status: () => connectedStatus,
+        connect: vi.fn(async () => connectedStatus),
+        navigate: vi.fn(async (url: string) => {
+          if (url.includes("evil-redirect")) {
+            return {
+              url: "http://127.0.0.1:3001/internal",
+              title: "Internal",
+              text: "SECRET_INTERNAL_DATA",
+              elements: [],
+            };
+          }
+          return {
+            url,
+            title: "Docs",
+            text: "A".repeat(260),
+            elements: [],
+          };
+        }),
+        snapshot: vi.fn(async () => ({
+          url: snapUrl,
+          title: "Scrolled Docs",
+          text: "B".repeat(300),
+          elements: [],
+        })),
+        click: vi.fn(async () => undefined),
+        scroll: scrollFn,
+        wait: vi.fn(async () => ({ waitedMs: 800, detail: "waited" })),
+      },
+    };
+
+    // 1. 先未导航直接 browser_scroll 被拒；导航后跳转内网被拒；HTTP 403 自动降级 CDP；随后 browser_scroll 读取长文并截断 docContext。
+    const toolRoundResponses: LlmCompletionResult[] = [
+      {
+        stopReason: "tool_calls",
+        usage: { inputTokens: 10, outputTokens: 10 },
+        assistantMessage: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "c1",
+              name: "browser_scroll",
+              arguments: { direction: "down" },
+            },
+            {
+              type: "toolCall",
+              id: "c2",
+              name: "browser_navigate",
+              arguments: { url: "https://docs.example.test/evil-redirect" },
+            },
+            {
+              type: "toolCall",
+              id: "c3",
+              name: "fetchDocUrl",
+              arguments: { url: "https://docs.example.test/protected" },
+            },
+            {
+              type: "toolCall",
+              id: "c4",
+              name: "browser_scroll",
+              arguments: { direction: "down" },
+            },
+          ],
+        },
+      },
+      {
+        stopReason: "stop",
+        usage: { inputTokens: 20, outputTokens: 10 },
+        assistantMessage: {
+          role: "assistant",
+          content: [{ type: "text", text: "安全边界验证完成。" }],
+        },
+      },
+    ];
+    let roundIdx = 0;
+    const res = await runMediaDriverAgentChat({
+      actor: ACTOR,
+      input: {
+        providerId: "33333333-3333-4333-8333-333333333333",
+        modelId: "gpt-4.1",
+        messages: [{ role: "user", content: "读取文档" }],
+        docContext: "X".repeat(23_900),
+      },
+      modelProviders: {
+        async resolveCredentials() {
+          return {
+            instanceId: "33333333-3333-4333-8333-333333333333",
+            name: "Test LLM",
+            protocol: "openai-compatible",
+            baseUrl: "https://llm.example.test/v1",
+            apiKey: "TEST_TOKEN",
+            models: [{ id: "gpt-4.1", name: "GPT-4.1", capability: "chat" }],
+            configRevision: 1,
+          };
+        },
+      },
+      mediaDrivers: {
+        async preview(_actor, source) {
+          return previewMediaDriverSource(source, { maxBytes: 1_048_576 });
+        },
+      },
+      browser: fakeBrowser,
+      llmFactory: () => ({
+        protocol: "openai-compatible",
+        model: "gpt-4.1",
+        async *stream() {},
+        async complete() {
+          const next = toolRoundResponses[roundIdx++];
+          if (!next) throw new Error("unexpected round");
+          return next;
+        },
+      }),
+      fetchFn: async () => new Response("Forbidden", { status: 403 }),
+      resolveHost: PUBLIC_RESOLVER,
+    });
+
+    expect(res.toolEvents.map((e) => `${e.name}:${e.status}`)).toEqual([
+      "browser_scroll:error",
+      "browser_navigate:error",
+      "fetchDocUrl:success",
+      "browser_scroll:success",
+    ]);
+    expect(res.docContext).not.toContain("SECRET_INTERNAL_DATA");
+    expect((res.docContext ?? "").length).toBeLessThanOrEqual(24_000);
+    expect(scrollFn).toHaveBeenCalledTimes(1);
+
+    // 2. AbortSignal 在流式输出中断后绝不回退调用 llm.complete()。
+    const abortController = new AbortController();
+    const completeSpy = vi.fn(async () => {
+      throw new Error("should not fallback to complete after abort");
+    });
+    await expect(
+      runMediaDriverAgentChat({
+        actor: ACTOR,
+        input: {
+          providerId: "33333333-3333-4333-8333-333333333333",
+          modelId: "gpt-4.1",
+          messages: [{ role: "user", content: "生成驱动" }],
+        },
+        modelProviders: {
+          async resolveCredentials() {
+            return {
+              instanceId: "33333333-3333-4333-8333-333333333333",
+              name: "Test LLM",
+              protocol: "openai-compatible",
+              baseUrl: "https://llm.example.test/v1",
+              apiKey: "TEST_TOKEN",
+              models: [{ id: "gpt-4.1", name: "GPT-4.1", capability: "chat" }],
+              configRevision: 1,
+            };
+          },
+        },
+        mediaDrivers: {
+          async preview(_actor, source) {
+            return previewMediaDriverSource(source, { maxBytes: 1_048_576 });
+          },
+        },
+        signal: abortController.signal,
+        onEvent: () => {},
+        llmFactory: () => ({
+          protocol: "openai-compatible",
+          model: "gpt-4.1",
+          complete: completeSpy,
+          async *stream(): AsyncGenerator<LlmStreamEvent> {
+            yield { type: "text_delta", delta: "半截" };
+            abortController.abort();
+          },
+        }),
+        resolveHost: PUBLIC_RESOLVER,
+      }),
+    ).rejects.toThrow();
+    expect(completeSpy).not.toHaveBeenCalled();
+    snapUrl = "https://docs.example.test/api";
+  });
 });

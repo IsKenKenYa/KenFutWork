@@ -206,5 +206,80 @@ describe("ui-themes extensible skin system", () => {
     expect(
       document.documentElement.style.getPropertyValue("--kenfutwork-font-sans"),
     ).toBe('"LXGW WenKai"');
+
+    // 跨标签 storage 事件同步更新 DOM 皮肤与卡片状态。
+    window.localStorage.setItem(UI_THEME_STORAGE_KEY, "warm-paper");
+    fireEvent(
+      window,
+      new StorageEvent("storage", {
+        key: UI_THEME_STORAGE_KEY,
+        newValue: "warm-paper",
+      }),
+    );
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBe(
+      "warm-paper",
+    );
+
+    // 清空自定义字体会移除 CSS 变量与 localStorage 键。
+    fireEvent.change(textFontInput, { target: { value: "" } });
+    fireEvent.blur(textFontInput);
+    expect(
+      document.documentElement.style.getPropertyValue("--kenfutwork-font-sans"),
+    ).toBe("");
+    expect(window.localStorage.getItem(UI_FONT_STORAGE_KEY)).toBeNull();
+  });
+
+  it("非对称插件令牌切换无残留、延迟注册插件自动生效，且首屏静态背景色切换后被清除", () => {
+    // 1. 模拟刷新前已选插件主题，但刷新后插件尚未完成注册。
+    window.localStorage.setItem(UI_THEME_STORAGE_KEY, "cyber-mint");
+    applyTheme("zai-dark");
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBeNull();
+    expect(window.localStorage.getItem(UI_THEME_STORAGE_KEY)).toBe(
+      "cyber-mint",
+    );
+
+    // 插件延迟注册后自动生效，且 dark 独有变量切换到 light 或内置皮肤时彻底清除。
+    const dispose = registerUiTheme({
+      id: "cyber-mint",
+      name: "赛博薄荷",
+      tagline: "插件主题",
+      swatches: {
+        light: ["#f2fbf8", "#e4f6f0", "#ffffff", "#059669"],
+        dark: ["#0c1714", "#11221d", "#162d26", "#34d399"],
+      },
+      tokens: {
+        light: { "--color-primary": "#059669" },
+        dark: {
+          "--color-primary": "#34d399",
+          "--color-accent": "#064e3b",
+        },
+      },
+    });
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBe(
+      "cyber-mint",
+    );
+    expect(
+      document.documentElement.style.getPropertyValue("--color-accent"),
+    ).toBe("#064e3b");
+
+    applyTheme("zai-light");
+    expect(
+      document.documentElement.style.getPropertyValue("--color-accent"),
+    ).toBe("");
+    expect(
+      document.documentElement.style.getPropertyValue("--color-primary"),
+    ).toBe("#059669");
+
+    // 切换内置皮肤时清除所有插件内联变量与首屏静态 background-color。
+    document.documentElement.style.backgroundColor = "#151517";
+    setActiveUiThemeId("deepseek-harness");
+    expect(document.documentElement.style.backgroundColor).toBe("");
+    expect(
+      document.documentElement.style.getPropertyValue("--color-primary"),
+    ).toBe("");
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBe(
+      "deepseek-harness",
+    );
+    dispose();
   });
 });

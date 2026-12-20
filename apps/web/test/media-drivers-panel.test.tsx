@@ -613,4 +613,110 @@ it("AI 助手支持 SSE 实时流式推送浏览器工具事件，并在关闭�
   expect(agentBodies[1]).toMatchObject({
     docContext: expect.stringContaining("POST /v1/video/generations"),
   });
+
+  // 点击重置清空 sessionStorage 与预览，重开弹窗恢复干净状态。
+  await userEvent.click(within(dialog2).getByRole("button", { name: "重置" }));
+  expect(
+    window.sessionStorage.getItem("kfw:media-driver-agent:new"),
+  ).toBeNull();
+  expect(within(dialog2).queryByText("SSE 视频驱动")).toBeNull();
+});
+
+it("AI 助手支持停止中止、SSE error 回退草稿，以及在含 Markdown 代码块回复下正常渲染", async () => {
+  let callIndex = 0;
+  let abortedSignals = 0;
+  setSurfaceApiBase("http://localhost:3001");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/media-drivers") && !init?.method) {
+        return Response.json({ drivers: [] });
+      }
+      if (url.endsWith("/api/media-drivers/agent/chat")) {
+        callIndex += 1;
+        const encoder = new TextEncoder();
+        if (callIndex === 1) {
+          // 第一次：SSE event: error，测试错误提示与草稿回填。
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encoder.encode(": connected\n\n"));
+              controller.enqueue(
+                encoder.encode(
+                  'event: error\ndata: {"message":"模型限流，请稍后再试"}\n\n',
+                ),
+              );
+              controller.close();
+            },
+          });
+          return new Response(stream, {
+            status: 200,
+            headers: { "content-type": "text/event-stream; charset=utf-8" },
+          });
+        }
+        if (callIndex === 2) {
+          // 第二次：长连接等待，用于验证点击「停止」中止请求并回退草稿（不留孤立用户轮次）。
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              abortedSignals += 1;
+              reject(new DOMException("Aborted", "AbortError"));
+            });
+          });
+        }
+        // 第三次：分片 SSE，含注释心跳与 Markdown 代码块回复（验证 TooltipProvider 覆盖左侧 MessageResponse）。
+        const replyWithCode =
+          "解析完成：\n\n```ts\nexport const ok = true;\n```";
+        const doneJson = JSON.stringify({
+          reply: replyWithCode,
+          toolEvents: [
+            {
+              name: "fetchDocUrl",
+              status: "error",
+              summary: "读取失败：HTTP 404",
+            },
+          ],
+        });
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(": connected\r\n\r\n"));
+            const frame = `event: done\r\ndata: ${doneJson}\r\n\r\n`;
+            controller.enqueue(encoder.encode(frame.slice(0, 24)));
+            controller.enqueue(encoder.encode(frame.slice(24)));
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream; charset=utf-8" },
+        });
+      }
+      return Response.json({}, { status: 404 });
+    }),
+  );
+
+  renderPanel([SAMPLE_CHAT_PROVIDER]);
+  await screen.findByText("还没有安装媒体驱动");
+  await userEvent.click(screen.getByTestId("media-drivers-open-agent-button"));
+  const dialog = await screen.findByTestId("media-driver-agent-dialog");
+  const inputBox = within(dialog).getByLabelText(
+    "发送接口资料或需求",
+  ) as HTMLTextAreaElement;
+
+  // 1. SSE error 帧：弹出 alert 且恢复草稿输入。
+  fireEvent.change(inputBox, { target: { value: "测试错误回退" } });
+  await userEvent.click(within(dialog).getByRole("button", { name: "发送" }));
+  await within(dialog).findByText("模型限流，请稍后再试");
+  expect(inputBox.value).toBe("测试错误回退");
+
+  // 2. 尚未收到输出前点击「停止」：中止请求且恢复草稿输入。
+  await userEvent.click(within(dialog).getByRole("button", { name: "发送" }));
+  const stopBtn = await within(dialog).findByRole("button", { name: "停止" });
+  await userEvent.click(stopBtn);
+  await waitFor(() => expect(abortedSignals).toBe(1));
+  expect(inputBox.value).toBe("测试错误回退");
+
+  // 3. 分片 SSE + Markdown 代码块回复正常渲染，不因缺少 TooltipProvider 报错。
+  await userEvent.click(within(dialog).getByRole("button", { name: "发送" }));
+  await within(dialog).findByText("读取失败：HTTP 404");
+  expect(within(dialog).getByText(/解析完成/)).toBeTruthy();
 });

@@ -217,19 +217,26 @@ export function CodeWorkbenchFrame({
 
   // 同页外观主题同步：next-themes 解析结果直接同步到 Code UI 主题系统，
   // 壳内切换也直接回写 next-themes。
-  const { resolvedTheme, setTheme } = useTheme();
+  const { theme: nextTheme, resolvedTheme, setTheme } = useTheme();
   const setThemeRef = useRef(setTheme);
   setThemeRef.current = setTheme;
 
   useEffect(() => {
     if (resolvedTheme !== "dark" && resolvedTheme !== "light") return;
-    const zcodeTheme = resolvedTheme === "dark" ? "zai-dark" : "zai-light";
-    localStorage.setItem("zcode-theme", zcodeTheme);
-    applyTheme(zcodeTheme);
+    const zcodePreference: Theme =
+      nextTheme === "system"
+        ? "system"
+        : resolvedTheme === "dark"
+          ? "zai-dark"
+          : "zai-light";
+    localStorage.setItem("zcode-theme", zcodePreference);
+    applyTheme(zcodePreference);
     window.dispatchEvent(
-      new CustomEvent<Theme>(THEME_PREFERENCE_EVENT, { detail: zcodeTheme }),
+      new CustomEvent<Theme>(THEME_PREFERENCE_EVENT, {
+        detail: zcodePreference,
+      }),
     );
-  }, [resolvedTheme]);
+  }, [nextTheme, resolvedTheme]);
 
   useEffect(() => {
     const handleCodeThemeChange = (event: Event) => {

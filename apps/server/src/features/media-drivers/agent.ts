@@ -240,13 +240,19 @@ async function openUrlInCdpBrowser(
   browser: MediaDriverAgentBrowser,
   rawUrl: string,
   resolveHost: HostResolverFn,
+  signal?: AbortSignal,
 ): Promise<string> {
+  signal?.throwIfAborted();
   const parsed = await assertSafePublicUrl(rawUrl, resolveHost);
   await ensureCdpConnected(browser);
+  signal?.throwIfAborted();
   let snap = await browser.cdp.navigate(parsed.toString());
+  await assertSafePublicUrl(snap.url, resolveHost);
   if (snap.text.trim().length < 200) {
     await browser.cdp.wait({ ms: 1200 }).catch(() => undefined);
+    signal?.throwIfAborted();
     const resnap = await browser.cdp.snapshot();
+    await assertSafePublicUrl(resnap.url, resolveHost);
     if (resnap.text.trim().length > snap.text.trim().length) {
       snap = resnap;
     }
@@ -481,17 +487,24 @@ async function fetchPublicWithLimit(options: {
   tooLargeMessage: string;
   fetchFn: typeof fetch;
   resolveHost: HostResolverFn;
+  signal?: AbortSignal | undefined;
 }): Promise<{ response: Response; body: Buffer; finalUrl: URL }> {
+  options.signal?.throwIfAborted();
   let currentUrl = await assertSafePublicUrl(
     options.rawUrl,
     options.resolveHost,
   );
   for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+    options.signal?.throwIfAborted();
+    const timeoutSignal = AbortSignal.timeout(DOC_FETCH_TIMEOUT_MS);
+    const fetchSignal = options.signal
+      ? AbortSignal.any([timeoutSignal, options.signal])
+      : timeoutSignal;
     const response = await options.fetchFn(currentUrl.toString(), {
       method: "GET",
       headers: options.headers,
       redirect: "manual",
-      signal: AbortSignal.timeout(DOC_FETCH_TIMEOUT_MS),
+      signal: fetchSignal,
     });
     if (
       response.status === 301 ||
@@ -569,9 +582,10 @@ async function fetchDocContent(
   fetchFn: typeof fetch,
   resolveHost: HostResolverFn,
   browser?: MediaDriverAgentBrowser,
+  signal?: AbortSignal,
 ): Promise<{ text: string; viaBrowser: boolean }> {
   try {
-    const { response, body } = await fetchPublicWithLimit({
+    const { response, body, finalUrl } = await fetchPublicWithLimit({
       rawUrl,
       headers: {
         Accept: "text/markdown, text/plain, application/json, text/html;q=0.9",
@@ -581,6 +595,7 @@ async function fetchDocContent(
       tooLargeMessage: "文档体积超过 2 MB，请提供具体的单个接口页面链接",
       fetchFn,
       resolveHost,
+      signal,
     });
     const rawText = body.toString("utf8");
     const contentType = response.headers.get("content-type") ?? "";
@@ -589,14 +604,18 @@ async function fetchDocContent(
       /^\s*<(?:!doctype|html)/i.test(rawText);
     const readable = isHtml ? stripHtmlToText(rawText) : rawText;
     if (isHtml && browser && looksLikeJsShell(rawText, readable)) {
+      signal?.throwIfAborted();
       try {
         const rendered = await openUrlInCdpBrowser(
           browser,
-          rawUrl,
+          finalUrl.toString(),
           resolveHost,
+          signal,
         );
         return { text: rendered, viaBrowser: true };
-      } catch {
+      } catch (browserError) {
+        if (signal?.aborted) throw browserError;
+        if (browserError instanceof MediaDriverFileError) throw browserError;
         // 浏览器不可用时退回已有静态内容，不掩盖原始提取文本。
       }
     }
@@ -608,12 +627,18 @@ async function fetchDocContent(
     }
     return { text: readable, viaBrowser: false };
   } catch (error) {
+    if (signal?.aborted) throw error;
     if (
       browser &&
       error instanceof MediaDriverFileError &&
       /HTTP (?:401|403|406|429)/.test(error.message)
     ) {
-      const rendered = await openUrlInCdpBrowser(browser, rawUrl, resolveHost);
+      const rendered = await openUrlInCdpBrowser(
+        browser,
+        rawUrl,
+        resolveHost,
+        signal,
+      );
       return { text: rendered, viaBrowser: true };
     }
     throw error;
@@ -759,6 +784,7 @@ export async function runMediaDriverAgentChat(options: {
   let validatedPreview: MediaDriverPreview | undefined;
   let finalReply = "";
   let emittedTextInPreviousRound = false;
+  let navigatedPublicPageInRun = false;
 
   const completeRound = async (): Promise<LlmCompletionResult> => {
     const req = {
@@ -785,6 +811,7 @@ export async function runMediaDriverAgentChat(options: {
         doneResult = ev;
       }
     }
+    signal?.throwIfAborted();
     if (emittedInThisRound) {
       emittedTextInPreviousRound = true;
     }
@@ -824,7 +851,11 @@ export async function runMediaDriverAgentChat(options: {
             fetchFn,
             resolveHost,
             browser,
+            signal,
           );
+          if (fetched.viaBrowser) {
+            navigatedPublicPageInRun = true;
+          }
           docContext = appendDocExcerpt(docContext, url, fetched.text);
           pushTool({
             name: "fetchDocUrl",
@@ -840,6 +871,7 @@ export async function runMediaDriverAgentChat(options: {
             content: fetched.text,
           });
         } catch (error) {
+          if (signal?.aborted) throw error;
           const msg = error instanceof Error ? error.message : "读取文档失败";
           pushTool({
             name: "fetchDocUrl",
@@ -866,7 +898,13 @@ export async function runMediaDriverAgentChat(options: {
           summary: `正在用内置浏览器打开：${url}`,
         });
         try {
-          const rendered = await openUrlInCdpBrowser(browser, url, resolveHost);
+          const rendered = await openUrlInCdpBrowser(
+            browser,
+            url,
+            resolveHost,
+            signal,
+          );
+          navigatedPublicPageInRun = true;
           docContext = appendDocExcerpt(docContext, url, rendered);
           pushTool({
             name: "browser_navigate",
@@ -880,6 +918,7 @@ export async function runMediaDriverAgentChat(options: {
             content: rendered,
           });
         } catch (error) {
+          if (signal?.aborted) throw error;
           const msg =
             error instanceof Error ? error.message : "浏览器打开页面失败";
           pushTool({
@@ -909,10 +948,18 @@ export async function runMediaDriverAgentChat(options: {
           summary: `正在点击页面元素：${selector}`,
         });
         try {
+          if (!navigatedPublicPageInRun) {
+            throw new MediaDriverFileError(
+              "请先通过 browser_navigate 或 fetchDocUrl 打开公开接口文档页，再执行点击操作",
+            );
+          }
           await ensureCdpConnected(browser);
+          signal?.throwIfAborted();
           await browser.cdp.click({ selector });
           await browser.cdp.wait({ ms: 800 }).catch(() => undefined);
+          signal?.throwIfAborted();
           const snap = await browser.cdp.snapshot();
+          await assertSafePublicUrl(snap.url, resolveHost);
           const rendered = formatBrowserSnapshot(snap);
           docContext = appendDocExcerpt(docContext, snap.url, rendered);
           pushTool({
@@ -927,6 +974,7 @@ export async function runMediaDriverAgentChat(options: {
             content: rendered,
           });
         } catch (error) {
+          if (signal?.aborted) throw error;
           const msg = error instanceof Error ? error.message : "点击元素失败";
           pushTool({
             name: "browser_click",
@@ -952,9 +1000,17 @@ export async function runMediaDriverAgentChat(options: {
           summary: direction === "up" ? "正在向上滚动文档" : "正在向下滚动文档",
         });
         try {
+          if (!navigatedPublicPageInRun) {
+            throw new MediaDriverFileError(
+              "请先通过 browser_navigate 或 fetchDocUrl 打开公开接口文档页，再执行滚动操作",
+            );
+          }
           await ensureCdpConnected(browser);
+          signal?.throwIfAborted();
           await browser.cdp.scroll({ direction });
+          signal?.throwIfAborted();
           const snap = await browser.cdp.snapshot();
+          await assertSafePublicUrl(snap.url, resolveHost);
           const rendered = formatBrowserSnapshot(snap);
           docContext = appendDocExcerpt(docContext, snap.url, rendered);
           pushTool({
@@ -969,6 +1025,7 @@ export async function runMediaDriverAgentChat(options: {
             content: rendered,
           });
         } catch (error) {
+          if (signal?.aborted) throw error;
           const msg = error instanceof Error ? error.message : "滚动页面失败";
           pushTool({
             name: "browser_scroll",
@@ -1008,6 +1065,7 @@ export async function runMediaDriverAgentChat(options: {
             content: text,
           });
         } catch (error) {
+          if (signal?.aborted) throw error;
           const msg = error instanceof Error ? error.message : "搜索失败";
           pushTool({
             name: "web_search",
@@ -1106,6 +1164,7 @@ export async function runMediaDriverAgentChat(options: {
             }),
           });
         } catch (error) {
+          if (signal?.aborted) throw error;
           const msg =
             error instanceof Error ? error.message : "驱动文件校验失败";
           pushTool({
