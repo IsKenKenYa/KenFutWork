@@ -49,6 +49,28 @@ describe("media-drivers agent & url fetcher", () => {
     expect(ok.fileName).toBe("relay.ts");
     expect(ok.source).toContain("relay-gpt-image");
 
+    // 放行本机代理 TUN Fake-IP（Clash/Mihomo/Surge 的 198.18.0.0/15 与 2001:2::/48）解析的公网域名，同时继续拦截直接访问裸 Fake-IP。
+    const viaFakeIp = await fetchMediaDriverFromUrl(
+      "https://ai-space.example.test/driver.ts",
+      1024 * 1024,
+      async () =>
+        new Response(VALID_DRIVER, {
+          status: 200,
+          headers: { "content-type": "text/plain" },
+        }),
+      async () => ["198.18.0.228", "2001:2::7f"],
+    );
+    expect(viaFakeIp.source).toContain("relay-gpt-image");
+
+    await expect(
+      fetchMediaDriverFromUrl(
+        "http://198.18.0.228/driver.ts",
+        1024 * 1024,
+        async () => new Response(VALID_DRIVER, { status: 200 }),
+        PUBLIC_RESOLVER,
+      ),
+    ).rejects.toThrow("内网");
+
     await expect(
       fetchMediaDriverFromUrl(
         "http://127.0.0.1:3001/secret.ts",

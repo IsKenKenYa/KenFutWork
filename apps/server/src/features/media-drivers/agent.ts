@@ -391,6 +391,27 @@ function isPublicIpAddress(rawIp: string): boolean {
   return true;
 }
 
+function isProxyFakeIpAddress(rawIp: string): boolean {
+  const ip =
+    rawIp
+      .replace(/^\[|\]$/g, "")
+      .split("%")[0]
+      ?.toLowerCase() ?? "";
+  const version = isIP(ip);
+  if (version === 4) {
+    const parts = ip.split(".").map((segment) => Number(segment));
+    return (
+      parts.length === 4 &&
+      parts[0] === 198 &&
+      (parts[1] === 18 || parts[1] === 19)
+    );
+  }
+  if (version === 6) {
+    return ip.startsWith("2001:2::") || ip.startsWith("2001:0002:0000:");
+  }
+  return false;
+}
+
 async function assertSafePublicUrl(
   rawUrl: string,
   resolveHost: HostResolverFn,
@@ -435,7 +456,9 @@ async function assertSafePublicUrl(
   }
   if (
     addresses.length === 0 ||
-    addresses.some((addr) => !isPublicIpAddress(addr))
+    addresses.some(
+      (addr) => !isPublicIpAddress(addr) && !isProxyFakeIpAddress(addr),
+    )
   ) {
     throw new MediaDriverFileError("拒绝访问解析到内网或回环地址的链接");
   }
