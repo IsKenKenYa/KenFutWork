@@ -16,6 +16,10 @@ import { useNodeInputs, useNodeOutputs } from "../src/engine/flow.js";
 import { KenFutCanvas } from "../src/engine/KenFutCanvas.js";
 import { createCanvasStore } from "../src/engine/store.js";
 import { ToolRail } from "../src/engine/ToolRail.js";
+import { BUILTIN_CANVAS_TEMPLATES } from "../src/engine/templates.js";
+import { resolvePromptWithTextRefs } from "../src/nodes/generation-runner.js";
+import { imageGenNodeDefinition } from "../src/nodes/ImageGenNode.js";
+import { videoGenNodeDefinition } from "../src/nodes/VideoGenNode.js";
 import { createEmptyCanvasDocument } from "../src/schema/index.js";
 
 function FlowHooksProbe(props: {
@@ -932,5 +936,128 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "关闭小地图" }));
     expect(container.querySelector(".react-flow__minimap")).toBeNull();
+  });
+
+  it("populates text outputs on all builtin templates and excludes unsupported audio-gen nodes", () => {
+    for (const template of BUILTIN_CANVAS_TEMPLATES) {
+      const { nodes } = template.buildGraph();
+      for (const node of nodes) {
+        if (
+          node.type === "text" &&
+          typeof node.data.params?.text === "string"
+        ) {
+          expect(node.data.outputs?.text).toEqual({
+            id: `${node.id}:text`,
+            kind: "text",
+            text: node.data.params.text,
+          });
+        }
+      }
+      if (template.id === "commercial-visual") {
+        expect(nodes.some((n) => n.type === "audio-gen")).toBe(false);
+        expect(nodes.map((n) => n.data.label)).toEqual([
+          "创意简报",
+          "主视觉画面",
+          "动态宣传镜头",
+        ]);
+      }
+    }
+  });
+
+  it("expands text {{ref N}} placeholders and prepends upstream prompt without duplication", async () => {
+    const refs = [
+      {
+        refIndex: 1,
+        edgeId: "e-text",
+        order: 0,
+        sourceNodeId: "t1",
+        sourceHandle: "text",
+        targetHandle: "prompt",
+        kind: "data" as const,
+        output: { id: "t1:text", kind: "text" as const, text: "赛博雨夜天台" },
+      },
+      {
+        refIndex: 2,
+        edgeId: "e-img",
+        order: 1,
+        sourceNodeId: "i1",
+        sourceHandle: "image",
+        targetHandle: "refs",
+        kind: "data" as const,
+        output: {
+          id: "i1:image",
+          kind: "image" as const,
+          url: "https://example.test/ref.png",
+        },
+      },
+    ];
+
+    expect(
+      resolvePromptWithTextRefs(
+        "{{ref 1}}，保持 {{ref 2}} 人物一致性",
+        refs,
+        "赛博雨夜天台",
+      ),
+    ).toBe("赛博雨夜天台，保持 {{ref 2}} 人物一致性");
+
+    expect(
+      resolvePromptWithTextRefs("冷色霓虹特写", refs, "赛博雨夜天台"),
+    ).toBe("赛博雨夜天台\n冷色霓虹特写");
+
+    const submittedPrompts: string[] = [];
+    const registry = createDemoNodeRegistry();
+    const doc = createDemoCanvasDocument();
+    const store = createCanvasStore({ registry, initialDocument: doc });
+    const adapterStub = {
+      generation: {
+        submitGeneration: async (input: { prompt: string }) => {
+          submittedPrompts.push(input.prompt);
+          return { jobId: `job-${submittedPrompts.length}` };
+        },
+        getGenerationStatus: async () => ({
+          status: "succeeded" as const,
+          outputs: {},
+        }),
+      },
+    } as never;
+
+    const textRef = refs[0];
+    const imageRef = refs[1];
+    if (!textRef || !imageRef) throw new Error("missing refs");
+    const resolvedInputs = {
+      nodeId: "gen-1",
+      ordered: refs,
+      byHandle: { prompt: [textRef], refs: [imageRef] },
+      references: refs,
+      explicitInputs: {},
+    };
+    const imgTool = imageGenNodeDefinition.tools?.find(
+      (t) => t.descriptor.name === "generate",
+    );
+    const vidTool = videoGenNodeDefinition.tools?.find(
+      (t) => t.descriptor.name === "generate",
+    );
+    const imageNode = doc.nodes.find((n) => n.id === "image-gen-1");
+    if (!imageNode) throw new Error("missing image-gen-1");
+
+    await imgTool?.execute({
+      node: imageNode,
+      args: { prompt: "{{ref 1}}，广角镜头参考 {{ref 2}}" },
+      store,
+      adapter: adapterStub,
+      resolvedInputs,
+    });
+    await vidTool?.execute({
+      node: imageNode,
+      args: { prompt: "缓慢推进镜头" },
+      store,
+      adapter: adapterStub,
+      resolvedInputs,
+    });
+
+    expect(submittedPrompts).toEqual([
+      "赛博雨夜天台，广角镜头参考 {{ref 2}}",
+      "赛博雨夜天台\n缓慢推进镜头",
+    ]);
   });
 });

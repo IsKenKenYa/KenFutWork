@@ -2065,4 +2065,246 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     await new Promise((resolve) => setTimeout(resolve, 950));
     expect(mocks.saveCanvas).not.toHaveBeenCalled();
   });
+
+  it("preserves undo save when auto-save fires during pending draft debounce", async () => {
+    const ws = createWsStub();
+    let mountedStore: CanvasStoreApi | null = null;
+    const savedTexts: string[] = [];
+    mocks.saveCanvas.mockImplementation(
+      async (
+        _tok: string | null,
+        _cid: string,
+        payload: {
+          nodes: Array<{ id: string; data: { params?: { text?: string } } }>;
+        },
+      ) => {
+        savedTexts.push(
+          String(
+            payload.nodes.find((n) => n.id === "node-undo-1")?.data.params
+              ?.text ?? "",
+          ),
+        );
+        return {
+          ok: true,
+          id: "canvas-undo",
+          revision: `rev-undo-${savedTexts.length + 1}`,
+          updatedAt: "2026-10-15T00:00:00.000Z",
+        };
+      },
+    );
+
+    const initialContent = {
+      ...createEmptyCanvasDocument({ id: "canvas-undo" }),
+      nodes: [
+        {
+          id: "node-undo-1",
+          type: "text",
+          position: { x: 40, y: 40 },
+          size: { width: 260, height: 160 },
+          data: {
+            label: "撤销测试节点",
+            status: "idle" as const,
+            params: { text: "版本 A" },
+          },
+        },
+      ],
+    };
+
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-undo"
+        projectId="project-undo"
+        revision="rev-undo-1"
+        accessToken="tok"
+        initialContent={initialContent}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        onStoreReady={(s) => {
+          mountedStore = s;
+        }}
+        ws={ws}
+      />,
+    );
+
+    expect(mountedStore).not.toBeNull();
+    // 先触发 A -> B 并等待 180ms 草稿观测生效（记录 lastObservedKey = B，排队 620ms 后保存）。
+    act(() => {
+      mountedStore?.getState().dispatch({
+        type: "updateNode",
+        nodeId: "node-undo-1",
+        patch: { params: { text: "版本 B" } },
+      });
+    });
+    await new Promise((resolve) => setTimeout(resolve, 260));
+
+    // 在 620ms 自动保存即将触发前编辑 B -> C，使 performSave(C) 取消尚在防抖中的 C 草稿。
+    await new Promise((resolve) => setTimeout(resolve, 480));
+    act(() => {
+      mountedStore?.getState().dispatch({
+        type: "updateNode",
+        nodeId: "node-undo-1",
+        patch: { params: { text: "版本 C" } },
+      });
+    });
+
+    await waitFor(
+      () => {
+        expect(savedTexts).toEqual(["版本 C"]);
+      },
+      { timeout: 2500 },
+    );
+
+    // 撤销回版本 B，不能被旧的 lastObservedKeyRef 误判为重复而跳过保存。
+    act(() => {
+      mountedStore?.getState().undo();
+    });
+    await waitFor(
+      () => {
+        expect(savedTexts).toEqual(["版本 C", "版本 B"]);
+      },
+      { timeout: 2500 },
+    );
+  });
+
+  it("writes merged draft immediately on remote snapshot so closing before queued save preserves local edits", async () => {
+    const ws = createWsStub();
+    let firstStore: CanvasStoreApi | null = null;
+    const onRemoteSnapshotHandled = vi.fn();
+
+    const baseContent = {
+      ...createEmptyCanvasDocument({ id: "canvas-rm-draft" }),
+      nodes: [
+        {
+          id: "node-base",
+          type: "text",
+          position: { x: 40, y: 40 },
+          size: { width: 260, height: 160 },
+          data: {
+            label: "基础节点",
+            status: "idle" as const,
+            params: { text: "初始内容" },
+          },
+        },
+      ],
+    };
+
+    const { rerender, unmount } = render(
+      <KenFutCanvasHost
+        canvasId="canvas-rm-draft"
+        projectId="project-rm-draft"
+        revision="rev-rm-1"
+        accessToken="tok"
+        initialContent={baseContent}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={onRemoteSnapshotHandled}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        onStoreReady={(s) => {
+          firstStore = s;
+        }}
+        ws={ws}
+      />,
+    );
+
+    expect(firstStore).not.toBeNull();
+    // 本地新增节点但尚未触发保存（等待 180ms 后进入 620ms 保存排队窗口）。
+    act(() => {
+      firstStore?.getState().dispatch({
+        type: "addNode",
+        node: {
+          id: "node-local",
+          type: "text",
+          position: { x: 340, y: 40 },
+          size: { width: 260, height: 160 },
+          data: {
+            label: "本地未保存节点",
+            status: "idle",
+            params: { text: "本地草稿" },
+          },
+        },
+      });
+    });
+    await new Promise((resolve) => setTimeout(resolve, 260));
+    expect(mocks.saveCanvas).not.toHaveBeenCalled();
+
+    const remoteContent = {
+      ...baseContent,
+      nodes: [
+        ...baseContent.nodes,
+        {
+          id: "node-remote",
+          type: "text",
+          position: { x: 40, y: 240 },
+          size: { width: 260, height: 160 },
+          data: {
+            label: "远端新增节点",
+            status: "idle" as const,
+            params: { text: "远端更新" },
+          },
+        },
+      ],
+    };
+
+    rerender(
+      <KenFutCanvasHost
+        canvasId="canvas-rm-draft"
+        projectId="project-rm-draft"
+        revision="rev-rm-1"
+        accessToken="tok"
+        initialContent={baseContent}
+        remoteSnapshot={{ revision: "rev-rm-2", content: remoteContent }}
+        onRemoteSnapshotHandled={onRemoteSnapshotHandled}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        onStoreReady={(s) => {
+          firstStore = s;
+        }}
+        ws={ws}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(onRemoteSnapshotHandled).toHaveBeenCalledWith("rev-rm-2");
+    });
+    // 等待 IndexedDB 落盘但仍在 800ms 排队保存之前关闭页面。
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(mocks.saveCanvas).not.toHaveBeenCalled();
+    unmount();
+
+    // 重新挂载画布（服务端仅持远端快照 rev-rm-2），必须恢复出合并后的本地新增节点。
+    let recoveredStore: CanvasStoreApi | null = null;
+    mocks.saveCanvas.mockResolvedValue({
+      ok: true,
+      id: "canvas-rm-draft",
+      revision: "rev-rm-3",
+      updatedAt: "2026-10-15T00:00:00.000Z",
+    });
+
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-rm-draft"
+        projectId="project-rm-draft"
+        revision="rev-rm-2"
+        accessToken="tok"
+        initialContent={remoteContent}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        onStoreReady={(s) => {
+          recoveredStore = s;
+        }}
+        ws={ws}
+      />,
+    );
+
+    await waitFor(() => {
+      const nodeIds =
+        recoveredStore?.getState().document.nodes.map((n) => n.id) ?? [];
+      expect(nodeIds).toContain("node-remote");
+      expect(nodeIds).toContain("node-local");
+    });
+  });
 });

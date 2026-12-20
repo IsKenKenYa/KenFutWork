@@ -65,6 +65,8 @@ export const BUILTIN_CANVAS_TEMPLATES: readonly CanvasWorkflowTemplate[] = [
     buildGraph(origin = DEFAULT_TEMPLATE_ORIGIN) {
       const p = createTemplatePrefix("short-drama-storyboard");
       const scriptId = `${p}-script`;
+      const scriptText =
+        "夜幕下的天台，主角手持旧怀表回头望向霓虹城市，远方传来低沉钟声";
       const charId = `${p}-character`;
       const sceneId = `${p}-scene`;
       const keyframeId = `${p}-keyframe`;
@@ -82,7 +84,10 @@ export const BUILTIN_CANVAS_TEMPLATES: readonly CanvasWorkflowTemplate[] = [
             expanded: false,
             params: {
               textType: "script",
-              text: "夜幕下的天台，主角手持旧怀表回头望向霓虹城市，远方传来低沉钟声",
+              text: scriptText,
+            },
+            outputs: {
+              text: { id: `${scriptId}:text`, kind: "text", text: scriptText },
             },
           },
         },
@@ -170,6 +175,8 @@ export const BUILTIN_CANVAS_TEMPLATES: readonly CanvasWorkflowTemplate[] = [
     buildGraph(origin = DEFAULT_TEMPLATE_ORIGIN) {
       const p = createTemplatePrefix("character-turnaround");
       const briefId = `${p}-brief`;
+      const briefText =
+        "短发青年侦探，深灰色长风衣，棕色皮质斜挎包，左袖口磨损细节";
       const sheetId = `${p}-sheet`;
       const reviewId = `${p}-review`;
 
@@ -185,7 +192,10 @@ export const BUILTIN_CANVAS_TEMPLATES: readonly CanvasWorkflowTemplate[] = [
             expanded: false,
             params: {
               textType: "prompt",
-              text: "短发青年侦探，深灰色长风衣，棕色皮质斜挎包，左袖口磨损细节",
+              text: briefText,
+            },
+            outputs: {
+              text: { id: `${briefId}:text`, kind: "text", text: briefText },
             },
           },
         },
@@ -234,20 +244,21 @@ export const BUILTIN_CANVAS_TEMPLATES: readonly CanvasWorkflowTemplate[] = [
   {
     id: "commercial-visual",
     name: "商业视觉成片",
-    summary: "串联创意简报、主视觉画面、动态宣传镜头与旁白配乐生成",
+    summary: "串联创意简报、主视觉画面与动态宣传镜头生成",
     category: "商业广告",
     buildGraph(origin = DEFAULT_TEMPLATE_ORIGIN) {
       const p = createTemplatePrefix("commercial-visual");
       const briefId = `${p}-brief`;
+      const briefText =
+        "极简陶瓷手冲壶新品发布，暖木桌面与清晨斜射阳光，传达安静克制的生活质感";
       const visualId = `${p}-visual`;
       const motionId = `${p}-motion`;
-      const audioId = `${p}-audio`;
 
       const nodes: CanvasNode[] = [
         {
           id: briefId,
           type: "text",
-          position: offsetPos(origin, 0, 55),
+          position: offsetPos(origin, 0, 0),
           size: { width: 260, height: 170 },
           data: {
             label: "创意简报",
@@ -255,14 +266,17 @@ export const BUILTIN_CANVAS_TEMPLATES: readonly CanvasWorkflowTemplate[] = [
             expanded: false,
             params: {
               textType: "document",
-              text: "极简陶瓷手冲壶新品发布，暖木桌面与清晨斜射阳光，传达安静克制的生活质感",
+              text: briefText,
+            },
+            outputs: {
+              text: { id: `${briefId}:text`, kind: "text", text: briefText },
             },
           },
         },
         {
           id: visualId,
           type: "image-gen",
-          position: offsetPos(origin, 340, -100),
+          position: offsetPos(origin, 340, 0),
           size: { width: 290, height: 240 },
           data: {
             label: "主视觉画面",
@@ -277,7 +291,7 @@ export const BUILTIN_CANVAS_TEMPLATES: readonly CanvasWorkflowTemplate[] = [
         {
           id: motionId,
           type: "video-gen",
-          position: offsetPos(origin, 720, -100),
+          position: offsetPos(origin, 720, 0),
           size: { width: 290, height: 240 },
           data: {
             label: "动态宣传镜头",
@@ -290,26 +304,11 @@ export const BUILTIN_CANVAS_TEMPLATES: readonly CanvasWorkflowTemplate[] = [
             },
           },
         },
-        {
-          id: audioId,
-          type: "audio-gen",
-          position: offsetPos(origin, 340, 190),
-          size: { width: 270, height: 210 },
-          data: {
-            label: "旁白与配乐",
-            status: "idle",
-            expanded: false,
-            params: {
-              prompt: "{{ref 1}}，温和低沉的品牌旁白，搭配轻柔原声氛围配乐",
-            },
-          },
-        },
       ];
 
       const edges: CanvasEdge[] = [
         makeEdge(p, briefId, "text", visualId, "prompt", 0, "text"),
         makeEdge(p, visualId, "image", motionId, "refs", 0, "image"),
-        makeEdge(p, briefId, "text", audioId, "prompt", 0, "text"),
       ];
 
       return { nodes, edges };
@@ -325,6 +324,8 @@ export const BUILTIN_CANVAS_TEMPLATES: readonly CanvasWorkflowTemplate[] = [
       const sourceId = `${p}-source`;
       const analysisId = `${p}-analysis`;
       const promptId = `${p}-prompt`;
+      const remixText =
+        "保留参考镜头景别与机位节奏，将画面风格转为赛博水彩插画";
       const remixId = `${p}-remix`;
 
       const nodes: CanvasNode[] = [
@@ -363,7 +364,10 @@ export const BUILTIN_CANVAS_TEMPLATES: readonly CanvasWorkflowTemplate[] = [
             expanded: false,
             params: {
               textType: "prompt",
-              text: "保留参考镜头景别与机位节奏，将画面风格转为赛博水彩插画",
+              text: remixText,
+            },
+            outputs: {
+              text: { id: `${promptId}:text`, kind: "text", text: remixText },
             },
           },
         },

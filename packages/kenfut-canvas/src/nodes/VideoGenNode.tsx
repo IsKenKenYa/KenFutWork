@@ -12,7 +12,10 @@ import {
   resolveEffectiveDriverParams,
   useSelectedModelDescriptor,
 } from "./DriverParamsFields.js";
-import { runNodeGeneration } from "./generation-runner.js";
+import {
+  resolvePromptWithTextRefs,
+  runNodeGeneration,
+} from "./generation-runner.js";
 import { HistoryStrip } from "./HistoryStrip.js";
 import { ModelPicker } from "./ModelPicker.js";
 import { NodeShell, ParamSection } from "./NodeShell.js";
@@ -55,10 +58,14 @@ export const videoGenNodeDefinition: NodeTypeDefinition = {
         const params = { ...(node.data.params ?? {}), ...args };
         const upstreamPrompt =
           resolvedInputs.byHandle.prompt?.[0]?.output?.text;
+        const rawPrompt =
+          typeof params.prompt === "string" ? params.prompt : "";
         const prompt =
-          typeof params.prompt === "string" && params.prompt
-            ? params.prompt
-            : (upstreamPrompt ?? "Cinematic motion shot");
+          resolvePromptWithTextRefs(
+            rawPrompt,
+            resolvedInputs.references,
+            upstreamPrompt,
+          ) || "Cinematic motion shot";
         const modelId =
           typeof params.modelId === "string" && params.modelId
             ? params.modelId
@@ -212,7 +219,12 @@ export const VideoGenNode = memo(function VideoGenNode(props: NodeProps) {
       node: selfNode,
       modality: "video",
       modelId,
-      prompt: prompt || upstreamPrompt || label,
+      prompt:
+        resolvePromptWithTextRefs(
+          prompt,
+          resolvedInputs.references,
+          upstreamPrompt,
+        ) || label,
       params: sanitizedParams,
       ...(mediaDriverId ? { mediaDriverId } : {}),
       ...(effectiveDriverParams

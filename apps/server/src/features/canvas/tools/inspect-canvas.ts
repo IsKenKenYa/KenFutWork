@@ -5,7 +5,10 @@ import type { LocalInstanceService } from "../../local-instance/types.js";
 import { resolveCanvasActor } from "../canvas-actor.js";
 import type { CanvasService } from "../canvas-service.js";
 import type { CanvasDocumentAccess } from "../document-access.js";
-import { getNodeBounds } from "./canvas-element-helpers.js";
+import {
+  compareIncomingEdges,
+  getNodeBounds,
+} from "./canvas-element-helpers.js";
 import { CANVAS_NODE_PORTS, getNodePorts } from "./canvas-node-ports.js";
 
 const inspectCanvasSchema = z.object({
@@ -136,12 +139,26 @@ function paginateNodeFields(
   if (!nextParams) {
     return { node };
   }
+  const rawTextOutput = node.data.outputs?.text;
+  const nextOutputs =
+    typeof nextParams.text === "string" &&
+    rawTextOutput &&
+    typeof rawTextOutput.text === "string"
+      ? {
+          ...node.data.outputs,
+          text: {
+            ...rawTextOutput,
+            text: paginateText(rawTextOutput.text, offset, limit).value,
+          },
+        }
+      : undefined;
   return {
     node: {
       ...node,
       data: {
         ...node.data,
         params: nextParams,
+        ...(nextOutputs ? { outputs: nextOutputs } : {}),
       },
     },
     ...(textPagination ? { textPagination } : {}),
@@ -155,7 +172,7 @@ function buildReferenceBindings(
 ): ReferenceBinding[] {
   const incoming = edges
     .filter((edge) => edge.target === targetId)
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    .sort(compareIncomingEdges);
   return incoming.map((edge, idx) => {
     const source = nodeById.get(edge.source);
     return {
@@ -409,7 +426,9 @@ export function createInspectCanvasToolDefinition(deps: {
           return JSON.stringify({
             ...paged.node,
             ports: getNodePorts(found.type) ?? null,
-            incomingEdges: content.edges.filter((e) => e.target === found.id),
+            incomingEdges: content.edges
+              .filter((e) => e.target === found.id)
+              .sort(compareIncomingEdges),
             outgoingEdges: content.edges.filter((e) => e.source === found.id),
             ...(bindings.length > 0 ? { referenceBindings: bindings } : {}),
             ...(paged.textPagination

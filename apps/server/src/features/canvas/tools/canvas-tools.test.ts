@@ -1536,4 +1536,249 @@ describe("批量创作编排：ref_id、reorder_refs、局部 auto_layout 与 in
     });
     expect(page1.data.params.text + page2.text + page3.text).toBe(longScript);
   });
+
+  it("auto_layout 显式传空 node_ids 时跳过，不触发全画布排版", async () => {
+    const savedDocs: Array<{
+      nodes: Array<{ id: string; position: { x: number; y: number } }>;
+    }> = [];
+    const nodes = [rect("a", 50, 80), rect("b", 400, 300)];
+    const output = await invokeManipulate(
+      repo({
+        findById: async () => canvasRow(nodes, []),
+        saveContent: async (_i, _c, content) => {
+          savedDocs.push(canvasContentSchema.parse(content));
+          return 1;
+        },
+      }),
+      { operations: [{ action: "auto_layout", node_ids: [] }] },
+    );
+
+    expect(output.errors).toEqual(["[skip] auto_layout: empty node_ids"]);
+    expect(output.applied).toBe(0);
+    const byId = new Map((savedDocs[0]?.nodes ?? []).map((n) => [n.id, n]));
+    expect(byId.get("a")?.position).toEqual({ x: 50, y: 80 });
+    expect(byId.get("b")?.position).toEqual({ x: 400, y: 300 });
+  });
+
+  it("auto_layout 拒绝混合不同 parentId 的 node_ids", async () => {
+    const savedDocs: Array<{
+      nodes: Array<{ id: string; position: { x: number; y: number } }>;
+    }> = [];
+    const nodes = [
+      {
+        id: "g1",
+        type: "group",
+        position: { x: 0, y: 0 },
+        size: { width: 400, height: 300 },
+        data: { label: "分组1" },
+      },
+      { ...rect("child", 20, 30), parentId: "g1" },
+      rect("root", 500, 200),
+    ];
+    const output = await invokeManipulate(
+      repo({
+        findById: async () => canvasRow(nodes, []),
+        saveContent: async (_i, _c, content) => {
+          savedDocs.push(canvasContentSchema.parse(content));
+          return 1;
+        },
+      }),
+      { operations: [{ action: "auto_layout", node_ids: ["child", "root"] }] },
+    );
+
+    expect(output.errors).toEqual([
+      "[skip] auto_layout: node_ids must share the same parentId",
+    ]);
+    expect(output.applied).toBe(0);
+    const byId = new Map((savedDocs[0]?.nodes ?? []).map((n) => [n.id, n]));
+    expect(byId.get("child")?.position).toEqual({ x: 20, y: 30 });
+    expect(byId.get("root")?.position).toEqual({ x: 500, y: 200 });
+  });
+
+  it("reorder_refs 校验所有边属于目标节点且未列出的入边按 id 稳定排序", async () => {
+    const savedDocs: Array<{
+      edges: Array<{ id: string; order: number }>;
+    }> = [];
+    const nodes = [
+      rect("s1", 0, 0),
+      rect("s2", 0, 100),
+      rect("s3", 0, 200),
+      {
+        id: "t1",
+        type: "image-gen",
+        position: { x: 300, y: 0 },
+        data: { label: "目标" },
+      },
+      {
+        id: "t2",
+        type: "image-gen",
+        position: { x: 300, y: 300 },
+        data: { label: "其他目标" },
+      },
+    ];
+    const edges = [
+      {
+        id: "e-b",
+        source: "s1",
+        sourceHandle: "text",
+        target: "t1",
+        targetHandle: "refs",
+        order: 1,
+        kind: "data",
+      },
+      {
+        id: "e-a",
+        source: "s2",
+        sourceHandle: "text",
+        target: "t1",
+        targetHandle: "refs",
+        order: 1,
+        kind: "data",
+      },
+      {
+        id: "e-c",
+        source: "s3",
+        sourceHandle: "text",
+        target: "t1",
+        targetHandle: "refs",
+        order: 0,
+        kind: "data",
+      },
+      {
+        id: "e-foreign",
+        source: "s1",
+        sourceHandle: "text",
+        target: "t2",
+        targetHandle: "refs",
+        order: 0,
+        kind: "data",
+      },
+    ];
+
+    // 传入不属于 t1 的边，应整条跳过且不做任何部分修改。
+    const rejected = await invokeManipulate(
+      repo({
+        findById: async () => canvasRow(nodes, edges),
+        saveContent: async (_i, _c, content) => {
+          savedDocs.push(canvasContentSchema.parse(content));
+          return 1;
+        },
+      }),
+      {
+        operations: [
+          {
+            action: "reorder_refs",
+            target_id: "t1",
+            edge_ids: ["e-c", "e-foreign"],
+          },
+        ],
+      },
+    );
+    expect(rejected.errors).toEqual([
+      "[skip] reorder_refs: edge not found on target (e-foreign)",
+    ]);
+    expect(rejected.applied).toBe(0);
+    const rejectedOrders = Object.fromEntries(
+      (savedDocs[0]?.edges ?? []).map((e) => [e.id, e.order]),
+    );
+    expect(rejectedOrders).toEqual({
+      "e-b": 1,
+      "e-a": 1,
+      "e-c": 0,
+      "e-foreign": 0,
+    });
+
+    // 合法重排时，未列出的同 order 入边按 edge.id localeCompare 稳定排序（e-a 在 e-b 前）。
+    const reordered = await invokeManipulate(
+      repo({
+        findById: async () => canvasRow(nodes, edges),
+        saveContent: async (_i, _c, content) => {
+          savedDocs.push(canvasContentSchema.parse(content));
+          return 1;
+        },
+      }),
+      {
+        operations: [
+          {
+            action: "reorder_refs",
+            target_id: "t1",
+            edge_ids: ["e-c"],
+          },
+        ],
+      },
+    );
+    expect(reordered.applied).toBe(1);
+    const reorderedOrders = Object.fromEntries(
+      (savedDocs[1]?.edges ?? []).map((e) => [e.id, e.order]),
+    );
+    expect(reorderedOrders).toEqual({
+      "e-c": 0,
+      "e-a": 1,
+      "e-b": 2,
+      "e-foreign": 0,
+    });
+  });
+
+  it("inspect_canvas 与画布入边排序一致，且 full 模式对 data.outputs.text.text 同步分页", async () => {
+    const longScript = `${"甲".repeat(800)}${"乙".repeat(300)}`;
+    const nodes = [
+      rect("s1", 0, 0),
+      rect("s2", 0, 100),
+      {
+        id: "t1",
+        type: "text",
+        position: { x: 300, y: 0 },
+        data: {
+          label: "剧本节点",
+          params: { text: longScript },
+          outputs: {
+            text: { id: "t1:text", kind: "text", text: longScript },
+          },
+        },
+      },
+    ];
+    const edges = [
+      {
+        id: "e-z",
+        source: "s1",
+        sourceHandle: "text",
+        target: "t1",
+        targetHandle: "in",
+        order: 1,
+        kind: "data",
+      },
+      {
+        id: "e-a",
+        source: "s2",
+        sourceHandle: "text",
+        target: "t1",
+        targetHandle: "in",
+        order: 1,
+        kind: "data",
+      },
+    ];
+
+    const inspected = await invokeInspect(
+      repo({ findById: async () => canvasRow(nodes, edges) }),
+      { canvasId: CANVAS_ID },
+      { node_id: "t1", detail_level: "full", text_offset: 0, text_limit: 800 },
+    );
+
+    expect(
+      inspected.referenceBindings.map((b: { edgeId: string }) => b.edgeId),
+    ).toEqual(["e-a", "e-z"]);
+    expect(inspected.incomingEdges.map((e: { id: string }) => e.id)).toEqual([
+      "e-a",
+      "e-z",
+    ]);
+    expect(inspected.data.params.text).toBe(longScript.slice(0, 800));
+    expect(inspected.data.outputs.text.text).toBe(longScript.slice(0, 800));
+    expect(inspected.textPagination).toEqual({
+      offset: 0,
+      limit: 800,
+      totalLength: 1100,
+      hasMore: true,
+      nextOffset: 800,
+    });
+  });
 });

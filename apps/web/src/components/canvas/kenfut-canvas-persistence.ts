@@ -135,6 +135,10 @@ export function useKenFutCanvasPersistence(
       setGuardError(null);
 
       const snapshot = sceneState.captureSave(doc);
+      lastObservedKeyRef.current = snapshot.key;
+      if (suppressSaveKeyRef.current === snapshot.key) {
+        suppressSaveKeyRef.current = null;
+      }
       const receipt = draftsRef.current.write({
         content: doc,
         base: {
@@ -374,6 +378,19 @@ export function useKenFutCanvasPersistence(
         if (notifyHandled) onRemoteSnapshotHandled(snapshot.revision);
 
         if (nextKey !== canvasSceneKey(reconciled.remote)) {
+          // 远端合并后的本地未保存修改立即落盘草稿，基线取远端快照以免重载恢复时被当作已保存基线抵消。
+          draftsRef.current.write(
+            {
+              content: nextDoc,
+              base: {
+                revision: saveSession.revision ?? revisionRef.current,
+                content: reconciled.remote,
+                localContent: reconciled.remote,
+              },
+              submitted: null,
+            },
+            !accepted,
+          );
           queueSceneSave();
         }
         return true;

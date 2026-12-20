@@ -89,6 +89,31 @@ function finalizeNodeGenerationJob(params: {
   return outputs;
 }
 
+/**
+ * 展开提示词中指向文本参考输入的 `{{ref N}}`，并在上游 `prompt` 文本未重复出现时前置合并。
+ */
+export function resolvePromptWithTextRefs(
+  prompt: string,
+  refs: ResolvedNodeInputs["references"],
+  upstreamPrompt?: string,
+): string {
+  const refByIndex = new Map(refs.map((ref) => [ref.refIndex, ref]));
+  const expanded = prompt.replace(
+    /\{\{\s*ref\s+(\d+)\s*\}\}/gi,
+    (match, rawIndex: string) => {
+      const ref = refByIndex.get(Number(rawIndex));
+      return ref?.output?.kind === "text" && ref.output.text
+        ? ref.output.text
+        : match;
+    },
+  );
+  const trimmedUpstream = upstreamPrompt?.trim();
+  if (!trimmedUpstream) return expanded;
+  if (!expanded.trim()) return trimmedUpstream;
+  if (expanded.includes(trimmedUpstream)) return expanded;
+  return `${trimmedUpstream}\n${expanded}`;
+}
+
 export async function runNodeGeneration(input: RunGenerationParams): Promise<{
   jobId: string;
   status: string;

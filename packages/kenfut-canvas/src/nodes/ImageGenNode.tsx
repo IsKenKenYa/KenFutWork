@@ -12,7 +12,10 @@ import {
   resolveEffectiveDriverParams,
   useSelectedModelDescriptor,
 } from "./DriverParamsFields.js";
-import { runNodeGeneration } from "./generation-runner.js";
+import {
+  resolvePromptWithTextRefs,
+  runNodeGeneration,
+} from "./generation-runner.js";
 import { HistoryStrip } from "./HistoryStrip.js";
 import { ModelPicker } from "./ModelPicker.js";
 import { NodeShell, ParamSection } from "./NodeShell.js";
@@ -73,10 +76,14 @@ export const imageGenNodeDefinition: NodeTypeDefinition = {
         const params = { ...(node.data.params ?? {}), ...args };
         const upstreamPrompt =
           resolvedInputs.byHandle.prompt?.[0]?.output?.text;
+        const rawPrompt =
+          typeof params.prompt === "string" ? params.prompt : "";
         const prompt =
-          typeof params.prompt === "string" && params.prompt
-            ? params.prompt
-            : (upstreamPrompt ?? "Concept art");
+          resolvePromptWithTextRefs(
+            rawPrompt,
+            resolvedInputs.references,
+            upstreamPrompt,
+          ) || "Concept art";
         const modelId =
           typeof params.modelId === "string" && params.modelId
             ? params.modelId
@@ -241,7 +248,12 @@ export const ImageGenNode = memo(function ImageGenNode(props: NodeProps) {
       node: selfNode,
       modality: "image",
       modelId,
-      prompt: prompt || upstreamPrompt || label,
+      prompt:
+        resolvePromptWithTextRefs(
+          prompt,
+          resolvedInputs.references,
+          upstreamPrompt,
+        ) || label,
       params: sanitizedParams,
       ...(maskUrl ? { maskUrl, maskFormat: "canvas-strokes" as const } : {}),
       ...(mediaDriverId ? { mediaDriverId } : {}),

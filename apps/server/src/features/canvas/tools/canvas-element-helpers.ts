@@ -30,6 +30,11 @@ export function generateId(): string {
   return randomUUID().replace(/-/gu, "").slice(0, 16);
 }
 
+/** 与前端 resolveNodeInputs 保持一致的入边稳定排序。 */
+export function compareIncomingEdges(a: CanvasEdge, b: CanvasEdge): number {
+  return (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id);
+}
+
 export function defaultSizeForNodeType(type: string): {
   width: number;
   height: number;

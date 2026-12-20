@@ -17,6 +17,7 @@ import type { CanvasDocumentAccess } from "../document-access.js";
 import { canvasElementVersion } from "../goal-evidence.js";
 import type { CanvasRpcGrantRegistry } from "../rpc-grant.js";
 import {
+  compareIncomingEdges,
   computeTopologicalNodePositions,
   defaultSizeForNodeType,
   findNode,
@@ -614,6 +615,13 @@ function applyReorderRefs(
 
   const incoming = edges.filter((edge) => edge.target === target.id);
   const incomingById = new Map(incoming.map((edge) => [edge.id, edge]));
+  for (const edgeId of op.edge_ids) {
+    if (!incomingById.has(edgeId)) {
+      return {
+        description: `[skip] reorder_refs: edge not found on target (${edgeId})`,
+      };
+    }
+  }
   const ordered: CanvasEdge[] = [];
   const seen = new Set<string>();
   for (const edgeId of op.edge_ids) {
@@ -623,10 +631,10 @@ function applyReorderRefs(
     seen.add(edgeId);
     ordered.push(edge);
   }
-  // 未列出的入边紧随其后，保持原有 order 相对顺序。
+  // 未列出的入边紧随其后，保持与画布一致的稳定相对顺序。
   const remaining = incoming
     .filter((edge) => !seen.has(edge.id))
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    .sort(compareIncomingEdges);
   const finalOrder = [...ordered, ...remaining];
   for (const [idx, edge] of finalOrder.entries()) {
     edge.order = idx;
@@ -682,11 +690,21 @@ function applyAutoLayout(
     };
   }
 
-  if (op.node_ids && op.node_ids.length > 0) {
+  if (op.node_ids !== undefined) {
+    if (op.node_ids.length === 0) {
+      return { description: "[skip] auto_layout: empty node_ids" };
+    }
     const idSet = new Set(op.node_ids);
     const subset = nodes.filter((node) => !node.hidden && idSet.has(node.id));
     if (subset.length === 0) {
       return { description: "[skip] auto_layout requires valid node_ids" };
+    }
+    const sharedParentId = subset[0]?.parentId;
+    if (subset.some((node) => node.parentId !== sharedParentId)) {
+      return {
+        description:
+          "[skip] auto_layout: node_ids must share the same parentId",
+      };
     }
     const originX = Math.min(...subset.map((node) => node.position.x));
     const originY = Math.min(...subset.map((node) => node.position.y));
