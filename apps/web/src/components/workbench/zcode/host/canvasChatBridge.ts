@@ -1,0 +1,151 @@
+import type { CanvasNode } from "@kenfut/canvas";
+
+export const CANVAS_SEND_TO_CHAT_EVENT = "kenfutwork:canvas-send-to-chat";
+export const FOCUS_SESSION_EVENT = "kenfutwork:focus-session";
+export const CONVERSATION_PANE_COLLAPSED_STORAGE_KEY =
+  "kenfutwork:conversation-pane-collapsed";
+
+const MAX_REFERENCE_PREVIEW_CHARS = 120;
+
+const NODE_TYPE_LABELS: Readonly<Record<string, string>> = {
+  text: "文本节点",
+  annotation: "批注节点",
+  image: "图像节点",
+  video: "视频节点",
+  audio: "音频节点",
+  "frame-analysis": "拉片分析节点",
+  "image-gen": "图像生成节点",
+  "video-gen": "视频生成节点",
+  "audio-gen": "音频生成节点",
+  previs3d: "3D预演节点",
+  group: "分组节点",
+};
+
+const TEXT_LIKE_NODE_TYPES = new Set(["text", "annotation"]);
+
+export interface CanvasSendToChatDetail {
+  node: CanvasNode;
+  referenceText: string;
+}
+
+function truncatePreview(raw: string, maxChars = MAX_REFERENCE_PREVIEW_CHARS) {
+  const normalized = raw.replace(/\s+/gu, " ").trim();
+  if (normalized.length <= maxChars) return normalized;
+  return `${normalized.slice(0, maxChars)}…`;
+}
+
+function readNodeString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function resolveNodeTypeLabel(type: string): string {
+  return NODE_TYPE_LABELS[type] ?? `${type}节点`;
+}
+
+function hasNodeMediaAsset(node: CanvasNode): boolean {
+  const outputs = node.data.outputs;
+  if (outputs) {
+    for (const item of Object.values(outputs)) {
+      if (!item || typeof item !== "object") continue;
+      if (readNodeString(item.assetId) || readNodeString(item.url)) {
+        return true;
+      }
+    }
+  }
+  return Boolean(
+    readNodeString(node.data.url) || readNodeString(node.data.assetId),
+  );
+}
+
+/** 将画布节点格式化为简洁可读的中文对话引用片段。 */
+export function formatCanvasNodeChatReference(node: CanvasNode): string {
+  const typeLabel = resolveNodeTypeLabel(node.type);
+  const title = readNodeString(node.data.label) ?? typeLabel;
+  const header = `@[${title}](${typeLabel}，ID: ${node.id})`;
+  const params = node.data.params ?? {};
+
+  if (TEXT_LIKE_NODE_TYPES.has(node.type)) {
+    const content =
+      readNodeString(params.text) ??
+      readNodeString(params.prompt) ??
+      readNodeString(params.note) ??
+      readNodeString(node.data.outputs?.text?.text) ??
+      readNodeString(node.data.outputs?.note?.text);
+    return content ? `${header}：${truncatePreview(content)}` : header;
+  }
+
+  const prompt =
+    readNodeString(params.prompt) ??
+    readNodeString(params.text) ??
+    readNodeString(params.note);
+  const details: string[] = [];
+  if (prompt) {
+    details.push(`提示词：${truncatePreview(prompt)}`);
+  }
+  if (hasNodeMediaAsset(node)) {
+    details.push("已附素材引用");
+  }
+  return details.length > 0 ? `${header}（${details.join("，")}）` : header;
+}
+
+export function isCanvasSendToChatEvent(
+  event: Event,
+): event is CustomEvent<CanvasSendToChatDetail> {
+  if (typeof CustomEvent === "undefined" || !(event instanceof CustomEvent)) {
+    return false;
+  }
+  const detail = event.detail as Partial<CanvasSendToChatDetail> | null;
+  return Boolean(
+    detail &&
+      typeof detail === "object" &&
+      detail.node &&
+      typeof detail.referenceText === "string" &&
+      detail.referenceText.length > 0,
+  );
+}
+
+/** 派发画布节点「添加到对话」事件，并通知工作台展开/聚焦会话面板。 */
+export function dispatchCanvasNodeToChat(
+  node: CanvasNode,
+): CanvasSendToChatDetail {
+  const detail: CanvasSendToChatDetail = {
+    node,
+    referenceText: formatCanvasNodeChatReference(node),
+  };
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent<CanvasSendToChatDetail>(CANVAS_SEND_TO_CHAT_EVENT, {
+        detail,
+        cancelable: true,
+      }),
+    );
+    window.dispatchEvent(new Event(FOCUS_SESSION_EVENT));
+  }
+  return detail;
+}
+
+export function readConversationPaneCollapsed(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = window.localStorage.getItem(
+      CONVERSATION_PANE_COLLAPSED_STORAGE_KEY,
+    );
+    return raw === "1" || raw === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function writeConversationPaneCollapsed(collapsed: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      CONVERSATION_PANE_COLLAPSED_STORAGE_KEY,
+      collapsed ? "1" : "0",
+    );
+  } catch {
+    // 无痕模式或存储受限时忽略持久化失败，不影响当前会话响应。
+  }
+}

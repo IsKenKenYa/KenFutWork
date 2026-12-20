@@ -1,6 +1,10 @@
 /* eslint-disable max-lines -- workspace shell 当前集中编排 sidebar、chat、terminal 和 browser pane 的布局联动，先保持单文件收口，避免为满足行数限制打散关键布局状态。*/
 
-import { TID_APP_HEADER } from "@zcode/shared";
+import {
+  parseLocalWorkspaceIdentity,
+  TID_APP_HEADER,
+  TID_V4_COMPOSER_INPUT,
+} from "@zcode/shared";
 import { AnimatedSidePanePanel } from "@zui/app-shell/AnimatedSidePanePanel.js";
 import { AnimatedTerminalPanel } from "@zui/app-shell/AnimatedTerminalPanel.js";
 import { SIDE_PANE_DEFAULT_EXPANDED_SIZE } from "@zui/app-shell/sidePaneLayout.js";
@@ -34,14 +38,26 @@ import { GitBranchSwitcher } from "@zui/GitBranchSwitcher.js";
 import { getGitDirtyFileCount } from "@zui/git-branch-switcher/display.js";
 import { useIsOfficeMode } from "@zui/hooks/useInterfaceMode.js";
 import { useBaseWorkspaceServices } from "@zui/hooks/useWorkspaceServices.js";
-import { parseLocalWorkspaceIdentity } from "@zcode/shared";
+import {
+  CANVAS_SEND_TO_CHAT_EVENT,
+  FOCUS_SESSION_EVENT,
+  readConversationPaneCollapsed,
+  writeConversationPaneCollapsed,
+} from "@zui/host/canvasChatBridge.js";
+import {
+  CANVAS_DOCUMENT_DELETED_EVENT,
+  type CanvasDocumentDeleted,
+  designCanvasReferenceReplaced,
+  ensureDesignCanvasEntry,
+  hasPendingDocumentWorkspaceRestore,
+  resolveDesignDocumentEntry,
+} from "@zui/host/canvasDocumentNavigation.js";
 import {
   hasPendingDocumentIntent,
   OPEN_DOCUMENT_EVENT,
-  takeCanvasDocumentOpen,
   type OpenCanvasDocumentRequest,
+  takeCanvasDocumentOpen,
 } from "@zui/host/conversationWorkContext.js";
-import { CANVAS_DOCUMENT_DELETED_EVENT, designCanvasReferenceReplaced, ensureDesignCanvasEntry, hasPendingDocumentWorkspaceRestore, resolveDesignDocumentEntry, type CanvasDocumentDeleted } from "@zui/host/canvasDocumentNavigation.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { shouldOpenAssistantHtmlInBrowser } from "@zui/lib/assistantPreviewCards.js";
 import { getPathLeaf, toFileUrl } from "@zui/lib/path.js";
@@ -101,6 +117,7 @@ import {
   areWorkspaceFilePathsEqual,
   isWorkspaceFilePathInside,
 } from "@zui/workspace-file-tree/model.js";
+import { MessageCircleIcon } from "lucide-react";
 import type {
   CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
@@ -512,11 +529,81 @@ export const WorkspaceShellLayout = memo(
       // 截图 surface 由 browser-use tab 自己的 fixed 承载层提供尺寸，不能再把整个右侧
       // ResizablePanel 撑开；否则自动化页会闪出空白的 tab 栏，且面板过渡期间 guest surface
       // 仍可能被 Chromium 判定为不可合成。
-      open: (workspaceMainView === "chat" || workspaceMainView === "design") && isSidePaneOpen,
+      open:
+        (workspaceMainView === "chat" || workspaceMainView === "design") &&
+        isSidePaneOpen,
       expandedSize: SIDE_PANE_DEFAULT_EXPANDED_SIZE,
       rememberExpandedSize: true,
       resizeOnInitialVisibleMount: false,
     });
+    const [isConversationPaneCollapsed, setIsConversationPaneCollapsed] =
+      useState<boolean>(() => readConversationPaneCollapsed());
+    const isConversationPaneEffectivelyCollapsed =
+      isSidePaneVisible && isConversationPaneCollapsed;
+    const setConversationPaneCollapsedPersisted = useCallback(
+      (next: boolean) => {
+        setIsConversationPaneCollapsed(next);
+        writeConversationPaneCollapsed(next);
+      },
+      [],
+    );
+    const focusConversationComposer = useCallback(() => {
+      const doFocus = () => {
+        const container = conversationPanelElementRef.current ?? document;
+        container
+          .querySelector<HTMLElement>(
+            `[data-testid="${TID_V4_COMPOSER_INPUT}"]`,
+          )
+          ?.focus();
+      };
+      if (
+        typeof window !== "undefined" &&
+        typeof window.requestAnimationFrame === "function"
+      ) {
+        window.requestAnimationFrame(doFocus);
+      } else {
+        doFocus();
+      }
+    }, []);
+    const handleCollapseConversationPane = useCallback(() => {
+      setConversationPaneCollapsedPersisted(true);
+    }, [setConversationPaneCollapsedPersisted]);
+    const handleRestoreConversationPane = useCallback(() => {
+      setConversationPaneCollapsedPersisted(false);
+      focusConversationComposer();
+    }, [focusConversationComposer, setConversationPaneCollapsedPersisted]);
+    const handleToggleConversationPane = useCallback(() => {
+      setIsConversationPaneCollapsed((current) => {
+        const next = !current;
+        writeConversationPaneCollapsed(next);
+        if (!next) {
+          focusConversationComposer();
+        }
+        return next;
+      });
+    }, [focusConversationComposer]);
+    useEffect(() => {
+      if (typeof window === "undefined" || !isWorkspaceVisible) {
+        return;
+      }
+      const handleExpandAndFocus = () => {
+        setConversationPaneCollapsedPersisted(false);
+        focusConversationComposer();
+      };
+      window.addEventListener(CANVAS_SEND_TO_CHAT_EVENT, handleExpandAndFocus);
+      window.addEventListener(FOCUS_SESSION_EVENT, handleExpandAndFocus);
+      return () => {
+        window.removeEventListener(
+          CANVAS_SEND_TO_CHAT_EVENT,
+          handleExpandAndFocus,
+        );
+        window.removeEventListener(FOCUS_SESSION_EVENT, handleExpandAndFocus);
+      };
+    }, [
+      focusConversationComposer,
+      isWorkspaceVisible,
+      setConversationPaneCollapsedPersisted,
+    ]);
     const workspaceSessionActionDisabled =
       Boolean(workspaceReadOnlyReason) ||
       reloadSessionDisabled ||
@@ -1630,7 +1717,14 @@ export const WorkspaceShellLayout = memo(
         isVisible={isSidePaneVisible}
         onCloseSidePane={handleToggleSidePane}
         toggleSidePaneShortcutLabel={toggleSidePaneShortcutLabel}
-        projectId={parseLocalWorkspaceIdentity(workspaceIdentity ?? "", workspaceAbsPath)?.projectId ?? null}
+        isConversationPaneCollapsed={isConversationPaneEffectivelyCollapsed}
+        onToggleConversationPane={
+          isSidePaneVisible ? handleToggleConversationPane : undefined
+        }
+        projectId={
+          parseLocalWorkspaceIdentity(workspaceIdentity ?? "", workspaceAbsPath)
+            ?.projectId ?? null
+        }
         sidePaneState={sidePaneState}
         recentClosedSidePaneTabs={recentClosedSidePaneTabs}
         isBrowserOpen={isBrowserOpen}
@@ -1717,13 +1811,17 @@ export const WorkspaceShellLayout = memo(
           : new Set(current).add(workspaceMainView),
       );
     }, [isEmbeddedSurfaceView, workspaceMainView]);
-    const documentProjectId = parseLocalWorkspaceIdentity(workspaceIdentity ?? "", workspaceAbsPath)?.projectId ?? null;
+    const documentProjectId =
+      parseLocalWorkspaceIdentity(workspaceIdentity ?? "", workspaceAbsPath)
+        ?.projectId ?? null;
     const lastDesignEntryRef = useRef<string | null>(null);
     const lastDocumentTabByWorkspaceRef = useRef(new Map<string, string>());
     const documentSidePaneStateRef = useRef(sidePaneState);
     documentSidePaneStateRef.current = sidePaneState;
     useEffect(() => {
-      const active = sidePaneState?.tabs.find((tab) => tab.id === sidePaneState.activeTabId);
+      const active = sidePaneState?.tabs.find(
+        (tab) => tab.id === sidePaneState.activeTabId,
+      );
       if (
         active?.type === "document" &&
         active.resourceType === "canvas" &&
@@ -1733,7 +1831,11 @@ export const WorkspaceShellLayout = memo(
         lastDocumentTabByWorkspaceRef.current.set(workspaceKey, active.id);
     }, [sidePaneState, workspaceKey, documentProjectId]);
     useEffect(() => {
-      if (workspaceMainView !== "design" || !isWorkspaceVisible || !documentProjectId) {
+      if (
+        workspaceMainView !== "design" ||
+        !isWorkspaceVisible ||
+        !documentProjectId
+      ) {
         lastDesignEntryRef.current = null;
         return;
       }
@@ -1748,10 +1850,14 @@ export const WorkspaceShellLayout = memo(
         lastDesignEntryRef.current === entryKey ||
         hasPendingDocumentWorkspaceRestore(sidePaneState, workspaceKey) ||
         hasPendingDocumentIntent()
-      ) return;
+      )
+        return;
       lastDesignEntryRef.current = entryKey;
-      const entry = resolveDesignDocumentEntry(sidePaneState,
-        { projectId: documentProjectId, workspaceKey }, lastDocumentTabByWorkspaceRef.current.get(workspaceKey));
+      const entry = resolveDesignDocumentEntry(
+        sidePaneState,
+        { projectId: documentProjectId, workspaceKey },
+        lastDocumentTabByWorkspaceRef.current.get(workspaceKey),
+      );
       // 有旧标签也要回服务端核对画布文件：目录迁移/删除后 DB 只剩指针，
       // 直接恢复旧标签会 409 canvas_file_missing。
       // 没有可指向的画布文档：先在宿主侧敲定真实画布（主画布优先，没有就建一个），
@@ -1762,7 +1868,9 @@ export const WorkspaceShellLayout = memo(
         .then((canvas) => {
           // 期间可能又切了工作区/项目，过期结果不再开标签
           if (lastDesignEntryRef.current !== entryKey) return;
-          if (designCanvasReferenceReplaced(entry.documentId, canvas.documentId)) {
+          if (
+            designCanvasReferenceReplaced(entry.documentId, canvas.documentId)
+          ) {
             // 旧标签指向的画布文件已缺失：关掉残留标签，由可加载的画布接手。
             const stale = documentSidePaneStateRef.current?.tabs.find(
               (tab) =>
@@ -1790,36 +1898,79 @@ export const WorkspaceShellLayout = memo(
           lastDesignEntryRef.current = null;
           handleOpenDocument({ ...entry, restoreExisting: true });
         });
-    }, [workspaceMainView, isWorkspaceVisible, documentProjectId, workspaceKey, handleCloseSidePaneTab, handleOpenDocument, intl, sidePaneState]);
+    }, [
+      workspaceMainView,
+      isWorkspaceVisible,
+      documentProjectId,
+      workspaceKey,
+      handleCloseSidePaneTab,
+      handleOpenDocument,
+      intl,
+      sidePaneState,
+    ]);
     useEffect(() => {
       const open = (event: Event) => {
         const detail = (event as CustomEvent<OpenCanvasDocumentRequest>).detail;
-        if (!isWorkspaceVisible || !detail || detail.projectId !== documentProjectId) return;
-        lastDesignEntryRef.current = JSON.stringify([workspaceKey, documentProjectId]);
-        handleOpenDocument({resourceType:"canvas", ...(takeCanvasDocumentOpen(documentProjectId) ?? detail)});
+        if (
+          !isWorkspaceVisible ||
+          !detail ||
+          detail.projectId !== documentProjectId
+        )
+          return;
+        lastDesignEntryRef.current = JSON.stringify([
+          workspaceKey,
+          documentProjectId,
+        ]);
+        handleOpenDocument({
+          resourceType: "canvas",
+          ...(takeCanvasDocumentOpen(documentProjectId) ?? detail),
+        });
       };
       window.addEventListener(OPEN_DOCUMENT_EVENT, open);
       return () => window.removeEventListener(OPEN_DOCUMENT_EVENT, open);
-    }, [documentProjectId, handleOpenDocument, isWorkspaceVisible, workspaceKey]);
+    }, [
+      documentProjectId,
+      handleOpenDocument,
+      isWorkspaceVisible,
+      workspaceKey,
+    ]);
     useEffect(() => {
       const remove = (event: Event) => {
         const detail = (event as CustomEvent<CanvasDocumentDeleted>).detail;
         if (!detail || detail.projectId !== documentProjectId) return;
         const state = documentSidePaneStateRef.current;
-        const deleted = state?.tabs.filter((tab) => tab.type === "document" &&
-          tab.projectId === detail.projectId && tab.workspaceKey === workspaceKey && tab.documentId === detail.canvasId) ?? [];
+        const deleted =
+          state?.tabs.filter(
+            (tab) =>
+              tab.type === "document" &&
+              tab.projectId === detail.projectId &&
+              tab.workspaceKey === workspaceKey &&
+              tab.documentId === detail.canvasId,
+          ) ?? [];
         const wasActive = deleted.some((tab) => tab.id === state?.activeTabId);
         for (const tab of deleted) handleCloseSidePaneTab(tab.id);
         if (wasActive && isWorkspaceVisible)
-          handleOpenDocument({ resourceType: "canvas", projectId: detail.projectId, title: "画布" });
+          handleOpenDocument({
+            resourceType: "canvas",
+            projectId: detail.projectId,
+            title: "画布",
+          });
       };
       window.addEventListener(CANVAS_DOCUMENT_DELETED_EVENT, remove);
-      return () => window.removeEventListener(CANVAS_DOCUMENT_DELETED_EVENT, remove);
-    }, [documentProjectId, handleCloseSidePaneTab, handleOpenDocument, isWorkspaceVisible, workspaceKey]);
+      return () =>
+        window.removeEventListener(CANVAS_DOCUMENT_DELETED_EVENT, remove);
+    }, [
+      documentProjectId,
+      handleCloseSidePaneTab,
+      handleOpenDocument,
+      isWorkspaceVisible,
+      workspaceKey,
+    ]);
 
     // 数据库工作台三态布局联动（DB-4）：modal/modal-max ↔ side-pane（画布槽位） ↔ main-full（类 Work 全右侧主区）。
     const previousNonDatabaseMainViewRef = useRef<WorkspaceMainView>("chat");
-    const prevMainViewForDatabaseRef = useRef<WorkspaceMainView>(workspaceMainView);
+    const prevMainViewForDatabaseRef =
+      useRef<WorkspaceMainView>(workspaceMainView);
     const lastRequestedDatabasePlacementRef = useRef<string>("closed");
     const workspaceMainViewRef = useRef<WorkspaceMainView>(workspaceMainView);
     workspaceMainViewRef.current = workspaceMainView;
@@ -1876,9 +2027,8 @@ export const WorkspaceShellLayout = memo(
     useEffect(() => {
       if (!isWorkspaceVisible) return;
       const onDatabasePlacement = (event: Event) => {
-        const placement = (
-          event as CustomEvent<{ placement?: string }>
-        ).detail?.placement;
+        const placement = (event as CustomEvent<{ placement?: string }>).detail
+          ?.placement;
         if (!placement) return;
         lastRequestedDatabasePlacementRef.current = placement;
         const closeDbTabs = () => {
@@ -2103,7 +2253,7 @@ export const WorkspaceShellLayout = memo(
             data-panel=""
             id="content"
             className={cn(
-              "flex min-w-[320px] flex-1 flex-col",
+              "relative flex min-w-[320px] flex-1 flex-col",
               hasDesktopPanelInset ? "p-1 pl-0 pt-0" : "p-0",
             )}
           >
@@ -2121,11 +2271,15 @@ export const WorkspaceShellLayout = memo(
             >
               <ResizablePanel
                 id="conversation-column"
-                // 下限必须低于 1:2 的对话侧（33.33%），否则内容面永远拿不到 2/3：
-                // 原来 minSize 35% + defaultSize 36% 与内容面 66.67% 相加超过 100%，
-                // 库直接把对话夹在下限、内容面吃剩下的 64~65%，1:2 落不到屏上。
-                minSize="25%"
+                // 下限下调至 18%，配合右侧面板 maxSize 82%，让画布可获得更大编辑面积。
+                minSize="18%"
                 defaultSize={isSidePaneVisible ? "33.33%" : undefined}
+                aria-hidden={
+                  isConversationPaneEffectivelyCollapsed || undefined
+                }
+                className={cn(
+                  isConversationPaneEffectivelyCollapsed && "!hidden",
+                )}
               >
                 <ResizablePanelGroup
                   orientation="vertical"
@@ -2223,6 +2377,11 @@ export const WorkspaceShellLayout = memo(
                             onToggleSidePane={handleToggleSidePane}
                             toggleSidePaneShortcutLabel={
                               toggleSidePaneShortcutLabel
+                            }
+                            onCollapseConversationPane={
+                              isSidePaneVisible
+                                ? handleCollapseConversationPane
+                                : undefined
                             }
                             onReloadSession={handleReloadSession}
                             reloadSessionDisabled={
@@ -2538,6 +2697,20 @@ export const WorkspaceShellLayout = memo(
                     切换时卸载 Guest；截图请求期间由上层临时展开真实面板承载可合成的 WebContents。 */}
               {sidePanePanel}
             </ResizablePanelGroup>
+            {isConversationPaneEffectivelyCollapsed ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="restore-agent-pane"
+                aria-label="打开对话面板"
+                onClick={handleRestoreConversationPane}
+                className="absolute bottom-4 left-4 z-40 gap-1.5 rounded-full border border-border bg-background/95 px-3.5 py-2 text-foreground shadow-lg backdrop-blur-md hover:bg-hover"
+              >
+                <MessageCircleIcon className="size-4" aria-hidden="true" />
+                <span>问问 Agent</span>
+              </Button>
+            ) : null}
           </div>
           <ScopedErrorBoundary
             scope="desktop-top-overlay"

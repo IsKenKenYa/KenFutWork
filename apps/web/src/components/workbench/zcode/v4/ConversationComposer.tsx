@@ -56,6 +56,10 @@ import { Spinner } from "@zui/components/ui/spinner.js";
 import type { ModelSelectionState } from "@zui/hooks/useModelSelectionView.js";
 import { useOptionalServices } from "@zui/hooks/useServices.js";
 // 原模式菜单与发送瞬间冻结共用唯一宿主策略owner。
+import {
+  CANVAS_SEND_TO_CHAT_EVENT,
+  isCanvasSendToChatEvent,
+} from "@zui/host/canvasChatBridge.js";
 import { useExecutionModeController } from "@zui/host/ExecutionModeChip.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { LexicalChatInputHandle } from "@zui/LexicalChatInput.js";
@@ -1835,7 +1839,7 @@ function ConversationComposerImpl({
     [appleKeyboardPlatform, modifiedEnterReversesDelivery],
   );
 
-  // ── 「加入对话」全局事件（workspace file tree 右键/按钮）→ mention 插入 ──
+  // ── 「加入对话」全局事件（workspace file tree 右键/按钮 / 画布节点）→ mention 或引用插入 ──
   useEffect(() => {
     if (!listenAddToChatEvents || typeof window === "undefined") {
       return;
@@ -1854,14 +1858,31 @@ function ConversationComposerImpl({
         onTextChange: updateText,
       });
     };
+    const handleCanvasSendToChat = (event: Event) => {
+      if (!isCanvasSendToChatEvent(event)) {
+        return;
+      }
+      event.preventDefault();
+      inputApiRef.current?.appendText(event.detail.referenceText);
+      const focusInput = () => inputApiRef.current?.focus();
+      focusInput();
+      if (typeof window.requestAnimationFrame === "function") {
+        window.requestAnimationFrame(focusInput);
+      }
+    };
     window.addEventListener(
       WORKSPACE_FILE_ADD_TO_CHAT_EVENT,
       handleWorkspaceFileAddToChat,
     );
+    window.addEventListener(CANVAS_SEND_TO_CHAT_EVENT, handleCanvasSendToChat);
     return () => {
       window.removeEventListener(
         WORKSPACE_FILE_ADD_TO_CHAT_EVENT,
         handleWorkspaceFileAddToChat,
+      );
+      window.removeEventListener(
+        CANVAS_SEND_TO_CHAT_EVENT,
+        handleCanvasSendToChat,
       );
     };
   }, [listenAddToChatEvents, updateText, workspaceIdentity, workspacePath]);
@@ -2495,9 +2516,7 @@ function ConversationComposerImpl({
           sessionId={sessionId}
           draftMode={draftConfig?.mode}
           draftModeSource={composerDraft.modeSource}
-          planEnabled={
-            draftConfig?.planEnabled ?? snapshot?.config.planEnabled
-          }
+          planEnabled={draftConfig?.planEnabled ?? snapshot?.config.planEnabled}
         />
         {/* 附件画廊重构曾整段覆盖 leadingActions，误删 CUA 常驻入口。
             入口自身继续负责平台、远程与设置可见性，不在 composer 重复判定。 */}

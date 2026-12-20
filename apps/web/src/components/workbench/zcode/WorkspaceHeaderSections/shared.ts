@@ -1,11 +1,11 @@
 import type {
-  ZCodeTaskMeta,
-  ZCodeProvider,
-  ZCodeTaskChangeSummary,
   EditorInfo,
   GitRepositorySummary,
   RemoteTarget,
   UserInfo,
+  ZCodeProvider,
+  ZCodeTaskChangeSummary,
+  ZCodeTaskMeta,
 } from "@zcode/shared";
 
 export interface WorkspaceHeaderState {
@@ -42,7 +42,9 @@ export interface WorkspaceHeaderTitleSectionProps {
   nativeSessionLogPath: string | null;
   nativeSessionLogExists: boolean;
   nativeSessionLogLoading: boolean;
-  onReloadSession?: (options?: WorkspaceHeaderReloadSessionOptions) => void | Promise<void>;
+  onReloadSession?: (
+    options?: WorkspaceHeaderReloadSessionOptions,
+  ) => void | Promise<void>;
   reloadSessionDisabled?: boolean;
   reloadSessionPending?: boolean;
   onRefreshGit: () => void;
@@ -70,6 +72,7 @@ export interface WorkspaceHeaderActionSectionProps {
   onToggleTerminal: () => void;
   onToggleSidePane: () => void;
   toggleSidePaneShortcutLabel?: string;
+  onCollapseConversationPane?: () => void;
   onSelectedEditorChange?: (editor: EditorInfo | null) => void;
   simplifyForNarrowRemote?: boolean;
   hideHelpMenu?: boolean;

@@ -1,6 +1,6 @@
 "use client";
 
-import type { CanvasStoreApi } from "@kenfut/canvas";
+import type { CanvasNode, CanvasStoreApi } from "@kenfut/canvas";
 import type {
   CanvasContent,
   CanvasDetail,
@@ -35,6 +35,7 @@ import { CanvasLogoMenu } from "./canvas-logo-menu";
 import { EditableCanvasName } from "./editable-canvas-name";
 import { LoadingScreen } from "./loading-screen";
 import type { InlineCanvasEditorProps } from "./workbench/zcode/host/CanvasDocumentView";
+import { dispatchCanvasNodeToChat } from "./workbench/zcode/host/canvasChatBridge";
 import { installHostWorkspaceActivity } from "./workbench/zcode/host/workspaceActivity";
 
 /**
@@ -382,6 +383,9 @@ export function CanvasWorkspaceEditor({
     },
     [brandKitId, publishContext],
   );
+  const handleSendNodeToChat = useCallback((node: CanvasNode) => {
+    dispatchCanvasNodeToChat(node);
+  }, []);
   const handleBrandKitChange = useCallback(
     (nextId: string | null) => {
       setBrandKitId(nextId);
@@ -652,6 +656,7 @@ export function CanvasWorkspaceEditor({
           onStoreReady={setCanvasStore}
           onHostActionsReady={setHostActions}
           onSelectionIdsChange={setSelectedNodeIds}
+          onSendToChat={handleSendNodeToChat}
           ws={ws}
           onSelectionChange={handleSelectionChange}
           sessionId={activeTaskId ?? undefined}

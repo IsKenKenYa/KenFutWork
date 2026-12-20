@@ -65,8 +65,8 @@ export function resolveAnimatedSidePanePanelLayout() {
   return {
     collapsedSize: "0px",
     defaultSize: "0px",
-    // 上限必须高于 1:2 默认口径（66.67%），否则内容面被夹到 65%，分栏拿不到 2/3。
-    maxSize: "75%",
+    // 上限配合对话栏 minSize 18%，保证用户可自由拖窄对话区让画布占更大面积。
+    maxSize: "82%",
     minSize: "240px",
     useResizablePanel: true,
   };

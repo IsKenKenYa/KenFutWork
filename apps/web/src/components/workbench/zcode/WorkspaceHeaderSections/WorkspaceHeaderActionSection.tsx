@@ -1,11 +1,14 @@
-import { WorkspaceEditorButtonGroup } from "@zui/WorkspaceEditorButtonGroup.js";
-import { WorkspaceSidePaneToggleButton } from "@zui/WorkspaceSidePaneToggleButton.js";
-import { WorkspaceTerminalToggleButton } from "@zui/WorkspaceTerminalToggleButton.js";
+import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
+import { ConversationShareMenu } from "@zui/ConversationShareMenu.js";
 import { cn } from "@zui/components/lib/utils.js";
+import { Button } from "@zui/components/ui/button.js";
+import { DesktopWindowControls } from "@zui/DesktopWindowControls.js";
+import { WorkspaceEditorButtonGroup } from "@zui/WorkspaceEditorButtonGroup.js";
 import type { WorkspaceHeaderActionSectionProps } from "@zui/WorkspaceHeaderSections/shared.js";
 import { WorkspaceHelpMenuButton } from "@zui/WorkspaceHelpMenuButton.js";
-import { ConversationShareMenu } from "@zui/ConversationShareMenu.js";
-import { DesktopWindowControls } from "@zui/DesktopWindowControls.js";
+import { WorkspaceSidePaneToggleButton } from "@zui/WorkspaceSidePaneToggleButton.js";
+import { WorkspaceTerminalToggleButton } from "@zui/WorkspaceTerminalToggleButton.js";
+import { PanelLeftClose } from "lucide-react";
 
 export type { WorkspaceHeaderActionSectionProps } from "@zui/WorkspaceHeaderSections/shared.js";
 
@@ -23,6 +26,7 @@ export function WorkspaceHeaderActionSection({
   onToggleTerminal,
   onToggleSidePane,
   toggleSidePaneShortcutLabel,
+  onCollapseConversationPane,
   onSelectedEditorChange,
   simplifyForNarrowRemote = false,
   hideHelpMenu = false,
@@ -56,7 +60,9 @@ export function WorkspaceHeaderActionSection({
       ) : null}
       {!simplifyForNarrowRemote ? (
         <>
-          {!hideHelpMenu ? <WorkspaceHelpMenuButton isDesktop={Boolean(isDesktop)} /> : null}
+          {!hideHelpMenu ? (
+            <WorkspaceHelpMenuButton isDesktop={Boolean(isDesktop)} />
+          ) : null}
           {/* 远程控制移动端头部空间过窄，终端入口在这里会和核心操作争抢宽度。*/}
           <WorkspaceTerminalToggleButton
             isTerminalOpen={isTerminalOpen}
@@ -67,6 +73,21 @@ export function WorkspaceHeaderActionSection({
         </>
       ) : null}
       {/* 远程控制移动端只保留图标，避免 diff 数字把按钮撑宽导致标题拥挤。 */}
+      {isSidePaneOpen && onCollapseConversationPane ? (
+        <ControlHintTooltip title="收起对话（纯画布）" side="bottom">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-md"
+            data-testid="collapse-agent-pane"
+            aria-label="收起对话，进入纯画布模式"
+            className="text-foreground hover:bg-hover hover:text-foreground [app-region:no-drag]"
+            onClick={onCollapseConversationPane}
+          >
+            <PanelLeftClose className="size-4" />
+          </Button>
+        </ControlHintTooltip>
+      ) : null}
       {!isSidePaneOpen ? (
         <WorkspaceSidePaneToggleButton
           isSidePaneOpen={isSidePaneOpen}

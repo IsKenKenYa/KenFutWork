@@ -104,6 +104,8 @@ import {
   GlobeIcon,
   type LucideIcon,
   MessageSquareTextIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
   PenToolIcon,
   PlusIcon,
   SquareTerminalIcon,
@@ -424,6 +426,8 @@ export function AnimatedSidePanePanel({
   showWindowControls,
   onCloseSidePane,
   toggleSidePaneShortcutLabel,
+  isConversationPaneCollapsed = false,
+  onToggleConversationPane,
 }: {
   services: IServiceAccessor;
   frameClassName?: string;
@@ -431,6 +435,8 @@ export function AnimatedSidePanePanel({
   showWindowControls?: boolean;
   onCloseSidePane?: () => void;
   toggleSidePaneShortcutLabel?: string;
+  isConversationPaneCollapsed?: boolean;
+  onToggleConversationPane?: () => void;
   isDesktop?: boolean;
   isMacDesktop?: boolean;
   isWindowsDesktop?: boolean;
@@ -961,9 +967,35 @@ export function AnimatedSidePanePanel({
           !isOfficeMode || (itemId !== "terminal" && itemId !== "review"),
       )
       .map((itemId) => openTabLauncherItemById[itemId]);
+  const ConversationPaneToggleIcon = isConversationPaneCollapsed
+    ? PanelLeftOpenIcon
+    : PanelLeftCloseIcon;
   const closeSidePaneButton =
     isVisible && onCloseSidePane ? (
       <div className="flex shrink-0 items-center gap-0.5 [app-region:no-drag]">
+        {onToggleConversationPane ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-md"
+            data-testid="toggle-agent-pane"
+            aria-label={
+              isConversationPaneCollapsed
+                ? "展开对话面板"
+                : "收起对话，进入纯画布模式"
+            }
+            aria-pressed={isConversationPaneCollapsed}
+            title={
+              isConversationPaneCollapsed
+                ? "展开对话面板"
+                : "收起对话（纯画布）"
+            }
+            className="text-foreground hover:bg-hover hover:text-foreground [app-region:no-drag]"
+            onClick={onToggleConversationPane}
+          >
+            <ConversationPaneToggleIcon className="size-4" />
+          </Button>
+        ) : null}
         <WorkspaceSidePaneToggleButton
           isSidePaneOpen
           onToggleSidePane={onCloseSidePane}
@@ -1291,7 +1323,9 @@ export function AnimatedSidePanePanel({
                             workspacePath={workspaceAbsPath}
                             workspaceIdentity={workspaceIdentity}
                             residencyGeneration={tab.residencyGeneration}
-                            onUrlChange={(url) => onBrowserUrlChange(tab.id, url)}
+                            onUrlChange={(url) =>
+                              onBrowserUrlChange(tab.id, url)
+                            }
                             onPageMetadataChange={(metadata) =>
                               onBrowserPageMetadataChange(tab.id, metadata)
                             }
@@ -1430,7 +1464,9 @@ export function AnimatedSidePanePanel({
                             <LazyGitPane
                               workspacePath={workspaceAbsPath}
                               workspaceIdentity={workspaceIdentity}
-                              workspaceRemoteSessionId={workspaceRemoteSessionId}
+                              workspaceRemoteSessionId={
+                                workspaceRemoteSessionId
+                              }
                               gitState={gitState}
                               isDesktop={isDesktop}
                               selectedSourceId={activeGitSourceId}
@@ -1575,7 +1611,7 @@ export function AnimatedSidePanePanel({
 
   return (
     <>
-      {isVisible ? (
+      {isVisible && !isConversationPaneCollapsed ? (
         <ResizableHandle
           data-workspace-side-pane-resize-handle="true"
           className={cn(
@@ -1604,6 +1640,7 @@ export function AnimatedSidePanePanel({
         disabled={isResizeDisabled}
         className={cn(
           "!overflow-hidden transition-opacity duration-200 ease-out",
+          isConversationPaneCollapsed && "!flex-1 !basis-0 !max-w-full",
           // 截图期间 panel 仍保持 opacity=1，避免 opacity=0 让 Chromium 丢弃 guest
           // compositor surface；实际 browser surface 已 fixed 到窗口内的低透明合成层，不会露出 tab 栏。
           isVisible || isScreenshotSurfaceActive
