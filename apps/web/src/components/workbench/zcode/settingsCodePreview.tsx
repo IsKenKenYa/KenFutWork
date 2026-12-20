@@ -1,12 +1,5 @@
 import { Card, CardContent } from "@zui/components/ui/card.js";
 import { Input } from "@zui/components/ui/input.js";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@zui/components/ui/select.js";
 import { Switch } from "@zui/components/ui/switch.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { getCodePreviewTheme } from "@zui/lib/codePreviewPreferences.js";
@@ -25,7 +18,17 @@ import { THEME_MODES } from "@zui/settings/settingsPageConfig.js";
 import type { CodePreviewSettings } from "@zui/store/index.js";
 import type { Theme } from "@zui/useTheme.js";
 import { resolveTheme } from "@zui/useTheme.js";
-import { useState } from "react";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  getActiveUiThemeId,
+  listUiThemes,
+  readUiFontPreferences,
+  setActiveUiThemeId,
+  setUiFontPreferences,
+  subscribeUiThemes,
+  type UiThemeDefinition,
+} from "./lib/uiThemes";
 
 function FontSizeInput({
   value,
@@ -82,6 +85,120 @@ function FontSizeInput({
   );
 }
 
+function UiThemeCard({
+  themeDef,
+  colorScheme,
+  active,
+  onSelect,
+}: {
+  themeDef: UiThemeDefinition;
+  colorScheme: "light" | "dark";
+  active: boolean;
+  onSelect: () => void;
+}) {
+  const [bg, sidebar, card, accent] = themeDef.swatches[colorScheme];
+  return (
+    <button
+      type="button"
+      data-testid={`ui-theme-card-${themeDef.id}`}
+      aria-pressed={active}
+      onClick={onSelect}
+      className={`group flex flex-col gap-2.5 rounded-xl border p-2.5 text-left transition-colors ${
+        active
+          ? "border-primary bg-selected/60"
+          : "border-border bg-surface/40 hover:border-border-hover hover:bg-hover"
+      }`}
+    >
+      <div
+        className="relative flex h-16 w-full overflow-hidden rounded-lg border border-black/10 dark:border-white/10"
+        style={{ backgroundColor: bg }}
+      >
+        <div
+          className="flex w-7 shrink-0 flex-col gap-1.5 border-r border-black/10 p-1.5 dark:border-white/10"
+          style={{ backgroundColor: sidebar }}
+        >
+          <span
+            className="h-1.5 w-3.5 rounded-full opacity-80"
+            style={{ backgroundColor: accent }}
+          />
+          <span className="h-1 w-full rounded-full bg-current opacity-20" />
+          <span className="h-1 w-3/4 rounded-full bg-current opacity-15" />
+        </div>
+        <div className="flex flex-1 flex-col justify-between p-2">
+          <div className="flex items-center justify-between gap-1.5">
+            <span
+              className="h-1.5 w-10 rounded-full opacity-35"
+              style={{ backgroundColor: accent }}
+            />
+            <span
+              className="h-2.5 w-6 rounded-md"
+              style={{ backgroundColor: accent }}
+            />
+          </div>
+          <div
+            className="h-6 w-full rounded-md border border-black/8 dark:border-white/10"
+            style={{ backgroundColor: card }}
+          />
+        </div>
+        {active ? (
+          <span
+            className="absolute right-1.5 bottom-1.5 flex size-4 items-center justify-center rounded-full text-white shadow-xs"
+            style={{ backgroundColor: accent }}
+          >
+            <CheckIcon className="size-2.5" aria-hidden="true" />
+          </span>
+        ) : null}
+      </div>
+      <div className="flex items-center justify-between gap-1.5 px-0.5">
+        <span className="truncate text-ui-sm font-medium text-foreground">
+          {themeDef.name}
+        </span>
+        {themeDef.source === "plugin" ? (
+          <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+            插件
+          </span>
+        ) : null}
+      </div>
+    </button>
+  );
+}
+
+function FontFamilyField({
+  value,
+  placeholder,
+  ariaLabel,
+  onCommit,
+}: {
+  value: string;
+  placeholder: string;
+  ariaLabel: string;
+  onCommit: (next: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+
+  return (
+    <Input
+      value={draft}
+      aria-label={ariaLabel}
+      placeholder={placeholder}
+      onChange={(event) => setDraft(event.currentTarget.value)}
+      onBlur={() => onCommit(draft)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.currentTarget.blur();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          setDraft(value);
+        }
+      }}
+      className="w-64 min-w-0 text-ui-sm"
+    />
+  );
+}
+
 export function AppearanceSectionContent({
   codePreviewSettings,
   setCodePreviewSettings,
@@ -99,6 +216,28 @@ export function AppearanceSectionContent({
 }) {
   const { intl } = useZCodeIntl();
   const activePreviewMode = resolveTheme(theme);
+  const [uiThemes, setUiThemes] = useState<UiThemeDefinition[]>(() =>
+    listUiThemes(),
+  );
+  const [activeUiThemeId, setActiveUiThemeIdState] = useState<string>(() =>
+    getActiveUiThemeId(),
+  );
+  const [fontPrefs, setFontPrefs] = useState(() => readUiFontPreferences());
+  const [showMoreFonts, setShowMoreFonts] = useState(false);
+
+  useEffect(() => {
+    const sync = () => {
+      setUiThemes(listUiThemes());
+      setActiveUiThemeIdState(getActiveUiThemeId());
+      setFontPrefs(readUiFontPreferences());
+    };
+    const unsubscribe = subscribeUiThemes(sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
 
   return (
     <>
@@ -114,31 +253,60 @@ export function AppearanceSectionContent({
                 id: "settings.themeModeDescription",
               })}
               control={
-                <Select
-                  value={theme}
-                  onValueChange={(value) => setTheme(value as Theme)}
-                >
-                  <SelectTrigger
-                    size="lg"
-                    className="w-[260px] min-w-0 justify-between"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {THEME_MODES.map(({ mode, icon: Icon }) => (
-                      <SelectItem key={mode} value={mode}>
-                        <div className="flex items-center gap-2">
-                          <Icon className="size-4" />
+                <div className="grid w-full max-w-[300px] grid-cols-3 gap-2">
+                  {THEME_MODES.map(({ mode, icon: Icon }) => {
+                    const selected = theme === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setTheme(mode)}
+                        className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-ui-sm font-medium transition-colors ${
+                          selected
+                            ? "border-primary bg-selected text-foreground"
+                            : "border-transparent bg-surface text-foreground-subtle hover:bg-hover hover:text-foreground"
+                        }`}
+                      >
+                        <Icon className="size-4" aria-hidden="true" />
+                        <span className="truncate">
                           {intl.formatMessage({
                             id: `settings.themeMode.${mode}`,
                           })}
-                        </div>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               }
             />
+            <div className="border-t border-border px-5 py-4">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <span className="text-ui-base font-medium text-foreground">
+                  界面皮肤
+                </span>
+                <span className="text-ui-xs text-foreground-subtle">
+                  支持插件扩展主题
+                </span>
+              </div>
+              <div
+                data-testid="ui-theme-grid"
+                className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+              >
+                {uiThemes.map((item) => (
+                  <UiThemeCard
+                    key={item.id}
+                    themeDef={item}
+                    colorScheme={activePreviewMode}
+                    active={activeUiThemeId === item.id}
+                    onSelect={() => {
+                      setActiveUiThemeId(item.id);
+                      setActiveUiThemeIdState(item.id);
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
             <SettingsRow
               label={intl.formatMessage({ id: "settings.uiFontSize" })}
               description={intl.formatMessage({
@@ -155,6 +323,55 @@ export function AppearanceSectionContent({
                 />
               }
             />
+            <div className="border-t border-border px-5 py-3">
+              <button
+                type="button"
+                aria-expanded={showMoreFonts}
+                onClick={() => setShowMoreFonts((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 text-ui-sm font-medium text-foreground-subtle transition-colors hover:text-foreground"
+              >
+                {showMoreFonts ? (
+                  <ChevronDownIcon className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronRightIcon className="size-3.5" aria-hidden="true" />
+                )}
+                更多字体设置
+              </button>
+            </div>
+            {showMoreFonts ? (
+              <>
+                <SettingsRow
+                  label="正文字体"
+                  control={
+                    <FontFamilyField
+                      value={fontPrefs.textFontFamily}
+                      placeholder="系统默认字体"
+                      ariaLabel="正文字体"
+                      onCommit={(next) =>
+                        setFontPrefs(
+                          setUiFontPreferences({ textFontFamily: next }),
+                        )
+                      }
+                    />
+                  }
+                />
+                <SettingsRow
+                  label="代码字体"
+                  control={
+                    <FontFamilyField
+                      value={fontPrefs.codeFontFamily}
+                      placeholder="系统等宽字体"
+                      ariaLabel="代码字体"
+                      onCommit={(next) =>
+                        setFontPrefs(
+                          setUiFontPreferences({ codeFontFamily: next }),
+                        )
+                      }
+                    />
+                  }
+                />
+              </>
+            ) : null}
           </CardContent>
         </Card>
       </div>

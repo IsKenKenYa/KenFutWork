@@ -4,6 +4,12 @@ import type {
   MediaDriverPreview,
   ProviderInstanceResponse,
 } from "@kenfutwork/shared";
+import {
+  CodeBlock,
+  CodeBlockHeader,
+} from "@zui/components/ai-elements/code-block.js";
+import { MessageResponse } from "@zui/components/ai-elements/message.js";
+import { Shimmer } from "@zui/components/ai-elements/shimmer.js";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Dialog,
@@ -19,8 +25,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@zui/components/ui/select.js";
+import { TooltipProvider } from "@zui/components/ui/tooltip.js";
+import { getCodePreviewTheme } from "@zui/lib/codePreviewPreferences.js";
+import { DEFAULT_CODE_PREVIEW_SETTINGS } from "@zui/lib/codePreviewSettings.js";
+import { useZCodeStoreWithDefault } from "@zui/store/StoreProvider.js";
+import { resolveTheme, type Theme } from "@zui/useTheme.js";
 import {
   ArrowDownUpIcon,
+  ArrowUpIcon,
   CheckCircle2Icon,
   CircleAlertIcon,
   DownloadIcon,
@@ -30,7 +42,6 @@ import {
   MousePointerClickIcon,
   RotateCcwIcon,
   SearchIcon,
-  SendIcon,
   SparklesIcon,
   SquareIcon,
 } from "lucide-react";
@@ -67,6 +78,21 @@ const TOOL_LABELS: Record<MediaDriverAgentToolEvent["name"], string> = {
   readDriverSource: "读取源码",
   submitDriver: "静态校验",
 };
+
+const QUICK_PROMPTS = [
+  {
+    label: "粘贴接口文档链接",
+    text: "帮我适配这个接口文档链接：",
+  },
+  {
+    label: "粘贴 curl 示例",
+    text: "按下面 curl 的请求和返回格式生成驱动（已遮住密钥）：\n",
+  },
+  {
+    label: "异步视频轮询",
+    text: "这是一个异步提交并轮询查询状态的视频接口，提交和查询示例：\n",
+  },
+] as const;
 
 function draftStorageKey(editingDriverId?: string): string {
   return `kfw:media-driver-agent:${editingDriverId ?? "new"}`;
@@ -147,26 +173,59 @@ function mergeToolEvent(
 
 function renderToolEventIcon(event: MediaDriverAgentToolEvent) {
   if (event.status === "running") {
-    return <Loader2Icon className="size-3 animate-spin" aria-hidden="true" />;
+    return (
+      <Loader2Icon
+        className="size-3.5 shrink-0 animate-spin text-foreground-subtle"
+        aria-hidden="true"
+      />
+    );
   }
   if (event.status === "error") {
-    return <CircleAlertIcon className="size-3" aria-hidden="true" />;
+    return <CircleAlertIcon className="size-3.5 shrink-0" aria-hidden="true" />;
   }
   switch (event.name) {
     case "fetchDocUrl":
     case "browser_navigate":
-      return <GlobeIcon className="size-3" aria-hidden="true" />;
+      return (
+        <GlobeIcon
+          className="size-3.5 shrink-0 text-foreground-subtle"
+          aria-hidden="true"
+        />
+      );
     case "browser_click":
-      return <MousePointerClickIcon className="size-3" aria-hidden="true" />;
+      return (
+        <MousePointerClickIcon
+          className="size-3.5 shrink-0 text-foreground-subtle"
+          aria-hidden="true"
+        />
+      );
     case "browser_scroll":
-      return <ArrowDownUpIcon className="size-3" aria-hidden="true" />;
+      return (
+        <ArrowDownUpIcon
+          className="size-3.5 shrink-0 text-foreground-subtle"
+          aria-hidden="true"
+        />
+      );
     case "web_search":
-      return <SearchIcon className="size-3" aria-hidden="true" />;
+      return (
+        <SearchIcon
+          className="size-3.5 shrink-0 text-foreground-subtle"
+          aria-hidden="true"
+        />
+      );
     case "readDriverSource":
-      return <FileCode2Icon className="size-3" aria-hidden="true" />;
+      return (
+        <FileCode2Icon
+          className="size-3.5 shrink-0 text-foreground-subtle"
+          aria-hidden="true"
+        />
+      );
     default:
       return (
-        <CheckCircle2Icon className="size-3 text-success" aria-hidden="true" />
+        <CheckCircle2Icon
+          className="size-3.5 shrink-0 text-success"
+          aria-hidden="true"
+        />
       );
   }
 }
@@ -187,20 +246,22 @@ function ToolEventsRow({
         const count = seen.get(baseKey) ?? 0;
         seen.set(baseKey, count + 1);
         return (
-          <span
+          <div
             key={count === 0 ? baseKey : `${baseKey}-${count}`}
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-ui-xs ${
+            className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2.5 py-1 text-ui-xs ${
               event.status === "error"
                 ? "border-destructive/30 bg-destructive/10 text-destructive"
                 : event.status === "running"
-                  ? "border-primary/30 bg-primary/5 text-foreground"
-                  : "border-border bg-card text-foreground-subtle"
+                  ? "border-border-hover bg-card text-foreground"
+                  : "border-border/80 bg-card/70 text-foreground-subtle"
             }`}
           >
             {renderToolEventIcon(event)}
-            <span>{TOOL_LABELS[event.name]}</span>
-            <span className="max-w-56 truncate">{event.summary}</span>
-          </span>
+            <span className="shrink-0 font-medium text-foreground">
+              {TOOL_LABELS[event.name]}
+            </span>
+            <span className="max-w-64 truncate">{event.summary}</span>
+          </div>
         );
       })}
     </div>
@@ -212,8 +273,8 @@ function makeGreeting(editingDriverId?: string): ChatTurn {
     id: "welcome",
     role: "assistant",
     content: editingDriverId
-      ? "已载入当前驱动源码。请直接说明要新增或调整的功能，也可以补充接口文档链接或返回示例。"
-      : "请发来要接入的图片或视频平台接口文档链接、curl 或请求返回示例（发送前请遮住密钥），遇到前端渲染的文档页会自动用内置浏览器打开分析，并生成可直接导入的 .ts 媒体驱动。",
+      ? "已载入当前驱动源码。请说明要新增或调整的功能，也可以补充接口文档链接或返回示例。"
+      : "请发来图片或视频平台的接口文档链接、curl 或请求返回示例（发送前遮住密钥）。遇到前端渲染的文档页会自动调用内置浏览器打开分析，生成并通过静态校验后即可在右侧直接预览源码。",
   };
 }
 
@@ -235,6 +296,19 @@ export function MediaDriverAgentDialog({
     preview: MediaDriverPreview;
   }) => void;
 }) {
+  const appTheme = useZCodeStoreWithDefault<Theme>(
+    (state) => state.theme,
+    "zai-dark",
+  );
+  const codePreviewSettings = useZCodeStoreWithDefault(
+    (state) => state.codePreviewSettings,
+    DEFAULT_CODE_PREVIEW_SETTINGS,
+  );
+  const shikiCodeTheme = useMemo(
+    () => getCodePreviewTheme(resolveTheme(appTheme), codePreviewSettings),
+    [appTheme, codePreviewSettings],
+  );
+
   const modelChoices = useMemo<ChatModelChoice[]>(
     () =>
       providers
@@ -277,6 +351,7 @@ export function MediaDriverAgentDialog({
   const [generatedPreview, setGeneratedPreview] =
     useState<MediaDriverPreview | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const hydratedKeyRef = useRef<string | null>(null);
 
@@ -348,6 +423,7 @@ export function MediaDriverAgentDialog({
   );
 
   const currentSource = generatedSource || initialSource || "";
+  const hasUserTurns = turns.some((turn) => turn.role === "user");
 
   const handleStop = () => {
     abortRef.current?.abort();
@@ -568,110 +644,123 @@ export function MediaDriverAgentDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="media-driver-agent-dialog"
-        className="h-[min(90vh,820px)] w-[min(94vw,1120px)] max-w-[calc(100vw-2rem)] sm:max-w-[1120px] p-6 gap-4 grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
+        className="h-[min(90vh,860px)] w-[min(95vw,1180px)] max-w-[calc(100vw-2rem)] sm:max-w-[1180px] gap-0 overflow-clip bg-background p-0 grid-rows-[auto_minmax(0,1fr)_auto]"
       >
-        <DialogHeader className="pr-8">
+        <DialogHeader className="border-b border-border bg-panel px-5 py-3.5 pr-12">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <DialogTitle className="flex items-center gap-2">
-              <SparklesIcon
-                className="size-4 text-primary"
-                aria-hidden="true"
-              />
-              {editingDriverId ? "AI 修改媒体驱动" : "AI 生成媒体驱动"}
-            </DialogTitle>
-            <div className="flex items-center gap-2">
-              {modelChoices.length > 0 ? (
-                <Select
-                  value={selectedModelKey}
-                  onValueChange={setSelectedModelKey}
-                >
-                  <SelectTrigger
-                    aria-label="对话模型"
-                    className="h-9 w-64 text-ui-sm"
-                  >
-                    <SelectValue placeholder="选择对话模型" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {modelChoices.map((choice) => (
-                      <SelectItem key={choice.key} value={choice.key}>
-                        {choice.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <span className="text-ui-xs text-amber-600 dark:text-amber-400">
-                  请先配置对话模型
+            <DialogTitle className="flex items-center gap-2.5 text-ui-lg font-medium text-foreground">
+              <span className="flex size-7 items-center justify-center rounded-lg border border-border bg-card text-foreground">
+                <SparklesIcon className="size-4" aria-hidden="true" />
+              </span>
+              <span>
+                {editingDriverId ? "AI 修改媒体驱动" : "AI 生成媒体驱动"}
+              </span>
+              {generatedPreview ? (
+                <span className="rounded-md bg-success/12 px-2 py-0.5 text-ui-xs font-medium text-success">
+                  静态校验通过
                 </span>
-              )}
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={sending}
-                onClick={() => {
-                  clearMediaDriverAgentDraft(editingDriverId);
-                  setTurns([makeGreeting(editingDriverId)]);
-                  setGeneratedSource("");
-                  setGeneratedPreview(null);
-                  setDocContext("");
-                  setError(null);
-                }}
-              >
-                <RotateCcwIcon className="size-3.5" aria-hidden="true" />
-                重置
-              </Button>
-            </div>
+              ) : null}
+            </DialogTitle>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={sending}
+              onClick={() => {
+                clearMediaDriverAgentDraft(editingDriverId);
+                setTurns([makeGreeting(editingDriverId)]);
+                setGeneratedSource("");
+                setGeneratedPreview(null);
+                setDocContext("");
+                setError(null);
+              }}
+            >
+              <RotateCcwIcon className="size-3.5" aria-hidden="true" />
+              重置
+            </Button>
           </div>
           <DialogDescription className="sr-only">
             独立媒体驱动接口分析与代码生成对话
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid min-h-0 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
-          <div className="flex min-h-0 flex-col rounded-xl border border-border bg-surface/40">
+        <div className="grid min-h-0 grid-cols-1 divide-y divide-border overflow-hidden lg:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)] lg:divide-x lg:divide-y-0">
+          <div className="flex min-h-0 flex-col bg-background">
             <div
               ref={scrollRef}
-              className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5"
+              className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4"
             >
               {turns.map((turn) => (
                 <div
                   key={turn.id}
-                  className={`flex flex-col gap-1.5 ${
+                  className={`flex flex-col gap-2 ${
                     turn.role === "user" ? "items-end" : "items-start"
                   }`}
                 >
                   {turn.toolEvents?.length ? (
                     <ToolEventsRow prefix={turn.id} events={turn.toolEvents} />
                   ) : null}
-                  <div
-                    className={`max-w-[88%] whitespace-pre-wrap break-words rounded-xl px-3.5 py-2 text-ui-sm leading-relaxed ${
-                      turn.role === "user"
-                        ? "bg-primary text-primary-foreground"
-                        : "border border-border bg-card text-foreground"
-                    }`}
-                  >
-                    {turn.content}
-                  </div>
+                  {turn.role === "user" ? (
+                    <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl border border-border/80 bg-surface px-4 py-2.5 text-ui-base leading-relaxed text-foreground">
+                      {turn.content}
+                    </div>
+                  ) : (
+                    <div className="w-full min-w-0 text-foreground">
+                      <MessageResponse
+                        theme={appTheme}
+                        codePreviewSettings={codePreviewSettings}
+                        streaming={false}
+                      >
+                        {turn.content}
+                      </MessageResponse>
+                    </div>
+                  )}
                 </div>
               ))}
+
+              {!hasUserTurns && !sending ? (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {QUICK_PROMPTS.map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={() => {
+                        setDraftInput(item.text);
+                        textareaRef.current?.focus();
+                      }}
+                      className="rounded-lg border border-border bg-card px-3 py-1.5 text-ui-xs text-foreground-subtle transition-colors hover:border-border-hover hover:bg-hover hover:text-foreground"
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
               {sending ? (
-                <div className="flex flex-col items-start gap-1.5">
+                <div className="flex flex-col items-start gap-2.5">
                   <ToolEventsRow
                     prefix="streaming"
                     events={streamingToolEvents}
                   />
                   {streamingReply ? (
-                    <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-xl border border-border bg-card px-3.5 py-2 text-ui-sm leading-relaxed text-foreground">
-                      {streamingReply}
+                    <div className="w-full min-w-0 text-foreground">
+                      <MessageResponse
+                        theme={appTheme}
+                        codePreviewSettings={codePreviewSettings}
+                        streaming
+                      >
+                        {streamingReply}
+                      </MessageResponse>
                     </div>
                   ) : (
-                    <div className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-ui-xs text-foreground-subtle">
+                    <div className="inline-flex items-center gap-2 py-1">
                       <Loader2Icon
-                        className="size-3.5 animate-spin"
+                        className="size-3.5 animate-spin text-foreground-subtle"
                         aria-hidden="true"
                       />
-                      正在分析并校验驱动
+                      <Shimmer className="text-ui-sm">
+                        正在分析并校验驱动
+                      </Shimmer>
                     </div>
                   )}
                 </div>
@@ -681,131 +770,185 @@ export function MediaDriverAgentDialog({
             {error ? (
               <div
                 role="alert"
-                className="mx-3 mb-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-ui-xs text-destructive"
+                className="mx-4 mb-2 flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2 text-ui-xs text-destructive"
               >
-                {error}
+                <CircleAlertIcon className="size-3.5 shrink-0" />
+                <span className="min-w-0 break-words">{error}</span>
               </div>
             ) : null}
 
-            <div className="flex items-end gap-2 border-t border-border p-2.5">
-              <textarea
-                aria-label="发送接口资料或需求"
-                rows={2}
-                value={draftInput}
-                disabled={sending || !activeChoice}
-                onChange={(event) => setDraftInput(event.target.value)}
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !event.nativeEvent.isComposing
-                  ) {
-                    event.preventDefault();
-                    void handleSend();
-                  }
-                }}
-                placeholder="发送文档链接 / curl / 请求返回示例"
-                className="min-h-14 flex-1 resize-none rounded-lg border border-input-border bg-input px-3 py-2 text-ui-sm outline-none focus:border-input-border-focused"
-              />
-              {sending ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="destructive"
-                  onClick={handleStop}
-                >
-                  <SquareIcon className="size-3.5" aria-hidden="true" />
-                  停止
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={!activeChoice || !draftInput.trim()}
-                  onClick={() => void handleSend()}
-                >
-                  <SendIcon className="size-3.5" aria-hidden="true" />
-                  发送
-                </Button>
-              )}
+            <div className="px-4 pt-1 pb-4">
+              <div className="rounded-2xl border border-input-border bg-card shadow-xs transition-colors focus-within:border-border-hover">
+                <textarea
+                  ref={textareaRef}
+                  aria-label="发送接口资料或需求"
+                  rows={2}
+                  value={draftInput}
+                  disabled={sending || !activeChoice}
+                  onChange={(event) => setDraftInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Enter" &&
+                      !event.shiftKey &&
+                      !event.nativeEvent.isComposing
+                    ) {
+                      event.preventDefault();
+                      void handleSend();
+                    }
+                  }}
+                  placeholder="发送文档链接 / curl / 请求返回示例"
+                  className="max-h-40 min-h-14 w-full resize-none bg-transparent px-4 pt-3 pb-1.5 text-ui-base text-foreground placeholder:text-foreground-subtlest outline-none"
+                />
+                <div className="flex items-center justify-between gap-2 px-3 pt-1 pb-2.5">
+                  <div className="min-w-0 flex-1">
+                    {modelChoices.length > 0 ? (
+                      <Select
+                        value={selectedModelKey}
+                        onValueChange={setSelectedModelKey}
+                      >
+                        <SelectTrigger
+                          aria-label="对话模型"
+                          className="h-8 w-auto max-w-68 border-transparent bg-surface/70 px-2.5 text-ui-xs text-foreground shadow-none hover:bg-hover"
+                        >
+                          <SelectValue placeholder="选择对话模型" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {modelChoices.map((choice) => (
+                            <SelectItem key={choice.key} value={choice.key}>
+                              {choice.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <span className="px-1 text-ui-xs text-warning">
+                        请先配置对话模型
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {sending ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        className="h-8 rounded-lg px-3"
+                        onClick={handleStop}
+                      >
+                        <SquareIcon className="size-3" aria-hidden="true" />
+                        停止
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-8 rounded-lg px-3"
+                        disabled={!activeChoice || !draftInput.trim()}
+                        onClick={() => void handleSend()}
+                      >
+                        <ArrowUpIcon className="size-3.5" aria-hidden="true" />
+                        发送
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
           <div
             data-testid="media-driver-agent-preview"
-            className="flex min-h-0 flex-col rounded-xl border border-border bg-card p-3.5"
+            className="flex min-h-0 flex-col bg-panel/60"
           >
             {generatedPreview ? (
-              <div className="flex min-h-0 flex-1 flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="truncate text-ui-base font-medium text-foreground">
-                      {generatedPreview.manifest.name}
-                    </div>
-                    <div className="truncate font-mono text-ui-xs text-foreground-subtle">
-                      {generatedPreview.manifest.id}.ts ·{" "}
-                      {generatedPreview.manifest.models.length} 个模型
+              <div className="flex min-h-0 flex-1 flex-col">
+                <div className="space-y-2.5 border-b border-border px-4 py-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-ui-base font-medium text-foreground">
+                        {generatedPreview.manifest.name}
+                      </div>
+                      <div className="truncate font-mono text-ui-xs text-foreground-subtle">
+                        {generatedPreview.manifest.id}.ts ·{" "}
+                        {generatedPreview.manifest.models.length} 个模型
+                      </div>
                     </div>
                   </div>
-                  <span className="rounded bg-success/10 px-2 py-0.5 text-ui-xs text-success">
-                    静态校验通过
-                  </span>
-                </div>
 
-                <div className="max-h-28 divide-y divide-border overflow-y-auto rounded-lg border border-border bg-surface/40">
-                  {generatedPreview.manifest.models.map((model) => (
-                    <div
-                      key={model.id}
-                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-ui-xs"
-                    >
-                      <span className="truncate font-mono text-foreground">
-                        {model.id}
+                  <div className="flex flex-wrap gap-1.5">
+                    {generatedPreview.manifest.models.map((model) => (
+                      <span
+                        key={model.id}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2 py-0.5 text-ui-xs"
+                      >
+                        <span className="max-w-40 truncate font-mono text-foreground">
+                          {model.id}
+                        </span>
+                        <span className="text-foreground-subtle">
+                          {model.capability === "video" ? "视频" : "图片"}
+                        </span>
+                        <span className="text-foreground-subtlest">
+                          {model.execution === "async" ? "异步" : "同步"}
+                        </span>
                       </span>
-                      <span className="shrink-0 text-foreground-subtle">
-                        {model.capability === "video" ? "视频" : "图片"} ·{" "}
-                        {model.execution === "async" ? "异步" : "同步"}
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap gap-1">
+                    {generatedPreview.manifest.origins.map((origin) => (
+                      <span
+                        key={origin}
+                        className="rounded border border-border/80 bg-surface px-1.5 py-0.5 font-mono text-ui-xs text-foreground-subtle"
+                      >
+                        {origin}
                       </span>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap gap-1">
-                  {generatedPreview.manifest.origins.map((origin) => (
-                    <span
-                      key={origin}
-                      className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-ui-xs text-foreground-subtle"
+                <div className="min-h-0 flex-1 overflow-hidden p-3">
+                  <TooltipProvider>
+                    <CodeBlock
+                      code={generatedSource}
+                      language="typescript"
+                      theme={shikiCodeTheme}
+                      appTheme={appTheme}
+                      showLineNumbers
+                      wrapLongLines={codePreviewSettings.wrapLongLines}
+                      fontSizePx={codePreviewSettings.fontSizePx}
+                      className="flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card"
+                      contentClassName="min-h-0 flex-1 overflow-auto"
                     >
-                      {origin}
-                    </span>
-                  ))}
+                      <CodeBlockHeader
+                        language="typescript"
+                        displayFile={`${generatedPreview.manifest.id}.ts`}
+                        className="border-b border-border bg-panel/80 px-3 py-2"
+                      />
+                    </CodeBlock>
+                  </TooltipProvider>
                 </div>
-
-                <textarea
-                  readOnly
-                  aria-label="生成的驱动源码"
-                  value={generatedSource}
-                  spellCheck={false}
-                  className="min-h-0 flex-1 resize-none rounded-lg border border-border bg-surface p-2.5 font-mono text-ui-xs text-foreground outline-none"
-                />
               </div>
             ) : (
-              <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center text-foreground-subtle">
-                <FileCode2Icon
-                  className="size-7 text-foreground-subtlest"
-                  aria-hidden="true"
-                />
-                <div className="text-ui-base font-medium text-foreground">
-                  等待生成驱动代码
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+                <div className="flex size-11 items-center justify-center rounded-2xl border border-border bg-card text-foreground-subtle">
+                  <FileCode2Icon className="size-5" aria-hidden="true" />
                 </div>
-                <div className="text-ui-xs">校验通过后在此预览模型与源码</div>
+                <div className="space-y-1">
+                  <div className="text-ui-base font-medium text-foreground">
+                    等待生成驱动代码
+                  </div>
+                  <div className="text-ui-xs text-foreground-subtle">
+                    校验通过后在此高亮预览模型与源码
+                  </div>
+                </div>
               </div>
             )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-panel px-5 py-3">
           <span className="text-ui-xs text-foreground-subtle">
-            静态检查通过后仍需安装并绑定密钥测试
+            静态检查通过后需安装并绑定密钥测试
           </span>
           <div className="flex items-center gap-2">
             <Button

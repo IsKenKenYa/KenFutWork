@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { applyCurrentUiTheme, ensureUiThemeHostBridge } from "./lib/uiThemes";
 
 export type Theme = "light" | "dark" | "zai-light" | "zai-dark" | "system";
 export type ResolvedTheme = "light" | "dark";
@@ -10,7 +11,9 @@ export const CODE_THEME_CHANGE_EVENT = "kenfutwork:code-theme-change";
 
 export function notifyThemePreferenceChange(theme: Theme) {
   if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent<Theme>(CODE_THEME_CHANGE_EVENT, { detail: theme }));
+  window.dispatchEvent(
+    new CustomEvent<Theme>(CODE_THEME_CHANGE_EVENT, { detail: theme }),
+  );
   if (window.parent !== window) {
     window.parent.postMessage(
       { type: "kenfutwork:code-theme-change", theme },
@@ -92,6 +95,8 @@ export function applyTheme(theme: Theme) {
     "theme-zai-dark",
     appliedTheme === "zai-dark",
   );
+  ensureUiThemeHostBridge();
+  applyCurrentUiTheme(resolved);
   syncBrowserThemeSurface(resolved);
 }
 

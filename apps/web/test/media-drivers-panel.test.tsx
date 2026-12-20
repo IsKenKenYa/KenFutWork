@@ -14,6 +14,15 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { MediaDriversPanel } from "../src/components/workbench/zcode/host/MediaDriversPanel";
 import { setSurfaceApiBase } from "../src/components/workbench/zcode/host/surfaceApi";
+import { ZCodeIntlProvider } from "../src/components/workbench/zcode/i18n/IntlProvider";
+
+function renderPanel(providers: readonly ProviderInstanceResponse[]) {
+  return render(
+    <ZCodeIntlProvider initialLocale="zh-CN">
+      <MediaDriversPanel providers={providers} />
+    </ZCodeIntlProvider>,
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -111,7 +120,7 @@ it("列出已安装与已停用驱动，支持粘贴代码预览、直链获取�
     }),
   );
 
-  render(<MediaDriversPanel providers={[SAMPLE_CHAT_PROVIDER]} />);
+  renderPanel([SAMPLE_CHAT_PROVIDER]);
 
   expect(await screen.findByText("中转 GPT Image")).toBeTruthy();
   expect(screen.getByText("已停用")).toBeTruthy();
@@ -217,7 +226,7 @@ it("独立 AI 助手对话分析接口文档、右侧实时预览并一键回填
     }),
   );
 
-  render(<MediaDriversPanel providers={[SAMPLE_CHAT_PROVIDER]} />);
+  renderPanel([SAMPLE_CHAT_PROVIDER]);
 
   // 空态即提供 AI 生成驱动入口。
   await screen.findByText("还没有安装媒体驱动");
@@ -357,7 +366,7 @@ it("保存连接时保留已有凭据授权范围，不自动扩大到新增域�
     }),
   );
 
-  render(<MediaDriversPanel providers={[SAMPLE_CHAT_PROVIDER]} />);
+  renderPanel([SAMPLE_CHAT_PROVIDER]);
   await screen.findByText("Acme 图像驱动");
   await userEvent.click(screen.getByRole("button", { name: "连接绑定" }));
   const connDialog = await screen.findByRole("dialog");
@@ -452,7 +461,7 @@ it("支持在媒体驱动列表直接打开试跑弹窗执行真实沙箱测试�
     }),
   );
 
-  render(<MediaDriversPanel providers={[SAMPLE_CHAT_PROVIDER]} />);
+  renderPanel([SAMPLE_CHAT_PROVIDER]);
   await screen.findByText("Acme 图像驱动");
   await userEvent.click(screen.getByRole("button", { name: "试跑" }));
 
@@ -569,7 +578,7 @@ it("AI 助手支持 SSE 实时流式推送浏览器工具事件，并在关闭�
     }),
   );
 
-  render(<MediaDriversPanel providers={[SAMPLE_CHAT_PROVIDER]} />);
+  renderPanel([SAMPLE_CHAT_PROVIDER]);
   await screen.findByText("还没有安装媒体驱动");
   await userEvent.click(screen.getByTestId("media-drivers-open-agent-button"));
 

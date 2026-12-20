@@ -1,0 +1,210 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ZCodeIntlProvider } from "../src/components/workbench/zcode/i18n/IntlProvider";
+import { DEFAULT_CODE_PREVIEW_SETTINGS } from "../src/components/workbench/zcode/lib/codePreviewSettings";
+import { AppearanceSectionContent } from "../src/components/workbench/zcode/settingsCodePreview";
+import { applyTheme } from "../src/components/workbench/zcode/useTheme";
+import { THEME_BOOTSTRAP_SCRIPT } from "../src/lib/theme-bootstrap";
+import {
+  DEFAULT_UI_THEME_ID,
+  getActiveUiThemeId,
+  normalizeFontFamily,
+  registerUiTheme,
+  setActiveUiThemeId,
+  setUiFontPreferences,
+  UI_FONT_STORAGE_KEY,
+  UI_THEME_STORAGE_KEY,
+  unregisterUiTheme,
+} from "../src/lib/ui-themes";
+
+beforeEach(() => {
+  window.localStorage.clear();
+  document.documentElement.className = "";
+  document.documentElement.removeAttribute("data-ui-theme");
+  document.documentElement.removeAttribute("style");
+  if (!window.matchMedia) {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+  }
+});
+
+afterEach(() => {
+  cleanup();
+  unregisterUiTheme("cyber-mint");
+  setActiveUiThemeId(DEFAULT_UI_THEME_ID);
+  setUiFontPreferences({ textFontFamily: "", codeFontFamily: "" });
+  window.localStorage.clear();
+  vi.unstubAllGlobals();
+});
+
+describe("ui-themes extensible skin system", () => {
+  it("默认主题保持 zcode 且不写入 data-ui-theme，切换内置皮肤即时更新根属性与持久化", () => {
+    applyTheme("zai-dark");
+    expect(getActiveUiThemeId()).toBe("zcode");
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBeNull();
+    expect(document.documentElement.classList.contains("theme-zai-dark")).toBe(
+      true,
+    );
+
+    setActiveUiThemeId("deepseek-harness");
+    expect(getActiveUiThemeId()).toBe("deepseek-harness");
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBe(
+      "deepseek-harness",
+    );
+    expect(window.localStorage.getItem(UI_THEME_STORAGE_KEY)).toBe(
+      "deepseek-harness",
+    );
+
+    setActiveUiThemeId("zcode");
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBeNull();
+    expect(window.localStorage.getItem(UI_THEME_STORAGE_KEY)).toBeNull();
+  });
+
+  it("支持插件注册自定义主题、随明暗切换令牌并在卸载后安全回退，且拦截非法变量", () => {
+    expect(() =>
+      registerUiTheme({
+        id: "zcode",
+        name: "非法覆盖",
+        tagline: "覆盖内置",
+        swatches: {
+          light: ["#fff", "#fff", "#fff", "#000"],
+          dark: ["#000", "#000", "#000", "#fff"],
+        },
+      }),
+    ).toThrow("禁止覆盖内置主题");
+
+    expect(() =>
+      registerUiTheme({
+        id: "bad-token-theme",
+        name: "危险变量",
+        tagline: "注入",
+        swatches: {
+          light: ["#fff", "#fff", "#fff", "#000"],
+          dark: ["#000", "#000", "#000", "#fff"],
+        },
+        tokens: {
+          light: { "--color-primary": "red; background: url(javascript:x)" },
+        },
+      }),
+    ).toThrow("无效的主题 CSS 变量值");
+
+    const dispose = registerUiTheme({
+      id: "cyber-mint",
+      name: "赛博薄荷",
+      tagline: "插件青绿配色",
+      swatches: {
+        light: ["#f2fbf8", "#e4f6f0", "#ffffff", "#059669"],
+        dark: ["#0c1714", "#11221d", "#162d26", "#34d399"],
+      },
+      tokens: {
+        light: { "--color-primary": "#059669" },
+        dark: { "--color-primary": "#34d399" },
+      },
+    });
+
+    applyTheme("zai-dark");
+    setActiveUiThemeId("cyber-mint");
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBe(
+      "cyber-mint",
+    );
+    expect(
+      document.documentElement.style.getPropertyValue("--color-primary"),
+    ).toBe("#34d399");
+
+    applyTheme("zai-light");
+    expect(
+      document.documentElement.style.getPropertyValue("--color-primary"),
+    ).toBe("#059669");
+
+    dispose();
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBeNull();
+    expect(
+      document.documentElement.style.getPropertyValue("--color-primary"),
+    ).toBe("");
+  });
+
+  it("自定义字体列表自动规范化并支持首屏脚本恢复皮肤与字体", () => {
+    expect(
+      normalizeFontFamily('Inter, "PingFang SC", sans-serif, bad;font'),
+    ).toBe('"Inter", "PingFang SC", sans-serif, "badfont"');
+
+    setUiFontPreferences({
+      textFontFamily: "PingFang SC, sans-serif",
+      codeFontFamily: "JetBrains Mono, monospace",
+    });
+    expect(
+      document.documentElement.style.getPropertyValue("--kenfutwork-font-sans"),
+    ).toBe('"PingFang SC", sans-serif');
+    expect(
+      document.documentElement.style.getPropertyValue("--kenfutwork-font-mono"),
+    ).toBe('"JetBrains Mono", monospace');
+    expect(window.localStorage.getItem(UI_FONT_STORAGE_KEY)).toContain(
+      "JetBrains Mono",
+    );
+
+    // 验证首帧引导脚本能同步恢复已保存皮肤和字体变量。
+    document.documentElement.removeAttribute("data-ui-theme");
+    document.documentElement.removeAttribute("style");
+    window.localStorage.setItem("theme", "dark");
+    window.localStorage.setItem(UI_THEME_STORAGE_KEY, "deepseek-harness");
+    // biome-ignore lint/security/noGlobalEval: 验证首屏内联引导脚本对 documentElement 的同步执行效果。
+    window.eval(THEME_BOOTSTRAP_SCRIPT);
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBe(
+      "deepseek-harness",
+    );
+    expect(
+      document.documentElement.style.getPropertyValue("--kenfutwork-font-sans"),
+    ).toBe('"PingFang SC", sans-serif');
+  });
+
+  it("外观设置页展示内置与插件皮肤卡片，支持一键换肤和展开字体设置", async () => {
+    const onThemeChange = vi.fn();
+    registerUiTheme({
+      id: "cyber-mint",
+      name: "赛博薄荷",
+      tagline: "插件青绿配色",
+      swatches: {
+        light: ["#f2fbf8", "#e4f6f0", "#ffffff", "#059669"],
+        dark: ["#0c1714", "#11221d", "#162d26", "#34d399"],
+      },
+    });
+
+    render(
+      <ZCodeIntlProvider initialLocale="zh-CN">
+        <AppearanceSectionContent
+          codePreviewSettings={DEFAULT_CODE_PREVIEW_SETTINGS}
+          setCodePreviewSettings={vi.fn()}
+          theme="zai-dark"
+          setTheme={onThemeChange}
+          uiFontSizePx={14}
+          setUiFontSizePx={vi.fn()}
+        />
+      </ZCodeIntlProvider>,
+    );
+
+    expect(screen.getByTestId("ui-theme-card-zcode")).toBeTruthy();
+    expect(screen.getByTestId("ui-theme-card-deepseek-harness")).toBeTruthy();
+    expect(screen.getByTestId("ui-theme-card-cyber-mint")).toBeTruthy();
+    expect(screen.getByText("插件")).toBeTruthy();
+
+    await userEvent.click(screen.getByTestId("ui-theme-card-deepseek-harness"));
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBe(
+      "deepseek-harness",
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "更多字体设置" }));
+    const textFontInput = screen.getByLabelText("正文字体");
+    fireEvent.change(textFontInput, { target: { value: "LXGW WenKai" } });
+    fireEvent.blur(textFontInput);
+    expect(
+      document.documentElement.style.getPropertyValue("--kenfutwork-font-sans"),
+    ).toBe('"LXGW WenKai"');
+  });
+});

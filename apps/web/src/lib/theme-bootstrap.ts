@@ -47,12 +47,19 @@ const BOOT_BACKGROUND: Record<BootTheme, string> = {
   dark: "#0a0a0a",
 };
 
+/** 内置皮肤首帧底色（与 code-shell.css 皮肤块一致，避免换肤后刷新首帧闪色）。 */
+const SKIN_BOOT_BACKGROUND: Record<string, Record<BootTheme, string>> = {
+  "deepseek-harness": { light: "#ffffff", dark: "#151517" },
+  "warm-paper": { light: "#f7f4ee", dark: "#171513" },
+  "nordic-slate": { light: "#f4f6fa", dark: "#10151e" },
+};
+
 /**
  * 内联执行版本，逻辑与 `resolveBootTheme` 一致（首帧不能等待模块加载）。
- * 测试见 `test/theme-bootstrap.test.ts`。
+ * 同时恢复已选视觉皮肤（data-ui-theme）与自定义字体变量。
  */
 export const THEME_BOOTSTRAP_SCRIPT = `(function(){try{
-var t=localStorage.getItem("theme"),z=localStorage.getItem("zcode-theme");
+var t=localStorage.getItem("theme"),z=localStorage.getItem("zcode-theme"),s=localStorage.getItem("kenfutwork-ui-theme"),f=localStorage.getItem("kenfutwork-ui-fonts");
 function n(x){return x==="zai-dark"?"dark":x==="zai-light"?"light":x==="dark"||x==="light"||x==="system"?x:null}
 var a=n(t),b=n(z);
 var p=(a==="dark"||a==="light")?a:(b==="dark"||b==="light")?b:"system";
@@ -60,5 +67,9 @@ var dark=p==="dark"||(p==="system"&&window.matchMedia("(prefers-color-scheme: da
 var r=document.documentElement;
 r.classList.toggle("dark",dark);
 r.style.colorScheme=dark?"dark":"light";
-r.style.backgroundColor=dark?"${BOOT_BACKGROUND.dark}":"${BOOT_BACKGROUND.light}";
+var sb=${JSON.stringify(SKIN_BOOT_BACKGROUND)};
+if(s&&s!=="zcode"&&/^[a-z0-9][a-z0-9-]{0,47}$/.test(s)){r.setAttribute("data-ui-theme",s);}
+var bg=(s&&sb[s])?(dark?sb[s].dark:sb[s].light):(dark?"${BOOT_BACKGROUND.dark}":"${BOOT_BACKGROUND.light}");
+r.style.backgroundColor=bg;
+if(f){var fp=JSON.parse(f);if(fp&&typeof fp.textFontFamily==="string"&&fp.textFontFamily){r.style.setProperty("--kenfutwork-font-sans",fp.textFontFamily);}if(fp&&typeof fp.codeFontFamily==="string"&&fp.codeFontFamily){r.style.setProperty("--kenfutwork-font-mono",fp.codeFontFamily);}}
 }catch(e){}})();`;
