@@ -1,5 +1,7 @@
 import { MiniMap, Panel, useReactFlow } from "@xyflow/react";
 import {
+  Eye,
+  EyeOff,
   GripVertical,
   HelpCircle,
   Map as MapIcon,
@@ -20,6 +22,9 @@ import { type KenFutCanvasThemeId, KFC_THEMES } from "./themes.js";
 export interface ViewBarProps {
   zoom: number;
   showMiniMap: boolean;
+  /** 连线显示状态；与 onToggleEdgesVisible 同时提供时显示连线显隐按钮 */
+  edgesVisible?: boolean | undefined;
+  onToggleEdgesVisible?: (() => void) | undefined;
   /** 当前主题；与 onThemeChange 同时提供时显示主题选择器 */
   theme?: KenFutCanvasThemeId | undefined;
   onThemeChange?: ((theme: KenFutCanvasThemeId) => void) | undefined;
@@ -74,7 +79,14 @@ function writeStoredOffset(offset: ViewBarOffset): void {
  * 左下角视图控制：小地图开关（带展开动画）、缩放滑块与快捷按钮、独立快捷键帮助入口，并支持拖拽调位与双击复位。
  */
 export function ViewBar(props: ViewBarProps) {
-  const { zoom, showMiniMap, theme, onThemeChange } = props;
+  const {
+    zoom,
+    showMiniMap,
+    edgesVisible = true,
+    onToggleEdgesVisible,
+    theme,
+    onThemeChange,
+  } = props;
   const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow();
   const [miniMapOpen, setMiniMapOpen] = useState(false);
   const [popover, setPopover] = useState<"help" | "theme" | null>(null);
@@ -352,6 +364,21 @@ export function ViewBar(props: ViewBarProps) {
             >
               <Maximize size={16} />
             </button>
+            {onToggleEdgesVisible ? (
+              <>
+                <span className="kfc-viewbar__sep" aria-hidden="true" />
+                <button
+                  type="button"
+                  className="kfc-viewbar__btn"
+                  aria-pressed={edgesVisible}
+                  aria-label={edgesVisible ? "隐藏连线" : "显示连线"}
+                  title={edgesVisible ? "隐藏连线" : "显示连线"}
+                  onClick={onToggleEdgesVisible}
+                >
+                  {edgesVisible ? <Eye size={15} /> : <EyeOff size={15} />}
+                </button>
+              </>
+            ) : null}
           </div>
           {onThemeChange ? (
             <button

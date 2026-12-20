@@ -4,8 +4,9 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createDemoCanvasDocument,
   createDemoNodeRegistry,
@@ -15,6 +16,7 @@ import { useNodeInputs, useNodeOutputs } from "../src/engine/flow.js";
 import { KenFutCanvas } from "../src/engine/KenFutCanvas.js";
 import { createCanvasStore } from "../src/engine/store.js";
 import { ToolRail } from "../src/engine/ToolRail.js";
+import { createEmptyCanvasDocument } from "../src/schema/index.js";
 
 function FlowHooksProbe(props: {
   store: ReturnType<typeof createCanvasStore>;
@@ -380,5 +382,285 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
     expect(
       screen.getByRole("menuitem", { name: "数据图表" }),
     ).toBeInTheDocument();
+  });
+
+  it("renders empty quickbar and creates a focused node or delegates to onAddNode", () => {
+    const registry = createDemoNodeRegistry();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: createEmptyCanvasDocument(),
+    });
+    const onAddNode = vi.fn();
+
+    const { rerender } = render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} onAddNode={onAddNode} />
+      </div>,
+    );
+
+    const quickbar = screen.getByTestId("kfc-empty-quickbar");
+    expect(
+      within(quickbar).getByRole("button", { name: "3D 预演" }),
+    ).toBeInTheDocument();
+    fireEvent.click(within(quickbar).getByRole("button", { name: "图像生成" }));
+    expect(onAddNode).toHaveBeenCalledWith("image-gen");
+    expect(store.getState().document.nodes).toHaveLength(0);
+
+    rerender(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    fireEvent.click(
+      within(screen.getByTestId("kfc-empty-quickbar")).getByRole("button", {
+        name: "文本",
+      }),
+    );
+    expect(store.getState().document.nodes).toHaveLength(1);
+    const created = store.getState().document.nodes[0];
+    expect(created?.type).toBe("text");
+    expect(store.getState().focusedNodeId).toBe(created?.id);
+    expect(screen.queryByTestId("kfc-empty-quickbar")).not.toBeInTheDocument();
+  });
+
+  it("supports NodeFloatingBar card colors, send to chat, duplicate, and delete", () => {
+    const registry = createDemoNodeRegistry();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: createDemoCanvasDocument(),
+    });
+    const onSendToChat = vi.fn();
+
+    render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas
+          store={store}
+          registry={registry}
+          onSendToChat={onSendToChat}
+        />
+      </div>,
+    );
+
+    expect(
+      screen.queryByRole("toolbar", { name: "选中节点快捷操作" }),
+    ).not.toBeInTheDocument();
+
+    act(() => {
+      store.getState().setFocusedNode("text-1");
+    });
+
+    const bar = screen.getByRole("toolbar", { name: "选中节点快捷操作" });
+    const textNodeEl = screen.getByTestId("kenfut-node-text-1");
+
+    // 切换暖黄背景色并验证 DOM 与 store 同步，切回默认后移除 data-card-color
+    fireEvent.click(within(bar).getByRole("button", { name: "背景色：暖黄" }));
+    expect(
+      store.getState().document.nodes.find((n) => n.id === "text-1")?.data
+        .params?.cardColor,
+    ).toBe("amber");
+    expect(textNodeEl).toHaveAttribute("data-card-color", "amber");
+
+    fireEvent.click(within(bar).getByRole("button", { name: "背景色：默认" }));
+    expect(textNodeEl).not.toHaveAttribute("data-card-color");
+
+    // 添加到对话回调
+    fireEvent.click(within(bar).getByRole("button", { name: "添加到对话" }));
+    expect(onSendToChat).toHaveBeenCalledTimes(1);
+    expect(onSendToChat.mock.calls[0]?.[0]?.id).toBe("text-1");
+
+    // 创建副本（+36, +36）并聚焦新节点
+    const original = store
+      .getState()
+      .document.nodes.find((n) => n.id === "text-1");
+    const countBefore = store.getState().document.nodes.length;
+    fireEvent.click(within(bar).getByRole("button", { name: "创建副本" }));
+    expect(store.getState().document.nodes).toHaveLength(countBefore + 1);
+    const copyId = store.getState().focusedNodeId;
+    expect(copyId).not.toBe("text-1");
+    const copied = store.getState().document.nodes.find((n) => n.id === copyId);
+    expect(copied?.position).toEqual({
+      x: (original?.position.x ?? 0) + 36,
+      y: (original?.position.y ?? 0) + 36,
+    });
+
+    // 删除当前聚焦副本
+    fireEvent.click(within(bar).getByRole("button", { name: "删除" }));
+    expect(store.getState().document.nodes.some((n) => n.id === copyId)).toBe(
+      false,
+    );
+    expect(store.getState().focusedNodeId).toBeNull();
+  });
+
+  it("syncs prompt and text in NodeInspectorDock, toggles expand and minimizes", () => {
+    const registry = createDemoNodeRegistry();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: createDemoCanvasDocument(),
+    });
+
+    const { rerender } = render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    act(() => {
+      store.getState().setFocusedNode("text-1");
+    });
+
+    const textDock = screen.getByTestId("kfc-inspector-dock");
+    const textArea = within(textDock).getByLabelText("快捷文本内容");
+    fireEvent.change(textArea, { target: { value: "黄昏海边长镜头" } });
+    const textNode = store
+      .getState()
+      .document.nodes.find((n) => n.id === "text-1");
+    expect(textNode?.data.params?.text).toBe("黄昏海边长镜头");
+    expect(textNode?.data.outputs?.text?.text).toBe("黄昏海边长镜头");
+
+    // 切换到 image-gen-1：显示上游引用数量并同步 prompt
+    act(() => {
+      store.getState().setFocusedNode("image-gen-1");
+    });
+    const genDock = screen.getByTestId("kfc-inspector-dock");
+    expect(genDock).toHaveTextContent("引用 1");
+    const promptInput = within(genDock).getByLabelText("快捷提示词");
+    fireEvent.change(promptInput, { target: { value: "赛博朋克雨夜街景" } });
+    expect(
+      store.getState().document.nodes.find((n) => n.id === "image-gen-1")?.data
+        .params?.prompt,
+    ).toBe("赛博朋克雨夜街景");
+
+    // 切换完整参数面板
+    expect(
+      screen.getByTestId("expanded-panel-image-gen-1"),
+    ).toBeInTheDocument();
+    fireEvent.click(within(genDock).getByRole("button", { name: "收起参数" }));
+    expect(
+      screen.queryByTestId("expanded-panel-image-gen-1"),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      within(genDock).getByRole("button", { name: "展开完整参数" }),
+    );
+    expect(
+      screen.getByTestId("expanded-panel-image-gen-1"),
+    ).toBeInTheDocument();
+
+    // 最小化并恢复
+    fireEvent.click(
+      within(genDock).getByRole("button", { name: "最小化提示词栏" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "编辑当前节点" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "编辑当前节点" }));
+    expect(
+      within(screen.getByTestId("kfc-inspector-dock")).getByLabelText(
+        "快捷提示词",
+      ),
+    ).toBeInTheDocument();
+
+    // 关闭悬浮栏
+    rerender(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas
+          store={store}
+          registry={registry}
+          showFloatingDock={false}
+        />
+      </div>,
+    );
+    expect(screen.queryByTestId("kfc-inspector-dock")).not.toBeInTheDocument();
+  });
+
+  it("opens CanvasContextMenu on pane right-click, creates nodes, arranges LR/TB, and closes on Escape", () => {
+    const registry = createDemoNodeRegistry();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: createDemoCanvasDocument(),
+    });
+
+    const { container } = render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    const pane = container.querySelector(".react-flow__pane") as HTMLElement;
+    expect(pane).not.toBeNull();
+
+    fireEvent.contextMenu(pane, { clientX: 200, clientY: 160 });
+    const menu = screen.getByRole("menu", { name: "画布快捷菜单" });
+    expect(menu).toBeInTheDocument();
+
+    // Esc 关闭
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(
+      screen.queryByRole("menu", { name: "画布快捷菜单" }),
+    ).not.toBeInTheDocument();
+
+    // 再次打开并新建文本节点
+    const countBefore = store.getState().document.nodes.length;
+    fireEvent.contextMenu(pane, { clientX: 200, clientY: 160 });
+    fireEvent.click(
+      within(screen.getByRole("menu", { name: "画布快捷菜单" })).getByRole(
+        "menuitem",
+        { name: "文本" },
+      ),
+    );
+    expect(store.getState().document.nodes).toHaveLength(countBefore + 1);
+
+    // 水平整理与垂直整理
+    fireEvent.contextMenu(pane, { clientX: 200, clientY: 160 });
+    fireEvent.click(
+      within(screen.getByRole("menu", { name: "画布快捷菜单" })).getByRole(
+        "menuitem",
+        { name: "水平整理" },
+      ),
+    );
+    const afterLR = store
+      .getState()
+      .document.nodes.map((n) => `${n.id}:${n.position.x},${n.position.y}`);
+
+    fireEvent.contextMenu(pane, { clientX: 200, clientY: 160 });
+    fireEvent.click(
+      within(screen.getByRole("menu", { name: "画布快捷菜单" })).getByRole(
+        "menuitem",
+        { name: "垂直整理" },
+      ),
+    );
+    const afterTB = store
+      .getState()
+      .document.nodes.map((n) => `${n.id}:${n.position.x},${n.position.y}`);
+    expect(afterTB).not.toEqual(afterLR);
+  });
+
+  it("toggles data-edges-hidden from ViewBar edge visibility button", () => {
+    const registry = createDemoNodeRegistry();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: createDemoCanvasDocument(),
+    });
+
+    render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    const root = screen.getByTestId("kenfut-canvas-root");
+    expect(root).toHaveAttribute("data-edges-hidden", "false");
+
+    const hideBtn = screen.getByRole("button", { name: "隐藏连线" });
+    expect(hideBtn).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(hideBtn);
+    expect(root).toHaveAttribute("data-edges-hidden", "true");
+
+    const showBtn = screen.getByRole("button", { name: "显示连线" });
+    expect(showBtn).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(showBtn);
+    expect(root).toHaveAttribute("data-edges-hidden", "false");
   });
 });

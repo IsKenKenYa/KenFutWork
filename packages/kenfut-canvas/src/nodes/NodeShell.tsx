@@ -39,6 +39,16 @@ const STATUS_LABELS: Record<NodeStatus, string> = {
 
 const PORT_ROW = 26;
 
+const CARD_COLOR_SET = new Set([
+  "amber",
+  "rose",
+  "blue",
+  "green",
+  "violet",
+  "coral",
+  "slate",
+]);
+
 type PortConnectState = "origin" | "valid" | "invalid";
 
 /** 参数面板折叠分组：默认收起次要项，保留摘要提示 */
@@ -152,11 +162,18 @@ export function NodeShell(props: NodeShellProps) {
   const showPreview = !(isExpanded && hidePreviewWhenExpanded);
   const hasMainContent = showPreview || Boolean(data.error);
 
+  const rawCardColor = data.params?.cardColor;
+  const cardColor =
+    typeof rawCardColor === "string" && CARD_COLOR_SET.has(rawCardColor)
+      ? rawCardColor
+      : undefined;
+
   return (
     <div
       data-testid={`kenfut-node-${id}`}
       data-node-type={nodeType}
       data-category={definition?.category}
+      data-card-color={cardColor}
       data-expanded={isExpanded ? "true" : "false"}
       data-connect={
         connecting ? (hasValidPort ? "candidate" : "incompatible") : undefined

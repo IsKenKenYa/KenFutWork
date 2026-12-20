@@ -15,7 +15,16 @@ import {
   useReactFlow,
 } from "@xyflow/react";
 import {
+  Box,
+  Compass,
+  FileText,
+  Film,
+  Image as ImageIcon,
+  Sparkles,
+} from "lucide-react";
+import {
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   useCallback,
   useEffect,
@@ -32,10 +41,18 @@ import type {
   CanvasPosition,
   CanvasViewport,
 } from "../schema/index.js";
+import { CanvasContextMenu } from "./CanvasContextMenu.js";
 import { ConnectMenu } from "./ConnectMenu.js";
 import { CanvasEngineContext } from "./context.js";
 import { DefaultCanvasNode } from "./DefaultCanvasNode.js";
+import { computeDagreLayout, findOpenPosition } from "./layout.js";
+import { type CardColorId, NodeFloatingBar } from "./NodeFloatingBar.js";
+import {
+  NodeInspectorDock,
+  supportsInspectorDock,
+} from "./NodeInspectorDock.js";
 import type { CanvasStoreApi } from "./store.js";
+import { getAbsolutePosition } from "./store-node-ops.js";
 import { getCanvasTheme, type KenFutCanvasThemeId } from "./themes.js";
 import { ViewBar } from "./ViewBar.js";
 import {
@@ -44,6 +61,26 @@ import {
   describeConnectionFailure,
   listConnectableNodeTypes,
 } from "./validation.js";
+
+const EMPTY_QUICKBAR_ITEMS = [
+  { type: "text", label: "文本", icon: FileText },
+  { type: "image", label: "图像", icon: ImageIcon },
+  { type: "video", label: "视频", icon: Film },
+  { type: "image-gen", label: "图像生成", icon: Sparkles },
+  { type: "previs3d", label: "3D 预演", icon: Box },
+] as const;
+
+const FALLBACK_NODE_META: Record<
+  string,
+  { label: string; size: { width: number; height: number } }
+> = {
+  previs3d: { label: "3D 预演", size: { width: 320, height: 240 } },
+  group: { label: "分组", size: { width: 420, height: 280 } },
+};
+
+function createUniqueNodeId(type: string): string {
+  return `${type}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
 
 export interface KenFutCanvasProps {
   store: CanvasStoreApi;
@@ -55,6 +92,8 @@ export interface KenFutCanvasProps {
   showMiniMap?: boolean;
   showControls?: boolean;
   showBackground?: boolean;
+  /** 选中支持快捷编辑的节点时是否在底部显示悬浮提示词栏，默认 true */
+  showFloatingDock?: boolean;
   className?: string;
   /**
    * 画布主题。省略时不在根节点写 data-kfc-theme，继承祖先元素或默认主题。
@@ -62,6 +101,10 @@ export interface KenFutCanvasProps {
   theme?: KenFutCanvasThemeId;
   /** 提供后视图栏显示主题选择器，由宿主保存选择 */
   onThemeChange?: (theme: KenFutCanvasThemeId) => void;
+  /** 由宿主接管快捷开局条与右键菜单的新建节点逻辑 */
+  onAddNode?: (type: string) => void;
+  /** 提供后选中节点顶部快捷条显示「添加到对话」按钮 */
+  onSendToChat?: (node: CanvasNode) => void;
   onSelectionChange?: (selection: {
     nodeIds: string[];
     edgeIds: string[];
@@ -124,21 +167,28 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
   const {
     store,
     registry,
+    adapter,
     nodeTypes,
     edgeTypes,
     onlyRenderVisibleElements = false,
     showMiniMap = true,
     showControls = true,
     showBackground = true,
+    showFloatingDock = true,
     className,
     theme,
     onThemeChange,
+    onAddNode,
+    onSendToChat,
     onSelectionChange,
     children,
   } = props;
   const themeMeta = getCanvasTheme(theme);
 
   const document = useStore(store, (state) => state.document);
+  const focusedNodeId = useStore(store, (state) => state.focusedNodeId);
+  const canUndo = useStore(store, (state) => state.past.length > 0);
+  const canRedo = useStore(store, (state) => state.future.length > 0);
   const zoom = document.viewport.zoom;
   const lod = zoom < 0.45 ? "far" : zoom < 0.75 ? "mid" : "near";
   const {
@@ -150,6 +200,16 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
   const initialViewportRef = useRef(document.viewport);
   const lastSyncedViewportRef = useRef(document.viewport);
   const [notice, setNotice] = useState<string | null>(null);
+  const [edgesVisible, setEdgesVisible] = useState(true);
+  const [rootSize, setRootSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
+  });
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    flow: CanvasPosition;
+  } | null>(null);
   const [menu, setMenu] = useState<{
     x: number;
     y: number;
@@ -159,6 +219,25 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
     fromSide: "source" | "target";
     items: ConnectableNodeType[];
   } | null>(null);
+
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const syncSize = () => {
+      const rect = el.getBoundingClientRect();
+      setRootSize((prev) =>
+        Math.abs(prev.width - rect.width) < 0.5 &&
+        Math.abs(prev.height - rect.height) < 0.5
+          ? prev
+          : { width: rect.width, height: rect.height },
+      );
+    };
+    syncSize();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncSize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!notice) return;
@@ -513,6 +592,7 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
         hasBounds && rect
           ? Math.min(Math.max(12, rawY), Math.max(12, rect.height - 240))
           : rawY;
+      setContextMenu(null);
       setMenu({
         x: clampedX,
         y: clampedY,
@@ -624,6 +704,188 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
     [store, fitView, selectedNodeIds, selectedEdgeIds, onSelectionChange],
   );
 
+  const focusedNode = useMemo(
+    () =>
+      focusedNodeId
+        ? (document.nodes.find((node) => node.id === focusedNodeId) ?? null)
+        : null,
+    [document.nodes, focusedNodeId],
+  );
+  const isFocusedNodeExpanded = focusedNode
+    ? (focusedNode.data.expanded ?? true)
+    : false;
+
+  const isAllNodesOffscreen = useMemo(() => {
+    if (
+      document.nodes.length === 0 ||
+      rootSize.width <= 0 ||
+      rootSize.height <= 0
+    ) {
+      return false;
+    }
+    const visibleNodes = document.nodes.filter((node) => !node.hidden);
+    if (visibleNodes.length === 0) return false;
+    const { x, y, zoom: currentZoom } = document.viewport;
+    if (currentZoom <= 0) return false;
+    const viewMinX = -x / currentZoom;
+    const viewMinY = -y / currentZoom;
+    const viewMaxX = (rootSize.width - x) / currentZoom;
+    const viewMaxY = (rootSize.height - y) / currentZoom;
+
+    return !visibleNodes.some((node) => {
+      const abs = getAbsolutePosition(document.nodes, node);
+      const dims = measuredDimensions[node.id] ??
+        node.size ?? { width: 280, height: 200 };
+      return (
+        abs.x + dims.width >= viewMinX &&
+        abs.x <= viewMaxX &&
+        abs.y + dims.height >= viewMinY &&
+        abs.y <= viewMaxY
+      );
+    });
+  }, [document.nodes, document.viewport, measuredDimensions, rootSize]);
+
+  const handleQuickAddNode = useCallback(
+    (type: string, position?: CanvasPosition) => {
+      if (onAddNode) {
+        onAddNode(type);
+        return;
+      }
+      const def = registry?.getNodeType(type);
+      const fallback = FALLBACK_NODE_META[type];
+      const size = def?.defaultSize ??
+        fallback?.size ?? { width: 280, height: 220 };
+      const currentDoc = store.getState().document;
+      const nextPosition =
+        position ??
+        findOpenPosition(currentDoc, {
+          width: size.width,
+          height: size.height,
+        });
+      const nodeId = createUniqueNodeId(type);
+      store.getState().dispatch({
+        type: "addNode",
+        node: {
+          id: nodeId,
+          type,
+          position: nextPosition,
+          size,
+          data: {
+            ...(def?.defaultData ? structuredClone(def.defaultData) : {}),
+            label: def?.label ?? fallback?.label ?? type,
+            status: "idle",
+            expanded: false,
+          },
+        },
+      });
+      store.getState().setFocusedNode(nodeId);
+    },
+    [onAddNode, registry, store],
+  );
+
+  const handleArrange = useCallback(
+    (direction: "LR" | "TB") => {
+      const currentDoc = store.getState().document;
+      const positions = computeDagreLayout(currentDoc, { direction });
+      if (positions.length > 0) {
+        store.getState().dispatch({ type: "arrangeNodes", positions });
+      }
+    },
+    [store],
+  );
+
+  const handlePaneContextMenu = useCallback(
+    (event: MouseEvent | ReactMouseEvent) => {
+      event.preventDefault();
+      setMenu(null);
+      const rect = rootRef.current?.getBoundingClientRect();
+      const rawX = event.clientX - (rect?.left ?? 0);
+      const rawY = event.clientY - (rect?.top ?? 0);
+      const hasBounds = Boolean(rect && rect.width > 0 && rect.height > 0);
+      const clampedX =
+        hasBounds && rect
+          ? Math.min(Math.max(12, rawX), Math.max(12, rect.width - 216))
+          : rawX;
+      const clampedY =
+        hasBounds && rect
+          ? Math.min(Math.max(12, rawY), Math.max(12, rect.height - 320))
+          : rawY;
+      setContextMenu({
+        x: clampedX,
+        y: clampedY,
+        flow: screenToFlowPosition({ x: event.clientX, y: event.clientY }),
+      });
+    },
+    [screenToFlowPosition],
+  );
+
+  const handleToggleFocusedExpand = useCallback(() => {
+    if (!focusedNode) return;
+    store.getState().dispatch({
+      type: "updateNode",
+      nodeId: focusedNode.id,
+      patch: { expanded: !isFocusedNodeExpanded },
+    });
+  }, [focusedNode, isFocusedNodeExpanded, store]);
+
+  const handleChangeFocusedColor = useCallback(
+    (cardColor: CardColorId) => {
+      if (!focusedNode) return;
+      store.getState().dispatch({
+        type: "updateNode",
+        nodeId: focusedNode.id,
+        patch: { params: { cardColor } },
+      });
+    },
+    [focusedNode, store],
+  );
+
+  const handleDuplicateFocused = useCallback(() => {
+    if (!focusedNode) return;
+    const copyId = createUniqueNodeId(focusedNode.type);
+    const clonedData = structuredClone(focusedNode.data);
+    if (clonedData.status === "running" || clonedData.status === "queued") {
+      clonedData.status = "idle";
+    }
+    delete clonedData.activeJobId;
+    store.getState().dispatch({
+      type: "addNode",
+      node: {
+        id: copyId,
+        type: focusedNode.type,
+        position: {
+          x: focusedNode.position.x + 36,
+          y: focusedNode.position.y + 36,
+        },
+        ...(focusedNode.size ? { size: { ...focusedNode.size } } : {}),
+        ...(focusedNode.parentId !== undefined
+          ? { parentId: focusedNode.parentId }
+          : {}),
+        ...(focusedNode.extent !== undefined
+          ? { extent: focusedNode.extent }
+          : {}),
+        ...(focusedNode.zIndex !== undefined
+          ? { zIndex: focusedNode.zIndex }
+          : {}),
+        data: clonedData,
+      },
+    });
+    store.getState().setFocusedNode(copyId);
+  }, [focusedNode, store]);
+
+  const handleDeleteFocused = useCallback(() => {
+    if (!focusedNode) return;
+    store.getState().dispatch({
+      type: "deleteNodes",
+      nodeIds: [focusedNode.id],
+    });
+    if (selectedNodeIds.includes(focusedNode.id)) {
+      const nextList = selectedNodeIds.filter((id) => id !== focusedNode.id);
+      setSelectedNodeIds(nextList);
+      onSelectionChange?.({ nodeIds: nextList, edgeIds: selectedEdgeIds });
+    }
+  }, [focusedNode, store, selectedNodeIds, selectedEdgeIds, onSelectionChange]);
+
   return (
     <div
       ref={rootRef}
@@ -631,6 +893,7 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
       aria-label="KenFutCanvas"
       data-testid="kenfut-canvas-root"
       data-lod={lod}
+      data-edges-hidden={!edgesVisible ? "true" : "false"}
       {...(theme ? { "data-kfc-theme": theme } : {})}
       className={className ? `kfc-canvas-root ${className}` : "kfc-canvas-root"}
       onKeyDown={onKeyDown}
@@ -645,12 +908,15 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeClick={(_event, node) => {
+          setContextMenu(null);
           store.getState().setFocusedNode(node.id);
         }}
         onPaneClick={() => {
           setMenu(null);
+          setContextMenu(null);
           store.getState().setFocusedNode(null);
         }}
+        onPaneContextMenu={handlePaneContextMenu}
         onConnect={onConnect}
         onConnectEnd={onConnectEnd}
         isValidConnection={isValidConnection}
@@ -678,16 +944,92 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
           <ViewBar
             zoom={zoom}
             showMiniMap={showMiniMap}
+            edgesVisible={edgesVisible}
+            onToggleEdgesVisible={() => setEdgesVisible((visible) => !visible)}
             theme={themeMeta?.id}
             onThemeChange={onThemeChange}
           />
         ) : null}
         {children}
       </ReactFlow>
+      {document.nodes.length === 0 ? (
+        <fieldset
+          data-testid="kfc-empty-quickbar"
+          className="kfc-empty-quickbar nodrag nopan nowheel"
+          aria-label="快速开始创建节点"
+        >
+          {EMPTY_QUICKBAR_ITEMS.map((item) => {
+            const ItemIcon = item.icon;
+            return (
+              <button
+                key={item.type}
+                type="button"
+                className="kfc-empty-quickbar__btn"
+                onClick={() => handleQuickAddNode(item.type)}
+              >
+                <ItemIcon size={14} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </fieldset>
+      ) : null}
+      {isAllNodesOffscreen ? (
+        <button
+          type="button"
+          data-testid="kfc-offscreen-return"
+          className="kfc-offscreen-return nodrag nopan nowheel"
+          onClick={() => void fitView({ padding: 0.16, duration: 220 })}
+        >
+          <Compass size={14} />
+          <span>当前视窗没有节点 · 返回节点</span>
+        </button>
+      ) : null}
+      {focusedNode ? (
+        <NodeFloatingBar
+          node={focusedNode}
+          registry={registry}
+          isExpanded={isFocusedNodeExpanded}
+          onToggleExpand={handleToggleFocusedExpand}
+          onChangeCardColor={handleChangeFocusedColor}
+          onDuplicate={handleDuplicateFocused}
+          onDelete={handleDeleteFocused}
+          onSendToChat={onSendToChat}
+        />
+      ) : null}
+      {showFloatingDock &&
+      focusedNode &&
+      supportsInspectorDock(focusedNode.type) ? (
+        <NodeInspectorDock
+          key={focusedNode.id}
+          node={focusedNode}
+          document={document}
+          store={store}
+          registry={registry}
+          adapter={adapter}
+          isExpanded={isFocusedNodeExpanded}
+          onToggleExpand={handleToggleFocusedExpand}
+        />
+      ) : null}
       {notice ? (
         <div role="status" className="kfc-notice">
           {notice}
         </div>
+      ) : null}
+      {contextMenu ? (
+        <CanvasContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          flow={contextMenu.flow}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          onAddNode={handleQuickAddNode}
+          onArrange={handleArrange}
+          onUndo={() => void store.getState().undo()}
+          onRedo={() => void store.getState().redo()}
+          onFitView={() => void fitView({ padding: 0.16, duration: 200 })}
+          onClose={() => setContextMenu(null)}
+        />
       ) : null}
       {menu && registry ? (
         <ConnectMenu

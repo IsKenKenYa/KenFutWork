@@ -1,3 +1,4 @@
+export * from "./CanvasContextMenu.js";
 export * from "./context.js";
 export * from "./DefaultCanvasNode.js";
 export * from "./errors.js";
@@ -5,6 +6,8 @@ export * from "./flow.js";
 export * from "./GroupNode.js";
 export * from "./KenFutCanvas.js";
 export * from "./layout.js";
+export * from "./NodeFloatingBar.js";
+export * from "./NodeInspectorDock.js";
 export * from "./store.js";
 export * from "./ToolRail.js";
 export * from "./themes.js";

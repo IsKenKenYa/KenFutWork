@@ -2273,3 +2273,578 @@
   background: var(--kfc-accent);
   border-color: var(--kfc-accent);
 }
+
+/* 连线显隐开关：保留 React Flow 边数据与选区，仅在视图层隐藏 */
+.kfc-canvas-root[data-edges-hidden="true"] .react-flow__edges {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 卡片克制背景色调（文本与批注节点） */
+.kfc-node[data-card-color="amber"] {
+  --kfc-card-tint: #e7c66b;
+}
+
+.kfc-node[data-card-color="rose"] {
+  --kfc-card-tint: #e3a6b4;
+}
+
+.kfc-node[data-card-color="blue"] {
+  --kfc-card-tint: #8fb7dc;
+}
+
+.kfc-node[data-card-color="green"] {
+  --kfc-card-tint: #96c9a2;
+}
+
+.kfc-node[data-card-color="violet"] {
+  --kfc-card-tint: #b6a2dc;
+}
+
+.kfc-node[data-card-color="coral"] {
+  --kfc-card-tint: #e4a28b;
+}
+
+.kfc-node[data-card-color="slate"] {
+  --kfc-card-tint: #93a8b3;
+}
+
+.kfc-node[data-card-color] .kfc-node__card,
+.kfc-node[data-node-type="annotation"][data-card-color] .kfc-node__card {
+  background: color-mix(in srgb, var(--kfc-card-tint) 16%, var(--kfc-surface));
+  border-color: color-mix(in srgb, var(--kfc-card-tint) 36%, var(--kfc-border));
+}
+
+:is([data-kfc-theme="paper"], [data-kfc-theme="light"], [data-kfc-theme="riso"], [data-kfc-theme="swiss"])
+  .kfc-node[data-card-color]
+  .kfc-node__card {
+  background: color-mix(in srgb, var(--kfc-card-tint) 26%, var(--kfc-surface));
+  border-color: color-mix(in srgb, var(--kfc-card-tint) 48%, var(--kfc-border));
+}
+
+/* 顶部选中节点快捷操作条 */
+.kfc-floating-bar {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 32px);
+  padding: 5px 8px;
+  transform: translateX(-50%);
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  border-radius: var(--kfc-chrome-radius, 999px);
+  background: var(--kfc-chrome-bg);
+  backdrop-filter: blur(var(--kfc-blur));
+  box-shadow: var(--kfc-shadow-float);
+  color: var(--kfc-text);
+  overflow-x: auto;
+  animation: kfc-float-in 140ms var(--kfc-ease);
+}
+
+.kfc-canvas-root:has(.kfc-floating-bar) .kfc-notice {
+  top: 62px;
+}
+
+.kfc-floating-bar__identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 4px 0 6px;
+}
+
+.kfc-floating-bar__icon {
+  --kfc-cat: var(--kfc-cat-utility);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--kfc-cat);
+  flex-shrink: 0;
+}
+
+.kfc-floating-bar__icon[data-category="input"] {
+  --kfc-cat: var(--kfc-cat-input);
+}
+
+.kfc-floating-bar__icon[data-category="media"] {
+  --kfc-cat: var(--kfc-cat-media);
+}
+
+.kfc-floating-bar__icon[data-category="generate"] {
+  --kfc-cat: var(--kfc-cat-generate);
+}
+
+.kfc-floating-bar__icon[data-category="edit"] {
+  --kfc-cat: var(--kfc-cat-edit);
+}
+
+.kfc-floating-bar__title {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.kfc-floating-bar__sep {
+  width: 1px;
+  height: 16px;
+  background: var(--kfc-border);
+  flex-shrink: 0;
+}
+
+.kfc-floating-bar__colors {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  min-inline-size: 0;
+  flex-shrink: 0;
+}
+
+.kfc-floating-bar__swatch {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1.5px solid var(--kfc-border-hover);
+  border-radius: 999px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    transform var(--kfc-duration) var(--kfc-ease),
+    box-shadow var(--kfc-duration) var(--kfc-ease),
+    border-color var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-floating-bar__swatch:hover {
+  transform: scale(1.14);
+}
+
+.kfc-floating-bar__swatch[aria-pressed="true"] {
+  border-color: var(--kfc-border-active);
+  box-shadow: 0 0 0 2px var(--kfc-accent-ring);
+  transform: scale(1.08);
+}
+
+.kfc-floating-bar__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.kfc-floating-bar__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--kfc-chrome-radius, 999px);
+  background: transparent;
+  color: var(--kfc-text-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--kfc-duration) var(--kfc-ease),
+    color var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-floating-bar__btn:hover,
+.kfc-floating-bar__btn[aria-pressed="true"] {
+  background: var(--kfc-field-bg);
+  color: var(--kfc-text);
+}
+
+.kfc-floating-bar__btn--danger:hover {
+  background: color-mix(in srgb, var(--kfc-danger) 14%, transparent);
+  color: var(--kfc-danger);
+}
+
+/* 底部悬浮提示词栏 */
+.kfc-inspector-dock {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(520px, calc(100% - 360px));
+  min-width: 300px;
+  padding: 10px 12px;
+  transform: translateX(-50%);
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  border-radius: calc(var(--kfc-radius) + 2px);
+  background: var(--kfc-chrome-bg);
+  backdrop-filter: blur(var(--kfc-blur));
+  box-shadow: var(--kfc-shadow-float);
+  color: var(--kfc-text);
+  animation: kfc-dock-in 150ms var(--kfc-ease);
+}
+
+.kfc-inspector-dock--minimized {
+  width: auto;
+  min-width: 0;
+  padding: 0;
+  border-radius: var(--kfc-chrome-radius, 999px);
+}
+
+.kfc-inspector-dock__restore {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--kfc-chrome-radius, 999px);
+  background: transparent;
+  color: var(--kfc-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.kfc-inspector-dock__restore:hover {
+  background: var(--kfc-field-bg);
+}
+
+.kfc-inspector-dock__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kfc-inspector-dock__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kfc-inspector-dock__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.kfc-inspector-dock__chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--kfc-field-bg);
+  color: var(--kfc-text-muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.kfc-inspector-dock__header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.kfc-inspector-dock__action,
+.kfc-inspector-dock__icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--kfc-radius-sm);
+  background: transparent;
+  color: var(--kfc-text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    background-color var(--kfc-duration) var(--kfc-ease),
+    color var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-inspector-dock__action {
+  padding: 0 7px;
+}
+
+.kfc-inspector-dock__icon-btn {
+  width: 24px;
+  padding: 0;
+}
+
+.kfc-inspector-dock__action:hover,
+.kfc-inspector-dock__action[aria-pressed="true"],
+.kfc-inspector-dock__icon-btn:hover {
+  background: var(--kfc-field-bg);
+  color: var(--kfc-text);
+}
+
+.kfc-inspector-dock__composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.kfc-inspector-dock__textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 120px;
+  padding: 7px 10px;
+  border: 1px solid var(--kfc-border-subtle);
+  border-radius: var(--kfc-radius-sm);
+  background: var(--kfc-field-bg);
+  color: var(--kfc-text);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: none;
+  box-sizing: border-box;
+  transition:
+    border-color var(--kfc-duration) var(--kfc-ease),
+    background-color var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-inspector-dock__textarea::placeholder {
+  color: var(--kfc-text-muted);
+  opacity: 0.72;
+}
+
+.kfc-inspector-dock__textarea:focus {
+  outline: none;
+  background: var(--kfc-surface);
+  border-color: var(--kfc-border-hover);
+}
+
+.kfc-inspector-dock__submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--kfc-radius-sm);
+  background: var(--kfc-primary-bg);
+  color: var(--kfc-primary-text);
+  cursor: pointer;
+  transition: opacity var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-inspector-dock__submit:hover {
+  opacity: 0.88;
+}
+
+/* 空画布快捷开局条 */
+.kfc-empty-quickbar {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: calc(100% - 48px);
+  margin: 0;
+  padding: 6px;
+  min-inline-size: 0;
+  transform: translate(-50%, -50%);
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  border-radius: var(--kfc-chrome-radius, 999px);
+  background: var(--kfc-chrome-bg);
+  backdrop-filter: blur(var(--kfc-blur));
+  box-shadow: var(--kfc-shadow-float);
+}
+
+.kfc-empty-quickbar__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--kfc-chrome-radius, 999px);
+  background: transparent;
+  color: var(--kfc-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--kfc-duration) var(--kfc-ease),
+    color var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-empty-quickbar__btn:hover {
+  background: var(--kfc-field-bg);
+}
+
+/* 离屏「返回节点」胶囊 */
+.kfc-offscreen-return {
+  position: absolute;
+  bottom: 62px;
+  left: 50%;
+  z-index: 22;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  transform: translateX(-50%);
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  border-radius: var(--kfc-chrome-radius, 999px);
+  background: var(--kfc-chrome-bg);
+  backdrop-filter: blur(var(--kfc-blur));
+  box-shadow: var(--kfc-shadow-float);
+  color: var(--kfc-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: kfc-dock-in 140ms var(--kfc-ease);
+}
+
+.kfc-offscreen-return:hover {
+  background: var(--kfc-surface-elevated);
+  border-color: var(--kfc-border-hover);
+}
+
+/* 空白画布右键菜单 */
+.kfc-context-menu {
+  position: absolute;
+  z-index: 35;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 196px;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 6px;
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  border-radius: calc(var(--kfc-radius-sm) + 4px);
+  background: var(--kfc-chrome-bg);
+  backdrop-filter: blur(var(--kfc-blur));
+  box-shadow: var(--kfc-shadow-float);
+  animation: kfc-pop 140ms var(--kfc-ease);
+}
+
+.kfc-context-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--kfc-radius-sm);
+  background: transparent;
+  color: var(--kfc-text);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-context-menu__item:hover:not(:disabled) {
+  background: var(--kfc-field-bg);
+}
+
+.kfc-context-menu__item:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.kfc-context-menu__item--parent {
+  font-weight: 600;
+}
+
+.kfc-context-menu__item--category {
+  height: 28px;
+  padding-left: 16px;
+  font-size: 11.5px;
+  color: var(--kfc-text-muted);
+}
+
+.kfc-context-menu__item--sub {
+  height: 27px;
+  padding-left: 30px;
+  font-size: 11.5px;
+}
+
+.kfc-context-menu__chevron {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  color: var(--kfc-text-muted);
+}
+
+.kfc-context-menu__categories,
+.kfc-context-menu__group,
+.kfc-context-menu__sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.kfc-context-menu__sep {
+  height: 1px;
+  margin: 4px 2px;
+  border: 0;
+  background: var(--kfc-border-subtle);
+}
+
+@keyframes kfc-float-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-4px) scale(0.98);
+  }
+}
+
+@keyframes kfc-dock-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(4px) scale(0.98);
+  }
+}
+
+[data-kfc-theme="swiss"] :is(
+    .kfc-floating-bar,
+    .kfc-floating-bar__btn,
+    .kfc-floating-bar__swatch,
+    .kfc-inspector-dock,
+    .kfc-inspector-dock__chip,
+    .kfc-inspector-dock__action,
+    .kfc-inspector-dock__icon-btn,
+    .kfc-inspector-dock__submit,
+    .kfc-empty-quickbar,
+    .kfc-empty-quickbar__btn,
+    .kfc-offscreen-return,
+    .kfc-context-menu,
+    .kfc-context-menu__item
+  ) {
+  border-radius: 0;
+}
