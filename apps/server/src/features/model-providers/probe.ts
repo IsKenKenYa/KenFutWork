@@ -1,4 +1,5 @@
 import type { ProviderProbeResult, ProviderProtocol } from "@kenfutwork/shared";
+import { normalizeProviderBaseUrl } from "../../providers/base-url.js";
 
 /**
  * 实例能力探测（阶段 E，docs/future/05 §6.2）：连通性 + 中转站方言四探测项。
@@ -62,7 +63,11 @@ async function probeOpenAiCompatible(
   target: ProbeTarget,
   draft: ProbeDraft,
 ): Promise<void> {
-  const base = target.baseUrl.replace(/\/+$/, "");
+  const base = (
+    normalizeProviderBaseUrl(target.protocol, target.baseUrl, {
+      ensureOpenAiV1: true,
+    }) ?? target.baseUrl
+  ).replace(/\/+$/, "");
   const headers = {
     ...(target.headers ?? {}),
     Authorization: `Bearer ${target.apiKey}`,
@@ -164,12 +169,14 @@ async function probeAnthropic(
   target: ProbeTarget,
   draft: ProbeDraft,
 ): Promise<void> {
-  const base = target.baseUrl.replace(/\/+$/, "");
+  const base = (
+    normalizeProviderBaseUrl("anthropic", target.baseUrl) ?? target.baseUrl
+  ).replace(/\/+$/, "");
   const model = target.model ?? "claude-3-5-haiku-latest";
   try {
     const result = await postJson(
       fetchFn,
-      `${base}/messages`,
+      `${base}/v1/messages`,
       {
         ...(target.headers ?? {}),
         "x-api-key": target.apiKey,

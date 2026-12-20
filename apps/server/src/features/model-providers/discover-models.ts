@@ -4,6 +4,7 @@ import type {
   ProviderModelDiscoverResponse,
   ProviderProtocol,
 } from "@kenfutwork/shared";
+import { normalizeProviderBaseUrl } from "../../providers/base-url.js";
 import { loadBundledModelsDevSnapshot } from "./models-dev-bundled.js";
 import {
   findModelsDevModel,
@@ -92,10 +93,11 @@ export function resolveDiscoverModelsEndpoint(
     throw new Error(`协议 ${protocol} 需要先填写网关地址才能拉取模型。`);
   }
   const forceRaw = candidate.endsWith("#");
-  const stripped = (forceRaw ? candidate.slice(0, -1) : candidate).replace(
-    /\/+$/,
-    "",
-  );
+  const stripped = (
+    forceRaw
+      ? candidate.slice(0, -1)
+      : (normalizeProviderBaseUrl(protocol, candidate) ?? candidate)
+  ).replace(/\/+$/, "");
   if (forceRaw) return `${stripped}/models`;
 
   if (protocol === "anthropic") {

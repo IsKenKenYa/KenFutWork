@@ -1,4 +1,5 @@
 import type { ProviderProtocol } from "@kenfutwork/shared";
+import { normalizeProviderBaseUrl } from "../base-url.js";
 import { validateInstanceModelExtraBody } from "../request-options.js";
 import type { InstanceCredentials } from "../types.js";
 import { createAnthropicClient } from "./anthropic.js";
@@ -22,20 +23,28 @@ export function createFirstPartyLlmClient({
 }): LlmClient {
   if (!credentials.apiKey.trim()) throw new Error("Missing apiKey");
   validateInstanceModelExtraBody(extraBody);
+  const normalizedBaseUrl = normalizeProviderBaseUrl(
+    protocol,
+    credentials.baseUrl,
+  );
+  const effectiveCredentials: InstanceCredentials = normalizedBaseUrl
+    ? { ...credentials, baseUrl: normalizedBaseUrl }
+    : credentials;
   switch (protocol) {
     case "openai-compatible":
-      return (credentials.useResponsesApi ?? credentials.responsesApi)
+      return (effectiveCredentials.useResponsesApi ??
+        effectiveCredentials.responsesApi)
         ? createOpenAiResponsesClient(
             model,
-            credentials,
+            effectiveCredentials,
             extraBody,
             onResponsesFallback,
           )
-        : createOpenAiChatClient(model, credentials, extraBody);
+        : createOpenAiChatClient(model, effectiveCredentials, extraBody);
     case "anthropic":
-      return createAnthropicClient(model, credentials, extraBody);
+      return createAnthropicClient(model, effectiveCredentials, extraBody);
     case "gemini":
-      return createGeminiClient(model, credentials, extraBody);
+      return createGeminiClient(model, effectiveCredentials, extraBody);
     default:
       throw new Error(`Unsupported LLM protocol: ${protocol}`);
   }

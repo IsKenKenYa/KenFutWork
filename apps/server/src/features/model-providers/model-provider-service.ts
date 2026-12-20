@@ -12,6 +12,7 @@ import type {
   ProviderProtocol,
 } from "@kenfutwork/shared";
 import { providerInstanceModelSchema } from "@kenfutwork/shared";
+import { normalizeProviderBaseUrl } from "../../providers/base-url.js";
 import { renderInstanceHeaders } from "../../providers/instance-headers.js";
 import type {
   LocalActor,
@@ -113,11 +114,17 @@ function toResponse(row: ProviderInstanceRecord): ProviderInstanceResponse {
 }
 
 function toCredentials(row: ProviderInstanceRecord, apiKey: string) {
+  const protocol = row.protocol as ProviderProtocol;
+  const normalizedBaseUrl = normalizeProviderBaseUrl(
+    protocol,
+    row.base_url ?? undefined,
+    { ensureOpenAiV1: true },
+  );
   return {
     instanceId: row.id,
     name: row.name,
-    protocol: row.protocol as ProviderProtocol,
-    ...(row.base_url ? { baseUrl: row.base_url } : {}),
+    protocol,
+    ...(normalizedBaseUrl ? { baseUrl: normalizedBaseUrl } : {}),
     apiKey,
     ...(row.compat?.chatApi === "responses"
       ? { useResponsesApi: true }
