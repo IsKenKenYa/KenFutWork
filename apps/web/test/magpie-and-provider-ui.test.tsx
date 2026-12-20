@@ -308,6 +308,53 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
       within(emptyState).getByRole("button", { name: "添加供应商" }),
     );
     const dialog = await screen.findByTestId("add-provider-dialog");
+    // 先进入独立四项选择屏。
+    const chooser = await within(dialog).findByTestId("add-provider-chooser");
+    expect(within(chooser).getByText("选择模板")).toBeTruthy();
+    expect(within(chooser).getByText("读取配置")).toBeTruthy();
+    expect(within(chooser).getByText("从 Magpie 同步")).toBeTruthy();
+    expect(within(chooser).getByText("自定义")).toBeTruthy();
+
+    // 进入「自定义」：支持文本/创作协议按需切换，复用 ZCode 模型添加与画笔编辑。
+    await userEvent.click(
+      within(chooser).getByTestId("add-provider-choice-custom"),
+    );
+    expect(
+      within(dialog).queryByPlaceholderText("输入模型 ID 回车添加"),
+    ).toBeNull();
+    expect(within(dialog).getByRole("tab", { name: "文本" })).toBeTruthy();
+    expect(within(dialog).getByRole("tab", { name: "创作" })).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("tab", { name: "创作" }));
+    expect(
+      within(dialog).queryByRole("button", { name: "OpenAI Chat" }),
+    ).toBeNull();
+    expect(
+      within(dialog).getByRole("combobox", { name: "创作协议" }),
+    ).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("tab", { name: "文本" }));
+    expect(
+      within(dialog).getByRole("button", { name: "OpenAI Chat" }),
+    ).toBeTruthy();
+
+    // 复用 ZCode 添加模型弹窗新增模型，并通过画笔图标编辑。
+    await userEvent.click(
+      within(dialog).getByTestId("add-provider-add-model-button"),
+    );
+    const modelIdInput = await screen.findByPlaceholderText("模型 ID");
+    fireEvent.change(modelIdInput, { target: { value: "custom-model-1" } });
+    await userEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(within(dialog).getByText("custom-model-1")).toBeTruthy(),
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "编辑 custom-model-1" }),
+    );
+    const editModelInput = await screen.findByPlaceholderText("模型 ID");
+    fireEvent.change(editModelInput, { target: { value: "custom-model-2" } });
+    await userEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(within(dialog).getByText("custom-model-2")).toBeTruthy(),
+    );
 
     // 填写地址与 Key 后直接在未保存草稿上拉取模型。
     fireEvent.change(within(dialog).getByLabelText("网关地址"), {
@@ -341,11 +388,12 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
       baseUrl: "https://relay.example.test/v1",
       apiKey: "sk-draft-key",
       models: [
+        expect.objectContaining({ id: "custom-model-2" }),
         expect.objectContaining({ id: "gpt-4.1", contextWindow: 1047576 }),
       ],
     });
 
-    // 顶部栏不再重复出现独立的「接入 Magpie」按钮，统一收口在「添加供应商」四选项卡内。
+    // 顶部栏不再重复出现独立的「接入 Magpie」按钮，统一收口在独立选择屏内。
     expect(
       screen.queryByTestId("model-provider-connect-magpie-button"),
     ).toBeNull();
@@ -353,29 +401,21 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
       screen.getByTestId("model-provider-add-provider-button"),
     );
     const addAgain = await screen.findByTestId("add-provider-dialog");
-    expect(
-      within(addAgain).getByRole("tab", { name: "选择模板" }),
-    ).toBeTruthy();
-    expect(
-      within(addAgain).getByRole("tab", { name: "读取配置" }),
-    ).toBeTruthy();
-    expect(
-      within(addAgain).getByRole("tab", { name: "从 Magpie 同步" }),
-    ).toBeTruthy();
-    expect(within(addAgain).getByRole("tab", { name: "自定义" })).toBeTruthy();
 
-    // 切换到「选择模板」页签直接展示预设模板网格。
+    // 选择「选择模板」进入预设模板网格，点击返回可回到选择屏。
     await userEvent.click(
-      within(addAgain).getByTestId("add-provider-tab-templates"),
+      within(addAgain).getByTestId("add-provider-choice-templates"),
     );
     const templatePanel = await within(addAgain).findByTestId(
       "provider-templates-panel",
     );
     expect(within(templatePanel).getByText("DeepSeek")).toBeTruthy();
 
-    // 切换到「读取配置」页签可解析 .env 并一键填入自定义表单。
     await userEvent.click(
-      within(addAgain).getByTestId("add-provider-tab-import"),
+      within(addAgain).getByRole("button", { name: "返回选择方式" }),
+    );
+    await userEvent.click(
+      within(addAgain).getByTestId("add-provider-choice-import"),
     );
     const importPanel = await within(addAgain).findByTestId(
       "provider-import-panel",
@@ -477,7 +517,7 @@ it("在添加供应商内切换「从 Magpie 同步」自动探测 127.0.0.1:342
     );
     const dialog = await screen.findByTestId("add-provider-dialog");
     await userEvent.click(
-      within(dialog).getByTestId("add-provider-tab-magpie"),
+      within(dialog).getByTestId("add-provider-choice-magpie"),
     );
     const magpiePanel = await within(dialog).findByTestId(
       "magpie-connect-panel",

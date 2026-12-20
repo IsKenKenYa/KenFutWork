@@ -1,5 +1,5 @@
-import { useId, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
-import { Loader2Icon, Pencil } from "lucide-react";
+import type { ModelConfigObject } from "@zcode/provider";
+import { cn } from "@zui/components/lib/utils.js";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Dialog,
@@ -11,35 +11,43 @@ import {
 } from "@zui/components/ui/dialog.js";
 import { Input } from "@zui/components/ui/input.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import type { ModelConfigObject } from "@zcode/provider";
-import type {
-  ProviderModelDraftValues,
-  ProviderModelDraftCommitResult,
-} from "@zui/settings/model-provider-section/ProviderModelMetadata.js";
-import { ProviderModelInputModalityOptions } from "@zui/settings/model-provider-section/ProviderModelModalityOptions.js";
-import { BooleanModelOption } from "@zui/settings/model-provider-section/ProviderModelMetadataFields.js";
-import {
-  ModelSettingsGroup,
-  ProviderModelReasoningSettings,
-} from "@zui/settings/model-provider-section/ProviderModelSettingsGroups.js";
 import { isImeComposingKeyEvent } from "@zui/lib/imeComposition.js";
 import { TECHNICAL_INPUT_ATTRIBUTES } from "@zui/lib/technicalInputAttributes.js";
-import {
-  ProviderModelMetadataDialogActions,
-  ModelSmartConfigSwitch,
-  ModelConfigDraftFeedback,
-  ModelConfigRestoreButton,
-} from "@zui/settings/model-provider-section/ProviderModelMetadataDialogActions.js";
-import { modelEditorControlStyle } from "@zui/settings/model-provider-section/modelEditorControlStyle.js";
-import { cn } from "@zui/components/lib/utils.js";
 import {
   ModelConfigHelp,
   ModelConfigInputLabel,
 } from "@zui/settings/model-provider-section/ModelConfigHelp.js";
-
 import { ModelEditorAdvanced } from "@zui/settings/model-provider-section/ModelEditorAdvanced.js";
+import { modelEditorControlStyle } from "@zui/settings/model-provider-section/modelEditorControlStyle.js";
+import type {
+  ProviderModelDraftCommitResult,
+  ProviderModelDraftValues,
+} from "@zui/settings/model-provider-section/ProviderModelMetadata.js";
+import {
+  ModelConfigDraftFeedback,
+  ModelConfigRestoreButton,
+  ModelSmartConfigSwitch,
+  ProviderModelMetadataDialogActions,
+} from "@zui/settings/model-provider-section/ProviderModelMetadataDialogActions.js";
+import { BooleanModelOption } from "@zui/settings/model-provider-section/ProviderModelMetadataFields.js";
+import { ProviderModelInputModalityOptions } from "@zui/settings/model-provider-section/ProviderModelModalityOptions.js";
+import {
+  ModelSettingsGroup,
+  ProviderModelReasoningSettings,
+} from "@zui/settings/model-provider-section/ProviderModelSettingsGroups.js";
+import { Loader2Icon, Pencil } from "lucide-react";
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  useId,
+  useRef,
+  useState,
+} from "react";
 
-function selectFocusedInputText(event: Pick<FocusEvent<HTMLInputElement>, "currentTarget">) {
+function selectFocusedInputText(
+  event: Pick<FocusEvent<HTMLInputElement>, "currentTarget">,
+) {
   event.currentTarget.select();
 }
 
@@ -63,12 +71,15 @@ export function ProviderModelMetadataDialog({
   editorContent,
   headerContent,
   onModelIdBlur,
+  hideTrigger = false,
 }: {
   mode?: "add" | "edit";
   open: boolean;
   draft: ProviderModelDraftValues;
   draftErrorMessage: string | null;
-  draftErrorField?: Extract<ProviderModelDraftCommitResult, { status: "invalid" }>["field"] | null;
+  draftErrorField?:
+    | Extract<ProviderModelDraftCommitResult, { status: "invalid" }>["field"]
+    | null;
   personalConfig?: ModelConfigObject;
   overrideFields?: ReadonlySet<string>;
   inheritedConfig?: ModelConfigObject;
@@ -83,6 +94,7 @@ export function ProviderModelMetadataDialog({
   editorContent?: ReactNode;
   headerContent?: ReactNode;
   onModelIdBlur?: () => void;
+  hideTrigger?: boolean;
 }) {
   const { intl } = useZCodeIntl();
   const [validationAttempt, setValidationAttempt] = useState(0);
@@ -90,6 +102,7 @@ export function ProviderModelMetadataDialog({
     const result = await onCommit();
     if (!result) setValidationAttempt((value) => value + 1);
   };
+  const modelIdInputId = useId();
   const contextWindowInputId = useId();
   const maxOutputInputId = useId();
   const smart = draft.useRecommendedConfigValue !== false;
@@ -109,7 +122,11 @@ export function ProviderModelMetadataDialog({
     if (event.key !== "Enter") {
       return;
     }
-    if (editorContent && (event.defaultPrevented || !(event.target instanceof HTMLInputElement))) return;
+    if (
+      editorContent &&
+      (event.defaultPrevented || !(event.target instanceof HTMLInputElement))
+    )
+      return;
     // 输入法候选确认也会发出 Enter。某些 Electron/macOS 版本的
     // nativeEvent.isComposing 会过早恢复 false，因此同时保留本地 composition 状态。
     if (
@@ -122,7 +139,8 @@ export function ProviderModelMetadataDialog({
     }
     event.preventDefault();
     // 生成叶子保留原Enter提交；先失焦将当前技术输入写入草稿ref，再读取完整草稿。
-    if (editorContent && event.target instanceof HTMLInputElement) event.target.blur();
+    if (editorContent && event.target instanceof HTMLInputElement)
+      event.target.blur();
     void commit();
   };
   const handleCompositionStart = () => {
@@ -134,7 +152,7 @@ export function ProviderModelMetadataDialog({
   const maxOutputTokensInputDisabled = mode === "add" && !draft.idValue.trim();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      {mode === "edit" ? (
+      {mode === "edit" && !hideTrigger ? (
         <DialogTrigger asChild>
           <Button
             type="button"
@@ -163,220 +181,293 @@ export function ProviderModelMetadataDialog({
             })}
           </DialogTitle>
           <DialogDescription className="sr-only">
-            {editorContent ? "模型用途与能力配置" : intl.formatMessage({
-              id: "settings.modelProvider.editModelDescription",
-            })}
+            {editorContent
+              ? "模型用途与能力配置"
+              : intl.formatMessage({
+                  id: "settings.modelProvider.editModelDescription",
+                })}
           </DialogDescription>
           {headerContent}
-          {editorContent ? null : <ModelSmartConfigSwitch
-            disabled={saving}
-            checked={smart}
-            onChange={(useRecommendedConfigValue) => onDraftChange({ useRecommendedConfigValue })}
-          />}
+          {editorContent ? null : (
+            <ModelSmartConfigSwitch
+              disabled={saving}
+              checked={smart}
+              onChange={(useRecommendedConfigValue) =>
+                onDraftChange({ useRecommendedConfigValue })
+              }
+            />
+          )}
         </DialogHeader>
         {/* 保存期间锁定正文交互，不改变原有滚动容器；页脚单独显示提交状态。 */}
         <div
           inert={saving}
           onKeyDown={editorContent ? handleTechnicalInputKeyDown : undefined}
-          onCompositionStart={editorContent ? handleCompositionStart : undefined}
+          onCompositionStart={
+            editorContent ? handleCompositionStart : undefined
+          }
           onCompositionEnd={editorContent ? handleCompositionEnd : undefined}
           className="min-h-0 min-w-0 -mr-3 space-y-4 overflow-y-auto pr-4"
           data-model-settings-scroll="true"
         >
-          {editorContent ?? <><ModelSettingsGroup group="basic">
-            <div data-model-identity-row="true" className="flex flex-col gap-4">
-              <div className="min-w-0 flex-1">
-                <label className="mb-1 block text-ui-base text-foreground-subtle">
-                  {intl.formatMessage({ id: "settings.modelProvider.modelId" })}
-                </label>
-                <Input
-                  {...TECHNICAL_INPUT_ATTRIBUTES}
-                  type="text"
-                  autoFocus={shouldFocusModelIdInput}
-                  size="lg"
-                  className={cn("font-mono", modelEditorControlStyle(false))}
-                  readOnly={modelIdReadOnly}
-                  value={draft.idValue}
-                  placeholder={intl.formatMessage({
-                    id: "settings.modelProvider.modelId",
-                  })}
-                  onChange={(event) => {
-                    onDraftChange({ idValue: event.target.value });
-                  }}
-                  onBlur={onModelIdBlur}
-                  onCompositionStart={handleCompositionStart}
-                  onCompositionEnd={handleCompositionEnd}
-                  onKeyDown={handleTechnicalInputKeyDown}
-                />
-              </div>
-            </div>
-          </ModelSettingsGroup>
-          <ModelSettingsGroup group="tokens">
-            <div className="space-y-3">
-              <div>
-                <div className="mb-1 block text-ui-base text-foreground-subtle">
-                  <ModelConfigInputLabel field="contextWindow" htmlFor={contextWindowInputId} />
-                </div>
-                <Input
-                  {...TECHNICAL_INPUT_ATTRIBUTES}
-                  id={contextWindowInputId}
-                  type="text"
-                  autoFocus={shouldFocusContextWindowInput}
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  size="lg"
-                  value={draft.contextWindowValue}
-                  data-personal-override={overridden(
-                    "contextWindowValue",
-                    personalConfig?.properties?.contextWindow !== undefined,
-                  )}
-                  className={modelEditorControlStyle(
-                    overridden(
-                      "contextWindowValue",
-                      personalConfig?.properties?.contextWindow !== undefined,
-                    ),
-                  )}
-                  placeholder={
-                    draft.useRecommendedConfigValue === false ||
-                    inheritedConfig?.properties?.contextWindow === undefined
-                      ? undefined
-                      : String(inheritedConfig.properties.contextWindow)
-                  }
-                  onChange={(event) => {
-                    onDraftChange({ contextWindowValue: event.target.value });
-                  }}
-                  onFocus={selectFocusedInputText}
-                  onCompositionStart={handleCompositionStart}
-                  onCompositionEnd={handleCompositionEnd}
-                  onKeyDown={handleTechnicalInputKeyDown}
-                />
-              </div>
-            </div>
-          </ModelSettingsGroup>
-          <ModelSettingsGroup group="tokens">
-            <div className="space-y-3">
-              <div data-model-max-output="true">
-                <div className="mb-1 flex items-center gap-2">
-                  <div className="text-ui-base text-foreground-subtle">
-                    <ModelConfigInputLabel field="maxOutputTokens" htmlFor={maxOutputInputId} />
-                  </div>
-                  {addModelConfigResolutionPending ? (
-                    <span
-                      className="inline-flex shrink-0 items-center text-foreground-subtlest"
-                      role="status"
-                    >
-                      <Loader2Icon className="size-3.5 animate-spin" aria-hidden="true" />
-                      <span className="sr-only">
-                        {intl.formatMessage({ id: "common.loading" })}
-                      </span>
-                    </span>
-                  ) : null}
-                </div>
-                <Input
-                  {...TECHNICAL_INPUT_ATTRIBUTES}
-                  id={maxOutputInputId}
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  size="lg"
-                  value={draft.maxOutputTokensValue}
-                  data-personal-override={overridden(
-                    "maxOutputTokensValue",
-                    personalConfig?.optionSpecs?.maxOutputTokens?.max !== undefined,
-                  )}
-                  className={modelEditorControlStyle(
-                    overridden(
-                      "maxOutputTokensValue",
-                      personalConfig?.optionSpecs?.maxOutputTokens?.max !== undefined,
-                    ),
-                  )}
-                  placeholder={
-                    draft.useRecommendedConfigValue === false ||
-                    inheritedConfig?.optionSpecs?.maxOutputTokens?.max === undefined
-                      ? undefined
-                      : String(inheritedConfig.optionSpecs.maxOutputTokens.max)
-                  }
-                  disabled={maxOutputTokensInputDisabled}
-                  aria-label={intl.formatMessage({
-                    id: "settings.modelProvider.maxOutputTokens",
-                  })}
-                  aria-busy={addModelConfigResolutionPending}
-                  onChange={(event) => onDraftChange({ maxOutputTokensValue: event.target.value })}
-                  onFocus={selectFocusedInputText}
-                  onCompositionStart={handleCompositionStart}
-                  onCompositionEnd={handleCompositionEnd}
-                  onKeyDown={handleTechnicalInputKeyDown}
-                />
-              </div>
-            </div>
-          </ModelSettingsGroup>
-          <ModelEditorAdvanced
-            open={open}
-            errorField={draftErrorField}
-            validationAttempt={validationAttempt}
-          >
-            <ModelSettingsGroup group="modalities">
-              <div className="space-y-3">
-                <div>
-                  <div className="mb-1 block text-ui-base text-foreground-subtle">
-                    {intl.formatMessage({ id: "settings.modelProvider.inputModalities" })}
-                    <ModelConfigHelp field="inputModalities" />
-                  </div>
-                  <ProviderModelInputModalityOptions
-                    value={draft.inputFormatValue}
-                    onChange={(inputFormatValue) => onDraftChange({ inputFormatValue })}
-                    personalValue={personalConfig?.properties?.inputFormat}
-                    overrideFields={activeOverrides}
-                  />
-                </div>
-              </div>
-            </ModelSettingsGroup>
-            <ModelSettingsGroup group="capabilities">
-              <div>
+          {editorContent ?? (
+            <>
+              <ModelSettingsGroup group="basic">
                 <div
-                  className="mb-1 block text-ui-base text-foreground-subtle"
-                  data-model-capabilities-label="true"
+                  data-model-identity-row="true"
+                  className="flex flex-col gap-4"
                 >
-                  {intl.formatMessage({ id: "settings.modelProvider.capabilities" })}
-                  <ModelConfigHelp field="capabilities" />
+                  <div className="min-w-0 flex-1">
+                    <label
+                      htmlFor={modelIdInputId}
+                      className="mb-1 block text-ui-base text-foreground-subtle"
+                    >
+                      {intl.formatMessage({
+                        id: "settings.modelProvider.modelId",
+                      })}
+                    </label>
+                    <Input
+                      id={modelIdInputId}
+                      {...TECHNICAL_INPUT_ATTRIBUTES}
+                      type="text"
+                      autoFocus={shouldFocusModelIdInput}
+                      size="lg"
+                      className={cn(
+                        "font-mono",
+                        modelEditorControlStyle(false),
+                      )}
+                      readOnly={modelIdReadOnly}
+                      value={draft.idValue}
+                      placeholder={intl.formatMessage({
+                        id: "settings.modelProvider.modelId",
+                      })}
+                      onChange={(event) => {
+                        onDraftChange({ idValue: event.target.value });
+                      }}
+                      onBlur={onModelIdBlur}
+                      onCompositionStart={handleCompositionStart}
+                      onCompositionEnd={handleCompositionEnd}
+                      onKeyDown={handleTechnicalInputKeyDown}
+                    />
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-2" data-model-capabilities-options="true">
-                  {(
-                    [
-                      "supportsJsonSchemaOutput",
-                      "supportsNativeWebSearch",
-                      "supportsMidConversationSystem",
-                    ] as const
-                  ).map((property) => {
-                    const field = `${property}Value` as const;
-                    return (
-                      <BooleanModelOption
-                        key={property}
-                        label={intl.formatMessage({ id: `settings.modelProvider.${property}` })}
-                        selected={draft[field] ?? false}
-                        onToggle={() => onDraftChange({ [field]: !(draft[field] ?? false) })}
-                        overridden={overridden(
-                          field,
-                          personalConfig?.properties?.[property] !== undefined,
-                        )}
+              </ModelSettingsGroup>
+              <ModelSettingsGroup group="tokens">
+                <div className="space-y-3">
+                  <div>
+                    <div className="mb-1 block text-ui-base text-foreground-subtle">
+                      <ModelConfigInputLabel
+                        field="contextWindow"
+                        htmlFor={contextWindowInputId}
                       />
-                    );
-                  })}
+                    </div>
+                    <Input
+                      {...TECHNICAL_INPUT_ATTRIBUTES}
+                      id={contextWindowInputId}
+                      type="text"
+                      autoFocus={shouldFocusContextWindowInput}
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      size="lg"
+                      value={draft.contextWindowValue}
+                      data-personal-override={overridden(
+                        "contextWindowValue",
+                        personalConfig?.properties?.contextWindow !== undefined,
+                      )}
+                      className={modelEditorControlStyle(
+                        overridden(
+                          "contextWindowValue",
+                          personalConfig?.properties?.contextWindow !==
+                            undefined,
+                        ),
+                      )}
+                      placeholder={
+                        draft.useRecommendedConfigValue === false ||
+                        inheritedConfig?.properties?.contextWindow === undefined
+                          ? undefined
+                          : String(inheritedConfig.properties.contextWindow)
+                      }
+                      onChange={(event) => {
+                        onDraftChange({
+                          contextWindowValue: event.target.value,
+                        });
+                      }}
+                      onFocus={selectFocusedInputText}
+                      onCompositionStart={handleCompositionStart}
+                      onCompositionEnd={handleCompositionEnd}
+                      onKeyDown={handleTechnicalInputKeyDown}
+                    />
+                  </div>
                 </div>
-              </div>
-            </ModelSettingsGroup>
-            <ProviderModelReasoningSettings
-              draft={draft}
-              personalConfig={personalConfig}
-              overrideFields={activeOverrides}
-              inheritedConfig={inheritedConfig}
-              onDraftChange={onDraftChange}
-            />
-          </ModelEditorAdvanced></>}
+              </ModelSettingsGroup>
+              <ModelSettingsGroup group="tokens">
+                <div className="space-y-3">
+                  <div data-model-max-output="true">
+                    <div className="mb-1 flex items-center gap-2">
+                      <div className="text-ui-base text-foreground-subtle">
+                        <ModelConfigInputLabel
+                          field="maxOutputTokens"
+                          htmlFor={maxOutputInputId}
+                        />
+                      </div>
+                      {addModelConfigResolutionPending ? (
+                        <span
+                          className="inline-flex shrink-0 items-center text-foreground-subtlest"
+                          role="status"
+                        >
+                          <Loader2Icon
+                            className="size-3.5 animate-spin"
+                            aria-hidden="true"
+                          />
+                          <span className="sr-only">
+                            {intl.formatMessage({ id: "common.loading" })}
+                          </span>
+                        </span>
+                      ) : null}
+                    </div>
+                    <Input
+                      {...TECHNICAL_INPUT_ATTRIBUTES}
+                      id={maxOutputInputId}
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      size="lg"
+                      value={draft.maxOutputTokensValue}
+                      data-personal-override={overridden(
+                        "maxOutputTokensValue",
+                        personalConfig?.optionSpecs?.maxOutputTokens?.max !==
+                          undefined,
+                      )}
+                      className={modelEditorControlStyle(
+                        overridden(
+                          "maxOutputTokensValue",
+                          personalConfig?.optionSpecs?.maxOutputTokens?.max !==
+                            undefined,
+                        ),
+                      )}
+                      placeholder={
+                        draft.useRecommendedConfigValue === false ||
+                        inheritedConfig?.optionSpecs?.maxOutputTokens?.max ===
+                          undefined
+                          ? undefined
+                          : String(
+                              inheritedConfig.optionSpecs.maxOutputTokens.max,
+                            )
+                      }
+                      disabled={maxOutputTokensInputDisabled}
+                      aria-label={intl.formatMessage({
+                        id: "settings.modelProvider.maxOutputTokens",
+                      })}
+                      aria-busy={addModelConfigResolutionPending}
+                      onChange={(event) =>
+                        onDraftChange({
+                          maxOutputTokensValue: event.target.value,
+                        })
+                      }
+                      onFocus={selectFocusedInputText}
+                      onCompositionStart={handleCompositionStart}
+                      onCompositionEnd={handleCompositionEnd}
+                      onKeyDown={handleTechnicalInputKeyDown}
+                    />
+                  </div>
+                </div>
+              </ModelSettingsGroup>
+              <ModelEditorAdvanced
+                open={open}
+                errorField={draftErrorField}
+                validationAttempt={validationAttempt}
+              >
+                <ModelSettingsGroup group="modalities">
+                  <div className="space-y-3">
+                    <div>
+                      <div className="mb-1 block text-ui-base text-foreground-subtle">
+                        {intl.formatMessage({
+                          id: "settings.modelProvider.inputModalities",
+                        })}
+                        <ModelConfigHelp field="inputModalities" />
+                      </div>
+                      <ProviderModelInputModalityOptions
+                        value={draft.inputFormatValue}
+                        onChange={(inputFormatValue) =>
+                          onDraftChange({ inputFormatValue })
+                        }
+                        personalValue={personalConfig?.properties?.inputFormat}
+                        overrideFields={activeOverrides}
+                      />
+                    </div>
+                  </div>
+                </ModelSettingsGroup>
+                <ModelSettingsGroup group="capabilities">
+                  <div>
+                    <div
+                      className="mb-1 block text-ui-base text-foreground-subtle"
+                      data-model-capabilities-label="true"
+                    >
+                      {intl.formatMessage({
+                        id: "settings.modelProvider.capabilities",
+                      })}
+                      <ModelConfigHelp field="capabilities" />
+                    </div>
+                    <div
+                      className="flex flex-wrap gap-2"
+                      data-model-capabilities-options="true"
+                    >
+                      {(
+                        [
+                          "supportsJsonSchemaOutput",
+                          "supportsNativeWebSearch",
+                          "supportsMidConversationSystem",
+                        ] as const
+                      ).map((property) => {
+                        const field = `${property}Value` as const;
+                        return (
+                          <BooleanModelOption
+                            key={property}
+                            label={intl.formatMessage({
+                              id: `settings.modelProvider.${property}`,
+                            })}
+                            selected={draft[field] ?? false}
+                            onToggle={() =>
+                              onDraftChange({
+                                [field]: !(draft[field] ?? false),
+                              })
+                            }
+                            overridden={overridden(
+                              field,
+                              personalConfig?.properties?.[property] !==
+                                undefined,
+                            )}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                </ModelSettingsGroup>
+                <ProviderModelReasoningSettings
+                  draft={draft}
+                  personalConfig={personalConfig}
+                  overrideFields={activeOverrides}
+                  inheritedConfig={inheritedConfig}
+                  onDraftChange={onDraftChange}
+                />
+              </ModelEditorAdvanced>
+            </>
+          )}
         </div>
-        {editorContent && !draftErrorMessage ? null : <ModelConfigDraftFeedback error={draftErrorMessage} matched={modelDefaultsLoaded} />}
+        {editorContent && !draftErrorMessage ? null : (
+          <ModelConfigDraftFeedback
+            error={draftErrorMessage}
+            matched={modelDefaultsLoaded}
+          />
+        )}
         <ProviderModelMetadataDialogActions
-          leadingAction={editorContent ? undefined : <ModelConfigRestoreButton disabled={saving} onRestore={onRestore} />}
+          leadingAction={
+            editorContent ? undefined : (
+              <ModelConfigRestoreButton
+                disabled={saving}
+                onRestore={onRestore}
+              />
+            )
+          }
           saveLabel={intl.formatMessage({ id: "common.save" })}
           cancelLabel={intl.formatMessage({ id: "common.cancel" })}
           saving={saving}

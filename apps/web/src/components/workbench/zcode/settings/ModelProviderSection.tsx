@@ -25,7 +25,7 @@ import { useConfirmDialog } from "@zui/hooks/useConfirmDialog.js";
 import { useModelProviders } from "@zui/hooks/useModelProviders.js";
 import {
   AddProviderDialog,
-  type AddProviderTab,
+  type AddProviderMode,
 } from "@zui/host/AddProviderDialog.js";
 import { MediaDriversPanel } from "@zui/host/MediaDriversPanel.js";
 import { ModelDefaultsSection } from "@zui/host/ModelDefaultsSection.js";
@@ -307,8 +307,8 @@ export function ModelProviderSection({
     null,
   );
   const [addDialogOpen, setAddDialogOpen] = useState(false);
-  const [addDialogInitialTab, setAddDialogInitialTab] =
-    useState<AddProviderTab>("custom");
+  const [addDialogInitialMode, setAddDialogInitialMode] =
+    useState<AddProviderMode>("choose");
   const [initialPaste, setInitialPaste] = useState<ParsedProviderPaste | null>(
     null,
   );
@@ -395,7 +395,7 @@ export function ModelProviderSection({
         ...(native?.baseUrl ? { baseUrl: native.baseUrl } : {}),
         modelIds: provider.models.map((item) => item.modelId),
       });
-      setAddDialogInitialTab("custom");
+      setAddDialogInitialMode("custom");
       setAddDialogOpen(true);
     },
     [],
@@ -469,7 +469,7 @@ export function ModelProviderSection({
         isMagpieGatewayUrl(baseUrl) || name.trim().toLowerCase() === "magpie";
       if (isMagpie) {
         setInitialPaste(null);
-        setAddDialogInitialTab("magpie");
+        setAddDialogInitialMode("magpie");
         setAddDialogOpen(true);
         return;
       }
@@ -573,7 +573,7 @@ export function ModelProviderSection({
               data-testid={TID_MODEL_PROVIDER_ADD_PROVIDER_BUTTON}
               onClick={() => {
                 setInitialPaste(null);
-                setAddDialogInitialTab("custom");
+                setAddDialogInitialMode("choose");
                 setAddDialogOpen(true);
               }}
             >
@@ -592,7 +592,7 @@ export function ModelProviderSection({
           onRequestAddProvider={() => {
             setActiveTab("providers");
             setInitialPaste(null);
-            setAddDialogInitialTab("custom");
+            setAddDialogInitialMode("choose");
             setAddDialogOpen(true);
           }}
         />
@@ -617,7 +617,7 @@ export function ModelProviderSection({
                 type="button"
                 onClick={() => {
                   setInitialPaste(null);
-                  setAddDialogInitialTab("custom");
+                  setAddDialogInitialMode("choose");
                   setAddDialogOpen(true);
                 }}
               >
@@ -777,7 +777,7 @@ export function ModelProviderSection({
       <AddProviderDialog
         open={addDialogOpen}
         onOpenChange={setAddDialogOpen}
-        initialTab={addDialogInitialTab}
+        initialMode={addDialogInitialMode}
         initialPaste={initialPaste}
         providerTemplates={providerTemplates}
         existingProviders={nativeProviders}
