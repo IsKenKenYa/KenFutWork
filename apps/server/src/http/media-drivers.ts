@@ -191,20 +191,35 @@ export async function registerMediaDriverRoutes(
       }
 
       const controller = new AbortController();
-      request.raw.on("close", () => {
+      const onDisconnect = () => {
         if (!reply.raw.writableEnded) {
           controller.abort();
         }
-      });
+      };
+      const socket = request.raw.socket;
+      reply.raw.once("close", onDisconnect);
+      socket?.once("close", onDisconnect);
 
       reply.hijack();
+      for (const [key, value] of Object.entries(reply.getHeaders())) {
+        if (value !== undefined) reply.raw.setHeader(key, value);
+      }
       reply.raw.writeHead(200, {
         "content-type": "text/event-stream; charset=utf-8",
         "cache-control": "no-cache, no-transform",
         connection: "keep-alive",
+        "x-accel-buffering": "no",
       });
+      reply.raw.write(": connected\n\n");
+
+      const keepAlive = setInterval(() => {
+        if (reply.raw.writableEnded || reply.raw.destroyed) return;
+        reply.raw.write(": keepalive\n\n");
+      }, 10_000);
+      keepAlive.unref();
+
       const writeSse = (event: string, data: unknown) => {
-        if (reply.raw.writableEnded) return;
+        if (reply.raw.writableEnded || reply.raw.destroyed) return;
         reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
       };
 
@@ -222,7 +237,7 @@ export async function registerMediaDriverRoutes(
               if (event.type === "delta") {
                 writeSse("delta", { text: event.text });
               } else if (event.type === "tool") {
-                writeSse("tool", event.event);
+                writeSse("tool", { event: event.event });
               } else if (event.type === "preview") {
                 writeSse("preview", {
                   generatedSource: event.generatedSource,
@@ -240,6 +255,9 @@ export async function registerMediaDriverRoutes(
           writeSse("error", { message });
         }
       } finally {
+        clearInterval(keepAlive);
+        reply.raw.off("close", onDisconnect);
+        socket?.off("close", onDisconnect);
         if (!reply.raw.writableEnded) {
           reply.raw.end();
         }

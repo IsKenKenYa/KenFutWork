@@ -188,7 +188,8 @@ function looksLikeJsShell(rawHtml: string, readable: string): boolean {
     lowerHtml.includes("apifox") ||
     lowerHtml.includes("swagger-ui") ||
     lowerHtml.includes("redoc") ||
-    lowerHtml.includes("__next_data__");
+    lowerHtml.includes("__next_data__") ||
+    lowerHtml.includes('type="module"');
   return hasAppShell && readable.length < 400;
 }
 
@@ -242,7 +243,14 @@ async function openUrlInCdpBrowser(
 ): Promise<string> {
   const parsed = await assertSafePublicUrl(rawUrl, resolveHost);
   await ensureCdpConnected(browser);
-  const snap = await browser.cdp.navigate(parsed.toString());
+  let snap = await browser.cdp.navigate(parsed.toString());
+  if (snap.text.trim().length < 200) {
+    await browser.cdp.wait({ ms: 1200 }).catch(() => undefined);
+    const resnap = await browser.cdp.snapshot();
+    if (resnap.text.trim().length > snap.text.trim().length) {
+      snap = resnap;
+    }
+  }
   return formatBrowserSnapshot(snap);
 }
 
