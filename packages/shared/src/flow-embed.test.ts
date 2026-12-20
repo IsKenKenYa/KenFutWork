@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildFlowHelloAck,
   buildFlowIdentity,
+  buildFlowTheme,
   isFlowProjectReady,
   parseFlowInbound,
   resolveFlowEntry,
@@ -174,5 +175,15 @@ describe("parseFlowInbound（入站消息解析）", () => {
       version: "v1",
       hostToken: "tok-1",
     });
+  });
+
+  it("主题消息：明暗两档，带协议版本", () => {
+    for (const mode of ["light", "dark"] as const) {
+      expect(buildFlowTheme("v1", mode)).toEqual({
+        type: "ff-embed/theme",
+        version: "v1",
+        mode,
+      });
+    }
   });
 });

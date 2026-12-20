@@ -7,6 +7,7 @@ import {
   navigateFlowSurface,
   setFlowSurfaceView,
 } from "@/components/workbench/zcode/host/flowSurfaceState";
+import { withFlowThemeHint } from "@/components/workbench/zcode/host/hostTheme";
 
 const host = vi.hoisted(() => ({
   projectId: null as string | null,
@@ -135,7 +136,121 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  document.documentElement.classList.remove("dark");
   vi.restoreAllMocks();
+});
+
+const themeMessage = (mode: "light" | "dark") => ({
+  type: "ff-embed/theme",
+  version: "v1",
+  mode,
+});
+const ticketRequestCount = () =>
+  host.surfaceFetch.mock.calls.filter(
+    ([url]) => url === "/api/flow/host/identity-ticket",
+  ).length;
+
+describe("FlowSurface follows the host theme", () => {
+  it("starts dark when the host is already dark", async () => {
+    document.documentElement.classList.add("dark");
+    select(projectA, 2);
+    render(<HostFlowSurface />);
+    const frame = await screen.findByTitle("Flow 工作流画布");
+    expect(frame.getAttribute("src")).toBe(`${origin}/?ff-theme=dark`);
+    const outbound = await handshake(frameWindow());
+    expect(outbound).toHaveBeenCalledWith(themeMessage("dark"), origin);
+    expect(outbound).not.toHaveBeenCalledWith(themeMessage("light"), origin);
+  });
+
+  it("switches by message after the handshake without reloading the frame or re-handshaking", async () => {
+    select(projectA, 2);
+    render(<HostFlowSurface />);
+    const frame = await screen.findByTitle("Flow 工作流画布");
+    expect(frame.getAttribute("src")).toBe(`${origin}/?ff-theme=light`);
+    const source = frameWindow();
+    const outbound = await handshake(source);
+    expect(outbound).toHaveBeenCalledWith(themeMessage("light"), origin);
+    outbound.mockClear();
+    const tickets = ticketRequestCount();
+
+    await act(async () => {
+      document.documentElement.classList.add("dark");
+    });
+    await waitFor(() =>
+      expect(outbound).toHaveBeenCalledWith(themeMessage("dark"), origin),
+    );
+    // 地址保持挂载时的值：改 src 会让 iframe 重新加载
+    expect(frame.getAttribute("src")).toBe(`${origin}/?ff-theme=light`);
+    expect(screen.getByTitle("Flow 工作流画布")).toBe(frame);
+    expect(ticketRequestCount()).toBe(tickets);
+
+    outbound.mockClear();
+    await act(async () => {
+      document.documentElement.classList.remove("dark");
+    });
+    await waitFor(() =>
+      expect(outbound).toHaveBeenCalledWith(themeMessage("light"), origin),
+    );
+    expect(ticketRequestCount()).toBe(tickets);
+  });
+
+  it("ignores class changes that leave the appearance unchanged", async () => {
+    select(projectA, 2);
+    render(<HostFlowSurface />);
+    await screen.findByTitle("Flow 工作流画布");
+    const outbound = await handshake(frameWindow());
+    outbound.mockClear();
+    await act(async () => {
+      document.documentElement.classList.add("theme-zai-light");
+    });
+    // 同为浅色的类名变化：不出站任何消息
+    expect(outbound).not.toHaveBeenCalled();
+    // 观察仍在生效：随后真正切到深色会有消息
+    await act(async () => {
+      document.documentElement.classList.add("dark");
+    });
+    await waitFor(() =>
+      expect(outbound).toHaveBeenCalledWith(themeMessage("dark"), origin),
+    );
+  });
+
+  it("keeps the readable address error when the flow frontend address is invalid", async () => {
+    host.projectId = projectA;
+    host.kind = "flow";
+    host.snapshot = binding(projectA, 1);
+    host.surfaceJson.mockResolvedValue({
+      enabled: true,
+      frontendUrl: "not a url",
+      reasons: [],
+    });
+    render(<HostFlowSurface />);
+    await screen.findByText(/flow 前端地址不合法/);
+    expect(screen.queryByTitle("Flow 工作流画布")).toBeNull();
+  });
+});
+
+describe("withFlowThemeHint", () => {
+  it("writes the first-frame hint and keeps the other query parameters", () => {
+    const hinted = new URL(
+      withFlowThemeHint("http://127.0.0.1:8080/?a=1", "dark"),
+    );
+    expect(hinted.origin).toBe("http://127.0.0.1:8080");
+    expect(hinted.pathname).toBe("/");
+    expect(hinted.searchParams.get("ff-theme")).toBe("dark");
+    expect(hinted.searchParams.get("a")).toBe("1");
+    // 已带提示的地址再次写入时替换旧值，不叠加成两个参数
+    const twice = new URL(
+      withFlowThemeHint(
+        withFlowThemeHint("http://127.0.0.1:8080/?a=1", "dark"),
+        "light",
+      ),
+    );
+    expect(twice.searchParams.getAll("ff-theme")).toEqual(["light"]);
+  });
+
+  it("returns an invalid address unchanged", () => {
+    expect(withFlowThemeHint("not a url", "dark")).toBe("not a url");
+  });
 });
 
 describe("FlowSurface project binding consumer", () => {
