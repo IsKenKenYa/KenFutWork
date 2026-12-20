@@ -6,6 +6,7 @@ import {
   canvasNodeAssetSummarySchema,
   canvasNodeAssetUploadRequestSchema,
   canvasNodeAssetUploadResponseSchema,
+  canvasStorageDriverSchema,
 } from "./canvas-contracts.js";
 import {
   assetObjectSchema,
@@ -928,6 +929,13 @@ export const canvasListRequestSchema = z.object({
 export const canvasListResponseSchema = z.object({
   canvases: z.array(canvasSummarySchema),
 });
+export const canvasFolderSyncResponseSchema = z.object({
+  syncedCount: z.number().int().nonnegative(),
+  discoveredIds: z.array(z.string()),
+  canvases: z.array(canvasSummarySchema),
+  projectRoot: z.string().min(1),
+  storageDriver: canvasStorageDriverSchema,
+});
 export const canvasCreateRequestSchema = z.object({
   name: z.string().trim().min(1).max(200),
   requestId: z.uuid().optional(),
@@ -1052,6 +1060,9 @@ export type MessageCreateResponse = z.infer<typeof messageCreateResponseSchema>;
 export type CanvasGetResponse = z.infer<typeof canvasGetResponseSchema>;
 export type CanvasListRequest = z.infer<typeof canvasListRequestSchema>;
 export type CanvasListResponse = z.infer<typeof canvasListResponseSchema>;
+export type CanvasFolderSyncResponse = z.infer<
+  typeof canvasFolderSyncResponseSchema
+>;
 export type CanvasCreateRequest = z.infer<typeof canvasCreateRequestSchema>;
 export type CanvasCreateResponse = z.infer<typeof canvasCreateResponseSchema>;
 export type CanvasRenameRequest = z.infer<typeof canvasRenameRequestSchema>;

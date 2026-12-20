@@ -5,6 +5,7 @@ import type {
   CanvasContent,
   CanvasCreateRequest,
   CanvasDetail,
+  CanvasFolderSyncResponse,
   CanvasNode,
   CanvasNodeAssetSummary,
   CanvasNodeAssetUploadRequest,
@@ -31,7 +32,11 @@ import {
   insertImageElement,
   insertVideoElement,
 } from "./canvas-element-writer.js";
-import { CanvasFileStoreError, createCanvasFileStore } from "./file-store.js";
+import {
+  CanvasFileStoreError,
+  type CanvasWorkspaceStorageDriver,
+  localFolderCanvasStorageDriver,
+} from "./file-store.js";
 import { createCanvasNodeAssetStore } from "./node-asset-store.js";
 import type { CanvasRepository } from "./repository.js";
 
@@ -85,6 +90,10 @@ export type CanvasService = {
     projectId: string,
     query?: string,
   ): Promise<CanvasSummary[]>;
+  syncFolderCanvases?(
+    actor: LocalActor,
+    projectId: string,
+  ): Promise<CanvasFolderSyncResponse>;
   createCanvas(
     actor: LocalActor,
     projectId: string,
@@ -169,6 +178,8 @@ export type CanvasService = {
 
 const OSS_MARKER_PREFIX = "oss://";
 const PROJECT_FILE_BUCKET = "project-assets";
+const UUID_PATTERN =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/iu;
 const PROJECT_FILE_ASSET_ID =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
 
@@ -194,8 +205,10 @@ export function createCanvasService(options: {
   projects: Pick<ProjectService, "getProject">;
   projectFiles: ProjectFileService;
   settings?: Pick<SettingsService, "getInstanceSettings"> | undefined;
+  storageDriver?: CanvasWorkspaceStorageDriver | undefined;
 }): CanvasService {
   const { repository, localInstance, projects } = options;
+  const storageDriver = options.storageDriver ?? localFolderCanvasStorageDriver;
 
   const owned = async (
     actor: LocalActor,
@@ -263,7 +276,9 @@ export function createCanvasService(options: {
       (location.row.content as { storage?: string } | null)?.storage ===
       "project-files";
     if (!indexed) return null;
-    const store = createCanvasFileStore({ projectRoot: location.projectRoot });
+    const store = storageDriver.createFileStore({
+      projectRoot: location.projectRoot,
+    });
     const snapshot = await store.read(canvasId);
     if (!snapshot) {
       throw new CanvasServiceError(
@@ -283,7 +298,7 @@ export function createCanvasService(options: {
   ) => {
     await beforePublish?.();
     const location = await owned(actor, canvasId);
-    const store = createCanvasFileStore({
+    const store = storageDriver.createFileStore({
       projectRoot: location.projectRoot,
       beforePublish: async () => {
         await beforePublish?.();
@@ -441,6 +456,62 @@ export function createCanvasService(options: {
           },
         ),
       );
+    },
+
+    async syncFolderCanvases(actor, projectId) {
+      if (!repository.registerDiscoveredFile) {
+        throw new CanvasServiceError(
+          "canvas_save_failed",
+          "本地目录画布同步未启用。",
+          503,
+        );
+      }
+      const instance = await localInstance.resolve(actor);
+      const project = await projects.getProject(actor, projectId);
+      if (
+        !project.enabled_modes.includes("design") &&
+        !project.enabled_modes.includes("flow")
+      ) {
+        throw new CanvasServiceError(
+          "canvas_save_failed",
+          "请先为项目启用Design。",
+          403,
+        );
+      }
+      const projectRoot = await resolveProjectWorkDirectory({
+        instanceId: instance.instanceId,
+        projectId,
+        sandboxRoot: join(instance.dataDir, "sandbox"),
+        workDir: project.work_dir ?? null,
+      });
+      const files = await storageDriver.listCanvasFiles(projectRoot);
+      const existingRows = await repository.list(actor.instanceId, projectId);
+      const existingIds = new Set(existingRows.map((row) => row.id));
+      const discoveredIds: string[] = [];
+      for (const file of files) {
+        if (existingIds.has(file.canvasId)) continue;
+        // public.canvases.id 为 uuid 列，仅自动登记合法 UUID 文件名以保证读写路径一致。
+        if (!UUID_PATTERN.test(file.canvasId)) continue;
+        const inserted = await repository.registerDiscoveredFile({
+          instanceId: actor.instanceId,
+          projectId,
+          canvasId: file.canvasId,
+          name: file.title,
+          rootDirectory: projectRoot,
+        });
+        if (inserted) {
+          discoveredIds.push(inserted.id);
+          existingIds.add(inserted.id);
+        }
+      }
+      const canvases = await service.listCanvases(actor, projectId);
+      return {
+        syncedCount: discoveredIds.length,
+        discoveredIds,
+        canvases,
+        projectRoot,
+        storageDriver: storageDriver.kind,
+      };
     },
 
     async createCanvas(actor, projectId, input, beforePublish) {

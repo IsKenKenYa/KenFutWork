@@ -4,6 +4,7 @@ import type {
   CanvasAssetRestoreReceipt,
   CanvasContent,
   CanvasDetail,
+  CanvasFolderSyncResponse,
   CanvasNodeAssetDeleteResponse,
   CanvasNodeAssetListResponse,
   CanvasNodeAssetUploadRequest,
@@ -297,6 +298,21 @@ export async function saveCanvas(
   );
   if (!response.ok) return handleErrorResponse(response);
   return (await response.json()) as CanvasSaveResponse;
+}
+
+export async function syncProjectFolderCanvases(
+  accessToken: string | null | undefined,
+  projectId: string,
+): Promise<CanvasFolderSyncResponse> {
+  const response = await serverFetch(
+    `${getServerBaseUrl()}/api/projects/${encodeURIComponent(projectId)}/canvases/sync-folder`,
+    {
+      method: "POST",
+      headers: authHeaders(accessToken),
+    },
+  );
+  if (!response.ok) return handleErrorResponse(response);
+  return (await response.json()) as CanvasFolderSyncResponse;
 }
 
 export async function listCanvasNodeAssets(

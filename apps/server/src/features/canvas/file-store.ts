@@ -5,6 +5,7 @@ import {
   lstat,
   mkdir,
   open,
+  readdir,
   realpath,
   rename,
   unlink,
@@ -15,9 +16,30 @@ import {
   type CanvasContent,
   type CanvasEdge,
   type CanvasNode,
+  type CanvasStorageDriver,
   canvasContentSchema,
   createEmptyCanvasDocument,
 } from "@kenfutwork/shared";
+
+export type CanvasFileEntry = {
+  canvasId: string;
+  title: string;
+  revision: string;
+  updatedAt: string;
+};
+
+/**
+ * 画布工作区存储驱动接口缝：默认实现为 `local-folder`，
+ * 供未来独立 SaaS 分支替换存储后端而无需改动业务服务。
+ */
+export interface CanvasWorkspaceStorageDriver {
+  readonly kind: CanvasStorageDriver;
+  listCanvasFiles(projectRoot: string): Promise<CanvasFileEntry[]>;
+  createFileStore(options: {
+    projectRoot: string;
+    beforePublish?: () => Promise<void>;
+  }): CanvasFileStore;
+}
 
 export type CanvasFileSnapshot = { content: CanvasContent; revision: string };
 export type CanvasFileAppend = {
@@ -114,9 +136,69 @@ export function canvasContentPath(
   projectRoot: string,
   canvasId: string,
 ): string {
-  if (!isAbsolute(projectRoot) || !/^[A-Za-z0-9_-]{1,128}$/u.test(canvasId))
+  if (!isAbsolute(projectRoot) || !CANVAS_ID_PATTERN.test(canvasId))
     throw invalidPath();
   return join(projectRoot, ".kenfutwork", "canvases", `${canvasId}.json`);
+}
+
+const CANVAS_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/u;
+
+/**
+ * 扫描本地项目 `.kenfutwork/canvases/*.json`，容错跳过符号链接、非常规文件、
+ * 非法文件名及损坏内容；目录不存在时返回空数组，路径为符号链接时显式拒绝。
+ */
+export async function listCanvasFiles(
+  projectRoot: string,
+): Promise<CanvasFileEntry[]> {
+  if (!isAbsolute(projectRoot)) throw invalidPath();
+  try {
+    const rootStat = await lstat(projectRoot);
+    if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
+      throw invalidPath();
+    }
+  } catch (error) {
+    if (missing(error)) return [];
+    throw error;
+  }
+  const root = await checkedRoot(projectRoot, false);
+  if (!root) return [];
+  const canvasesDir = join(root, ".kenfutwork", "canvases");
+  const entries = await readdir(canvasesDir, { withFileTypes: true });
+  const results: CanvasFileEntry[] = [];
+  for (const entry of entries) {
+    if (!entry.name.endsWith(".json")) continue;
+    const canvasId = entry.name.slice(0, -".json".length);
+    if (!CANVAS_ID_PATTERN.test(canvasId)) continue;
+    if (entry.isSymbolicLink() || !entry.isFile()) continue;
+    const filePath = join(canvasesDir, entry.name);
+    let file: Awaited<ReturnType<typeof open>> | undefined;
+    try {
+      file = await open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW);
+      const fileStat = await file.stat();
+      if (!fileStat.isFile()) continue;
+      const bytes = await file.readFile();
+      const revision = hash(bytes);
+      const parsed = canvasContentSchema.parse(
+        JSON.parse(bytes.toString("utf8")),
+      );
+      results.push({
+        canvasId,
+        title: parsed.title?.trim() || canvasId,
+        revision,
+        updatedAt: fileStat.mtime.toISOString(),
+      });
+    } catch {
+      // 容错跳过单个损坏、被替换或并发移除的文件，不阻断整个目录扫描。
+    } finally {
+      await file?.close();
+    }
+  }
+  results.sort(
+    (a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt) ||
+      a.canvasId.localeCompare(b.canvasId),
+  );
+  return results;
 }
 
 async function directory(path: string, create: boolean): Promise<boolean> {
@@ -367,5 +449,15 @@ function mergeAppend(
       edges.push(edge);
     }
   }
-  return { ...content, nodes, edges };
+  return {
+    ...content,
+    nodes,
+    edges,
+  };
 }
+
+export const localFolderCanvasStorageDriver: CanvasWorkspaceStorageDriver = {
+  kind: "local-folder",
+  listCanvasFiles,
+  createFileStore: createCanvasFileStore,
+};

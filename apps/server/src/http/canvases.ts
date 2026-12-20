@@ -5,6 +5,7 @@ import {
   canvasCreateResponseSchema,
   canvasDeleteRequestSchema,
   canvasDeleteResponseSchema,
+  canvasFolderSyncResponseSchema,
   canvasGetResponseSchema,
   canvasListRequestSchema,
   canvasListResponseSchema,
@@ -79,6 +80,31 @@ export async function registerCanvasRoutes(
           query,
         );
         return reply.send(canvasListResponseSchema.parse({ canvases }));
+      } catch (error) {
+        return sendCanvasError(error, reply);
+      }
+    },
+  );
+  app.post<{ Params: { projectId: string } }>(
+    "/api/projects/:projectId/canvases/sync-folder",
+    async (request, reply) => {
+      try {
+        const actor = await options.localAccess.authenticate(request);
+        if (!actor) return sendUnauthorized(reply);
+        if (!options.canvasService.syncFolderCanvases) {
+          throw new CanvasServiceError(
+            "canvas_save_failed",
+            "本地目录画布同步未启用。",
+            503,
+          );
+        }
+        const result = await options.canvasService.syncFolderCanvases(
+          actor,
+          request.params.projectId,
+        );
+        return reply
+          .code(200)
+          .send(canvasFolderSyncResponseSchema.parse(result));
       } catch (error) {
         return sendCanvasError(error, reply);
       }

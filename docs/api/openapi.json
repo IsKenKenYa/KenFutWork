@@ -4656,6 +4656,67 @@
         }
       }
     },
+    "/api/projects/{projectId}/canvases/sync-folder": {
+      "post": {
+        "operationId": "postProjectsByProjectIdCanvasesSyncFolder",
+        "summary": "扫描并同步本地目录画布",
+        "description": "扫描项目本地目录 .kenfutwork/canvases 下的有效画布文件，将尚未登记的合法 UUID 画布幂等写入项目画布索引，跳过符号链接与损坏文件。",
+        "tags": [
+          "canvases"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/canvasFolderSyncResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/canvases/{canvasId}": {
       "patch": {
         "operationId": "patchCanvasesByCanvasId",
@@ -23638,6 +23699,69 @@
         },
         "required": [
           "ok"
+        ],
+        "additionalProperties": false
+      },
+      "canvasFolderSyncResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "syncedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "discoveredIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "canvases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "isPrimary": {
+                  "type": "boolean"
+                },
+                "fileMissing": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "isPrimary"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "projectRoot": {
+            "type": "string",
+            "minLength": 1
+          },
+          "storageDriver": {
+            "type": "string",
+            "enum": [
+              "local-folder"
+            ]
+          }
+        },
+        "required": [
+          "syncedCount",
+          "discoveredIds",
+          "canvases",
+          "projectRoot",
+          "storageDriver"
         ],
         "additionalProperties": false
       },

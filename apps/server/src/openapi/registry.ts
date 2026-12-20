@@ -36,6 +36,7 @@ import {
   canvasCreateResponseSchema,
   canvasDeleteRequestSchema,
   canvasDeleteResponseSchema,
+  canvasFolderSyncResponseSchema,
   canvasGetResponseSchema,
   canvasListRequestSchema,
   canvasListResponseSchema,
@@ -1265,6 +1266,17 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     responseSchema: canvasListResponseSchema,
     summary: "查询项目画布文档",
     description: "按名称搜索项目内未删除的画布文档，不创建画布或会话。",
+  },
+  {
+    method: "post",
+    path: "/api/projects/:projectId/canvases/sync-folder",
+    tag: "canvases",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: canvasFolderSyncResponseSchema,
+    summary: "扫描并同步本地目录画布",
+    description:
+      "扫描项目本地目录 .kenfutwork/canvases 下的有效画布文件，将尚未登记的合法 UUID 画布幂等写入项目画布索引，跳过符号链接与损坏文件。",
   },
   {
     method: "post",

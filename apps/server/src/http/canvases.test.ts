@@ -31,6 +31,7 @@ async function fixture(
     authenticated?: boolean;
     saveError?: Error;
     readError?: Error;
+    omitSyncFolder?: boolean;
   } = {},
 ) {
   const save = vi.fn<CanvasService["saveCanvasContent"]>(async () => {
@@ -42,6 +43,24 @@ async function fixture(
   });
   const service: CanvasService = {
     listCanvases: async () => [],
+    ...(options.omitSyncFolder
+      ? {}
+      : {
+          syncFolderCanvases: async (_actor, projectId) => ({
+            syncedCount: 1,
+            discoveredIds: ["33333333-3333-4333-8333-333333333332"],
+            canvases: [
+              {
+                id: "33333333-3333-4333-8333-333333333332",
+                name: "新发现画布",
+                isPrimary: false,
+                fileMissing: false,
+              },
+            ],
+            projectRoot: `/workspace/${projectId}`,
+            storageDriver: "local-folder" as const,
+          }),
+        }),
     createCanvas: async () => {
       throw new Error("unused");
     },
@@ -407,6 +426,40 @@ describe("画布文件版本的HTTP边界", () => {
     } finally {
       await app.close();
       await rm(projectRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("POST /api/projects/:projectId/canvases/sync-folder 鉴权并返回同步结果", async () => {
+    const authed = await fixture();
+    const denied = await fixture({ authenticated: false });
+    const disabled = await fixture({ omitSyncFolder: true });
+    try {
+      const ok = await authed.app.inject({
+        method: "POST",
+        url: "/api/projects/p1/canvases/sync-folder",
+      });
+      expect(ok.statusCode).toBe(200);
+      expect(ok.json()).toMatchObject({
+        syncedCount: 1,
+        discoveredIds: ["33333333-3333-4333-8333-333333333332"],
+        storageDriver: "local-folder",
+      });
+
+      const unauth = await denied.app.inject({
+        method: "POST",
+        url: "/api/projects/p1/canvases/sync-folder",
+      });
+      expect(unauth.statusCode).toBe(401);
+
+      const unavail = await disabled.app.inject({
+        method: "POST",
+        url: "/api/projects/p1/canvases/sync-folder",
+      });
+      expect(unavail.statusCode).toBe(503);
+    } finally {
+      await authed.app.close();
+      await denied.app.close();
+      await disabled.app.close();
     }
   });
 });

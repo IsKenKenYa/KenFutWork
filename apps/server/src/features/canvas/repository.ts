@@ -40,6 +40,14 @@ export interface CanvasRepository {
     canvasId: string;
     name: string;
   }): Promise<CanvasRow | null>;
+  /** 登记磁盘上已发现但尚未入库的画布文件索引；已存在（含软删除）时跳过并返回 null。 */
+  registerDiscoveredFile?(input: {
+    instanceId: string;
+    projectId: string;
+    canvasId: string;
+    name: string;
+    rootDirectory: string;
+  }): Promise<CanvasRow | null>;
   rename(
     instanceId: string,
     canvasId: string,
@@ -149,6 +157,35 @@ export function createCanvasRepository(
                 title: input.name,
               }),
             ),
+          ],
+        );
+      });
+    },
+    async registerDiscoveredFile(input) {
+      return persistence.transaction(async (tx) => {
+        const sql = tx.forInstance(input.instanceId);
+        const project = await sql.queryOne(
+          `select p.id from public.projects p where p.id=$1 and p.instance_id=:instance
+           and p.archived_at is null and ('design'=any(p.enabled_modes) or 'flow'=any(p.enabled_modes)) for update`,
+          [input.projectId],
+        );
+        if (!project) return null;
+        return sql.queryOne<CanvasRow>(
+          `insert into public.canvases(id,project_id,name,is_primary,content,root_directory)
+           select $1,$2,$3,not exists(select 1 from public.canvases where project_id=$2 and is_primary and deleted_at is null),$4::jsonb,$5
+           from public.projects p where p.id=$2 and p.instance_id=:instance and p.archived_at is null
+             and ('design'=any(p.enabled_modes) or 'flow'=any(p.enabled_modes))
+           on conflict(id) do nothing
+           returning id,name,project_id,content,root_directory,is_primary`,
+          [
+            input.canvasId,
+            input.projectId,
+            input.name,
+            JSON.stringify({
+              storage: "project-files",
+              path: `.kenfutwork/canvases/${input.canvasId}.json`,
+            }),
+            input.rootDirectory,
           ],
         );
       });

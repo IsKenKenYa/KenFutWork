@@ -185,6 +185,9 @@ export type CanvasNodeAssetUploadResponse = z.infer<
   typeof canvasNodeAssetUploadResponseSchema
 >;
 
+export const canvasStorageDriverSchema = z.enum(["local-folder"]);
+export type CanvasStorageDriver = z.infer<typeof canvasStorageDriverSchema>;
+
 export const canvasNodeAssetDeleteResponseSchema = z.object({
   ok: z.literal(true),
   assetName: z.string().min(1),

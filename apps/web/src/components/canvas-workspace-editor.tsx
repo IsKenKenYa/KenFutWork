@@ -7,7 +7,7 @@ import type {
   CanvasDocumentUpdatedMessage,
 } from "@kenfutwork/shared";
 import { createEmptyCanvasDocument } from "@kenfutwork/shared";
-import { PanelsTopLeft } from "lucide-react";
+import { FolderSync, PanelsTopLeft } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PluginPanelButtons } from "@/lib/plugin-panels";
 import { useWebSocket } from "../hooks/use-websocket";
@@ -22,6 +22,7 @@ import {
   fetchCanvas,
   fetchProject,
   restoreCanvasAssets,
+  syncProjectFolderCanvases,
 } from "../lib/server-api";
 import { BrandKitModal } from "./brand-kit-modal";
 import { BrandKitSelector } from "./brand-kit-selector";
@@ -36,6 +37,7 @@ import { EditableCanvasName } from "./editable-canvas-name";
 import { LoadingScreen } from "./loading-screen";
 import type { InlineCanvasEditorProps } from "./workbench/zcode/host/CanvasDocumentView";
 import { dispatchCanvasNodeToChat } from "./workbench/zcode/host/canvasChatBridge";
+import { CANVAS_DOCUMENT_UPDATED_EVENT } from "./workbench/zcode/host/canvasDocumentNavigation";
 import { installHostWorkspaceActivity } from "./workbench/zcode/host/workspaceActivity";
 
 /**
@@ -114,6 +116,11 @@ export function CanvasWorkspaceEditor({
   );
   const [error, setError] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncingFolder, setSyncingFolder] = useState(false);
+  const [folderSyncFeedback, setFolderSyncFeedback] = useState<string | null>(
+    null,
+  );
+  const folderSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pageLoading, setPageLoading] = useState(true);
   const [standaloneTaskId, setStandaloneTaskId] = useState<string | null>(null);
   const activeTaskId = inlineHost ? inlineHost.activeTaskId : standaloneTaskId;
@@ -337,6 +344,44 @@ export function CanvasWorkspaceEditor({
     await restoreCanvasAssets(accessToken, canvasData.id, revision);
     await handleCanvasSync();
   }, [canvasData, handleCanvasSync, prepareCanvasAssetOperation]);
+  useEffect(() => {
+    return () => {
+      if (folderSyncTimerRef.current) clearTimeout(folderSyncTimerRef.current);
+    };
+  }, []);
+  const handleSyncFolderCanvases = useCallback(async () => {
+    if (!canvasData || syncingFolder) return;
+    setSyncingFolder(true);
+    setSyncError(null);
+    setFolderSyncFeedback(null);
+    if (folderSyncTimerRef.current) clearTimeout(folderSyncTimerRef.current);
+    try {
+      const result = await syncProjectFolderCanvases(
+        accessToken,
+        canvasData.projectId,
+      );
+      if (result.syncedCount > 0) {
+        setFolderSyncFeedback(`已同步 ${result.syncedCount} 个本地画布`);
+        window.dispatchEvent(
+          new CustomEvent(CANVAS_DOCUMENT_UPDATED_EVENT, {
+            detail: {
+              projectId: canvasData.projectId,
+              canvasId: result.discoveredIds[0] ?? canvasData.id,
+            },
+          }),
+        );
+      } else {
+        setFolderSyncFeedback("本地目录已是最新");
+      }
+      folderSyncTimerRef.current = setTimeout(() => {
+        setFolderSyncFeedback(null);
+      }, 4000);
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : "扫描本地画布失败");
+    } finally {
+      setSyncingFolder(false);
+    }
+  }, [canvasData, syncingFolder]);
 
   // 独立 `/canvas` 页面维持 postMessage 桥；同页内联模式直接注册内存回调。
   useEffect(() => {
@@ -640,6 +685,25 @@ export function CanvasWorkspaceEditor({
             </button>
           )}
         />
+        <button
+          type="button"
+          data-testid="sync-folder-canvases"
+          disabled={syncingFolder}
+          onClick={() => void handleSyncFolderCanvases()}
+          title="扫描项目 .kenfutwork/canvases 目录并同步新画布"
+          className="flex items-center gap-1.5 rounded-lg border-[0.5px] border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground shadow-sm transition-colors hover:text-foreground disabled:opacity-50"
+        >
+          <FolderSync className="h-3.5 w-3.5" />
+          {syncingFolder ? "扫描中…" : "扫描本地画布"}
+        </button>
+        {folderSyncFeedback && (
+          <span
+            role="status"
+            className="rounded-lg border-[0.5px] border-border bg-card px-2.5 py-1.5 text-xs text-foreground shadow-sm"
+          >
+            {folderSyncFeedback}
+          </span>
+        )}
       </div>
       <div className="relative min-w-0 flex-1 overflow-hidden">
         <KenFutCanvasHost
