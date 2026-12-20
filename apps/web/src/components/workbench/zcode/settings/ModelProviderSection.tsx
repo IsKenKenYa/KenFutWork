@@ -65,7 +65,7 @@ export {
   resolveEndpointSuggestionOpenRequest,
 } from "./model-provider-section/utils";
 
-type ModelSettingsTab = "providers" | "drivers" | "defaults";
+type ModelSettingsTab = "providers" | "drivers";
 
 function extractHost(baseUrl: string | undefined): string {
   if (!baseUrl?.trim()) return "默认地址";
@@ -473,7 +473,6 @@ export function ModelProviderSection({
           items={[
             { value: "providers", label: "供应商" },
             { value: "drivers", label: "媒体驱动" },
-            { value: "defaults", label: "默认模型" },
           ]}
         />
 
@@ -534,160 +533,112 @@ export function ModelProviderSection({
             setAddDialogOpen(true);
           }}
         />
-      ) : activeTab === "defaults" ? (
-        <ModelDefaultsSection
-          showHeading={false}
-          onOpenProviders={() => {
-            setActiveTab("providers");
-            setInitialPaste(null);
-            setAddDialogOpen(true);
-          }}
-          onOpenDrivers={() => setActiveTab("drivers")}
-        />
-      ) : loading && orderedProviders.length === 0 ? (
-        <div className="flex min-h-48 items-center justify-center gap-2 rounded-xl border border-border bg-card text-ui-base text-foreground-subtle">
-          <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
-          {intl.formatMessage({ id: "common.loading" })}
-        </div>
-      ) : orderedProviders.length === 0 ? (
-        <div
-          data-testid="model-provider-empty-state"
-          className="flex flex-col items-center justify-center gap-4 rounded-xl border border-border bg-card px-6 py-12 text-center"
-        >
-          <div className="text-ui-lg font-semibold text-foreground">
-            {intl.formatMessage({ id: "settings.modelProvider.emptyTitle" })}
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <Button
-              type="button"
-              onClick={() => {
-                setInitialPaste(null);
-                setAddDialogOpen(true);
-              }}
-            >
-              <PlusIcon className="size-3.5" aria-hidden="true" />
-              {intl.formatMessage({
-                id: "settings.modelProvider.addProviderAction",
-              })}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setMagpieDialogOpen(true)}
-            >
-              <ZapIcon className="size-3.5" aria-hidden="true" />
-              接入本机 Magpie
-            </Button>
-          </div>
-        </div>
       ) : (
-        <div className="space-y-3">
-          <div className="space-y-2.5">
-            <div className="relative">
-              <SearchIcon
-                className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-foreground-subtlest"
-                aria-hidden="true"
-              />
-              <Input
-                aria-label="搜索供应商或模型"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                onPaste={(event) => {
-                  const text = event.clipboardData.getData("text");
-                  const parsed = parseProviderPaste(text);
-                  if (parsed) {
-                    event.preventDefault();
-                    setInitialPaste(parsed);
-                    setAddDialogOpen(true);
-                  }
-                }}
-                placeholder="搜索供应商 / 模型 ID · 粘贴 curl 或 .env 直接导入"
-                className="h-9 pl-9 text-ui-sm"
-              />
+        <div className="space-y-6">
+          {loading && orderedProviders.length === 0 ? (
+            <div className="flex min-h-48 items-center justify-center gap-2 rounded-xl border border-border bg-card text-ui-base text-foreground-subtle">
+              <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
+              {intl.formatMessage({ id: "common.loading" })}
             </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(
-                [
-                  { value: "all", label: "全部" },
-                  ...(Object.keys(MODEL_GROUPS) as ModelGroup[]).map((key) => ({
-                    value: key,
-                    label: MODEL_GROUPS[key].label,
-                  })),
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.value}
+          ) : orderedProviders.length === 0 ? (
+            <div
+              data-testid="model-provider-empty-state"
+              className="flex flex-col items-center justify-center gap-4 rounded-xl border border-border bg-card px-6 py-12 text-center"
+            >
+              <div className="text-ui-lg font-semibold text-foreground">
+                {intl.formatMessage({
+                  id: "settings.modelProvider.emptyTitle",
+                })}
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button
                   type="button"
-                  onClick={() => setGroupFilter(item.value)}
-                  className={`rounded-md border px-3 py-1 text-ui-sm transition-colors ${
-                    groupFilter === item.value
-                      ? "border-primary bg-primary/10 font-medium text-primary"
-                      : "border-border bg-surface text-foreground-subtle hover:text-foreground"
-                  }`}
+                  onClick={() => {
+                    setInitialPaste(null);
+                    setAddDialogOpen(true);
+                  }}
                 >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {filteredEntries.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border bg-surface/40 px-4 py-8 text-center text-ui-sm text-foreground-subtle">
-              没有匹配的供应商或模型
+                  <PlusIcon className="size-3.5" aria-hidden="true" />
+                  {intl.formatMessage({
+                    id: "settings.modelProvider.addProviderAction",
+                  })}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setMagpieDialogOpen(true)}
+                >
+                  <ZapIcon className="size-3.5" aria-hidden="true" />
+                  接入本机 Magpie
+                </Button>
+              </div>
             </div>
           ) : (
-            <>
-              {activeEntries.length > 0 ? (
-                <div
-                  data-testid="active-providers-list"
-                  className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
-                >
-                  {activeEntries.map(({ provider, matchedModelId }) => (
-                    <ProviderListRow
-                      key={provider.providerId}
-                      provider={provider}
-                      matchedModelId={matchedModelId}
-                      protocolLabel={resolveProviderConnectionApiFormatDisplayLabel(
-                        intl,
-                        provider.native?.protocol ??
-                          provider.config.api?.type ??
-                          "openai-chat-completions",
-                      )}
-                      onSelect={() => setEditingProviderId(provider.providerId)}
-                      onDuplicate={() => handleDuplicateProvider(provider)}
-                      onSyncMagpie={() => setMagpieDialogOpen(true)}
-                      onToggleEnabled={(enabled) => {
-                        void handleSave({ ...provider, enabled }).catch(
-                          () => undefined,
-                        );
-                      }}
-                    />
+            <div className="space-y-3">
+              <div className="space-y-2.5">
+                <div className="relative">
+                  <SearchIcon
+                    className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-foreground-subtlest"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    aria-label="搜索供应商或模型"
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    onPaste={(event) => {
+                      const text = event.clipboardData.getData("text");
+                      const parsed = parseProviderPaste(text);
+                      if (parsed) {
+                        event.preventDefault();
+                        setInitialPaste(parsed);
+                        setAddDialogOpen(true);
+                      }
+                    }}
+                    placeholder="搜索供应商 / 模型 ID · 粘贴 curl 或 .env 直接导入"
+                    className="h-9 pl-9 text-ui-sm"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { value: "all", label: "全部" },
+                      ...(Object.keys(MODEL_GROUPS) as ModelGroup[]).map(
+                        (key) => ({
+                          value: key,
+                          label: MODEL_GROUPS[key].label,
+                        }),
+                      ),
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.value}
+                      type="button"
+                      onClick={() => setGroupFilter(item.value)}
+                      className={`rounded-md border px-3 py-1 text-ui-sm transition-colors ${
+                        groupFilter === item.value
+                          ? "border-primary bg-primary/10 font-medium text-primary"
+                          : "border-border bg-surface text-foreground-subtle hover:text-foreground"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
                   ))}
                 </div>
-              ) : null}
+              </div>
 
-              {disabledEntries.length > 0 ? (
-                <div className="space-y-2">
-                  <button
-                    type="button"
-                    data-testid="disabled-providers-toggle"
-                    onClick={() => setDisabledExpanded((value) => !value)}
-                    className="inline-flex items-center gap-1.5 text-ui-xs font-medium text-foreground-subtle hover:text-foreground"
-                  >
-                    {showDisabledList ? (
-                      <ChevronDownIcon className="size-3.5" />
-                    ) : (
-                      <ChevronRightIcon className="size-3.5" />
-                    )}
-                    已停用 ({disabledEntries.length})
-                  </button>
-                  {showDisabledList ? (
+              {filteredEntries.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border bg-surface/40 px-4 py-8 text-center text-ui-sm text-foreground-subtle">
+                  没有匹配的供应商或模型
+                </div>
+              ) : (
+                <>
+                  {activeEntries.length > 0 ? (
                     <div
-                      data-testid="disabled-providers-list"
-                      className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/70 opacity-85"
+                      data-testid="active-providers-list"
+                      className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
                     >
-                      {disabledEntries.map(({ provider, matchedModelId }) => (
+                      {activeEntries.map(({ provider, matchedModelId }) => (
                         <ProviderListRow
                           key={provider.providerId}
                           provider={provider}
@@ -712,10 +663,72 @@ export function ModelProviderSection({
                       ))}
                     </div>
                   ) : null}
-                </div>
-              ) : null}
-            </>
+
+                  {disabledEntries.length > 0 ? (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        data-testid="disabled-providers-toggle"
+                        onClick={() => setDisabledExpanded((value) => !value)}
+                        className="inline-flex items-center gap-1.5 text-ui-xs font-medium text-foreground-subtle hover:text-foreground"
+                      >
+                        {showDisabledList ? (
+                          <ChevronDownIcon className="size-3.5" />
+                        ) : (
+                          <ChevronRightIcon className="size-3.5" />
+                        )}
+                        已停用 ({disabledEntries.length})
+                      </button>
+                      {showDisabledList ? (
+                        <div
+                          data-testid="disabled-providers-list"
+                          className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/70 opacity-85"
+                        >
+                          {disabledEntries.map(
+                            ({ provider, matchedModelId }) => (
+                              <ProviderListRow
+                                key={provider.providerId}
+                                provider={provider}
+                                matchedModelId={matchedModelId}
+                                protocolLabel={resolveProviderConnectionApiFormatDisplayLabel(
+                                  intl,
+                                  provider.native?.protocol ??
+                                    provider.config.api?.type ??
+                                    "openai-chat-completions",
+                                )}
+                                onSelect={() =>
+                                  setEditingProviderId(provider.providerId)
+                                }
+                                onDuplicate={() =>
+                                  handleDuplicateProvider(provider)
+                                }
+                                onSyncMagpie={() => setMagpieDialogOpen(true)}
+                                onToggleEnabled={(enabled) => {
+                                  void handleSave({
+                                    ...provider,
+                                    enabled,
+                                  }).catch(() => undefined);
+                                }}
+                              />
+                            ),
+                          )}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </div>
           )}
+
+          <ModelDefaultsSection
+            showHeading
+            onOpenProviders={() => {
+              setInitialPaste(null);
+              setAddDialogOpen(true);
+            }}
+            onOpenDrivers={() => setActiveTab("drivers")}
+          />
         </div>
       )}
 
