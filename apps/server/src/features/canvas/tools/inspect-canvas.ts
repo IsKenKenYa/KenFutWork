@@ -41,7 +41,184 @@ const inspectCanvasSchema = z.object({
     })
     .optional()
     .describe("Filter to nodes overlapping a bounding box region"),
+  text_offset: z
+    .number()
+    .int()
+    .nonnegative()
+    .default(0)
+    .describe("Character offset for paginating long text/prompt fields"),
+  text_limit: z
+    .number()
+    .int()
+    .positive()
+    .max(4000)
+    .default(800)
+    .describe("Maximum characters returned per text/prompt field (max 4000)"),
 });
+
+type TextPagination = {
+  offset: number;
+  limit: number;
+  totalLength: number;
+  hasMore: boolean;
+  nextOffset: number | null;
+};
+
+type ReferenceBinding = {
+  ref: string;
+  order: number;
+  edgeId: string;
+  sourceId: string;
+  sourceLabel: string | null;
+  sourceType: string | null;
+};
+
+type AssetInventoryEntry = {
+  id: string;
+  type: string;
+  label: string | null;
+};
+
+type AssetInventoryBucket = {
+  count: number;
+  items: AssetInventoryEntry[];
+};
+
+function paginateText(
+  value: string,
+  offset: number,
+  limit: number,
+): { value: string; pagination?: TextPagination } {
+  const totalLength = value.length;
+  const safeOffset = Math.min(offset, totalLength);
+  if (safeOffset === 0 && totalLength <= limit) {
+    return { value };
+  }
+  const sliced = value.slice(safeOffset, safeOffset + limit);
+  const nextEnd = safeOffset + sliced.length;
+  const hasMore = nextEnd < totalLength;
+  return {
+    value: sliced,
+    pagination: {
+      offset: safeOffset,
+      limit,
+      totalLength,
+      hasMore,
+      nextOffset: hasMore ? nextEnd : null,
+    },
+  };
+}
+
+function paginateNodeFields(
+  node: CanvasNode,
+  offset: number,
+  limit: number,
+): { node: CanvasNode; textPagination?: TextPagination } {
+  const params = node.data.params;
+  if (!params || typeof params !== "object") {
+    return { node };
+  }
+  const rawParams = params as Record<string, unknown>;
+  let nextParams: Record<string, unknown> | undefined;
+  let textPagination: TextPagination | undefined;
+
+  for (const field of ["text", "prompt"] as const) {
+    const raw = rawParams[field];
+    if (typeof raw !== "string") continue;
+    const paged = paginateText(raw, offset, limit);
+    if (paged.pagination) {
+      nextParams ??= { ...rawParams };
+      nextParams[field] = paged.value;
+      textPagination ??= paged.pagination;
+    }
+  }
+
+  if (!nextParams) {
+    return { node };
+  }
+  return {
+    node: {
+      ...node,
+      data: {
+        ...node.data,
+        params: nextParams,
+      },
+    },
+    ...(textPagination ? { textPagination } : {}),
+  };
+}
+
+function buildReferenceBindings(
+  targetId: string,
+  edges: readonly CanvasEdge[],
+  nodeById: ReadonlyMap<string, CanvasNode>,
+): ReferenceBinding[] {
+  const incoming = edges
+    .filter((edge) => edge.target === targetId)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  return incoming.map((edge, idx) => {
+    const source = nodeById.get(edge.source);
+    return {
+      ref: `{{ref ${idx + 1}}}`,
+      order: edge.order ?? idx,
+      edgeId: edge.id,
+      sourceId: edge.source,
+      sourceLabel:
+        typeof source?.data.label === "string" && source.data.label
+          ? source.data.label
+          : null,
+      sourceType: source?.type ?? null,
+    };
+  });
+}
+
+function buildAssetInventory(nodes: readonly CanvasNode[]): {
+  scripts: AssetInventoryBucket;
+  images: AssetInventoryBucket;
+  videos: AssetInventoryBucket;
+  audios: AssetInventoryBucket;
+  generators: AssetInventoryBucket;
+} {
+  const scripts: AssetInventoryEntry[] = [];
+  const images: AssetInventoryEntry[] = [];
+  const videos: AssetInventoryEntry[] = [];
+  const audios: AssetInventoryEntry[] = [];
+  const generators: AssetInventoryEntry[] = [];
+
+  for (const node of nodes) {
+    const entry: AssetInventoryEntry = {
+      id: node.id,
+      type: node.type,
+      label:
+        typeof node.data.label === "string" && node.data.label
+          ? node.data.label
+          : null,
+    };
+    if (node.type === "text") {
+      scripts.push(entry);
+    } else if (node.type === "image") {
+      images.push(entry);
+    } else if (node.type === "video") {
+      videos.push(entry);
+    } else if (node.type === "audio") {
+      audios.push(entry);
+    } else if (
+      node.type === "image-gen" ||
+      node.type === "video-gen" ||
+      node.type === "audio-gen"
+    ) {
+      generators.push(entry);
+    }
+  }
+
+  return {
+    scripts: { count: scripts.length, items: scripts },
+    images: { count: images.length, items: images },
+    videos: { count: videos.length, items: videos },
+    audios: { count: audios.length, items: audios },
+    generators: { count: generators.length, items: generators },
+  };
+}
 
 function summarizeNode(node: CanvasNode) {
   const bounds = getNodeBounds(node);
@@ -207,6 +384,7 @@ export function createInspectCanvasToolDefinition(deps: {
 
       const content: CanvasContent = canvasRow.content;
       const visibleNodes = content.nodes.filter((node) => !node.hidden);
+      const nodeById = new Map(content.nodes.map((node) => [node.id, node]));
       const targetNodeId = input.node_id ?? input.element_id;
 
       if (targetNodeId) {
@@ -217,25 +395,54 @@ export function createInspectCanvasToolDefinition(deps: {
             message: `Node ${targetNodeId} not found on canvas.`,
           });
         }
-        return JSON.stringify(
-          input.detail_level === "full"
-            ? {
-                ...found,
-                ports: getNodePorts(found.type) ?? null,
-                incomingEdges: content.edges.filter(
-                  (e) => e.target === found.id,
-                ),
-                outgoingEdges: content.edges.filter(
-                  (e) => e.source === found.id,
-                ),
-              }
-            : {
-                ...summarizeNode(found),
-                ...(getNodePorts(found.type)
-                  ? { ports: getNodePorts(found.type) }
-                  : {}),
-              },
+        const bindings = buildReferenceBindings(
+          found.id,
+          content.edges,
+          nodeById,
         );
+        const paged = paginateNodeFields(
+          found,
+          input.text_offset,
+          input.text_limit,
+        );
+        if (input.detail_level === "full") {
+          return JSON.stringify({
+            ...paged.node,
+            ports: getNodePorts(found.type) ?? null,
+            incomingEdges: content.edges.filter((e) => e.target === found.id),
+            outgoingEdges: content.edges.filter((e) => e.source === found.id),
+            ...(bindings.length > 0 ? { referenceBindings: bindings } : {}),
+            ...(paged.textPagination
+              ? { textPagination: paged.textPagination }
+              : {}),
+          });
+        }
+        const rawParams = (found.data.params ?? {}) as Record<string, unknown>;
+        const summary = summarizeNode(found);
+        if (typeof rawParams.text === "string" && rawParams.text) {
+          summary.text = paginateText(
+            rawParams.text,
+            input.text_offset,
+            input.text_limit,
+          ).value;
+        }
+        if (typeof rawParams.prompt === "string" && rawParams.prompt) {
+          summary.prompt = paginateText(
+            rawParams.prompt,
+            input.text_offset,
+            input.text_limit,
+          ).value;
+        }
+        return JSON.stringify({
+          ...summary,
+          ...(getNodePorts(found.type)
+            ? { ports: getNodePorts(found.type) }
+            : {}),
+          ...(bindings.length > 0 ? { referenceBindings: bindings } : {}),
+          ...(paged.textPagination
+            ? { textPagination: paged.textPagination }
+            : {}),
+        });
       }
 
       let filtered = visibleNodes;
@@ -268,6 +475,39 @@ export function createInspectCanvasToolDefinition(deps: {
           .filter((entry) => entry[1] !== undefined),
       );
 
+      const outputNodes =
+        input.detail_level === "full"
+          ? filtered.map((node) => {
+              const paged = paginateNodeFields(
+                node,
+                input.text_offset,
+                input.text_limit,
+              );
+              const bindings = buildReferenceBindings(
+                node.id,
+                content.edges,
+                nodeById,
+              );
+              return {
+                ...paged.node,
+                ...(bindings.length > 0 ? { referenceBindings: bindings } : {}),
+                ...(paged.textPagination
+                  ? { textPagination: paged.textPagination }
+                  : {}),
+              };
+            })
+          : filtered.map((node) => {
+              const bindings = buildReferenceBindings(
+                node.id,
+                content.edges,
+                nodeById,
+              );
+              const summary = summarizeNode(node);
+              return bindings.length > 0
+                ? { ...summary, referenceBindings: bindings }
+                : summary;
+            });
+
       return JSON.stringify({
         canvasId,
         schemaVersion: content.schemaVersion,
@@ -276,12 +516,10 @@ export function createInspectCanvasToolDefinition(deps: {
         matchedCount: filtered.length,
         boundingBox: computeBoundingBox(filtered),
         viewport: content.viewport,
+        assetInventory: buildAssetInventory(visibleNodes),
         nodePorts:
           Object.keys(nodePorts).length > 0 ? nodePorts : CANVAS_NODE_PORTS,
-        nodes:
-          input.detail_level === "full"
-            ? filtered
-            : filtered.map(summarizeNode),
+        nodes: outputNodes,
         edges:
           input.detail_level === "full"
             ? matchedEdges

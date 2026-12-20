@@ -66,7 +66,7 @@ const documentAccess: Pick<CanvasDocumentAccess, "authorize"> = {
   },
 };
 
-function canvasRow(nodes: unknown[]): CanvasRow {
+function canvasRow(nodes: unknown[], edges: unknown[] = []): CanvasRow {
   return {
     id: CANVAS_ID,
     name: "画布",
@@ -75,7 +75,7 @@ function canvasRow(nodes: unknown[]): CanvasRow {
       schemaVersion: 1,
       viewport: { x: 0, y: 0, zoom: 1 },
       nodes,
-      edges: [],
+      edges,
     },
   };
 }
@@ -1069,5 +1069,471 @@ describe("connect 端口校验、nodeTools 与 trigger_node", () => {
     await expect(
       rpcGrantRegistry.verify(observedGrantInsideRpc as string, INSTANCE_ID),
     ).rejects.toThrow("授权不存在或已失效");
+  });
+});
+
+describe("批量创作编排：ref_id、reorder_refs、局部 auto_layout 与 inspect_canvas 增强", () => {
+  it("ref_id 同批创建并互连、更新、分组并返还 refMap，重复 ref_id 被拦截", async () => {
+    const savedDocs: Array<ReturnType<typeof canvasContentSchema.parse>> = [];
+    const output = await invokeManipulate(
+      repo({
+        findById: async () => canvasRow([]),
+        saveContent: async (_i, _c, content) => {
+          savedDocs.push(canvasContentSchema.parse(content));
+          return 1;
+        },
+      }),
+      {
+        operations: [
+          {
+            action: "add_node",
+            ref_id: "script",
+            node_type: "text",
+            label: "剧本",
+            text: "第1集开场",
+            params: { textType: "script" },
+          },
+          {
+            action: "add_node",
+            ref_id: "hero",
+            node_type: "image",
+            label: "主角资产",
+          },
+          {
+            action: "add_node",
+            ref_id: "shot1",
+            node_type: "image-gen",
+            label: "镜头1",
+          },
+          {
+            action: "connect",
+            source: "script",
+            target: "shot1",
+          },
+          {
+            action: "connect",
+            source: "hero",
+            target: "shot1",
+          },
+          {
+            action: "update_node",
+            node_id: "shot1",
+            prompt: "{{ref 1}} 特写镜头",
+          },
+          {
+            action: "group",
+            ref_id: "scene_group",
+            node_ids: ["script", "hero", "shot1"],
+            label: "场景1",
+          },
+          {
+            action: "add_node",
+            ref_id: "hero",
+            node_type: "image",
+            label: "重复引用",
+          },
+        ],
+      },
+    );
+
+    expect(output.success).toBe(true);
+    expect(output.errors).toEqual(['[skip] duplicate ref_id "hero"']);
+    expect(output.refMap).toEqual({
+      script: output.createdIds.op_0,
+      hero: output.createdIds.op_1,
+      shot1: output.createdIds.op_2,
+      scene_group: output.createdIds.op_6,
+    });
+
+    const doc = savedDocs[0];
+    expect(doc).toBeDefined();
+    expect(doc?.nodes).toHaveLength(4);
+    expect(doc?.edges).toHaveLength(2);
+    expect(doc?.edges[0]).toMatchObject({
+      source: output.refMap.script,
+      target: output.refMap.shot1,
+      sourceHandle: "text",
+      targetHandle: "prompt",
+    });
+    expect(doc?.edges[1]).toMatchObject({
+      source: output.refMap.hero,
+      target: output.refMap.shot1,
+      sourceHandle: "image",
+      targetHandle: "refs",
+    });
+    const shotNode = doc?.nodes.find((n) => n.id === output.refMap.shot1);
+    expect(shotNode?.data.params?.prompt).toBe("{{ref 1}} 特写镜头");
+    expect(shotNode?.parentId).toBe(output.refMap.scene_group);
+  });
+
+  it("reorder_refs 按 edge_ids 重排入边 order，未列出入边保持原相对顺序", async () => {
+    const savedDocs: Array<ReturnType<typeof canvasContentSchema.parse>> = [];
+    const nodes = [
+      { id: "img1", type: "image", position: { x: 0, y: 0 }, data: {} },
+      { id: "img2", type: "image", position: { x: 0, y: 100 }, data: {} },
+      { id: "img3", type: "image", position: { x: 0, y: 200 }, data: {} },
+      { id: "igen", type: "image-gen", position: { x: 400, y: 0 }, data: {} },
+    ];
+    const edges = [
+      {
+        id: "e1",
+        source: "img1",
+        sourceHandle: "image",
+        target: "igen",
+        targetHandle: "refs",
+        order: 0,
+        kind: "data",
+      },
+      {
+        id: "e2",
+        source: "img2",
+        sourceHandle: "image",
+        target: "igen",
+        targetHandle: "refs",
+        order: 1,
+        kind: "data",
+      },
+      {
+        id: "e3",
+        source: "img3",
+        sourceHandle: "image",
+        target: "igen",
+        targetHandle: "refs",
+        order: 2,
+        kind: "data",
+      },
+    ];
+    const output = await invokeManipulate(
+      repo({
+        findById: async () => canvasRow(nodes, edges),
+        saveContent: async (_i, _c, content) => {
+          savedDocs.push(canvasContentSchema.parse(content));
+          return 1;
+        },
+      }),
+      {
+        operations: [
+          {
+            action: "reorder_refs",
+            target_id: "missing-node",
+            edge_ids: ["e3"],
+          },
+          {
+            action: "reorder_refs",
+            target_id: "igen",
+            edge_ids: ["e3", "e1"],
+          },
+        ],
+      },
+    );
+
+    expect(output.success).toBe(true);
+    expect(output.applied).toBe(1);
+    expect(output.errors).toEqual(["[skip] node missing-node not found"]);
+    const orderById = Object.fromEntries(
+      (savedDocs[0]?.edges ?? []).map((e) => [e.id, e.order]),
+    );
+    expect(orderById).toEqual({ e3: 0, e1: 1, e2: 2 });
+  });
+
+  it("auto_layout 支持按 group_id 排布组内子节点而不影响组外节点", async () => {
+    const savedDocs: Array<ReturnType<typeof canvasContentSchema.parse>> = [];
+    const nodes = [
+      {
+        id: "grp1",
+        type: "group",
+        position: { x: 100, y: 100 },
+        size: { width: 400, height: 300 },
+        data: { label: "组1" },
+      },
+      {
+        id: "c1",
+        type: "text",
+        parentId: "grp1",
+        extent: "parent",
+        position: { x: 300, y: 200 },
+        size: { width: 120, height: 80 },
+        data: {},
+      },
+      {
+        id: "c2",
+        type: "image-gen",
+        parentId: "grp1",
+        extent: "parent",
+        position: { x: 10, y: 10 },
+        size: { width: 140, height: 100 },
+        data: {},
+      },
+      {
+        id: "outside",
+        type: "text",
+        position: { x: 999, y: 888 },
+        size: { width: 100, height: 60 },
+        data: {},
+      },
+    ];
+    const edges = [
+      {
+        id: "e1",
+        source: "c1",
+        sourceHandle: "text",
+        target: "c2",
+        targetHandle: "prompt",
+        order: 0,
+        kind: "data",
+      },
+    ];
+    const output = await invokeManipulate(
+      repo({
+        findById: async () => canvasRow(nodes, edges),
+        saveContent: async (_i, _c, content) => {
+          savedDocs.push(canvasContentSchema.parse(content));
+          return 1;
+        },
+      }),
+      { operations: [{ action: "auto_layout", group_id: "grp1" }] },
+    );
+
+    expect(output.success).toBe(true);
+    const byId = new Map((savedDocs[0]?.nodes ?? []).map((n) => [n.id, n]));
+    expect(byId.get("c1")?.position).toEqual({ x: 40, y: 40 });
+    expect(byId.get("c2")?.position).toEqual({ x: 240, y: 40 });
+    expect(byId.get("outside")?.position).toEqual({ x: 999, y: 888 });
+    expect(byId.get("grp1")?.size?.width).toBeGreaterThanOrEqual(420);
+  });
+
+  it("auto_layout 支持按 node_ids 排布指定子集并保留子集起点", async () => {
+    const savedDocs: Array<ReturnType<typeof canvasContentSchema.parse>> = [];
+    const nodes = [
+      {
+        id: "n1",
+        type: "text",
+        position: { x: 500, y: 300 },
+        size: { width: 100, height: 60 },
+        data: {},
+      },
+      {
+        id: "n2",
+        type: "image-gen",
+        position: { x: 200, y: 150 },
+        size: { width: 120, height: 80 },
+        data: {},
+      },
+      {
+        id: "other",
+        type: "text",
+        position: { x: 20, y: 30 },
+        size: { width: 100, height: 60 },
+        data: {},
+      },
+    ];
+    const edges = [
+      {
+        id: "e1",
+        source: "n1",
+        sourceHandle: "text",
+        target: "n2",
+        targetHandle: "prompt",
+        order: 0,
+        kind: "data",
+      },
+    ];
+    const output = await invokeManipulate(
+      repo({
+        findById: async () => canvasRow(nodes, edges),
+        saveContent: async (_i, _c, content) => {
+          savedDocs.push(canvasContentSchema.parse(content));
+          return 1;
+        },
+      }),
+      { operations: [{ action: "auto_layout", node_ids: ["n1", "n2"] }] },
+    );
+
+    expect(output.success).toBe(true);
+    const byId = new Map((savedDocs[0]?.nodes ?? []).map((n) => [n.id, n]));
+    expect(byId.get("n1")?.position).toEqual({ x: 200, y: 150 });
+    expect(byId.get("n2")?.position).toEqual({ x: 380, y: 150 });
+    expect(byId.get("other")?.position).toEqual({ x: 20, y: 30 });
+  });
+
+  it("inspect_canvas 输出按 order 排序的 referenceBindings 与 assetInventory 分类统计", async () => {
+    const nodes = [
+      {
+        id: "script1",
+        type: "text",
+        position: { x: 0, y: 0 },
+        data: { label: "分集剧本" },
+      },
+      {
+        id: "img1",
+        type: "image",
+        position: { x: 0, y: 100 },
+        data: { label: "角色A" },
+      },
+      {
+        id: "img2",
+        type: "image",
+        position: { x: 0, y: 200 },
+        data: { label: "场景B" },
+      },
+      {
+        id: "vid1",
+        type: "video",
+        position: { x: 0, y: 300 },
+        data: { label: "片段1" },
+      },
+      {
+        id: "aud1",
+        type: "audio",
+        position: { x: 0, y: 400 },
+        data: { label: "旁白1" },
+      },
+      {
+        id: "igen1",
+        type: "image-gen",
+        position: { x: 300, y: 100 },
+        data: { label: "镜头1" },
+      },
+      {
+        id: "hidden-img",
+        type: "image",
+        hidden: true,
+        position: { x: 0, y: 500 },
+        data: { label: "已隐藏" },
+      },
+    ];
+    const edges = [
+      {
+        id: "e-scene",
+        source: "img2",
+        sourceHandle: "image",
+        target: "igen1",
+        targetHandle: "refs",
+        order: 2,
+        kind: "data",
+      },
+      {
+        id: "e-char",
+        source: "img1",
+        sourceHandle: "image",
+        target: "igen1",
+        targetHandle: "refs",
+        order: 0,
+        kind: "data",
+      },
+    ];
+    const output = await invokeInspect(
+      repo({ findById: async () => canvasRow(nodes, edges) }),
+      { canvasId: CANVAS_ID },
+    );
+
+    expect(output.assetInventory).toEqual({
+      scripts: {
+        count: 1,
+        items: [{ id: "script1", type: "text", label: "分集剧本" }],
+      },
+      images: {
+        count: 2,
+        items: [
+          { id: "img1", type: "image", label: "角色A" },
+          { id: "img2", type: "image", label: "场景B" },
+        ],
+      },
+      videos: {
+        count: 1,
+        items: [{ id: "vid1", type: "video", label: "片段1" }],
+      },
+      audios: {
+        count: 1,
+        items: [{ id: "aud1", type: "audio", label: "旁白1" }],
+      },
+      generators: {
+        count: 1,
+        items: [{ id: "igen1", type: "image-gen", label: "镜头1" }],
+      },
+    });
+
+    const igenSummary = output.nodes.find(
+      (n: { id: string }) => n.id === "igen1",
+    );
+    expect(igenSummary.referenceBindings).toEqual([
+      {
+        ref: "{{ref 1}}",
+        order: 0,
+        edgeId: "e-char",
+        sourceId: "img1",
+        sourceLabel: "角色A",
+        sourceType: "image",
+      },
+      {
+        ref: "{{ref 2}}",
+        order: 2,
+        edgeId: "e-scene",
+        sourceId: "img2",
+        sourceLabel: "场景B",
+        sourceType: "image",
+      },
+    ]);
+  });
+
+  it("inspect_canvas 支持长文本 text_offset / text_limit 无损分段续读", async () => {
+    const longScript = `${"A".repeat(800)}${"B".repeat(800)}${"C".repeat(250)}`;
+    const node = {
+      id: "long-script",
+      type: "text",
+      position: { x: 0, y: 0 },
+      data: { label: "长剧本", params: { text: longScript } },
+    };
+
+    const page1 = await invokeInspect(
+      repo({ findById: async () => canvasRow([node]) }),
+      { canvasId: CANVAS_ID },
+      { node_id: "long-script", detail_level: "full" },
+    );
+    expect(page1.data.params.text).toBe(longScript.slice(0, 800));
+    expect(page1.textPagination).toEqual({
+      offset: 0,
+      limit: 800,
+      totalLength: 1850,
+      hasMore: true,
+      nextOffset: 800,
+    });
+
+    const page2 = await invokeInspect(
+      repo({ findById: async () => canvasRow([node]) }),
+      { canvasId: CANVAS_ID },
+      {
+        node_id: "long-script",
+        text_offset: page1.textPagination.nextOffset,
+        text_limit: 800,
+      },
+    );
+    expect(page2.text).toBe(longScript.slice(800, 1600));
+    expect(page2.textPagination).toEqual({
+      offset: 800,
+      limit: 800,
+      totalLength: 1850,
+      hasMore: true,
+      nextOffset: 1600,
+    });
+
+    const page3 = await invokeInspect(
+      repo({ findById: async () => canvasRow([node]) }),
+      { canvasId: CANVAS_ID },
+      {
+        node_id: "long-script",
+        text_offset: page2.textPagination.nextOffset,
+        text_limit: 800,
+      },
+    );
+    expect(page3.text).toBe(longScript.slice(1600));
+    expect(page3.textPagination).toEqual({
+      offset: 1600,
+      limit: 800,
+      totalLength: 1850,
+      hasMore: false,
+      nextOffset: null,
+    });
+    expect(page1.data.params.text + page2.text + page3.text).toBe(longScript);
   });
 });

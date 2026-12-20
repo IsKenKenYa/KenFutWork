@@ -117,12 +117,19 @@ export function wouldCreateCycle(
   return false;
 }
 
-/** 基于有向边对顶层节点执行分层（DAG 左→右）自动排布。 */
+/** 基于有向边对节点集合执行分层（DAG 左→右）自动排布。 */
 export function computeTopologicalNodePositions(
   nodes: readonly CanvasNode[],
   edges: readonly CanvasEdge[],
+  options?: {
+    includeChildren?: boolean;
+    originX?: number;
+    originY?: number;
+  },
 ): Map<string, { x: number; y: number }> {
-  const topLevel = nodes.filter((node) => !node.hidden && !node.parentId);
+  const topLevel = options?.includeChildren
+    ? nodes.filter((node) => !node.hidden)
+    : nodes.filter((node) => !node.hidden && !node.parentId);
   const topIds = new Set(topLevel.map((node) => node.id));
   const inDegree = new Map<string, number>();
   const outgoing = new Map<string, string[]>();
@@ -177,10 +184,11 @@ export function computeTopologicalNodePositions(
 
   const positions = new Map<string, { x: number; y: number }>();
   const sortedLayers = [...layers.keys()].sort((a, b) => a - b);
-  let currentX = 0;
+  let currentX = options?.originX ?? 0;
+  const originY = options?.originY ?? 0;
   for (const layer of sortedLayers) {
     const column = layers.get(layer) ?? [];
-    let currentY = 0;
+    let currentY = originY;
     let maxColWidth = 0;
     for (const node of column) {
       const bounds = getNodeBounds(node);

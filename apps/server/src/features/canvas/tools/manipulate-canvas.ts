@@ -47,6 +47,7 @@ const operationSchema = z.object({
       "delete",
       "connect",
       "disconnect",
+      "reorder_refs",
       "group",
       "ungroup",
       "align",
@@ -56,6 +57,13 @@ const operationSchema = z.object({
     ])
     .describe("The KenFutCanvas graph operation to perform"),
 
+  ref_id: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Temporary reference ID assigned on add_node/group so later operations in the same batch can reference the created node",
+    ),
   node_id: z
     .string()
     .optional()
@@ -99,6 +107,15 @@ const operationSchema = z.object({
     .describe("Additional node data fields merged into node.data"),
 
   edge_id: z.string().optional().describe("Edge ID for disconnect"),
+  edge_ids: z
+    .array(z.string())
+    .optional()
+    .describe("Ordered incoming edge IDs for reorder_refs"),
+  target_id: z.string().optional().describe("Target node ID for reorder_refs"),
+  group_id: z
+    .string()
+    .optional()
+    .describe("Group node ID for scoped auto_layout"),
   source: z
     .string()
     .optional()
@@ -123,7 +140,7 @@ const operationSchema = z.object({
   node_ids: z
     .array(z.string())
     .optional()
-    .describe("List of node IDs for group, align, or distribute"),
+    .describe("List of node IDs for group, align, distribute, or auto_layout"),
   alignment: z
     .enum(["left", "right", "center", "top", "bottom", "middle"])
     .optional()
@@ -151,6 +168,48 @@ type Operation = z.infer<typeof operationSchema>;
 
 function targetNodeId(op: Operation): string | undefined {
   return op.node_id ?? op.element_id;
+}
+
+function resolveNodeId(
+  id: string | undefined,
+  refMap: ReadonlyMap<string, string>,
+): string | undefined {
+  if (id === undefined) return undefined;
+  return refMap.get(id) ?? id;
+}
+
+/** 将同批操作中的临时 `ref_id` 替换为真实节点 ID。 */
+function resolveOperationRefs(
+  op: Operation,
+  refMap: ReadonlyMap<string, string>,
+): Operation {
+  if (refMap.size === 0) return op;
+  const resolved: Operation = { ...op };
+  if (op.node_id !== undefined) {
+    resolved.node_id = resolveNodeId(op.node_id, refMap);
+  }
+  if (op.element_id !== undefined) {
+    resolved.element_id = resolveNodeId(op.element_id, refMap);
+  }
+  if (op.parent_id !== undefined) {
+    resolved.parent_id = resolveNodeId(op.parent_id, refMap);
+  }
+  if (op.group_id !== undefined) {
+    resolved.group_id = resolveNodeId(op.group_id, refMap);
+  }
+  if (op.source !== undefined) {
+    resolved.source = resolveNodeId(op.source, refMap);
+  }
+  if (op.target !== undefined) {
+    resolved.target = resolveNodeId(op.target, refMap);
+  }
+  if (op.target_id !== undefined) {
+    resolved.target_id = resolveNodeId(op.target_id, refMap);
+  }
+  if (op.node_ids !== undefined) {
+    resolved.node_ids = op.node_ids.map((id) => refMap.get(id) ?? id);
+  }
+  return resolved;
 }
 
 function applyAddNode(nodes: CanvasNode[], op: Operation): HandlerResult {
@@ -539,10 +598,112 @@ function applyDistribute(nodes: CanvasNode[], op: Operation): HandlerResult {
   return { description: `distributed ${targets.length} nodes (${direction})` };
 }
 
+function applyReorderRefs(
+  nodes: CanvasNode[],
+  edges: CanvasEdge[],
+  op: Operation,
+): HandlerResult {
+  const targetId = op.target_id ?? op.target ?? targetNodeId(op);
+  const target = findNode(nodes, targetId);
+  if (!target) {
+    return { description: `[skip] node ${targetId} not found` };
+  }
+  if (!op.edge_ids) {
+    return { description: "[skip] reorder_refs requires edge_ids" };
+  }
+
+  const incoming = edges.filter((edge) => edge.target === target.id);
+  const incomingById = new Map(incoming.map((edge) => [edge.id, edge]));
+  const ordered: CanvasEdge[] = [];
+  const seen = new Set<string>();
+  for (const edgeId of op.edge_ids) {
+    if (seen.has(edgeId)) continue;
+    const edge = incomingById.get(edgeId);
+    if (!edge) continue;
+    seen.add(edgeId);
+    ordered.push(edge);
+  }
+  // 未列出的入边紧随其后，保持原有 order 相对顺序。
+  const remaining = incoming
+    .filter((edge) => !seen.has(edge.id))
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const finalOrder = [...ordered, ...remaining];
+  for (const [idx, edge] of finalOrder.entries()) {
+    edge.order = idx;
+  }
+
+  return {
+    description: `reordered ${finalOrder.length} incoming edge(s) on ${shortNodeLabel(target)}`,
+  };
+}
+
 function applyAutoLayout(
   nodes: CanvasNode[],
   edges: CanvasEdge[],
+  op: Operation,
 ): HandlerResult {
+  if (op.group_id) {
+    const group = findNode(nodes, op.group_id);
+    if (group?.type !== "group") {
+      return { description: `[skip] group node ${op.group_id} not found` };
+    }
+    const children = nodes.filter(
+      (node) => !node.hidden && node.parentId === group.id,
+    );
+    if (children.length === 0) {
+      return { description: `auto-laid out 0 nodes in group ${group.id}` };
+    }
+    const positions = computeTopologicalNodePositions(children, edges, {
+      includeChildren: true,
+      originX: GROUP_PADDING,
+      originY: GROUP_PADDING,
+    });
+    let maxRight = 0;
+    let maxBottom = 0;
+    for (const child of children) {
+      const nextPos = positions.get(child.id);
+      if (nextPos) {
+        child.position = nextPos;
+      }
+      const bounds = getNodeBounds(child);
+      if (child.position.x + bounds.width > maxRight) {
+        maxRight = child.position.x + bounds.width;
+      }
+      if (child.position.y + bounds.height > maxBottom) {
+        maxBottom = child.position.y + bounds.height;
+      }
+    }
+    group.size = {
+      width: Math.max(group.size?.width ?? 0, maxRight + GROUP_PADDING),
+      height: Math.max(group.size?.height ?? 0, maxBottom + GROUP_PADDING),
+    };
+    return {
+      description: `auto-laid out ${positions.size} nodes in group ${group.id}`,
+    };
+  }
+
+  if (op.node_ids && op.node_ids.length > 0) {
+    const idSet = new Set(op.node_ids);
+    const subset = nodes.filter((node) => !node.hidden && idSet.has(node.id));
+    if (subset.length === 0) {
+      return { description: "[skip] auto_layout requires valid node_ids" };
+    }
+    const originX = Math.min(...subset.map((node) => node.position.x));
+    const originY = Math.min(...subset.map((node) => node.position.y));
+    const positions = computeTopologicalNodePositions(subset, edges, {
+      includeChildren: true,
+      originX,
+      originY,
+    });
+    for (const node of subset) {
+      const nextPos = positions.get(node.id);
+      if (nextPos) {
+        node.position = nextPos;
+      }
+    }
+    return { description: `auto-laid out ${positions.size} selected nodes` };
+  }
+
   const positions = computeTopologicalNodePositions(nodes, edges);
   for (const node of nodes) {
     const nextPos = positions.get(node.id);
@@ -609,7 +770,7 @@ export function createManipulateCanvasToolDefinition(deps: {
   return {
     name: "manipulate_canvas",
     description:
-      "Manipulate KenFutCanvas nodes and edges. Supports: add_node, update_node (prompt/params/status/history), move, resize, delete, connect (validates ports, types, single-input limits, and acyclic data edges), disconnect, group, ungroup, align, distribute, auto_layout, and trigger_node (dispatches real node tool execution via connected canvas RPC). Returns created node IDs and versions.",
+      "Manipulate KenFutCanvas nodes and edges. Supports: add_node (optional ref_id for same-batch references), update_node (prompt/params/status/history), move, resize, delete, connect (validates ports, types, single-input limits, and acyclic data edges), disconnect, reorder_refs (reorders incoming edge order for {{ref N}}), group (optional ref_id), ungroup, align, distribute, auto_layout (optional group_id or node_ids for scoped layout), and trigger_node (dispatches real node tool execution via connected canvas RPC). Returns created node IDs, refMap, and versions.",
     scope: "design",
     access: "write",
     zodSchema: manipulateCanvasSchema,
@@ -648,11 +809,22 @@ export function createManipulateCanvasToolDefinition(deps: {
       const descriptions: string[] = [];
       const errors: string[] = [];
       const createdIds: Record<string, string> = {};
+      const refMap = new Map<string, string>();
       const pendingTriggers: PendingNodeTrigger[] = [];
       let hasGraphMutations = false;
 
-      for (const [i, op] of input.operations.entries()) {
+      for (const [i, rawOp] of input.operations.entries()) {
+        const op = resolveOperationRefs(rawOp, refMap);
         try {
+          if (
+            op.ref_id &&
+            (op.action === "add_node" || op.action === "group") &&
+            refMap.has(op.ref_id)
+          ) {
+            errors.push(`[skip] duplicate ref_id "${op.ref_id}"`);
+            continue;
+          }
+
           if (op.action === "trigger_node") {
             const prepared = prepareTriggerNode(content.nodes, op);
             if (!prepared.ok) {
@@ -686,6 +858,9 @@ export function createManipulateCanvasToolDefinition(deps: {
             case "disconnect":
               result = applyDisconnect(content.edges, op);
               break;
+            case "reorder_refs":
+              result = applyReorderRefs(content.nodes, content.edges, op);
+              break;
             case "group":
               result = applyGroup(content.nodes, op);
               break;
@@ -699,7 +874,7 @@ export function createManipulateCanvasToolDefinition(deps: {
               result = applyDistribute(content.nodes, op);
               break;
             case "auto_layout":
-              result = applyAutoLayout(content.nodes, content.edges);
+              result = applyAutoLayout(content.nodes, content.edges, op);
               break;
           }
 
@@ -710,6 +885,12 @@ export function createManipulateCanvasToolDefinition(deps: {
             descriptions.push(result.description);
             if (result.createdId) {
               createdIds[`op_${i}`] = result.createdId;
+              if (
+                op.ref_id &&
+                (op.action === "add_node" || op.action === "group")
+              ) {
+                refMap.set(op.ref_id, result.createdId);
+              }
             }
           }
         } catch (error) {
@@ -853,6 +1034,9 @@ export function createManipulateCanvasToolDefinition(deps: {
       };
       if (Object.keys(createdIds).length > 0) {
         output.createdIds = createdIds;
+      }
+      if (refMap.size > 0) {
+        output.refMap = Object.fromEntries(refMap);
       }
       if (triggerResults.length > 0) {
         output.triggerResults = triggerResults;
