@@ -235,12 +235,7 @@ function defaultModelCapability(protocol: ProviderProtocol): ModelCapability {
 function createDraftFormModel(
   existing?: ProviderInstanceModel,
 ): ProviderSettingsFormModel {
-  const inputModalities = existing?.modalities?.input ?? [];
-  const supportsImage =
-    existing?.vision === true || inputModalities.includes("image");
-  const supportsVideo = inputModalities.includes("video");
-  const supportsAudio = inputModalities.includes("audio");
-  const supportsPdf = inputModalities.includes("pdf");
+  const supportsImage = existing?.vision === true;
   const reasoningValues = existing?.reasoningEfforts?.length
     ? ["off", ...existing.reasoningEfforts]
     : ["off", "low", "medium", "high"];
@@ -255,9 +250,9 @@ function createDraftFormModel(
           inputFormat: {
             supportsText: true,
             supportsImage,
-            supportsVideo,
-            supportsAudio,
-            supportsPdf,
+            supportsVideo: false,
+            supportsAudio: false,
+            supportsPdf: false,
           },
         },
         ...(existing.maxOutputTokens
@@ -281,9 +276,9 @@ function createDraftFormModel(
       inputFormat: {
         supportsText: true,
         supportsImage,
-        supportsVideo,
-        supportsAudio,
-        supportsPdf,
+        supportsVideo: false,
+        supportsAudio: false,
+        supportsPdf: false,
       },
     },
     optionSpecs: {
@@ -300,11 +295,15 @@ function createDraftFormModel(
   };
 
   return {
+    kind: "candidate",
     modelId: existing?.id ?? "",
     config,
     personalConfig,
     inheritedConfig: DEFAULT_DRAFT_CHAT_INHERITED_CONFIG,
     builtin: false,
+    hasPersonalConfig: Boolean(existing),
+    executable: true,
+    selectable: true,
     useRecommendedConfig: true,
     ...(existing ? { native: existing } : {}),
   };
@@ -322,14 +321,6 @@ function formModelToNativeChatModel(
     formModel.config.optionSpecs?.reasoningLevel?.values ?? []
   ).filter((value) => value !== "off" && value !== "none");
 
-  const inputModalities: Array<"text" | "image" | "video" | "audio" | "pdf"> = [
-    "text",
-  ];
-  if (inputFormat?.supportsImage) inputModalities.push("image");
-  if (inputFormat?.supportsVideo) inputModalities.push("video");
-  if (inputFormat?.supportsAudio) inputModalities.push("audio");
-  if (inputFormat?.supportsPdf) inputModalities.push("pdf");
-
   return {
     ...(previous ?? {}),
     id,
@@ -338,14 +329,10 @@ function formModelToNativeChatModel(
     enabled: formModel.config.enabled !== false,
     ...(props?.contextWindow ? { contextWindow: props.contextWindow } : {}),
     ...(maxOutputTokens ? { maxOutputTokens } : {}),
-    ...(inputFormat?.supportsImage ? { vision: true } : { vision: false }),
+    vision: inputFormat?.supportsImage === true,
     ...(reasoningValues.length > 0
-      ? { reasoning: true, reasoningEfforts: reasoningValues }
+      ? { reasoningEfforts: reasoningValues }
       : {}),
-    modalities: {
-      input: inputModalities,
-      output: ["text"],
-    },
   };
 }
 
@@ -937,7 +924,7 @@ export function AddProviderDialog({
                           className="flex min-h-14 min-w-0 items-center gap-3 rounded-lg border border-border bg-surface px-3.5 py-2.5 text-left transition-colors hover:border-border-hover hover:bg-hover disabled:opacity-60"
                         >
                           <ProviderLogo
-                            logo={template.config.logo}
+                            logo={template.config.logo ?? null}
                             className="size-7 shrink-0"
                           />
                           <span className="min-w-0 flex-1 truncate text-ui-base font-medium text-foreground">
@@ -1409,7 +1396,9 @@ export function AddProviderDialog({
         draft={modelEditor.draft}
         draftErrorMessage={modelCommitError ?? modelDraftErrorMessage}
         draftErrorField={modelDraftErrorField}
-        inheritedConfig={modelEditor.inheritedConfig}
+        {...(modelEditor.inheritedConfig
+          ? { inheritedConfig: modelEditor.inheritedConfig }
+          : {})}
         overrideFields={modelEditor.overrides}
         onOpenChange={(nextOpen) => {
           setModelDialogOpen(nextOpen);
@@ -1461,15 +1450,17 @@ export function AddProviderDialog({
             </Select>
           </div>
         }
-        editorContent={
-          isGenerationDraft ? (
-            <GenerationModelFields
-              hideCapability
-              model={nativeDraft}
-              onChange={changeNativeDraft}
-            />
-          ) : undefined
-        }
+        {...(isGenerationDraft
+          ? {
+              editorContent: (
+                <GenerationModelFields
+                  hideCapability
+                  model={nativeDraft}
+                  onChange={changeNativeDraft}
+                />
+              ),
+            }
+          : {})}
       />
     </>
   );
