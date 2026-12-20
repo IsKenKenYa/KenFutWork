@@ -1836,4 +1836,174 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       screen.getByRole("tab", { name: "画布" }).getAttribute("aria-selected"),
     ).toBe("true");
   });
+
+  it("caches listModels, getModelSchema, and listLibraryAssets across concurrent and repeated calls, invalidating library cache on upload", async () => {
+    mocks.fetchImageModels.mockResolvedValue({
+      models: [
+        {
+          id: "driver:img-srv:flux",
+          displayName: "Flux Pro",
+          provider: "flux",
+          source: "driver",
+          mediaDriverId: "img-srv",
+          parameters: [{ key: "steps", label: "步数", type: "number" }],
+        },
+      ],
+    });
+    mocks.fetchVideoModels.mockResolvedValue({ models: [] });
+    mocks.fetchModels.mockResolvedValue({ models: [] });
+    mocks.fetchProject.mockResolvedValue({
+      project: { id: "project-1", brand_kit_id: "bk-1" },
+    });
+    mocks.fetchBrandKit.mockResolvedValue({
+      brandKit: { id: "bk-1", name: "品牌库" },
+      assets: [
+        {
+          id: "bk-asset-1",
+          display_name: "Logo 主标",
+          file_url: "/api/assets/bk-logo.png",
+          metadata: { mimeType: "image/png" },
+        },
+      ],
+    });
+    mocks.listCanvasNodeAssets.mockImplementation(
+      async (_tok: string | null, _cid: string, nodeId: string) =>
+        nodeId === "_library"
+          ? {
+              assets: [
+                {
+                  nodeId: "_library",
+                  assetName: "hero.png",
+                  mimeType: "image/png",
+                  sizeBytes: 10,
+                  createdAt: "2026-10-15T00:00:00.000Z",
+                  url: "/api/canvases/canvas-cache/nodes/_library/assets/hero.png",
+                },
+              ],
+            }
+          : { assets: [] },
+    );
+    mocks.uploadCanvasNodeAsset.mockResolvedValue({
+      asset: {
+        nodeId: "_library",
+        assetName: "new-ref.png",
+        mimeType: "image/png",
+        sizeBytes: 12,
+        createdAt: "2026-10-15T00:00:01.000Z",
+        url: "/api/canvases/canvas-cache/nodes/_library/assets/new-ref.png",
+      },
+    });
+
+    const adapter = createKenFutCanvasHostAdapter({
+      canvasId: "canvas-cache",
+      projectId: "project-1",
+      accessToken: "tok",
+      getRevision: () => "rev-1",
+      onRevisionChanged: vi.fn(),
+      getDocument: () => ({
+        schemaVersion: 1,
+        id: "canvas-cache",
+        viewport: { x: 0, y: 0, zoom: 1 },
+        edges: [],
+        nodes: [
+          {
+            id: "node-char-1",
+            type: "image-gen",
+            position: { x: 0, y: 0 },
+            data: {
+              label: "角色设定板",
+              outputs: {
+                image: {
+                  id: "out-char",
+                  kind: "image",
+                  url: "/api/canvases/canvas-cache/nodes/node-char-1/assets/char.png",
+                },
+              },
+            },
+          },
+          {
+            id: "node-char-dup",
+            type: "image",
+            position: { x: 200, y: 0 },
+            data: {
+              label: "重复引用图",
+              outputs: {
+                image: {
+                  id: "out-char-dup",
+                  kind: "image",
+                  url: "/api/canvases/canvas-cache/nodes/node-char-1/assets/char.png",
+                },
+              },
+            },
+          },
+          {
+            id: "node-vid-1",
+            type: "video-gen",
+            position: { x: 400, y: 0 },
+            data: {
+              label: "镜头动态视频",
+              outputs: {
+                video: {
+                  id: "out-vid",
+                  kind: "video",
+                  url: "/api/canvases/canvas-cache/nodes/node-vid-1/assets/shot.mp4",
+                },
+              },
+            },
+          },
+        ],
+      }),
+    });
+
+    // 并发与短时重复调用 listModels 只触发一次 fetchImageModels，且 getModelSchema 命中缓存
+    const [m1, m2] = await Promise.all([
+      adapter.models.listModels("image"),
+      adapter.models.listModels("image"),
+    ]);
+    const m3 = await adapter.models.listModels("image");
+    const schema = await adapter.models.getModelSchema?.("driver:img-srv:flux");
+    expect(m1).toHaveLength(1);
+    expect(m2).toHaveLength(1);
+    expect(m3).toHaveLength(1);
+    expect(schema).toMatchObject({ type: "object" });
+    expect(mocks.fetchImageModels).toHaveBeenCalledTimes(1);
+
+    // 并发与重复调用 listLibraryAssets 命中缓存，且汇总画布媒体节点并按 URL 去重
+    const [lib1, lib2] = await Promise.all([
+      adapter.assets.listLibraryAssets?.(),
+      adapter.assets.listLibraryAssets?.(),
+    ]);
+    const lib3 = await adapter.assets.listLibraryAssets?.();
+    expect(mocks.fetchProject).toHaveBeenCalledTimes(1);
+    expect(mocks.fetchBrandKit).toHaveBeenCalledTimes(1);
+    expect(mocks.listCanvasNodeAssets).toHaveBeenCalledTimes(2);
+    expect(lib1).toEqual(lib2);
+    expect(lib3).toEqual(lib1);
+
+    const charEntry = lib1?.find((item) => item.name === "[图像] 角色设定板");
+    const videoEntry = lib1?.find(
+      (item) => item.name === "[视频] 镜头动态视频",
+    );
+    expect(charEntry).toBeTruthy();
+    expect(videoEntry).toBeTruthy();
+    expect(
+      lib1?.filter(
+        (item) =>
+          item.url ===
+          "/api/canvases/canvas-cache/nodes/node-char-1/assets/char.png",
+      ),
+    ).toHaveLength(1);
+
+    // 上传节点资产后主动失效缓存，下次查询重新拉取
+    await adapter.assets.uploadAsset({
+      canvasId: "canvas-cache",
+      nodeId: "_library",
+      fileName: "new-ref.png",
+      mimeType: "image/png",
+      data: "QUJD",
+    });
+    await adapter.assets.listLibraryAssets?.();
+    expect(mocks.fetchProject).toHaveBeenCalledTimes(2);
+    expect(mocks.listCanvasNodeAssets).toHaveBeenCalledTimes(4);
+  });
 });

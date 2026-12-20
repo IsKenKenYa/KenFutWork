@@ -1,5 +1,12 @@
 import { ArrowLeft, ArrowRight, AtSign, Link2, Sparkles } from "lucide-react";
-import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useStore } from "zustand";
 import type { CanvasAssetDescriptor } from "../adapter/types.js";
 import { useCanvasEngine } from "../engine/context.js";
@@ -92,11 +99,13 @@ export function MentionPromptInput(props: MentionPromptInputProps) {
     MentionLibraryAsset[]
   >([]);
 
-  useEffect(() => {
+  const isMentionOpen = mentionQuery !== null;
+
+  const refreshLibraryAssets = useCallback(() => {
     const listLibrary = adapter?.assets?.listLibraryAssets;
     if (!listLibrary) {
       setAdapterLibraryAssets([]);
-      return;
+      return () => {};
     }
     let active = true;
     void listLibrary()
@@ -111,6 +120,14 @@ export function MentionPromptInput(props: MentionPromptInputProps) {
       active = false;
     };
   }, [adapter]);
+
+  useEffect(() => refreshLibraryAssets(), [refreshLibraryAssets]);
+
+  useEffect(() => {
+    // 展开 @ 弹窗时重新读取以纳入画布新产出的媒体节点（远程列表走宿主 TTL 缓存）。
+    if (!isMentionOpen) return;
+    return refreshLibraryAssets();
+  }, [isMentionOpen, refreshLibraryAssets]);
 
   const mergedLibraryAssets = useMemo(() => {
     const byId = new Map<string, MentionLibraryAsset>();

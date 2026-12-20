@@ -2653,22 +2653,29 @@
   opacity: 0.88;
 }
 
-/* 空画布快捷开局条 */
-.kfc-empty-quickbar {
+/* 空画布快捷开局条与模板入口 */
+.kfc-empty-starter {
   position: absolute;
   top: 50%;
   left: 50%;
   z-index: 15;
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 48px);
+  transform: translate(-50%, -50%);
+}
+
+.kfc-empty-quickbar {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  max-width: calc(100% - 48px);
   margin: 0;
   padding: 6px;
   min-inline-size: 0;
-  transform: translate(-50%, -50%);
   border: var(--kfc-border-width) solid var(--kfc-border);
   border-radius: var(--kfc-chrome-radius, 999px);
   background: var(--kfc-chrome-bg);
@@ -2698,6 +2705,56 @@
 
 .kfc-empty-quickbar__btn:hover {
   background: var(--kfc-field-bg);
+}
+
+.kfc-empty-templates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 5px 10px;
+  min-inline-size: 0;
+  border: var(--kfc-border-width) solid var(--kfc-border-subtle);
+  border-radius: var(--kfc-chrome-radius, 999px);
+  background: var(--kfc-chrome-bg);
+  backdrop-filter: blur(var(--kfc-blur));
+  box-shadow: var(--kfc-shadow);
+}
+
+.kfc-empty-templates__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px 0 2px;
+  color: var(--kfc-text-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.kfc-empty-templates__btn {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  border-radius: var(--kfc-chrome-radius, 999px);
+  background: var(--kfc-field-bg);
+  color: var(--kfc-text);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--kfc-duration) var(--kfc-ease),
+    border-color var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-empty-templates__btn:hover {
+  background: var(--kfc-surface-elevated);
+  border-color: var(--kfc-border-hover);
 }
 
 /* 离屏「返回节点」胶囊 */
@@ -2842,6 +2899,8 @@
     .kfc-inspector-dock__submit,
     .kfc-empty-quickbar,
     .kfc-empty-quickbar__btn,
+    .kfc-empty-templates,
+    .kfc-empty-templates__btn,
     .kfc-offscreen-return,
     .kfc-context-menu,
     .kfc-context-menu__item

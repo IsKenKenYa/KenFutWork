@@ -789,4 +789,89 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
       }),
     );
   });
+
+  it("instantiates short-drama-storyboard template from empty canvas in a single undo step", () => {
+    const registry = createDemoNodeRegistry();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: createEmptyCanvasDocument(),
+    });
+
+    render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    const templateBar = screen.getByTestId("kfc-empty-templates");
+    expect(within(templateBar).getByText("从模板开始")).toBeInTheDocument();
+    fireEvent.click(
+      within(templateBar).getByRole("button", { name: "短剧分镜工作流" }),
+    );
+
+    const doc = store.getState().document;
+    expect(doc.nodes).toHaveLength(5);
+    expect(doc.edges).toHaveLength(5);
+
+    const keyframe = doc.nodes.find((n) => n.data.label === "分镜关键帧");
+    expect(keyframe).toBeTruthy();
+    const keyframePrompt = String(keyframe?.data.params?.prompt ?? "");
+    expect(keyframePrompt).toContain("{{ref 1}}");
+    expect(keyframePrompt).toContain("{{ref 2}}");
+
+    const refEdges = doc.edges
+      .filter((e) => e.target === keyframe?.id && e.targetHandle === "refs")
+      .sort((a, b) => a.order - b.order);
+    expect(refEdges).toHaveLength(2);
+    expect(refEdges[0]?.order).toBe(0);
+    expect(refEdges[1]?.order).toBe(1);
+
+    // 整个模板实例化仅占用一次撤销步
+    expect(store.getState().past).toHaveLength(1);
+    act(() => {
+      store.getState().undo();
+    });
+    expect(store.getState().document.nodes).toHaveLength(0);
+    expect(store.getState().document.edges).toHaveLength(0);
+  });
+
+  it("instantiates a template at clicked position via pane context menu", () => {
+    const registry = createDemoNodeRegistry();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: createDemoCanvasDocument(),
+    });
+    const beforeCount = store.getState().document.nodes.length;
+
+    const { container } = render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    const pane = container.querySelector(".react-flow__pane") as HTMLElement;
+    fireEvent.contextMenu(pane, { clientX: 300, clientY: 220 });
+    const ctxMenu = screen.getByRole("menu", { name: "画布快捷菜单" });
+    fireEvent.click(
+      within(ctxMenu).getByRole("menuitem", { name: "使用模板" }),
+    );
+    fireEvent.click(
+      within(ctxMenu).getByRole("menuitem", { name: "角色三视图设定" }),
+    );
+
+    const doc = store.getState().document;
+    expect(doc.nodes).toHaveLength(beforeCount + 3);
+    const briefNode = doc.nodes.find((n) => n.data.label === "角色外貌设定");
+    const sheetNode = doc.nodes.find((n) => n.data.label === "四视图角色板");
+    expect(briefNode).toBeTruthy();
+    expect(sheetNode).toBeTruthy();
+    const { viewport } = store.getState().document;
+    const expectedX = (300 - viewport.x) / viewport.zoom;
+    const expectedY = (220 - viewport.y) / viewport.zoom;
+    expect(briefNode?.position.x).toBeCloseTo(expectedX, 4);
+    expect(briefNode?.position.y).toBeCloseTo(expectedY, 4);
+    expect((sheetNode?.position.x ?? 0) > (briefNode?.position.x ?? 0)).toBe(
+      true,
+    );
+  });
 });

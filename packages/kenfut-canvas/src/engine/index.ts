@@ -10,5 +10,6 @@ export * from "./NodeFloatingBar.js";
 export * from "./NodeInspectorDock.js";
 export * from "./store.js";
 export * from "./ToolRail.js";
+export * from "./templates.js";
 export * from "./themes.js";
 export * from "./validation.js";

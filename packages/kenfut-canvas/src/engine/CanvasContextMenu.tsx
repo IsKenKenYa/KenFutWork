@@ -10,6 +10,7 @@ import {
   FolderKanban,
   Image as ImageIcon,
   Layers,
+  LayoutTemplate,
   Maximize,
   Plus,
   Redo2,
@@ -20,6 +21,7 @@ import {
 } from "lucide-react";
 import { type ComponentType, useEffect, useRef, useState } from "react";
 import type { CanvasPosition } from "../schema/index.js";
+import { BUILTIN_CANVAS_TEMPLATES } from "./templates.js";
 
 type MenuIcon = ComponentType<{ size?: number | string; className?: string }>;
 
@@ -79,6 +81,7 @@ export interface CanvasContextMenuProps {
   canUndo: boolean;
   canRedo: boolean;
   onAddNode: (type: string, position: CanvasPosition) => void;
+  onApplyTemplate?: (templateId: string, position: CanvasPosition) => void;
   onArrange: (direction: "LR" | "TB") => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -97,6 +100,7 @@ export function CanvasContextMenu(props: CanvasContextMenuProps) {
     canUndo,
     canRedo,
     onAddNode,
+    onApplyTemplate,
     onArrange,
     onUndo,
     onRedo,
@@ -105,6 +109,7 @@ export function CanvasContextMenu(props: CanvasContextMenuProps) {
   } = props;
   const menuRef = useRef<HTMLDivElement>(null);
   const [addSectionOpen, setAddSectionOpen] = useState(true);
+  const [templateSectionOpen, setTemplateSectionOpen] = useState(false);
   const [openCategoryId, setOpenCategoryId] = useState<string | null>("basic");
 
   useEffect(() => {
@@ -204,6 +209,48 @@ export function CanvasContextMenu(props: CanvasContextMenuProps) {
             );
           })}
         </div>
+      ) : null}
+
+      {onApplyTemplate ? (
+        <>
+          <hr className="kfc-context-menu__sep" />
+          <button
+            type="button"
+            role="menuitem"
+            aria-expanded={templateSectionOpen}
+            className="kfc-context-menu__item kfc-context-menu__item--parent"
+            onClick={() => setTemplateSectionOpen((open) => !open)}
+          >
+            <LayoutTemplate size={14} />
+            <span>使用模板</span>
+            <span className="kfc-context-menu__chevron">
+              {templateSectionOpen ? (
+                <ChevronDown size={13} />
+              ) : (
+                <ChevronRight size={13} />
+              )}
+            </span>
+          </button>
+          {templateSectionOpen ? (
+            <div className="kfc-context-menu__sublist">
+              {BUILTIN_CANVAS_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  role="menuitem"
+                  className="kfc-context-menu__item kfc-context-menu__item--sub"
+                  onClick={() => {
+                    onApplyTemplate(tpl.id, flow);
+                    onClose();
+                  }}
+                >
+                  <LayoutTemplate size={13} />
+                  <span>{tpl.name}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </>
       ) : null}
 
       <hr className="kfc-context-menu__sep" />

@@ -144,9 +144,22 @@ export function createKenFutModelsAndGenerationAdapters(options: {
   models: CanvasModelsAdapter;
   generation: CanvasGenerationAdapter;
 } {
+  const MODEL_CACHE_TTL_MS = 15_000;
   const modelCache = new Map<
     CanvasModality | "all",
+    { expiresAt: number; data: CanvasModelDescriptor[] }
+  >();
+  const modelInflight = new Map<
+    CanvasModality | "all",
     Promise<CanvasModelDescriptor[]>
+  >();
+  const modelSchemaCache = new Map<
+    string,
+    { expiresAt: number; data: Record<string, unknown> | null }
+  >();
+  const modelSchemaInflight = new Map<
+    string,
+    Promise<Record<string, unknown> | null>
   >();
   const trackedSubmissions =
     options.trackedSubmissions ??
@@ -156,8 +169,12 @@ export function createKenFutModelsAndGenerationAdapters(options: {
     modality?: CanvasModality,
   ): Promise<CanvasModelDescriptor[]> {
     const key = modality ?? "all";
+    const now = Date.now();
     const cached = modelCache.get(key);
-    if (cached) return cached;
+    if (cached && cached.expiresAt > now) return cached.data;
+
+    const existing = modelInflight.get(key);
+    if (existing) return existing;
 
     const load = (async (): Promise<CanvasModelDescriptor[]> => {
       const results: CanvasModelDescriptor[] = [];
@@ -223,16 +240,31 @@ export function createKenFutModelsAndGenerationAdapters(options: {
           });
         }
       }
+      modelCache.set(key, {
+        expiresAt: Date.now() + MODEL_CACHE_TTL_MS,
+        data: results,
+      });
       return results;
     })();
 
-    modelCache.set(key, load);
+    modelInflight.set(key, load);
     try {
       return await load;
-    } catch (err) {
-      modelCache.delete(key);
-      throw err;
+    } finally {
+      modelInflight.delete(key);
     }
+  }
+
+  function findFreshCachedModel(
+    modelId: string,
+  ): CanvasModelDescriptor | undefined {
+    const now = Date.now();
+    for (const entry of modelCache.values()) {
+      if (entry.expiresAt <= now) continue;
+      const matched = entry.data.find((item) => item.id === modelId);
+      if (matched) return matched;
+    }
+    return undefined;
   }
 
   const models: CanvasModelsAdapter = {
@@ -243,11 +275,40 @@ export function createKenFutModelsAndGenerationAdapters(options: {
         : list;
     },
     async getModelSchema(modelId: string) {
-      const list = await fetchAllModelsForModality();
-      const matched = list.find((item) => item.id === modelId);
-      return matched?.paramsSchema
-        ? structuredClone(matched.paramsSchema)
-        : null;
+      const now = Date.now();
+      const cached = modelSchemaCache.get(modelId);
+      if (cached && cached.expiresAt > now) {
+        return cached.data ? structuredClone(cached.data) : null;
+      }
+
+      const existing = modelSchemaInflight.get(modelId);
+      if (existing) {
+        const schema = await existing;
+        return schema ? structuredClone(schema) : null;
+      }
+
+      const load = (async (): Promise<Record<string, unknown> | null> => {
+        const hit = findFreshCachedModel(modelId);
+        const matched =
+          hit ??
+          (await fetchAllModelsForModality()).find(
+            (item) => item.id === modelId,
+          );
+        const schema = matched?.paramsSchema ?? null;
+        modelSchemaCache.set(modelId, {
+          expiresAt: Date.now() + MODEL_CACHE_TTL_MS,
+          data: schema,
+        });
+        return schema;
+      })();
+
+      modelSchemaInflight.set(modelId, load);
+      try {
+        const schema = await load;
+        return schema ? structuredClone(schema) : null;
+      } finally {
+        modelSchemaInflight.delete(modelId);
+      }
     },
   };
 

@@ -20,6 +20,7 @@ import {
   FileText,
   Film,
   Image as ImageIcon,
+  LayoutTemplate,
   Sparkles,
 } from "lucide-react";
 import {
@@ -53,6 +54,10 @@ import {
 } from "./NodeInspectorDock.js";
 import type { CanvasStoreApi } from "./store.js";
 import { getAbsolutePosition } from "./store-node-ops.js";
+import {
+  BUILTIN_CANVAS_TEMPLATES,
+  instantiateCanvasTemplate,
+} from "./templates.js";
 import { getCanvasTheme, type KenFutCanvasThemeId } from "./themes.js";
 import { ViewBar } from "./ViewBar.js";
 import {
@@ -798,6 +803,21 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
     [store],
   );
 
+  const handleApplyTemplate = useCallback(
+    (templateId: string, position?: CanvasPosition) => {
+      instantiateCanvasTemplate(store, templateId, position);
+      const runFitView = () => {
+        void fitView({ padding: 0.16, duration: 200 });
+      };
+      if (typeof window !== "undefined" && window.requestAnimationFrame) {
+        window.requestAnimationFrame(runFitView);
+      } else {
+        runFitView();
+      }
+    },
+    [store, fitView],
+  );
+
   const handlePaneContextMenu = useCallback(
     (event: MouseEvent | ReactMouseEvent) => {
       event.preventDefault();
@@ -957,26 +977,49 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
         {children}
       </ReactFlow>
       {document.nodes.length === 0 ? (
-        <fieldset
-          data-testid="kfc-empty-quickbar"
-          className="kfc-empty-quickbar nodrag nopan nowheel"
-          aria-label="快速开始创建节点"
-        >
-          {EMPTY_QUICKBAR_ITEMS.map((item) => {
-            const ItemIcon = item.icon;
-            return (
+        <div className="kfc-empty-starter nodrag nopan nowheel">
+          <fieldset
+            data-testid="kfc-empty-quickbar"
+            className="kfc-empty-quickbar"
+            aria-label="快速开始创建节点"
+          >
+            {EMPTY_QUICKBAR_ITEMS.map((item) => {
+              const ItemIcon = item.icon;
+              return (
+                <button
+                  key={item.type}
+                  type="button"
+                  className="kfc-empty-quickbar__btn"
+                  onClick={() => handleQuickAddNode(item.type)}
+                >
+                  <ItemIcon size={14} />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </fieldset>
+          <fieldset
+            data-testid="kfc-empty-templates"
+            className="kfc-empty-templates"
+            aria-label="从模板开始"
+          >
+            <span className="kfc-empty-templates__label">
+              <LayoutTemplate size={13} />
+              <span>从模板开始</span>
+            </span>
+            {BUILTIN_CANVAS_TEMPLATES.map((tpl) => (
               <button
-                key={item.type}
+                key={tpl.id}
                 type="button"
-                className="kfc-empty-quickbar__btn"
-                onClick={() => handleQuickAddNode(item.type)}
+                className="kfc-empty-templates__btn"
+                title={tpl.summary}
+                onClick={() => handleApplyTemplate(tpl.id)}
               >
-                <ItemIcon size={14} />
-                <span>{item.label}</span>
+                <span>{tpl.name}</span>
               </button>
-            );
-          })}
-        </fieldset>
+            ))}
+          </fieldset>
+        </div>
       ) : null}
       {isAllNodesOffscreen ? (
         <button
@@ -1028,6 +1071,7 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
           canUndo={canUndo}
           canRedo={canRedo}
           onAddNode={handleQuickAddNode}
+          onApplyTemplate={handleApplyTemplate}
           onArrange={handleArrange}
           onUndo={() => void store.getState().undo()}
           onRedo={() => void store.getState().redo()}

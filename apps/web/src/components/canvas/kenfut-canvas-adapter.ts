@@ -60,6 +60,33 @@ export interface CreateKenFutCanvasHostAdapterOptions {
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const LIBRARY_ASSETS_TTL_MS = 15_000;
+
+const MEDIA_NODE_KIND_BY_TYPE: Record<string, "image" | "video" | "audio"> = {
+  image: "image",
+  "image-gen": "image",
+  video: "video",
+  "video-gen": "video",
+  audio: "audio",
+  "audio-gen": "audio",
+};
+
+const MEDIA_KIND_PREFIX: Record<"image" | "video" | "audio", string> = {
+  image: "[图像]",
+  video: "[视频]",
+  audio: "[音频]",
+};
+
+function formatCanvasMediaAssetName(
+  kind: "image" | "video" | "audio",
+  rawLabel: string,
+): string {
+  const prefix = MEDIA_KIND_PREFIX[kind];
+  const trimmed = rawLabel.trim();
+  if (!trimmed) return prefix;
+  return trimmed.startsWith(prefix) ? trimmed : `${prefix} ${trimmed}`;
+}
+
 export function normalizeCanvasDocument(
   content: CanvasContent,
   canvasId: string,
@@ -112,6 +139,18 @@ export function createKenFutCanvasHostAdapter(
   options: CreateKenFutCanvasHostAdapterOptions,
 ): KenFutCanvasHostAdapter {
   const assetUrlCache = new Map<string, string>();
+  let libraryRemoteCache: {
+    expiresAt: number;
+    items: CanvasAssetDescriptor[];
+  } | null = null;
+  let libraryRemoteInflight: Promise<CanvasAssetDescriptor[]> | null = null;
+  let libraryCacheVersion = 0;
+
+  const invalidateLibraryAssetsCache = () => {
+    libraryCacheVersion += 1;
+    libraryRemoteCache = null;
+    libraryRemoteInflight = null;
+  };
 
   const loadGraphInternal = async (
     targetCanvasId: string,
@@ -206,6 +245,7 @@ export function createKenFutCanvasHostAdapter(
         options.canvasId,
       );
       assetUrlCache.set(assetId, asset.url);
+      invalidateLibraryAssetsCache();
       return {
         assetId,
         url: asset.url,
@@ -302,6 +342,7 @@ export function createKenFutCanvasHostAdapter(
         ),
       );
       assetUrlCache.delete(encodeNodeAssetId(nodeId, assetName));
+      invalidateLibraryAssetsCache();
     },
 
     async deleteAsset(assetId: string): Promise<void> {
@@ -317,67 +358,119 @@ export function createKenFutCanvasHostAdapter(
     },
 
     async listLibraryAssets(): Promise<CanvasAssetDescriptor[]> {
+      const loadRemoteLibraryAssets = async (): Promise<
+        CanvasAssetDescriptor[]
+      > => {
+        const now = Date.now();
+        if (libraryRemoteCache && libraryRemoteCache.expiresAt > now) {
+          return libraryRemoteCache.items;
+        }
+        if (libraryRemoteInflight) {
+          return libraryRemoteInflight;
+        }
+        const versionAtStart = libraryCacheVersion;
+        const load = (async (): Promise<CanvasAssetDescriptor[]> => {
+          const remote: CanvasAssetDescriptor[] = [];
+          const kitId =
+            options.brandKitId ??
+            (options.projectId
+              ? await fetchProject(options.accessToken, options.projectId)
+                  .then((res) => res.project.brand_kit_id)
+                  .catch(() => null)
+              : null);
+          if (kitId) {
+            const kit = await fetchBrandKit(options.accessToken, kitId).catch(
+              () => null,
+            );
+            for (const item of kit?.assets ?? []) {
+              if (!item.file_url) continue;
+              remote.push({
+                assetId: `brand-kit:${item.id}`,
+                url: item.file_url,
+                mimeType:
+                  typeof item.metadata?.mimeType === "string"
+                    ? item.metadata.mimeType
+                    : "image/png",
+                name: item.display_name,
+                label: item.display_name,
+                kind: "image",
+              });
+            }
+          }
+          const [mediaInputs, libraryUploads] = await Promise.all([
+            assets
+              .listNodeAssets?.(options.canvasId, "_media-input")
+              .catch(() => []),
+            assets
+              .listNodeAssets?.(options.canvasId, "_library")
+              .catch(() => []),
+          ]);
+          for (const item of [
+            ...(mediaInputs ?? []),
+            ...(libraryUploads ?? []),
+          ]) {
+            remote.push(item);
+          }
+          // 若请求期间发生上传或删除导致版本变更，丢弃陈旧写入避免覆盖失效态。
+          if (versionAtStart === libraryCacheVersion) {
+            libraryRemoteCache = {
+              expiresAt: Date.now() + LIBRARY_ASSETS_TTL_MS,
+              items: remote,
+            };
+          }
+          return remote;
+        })();
+
+        libraryRemoteInflight = load;
+        try {
+          return await load;
+        } finally {
+          if (libraryRemoteInflight === load) {
+            libraryRemoteInflight = null;
+          }
+        }
+      };
+
       const collected = new Map<string, CanvasAssetDescriptor>();
       const pushUnique = (item: CanvasAssetDescriptor) => {
         if (item.url && !collected.has(item.url)) collected.set(item.url, item);
       };
-      const kitId =
-        options.brandKitId ??
-        (options.projectId
-          ? await fetchProject(options.accessToken, options.projectId)
-              .then((res) => res.project.brand_kit_id)
-              .catch(() => null)
-          : null);
-      if (kitId) {
-        const kit = await fetchBrandKit(options.accessToken, kitId).catch(
-          () => null,
-        );
-        for (const item of kit?.assets ?? []) {
-          if (!item.file_url) continue;
-          pushUnique({
-            assetId: `brand-kit:${item.id}`,
-            url: item.file_url,
-            mimeType:
-              typeof item.metadata?.mimeType === "string"
-                ? item.metadata.mimeType
-                : "image/png",
-            name: item.display_name,
-            label: item.display_name,
-            kind: "image",
-          });
-        }
-      }
-      const [mediaInputs, libraryUploads] = await Promise.all([
-        assets
-          .listNodeAssets?.(options.canvasId, "_media-input")
-          .catch(() => []),
-        assets.listNodeAssets?.(options.canvasId, "_library").catch(() => []),
-      ]);
-      for (const item of [...(mediaInputs ?? []), ...(libraryUploads ?? [])]) {
+      const remoteItems = await loadRemoteLibraryAssets();
+      for (const item of remoteItems) {
         pushUnique(item);
       }
       for (const node of options.getDocument?.().nodes ?? []) {
+        const nodeFallbackKind = MEDIA_NODE_KIND_BY_TYPE[node.type];
+        const nodeLabel =
+          typeof node.data.label === "string" && node.data.label.trim()
+            ? node.data.label.trim()
+            : node.id;
         for (const item of Object.values(node.data.outputs ?? {})) {
           if (!item.url || item.url.startsWith("data:")) continue;
-          if (
-            item.kind !== "image" &&
-            item.kind !== "video" &&
-            item.kind !== "audio"
-          ) {
-            continue;
-          }
+          const kind =
+            item.kind === "image" ||
+            item.kind === "video" ||
+            item.kind === "audio"
+              ? item.kind
+              : nodeFallbackKind;
+          if (!kind) continue;
+          const displayName = formatCanvasMediaAssetName(
+            kind,
+            item.label?.trim() || nodeLabel,
+          );
           pushUnique({
             assetId: item.assetId ?? item.id,
             url: item.url,
             mimeType:
               item.mimeType ??
-              (item.kind === "video"
+              (kind === "video"
                 ? "video/mp4"
-                : item.kind === "audio"
+                : kind === "audio"
                   ? "audio/mpeg"
                   : "image/png"),
-            ...(item.label ? { name: item.label, label: item.label } : {}),
-            kind: item.kind,
+            name: displayName,
+            label: displayName,
+            kind,
           });
         }
       }
