@@ -13,11 +13,13 @@ import { type DefaultTreeAdapterTypes, parse } from "parse5";
 import { renderInstanceHeaders } from "../../providers/instance-headers.js";
 import type {
   LlmClient,
+  LlmCompletionResult,
   LlmContentPart,
   LlmMessage,
   LlmToolDefinition,
 } from "../../providers/llm/types.js";
 import { resolveInstanceLlmClient } from "../../providers/resolve.js";
+import type { BrowserService } from "../browser/fetch-page.js";
 import type { LocalActor } from "../local-instance/types.js";
 import type { ModelProviderService } from "../model-providers/model-provider-service.js";
 import { MediaDriverFileError } from "./preview.js";
@@ -26,21 +28,39 @@ import type { MediaDriverService } from "./service.js";
 const DOC_FETCH_TIMEOUT_MS = 15_000;
 const DOC_MAX_BYTES = 2 * 1024 * 1024;
 const DOC_MAX_CHARS = 32_000;
-const MAX_AGENT_ROUNDS = 6;
+const DOC_CONTEXT_MAX_CHARS = 24_000;
+const MAX_AGENT_ROUNDS = 12;
 const MAX_REDIRECT_HOPS = 5;
 
 export type HostResolverFn = (hostname: string) => Promise<string[]>;
+
+export type MediaDriverAgentStreamEvent =
+  | { type: "delta"; text: string }
+  | { type: "tool"; event: MediaDriverAgentToolEvent }
+  | {
+      type: "preview";
+      generatedSource: string;
+      preview: MediaDriverPreview;
+    };
+
+/** 媒体驱动助手复用的第一方 CDP 浏览器子集接口（BrowserService 天然满足）。 */
+export interface MediaDriverAgentBrowser {
+  cdp: Pick<
+    BrowserService["cdp"],
+    "status" | "connect" | "navigate" | "snapshot" | "click" | "scroll" | "wait"
+  >;
+}
 
 async function defaultResolveHost(hostname: string): Promise<string[]> {
   const records = await lookup(hostname, { all: true, verbatim: true });
   return records.map((item) => item.address);
 }
 
-const AGENT_TOOLS: readonly LlmToolDefinition[] = [
+const CORE_AGENT_TOOLS: readonly LlmToolDefinition[] = [
   {
     name: "fetchDocUrl",
     description:
-      "读取用户提供的公开 HTTP/HTTPS 接口文档链接、Markdown 页面或 OpenAPI JSON，返回可读纯文本内容（最多 32000 字符）。仅用于查阅文档，不发送用户密钥。",
+      "读取用户提供的公开 HTTP/HTTPS 接口文档链接、Markdown 页面或 OpenAPI JSON（最多 32000 字符）；遇到 JS 渲染的 SPA 文档页时会自动切换到真实浏览器渲染读取。仅用于查阅文档，不发送用户密钥。",
     parameters: {
       type: "object",
       properties: {
@@ -80,6 +100,166 @@ const AGENT_TOOLS: readonly LlmToolDefinition[] = [
     },
   },
 ];
+
+const BROWSER_AGENT_TOOLS: readonly LlmToolDefinition[] = [
+  {
+    name: "browser_navigate",
+    description:
+      "复用本软件内置 CDP 真实浏览器打开接口文档网址，等待脚本渲染后返回完整正文与可点击元素列表（含 selector）。适用于 Apifox、Swagger、Redoc、飞书、GitBook、Mintlify 等无 llms.txt 的前端渲染文档。",
+    parameters: {
+      type: "object",
+      properties: {
+        url: {
+          type: "string",
+          description: "待用浏览器打开的完整 HTTP 或 HTTPS 文档链接。",
+        },
+      },
+      required: ["url"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "browser_click",
+    description:
+      "在当前浏览器页面点击指定元素（如侧栏接口目录、cURL/响应示例标签或展开按钮），等待渲染后返回最新页面正文与可交互元素。",
+    parameters: {
+      type: "object",
+      properties: {
+        selector: {
+          type: "string",
+          description: "从页面元素 hint 中获取的 CSS 选择器或链接定位。",
+        },
+      },
+      required: ["selector"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "browser_scroll",
+    description:
+      "在当前浏览器页面向上或向下滚动以加载长文档内容，并返回最新快照。",
+    parameters: {
+      type: "object",
+      properties: {
+        direction: {
+          type: "string",
+          enum: ["down", "up"],
+          description: "滚动方向：down 向下，up 向上。",
+        },
+      },
+      required: ["direction"],
+      additionalProperties: false,
+    },
+  },
+];
+
+const WEB_SEARCH_AGENT_TOOL: LlmToolDefinition = {
+  name: "web_search",
+  description:
+    "联网搜索平台最新的官方 API 接口文档链接（仅在用户未提供具体链接时使用）。",
+  parameters: {
+    type: "object",
+    properties: {
+      query: {
+        type: "string",
+        description: "搜索关键词，例如平台名称加 API 文档与模型名。",
+      },
+    },
+    required: ["query"],
+    additionalProperties: false,
+  },
+};
+
+function looksLikeJsShell(rawHtml: string, readable: string): boolean {
+  const lowerHtml = rawHtml.toLowerCase();
+  const lowerText = readable.toLowerCase();
+  if (
+    lowerText.includes("enable javascript") ||
+    lowerText.includes("javascript is required") ||
+    lowerText.includes("please enable js") ||
+    lowerText.includes("需要启用 javascript")
+  ) {
+    return true;
+  }
+  const hasAppShell =
+    /<div\s+id=["'](?:root|app|__next|__nuxt|swagger-ui|redoc)["']/i.test(
+      rawHtml,
+    ) ||
+    lowerHtml.includes("apifox") ||
+    lowerHtml.includes("swagger-ui") ||
+    lowerHtml.includes("redoc") ||
+    lowerHtml.includes("__next_data__");
+  return hasAppShell && readable.length < 400;
+}
+
+function formatBrowserSnapshot(snap: {
+  url: string;
+  title: string;
+  text: string;
+  elements: Array<{ tag: string; text: string; hint: string }>;
+}): string {
+  const interactive = snap.elements
+    .filter((el) => el.text.trim() && el.hint.trim())
+    .slice(0, 60)
+    .map(
+      (el) => `- [${el.tag}] ${el.text.trim()} (selector: ${el.hint.trim()})`,
+    )
+    .join("\n");
+  const body =
+    snap.text.length > DOC_MAX_CHARS - 4000
+      ? `${snap.text.slice(0, DOC_MAX_CHARS - 4000)}\n\n[正文已截断]`
+      : snap.text;
+  return [
+    `URL: ${snap.url}`,
+    `Title: ${snap.title}`,
+    "",
+    body,
+    interactive ? `\n可点击元素：\n${interactive}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function ensureCdpConnected(
+  browser: MediaDriverAgentBrowser,
+): Promise<void> {
+  const current = browser.cdp.status();
+  if (current.status === "connected") return;
+  const connected = await browser.cdp.connect({ headless: true });
+  if (connected.status !== "connected") {
+    throw new Error(
+      connected.status === "error"
+        ? connected.message
+        : "内置浏览器未能完成连接，请检查本机是否已安装 Chrome 或 Edge。",
+    );
+  }
+}
+
+async function openUrlInCdpBrowser(
+  browser: MediaDriverAgentBrowser,
+  rawUrl: string,
+  resolveHost: HostResolverFn,
+): Promise<string> {
+  const parsed = await assertSafePublicUrl(rawUrl, resolveHost);
+  await ensureCdpConnected(browser);
+  const snap = await browser.cdp.navigate(parsed.toString());
+  return formatBrowserSnapshot(snap);
+}
+
+function appendDocExcerpt(
+  existing: string,
+  label: string,
+  content: string,
+): string {
+  const trimmed = content.trim();
+  if (!trimmed) return existing;
+  const snippet = trimmed.slice(0, 6000);
+  const block = `[已读取资料: ${label}]\n${snippet}`;
+  const combined = existing ? `${existing}\n\n${block}` : block;
+  return combined.length > DOC_CONTEXT_MAX_CHARS
+    ? combined.slice(combined.length - DOC_CONTEXT_MAX_CHARS)
+    : combined;
+}
 
 const SKIP_HTML_TAGS = new Set([
   "script",
@@ -380,28 +560,56 @@ async function fetchDocContent(
   rawUrl: string,
   fetchFn: typeof fetch,
   resolveHost: HostResolverFn,
-): Promise<string> {
-  const { response, body } = await fetchPublicWithLimit({
-    rawUrl,
-    headers: {
-      Accept: "text/markdown, text/plain, application/json, text/html;q=0.9",
-      "User-Agent": "KenFutWork-MediaDriverAgent/1.0",
-    },
-    maxBytes: DOC_MAX_BYTES,
-    tooLargeMessage: "文档体积超过 2 MB，请提供具体的单个接口页面链接",
-    fetchFn,
-    resolveHost,
-  });
-  const rawText = body.toString("utf8");
-  const contentType = response.headers.get("content-type") ?? "";
-  const readable =
-    contentType.includes("text/html") || /^\s*<(?:!doctype|html)/i.test(rawText)
-      ? stripHtmlToText(rawText)
-      : rawText;
-  if (readable.length > DOC_MAX_CHARS) {
-    return `${readable.slice(0, DOC_MAX_CHARS)}\n\n[文档过长，已截断前 ${DOC_MAX_CHARS} 字符]`;
+  browser?: MediaDriverAgentBrowser,
+): Promise<{ text: string; viaBrowser: boolean }> {
+  try {
+    const { response, body } = await fetchPublicWithLimit({
+      rawUrl,
+      headers: {
+        Accept: "text/markdown, text/plain, application/json, text/html;q=0.9",
+        "User-Agent": "KenFutWork-MediaDriverAgent/1.0",
+      },
+      maxBytes: DOC_MAX_BYTES,
+      tooLargeMessage: "文档体积超过 2 MB，请提供具体的单个接口页面链接",
+      fetchFn,
+      resolveHost,
+    });
+    const rawText = body.toString("utf8");
+    const contentType = response.headers.get("content-type") ?? "";
+    const isHtml =
+      contentType.includes("text/html") ||
+      /^\s*<(?:!doctype|html)/i.test(rawText);
+    const readable = isHtml ? stripHtmlToText(rawText) : rawText;
+    if (isHtml && browser && looksLikeJsShell(rawText, readable)) {
+      try {
+        const rendered = await openUrlInCdpBrowser(
+          browser,
+          rawUrl,
+          resolveHost,
+        );
+        return { text: rendered, viaBrowser: true };
+      } catch {
+        // 浏览器不可用时退回已有静态内容，不掩盖原始提取文本。
+      }
+    }
+    if (readable.length > DOC_MAX_CHARS) {
+      return {
+        text: `${readable.slice(0, DOC_MAX_CHARS)}\n\n[文档过长，已截断前 ${DOC_MAX_CHARS} 字符]`,
+        viaBrowser: false,
+      };
+    }
+    return { text: readable, viaBrowser: false };
+  } catch (error) {
+    if (
+      browser &&
+      error instanceof MediaDriverFileError &&
+      /HTTP (?:401|403|406|429)/.test(error.message)
+    ) {
+      const rendered = await openUrlInCdpBrowser(browser, rawUrl, resolveHost);
+      return { text: rendered, viaBrowser: true };
+    }
+    throw error;
   }
-  return readable;
 }
 
 function stripCodeFences(raw: string): string {
@@ -428,6 +636,10 @@ export async function runMediaDriverAgentChat(options: {
   modelProviders: Pick<ModelProviderService, "resolveCredentials">;
   mediaDrivers: Pick<MediaDriverService, "preview"> &
     Partial<Pick<MediaDriverService, "maxSourceBytes">>;
+  browser?: MediaDriverAgentBrowser | undefined;
+  webSearch?: ((query: string) => Promise<string>) | undefined;
+  signal?: AbortSignal | undefined;
+  onEvent?: ((event: MediaDriverAgentStreamEvent) => void) | undefined;
   llmFactory?: (
     credentials: Awaited<
       ReturnType<ModelProviderService["resolveCredentials"]>
@@ -437,9 +649,12 @@ export async function runMediaDriverAgentChat(options: {
   fetchFn?: typeof fetch;
   resolveHost?: HostResolverFn;
 }): Promise<MediaDriverAgentChatResponse> {
-  const { actor, input, modelProviders, mediaDrivers } = options;
+  const { actor, input, modelProviders, mediaDrivers, browser, webSearch } =
+    options;
   const fetchFn = options.fetchFn ?? fetch;
   const resolveHost = options.resolveHost ?? defaultResolveHost;
+  const onEvent = options.onEvent;
+  const signal = options.signal;
 
   if (input.currentSource && mediaDrivers.maxSourceBytes) {
     const maxBytes = await mediaDrivers.maxSourceBytes(actor);
@@ -502,10 +717,19 @@ export async function runMediaDriverAgentChat(options: {
         structuredClone(modelRow?.extraBody),
       );
 
+  const activeTools: LlmToolDefinition[] = [
+    ...CORE_AGENT_TOOLS,
+    ...(browser ? BROWSER_AGENT_TOOLS : []),
+    ...(webSearch ? [WEB_SEARCH_AGENT_TOOL] : []),
+  ];
+
   const systemPrompt = buildMediaDriverAgentSystemPrompt({
     editingDriverId: input.editingDriverId,
     currentSource: input.currentSource,
   });
+  const dynamicSystemContext = input.docContext?.trim()
+    ? `以下是前几轮已经读取并核实的接口文档摘录（无需重复抓取，如有缺漏可继续浏览）：\n\n${input.docContext.trim()}`
+    : undefined;
 
   const messages: LlmMessage[] = input.messages.map((item) =>
     item.role === "user"
@@ -514,18 +738,55 @@ export async function runMediaDriverAgentChat(options: {
   );
 
   const toolEvents: MediaDriverAgentToolEvent[] = [];
+  const pushTool = (event: MediaDriverAgentToolEvent) => {
+    if (event.status !== "running") {
+      toolEvents.push(event);
+    }
+    onEvent?.({ type: "tool", event });
+  };
+
   let latestSource = input.currentSource ?? "";
+  let docContext = input.docContext ?? "";
   let generatedSource: string | undefined;
   let validatedPreview: MediaDriverPreview | undefined;
   let finalReply = "";
+  let emittedTextInPreviousRound = false;
+
+  const completeRound = async (): Promise<LlmCompletionResult> => {
+    const req = {
+      systemPrompt,
+      ...(dynamicSystemContext ? { dynamicSystemContext } : {}),
+      messages,
+      tools: activeTools,
+      ...(signal ? { signal } : {}),
+    };
+    if (!onEvent) {
+      return llm.complete({ ...req, streaming: false });
+    }
+    let doneResult: LlmCompletionResult | null = null;
+    let emittedInThisRound = false;
+    for await (const ev of llm.stream({ ...req, streaming: true })) {
+      signal?.throwIfAborted();
+      if (ev.type === "text_delta" && ev.delta) {
+        if (!emittedInThisRound && emittedTextInPreviousRound) {
+          onEvent({ type: "delta", text: "\n\n" });
+        }
+        emittedInThisRound = true;
+        onEvent({ type: "delta", text: ev.delta });
+      } else if (ev.type === "done") {
+        doneResult = ev;
+      }
+    }
+    if (emittedInThisRound) {
+      emittedTextInPreviousRound = true;
+    }
+    if (doneResult) return doneResult;
+    return llm.complete({ ...req, streaming: false });
+  };
 
   for (let round = 0; round < MAX_AGENT_ROUNDS; round++) {
-    const result = await llm.complete({
-      systemPrompt,
-      messages,
-      tools: AGENT_TOOLS,
-      streaming: false,
-    });
+    signal?.throwIfAborted();
+    const result = await completeRound();
     messages.push(result.assistantMessage);
 
     const toolCalls = result.assistantMessage.content.filter(
@@ -540,25 +801,39 @@ export async function runMediaDriverAgentChat(options: {
     }
 
     for (const call of toolCalls) {
+      signal?.throwIfAborted();
       if (call.name === "fetchDocUrl") {
         const url =
           typeof call.arguments.url === "string" ? call.arguments.url : "";
+        pushTool({
+          name: "fetchDocUrl",
+          status: "running",
+          summary: `正在读取文档：${url}`,
+        });
         try {
-          const text = await fetchDocContent(url, fetchFn, resolveHost);
-          toolEvents.push({
+          const fetched = await fetchDocContent(
+            url,
+            fetchFn,
+            resolveHost,
+            browser,
+          );
+          docContext = appendDocExcerpt(docContext, url, fetched.text);
+          pushTool({
             name: "fetchDocUrl",
             status: "success",
-            summary: `已读取文档：${url}`,
+            summary: fetched.viaBrowser
+              ? `已通过内置浏览器渲染读取：${url}`
+              : `已读取文档：${url}`,
           });
           messages.push({
             role: "toolResult",
             toolCallId: call.id,
             name: call.name,
-            content: text,
+            content: fetched.text,
           });
         } catch (error) {
           const msg = error instanceof Error ? error.message : "读取文档失败";
-          toolEvents.push({
+          pushTool({
             name: "fetchDocUrl",
             status: "error",
             summary: `读取失败：${msg}`,
@@ -574,9 +849,177 @@ export async function runMediaDriverAgentChat(options: {
         continue;
       }
 
+      if (call.name === "browser_navigate" && browser) {
+        const url =
+          typeof call.arguments.url === "string" ? call.arguments.url : "";
+        pushTool({
+          name: "browser_navigate",
+          status: "running",
+          summary: `正在用内置浏览器打开：${url}`,
+        });
+        try {
+          const rendered = await openUrlInCdpBrowser(browser, url, resolveHost);
+          docContext = appendDocExcerpt(docContext, url, rendered);
+          pushTool({
+            name: "browser_navigate",
+            status: "success",
+            summary: `浏览器已渲染：${url}`,
+          });
+          messages.push({
+            role: "toolResult",
+            toolCallId: call.id,
+            name: call.name,
+            content: rendered,
+          });
+        } catch (error) {
+          const msg =
+            error instanceof Error ? error.message : "浏览器打开页面失败";
+          pushTool({
+            name: "browser_navigate",
+            status: "error",
+            summary: `浏览器打开失败：${msg}`,
+          });
+          messages.push({
+            role: "toolResult",
+            toolCallId: call.id,
+            name: call.name,
+            content: msg,
+            isError: true,
+          });
+        }
+        continue;
+      }
+
+      if (call.name === "browser_click" && browser) {
+        const selector =
+          typeof call.arguments.selector === "string"
+            ? call.arguments.selector
+            : "";
+        pushTool({
+          name: "browser_click",
+          status: "running",
+          summary: `正在点击页面元素：${selector}`,
+        });
+        try {
+          await ensureCdpConnected(browser);
+          await browser.cdp.click({ selector });
+          await browser.cdp.wait({ ms: 800 }).catch(() => undefined);
+          const snap = await browser.cdp.snapshot();
+          const rendered = formatBrowserSnapshot(snap);
+          docContext = appendDocExcerpt(docContext, snap.url, rendered);
+          pushTool({
+            name: "browser_click",
+            status: "success",
+            summary: `已切换至：${snap.title || snap.url}`,
+          });
+          messages.push({
+            role: "toolResult",
+            toolCallId: call.id,
+            name: call.name,
+            content: rendered,
+          });
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : "点击元素失败";
+          pushTool({
+            name: "browser_click",
+            status: "error",
+            summary: `点击失败：${msg}`,
+          });
+          messages.push({
+            role: "toolResult",
+            toolCallId: call.id,
+            name: call.name,
+            content: msg,
+            isError: true,
+          });
+        }
+        continue;
+      }
+
+      if (call.name === "browser_scroll" && browser) {
+        const direction = call.arguments.direction === "up" ? "up" : "down";
+        pushTool({
+          name: "browser_scroll",
+          status: "running",
+          summary: direction === "up" ? "正在向上滚动文档" : "正在向下滚动文档",
+        });
+        try {
+          await ensureCdpConnected(browser);
+          await browser.cdp.scroll({ direction });
+          const snap = await browser.cdp.snapshot();
+          const rendered = formatBrowserSnapshot(snap);
+          docContext = appendDocExcerpt(docContext, snap.url, rendered);
+          pushTool({
+            name: "browser_scroll",
+            status: "success",
+            summary: `已滚动并读取：${snap.title || snap.url}`,
+          });
+          messages.push({
+            role: "toolResult",
+            toolCallId: call.id,
+            name: call.name,
+            content: rendered,
+          });
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : "滚动页面失败";
+          pushTool({
+            name: "browser_scroll",
+            status: "error",
+            summary: `滚动失败：${msg}`,
+          });
+          messages.push({
+            role: "toolResult",
+            toolCallId: call.id,
+            name: call.name,
+            content: msg,
+            isError: true,
+          });
+        }
+        continue;
+      }
+
+      if (call.name === "web_search" && webSearch) {
+        const query =
+          typeof call.arguments.query === "string" ? call.arguments.query : "";
+        pushTool({
+          name: "web_search",
+          status: "running",
+          summary: `正在联网搜索：${query}`,
+        });
+        try {
+          const text = await webSearch(query);
+          pushTool({
+            name: "web_search",
+            status: "success",
+            summary: `搜索完成：${query}`,
+          });
+          messages.push({
+            role: "toolResult",
+            toolCallId: call.id,
+            name: call.name,
+            content: text,
+          });
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : "搜索失败";
+          pushTool({
+            name: "web_search",
+            status: "error",
+            summary: `搜索失败：${msg}`,
+          });
+          messages.push({
+            role: "toolResult",
+            toolCallId: call.id,
+            name: call.name,
+            content: msg,
+            isError: true,
+          });
+        }
+        continue;
+      }
+
       if (call.name === "readDriverSource") {
         if (!latestSource.trim()) {
-          toolEvents.push({
+          pushTool({
             name: "readDriverSource",
             status: "error",
             summary: "当前尚无已载入的驱动源码",
@@ -589,7 +1032,7 @@ export async function runMediaDriverAgentChat(options: {
             isError: true,
           });
         } else {
-          toolEvents.push({
+          pushTool({
             name: "readDriverSource",
             status: "success",
             summary: "已读取当前驱动源码",
@@ -612,6 +1055,11 @@ export async function runMediaDriverAgentChat(options: {
           typeof call.arguments.source === "string"
             ? stripCodeFences(call.arguments.source)
             : "";
+        pushTool({
+          name: "submitDriver",
+          status: "running",
+          summary: "正在执行静态语法与 manifest 校验",
+        });
         try {
           const previewFile = await mediaDrivers.preview(actor, rawSource);
           if (
@@ -626,7 +1074,12 @@ export async function runMediaDriverAgentChat(options: {
           latestSource = rawSource;
           generatedSource = rawSource;
           validatedPreview = preview;
-          toolEvents.push({
+          onEvent?.({
+            type: "preview",
+            generatedSource: rawSource,
+            preview,
+          });
+          pushTool({
             name: "submitDriver",
             status: "success",
             summary: `校验通过：${preview.manifest.name}（${preview.manifest.models.length} 个模型）`,
@@ -647,7 +1100,7 @@ export async function runMediaDriverAgentChat(options: {
         } catch (error) {
           const msg =
             error instanceof Error ? error.message : "驱动文件校验失败";
-          toolEvents.push({
+          pushTool({
             name: "submitDriver",
             status: "error",
             summary: `校验未通过：${msg}`,
@@ -682,5 +1135,6 @@ export async function runMediaDriverAgentChat(options: {
     toolEvents,
     ...(generatedSource ? { generatedSource } : {}),
     ...(validatedPreview ? { preview: validatedPreview } : {}),
+    ...(docContext.trim() ? { docContext } : {}),
   };
 }

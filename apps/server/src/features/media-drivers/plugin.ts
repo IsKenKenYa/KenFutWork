@@ -35,10 +35,28 @@ export function createMediaDriverRoutesPlugin(): PluginDefinition {
     inject: ["localAccess", "mediaDrivers", "modelProviders"],
     apply() {},
     mounted(ctx) {
+      const browser = ctx.tryGet("browser");
+      const tools = ctx.tryGet("tools");
+      const webSearchTool = tools?.get("web_search");
       void registerMediaDriverRoutes(ctx.app, {
         localAccess: ctx.get("localAccess"),
         mediaDrivers: ctx.get("mediaDrivers"),
         modelProviders: ctx.get("modelProviders"),
+        ...(browser ? { browser } : {}),
+        ...(webSearchTool
+          ? {
+              webSearch: async (query: string) => {
+                const res = await webSearchTool.execute(
+                  { query },
+                  {
+                    sessionId: "media-driver-agent",
+                    threadId: "media-driver-agent",
+                  },
+                );
+                return typeof res === "string" ? res : JSON.stringify(res);
+              },
+            }
+          : {}),
       });
     },
   };

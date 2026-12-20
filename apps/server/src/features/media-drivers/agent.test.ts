@@ -1,10 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type {
   LlmClient,
   LlmCompletionResult,
+  LlmStreamEvent,
 } from "../../providers/llm/types.js";
 import type { LocalActor } from "../local-instance/types.js";
-import { fetchMediaDriverFromUrl, runMediaDriverAgentChat } from "./agent.js";
+import type { MediaDriverAgentBrowser } from "./agent.js";
+import {
+  fetchMediaDriverFromUrl,
+  type MediaDriverAgentStreamEvent,
+  runMediaDriverAgentChat,
+} from "./agent.js";
 import { previewMediaDriverSource } from "./preview.js";
 
 const VALID_DRIVER = `export const manifest = {
@@ -377,5 +383,267 @@ describe("media-drivers agent & url fetcher", () => {
         resolveHost: PUBLIC_RESOLVER,
       }),
     ).rejects.toThrow("停用或不支持对话");
+  });
+
+  it("fetchDocUrl 遇到 JS 壳页面时自动切到内置 CDP 浏览器渲染并回传 docContext", async () => {
+    let connected = false;
+    const cdpNavigate = vi.fn(async (url: string) => ({
+      url,
+      title: "Apifox 视频生成接口",
+      text: "POST https://relay.example.test/v1/video/generations\nAuthorization: Bearer <apiKey>",
+      elements: [{ tag: "a", text: "查询任务接口", hint: 'a[href="#query"]' }],
+    }));
+    const connectedStatus = {
+      status: "connected" as const,
+      browser: "chrome",
+      port: 9222,
+      tabs: 1,
+      currentUrl: "https://apifox.example.test/doc",
+      owned: true,
+      headless: true,
+    };
+    const fakeBrowser: MediaDriverAgentBrowser = {
+      cdp: {
+        status: () =>
+          connected ? connectedStatus : { status: "disconnected" as const },
+        connect: vi.fn(async () => {
+          connected = true;
+          return connectedStatus;
+        }),
+        navigate: cdpNavigate,
+        snapshot: vi.fn(async () => ({
+          url: "https://apifox.example.test/doc#query",
+          title: "查询任务接口",
+          text: "GET https://relay.example.test/v1/video/tasks/{id}",
+          elements: [],
+        })),
+        click: vi.fn(async () => undefined),
+        scroll: vi.fn(async () => ({
+          scrollX: 0,
+          scrollY: 600,
+          detail: "scrolled",
+        })),
+        wait: vi.fn(async () => ({ waitedMs: 800, detail: "waited" })),
+      },
+    };
+
+    const responses: LlmCompletionResult[] = [
+      {
+        stopReason: "tool_calls",
+        usage: { inputTokens: 10, outputTokens: 10 },
+        assistantMessage: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "call-fetch-spa",
+              name: "fetchDocUrl",
+              arguments: { url: "https://apifox.example.test/doc" },
+            },
+          ],
+        },
+      },
+      {
+        stopReason: "tool_calls",
+        usage: { inputTokens: 20, outputTokens: 10 },
+        assistantMessage: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "call-click",
+              name: "browser_click",
+              arguments: { selector: 'a[href="#query"]' },
+            },
+            {
+              type: "toolCall",
+              id: "call-search",
+              name: "web_search",
+              arguments: { query: "relay.example.test video api" },
+            },
+          ],
+        },
+      },
+      {
+        stopReason: "stop",
+        usage: { inputTokens: 30, outputTokens: 10 },
+        assistantMessage: {
+          role: "assistant",
+          content: [
+            { type: "text", text: "已通过浏览器查阅接口并搜索补充资料。" },
+          ],
+        },
+      },
+    ];
+    let turn = 0;
+    const webSearch = vi.fn(async (q: string) => `搜索结果：${q}`);
+
+    const result = await runMediaDriverAgentChat({
+      actor: ACTOR,
+      input: {
+        providerId: "33333333-3333-4333-8333-333333333333",
+        modelId: "gpt-4.1",
+        messages: [
+          { role: "user", content: "看看 https://apifox.example.test/doc" },
+        ],
+      },
+      modelProviders: {
+        async resolveCredentials() {
+          return {
+            instanceId: "33333333-3333-4333-8333-333333333333",
+            name: "Test LLM",
+            protocol: "openai-compatible",
+            baseUrl: "https://llm.example.test/v1",
+            apiKey: "TEST_TOKEN",
+            models: [{ id: "gpt-4.1", name: "GPT-4.1", capability: "chat" }],
+            configRevision: 1,
+          };
+        },
+      },
+      mediaDrivers: {
+        async preview(_actor, source) {
+          return previewMediaDriverSource(source, { maxBytes: 1_048_576 });
+        },
+      },
+      browser: fakeBrowser,
+      webSearch,
+      llmFactory: () => ({
+        protocol: "openai-compatible",
+        model: "gpt-4.1",
+        async *stream() {},
+        async complete() {
+          const next = responses[turn++];
+          if (!next) throw new Error("unexpected extra LLM round");
+          return next;
+        },
+      }),
+      fetchFn: async () =>
+        new Response(
+          '<!DOCTYPE html><html><body><div id="root"></div><script src="/apifox.js"></script></body></html>',
+          {
+            status: 200,
+            headers: { "content-type": "text/html" },
+          },
+        ),
+      resolveHost: PUBLIC_RESOLVER,
+    });
+
+    expect(fakeBrowser.cdp.connect).toHaveBeenCalledWith({ headless: true });
+    expect(cdpNavigate).toHaveBeenCalledWith("https://apifox.example.test/doc");
+    expect(fakeBrowser.cdp.click).toHaveBeenCalledWith({
+      selector: 'a[href="#query"]',
+    });
+    expect(webSearch).toHaveBeenCalledWith("relay.example.test video api");
+    expect(result.toolEvents.map((e) => `${e.name}:${e.status}`)).toEqual([
+      "fetchDocUrl:success",
+      "browser_click:success",
+      "web_search:success",
+    ]);
+    expect(result.toolEvents[0]?.summary).toContain("内置浏览器渲染");
+    expect(result.docContext).toContain(
+      "POST https://relay.example.test/v1/video/generations",
+    );
+    expect(result.docContext).toContain(
+      "GET https://relay.example.test/v1/video/tasks/{id}",
+    );
+  });
+
+  it("流式模式推送 delta/tool/preview 事件并把历史 docContext 注入后续轮次", async () => {
+    const streamedEvents: MediaDriverAgentStreamEvent[] = [];
+    let capturedDynamicContext: string | undefined;
+
+    const fakeLlm: LlmClient = {
+      protocol: "openai-compatible",
+      model: "gpt-4.1",
+      async complete() {
+        throw new Error("stream mode should prefer llm.stream");
+      },
+      async *stream(req): AsyncGenerator<LlmStreamEvent> {
+        capturedDynamicContext = req.dynamicSystemContext;
+        if (req.messages.length === 1) {
+          yield { type: "text_delta", delta: "正在校验" };
+          yield {
+            type: "done",
+            stopReason: "tool_calls",
+            usage: { inputTokens: 10, outputTokens: 10 },
+            assistantMessage: {
+              role: "assistant",
+              content: [
+                { type: "text", text: "正在校验" },
+                {
+                  type: "toolCall",
+                  id: "call-submit",
+                  name: "submitDriver",
+                  arguments: { source: VALID_DRIVER },
+                },
+              ],
+            },
+          };
+          return;
+        }
+        yield { type: "text_delta", delta: "已生成" };
+        yield { type: "text_delta", delta: "可用驱动" };
+        yield {
+          type: "done",
+          stopReason: "stop",
+          usage: { inputTokens: 20, outputTokens: 10 },
+          assistantMessage: {
+            role: "assistant",
+            content: [{ type: "text", text: "已生成可用驱动" }],
+          },
+        };
+      },
+    };
+
+    const result = await runMediaDriverAgentChat({
+      actor: ACTOR,
+      input: {
+        providerId: "33333333-3333-4333-8333-333333333333",
+        modelId: "gpt-4.1",
+        messages: [{ role: "user", content: "生成中转 GPT Image 驱动" }],
+        docContext:
+          "[已读取资料: https://docs.example.test]\nPOST /v1/images/generations",
+      },
+      modelProviders: {
+        async resolveCredentials() {
+          return {
+            instanceId: "33333333-3333-4333-8333-333333333333",
+            name: "Test LLM",
+            protocol: "openai-compatible",
+            baseUrl: "https://llm.example.test/v1",
+            apiKey: "TEST_TOKEN",
+            models: [{ id: "gpt-4.1", name: "GPT-4.1", capability: "chat" }],
+            configRevision: 1,
+          };
+        },
+      },
+      mediaDrivers: {
+        async preview(_actor, source) {
+          return previewMediaDriverSource(source, { maxBytes: 1_048_576 });
+        },
+      },
+      llmFactory: () => fakeLlm,
+      onEvent: (event) => streamedEvents.push(event),
+      resolveHost: PUBLIC_RESOLVER,
+    });
+
+    expect(capturedDynamicContext).toContain("POST /v1/images/generations");
+    expect(result.reply).toBe("已生成可用驱动");
+    expect(result.preview?.manifest.id).toBe("relay-gpt-image");
+    expect(
+      streamedEvents.some((e) => e.type === "delta" && e.text === "已生成"),
+    ).toBe(true);
+    expect(
+      streamedEvents.some((e) => e.type === "delta" && e.text === "\n\n"),
+    ).toBe(true);
+    expect(
+      streamedEvents.some(
+        (e) =>
+          e.type === "tool" &&
+          e.event.name === "submitDriver" &&
+          e.event.status === "running",
+      ),
+    ).toBe(true);
+    expect(streamedEvents.some((e) => e.type === "preview")).toBe(true);
   });
 });

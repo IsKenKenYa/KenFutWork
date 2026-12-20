@@ -498,8 +498,16 @@ export type MediaDriverAgentMessage = z.infer<
 
 export const mediaDriverAgentToolEventSchema = z
   .object({
-    name: z.enum(["fetchDocUrl", "readDriverSource", "submitDriver"]),
-    status: z.enum(["success", "error"]),
+    name: z.enum([
+      "fetchDocUrl",
+      "browser_navigate",
+      "browser_click",
+      "browser_scroll",
+      "web_search",
+      "readDriverSource",
+      "submitDriver",
+    ]),
+    status: z.enum(["running", "success", "error"]),
     summary: z.string().min(1),
   })
   .strict();
@@ -514,6 +522,7 @@ export const mediaDriverAgentChatRequestSchema = z
     messages: z.array(mediaDriverAgentMessageSchema).min(1).max(40),
     currentSource: z.string().optional(),
     editingDriverId: mediaDriverManifestSchema.shape.id.optional(),
+    docContext: z.string().max(40_000).optional(),
   })
   .strict();
 export type MediaDriverAgentChatRequest = z.infer<
@@ -526,6 +535,7 @@ export const mediaDriverAgentChatResponseSchema = z
     toolEvents: z.array(mediaDriverAgentToolEventSchema),
     generatedSource: z.string().optional(),
     preview: mediaDriverPreviewResponseSchema.optional(),
+    docContext: z.string().max(40_000).optional(),
   })
   .strict();
 export type MediaDriverAgentChatResponse = z.infer<

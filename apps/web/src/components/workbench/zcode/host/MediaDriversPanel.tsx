@@ -43,7 +43,10 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MediaDriverAgentDialog } from "./MediaDriverAgentDialog";
+import {
+  clearMediaDriverAgentDraft,
+  MediaDriverAgentDialog,
+} from "./MediaDriverAgentDialog";
 import { MediaDriverTestDialog } from "./MediaDriverTestDialog";
 import { surfaceJson } from "./surfaceApi";
 
@@ -321,6 +324,8 @@ export function MediaDriversPanel({
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
       });
+      clearMediaDriverAgentDraft(editingDriver?.id);
+      clearMediaDriverAgentDraft(preview.manifest.id);
       setInstallOpen(false);
       setEditingDriver(null);
       setSourceDraft("");

@@ -326,8 +326,11 @@ export function buildMediaDriverAgentSystemPrompt(options?: {
 }): string {
   const base = `${MEDIA_DRIVER_BASE_PROMPT}
 
-你现在运行在 KenFutWork 内置的「媒体驱动 AI 助手」独立对话窗口中，并拥有以下工具：
-- fetchDocUrl：读取用户提供的公开 HTTP/HTTPS 接口文档链接、Markdown 文档或 OpenAPI JSON。收到用户发来的链接时优先直接调用读取，不要让用户手动复制。
+你现在运行在 KenFutWork 内置的「媒体驱动 AI 助手」独立对话窗口中，并直接复用了本软件的浏览器与搜索工具：
+- fetchDocUrl：快速读取公开 HTTP/HTTPS 接口文档、Markdown、OpenAPI JSON 或 llms.txt；遇到纯前端渲染的 SPA 页面（如 Apifox、Swagger、飞书、GitBook、Mintlify）时会自动切换到内置浏览器渲染读取。
+- browser_navigate：直接用真实浏览器打开脚本渲染的文档页，返回渲染后的正文与可点击元素列表（含 selector 提示）。当静态抓取内容不全或需要翻看侧栏/多接口页面时优先调用。
+- browser_click / browser_scroll：在当前浏览器页面中点击接口目录、切换 cURL/响应示例标签页或向下滚动读取长文档。
+- web_search：当用户只给出平台名称而没有文档链接时，联网搜索该平台最新的官方接口文档地址。
 - readDriverSource：修改已有驱动或迭代修复错误时，先调用它读取当前完整源码。
 - submitDriver：当接口资料齐全并确认需求后，将完整的自包含 TypeScript 源码（不含 Markdown 围栏）交给此工具做真实的静态语法与 manifest 校验；如果校验报错，根据返回的具体错误立即修正并重新调用 submitDriver 直到通过。
 

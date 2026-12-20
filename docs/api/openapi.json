@@ -41290,6 +41290,10 @@
           "editingDriverId": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,127}$"
+          },
+          "docContext": {
+            "type": "string",
+            "maxLength": 40000
           }
         },
         "required": [
@@ -41315,6 +41319,10 @@
                   "type": "string",
                   "enum": [
                     "fetchDocUrl",
+                    "browser_navigate",
+                    "browser_click",
+                    "browser_scroll",
+                    "web_search",
                     "readDriverSource",
                     "submitDriver"
                   ]
@@ -41322,6 +41330,7 @@
                 "status": {
                   "type": "string",
                   "enum": [
+                    "running",
                     "success",
                     "error"
                   ]
@@ -41783,6 +41792,10 @@
               "validation"
             ],
             "additionalProperties": false
+          },
+          "docContext": {
+            "type": "string",
+            "maxLength": 40000
           }
         },
         "required": [

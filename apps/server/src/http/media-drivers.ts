@@ -27,6 +27,7 @@ import {
   mediaDriverVersionParamsSchema,
 } from "@kenfutwork/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { BrowserService } from "../features/browser/fetch-page.js";
 import type { LocalAccessVerifier } from "../features/local-access/types.js";
 import type { LocalActor } from "../features/local-instance/types.js";
 import {
@@ -48,6 +49,8 @@ export async function registerMediaDriverRoutes(
     localAccess: LocalAccessVerifier;
     mediaDrivers: MediaDriverService;
     modelProviders?: ModelProviderService;
+    browser?: BrowserService;
+    webSearch?: (query: string) => Promise<string>;
   },
 ) {
   const guarded =
@@ -123,24 +126,126 @@ export async function registerMediaDriverRoutes(
   app.post(
     "/api/media-drivers/agent/chat",
     fileOptions,
-    guarded(200, async (actor, request) => {
+    async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      const actor = await deps.localAccess.authenticate(request);
+      if (!actor) {
+        return reply.code(401).send({
+          error: { code: "unauthorized", message: "请重新连接本机实例" },
+        });
+      }
       if (!deps.modelProviders) {
-        throw new MediaDriverRegistryError(
-          "media_driver_storage_error",
-          "当前服务端未装配模型供应商服务，无法启动驱动分析助手。",
-          503,
+        return reply.code(503).send(
+          applicationErrorResponseSchema.parse({
+            error: {
+              code: "media_driver_storage_error",
+              message: "当前服务端未装配模型供应商服务，无法启动驱动分析助手。",
+            },
+          }),
         );
       }
-      const input = mediaDriverAgentChatRequestSchema.parse(request.body);
-      return mediaDriverAgentChatResponseSchema.parse(
-        await runMediaDriverAgentChat({
-          actor,
-          input,
-          modelProviders: deps.modelProviders,
-          mediaDrivers: deps.mediaDrivers,
-        }),
-      );
-    }),
+      let input: ReturnType<typeof mediaDriverAgentChatRequestSchema.parse>;
+      try {
+        input = mediaDriverAgentChatRequestSchema.parse(request.body);
+      } catch (error) {
+        if (isZodError(error)) {
+          return reply.code(400).send(
+            applicationErrorResponseSchema.parse({
+              error: {
+                code: "invalid_request",
+                message: "请检查供应商请求字段",
+              },
+            }),
+          );
+        }
+        throw error;
+      }
+
+      const wantsSse = request.headers.accept?.includes("text/event-stream");
+      if (!wantsSse) {
+        try {
+          const response = mediaDriverAgentChatResponseSchema.parse(
+            await runMediaDriverAgentChat({
+              actor,
+              input,
+              modelProviders: deps.modelProviders,
+              mediaDrivers: deps.mediaDrivers,
+              browser: deps.browser,
+              webSearch: deps.webSearch,
+            }),
+          );
+          return reply.code(200).send(response);
+        } catch (error) {
+          if (
+            error instanceof MediaDriverFileError ||
+            error instanceof MediaDriverRegistryError
+          ) {
+            return reply.code(error.statusCode).send(
+              applicationErrorResponseSchema.parse({
+                error: { code: error.code, message: error.message },
+              }),
+            );
+          }
+          throw error;
+        }
+      }
+
+      const controller = new AbortController();
+      request.raw.on("close", () => {
+        if (!reply.raw.writableEnded) {
+          controller.abort();
+        }
+      });
+
+      reply.hijack();
+      reply.raw.writeHead(200, {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-cache, no-transform",
+        connection: "keep-alive",
+      });
+      const writeSse = (event: string, data: unknown) => {
+        if (reply.raw.writableEnded) return;
+        reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      };
+
+      try {
+        const result = mediaDriverAgentChatResponseSchema.parse(
+          await runMediaDriverAgentChat({
+            actor,
+            input,
+            modelProviders: deps.modelProviders,
+            mediaDrivers: deps.mediaDrivers,
+            browser: deps.browser,
+            webSearch: deps.webSearch,
+            signal: controller.signal,
+            onEvent: (event) => {
+              if (event.type === "delta") {
+                writeSse("delta", { text: event.text });
+              } else if (event.type === "tool") {
+                writeSse("tool", event.event);
+              } else if (event.type === "preview") {
+                writeSse("preview", {
+                  generatedSource: event.generatedSource,
+                  preview: event.preview,
+                });
+              }
+            },
+          }),
+        );
+        writeSse("done", result);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          const message =
+            error instanceof Error ? error.message : "助手调用失败，请重试。";
+          writeSse("error", { message });
+        }
+      } finally {
+        if (!reply.raw.writableEnded) {
+          reply.raw.end();
+        }
+      }
+      return reply;
+    },
   );
   app.post(
     "/api/media-drivers/preview",

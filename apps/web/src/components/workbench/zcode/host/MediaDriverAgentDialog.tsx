@@ -20,18 +20,22 @@ import {
   SelectValue,
 } from "@zui/components/ui/select.js";
 import {
+  ArrowDownUpIcon,
   CheckCircle2Icon,
   CircleAlertIcon,
   DownloadIcon,
   FileCode2Icon,
   GlobeIcon,
   Loader2Icon,
+  MousePointerClickIcon,
   RotateCcwIcon,
+  SearchIcon,
   SendIcon,
   SparklesIcon,
+  SquareIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { surfaceJson } from "./surfaceApi";
+import { surfaceFetch } from "./surfaceApi";
 
 interface ChatTurn {
   id: string;
@@ -47,11 +51,161 @@ interface ChatModelChoice {
   label: string;
 }
 
+interface PersistedAgentDraft {
+  turns: ChatTurn[];
+  generatedSource: string;
+  generatedPreview: MediaDriverPreview | null;
+  docContext: string;
+}
+
 const TOOL_LABELS: Record<MediaDriverAgentToolEvent["name"], string> = {
   fetchDocUrl: "读取文档",
+  browser_navigate: "浏览器打开",
+  browser_click: "页面点击",
+  browser_scroll: "页面滚动",
+  web_search: "联网搜索",
   readDriverSource: "读取源码",
   submitDriver: "静态校验",
 };
+
+function draftStorageKey(editingDriverId?: string): string {
+  return `kfw:media-driver-agent:${editingDriverId ?? "new"}`;
+}
+
+export function clearMediaDriverAgentDraft(editingDriverId?: string): void {
+  try {
+    if (typeof window === "undefined") return;
+    window.sessionStorage.removeItem(draftStorageKey(editingDriverId));
+  } catch {
+    // 忽略无痕模式或受限环境下的存储异常。
+  }
+}
+
+function readAgentDraft(editingDriverId?: string): PersistedAgentDraft | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const raw = window.sessionStorage.getItem(draftStorageKey(editingDriverId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedAgentDraft>;
+    if (!Array.isArray(parsed.turns) || parsed.turns.length === 0) return null;
+    return {
+      turns: parsed.turns,
+      generatedSource:
+        typeof parsed.generatedSource === "string"
+          ? parsed.generatedSource
+          : "",
+      generatedPreview: parsed.generatedPreview ?? null,
+      docContext:
+        typeof parsed.docContext === "string" ? parsed.docContext : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeAgentDraft(
+  editingDriverId: string | undefined,
+  draft: PersistedAgentDraft,
+): void {
+  try {
+    if (typeof window === "undefined") return;
+    const hasProgress =
+      draft.turns.some((turn) => turn.id !== "welcome") ||
+      draft.generatedSource.length > 0 ||
+      draft.docContext.length > 0;
+    if (!hasProgress) {
+      window.sessionStorage.removeItem(draftStorageKey(editingDriverId));
+      return;
+    }
+    window.sessionStorage.setItem(
+      draftStorageKey(editingDriverId),
+      JSON.stringify(draft),
+    );
+  } catch {
+    // 忽略容量上限或受限环境下的存储异常。
+  }
+}
+
+function mergeToolEvent(
+  prev: readonly MediaDriverAgentToolEvent[],
+  next: MediaDriverAgentToolEvent,
+): MediaDriverAgentToolEvent[] {
+  if (next.status === "running") {
+    return [...prev, next];
+  }
+  const updated = [...prev];
+  for (let i = updated.length - 1; i >= 0; i -= 1) {
+    const item = updated[i];
+    if (item && item.name === next.name && item.status === "running") {
+      updated[i] = next;
+      return updated;
+    }
+  }
+  updated.push(next);
+  return updated;
+}
+
+function renderToolEventIcon(event: MediaDriverAgentToolEvent) {
+  if (event.status === "running") {
+    return <Loader2Icon className="size-3 animate-spin" aria-hidden="true" />;
+  }
+  if (event.status === "error") {
+    return <CircleAlertIcon className="size-3" aria-hidden="true" />;
+  }
+  switch (event.name) {
+    case "fetchDocUrl":
+    case "browser_navigate":
+      return <GlobeIcon className="size-3" aria-hidden="true" />;
+    case "browser_click":
+      return <MousePointerClickIcon className="size-3" aria-hidden="true" />;
+    case "browser_scroll":
+      return <ArrowDownUpIcon className="size-3" aria-hidden="true" />;
+    case "web_search":
+      return <SearchIcon className="size-3" aria-hidden="true" />;
+    case "readDriverSource":
+      return <FileCode2Icon className="size-3" aria-hidden="true" />;
+    default:
+      return (
+        <CheckCircle2Icon className="size-3 text-success" aria-hidden="true" />
+      );
+  }
+}
+
+function ToolEventsRow({
+  prefix,
+  events,
+}: {
+  prefix: string;
+  events: readonly MediaDriverAgentToolEvent[];
+}) {
+  if (events.length === 0) return null;
+  const seen = new Map<string, number>();
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {events.map((event) => {
+        const baseKey = `${prefix}-${event.name}-${event.status}-${event.summary}`;
+        const count = seen.get(baseKey) ?? 0;
+        seen.set(baseKey, count + 1);
+        return (
+          <span
+            key={count === 0 ? baseKey : `${baseKey}-${count}`}
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-ui-xs ${
+              event.status === "error"
+                ? "border-destructive/30 bg-destructive/10 text-destructive"
+                : event.status === "running"
+                  ? "border-primary/30 bg-primary/5 text-foreground"
+                  : "border-border bg-card text-foreground-subtle"
+            }`}
+          >
+            {renderToolEventIcon(event)}
+            <span>{TOOL_LABELS[event.name]}</span>
+            <span className="max-w-56 truncate">{event.summary}</span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
 
 function makeGreeting(editingDriverId?: string): ChatTurn {
   return {
@@ -59,7 +213,7 @@ function makeGreeting(editingDriverId?: string): ChatTurn {
     role: "assistant",
     content: editingDriverId
       ? "已载入当前驱动源码。请直接说明要新增或调整的功能，也可以补充接口文档链接或返回示例。"
-      : "请发来要接入的图片或视频平台接口文档链接、curl 或请求返回示例（发送前请遮住密钥），我会一步步分析并生成可直接导入的 .ts 媒体驱动。",
+      : "请发来要接入的图片或视频平台接口文档链接、curl 或请求返回示例（发送前请遮住密钥），遇到前端渲染的文档页会自动用内置浏览器打开分析，并生成可直接导入的 .ts 媒体驱动。",
   };
 }
 
@@ -113,20 +267,65 @@ export function MediaDriverAgentDialog({
   ]);
   const [draftInput, setDraftInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [streamingReply, setStreamingReply] = useState("");
+  const [streamingToolEvents, setStreamingToolEvents] = useState<
+    MediaDriverAgentToolEvent[]
+  >([]);
+  const [docContext, setDocContext] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [generatedSource, setGeneratedSource] = useState<string>("");
   const [generatedPreview, setGeneratedPreview] =
     useState<MediaDriverPreview | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const hydratedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setTurns([makeGreeting(editingDriverId)]);
+    const key = draftStorageKey(editingDriverId);
+    const saved = readAgentDraft(editingDriverId);
+    if (saved) {
+      setTurns(saved.turns);
+      setGeneratedSource(saved.generatedSource);
+      setGeneratedPreview(saved.generatedPreview);
+      setDocContext(saved.docContext);
+    } else {
+      setTurns([makeGreeting(editingDriverId)]);
+      setGeneratedSource("");
+      setGeneratedPreview(null);
+      setDocContext("");
+    }
+    hydratedKeyRef.current = key;
     setDraftInput("");
+    setStreamingReply("");
+    setStreamingToolEvents([]);
     setError(null);
-    setGeneratedSource("");
-    setGeneratedPreview(null);
   }, [open, editingDriverId]);
+
+  useEffect(() => {
+    if (sending) return;
+    if (hydratedKeyRef.current !== draftStorageKey(editingDriverId)) return;
+    writeAgentDraft(editingDriverId, {
+      turns,
+      generatedSource,
+      generatedPreview,
+      docContext,
+    });
+  }, [
+    sending,
+    editingDriverId,
+    turns,
+    generatedSource,
+    generatedPreview,
+    docContext,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (
@@ -137,11 +336,11 @@ export function MediaDriverAgentDialog({
     }
   }, [modelChoices, selectedModelKey]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 新消息追加后自动滚动到底部。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 新消息或流式输出追加后自动滚动到底部。
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [turns, sending]);
+  }, [turns, sending, streamingReply, streamingToolEvents]);
 
   const activeChoice = useMemo(
     () => modelChoices.find((choice) => choice.key === selectedModelKey),
@@ -149,6 +348,10 @@ export function MediaDriverAgentDialog({
   );
 
   const currentSource = generatedSource || initialSource || "";
+
+  const handleStop = () => {
+    abortRef.current?.abort();
+  };
 
   const handleSend = async () => {
     const content = draftInput.trim();
@@ -159,30 +362,19 @@ export function MediaDriverAgentDialog({
       content,
     };
     const nextTurns = [...turns, userTurn];
+    const controller = new AbortController();
+    abortRef.current = controller;
     setTurns(nextTurns);
     setDraftInput("");
     setSending(true);
+    setStreamingReply("");
+    setStreamingToolEvents([]);
     setError(null);
 
-    try {
-      const apiMessages = nextTurns
-        .filter((turn) => turn.id !== "welcome")
-        .slice(-40)
-        .map((turn) => ({ role: turn.role, content: turn.content }));
-      const response = await surfaceJson<MediaDriverAgentChatResponse>(
-        "/api/media-drivers/agent/chat",
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            providerId: activeChoice.providerId,
-            modelId: activeChoice.modelId,
-            messages: apiMessages,
-            ...(currentSource.trim() ? { currentSource } : {}),
-            ...(editingDriverId ? { editingDriverId } : {}),
-          }),
-        },
-      );
+    let localStreamReply = "";
+    let localStreamTools: MediaDriverAgentToolEvent[] = [];
+
+    const commitFinalResponse = (response: MediaDriverAgentChatResponse) => {
       setTurns((prev) => [
         ...prev,
         {
@@ -198,13 +390,157 @@ export function MediaDriverAgentDialog({
         setGeneratedSource(response.generatedSource);
         setGeneratedPreview(response.preview);
       }
+      if (response.docContext !== undefined) {
+        setDocContext(response.docContext);
+      }
+    };
+
+    try {
+      const apiMessages = nextTurns
+        .filter((turn) => turn.id !== "welcome")
+        .slice(-40)
+        .map((turn) => ({ role: turn.role, content: turn.content }));
+      const response = await surfaceFetch("/api/media-drivers/agent/chat", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "text/event-stream",
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          providerId: activeChoice.providerId,
+          modelId: activeChoice.modelId,
+          messages: apiMessages,
+          ...(currentSource.trim() ? { currentSource } : {}),
+          ...(editingDriverId ? { editingDriverId } : {}),
+          ...(docContext.trim() ? { docContext } : {}),
+        }),
+      });
+
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as {
+          error?: { message?: string };
+        };
+        throw new Error(body.error?.message ?? `HTTP ${response.status}`);
+      }
+
+      const contentType = response.headers.get("content-type") ?? "";
+      if (contentType.includes("text/event-stream") && response.body) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let donePayload: MediaDriverAgentChatResponse | null = null;
+
+        const processBlock = (rawBlock: string) => {
+          const lines = rawBlock.split(/\r?\n/);
+          let eventName = "message";
+          const dataLines: string[] = [];
+          for (const line of lines) {
+            if (line.startsWith("event:")) {
+              eventName = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              dataLines.push(line.slice(5).trimStart());
+            }
+          }
+          if (dataLines.length === 0) return;
+          const payload = JSON.parse(dataLines.join("\n")) as Record<
+            string,
+            unknown
+          >;
+          if (eventName === "delta" && typeof payload.text === "string") {
+            localStreamReply += payload.text;
+            setStreamingReply(localStreamReply);
+          } else if (eventName === "tool" && payload.event) {
+            localStreamTools = mergeToolEvent(
+              localStreamTools,
+              payload.event as MediaDriverAgentToolEvent,
+            );
+            setStreamingToolEvents(localStreamTools);
+          } else if (
+            eventName === "preview" &&
+            typeof payload.generatedSource === "string" &&
+            payload.preview
+          ) {
+            setGeneratedSource(payload.generatedSource);
+            setGeneratedPreview(payload.preview as MediaDriverPreview);
+          } else if (eventName === "done") {
+            donePayload = payload as unknown as MediaDriverAgentChatResponse;
+          } else if (eventName === "error") {
+            const msg =
+              typeof payload.message === "string"
+                ? payload.message
+                : "助手调用失败，请重试。";
+            throw new Error(msg);
+          }
+        };
+
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const blocks = buffer.split(/\r?\n\r?\n/);
+            buffer = blocks.pop() ?? "";
+            for (const block of blocks) {
+              if (block.trim()) processBlock(block);
+            }
+          }
+          buffer += decoder.decode();
+          if (buffer.trim()) processBlock(buffer);
+        } finally {
+          reader.releaseLock();
+        }
+
+        if (donePayload) {
+          commitFinalResponse(donePayload);
+        } else if (localStreamReply || localStreamTools.length > 0) {
+          setTurns((prev) => [
+            ...prev,
+            {
+              id: `assistant-${Date.now()}`,
+              role: "assistant",
+              content: localStreamReply || "已完成分析。",
+              ...(localStreamTools.length > 0
+                ? { toolEvents: localStreamTools }
+                : {}),
+            },
+          ]);
+        }
+      } else {
+        const payload = (await response.json()) as MediaDriverAgentChatResponse;
+        commitFinalResponse(payload);
+      }
     } catch (reason) {
-      setTurns((prev) => prev.filter((turn) => turn.id !== userTurn.id));
-      setDraftInput(content);
-      setError(
-        reason instanceof Error ? reason.message : "助手调用失败，请重试。",
-      );
+      if (controller.signal.aborted) {
+        if (localStreamReply || localStreamTools.length > 0) {
+          const settledTools = localStreamTools.map((item) =>
+            item.status === "running"
+              ? { ...item, status: "error" as const, summary: "已手动停止" }
+              : item,
+          );
+          setTurns((prev) => [
+            ...prev,
+            {
+              id: `assistant-${Date.now()}`,
+              role: "assistant",
+              content: localStreamReply || "已停止本轮生成。",
+              ...(settledTools.length > 0 ? { toolEvents: settledTools } : {}),
+            },
+          ]);
+        }
+      } else {
+        setTurns((prev) => prev.filter((turn) => turn.id !== userTurn.id));
+        setDraftInput(content);
+        setError(
+          reason instanceof Error ? reason.message : "助手调用失败，请重试。",
+        );
+      }
     } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
+      setStreamingReply("");
+      setStreamingToolEvents([]);
       setSending(false);
     }
   };
@@ -274,7 +610,11 @@ export function MediaDriverAgentDialog({
                 size="sm"
                 disabled={sending}
                 onClick={() => {
+                  clearMediaDriverAgentDraft(editingDriverId);
                   setTurns([makeGreeting(editingDriverId)]);
+                  setGeneratedSource("");
+                  setGeneratedPreview(null);
+                  setDocContext("");
                   setError(null);
                 }}
               >
@@ -302,36 +642,7 @@ export function MediaDriverAgentDialog({
                   }`}
                 >
                   {turn.toolEvents?.length ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {turn.toolEvents.map((event) => (
-                        <span
-                          key={`${turn.id}-${event.name}-${event.status}-${event.summary}`}
-                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-ui-xs ${
-                            event.status === "success"
-                              ? "border-border bg-card text-foreground-subtle"
-                              : "border-destructive/30 bg-destructive/10 text-destructive"
-                          }`}
-                        >
-                          {event.name === "fetchDocUrl" ? (
-                            <GlobeIcon className="size-3" aria-hidden="true" />
-                          ) : event.status === "success" ? (
-                            <CheckCircle2Icon
-                              className="size-3 text-success"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <CircleAlertIcon
-                              className="size-3"
-                              aria-hidden="true"
-                            />
-                          )}
-                          <span>{TOOL_LABELS[event.name]}</span>
-                          <span className="max-w-52 truncate">
-                            {event.summary}
-                          </span>
-                        </span>
-                      ))}
-                    </div>
+                    <ToolEventsRow prefix={turn.id} events={turn.toolEvents} />
                   ) : null}
                   <div
                     className={`max-w-[88%] whitespace-pre-wrap break-words rounded-xl px-3.5 py-2 text-ui-sm leading-relaxed ${
@@ -345,12 +656,24 @@ export function MediaDriverAgentDialog({
                 </div>
               ))}
               {sending ? (
-                <div className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-ui-xs text-foreground-subtle">
-                  <Loader2Icon
-                    className="size-3.5 animate-spin"
-                    aria-hidden="true"
+                <div className="flex flex-col items-start gap-1.5">
+                  <ToolEventsRow
+                    prefix="streaming"
+                    events={streamingToolEvents}
                   />
-                  正在分析并校验驱动
+                  {streamingReply ? (
+                    <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-xl border border-border bg-card px-3.5 py-2 text-ui-sm leading-relaxed text-foreground">
+                      {streamingReply}
+                    </div>
+                  ) : (
+                    <div className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-ui-xs text-foreground-subtle">
+                      <Loader2Icon
+                        className="size-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                      正在分析并校验驱动
+                    </div>
+                  )}
                 </div>
               ) : null}
             </div>
@@ -384,15 +707,27 @@ export function MediaDriverAgentDialog({
                 placeholder="发送文档链接 / curl / 请求返回示例"
                 className="min-h-14 flex-1 resize-none rounded-lg border border-input-border bg-input px-3 py-2 text-ui-sm outline-none focus:border-input-border-focused"
               />
-              <Button
-                type="button"
-                size="sm"
-                disabled={sending || !activeChoice || !draftInput.trim()}
-                onClick={() => void handleSend()}
-              >
-                <SendIcon className="size-3.5" aria-hidden="true" />
-                发送
-              </Button>
+              {sending ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  onClick={handleStop}
+                >
+                  <SquareIcon className="size-3.5" aria-hidden="true" />
+                  停止
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!activeChoice || !draftInput.trim()}
+                  onClick={() => void handleSend()}
+                >
+                  <SendIcon className="size-3.5" aria-hidden="true" />
+                  发送
+                </Button>
+              )}
             </div>
           </div>
 

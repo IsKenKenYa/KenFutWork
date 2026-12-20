@@ -17,6 +17,7 @@ import { setSurfaceApiBase } from "../src/components/workbench/zcode/host/surfac
 
 afterEach(() => {
   cleanup();
+  window.sessionStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -467,4 +468,140 @@ it("支持在媒体驱动列表直接打开试跑弹窗执行真实沙箱测试�
       modelId: "acme-v1",
     }),
   ]);
+});
+
+it("AI 助手支持 SSE 实时流式推送浏览器工具事件，并在关闭重开后保留对话与 docContext", async () => {
+  const agentBodies: Array<Record<string, unknown>> = [];
+  const generatedSource =
+    'export const manifest = { apiVersion: 1, id: "sse-video" };';
+  const ssePreview = {
+    manifest: {
+      apiVersion: 1,
+      id: "sse-video",
+      version: "1.0.0",
+      name: "SSE 视频驱动",
+      origins: ["https://video.example.test"],
+      connectionFields: [],
+      models: [
+        {
+          id: "video-pro",
+          name: "Video Pro",
+          capability: "video",
+          execution: "async",
+          parameters: [],
+        },
+      ],
+    },
+    methods: ["submit", "query"],
+    sourceDigest: "a".repeat(64),
+    compiledDigest: "b".repeat(64),
+    sourceBytes: generatedSource.length,
+    maxBytes: 1048576,
+    validation: "format_only",
+  };
+
+  setSurfaceApiBase("http://localhost:3001");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/media-drivers") && !init?.method) {
+        return Response.json({ drivers: [] });
+      }
+      if (url.endsWith("/api/media-drivers/agent/chat")) {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
+        agentBodies.push(parsed);
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const push = (event: string, data: unknown) => {
+              controller.enqueue(
+                encoder.encode(
+                  `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`,
+                ),
+              );
+            };
+            push("tool", {
+              event: {
+                name: "browser_navigate",
+                status: "running",
+                summary: "正在用内置浏览器打开：https://apifox.example.test",
+              },
+            });
+            push("tool", {
+              event: {
+                name: "browser_navigate",
+                status: "success",
+                summary: "浏览器已渲染：https://apifox.example.test",
+              },
+            });
+            push("delta", { text: "已通过内置浏览器读取接口并生成驱动。" });
+            push("preview", {
+              generatedSource,
+              preview: ssePreview,
+            });
+            push("done", {
+              reply: "已通过内置浏览器读取接口并生成驱动。",
+              toolEvents: [
+                {
+                  name: "browser_navigate",
+                  status: "success",
+                  summary: "浏览器已渲染：https://apifox.example.test",
+                },
+              ],
+              generatedSource,
+              preview: ssePreview,
+              docContext:
+                "[已读取资料: https://apifox.example.test]\nPOST /v1/video/generations",
+            });
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream; charset=utf-8" },
+        });
+      }
+      return Response.json({}, { status: 404 });
+    }),
+  );
+
+  render(<MediaDriversPanel providers={[SAMPLE_CHAT_PROVIDER]} />);
+  await screen.findByText("还没有安装媒体驱动");
+  await userEvent.click(screen.getByTestId("media-drivers-open-agent-button"));
+
+  const dialog1 = await screen.findByTestId("media-driver-agent-dialog");
+  fireEvent.change(within(dialog1).getByLabelText("发送接口资料或需求"), {
+    target: { value: "帮我读取 https://apifox.example.test" },
+  });
+  await userEvent.click(within(dialog1).getByRole("button", { name: "发送" }));
+
+  await within(dialog1).findByText("SSE 视频驱动");
+  expect(within(dialog1).getByText("浏览器打开")).toBeTruthy();
+
+  // 关闭弹窗再重新打开，历史对话、预览源码与 docContext 应完整恢复。
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(screen.queryByTestId("media-driver-agent-dialog")).toBeNull(),
+  );
+
+  await userEvent.click(screen.getByTestId("media-drivers-open-agent-button"));
+  const dialog2 = await screen.findByTestId("media-driver-agent-dialog");
+  expect(within(dialog2).getByText("SSE 视频驱动")).toBeTruthy();
+  expect(
+    within(dialog2).getByText("已通过内置浏览器读取接口并生成驱动。"),
+  ).toBeTruthy();
+
+  // 继续发第二轮消息时自动带上已保存的 docContext。
+  fireEvent.change(within(dialog2).getByLabelText("发送接口资料或需求"), {
+    target: { value: "把超时改长一点" },
+  });
+  await userEvent.click(within(dialog2).getByRole("button", { name: "发送" }));
+  await waitFor(() => expect(agentBodies).toHaveLength(2));
+  expect(agentBodies[1]).toMatchObject({
+    docContext: expect.stringContaining("POST /v1/video/generations"),
+  });
 });
