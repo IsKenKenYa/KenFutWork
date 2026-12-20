@@ -3,10 +3,13 @@ import { instanceSettingsSchema } from "./contracts.js";
 
 import {
   AGENT_GOVERNANCE_DEFAULTS,
+  AGENT_GOVERNANCE_PRESETS,
+  buildPresetGovernanceSettings,
   clampExecuteTimeoutMs,
   clampLlmRequestMaxRetries,
   clampSubagentMaxConcurrency,
   clampSubagentMaxDepth,
+  matchAgentGovernancePreset,
   resolveGovernanceEnvOverrides,
   resolveGovernanceNumber,
 } from "./governance.js";
@@ -220,5 +223,40 @@ describe("agent 治理默认值与护栏（DEC-17/DEC-18）", () => {
     expect(
       resolveGovernanceNumber("toolOutputPreviewBytes", undefined, {}),
     ).toBe(8_192);
+  });
+
+  it("能力导向运行参数预设构建与反推命中，以及 Agent 自调策略校验", () => {
+    for (const preset of AGENT_GOVERNANCE_PRESETS) {
+      const built = buildPresetGovernanceSettings(preset.id);
+      const parsed = instanceSettingsSchema.parse({
+        defaultModel: "fixture",
+        ...built,
+      });
+      expect(matchAgentGovernancePreset(parsed)).toBe(preset.id);
+    }
+
+    const custom = instanceSettingsSchema.parse({
+      defaultModel: "fixture",
+      ...buildPresetGovernanceSettings("deep-coding"),
+      agentMaxTurns: 123,
+    });
+    expect(matchAgentGovernancePreset(custom)).toBe("custom");
+
+    expect(
+      instanceSettingsSchema.parse({ defaultModel: "fixture" })
+        .agentSettingsTuningPolicy,
+    ).toBe("approve_global");
+    expect(
+      instanceSettingsSchema.safeParse({
+        defaultModel: "fixture",
+        agentSettingsTuningPolicy: "auto_safe_range",
+      }).success,
+    ).toBe(true);
+    expect(
+      instanceSettingsSchema.safeParse({
+        defaultModel: "fixture",
+        agentSettingsTuningPolicy: "unknown_policy",
+      }).success,
+    ).toBe(false);
   });
 });

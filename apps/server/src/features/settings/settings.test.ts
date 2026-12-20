@@ -1000,4 +1000,36 @@ describe("实例归属与本机访问治理", () => {
     expect(updated.defaultHarnessId).toBe("first-party");
     expect(writes).toContainEqual({ defaultHarnessId: "first-party" });
   });
+
+  it("Agent 自调策略从 runtime_governance 读写，非法旧值回退默认 approve_global", async () => {
+    const stored: Record<string, string | number | boolean> = {
+      agentSettingsTuningPolicy: "invalid_legacy",
+    };
+    const writes: Array<Record<string, string | number | boolean>> = [];
+    const service = createSettingsService({
+      localInstance,
+      repository: createRepositoryFake({
+        findRuntimeGovernance: async () => ({ ...stored }),
+        upsertRuntimeGovernance: async (_instanceId, patch) => {
+          writes.push(patch);
+          Object.assign(stored, patch);
+        },
+      }),
+    });
+    expect(
+      (await service.getInstanceSettings(ACTOR, INSTANCE_ID))
+        .agentSettingsTuningPolicy,
+    ).toBe("approve_global");
+    const updated = await service.updateInstanceSettings(ACTOR, INSTANCE_ID, {
+      agentSettingsTuningPolicy: "auto_safe_range",
+    });
+    expect(updated.agentSettingsTuningPolicy).toBe("auto_safe_range");
+    expect(writes).toContainEqual({
+      agentSettingsTuningPolicy: "auto_safe_range",
+    });
+    expect(
+      (await service.getInstanceSettings(ACTOR, INSTANCE_ID))
+        .agentSettingsTuningPolicy,
+    ).toBe("auto_safe_range");
+  });
 });

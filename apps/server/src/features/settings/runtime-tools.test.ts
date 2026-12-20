@@ -4,7 +4,12 @@ import {
   instanceSettingsSchema,
 } from "@kenfutwork/shared";
 import { describe, expect, it } from "vitest";
-import type { ToolExecutionContext } from "../../kernel/types.js";
+import { AgentRunEventBus, ToolRegistryImpl } from "../../kernel/context.js";
+import type {
+  PluginContext,
+  ToolExecutionContext,
+} from "../../kernel/types.js";
+import { createSettingsPlugin } from "./plugin.js";
 import { createRuntimeSettingsToolEntries } from "./runtime-tools.js";
 import type { InstanceSettingsPatch } from "./settings-service.js";
 
@@ -169,5 +174,40 @@ describe("Agent 运行参数自调节工具", () => {
         EXEC_CTX,
       ),
     ).rejects.toThrow();
+  });
+
+  it("可达性：createSettingsPlugin().apply() 注册两个工具，code/design 冻结快照均可解析", async () => {
+    const store = createInMemorySettings({
+      agentSettingsTuningPolicy: "auto_safe_range",
+    });
+    const tools = new ToolRegistryImpl(new AgentRunEventBus());
+    const plugin = createSettingsPlugin();
+    const fakeCtx = {
+      env: { agentModel: "" },
+      register: () => {},
+      get: (key: string) => {
+        if (key === "settings") return store;
+        if (key === "localInstance") {
+          return { resolve: async () => ({ instanceId: "inst-1" }) };
+        }
+        throw new Error(`unexpected get(${key})`);
+      },
+      tryGet: (key: string) => (key === "tools" ? tools : undefined),
+    } as unknown as PluginContext;
+
+    plugin.apply(fakeCtx);
+
+    for (const preset of ["code", "design"] as const) {
+      const frozen = tools.captureContributions(preset);
+      const resolved = tools.resolveRunTools({
+        preset,
+        frozenContributions: frozen,
+        instanceId: "inst-1",
+        actor: EXEC_CTX.actor,
+      } as never);
+      const names = resolved.map((t) => t.name);
+      expect(names).toContain("runtime_settings_read");
+      expect(names).toContain("runtime_settings_update");
+    }
   });
 });

@@ -36,6 +36,24 @@ export function createSettingsPlugin(): PluginDefinition {
           repository: createSettingsRepository(ctx.get("persistence")),
         }),
       );
+      const tools = ctx.tryGet("tools");
+      if (tools) {
+        for (const entry of createRuntimeSettingsToolEntries({
+          settings: {
+            getInstanceSettings: (actor, instanceId) =>
+              ctx.get("settings").getInstanceSettings(actor, instanceId),
+            updateInstanceSettings: (actor, instanceId, patch) =>
+              ctx
+                .get("settings")
+                .updateInstanceSettings(actor, instanceId, patch),
+          },
+          localInstance: {
+            resolve: (actor) => ctx.get("localInstance").resolve(actor),
+          },
+        })) {
+          tools.registerDynamic(entry);
+        }
+      }
     },
   };
 }
@@ -64,15 +82,6 @@ export function createSettingsRoutesPlugin(): PluginDefinition {
         settingsService: ctx.get("settings"),
         modelCatalog: ctx.get("modelCatalog"),
       });
-      const tools = ctx.tryGet("tools");
-      if (tools) {
-        for (const entry of createRuntimeSettingsToolEntries({
-          settings: ctx.get("settings"),
-          localInstance: ctx.get("localInstance"),
-        })) {
-          tools.registerDynamic(entry);
-        }
-      }
     },
   };
 }

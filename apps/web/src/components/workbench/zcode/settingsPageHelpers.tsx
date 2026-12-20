@@ -922,8 +922,6 @@ export function GeneralSectionContent({
           />
         </SettingsGroupCard>
       ) : null}
-
     </div>
   );
 }
-
