@@ -50,6 +50,7 @@ import type {
   ProviderInstanceUpdateRequest,
   RunCreateRequest,
   RunCreateResponse,
+  RuntimeCapabilitiesResponse,
   SessionCreateResponse,
   SessionListResponse,
   UploadResponse,
@@ -70,6 +71,7 @@ import {
   parseInstanceSpecifier,
   projectDirectoryRelinkResponseSchema,
   projectDirectoryRelinkSnapshotSchema,
+  runtimeCapabilitiesResponseSchema,
   workSaveResponseSchema,
 } from "@kenfutwork/shared";
 import { bearerHeaders, serverFetch } from "@/lib/local-access";
@@ -1834,4 +1836,18 @@ export async function runVoiceDiagnose(
   );
   if (!response.ok) return handleErrorResponse(response);
   return (await response.json()) as VoiceDiagnoseResponse;
+}
+
+/** 读取服务端运行形态、Agent 执行目标与存储驱动能力。 */
+export async function fetchRuntimeCapabilities(
+  accessToken?: string | null,
+): Promise<RuntimeCapabilitiesResponse> {
+  const response = await serverFetch(
+    `${getServerBaseUrl()}/api/system/runtime-capabilities`,
+    {
+      headers: authHeaders(accessToken),
+    },
+  );
+  if (!response.ok) return handleErrorResponse(response);
+  return runtimeCapabilitiesResponseSchema.parse(await response.json());
 }

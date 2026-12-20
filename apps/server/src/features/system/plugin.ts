@@ -1,3 +1,4 @@
+import { createAgentRuntimeRegistry } from "../../agent/runtime-target.js";
 import { isDesktopRuntime } from "../../desktop/runtime.js";
 import { registerSystemRoutes } from "../../http/system.js";
 import type { PluginDefinition } from "../../kernel/types.js";
@@ -25,9 +26,11 @@ export function createSystemPlugin(): PluginDefinition {
     },
     mounted(ctx) {
       const desktop = isDesktopRuntime(ctx.env);
+      const runtimeRegistry = createAgentRuntimeRegistry();
       void registerSystemRoutes(ctx.app, {
         localAccess: ctx.get("localAccess"),
         picker: createNativeDirectoryPicker(),
+        runtimeRegistry,
         desktop: desktop
           ? true
           : {

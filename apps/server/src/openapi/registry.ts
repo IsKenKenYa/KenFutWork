@@ -343,6 +343,7 @@ import {
   runCreateRequestSchema,
   runCreateResponseSchema,
   runTimelineResponseSchema,
+  runtimeCapabilitiesResponseSchema,
   sandboxPluginBundleListResponseSchema,
   sandboxPluginInstallRequestSchema,
   sandboxSkillImportRequestSchema,
@@ -4130,6 +4131,17 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
       "清除受控浏览器独立 profile 的缓存与站点数据，仅影响受控实例不影响用户日常浏览器。",
   },
   // ---- system.ts（系统能力）----
+  {
+    method: "get",
+    path: "/api/system/runtime-capabilities",
+    tag: "system",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: runtimeCapabilitiesResponseSchema,
+    summary: "查询运行时执行与存储能力",
+    description:
+      "返回当前部署形态、默认与可用的 Agent 执行目标、存储驱动及云端 Agent 配置状态，供客户端自省并展示本地优先或云端连接状态。",
+  },
   {
     method: "get",
     path: "/api/system/directory-picker",

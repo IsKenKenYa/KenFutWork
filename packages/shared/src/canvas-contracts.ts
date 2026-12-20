@@ -185,7 +185,10 @@ export type CanvasNodeAssetUploadResponse = z.infer<
   typeof canvasNodeAssetUploadResponseSchema
 >;
 
-export const canvasStorageDriverSchema = z.enum(["local-folder"]);
+export const canvasStorageDriverSchema = z.enum([
+  "local-folder",
+  "cloud-object",
+]);
 export type CanvasStorageDriver = z.infer<typeof canvasStorageDriverSchema>;
 
 export const canvasNodeAssetDeleteResponseSchema = z.object({

@@ -19012,6 +19012,56 @@
         }
       }
     },
+    "/api/system/runtime-capabilities": {
+      "get": {
+        "operationId": "getSystemRuntimeCapabilities",
+        "summary": "查询运行时执行与存储能力",
+        "description": "返回当前部署形态、默认与可用的 Agent 执行目标、存储驱动及云端 Agent 配置状态，供客户端自省并展示本地优先或云端连接状态。",
+        "tags": [
+          "system"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/runtimeCapabilitiesResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/system/directory-picker": {
       "get": {
         "operationId": "getSystemDirectoryPicker",
@@ -23752,7 +23802,8 @@
           "storageDriver": {
             "type": "string",
             "enum": [
-              "local-folder"
+              "local-folder",
+              "cloud-object"
             ]
           }
         },
@@ -54974,6 +55025,96 @@
           "sessionId",
           "conversationId",
           "status"
+        ],
+        "additionalProperties": false
+      },
+      "runtimeCapabilitiesResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "deploymentMode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "cloud"
+            ]
+          },
+          "defaultAgentTarget": {
+            "type": "string",
+            "enum": [
+              "local",
+              "cloud"
+            ]
+          },
+          "supportedAgentTargets": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "local",
+                "cloud"
+              ]
+            }
+          },
+          "targets": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "target": {
+                  "type": "string",
+                  "enum": [
+                    "local",
+                    "cloud"
+                  ]
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "available": {
+                  "type": "boolean"
+                },
+                "protocol": {
+                  "type": "string",
+                  "enum": [
+                    "kenfut-agent-v1",
+                    "openai-responses",
+                    "mcp-http"
+                  ]
+                },
+                "endpointConfigured": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "target",
+                "label",
+                "available"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "storageDriver": {
+            "type": "string",
+            "enum": [
+              "local-folder",
+              "cloud-object"
+            ]
+          },
+          "cloudAgentConfigured": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deploymentMode",
+          "defaultAgentTarget",
+          "supportedAgentTargets",
+          "targets",
+          "storageDriver",
+          "cloudAgentConfigured"
         ],
         "additionalProperties": false
       },

@@ -1,4 +1,9 @@
+import {
+  type RuntimeCapabilitiesResponse,
+  runtimeCapabilitiesResponseSchema,
+} from "@kenfutwork/shared";
 import appLogoUrl from "@zui/assets/kenfutwork-mark.png";
+import { Badge } from "@zui/components/ui/badge.js";
 import { Button } from "@zui/components/ui/button.js";
 import { useDesktopUpdateMenu } from "@zui/hooks/useDesktopUpdateMenu.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
@@ -62,6 +67,8 @@ export function HostAboutSection({
   const { intl } = useZCodeIntl();
   const updateMenu = useDesktopUpdateMenu(isDesktop);
   const [health, setHealth] = useState<HealthPayload | null>(null);
+  const [capabilities, setCapabilities] =
+    useState<RuntimeCapabilitiesResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -73,6 +80,21 @@ export function HostAboutSection({
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    surfaceJson<unknown>("/api/system/runtime-capabilities")
+      .then((payload) => runtimeCapabilitiesResponseSchema.parse(payload))
+      .then((parsed) => {
+        if (!cancelled) setCapabilities(parsed);
+      })
+      .catch(() => {
+        // 能力自省接口暂不可用时不阻塞关于页健康状态展示
       });
     return () => {
       cancelled = true;
@@ -134,6 +156,30 @@ export function HostAboutSection({
             />
             <span className="break-all font-medium">{server}</span>
           </div>
+
+          {capabilities ? (
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <Badge variant="outline">
+                {capabilities.deploymentMode === "cloud"
+                  ? "云端模式"
+                  : "本地优先"}
+              </Badge>
+              <Badge
+                variant={
+                  capabilities.cloudAgentConfigured ? "default" : "secondary"
+                }
+              >
+                {capabilities.cloudAgentConfigured
+                  ? "云端 Agent 已连接"
+                  : "本地 Agent"}
+              </Badge>
+              <Badge variant="outline">
+                {capabilities.storageDriver === "cloud-object"
+                  ? "云端对象存储"
+                  : "本地文件夹存储"}
+              </Badge>
+            </div>
+          ) : null}
 
           {address ? (
             <div className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border/70 bg-background/50 py-1 pr-1.5 pl-3 text-ui-xs text-foreground-subtle">

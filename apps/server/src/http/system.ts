@@ -1,18 +1,23 @@
 import {
   directoryPickerStatusSchema,
   pickDirectoryResponseSchema,
+  runtimeCapabilitiesResponseSchema,
   unauthenticatedErrorResponseSchema,
 } from "@kenfutwork/shared";
 import type { FastifyInstance, FastifyReply } from "fastify";
+import {
+  type AgentRuntimeRegistry,
+  createAgentRuntimeRegistry,
+} from "../agent/runtime-target.js";
 import type { LocalAccessVerifier } from "../features/local-access/types.js";
 import type { LocalActor } from "../features/local-instance/types.js";
 import type { NativeDirectoryPicker } from "../features/system/directory-picker.js";
 
 /**
- * 系统级端点（桌面形态的原生目录对话框）。
+ * 系统级端点（桌面形态的原生目录对话框与运行时能力自省）。
  *
- * 消费方两处：Code 模式「打开文件夹」（拿到绝对路径就直接绑成 `projects.work_dir`）、
- * 以及能力探测——客户端用它决定走系统对话框还是回落浏览器目录选择器。
+ * 消费方：Code 模式「打开文件夹」（拿到绝对路径就直接绑成 `projects.work_dir`）、
+ * 目录能力探测，以及设置 → 关于的运行形态与存储驱动自省展示。
  */
 export function registerSystemRoutes(
   app: FastifyInstance,
@@ -21,12 +26,16 @@ export function registerSystemRoutes(
     picker: NativeDirectoryPicker;
     /** 桌面形态判定（非桌面形态时如实报不可用 + 原因）。 */
     desktop: boolean | { available: boolean; reason?: string };
+    /** 运行时执行目标与存储驱动注册表（未注入时默认本地优先）。 */
+    runtimeRegistry?: AgentRuntimeRegistry;
   },
 ): void {
   const desktop =
     typeof options.desktop === "boolean"
       ? { available: options.desktop }
       : options.desktop;
+  const runtimeRegistry =
+    options.runtimeRegistry ?? createAgentRuntimeRegistry();
 
   const sendUnauthorized = (reply: FastifyReply) => {
     reply.code(401).send(
@@ -45,6 +54,18 @@ export function registerSystemRoutes(
   ): Promise<LocalActor | null> =>
     (await options.localAccess.authenticate(request)) ??
     sendUnauthorized(reply);
+
+  app.get("/api/system/runtime-capabilities", async (request, reply) => {
+    const user = await authenticate(request, reply);
+    if (!user) return;
+    return reply
+      .code(200)
+      .send(
+        runtimeCapabilitiesResponseSchema.parse(
+          runtimeRegistry.getRuntimeCapabilities(),
+        ),
+      );
+  });
 
   app.get("/api/system/directory-picker", async (request, reply) => {
     const user = await authenticate(request, reply);

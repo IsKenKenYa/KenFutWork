@@ -121,4 +121,118 @@ describe("ZCode 设置 → 关于（宿主件）", () => {
     await user.click(screen.getByRole("button", { name: "复制服务地址" }));
     expect(writeText).toHaveBeenCalledWith(window.location.origin);
   });
+
+  it("读取 runtime-capabilities 后展示运行形态、执行目标与存储徽标", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/api/system/runtime-capabilities")) {
+          return new Response(
+            JSON.stringify({
+              deploymentMode: "local",
+              defaultAgentTarget: "local",
+              supportedAgentTargets: ["local"],
+              targets: [
+                { target: "local", label: "本地 Agent", available: true },
+                {
+                  target: "cloud",
+                  label: "云端 Agent",
+                  available: false,
+                  protocol: "kenfut-agent-v1",
+                  endpointConfigured: false,
+                },
+              ],
+              storageDriver: "local-folder",
+              cloudAgentConfigured: false,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            service: "kenfutwork-server",
+            version: "1.2.3",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }),
+    );
+
+    renderAbout();
+    expect(await screen.findByText("kenfutwork-server · v1.2.3")).toBeVisible();
+    expect(await screen.findByText("本地优先")).toBeVisible();
+    expect(screen.getByText("本地 Agent")).toBeVisible();
+    expect(screen.getByText("本地文件夹存储")).toBeVisible();
+  });
+
+  it("云端 Agent 已连接时展示云端徽标", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/api/system/runtime-capabilities")) {
+          return new Response(
+            JSON.stringify({
+              deploymentMode: "cloud",
+              defaultAgentTarget: "cloud",
+              supportedAgentTargets: ["local", "cloud"],
+              targets: [
+                { target: "local", label: "本地 Agent", available: true },
+                {
+                  target: "cloud",
+                  label: "云端 Agent",
+                  available: true,
+                  protocol: "kenfut-agent-v1",
+                  endpointConfigured: true,
+                },
+              ],
+              storageDriver: "cloud-object",
+              cloudAgentConfigured: true,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            service: "kenfutwork-server",
+            version: "1.2.3",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }),
+    );
+
+    renderAbout();
+    expect(await screen.findByText("云端模式")).toBeVisible();
+    expect(screen.getByText("云端 Agent 已连接")).toBeVisible();
+    expect(screen.getByText("云端对象存储")).toBeVisible();
+  });
+
+  it("runtime-capabilities 请求失败时不阻塞健康状态展示", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/api/system/runtime-capabilities")) {
+          return new Response("boom", { status: 500 });
+        }
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            service: "kenfutwork-server",
+            version: "1.2.3",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }),
+    );
+
+    renderAbout();
+    expect(await screen.findByText("kenfutwork-server · v1.2.3")).toBeVisible();
+    expect(screen.queryByText("本地优先")).toBeNull();
+    expect(screen.queryByText("云端模式")).toBeNull();
+  });
 });

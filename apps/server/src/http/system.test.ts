@@ -1,5 +1,10 @@
 import Fastify from "fastify";
 import { describe, expect, it, vi } from "vitest";
+import {
+  type AgentRuntimeRegistry,
+  createAgentRuntimeRegistry,
+  createCloudAgentTargetProvider,
+} from "../agent/runtime-target.js";
 import { buildApp } from "../app.js";
 import type { LocalActor } from "../features/local-instance/types.js";
 import type { NativeDirectoryPicker } from "../features/system/directory-picker.js";
@@ -24,6 +29,7 @@ const ACTOR: LocalActor = {
 function buildRouteApp(options: {
   desktop: boolean | { available: boolean; reason?: string };
   picker: Partial<NativeDirectoryPicker>;
+  runtimeRegistry?: AgentRuntimeRegistry;
 }) {
   const app = Fastify();
   registerSystemRoutes(app, {
@@ -36,6 +42,9 @@ function buildRouteApp(options: {
       ...options.picker,
     } as NativeDirectoryPicker,
     desktop: options.desktop,
+    ...(options.runtimeRegistry
+      ? { runtimeRegistry: options.runtimeRegistry }
+      : {}),
   });
   return app;
 }
@@ -183,6 +192,99 @@ describe("GET /api/system/directory-picker（能力探测）", () => {
   });
 });
 
+describe("GET /api/system/runtime-capabilities（运行时能力自省）", () => {
+  it("默认返回本地优先能力与 local-folder 存储驱动", async () => {
+    const app = buildRouteApp({ desktop: true, picker: {} });
+    try {
+      const response = await app.inject({
+        method: "GET",
+        url: "/api/system/runtime-capabilities",
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
+        deploymentMode: "local",
+        defaultAgentTarget: "local",
+        supportedAgentTargets: ["local"],
+        targets: [
+          { target: "local", label: "本地 Agent", available: true },
+          {
+            target: "cloud",
+            label: "云端 Agent",
+            available: false,
+            protocol: "kenfut-agent-v1",
+            endpointConfigured: false,
+          },
+        ],
+        storageDriver: "local-folder",
+        cloudAgentConfigured: false,
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("注入云端注册表时返回云端配置态与对象存储驱动", async () => {
+    const app = buildRouteApp({
+      desktop: false,
+      picker: {},
+      runtimeRegistry: createAgentRuntimeRegistry({
+        deploymentMode: "cloud",
+        storageDriver: "cloud-object",
+        cloud: createCloudAgentTargetProvider({
+          endpointUrl: "https://example.test/agent/run",
+          protocol: "mcp-http",
+        }),
+      }),
+    });
+    try {
+      const response = await app.inject({
+        method: "GET",
+        url: "/api/system/runtime-capabilities",
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
+        deploymentMode: "cloud",
+        defaultAgentTarget: "cloud",
+        supportedAgentTargets: ["local", "cloud"],
+        targets: [
+          { target: "local", label: "本地 Agent", available: true },
+          {
+            target: "cloud",
+            label: "云端 Agent",
+            available: true,
+            protocol: "mcp-http",
+            endpointConfigured: true,
+          },
+        ],
+        storageDriver: "cloud-object",
+        cloudAgentConfigured: true,
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("未获得本机接入授权：401", async () => {
+    const app = Fastify();
+    registerSystemRoutes(app, {
+      localAccess: {
+        authenticate: async () => null,
+      },
+      picker: createStubPicker(),
+      desktop: true,
+    });
+    try {
+      const response = await app.inject({
+        method: "GET",
+        url: "/api/system/runtime-capabilities",
+      });
+      expect(response.statusCode).toBe(401);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
 /** 真装配下的接线检查：system 插件要真的把路由挂上，且按形态给出可用性。 */
 describe("system 插件接线", () => {
   const boot = async (env: Record<string, unknown>) => {
@@ -232,6 +334,26 @@ describe("system 插件接线", () => {
         headers,
       });
       expect(response.json()).toEqual({ available: true });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("运行时能力端点已挂载并默认返回本地优先", async () => {
+    const { app, headers } = await boot({});
+    try {
+      const response = await app.inject({
+        method: "GET",
+        url: "/api/system/runtime-capabilities",
+        headers,
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        deploymentMode: "local",
+        defaultAgentTarget: "local",
+        storageDriver: "local-folder",
+        cloudAgentConfigured: false,
+      });
     } finally {
       await app.close();
     }
