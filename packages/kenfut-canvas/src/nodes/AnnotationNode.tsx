@@ -8,9 +8,9 @@ import { NodeShell } from "./NodeShell.js";
 export const annotationNodeDefinition: NodeTypeDefinition = {
   type: "annotation",
   icon: MessageSquare,
-  label: "导演批注",
+  label: "批注",
   category: "utility",
-  description: "轻量评审意见与画面修改批注卡片",
+  description: "通用批注与评审意见卡片，支持分类标记与处理状态",
   inputs: [{ id: "target", label: "关联", dataType: "any", multiple: true }],
   outputs: [{ id: "note", label: "批注", dataType: "text" }],
   defaultSize: { width: 230, height: 150 },
@@ -82,11 +82,11 @@ export function AnnotationNode(props: NodeProps) {
 
   const params = data.params ?? {};
   const note = typeof params.note === "string" ? params.note : "";
-  const tag = typeof params.tag === "string" ? params.tag : "评审";
+  const tag = typeof params.tag === "string" ? params.tag : "通用";
   const resolved = Boolean(params.resolved);
 
   const label =
-    typeof data.label === "string" && data.label ? data.label : "导演批注";
+    typeof data.label === "string" && data.label ? data.label : "批注";
 
   const updateNote = (nextNote: string) => {
     store.getState().dispatchBatch([
@@ -137,7 +137,9 @@ export function AnnotationNode(props: NodeProps) {
                   })
                 }
               >
+                <option value="通用">通用</option>
                 <option value="评审">评审</option>
+                <option value="待办">待办</option>
                 <option value="分镜">分镜</option>
                 <option value="修改">修改</option>
               </select>

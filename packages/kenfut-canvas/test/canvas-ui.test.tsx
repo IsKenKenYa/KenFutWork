@@ -14,6 +14,7 @@ import {
 import { useNodeInputs, useNodeOutputs } from "../src/engine/flow.js";
 import { KenFutCanvas } from "../src/engine/KenFutCanvas.js";
 import { createCanvasStore } from "../src/engine/store.js";
+import { ToolRail } from "../src/engine/ToolRail.js";
 
 function FlowHooksProbe(props: {
   store: ReturnType<typeof createCanvasStore>;
@@ -324,5 +325,60 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
     const details = expanded.querySelector("details");
     expect(details).not.toBeNull();
     expect(details?.hasAttribute("open")).toBe(false);
+  });
+
+  it("supports TextNode subtype switching, general AnnotationNode defaults, and dynamic ToolRail extension group", () => {
+    const registry = createDemoNodeRegistry();
+    registry.registerNodeType({
+      type: "market-chart",
+      label: "数据图表",
+      category: "utility",
+      inputs: [],
+      outputs: [],
+    });
+    const doc = createDemoCanvasDocument();
+    doc.nodes.push({
+      id: "ann-general",
+      type: "annotation",
+      position: { x: 40, y: 420 },
+      data: {},
+    });
+    const store = createCanvasStore({ registry, initialDocument: doc });
+
+    render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry}>
+          <ToolRail groups={[]} onAddNode={() => {}} />
+        </KenFutCanvas>
+      </div>,
+    );
+
+    // 文本节点默认归属普通文本，可在卡内切换为 Markdown / 分镜剧本等子类型
+    act(() => {
+      store.getState().setFocusedNode("text-1");
+    });
+    const subtypeSelect = screen.getByLabelText(
+      "文本类型",
+    ) as HTMLSelectElement;
+    expect(subtypeSelect.value).toBe("plain");
+    fireEvent.change(subtypeSelect, { target: { value: "markdown" } });
+    expect(
+      store.getState().document.nodes.find((n) => n.id === "text-1")?.data
+        .params?.textType,
+    ).toBe("markdown");
+    expect(
+      screen.getByPlaceholderText("输入 Markdown 内容"),
+    ).toBeInTheDocument();
+
+    // 批注节点默认名称为「批注」、分类为「通用」
+    const annNode = screen.getByTestId("kenfut-node-ann-general");
+    expect(annNode).toHaveTextContent("批注");
+    expect(annNode).toHaveTextContent("通用");
+
+    // 第三方/应用市场注册节点自动收纳进 ToolRail 的「扩展应用」二级菜单
+    fireEvent.click(screen.getByRole("button", { name: "扩展应用" }));
+    expect(
+      screen.getByRole("menuitem", { name: "数据图表" }),
+    ).toBeInTheDocument();
   });
 });

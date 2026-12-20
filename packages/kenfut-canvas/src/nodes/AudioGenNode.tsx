@@ -16,7 +16,9 @@ export const audioGenNodeDefinition: NodeTypeDefinition = {
   label: "音频生成",
   category: "generate",
   description: "支持语音合成与音效生成，含音色、语速与情感调节",
-  inputs: [{ id: "prompt", label: "脚本", dataType: "text", multiple: false }],
+  inputs: [
+    { id: "prompt", label: "提示词", dataType: "text", multiple: false },
+  ],
   outputs: [{ id: "audio", label: "音频", dataType: "audio" }],
   defaultSize: { width: 270, height: 210 },
   tools: [

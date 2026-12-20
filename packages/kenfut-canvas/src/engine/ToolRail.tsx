@@ -1,4 +1,4 @@
-import { ChevronsUpDown, GripHorizontal, Plus } from "lucide-react";
+import { ChevronsUpDown, GripHorizontal, Plus, Puzzle } from "lucide-react";
 import {
   type ComponentType,
   type MouseEvent as ReactMouseEvent,
@@ -104,7 +104,29 @@ export function ToolRail(props: ToolRailProps) {
     parentWidth: number;
     barCenter: number;
   } | null>(null);
-  const openGroup = groups.find((group) => group.id === openGroupId);
+  const knownTypes = new Set(
+    groups.flatMap((group) => group.items.map((item) => item.type)),
+  );
+  const extraItems: ToolRailItem[] = (registry?.listNodeTypes() ?? [])
+    .filter((def) => !knownTypes.has(def.type))
+    .map((def) => ({
+      type: def.type,
+      label: def.label,
+      ...(def.icon ? { icon: def.icon } : {}),
+    }));
+  const resolvedGroups: ToolRailGroup[] =
+    extraItems.length > 0
+      ? [
+          ...groups,
+          {
+            id: "extensions",
+            label: "扩展应用",
+            icon: Puzzle,
+            items: extraItems,
+          },
+        ]
+      : groups;
+  const openGroup = resolvedGroups.find((group) => group.id === openGroupId);
 
   useEffect(() => {
     if (!openGroupId) return;
@@ -246,7 +268,7 @@ export function ToolRail(props: ToolRailProps) {
         >
           <div>
             <span className="kfc-rail__sep" />
-            {groups.map((group) => (
+            {resolvedGroups.map((group) => (
               <button
                 key={group.id}
                 type="button"

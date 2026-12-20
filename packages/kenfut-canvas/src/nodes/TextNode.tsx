@@ -6,12 +6,38 @@ import type { NodeTypeDefinition } from "../registry/types.js";
 import type { CanvasNodeData } from "../schema/index.js";
 import { NodeShell } from "./NodeShell.js";
 
+export type TextSubtype =
+  | "plain"
+  | "markdown"
+  | "prompt"
+  | "script"
+  | "document";
+
+export const TEXT_SUBTYPE_OPTIONS: Array<{
+  value: TextSubtype;
+  label: string;
+  placeholder: string;
+}> = [
+  { value: "plain", label: "普通文本", placeholder: "输入文本内容" },
+  { value: "markdown", label: "Markdown", placeholder: "输入 Markdown 内容" },
+  { value: "prompt", label: "提示词", placeholder: "输入提示词内容" },
+  { value: "script", label: "分镜剧本", placeholder: "输入剧本或分镜描述" },
+  { value: "document", label: "说明文档", placeholder: "输入说明或纪要内容" },
+];
+
+function resolveTextSubtype(raw: unknown): TextSubtype {
+  return TEXT_SUBTYPE_OPTIONS.some((opt) => opt.value === raw)
+    ? (raw as TextSubtype)
+    : "plain";
+}
+
 export const textNodeDefinition: NodeTypeDefinition = {
   type: "text",
   icon: FileText,
   label: "文本",
   category: "input",
-  description: "支持提示词、剧本与分镜描述编辑",
+  description:
+    "通用文本节点，支持普通文本、Markdown、提示词、分镜剧本与文档类型切换",
   inputs: [{ id: "in", label: "参考", dataType: "any", multiple: true }],
   outputs: [{ id: "text", label: "文本", dataType: "text" }],
   defaultSize: { width: 260, height: 170 },
@@ -20,21 +46,32 @@ export const textNodeDefinition: NodeTypeDefinition = {
       descriptor: {
         nodeType: "text",
         name: "set_text",
-        description: "Set script or storyboard text and publish output.",
+        description:
+          "Set text content and optional textType, then publish output.",
         parameters: {
           type: "object",
-          properties: { text: { type: "string" } },
+          properties: {
+            text: { type: "string" },
+            textType: {
+              type: "string",
+              enum: ["plain", "markdown", "prompt", "script", "document"],
+            },
+          },
           required: ["text"],
         },
         mutatesOutputs: true,
       },
       async execute({ node, args, store }) {
         const text = String(args.text ?? "");
+        const textType =
+          args.textType !== undefined
+            ? resolveTextSubtype(args.textType)
+            : resolveTextSubtype(node.data.params?.textType);
         store.getState().dispatchBatch([
           {
             type: "updateNode",
             nodeId: node.id,
-            patch: { params: { text } },
+            patch: { params: { text, textType } },
           },
           {
             type: "setNodeOutput",
@@ -50,7 +87,7 @@ export const textNodeDefinition: NodeTypeDefinition = {
             },
           },
         ]);
-        return { text };
+        return { text, textType };
       },
     },
     {
@@ -119,6 +156,10 @@ export function TextNode(props: NodeProps) {
     typeof data.params?.text === "string"
       ? data.params.text
       : (data.outputs?.text?.text ?? "");
+  const textType = resolveTextSubtype(data.params?.textType);
+  const subtypeMeta =
+    TEXT_SUBTYPE_OPTIONS.find((opt) => opt.value === textType) ??
+    TEXT_SUBTYPE_OPTIONS[0];
 
   const label =
     typeof data.label === "string" && data.label ? data.label : "文本";
@@ -128,7 +169,7 @@ export function TextNode(props: NodeProps) {
       {
         type: "updateNode",
         nodeId: id,
-        patch: { params: { text: nextText } },
+        patch: { params: { text: nextText, textType } },
       },
       {
         type: "setNodeOutput",
@@ -143,6 +184,14 @@ export function TextNode(props: NodeProps) {
         },
       },
     ]);
+  };
+
+  const updateTextType = (nextType: TextSubtype) => {
+    store.getState().dispatch({
+      type: "updateNode",
+      nodeId: id,
+      patch: { params: { textType: nextType } },
+    });
   };
 
   const handleAiAssist = async (mode: "expand" | "polish") => {
@@ -169,7 +218,11 @@ export function TextNode(props: NodeProps) {
       data={data}
       inputs={textNodeDefinition.inputs}
       outputs={textNodeDefinition.outputs}
-      modelLabel={`${textValue.length} 字`}
+      modelLabel={
+        textValue.length > 0
+          ? `${subtypeMeta?.label ?? "普通文本"} · ${textValue.length} 字`
+          : (subtypeMeta?.label ?? "普通文本")
+      }
       hidePreviewWhenExpanded
       collapsedPreview={
         <p className="kfc-node__preview-text">
@@ -178,12 +231,29 @@ export function TextNode(props: NodeProps) {
       }
       renderExpanded={() => (
         <div className="kfc-expanded-stack">
+          <label className="kfc-field">
+            <span>文本类型</span>
+            <select
+              className="kfc-select"
+              aria-label="文本类型"
+              value={textType}
+              onChange={(e) =>
+                updateTextType(resolveTextSubtype(e.target.value))
+              }
+            >
+              {TEXT_SUBTYPE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
           <textarea
             className="kfc-textarea"
             rows={4}
-            aria-label="剧本内容"
+            aria-label="文本内容"
             value={textValue}
-            placeholder="输入提示词、剧本或说明内容"
+            placeholder={subtypeMeta?.placeholder ?? "输入文本内容"}
             onChange={(e) => commitText(e.target.value)}
           />
           {adapter?.aiText ? (
