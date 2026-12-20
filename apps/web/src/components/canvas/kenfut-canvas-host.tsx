@@ -3,6 +3,7 @@
 import "@kenfut/canvas/styles.css";
 
 import {
+  type CanvasNode,
   type CanvasStoreApi,
   createCanvasStore,
   createNodeRegistry,
@@ -10,6 +11,7 @@ import {
   registerBuiltinNodes,
 } from "@kenfut/canvas";
 import type { CanvasContent } from "@kenfutwork/shared";
+import { Film, LayoutGrid, List } from "lucide-react";
 import {
   type ComponentProps,
   useCallback,
@@ -22,6 +24,8 @@ import { useCanvasGenerationJobs } from "../../hooks/use-canvas-generation-jobs"
 import type { WebSocketHandle } from "../../hooks/use-websocket";
 import type { CanvasSelectedElement } from "../../lib/canvas-editor-bridge";
 import { fetchMediaProcessCapabilities } from "../../lib/server-api";
+import { CanvasListView } from "./canvas-list-view";
+import { CanvasTimelineEditor } from "./canvas-timeline-editor";
 import {
   type KenFutCanvasHostActions,
   PREVIS3D_NODE_TYPE,
@@ -53,6 +57,18 @@ export {
   renderDocumentScreenshot,
 };
 
+export type CanvasViewMode = "canvas" | "list" | "timeline";
+
+const VIEW_MODE_TABS: Array<{
+  id: CanvasViewMode;
+  label: string;
+  icon: typeof LayoutGrid;
+}> = [
+  { id: "canvas", label: "画布", icon: LayoutGrid },
+  { id: "list", label: "列表", icon: List },
+  { id: "timeline", label: "剪辑", icon: Film },
+];
+
 export interface KenFutCanvasHostProps {
   canvasId: string;
   projectId: string;
@@ -68,6 +84,7 @@ export interface KenFutCanvasHostProps {
     | ((actions: KenFutCanvasHostActions | null) => void)
     | undefined;
   onSelectionIdsChange?: ((nodeIds: string[]) => void) | undefined;
+  onSendToChat?: ((node: CanvasNode) => void) | undefined;
   ws: WebSocketHandle;
   onSelectionChange?: ((elements: CanvasSelectedElement[]) => void) | undefined;
   sessionId?: string | undefined;
@@ -92,6 +109,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     onStoreReady,
     onHostActionsReady,
     onSelectionIdsChange,
+    onSendToChat,
     ws,
     onSelectionChange,
     sessionId,
@@ -100,6 +118,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
 
   const containerRef = useRef<HTMLElement>(null);
   const [canvasTheme, setCanvasTheme] = useKenFutCanvasTheme();
+  const [viewMode, setViewMode] = useState<CanvasViewMode>("canvas");
   const accessTokenRef = useRef(accessToken);
   accessTokenRef.current = accessToken;
   const onRevisionChangedRef = useRef(onRevisionChanged);
@@ -328,12 +347,20 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     ensurePrevis3D,
   });
 
+  const handleLocateNode = useCallback(
+    (nodeId: string) => {
+      setViewMode("canvas");
+      store.getState().setFocusedNode(nodeId);
+    },
+    [store],
+  );
+
   return (
     <section
       ref={containerRef}
       aria-label="画布工作区"
       data-testid="kenfut-canvas-host"
-      className="relative h-full w-full overflow-hidden bg-background"
+      className="relative h-full w-full overflow-hidden bg-background [&_.kfc-floating-bar]:top-[58px] [&_.kfc-canvas-root:has(.kfc-floating-bar)_.kfc-notice]:top-[106px]"
       onDragOver={(event) => {
         if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
       }}
@@ -341,22 +368,86 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         void handleDrop(event);
       }}
     >
-      <KenFutCanvas
-        store={store}
-        registry={registry}
-        adapter={adapter}
-        theme={canvasTheme}
-        onThemeChange={setCanvasTheme}
-        {...(previsNodeCard ? { nodeTypes: previsNodeCard } : {})}
-        onSelectionChange={handleSelectionChange}
+      <div
+        role="tablist"
+        aria-label="工作区视图切换"
+        className="absolute top-3 left-1/2 z-20 inline-flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-border/70 bg-card/90 p-0.5 shadow-sm backdrop-blur-md"
       >
-        <KenFutCanvasToolbar
+        {VIEW_MODE_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const active = viewMode === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setViewMode(tab.id)}
+              className={
+                active
+                  ? "inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-colors"
+                  : "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+              }
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 切换视图时保持 KenFutCanvas 挂载与尺寸，避免丢失 React Flow 视口和内部状态。 */}
+      <div
+        aria-hidden={viewMode !== "canvas"}
+        className={
+          viewMode === "canvas"
+            ? "h-full w-full"
+            : "invisible pointer-events-none absolute inset-0 h-full w-full"
+        }
+      >
+        <KenFutCanvas
+          store={store}
+          registry={registry}
+          adapter={adapter}
+          theme={canvasTheme}
+          onThemeChange={setCanvasTheme}
           onAddNode={(type) => void addCanvasNode(type)}
-          onAutoLayout={autoLayout}
-          onUndo={() => store.getState().undo()}
-          onRedo={() => store.getState().redo()}
-        />
-      </KenFutCanvas>
+          {...(onSendToChat ? { onSendToChat } : {})}
+          {...(previsNodeCard ? { nodeTypes: previsNodeCard } : {})}
+          onSelectionChange={handleSelectionChange}
+        >
+          <KenFutCanvasToolbar
+            onAddNode={(type) => void addCanvasNode(type)}
+            onAutoLayout={autoLayout}
+            onUndo={() => store.getState().undo()}
+            onRedo={() => store.getState().redo()}
+          />
+        </KenFutCanvas>
+      </div>
+
+      {viewMode === "list" && (
+        <div className="absolute inset-0 z-10 overflow-hidden bg-background">
+          <CanvasListView
+            store={store}
+            registry={registry}
+            onAddNode={(type) => void addCanvasNode(type)}
+            onLocateNode={handleLocateNode}
+            onSendToChat={onSendToChat}
+          />
+        </div>
+      )}
+
+      {viewMode === "timeline" && (
+        <div className="absolute inset-0 z-10 overflow-hidden bg-background">
+          <CanvasTimelineEditor
+            store={store}
+            adapter={adapter}
+            mediaProcessAvailable={mediaProcessAvailable}
+            onLocateNode={handleLocateNode}
+          />
+        </div>
+      )}
+
       {guardError && (
         <p
           role="alert"

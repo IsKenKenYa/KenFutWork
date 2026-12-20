@@ -801,7 +801,61 @@ describe.skipIf(process.env.RUN_CANVAS_E2E !== "1")(
       expect(hostAfterDrag.rect?.w ?? 0).toBeGreaterThan(50);
       expect(hostAfterDrag.rect?.h ?? 0).toBeGreaterThan(40);
 
-      // 6. 全程无运行时错误或未捕获异常
+      // 6. 切换 列表 -> 剪辑 -> 画布 视图，确认无运行时错误且画布节点不丢失
+      await evaluate(
+        cdp,
+        sessionId,
+        `Array.from(document.querySelectorAll('[role="tab"]')).find((el) => el.textContent?.includes('列表'))?.click()`,
+      );
+      await waitForAnimationFrame(cdp, sessionId);
+      const listViewVisible = await evaluate<{
+        hasList: boolean;
+        itemCount: number;
+      }>(
+        cdp,
+        sessionId,
+        `(() => ({
+          hasList: Boolean(document.querySelector('[data-testid="canvas-list-view"]')),
+          itemCount: document.querySelectorAll('[data-testid^="canvas-list-item-"]').length,
+        }))()`,
+      );
+      expect(listViewVisible.hasList).toBe(true);
+      expect(listViewVisible.itemCount).toBe(1);
+
+      await evaluate(
+        cdp,
+        sessionId,
+        `Array.from(document.querySelectorAll('[role="tab"]')).find((el) => el.textContent?.includes('剪辑'))?.click()`,
+      );
+      await waitForAnimationFrame(cdp, sessionId);
+      const timelineVisible = await evaluate<boolean>(
+        cdp,
+        sessionId,
+        `Boolean(document.querySelector('[data-testid="canvas-timeline-editor"]'))`,
+      );
+      expect(timelineVisible).toBe(true);
+
+      await evaluate(
+        cdp,
+        sessionId,
+        `Array.from(document.querySelectorAll('[role="tab"]')).find((el) => el.textContent?.includes('画布'))?.click()`,
+      );
+      await waitForAnimationFrame(cdp, sessionId);
+      const afterViewSwitch = await evaluate<{
+        nodeCount: number;
+        domNodes: number;
+      }>(
+        cdp,
+        sessionId,
+        `({
+          nodeCount: window.__canvasE2E.getCounts().nodes,
+          domNodes: document.querySelectorAll('.react-flow__node').length,
+        })`,
+      );
+      expect(afterViewSwitch.nodeCount).toBe(1);
+      expect(afterViewSwitch.domNodes).toBe(1);
+
+      // 7. 全程无运行时错误或未捕获异常
       expect(pageErrors).toEqual([]);
     }, 60_000);
   },

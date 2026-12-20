@@ -1270,33 +1270,33 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     vi.stubGlobal("Image", MockImage);
 
     const originalCreateElement = document.createElement.bind(document);
-    vi.spyOn(document, "createElement").mockImplementation(((
-      tagName: string,
-    ) => {
-      if (tagName.toLowerCase() === "video") {
-        const videoMock = {
-          preload: "",
-          muted: false,
-          playsInline: false,
-          crossOrigin: null as string | null,
-          videoWidth: 1280,
-          videoHeight: 720,
-          currentTime: 0,
-          onloadeddata: null as (() => void) | null,
-          oncanplay: null as (() => void) | null,
-          onerror: null as (() => void) | null,
-          set src(_val: string) {
-            queueMicrotask(() => {
-              this.onloadeddata?.();
-            });
-          },
-          load: vi.fn(),
-          removeAttribute: vi.fn(),
-        };
-        return videoMock as unknown as HTMLVideoElement;
-      }
-      return originalCreateElement(tagName);
-    }) as typeof document.createElement);
+    const createElementSpy = vi
+      .spyOn(document, "createElement")
+      .mockImplementation(((tagName: string) => {
+        if (tagName.toLowerCase() === "video") {
+          const videoMock = {
+            preload: "",
+            muted: false,
+            playsInline: false,
+            crossOrigin: null as string | null,
+            videoWidth: 1280,
+            videoHeight: 720,
+            currentTime: 0,
+            onloadeddata: null as (() => void) | null,
+            oncanplay: null as (() => void) | null,
+            onerror: null as (() => void) | null,
+            set src(_val: string) {
+              queueMicrotask(() => {
+                this.onloadeddata?.();
+              });
+            },
+            load: vi.fn(),
+            removeAttribute: vi.fn(),
+          };
+          return videoMock as unknown as HTMLVideoElement;
+        }
+        return originalCreateElement(tagName);
+      }) as typeof document.createElement);
 
     const doc = createEmptyCanvasDocument({ id: "canvas-shot-1" });
     doc.nodes.push(
@@ -1356,6 +1356,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     expect(shot.height).toBeGreaterThan(0);
     expect(drawImage).toHaveBeenCalledTimes(2);
 
+    createElementSpy.mockRestore();
     getContextSpy.mockRestore();
     toDataUrlSpy.mockRestore();
   });
@@ -1469,5 +1470,299 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     const secondId = activeStore?.getState().document.nodes[1]?.id;
     expect(activeStore?.getState().focusedNodeId).toBe(secondId);
     expect(screen.queryByTestId(`expanded-panel-${firstId}`)).toBeNull();
+  });
+
+  it("switches across canvas, list, and timeline views and supports search, filter, batch delete, locate, and send-to-chat", async () => {
+    const ws = createWsStub();
+    const onSendToChat = vi.fn();
+    let mountedStore: CanvasStoreApi | null = null;
+    const initialDoc = createEmptyCanvasDocument({ id: "canvas-views-1" });
+    initialDoc.nodes.push(
+      {
+        id: "node-text-1",
+        type: "text",
+        position: { x: 40, y: 40 },
+        size: { width: 260, height: 170 },
+        data: {
+          label: "分镜脚本",
+          status: "succeeded",
+          params: { text: "雨夜霓虹开场镜头" },
+        },
+      },
+      {
+        id: "node-img-1",
+        type: "image",
+        position: { x: 340, y: 40 },
+        size: { width: 260, height: 220 },
+        data: {
+          label: "主视觉图",
+          status: "idle",
+          outputs: {
+            image: {
+              id: "out-img-1",
+              kind: "image",
+              url: "/api/canvases/canvas-views-1/nodes/node-img-1/assets/hero.png",
+            },
+          },
+        },
+      },
+      {
+        id: "node-gen-1",
+        type: "image-gen",
+        position: { x: 640, y: 40 },
+        size: { width: 290, height: 240 },
+        data: {
+          label: "概念图生成",
+          status: "running",
+          params: { prompt: "赛博风格港口" },
+        },
+      },
+    );
+    initialDoc.edges.push({
+      id: "edge-1",
+      source: "node-text-1",
+      sourceHandle: "text",
+      target: "node-gen-1",
+      targetHandle: "prompt",
+      order: 0,
+      kind: "data",
+    });
+
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-views-1"
+        projectId="project-1"
+        revision="rev-1"
+        accessToken="tok"
+        initialContent={initialDoc}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        onStoreReady={(s) => {
+          mountedStore = s;
+        }}
+        onSendToChat={onSendToChat}
+        ws={ws}
+      />,
+    );
+
+    const canvasTab = screen.getByRole("tab", { name: "画布" });
+    const listTab = screen.getByRole("tab", { name: "列表" });
+    const timelineTab = screen.getByRole("tab", { name: "剪辑" });
+    expect(canvasTab.getAttribute("aria-selected")).toBe("true");
+
+    // 切换到列表视图，验证全部节点呈现及连线数
+    fireEvent.click(listTab);
+    expect(listTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("canvas-list-item-node-text-1")).toBeTruthy();
+    expect(screen.getByTestId("canvas-list-item-node-img-1")).toBeTruthy();
+    expect(screen.getByTestId("canvas-list-item-node-gen-1")).toBeTruthy();
+    expect(
+      screen.getByTestId("canvas-list-item-node-text-1").textContent,
+    ).toContain("关联连线 1");
+
+    // 按关键字搜索
+    const searchInput = screen.getByRole("searchbox", { name: "搜索节点" });
+    fireEvent.change(searchInput, { target: { value: "雨夜霓虹" } });
+    expect(screen.getByTestId("canvas-list-item-node-text-1")).toBeTruthy();
+    expect(screen.queryByTestId("canvas-list-item-node-img-1")).toBeNull();
+    fireEvent.change(searchInput, { target: { value: "" } });
+
+    // 按分类筛选
+    fireEvent.click(screen.getByRole("button", { name: "生成" }));
+    expect(screen.getByTestId("canvas-list-item-node-gen-1")).toBeTruthy();
+    expect(screen.queryByTestId("canvas-list-item-node-text-1")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "全部" }));
+
+    // 添加到对话回调
+    const textRow = screen.getByTestId("canvas-list-item-node-text-1");
+    const sendBtn = textRow.querySelector("button:nth-of-type(2)");
+    expect(sendBtn?.textContent).toContain("添加到对话");
+    if (sendBtn) fireEvent.click(sendBtn);
+    expect(onSendToChat).toHaveBeenCalledTimes(1);
+    expect(onSendToChat).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "node-text-1" }),
+    );
+
+    // 批量选择并删除两个节点
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "选择节点 主视觉图" }),
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "选择节点 概念图生成" }),
+    );
+    expect(screen.getByTestId("list-batch-bar").textContent).toContain(
+      "已选 2 项",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "批量删除" }));
+    const activeStore = mountedStore as CanvasStoreApi | null;
+    expect(activeStore?.getState().document.nodes.map((n) => n.id)).toEqual([
+      "node-text-1",
+    ]);
+
+    // 切换到剪辑视图再定位回画布
+    fireEvent.click(timelineTab);
+    expect(timelineTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("canvas-timeline-editor")).toBeTruthy();
+
+    fireEvent.click(listTab);
+    fireEvent.click(screen.getByRole("button", { name: "定位到画布" }));
+    expect(canvasTab.getAttribute("aria-selected")).toBe("true");
+    expect(activeStore?.getState().focusedNodeId).toBe("node-text-1");
+  });
+
+  it("supports timeline clip editing and gates trimAndConcat export on FFmpeg availability", async () => {
+    const wsUnavailable = createWsStub();
+    mocks.fetchMediaProcessCapabilities.mockResolvedValueOnce({
+      available: false,
+      ffmpegPath: null,
+      ffprobePath: null,
+      reason: "ffmpeg missing",
+    });
+
+    const initialDoc = createEmptyCanvasDocument({ id: "canvas-tl-1" });
+    initialDoc.nodes.push({
+      id: "node-vid-1",
+      type: "video",
+      position: { x: 40, y: 40 },
+      size: { width: 280, height: 220 },
+      data: {
+        label: "镜头一",
+        status: "succeeded",
+        outputs: {
+          video: {
+            id: "out-vid-1",
+            kind: "video",
+            url: "/api/canvases/canvas-tl-1/nodes/node-vid-1/assets/shot1.mp4",
+          },
+        },
+      },
+    });
+
+    const firstRender = render(
+      <KenFutCanvasHost
+        canvasId="canvas-tl-1"
+        projectId="project-1"
+        revision="rev-1"
+        accessToken="tok"
+        initialContent={initialDoc}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        ws={wsUnavailable}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "剪辑" }));
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "当前环境未启用本地 FFmpeg 媒体处理服务，导出成片已禁用。",
+        ),
+      ).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "将 镜头一 加入轨道" }));
+    expect(
+      (screen.getByRole("button", { name: "导出成片" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    firstRender.unmount();
+
+    // 重新挂载且 FFmpeg 可用，验证入出点调整与导出成片回写画布节点
+    mocks.fetchMediaProcessCapabilities.mockResolvedValueOnce({
+      available: true,
+      ffmpegPath: "/usr/bin/ffmpeg",
+      ffprobePath: "/usr/bin/ffprobe",
+      reason: null,
+    });
+    mocks.clipMedia.mockResolvedValueOnce({
+      outputPath:
+        ".kenfutwork/canvases/canvas-tl-1.assets/_media-clip/timeline-out.mp4",
+      sizeBytes: 8192,
+    });
+
+    const wsAvailable = createWsStub();
+    let mountedStore: CanvasStoreApi | null = null;
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-tl-1"
+        projectId="project-1"
+        revision="rev-1"
+        accessToken="tok"
+        initialContent={initialDoc}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        onStoreReady={(s) => {
+          mountedStore = s;
+        }}
+        ws={wsAvailable}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "剪辑" }));
+    await waitFor(() => {
+      expect(
+        screen.queryByText(
+          "当前环境未启用本地 FFmpeg 媒体处理服务，导出成片已禁用。",
+        ),
+      ).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "将 镜头一 加入轨道" }));
+    expect(screen.getByTestId("timeline-track-video").textContent).toContain(
+      "镜头一",
+    );
+
+    const startInput = screen.getByRole("spinbutton", { name: "入点秒数" });
+    const endInput = screen.getByRole("spinbutton", { name: "出点秒数" });
+    fireEvent.change(startInput, { target: { value: "1.5" } });
+    fireEvent.change(endInput, { target: { value: "4.5" } });
+
+    const exportBtn = screen.getByRole("button", {
+      name: "导出成片",
+    }) as HTMLButtonElement;
+    expect(exportBtn.disabled).toBe(false);
+    await act(async () => {
+      fireEvent.click(exportBtn);
+    });
+
+    await waitFor(() => {
+      expect(mocks.clipMedia).toHaveBeenCalledWith(
+        "tok",
+        expect.objectContaining({
+          projectId: "project-1",
+          clips: [
+            {
+              inputPath:
+                ".kenfutwork/canvases/canvas-tl-1.assets/node-vid-1/shot1.mp4",
+              startSeconds: 1.5,
+              endSeconds: 4.5,
+            },
+          ],
+          overwrite: true,
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      const store = mountedStore as CanvasStoreApi | null;
+      const exported = store
+        ?.getState()
+        .document.nodes.find((n) => n.id.startsWith("video-export-"));
+      expect(exported).toBeTruthy();
+      expect(exported?.type).toBe("video");
+      expect(exported?.data.outputs?.video?.url).toMatch(
+        /^\/api\/canvases\/canvas-tl-1\/nodes\/_media-clip\/assets\/timeline-.*\.mp4$/,
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "查看导出节点" }));
+    expect(
+      screen.getByRole("tab", { name: "画布" }).getAttribute("aria-selected"),
+    ).toBe("true");
   });
 });
