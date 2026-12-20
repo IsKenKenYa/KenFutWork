@@ -285,7 +285,7 @@ export function CanvasListView(props: CanvasListViewProps) {
   return (
     <div
       data-testid="canvas-list-view"
-      className="flex h-full w-full flex-col bg-background pt-16 text-foreground"
+      className="flex h-full w-full flex-col bg-background pt-24 text-foreground"
     >
       <div className="flex flex-col gap-3 border-b border-border px-4 pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -663,4 +663,130 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
     fireEvent.click(showBtn);
     expect(root).toHaveAttribute("data-edges-hidden", "false");
   });
+
+  it("blocks duplicate generation trigger from NodeInspectorDock while node is running or queued", () => {
+    const registry = createDemoNodeRegistry();
+    const generateSpy = vi.fn().mockResolvedValue(undefined);
+    const existing = registry.getNodeType("image-gen");
+    if (!existing) throw new Error("missing image-gen node type");
+    registry.registerNodeType(
+      {
+        ...existing,
+        tools: [
+          {
+            descriptor: {
+              name: "generate",
+              description: "生成测试图像",
+              inputSchema: { type: "object", properties: {} },
+            },
+            execute: generateSpy,
+          },
+        ],
+      },
+      { override: true },
+    );
+
+    const doc = createDemoCanvasDocument();
+    const genNode = doc.nodes.find((n) => n.id === "image-gen-1");
+    if (!genNode) throw new Error("missing image-gen-1");
+    genNode.data.status = "running";
+    const store = createCanvasStore({ registry, initialDocument: doc });
+    const adapterStub = {
+      storage: {
+        loadDocument: vi.fn(),
+        saveDocument: vi.fn(),
+      },
+      assets: {
+        uploadAsset: vi.fn(),
+        resolveAssetUrl: vi.fn(),
+      },
+      models: {
+        listModels: vi.fn().mockResolvedValue([]),
+      },
+      generation: {
+        submitGeneration: vi.fn(),
+        getGenerationStatus: vi.fn(),
+      },
+    };
+
+    render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} adapter={adapterStub} />
+      </div>,
+    );
+
+    act(() => {
+      store.getState().setFocusedNode("image-gen-1");
+    });
+
+    const dock = screen.getByTestId("kfc-inspector-dock");
+    const submitBtn = within(dock).getByRole("button", {
+      name: "快捷触发生成",
+    }) as HTMLButtonElement;
+    const promptInput = within(dock).getByLabelText("快捷提示词");
+    expect(submitBtn.disabled).toBe(true);
+
+    fireEvent.click(submitBtn);
+    fireEvent.keyDown(promptInput, { key: "Enter", ctrlKey: true });
+    fireEvent.keyDown(promptInput, { key: "Enter", metaKey: true });
+    expect(generateSpy).not.toHaveBeenCalled();
+
+    // queued 状态同样禁用
+    act(() => {
+      store.getState().dispatch({
+        type: "updateNode",
+        nodeId: "image-gen-1",
+        patch: { status: "queued" },
+      });
+    });
+    expect(submitBtn.disabled).toBe(true);
+    fireEvent.keyDown(promptInput, { key: "Enter", ctrlKey: true });
+    expect(generateSpy).not.toHaveBeenCalled();
+
+    // 恢复为 idle 后可正常触发
+    act(() => {
+      store.getState().dispatch({
+        type: "updateNode",
+        nodeId: "image-gen-1",
+        patch: { status: "idle" },
+      });
+    });
+    expect(submitBtn.disabled).toBe(false);
+    fireEvent.keyDown(promptInput, { key: "Enter", ctrlKey: true });
+    expect(generateSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("forwards computed flow position to onAddNode from pane context menu", () => {
+    const registry = createDemoNodeRegistry();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: createDemoCanvasDocument(),
+    });
+    const onAddNode = vi.fn();
+
+    const { container } = render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} onAddNode={onAddNode} />
+      </div>,
+    );
+
+    const pane = container.querySelector(".react-flow__pane") as HTMLElement;
+    fireEvent.contextMenu(pane, { clientX: 240, clientY: 180 });
+    fireEvent.click(
+      within(screen.getByRole("menu", { name: "画布快捷菜单" })).getByRole(
+        "menuitem",
+        { name: "文本" },
+      ),
+    );
+
+    expect(onAddNode).toHaveBeenCalledTimes(1);
+    const [type, position] = onAddNode.mock.calls[0] ?? [];
+    expect(type).toBe("text");
+    expect(position).toEqual(
+      expect.objectContaining({
+        x: expect.any(Number),
+        y: expect.any(Number),
+      }),
+    );
+  });
 });

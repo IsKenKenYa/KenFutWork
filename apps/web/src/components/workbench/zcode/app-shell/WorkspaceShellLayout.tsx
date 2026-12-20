@@ -536,10 +536,21 @@ export const WorkspaceShellLayout = memo(
       rememberExpandedSize: true,
       resizeOnInitialVisibleMount: false,
     });
+    const activeSidePaneTab = useMemo(
+      () =>
+        sidePaneState?.tabs.find(
+          (tab) => tab.id === sidePaneState.activeTabId,
+        ) ?? null,
+      [sidePaneState],
+    );
+    const isCanvasSidePaneVisible =
+      isSidePaneVisible &&
+      activeSidePaneTab?.type === "document" &&
+      activeSidePaneTab.resourceType === "canvas";
     const [isConversationPaneCollapsed, setIsConversationPaneCollapsed] =
       useState<boolean>(() => readConversationPaneCollapsed());
     const isConversationPaneEffectivelyCollapsed =
-      isSidePaneVisible && isConversationPaneCollapsed;
+      isCanvasSidePaneVisible && isConversationPaneCollapsed;
     const setConversationPaneCollapsedPersisted = useCallback(
       (next: boolean) => {
         setIsConversationPaneCollapsed(next);
@@ -975,15 +986,10 @@ export const WorkspaceShellLayout = memo(
         workspaceSidebarPanelWidthPx,
       ],
     );
-    const activePreviewPath = useMemo(() => {
-      const activeSidePaneTab =
-        sidePaneState?.tabs.find(
-          (tab) => tab.id === sidePaneState.activeTabId,
-        ) ?? null;
-      return activeSidePaneTab?.type === "code-viewer"
+    const activePreviewPath =
+      activeSidePaneTab?.type === "code-viewer"
         ? (activeSidePaneTab.source.path ?? null)
         : null;
-    }, [sidePaneState]);
     const findFileLinkOwnerWorkspace = useCallback(
       (
         targetPath: string,
@@ -1719,7 +1725,7 @@ export const WorkspaceShellLayout = memo(
         toggleSidePaneShortcutLabel={toggleSidePaneShortcutLabel}
         isConversationPaneCollapsed={isConversationPaneEffectivelyCollapsed}
         onToggleConversationPane={
-          isSidePaneVisible ? handleToggleConversationPane : undefined
+          isCanvasSidePaneVisible ? handleToggleConversationPane : undefined
         }
         projectId={
           parseLocalWorkspaceIdentity(workspaceIdentity ?? "", workspaceAbsPath)
@@ -2379,7 +2385,7 @@ export const WorkspaceShellLayout = memo(
                               toggleSidePaneShortcutLabel
                             }
                             onCollapseConversationPane={
-                              isSidePaneVisible
+                              isCanvasSidePaneVisible
                                 ? handleCollapseConversationPane
                                 : undefined
                             }

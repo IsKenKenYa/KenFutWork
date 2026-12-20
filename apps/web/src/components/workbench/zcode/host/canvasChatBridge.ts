@@ -44,19 +44,34 @@ function resolveNodeTypeLabel(type: string): string {
   return NODE_TYPE_LABELS[type] ?? `${type}节点`;
 }
 
-function hasNodeMediaAsset(node: CanvasNode): boolean {
+function readNodeMediaReference(node: CanvasNode): string | null {
   const outputs = node.data.outputs;
   if (outputs) {
     for (const item of Object.values(outputs)) {
       if (!item || typeof item !== "object") continue;
-      if (readNodeString(item.assetId) || readNodeString(item.url)) {
-        return true;
+      const url = readNodeString(item.url);
+      if (url) {
+        return url.startsWith("data:")
+          ? "素材链接: [内联数据]（文本引用）"
+          : `素材链接: ${url}（文本引用）`;
+      }
+      const assetId = readNodeString(item.assetId);
+      if (assetId) {
+        return `素材引用: ${assetId}（文本引用）`;
       }
     }
   }
-  return Boolean(
-    readNodeString(node.data.url) || readNodeString(node.data.assetId),
-  );
+  const directUrl = readNodeString(node.data.url);
+  if (directUrl) {
+    return directUrl.startsWith("data:")
+      ? "素材链接: [内联数据]（文本引用）"
+      : `素材链接: ${directUrl}（文本引用）`;
+  }
+  const directAssetId = readNodeString(node.data.assetId);
+  if (directAssetId) {
+    return `素材引用: ${directAssetId}（文本引用）`;
+  }
+  return null;
 }
 
 /** 将画布节点格式化为简洁可读的中文对话引用片段。 */
@@ -84,8 +99,9 @@ export function formatCanvasNodeChatReference(node: CanvasNode): string {
   if (prompt) {
     details.push(`提示词：${truncatePreview(prompt)}`);
   }
-  if (hasNodeMediaAsset(node)) {
-    details.push("已附素材引用");
+  const mediaReference = readNodeMediaReference(node);
+  if (mediaReference) {
+    details.push(mediaReference);
   }
   return details.length > 0 ? `${header}（${details.join("，")}）` : header;
 }

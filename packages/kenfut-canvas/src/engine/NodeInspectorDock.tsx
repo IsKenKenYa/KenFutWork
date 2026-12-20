@@ -56,9 +56,12 @@ export function NodeInspectorDock(props: NodeInspectorDockProps) {
     onToggleExpand,
   } = props;
   const [minimized, setMinimized] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isTextNode = node.type === "text";
   const isGenerationNode = GENERATION_NODE_TYPES.has(node.type);
+  const isNodeBusy =
+    node.data.status === "running" || node.data.status === "queued";
   const title = resolveNodeTitle(node, registry);
   const refCount = useMemo(
     () => resolveNodeInputs(document, node.id).references.length,
@@ -105,6 +108,9 @@ export function NodeInspectorDock(props: NodeInspectorDockProps) {
   };
 
   const handleQuickTrigger = () => {
+    if (isSubmitting || isNodeBusy) {
+      return;
+    }
     if (!isGenerationNode) {
       onToggleExpand();
       return;
@@ -116,7 +122,14 @@ export function NodeInspectorDock(props: NodeInspectorDockProps) {
       const currentDoc = store.getState().document;
       const currentNode =
         currentDoc.nodes.find((item) => item.id === node.id) ?? node;
+      if (
+        currentNode.data.status === "running" ||
+        currentNode.data.status === "queued"
+      ) {
+        return;
+      }
       const resolvedInputs = resolveNodeInputs(currentDoc, node.id);
+      setIsSubmitting(true);
       void generateTool
         .execute({
           node: currentNode,
@@ -134,6 +147,9 @@ export function NodeInspectorDock(props: NodeInspectorDockProps) {
               error: error instanceof Error ? error.message : String(error),
             },
           });
+        })
+        .finally(() => {
+          setIsSubmitting(false);
         });
       return;
     }
@@ -145,6 +161,9 @@ export function NodeInspectorDock(props: NodeInspectorDockProps) {
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
       event.preventDefault();
+      if (isSubmitting || isNodeBusy) {
+        return;
+      }
       handleQuickTrigger();
     }
   };
@@ -222,8 +241,15 @@ export function NodeInspectorDock(props: NodeInspectorDockProps) {
         <button
           type="button"
           className="kfc-inspector-dock__submit"
+          disabled={isSubmitting || isNodeBusy}
           aria-label={isGenerationNode ? "快捷触发生成" : "展开完整参数"}
-          title={isGenerationNode ? "快捷触发（⌘/Ctrl+Enter）" : "切换参数面板"}
+          title={
+            isNodeBusy
+              ? "任务执行中"
+              : isGenerationNode
+                ? "快捷触发（⌘/Ctrl+Enter）"
+                : "切换参数面板"
+          }
           onClick={handleQuickTrigger}
         >
           <Send size={13} />

@@ -179,7 +179,7 @@ export type CanvasService = {
 const OSS_MARKER_PREFIX = "oss://";
 const PROJECT_FILE_BUCKET = "project-assets";
 const UUID_PATTERN =
-  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/iu;
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
 const PROJECT_FILE_ASSET_ID =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/u;
 

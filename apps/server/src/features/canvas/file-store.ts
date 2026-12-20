@@ -181,6 +181,8 @@ export async function listCanvasFiles(
       const parsed = canvasContentSchema.parse(
         JSON.parse(bytes.toString("utf8")),
       );
+      // 跳过复制改名后内部 id 与文件名不一致的文档，避免误指向原画布。
+      if (parsed.id !== undefined && parsed.id !== canvasId) continue;
       results.push({
         canvasId,
         title: parsed.title?.trim() || canvasId,

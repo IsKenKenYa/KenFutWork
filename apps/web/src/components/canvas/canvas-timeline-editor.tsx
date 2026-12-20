@@ -190,13 +190,10 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
     [clips, selectedClipId],
   );
 
-  const totalDuration = useMemo(() => {
-    const videoLen = videoClips.reduce((sum, c) => sum + clipDuration(c), 0);
-    const audioLen = audioClips.reduce((sum, c) => sum + clipDuration(c), 0);
-    return Math.max(videoLen, audioLen);
-  }, [audioClips, videoClips]);
-
   const previewClip = selectedClip ?? videoClips[0] ?? audioClips[0] ?? null;
+  const previewStartSec = previewClip?.startSec ?? 0;
+  const previewEndSec = previewClip?.endSec ?? 0;
+  const previewDuration = previewClip ? clipDuration(previewClip) : 0;
   const canTrimAndConcat =
     mediaProcessAvailable &&
     typeof adapter.mediaProcess?.trimAndConcat === "function";
@@ -211,6 +208,13 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
           : null;
     if (!mediaEl) return;
     if (isPlaying) {
+      if (
+        mediaEl.currentTime < previewStartSec ||
+        mediaEl.currentTime >= previewEndSec
+      ) {
+        mediaEl.currentTime = previewStartSec;
+        setPlayheadSec(0);
+      }
       const promise = mediaEl.play?.();
       if (promise && typeof promise.catch === "function") {
         promise.catch(() => {
@@ -220,9 +224,88 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
     } else {
       mediaEl.pause?.();
     }
-  }, [isPlaying, previewClip?.mediaKind]);
+  }, [isPlaying, previewClip?.mediaKind, previewStartSec, previewEndSec]);
+
+  const handleTogglePlay = () => {
+    if (!previewClip) return;
+    const nextPlaying = !isPlaying;
+    if (nextPlaying) {
+      const mediaEl =
+        previewClip.mediaKind === "video"
+          ? videoRef.current
+          : previewClip.mediaKind === "audio"
+            ? audioRef.current
+            : null;
+      if (
+        mediaEl &&
+        (mediaEl.currentTime < previewClip.startSec ||
+          mediaEl.currentTime >= previewClip.endSec)
+      ) {
+        mediaEl.currentTime = previewClip.startSec;
+        setPlayheadSec(0);
+      }
+    }
+    setIsPlaying(nextPlaying);
+  };
+
+  const handleMediaLoadedMetadata = (mediaEl: HTMLMediaElement) => {
+    if (!previewClip) return;
+    if (
+      mediaEl.currentTime < previewClip.startSec ||
+      mediaEl.currentTime >= previewClip.endSec
+    ) {
+      mediaEl.currentTime = previewClip.startSec;
+      setPlayheadSec(0);
+    }
+  };
+
+  const handleMediaTimeUpdate = (mediaEl: HTMLMediaElement) => {
+    if (!previewClip) return;
+    if (mediaEl.currentTime >= previewClip.endSec) {
+      mediaEl.pause?.();
+      mediaEl.currentTime = previewClip.endSec;
+      setIsPlaying(false);
+      setPlayheadSec(clipDuration(previewClip));
+      return;
+    }
+    if (mediaEl.currentTime < previewClip.startSec) {
+      mediaEl.currentTime = previewClip.startSec;
+      setPlayheadSec(0);
+      return;
+    }
+    setPlayheadSec(
+      Math.max(
+        0,
+        Math.min(
+          clipDuration(previewClip),
+          mediaEl.currentTime - previewClip.startSec,
+        ),
+      ),
+    );
+  };
+
+  const selectClipForPreview = (clip: TimelineClip) => {
+    setIsPlaying(false);
+    setSelectedClipId(clip.id);
+    setPlayheadSec(0);
+    const mediaEl =
+      clip.mediaKind === "video"
+        ? videoRef.current
+        : clip.mediaKind === "audio"
+          ? audioRef.current
+          : null;
+    if (
+      mediaEl &&
+      (mediaEl.currentTime < clip.startSec ||
+        mediaEl.currentTime >= clip.endSec)
+    ) {
+      mediaEl.currentTime = clip.startSec;
+    }
+  };
 
   const addAssetToTrack = (asset: MediaLibraryAsset) => {
+    // 视频轨暂仅支持视频素材拼接，避免静态图片输出废片。
+    if (asset.mediaKind === "image") return;
     const nextClip: TimelineClip = {
       id: createClipId(asset.nodeId),
       track: asset.track,
@@ -238,6 +321,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
     };
     setClips((prev) => [...prev, nextClip]);
     setSelectedClipId(nextClip.id);
+    setPlayheadSec(0);
     setExportError(null);
   };
 
@@ -300,6 +384,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
     if (selectedClipId === clipId) {
       setSelectedClipId(null);
     }
+    setExportError(null);
   };
 
   const updateClipRange = (
@@ -328,19 +413,30 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
     );
   };
 
-  const handleSeek = (nextSec: number) => {
-    const clamped = Math.max(0, Math.min(totalDuration || 0, nextSec));
-    setPlayheadSec(clamped);
-    if (previewClip?.mediaKind === "video" && videoRef.current) {
-      videoRef.current.currentTime = clamped;
-    } else if (previewClip?.mediaKind === "audio" && audioRef.current) {
-      audioRef.current.currentTime = clamped;
+  const handleSeek = (nextOffsetSec: number) => {
+    if (!previewClip) return;
+    const duration = clipDuration(previewClip);
+    const offset = Math.max(0, Math.min(duration, nextOffsetSec));
+    setPlayheadSec(offset);
+    const targetTime = previewClip.startSec + offset;
+    if (previewClip.mediaKind === "video" && videoRef.current) {
+      videoRef.current.currentTime = targetTime;
+    } else if (previewClip.mediaKind === "audio" && audioRef.current) {
+      audioRef.current.currentTime = targetTime;
     }
   };
 
   const handleExport = async () => {
     const trimAndConcat = adapter.mediaProcess?.trimAndConcat;
     if (!canTrimAndConcat || !trimAndConcat || videoClips.length === 0) return;
+    if (audioClips.length > 0) {
+      setExportError("暂不支持混入音频轨，请先清空 A1");
+      return;
+    }
+    if (videoClips.some((clip) => clip.mediaKind !== "video")) {
+      setExportError("暂不支持图片拼接");
+      return;
+    }
     setExporting(true);
     setExportError(null);
     setExportedNodeId(null);
@@ -384,7 +480,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
       setExportedNodeId(newNodeId);
     } catch (error) {
       setExportError(
-        error instanceof Error ? error.message : "导出成片失败，请检查媒体服务",
+        error instanceof Error ? error.message : "导出失败，请检查媒体服务",
       );
     } finally {
       setExporting(false);
@@ -402,7 +498,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
   return (
     <div
       data-testid="canvas-timeline-editor"
-      className="flex h-full w-full flex-col overflow-hidden bg-background pt-16 text-foreground"
+      className="flex h-full w-full flex-col overflow-hidden bg-background pt-24 text-foreground"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 pb-3">
         <div className="flex items-center gap-2">
@@ -452,7 +548,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
           role="note"
           className="border-b border-border bg-muted/40 px-4 py-1.5 text-xs text-muted-foreground"
         >
-          当前环境未启用本地 FFmpeg 媒体处理服务，导出成片已禁用。
+          未启用 FFmpeg · 导出已禁用
         </p>
       )}
 
@@ -470,7 +566,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
           role="status"
           className="flex items-center justify-between gap-2 border-b border-emerald-500/30 bg-emerald-500/10 px-4 py-1.5 text-xs text-emerald-700 dark:text-emerald-300"
         >
-          <span>成片已导出并添加到画布。</span>
+          <span>已导出到画布</span>
           <button
             type="button"
             onClick={() => onLocateNode(exportedNodeId)}
@@ -495,8 +591,11 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                     ref={videoRef}
                     src={previewClip.sourceUrl}
                     className="h-full w-full object-contain"
+                    onLoadedMetadata={(event) =>
+                      handleMediaLoadedMetadata(event.currentTarget)
+                    }
                     onTimeUpdate={(event) =>
-                      setPlayheadSec(event.currentTarget.currentTime)
+                      handleMediaTimeUpdate(event.currentTarget)
                     }
                     onEnded={() => setIsPlaying(false)}
                   >
@@ -517,8 +616,11 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                     <audio
                       ref={audioRef}
                       src={previewClip.sourceUrl}
+                      onLoadedMetadata={(event) =>
+                        handleMediaLoadedMetadata(event.currentTarget)
+                      }
                       onTimeUpdate={(event) =>
-                        setPlayheadSec(event.currentTarget.currentTime)
+                        handleMediaTimeUpdate(event.currentTarget)
                       }
                       onEnded={() => setIsPlaying(false)}
                     >
@@ -528,9 +630,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                 )}
               </div>
             ) : (
-              <p className="text-xs text-muted-foreground">
-                请从右侧素材库将媒体加入轨道以开始预览。
-              </p>
+              <p className="text-xs text-muted-foreground">添加素材以预览</p>
             )}
           </div>
 
@@ -539,7 +639,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
               type="button"
               disabled={!previewClip}
               aria-label={isPlaying ? "暂停" : "播放"}
-              onClick={() => setIsPlaying((prev) => !prev)}
+              onClick={handleTogglePlay}
               className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-accent disabled:opacity-50"
             >
               {isPlaying ? (
@@ -549,16 +649,16 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
               )}
             </button>
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-              {formatSeconds(playheadSec)} / {formatSeconds(totalDuration)}
+              {formatSeconds(playheadSec)} / {formatSeconds(previewDuration)}
             </span>
             <input
               type="range"
               aria-label="播放进度"
               min={0}
-              max={totalDuration > 0 ? totalDuration : 1}
+              max={previewDuration > 0 ? previewDuration : 1}
               step={0.1}
-              value={Math.min(playheadSec, totalDuration || 1)}
-              disabled={totalDuration <= 0}
+              value={Math.min(Math.max(0, playheadSec), previewDuration || 1)}
+              disabled={previewDuration <= 0}
               onChange={(event) => handleSeek(Number(event.target.value))}
               className="min-w-0 flex-1"
             />
@@ -590,43 +690,56 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
           <div className="flex-1 space-y-1.5 overflow-y-auto">
             {libraryAssets.length === 0 ? (
               <p className="py-6 text-center text-xs text-muted-foreground">
-                画布暂无可用媒体节点。
+                暂无媒体节点
               </p>
             ) : (
-              libraryAssets.map((asset) => (
-                <div
-                  key={asset.nodeId}
-                  className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-background px-2.5 py-2"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="shrink-0 text-muted-foreground">
-                      {asset.mediaKind === "video" ? (
-                        <Film className="h-3.5 w-3.5" />
-                      ) : asset.mediaKind === "image" ? (
-                        <ImageIcon className="h-3.5 w-3.5" />
-                      ) : (
-                        <Volume2 className="h-3.5 w-3.5" />
-                      )}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-medium">
-                        {asset.title}
-                      </p>
-                      <p className="text-[10px] text-muted-foreground">
-                        {asset.track === "video" ? "V1 视频轨" : "A1 音频轨"}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => addAssetToTrack(asset)}
-                    aria-label={`将 ${asset.title} 加入轨道`}
-                    className="shrink-0 rounded border border-border bg-card px-2 py-1 text-[11px] hover:bg-accent"
+              libraryAssets.map((asset) => {
+                const isImage = asset.mediaKind === "image";
+                return (
+                  <div
+                    key={asset.nodeId}
+                    className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-background px-2.5 py-2"
                   >
-                    加入轨道
-                  </button>
-                </div>
-              ))
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 text-muted-foreground">
+                        {asset.mediaKind === "video" ? (
+                          <Film className="h-3.5 w-3.5" />
+                        ) : isImage ? (
+                          <ImageIcon className="h-3.5 w-3.5" />
+                        ) : (
+                          <Volume2 className="h-3.5 w-3.5" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-medium">
+                          {asset.title}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {isImage
+                            ? "暂不支持图片拼接"
+                            : asset.track === "video"
+                              ? "V1 视频轨"
+                              : "A1 音频轨"}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isImage}
+                      title={isImage ? "暂不支持图片拼接" : undefined}
+                      onClick={() => addAssetToTrack(asset)}
+                      aria-label={
+                        isImage
+                          ? `${asset.title} 暂不支持图片拼接`
+                          : `将 ${asset.title} 加入轨道`
+                      }
+                      className="shrink-0 rounded border border-border bg-card px-2 py-1 text-[11px] hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {isImage ? "暂不支持" : "加入轨道"}
+                    </button>
+                  </div>
+                );
+              })
             )}
           </div>
         </aside>
@@ -762,10 +875,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                     <button
                       key={clip.id}
                       type="button"
-                      onClick={() => {
-                        setIsPlaying(false);
-                        setSelectedClipId(clip.id);
-                      }}
+                      onClick={() => selectClipForPreview(clip)}
                       className={
                         selected
                           ? "flex shrink-0 flex-col items-start rounded border border-primary bg-primary/15 px-2.5 py-1 text-left text-xs"
@@ -804,10 +914,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                     <button
                       key={clip.id}
                       type="button"
-                      onClick={() => {
-                        setIsPlaying(false);
-                        setSelectedClipId(clip.id);
-                      }}
+                      onClick={() => selectClipForPreview(clip)}
                       className={
                         selected
                           ? "flex shrink-0 flex-col items-start rounded border border-primary bg-primary/15 px-2.5 py-1 text-left text-xs"

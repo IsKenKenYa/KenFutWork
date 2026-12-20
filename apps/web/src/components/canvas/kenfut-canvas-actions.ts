@@ -2,6 +2,7 @@
 
 import {
   type CanvasNode,
+  type CanvasPosition,
   type CanvasStoreApi,
   computeDagreLayout,
   findOpenPosition,
@@ -113,19 +114,19 @@ export function useKenFutCanvasActions(options: UseKenFutCanvasActionsOptions) {
   } = options;
 
   const addCanvasNode = useCallback(
-    async (type: string) => {
+    async (type: string, position?: CanvasPosition) => {
       if (type === PREVIS3D_NODE_TYPE) await ensurePrevis3D();
       const doc = store.getState().document;
       const def = registry.getNodeType(type);
       const size = def?.defaultSize ?? { width: 280, height: 220 };
-      const position = findOpenPosition(doc, size);
+      const resolvedPosition = position ?? findOpenPosition(doc, size);
       const nodeId = createNodeId(type);
       store.getState().dispatch({
         type: "addNode",
         node: {
           id: nodeId,
           type,
-          position,
+          position: resolvedPosition,
           size,
           data: {
             ...(def?.defaultData ? structuredClone(def.defaultData) : {}),

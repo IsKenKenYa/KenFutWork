@@ -1601,7 +1601,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       "node-text-1",
     ]);
 
-    // 切换到剪辑视图再定位回画布
+    // 切换到剪辑视图再定位回画布，并核验视口居中到目标节点
     fireEvent.click(timelineTab);
     expect(timelineTab.getAttribute("aria-selected")).toBe("true");
     expect(screen.getByTestId("canvas-timeline-editor")).toBeTruthy();
@@ -1610,6 +1610,9 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     fireEvent.click(screen.getByRole("button", { name: "定位到画布" }));
     expect(canvasTab.getAttribute("aria-selected")).toBe("true");
     expect(activeStore?.getState().focusedNodeId).toBe("node-text-1");
+    const locatedViewport = activeStore?.getState().document.viewport;
+    expect(locatedViewport?.x).toBeCloseTo(600 - (40 + 130) * 1, 1);
+    expect(locatedViewport?.y).toBeCloseTo(380 - (40 + 85) * 1, 1);
   });
 
   it("supports timeline clip editing and gates trimAndConcat export on FFmpeg availability", async () => {
@@ -1622,23 +1625,59 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     });
 
     const initialDoc = createEmptyCanvasDocument({ id: "canvas-tl-1" });
-    initialDoc.nodes.push({
-      id: "node-vid-1",
-      type: "video",
-      position: { x: 40, y: 40 },
-      size: { width: 280, height: 220 },
-      data: {
-        label: "镜头一",
-        status: "succeeded",
-        outputs: {
-          video: {
-            id: "out-vid-1",
-            kind: "video",
-            url: "/api/canvases/canvas-tl-1/nodes/node-vid-1/assets/shot1.mp4",
+    initialDoc.nodes.push(
+      {
+        id: "node-vid-1",
+        type: "video",
+        position: { x: 40, y: 40 },
+        size: { width: 280, height: 220 },
+        data: {
+          label: "镜头一",
+          status: "succeeded",
+          outputs: {
+            video: {
+              id: "out-vid-1",
+              kind: "video",
+              url: "/api/canvases/canvas-tl-1/nodes/node-vid-1/assets/shot1.mp4",
+            },
           },
         },
       },
-    });
+      {
+        id: "node-img-static",
+        type: "image",
+        position: { x: 360, y: 40 },
+        size: { width: 260, height: 200 },
+        data: {
+          label: "静态图",
+          status: "succeeded",
+          outputs: {
+            image: {
+              id: "out-img-static",
+              kind: "image",
+              url: "/api/canvases/canvas-tl-1/nodes/node-img-static/assets/still.png",
+            },
+          },
+        },
+      },
+      {
+        id: "node-aud-1",
+        type: "audio",
+        position: { x: 660, y: 40 },
+        size: { width: 260, height: 140 },
+        data: {
+          label: "配乐一",
+          status: "succeeded",
+          outputs: {
+            audio: {
+              id: "out-aud-1",
+              kind: "audio",
+              url: "/api/canvases/canvas-tl-1/nodes/node-aud-1/assets/bgm.mp3",
+            },
+          },
+        },
+      },
+    );
 
     const firstRender = render(
       <KenFutCanvasHost
@@ -1657,11 +1696,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "剪辑" }));
     await waitFor(() => {
-      expect(
-        screen.getByText(
-          "当前环境未启用本地 FFmpeg 媒体处理服务，导出成片已禁用。",
-        ),
-      ).toBeTruthy();
+      expect(screen.getByText("未启用 FFmpeg · 导出已禁用")).toBeTruthy();
     });
     fireEvent.click(screen.getByRole("button", { name: "将 镜头一 加入轨道" }));
     expect(
@@ -1705,12 +1740,14 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "剪辑" }));
     await waitFor(() => {
-      expect(
-        screen.queryByText(
-          "当前环境未启用本地 FFmpeg 媒体处理服务，导出成片已禁用。",
-        ),
-      ).toBeNull();
+      expect(screen.queryByText("未启用 FFmpeg · 导出已禁用")).toBeNull();
     });
+
+    // 静态图片禁止加入 V1 视频轨
+    const imageAddBtn = screen.getByRole("button", {
+      name: "静态图 暂不支持图片拼接",
+    }) as HTMLButtonElement;
+    expect(imageAddBtn.disabled).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "将 镜头一 加入轨道" }));
     expect(screen.getByTestId("timeline-track-video").textContent).toContain(
@@ -1722,9 +1759,43 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     fireEvent.change(startInput, { target: { value: "1.5" } });
     fireEvent.change(endInput, { target: { value: "4.5" } });
 
+    // 往返切换视图后，剪辑草稿（片段与入出点）保持不变
+    fireEvent.click(screen.getByRole("tab", { name: "画布" }));
+    fireEvent.click(screen.getByRole("tab", { name: "列表" }));
+    fireEvent.click(screen.getByRole("tab", { name: "剪辑" }));
+    expect(screen.getByTestId("timeline-track-video").textContent).toContain(
+      "1.5s - 4.5s",
+    );
+
+    // 预览进度条映射选中片段 [startSec, endSec]，到达出点自动暂停
+    const videoEl = screen
+      .getByTestId("canvas-timeline-editor")
+      .querySelector("video") as HTMLVideoElement;
+    expect(videoEl).toBeTruthy();
+    const pauseSpy = vi.spyOn(videoEl, "pause").mockImplementation(() => {});
+    const progressSlider = screen.getByRole("slider", { name: "播放进度" });
+    fireEvent.change(progressSlider, { target: { value: "1" } });
+    expect(videoEl.currentTime).toBeCloseTo(2.5, 1);
+    videoEl.currentTime = 5;
+    fireEvent.timeUpdate(videoEl);
+    expect(pauseSpy).toHaveBeenCalled();
+    expect(videoEl.currentTime).toBeCloseTo(4.5, 1);
+
+    // 音频轨 A1 非空时阻止导出并显示提示
+    fireEvent.click(screen.getByRole("button", { name: "将 配乐一 加入轨道" }));
     const exportBtn = screen.getByRole("button", {
       name: "导出成片",
     }) as HTMLButtonElement;
+    await act(async () => {
+      fireEvent.click(exportBtn);
+    });
+    expect(screen.getByRole("alert").textContent).toContain(
+      "暂不支持混入音频轨，请先清空 A1",
+    );
+    expect(mocks.clipMedia).not.toHaveBeenCalled();
+
+    // 移除音频片段后正常导出
+    fireEvent.click(screen.getByRole("button", { name: "移除片段" }));
     expect(exportBtn.disabled).toBe(false);
     await act(async () => {
       fireEvent.click(exportBtn);

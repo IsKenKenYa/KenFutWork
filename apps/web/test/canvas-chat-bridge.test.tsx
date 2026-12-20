@@ -137,7 +137,7 @@ describe("formatCanvasNodeChatReference", () => {
       },
     });
     expect(formatCanvasNodeChatReference(imageNode)).toBe(
-      "@[主视觉图](图像节点，ID: img-1)（已附素材引用）",
+      "@[主视觉图](图像节点，ID: img-1)（素材链接: https://example.test/hero.png（文本引用））",
     );
 
     const videoGenNode = makeNode({
@@ -156,7 +156,7 @@ describe("formatCanvasNodeChatReference", () => {
       },
     });
     expect(formatCanvasNodeChatReference(videoGenNode)).toBe(
-      "@[开场镜头](视频生成节点，ID: vgen-1)（提示词：镜头缓缓推进，赛博街区大雨倾盆，已附素材引用）",
+      "@[开场镜头](视频生成节点，ID: vgen-1)（提示词：镜头缓缓推进，赛博街区大雨倾盆，素材引用: asset-99（文本引用））",
     );
 
     const annotationNode = makeNode({
@@ -392,12 +392,14 @@ describe("dispatchCanvasNodeToChat 与双向联动", () => {
       const editorText =
         screen.getByTestId(TID_V4_COMPOSER_INPUT).textContent ?? "";
       expect(editorText).toBe(
-        "帮我优化这段 @[旁白](文本节点，ID: t-1)：第一幕开场 @[海报](图像节点，ID: i-1)（已附素材引用）",
+        "帮我优化这段 @[旁白](文本节点，ID: t-1)：第一幕开场 @[海报](图像节点，ID: i-1)（素材引用: asset-1（文本引用））",
       );
       const mirror = screen.getByTestId("draft-mirror").textContent ?? "";
       expect(mirror).toContain("帮我优化这段");
       expect(mirror).toContain("@[旁白](文本节点，ID: t-1)：第一幕开场");
-      expect(mirror).toContain("@[海报](图像节点，ID: i-1)（已附素材引用）");
+      expect(mirror).toContain(
+        "@[海报](图像节点，ID: i-1)（素材引用: asset-1（文本引用））",
+      );
     });
 
     expect(screen.queryByTestId("restore-agent-pane")).toBeNull();
@@ -424,6 +426,7 @@ describe("dispatchCanvasNodeToChat 与双向联动", () => {
     expect(shell).toContain('minSize="18%"');
     expect(panelModel).toContain('maxSize: "82%"');
     expect(shell).toContain('data-testid="restore-agent-pane"');
+    expect(shell).toContain("isCanvasSidePaneVisible");
     expect(shell).toContain("CANVAS_SEND_TO_CHAT_EVENT");
     expect(shell).toContain("FOCUS_SESSION_EVENT");
     expect(sidePane).toContain('data-testid="toggle-agent-pane"');

@@ -39,6 +39,8 @@ const projectId = "22222222-2222-4222-8222-222222222222";
 const uuidA = "33333333-3333-4333-8333-333333333331";
 const uuidB = "33333333-3333-4333-8333-333333333332";
 const uuidDeleted = "33333333-3333-4333-8333-333333333333";
+const uuidUpper = "33333333-3333-4333-8333-33333333abcd".toUpperCase();
+const uuidMismatch = "33333333-3333-4333-8333-333333333335";
 
 function doc(title?: string): CanvasContent {
   return {
@@ -69,6 +71,10 @@ describe("listCanvasFiles", () => {
     const validB = JSON.stringify(doc());
     await writeFile(join(canvasesDir, `${uuidA}.json`), validA);
     await writeFile(join(canvasesDir, "sketch-01.json"), validB);
+    await writeFile(
+      join(canvasesDir, `${uuidB}.json`),
+      JSON.stringify({ ...doc("复制改名"), id: uuidA }),
+    );
     await writeFile(join(canvasesDir, "broken.json"), "{not-json");
     await writeFile(
       join(canvasesDir, "wrong-schema.json"),
@@ -139,6 +145,14 @@ describe("syncFolderCanvases", () => {
     await writeFile(
       join(canvasesDir, "non-uuid-note.json"),
       JSON.stringify(doc("非UUID")),
+    );
+    await writeFile(
+      join(canvasesDir, `${uuidUpper}.json`),
+      JSON.stringify(doc("大写UUID")),
+    );
+    await writeFile(
+      join(canvasesDir, `${uuidMismatch}.json`),
+      JSON.stringify({ ...doc("内部ID不一致"), id: uuidA }),
     );
 
     const rows = new Map<string, CanvasRow>([

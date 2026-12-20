@@ -102,7 +102,7 @@ export interface KenFutCanvasProps {
   /** 提供后视图栏显示主题选择器，由宿主保存选择 */
   onThemeChange?: (theme: KenFutCanvasThemeId) => void;
   /** 由宿主接管快捷开局条与右键菜单的新建节点逻辑 */
-  onAddNode?: (type: string) => void;
+  onAddNode?: (type: string, position?: CanvasPosition) => void;
   /** 提供后选中节点顶部快捷条显示「添加到对话」按钮 */
   onSendToChat?: (node: CanvasNode) => void;
   onSelectionChange?: (selection: {
@@ -748,7 +748,11 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
   const handleQuickAddNode = useCallback(
     (type: string, position?: CanvasPosition) => {
       if (onAddNode) {
-        onAddNode(type);
+        if (position) {
+          onAddNode(type, position);
+        } else {
+          onAddNode(type);
+        }
         return;
       }
       const def = registry?.getNodeType(type);

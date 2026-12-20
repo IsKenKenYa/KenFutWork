@@ -40,7 +40,10 @@ import {
 import type { TrackedGenerationSubmission } from "./kenfut-canvas-generation";
 import { useKenFutCanvasPersistence } from "./kenfut-canvas-persistence";
 import { registerKenFutCanvasRpcHandlers } from "./kenfut-canvas-rpc";
-import { renderDocumentScreenshot } from "./kenfut-canvas-screenshot";
+import {
+  renderDocumentScreenshot,
+  resolveAbsoluteNodePosition,
+} from "./kenfut-canvas-screenshot";
 import {
   KenFutCanvasToolbar,
   useKenFutCanvasTheme,
@@ -119,6 +122,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   const containerRef = useRef<HTMLElement>(null);
   const [canvasTheme, setCanvasTheme] = useKenFutCanvasTheme();
   const [viewMode, setViewMode] = useState<CanvasViewMode>("canvas");
+  const [timelineVisited, setTimelineVisited] = useState(false);
   const accessTokenRef = useRef(accessToken);
   accessTokenRef.current = accessToken;
   const onRevisionChangedRef = useRef(onRevisionChanged);
@@ -347,20 +351,43 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     ensurePrevis3D,
   });
 
+  useEffect(() => {
+    if (viewMode === "timeline") {
+      setTimelineVisited(true);
+    }
+  }, [viewMode]);
+
   const handleLocateNode = useCallback(
     (nodeId: string) => {
       setViewMode("canvas");
-      store.getState().setFocusedNode(nodeId);
+      const state = store.getState();
+      state.setFocusedNode(nodeId);
+      const target = state.document.nodes.find((node) => node.id === nodeId);
+      if (!target) return;
+      const nodePos = resolveAbsoluteNodePosition(state.document.nodes, target);
+      const nodeW = target.size?.width ?? 280;
+      const nodeH = target.size?.height ?? 180;
+      const rect = containerRef.current?.getBoundingClientRect();
+      const viewW = rect?.width || 1200;
+      const viewH = rect?.height || 760;
+      const zoom = state.document.viewport.zoom || 1;
+      state.setViewport({
+        x: viewW / 2 - (nodePos.x + nodeW / 2) * zoom,
+        y: viewH / 2 - (nodePos.y + nodeH / 2) * zoom,
+        zoom,
+      });
     },
     [store],
   );
+
+  const shouldMountTimeline = timelineVisited || viewMode === "timeline";
 
   return (
     <section
       ref={containerRef}
       aria-label="画布工作区"
       data-testid="kenfut-canvas-host"
-      className="relative h-full w-full overflow-hidden bg-background [&_.kfc-floating-bar]:top-[58px] [&_.kfc-canvas-root:has(.kfc-floating-bar)_.kfc-notice]:top-[106px]"
+      className="relative h-full w-full overflow-hidden bg-background [&_.kfc-floating-bar]:top-[98px] [&_.kfc-canvas-root:has(.kfc-floating-bar)_.kfc-notice]:top-[146px]"
       onDragOver={(event) => {
         if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
       }}
@@ -371,7 +398,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
       <div
         role="tablist"
         aria-label="工作区视图切换"
-        className="absolute top-3 left-1/2 z-20 inline-flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-border/70 bg-card/90 p-0.5 shadow-sm backdrop-blur-md"
+        className="absolute top-14 left-1/2 z-20 inline-flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-border/70 bg-card/90 p-0.5 shadow-sm backdrop-blur-md"
       >
         {VIEW_MODE_TABS.map((tab) => {
           const Icon = tab.icon;
@@ -411,7 +438,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           adapter={adapter}
           theme={canvasTheme}
           onThemeChange={setCanvasTheme}
-          onAddNode={(type) => void addCanvasNode(type)}
+          onAddNode={(type, position) => void addCanvasNode(type, position)}
           {...(onSendToChat ? { onSendToChat } : {})}
           {...(previsNodeCard ? { nodeTypes: previsNodeCard } : {})}
           onSelectionChange={handleSelectionChange}
@@ -437,8 +464,16 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         </div>
       )}
 
-      {viewMode === "timeline" && (
-        <div className="absolute inset-0 z-10 overflow-hidden bg-background">
+      {shouldMountTimeline && (
+        <div
+          hidden={viewMode !== "timeline"}
+          aria-hidden={viewMode !== "timeline"}
+          className={
+            viewMode === "timeline"
+              ? "absolute inset-0 z-10 overflow-hidden bg-background"
+              : "hidden"
+          }
+        >
           <CanvasTimelineEditor
             store={store}
             adapter={adapter}
