@@ -224,3 +224,13 @@ flowchart TB
 | **批次 2 · 悬浮提示词 Dock** | 实现选中节点下方悬浮的 `InspectorDock`（支持切换 `dock` / `inline` / `drawer` 三态），让 `Studio` 模式下的卡片本体保持全出血媒体美感 | `packages/kenfut-canvas/src/components/`、`nodes/` | 选中 `image-gen`/`video-gen` 时悬浮栏正确定位并编辑 prompt 与 `@` 引用 |
 | **批次 3 · 外置主题加载与 UI 选择器** | 接入 `~/.kenfutwork/canvas-themes/` 扫描接口与顶部预设切换器；开放 React `slots` 覆盖入口 | `apps/server`、`apps/web`、`packages/kenfut-canvas` | 宿主设置切换风格后画布即时更新并记忆偏好 |
 | **批次 4 · 多引擎渲染约定** | 当第二个渲染引擎作为真实消费方接入时，按图 §7.1 抽出 `CanvasRenderer` 约定与 `NodeView` / `PortAnchor` | `packages/kenfut-canvas` 与子包 | 双引擎共同消费同一 `CanvasDocument` 且能力缝三元组完整 |
+
+---
+
+## 8. 统一基础组件与主题令牌收敛原则
+
+Web 端宿主界面与画布周边视图统一基于 `apps/web/src/components/ui/` 提供的语义基础组件构建，确保切换任意 UI 主题只需更新 CSS 语义令牌即可全局生效：
+
+- **统一导出入口**：`@/components/ui` 集中导出 `Button`、`buttonVariants`、`Badge`、`badgeVariants`、`Input`、`SegmentedControl`、`Surface`、`surfaceVariants`、`Label`、`Skeleton`。
+- **令牌唯一来源**：所有基础组件只使用 `--background`、`--foreground`、`--card`、`--popover`、`--muted`、`--border`、`--input`、`--primary`、`--destructive`、`--success`、`--warning`、`--ring`、`--radius` 等语义主题变量，禁止在组件样式中硬编码十六进制色值或独立调色板类名。
+- **结构约定**：基础组件统一采用 `cva` + `cn` + `data-slot` 约定，并支持 `asChild` 透传原生语义标签；新增 Web 端页面、面板与工具栏控件一律复用基础组件，禁止散落重复的手写按钮、输入框、徽标、容器与分段切换器。

@@ -21,6 +21,14 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
+import {
+  Badge,
+  Button,
+  Input,
+  SegmentedControl,
+  type SegmentedControlOption,
+  Surface,
+} from "@/components/ui";
 
 export interface CanvasTimelineEditorProps {
   store: CanvasStoreApi;
@@ -69,6 +77,12 @@ const ASPECT_OPTIONS: Array<{ id: AspectRatio; className: string }> = [
   { id: "9:16", className: "aspect-[9/16] max-h-[260px]" },
   { id: "1:1", className: "aspect-square max-h-[260px]" },
 ];
+
+const ASPECT_CONTROL_OPTIONS: Array<SegmentedControlOption<AspectRatio>> =
+  ASPECT_OPTIONS.map((option) => ({
+    value: option.id,
+    label: option.id,
+  }));
 
 const MIN_CLIP_DURATION = 0.5;
 const MAX_CLIP_END_SEC = 300;
@@ -514,48 +528,40 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
       data-testid="canvas-timeline-editor"
       className="flex h-full w-full flex-col overflow-hidden bg-background pt-24 text-foreground"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 pb-3">
+      <Surface
+        variant="default"
+        padding="none"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-none border-x-0 border-t-0 border-b px-4 pb-3"
+      >
         <div className="flex items-center gap-2">
           <Film className="h-4 w-4 text-primary" />
           <span className="text-sm font-medium">多轨剪辑</span>
-          <span className="text-xs text-muted-foreground">
+          <Badge variant="secondary" size="sm">
             视频 {videoClips.length} · 音频 {audioClips.length}
-          </span>
+          </Badge>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <fieldset
-            aria-label="画面比例"
-            className="inline-flex items-center rounded-md border border-border bg-card p-0.5"
-          >
-            {ASPECT_OPTIONS.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                aria-pressed={aspectRatio === option.id}
-                onClick={() => setAspectRatio(option.id)}
-                className={
-                  aspectRatio === option.id
-                    ? "rounded px-2 py-1 text-xs font-medium bg-primary text-primary-foreground"
-                    : "rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
-                }
-              >
-                {option.id}
-              </button>
-            ))}
-          </fieldset>
+          <SegmentedControl<AspectRatio>
+            ariaLabel="画面比例"
+            size="sm"
+            value={aspectRatio}
+            onValueChange={setAspectRatio}
+            options={ASPECT_CONTROL_OPTIONS}
+          />
 
-          <button
+          <Button
             type="button"
+            size="sm"
+            variant="default"
             disabled={!canExport}
             onClick={() => void handleExport()}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Download className="h-3.5 w-3.5" />
             <span>{exporting ? "导出中..." : "导出成片"}</span>
-          </button>
+          </Button>
         </div>
-      </div>
+      </Surface>
 
       {!canTrimAndConcat && (
         <p
@@ -576,24 +582,33 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
       )}
 
       {exportedNodeId && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-2 border-b border-emerald-500/30 bg-emerald-500/10 px-4 py-1.5 text-xs text-emerald-700 dark:text-emerald-300"
+        <Surface
+          asChild
+          variant="default"
+          padding="none"
+          className="flex items-center justify-between gap-2 rounded-none border-x-0 border-t-0 border-b border-success/30 bg-success/10 px-4 py-1.5 text-xs text-success"
         >
-          <span>已导出到画布</span>
-          <button
-            type="button"
-            onClick={() => onLocateNode(exportedNodeId)}
-            className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-background px-2 py-0.5 text-xs text-foreground hover:bg-accent"
-          >
-            <Crosshair className="h-3 w-3" />
-            <span>查看导出节点</span>
-          </button>
-        </div>
+          <div role="status">
+            <span>已导出到画布</span>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => onLocateNode(exportedNodeId)}
+            >
+              <Crosshair className="h-3 w-3" />
+              <span>查看导出节点</span>
+            </Button>
+          </div>
+        </Surface>
       )}
 
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-hidden p-4 md:grid-cols-[1fr_280px]">
-        <div className="flex min-h-0 flex-col gap-2 rounded-lg border border-border bg-card p-3">
+        <Surface
+          variant="default"
+          padding="md"
+          className="flex min-h-0 flex-col gap-2"
+        >
           <div className="flex min-h-[160px] flex-1 items-center justify-center overflow-hidden rounded-md bg-muted/60 p-2">
             {previewClip ? (
               <div
@@ -649,19 +664,20 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
+            <Button
               type="button"
+              size="icon"
+              variant="outline"
               disabled={!previewClip}
               aria-label={isPlaying ? "暂停" : "播放"}
               onClick={handleTogglePlay}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-accent disabled:opacity-50"
             >
               {isPlaying ? (
                 <Pause className="h-3.5 w-3.5" />
               ) : (
                 <Play className="h-3.5 w-3.5" />
               )}
-            </button>
+            </Button>
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
               {formatSeconds(playheadSec)} / {formatSeconds(previewDuration)}
             </span>
@@ -677,98 +693,114 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
               className="min-w-0 flex-1"
             />
           </div>
-        </div>
+        </Surface>
 
-        <aside
-          aria-label="画布媒体素材库"
-          className="flex min-h-0 flex-col gap-2 rounded-lg border border-border bg-card p-3"
+        <Surface
+          asChild
+          variant="default"
+          padding="md"
+          className="flex min-h-0 flex-col gap-2"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium">素材库</span>
-            <span className="text-[11px] text-muted-foreground">
-              {libraryAssets.length} 项
-            </span>
-          </div>
-          <button
-            type="button"
-            disabled={
-              !libraryAssets.some((asset) => asset.mediaKind === "video")
-            }
-            onClick={handleImportAllVideos}
-            className="inline-flex items-center justify-center gap-1 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>自动导入全部视频片段</span>
-          </button>
+          <aside aria-label="画布媒体素材库">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium">素材库</span>
+              <Badge variant="secondary" size="sm">
+                {libraryAssets.length} 项
+              </Badge>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={
+                !libraryAssets.some((asset) => asset.mediaKind === "video")
+              }
+              onClick={handleImportAllVideos}
+              className="w-full"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>自动导入全部视频片段</span>
+            </Button>
 
-          <div className="flex-1 space-y-1.5 overflow-y-auto">
-            {libraryAssets.length === 0 ? (
-              <p className="py-6 text-center text-xs text-muted-foreground">
-                暂无媒体节点
-              </p>
-            ) : (
-              libraryAssets.map((asset) => {
-                const isImage = asset.mediaKind === "image";
-                return (
-                  <div
-                    key={asset.nodeId}
-                    className="flex items-center justify-between gap-2 rounded-md border border-border/70 bg-background px-2.5 py-2"
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="shrink-0 text-muted-foreground">
-                        {asset.mediaKind === "video" ? (
-                          <Film className="h-3.5 w-3.5" />
-                        ) : isImage ? (
-                          <ImageIcon className="h-3.5 w-3.5" />
-                        ) : (
-                          <Volume2 className="h-3.5 w-3.5" />
-                        )}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-medium">
-                          {asset.title}
-                        </p>
-                        <p className="text-[10px] text-muted-foreground">
-                          {isImage
-                            ? "暂不支持图片拼接"
-                            : asset.track === "video"
-                              ? "V1 视频轨"
-                              : "A1 音频轨"}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={isImage}
-                      title={isImage ? "暂不支持图片拼接" : undefined}
-                      onClick={() => addAssetToTrack(asset)}
-                      aria-label={
-                        isImage
-                          ? `${asset.title} 暂不支持图片拼接`
-                          : `将 ${asset.title} 加入轨道`
-                      }
-                      className="shrink-0 rounded border border-border bg-card px-2 py-1 text-[11px] hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+            <div className="flex-1 space-y-1.5 overflow-y-auto">
+              {libraryAssets.length === 0 ? (
+                <p className="py-6 text-center text-xs text-muted-foreground">
+                  暂无媒体节点
+                </p>
+              ) : (
+                libraryAssets.map((asset) => {
+                  const isImage = asset.mediaKind === "image";
+                  return (
+                    <Surface
+                      key={asset.nodeId}
+                      variant="muted"
+                      padding="sm"
+                      className="flex items-center justify-between gap-2 rounded-lg"
                     >
-                      {isImage ? "暂不支持" : "加入轨道"}
-                    </button>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </aside>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="shrink-0 text-muted-foreground">
+                          {asset.mediaKind === "video" ? (
+                            <Film className="h-3.5 w-3.5" />
+                          ) : isImage ? (
+                            <ImageIcon className="h-3.5 w-3.5" />
+                          ) : (
+                            <Volume2 className="h-3.5 w-3.5" />
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-medium">
+                            {asset.title}
+                          </p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {isImage
+                              ? "暂不支持图片拼接"
+                              : asset.track === "video"
+                                ? "V1 视频轨"
+                                : "A1 音频轨"}
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        disabled={isImage}
+                        title={isImage ? "暂不支持图片拼接" : undefined}
+                        onClick={() => addAssetToTrack(asset)}
+                        aria-label={
+                          isImage
+                            ? `${asset.title} 暂不支持图片拼接`
+                            : `将 ${asset.title} 加入轨道`
+                        }
+                        className="text-[11px]"
+                      >
+                        {isImage ? "暂不支持" : "加入轨道"}
+                      </Button>
+                    </Surface>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+        </Surface>
       </div>
 
-      <div className="flex flex-col gap-2 border-t border-border bg-card/60 px-4 py-3">
+      <Surface
+        variant="muted"
+        padding="none"
+        className="flex flex-col gap-2 rounded-none border-x-0 border-t border-b-0 px-4 py-3"
+      >
         {selectedClip && (
-          <div
+          <Surface
             data-testid="selected-clip-controls"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card px-3 py-2 text-xs"
+            variant="elevated"
+            padding="sm"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg text-xs"
           >
             <div className="flex items-center gap-2">
-              <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
+              <Badge variant="default" size="sm">
                 {selectedClip.track === "video" ? "V1" : "A1"}
-              </span>
+              </Badge>
               <span className="max-w-[160px] truncate font-medium">
                 {selectedClip.title}
               </span>
@@ -777,8 +809,9 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
             <div className="flex flex-wrap items-center gap-3">
               <label className="inline-flex items-center gap-1.5">
                 <span className="text-muted-foreground">入点（秒）</span>
-                <input
+                <Input
                   type="number"
+                  size="sm"
                   aria-label="入点秒数"
                   min={0}
                   step={0.5}
@@ -788,7 +821,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                       startSec: Number(event.target.value),
                     })
                   }
-                  className="h-7 w-16 rounded border border-border bg-background px-1.5 text-xs tabular-nums"
+                  className="w-16 px-1.5 tabular-nums"
                 />
                 <input
                   type="range"
@@ -808,8 +841,9 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
 
               <label className="inline-flex items-center gap-1.5">
                 <span className="text-muted-foreground">出点（秒）</span>
-                <input
+                <Input
                   type="number"
+                  size="sm"
                   aria-label="出点秒数"
                   min={selectedClip.startSec + MIN_CLIP_DURATION}
                   step={0.5}
@@ -819,7 +853,7 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                       endSec: Number(event.target.value),
                     })
                   }
-                  className="h-7 w-16 rounded border border-border bg-background px-1.5 text-xs tabular-nums"
+                  className="w-16 px-1.5 tabular-nums"
                 />
                 <input
                   type="range"
@@ -839,44 +873,53 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
             </div>
 
             <div className="flex items-center gap-1">
-              <button
+              <Button
                 type="button"
+                size="xs"
+                variant="outline"
                 aria-label="左移片段"
                 onClick={() => moveClip(selectedClip.id, -1)}
-                className="inline-flex items-center gap-0.5 rounded border border-border bg-background px-2 py-1 hover:bg-accent"
               >
                 <ArrowLeft className="h-3 w-3" />
                 <span>左移</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                size="xs"
+                variant="outline"
                 aria-label="右移片段"
                 onClick={() => moveClip(selectedClip.id, 1)}
-                className="inline-flex items-center gap-0.5 rounded border border-border bg-background px-2 py-1 hover:bg-accent"
               >
                 <ArrowRight className="h-3 w-3" />
                 <span>右移</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                size="xs"
+                variant="destructive"
                 onClick={() => removeClip(selectedClip.id)}
-                className="inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-1 text-destructive hover:bg-destructive/10"
               >
                 <Trash2 className="h-3 w-3" />
                 <span>移除片段</span>
-              </button>
+              </Button>
             </div>
-          </div>
+          </Surface>
         )}
 
         <div className="space-y-2">
           <div className="flex items-stretch gap-2">
-            <div className="flex w-20 shrink-0 items-center justify-center rounded-md border border-border bg-card text-[11px] font-medium text-muted-foreground">
+            <Surface
+              variant="default"
+              padding="none"
+              className="flex w-20 shrink-0 items-center justify-center rounded-lg text-[11px] font-medium text-muted-foreground"
+            >
               视频轨 V1
-            </div>
-            <div
+            </Surface>
+            <Surface
               data-testid="timeline-track-video"
-              className="flex min-h-[44px] flex-1 items-center gap-1.5 overflow-x-auto rounded-md border border-border bg-background p-1.5"
+              variant="default"
+              padding="none"
+              className="flex min-h-[44px] flex-1 items-center gap-1.5 overflow-x-auto rounded-lg bg-background p-1.5"
             >
               {videoClips.length === 0 ? (
                 <span className="px-2 text-xs text-muted-foreground">
@@ -886,14 +929,16 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                 videoClips.map((clip) => {
                   const selected = selectedClipId === clip.id;
                   return (
-                    <button
+                    <Button
                       key={clip.id}
                       type="button"
+                      size="sm"
+                      variant={selected ? "secondary" : "outline"}
                       onClick={() => selectClipForPreview(clip)}
                       className={
                         selected
-                          ? "flex shrink-0 flex-col items-start rounded border border-primary bg-primary/15 px-2.5 py-1 text-left text-xs"
-                          : "flex shrink-0 flex-col items-start rounded border border-border bg-card px-2.5 py-1 text-left text-xs hover:border-primary/50"
+                          ? "h-auto shrink-0 flex-col items-start gap-0 rounded-lg border-primary bg-primary/15 px-2.5 py-1 text-left text-xs text-foreground"
+                          : "h-auto shrink-0 flex-col items-start gap-0 rounded-lg px-2.5 py-1 text-left text-xs hover:border-primary/50"
                       }
                     >
                       <span className="max-w-[140px] truncate font-medium">
@@ -902,20 +947,26 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                       <span className="text-[10px] tabular-nums text-muted-foreground">
                         {clip.startSec}s - {clip.endSec}s
                       </span>
-                    </button>
+                    </Button>
                   );
                 })
               )}
-            </div>
+            </Surface>
           </div>
 
           <div className="flex items-stretch gap-2">
-            <div className="flex w-20 shrink-0 items-center justify-center rounded-md border border-border bg-card text-[11px] font-medium text-muted-foreground">
+            <Surface
+              variant="default"
+              padding="none"
+              className="flex w-20 shrink-0 items-center justify-center rounded-lg text-[11px] font-medium text-muted-foreground"
+            >
               音频轨 A1
-            </div>
-            <div
+            </Surface>
+            <Surface
               data-testid="timeline-track-audio"
-              className="flex min-h-[44px] flex-1 items-center gap-1.5 overflow-x-auto rounded-md border border-border bg-background p-1.5"
+              variant="default"
+              padding="none"
+              className="flex min-h-[44px] flex-1 items-center gap-1.5 overflow-x-auto rounded-lg bg-background p-1.5"
             >
               {audioClips.length === 0 ? (
                 <span className="px-2 text-xs text-muted-foreground">
@@ -925,14 +976,16 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                 audioClips.map((clip) => {
                   const selected = selectedClipId === clip.id;
                   return (
-                    <button
+                    <Button
                       key={clip.id}
                       type="button"
+                      size="sm"
+                      variant={selected ? "secondary" : "outline"}
                       onClick={() => selectClipForPreview(clip)}
                       className={
                         selected
-                          ? "flex shrink-0 flex-col items-start rounded border border-primary bg-primary/15 px-2.5 py-1 text-left text-xs"
-                          : "flex shrink-0 flex-col items-start rounded border border-border bg-card px-2.5 py-1 text-left text-xs hover:border-primary/50"
+                          ? "h-auto shrink-0 flex-col items-start gap-0 rounded-lg border-primary bg-primary/15 px-2.5 py-1 text-left text-xs text-foreground"
+                          : "h-auto shrink-0 flex-col items-start gap-0 rounded-lg px-2.5 py-1 text-left text-xs hover:border-primary/50"
                       }
                     >
                       <span className="max-w-[140px] truncate font-medium">
@@ -941,14 +994,14 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                       <span className="text-[10px] tabular-nums text-muted-foreground">
                         {clip.startSec}s - {clip.endSec}s
                       </span>
-                    </button>
+                    </Button>
                   );
                 })
               )}
-            </div>
+            </Surface>
           </div>
         </div>
-      </div>
+      </Surface>
     </div>
   );
 }

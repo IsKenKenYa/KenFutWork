@@ -20,6 +20,11 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  SegmentedControl,
+  type SegmentedControlOption,
+  Surface,
+} from "@/components/ui";
 import { useCanvasGenerationJobs } from "../../hooks/use-canvas-generation-jobs";
 import type { WebSocketHandle } from "../../hooks/use-websocket";
 import type { CanvasSelectedElement } from "../../lib/canvas-editor-bridge";
@@ -62,14 +67,22 @@ export {
 
 export type CanvasViewMode = "canvas" | "list" | "timeline";
 
-const VIEW_MODE_TABS: Array<{
-  id: CanvasViewMode;
-  label: string;
-  icon: typeof LayoutGrid;
-}> = [
-  { id: "canvas", label: "画布", icon: LayoutGrid },
-  { id: "list", label: "列表", icon: List },
-  { id: "timeline", label: "剪辑", icon: Film },
+const VIEW_MODE_OPTIONS: Array<SegmentedControlOption<CanvasViewMode>> = [
+  {
+    value: "canvas",
+    label: "画布",
+    icon: <LayoutGrid className="h-3.5 w-3.5" />,
+  },
+  {
+    value: "list",
+    label: "列表",
+    icon: <List className="h-3.5 w-3.5" />,
+  },
+  {
+    value: "timeline",
+    label: "剪辑",
+    icon: <Film className="h-3.5 w-3.5" />,
+  },
 ];
 
 export interface KenFutCanvasHostProps {
@@ -395,33 +408,13 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         void handleDrop(event);
       }}
     >
-      <div
-        role="tablist"
-        aria-label="工作区视图切换"
-        className="absolute top-14 left-1/2 z-20 inline-flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-border/70 bg-card/90 p-0.5 shadow-sm backdrop-blur-md"
-      >
-        {VIEW_MODE_TABS.map((tab) => {
-          const Icon = tab.icon;
-          const active = viewMode === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setViewMode(tab.id)}
-              className={
-                active
-                  ? "inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-colors"
-                  : "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-              }
-            >
-              <Icon className="h-3.5 w-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      <SegmentedControl<CanvasViewMode>
+        ariaLabel="工作区视图切换"
+        value={viewMode}
+        onValueChange={setViewMode}
+        options={VIEW_MODE_OPTIONS}
+        className="absolute top-14 left-1/2 z-20 -translate-x-1/2"
+      />
 
       {/* 切换视图时保持 KenFutCanvas 挂载与尺寸，避免丢失 React Flow 视口和内部状态。 */}
       <div
@@ -485,12 +478,14 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
       )}
 
       {guardError && (
-        <p
-          role="alert"
-          className="absolute bottom-16 left-1/2 z-30 -translate-x-1/2 rounded-md bg-card px-3 py-1.5 text-xs text-destructive shadow"
+        <Surface
+          asChild
+          variant="elevated"
+          padding="none"
+          className="absolute bottom-16 left-1/2 z-30 -translate-x-1/2 rounded-md px-3 py-1.5 text-xs text-destructive"
         >
-          {guardError}
-        </p>
+          <p role="alert">{guardError}</p>
+        </Surface>
       )}
     </section>
   );

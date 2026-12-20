@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useStore } from "zustand";
+import { Badge, Button, Input, Surface } from "@/components/ui";
 
 export interface CanvasListViewProps {
   store: CanvasStoreApi;
@@ -62,30 +63,42 @@ const QUICK_CREATE_OPTIONS: Array<{ type: string; label: string }> = [
   { type: "video-gen", label: "生视频" },
 ];
 
-const STATUS_LABELS: Record<string, { label: string; className: string }> = {
+const STATUS_LABELS: Record<
+  string,
+  {
+    label: string;
+    variant:
+      | "default"
+      | "secondary"
+      | "outline"
+      | "destructive"
+      | "success"
+      | "warning";
+  }
+> = {
   idle: {
     label: "待命",
-    className: "bg-muted text-muted-foreground",
+    variant: "secondary",
   },
   queued: {
     label: "排队中",
-    className: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+    variant: "warning",
   },
   running: {
     label: "运行中",
-    className: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+    variant: "default",
   },
   succeeded: {
     label: "已完成",
-    className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+    variant: "success",
   },
   failed: {
     label: "失败",
-    className: "bg-destructive/15 text-destructive",
+    variant: "destructive",
   },
   stale: {
     label: "待更新",
-    className: "bg-orange-500/15 text-orange-700 dark:text-orange-300",
+    variant: "warning",
   },
 };
 
@@ -287,17 +300,21 @@ export function CanvasListView(props: CanvasListViewProps) {
       data-testid="canvas-list-view"
       className="flex h-full w-full flex-col bg-background pt-24 text-foreground"
     >
-      <div className="flex flex-col gap-3 border-b border-border px-4 pb-3">
+      <Surface
+        variant="default"
+        padding="none"
+        className="flex flex-col gap-3 rounded-none border-x-0 border-t-0 border-b px-4 pb-3"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="relative min-w-[200px] max-w-sm flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <input
+            <Input
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="搜索标题、类型、内容或提示词..."
               aria-label="搜索节点"
-              className="h-8 w-full rounded-md border border-border bg-card pr-3 pl-8 text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-primary"
+              className="pr-3 pl-8 text-xs"
             />
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -305,7 +322,7 @@ export function CanvasListView(props: CanvasListViewProps) {
               value={sortMode}
               onChange={(event) => setSortMode(event.target.value as SortMode)}
               aria-label="排序方式"
-              className="h-8 rounded-md border border-border bg-card px-2.5 text-xs text-foreground outline-none focus:border-primary"
+              className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
             >
               <option value="default">默认顺序</option>
               <option value="name">名称</option>
@@ -313,15 +330,17 @@ export function CanvasListView(props: CanvasListViewProps) {
             </select>
             <div className="flex flex-wrap items-center gap-1">
               {QUICK_CREATE_OPTIONS.map((item) => (
-                <button
+                <Button
                   key={item.type}
                   type="button"
+                  size="sm"
+                  variant="outline"
                   onClick={() => onAddNode(item.type)}
-                  className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-card px-2.5 text-xs text-foreground transition-colors hover:bg-accent"
+                  className="h-8 text-xs"
                 >
                   <Plus className="h-3 w-3" />
                   <span>{item.label}</span>
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -332,19 +351,17 @@ export function CanvasListView(props: CanvasListViewProps) {
             {CATEGORY_OPTIONS.map((option) => {
               const active = category === option.id;
               return (
-                <button
+                <Button
                   key={option.id}
                   type="button"
+                  size="xs"
+                  variant={active ? "default" : "outline"}
                   aria-pressed={active}
                   onClick={() => setCategory(option.id)}
-                  className={
-                    active
-                      ? "rounded-full bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground"
-                      : "rounded-full border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-                  }
+                  className="rounded-full"
                 >
                   {option.label}
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -354,9 +371,11 @@ export function CanvasListView(props: CanvasListViewProps) {
         </div>
 
         {validSelectedIds.length > 0 && (
-          <div
+          <Surface
             data-testid="list-batch-bar"
-            className="flex items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs"
+            variant="muted"
+            padding="none"
+            className="flex items-center justify-between gap-2 rounded-lg border-primary/30 bg-primary/5 px-3 py-2 text-xs"
           >
             <div className="flex items-center gap-3">
               <label className="inline-flex cursor-pointer items-center gap-1.5">
@@ -370,36 +389,42 @@ export function CanvasListView(props: CanvasListViewProps) {
               </label>
             </div>
             <div className="flex items-center gap-2">
-              <button
+              <Button
                 type="button"
+                size="xs"
+                variant="destructive"
                 onClick={() => handleDeleteNodes(validSelectedIds)}
-                className="inline-flex items-center gap-1 rounded-md bg-destructive px-2.5 py-1 text-xs font-medium text-destructive-foreground transition-opacity hover:opacity-90"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>批量删除</span>
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                size="xs"
+                variant="outline"
                 onClick={() => setSelectedIds(new Set())}
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2.5 py-1 text-xs text-foreground hover:bg-accent"
               >
                 <X className="h-3.5 w-3.5" />
                 <span>取消选择</span>
-              </button>
+              </Button>
             </div>
-          </div>
+          </Surface>
         )}
-      </div>
+      </Surface>
 
       <div className="flex-1 overflow-y-auto p-4">
         {filteredNodes.length === 0 ? (
-          <div className="flex h-full min-h-[200px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border text-center">
+          <Surface
+            variant="muted"
+            padding="md"
+            className="flex h-full min-h-[200px] flex-col items-center justify-center gap-2 border-dashed text-center"
+          >
             <p className="text-sm text-muted-foreground">
               {nodes.length === 0
                 ? "当前画布暂无节点，点击上方按钮快速创建。"
                 : "没有符合筛选条件的节点。"}
             </p>
-          </div>
+          </Surface>
         ) : (
           <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
             {filteredNodes.map((node) => {
@@ -408,117 +433,131 @@ export function CanvasListView(props: CanvasListViewProps) {
               const previewText = extractPreviewText(node);
               const mediaPreview = extractMediaPreview(node);
               const linkCount = edgeCounts.get(node.id) ?? 0;
-              const statusMeta =
-                STATUS_LABELS[node.data.status ?? "idle"] ?? STATUS_LABELS.idle;
+              const statusMeta = STATUS_LABELS[node.data.status ?? "idle"] ?? {
+                label: "待命",
+                variant: "secondary" as const,
+              };
               const checked = selectedIds.has(node.id);
 
               return (
-                <li
+                <Surface
                   key={node.id}
-                  data-testid={`canvas-list-item-${node.id}`}
+                  asChild
+                  variant={checked ? "elevated" : "default"}
+                  padding="md"
                   className={
                     checked
-                      ? "flex flex-col gap-2.5 rounded-lg border border-primary bg-card p-3 shadow-sm"
-                      : "flex flex-col gap-2.5 rounded-lg border border-border bg-card p-3 transition-colors hover:border-border/80"
+                      ? "flex flex-col gap-2.5 border-primary"
+                      : "flex flex-col gap-2.5 transition-colors hover:border-border/80"
                   }
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleSelect(node.id)}
-                        aria-label={`选择节点 ${title}`}
-                        className="mt-0.5 shrink-0"
-                      />
-                      <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
-                        {renderNodeIcon(node.type)}
+                  <li data-testid={`canvas-list-item-${node.id}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleSelect(node.id)}
+                          aria-label={`选择节点 ${title}`}
+                          className="mt-0.5 shrink-0"
+                        />
+                        <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
+                          {renderNodeIcon(node.type)}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-foreground">
+                            {title}
+                          </p>
+                          <Badge variant="outline" size="sm" className="mt-0.5">
+                            {typeLabel}
+                          </Badge>
+                        </div>
+                      </div>
+                      <Badge variant={statusMeta.variant} size="sm">
+                        {statusMeta.label}
+                      </Badge>
+                    </div>
+
+                    {mediaPreview && mediaPreview.kind === "image" && (
+                      <div className="h-28 w-full overflow-hidden rounded-md bg-muted">
+                        <img
+                          src={mediaPreview.url}
+                          alt={title}
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                    )}
+
+                    {mediaPreview && mediaPreview.kind === "video" && (
+                      <div className="h-28 w-full overflow-hidden rounded-md bg-muted">
+                        <video
+                          src={mediaPreview.url}
+                          muted
+                          preload="metadata"
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                    )}
+
+                    {mediaPreview && mediaPreview.kind === "audio" && (
+                      <Surface
+                        variant="muted"
+                        padding="sm"
+                        className="flex items-center gap-2 rounded-lg text-xs text-muted-foreground"
+                      >
+                        <Volume2 className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{mediaPreview.url}</span>
+                      </Surface>
+                    )}
+
+                    {previewText && (
+                      <p className="line-clamp-2 text-xs text-muted-foreground">
+                        {previewText}
+                      </p>
+                    )}
+
+                    <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2">
+                      <span className="text-[11px] text-muted-foreground">
+                        关联连线 {linkCount}
                       </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-foreground">
-                          {title}
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                          {typeLabel}
-                        </p>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={() => onLocateNode(node.id)}
+                          className="text-[11px]"
+                        >
+                          <Crosshair className="h-3 w-3" />
+                          <span>定位到画布</span>
+                        </Button>
+                        {onSendToChat && (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            onClick={() => onSendToChat(node)}
+                            className="text-[11px]"
+                          >
+                            <MessageSquarePlus className="h-3 w-3" />
+                            <span>添加到对话</span>
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="destructive"
+                          onClick={() => handleDeleteNodes([node.id])}
+                          aria-label={`删除 ${title}`}
+                          className="text-[11px]"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          <span>删除</span>
+                        </Button>
                       </div>
                     </div>
-                    <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${statusMeta?.className ?? ""}`}
-                    >
-                      {statusMeta?.label ?? "待命"}
-                    </span>
-                  </div>
-
-                  {mediaPreview && mediaPreview.kind === "image" && (
-                    <div className="h-28 w-full overflow-hidden rounded-md bg-muted">
-                      <img
-                        src={mediaPreview.url}
-                        alt={title}
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
-                  )}
-
-                  {mediaPreview && mediaPreview.kind === "video" && (
-                    <div className="h-28 w-full overflow-hidden rounded-md bg-muted">
-                      <video
-                        src={mediaPreview.url}
-                        muted
-                        preload="metadata"
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
-                  )}
-
-                  {mediaPreview && mediaPreview.kind === "audio" && (
-                    <div className="flex items-center gap-2 rounded-md bg-muted px-2.5 py-2 text-xs text-muted-foreground">
-                      <Volume2 className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">{mediaPreview.url}</span>
-                    </div>
-                  )}
-
-                  {previewText && (
-                    <p className="line-clamp-2 text-xs text-muted-foreground">
-                      {previewText}
-                    </p>
-                  )}
-
-                  <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2">
-                    <span className="text-[11px] text-muted-foreground">
-                      关联连线 {linkCount}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onLocateNode(node.id)}
-                        className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] text-foreground transition-colors hover:bg-accent"
-                      >
-                        <Crosshair className="h-3 w-3" />
-                        <span>定位到画布</span>
-                      </button>
-                      {onSendToChat && (
-                        <button
-                          type="button"
-                          onClick={() => onSendToChat(node)}
-                          className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] text-foreground transition-colors hover:bg-accent"
-                        >
-                          <MessageSquarePlus className="h-3 w-3" />
-                          <span>添加到对话</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteNodes([node.id])}
-                        aria-label={`删除 ${title}`}
-                        className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] text-destructive transition-colors hover:bg-destructive/10"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        <span>删除</span>
-                      </button>
-                    </div>
-                  </div>
-                </li>
+                  </li>
+                </Surface>
               );
             })}
           </ul>
