@@ -1,3 +1,4 @@
+import { Button } from "@zui/components/ui/button.js";
 import { Card, CardContent } from "@zui/components/ui/card.js";
 import { Input } from "@zui/components/ui/input.js";
 import { Switch } from "@zui/components/ui/switch.js";
@@ -18,18 +19,33 @@ import { THEME_MODES } from "@zui/settings/settingsPageConfig.js";
 import type { CodePreviewSettings } from "@zui/store/index.js";
 import type { Theme } from "@zui/useTheme.js";
 import { normalizeThemePreference, resolveTheme } from "@zui/useTheme.js";
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  PencilIcon,
+  PlusIcon,
+  Trash2Icon,
+  UploadIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   applyCurrentUiTheme,
+  computeContrastInk,
+  deleteCustomUiTheme,
   getActiveUiThemeId,
   listUiThemes,
   readUiFontPreferences,
+  readUiLayoutPreferences,
   setActiveUiThemeId,
   setUiFontPreferences,
+  setUiLayoutPreferences,
   subscribeUiThemes,
+  type UiDensity,
+  type UiRadiusScale,
   type UiThemeDefinition,
 } from "./lib/uiThemes";
+import { CustomThemeStudioDialog } from "./settings/CustomThemeStudioDialog";
 
 function FontSizeInput({
   value,
@@ -86,99 +102,130 @@ function FontSizeInput({
   );
 }
 
-function getCheckForeground(hex: string): string {
-  const clean = hex.trim().replace(/^#/, "");
-  const full =
-    clean.length === 3
-      ? clean
-          .split("")
-          .map((c) => `${c}${c}`)
-          .join("")
-      : clean;
-  if (!/^[0-9a-f]{6}$/i.test(full)) return "#ffffff";
-  const r = Number.parseInt(full.slice(0, 2), 16);
-  const g = Number.parseInt(full.slice(2, 4), 16);
-  const b = Number.parseInt(full.slice(4, 6), 16);
-  const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-  return luma > 160 ? "#0d0d0d" : "#ffffff";
-}
+const RADIUS_OPTIONS: ReadonlyArray<{ id: UiRadiusScale; label: string }> = [
+  { id: "compact", label: "紧致" },
+  { id: "default", label: "默认" },
+  { id: "soft", label: "柔和" },
+];
+
+const DENSITY_OPTIONS: ReadonlyArray<{ id: UiDensity; label: string }> = [
+  { id: "compact", label: "紧凑" },
+  { id: "default", label: "标准" },
+  { id: "spacious", label: "舒展" },
+];
 
 function UiThemeCard({
   themeDef,
   colorScheme,
   active,
   onSelect,
+  onEdit,
+  onDelete,
 }: {
   themeDef: UiThemeDefinition;
   colorScheme: "light" | "dark";
   active: boolean;
   onSelect: () => void;
+  onEdit?: (() => void) | undefined;
+  onDelete?: (() => void) | undefined;
 }) {
   const [bg, sidebar, card, accent] = themeDef.swatches[colorScheme];
-  const checkFg = getCheckForeground(accent);
+  const checkFg = computeContrastInk(accent);
   return (
-    <button
-      type="button"
-      data-testid={`ui-theme-card-${themeDef.id}`}
-      aria-pressed={active}
-      onClick={onSelect}
-      className={`group flex flex-col gap-2.5 rounded-xl border p-2.5 text-left transition-colors ${
+    <div
+      className={`group relative flex flex-col gap-2 rounded-xl border p-2.5 transition-colors ${
         active
           ? "border-primary bg-selected/60"
           : "border-border bg-surface/40 hover:border-border-hover hover:bg-hover"
       }`}
     >
-      <div
-        className="relative flex h-16 w-full overflow-hidden rounded-lg border border-black/10 dark:border-white/10"
-        style={{ backgroundColor: bg }}
+      <button
+        type="button"
+        data-testid={`ui-theme-card-${themeDef.id}`}
+        aria-pressed={active}
+        onClick={onSelect}
+        className="flex w-full flex-col gap-2 text-left"
       >
         <div
-          className="flex w-7 shrink-0 flex-col gap-1.5 border-r border-black/10 p-1.5 dark:border-white/10"
-          style={{ backgroundColor: sidebar }}
+          className="relative flex h-16 w-full overflow-hidden rounded-lg border border-black/10 dark:border-white/10"
+          style={{ backgroundColor: bg }}
         >
-          <span
-            className="h-1.5 w-3.5 rounded-full opacity-80"
-            style={{ backgroundColor: accent }}
-          />
-          <span className="h-1 w-full rounded-full bg-current opacity-20" />
-          <span className="h-1 w-3/4 rounded-full bg-current opacity-15" />
-        </div>
-        <div className="flex flex-1 flex-col justify-between p-2">
-          <div className="flex items-center justify-between gap-1.5">
+          <div
+            className="flex w-7 shrink-0 flex-col gap-1.5 border-r border-black/10 p-1.5 dark:border-white/10"
+            style={{ backgroundColor: sidebar }}
+          >
             <span
-              className="h-1.5 w-10 rounded-full opacity-35"
+              className="h-1.5 w-3.5 rounded-full opacity-80"
               style={{ backgroundColor: accent }}
             />
-            <span
-              className="h-2.5 w-6 rounded-md"
-              style={{ backgroundColor: accent }}
+            <span className="h-1 w-full rounded-full bg-current opacity-20" />
+            <span className="h-1 w-3/4 rounded-full bg-current opacity-15" />
+          </div>
+          <div className="flex flex-1 flex-col justify-between p-2">
+            <div className="flex items-center justify-between gap-1.5">
+              <span
+                className="h-1.5 w-10 rounded-full opacity-35"
+                style={{ backgroundColor: accent }}
+              />
+              <span
+                className="h-2.5 w-6 rounded-md"
+                style={{ backgroundColor: accent }}
+              />
+            </div>
+            <div
+              className="h-6 w-full rounded-md border border-black/8 dark:border-white/10"
+              style={{ backgroundColor: card }}
             />
           </div>
-          <div
-            className="h-6 w-full rounded-md border border-black/8 dark:border-white/10"
-            style={{ backgroundColor: card }}
-          />
+          {active ? (
+            <span
+              className="absolute right-1.5 bottom-1.5 flex size-4 items-center justify-center rounded-full shadow-xs"
+              style={{ backgroundColor: accent, color: checkFg }}
+            >
+              <CheckIcon className="size-2.5" aria-hidden="true" />
+            </span>
+          ) : null}
         </div>
-        {active ? (
-          <span
-            className="absolute right-1.5 bottom-1.5 flex size-4 items-center justify-center rounded-full shadow-xs"
-            style={{ backgroundColor: accent, color: checkFg }}
-          >
-            <CheckIcon className="size-2.5" aria-hidden="true" />
+        <div className="flex items-center justify-between gap-1.5 px-0.5">
+          <span className="truncate text-ui-sm font-medium text-foreground">
+            {themeDef.name}
           </span>
-        ) : null}
-      </div>
-      <div className="flex items-center justify-between gap-1.5 px-0.5">
-        <span className="truncate text-ui-sm font-medium text-foreground">
-          {themeDef.name}
-        </span>
-        {themeDef.source === "plugin" ? (
-          <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
-            插件
-          </span>
-        ) : null}
-      </div>
-    </button>
+          {themeDef.source === "plugin" ? (
+            <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+              插件
+            </span>
+          ) : themeDef.source === "custom" ? (
+            <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+              自定
+            </span>
+          ) : null}
+        </div>
+      </button>
+      {themeDef.source === "custom" && (onEdit || onDelete) ? (
+        <div className="absolute top-3.5 right-3.5 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+          {onEdit ? (
+            <button
+              type="button"
+              aria-label={`编辑 ${themeDef.name}`}
+              onClick={onEdit}
+              className="flex size-6 items-center justify-center rounded-md border border-border bg-card/90 text-foreground hover:bg-hover"
+            >
+              <PencilIcon className="size-3" aria-hidden="true" />
+            </button>
+          ) : null}
+          {onDelete ? (
+            <button
+              type="button"
+              aria-label={`删除 ${themeDef.name}`}
+              onClick={onDelete}
+              className="flex size-6 items-center justify-center rounded-md border border-border bg-card/90 text-destructive hover:bg-destructive/10"
+            >
+              <Trash2Icon className="size-3" aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -253,19 +300,29 @@ export function AppearanceSectionContent({
     getActiveUiThemeId(),
   );
   const [fontPrefs, setFontPrefs] = useState(() => readUiFontPreferences());
+  const [layoutPrefs, setLayoutPrefs] = useState(() =>
+    readUiLayoutPreferences(),
+  );
   const [showMoreFonts, setShowMoreFonts] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [studioMode, setStudioMode] = useState<"visual" | "json">("visual");
+  const [editingCustomTheme, setEditingCustomTheme] =
+    useState<UiThemeDefinition | null>(null);
 
   useEffect(() => {
     const syncState = () => {
       setUiThemes(listUiThemes());
       setActiveUiThemeIdState(getActiveUiThemeId());
       setFontPrefs(readUiFontPreferences());
+      setLayoutPrefs(readUiLayoutPreferences());
     };
     const onStorage = (event: StorageEvent) => {
       if (
         event.key === null ||
         event.key === "kenfutwork-ui-theme" ||
-        event.key === "kenfutwork-ui-fonts"
+        event.key === "kenfutwork-ui-custom-themes" ||
+        event.key === "kenfutwork-ui-fonts" ||
+        event.key === "kenfutwork-ui-layout"
       ) {
         applyCurrentUiTheme();
         syncState();
@@ -321,13 +378,38 @@ export function AppearanceSectionContent({
               }
             />
             <div className="border-t border-border px-5 py-4">
-              <div className="mb-3 flex items-center justify-between gap-3">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-ui-base font-medium text-foreground">
                   界面皮肤
                 </span>
-                <span className="text-ui-xs text-foreground-subtle">
-                  支持插件扩展主题
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setEditingCustomTheme(null);
+                      setStudioMode("json");
+                      setStudioOpen(true);
+                    }}
+                  >
+                    <UploadIcon className="size-3.5" aria-hidden="true" />
+                    导入 JSON
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setEditingCustomTheme(null);
+                      setStudioMode("visual");
+                      setStudioOpen(true);
+                    }}
+                  >
+                    <PlusIcon className="size-3.5" aria-hidden="true" />
+                    新建主题
+                  </Button>
+                </div>
               </div>
               <div
                 data-testid="ui-theme-grid"
@@ -343,10 +425,87 @@ export function AppearanceSectionContent({
                       setActiveUiThemeId(item.id);
                       setActiveUiThemeIdState(item.id);
                     }}
+                    onEdit={
+                      item.source === "custom"
+                        ? () => {
+                            setEditingCustomTheme(item);
+                            setStudioMode("visual");
+                            setStudioOpen(true);
+                          }
+                        : undefined
+                    }
+                    onDelete={
+                      item.source === "custom"
+                        ? () => deleteCustomUiTheme(item.id)
+                        : undefined
+                    }
                   />
                 ))}
               </div>
             </div>
+            <SettingsRow
+              label="圆角风格"
+              control={
+                <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
+                  {RADIUS_OPTIONS.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={layoutPrefs.radius === option.id}
+                      onClick={() =>
+                        setLayoutPrefs(
+                          setUiLayoutPreferences({ radius: option.id }),
+                        )
+                      }
+                      className={`rounded-md px-3 py-1 text-ui-xs font-medium transition-colors ${
+                        layoutPrefs.radius === option.id
+                          ? "bg-card text-foreground shadow-xs"
+                          : "text-foreground-subtle hover:text-foreground"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              }
+            />
+            <SettingsRow
+              label="界面密度"
+              control={
+                <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
+                  {DENSITY_OPTIONS.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={layoutPrefs.density === option.id}
+                      onClick={() =>
+                        setLayoutPrefs(
+                          setUiLayoutPreferences({ density: option.id }),
+                        )
+                      }
+                      className={`rounded-md px-3 py-1 text-ui-xs font-medium transition-colors ${
+                        layoutPrefs.density === option.id
+                          ? "bg-card text-foreground shadow-xs"
+                          : "text-foreground-subtle hover:text-foreground"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              }
+            />
+            <CustomThemeStudioDialog
+              open={studioOpen}
+              initialMode={studioMode}
+              editingTheme={editingCustomTheme}
+              defaultPolarity={activePreviewMode}
+              onOpenChange={setStudioOpen}
+              onSaved={(saved) => {
+                setUiThemes(listUiThemes());
+                setActiveUiThemeIdState(saved.id);
+              }}
+            />
             <SettingsRow
               label={intl.formatMessage({ id: "settings.uiFontSize" })}
               description={intl.formatMessage({

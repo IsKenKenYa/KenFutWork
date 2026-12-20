@@ -35,18 +35,21 @@ import {
   ArrowUpIcon,
   CheckCircle2Icon,
   CircleAlertIcon,
+  Code2Icon,
   DownloadIcon,
+  EyeIcon,
   FileCode2Icon,
   GlobeIcon,
   Loader2Icon,
   MousePointerClickIcon,
+  RefreshCwIcon,
   RotateCcwIcon,
   SearchIcon,
   SparklesIcon,
   SquareIcon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { surfaceFetch } from "./surfaceApi";
+import { surfaceFetch, surfaceJson } from "./surfaceApi";
 
 interface ChatTurn {
   id: string;
@@ -350,11 +353,29 @@ export function MediaDriverAgentDialog({
   const [generatedSource, setGeneratedSource] = useState<string>("");
   const [generatedPreview, setGeneratedPreview] =
     useState<MediaDriverPreview | null>(null);
+  const [editingCodeInline, setEditingCodeInline] = useState(false);
+  const [inlineSourceDirty, setInlineSourceDirty] = useState(false);
+  const [revalidating, setRevalidating] = useState(false);
+  const [revalidateError, setRevalidateError] = useState<string | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [hydratedKey, setHydratedKey] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!sending) {
+      setElapsedSec(0);
+      return;
+    }
+    const startedAt = Date.now();
+    setElapsedSec(0);
+    const timer = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [sending]);
 
   useEffect(() => {
     // 弹窗关闭或切换目标驱动时立即中止在途流，防止旧流回写污染新会话或误写草稿。
@@ -383,6 +404,9 @@ export function MediaDriverAgentDialog({
       setDocContext("");
     }
     setHydratedKey(key);
+    setEditingCodeInline(false);
+    setInlineSourceDirty(false);
+    setRevalidateError(null);
     setDraftInput("");
     setError(null);
   }, [open, editingDriverId]);
@@ -481,6 +505,8 @@ export function MediaDriverAgentDialog({
       if (response.generatedSource && response.preview) {
         setGeneratedSource(response.generatedSource);
         setGeneratedPreview(response.preview);
+        setInlineSourceDirty(false);
+        setRevalidateError(null);
       }
       if (response.docContext !== undefined) {
         setDocContext(response.docContext);
@@ -664,8 +690,36 @@ export function MediaDriverAgentDialog({
     URL.revokeObjectURL(url);
   };
 
+  const handleRevalidateInline = async () => {
+    if (!generatedSource.trim() || revalidating) return;
+    setRevalidating(true);
+    setRevalidateError(null);
+    try {
+      const nextPreview = await surfaceJson<MediaDriverPreview>(
+        "/api/media-drivers/preview",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ source: generatedSource }),
+        },
+      );
+      if (editingDriverId && nextPreview.manifest.id !== editingDriverId) {
+        throw new Error(`修改驱动时 ID 必须保持为 ${editingDriverId}`);
+      }
+      setGeneratedPreview(nextPreview);
+      setInlineSourceDirty(false);
+      setEditingCodeInline(false);
+    } catch (reason) {
+      setRevalidateError(
+        reason instanceof Error ? reason.message : "静态校验失败，请检查语法。",
+      );
+    } finally {
+      setRevalidating(false);
+    }
+  };
+
   const handleUseCode = () => {
-    if (!generatedSource || !generatedPreview) return;
+    if (!generatedSource || !generatedPreview || inlineSourceDirty) return;
     onApplySource({ source: generatedSource, preview: generatedPreview });
     onOpenChange(false);
   };
@@ -795,6 +849,11 @@ export function MediaDriverAgentDialog({
                         <Shimmer className="text-ui-sm">
                           正在分析并校验驱动
                         </Shimmer>
+                        {elapsedSec > 0 ? (
+                          <span className="font-mono text-ui-xs tabular-nums text-foreground-subtlest">
+                            {elapsedSec}s
+                          </span>
+                        ) : null}
                       </div>
                     )}
                   </div>
@@ -910,6 +969,39 @@ export function MediaDriverAgentDialog({
                           {generatedPreview.manifest.models.length} 个模型
                         </div>
                       </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {inlineSourceDirty ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={revalidating}
+                            onClick={() => void handleRevalidateInline()}
+                          >
+                            {revalidating ? (
+                              <Loader2Icon className="size-3.5 animate-spin" />
+                            ) : (
+                              <RefreshCwIcon className="size-3.5" />
+                            )}
+                            重新校验
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setEditingCodeInline((prev) => !prev)}
+                        >
+                          {editingCodeInline ? (
+                            <EyeIcon className="size-3.5" aria-hidden="true" />
+                          ) : (
+                            <Code2Icon
+                              className="size-3.5"
+                              aria-hidden="true"
+                            />
+                          )}
+                          {editingCodeInline ? "高亮预览" : "编辑源码"}
+                        </Button>
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap gap-1.5">
@@ -927,6 +1019,11 @@ export function MediaDriverAgentDialog({
                           <span className="text-foreground-subtlest">
                             {model.execution === "async" ? "异步" : "同步"}
                           </span>
+                          {model.parameters?.length ? (
+                            <span className="font-mono text-foreground-subtlest">
+                              {model.parameters.length} 参
+                            </span>
+                          ) : null}
                         </span>
                       ))}
                     </div>
@@ -941,26 +1038,49 @@ export function MediaDriverAgentDialog({
                         </span>
                       ))}
                     </div>
+
+                    {revalidateError ? (
+                      <div
+                        role="alert"
+                        className="rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-ui-xs text-destructive"
+                      >
+                        {revalidateError}
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="min-h-0 flex-1 overflow-hidden p-3">
-                    <CodeBlock
-                      code={generatedSource}
-                      language="typescript"
-                      theme={shikiCodeTheme}
-                      appTheme={appTheme}
-                      showLineNumbers
-                      wrapLongLines={codePreviewSettings.wrapLongLines}
-                      fontSizePx={codePreviewSettings.fontSizePx}
-                      className="flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card"
-                      contentClassName="min-h-0 flex-1 overflow-auto"
-                    >
-                      <CodeBlockHeader
-                        language="typescript"
-                        displayFile={`${generatedPreview.manifest.id}.ts`}
-                        className="border-b border-border bg-panel/80 px-3 py-2"
+                    {editingCodeInline ? (
+                      <textarea
+                        aria-label="编辑驱动源码"
+                        value={generatedSource}
+                        spellCheck={false}
+                        onChange={(event) => {
+                          setGeneratedSource(event.currentTarget.value);
+                          setInlineSourceDirty(true);
+                          setRevalidateError(null);
+                        }}
+                        className="h-full w-full resize-none rounded-xl border border-input-border bg-card p-3 font-mono text-ui-xs leading-relaxed text-foreground outline-none focus:border-border-hover"
                       />
-                    </CodeBlock>
+                    ) : (
+                      <CodeBlock
+                        code={generatedSource}
+                        language="typescript"
+                        theme={shikiCodeTheme}
+                        appTheme={appTheme}
+                        showLineNumbers
+                        wrapLongLines={codePreviewSettings.wrapLongLines}
+                        fontSizePx={codePreviewSettings.fontSizePx}
+                        className="flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card"
+                        contentClassName="min-h-0 flex-1 overflow-auto"
+                      >
+                        <CodeBlockHeader
+                          language="typescript"
+                          displayFile={`${generatedPreview.manifest.id}.ts`}
+                          className="border-b border-border bg-panel/80 px-3 py-2"
+                        />
+                      </CodeBlock>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -999,7 +1119,7 @@ export function MediaDriverAgentDialog({
               <Button
                 type="button"
                 size="sm"
-                disabled={!generatedPreview || sending}
+                disabled={!generatedPreview || sending || inlineSourceDirty}
                 onClick={handleUseCode}
               >
                 <FileCode2Icon className="size-3.5" aria-hidden="true" />

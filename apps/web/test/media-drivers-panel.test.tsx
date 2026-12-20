@@ -720,3 +720,93 @@ it("AI 助手支持停止中止、SSE error 回退草稿，以及在含 Markdown
   await within(dialog).findByText("读取失败：HTTP 404");
   expect(within(dialog).getByText(/解析完成/)).toBeTruthy();
 });
+
+it("AI 助手支持在预览区直接微调源码并一键重新校验", async () => {
+  const generatedSource =
+    'export const manifest = { apiVersion: 1, id: "inline-edit" };';
+  const previewPayload = {
+    manifest: {
+      apiVersion: 1,
+      id: "inline-edit",
+      version: "1.0.0",
+      name: "内联编辑驱动",
+      origins: ["https://relay.example.test"],
+      connectionFields: [],
+      models: [
+        {
+          id: "img-v1",
+          name: "Img V1",
+          capability: "image",
+          execution: "sync",
+          parameters: [{ key: "size", label: "尺寸", type: "string" }],
+        },
+      ],
+    },
+    methods: ["submit"],
+    sourceDigest: "a".repeat(64),
+    compiledDigest: "b".repeat(64),
+    sourceBytes: generatedSource.length,
+    maxBytes: 1048576,
+    validation: "format_only",
+  };
+  let previewCalls = 0;
+
+  setSurfaceApiBase("http://localhost:3001");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/media-drivers") && !init?.method) {
+        return Response.json({ drivers: [] });
+      }
+      if (url.endsWith("/api/media-drivers/agent/chat")) {
+        return Response.json({
+          reply: "已生成。",
+          toolEvents: [],
+          generatedSource,
+          preview: previewPayload,
+        });
+      }
+      if (url.endsWith("/api/media-drivers/preview")) {
+        previewCalls += 1;
+        return Response.json({
+          ...previewPayload,
+          manifest: { ...previewPayload.manifest, name: "内联编辑驱动 v2" },
+        });
+      }
+      return Response.json({}, { status: 404 });
+    }),
+  );
+
+  renderPanel([SAMPLE_CHAT_PROVIDER]);
+  await screen.findByText("还没有安装媒体驱动");
+  await userEvent.click(screen.getByTestId("media-drivers-open-agent-button"));
+  const dialog = await screen.findByTestId("media-driver-agent-dialog");
+
+  fireEvent.change(within(dialog).getByLabelText("发送接口资料或需求"), {
+    target: { value: "生成一个驱动" },
+  });
+  await userEvent.click(within(dialog).getByRole("button", { name: "发送" }));
+  await within(dialog).findByText("内联编辑驱动");
+  expect(within(dialog).getByText("1 参")).toBeTruthy();
+
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "编辑源码" }),
+  );
+  const editor = within(dialog).getByLabelText("编辑驱动源码");
+  fireEvent.change(editor, {
+    target: { value: `${generatedSource}\n// tweaked` },
+  });
+  // 未重新校验前禁用「使用此代码」，点「重新校验」后更新预览并重新启用。
+  expect(
+    within(dialog).getByRole("button", { name: "使用此代码" }),
+  ).toHaveProperty("disabled", true);
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "重新校验" }),
+  );
+  await within(dialog).findByText("内联编辑驱动 v2");
+  expect(previewCalls).toBe(1);
+  expect(
+    within(dialog).getByRole("button", { name: "使用此代码" }),
+  ).toHaveProperty("disabled", false);
+});

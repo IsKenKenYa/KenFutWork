@@ -59,7 +59,7 @@ const SKIN_BOOT_BACKGROUND: Record<string, Record<BootTheme, string>> = {
  * 同时恢复已选视觉皮肤（data-ui-theme）与自定义字体变量。
  */
 export const THEME_BOOTSTRAP_SCRIPT = `(function(){try{
-var t=localStorage.getItem("theme"),z=localStorage.getItem("zcode-theme"),s=localStorage.getItem("kenfutwork-ui-theme"),f=localStorage.getItem("kenfutwork-ui-fonts");
+var t=localStorage.getItem("theme"),z=localStorage.getItem("zcode-theme"),s=localStorage.getItem("kenfutwork-ui-theme"),f=localStorage.getItem("kenfutwork-ui-fonts"),l=localStorage.getItem("kenfutwork-ui-layout"),c=localStorage.getItem("kenfutwork-ui-custom-themes");
 function n(x){return x==="zai-dark"?"dark":x==="zai-light"?"light":x==="dark"||x==="light"||x==="system"?x:null}
 var a=n(t),b=n(z);
 var p=(a==="dark"||a==="light")?a:(b==="dark"||b==="light")?b:"system";
@@ -68,8 +68,13 @@ var r=document.documentElement;
 r.classList.toggle("dark",dark);
 r.style.colorScheme=dark?"dark":"light";
 var sb=${JSON.stringify(SKIN_BOOT_BACKGROUND)};
-if(s&&s!=="zcode"&&/^[a-z0-9][a-z0-9-]{0,47}$/.test(s)){r.setAttribute("data-ui-theme",s);}
-var bg=(s&&sb[s])?(dark?sb[s].dark:sb[s].light):(dark?"${BOOT_BACKGROUND.dark}":"${BOOT_BACKGROUND.light}");
+var bg=dark?"${BOOT_BACKGROUND.dark}":"${BOOT_BACKGROUND.light}";
+if(s&&s!=="zcode"&&/^[a-z0-9][a-z0-9-]{0,47}$/.test(s)){
+r.setAttribute("data-ui-theme",s);
+if(sb[s]){bg=dark?sb[s].dark:sb[s].light;}
+else if(c){var arr=JSON.parse(c);if(Array.isArray(arr)){for(var i=0;i<arr.length;i++){if(arr[i]&&arr[i].id===s&&arr[i].swatches){var sw=dark?arr[i].swatches.dark:arr[i].swatches.light;if(sw&&sw[0])bg=sw[0];break;}}}}
+}
 r.style.backgroundColor=bg;
 if(f){var fp=JSON.parse(f);if(fp&&typeof fp.textFontFamily==="string"&&fp.textFontFamily){r.style.setProperty("--kenfutwork-font-sans",fp.textFontFamily);}if(fp&&typeof fp.codeFontFamily==="string"&&fp.codeFontFamily){r.style.setProperty("--kenfutwork-font-mono",fp.codeFontFamily);}}
+if(l){var lp=JSON.parse(l);if(lp&&lp.radius&&lp.radius!=="default"){r.setAttribute("data-ui-radius",lp.radius);}if(lp&&lp.density&&lp.density!=="default"){r.setAttribute("data-ui-density",lp.density);}}
 }catch(e){}})();`;

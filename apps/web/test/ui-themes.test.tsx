@@ -8,12 +8,19 @@ import { applyTheme } from "../src/components/workbench/zcode/useTheme";
 import { THEME_BOOTSTRAP_SCRIPT } from "../src/lib/theme-bootstrap";
 import {
   DEFAULT_UI_THEME_ID,
+  deleteCustomUiTheme,
+  exportUiThemeJson,
   getActiveUiThemeId,
+  importUiThemeJson,
   normalizeFontFamily,
   registerUiTheme,
+  saveCustomUiTheme,
   setActiveUiThemeId,
   setUiFontPreferences,
+  setUiLayoutPreferences,
+  UI_CUSTOM_THEMES_STORAGE_KEY,
   UI_FONT_STORAGE_KEY,
+  UI_LAYOUT_STORAGE_KEY,
   UI_THEME_STORAGE_KEY,
   unregisterUiTheme,
 } from "../src/lib/ui-themes";
@@ -40,6 +47,7 @@ afterEach(() => {
   unregisterUiTheme("cyber-mint");
   setActiveUiThemeId(DEFAULT_UI_THEME_ID);
   setUiFontPreferences({ textFontFamily: "", codeFontFamily: "" });
+  setUiLayoutPreferences({ radius: "default", density: "default" });
   window.localStorage.clear();
   vi.unstubAllGlobals();
 });
@@ -281,5 +289,105 @@ describe("ui-themes extensible skin system", () => {
       "deepseek-harness",
     );
     dispose();
+  });
+
+  it("支持创建/导入/导出/删除用户自定义主题以及圆角与密度切换，首屏脚本同步恢复", async () => {
+    applyTheme("zai-dark");
+    const created = saveCustomUiTheme({
+      id: "midnight-violet",
+      name: "午夜星紫",
+      swatches: {
+        light: ["#f8f7fc", "#efedf8", "#ffffff", "#7c3aed"],
+        dark: ["#12101a", "#1a1726", "#241f36", "#a78bfa"],
+      },
+    });
+    expect(created.source).toBe("custom");
+    expect(getActiveUiThemeId()).toBe("midnight-violet");
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBe(
+      "midnight-violet",
+    );
+    expect(
+      document.documentElement.style.getPropertyValue("--color-primary"),
+    ).toBe("#a78bfa");
+    expect(window.localStorage.getItem(UI_CUSTOM_THEMES_STORAGE_KEY)).toContain(
+      "午夜星紫",
+    );
+
+    const exported = exportUiThemeJson("midnight-violet");
+    expect(exported).toContain("midnight-violet");
+
+    setUiLayoutPreferences({ radius: "soft", density: "compact" });
+    expect(document.documentElement.getAttribute("data-ui-radius")).toBe(
+      "soft",
+    );
+    expect(document.documentElement.getAttribute("data-ui-density")).toBe(
+      "compact",
+    );
+    expect(window.localStorage.getItem(UI_LAYOUT_STORAGE_KEY)).toContain(
+      "soft",
+    );
+
+    // 首帧引导脚本恢复自定义主题底色与圆角/密度属性。
+    document.documentElement.removeAttribute("data-ui-theme");
+    document.documentElement.removeAttribute("data-ui-radius");
+    document.documentElement.removeAttribute("data-ui-density");
+    document.documentElement.removeAttribute("style");
+    window.localStorage.setItem("theme", "dark");
+    // biome-ignore lint/security/noGlobalEval: 验证首屏引导脚本同步恢复自定义皮肤与布局属性。
+    window.eval(THEME_BOOTSTRAP_SCRIPT);
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBe(
+      "midnight-violet",
+    );
+    expect(document.documentElement.getAttribute("data-ui-radius")).toBe(
+      "soft",
+    );
+    expect(document.documentElement.getAttribute("data-ui-density")).toBe(
+      "compact",
+    );
+
+    // JSON 导入自动创建并激活新皮肤；删除后回退默认 zcode。
+    const imported = importUiThemeJson(
+      JSON.stringify({
+        id: "forest-green",
+        name: "森野翠绿",
+        swatches: {
+          light: ["#f3faf5", "#e6f4ea", "#ffffff", "#15803d"],
+          dark: ["#0e1712", "#14221a", "#1c2e24", "#4ade80"],
+        },
+      }),
+    );
+    expect(imported.id).toBe("forest-green");
+    expect(getActiveUiThemeId()).toBe("forest-green");
+
+    deleteCustomUiTheme("forest-green");
+    expect(getActiveUiThemeId()).toBe("zcode");
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBeNull();
+    deleteCustomUiTheme("midnight-violet");
+
+    // 验证「外观」页新建主题弹窗与圆角/密度按钮交互。
+    render(
+      <ZCodeIntlProvider initialLocale="zh-CN">
+        <AppearanceSectionContent
+          codePreviewSettings={DEFAULT_CODE_PREVIEW_SETTINGS}
+          setCodePreviewSettings={vi.fn()}
+          theme="zai-dark"
+          setTheme={vi.fn()}
+          uiFontSizePx={14}
+          setUiFontSizePx={vi.fn()}
+        />
+      </ZCodeIntlProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "紧致" }));
+    expect(document.documentElement.getAttribute("data-ui-radius")).toBe(
+      "compact",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "新建主题" }));
+    const studio = await screen.findByTestId("custom-theme-studio-dialog");
+    fireEvent.change(screen.getByLabelText("主题名称"), {
+      target: { value: "海盐蓝" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "保存并应用" }));
+    expect(studio).toBeTruthy();
+    expect(screen.getByText("海盐蓝")).toBeTruthy();
   });
 });

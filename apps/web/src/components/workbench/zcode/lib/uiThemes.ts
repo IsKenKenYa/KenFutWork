@@ -6,17 +6,36 @@ export interface UiThemeSwatches {
   dark: readonly [string, string, string, string];
 }
 
+export type UiRadiusScale = "compact" | "default" | "soft";
+export type UiDensity = "compact" | "default" | "spacious";
+
+export interface UiLayoutPreferences {
+  radius: UiRadiusScale;
+  density: UiDensity;
+}
+
 export interface UiThemeDefinition {
   id: string;
   name: string;
   tagline: string;
   swatches: UiThemeSwatches;
-  /** 插件主题提供的明暗 CSS 变量覆盖（键必须以 `--` 开头）。 */
+  /** 插件或用户自定义主题提供的明暗 CSS 变量覆盖（键必须以 `--` 开头）。 */
   tokens?: {
     light?: Record<string, string>;
     dark?: Record<string, string>;
   };
-  source?: "builtin" | "plugin";
+  source?: "builtin" | "plugin" | "custom";
+}
+
+export interface CustomThemeInput {
+  id?: string;
+  name: string;
+  tagline?: string;
+  swatches: UiThemeSwatches;
+  tokens?: {
+    light?: Record<string, string>;
+    dark?: Record<string, string>;
+  };
 }
 
 export interface UiFontPreferences {
@@ -25,11 +44,14 @@ export interface UiFontPreferences {
 }
 
 export const UI_THEME_STORAGE_KEY = "kenfutwork-ui-theme";
+export const UI_CUSTOM_THEMES_STORAGE_KEY = "kenfutwork-ui-custom-themes";
 export const UI_FONT_STORAGE_KEY = "kenfutwork-ui-fonts";
+export const UI_LAYOUT_STORAGE_KEY = "kenfutwork-ui-layout";
 export const DEFAULT_UI_THEME_ID = "zcode";
 export const UI_THEME_CHANGE_EVENT = "kenfutwork:ui-theme-change";
 
 const THEME_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/;
+const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const UNSAFE_CSS_VALUE_PATTERN = /[;{}]|url\s*\(|expression\s*\(/i;
 
 const GENERIC_FAMILIES = new Set([
@@ -97,7 +119,7 @@ export const BUILTIN_UI_THEMES: readonly UiThemeDefinition[] = Object.freeze([
 const BUILTIN_IDS = new Set(BUILTIN_UI_THEMES.map((item) => item.id));
 const pluginThemes = new Map<string, UiThemeDefinition>();
 const listeners = new Set<() => void>();
-let appliedPluginTokenKeys: string[] = [];
+let appliedDynamicTokenKeys: string[] = [];
 
 function emitChange(): void {
   for (const listener of listeners) {
@@ -110,6 +132,119 @@ function emitChange(): void {
       }),
     );
   }
+}
+
+export function normalizeHexColor(value: string, fallback: string): string {
+  const trimmed = value.trim();
+  if (!HEX_COLOR_PATTERN.test(trimmed)) return fallback;
+  if (trimmed.length === 4) {
+    const [, r, g, b] = trimmed;
+    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+  }
+  return trimmed.toLowerCase();
+}
+
+export function computeContrastInk(hex: string): string {
+  const full = normalizeHexColor(hex, "#000000").slice(1);
+  const r = Number.parseInt(full.slice(0, 2), 16);
+  const g = Number.parseInt(full.slice(2, 4), 16);
+  const b = Number.parseInt(full.slice(4, 6), 16);
+  const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+  return luma > 160 ? "#0d0d0d" : "#ffffff";
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const full = normalizeHexColor(hex, "#3b82f6").slice(1);
+  const r = Number.parseInt(full.slice(0, 2), 16);
+  const g = Number.parseInt(full.slice(2, 4), 16);
+  const b = Number.parseInt(full.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/** 从四色缩略色板派生整套可用 CSS 语义变量，保证对比度与界面一致性。 */
+export function buildTokensFromSwatches(
+  swatch: readonly [string, string, string, string],
+  mode: "light" | "dark",
+): Record<string, string> {
+  const bg = normalizeHexColor(
+    swatch[0],
+    mode === "dark" ? "#161618" : "#f8f8f9",
+  );
+  const sidebar = normalizeHexColor(
+    swatch[1],
+    mode === "dark" ? "#1c1c1f" : "#f0f1f3",
+  );
+  const card = normalizeHexColor(
+    swatch[2],
+    mode === "dark" ? "#242428" : "#ffffff",
+  );
+  const accent = normalizeHexColor(
+    swatch[3],
+    mode === "dark" ? "#60a5fa" : "#2563eb",
+  );
+  const primaryFg = computeContrastInk(accent);
+  const fg = mode === "dark" ? "#eef1f6" : "#181a1f";
+  const fgSubtle = mode === "dark" ? "#a6adb8" : "#5e6570";
+  const fgSubtlest = mode === "dark" ? "#6d7480" : "#8f96a2";
+  const border =
+    mode === "dark" ? "rgba(255, 255, 255, 0.1)" : "rgba(15, 20, 30, 0.1)";
+  const surface =
+    mode === "dark" ? "rgba(255, 255, 255, 0.055)" : "rgba(15, 20, 30, 0.04)";
+  const hover =
+    mode === "dark" ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 20, 30, 0.055)";
+  const secondary = mode === "dark" ? "#31333a" : "#e6e8ec";
+
+  return {
+    "--background": bg,
+    "--color-background": bg,
+    "--color-background-win-alt": sidebar,
+    "--sidebar": sidebar,
+    "--color-sidebar": sidebar,
+    "--sidebar-foreground": fg,
+    "--sidebar-border": border,
+    "--sidebar-ring": accent,
+    "--color-header": card,
+    "--color-panel": sidebar,
+    "--card": card,
+    "--color-card": card,
+    "--card-foreground": fg,
+    "--popover": card,
+    "--color-popover": card,
+    "--color-popover-header": sidebar,
+    "--input": mode === "dark" ? sidebar : card,
+    "--color-input": mode === "dark" ? sidebar : card,
+    "--color-surface": surface,
+    "--color-surface-hover": hover,
+    "--muted": sidebar,
+    "--muted-foreground": fgSubtle,
+    "--ring": accent,
+    "--border": border,
+    "--color-border": border,
+    "--color-border-hover": hexToRgba(accent, mode === "dark" ? 0.42 : 0.34),
+    "--color-hover": hover,
+    "--color-selected": hexToRgba(accent, mode === "dark" ? 0.18 : 0.11),
+    "--accent": hexToRgba(accent, mode === "dark" ? 0.2 : 0.12),
+    "--color-accent": hexToRgba(accent, mode === "dark" ? 0.2 : 0.12),
+    "--accent-foreground": fg,
+    "--primary": accent,
+    "--color-primary": accent,
+    "--primary-foreground": primaryFg,
+    "--color-primary-foreground": primaryFg,
+    "--brand": accent,
+    "--color-brand": accent,
+    "--secondary": secondary,
+    "--secondary-foreground": fg,
+    "--color-secondary": secondary,
+    "--foreground": fg,
+    "--color-foreground": fg,
+    "--color-foreground-subtle": fgSubtle,
+    "--color-foreground-subtlest": fgSubtlest,
+    "--color-tab": sidebar,
+    "--color-tab-active": card,
+    "--color-menu": card,
+    "--color-menu-hover": hover,
+    "--color-tag": secondary,
+  };
 }
 
 export function normalizeFontFamily(value: string): string {
@@ -150,13 +285,201 @@ function sanitizeTokenMap(
   return clean;
 }
 
+function sanitizeSwatches(
+  swatches: UiThemeSwatches | undefined,
+): UiThemeSwatches {
+  const light = swatches?.light;
+  const dark = swatches?.dark;
+  return {
+    light: [
+      normalizeHexColor(light?.[0] ?? "#f8f8f9", "#f8f8f9"),
+      normalizeHexColor(light?.[1] ?? "#f0f1f3", "#f0f1f3"),
+      normalizeHexColor(light?.[2] ?? "#ffffff", "#ffffff"),
+      normalizeHexColor(light?.[3] ?? "#2563eb", "#2563eb"),
+    ],
+    dark: [
+      normalizeHexColor(dark?.[0] ?? "#161618", "#161618"),
+      normalizeHexColor(dark?.[1] ?? "#1c1c1f", "#1c1c1f"),
+      normalizeHexColor(dark?.[2] ?? "#242428", "#242428"),
+      normalizeHexColor(dark?.[3] ?? "#60a5fa", "#60a5fa"),
+    ],
+  };
+}
+
+export function readCustomUiThemes(): UiThemeDefinition[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(UI_CUSTOM_THEMES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const result: UiThemeDefinition[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const candidate = item as Partial<UiThemeDefinition>;
+      if (
+        typeof candidate.id !== "string" ||
+        !THEME_ID_PATTERN.test(candidate.id) ||
+        BUILTIN_IDS.has(candidate.id)
+      ) {
+        continue;
+      }
+      const swatches = sanitizeSwatches(candidate.swatches);
+      try {
+        const lightTokens = candidate.tokens?.light
+          ? sanitizeTokenMap(candidate.tokens.light)
+          : buildTokensFromSwatches(swatches.light, "light");
+        const darkTokens = candidate.tokens?.dark
+          ? sanitizeTokenMap(candidate.tokens.dark)
+          : buildTokensFromSwatches(swatches.dark, "dark");
+        result.push({
+          id: candidate.id,
+          name:
+            typeof candidate.name === "string" && candidate.name.trim()
+              ? candidate.name.trim().slice(0, 32)
+              : candidate.id,
+          tagline:
+            typeof candidate.tagline === "string" && candidate.tagline.trim()
+              ? candidate.tagline.trim().slice(0, 32)
+              : "自定义皮肤",
+          swatches,
+          tokens: { light: lightTokens, dark: darkTokens },
+          source: "custom",
+        });
+      } catch {
+        // 跳过损坏或非法变量的条目。
+      }
+    }
+    return result;
+  } catch {
+    return [];
+  }
+}
+
+function writeCustomUiThemes(themes: readonly UiThemeDefinition[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (themes.length === 0) {
+      window.localStorage.removeItem(UI_CUSTOM_THEMES_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(
+        UI_CUSTOM_THEMES_STORAGE_KEY,
+        JSON.stringify(themes),
+      );
+    }
+  } catch {
+    // 忽略受限存储环境异常。
+  }
+}
+
+export function saveCustomUiTheme(input: CustomThemeInput): UiThemeDefinition {
+  const name = input.name.trim().slice(0, 32);
+  if (!name) {
+    throw new Error("请填写主题名称");
+  }
+  const id = input.id?.trim() || `custom-${Date.now().toString(36)}`;
+  if (!THEME_ID_PATTERN.test(id)) {
+    throw new Error(`主题 ID 格式无效：${id}`);
+  }
+  if (BUILTIN_IDS.has(id)) {
+    throw new Error(`禁止覆盖内置主题：${id}`);
+  }
+  const swatches = sanitizeSwatches(input.swatches);
+  const tokens = {
+    light: input.tokens?.light
+      ? sanitizeTokenMap(input.tokens.light)
+      : buildTokensFromSwatches(swatches.light, "light"),
+    dark: input.tokens?.dark
+      ? sanitizeTokenMap(input.tokens.dark)
+      : buildTokensFromSwatches(swatches.dark, "dark"),
+  };
+  const nextItem: UiThemeDefinition = {
+    id,
+    name,
+    tagline: input.tagline?.trim().slice(0, 32) || "自定义皮肤",
+    swatches,
+    tokens,
+    source: "custom",
+  };
+  const existing = readCustomUiThemes().filter((item) => item.id !== id);
+  writeCustomUiThemes([...existing, nextItem]);
+  setActiveUiThemeId(nextItem.id);
+  return nextItem;
+}
+
+export function deleteCustomUiTheme(id: string): void {
+  const existing = readCustomUiThemes();
+  const remaining = existing.filter((item) => item.id !== id);
+  if (remaining.length === existing.length) return;
+  const wasActive =
+    getActiveUiThemeId() === id ||
+    (typeof document !== "undefined" &&
+      document.documentElement.getAttribute("data-ui-theme") === id);
+  writeCustomUiThemes(remaining);
+  if (wasActive) {
+    setActiveUiThemeId(DEFAULT_UI_THEME_ID);
+  } else {
+    emitChange();
+  }
+}
+
+export function exportUiThemeJson(id: string): string {
+  const theme = getUiTheme(id);
+  if (!theme) {
+    throw new Error(`未找到主题：${id}`);
+  }
+  return JSON.stringify(
+    {
+      schemaVersion: 1,
+      id: theme.source === "builtin" ? `${theme.id}-copy` : theme.id,
+      name: theme.source === "builtin" ? `${theme.name} 副本` : theme.name,
+      tagline: theme.tagline,
+      swatches: theme.swatches,
+      ...(theme.tokens ? { tokens: theme.tokens } : {}),
+    },
+    null,
+    2,
+  );
+}
+
+export function importUiThemeJson(rawJson: string): UiThemeDefinition {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error("主题 JSON 格式无效，请检查内容后重试");
+  }
+  if (!parsed || typeof parsed !== "object") {
+    throw new Error("主题 JSON 必须为对象结构");
+  }
+  const data = parsed as Partial<CustomThemeInput>;
+  const rawId =
+    typeof data.id === "string" && THEME_ID_PATTERN.test(data.id.trim())
+      ? data.id.trim()
+      : `custom-${Date.now().toString(36)}`;
+  const safeId = BUILTIN_IDS.has(rawId) ? `${rawId}-custom` : rawId;
+  return saveCustomUiTheme({
+    id: safeId,
+    name: typeof data.name === "string" ? data.name : safeId,
+    ...(typeof data.tagline === "string" ? { tagline: data.tagline } : {}),
+    swatches: sanitizeSwatches(data.swatches),
+    ...(data.tokens ? { tokens: data.tokens } : {}),
+  });
+}
+
 export function listUiThemes(): UiThemeDefinition[] {
-  return [...BUILTIN_UI_THEMES, ...pluginThemes.values()];
+  return [
+    ...BUILTIN_UI_THEMES,
+    ...readCustomUiThemes(),
+    ...pluginThemes.values(),
+  ];
 }
 
 export function getUiTheme(id: string): UiThemeDefinition | undefined {
   return (
-    BUILTIN_UI_THEMES.find((item) => item.id === id) ?? pluginThemes.get(id)
+    BUILTIN_UI_THEMES.find((item) => item.id === id) ??
+    readCustomUiThemes().find((item) => item.id === id) ??
+    pluginThemes.get(id)
   );
 }
 
@@ -247,6 +570,28 @@ export function readUiFontPreferences(): UiFontPreferences {
   }
 }
 
+export function readUiLayoutPreferences(): UiLayoutPreferences {
+  if (typeof window === "undefined") {
+    return { radius: "default", density: "default" };
+  }
+  try {
+    const raw = window.localStorage.getItem(UI_LAYOUT_STORAGE_KEY);
+    if (!raw) return { radius: "default", density: "default" };
+    const parsed = JSON.parse(raw) as Partial<UiLayoutPreferences>;
+    const radius: UiRadiusScale =
+      parsed.radius === "compact" || parsed.radius === "soft"
+        ? parsed.radius
+        : "default";
+    const density: UiDensity =
+      parsed.density === "compact" || parsed.density === "spacious"
+        ? parsed.density
+        : "default";
+    return { radius, density };
+  } catch {
+    return { radius: "default", density: "default" };
+  }
+}
+
 function detectResolvedColorScheme(): "light" | "dark" {
   if (typeof document === "undefined") return "dark";
   return document.documentElement.classList.contains("dark") ? "dark" : "light";
@@ -267,6 +612,48 @@ export function applyUiFonts(fonts: UiFontPreferences): void {
   } else {
     root.style.removeProperty("--kenfutwork-font-mono");
   }
+}
+
+export function applyUiLayout(layout: UiLayoutPreferences): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  if (layout.radius === "default") {
+    root.removeAttribute("data-ui-radius");
+  } else {
+    root.setAttribute("data-ui-radius", layout.radius);
+  }
+  if (layout.density === "default") {
+    root.removeAttribute("data-ui-density");
+  } else {
+    root.setAttribute("data-ui-density", layout.density);
+  }
+}
+
+export function setUiLayoutPreferences(
+  patch: Partial<UiLayoutPreferences>,
+): UiLayoutPreferences {
+  const current = readUiLayoutPreferences();
+  const next: UiLayoutPreferences = {
+    radius: patch.radius ?? current.radius,
+    density: patch.density ?? current.density,
+  };
+  if (typeof window !== "undefined") {
+    try {
+      if (next.radius === "default" && next.density === "default") {
+        window.localStorage.removeItem(UI_LAYOUT_STORAGE_KEY);
+      } else {
+        window.localStorage.setItem(
+          UI_LAYOUT_STORAGE_KEY,
+          JSON.stringify(next),
+        );
+      }
+    } catch {
+      // 忽略受限存储环境异常。
+    }
+  }
+  applyUiLayout(next);
+  emitChange();
+  return next;
 }
 
 export function setUiFontPreferences(
@@ -307,10 +694,10 @@ export function applyUiTheme(
   const root = document.documentElement;
   // 清除首屏内联引导脚本写入的静态背景色，交由当前明暗与皮肤 CSS token 接管。
   root.style.removeProperty("background-color");
-  for (const prevKey of appliedPluginTokenKeys) {
+  for (const prevKey of appliedDynamicTokenKeys) {
     root.style.removeProperty(prevKey);
   }
-  appliedPluginTokenKeys = [];
+  appliedDynamicTokenKeys = [];
 
   const resolved = getUiTheme(themeId);
   if (!resolved || resolved.id === DEFAULT_UI_THEME_ID) {
@@ -321,11 +708,12 @@ export function applyUiTheme(
     if (overrides) {
       for (const [key, value] of Object.entries(overrides)) {
         root.style.setProperty(key, value);
-        appliedPluginTokenKeys.push(key);
+        appliedDynamicTokenKeys.push(key);
       }
     }
   }
   applyUiFonts(readUiFontPreferences());
+  applyUiLayout(readUiLayoutPreferences());
 
   const meta = document.querySelector<HTMLMetaElement>(
     'meta[name="theme-color"]',
@@ -370,6 +758,10 @@ export interface UiThemeHostApi {
   list: typeof listUiThemes;
   getActive: typeof getActiveUiThemeId;
   setActive: typeof setActiveUiThemeId;
+  saveCustom: typeof saveCustomUiTheme;
+  deleteCustom: typeof deleteCustomUiTheme;
+  exportJson: typeof exportUiThemeJson;
+  importJson: typeof importUiThemeJson;
 }
 
 declare global {
@@ -388,6 +780,10 @@ export function ensureUiThemeHostBridge(): void {
       list: listUiThemes,
       getActive: getActiveUiThemeId,
       setActive: setActiveUiThemeId,
+      saveCustom: saveCustomUiTheme,
+      deleteCustom: deleteCustomUiTheme,
+      exportJson: exportUiThemeJson,
+      importJson: importUiThemeJson,
     };
   }
 }

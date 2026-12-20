@@ -830,6 +830,33 @@
   font-family: var(--kenfutwork-font-mono), var(--font-mono);
 }
 
+/* 可选圆角风格与界面密度（默认不设属性，保持 ZCode 原有尺度零改动）。 */
+:root[data-ui-radius="compact"] {
+  --radius: 0.375rem;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.625rem;
+  --radius-2xl: 0.75rem;
+}
+
+:root[data-ui-radius="soft"] {
+  --radius: 0.875rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.5rem;
+}
+
+:root[data-ui-density="compact"] {
+  --spacing: 0.225rem;
+}
+
+:root[data-ui-density="spacious"] {
+  --spacing: 0.275rem;
+}
+
 .terminal-xterm-shell .xterm-viewport {
   scrollbar-width: none;
 }
