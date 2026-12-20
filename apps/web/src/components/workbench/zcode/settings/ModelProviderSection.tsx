@@ -14,8 +14,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@zui/components/ui/dialog.js";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@zui/components/ui/dropdown-menu.js";
 import { Input } from "@zui/components/ui/input.js";
 import { Switch } from "@zui/components/ui/switch.js";
+import { toast } from "@zui/components/ui/toast.js";
 import { useConfirmDialog } from "@zui/hooks/useConfirmDialog.js";
 import { useModelProviders } from "@zui/hooks/useModelProviders.js";
 import { AddProviderDialog } from "@zui/host/AddProviderDialog.js";
@@ -23,9 +31,7 @@ import { MagpieConnectDialog } from "@zui/host/MagpieConnectDialog.js";
 import { MediaDriversPanel } from "@zui/host/MediaDriversPanel.js";
 import { ModelDefaultsSection } from "@zui/host/ModelDefaultsSection.js";
 import {
-  MODEL_GROUPS,
   MODEL_KIND_LABELS,
-  type ModelGroup,
   modelGroup,
   modelKind,
 } from "@zui/host/ModelSettingsSummary.js";
@@ -34,20 +40,23 @@ import {
   type ParsedProviderPaste,
   parseProviderPaste,
 } from "@zui/host/providerPasteParser.js";
+import { RemoteModelDiscoverDialog } from "@zui/host/RemoteModelDiscoverDialog.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { sortModelProvidersForDisplay } from "@zui/lib/modelProviderOrdering.js";
 import type { ProviderSettingsFormProvider } from "@zui/lib/providerSettingsFormTypes.js";
 import type { SettingsModelProviderTarget } from "@zui/lib/settingsNavigation.js";
 import { logger } from "@zui/logger.js";
 import {
-  ChevronDownIcon,
+  ActivityIcon,
   ChevronRightIcon,
   CopyIcon,
-  KeyRoundIcon,
   Loader2Icon,
+  MoreHorizontalIcon,
   PlusIcon,
   RefreshCwIcon,
   SearchIcon,
+  SettingsIcon,
+  Trash2Icon,
   ZapIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -66,6 +75,16 @@ export {
 } from "./model-provider-section/utils";
 
 type ModelSettingsTab = "providers" | "drivers";
+type ProviderStatusFilter = "all" | "enabled" | "disabled";
+
+const PROVIDER_CAPABILITY_FILTERS = [
+  { value: "all", label: "全部" },
+  { value: "chat", label: "对话" },
+  { value: "image", label: "图片" },
+  { value: "video", label: "视频" },
+] as const;
+type ProviderCapabilityFilter =
+  (typeof PROVIDER_CAPABILITY_FILTERS)[number]["value"];
 
 function extractHost(baseUrl: string | undefined): string {
   if (!baseUrl?.trim()) return "默认地址";
@@ -93,24 +112,28 @@ function ProviderListRow({
   provider,
   matchedModelId,
   protocolLabel,
+  testing,
   onSelect,
+  onSync,
   onDuplicate,
-  onSyncMagpie,
+  onTest,
+  onDelete,
   onToggleEnabled,
 }: {
   provider: ProviderSettingsFormProvider;
   matchedModelId?: string;
   protocolLabel: string;
+  testing: boolean;
   onSelect: () => void;
-  onDuplicate?: () => void;
-  onSyncMagpie?: () => void;
+  onSync: () => void;
+  onDuplicate: () => void;
+  onTest: () => void;
+  onDelete: () => void;
   onToggleEnabled: (enabled: boolean) => void;
 }) {
   const name = resolveModelProviderDisplayName(provider);
   const baseUrl =
     provider.native?.baseUrl ?? provider.config.api?.baseUrl ?? undefined;
-  const isMagpie =
-    isMagpieGatewayUrl(baseUrl) || name.trim().toLowerCase() === "magpie";
   const probeBadge = provider.native?.probe?.responsesApi
     ? "Responses"
     : provider.native?.probe
@@ -131,7 +154,9 @@ function ProviderListRow({
         type="button"
         aria-label={name}
         onClick={onSelect}
-        className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 rounded-md"
+        className={`flex min-w-0 flex-1 items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 ${
+          provider.enabled ? "" : "opacity-65"
+        }`}
       >
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-surface">
           <ProviderLogo logo={provider.config.logo} className="size-5" />
@@ -141,12 +166,6 @@ function ProviderListRow({
             <span className="truncate text-ui-base font-medium text-foreground">
               {name}
             </span>
-            {isMagpie ? (
-              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-primary/10 px-1.5 py-0.5 text-ui-xs text-primary">
-                <ZapIcon className="size-3" aria-hidden="true" />
-                Magpie
-              </span>
-            ) : null}
             {probeBadge ? (
               <span className="hidden shrink-0 rounded bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle sm:inline-flex">
                 {probeBadge}
@@ -164,56 +183,68 @@ function ProviderListRow({
         </span>
       </button>
 
-      <div className="flex shrink-0 items-center gap-2">
-        {isMagpie && onSyncMagpie ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onSyncMagpie}
-          >
-            <RefreshCwIcon className="size-3" aria-hidden="true" />
-            同步
-          </Button>
-        ) : null}
-        {onDuplicate ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`复制 ${name}`}
-            onClick={onDuplicate}
-          >
-            <CopyIcon
-              className="size-3.5 text-foreground-subtle"
-              aria-hidden="true"
-            />
-          </Button>
-        ) : null}
-        <span
-          className={`hidden items-center gap-1 text-ui-xs sm:inline-flex ${
-            provider.credentialConfigured
-              ? "text-foreground-subtle"
-              : "text-amber-600 dark:text-amber-400"
-          }`}
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`设置 ${name}`}
+          title="设置"
+          onClick={onSelect}
         >
-          <KeyRoundIcon className="size-3" aria-hidden="true" />
-          {provider.credentialConfigured ? "已配 Key" : "未填 Key"}
-        </span>
+          <SettingsIcon
+            className="size-4 text-foreground-subtle"
+            aria-hidden="true"
+          />
+        </Button>
         <Switch
           size="sm"
           checked={provider.enabled}
           aria-label={provider.enabled ? `停用 ${name}` : `启用 ${name}`}
           onCheckedChange={onToggleEnabled}
         />
-        <button
-          type="button"
-          aria-label={`编辑 ${name}`}
-          onClick={onSelect}
-          className="flex size-6 items-center justify-center rounded text-foreground-subtlest hover:text-foreground"
-        >
-          <ChevronRightIcon className="size-4" aria-hidden="true" />
-        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`更多操作 ${name}`}
+              data-testid={`provider-more-${provider.providerId}`}
+            >
+              {testing ? (
+                <Loader2Icon
+                  className="size-4 animate-spin text-foreground-subtle"
+                  aria-hidden="true"
+                />
+              ) : (
+                <MoreHorizontalIcon
+                  className="size-4 text-foreground-subtle"
+                  aria-hidden="true"
+                />
+              )}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={onSync}>
+              <RefreshCwIcon className="size-3.5" aria-hidden="true" />
+              同步
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onDuplicate}>
+              <CopyIcon className="size-3.5" aria-hidden="true" />
+              复制
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={testing} onSelect={onTest}>
+              <ActivityIcon className="size-3.5" aria-hidden="true" />
+              测试
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+              <Trash2Icon className="size-3.5" aria-hidden="true" />
+              删除
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   );
@@ -267,11 +298,17 @@ export function ModelProviderSection({
 
   const [activeTab, setActiveTab] = useState<ModelSettingsTab>("providers");
   const [searchQuery, setSearchQuery] = useState("");
-  const [groupFilter, setGroupFilter] = useState<ModelGroup | "all">("all");
+  const [groupFilter, setGroupFilter] =
+    useState<ProviderCapabilityFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<ProviderStatusFilter>("all");
   const [editingProviderId, setEditingProviderId] = useState<string | null>(
     null,
   );
-  const [disabledExpanded, setDisabledExpanded] = useState(false);
+  const [discoverProvider, setDiscoverProvider] =
+    useState<ProviderInstanceResponse | null>(null);
+  const [testingProviderId, setTestingProviderId] = useState<string | null>(
+    null,
+  );
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [initialPaste, setInitialPaste] = useState<ParsedProviderPaste | null>(
     null,
@@ -369,19 +406,18 @@ export function ModelProviderSection({
     [],
   );
 
-  const activeEntries = useMemo(
-    () => filteredEntries.filter((entry) => entry.provider.enabled),
-    [filteredEntries],
-  );
-  const disabledEntries = useMemo(
-    () => filteredEntries.filter((entry) => !entry.provider.enabled),
-    [filteredEntries],
-  );
-
-  const showDisabledList =
-    disabledExpanded ||
-    activeEntries.length === 0 ||
-    searchQuery.trim().length > 0;
+  const visibleEntries = useMemo(() => {
+    if (statusFilter === "enabled") {
+      return filteredEntries.filter((entry) => entry.provider.enabled);
+    }
+    if (statusFilter === "disabled") {
+      return filteredEntries.filter((entry) => !entry.provider.enabled);
+    }
+    return [
+      ...filteredEntries.filter((entry) => entry.provider.enabled),
+      ...filteredEntries.filter((entry) => !entry.provider.enabled),
+    ];
+  }, [filteredEntries, statusFilter]);
 
   const filteredTemplates = useMemo(() => {
     const q = templateSearch.trim().toLowerCase();
@@ -449,6 +485,66 @@ export function ModelProviderSection({
     ): Promise<ModelConnectivityResult> =>
       testModelConnectivity(providerId, modelId),
     [testModelConnectivity],
+  );
+
+  const handleSyncProvider = useCallback(
+    (provider: ProviderSettingsFormProvider) => {
+      const name = resolveModelProviderDisplayName(provider);
+      const baseUrl =
+        provider.native?.baseUrl ?? provider.config.api?.baseUrl ?? undefined;
+      const isMagpie =
+        isMagpieGatewayUrl(baseUrl) || name.trim().toLowerCase() === "magpie";
+      if (isMagpie) {
+        setMagpieDialogOpen(true);
+        return;
+      }
+      if (provider.native) {
+        setDiscoverProvider(provider.native);
+        return;
+      }
+      void refresh();
+    },
+    [refresh],
+  );
+
+  const handleQuickTestProvider = useCallback(
+    async (provider: ProviderSettingsFormProvider) => {
+      if (testingProviderId === provider.providerId) return;
+      const name = resolveModelProviderDisplayName(provider);
+      const targetModel =
+        provider.models.find((item) => item.config.enabled !== false) ??
+        provider.models[0];
+      if (!targetModel) {
+        toast("请先为该供应商添加模型", { variant: "warning" });
+        return;
+      }
+      setTestingProviderId(provider.providerId);
+      try {
+        const result = await handleTestModel(
+          provider.providerId,
+          targetModel.modelId,
+        );
+        if (result.success) {
+          toast(`连接正常 · ${name} / ${targetModel.modelId}`, {
+            variant: "info",
+          });
+        } else {
+          toast(`测试失败 · ${result.error?.message || "连接异常"}`, {
+            variant: "warning",
+          });
+        }
+      } catch (error) {
+        toast(
+          `测试失败 · ${error instanceof Error ? error.message : "连接异常"}`,
+          { variant: "warning" },
+        );
+      } finally {
+        setTestingProviderId((current) =>
+          current === provider.providerId ? null : current,
+        );
+      }
+    },
+    [handleTestModel, testingProviderId],
   );
 
   const isBusyLoading = loading || refreshing;
@@ -582,7 +678,7 @@ export function ModelProviderSection({
                     aria-hidden="true"
                   />
                   <Input
-                    aria-label="搜索供应商或模型"
+                    aria-label="搜索供应商"
                     value={searchQuery}
                     onChange={(event) => setSearchQuery(event.target.value)}
                     onPaste={(event) => {
@@ -594,129 +690,79 @@ export function ModelProviderSection({
                         setAddDialogOpen(true);
                       }
                     }}
-                    placeholder="搜索供应商 / 模型 ID · 粘贴 curl 或 .env 直接导入"
+                    placeholder="搜索供应商"
                     className="h-9 pl-9 text-ui-sm"
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(
-                    [
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {PROVIDER_CAPABILITY_FILTERS.map((item) => (
+                      <button
+                        key={item.value}
+                        type="button"
+                        onClick={() => setGroupFilter(item.value)}
+                        className={`rounded-md border px-3 py-1 text-ui-sm transition-colors ${
+                          groupFilter === item.value
+                            ? "border-primary bg-primary/10 font-medium text-primary"
+                            : "border-border bg-surface text-foreground-subtle hover:text-foreground"
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <SettingsSegmentedTabs<ProviderStatusFilter>
+                    value={statusFilter}
+                    onValueChange={setStatusFilter}
+                    items={[
                       { value: "all", label: "全部" },
-                      ...(Object.keys(MODEL_GROUPS) as ModelGroup[]).map(
-                        (key) => ({
-                          value: key,
-                          label: MODEL_GROUPS[key].label,
-                        }),
-                      ),
-                    ] as const
-                  ).map((item) => (
-                    <button
-                      key={item.value}
-                      type="button"
-                      onClick={() => setGroupFilter(item.value)}
-                      className={`rounded-md border px-3 py-1 text-ui-sm transition-colors ${
-                        groupFilter === item.value
-                          ? "border-primary bg-primary/10 font-medium text-primary"
-                          : "border-border bg-surface text-foreground-subtle hover:text-foreground"
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
+                      { value: "enabled", label: "启用" },
+                      { value: "disabled", label: "禁用" },
+                    ]}
+                  />
                 </div>
               </div>
 
-              {filteredEntries.length === 0 ? (
+              {visibleEntries.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-border bg-surface/40 px-4 py-8 text-center text-ui-sm text-foreground-subtle">
-                  没有匹配的供应商或模型
+                  没有匹配的供应商
                 </div>
               ) : (
-                <>
-                  {activeEntries.length > 0 ? (
-                    <div
-                      data-testid="active-providers-list"
-                      className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
-                    >
-                      {activeEntries.map(({ provider, matchedModelId }) => (
-                        <ProviderListRow
-                          key={provider.providerId}
-                          provider={provider}
-                          matchedModelId={matchedModelId}
-                          protocolLabel={resolveProviderConnectionApiFormatDisplayLabel(
-                            intl,
-                            provider.native?.protocol ??
-                              provider.config.api?.type ??
-                              "openai-chat-completions",
-                          )}
-                          onSelect={() =>
-                            setEditingProviderId(provider.providerId)
-                          }
-                          onDuplicate={() => handleDuplicateProvider(provider)}
-                          onSyncMagpie={() => setMagpieDialogOpen(true)}
-                          onToggleEnabled={(enabled) => {
-                            void handleSave({ ...provider, enabled }).catch(
-                              () => undefined,
-                            );
-                          }}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-
-                  {disabledEntries.length > 0 ? (
-                    <div className="space-y-2">
-                      <button
-                        type="button"
-                        data-testid="disabled-providers-toggle"
-                        onClick={() => setDisabledExpanded((value) => !value)}
-                        className="inline-flex items-center gap-1.5 text-ui-xs font-medium text-foreground-subtle hover:text-foreground"
-                      >
-                        {showDisabledList ? (
-                          <ChevronDownIcon className="size-3.5" />
-                        ) : (
-                          <ChevronRightIcon className="size-3.5" />
-                        )}
-                        已停用 ({disabledEntries.length})
-                      </button>
-                      {showDisabledList ? (
-                        <div
-                          data-testid="disabled-providers-list"
-                          className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card/70 opacity-85"
-                        >
-                          {disabledEntries.map(
-                            ({ provider, matchedModelId }) => (
-                              <ProviderListRow
-                                key={provider.providerId}
-                                provider={provider}
-                                matchedModelId={matchedModelId}
-                                protocolLabel={resolveProviderConnectionApiFormatDisplayLabel(
-                                  intl,
-                                  provider.native?.protocol ??
-                                    provider.config.api?.type ??
-                                    "openai-chat-completions",
-                                )}
-                                onSelect={() =>
-                                  setEditingProviderId(provider.providerId)
-                                }
-                                onDuplicate={() =>
-                                  handleDuplicateProvider(provider)
-                                }
-                                onSyncMagpie={() => setMagpieDialogOpen(true)}
-                                onToggleEnabled={(enabled) => {
-                                  void handleSave({
-                                    ...provider,
-                                    enabled,
-                                  }).catch(() => undefined);
-                                }}
-                              />
-                            ),
-                          )}
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </>
+                <div
+                  data-testid="providers-list"
+                  className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
+                >
+                  {visibleEntries.map(({ provider, matchedModelId }) => (
+                    <ProviderListRow
+                      key={provider.providerId}
+                      provider={provider}
+                      matchedModelId={matchedModelId}
+                      protocolLabel={resolveProviderConnectionApiFormatDisplayLabel(
+                        intl,
+                        provider.native?.protocol ??
+                          provider.config.api?.type ??
+                          "openai-chat-completions",
+                      )}
+                      testing={testingProviderId === provider.providerId}
+                      onSelect={() => setEditingProviderId(provider.providerId)}
+                      onSync={() => handleSyncProvider(provider)}
+                      onDuplicate={() => handleDuplicateProvider(provider)}
+                      onTest={() => {
+                        void handleQuickTestProvider(provider);
+                      }}
+                      onDelete={() => {
+                        void handleDelete(provider);
+                      }}
+                      onToggleEnabled={(enabled) => {
+                        void handleSave({ ...provider, enabled }).catch(
+                          () => undefined,
+                        );
+                      }}
+                    />
+                  ))}
+                </div>
               )}
             </div>
           )}
@@ -794,6 +840,16 @@ export function ModelProviderSection({
         existingProviders={nativeProviders}
         onConnected={(providerId) => setEditingProviderId(providerId)}
       />
+
+      {discoverProvider ? (
+        <RemoteModelDiscoverDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setDiscoverProvider(null);
+          }}
+          provider={discoverProvider}
+        />
+      ) : null}
 
       <Dialog open={templatesModalOpen} onOpenChange={setTemplatesModalOpen}>
         <DialogContent

@@ -205,7 +205,7 @@ it("权限页只保留基础配置与规则与放行两组，必备项都在", a
   // 被移除的分组不再出现。
   for (const removed of [
     "自动化任务档位",
-    "帮我批准模型",
+    "默认审批模型",
     "敏感保护",
     "审计中心",
   ]) {
@@ -213,10 +213,10 @@ it("权限页只保留基础配置与规则与放行两组，必备项都在", a
   }
 });
 
-it("帮我批准独立选择启用对话模型，切回人工审批仍保留对话选择", async () => {
+it("审批独立选择启用对话模型，切回人工审批仍保留对话选择", async () => {
   const { calls, ids } = openDefaults();
   const approval = await screen.findByRole("combobox", {
-    name: "帮我批准模型",
+    name: "默认审批模型",
   });
   await waitFor(() => expect(approval).toHaveProperty("disabled", false));
   expect(approval.textContent).toContain("人工审批");

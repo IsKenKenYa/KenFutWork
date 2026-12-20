@@ -71,9 +71,10 @@ function renderSection(client: CodeHttpChannelClient) {
   );
 }
 
-it("单列供应商列表折叠已停用项、支持按模型 ID 搜索并点击弹出聚焦编辑弹窗", async () => {
+it("单列供应商列表支持状态切换、精简行操作（设置/开关/更多菜单）与聚焦编辑弹窗", async () => {
   const activeId = "11111111-1111-4111-8111-111111111111";
   const disabledId = "22222222-2222-4222-8222-222222222222";
+  const testedCalls: unknown[] = [];
   const view = buildProviderView({
     providers: [
       {
@@ -167,6 +168,10 @@ it("单列供应商列表折叠已停用项、支持按模型 ID 搜索并点击
       }
       const call = JSON.parse(String(options?.body ?? "{}"));
       if (call.service === "providerSettingsService") {
+        if (call.method === "testModelConnectivity") {
+          testedCalls.push(call.args[0]);
+          return Response.json({ result: { success: true } });
+        }
         return Response.json({ result: view });
       }
       return Response.json({ result: {} });
@@ -180,22 +185,50 @@ it("单列供应商列表折叠已停用项、支持按模型 ID 搜索并点击
   renderSection(client);
 
   try {
-    // 已启用行立即可见；已停用行默认折叠在底部。
-    await screen.findByTestId(`provider-row-${activeId}`);
-    expect(screen.queryByTestId(`provider-row-${disabledId}`)).toBeNull();
-    await userEvent.click(screen.getByTestId("disabled-providers-toggle"));
+    // 默认「全部」状态同时显示启用与禁用项；能力筛选仅保留全部/对话/图片/视频。
+    const activeRow = await screen.findByTestId(`provider-row-${activeId}`);
     expect(screen.getByTestId(`provider-row-${disabledId}`)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "语音" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "向量与重排" })).toBeNull();
+    expect(within(activeRow).queryByText("已配 Key")).toBeNull();
 
-    // 按模型 ID 搜索时展示「命中 deepseek-r1」标记。
+    // 切换「启用」「禁用」状态选项卡可按启用状态过滤。
+    await userEvent.click(screen.getByRole("tab", { name: "启用" }));
+    expect(screen.getByTestId(`provider-row-${activeId}`)).toBeTruthy();
+    expect(screen.queryByTestId(`provider-row-${disabledId}`)).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: "禁用" }));
+    expect(screen.queryByTestId(`provider-row-${activeId}`)).toBeNull();
+    expect(screen.getByTestId(`provider-row-${disabledId}`)).toBeTruthy();
+    await userEvent.click(screen.getByRole("tab", { name: "全部" }));
+
+    // 按模型 ID 搜索时展示「命中 deepseek-r1」标记，输入框占位符精简为「搜索供应商」。
     const searchInput = screen.getByRole("textbox", {
-      name: "搜索供应商或模型",
+      name: "搜索供应商",
     });
+    expect(searchInput.getAttribute("placeholder")).toBe("搜索供应商");
     await userEvent.type(searchInput, "deepseek-r1");
     expect(screen.getByText("命中 deepseek-r1")).toBeTruthy();
     expect(screen.queryByTestId(`provider-row-${disabledId}`)).toBeNull();
 
-    // 点击供应商行弹出聚焦编辑弹窗。
-    await userEvent.click(screen.getByRole("button", { name: "主中转站" }));
+    // 行右侧提供设置齿轮、开关与更多（同步/复制/测试/删除）菜单。
+    await userEvent.click(screen.getByTestId(`provider-more-${activeId}`));
+    expect(await screen.findByRole("menuitem", { name: "同步" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "复制" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "删除" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("menuitem", { name: "测试" }));
+    await waitFor(() =>
+      expect(testedCalls).toEqual([
+        expect.objectContaining({
+          providerId: activeId,
+          modelId: "deepseek-r1",
+        }),
+      ]),
+    );
+
+    // 点击设置图标按钮弹出聚焦编辑弹窗。
+    await userEvent.click(
+      screen.getByRole("button", { name: "设置 主中转站" }),
+    );
     const editor = await screen.findByTestId("provider-editor-dialog");
     expect(within(editor).getByText("deepseek-r1")).toBeTruthy();
   } finally {

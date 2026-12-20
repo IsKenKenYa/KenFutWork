@@ -25,7 +25,7 @@ import { modelKind } from "./ModelSettingsSummary";
 
 const MODEL_DEFAULT_LABELS = {
   chat: "对话",
-  approval: "帮我批准",
+  approval: "审批",
   image: "图片",
   video: "视频",
 } as const;
@@ -214,11 +214,7 @@ export function ModelDefaultsSection({
           >
             <SelectTrigger
               size="lg"
-              aria-label={
-                kind === "approval"
-                  ? "帮我批准模型"
-                  : `默认${MODEL_DEFAULT_LABELS[kind]}模型`
-              }
+              aria-label={`默认${MODEL_DEFAULT_LABELS[kind]}模型`}
               className="w-56 min-w-0"
             >
               <SelectValue />
