@@ -8,8 +8,9 @@ import {
 } from "@kenfut/canvas";
 import {
   Box,
+  Clapperboard,
   FolderKanban,
-  ImagePlus,
+  Layers,
   Redo2,
   Sparkles,
   StickyNote,
@@ -56,9 +57,9 @@ const PREVIS3D_NODE_TYPE = "previs3d";
 
 const TOOL_GROUPS: ToolRailGroup[] = [
   {
-    id: "assets",
-    label: "素材",
-    icon: ImagePlus,
+    id: "basic",
+    label: "通用基础",
+    icon: Layers,
     items: [
       { type: "text", label: "文本" },
       { type: "image", label: "图像" },
@@ -68,18 +69,26 @@ const TOOL_GROUPS: ToolRailGroup[] = [
   },
   {
     id: "generate",
-    label: "生成与分析",
+    label: "AI 生成",
     icon: Sparkles,
     items: [
-      { type: "image-gen", label: "生图" },
-      { type: "video-gen", label: "生视频" },
+      { type: "image-gen", label: "图像生成" },
+      { type: "video-gen", label: "视频生成" },
+      { type: "audio-gen", label: "音频生成" },
+    ],
+  },
+  {
+    id: "studio",
+    label: "分析与预演",
+    icon: Clapperboard,
+    items: [
       { type: "frame-analysis", label: "拉片分析" },
       { type: PREVIS3D_NODE_TYPE, label: "3D 预演", icon: Box },
     ],
   },
   {
     id: "organize",
-    label: "批注与分组",
+    label: "组织与批注",
     icon: StickyNote,
     items: [
       { type: "annotation", label: "批注" },

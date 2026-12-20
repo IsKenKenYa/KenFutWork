@@ -233,7 +233,12 @@ describe.skipIf(process.env.RUN_CANVAS_E2E !== "1")(
       };
       viteServer = await viteMod.createServer({
         root: webRoot,
+        cacheDir: join(scratchDir, "vite-cache"),
         configFile: false,
+        optimizeDeps: {
+          entries: [entryPath],
+          holdUntilCrawlEnd: true,
+        },
         clearScreen: false,
         logLevel: "error",
         oxc: {
@@ -723,7 +728,7 @@ describe.skipIf(process.env.RUN_CANVAS_E2E !== "1")(
       await evaluate(
         cdp,
         sessionId,
-        `document.querySelector('button[aria-label="素材"]').click()`,
+        `document.querySelector('button[aria-label="通用基础"]').click()`,
       );
       await waitForAnimationFrame(cdp, sessionId);
       await evaluate(

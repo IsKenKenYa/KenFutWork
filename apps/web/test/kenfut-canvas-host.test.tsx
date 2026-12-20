@@ -810,7 +810,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
 
     expect(mocks.registerPrevis3DNode).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "生成与分析" }));
+    fireEvent.click(screen.getByRole("button", { name: "分析与预演" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "3D 预演" }));
     await waitFor(() =>
       expect(mocks.registerPrevis3DNode).toHaveBeenCalledOnce(),
@@ -886,7 +886,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     );
 
     // 验证工具栏包含拉片分析入口并能创建 frame-analysis 节点
-    fireEvent.click(screen.getByRole("button", { name: "生成与分析" }));
+    fireEvent.click(screen.getByRole("button", { name: "分析与预演" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "拉片分析" }));
     await waitFor(() =>
       expect(
@@ -1380,9 +1380,12 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     const toolbar = screen.getByRole("toolbar", { name: "画布节点工具栏" });
     expect(toolbar.getAttribute("aria-orientation")).toBe("vertical");
 
-    fireEvent.click(screen.getByRole("button", { name: "素材" }));
-    const menu = screen.getByRole("menu", { name: "素材" });
+    fireEvent.click(screen.getByRole("button", { name: "通用基础" }));
+    const menu = screen.getByRole("menu", { name: "通用基础" });
     expect(menu.getAttribute("data-open")).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "AI 生成" }));
+    expect(screen.getByRole("menuitem", { name: "音频生成" })).toBeTruthy();
 
     fireEvent.keyDown(document, { key: "Escape" });
     expect(menu.getAttribute("data-open")).toBe("false");
@@ -1448,7 +1451,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     );
 
     // 连续创建两个节点，仅后创建的节点处于展开聚焦态
-    fireEvent.click(screen.getByRole("button", { name: "素材" }));
+    fireEvent.click(screen.getByRole("button", { name: "通用基础" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "文本" }));
     await waitFor(() => {
       const store = mountedStore as CanvasStoreApi | null;
@@ -1458,7 +1461,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     const firstId = activeStore?.getState().document.nodes[0]?.id;
     expect(activeStore?.getState().focusedNodeId).toBe(firstId);
 
-    fireEvent.click(screen.getByRole("button", { name: "素材" }));
+    fireEvent.click(screen.getByRole("button", { name: "通用基础" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "图像" }));
     await waitFor(() => {
       expect(activeStore?.getState().document.nodes.length).toBe(2);

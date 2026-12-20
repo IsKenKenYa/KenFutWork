@@ -119,8 +119,9 @@ describe("画布与对话区文案已汉化", () => {
       "utf-8",
     );
     expect(content).toContain('ariaLabel="画布节点工具栏"');
-    expect(content).toContain('label: "生图"');
-    expect(content).toContain('label: "生视频"');
+    expect(content).toContain('label: "图像生成"');
+    expect(content).toContain('label: "视频生成"');
+    expect(content).toContain('label: "音频生成"');
   });
 });
 
