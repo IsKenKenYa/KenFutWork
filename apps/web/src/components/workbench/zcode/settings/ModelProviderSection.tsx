@@ -721,14 +721,7 @@ export function ModelProviderSection({
             </div>
           )}
 
-          <ModelDefaultsSection
-            showHeading
-            onOpenProviders={() => {
-              setInitialPaste(null);
-              setAddDialogOpen(true);
-            }}
-            onOpenDrivers={() => setActiveTab("drivers")}
-          />
+          <ModelDefaultsSection showHeading />
         </div>
       )}
 
