@@ -7,7 +7,7 @@ import {
   Film,
   Music,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
 import { findOpenPosition } from "../engine/layout.js";
@@ -152,7 +152,7 @@ export const videoNodeDefinition: NodeTypeDefinition = {
   ],
 };
 
-export function VideoNode(props: NodeProps) {
+export const VideoNode = memo(function VideoNode(props: NodeProps) {
   const { id, selected } = props;
   const data = (props.data ?? {}) as CanvasNodeData;
   const { store, adapter } = useCanvasEngine();
@@ -526,4 +526,4 @@ export function VideoNode(props: NodeProps) {
       )}
     />
   );
-}
+});

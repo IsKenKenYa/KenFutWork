@@ -1,5 +1,6 @@
 import type { NodeProps } from "@xyflow/react";
 import { AudioLines, Square, Wand2 } from "lucide-react";
+import { memo } from "react";
 import { MentionPromptInput } from "../components/MentionPromptInput.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
@@ -136,7 +137,7 @@ export const audioGenNodeDefinition: NodeTypeDefinition = {
   ],
 };
 
-export function AudioGenNode(props: NodeProps) {
+export const AudioGenNode = memo(function AudioGenNode(props: NodeProps) {
   const { id, selected } = props;
   const data = (props.data ?? {}) as CanvasNodeData;
   const { store, adapter } = useCanvasEngine();
@@ -296,4 +297,4 @@ export function AudioGenNode(props: NodeProps) {
       )}
     />
   );
-}
+});

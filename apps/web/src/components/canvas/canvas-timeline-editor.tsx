@@ -27,6 +27,8 @@ export interface CanvasTimelineEditorProps {
   adapter: KenFutCanvasHostAdapter;
   mediaProcessAvailable: boolean;
   onLocateNode: (nodeId: string) => void;
+  /** 隐藏态跳过节点订阅与媒体列表遍历，避免拖慢画布主视图编辑。 */
+  isActive?: boolean;
 }
 
 type AspectRatio = "16:9" | "9:16" | "1:1";
@@ -70,6 +72,7 @@ const ASPECT_OPTIONS: Array<{ id: AspectRatio; className: string }> = [
 
 const MIN_CLIP_DURATION = 0.5;
 const MAX_CLIP_END_SEC = 300;
+const EMPTY_NODES: CanvasNode[] = [];
 
 function formatSeconds(sec: number): string {
   const safe = Number.isFinite(sec) && sec > 0 ? sec : 0;
@@ -152,8 +155,16 @@ function clipDuration(clip: TimelineClip): number {
  * 轻量多轨剪辑工作台：直接复用画布节点媒体并支持 FFmpeg 拼接导出回画布。
  */
 export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
-  const { store, adapter, mediaProcessAvailable, onLocateNode } = props;
-  const nodes = useStore(store, (state) => state.document.nodes);
+  const {
+    store,
+    adapter,
+    mediaProcessAvailable,
+    onLocateNode,
+    isActive = true,
+  } = props;
+  const nodes = useStore(store, (state) =>
+    isActive ? state.document.nodes : EMPTY_NODES,
+  );
 
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
   const [clips, setClips] = useState<TimelineClip[]>([]);
@@ -167,14 +178,17 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
+  const lastLibraryAssetsRef = useRef<MediaLibraryAsset[]>([]);
   const libraryAssets = useMemo(() => {
+    if (!isActive) return lastLibraryAssetsRef.current;
     const list: MediaLibraryAsset[] = [];
     for (const node of nodes) {
       const asset = readNodeMediaAsset(node);
       if (asset) list.push(asset);
     }
+    lastLibraryAssetsRef.current = list;
     return list;
-  }, [nodes]);
+  }, [isActive, nodes]);
 
   const videoClips = useMemo(
     () => clips.filter((clip) => clip.track === "video"),

@@ -940,7 +940,15 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       });
     });
 
-    const invokeResp = (await invokeToolRpc?.({
+    // 等待异步媒体能力探测完成并重新注册携带 mediaProcess 的 RPC handler
+    await waitFor(() => {
+      expect(mocks.fetchMediaProcessCapabilities).toHaveBeenCalled();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const invokeResp = (await ws.rpcHandlers.get("canvas.invoke_node_tool")?.({
       nodeId: frameNode.id,
       toolName: "extract_keyframes",
       args: { threshold: 0.3 },
@@ -2005,5 +2013,56 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     await adapter.assets.listLibraryAssets?.();
     expect(mocks.fetchProject).toHaveBeenCalledTimes(2);
     expect(mocks.listCanvasNodeAssets).toHaveBeenCalledTimes(4);
+  });
+
+  it("skips persistence and saveCanvas calls on pure viewport pan/zoom changes", async () => {
+    const ws = createWsStub();
+    let mountedStore: CanvasStoreApi | null = null;
+    const initialContent = {
+      ...createEmptyCanvasDocument({ id: "canvas-vp" }),
+      nodes: [
+        {
+          id: "node-vp-1",
+          type: "text",
+          position: { x: 40, y: 40 },
+          size: { width: 260, height: 160 },
+          data: {
+            label: "视口测试节点",
+            status: "idle" as const,
+            params: { text: "初始文本" },
+          },
+        },
+      ],
+    };
+
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-vp"
+        projectId="project-vp"
+        revision="rev-vp-1"
+        accessToken={null}
+        initialContent={initialContent}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        onStoreReady={(s) => {
+          mountedStore = s;
+        }}
+        ws={ws}
+      />,
+    );
+
+    expect(mountedStore).not.toBeNull();
+    mocks.saveCanvas.mockClear();
+
+    act(() => {
+      mountedStore?.getState().setViewport({ x: 180, y: 120, zoom: 0.72 });
+      mountedStore?.getState().setViewport({ x: -320, y: 240, zoom: 1.45 });
+      mountedStore?.getState().setViewport({ x: 64, y: -48, zoom: 0.95 });
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 950));
+    expect(mocks.saveCanvas).not.toHaveBeenCalled();
   });
 });

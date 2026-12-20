@@ -874,4 +874,63 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
       true,
     );
   });
+
+  it("keeps nodes/edges references and skips node re-renders on viewport pan/zoom", () => {
+    const registry = createDemoNodeRegistry();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: createDemoCanvasDocument(),
+    });
+    const initialNodesRef = store.getState().document.nodes;
+    const initialEdgesRef = store.getState().document.edges;
+    let probeRenderCount = 0;
+
+    function RenderCountProbe() {
+      probeRenderCount += 1;
+      const inputs = useNodeInputs(store, "image-gen-1");
+      return (
+        <span data-testid="render-count-probe">{inputs.ordered.length}</span>
+      );
+    }
+
+    render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+        <RenderCountProbe />
+      </div>,
+    );
+
+    const rendersAfterMount = probeRenderCount;
+    act(() => {
+      store.getState().setViewport({ x: 120, y: 80, zoom: 1.25 });
+      store.getState().setViewport({ x: -240, y: 160, zoom: 0.65 });
+      store.getState().setViewport({ x: 40, y: -60, zoom: 0.9 });
+    });
+
+    expect(store.getState().document.nodes).toBe(initialNodesRef);
+    expect(store.getState().document.edges).toBe(initialEdgesRef);
+    expect(probeRenderCount).toBe(rendersAfterMount);
+  });
+
+  it("unmounts MiniMap when collapsed and mounts it only after opening", () => {
+    const registry = createDemoNodeRegistry();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: createDemoCanvasDocument(),
+    });
+
+    const { container } = render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    expect(container.querySelector(".react-flow__minimap")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "打开小地图" }));
+    expect(container.querySelector(".react-flow__minimap")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "关闭小地图" }));
+    expect(container.querySelector(".react-flow__minimap")).toBeNull();
+  });
 });

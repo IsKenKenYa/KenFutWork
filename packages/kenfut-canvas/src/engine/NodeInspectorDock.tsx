@@ -2,7 +2,7 @@ import { Minimize2, PencilLine, Send, SlidersHorizontal } from "lucide-react";
 import { type KeyboardEvent, useMemo, useState } from "react";
 import type { KenFutCanvasHostAdapter } from "../adapter/types.js";
 import type { NodeRegistry } from "../registry/types.js";
-import type { CanvasDocument, CanvasNode } from "../schema/index.js";
+import type { CanvasEdge, CanvasNode } from "../schema/index.js";
 import { resolveNodeInputs } from "./flow.js";
 import type { CanvasStoreApi } from "./store.js";
 
@@ -24,7 +24,8 @@ export function supportsInspectorDock(nodeType: string): boolean {
 
 export interface NodeInspectorDockProps {
   node: CanvasNode;
-  document: CanvasDocument;
+  nodes: CanvasNode[];
+  edges: CanvasEdge[];
   store: CanvasStoreApi;
   registry?: NodeRegistry | undefined;
   adapter?: KenFutCanvasHostAdapter | undefined;
@@ -48,7 +49,8 @@ function resolveNodeTitle(
 export function NodeInspectorDock(props: NodeInspectorDockProps) {
   const {
     node,
-    document,
+    nodes,
+    edges,
     store,
     registry,
     adapter,
@@ -64,8 +66,8 @@ export function NodeInspectorDock(props: NodeInspectorDockProps) {
     node.data.status === "running" || node.data.status === "queued";
   const title = resolveNodeTitle(node, registry);
   const refCount = useMemo(
-    () => resolveNodeInputs(document, node.id).references.length,
-    [document, node.id],
+    () => resolveNodeInputs({ nodes, edges }, node.id).references.length,
+    [nodes, edges, node.id],
   );
 
   const textValue = isTextNode

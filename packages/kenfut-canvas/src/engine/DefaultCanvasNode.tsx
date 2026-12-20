@@ -1,4 +1,5 @@
 import { Handle, type NodeProps, Position } from "@xyflow/react";
+import { memo } from "react";
 import type { CanvasNodeData, NodePortDescriptor } from "../schema/index.js";
 import { useCanvasEngine } from "./context.js";
 import { useNodeInputs, useNodeOutputs } from "./flow.js";
@@ -10,7 +11,9 @@ const FALLBACK_OUTPUTS: NodePortDescriptor[] = [
   { id: "out", label: "Out", dataType: "any" },
 ];
 
-export function DefaultCanvasNode(props: NodeProps) {
+export const DefaultCanvasNode = memo(function DefaultCanvasNode(
+  props: NodeProps,
+) {
   const { id, type, selected } = props;
   const data = (props.data ?? {}) as CanvasNodeData;
   const { store, registry } = useCanvasEngine();
@@ -107,4 +110,4 @@ export function DefaultCanvasNode(props: NodeProps) {
       </div>
     </div>
   );
-}
+});

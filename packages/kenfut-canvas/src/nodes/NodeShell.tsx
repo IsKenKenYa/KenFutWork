@@ -1,6 +1,6 @@
 import { Handle, Position, useConnection } from "@xyflow/react";
 import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, memo, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { useCanvasEngine } from "../engine/context.js";
 import { canConnectPorts } from "../engine/validation.js";
@@ -77,7 +77,7 @@ export function ParamSection(props: {
   );
 }
 
-export function NodeShell(props: NodeShellProps) {
+export const NodeShell = memo(function NodeShell(props: NodeShellProps) {
   const {
     id,
     title,
@@ -98,8 +98,9 @@ export function NodeShell(props: NodeShellProps) {
   const definition = nodeType ? registry?.getNodeType(nodeType) : undefined;
   const RegistryIcon = definition?.icon;
   const iconNode = icon ?? (RegistryIcon ? <RegistryIcon size={13} /> : null);
-  const focusedNodeId = useStore(store, (state) => state.focusedNodeId);
-  const isExpanded = data.expanded ?? focusedNodeId === id;
+  // 仅订阅自身聚焦状态，避免切换焦点时重渲染画布上其他无关节点。
+  const isFocused = useStore(store, (state) => state.focusedNodeId === id);
+  const isExpanded = data.expanded ?? isFocused;
   const status: NodeStatus = data.status ?? "idle";
 
   // 连线拖拽中：逐端口判断能否接上，不兼容的端口与整张卡片淡化
@@ -268,7 +269,7 @@ export function NodeShell(props: NodeShellProps) {
       </div>
     </div>
   );
-}
+});
 
 function PortHandle(props: {
   port: NodePortDescriptor;

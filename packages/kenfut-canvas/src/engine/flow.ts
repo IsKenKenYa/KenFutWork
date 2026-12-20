@@ -39,7 +39,7 @@ export interface ResolvedNodeInputs {
 const EMPTY_OUTPUTS: Record<string, NodeOutputItem> = {};
 
 export function resolveNodeInputs(
-  doc: CanvasDocument,
+  doc: Pick<CanvasDocument, "nodes" | "edges">,
   nodeId: string,
 ): ResolvedNodeInputs {
   const targetNode = doc.nodes.find((node) => node.id === nodeId);
@@ -94,8 +94,13 @@ export function useNodeInputs(
   store: CanvasStoreApi,
   nodeId: string,
 ): ResolvedNodeInputs {
-  const document = useStore(store, (state) => state.document);
-  return useMemo(() => resolveNodeInputs(document, nodeId), [document, nodeId]);
+  // 分别订阅 nodes 与 edges，避免纯视口平移/缩放替换 document 引用时触发全图重算。
+  const nodes = useStore(store, (state) => state.document.nodes);
+  const edges = useStore(store, (state) => state.document.edges);
+  return useMemo(
+    () => resolveNodeInputs({ nodes, edges }, nodeId),
+    [nodes, edges, nodeId],
+  );
 }
 
 export function useNodeOutputs(

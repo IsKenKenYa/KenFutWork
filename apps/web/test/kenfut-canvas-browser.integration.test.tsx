@@ -442,7 +442,8 @@ describe.skipIf(process.env.RUN_CANVAS_E2E !== "1")(
         }))()`,
       );
       expect(afterPan2.nodeCount).toBe(beforePan.nodeRects.length);
-      expect(afterPan2.minimapOpenTest).toBe(1);
+      // 折叠态不挂载 MiniMap，降低视口平移/缩放时的坐标更新开销
+      expect(afterPan2.minimapOpenTest).toBe(0);
 
       // 2. 拖动单个节点卡片，位置更新且节点不消失
       const textTopbar = await evaluate<{ x: number; y: number }>(
@@ -643,6 +644,12 @@ describe.skipIf(process.env.RUN_CANVAS_E2E !== "1")(
         `document.querySelector('button[aria-label="打开小地图"]')?.click()`,
       );
       await new Promise((r) => setTimeout(r, 200));
+      const standaloneMiniMapCount = await evaluate<number>(
+        cdp,
+        sessionId,
+        `document.querySelectorAll('.react-flow__minimap').length`,
+      );
+      expect(standaloneMiniMapCount).toBe(1);
       const standaloneMiniMapNodes = await evaluate<number>(
         cdp,
         sessionId,

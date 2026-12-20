@@ -63,7 +63,7 @@
 
   --kfc-radius: 14px;
   --kfc-radius-sm: 9px;
-  --kfc-blur: 18px;
+  --kfc-blur: 8px;
   --kfc-shadow:
     0 1px 2px rgba(0, 0, 0, 0.3),
     0 8px 22px rgba(0, 0, 0, 0.22);

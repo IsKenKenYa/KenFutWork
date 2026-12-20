@@ -6,7 +6,7 @@ import {
   RefreshCw,
   Sparkles,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import {
   type ArrowAnnotation,
   type ImageMaskEditorSavePayload,
@@ -144,7 +144,7 @@ export const imageNodeDefinition: NodeTypeDefinition = {
   ],
 };
 
-export function ImageNode(props: NodeProps) {
+export const ImageNode = memo(function ImageNode(props: NodeProps) {
   const { id, selected } = props;
   const data = (props.data ?? {}) as CanvasNodeData;
   const { store, adapter } = useCanvasEngine();
@@ -561,4 +561,4 @@ export function ImageNode(props: NodeProps) {
       />
     </>
   );
-}
+});

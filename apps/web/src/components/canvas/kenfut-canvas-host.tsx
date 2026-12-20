@@ -479,6 +479,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
             adapter={adapter}
             mediaProcessAvailable={mediaProcessAvailable}
             onLocateNode={handleLocateNode}
+            isActive={viewMode === "timeline"}
           />
         </div>
       )}

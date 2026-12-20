@@ -1,6 +1,6 @@
 import type { NodeProps } from "@xyflow/react";
 import { Sparkles, Square, Wand2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { MentionPromptInput } from "../components/MentionPromptInput.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
@@ -171,7 +171,7 @@ export const imageGenNodeDefinition: NodeTypeDefinition = {
   ],
 };
 
-export function ImageGenNode(props: NodeProps) {
+export const ImageGenNode = memo(function ImageGenNode(props: NodeProps) {
   const { id, selected } = props;
   const data = (props.data ?? {}) as CanvasNodeData;
   const { store, adapter } = useCanvasEngine();
@@ -407,4 +407,4 @@ export function ImageGenNode(props: NodeProps) {
       )}
     />
   );
-}
+});

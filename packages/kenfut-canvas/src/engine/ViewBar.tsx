@@ -271,8 +271,9 @@ export function ViewBar(props: ViewBarProps) {
             </div>
           </div>
         ) : null}
-        {showMiniMap ? (
-          <div className="kfc-minimap-wrap" data-open={miniMapOpen}>
+        {/* 仅在展开时挂载 MiniMap，避免折叠态每帧参与 React Flow 坐标同步 */}
+        {showMiniMap && miniMapOpen ? (
+          <div className="kfc-minimap-wrap" data-open="true">
             <MiniMap
               pannable
               zoomable

@@ -1,6 +1,6 @@
 import type { NodeProps } from "@xyflow/react";
 import { FileText, Sparkles, Wand2 } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { useCanvasEngine } from "../engine/context.js";
 import type { NodeTypeDefinition } from "../registry/types.js";
 import type { CanvasNodeData } from "../schema/index.js";
@@ -146,7 +146,7 @@ export const textNodeDefinition: NodeTypeDefinition = {
   ],
 };
 
-export function TextNode(props: NodeProps) {
+export const TextNode = memo(function TextNode(props: NodeProps) {
   const { id, selected } = props;
   const data = (props.data ?? {}) as CanvasNodeData;
   const { store, adapter } = useCanvasEngine();
@@ -280,4 +280,4 @@ export function TextNode(props: NodeProps) {
       )}
     />
   );
-}
+});

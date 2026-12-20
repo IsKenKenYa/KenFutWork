@@ -1,5 +1,6 @@
 import type { NodeProps } from "@xyflow/react";
 import { CheckCircle2, MessageSquare } from "lucide-react";
+import { memo } from "react";
 import { useCanvasEngine } from "../engine/context.js";
 import type { NodeTypeDefinition } from "../registry/types.js";
 import type { CanvasNodeData } from "../schema/index.js";
@@ -75,7 +76,7 @@ export const annotationNodeDefinition: NodeTypeDefinition = {
   ],
 };
 
-export function AnnotationNode(props: NodeProps) {
+export const AnnotationNode = memo(function AnnotationNode(props: NodeProps) {
   const { id, selected } = props;
   const data = (props.data ?? {}) as CanvasNodeData;
   const { store } = useCanvasEngine();
@@ -170,4 +171,4 @@ export function AnnotationNode(props: NodeProps) {
       )}
     />
   );
-}
+});

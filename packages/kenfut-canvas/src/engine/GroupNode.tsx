@@ -1,6 +1,6 @@
 import { type NodeProps, NodeResizer } from "@xyflow/react";
 import { LayoutGrid } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { useStore } from "zustand";
 import type { NodeTypeDefinition } from "../registry/types.js";
 import type { CanvasNodeData } from "../schema/index.js";
@@ -41,7 +41,7 @@ export const groupNodeDefinition: NodeTypeDefinition = {
   ],
 };
 
-export function GroupNode(props: NodeProps) {
+export const GroupNode = memo(function GroupNode(props: NodeProps) {
   const { id, selected } = props;
   const data = (props.data ?? {}) as CanvasNodeData;
   const { store } = useCanvasEngine();
@@ -147,4 +147,4 @@ export function GroupNode(props: NodeProps) {
       </div>
     </div>
   );
-}
+});

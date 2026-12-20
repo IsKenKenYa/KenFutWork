@@ -1,6 +1,6 @@
 import type { NodeProps } from "@xyflow/react";
 import { Clapperboard, Film, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
 import type { NodeTypeDefinition } from "../registry/types.js";
@@ -247,7 +247,9 @@ export const frameAnalysisNodeDefinition: NodeTypeDefinition = {
   ],
 };
 
-export function FrameAnalysisNode(props: NodeProps) {
+export const FrameAnalysisNode = memo(function FrameAnalysisNode(
+  props: NodeProps,
+) {
   const { id, selected } = props;
   const data = (props.data ?? {}) as CanvasNodeData;
   const { store, adapter } = useCanvasEngine();
@@ -520,4 +522,4 @@ export function FrameAnalysisNode(props: NodeProps) {
       )}
     />
   );
-}
+});

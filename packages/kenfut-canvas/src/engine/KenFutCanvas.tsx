@@ -190,11 +190,14 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
   } = props;
   const themeMeta = getCanvasTheme(theme);
 
-  const document = useStore(store, (state) => state.document);
+  // 细粒度订阅 nodes、edges 与 viewport，纯平移/缩放时不重建 flowNodes、flowEdges 或未知节点类型映射。
+  const nodes = useStore(store, (state) => state.document.nodes);
+  const edges = useStore(store, (state) => state.document.edges);
+  const viewport = useStore(store, (state) => state.document.viewport);
   const focusedNodeId = useStore(store, (state) => state.focusedNodeId);
   const canUndo = useStore(store, (state) => state.past.length > 0);
   const canRedo = useStore(store, (state) => state.future.length > 0);
-  const zoom = document.viewport.zoom;
+  const zoom = viewport.zoom;
   const lod = zoom < 0.45 ? "far" : zoom < 0.75 ? "mid" : "near";
   const {
     fitView,
@@ -202,8 +205,8 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
     setViewport: setRfViewport,
   } = useReactFlow();
   const rootRef = useRef<HTMLDivElement>(null);
-  const initialViewportRef = useRef(document.viewport);
-  const lastSyncedViewportRef = useRef(document.viewport);
+  const initialViewportRef = useRef(viewport);
+  const lastSyncedViewportRef = useRef(viewport);
   const [notice, setNotice] = useState<string | null>(null);
   const [edgesVisible, setEdgesVisible] = useState(true);
   const [rootSize, setRootSize] = useState<{ width: number; height: number }>({
@@ -262,7 +265,7 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
   // 仅当 store 中的 viewport 被外部动作（如自适应视图或加载文档）改写时才同步进 React Flow，避免拖拽中重建 d3-zoom。
   useEffect(() => {
     const prev = lastSyncedViewportRef.current;
-    const next = document.viewport;
+    const next = viewport;
     const changed =
       Math.abs(next.x - prev.x) > 0.01 ||
       Math.abs(next.y - prev.y) > 0.01 ||
@@ -270,7 +273,7 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
     if (!changed) return;
     lastSyncedViewportRef.current = next;
     void setRfViewport(next);
-  }, [document.viewport, setRfViewport]);
+  }, [viewport, setRfViewport]);
 
   const handleViewportChange = useCallback(
     (viewport: CanvasViewport) => {
@@ -291,15 +294,15 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
 
   const flowNodes = useMemo(
     () =>
-      document.nodes.map((node) =>
+      nodes.map((node) =>
         toFlowNode(node, selectedNodeSet, dragPositions, measuredDimensions),
       ),
-    [document.nodes, selectedNodeSet, dragPositions, measuredDimensions],
+    [nodes, selectedNodeSet, dragPositions, measuredDimensions],
   );
 
   const flowEdges: Edge[] = useMemo(
     () =>
-      document.edges.map((edge) => ({
+      edges.map((edge) => ({
         id: edge.id,
         source: edge.source,
         sourceHandle: edge.sourceHandle,
@@ -314,18 +317,22 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
           ...(edge.dataType !== undefined ? { dataType: edge.dataType } : {}),
         },
       })),
-    [document.edges, selectedEdgeSet],
+    [edges, selectedEdgeSet],
   );
 
-  const unknownTypesKey = Array.from(
-    new Set(
-      document.nodes
-        .map((node) => node.type)
-        .filter((type) => !(type in BUILTIN_NODE_TYPES)),
-    ),
-  )
-    .sort()
-    .join("\u0000");
+  const unknownTypesKey = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          nodes
+            .map((node) => node.type)
+            .filter((type) => !(type in BUILTIN_NODE_TYPES)),
+        ),
+      )
+        .sort()
+        .join("\u0000"),
+    [nodes],
+  );
 
   const mergedNodeTypes = useMemo<NodeTypes>(() => {
     const resolved: NodeTypes = {
@@ -712,25 +719,21 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
   const focusedNode = useMemo(
     () =>
       focusedNodeId
-        ? (document.nodes.find((node) => node.id === focusedNodeId) ?? null)
+        ? (nodes.find((node) => node.id === focusedNodeId) ?? null)
         : null,
-    [document.nodes, focusedNodeId],
+    [nodes, focusedNodeId],
   );
   const isFocusedNodeExpanded = focusedNode
     ? (focusedNode.data.expanded ?? true)
     : false;
 
   const isAllNodesOffscreen = useMemo(() => {
-    if (
-      document.nodes.length === 0 ||
-      rootSize.width <= 0 ||
-      rootSize.height <= 0
-    ) {
+    if (nodes.length === 0 || rootSize.width <= 0 || rootSize.height <= 0) {
       return false;
     }
-    const visibleNodes = document.nodes.filter((node) => !node.hidden);
+    const visibleNodes = nodes.filter((node) => !node.hidden);
     if (visibleNodes.length === 0) return false;
-    const { x, y, zoom: currentZoom } = document.viewport;
+    const { x, y, zoom: currentZoom } = viewport;
     if (currentZoom <= 0) return false;
     const viewMinX = -x / currentZoom;
     const viewMinY = -y / currentZoom;
@@ -738,7 +741,7 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
     const viewMaxY = (rootSize.height - y) / currentZoom;
 
     return !visibleNodes.some((node) => {
-      const abs = getAbsolutePosition(document.nodes, node);
+      const abs = getAbsolutePosition(nodes, node);
       const dims = measuredDimensions[node.id] ??
         node.size ?? { width: 280, height: 200 };
       return (
@@ -748,7 +751,7 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
         abs.y <= viewMaxY
       );
     });
-  }, [document.nodes, document.viewport, measuredDimensions, rootSize]);
+  }, [nodes, viewport, measuredDimensions, rootSize]);
 
   const handleQuickAddNode = useCallback(
     (type: string, position?: CanvasPosition) => {
@@ -976,7 +979,7 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
         ) : null}
         {children}
       </ReactFlow>
-      {document.nodes.length === 0 ? (
+      {nodes.length === 0 ? (
         <div className="kfc-empty-starter nodrag nopan nowheel">
           <fieldset
             data-testid="kfc-empty-quickbar"
@@ -1050,7 +1053,8 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
         <NodeInspectorDock
           key={focusedNode.id}
           node={focusedNode}
-          document={document}
+          nodes={nodes}
+          edges={edges}
           store={store}
           registry={registry}
           adapter={adapter}

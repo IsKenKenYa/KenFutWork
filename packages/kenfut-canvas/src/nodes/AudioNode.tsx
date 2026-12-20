@@ -1,6 +1,6 @@
 import type { NodeProps } from "@xyflow/react";
 import { Pause, Play, Scissors, Volume2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import WaveSurfer from "wavesurfer.js";
 import { useCanvasEngine } from "../engine/context.js";
 import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
@@ -50,7 +50,7 @@ export const audioNodeDefinition: NodeTypeDefinition = {
   ],
 };
 
-export function AudioNode(props: NodeProps) {
+export const AudioNode = memo(function AudioNode(props: NodeProps) {
   const { id, selected } = props;
   const data = (props.data ?? {}) as CanvasNodeData;
   const { store } = useCanvasEngine();
@@ -205,4 +205,4 @@ export function AudioNode(props: NodeProps) {
       )}
     />
   );
-}
+});

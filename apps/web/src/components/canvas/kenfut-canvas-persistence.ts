@@ -24,6 +24,8 @@ import { fetchCanvas, saveCanvas } from "../../lib/server-api";
 import { normalizeCanvasDocument } from "./kenfut-canvas-adapter";
 
 const PREVIS3D_NODE_TYPE = "previs3d";
+const DRAFT_DEBOUNCE_MS = 180;
+const SAVE_DEBOUNCE_AFTER_DRAFT_MS = 620;
 
 export interface UseKenFutCanvasPersistenceOptions {
   canvasId: string;
@@ -99,11 +101,24 @@ export function useKenFutCanvasPersistence(
 
   const lastObservedKeyRef = useRef(canvasSceneKey(normalizedInitial));
   const suppressSaveKeyRef = useRef<string | null>(null);
+  const draftDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const pendingDraftDocRef = useRef<CanvasContent | null>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const restoredAppliedRef = useRef(false);
 
+  const cancelDraftDebounce = useCallback(() => {
+    if (draftDebounceTimerRef.current) {
+      clearTimeout(draftDebounceTimerRef.current);
+      draftDebounceTimerRef.current = null;
+    }
+    pendingDraftDocRef.current = null;
+  }, []);
+
   const performSave = useCallback(
     async (doc: CanvasContent) => {
+      cancelDraftDebounce();
       const deletedCount = Math.max(
         0,
         sceneState.confirmedNodeCount - doc.nodes.length,
@@ -150,33 +165,29 @@ export function useKenFutCanvasPersistence(
       onRevisionChangedRef.current(result.revision);
       await receipt.acknowledge(result);
     },
-    [accessTokenRef, canvasId, onRevisionChangedRef, saveSession, sceneState],
+    [
+      accessTokenRef,
+      cancelDraftDebounce,
+      canvasId,
+      onRevisionChangedRef,
+      saveSession,
+      sceneState,
+    ],
   );
 
-  const flushPendingSave = useCallback(async () => {
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
-      debounceTimerRef.current = null;
-    }
-    if (sceneState.isDirty) {
-      await performSave(store.getState().document);
-    }
-    await saveSession.waitForIdle();
-  }, [performSave, saveSession, sceneState, store]);
+  const queueSceneSave = useCallback(
+    (delayMs = 800) => {
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = setTimeout(() => {
+        debounceTimerRef.current = null;
+        void performSave(store.getState().document).catch(() => {});
+      }, delayMs);
+    },
+    [performSave, store],
+  );
 
-  const queueSceneSave = useCallback(() => {
-    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-    debounceTimerRef.current = setTimeout(() => {
-      debounceTimerRef.current = null;
-      void performSave(store.getState().document).catch(() => {});
-    }, 800);
-  }, [performSave, store]);
-
-  // 订阅 store 变更：写入本地草稿并防抖触发 CAS 保存。
-  useEffect(() => {
-    const unsubscribe = store.subscribe((state, prevState) => {
-      if (state.document === prevState.document) return;
-      const doc = state.document;
+  const processObservedDoc = useCallback(
+    (doc: CanvasContent, options?: { scheduleSave?: boolean }) => {
       const nextKey = canvasSceneKey(doc);
       if (nextKey === lastObservedKeyRef.current) return;
       lastObservedKeyRef.current = nextKey;
@@ -211,10 +222,70 @@ export function useKenFutCanvasPersistence(
         },
         submitted: null,
       });
-      queueSceneSave();
+      if (options?.scheduleSave !== false) {
+        // 与 180ms 草稿合并衔接，保持从最后一次编辑起算的总防抖时间约为 800ms。
+        queueSceneSave(SAVE_DEBOUNCE_AFTER_DRAFT_MS);
+      }
+    },
+    [queueSceneSave, saveSession, sceneState],
+  );
+
+  const flushPendingDraft = useCallback(
+    (options?: { scheduleSave?: boolean }) => {
+      const pendingDoc = pendingDraftDocRef.current;
+      if (draftDebounceTimerRef.current) {
+        clearTimeout(draftDebounceTimerRef.current);
+        draftDebounceTimerRef.current = null;
+      }
+      if (!pendingDoc) return;
+      pendingDraftDocRef.current = null;
+      processObservedDoc(pendingDoc, options);
+    },
+    [processObservedDoc],
+  );
+
+  const flushPendingSave = useCallback(async () => {
+    flushPendingDraft({ scheduleSave: false });
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    if (sceneState.isDirty) {
+      await performSave(store.getState().document);
+    }
+    await saveSession.waitForIdle();
+  }, [flushPendingDraft, performSave, saveSession, sceneState, store]);
+
+  // 订阅 store 变更：跳过纯视口更新，真实内容变更经 180ms 合并后写入本地草稿并防抖触发 CAS 保存。
+  useEffect(() => {
+    const unsubscribe = store.subscribe((state, prevState) => {
+      if (state.document === prevState.document) return;
+      const doc = state.document;
+      const prevDoc = prevState.document;
+      if (
+        doc.nodes === prevDoc.nodes &&
+        doc.edges === prevDoc.edges &&
+        doc.title === prevDoc.title
+      ) {
+        return;
+      }
+
+      pendingDraftDocRef.current = doc;
+      if (draftDebounceTimerRef.current) {
+        clearTimeout(draftDebounceTimerRef.current);
+      }
+      draftDebounceTimerRef.current = setTimeout(() => {
+        draftDebounceTimerRef.current = null;
+        const nextDoc = pendingDraftDocRef.current;
+        pendingDraftDocRef.current = null;
+        if (nextDoc) processObservedDoc(nextDoc);
+      }, DRAFT_DEBOUNCE_MS);
     });
-    return unsubscribe;
-  }, [queueSceneSave, saveSession, sceneState, store]);
+    return () => {
+      unsubscribe();
+      flushPendingDraft({ scheduleSave: false });
+    };
+  }, [flushPendingDraft, processObservedDoc, store]);
 
   // 恢复未确认的离线草稿（三方合并）。
   useEffect(() => {
@@ -295,6 +366,7 @@ export function useKenFutCanvasPersistence(
           ...reconciled.merged,
           viewport: localDoc.viewport,
         };
+        cancelDraftDebounce();
         const nextKey = canvasSceneKey(nextDoc);
         suppressSaveKeyRef.current = nextKey;
         lastObservedKeyRef.current = nextKey;
@@ -310,6 +382,7 @@ export function useKenFutCanvasPersistence(
       }
     },
     [
+      cancelDraftDebounce,
       canvasId,
       ensurePrevis3D,
       onRemoteSnapshotHandled,
@@ -367,6 +440,7 @@ export function useKenFutCanvasPersistence(
   // 注册浏览器关闭/隐藏时的 keepalive 刷新与 Cmd/Ctrl+S 立即保存。
   useEffect(() => {
     const flushKeepalive = () => {
+      flushPendingDraft({ scheduleSave: false });
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
         debounceTimerRef.current = null;
@@ -409,6 +483,7 @@ export function useKenFutCanvasPersistence(
   }, [
     accessTokenRef,
     canvasId,
+    flushPendingDraft,
     flushPendingSave,
     saveSession,
     sceneState,
