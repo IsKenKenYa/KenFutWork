@@ -2326,7 +2326,7 @@
 /* 顶部选中节点快捷操作条 */
 .kfc-floating-bar {
   position: absolute;
-  top: 14px;
+  top: var(--kfc-floating-bar-top, 14px);
   left: 50%;
   z-index: 25;
   display: flex;
@@ -2346,7 +2346,7 @@
 }
 
 .kfc-canvas-root:has(.kfc-floating-bar) .kfc-notice {
-  top: 62px;
+  top: var(--kfc-notice-top, 62px);
 }
 
 .kfc-floating-bar__identity {
@@ -2474,7 +2474,7 @@
 /* 底部悬浮提示词栏 */
 .kfc-inspector-dock {
   position: absolute;
-  bottom: 14px;
+  bottom: var(--kfc-inspector-dock-bottom, 64px);
   left: 50%;
   z-index: 24;
   display: flex;

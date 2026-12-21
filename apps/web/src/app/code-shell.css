@@ -91,6 +91,22 @@
   overflow: hidden;
 }
 
+/* 纯画布折叠态：覆盖 react-resizable-panels 内联 flex 几何，隐藏对话列并让右侧画布占满 100% 宽度 */
+#conversation-column[data-conversation-collapsed="true"] {
+  display: none !important;
+  flex: 0 0 0px !important;
+  width: 0 !important;
+  min-width: 0 !important;
+}
+
+#browser[data-conversation-collapsed="true"] {
+  flex: 1 1 100% !important;
+  flex-grow: 1 !important;
+  flex-basis: 100% !important;
+  max-width: 100% !important;
+  width: 100% !important;
+}
+
 .kenfutwork-code-shell *:focus,
 .kenfutwork-code-shell *:focus-visible {
   outline: none !important;

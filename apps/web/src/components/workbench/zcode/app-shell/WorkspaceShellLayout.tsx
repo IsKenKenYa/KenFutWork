@@ -2280,11 +2280,14 @@ export const WorkspaceShellLayout = memo(
                 // 下限下调至 18%，配合右侧面板 maxSize 82%，让画布可获得更大编辑面积。
                 minSize="18%"
                 defaultSize={isSidePaneVisible ? "33.33%" : undefined}
+                data-conversation-collapsed={
+                  isConversationPaneEffectivelyCollapsed ? "true" : undefined
+                }
                 aria-hidden={
                   isConversationPaneEffectivelyCollapsed || undefined
                 }
                 className={cn(
-                  isConversationPaneEffectivelyCollapsed && "!hidden",
+                  isConversationPaneEffectivelyCollapsed && "hidden!",
                 )}
               >
                 <ResizablePanelGroup

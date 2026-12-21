@@ -1632,6 +1632,9 @@ export function AnimatedSidePanePanel({
         minSize={panelLayout.minSize}
         maxSize={panelLayout.maxSize}
         collapsedSize={panelLayout.collapsedSize}
+        data-conversation-collapsed={
+          isConversationPaneCollapsed ? "true" : undefined
+        }
         // 右侧面板常驻声明成 collapsible 时，拖到最小宽度会被库判定为 collapse。
         // 这里改成只在显式关闭时允许折叠，避免用户只是想拖到最小宽度时面板自动收起。
         collapsible={isDragCollapsible}
@@ -1640,7 +1643,7 @@ export function AnimatedSidePanePanel({
         disabled={isResizeDisabled}
         className={cn(
           "!overflow-hidden transition-opacity duration-200 ease-out",
-          isConversationPaneCollapsed && "!flex-1 !basis-0 !max-w-full",
+          isConversationPaneCollapsed && "flex-1! basis-0! max-w-full! w-full!",
           // 截图期间 panel 仍保持 opacity=1，避免 opacity=0 让 Chromium 丢弃 guest
           // compositor surface；实际 browser surface 已 fixed 到窗口内的低透明合成层，不会露出 tab 栏。
           isVisible || isScreenshotSurfaceActive

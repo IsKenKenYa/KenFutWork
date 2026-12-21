@@ -14,6 +14,7 @@ import type { CanvasContent } from "@kenfutwork/shared";
 import { Film, LayoutGrid, List } from "lucide-react";
 import {
   type ComponentProps,
+  type CSSProperties,
   useCallback,
   useEffect,
   useMemo,
@@ -395,12 +396,23 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
 
   const shouldMountTimeline = timelineVisited || viewMode === "timeline";
 
+  const hostCanvasLayoutStyle = useMemo(
+    () =>
+      ({
+        "--kfc-floating-bar-top": "98px",
+        "--kfc-notice-top": "146px",
+        "--kfc-inspector-dock-bottom": "64px",
+      }) as CSSProperties,
+    [],
+  );
+
   return (
     <section
       ref={containerRef}
       aria-label="画布工作区"
       data-testid="kenfut-canvas-host"
-      className="relative h-full w-full overflow-hidden bg-background [&_.kfc-floating-bar]:top-[98px] [&_.kfc-canvas-root:has(.kfc-floating-bar)_.kfc-notice]:top-[146px]"
+      style={hostCanvasLayoutStyle}
+      className="relative h-full w-full overflow-hidden bg-background"
       onDragOver={(event) => {
         if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
       }}

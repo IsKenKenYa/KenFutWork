@@ -422,15 +422,21 @@ describe("dispatchCanvasNodeToChat 与双向联动", () => {
       "src/components/workbench/zcode/v4/ConversationComposer.tsx",
     );
     const editor = readSrc("src/components/canvas-workspace-editor.tsx");
+    const shellCss = readSrc("src/app/code-shell.css");
 
     expect(shell).toContain('minSize="18%"');
     expect(panelModel).toContain('maxSize: "82%"');
     expect(shell).toContain('data-testid="restore-agent-pane"');
     expect(shell).toContain("isCanvasSidePaneVisible");
+    expect(shell).toContain("data-conversation-collapsed=");
     expect(shell).toContain("CANVAS_SEND_TO_CHAT_EVENT");
     expect(shell).toContain("FOCUS_SESSION_EVENT");
     expect(sidePane).toContain('data-testid="toggle-agent-pane"');
-    expect(sidePane).toContain("!flex-1 !basis-0 !max-w-full");
+    expect(sidePane).toContain("data-conversation-collapsed=");
+    expect(shellCss).toContain(
+      '#conversation-column[data-conversation-collapsed="true"]',
+    );
+    expect(shellCss).toContain('#browser[data-conversation-collapsed="true"]');
     expect(composer).toContain("CANVAS_SEND_TO_CHAT_EVENT");
     expect(composer).toContain("inputApiRef.current?.appendText");
     expect(editor).toContain("onSendToChat={handleSendNodeToChat}");
