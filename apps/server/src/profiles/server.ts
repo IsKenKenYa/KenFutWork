@@ -52,6 +52,7 @@ import {
 import { createInstanceRoutesPlugin } from "../features/local-instance/http-plugin.js";
 import { createLocalInstancePlugin } from "../features/local-instance/plugin.js";
 import { createLspPlugin } from "../features/lsp/plugin.js";
+import { createMausbotPlugin } from "../features/mausbot/plugin.js";
 import { createMcpPlugin } from "../features/mcp/plugin.js";
 import {
   createMediaDriverRoutesPlugin,
@@ -331,6 +332,8 @@ export function serverProfile(deps: ServerProfileDeps): PluginDefinition[] {
         : { mockEventDelayMs: deps.mockEventDelayMs }),
     }),
     createPiRpcHarnessPlugin(),
+    // MausBot 智能体切换：未安装/未启用 MausBot 插件时不暴露 Bot；选择后经宿主 runtime 执行
+    createMausbotPlugin(),
     createCodeUiPlugin(),
     createProjectEditorPlugin(),
     createTaskOrganizationPlugin(),

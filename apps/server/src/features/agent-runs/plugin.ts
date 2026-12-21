@@ -16,6 +16,7 @@ import {
 import {
   AGENT_HARNESS_PROVIDER_CAPABILITY,
   type AgentRuntimeProvider,
+  findRegisteredHarnessProvider,
   type RegisteredHarnessProvider,
 } from "../../agent/provider-contract.js";
 import type { AgentRunExtension } from "../../agent/run-extension.js";
@@ -413,8 +414,7 @@ export function createAgentRunsPlugin(
                 AGENT_HARNESS_PROVIDER_CAPABILITY,
               )
               .map((entry) => entry.value);
-            if (!harnessId) return undefined;
-            return registered.find((entry) => entry.id === harnessId)?.provider;
+            return findRegisteredHarnessProvider(registered, harnessId);
           },
           agentRunMetadataService: d.get("agentRunMetadata"),
           canvasRepository,
