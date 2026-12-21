@@ -29,14 +29,14 @@ import { SqlCodeEditor } from "./SqlCodeEditor";
 
 const KIND_META: Record<
   DatabaseObjectDefinitionKind,
-  { label: string; icon: LucideIcon; detailLabel: string }
+  { label: string; icon: LucideIcon }
 > = {
-  index: { label: "索引", icon: ListTree, detailLabel: "定义" },
-  procedure: { label: "存储过程", icon: Braces, detailLabel: "参数" },
-  function: { label: "函数", icon: FunctionSquare, detailLabel: "参数" },
-  sequence: { label: "序列", icon: Hash, detailLabel: "类型" },
-  trigger: { label: "触发器", icon: Zap, detailLabel: "时机" },
-  data_type: { label: "数据类型", icon: Shapes, detailLabel: "类别" },
+  index: { label: "索引", icon: ListTree },
+  procedure: { label: "存储过程", icon: Braces },
+  function: { label: "函数", icon: FunctionSquare },
+  sequence: { label: "序列", icon: Hash },
+  trigger: { label: "触发器", icon: Zap },
+  data_type: { label: "数据类型", icon: Shapes },
 };
 
 export interface ObjectDefinitionPanelProps {
@@ -283,27 +283,6 @@ export function ObjectDefinitionPanel({
           </button>
         )}
       </div>
-
-      {target.tableName || target.detail ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border/40 px-3 py-1.5 text-[11px] text-muted-foreground">
-          {target.tableName ? (
-            <span className="min-w-0">
-              所属表{" "}
-              <span className="font-mono text-foreground/80">
-                {target.tableName}
-              </span>
-            </span>
-          ) : null}
-          {target.detail ? (
-            <span className="min-w-0 truncate">
-              {meta.detailLabel}{" "}
-              <span className="font-mono text-foreground/80">
-                {target.detail}
-              </span>
-            </span>
-          ) : null}
-        </div>
-      ) : null}
 
       {notice ? (
         <div

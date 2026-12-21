@@ -416,6 +416,7 @@ export function DatabaseObjectTree({
           ...(schema ? { schema } : {}),
           kind,
         });
+        if (!Array.isArray(res?.objects)) throw new Error("读取对象失败");
         setObjectsCached(conn.id, schema, kind, res.objects);
         return res.objects;
       } catch (err) {
@@ -431,6 +432,38 @@ export function DatabaseObjectTree({
     },
     [setKeyError, setKeyLoading, setObjectsCached],
   );
+
+  // 读到概览的 schema 自动补齐扩展对象目录（索引 / 存储过程 / 函数 / 序列 / 触发器 / 数据类型）：
+  // 目录数量随概览一起出现、一起刷新，不必点进目录才加载。
+  useEffect(() => {
+    const cached = useDatabaseWorkbenchStore.getState().objectsCache;
+    for (const conn of connections) {
+      if (conn.engine === "redis") continue;
+      const isMysql = conn.engine === "mysql";
+      const rootOverview =
+        schemaOverviewCache[schemaCacheKey(conn.id, undefined)] ??
+        schemaByConnection[conn.id];
+      if (!rootOverview) continue;
+      const schemas =
+        rootOverview.schemas.length > 0
+          ? rootOverview.schemas
+          : rootOverview.currentSchema
+            ? [rootOverview.currentSchema]
+            : [];
+      for (const schema of schemas) {
+        const overview =
+          schemaOverviewCache[schemaCacheKey(conn.id, schema)] ??
+          (rootOverview.currentSchema === schema ? rootOverview : undefined);
+        if (!overview) continue;
+        for (const folder of EXTENDED_FOLDERS) {
+          if (isMysql && folder.hideForMysql) continue;
+          const cacheKey = objectsCacheKey(conn.id, schema, folder.kind);
+          if (cached[cacheKey] !== undefined) continue;
+          void ensureObjects(conn, schema, folder.kind);
+        }
+      }
+    }
+  }, [connections, ensureObjects, schemaByConnection, schemaOverviewCache]);
 
   // 首次加载连接后仅自动展开当前活动连接及其默认模式的「表」目录，其余连接保持折叠不预请求
   useEffect(() => {

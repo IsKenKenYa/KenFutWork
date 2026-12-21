@@ -455,6 +455,20 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
           controller.signal,
         );
         updateSqlTab(tabId, { running: false, result: res, error: null });
+        // 执行了改结构的语句（建表 / 删表 / 索引 / 函数等）：立即刷新对象树，目录数量不用再手动点开
+        const changesSchema =
+          !options.dryRun &&
+          res.classification.statements.some(
+            (item) =>
+              item.category === "SCHEMA_CREATE" ||
+              item.category === "SCHEMA_DESTRUCTIVE",
+          );
+        if (changesSchema) {
+          void refreshSchemaInStore(
+            activeConnection,
+            selectedTable?.schema ?? activeSchema?.currentSchema,
+          );
+        }
       } catch (err) {
         const isAbort =
           controller.signal.aborted ||
@@ -477,6 +491,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
       activeConnection,
       activeSchema?.currentSchema,
       activeSqlTab.id,
+      refreshSchemaInStore,
       selectedTable?.schema,
       updateSqlTab,
     ],
