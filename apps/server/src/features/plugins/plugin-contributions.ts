@@ -144,7 +144,12 @@ function asStringArray(value: unknown): string[] {
     : [];
 }
 
-/** `${user_config.<key>}` 用插件清单里的默认值替换（Unreal endpoint 等）。 */
+/**
+ * `${user_config.<key>}` 用插件清单里的默认值替换（Unreal endpoint 等）。
+ *
+ * `${plugin_storage.<key>}` 不在这里替换：它要按实例读取插件存储，由 MCP 插件在
+ * 连接或重连时解析（见 `features/mcp/plugin-storage-env.ts`）；此处保留原样引用。
+ */
 function substituteUserConfig(
   value: string,
   defaults: Record<string, string>,

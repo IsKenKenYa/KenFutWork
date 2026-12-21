@@ -1,0 +1,36 @@
+{
+  "name": "kenfutwork-mausbot",
+  "version": "0.1.0",
+  "description": "OpenMausBot（MausBot）插件：把本机 MausBot 的一队 Bot 接成 agent 可调用的 MCP 工具，侧边栏面板保存令牌，随包技能指导列 Bot、派活与看交付物。",
+  "type": "module",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "mcp.json",
+    "README.md",
+    "assets/icon.svg",
+    "assets/panel.html",
+    "skills/mausbot-team/SKILL.md"
+  ],
+  "license": "GPL-3.0",
+  "kenfutwork": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "title": "MausBot 团队",
+    "category": "工具与集成",
+    "assets": true,
+    "scope": "shared",
+    "icon": "assets/icon.svg",
+    "ui": [
+      {
+        "id": "mausbot",
+        "title": "MausBot 团队",
+        "slot": "sidebar",
+        "url": "assets/panel.html",
+        "icon": "assets/icon.svg"
+      }
+    ]
+  }
+}

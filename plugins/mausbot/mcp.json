@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "mausbot": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "openmausbot@0.1.187", "mcp"],
+      "env": {
+        "OPENMAUSBOT_TOKEN": "${plugin_storage.openmausbotToken}",
+        "OPENMAUSBOT_URL": "http://127.0.0.1:8799"
+      },
+      "enabled": true
+    }
+  }
+}
