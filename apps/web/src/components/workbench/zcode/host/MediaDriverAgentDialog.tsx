@@ -227,7 +227,17 @@ function isBrowserToolEvent(event: MediaDriverAgentToolEvent): boolean {
     event.name === "browser_navigate" ||
     event.name === "browser_click" ||
     event.name === "browser_scroll" ||
-    (event.name === "fetchDocUrl" && event.summary.includes("内置浏览器"))
+    (event.name === "fetchDocUrl" &&
+      event.summary.startsWith("已通过内置浏览器渲染读取："))
+  );
+}
+
+function openedBrowserPage(event: MediaDriverAgentToolEvent): boolean {
+  // 点击和滚动沿用已有画面流，只有打开文档时才需要接入浏览器。
+  return (
+    event.status === "success" &&
+    (event.name === "browser_navigate" ||
+      (event.name === "fetchDocUrl" && isBrowserToolEvent(event)))
   );
 }
 
@@ -420,6 +430,7 @@ export function MediaDriverAgentDialog({
     [],
   );
   const [rightTab, setRightTab] = useState<AgentRightTab>("source");
+  const [followBrowser, setFollowBrowser] = useState(0);
   const manualRightTabRef = useRef(false);
   const [turns, setTurns] = useState<ChatTurn[]>(() => [
     makeGreeting(editingDriverId),
@@ -559,6 +570,7 @@ export function MediaDriverAgentDialog({
       setDocContext("");
     }
     setHydratedTarget(target);
+    setFollowBrowser(0);
     setRightTab("source");
     manualRightTabRef.current = false;
     setEditingCodeInline(false);
@@ -666,12 +678,20 @@ export function MediaDriverAgentDialog({
             : {}),
         },
       ]);
+      const hasBrowserSuccess = response.toolEvents.some(openedBrowserPage);
+      if (hasBrowserSuccess && !localStreamTools.some(openedBrowserPage)) {
+        setFollowBrowser((seq) => seq + 1);
+      }
       if (response.generatedSource && response.preview) {
         setGeneratedSource(response.generatedSource);
         setGeneratedPreview(response.preview);
         setInlineSourceDirty(false);
         setRevalidateError(null);
-        setRightTab("source");
+        if (!manualRightTabRef.current) {
+          setRightTab("source");
+        }
+      } else if (hasBrowserSuccess && !manualRightTabRef.current) {
+        setRightTab("browser");
       }
       if (response.docContext !== undefined) {
         setDocContext(response.docContext);
@@ -738,8 +758,11 @@ export function MediaDriverAgentDialog({
             const toolEvent = payload.event as MediaDriverAgentToolEvent;
             localStreamTools = mergeToolEvent(localStreamTools, toolEvent);
             setStreamingToolEvents(localStreamTools);
-            if (!manualRightTabRef.current && isBrowserToolEvent(toolEvent)) {
-              setRightTab("browser");
+            if (openedBrowserPage(toolEvent)) {
+              setFollowBrowser((seq) => seq + 1);
+              if (!manualRightTabRef.current) {
+                setRightTab("browser");
+              }
             }
           } else if (
             eventName === "preview" &&
@@ -748,7 +771,9 @@ export function MediaDriverAgentDialog({
           ) {
             setGeneratedSource(payload.generatedSource);
             setGeneratedPreview(payload.preview as MediaDriverPreview);
-            setRightTab("source");
+            if (!manualRightTabRef.current) {
+              setRightTab("source");
+            }
           } else if (eventName === "done") {
             donePayload = payload as unknown as MediaDriverAgentChatResponse;
           } else if (eventName === "error") {
@@ -897,6 +922,7 @@ export function MediaDriverAgentDialog({
     setEditingCodeInline(false);
     setInlineSourceDirty(false);
     setRevalidateError(null);
+    setFollowBrowser(0);
     setRightTab("source");
     manualRightTabRef.current = false;
   };
@@ -912,6 +938,7 @@ export function MediaDriverAgentDialog({
     setEditingCodeInline(false);
     setInlineSourceDirty(false);
     setRevalidateError(null);
+    setFollowBrowser(0);
     setRightTab("source");
     manualRightTabRef.current = false;
   };
@@ -1064,6 +1091,7 @@ export function MediaDriverAgentDialog({
                     setGeneratedPreview(null);
                     setDocContext("");
                     setError(null);
+                    setFollowBrowser(0);
                     setRightTab("source");
                     manualRightTabRef.current = false;
                   }}
@@ -1341,7 +1369,10 @@ export function MediaDriverAgentDialog({
                       </div>
                     }
                   >
-                    <LazyBrowserPane />
+                    <LazyBrowserPane
+                      key={sessionId}
+                      followConnected={followBrowser}
+                    />
                   </Suspense>
                 </div>
               ) : generatedPreview ? (

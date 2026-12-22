@@ -191,16 +191,24 @@ export function normalizeUrl(value: string): string | null {
 
 export function BrowserPane({
   initialUrl,
+  followConnected = 0,
   workspacePath,
   workspaceIdentity,
 }: {
   initialUrl?: string;
+  /** 助手成功打开页面的次数。每次导航都可能使用新建的 CDP 会话。 */
+  followConnected?: number;
   /** 坐标引用填入 composer 所需（与插件提及同一 store 动作，草稿态生效）。 */
   workspacePath?: string;
   workspaceIdentity?: string;
 }) {
-  const [url, setUrl] = useState(initialUrl ?? "");
-  const [draft, setDraft] = useState(initialUrl ?? "");
+  const followEnabled = followConnected > 0;
+  const [navigationUrl, setNavigationUrl] = useState(initialUrl ?? "");
+  const [connectedUrl, setConnectedUrl] = useState("");
+  const [draft, setDraft] = useState<string | null>(null);
+  const url = navigationUrl || (followEnabled ? connectedUrl : "");
+  const draftValue = draft ?? url;
+  const hasTarget = Boolean(navigationUrl) || followEnabled;
   /** 面板内历史栈（页面跨源，读不到它自己的 history）。 */
   const [history, setHistory] = useState<string[]>(
     initialUrl ? [initialUrl] : [],
@@ -211,10 +219,10 @@ export function BrowserPane({
   const [freeSizeOn, setFreeSizeOn] = useState(false);
   const [freeSize, setFreeSize] = useState({ width: 1280, height: 720 });
   const [zoom, setZoom] = useState<ZoomPresetId>("fit");
-  // 无初始地址时不进 connecting——open() 会因 !url 直接返回，
+  // 无初始地址且未开启跟随时不进 connecting——open() 会因无目标直接返回，
   // 停在「正在打开」就成了永不结束的假加载；idle 是可用的开始态。
   const [state, setState] = useState<PaneState>(
-    initialUrl ? { status: "connecting" } : { status: "idle" },
+    hasTarget ? { status: "connecting" } : { status: "idle" },
   );
   const [viewport, setViewport] = useState<CdpViewport>({
     width: 0,
@@ -235,10 +243,19 @@ export function BrowserPane({
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
   const openRef = useRef<() => Promise<void>>(async () => {});
+  const openingRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (followConnected > 0) {
+      setNavigationUrl("");
+      setConnectedUrl("");
+    }
+  }, [followConnected]);
 
   /** 面板里这块预览区有多大（自由尺寸关着时视口 = 它，scale 恒 1 不变形）。 */
   const [paneSize, setPaneSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
+    if (!hasTarget) return;
     const measure = () => {
       const el = frameRef.current;
       if (!el) return;
@@ -259,7 +276,7 @@ export function BrowserPane({
       observer?.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [url]);
+  }, [hasTarget]);
 
   const viewportWidth = freeSizeOn ? freeSize.width : paneSize.width;
   const viewportHeight = freeSizeOn ? freeSize.height : paneSize.height;
@@ -279,24 +296,41 @@ export function BrowserPane({
   const frameOffsetLeft = Math.max(0, (paneSize.width - displayWidth) / 2);
   const frameOffsetTop = Math.max(0, (paneSize.height - displayHeight) / 2);
 
-  useEffect(() => {
-    retriesRef.current = 0;
-  }, [url, viewportWidth, viewportHeight, reloadToken]);
-
   const open = useCallback(async () => {
-    if (!url || viewportWidth <= 0 || viewportHeight <= 0) return;
+    if (
+      (!navigationUrl && !followConnected) ||
+      viewportWidth <= 0 ||
+      viewportHeight <= 0
+    ) {
+      return;
+    }
     const forceReload = lastReloadRef.current !== reloadToken;
     lastReloadRef.current = reloadToken;
+    openingRef.current?.abort();
+    const controller = new AbortController();
+    openingRef.current = controller;
+    const { signal } = controller;
     setState({ status: "connecting" });
     try {
       // 服务端这几个端点的信封与设置页适配器一致：`{ cdp: {...} }`。
       const status = await surfaceJson<{ cdp: CdpStatus }>(
         "/api/browser/cdp/status",
+        { signal },
       );
-      if (status.cdp.status !== "connected") {
+      if (signal.aborted) return;
+      const currentConnectedUrl = status.cdp.currentUrl ?? "";
+      if (!navigationUrl) {
+        if (status.cdp.status !== "connected") {
+          throw new Error(
+            status.cdp.message ?? "浏览器未连接，请输入网址打开页面",
+          );
+        }
+        setConnectedUrl(currentConnectedUrl);
+      } else if (status.cdp.status !== "connected") {
         const connected = await surfaceJson<{ cdp: CdpStatus }>(
           "/api/browser/cdp/connect",
           {
+            signal,
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ headless: true }),
@@ -310,39 +344,54 @@ export function BrowserPane({
           );
         }
       }
+      const targetUrl =
+        navigationUrl || (forceReload ? currentConnectedUrl : "");
       const opened = await surfaceJson<{
         ticket: string;
         viewport: CdpViewport;
       }>("/api/browser/cdp/view", {
+        signal,
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          url,
+          ...(targetUrl ? { url: targetUrl } : {}),
           width: Math.round(viewportWidth),
           height: Math.round(viewportHeight),
           ...(forceReload ? { reload: true } : {}),
         }),
       });
+      if (signal.aborted) return;
       setViewport(opened.viewport);
       setState({
         status: "live",
         src: `${getSurfaceApiBase()}/api/browser/cdp/stream?ticket=${encodeURIComponent(opened.ticket)}`,
       });
     } catch (error: unknown) {
+      if (signal.aborted) return;
       setState({
         status: "error",
         message: error instanceof Error ? error.message : "画面打开失败。",
       });
     }
-  }, [url, viewportWidth, viewportHeight, reloadToken]);
+  }, [
+    followConnected,
+    navigationUrl,
+    reloadToken,
+    viewportHeight,
+    viewportWidth,
+  ]);
   openRef.current = open;
 
-  // 地址/尺寸/刷新变化 → 去抖后重开画面流（拖自由尺寸时每帧只保留最后一击）。
+  // 地址/跟随/尺寸/刷新变化 → 去抖后重开画面流（拖自由尺寸时每帧只保留最后一击）。
   useEffect(() => {
-    if (!url) return;
+    if (!hasTarget) return;
+    retriesRef.current = 0;
     const timer = window.setTimeout(() => void open(), VIEW_REOPEN_DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
-  }, [url, open]);
+    return () => {
+      window.clearTimeout(timer);
+      openingRef.current?.abort();
+    };
+  }, [hasTarget, open]);
 
   const send = useCallback((event: CdpInputEvent) => {
     surfaceJson("/api/browser/cdp/input", {
@@ -405,13 +454,21 @@ export function BrowserPane({
     const check = async () => {
       try {
         const result = await surfaceJson<{
-          cdp: { status: string; responsive?: boolean };
+          cdp: { status: string; responsive?: boolean; currentUrl?: string };
         }>("/api/browser/cdp/status");
         if (!cancelled) {
           setPageStalled(
             result.cdp.status === "connected" &&
               result.cdp.responsive === false,
           );
+          if (
+            !navigationUrl &&
+            followEnabled &&
+            result.cdp.status === "connected"
+          ) {
+            const nextUrl = result.cdp.currentUrl?.trim() ?? "";
+            if (nextUrl) setConnectedUrl(nextUrl);
+          }
         }
       } catch {
         // 探针请求失败不当作页面卡死（网络抖动不等于页面死）
@@ -423,7 +480,7 @@ export function BrowserPane({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [state.status]);
+  }, [followEnabled, navigationUrl, state.status]);
 
   const handleFrameError = useCallback(() => {
     if (retriesRef.current >= 2) {
@@ -602,6 +659,7 @@ export function BrowserPane({
   );
 
   useEffect(() => {
+    if (!hasTarget) return;
     const host = frameRef.current;
     if (!host) return;
     const onWheel = (event: WheelEvent) => {
@@ -618,7 +676,7 @@ export function BrowserPane({
     };
     host.addEventListener("wheel", onWheel, { passive: false });
     return () => host.removeEventListener("wheel", onWheel);
-  }, [pointFrom, send]);
+  }, [hasTarget, pointFrom, send]);
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -661,21 +719,19 @@ export function BrowserPane({
     [send],
   );
 
-  /** 地址栏提交：压栈并导航。 */
-  const navigate = useCallback(
-    (raw: string) => {
-      const normalized = normalizeUrl(raw);
-      if (!normalized) return;
-      setHistory((current) => [
-        ...current.slice(0, historyIndex + 1),
-        normalized,
-      ]);
-      setHistoryIndex((current) => current + 1);
-      setUrl(normalized);
-      setDraft(normalized);
-    },
-    [historyIndex],
-  );
+  // 手动输入和助手打开的文档共用历史，前进和后退只移动当前下标。
+  useEffect(() => {
+    if (!url || history[historyIndex] === url) return;
+    setHistory([...history.slice(0, historyIndex + 1), url]);
+    setHistoryIndex(historyIndex + 1);
+  }, [url, history, historyIndex]);
+
+  const navigate = useCallback((raw: string) => {
+    const normalized = normalizeUrl(raw);
+    if (!normalized) return;
+    setNavigationUrl(normalized);
+    setDraft(null);
+  }, []);
 
   const goHistory = useCallback(
     (delta: number) => {
@@ -683,8 +739,8 @@ export function BrowserPane({
       const target = history[nextIndex];
       if (target === undefined) return;
       setHistoryIndex(nextIndex);
-      setUrl(target);
-      setDraft(target);
+      setNavigationUrl(target);
+      setDraft(null);
     },
     [history, historyIndex],
   );
@@ -696,7 +752,6 @@ export function BrowserPane({
   /** 调试控制台注入在途标记：一个页面只开一个，菜单连点/双触发不重入。 */
   const consoleInflightRef = useRef(false);
   const injectConsole = useCallback(async () => {
-    const target = url || normalizeUrl(draft) || "about:blank";
     // 控制台悬浮窗会盖住页面：在拾取先退出（与进拾取自动收控制台对偶）
     if (pickingRef.current) stopPicking();
     if (consoleInflightRef.current) return;
@@ -722,6 +777,11 @@ export function BrowserPane({
           );
         }
       }
+      const target =
+        followEnabled && !navigationUrl
+          ? status.cdp.currentUrl
+          : url || normalizeUrl(draftValue) || "about:blank";
+      if (!target) throw new Error("请重新打开文档后再调试");
       await surfaceJson("/api/browser/cdp/console", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -733,7 +793,7 @@ export function BrowserPane({
     } finally {
       consoleInflightRef.current = false;
     }
-  }, [draft, stopPicking, url]);
+  }, [draftValue, followEnabled, navigationUrl, stopPicking, url]);
 
   const openInSystemBrowser = useCallback(() => {
     if (url) window.open(url, "_blank", "noopener");
@@ -867,7 +927,7 @@ export function BrowserPane({
         className="flex items-center gap-1 px-1"
         onSubmit={(event) => {
           event.preventDefault();
-          navigate(draft);
+          navigate(draftValue);
         }}
       >
         <button
@@ -893,7 +953,7 @@ export function BrowserPane({
         <button
           type="button"
           aria-label="刷新"
-          disabled={!url}
+          disabled={!hasTarget}
           title="重新加载当前页面"
           onClick={() => setReloadToken((token) => token + 1)}
           className={navButtonClass}
@@ -902,12 +962,12 @@ export function BrowserPane({
         </button>
         <Input
           aria-label="地址"
-          value={draft}
+          value={draftValue}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.preventDefault();
-              navigate(draft);
+              navigate(draftValue);
             }
           }}
           placeholder="输入网址后回车"
@@ -1032,7 +1092,7 @@ export function BrowserPane({
         </div>
       ) : null}
 
-      {url ? (
+      {hasTarget ? (
         <div className="relative min-h-0 flex-1">
           <div
             ref={frameRef}

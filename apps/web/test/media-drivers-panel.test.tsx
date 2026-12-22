@@ -605,7 +605,13 @@ it("AI 助手支持 SSE 实时流式推送浏览器工具事件，并在关闭�
     within(dialog2).getByText("已通过内置浏览器读取接口并生成驱动。"),
   ).toBeTruthy();
 
-  // 继续发第二轮消息时自动带上已保存的 docContext。
+  // 恢复历史会话后切到浏览器页签应保持空态，不从历史擅自接入。
+  await userEvent.click(
+    within(dialog2).getByTestId("media-driver-agent-tab-browser"),
+  );
+  expect(await within(dialog2).findByText("还没有打开页面")).toBeTruthy();
+
+  // 继续发第二轮消息时自动带上已保存的 docContext，并在浏览成功后接入画面且不被 preview/done 抢回页签。
   fireEvent.change(within(dialog2).getByLabelText("发送接口资料或需求"), {
     target: { value: "把超时改长一点" },
   });
@@ -614,6 +620,14 @@ it("AI 助手支持 SSE 实时流式推送浏览器工具事件，并在关闭�
   expect(agentBodies[1]).toMatchObject({
     docContext: expect.stringContaining("POST /v1/video/generations"),
   });
+  expect(
+    await within(dialog2).findByRole("group", { name: "内嵌浏览器画面" }),
+  ).toBeTruthy();
+  expect(
+    within(dialog2)
+      .getByTestId("media-driver-agent-tab-browser")
+      .getAttribute("aria-selected"),
+  ).toBe("true");
 
   // 右侧支持在「驱动源码」与「浏览器」实时视图间切换。
   expect(
@@ -628,6 +642,13 @@ it("AI 助手支持 SSE 实时流式推送浏览器工具事件，并在关闭�
     within(dialog2).getByTestId("media-driver-agent-new-session-button"),
   );
   expect(within(dialog2).queryByText("SSE 视频驱动")).toBeNull();
+  await userEvent.click(
+    within(dialog2).getByTestId("media-driver-agent-tab-browser"),
+  );
+  expect(await within(dialog2).findByText("还没有打开页面")).toBeTruthy();
+  await userEvent.click(
+    within(dialog2).getByTestId("media-driver-agent-tab-source"),
+  );
   await userEvent.click(
     within(dialog2).getByTestId("media-driver-agent-history-button"),
   );
