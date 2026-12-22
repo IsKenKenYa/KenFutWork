@@ -13,6 +13,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { MediaDriversPanel } from "../src/components/workbench/zcode/host/MediaDriversPanel";
+import { MediaDriverTestDialog } from "../src/components/workbench/zcode/host/MediaDriverTestDialog";
 import { setSurfaceApiBase } from "../src/components/workbench/zcode/host/surfaceApi";
 import { ZCodeIntlProvider } from "../src/components/workbench/zcode/i18n/IntlProvider";
 
@@ -394,44 +395,45 @@ it("保存连接时保留已有凭据授权范围，不自动扩大到新增域�
   ]);
 });
 
-it("支持在媒体驱动列表直接打开试跑弹窗执行真实沙箱测试并展示生成结果", async () => {
-  const testCalls: unknown[] = [];
-  const enabledDriver: InstalledMediaDriver = {
-    id: "acme-image",
+const SAMPLE_ENABLED_DRIVER: InstalledMediaDriver = {
+  id: "acme-image",
+  installationId: "11111111-1111-4111-8111-111111111111",
+  generation: 1,
+  revision: 1,
+  enabled: true,
+  currentVersion: {
+    id: "22222222-2222-4222-8222-222222222222",
     installationId: "11111111-1111-4111-8111-111111111111",
     generation: 1,
     revision: 1,
-    enabled: true,
-    currentVersion: {
-      id: "22222222-2222-4222-8222-222222222222",
-      installationId: "11111111-1111-4111-8111-111111111111",
-      generation: 1,
-      revision: 1,
-      sourceDigest: "a".repeat(64),
-      compiledDigest: "b".repeat(64),
-      sourceBytes: 120,
-      manifest: {
-        apiVersion: 1,
-        id: "acme-image",
-        version: "1.0.0",
-        name: "Acme 图像驱动",
-        origins: ["https://api.acme.example.test"],
-        connectionFields: [],
-        models: [
-          {
-            id: "acme-v1",
-            name: "Acme V1",
-            capability: "image",
-            execution: "sync",
-            parameters: [],
-          },
-        ],
-      },
-      methods: ["submit"],
-      approvedOrigins: ["https://api.acme.example.test"],
-      createdAt: "2026-12-19T00:00:00.000Z",
+    sourceDigest: "a".repeat(64),
+    compiledDigest: "b".repeat(64),
+    sourceBytes: 120,
+    manifest: {
+      apiVersion: 1,
+      id: "acme-image",
+      version: "1.0.0",
+      name: "Acme 图像驱动",
+      origins: ["https://api.acme.example.test"],
+      connectionFields: [],
+      models: [
+        {
+          id: "acme-v1",
+          name: "Acme V1",
+          capability: "image",
+          execution: "sync",
+          parameters: [],
+        },
+      ],
     },
-  };
+    methods: ["submit"],
+    approvedOrigins: ["https://api.acme.example.test"],
+    createdAt: "2026-12-19T00:00:00.000Z",
+  },
+};
+
+it("支持在媒体驱动列表直接打开试跑弹窗执行真实沙箱测试并展示生成结果", async () => {
+  const testCalls: unknown[] = [];
 
   vi.stubGlobal(
     "fetch",
@@ -439,7 +441,7 @@ it("支持在媒体驱动列表直接打开试跑弹窗执行真实沙箱测试�
       const url = typeof input === "string" ? input : input.toString();
       const method = (init?.method ?? "GET").toUpperCase();
       if (url.endsWith("/api/media-drivers") && method === "GET") {
-        return Response.json({ drivers: [enabledDriver] });
+        return Response.json({ drivers: [SAMPLE_ENABLED_DRIVER] });
       }
       if (
         url.endsWith("/api/media-drivers/acme-image/test") &&
@@ -478,6 +480,75 @@ it("支持在媒体驱动列表直接打开试跑弹窗执行真实沙箱测试�
       modelId: "acme-v1",
     }),
   ]);
+  expect(testCalls[0]).not.toHaveProperty("providerId");
+});
+
+it("试跑弹窗在有必填连接字段时不默认选中供应商，无供应商时显示添加入口并禁用试跑", () => {
+  const driverWithRequiredConnection: InstalledMediaDriver = {
+    ...SAMPLE_ENABLED_DRIVER,
+    currentVersion: {
+      ...SAMPLE_ENABLED_DRIVER.currentVersion,
+      manifest: {
+        ...SAMPLE_ENABLED_DRIVER.currentVersion.manifest,
+        connectionFields: [
+          { key: "apiKey", label: "API Key", secret: true, required: true },
+        ],
+      },
+    },
+  };
+  const secondProvider: ProviderInstanceResponse = {
+    ...SAMPLE_CHAT_PROVIDER,
+    id: "44444444-4444-4444-8444-444444444444",
+    name: "备用对话网关",
+  };
+
+  const { rerender } = render(
+    <ZCodeIntlProvider initialLocale="zh-CN">
+      <MediaDriverTestDialog
+        open
+        driver={driverWithRequiredConnection}
+        providers={[SAMPLE_CHAT_PROVIDER, secondProvider]}
+        providerId=""
+        onProviderChange={() => {}}
+        connection={undefined}
+        onRequestAddProvider={() => {}}
+        onClose={() => {}}
+      />
+    </ZCodeIntlProvider>,
+  );
+
+  const dialog = screen.getByTestId("media-driver-test-dialog");
+  const providerSelect = within(dialog).getByRole("combobox", {
+    name: "供应商",
+  });
+  expect(providerSelect.textContent).not.toContain(SAMPLE_CHAT_PROVIDER.name);
+  expect(providerSelect.textContent).not.toContain(secondProvider.name);
+  expect(
+    within(dialog).getByRole("button", { name: "运行试跑" }),
+  ).toHaveProperty("disabled", true);
+
+  rerender(
+    <ZCodeIntlProvider initialLocale="zh-CN">
+      <MediaDriverTestDialog
+        open
+        driver={driverWithRequiredConnection}
+        providers={[]}
+        providerId=""
+        onProviderChange={() => {}}
+        connection={undefined}
+        onRequestAddProvider={() => {}}
+        onClose={() => {}}
+      />
+    </ZCodeIntlProvider>,
+  );
+
+  const emptyDialog = screen.getByTestId("media-driver-test-dialog");
+  expect(
+    within(emptyDialog).getByRole("button", { name: "添加供应商" }),
+  ).toBeTruthy();
+  expect(
+    within(emptyDialog).getByRole("button", { name: "运行试跑" }),
+  ).toHaveProperty("disabled", true);
 });
 
 it("AI 助手支持 SSE 实时流式推送浏览器工具事件，并在关闭重开后保留对话与 docContext", async () => {

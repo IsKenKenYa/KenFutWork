@@ -1,7 +1,9 @@
 import type {
   InstalledMediaDriver,
-  MediaDriverHandle,
+  MediaDriverConnection,
+  MediaDriverManifest,
   MediaDriverParameterValue,
+  MediaDriverTestRequest,
   MediaDriverTestResponse,
   ProviderInstanceResponse,
 } from "@kenfutwork/shared";
@@ -24,6 +26,7 @@ import {
 import { Switch } from "@zui/components/ui/switch.js";
 import {
   ExternalLinkIcon,
+  Link2Icon,
   Loader2Icon,
   PlayIcon,
   RefreshCwIcon,
@@ -32,166 +35,228 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { surfaceJson } from "./surfaceApi";
 
+function buildDefaultParameters(
+  model: MediaDriverManifest["models"][number] | undefined,
+): Record<string, MediaDriverParameterValue> {
+  const defaults: Record<string, MediaDriverParameterValue> = {};
+  for (const field of model?.parameters ?? []) {
+    if (field.default !== undefined) {
+      defaults[field.key] = field.default;
+    } else if (field.required && field.type === "boolean") {
+      defaults[field.key] = false;
+    }
+  }
+  return defaults;
+}
+
+function hasMissingRequiredConnection(
+  fields: MediaDriverManifest["connectionFields"],
+  connection: MediaDriverConnection | null,
+): boolean {
+  if (!connection) return fields.some((field) => field.required);
+  return fields.some((field) => {
+    if (!field.required) return false;
+    if (field.secret) return !connection.secretKeys.includes(field.key);
+    return !(connection.values[field.key] ?? "").trim();
+  });
+}
+
+function getConnectionStatusText(
+  providerId: string,
+  connection: MediaDriverConnection | null | undefined,
+  missingRequired: boolean,
+): string {
+  if (!providerId) return "";
+  if (connection === undefined) return "检查连接中";
+  if (!connection) return "未绑定";
+  if (missingRequired) return "缺少必填项";
+  return "已绑定";
+}
+
 export function MediaDriverTestDialog({
+  open,
   driver,
   providers,
+  providerId,
+  onProviderChange,
+  connection,
+  connectionError,
+  onConfigureConnection,
+  onRequestAddProvider,
   onClose,
 }: {
-  driver: InstalledMediaDriver | null;
+  open: boolean;
+  driver: InstalledMediaDriver;
   providers: readonly ProviderInstanceResponse[];
+  providerId: string;
+  onProviderChange: (providerId: string) => void;
+  connection: MediaDriverConnection | null | undefined;
+  connectionError?: string | null;
+  onConfigureConnection?: () => void;
+  onRequestAddProvider?: (() => void) | undefined;
   onClose: () => void;
 }) {
-  const models = driver?.currentVersion.manifest.models ?? [];
-  const [modelId, setModelId] = useState("");
-  const [providerId, setProviderId] = useState("");
+  const models = driver.currentVersion.manifest.models;
+  const connectionFields = driver.currentVersion.manifest.connectionFields;
+  const hasConnectionFields = connectionFields.length > 0;
+  const hasRequiredConnectionFields = connectionFields.some(
+    (field) => field.required,
+  );
+
+  const [modelId, setModelId] = useState(() => models[0]?.id ?? "");
   const [prompt, setPrompt] = useState("一只戴墨镜的橘猫在海边冲浪");
   const [paramValues, setParamValues] = useState<
     Record<string, MediaDriverParameterValue>
-  >({});
+  >(() => buildDefaultParameters(models[0]));
   const [running, setRunning] = useState(false);
   const [polling, setPolling] = useState(false);
-  const [pendingHandle, setPendingHandle] = useState<MediaDriverHandle | null>(
+  const busy = running || polling;
+  const [pendingRun, setPendingRun] = useState<MediaDriverTestRequest | null>(
     null,
   );
   const [result, setResult] = useState<MediaDriverTestResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const sessionRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const stopPolling = useCallback(() => {
-    sessionRef.current += 1;
+  const stopActiveTest = useCallback(() => {
     if (pollTimerRef.current) {
       clearTimeout(pollTimerRef.current);
       pollTimerRef.current = null;
     }
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setRunning(false);
     setPolling(false);
   }, []);
 
-  useEffect(() => {
-    stopPolling();
-    if (!driver) return;
-    const firstModel = driver.currentVersion.manifest.models[0];
-    setModelId(firstModel?.id ?? "");
-    setProviderId(providers[0]?.id ?? "");
-    setPendingHandle(null);
+  const clearTestOutput = useCallback(() => {
+    stopActiveTest();
+    setPendingRun(null);
     setResult(null);
     setError(null);
-    const defaults: Record<string, MediaDriverParameterValue> = {};
-    for (const field of firstModel?.parameters ?? []) {
-      if (field.default !== undefined) {
-        defaults[field.key] = field.default;
-      }
-    }
-    setParamValues(defaults);
-    return () => stopPolling();
-  }, [driver, providers, stopPolling]);
+  }, [stopActiveTest]);
+
+  useEffect(() => () => stopActiveTest(), [stopActiveTest]);
+
+  // 取消配置后仍能查询原任务，只有换了供应商或保存了新连接才清除结果。
+  useEffect(() => {
+    clearTestOutput();
+  }, [providerId, connection?.id, clearTestOutput]);
 
   const activeModel = useMemo(
     () => models.find((item) => item.id === modelId) ?? models[0],
     [models, modelId],
   );
 
-  const pollOnce = async (
-    targetDriver: InstalledMediaDriver,
-    targetModelId: string,
-    handle: MediaDriverHandle,
-    sessionId: number,
-  ) => {
-    setPolling(true);
-    try {
-      const response = await surfaceJson<MediaDriverTestResponse>(
-        `/api/media-drivers/${encodeURIComponent(targetDriver.id)}/test`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            modelId: targetModelId,
-            ...(providerId ? { providerId } : {}),
-            handle,
-          }),
-        },
-      );
-      if (sessionRef.current !== sessionId) return;
-      setResult(response);
-      if (response.state === "pending") {
-        setPendingHandle(response.handle);
-        pollTimerRef.current = setTimeout(() => {
-          void pollOnce(
-            targetDriver,
-            targetModelId,
-            response.handle,
-            sessionId,
-          );
-        }, 3000);
-      } else {
-        setPendingHandle(null);
-        setPolling(false);
-      }
-    } catch (reason) {
-      if (sessionRef.current !== sessionId) return;
-      setError(
-        reason instanceof Error ? reason.message : "查询试跑状态失败，请重试。",
-      );
-      setPolling(false);
-    }
-  };
+  const missingRequired =
+    connection !== undefined &&
+    hasMissingRequiredConnection(connectionFields, connection);
 
-  const handleRun = async () => {
-    if (!driver || !activeModel || running) return;
-    const trimmedPrompt = prompt.trim();
-    if (!trimmedPrompt) {
-      setError("请输入测试提示词。");
-      return;
-    }
-    stopPolling();
-    const sessionId = sessionRef.current;
-    setRunning(true);
+  const connectionBlocked =
+    hasConnectionFields &&
+    (providers.length === 0
+      ? hasRequiredConnectionFields
+      : !providerId ||
+        Boolean(connectionError) ||
+        connection === undefined ||
+        missingRequired);
+
+  const runTestRequest = async (request: MediaDriverTestRequest) => {
+    if (abortRef.current) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const isPoll = request.handle !== undefined;
     setError(null);
-    setResult(null);
-    setPendingHandle(null);
+    if (isPoll) {
+      setPolling(true);
+    } else {
+      setRunning(true);
+      setResult(null);
+      setPendingRun(null);
+    }
     try {
       const response = await surfaceJson<MediaDriverTestResponse>(
         `/api/media-drivers/${encodeURIComponent(driver.id)}/test`,
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            modelId: activeModel.id,
-            ...(providerId ? { providerId } : {}),
-            prompt: trimmedPrompt,
-            parameters: paramValues,
-          }),
+          body: JSON.stringify(request),
+          signal: controller.signal,
         },
       );
-      if (sessionRef.current !== sessionId) return;
+      if (controller.signal.aborted) return;
       setResult(response);
       if (response.state === "pending") {
-        setPendingHandle(response.handle);
+        // 查询也会校验必填参数，始终沿用提交时选定的模型、连接与参数。
+        const { prompt: _prompt, ...target } = request;
+        const nextPending = { ...target, handle: response.handle };
+        setPendingRun(nextPending);
         if (driver.currentVersion.methods.includes("query")) {
-          pollTimerRef.current = setTimeout(() => {
-            void pollOnce(driver, activeModel.id, response.handle, sessionId);
-          }, 3000);
           setPolling(true);
+          pollTimerRef.current = setTimeout(() => {
+            pollTimerRef.current = null;
+            void runTestRequest(nextPending);
+          }, 3000);
         }
+      } else {
+        setPendingRun(null);
+        setPolling(false);
       }
     } catch (reason) {
-      if (sessionRef.current !== sessionId) return;
+      if (controller.signal.aborted) return;
       setError(
-        reason instanceof Error ? reason.message : "媒体驱动试跑失败，请重试。",
+        reason instanceof Error
+          ? reason.message
+          : isPoll
+            ? "查询试跑状态失败，请重试。"
+            : "媒体驱动试跑失败，请重试。",
       );
+      if (isPoll) setPolling(false);
     } finally {
-      if (sessionRef.current === sessionId) {
-        setRunning(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        if (!isPoll) setRunning(false);
       }
     }
   };
 
+  const handleRun = () => {
+    if (!activeModel || running || polling || connectionBlocked) return;
+    const trimmedPrompt = prompt.trim();
+    if (!trimmedPrompt) {
+      setError("请输入测试提示词。");
+      return;
+    }
+    const missing = activeModel.parameters.find(
+      (field) => field.required && paramValues[field.key] === undefined,
+    );
+    if (missing) {
+      setError(`请填写「${missing.label}」`);
+      return;
+    }
+    void runTestRequest({
+      modelId: activeModel.id,
+      ...(hasConnectionFields && providerId ? { providerId } : {}),
+      parameters: paramValues,
+      prompt: trimmedPrompt,
+    });
+  };
+
+  const connectionStatusText = getConnectionStatusText(
+    providerId,
+    connection,
+    missingRequired,
+  );
+  const connectionReadyTone =
+    Boolean(providerId) && Boolean(connection) && !missingRequired;
+
   return (
     <Dialog
-      open={driver !== null}
-      onOpenChange={(open) => {
-        if (!open) {
-          stopPolling();
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && open) {
+          stopActiveTest();
           onClose();
         }
       }}
@@ -202,7 +267,7 @@ export function MediaDriverTestDialog({
       >
         <DialogHeader>
           <DialogTitle>
-            试跑驱动 · {driver?.currentVersion.manifest.name ?? ""}
+            试跑驱动 · {driver.currentVersion.manifest.name}
           </DialogTitle>
           <DialogDescription className="sr-only">
             在隔离沙箱中测试已安装媒体驱动
@@ -215,17 +280,16 @@ export function MediaDriverTestDialog({
               测试模型
             </span>
             <Select
+              disabled={busy}
               value={activeModel?.id ?? ""}
               onValueChange={(nextId) => {
+                clearTestOutput();
                 setModelId(nextId);
-                const nextModel = models.find((item) => item.id === nextId);
-                const defaults: Record<string, MediaDriverParameterValue> = {};
-                for (const field of nextModel?.parameters ?? []) {
-                  if (field.default !== undefined) {
-                    defaults[field.key] = field.default;
-                  }
-                }
-                setParamValues(defaults);
+                setParamValues(
+                  buildDefaultParameters(
+                    models.find((item) => item.id === nextId),
+                  ),
+                );
               }}
             >
               <SelectTrigger aria-label="测试模型" className="w-64">
@@ -241,25 +305,84 @@ export function MediaDriverTestDialog({
             </Select>
           </div>
 
-          {driver &&
-          driver.currentVersion.manifest.connectionFields.length > 0 &&
-          providers.length > 0 ? (
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-ui-base text-foreground-subtle">
-                连接来源
-              </span>
-              <Select value={providerId} onValueChange={setProviderId}>
-                <SelectTrigger aria-label="连接来源" className="w-64">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {providers.map((item) => (
-                    <SelectItem key={item.id} value={item.id}>
-                      {item.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+          {hasConnectionFields ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-ui-base text-foreground-subtle">
+                  供应商
+                  {hasRequiredConnectionFields ? (
+                    <span
+                      className="ml-0.5 text-destructive"
+                      aria-hidden="true"
+                    >
+                      *
+                    </span>
+                  ) : null}
+                </span>
+                {providers.length > 0 ? (
+                  <Select
+                    disabled={busy}
+                    value={providerId}
+                    onValueChange={onProviderChange}
+                  >
+                    <SelectTrigger aria-label="供应商" className="w-64">
+                      <SelectValue placeholder="选择供应商" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {providers.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {item.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <span className="text-ui-xs text-foreground-subtle">
+                      暂无可用供应商
+                    </span>
+                    {onRequestAddProvider ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={onRequestAddProvider}
+                      >
+                        添加供应商
+                      </Button>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+
+              {providers.length > 0 ? (
+                <div className="flex items-center justify-between gap-2 text-ui-xs">
+                  <span
+                    className={
+                      connectionError
+                        ? "text-destructive"
+                        : connectionReadyTone
+                          ? "text-success"
+                          : "text-foreground-subtle"
+                    }
+                  >
+                    {connectionError ?? connectionStatusText}
+                  </span>
+                  {onConfigureConnection ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy}
+                      onClick={onConfigureConnection}
+                    >
+                      <Link2Icon className="size-3.5" aria-hidden="true" />
+                      配置连接
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           ) : null}
 
@@ -285,6 +408,12 @@ export function MediaDriverTestDialog({
               <div className="text-ui-xs text-foreground-subtle">驱动参数</div>
               {(activeModel?.parameters ?? []).map((field) => {
                 const current = paramValues[field.key];
+                const inputId = `media-driver-test-param-${field.key}`;
+                const requiredMark = field.required ? (
+                  <span className="ml-0.5 text-destructive" aria-hidden="true">
+                    *
+                  </span>
+                ) : null;
                 if (field.type === "boolean") {
                   return (
                     <div
@@ -293,9 +422,11 @@ export function MediaDriverTestDialog({
                     >
                       <span className="text-ui-base text-foreground-subtle">
                         {field.label}
+                        {requiredMark}
                       </span>
                       <Switch
                         size="sm"
+                        aria-label={field.label}
                         checked={Boolean(current)}
                         onCheckedChange={(checked) =>
                           setParamValues((prev) => ({
@@ -315,6 +446,7 @@ export function MediaDriverTestDialog({
                     >
                       <span className="text-ui-base text-foreground-subtle">
                         {field.label}
+                        {requiredMark}
                       </span>
                       <Select
                         value={typeof current === "string" ? current : ""}
@@ -329,7 +461,7 @@ export function MediaDriverTestDialog({
                           aria-label={field.label}
                           className="w-56"
                         >
-                          <SelectValue />
+                          <SelectValue placeholder={`选择${field.label}`} />
                         </SelectTrigger>
                         <SelectContent>
                           {field.options.map((opt) => (
@@ -347,11 +479,24 @@ export function MediaDriverTestDialog({
                     key={field.key}
                     className="flex items-center justify-between gap-3"
                   >
-                    <span className="text-ui-base text-foreground-subtle">
+                    <label
+                      htmlFor={inputId}
+                      className="text-ui-base text-foreground-subtle"
+                    >
                       {field.label}
-                    </span>
+                      {requiredMark}
+                    </label>
                     <Input
+                      id={inputId}
                       type={field.type === "number" ? "number" : "text"}
+                      required={field.required}
+                      min={field.type === "number" ? field.min : undefined}
+                      max={field.type === "number" ? field.max : undefined}
+                      placeholder={
+                        field.type === "string-list"
+                          ? "多个值用逗号分隔"
+                          : `输入${field.label}`
+                      }
                       value={
                         Array.isArray(current)
                           ? current.join(",")
@@ -413,12 +558,12 @@ export function MediaDriverTestDialog({
                 </span>
               </div>
 
-              {result.state === "pending" && pendingHandle ? (
+              {result.state === "pending" && pendingRun ? (
                 <div className="flex items-center justify-between gap-2">
                   <span className="truncate font-mono text-ui-xs text-foreground-subtle">
-                    {typeof pendingHandle === "string"
-                      ? pendingHandle
-                      : JSON.stringify(pendingHandle)}
+                    {typeof result.handle === "string"
+                      ? result.handle
+                      : JSON.stringify(result.handle)}
                   </span>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {polling ? (
@@ -426,30 +571,22 @@ export function MediaDriverTestDialog({
                         type="button"
                         variant="ghost"
                         size="sm"
-                        onClick={stopPolling}
+                        onClick={stopActiveTest}
                       >
                         <SquareIcon className="size-3" />
                         停止轮询
                       </Button>
-                    ) : driver && activeModel ? (
+                    ) : (
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => {
-                          const sid = ++sessionRef.current;
-                          void pollOnce(
-                            driver,
-                            activeModel.id,
-                            pendingHandle,
-                            sid,
-                          );
-                        }}
+                        onClick={() => void runTestRequest(pendingRun)}
                       >
                         <RefreshCwIcon className="size-3" />
                         查询状态
                       </Button>
-                    ) : null}
+                    )}
                   </div>
                 </div>
               ) : null}
@@ -508,7 +645,7 @@ export function MediaDriverTestDialog({
             type="button"
             variant="ghost"
             onClick={() => {
-              stopPolling();
+              stopActiveTest();
               onClose();
             }}
           >
@@ -516,10 +653,10 @@ export function MediaDriverTestDialog({
           </Button>
           <Button
             type="button"
-            disabled={running || !activeModel}
-            onClick={() => void handleRun()}
+            disabled={busy || !activeModel || connectionBlocked}
+            onClick={handleRun}
           >
-            {running || polling ? (
+            {busy ? (
               <Loader2Icon className="size-3.5 animate-spin" />
             ) : (
               <PlayIcon className="size-3.5" />

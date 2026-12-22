@@ -52,6 +52,23 @@ import { surfaceJson } from "./surfaceApi";
 
 type ImportTab = "file" | "code" | "url";
 
+function buildConnectionForm(
+  driver: InstalledMediaDriver,
+  connection: MediaDriverConnection | null,
+) {
+  const values: Record<string, string> = {};
+  for (const field of driver.currentVersion.manifest.connectionFields) {
+    if (!field.secret) {
+      values[field.key] = connection?.values[field.key] ?? field.default ?? "";
+    }
+  }
+  const allowed = new Set(driver.currentVersion.approvedOrigins);
+  const origins = (connection?.credentialOrigins ?? []).filter((origin) =>
+    allowed.has(origin),
+  );
+  return { values, origins };
+}
+
 export function MediaDriversPanel({
   providers,
   onRequestAddProvider,
@@ -94,8 +111,9 @@ export function MediaDriversPanel({
   const [connectionDriver, setConnectionDriver] =
     useState<InstalledMediaDriver | null>(null);
   const [selectedProviderId, setSelectedProviderId] = useState<string>("");
-  const [connectionData, setConnectionData] =
-    useState<MediaDriverConnection | null>(null);
+  const [connectionData, setConnectionData] = useState<
+    MediaDriverConnection | null | undefined
+  >(undefined);
   const [connectionValues, setConnectionValues] = useState<
     Record<string, string>
   >({});
@@ -104,7 +122,7 @@ export function MediaDriversPanel({
   >({});
   const [connectionCredentialOrigins, setConnectionCredentialOrigins] =
     useState<string[]>([]);
-  const [connectionBusy, setConnectionBusy] = useState(false);
+  const [connectionSaving, setConnectionSaving] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const installSessionRef = useRef(0);
   const fetchUrlAbortRef = useRef<AbortController | null>(null);
@@ -449,60 +467,113 @@ export function MediaDriversPanel({
     }
   };
 
-  const loadConnection = useCallback(
-    async (driver: InstalledMediaDriver, providerId: string) => {
-      if (!providerId) return;
-      setConnectionBusy(true);
-      setConnectionError(null);
+  const activeConnectionDriver = connectionDriver ?? testingDriver;
+  const singleProviderId =
+    providers.length === 1 ? (providers[0]?.id ?? "") : "";
+  const connectionLoading =
+    Boolean(selectedProviderId) &&
+    !connectionError &&
+    connectionData === undefined;
+  const formDriver = connectionData === undefined ? null : connectionDriver;
+  const needsConnection =
+    activeConnectionDriver?.currentVersion.manifest.connectionFields.length;
+
+  const selectProvider = useCallback((providerId: string) => {
+    setSelectedProviderId(providerId);
+    setConnectionData(undefined);
+    setConnectionError(null);
+    setConnectionSecrets({});
+    setConnectionValues({});
+    setConnectionCredentialOrigins([]);
+  }, []);
+
+  useEffect(() => {
+    if (!needsConnection || connectionSaving) return;
+    if (
+      selectedProviderId !== singleProviderId &&
+      !providers.some((item) => item.id === selectedProviderId)
+    ) {
+      selectProvider(singleProviderId);
+    }
+  }, [
+    needsConnection,
+    connectionSaving,
+    providers,
+    selectedProviderId,
+    singleProviderId,
+    selectProvider,
+  ]);
+
+  useEffect(() => {
+    if (!activeConnectionDriver || !connectionLoading) return;
+    const controller = new AbortController();
+    void (async () => {
       try {
         const result = await surfaceJson<{
           connection: MediaDriverConnection | null;
         }>(
-          `/api/media-drivers/${encodeURIComponent(driver.id)}/connections/${encodeURIComponent(providerId)}`,
+          `/api/media-drivers/${encodeURIComponent(activeConnectionDriver.id)}/connections/${encodeURIComponent(selectedProviderId)}`,
+          { signal: controller.signal },
         );
+        if (controller.signal.aborted) return;
         setConnectionData(result.connection);
-        const nextValues: Record<string, string> = {};
-        for (const field of driver.currentVersion.manifest.connectionFields) {
-          if (!field.secret) {
-            const existing = result.connection?.values[field.key];
-            nextValues[field.key] = existing ?? field.default ?? "";
-          }
-        }
-        setConnectionValues(nextValues);
-        setConnectionSecrets({});
-        const allowed = new Set(driver.currentVersion.approvedOrigins);
-        const existingOrigins = (
-          result.connection?.credentialOrigins ?? []
-        ).filter((origin) => allowed.has(origin));
-        setConnectionCredentialOrigins(existingOrigins);
       } catch (reason) {
+        if (controller.signal.aborted) return;
         setConnectionError(
           reason instanceof Error ? reason.message : "读取连接失败，请重试。",
         );
-      } finally {
-        setConnectionBusy(false);
       }
-    },
-    [],
-  );
+    })();
+    return () => {
+      controller.abort();
+    };
+  }, [activeConnectionDriver, selectedProviderId, connectionLoading]);
+
+  // 绑定窗口独占编辑草稿，试跑只使用已保存的连接。
+  useEffect(() => {
+    if (!connectionDriver || connectionData === undefined) return;
+    const form = buildConnectionForm(connectionDriver, connectionData);
+    setConnectionValues(form.values);
+    setConnectionCredentialOrigins(form.origins);
+  }, [connectionDriver, connectionData]);
+
+  const openTestDialog = (driver: InstalledMediaDriver) => {
+    setTestingDriver(driver);
+    selectProvider(
+      driver.currentVersion.manifest.connectionFields.length > 0
+        ? singleProviderId
+        : "",
+    );
+  };
 
   const openConnectionDialog = (driver: InstalledMediaDriver) => {
-    const initialProvider = providers[0]?.id ?? "";
-    setConnectionDriver(driver);
-    setSelectedProviderId(initialProvider);
-    setConnectionData(null);
-    setConnectionValues({});
-    setConnectionSecrets({});
-    setConnectionCredentialOrigins([]);
+    if (!testingDriver) selectProvider(singleProviderId);
     setConnectionError(null);
-    if (initialProvider) {
-      void loadConnection(driver, initialProvider);
-    }
+    setConnectionDriver(driver);
+  };
+
+  const closeConnectionDialog = () => {
+    if (connectionSaving) return;
+    setConnectionDriver(null);
+    setConnectionSecrets({});
+    if (connectionData !== undefined) setConnectionError(null);
+    if (!testingDriver) selectProvider("");
   };
 
   const handleSaveConnection = async () => {
-    if (!connectionDriver || !selectedProviderId || connectionBusy) return;
-    setConnectionBusy(true);
+    if (
+      !connectionDriver ||
+      !selectedProviderId ||
+      connectionSaving ||
+      connectionData === undefined
+    ) {
+      return;
+    }
+    if (!connectionCredentialOrigins.length) {
+      setConnectionError("请勾选允许使用凭据的域名");
+      return;
+    }
+    setConnectionSaving(true);
     setConnectionError(null);
     try {
       const fields = connectionDriver.currentVersion.manifest.connectionFields;
@@ -517,7 +588,10 @@ export function MediaDriversPanel({
           if (raw) values[field.key] = raw;
         }
       }
-      await surfaceJson(
+      const saved = await surfaceJson<{
+        connection: MediaDriverConnection;
+        replayed: boolean;
+      }>(
         `/api/media-drivers/${encodeURIComponent(connectionDriver.id)}/connections/${encodeURIComponent(selectedProviderId)}`,
         {
           method: "PUT",
@@ -533,13 +607,14 @@ export function MediaDriversPanel({
           }),
         },
       );
-      setConnectionDriver(null);
+      if (testingDriver) setConnectionData(saved.connection);
+      closeConnectionDialog();
     } catch (reason) {
       setConnectionError(
         reason instanceof Error ? reason.message : "保存连接失败，请重试。",
       );
     } finally {
-      setConnectionBusy(false);
+      setConnectionSaving(false);
     }
   };
 
@@ -715,7 +790,7 @@ export function MediaDriversPanel({
                       variant="outline"
                       size="sm"
                       disabled={busy}
-                      onClick={() => setTestingDriver(driver)}
+                      onClick={() => openTestDialog(driver)}
                     >
                       <PlayIcon className="size-3.5" aria-hidden="true" />
                       试跑
@@ -1104,7 +1179,7 @@ export function MediaDriversPanel({
       <Dialog
         open={connectionDriver !== null}
         onOpenChange={(open) => {
-          if (!open) setConnectionDriver(null);
+          if (!open) closeConnectionDialog();
         }}
       >
         <DialogContent className="max-h-[88vh] w-[min(92vw,720px)] sm:max-w-[720px] p-6 gap-5 grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip">
@@ -1119,49 +1194,43 @@ export function MediaDriversPanel({
               <span className="text-ui-base text-foreground-subtle">
                 绑定供应商
               </span>
-              {providers.length > 0 ? (
-                <Select
-                  value={selectedProviderId}
-                  onValueChange={(value) => {
-                    setSelectedProviderId(value);
-                    if (connectionDriver) {
-                      void loadConnection(connectionDriver, value);
-                    }
-                  }}
-                >
-                  <SelectTrigger aria-label="绑定供应商" className="w-60">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {providers.map((item) => (
-                      <SelectItem key={item.id} value={item.id}>
-                        {item.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2">
+                {providers.length > 0 ? (
+                  <Select
+                    disabled={connectionSaving}
+                    value={selectedProviderId}
+                    onValueChange={selectProvider}
+                  >
+                    <SelectTrigger aria-label="绑定供应商" className="w-60">
+                      <SelectValue placeholder="选择供应商" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {providers.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {item.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
                   <span className="text-ui-xs text-foreground-subtle">
                     暂无可绑定供应商
                   </span>
-                  {onRequestAddProvider ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setConnectionDriver(null);
-                        onRequestAddProvider();
-                      }}
-                    >
-                      先添加供应商
-                    </Button>
-                  ) : null}
-                </div>
-              )}
+                )}
+                {onRequestAddProvider ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={connectionSaving}
+                    onClick={onRequestAddProvider}
+                  >
+                    添加供应商
+                  </Button>
+                ) : null}
+              </div>
             </div>
-            {connectionDriver?.currentVersion.manifest.connectionFields.map(
+            {formDriver?.currentVersion.manifest.connectionFields.map(
               (field) => {
                 const configuredSecret =
                   field.secret &&
@@ -1175,6 +1244,8 @@ export function MediaDriversPanel({
                       {field.label}
                     </span>
                     <Input
+                      aria-label={field.label}
+                      disabled={connectionSaving}
                       type={field.secret ? "password" : "text"}
                       value={
                         field.secret
@@ -1202,7 +1273,8 @@ export function MediaDriversPanel({
                 );
               },
             )}
-            {connectionDriver &&
+            {connectionData !== undefined &&
+            connectionDriver &&
             connectionDriver.currentVersion.approvedOrigins.length > 0 ? (
               <div className="space-y-1.5 border-t border-border pt-3">
                 <div className="text-ui-xs text-foreground-subtle">
@@ -1220,6 +1292,7 @@ export function MediaDriversPanel({
                         >
                           <input
                             type="checkbox"
+                            disabled={connectionSaving}
                             checked={checked}
                             onChange={(event) => {
                               const nextChecked = event.target.checked;
@@ -1244,6 +1317,16 @@ export function MediaDriversPanel({
                 className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-sm text-destructive"
               >
                 {connectionError}
+                {connectionData === undefined ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setConnectionError(null)}
+                  >
+                    重新读取
+                  </Button>
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -1251,16 +1334,21 @@ export function MediaDriversPanel({
             <Button
               type="button"
               variant="ghost"
-              onClick={() => setConnectionDriver(null)}
+              disabled={connectionSaving}
+              onClick={closeConnectionDialog}
             >
               取消
             </Button>
             <Button
               type="button"
-              disabled={connectionBusy || !selectedProviderId}
+              disabled={
+                connectionSaving ||
+                !selectedProviderId ||
+                connectionData === undefined
+              }
               onClick={() => void handleSaveConnection()}
             >
-              {connectionBusy ? (
+              {connectionLoading || connectionSaving ? (
                 <Loader2Icon className="size-3.5 animate-spin" />
               ) : null}
               保存连接
@@ -1268,11 +1356,24 @@ export function MediaDriversPanel({
           </div>
         </DialogContent>
       </Dialog>
-      <MediaDriverTestDialog
-        driver={testingDriver}
-        providers={providers}
-        onClose={() => setTestingDriver(null)}
-      />
+      {testingDriver ? (
+        <MediaDriverTestDialog
+          key={`${testingDriver.id}:${testingDriver.currentVersion.id}`}
+          open={connectionDriver === null}
+          driver={testingDriver}
+          providers={providers}
+          providerId={selectedProviderId}
+          onProviderChange={selectProvider}
+          connection={connectionData}
+          connectionError={connectionError}
+          onConfigureConnection={() => openConnectionDialog(testingDriver)}
+          onRequestAddProvider={onRequestAddProvider}
+          onClose={() => {
+            setTestingDriver(null);
+            selectProvider("");
+          }}
+        />
+      ) : null}
 
       <Dialog
         open={versionsModal !== null}

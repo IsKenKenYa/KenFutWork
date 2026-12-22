@@ -590,7 +590,6 @@ export function ModelProviderSection({
         <MediaDriversPanel
           providers={nativeProviders}
           onRequestAddProvider={() => {
-            setActiveTab("providers");
             setInitialPaste(null);
             setAddDialogInitialMode("choose");
             setAddDialogOpen(true);
