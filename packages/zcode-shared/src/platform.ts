@@ -589,6 +589,7 @@ export interface HostSkillMarketplaceItem {
   homepage?: string;
   repository?: string;
   license?: string;
+  installUrl?: string;
 }
 
 export interface HostSkillMarketplaceSearchResult {
@@ -695,7 +696,13 @@ export interface IPlatformService {
     }): Promise<HostSkillMarketplaceSearchResult>;
     install(input: {
       packageName: string;
+      installUrl?: string;
     }): Promise<{ status: "added" | "alreadyInstalled" }>;
+    marketSources?: {
+      list(): Promise<string[]>;
+      add(input: { url: string }): Promise<string[]>;
+      remove(input: { url: string }): Promise<string[]>;
+    };
   };
   /**
    * 宿主接通的技能导入来源（git 仓库 / zip 包暂存）；未声明的平台不出现对应入口。
@@ -720,6 +727,11 @@ export interface IPlatformService {
       name: string;
       values: Record<string, string>;
     }): Promise<{ status: "added" | "alreadyInstalled" }>;
+    marketSources?: {
+      list(): Promise<string[]>;
+      add(input: { url: string }): Promise<string[]>;
+      remove(input: { url: string }): Promise<string[]>;
+    };
   };
   mcpSettingsCapabilities?: {
     databaseRecords: boolean;

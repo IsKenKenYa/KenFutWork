@@ -17,6 +17,8 @@
  * @module marketplace-service
  */
 
+import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
+import { z } from "zod";
 import {
   type ImportedSkill,
   importFromGitHub,
@@ -62,6 +64,123 @@ export interface MarketplaceSkill {
   homepage?: string;
   repository?: string;
   license?: string;
+  installUrl?: string;
+}
+
+/** 复用 MCP 市场的读取预算，避免为自定义技能市场另写一套超时/体积数字。 */
+const CUSTOM_MARKET_TIMEOUT_MS =
+  AGENT_GOVERNANCE_DEFAULTS.mcpMarketplaceFetchTimeoutMs;
+const CUSTOM_MARKET_MAX_BYTES =
+  AGENT_GOVERNANCE_DEFAULTS.mcpMarketplaceReadMaxBytes;
+
+const httpUrlSchema = z.url().refine((value) => /^https?:\/\//u.test(value), {
+  message: "必须使用 http(s) 地址。",
+});
+
+const customSkillMarketManifestSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  description: z.string().max(2_000).optional(),
+  skills: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(120),
+        description: z.string().max(2_000).optional(),
+        author: z.string().max(120).optional(),
+        version: z.string().max(64).optional(),
+        homepage: httpUrlSchema.optional(),
+        repository: httpUrlSchema.optional(),
+        license: z.string().max(120).optional(),
+        url: httpUrlSchema,
+      }),
+    )
+    .max(500),
+});
+
+async function fetchCustomSkillManifest(url: string): Promise<string> {
+  const response = await fetch(url, {
+    headers: { accept: "application/json", "user-agent": USER_AGENT },
+    signal: AbortSignal.timeout(CUSTOM_MARKET_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw new Error(`读取失败（HTTP ${response.status}）`);
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("响应没有可读内容");
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > CUSTOM_MARKET_MAX_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw new Error("清单超过大小上限");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/**
+ * 读取用户添加的自定义技能市场清单。
+ * 清单是公开 JSON：`{ name?, description?, skills: [{ name, description?, url, ... }] }`。
+ * 单个来源失败只记日志并跳过，不影响内置 npm 市场与其他来源。
+ */
+export async function searchCustomSkillSources(
+  urls: readonly string[],
+  query: string,
+): Promise<MarketplaceSkill[]> {
+  const unique = [...new Set(urls.map((url) => url.trim()).filter(Boolean))];
+  if (unique.length === 0) return [];
+  const results: MarketplaceSkill[] = [];
+  for (const [sourceIndex, url] of unique.entries()) {
+    try {
+      const text = await fetchCustomSkillManifest(url);
+      let json: unknown;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        throw new Error("清单不是合法 JSON");
+      }
+      const parsed = customSkillMarketManifestSchema.safeParse(json);
+      if (!parsed.success) throw new Error("清单缺少 skills 条目");
+      const sourceName = parsed.data.name ?? new URL(url).hostname;
+      for (const [skillIndex, skill] of parsed.data.skills.entries()) {
+        if (
+          !matchesMarketQuery(
+            {
+              name: skill.name,
+              description: skill.description ?? "",
+              keywords: [],
+            },
+            query,
+          )
+        ) {
+          continue;
+        }
+        results.push({
+          packageName: `custom:${sourceIndex}:${skillIndex}:${skill.name}`,
+          name: skill.name,
+          description: skill.description ?? "",
+          author: skill.author ?? sourceName,
+          version: skill.version ?? "1.0.0",
+          downloads: 0,
+          keywords: [],
+          ...(skill.homepage ? { homepage: skill.homepage } : {}),
+          ...(skill.repository ? { repository: skill.repository } : {}),
+          ...(skill.license ? { license: skill.license } : {}),
+          installUrl: skill.url,
+        });
+      }
+    } catch (error) {
+      console.warn(
+        `[marketplace] 自定义技能市场读取失败 ${url}：`,
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+  return results;
 }
 
 export interface MarketplaceSearchResult {

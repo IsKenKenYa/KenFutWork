@@ -22,7 +22,7 @@ export interface SettingsOperations {
   findRuntimeGovernance(instanceId: string): Promise<unknown>;
   upsertRuntimeGovernance(
     instanceId: string,
-    patch: Record<string, string | number | boolean>,
+    patch: Record<string, unknown>,
   ): Promise<void>;
   findCodeUiReconnectDelayMs(instanceId: string): Promise<number | null>;
   upsertCodeUiReconnectDelayMs(

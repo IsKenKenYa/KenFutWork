@@ -284,7 +284,7 @@ it("原Code侧栏的技能与MCP操作交给共用宿主文档，主工作区不
     }),
   );
   expect(screen.queryByTestId("settings-page")).toBeNull();
-  fireEvent.click(await screen.findByRole("button", { name: /^MCP 服务器$/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^MCP$/ }));
   expect(open).toHaveBeenLastCalledWith(
     expect.objectContaining({
       page: "settings",

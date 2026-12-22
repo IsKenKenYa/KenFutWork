@@ -563,6 +563,22 @@ export class CodeHttpChannelClient implements IChannelClient {
     return readHostResponse<T>(response);
   }
 
+  /** PATCH 请求（实例设置等部分更新）。 */
+  async patchRequest<T>(path: string, body: unknown): Promise<T> {
+    const response = await fetch(
+      `${this.config.apiBase.replace(/\/$/u, "")}${path}`,
+      {
+        method: "PATCH",
+        credentials: "include",
+        signal: this.controller.signal,
+        headers: { ...this.headers(), "content-type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+    reportAccessLost(response.status);
+    return readHostResponse<T>(response);
+  }
+
   private readonly pluginIcons = new Map<string, Promise<string | undefined>>();
   private readonly pluginIconUrls = new Set<string>();
   async resolvePluginIcon(resource: string): Promise<string | undefined> {

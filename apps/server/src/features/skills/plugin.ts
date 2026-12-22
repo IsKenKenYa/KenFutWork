@@ -245,6 +245,13 @@ export function createSkillsPlugin(): PluginDefinition {
         localAccess: ctx.get("localAccess"),
         skillsRepository,
         localInstance: ctx.get("localInstance"),
+        listSources: async () => {
+          const actor = await ctx.get("localInstance").serviceActor();
+          const settings = await ctx
+            .get("settings")
+            .getInstanceSettings(actor, actor.instanceId);
+          return settings.skillMarketSources;
+        },
       });
       void registerSkillImportSourceRoutes(ctx.app, {
         localAccess: ctx.get("localAccess"),

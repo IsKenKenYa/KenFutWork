@@ -1,6 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { matchesMarketQuery } from "./marketplace-service.js";
+import {
+  matchesMarketQuery,
+  searchCustomSkillSources,
+} from "./marketplace-service.js";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 /**
  * 回归背景：npm 的 `text=` 对多词是**相关性排序**而非过滤——查一个精确包名仍返回
@@ -33,5 +40,88 @@ describe("市场查询过滤", () => {
   it("不相关查询被过滤掉", () => {
     expect(matchesMarketQuery(ITEM, "yahoo-finance")).toBe(false);
     expect(matchesMarketQuery(ITEM, "zzz-not-exist")).toBe(false);
+  });
+});
+
+describe("自定义技能市场来源", () => {
+  const manifestUrl = "https://market.example.com/skills.json";
+
+  it("读取清单并按关键词过滤，失败的来源只跳过自己", async () => {
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url === manifestUrl) {
+        return Response.json({
+          name: "团队技能",
+          skills: [
+            {
+              name: "Writer",
+              description: "写文案",
+              url: "https://github.com/acme/writer",
+            },
+            {
+              name: "Designer",
+              description: "画图",
+              author: "张三",
+              version: "2.0",
+              homepage: "https://example.com/designer",
+              repository: "https://github.com/acme/designer",
+              license: "MIT",
+              url: "https://github.com/acme/designer",
+            },
+          ],
+        });
+      }
+      return new Response(null, { status: 500 });
+    });
+
+    const all = await searchCustomSkillSources(
+      [manifestUrl, "https://bad.example.com/missing.json"],
+      "",
+    );
+    expect(all).toHaveLength(2);
+    expect(all[0]).toMatchObject({
+      packageName: "custom:0:0:Writer",
+      name: "Writer",
+      description: "写文案",
+      author: "团队技能",
+      version: "1.0.0",
+      installUrl: "https://github.com/acme/writer",
+    });
+    expect(all[1]).toMatchObject({
+      packageName: "custom:0:1:Designer",
+      author: "张三",
+      version: "2.0",
+      homepage: "https://example.com/designer",
+      repository: "https://github.com/acme/designer",
+      license: "MIT",
+      installUrl: "https://github.com/acme/designer",
+    });
+
+    const filtered = await searchCustomSkillSources([manifestUrl], "WRITER");
+    expect(filtered.map((item) => item.name)).toEqual(["Writer"]);
+  });
+
+  it("清单格式不对或技能地址不是 http(s) 时跳过该来源", async () => {
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url === "https://bad.example.com/format.json") {
+        return Response.json({ name: "缺技能数组" });
+      }
+      return Response.json({
+        skills: [
+          {
+            name: "Unsafe",
+            url: "file:///etc/passwd",
+          },
+        ],
+      });
+    });
+    expect(
+      await searchCustomSkillSources(
+        [
+          "https://bad.example.com/format.json",
+          "https://bad.example.com/url.json",
+        ],
+        "",
+      ),
+    ).toEqual([]);
   });
 });

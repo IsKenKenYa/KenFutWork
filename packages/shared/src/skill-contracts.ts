@@ -352,6 +352,13 @@ export const marketplaceSkillSchema = z.object({
   homepage: z.string().optional(),
   repository: z.string().optional(),
   license: z.string().optional(),
+  /** 自定义市场条目的技能导入地址；npm 市场条目不携带。 */
+  installUrl: z
+    .url()
+    .refine((value) => /^https?:\/\//u.test(value), {
+      message: "导入地址必须是 http(s) 地址。",
+    })
+    .optional(),
 });
 export type MarketplaceSkill = z.infer<typeof marketplaceSkillSchema>;
 
@@ -372,6 +379,13 @@ export type MarketplaceDetail = z.infer<typeof marketplaceDetailSchema>;
 
 export const marketplaceInstallRequestSchema = z.object({
   packageName: z.string().min(1),
+  /** 自定义市场条目的技能导入地址；缺省走内置 npm 技能市场安装。 */
+  installUrl: z
+    .url()
+    .refine((value) => /^https?:\/\//u.test(value), {
+      message: "导入地址必须是 http(s) 地址。",
+    })
+    .optional(),
 });
 export type MarketplaceInstallRequest = z.infer<
   typeof marketplaceInstallRequestSchema

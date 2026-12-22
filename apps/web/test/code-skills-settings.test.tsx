@@ -1,3 +1,4 @@
+import { instanceSettingsSchema } from "@kenfutwork/shared";
 import {
   act,
   cleanup,
@@ -12,7 +13,6 @@ import { PlatformProvider } from "@zui/hooks/usePlatform";
 import { ServiceProvider } from "@zui/hooks/useServices";
 import { ZCodeIntlProvider } from "@zui/i18n/IntlProvider";
 import { Root } from "@zui/Root";
-import { SkillsImportDialog } from "@zui/settings/ExternalAgentImportDialog";
 import { SkillsSection } from "@zui/settings/SkillsSection";
 import { useSkillStore } from "@zui/store/skillStore";
 import { TabStoreProvider } from "@zui/store/TabStoreProvider";
@@ -63,7 +63,6 @@ async function openSkillsPage(
     failLoad?: boolean;
     invalidList?: boolean;
     invalidDiagnostic?: boolean;
-    importDialog?: boolean;
     root?: boolean;
     workspacePath?: string;
     deferToggle?: boolean;
@@ -84,6 +83,8 @@ async function openSkillsPage(
       install?: "ok" | "duplicate" | "fail";
       /** 市场里的技能总数，超过一页时出现「加载更多」。 */
       total?: number;
+      /** 第一条自定义市场条目的导入地址。 */
+      installUrl?: string;
     };
     /** 返回空技能列表，测试空态操作入口。 */
     empty?: boolean;
@@ -93,11 +94,10 @@ async function openSkillsPage(
   installCodeRootBrowser();
   const calls: Array<{ service: string; method: string; args: unknown[] }> = [];
   const fallback = createCodeRootHostFetch(calls, { rejectOpen: false });
-  // 技能导入来源的暂存状态：发生过暂存后，settings-sync.detect 返回来源里的技能
-  let stagedSeen = false;
-  let stagedLabel = "";
-  // 导入对话框的开关（受控渲染，供「关闭后释放来源」用例驱动）
-  let importDialogOpen = true;
+  const settingsState = instanceSettingsSchema.parse({ defaultModel: "" });
+  // 本轮暂存的技能导入来源：发生暂存后，settings-sync.detect 返回来源里的技能
+  let staged: { kind: "git" | "zip"; label: string } | null = null;
+  let zipStageCount = 0;
   let delayNextRead = false;
   let pluginInstalled = true;
   let settleRead: (value: Response) => void = () => {};
@@ -137,6 +137,21 @@ async function openSkillsPage(
     });
   vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
     if (url.endsWith("/api/plugins")) return Response.json({ plugins: [] });
+    if (url.endsWith("/api/instance/settings")) {
+      if (options?.method === "PATCH") {
+        const patch = JSON.parse(String(options.body)) as Record<
+          string,
+          unknown
+        >;
+        calls.push({
+          service: "instance-settings",
+          method: "patch",
+          args: [patch],
+        });
+        Object.assign(settingsState, patch);
+      }
+      return Response.json({ settings: settingsState });
+    }
     const marketplace = scenario.marketplace ?? {};
     if (url.includes("/api/skills/marketplace/search")) {
       const params = new URL(url, "https://host.example").searchParams;
@@ -166,6 +181,9 @@ async function openSkillsPage(
             version: "1.0.0",
             downloads: 10,
             keywords: [],
+            ...(ordinal === 1 && marketplace.installUrl
+              ? { installUrl: marketplace.installUrl }
+              : {}),
           };
         },
       );
@@ -224,8 +242,7 @@ async function openSkillsPage(
           { status: 400 },
         );
       }
-      stagedSeen = true;
-      stagedLabel = body.url;
+      staged = { kind: "git", label: body.url };
       return Response.json(
         { source: { id: "staged-git-1", kind: "git", label: body.url } },
         { status: 201 },
@@ -251,10 +268,16 @@ async function openSkillsPage(
           { status: 400 },
         );
       }
-      stagedSeen = true;
-      stagedLabel = fileName;
+      zipStageCount += 1;
+      staged = { kind: "zip", label: fileName };
       return Response.json(
-        { source: { id: "staged-zip-1", kind: "zip", label: fileName } },
+        {
+          source: {
+            id: `staged-zip-${zipStageCount}`,
+            kind: "zip",
+            label: fileName,
+          },
+        },
         { status: 201 },
       );
     }
@@ -272,43 +295,48 @@ async function openSkillsPage(
       if (call.service === "settings-sync") {
         calls.push(call);
         if (call.method === "detect") {
+          if (!staged) {
+            return Response.json({ result: { agents: [] } });
+          }
+          const stagedSource = staged;
           return Response.json({
-            result: stagedSeen
-              ? {
-                  agents: [
+            result: {
+              agents: [
+                {
+                  agent:
+                    stagedSource.kind === "git"
+                      ? "gitRepository"
+                      : "zipArchive",
+                  discovered: true,
+                  categories: [
                     {
-                      agent: "gitRepository",
-                      discovered: true,
-                      categories: [
+                      category: "skills",
+                      discoveredCount: 1,
+                      importableCount: 1,
+                      skippedCount: 0,
+                      sourcePaths: [stagedSource.label],
+                      sourceRoots: [
                         {
-                          category: "skills",
+                          scope: "global",
+                          path: stagedSource.label,
                           discoveredCount: 1,
                           importableCount: 1,
                           skippedCount: 0,
-                          sourcePaths: [stagedLabel],
-                          sourceRoots: [
+                          skills: [
                             {
-                              scope: "global",
-                              path: stagedLabel,
-                              discoveredCount: 1,
-                              importableCount: 1,
-                              skippedCount: 0,
-                              skills: [
-                                {
-                                  name: "Writer",
-                                  path: "staged://git/writer",
-                                  importable: true,
-                                },
-                              ],
+                              name: "Writer",
+                              path: `staged://${stagedSource.kind}/writer`,
+                              importable: true,
                             },
                           ],
-                          selectedByDefault: true,
                         },
                       ],
+                      selectedByDefault: true,
                     },
                   ],
-                }
-              : { agents: [] },
+                },
+              ],
+            },
           });
         }
         if (call.method === "importSelected") {
@@ -323,7 +351,8 @@ async function openSkillsPage(
               failedCount: 0,
               taskResults: [
                 {
-                  agent: "gitRepository",
+                  agent:
+                    staged?.kind === "zip" ? "zipArchive" : "gitRepository",
                   category: "skills",
                   status: "success",
                   importedCount: importedPaths.length,
@@ -464,17 +493,6 @@ async function openSkillsPage(
                   restoreSession={false}
                   allowRemoteWorkspace={false}
                 />
-              ) : scenario.importDialog ? (
-                <SkillsImportDialog
-                  open={importDialogOpen}
-                  workspacePath={null}
-                  settingsSyncService={host.services.settingsSyncService}
-                  onOpenChange={(next) => {
-                    importDialogOpen = next;
-                    view.rerender(page(scenario.workspacePath));
-                  }}
-                  onImported={() => {}}
-                />
               ) : (
                 <SkillsSection
                   {...(workspacePath ? { workspacePath } : {})}
@@ -502,11 +520,6 @@ async function openSkillsPage(
     settleRead,
     settleToggle,
     changeTarget: (path: string) => view.rerender(page(path)),
-    /** 切换导入对话框开关并重渲染（onOpenChange 也走同一条路径）。 */
-    setImportDialogOpen: (open: boolean) => {
-      importDialogOpen = open;
-      view.rerender(page(scenario.workspacePath));
-    },
   };
 }
 
@@ -582,27 +595,27 @@ async function openMarketplace(
 ) {
   const opened = await openSkillsPage(scenario);
   await openAddMenu();
-  fireEvent.click(await screen.findByRole("menuitem", { name: "从市场添加" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "浏览市场" }));
   const dialog = await screen.findByRole("dialog");
   return { ...opened, dialog };
 }
 
-it("「添加」下拉依次是导入、从市场添加、使用 agent 创建", async () => {
+it("「添加」下拉依次是浏览市场、Agent 创建、添加市场、从 URL 导入、从 ZIP 导入", async () => {
   await openSkillsPage();
   expect(menuItemNames(await openAddMenu())).toEqual([
-    "导入",
-    "从市场添加",
-    "使用 agent 创建",
+    "浏览市场",
+    "Agent 创建",
+    "添加市场",
+    "从 URL 导入",
+    "从 ZIP 导入",
   ]);
 });
 
-it("「使用 agent 创建」以创造模式创建新任务", async () => {
+it("「Agent 创建」以创造模式创建新任务", async () => {
   const onCreateTask = vi.fn();
   await openSkillsPage({ onCreateTask });
   await openAddMenu();
-  fireEvent.click(
-    await screen.findByRole("menuitem", { name: "使用 agent 创建" }),
-  );
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Agent 创建" }));
   expect(onCreateTask).toHaveBeenCalledWith(
     expect.objectContaining({
       initialPrompt: "创建一个技能：\n",
@@ -611,23 +624,180 @@ it("「使用 agent 创建」以创造模式创建新任务", async () => {
   );
 });
 
-it("宿主未接通技能市场时，下拉里不出现「从市场添加」", async () => {
+it("宿主未接通技能市场时，下拉里不出现浏览市场与添加市场", async () => {
   await openSkillsPage({ withoutMarketplace: true });
   expect(menuItemNames(await openAddMenu())).toEqual([
-    "导入",
-    "使用 agent 创建",
+    "Agent 创建",
+    "从 URL 导入",
+    "从 ZIP 导入",
   ]);
 });
 
-it("「导入」打开导入对话框", async () => {
-  await openSkillsPage();
+it("从 URL 导入打开专用对话框，提交后导入来源里的技能并释放暂存", async () => {
+  const { calls } = await openSkillsPage();
   await openAddMenu();
-  fireEvent.click(await screen.findByRole("menuitem", { name: "导入" }));
-  const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText("导入外部 Agent 技能")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("menuitem", { name: "从 URL 导入" }));
+  const dialog = await screen.findByRole("dialog", {
+    name: "从 URL 导入技能",
+  });
+  const submit = within(dialog).getByRole("button", {
+    name: "导入",
+  }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(
+    within(dialog).getByRole("textbox", { name: "技能仓库链接" }),
+    { target: { value: "https://github.com/anthropics/skills" } },
+  );
+  expect(submit.disabled).toBe(false);
+  const listCallsBefore = skillListCalls(calls).length;
+  fireEvent.click(submit);
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "从 URL 导入技能" }),
+    ).toBeNull(),
+  );
+  expect(
+    calls.filter((call) => call.service === "skill-import-source"),
+  ).toEqual([
+    {
+      service: "skill-import-source",
+      method: "stageGit",
+      args: [{ url: "https://github.com/anthropics/skills" }],
+    },
+    {
+      service: "skill-import-source",
+      method: "release",
+      args: [{ id: "staged-git-1" }],
+    },
+  ]);
+  const detectCall = calls.find(
+    (call) => call.service === "settings-sync" && call.method === "detect",
+  );
+  expect(detectCall?.args[0]).toMatchObject({ categories: ["skills"] });
+  const importCall = calls.find(
+    (call) =>
+      call.service === "settings-sync" && call.method === "importSelected",
+  );
+  expect(importCall?.args[0]).toMatchObject({
+    selections: [
+      {
+        agent: "gitRepository",
+        category: "skills",
+        targetScope: "global",
+        skillPaths: ["staged://git/writer"],
+      },
+    ],
+  });
+  await waitFor(() =>
+    expect(skillListCalls(calls).length).toBeGreaterThan(listCallsBefore),
+  );
 });
 
-it("「从市场添加」打开技能市场：打开即浏览第一页", async () => {
+it("从 ZIP 导入上传压缩包并导入其中技能", async () => {
+  const { calls } = await openSkillsPage();
+  await openAddMenu();
+  fireEvent.click(await screen.findByRole("menuitem", { name: "从 ZIP 导入" }));
+  const dialog = await screen.findByRole("dialog", {
+    name: "从 ZIP 导入技能",
+  });
+  const input = dialog.querySelector(
+    'input[data-testid="skill-import-zip-input"]',
+  ) as HTMLInputElement;
+  expect(input).not.toBeNull();
+  const submit = within(dialog).getByRole("button", {
+    name: "导入",
+  }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(input, {
+    target: {
+      files: [new File(["PK"], "demo-skills.zip", { type: "application/zip" })],
+    },
+  });
+  expect(within(dialog).getByText("demo-skills.zip")).toBeTruthy();
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(submit);
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "从 ZIP 导入技能" }),
+    ).toBeNull(),
+  );
+  expect(
+    calls.filter((call) => call.service === "skill-import-source"),
+  ).toEqual([
+    {
+      service: "skill-import-source",
+      method: "stageZip",
+      args: [{ fileName: "demo-skills.zip" }],
+    },
+    {
+      service: "skill-import-source",
+      method: "release",
+      args: [{ id: "staged-zip-1" }],
+    },
+  ]);
+  const importCall = calls.find(
+    (call) =>
+      call.service === "settings-sync" && call.method === "importSelected",
+  );
+  expect(importCall?.args[0]).toMatchObject({
+    selections: [
+      {
+        agent: "zipArchive",
+        category: "skills",
+        targetScope: "global",
+        skillPaths: ["staged://zip/writer"],
+      },
+    ],
+  });
+});
+
+it("导入来源失败时在对话框里显示原因且不假装导入", async () => {
+  const { calls } = await openSkillsPage({ importSources: { git: "fail" } });
+  await openAddMenu();
+  fireEvent.click(await screen.findByRole("menuitem", { name: "从 URL 导入" }));
+  const dialog = await screen.findByRole("dialog", {
+    name: "从 URL 导入技能",
+  });
+  fireEvent.change(
+    within(dialog).getByRole("textbox", { name: "技能仓库链接" }),
+    { target: { value: "https://github.com/private/repo" } },
+  );
+  fireEvent.click(within(dialog).getByRole("button", { name: "导入" }));
+  await within(dialog).findByText(/只支持公开仓库/);
+  expect(calls.filter((call) => call.service === "settings-sync")).toEqual([]);
+});
+
+it("添加技能市场对话框保存与移除来源地址", async () => {
+  const { calls } = await openSkillsPage();
+  await openAddMenu();
+  fireEvent.click(await screen.findByRole("menuitem", { name: "添加市场" }));
+  const dialog = await screen.findByRole("dialog", {
+    name: "添加技能市场",
+  });
+  expect(within(dialog).getByText("JSON 需含 skills")).toBeTruthy();
+  const input = within(dialog).getByTestId(
+    "marketplace-source-input",
+  ) as HTMLInputElement;
+  fireEvent.change(input, {
+    target: { value: "https://example.com/skills-market.json" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "添加" }));
+  await within(dialog).findByTestId("marketplace-source-row");
+  fireEvent.click(within(dialog).getByRole("button", { name: "移除市场" }));
+  await waitFor(() =>
+    expect(within(dialog).queryByTestId("marketplace-source-row")).toBeNull(),
+  );
+  expect(
+    calls
+      .filter((call) => call.service === "instance-settings")
+      .map((call) => call.args[0]),
+  ).toEqual([
+    { skillMarketSources: ["https://example.com/skills-market.json"] },
+    { skillMarketSources: [] },
+  ]);
+});
+
+it("「浏览市场」打开技能市场：打开即浏览第一页", async () => {
   const { calls, dialog } = await openMarketplace();
   const items = await within(dialog).findAllByTestId("skill-marketplace-item");
   expect(items).toHaveLength(2);
@@ -708,6 +878,27 @@ it("此前从市场添加过的技能直接显示「已添加」", async () => {
   ).toBeTruthy();
   expect(within(second as HTMLElement).getByText("已添加")).toBeTruthy();
   expect(within(second as HTMLElement).queryByRole("button")).toBeNull();
+});
+
+it("自定义技能市场条目安装时把导入地址一并提交", async () => {
+  const { calls, dialog } = await openMarketplace({
+    marketplace: { installUrl: "https://example.com/custom-skill.zip" },
+  });
+  const [item] = await within(dialog).findAllByTestId("skill-marketplace-item");
+  fireEvent.click(
+    within(item as HTMLElement).getByRole("button", { name: "添加" }),
+  );
+  await within(item as HTMLElement).findByText("已添加");
+  expect(marketplaceCalls(calls)).toContainEqual({
+    service: "skill-marketplace",
+    method: "install",
+    args: [
+      {
+        packageName: "skill-1",
+        installUrl: "https://example.com/custom-skill.zip",
+      },
+    ],
+  });
 });
 
 it("重复添加时条目也标成「已添加」，不显示失败", async () => {
@@ -837,133 +1028,19 @@ it("技能读取失败显示错误，不显示尚未安装的假空态", async (
   expect(screen.queryByText("尚未安装技能")).toBeNull();
 });
 
-it("导入对话框接通后扫描技能来源，并出现添加仓库与 zip 入口", async () => {
-  const { calls } = await openSkillsPage({ importDialog: true });
-  await screen.findByRole("button", { name: "添加仓库" });
-  expect(screen.getByRole("button", { name: "添加 zip 包" })).not.toBeNull();
-  const detectCalls = calls.filter(
-    (call) => call.service === "settings-sync" && call.method === "detect",
-  );
-  expect(detectCalls).toHaveLength(1);
-  expect(detectCalls[0]?.args[0]).toMatchObject({ categories: ["skills"] });
-});
-
-it("宿主未接通导入来源时不出现添加入口", async () => {
-  await openSkillsPage({ importDialog: true, withoutImportSources: true });
-  expect(screen.queryByRole("button", { name: "添加仓库" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "添加 zip 包" })).toBeNull();
-});
-
-it("输入仓库地址添加后重新扫描，来源里的技能出现在列表", async () => {
-  const { calls } = await openSkillsPage({ importDialog: true });
-  fireEvent.change(screen.getByRole("textbox", { name: "仓库地址" }), {
-    target: { value: "https://github.com/anthropics/skills" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "添加仓库" }));
-  await screen.findByText("Git 仓库");
+it("宿主未接通技能导入来源时，URL 与 ZIP 导入项禁用", async () => {
+  await openSkillsPage({ withoutImportSources: true });
+  const menu = await openAddMenu();
+  const urlItem = within(menu).getByTestId("skill-add-import-url");
+  const zipItem = within(menu).getByTestId("skill-add-import-zip");
   expect(
-    calls.filter((call) => call.service === "skill-import-source"),
-  ).toEqual([
-    {
-      service: "skill-import-source",
-      method: "stageGit",
-      args: [{ url: "https://github.com/anthropics/skills" }],
-    },
-  ]);
+    urlItem.getAttribute("aria-disabled") === "true" ||
+      urlItem.hasAttribute("data-disabled"),
+  ).toBe(true);
   expect(
-    screen.getByText("https://github.com/anthropics/skills"),
-  ).not.toBeNull();
-  expect(
-    calls.filter(
-      (call) => call.service === "settings-sync" && call.method === "detect",
-    ),
-  ).toHaveLength(2);
-});
-
-it("仓库添加失败的原因直接显示在对话框里", async () => {
-  await openSkillsPage({ importDialog: true, importSources: { git: "fail" } });
-  fireEvent.change(screen.getByRole("textbox", { name: "仓库地址" }), {
-    target: { value: "https://github.com/private/repo" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "添加仓库" }));
-  await screen.findByText(/只支持公开仓库/);
-});
-
-it("zip 包以表单上传并出现在来源列表", async () => {
-  const { calls } = await openSkillsPage({ importDialog: true });
-  const dialog = screen.getByRole("dialog");
-  const fileInput = dialog.querySelector(
-    'input[type="file"]',
-  ) as HTMLInputElement;
-  expect(fileInput).not.toBeNull();
-  fireEvent.change(fileInput, {
-    target: {
-      files: [new File(["PK"], "demo-skills.zip", { type: "application/zip" })],
-    },
-  });
-  // 重新扫描后来源行带出 zip 文件名
-  await screen.findByText("demo-skills.zip");
-  expect(
-    calls.filter((call) => call.service === "skill-import-source"),
-  ).toEqual([
-    {
-      service: "skill-import-source",
-      method: "stageZip",
-      args: [{ fileName: "demo-skills.zip" }],
-    },
-  ]);
-});
-
-it("暂存来源里的技能选中后按来源导入并回填结果", async () => {
-  const { calls } = await openSkillsPage({ importDialog: true });
-  fireEvent.change(screen.getByRole("textbox", { name: "仓库地址" }), {
-    target: { value: "https://github.com/anthropics/skills" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "添加仓库" }));
-  await screen.findByText("Git 仓库");
-  fireEvent.click(screen.getByRole("button", { name: "选择该来源下全部技能" }));
-  fireEvent.click(screen.getByRole("button", { name: "导入到全局" }));
-  await screen.findByText("技能导入结果");
-  const importCall = calls.find(
-    (call) =>
-      call.service === "settings-sync" && call.method === "importSelected",
-  );
-  expect(importCall?.args[0]).toMatchObject({
-    selections: [
-      {
-        agent: "gitRepository",
-        category: "skills",
-        targetScope: "global",
-        skillPaths: ["staged://git/writer"],
-      },
-    ],
-  });
-});
-
-it("关闭对话框释放本轮暂存的来源", async () => {
-  const { calls, setImportDialogOpen } = await openSkillsPage({
-    importDialog: true,
-  });
-  fireEvent.change(screen.getByRole("textbox", { name: "仓库地址" }), {
-    target: { value: "https://github.com/anthropics/skills" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "添加仓库" }));
-  await screen.findByText("Git 仓库");
-  setImportDialogOpen(false);
-  await waitFor(() => {
-    expect(
-      calls.filter(
-        (call) =>
-          call.service === "skill-import-source" && call.method === "release",
-      ),
-    ).toEqual([
-      {
-        service: "skill-import-source",
-        method: "release",
-        args: [{ id: "staged-git-1" }],
-      },
-    ]);
-  });
+    zipItem.getAttribute("aria-disabled") === "true" ||
+      zipItem.hasAttribute("data-disabled"),
+  ).toBe(true);
 });
 
 it("原Code侧栏提供技能与MCP直达原页，入口不创建新Task", async () => {
@@ -974,7 +1051,7 @@ it("原Code侧栏提供技能与MCP直达原页，入口不创建新Task", async
   const back = screen.getAllByRole("button", { name: "返回工作区" })[0];
   if (!back) throw new Error("原返回工作区入口缺失");
   fireEvent.click(back);
-  fireEvent.click(await screen.findByRole("button", { name: /^MCP 服务器$/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^MCP$/ }));
   // 侧栏 MCP 入口落到 MCP 分区：空态标题只在 mcps 页签激活时渲染。
   await screen.findByText("尚未安装 MCP 服务器");
   expect(
@@ -1196,17 +1273,19 @@ it("原技能目录的诊断条目无效时明确失败，保留原页面", asyn
   expect(screen.queryByText("尚未安装技能")).toBeNull();
 });
 
-it("空态操作按钮与右上角「添加」下拉统一：含使用 agent 创建、从市场添加与导入", async () => {
+it("空态操作按钮与右上角「添加」下拉统一：含 Agent 创建、浏览市场、从 URL 导入与从 ZIP 导入", async () => {
   const onCreateTask = vi.fn();
   await openSkillsPage({ empty: true, onCreateTask });
   await screen.findByText("尚未安装技能");
 
-  const createButton = screen.getByRole("button", { name: "使用 agent 创建" });
-  const marketButton = screen.getByRole("button", { name: "从市场添加" });
-  const importButton = screen.getByRole("button", { name: "导入" });
+  const createButton = screen.getByRole("button", { name: "Agent 创建" });
+  const marketButton = screen.getByRole("button", { name: "浏览市场" });
+  const urlButton = screen.getByRole("button", { name: "从 URL 导入" });
+  const zipButton = screen.getByRole("button", { name: "从 ZIP 导入" });
   expect(createButton).toBeTruthy();
   expect(marketButton).toBeTruthy();
-  expect(importButton).toBeTruthy();
+  expect(urlButton).toBeTruthy();
+  expect(zipButton).toBeTruthy();
   expect(screen.queryByRole("button", { name: "新建技能" })).toBeNull();
 
   fireEvent.click(createButton);
@@ -1223,10 +1302,11 @@ it("空态操作按钮与右上角「添加」下拉统一：含使用 agent 创
   expect(marketDialog.className).toContain("h-[min(86vh,860px)]");
 });
 
-it("宿主未接通技能市场时，空态也不展示「从市场添加」", async () => {
+it("宿主未接通技能市场时，空态也不展示浏览市场", async () => {
   await openSkillsPage({ empty: true, withoutMarketplace: true });
   await screen.findByText("尚未安装技能");
-  expect(screen.getByRole("button", { name: "使用 agent 创建" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "导入" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "从市场添加" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Agent 创建" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "从 URL 导入" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "从 ZIP 导入" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "浏览市场" })).toBeNull();
 });

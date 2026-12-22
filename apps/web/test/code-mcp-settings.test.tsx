@@ -1,3 +1,4 @@
+import { instanceSettingsSchema } from "@kenfutwork/shared";
 import {
   act,
   cleanup,
@@ -83,6 +84,8 @@ async function openNativeMcpEditor(
     envOrigin?: boolean;
     deferSave?: boolean;
     secondRecord?: boolean;
+    /** 暂无本机 MCP 服务器，展示空态入口。 */
+    empty?: boolean;
     /** MCP 市场的接口应答与宿主接通状态。 */
     marketplace?: {
       /** 市场读取失败。 */
@@ -90,6 +93,10 @@ async function openNativeMcpEditor(
       add?: "ok" | "duplicate" | "fail";
       /** 宿主没有接通 MCP 市场。 */
       withoutCapability?: boolean;
+      /** 首次读取只返回已读到的部分服务（state=loading）。 */
+      loadingPartial?: boolean;
+      /** 市场服务总数；超过一页时测试分页。 */
+      serverCount?: number;
     };
   } = {},
 ) {
@@ -134,10 +141,85 @@ async function openNativeMcpEditor(
         }),
       );
   });
+  const settingsState = instanceSettingsSchema.parse({ defaultModel: "" });
+  const baseServers = [
+    {
+      id: "notion:notion",
+      serverName: "notion",
+      suggestedName: "notion",
+      plugin: "notion",
+      pluginTitle: "Notion",
+      description: "Notion 数据库读写。",
+      author: null,
+      category: "productivity",
+      homepage: null,
+      kind: "http" as const,
+      summary: "https://mcp.notion.com/mcp",
+      inputs: [],
+      addable: true,
+      unsupportedReason: null,
+    },
+    {
+      id: "zoom:zoom-mcp",
+      serverName: "zoom-mcp",
+      suggestedName: "zoom-mcp",
+      plugin: "zoom-plugin",
+      pluginTitle: "Zoom",
+      description: "Zoom 会议服务。",
+      author: null,
+      category: null,
+      homepage: null,
+      kind: "http" as const,
+      summary: "https://mcp.zoom.us/mcp/zoom/streamable",
+      inputs: [
+        {
+          name: "ZOOM_ACCESS_TOKEN",
+          label: "访问令牌",
+          description: "在 Zoom 应用里创建",
+          required: true,
+          secret: true,
+          default: null,
+        },
+      ],
+      addable: true,
+      unsupportedReason: null,
+    },
+    {
+      id: "slack:slack",
+      serverName: "slack",
+      suggestedName: "slack",
+      plugin: "slack",
+      pluginTitle: "Slack",
+      description: "Slack 消息。",
+      author: null,
+      category: null,
+      homepage: null,
+      kind: "http" as const,
+      summary: "https://mcp.slack.com/mcp",
+      inputs: [],
+      addable: false,
+      unsupportedReason: "要登录授权才能连接",
+    },
+  ];
   vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
     if (scenario.noProject && url.endsWith("/workspaces"))
       return Response.json({ workspaces: [] });
     if (url.endsWith("/api/plugins")) return Response.json({ plugins: [] });
+    if (url.endsWith("/api/instance/settings")) {
+      if (options?.method === "PATCH") {
+        const patch = JSON.parse(String(options.body)) as Record<
+          string,
+          unknown
+        >;
+        calls.push({
+          service: "instance-settings",
+          method: "patch",
+          args: [patch],
+        });
+        Object.assign(settingsState, patch);
+      }
+      return Response.json({ settings: settingsState });
+    }
     if (
       url.includes("/api/mcp/claude-marketplace") &&
       !url.includes("/servers")
@@ -153,74 +235,41 @@ async function openNativeMcpEditor(
           { error: { code: "mcp_marketplace_failed", message: "读取失败" } },
           { status: 502 },
         );
+      if (scenario.marketplace?.loadingPartial) {
+        return Response.json({
+          marketplace: { name: "claude-plugins-official", owner: "Anthropic" },
+          state: "loading",
+          refreshing: false,
+          checked: 2,
+          total: 3,
+          unreadable: 0,
+          completedAt: null,
+          message: null,
+          servers: baseServers.slice(0, 2),
+        });
+      }
+      const serverCount = scenario.marketplace?.serverCount;
+      const servers =
+        serverCount === undefined
+          ? baseServers
+          : Array.from({ length: serverCount }, (_, index) => ({
+              ...baseServers[0],
+              id: `srv-${index + 1}:srv-${index + 1}`,
+              serverName: `srv-${index + 1}`,
+              suggestedName: `srv-${index + 1}`,
+              plugin: `plugin-${index + 1}`,
+              pluginTitle: `Plugin ${index + 1}`,
+            }));
       return Response.json({
         marketplace: { name: "claude-plugins-official", owner: "Anthropic" },
         state: "ready",
         refreshing: false,
-        checked: 3,
-        total: 3,
+        checked: servers.length,
+        total: servers.length,
         unreadable: 0,
         completedAt: 1_700_000_000_000,
         message: null,
-        servers: [
-          {
-            id: "notion:notion",
-            serverName: "notion",
-            suggestedName: "notion",
-            plugin: "notion",
-            pluginTitle: "Notion",
-            description: "Notion 数据库读写。",
-            author: null,
-            category: "productivity",
-            homepage: null,
-            kind: "http",
-            summary: "https://mcp.notion.com/mcp",
-            inputs: [],
-            addable: true,
-            unsupportedReason: null,
-          },
-          {
-            id: "zoom:zoom-mcp",
-            serverName: "zoom-mcp",
-            suggestedName: "zoom-mcp",
-            plugin: "zoom-plugin",
-            pluginTitle: "Zoom",
-            description: "Zoom 会议服务。",
-            author: null,
-            category: null,
-            homepage: null,
-            kind: "http",
-            summary: "https://mcp.zoom.us/mcp/zoom/streamable",
-            inputs: [
-              {
-                name: "ZOOM_ACCESS_TOKEN",
-                label: "访问令牌",
-                description: "在 Zoom 应用里创建",
-                required: true,
-                secret: true,
-                default: null,
-              },
-            ],
-            addable: true,
-            unsupportedReason: null,
-          },
-          {
-            id: "slack:slack",
-            serverName: "slack",
-            suggestedName: "slack",
-            plugin: "slack",
-            pluginTitle: "Slack",
-            description: "Slack 消息。",
-            author: null,
-            category: null,
-            homepage: null,
-            kind: "http",
-            summary: "https://mcp.slack.com/mcp",
-            inputs: [],
-            addable: false,
-            unsupportedReason: "要登录授权才能连接",
-          },
-        ],
+        servers,
       });
     }
     if (
@@ -265,8 +314,9 @@ async function openNativeMcpEditor(
             );
           return Response.json({
             result: {
-              servers:
-                scenario.deferFirstRead || scenario.secondRecord
+              servers: scenario.empty
+                ? []
+                : scenario.deferFirstRead || scenario.secondRecord
                   ? [record, secondRecord]
                   : [record],
             },
@@ -374,8 +424,12 @@ async function openNativeMcpEditor(
     setPendingSettingsPluginIntent("mcps");
     fireEvent.click(settings);
   }
-  await screen.findByText("native-probe", { exact: true });
-  if (!scenario.skipEdit) {
+  if (scenario.empty) {
+    await screen.findByText("尚未安装 MCP 服务器");
+  } else {
+    await screen.findByText("native-probe", { exact: true });
+  }
+  if (!scenario.skipEdit && !scenario.empty) {
     fireEvent.click(screen.getByText("native-probe", { exact: true }));
     await waitFor(() =>
       expect(
@@ -785,15 +839,33 @@ async function openMcpAddMenu() {
   return screen.findByTestId("mcp-add-menu");
 }
 
-it("MCP 页头部出现添加下拉：宿主接通市场时有新建与从市场添加", async () => {
+it("MCP 页头部添加下拉依次是新建、浏览市场、添加市场", async () => {
   await openNativeMcpEditor({ skipEdit: true });
   const menu = await openMcpAddMenu();
-  expect(within(menu).getByTestId("mcp-add-create").textContent).toContain(
-    "新建",
-  );
-  expect(within(menu).getByTestId("mcp-add-marketplace").textContent).toContain(
-    "从市场添加",
-  );
+  expect(
+    within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent?.trim()),
+  ).toEqual(["新建", "浏览市场", "添加市场"]);
+});
+
+it("MCP 空态两个入口都叫新建和浏览市场", async () => {
+  await openNativeMcpEditor({ skipEdit: true, empty: true });
+  expect(screen.getByRole("button", { name: "新建" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "浏览市场" })).toBeTruthy();
+});
+
+it("点新建以弹窗打开 MCP 表单，取消后列表仍在", async () => {
+  await openNativeMcpEditor({ skipEdit: true });
+  await openMcpAddMenu();
+  fireEvent.click(screen.getByTestId("mcp-add-create"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "新建 MCP 服务器",
+  });
+  expect(within(dialog).getByPlaceholderText("npx")).toBeTruthy();
+  expect(screen.getByText("native-probe", { exact: true })).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: /^取消$/ }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 it("宿主未接通 MCP 市场时菜单只有新建，页头没有外部 Agent 导入入口", async () => {
@@ -804,6 +876,7 @@ it("宿主未接通 MCP 市场时菜单只有新建，页头没有外部 Agent �
   const menu = await openMcpAddMenu();
   expect(within(menu).getByTestId("mcp-add-create")).toBeTruthy();
   expect(within(menu).queryByTestId("mcp-add-marketplace")).toBeNull();
+  expect(within(menu).queryByTestId("mcp-add-market-source")).toBeNull();
   // 「从外部 Agent 导入 MCP 服务器」入口已撤掉
   expect(screen.queryByText("从外部 Agent 导入 MCP 服务器")).toBeNull();
 });
@@ -821,22 +894,33 @@ it("市场对话框列出 Claude 市场的 MCP 服务，带插件名与不可添
   expect(within(slackRow).queryByRole("button", { name: "添加" })).toBeNull();
 });
 
-it("要填变量的条目在填齐前不能添加，填齐后按 id 与填写值添加", async () => {
+it("要填变量的条目点添加后才弹配置，填齐并添加成功即关闭弹窗", async () => {
   const { calls } = await openNativeMcpEditor({ skipEdit: true });
   await openMcpAddMenu();
   fireEvent.click(screen.getByTestId("mcp-add-marketplace"));
   await screen.findByText("zoom-mcp");
   const zoomRow = screen.getByText("zoom-mcp").closest("li") as HTMLElement;
-  const addButton = within(zoomRow).getByRole("button", { name: "添加" });
-  expect((addButton as HTMLButtonElement).disabled).toBe(true);
-  // 密钥类变量是密码框：没有 textbox 角色，按 aria-label 定位
-  fireEvent.change(
-    zoomRow.querySelector('input[aria-label="访问令牌"]') as HTMLInputElement,
-    { target: { value: "zoom-token" } },
-  );
-  expect((addButton as HTMLButtonElement).disabled).toBe(false);
-  fireEvent.click(addButton);
+  // 列表行不内嵌输入框
+  expect(zoomRow.querySelector('input[aria-label="访问令牌"]')).toBeNull();
+  fireEvent.click(within(zoomRow).getByRole("button", { name: "添加" }));
+  const configDialog = await screen.findByRole("dialog", {
+    name: "zoom-mcp",
+  });
+  const tokenInput = configDialog.querySelector(
+    'input[aria-label="访问令牌"]',
+  ) as HTMLInputElement;
+  expect(tokenInput).not.toBeNull();
+  const confirmButton = within(configDialog).getByRole("button", {
+    name: "添加",
+  }) as HTMLButtonElement;
+  expect(confirmButton.disabled).toBe(true);
+  fireEvent.change(tokenInput, { target: { value: "zoom-token" } });
+  expect(confirmButton.disabled).toBe(false);
+  fireEvent.click(confirmButton);
   await screen.findByTestId("mcp-marketplace-installed");
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "zoom-mcp" })).toBeNull(),
+  );
   expect(calls.filter((call) => call.service === "mcp-marketplace")).toEqual([
     { service: "mcp-marketplace", method: "read", args: [{ refresh: false }] },
     {
@@ -850,6 +934,83 @@ it("要填变量的条目在填齐前不能添加，填齐后按 id 与填写值
         },
       ],
     },
+  ]);
+});
+
+it("市场读取中先列出已读到的服务，并显示读取进度", async () => {
+  await openNativeMcpEditor({
+    skipEdit: true,
+    marketplace: { loadingPartial: true },
+  });
+  await openMcpAddMenu();
+  fireEvent.click(screen.getByTestId("mcp-add-marketplace"));
+  await waitFor(() =>
+    expect(screen.getAllByTestId("mcp-marketplace-item")).toHaveLength(2),
+  );
+  expect(screen.getByText("notion")).toBeTruthy();
+  expect(screen.getByText("zoom-mcp")).toBeTruthy();
+  expect(screen.getByRole("status").textContent).toContain("正在读取市场 2/3");
+  expect(screen.getByRole("status").textContent).toContain(
+    "已读到的服务先列在这里",
+  );
+});
+
+it("市场服务超过一页时先显示二十条，加载更多再展开剩余", async () => {
+  await openNativeMcpEditor({
+    skipEdit: true,
+    marketplace: { serverCount: 25 },
+  });
+  await openMcpAddMenu();
+  fireEvent.click(screen.getByTestId("mcp-add-marketplace"));
+  await waitFor(() =>
+    expect(screen.getAllByTestId("mcp-marketplace-item")).toHaveLength(20),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "加载更多" }));
+  await waitFor(() =>
+    expect(screen.getAllByTestId("mcp-marketplace-item")).toHaveLength(25),
+  );
+  expect(screen.queryByRole("button", { name: "加载更多" })).toBeNull();
+});
+
+it("添加市场对话框校验 http(s) 地址，保存后可移除来源", async () => {
+  const { calls } = await openNativeMcpEditor({ skipEdit: true });
+  await openMcpAddMenu();
+  fireEvent.click(screen.getByTestId("mcp-add-market-source"));
+  const dialog = await screen.findByRole("dialog", { name: "添加 MCP 市场" });
+  expect(within(dialog).getByText("JSON 需含 mcpServers")).toBeTruthy();
+  const input = within(dialog).getByTestId(
+    "marketplace-source-input",
+  ) as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "file:///tmp/market.json" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "添加" }));
+  expect(await within(dialog).findByText("请输入 http(s) 地址")).toBeTruthy();
+  expect(calls.filter((call) => call.service === "instance-settings")).toEqual(
+    [],
+  );
+  fireEvent.change(input, {
+    target: { value: "https://example.com/mcp-market.json" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "添加" }));
+  await within(dialog).findByTestId("marketplace-source-row");
+  expect(
+    within(dialog).getByText("https://example.com/mcp-market.json"),
+  ).toBeTruthy();
+  expect(
+    calls
+      .filter((call) => call.service === "instance-settings")
+      .map((call) => call.args[0]),
+  ).toEqual([{ mcpMarketSources: ["https://example.com/mcp-market.json"] }]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "移除市场" }));
+  await waitFor(() =>
+    expect(within(dialog).queryByTestId("marketplace-source-row")).toBeNull(),
+  );
+  expect(
+    calls
+      .filter((call) => call.service === "instance-settings")
+      .map((call) => call.args[0]),
+  ).toEqual([
+    { mcpMarketSources: ["https://example.com/mcp-market.json"] },
+    { mcpMarketSources: [] },
   ]);
 });
 

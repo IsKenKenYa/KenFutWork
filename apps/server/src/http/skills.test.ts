@@ -38,7 +38,11 @@ vi.mock("../features/skills/marketplace-service.js", async (importOriginal) => {
     await importOriginal<
       typeof import("../features/skills/marketplace-service.js")
     >();
-  return { ...actual, installFromMarketplace: vi.fn() };
+  return {
+    ...actual,
+    installFromMarketplace: vi.fn(),
+    searchMarketplace: vi.fn(),
+  };
 });
 
 const INSTANCE_ID = "1b18ef1f-1d78-4469-bbfe-9a245e73636b";
@@ -112,6 +116,8 @@ async function buildApp(
     sandboxRoot?: string;
     executionScopes?: Pick<ExecutionScopes, "openTask">;
     projectKind?: "design" | "code";
+    /** 自定义技能市场来源。 */
+    skillMarketSources?: string[];
   } = {},
 ): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
@@ -142,7 +148,14 @@ async function buildApp(
     ...(options.sandboxRoot ? { sandboxRoot: options.sandboxRoot } : {}),
   };
   await registerSkillRoutes(app, deps);
-  await registerMarketplaceRoutes(app, deps);
+  await registerMarketplaceRoutes(app, {
+    ...deps,
+    ...(options.skillMarketSources
+      ? {
+          listSources: async () => options.skillMarketSources ?? [],
+        }
+      : {}),
+  });
   return app;
 }
 
@@ -507,6 +520,83 @@ describe("POST /api/skills/import（URL 导入）", () => {
   });
 });
 
+describe("GET /api/skills/marketplace/search（含自定义市场）", () => {
+  it("首页合并自定义来源条目，分页请求不重复读取", async () => {
+    const { searchMarketplace } = await import(
+      "../features/skills/marketplace-service.js"
+    );
+    vi.mocked(searchMarketplace).mockResolvedValue({
+      skills: [
+        {
+          packageName: "npm-skill",
+          name: "npm-skill",
+          description: "npm 市场技能",
+          author: "npm",
+          version: "1.0.0",
+          downloads: 10,
+          keywords: [],
+        },
+      ],
+      total: 1,
+    });
+    let customReads = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      customReads += 1;
+      if (url === "https://market.example.com/skills.json") {
+        return Response.json({
+          name: "团队技能",
+          skills: [
+            {
+              name: "writer",
+              description: "写文案",
+              url: "https://github.com/acme/writer",
+            },
+          ],
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+    try {
+      const app = await buildApp(
+        {},
+        {
+          skillMarketSources: ["https://market.example.com/skills.json"],
+        },
+      );
+      const first = await app.inject({
+        method: "GET",
+        url: "/api/skills/marketplace/search?q=writer&page=1&limit=20",
+      });
+      expect(first.statusCode).toBe(200);
+      expect(first.json()).toMatchObject({
+        total: 2,
+        skills: [
+          {
+            packageName: "custom:0:0:writer",
+            name: "writer",
+            installUrl: "https://github.com/acme/writer",
+          },
+          { packageName: "npm-skill" },
+        ],
+      });
+      expect(customReads).toBe(1);
+      const second = await app.inject({
+        method: "GET",
+        url: "/api/skills/marketplace/search?q=writer&page=2&limit=20",
+      });
+      expect(second.statusCode).toBe(200);
+      expect(customReads).toBe(1);
+      expect(vi.mocked(searchMarketplace).mock.calls.at(-1)).toEqual([
+        "writer",
+        2,
+        20,
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("POST /api/skills/marketplace/install", () => {
   it("安装成功 → 201，metadata 带 source_url/package_name", async () => {
     const { installFromMarketplace } = await import(
@@ -542,6 +632,65 @@ describe("POST /api/skills/marketplace/install", () => {
         tag: "x",
       },
       version: "2.1",
+    });
+  });
+
+  it("自定义市场技能按 installUrl 导入并记录真实来源", async () => {
+    const { importSkillFromUrl } = await import(
+      "../features/skills/skill-import-service.js"
+    );
+    vi.mocked(importSkillFromUrl).mockResolvedValue({
+      ...IMPORTED,
+      sourceUrl: "https://github.com/acme/writer",
+    });
+    const inserted: Array<Record<string, unknown>> = [];
+    const app = await buildApp({
+      insertFilesForOwnedSkill: async () => 1,
+      insertOwned: async (_instanceId, input) => {
+        inserted.push(input as Record<string, unknown>);
+        return SKILL_ROW;
+      },
+    });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/skills/marketplace/install",
+      payload: {
+        packageName: "custom:0:0:Writer",
+        installUrl: "https://github.com/acme/writer",
+      },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(inserted[0]).toMatchObject({
+      metadata: {
+        package_name: "custom:0:0:Writer",
+        source_url: "https://github.com/acme/writer",
+      },
+    });
+    expect(importSkillFromUrl).toHaveBeenCalledWith(
+      "https://github.com/acme/writer",
+    );
+  });
+
+  it("自定义市场技能导入失败 → 400 skill_import_failed", async () => {
+    const { importSkillFromUrl, SkillImportError } = await import(
+      "../features/skills/skill-import-service.js"
+    );
+    vi.mocked(importSkillFromUrl).mockRejectedValue(
+      new SkillImportError("unsupported_source", "不支持的导入地址"),
+    );
+    const app = await buildApp();
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/skills/marketplace/install",
+      payload: {
+        packageName: "custom:0:0:Writer",
+        installUrl: "https://example.com/not-a-skill.txt",
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toEqual({
+      code: "skill_import_failed",
+      message: "不支持的导入地址",
     });
   });
 

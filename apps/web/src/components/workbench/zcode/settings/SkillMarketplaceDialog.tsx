@@ -225,7 +225,10 @@ function useMarketplaceInstall(
     setInstallFailed(togglePackage(packageName, false));
     try {
       // 此前已添加过的也通知调用方刷新：技能列表与市场状态以此保持一致
-      await marketplace.install({ packageName });
+      await marketplace.install({
+        packageName,
+        ...(item.installUrl ? { installUrl: item.installUrl } : {}),
+      });
       setAddedHere((previous) => new Set(previous).add(packageName));
       onInstalled();
     } catch {

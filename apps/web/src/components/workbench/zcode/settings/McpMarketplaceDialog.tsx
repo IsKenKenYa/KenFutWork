@@ -23,13 +23,15 @@ type McpMarketplace = NonNullable<IPlatformService["mcpMarketplace"]>;
 const FILTER_DEBOUNCE_MS = 200;
 /** 首次读取没读完时，按这个间隔问一次进度。 */
 const PROGRESS_POLL_MS = 1_500;
+/** 列表单页条数；读取过程中先显示已读到的条目，更多结果按页展开。 */
+const PAGE_SIZE = 20;
 
 /**
  * Claude Code 官方市场的 MCP 服务。
  *
- * 服务随插件分发（`.mcp.json` / `plugin.json`），服务端读完一份快照要十几秒，
- * 所以首次打开按进度轮询；读完是完整结果，刷新期间继续显示上一次的结果。
- * 添加时要填的变量（密钥、地址等）在条目上现场填，填齐才能添加。
+ * 服务随插件分发（`.mcp.json` / `plugin.json`），服务端读完一份快照要十几秒；
+ * 首次打开按进度轮询，读到多少先显示多少，不在读完前清空列表。
+ * 需要填写变量的服务在点击添加时再弹出配置弹窗，列表行不再内嵌输入框。
  */
 export function McpMarketplaceDialog({
   open,
@@ -83,14 +85,33 @@ function MarketplaceBody({
   const addState = useMarketplaceAdd(marketplace, onAdded);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [configuring, setConfiguring] =
+    useState<HostMcpMarketplaceServer | null>(null);
   useEffect(() => {
-    const timer = window.setTimeout(() => setFilter(query), FILTER_DEBOUNCE_MS);
+    const timer = window.setTimeout(() => {
+      setFilter(query);
+      setLimit(PAGE_SIZE);
+    }, FILTER_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [query]);
   const visible = useMemo(
     () => filterServers(market.servers, filter),
     [filter, market.servers],
   );
+  const paged = visible.slice(0, limit);
+  const addServer = addState.add;
+  const requestAdd = (server: HostMcpMarketplaceServer) => {
+    if (server.inputs.length > 0) {
+      setConfiguring(server);
+      return;
+    }
+    void addServer({
+      id: server.id,
+      name: server.suggestedName,
+      values: {},
+    });
+  };
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
@@ -140,17 +161,38 @@ function MarketplaceBody({
           />
         </div>
 
-        <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-card">
-          <div className="h-full overflow-auto p-3">
-            <MarketplaceContent
-              market={market}
-              visible={visible}
-              addState={addState}
-              installedNames={installedNames}
-            />
-          </div>
+        <div className="min-h-0 flex-1 overflow-auto">
+          <MarketplaceContent
+            market={market}
+            visible={paged}
+            addState={addState}
+            installedNames={installedNames}
+            onRequestAdd={requestAdd}
+          />
+          {visible.length > paged.length ? (
+            <div className="flex justify-center py-3">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setLimit((current) => current + PAGE_SIZE)}
+              >
+                {intl.formatMessage({
+                  id: "settings.mcp.marketplace.loadMore",
+                })}
+              </Button>
+            </div>
+          ) : null}
         </div>
       </div>
+      {configuring ? (
+        <McpMarketplaceConfigDialog
+          key={configuring.id}
+          server={configuring}
+          addState={addState}
+          onClose={() => setConfiguring(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -183,14 +225,15 @@ function useMarketplaceSnapshot(marketplace: McpMarketplace) {
   );
 
   const reading = snapshot === null || snapshot.state === "loading";
+  const polling = reading || snapshot?.refreshing === true;
   useEffect(() => {
     void load(false);
   }, [load]);
   useEffect(() => {
-    if (!reading) return;
+    if (!polling) return;
     const timer = window.setInterval(() => void load(false), PROGRESS_POLL_MS);
     return () => window.clearInterval(timer);
-  }, [load, reading]);
+  }, [load, polling]);
   useEffect(
     () => () => {
       requestIdRef.current += 1;
@@ -279,11 +322,13 @@ function MarketplaceContent({
   visible,
   addState,
   installedNames,
+  onRequestAdd,
 }: {
   market: ReturnType<typeof useMarketplaceSnapshot>;
   visible: readonly HostMcpMarketplaceServer[];
   addState: ReturnType<typeof useMarketplaceAdd>;
   installedNames: ReadonlySet<string>;
+  onRequestAdd: (server: HostMcpMarketplaceServer) => void;
 }) {
   const { intl } = useZCodeIntl();
   const snapshot = market.snapshot;
@@ -298,34 +343,16 @@ function MarketplaceContent({
       />
     );
   }
-  if (snapshot === null)
+  if (snapshot === null) {
     return (
       <LoadingRow
         label={intl.formatMessage({ id: "settings.mcp.marketplace.loading" })}
       />
     );
-  if (snapshot.state === "loading") {
-    return (
-      <div className="flex h-full min-h-48 flex-col items-center justify-center gap-2 rounded-lg bg-surface px-4 py-10 text-ui-base text-foreground-subtle">
-        <span className="flex items-center gap-2">
-          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-          {intl.formatMessage(
-            { id: "settings.mcp.marketplace.reading" },
-            {
-              checked: String(snapshot.checked),
-              total: String(snapshot.total),
-            },
-          )}
-        </span>
-        {visible.length > 0 ? (
-          <span className="text-ui-sm">
-            {intl.formatMessage({ id: "settings.mcp.marketplace.partial" })}
-          </span>
-        ) : null}
-      </div>
-    );
   }
-  if (snapshot.state === "failed") {
+  const reading = snapshot.state === "loading";
+  const failed = snapshot.state === "failed";
+  if (failed) {
     return (
       <MarketplaceUnavailable
         message={
@@ -336,29 +363,57 @@ function MarketplaceContent({
       />
     );
   }
-  if (visible.length === 0) {
-    return (
-      <div className="rounded-lg border border-dashed border-border bg-surface px-4 py-10 text-center text-ui-base text-foreground-subtle">
-        {intl.formatMessage({ id: "settings.mcp.marketplace.empty" })}
-      </div>
-    );
-  }
+  const noResults = visible.length === 0;
   return (
-    <ul className="flex flex-col">
+    <div className="flex min-w-0 flex-col">
       {snapshot.refreshing ? (
-        <li className="mb-2 rounded-lg bg-surface px-3 py-1.5 text-ui-sm text-foreground-subtle">
+        <p className="mb-2 px-2 text-ui-sm text-foreground-subtle">
           {intl.formatMessage({ id: "settings.mcp.marketplace.stale" })}
-        </li>
+        </p>
       ) : null}
-      {visible.map((server) => (
-        <MarketplaceItem
-          key={server.id}
-          server={server}
-          addState={addState}
-          installed={installedNames.has(server.suggestedName)}
-        />
-      ))}
-    </ul>
+      {reading ? (
+        <p
+          role="status"
+          className="mb-2 flex min-w-0 items-center gap-2 px-2 text-ui-sm text-foreground-subtle"
+        >
+          <Loader2
+            className="size-3.5 shrink-0 animate-spin"
+            aria-hidden="true"
+          />
+          <span className="min-w-0 truncate">
+            {intl.formatMessage(
+              { id: "settings.mcp.marketplace.reading" },
+              {
+                checked: String(snapshot.checked),
+                total: String(snapshot.total),
+              },
+            )}
+            {visible.length > 0
+              ? ` · ${intl.formatMessage({ id: "settings.mcp.marketplace.partial" })}`
+              : null}
+          </span>
+        </p>
+      ) : null}
+      {noResults ? (
+        reading && snapshot.servers.length === 0 ? null : (
+          <div className="px-2 py-10 text-center text-ui-base text-foreground-subtle">
+            {intl.formatMessage({ id: "settings.mcp.marketplace.empty" })}
+          </div>
+        )
+      ) : (
+        <ul className="flex flex-col">
+          {visible.map((server) => (
+            <MarketplaceItem
+              key={server.id}
+              server={server}
+              addState={addState}
+              installed={installedNames.has(server.suggestedName)}
+              onRequestAdd={onRequestAdd}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -366,19 +421,16 @@ function MarketplaceItem({
   server,
   addState,
   installed,
+  onRequestAdd,
 }: {
   server: HostMcpMarketplaceServer;
   addState: ReturnType<typeof useMarketplaceAdd>;
   installed: boolean;
+  onRequestAdd: (server: HostMcpMarketplaceServer) => void;
 }) {
   const { intl } = useZCodeIntl();
-  const [values, setValues] = useState<Record<string, string>>({});
   const isBusy = addState.busy.has(server.id);
   const isAdded = installed || addState.addedHere.has(server.id);
-  const missingRequired = server.inputs.some(
-    (input) =>
-      input.required && !(values[input.name] ?? input.default ?? "").trim(),
-  );
   return (
     <li
       data-testid="mcp-marketplace-item"
@@ -398,37 +450,6 @@ function MarketplaceItem({
           <p className="mt-0.5 line-clamp-2 text-ui-sm text-foreground-subtle">
             {server.description}
           </p>
-        ) : null}
-        {server.addable && server.inputs.length > 0 && !isAdded ? (
-          <div className="mt-2 flex flex-col gap-1.5">
-            {server.inputs.map((input) => (
-              <div
-                key={input.name}
-                className="flex flex-wrap items-center gap-2 text-ui-sm text-foreground-subtle"
-              >
-                <span className="shrink-0">
-                  {input.label}
-                  {input.required ? (
-                    <span className="text-destructive"> *</span>
-                  ) : null}
-                </span>
-                <Input
-                  type={input.secret ? "password" : "text"}
-                  autoComplete={input.secret ? "off" : "on"}
-                  value={values[input.name] ?? input.default ?? ""}
-                  onChange={(event) =>
-                    setValues((previous) => ({
-                      ...previous,
-                      [input.name]: event.target.value,
-                    }))
-                  }
-                  aria-label={input.label}
-                  placeholder={input.description ?? input.name}
-                  className="h-7 w-full max-w-md text-ui-sm"
-                />
-              </div>
-            ))}
-          </div>
         ) : null}
         {!server.addable && server.unsupportedReason ? (
           <p className="mt-0.5 text-ui-sm text-foreground-subtle">
@@ -454,14 +475,8 @@ function MarketplaceItem({
             type="button"
             variant="outline"
             size="sm"
-            disabled={isBusy || missingRequired}
-            onClick={() =>
-              void addState.add({
-                id: server.id,
-                name: server.suggestedName,
-                values,
-              })
-            }
+            disabled={isBusy}
+            onClick={() => onRequestAdd(server)}
           >
             {isBusy ? (
               <Loader2 className="size-3 animate-spin" aria-hidden="true" />
@@ -475,6 +490,120 @@ function MarketplaceItem({
         ) : null}
       </div>
     </li>
+  );
+}
+
+function McpMarketplaceConfigDialog({
+  server,
+  addState,
+  onClose,
+}: {
+  server: HostMcpMarketplaceServer;
+  addState: ReturnType<typeof useMarketplaceAdd>;
+  onClose: () => void;
+}) {
+  const { intl } = useZCodeIntl();
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      server.inputs.map((input) => [input.name, input.default ?? ""]),
+    ),
+  );
+  const isBusy = addState.busy.has(server.id);
+  const failed = addState.addFailed.has(server.id);
+  const missingRequired = server.inputs.some(
+    (input) => input.required && !(values[input.name] ?? "").trim(),
+  );
+  const submit = async () => {
+    if (missingRequired || isBusy) return;
+    const added = await addState.add({
+      id: server.id,
+      name: server.suggestedName,
+      values,
+    });
+    if (added) onClose();
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !isBusy) onClose();
+      }}
+    >
+      <DialogContent className="w-[min(560px,calc(100vw-2rem))] max-w-none">
+        <DialogHeader>
+          <DialogTitle className="text-ui-lg font-medium text-foreground">
+            {server.serverName}
+          </DialogTitle>
+        </DialogHeader>
+        {server.description ? (
+          <p className="text-ui-base text-foreground-subtle">
+            {server.description}
+          </p>
+        ) : null}
+        <div className="space-y-3">
+          {server.inputs.map((input) => (
+            <div key={input.name} className="block space-y-1">
+              <span className="text-ui-base font-medium text-foreground-subtle">
+                {input.label}
+                {input.required ? (
+                  <span className="text-destructive"> *</span>
+                ) : null}
+              </span>
+              <Input
+                type={input.secret ? "password" : "text"}
+                autoComplete={input.secret ? "off" : "on"}
+                value={values[input.name] ?? ""}
+                onChange={(event) =>
+                  setValues((previous) => ({
+                    ...previous,
+                    [input.name]: event.target.value,
+                  }))
+                }
+                aria-label={input.label}
+                placeholder={input.description ?? input.name}
+                size="lg"
+              />
+            </div>
+          ))}
+        </div>
+        {failed ? (
+          <p role="alert" className="text-ui-base text-destructive">
+            {intl.formatMessage({ id: "settings.mcp.marketplace.addFailed" })}
+          </p>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="lg"
+            disabled={isBusy}
+            onClick={onClose}
+          >
+            {intl.formatMessage({ id: "common.cancel" })}
+          </Button>
+          <Button
+            type="button"
+            variant="default"
+            size="lg"
+            disabled={missingRequired || isBusy}
+            onClick={() => void submit()}
+          >
+            {isBusy ? (
+              <Loader2
+                data-icon="inline-start"
+                className="animate-spin"
+                aria-hidden="true"
+              />
+            ) : null}
+            {intl.formatMessage({
+              id: isBusy
+                ? "settings.mcp.marketplace.adding"
+                : "settings.mcp.marketplace.add",
+            })}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -497,7 +626,10 @@ function KindBadge({ kind }: { kind: "stdio" | "http" }) {
 
 function LoadingRow({ label }: { label: string }) {
   return (
-    <div className="flex h-full min-h-48 items-center justify-center gap-2 rounded-lg bg-surface px-4 py-10 text-ui-base text-foreground-subtle">
+    <div
+      role="status"
+      className="flex min-h-48 items-center justify-center gap-2 px-4 py-10 text-ui-base text-foreground-subtle"
+    >
       <Loader2 className="size-4 animate-spin" aria-hidden="true" />
       {label}
     </div>
@@ -513,7 +645,7 @@ function MarketplaceUnavailable({
 }) {
   const { intl } = useZCodeIntl();
   return (
-    <div className="flex h-full min-h-48 flex-col items-center justify-center gap-3 rounded-lg bg-surface px-4 py-10 text-center text-ui-base text-foreground-subtle">
+    <div className="flex min-h-48 flex-col items-center justify-center gap-3 px-4 py-10 text-center text-ui-base text-foreground-subtle">
       <span className="break-words">{message}</span>
       <Button type="button" variant="outline" size="sm" onClick={onRetry}>
         <RefreshCw className="size-3" aria-hidden="true" />

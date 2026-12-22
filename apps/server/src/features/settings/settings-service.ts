@@ -99,6 +99,8 @@ export type InstanceSettingsPatch = Partial<
     | undefined;
   knowledgeAutoInject?: boolean | undefined;
   knowledgeLocalMatch?: boolean | undefined;
+  mcpMarketSources?: InstanceSettings["mcpMarketSources"] | undefined;
+  skillMarketSources?: InstanceSettings["skillMarketSources"] | undefined;
 };
 
 export type SettingsService = {
@@ -380,6 +382,12 @@ export function createSettingsService(options: {
       hooks: parseHooks(storedHooks),
       userRules: storedRules?.userRules ?? "",
       ruleEntries: storedRules?.ruleEntries ?? [],
+      mcpMarketSources: instanceSettingsSchema.shape.mcpMarketSources.parse(
+        runtimeValues.mcpMarketSources,
+      ),
+      skillMarketSources: instanceSettingsSchema.shape.skillMarketSources.parse(
+        runtimeValues.skillMarketSources,
+      ),
       // 治理五项（DEC-17/DEC-18）：默认值/护栏唯一属主是 shared governance.ts；
       // 优先级 = 库值 ?? env 兜底 ?? DEFAULTS，读侧一律钳回护栏
       subagentMaxDepth: clampSubagentMaxDepth(

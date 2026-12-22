@@ -5,8 +5,9 @@ import {
   ChevronDown,
   ChevronRight,
   ExternalLink,
+  FileArchive,
+  Link,
   Sparkles,
-  SquareArrowRightEnter,
   Store,
   Trash2,
   UploadCloud,
@@ -57,7 +58,11 @@ import {
 import { groupSkillsByPlugin } from "@zui/settings/pluginManagedResourceGroups.js";
 import { SkillAddMenu } from "@zui/settings/SkillAddMenu.js";
 import { SkillMarketplaceDialog } from "@zui/settings/SkillMarketplaceDialog.js";
-import { SkillsImportDialog } from "@zui/settings/ExternalAgentImportDialog.js";
+import { MarketplaceSourceDialog } from "@zui/settings/MarketplaceSourceDialog.js";
+import {
+  SkillSourceImportDialog,
+  type SkillSourceImportMode,
+} from "@zui/settings/SkillSourceImportDialog.js";
 import { formatRemoteSkillSyncTarget } from "@zui/settings/RemoteSkillSyncDialog.js";
 import { RemoteSyncDialogs, shouldShowRemoteSyncActions } from "@zui/settings/RemoteSyncActions.js";
 import { refreshSharedSkillStoreForWorkspace } from "@zui/lib/skillStoreRefresh.js";
@@ -223,8 +228,10 @@ export function SkillsSection({
   }, [onDetailOpenChange, selectedSkill]);
   const [diagnostics, setDiagnostics] = useState<SkillDiagnostic[]>([]);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
-  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [sourceImportMode, setSourceImportMode] =
+    useState<SkillSourceImportMode | null>(null);
   const [marketDialogOpen, setMarketDialogOpen] = useState(false);
+  const [marketSourceDialogOpen, setMarketSourceDialogOpen] = useState(false);
   // 技能市场由宿主提供；技能列表里带市场包名的，就是此前从市场添加过的
   const skillMarketplace = platform.skillMarketplace;
   const installedMarketPackages = useMemo(
@@ -372,8 +379,9 @@ export function SkillsSection({
       latestRequestIdRef.current += 1;
       setLoading(false);
       setError(null);
-      setImportDialogOpen(false);
+      setSourceImportMode(null);
       setMarketDialogOpen(false);
+      setMarketSourceDialogOpen(false);
       setRemoteSkillSyncOpen(false);
       return;
     }
@@ -697,12 +705,22 @@ export function SkillsSection({
         onRefresh={() => void Promise.all([refresh(), refreshSharedSkillStoreForCurrentWorkspace()])}
       />
       <SkillAddMenu
-        onImport={() => setImportDialogOpen(true)}
-        onAddMarketplace={
+        onBrowseMarketplace={
           skillMarketplace ? () => setMarketDialogOpen(true) : undefined
         }
+        onAddMarketplace={
+          skillMarketplace?.marketSources
+            ? () => setMarketSourceDialogOpen(true)
+            : undefined
+        }
         onCreateWithAgent={handleCreateSkill}
-        importDisabled={scopeUnavailable || capability?.userScopeAvailable === false}
+        onImportUrl={() => setSourceImportMode("url")}
+        onImportZip={() => setSourceImportMode("zip")}
+        importDisabled={
+          scopeUnavailable ||
+          capability?.userScopeAvailable === false ||
+          !platform.skillImportSources
+        }
         createDisabled={scopeUnavailable || !onCreateTask}
       />
     </div>
@@ -897,12 +915,32 @@ export function SkillsSection({
                       type="button"
                       variant="outline"
                       size="lg"
-                      disabled={scopeUnavailable || capability?.userScopeAvailable === false}
-                      onClick={() => setImportDialogOpen(true)}
+                      disabled={
+                        scopeUnavailable ||
+                        capability?.userScopeAvailable === false ||
+                        !platform.skillImportSources
+                      }
+                      onClick={() => setSourceImportMode("url")}
                     >
-                      <SquareArrowRightEnter data-icon="inline-start" aria-hidden="true" />
+                      <Link data-icon="inline-start" aria-hidden="true" />
                       {intl.formatMessage({
-                        id: "settings.resourceActions.import",
+                        id: "settings.skills.add.importUrl",
+                      })}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="lg"
+                      disabled={
+                        scopeUnavailable ||
+                        capability?.userScopeAvailable === false ||
+                        !platform.skillImportSources
+                      }
+                      onClick={() => setSourceImportMode("zip")}
+                    >
+                      <FileArchive data-icon="inline-start" aria-hidden="true" />
+                      {intl.formatMessage({
+                        id: "settings.skills.add.importZip",
                       })}
                     </Button>
                   </>
@@ -1028,12 +1066,16 @@ export function SkillsSection({
           ) : null}
         </DialogContent>
       </Dialog>
-      <SkillsImportDialog
-        open={importDialogOpen && targetServiceResolution.rpcReady}
+      <SkillSourceImportDialog
+        open={sourceImportMode !== null && targetServiceResolution.rpcReady}
+        mode={sourceImportMode ?? "url"}
         workspacePath={activeWorkspacePath}
         workspaceIdentity={activeWorkspaceIdentity}
+        importSources={platform.skillImportSources}
         settingsSyncService={targetServiceResolution.services.settingsSyncService}
-        onOpenChange={setImportDialogOpen}
+        onOpenChange={(open) => {
+          if (!open) setSourceImportMode(null);
+        }}
         onImported={async () => {
           await invalidateDeferredDraftSessionForSkillChange({
             zcodeSessionService,
@@ -1053,6 +1095,18 @@ export function SkillsSection({
           onInstalled={() => void refreshAfterMarketplaceInstall()}
         />
       ) : null}
+      <MarketplaceSourceDialog
+        open={marketSourceDialogOpen}
+        onOpenChange={setMarketSourceDialogOpen}
+        title={intl.formatMessage({
+          id: "settings.skills.marketSource.title",
+        })}
+        hint={intl.formatMessage({ id: "settings.skills.marketSource.hint" })}
+        placeholder={intl.formatMessage({
+          id: "settings.skills.marketSource.placeholder",
+        })}
+        actions={skillMarketplace?.marketSources}
+      />
       <RemoteSyncDialogs
         canSyncSkills={Boolean(
           targetServiceResolution.rpcReady && connectedRemoteSyncTarget && activeWorkspacePath,

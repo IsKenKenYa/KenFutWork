@@ -313,6 +313,30 @@ export const instanceSettingsSchema = z
       .max(50)
       .default([]),
     /**
+     * 用户添加的 MCP 市场清单地址（JSON：`{ name?, mcpServers: {...} }`）。
+     * 官方 Claude 市场仍内置读取；列表最多 20 条，保存前只接受 http(s) URL。
+     */
+    mcpMarketSources: z
+      .array(
+        z.url().refine((value) => /^https?:\/\//u.test(value), {
+          message: "市场地址必须是 http(s) 地址。",
+        }),
+      )
+      .max(20)
+      .default([]),
+    /**
+     * 用户添加的技能市场清单地址（JSON：`{ name?, skills: [{ name, description?, url }] }`）。
+     * 内置 npm 技能市场保持可用；列表最多 20 条。
+     */
+    skillMarketSources: z
+      .array(
+        z.url().refine((value) => /^https?:\/\//u.test(value), {
+          message: "市场地址必须是 http(s) 地址。",
+        }),
+      )
+      .max(20)
+      .default([]),
+    /**
      * 上下文自动压缩：超阈值时把较早的消息摘要掉（阈值 = 窗口 − 预留输出，摘要用本轮模型，
      * 用户转录不变、原文 offload 到工作区 /conversation_history/）。关掉时中间件不挂。
      */

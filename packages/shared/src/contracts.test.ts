@@ -865,3 +865,29 @@ describe("实例主题契约", () => {
     ).toBe(false);
   });
 });
+
+describe("自定义市场来源契约", () => {
+  it("保存 http(s) 地址列表，拒绝非 http(s) 与超过上限的列表", () => {
+    const parsed = instanceSettingsUpdateRequestSchema.parse({
+      mcpMarketSources: ["https://example.com/mcp-market.json"],
+      skillMarketSources: ["https://example.com/skills-market.json"],
+    });
+    expect(parsed).toEqual({
+      mcpMarketSources: ["https://example.com/mcp-market.json"],
+      skillMarketSources: ["https://example.com/skills-market.json"],
+    });
+    expect(
+      instanceSettingsUpdateRequestSchema.safeParse({
+        mcpMarketSources: ["file:///etc/market.json"],
+      }).success,
+    ).toBe(false);
+    expect(
+      instanceSettingsUpdateRequestSchema.safeParse({
+        skillMarketSources: Array.from(
+          { length: 21 },
+          (_, index) => `https://example.com/${index}.json`,
+        ),
+      }).success,
+    ).toBe(false);
+  });
+});

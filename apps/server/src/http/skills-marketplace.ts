@@ -15,9 +15,14 @@ import {
   getMarketplaceDetail,
   installFromMarketplace,
   MarketplaceError,
+  searchCustomSkillSources,
   searchMarketplace,
 } from "../features/skills/marketplace-service.js";
 import type { SkillCatalogRepository } from "../features/skills/repository.js";
+import {
+  importSkillFromUrl,
+  SkillImportError,
+} from "../features/skills/skill-import-service.js";
 
 // ---------------------------------------------------------------------------
 // Skill row mappers (duplicated from skills.ts to avoid circular imports)
@@ -104,6 +109,8 @@ export async function registerMarketplaceRoutes(
     /** 安装态与目录的数据访问（persistence 缝）。 */
     skillsRepository: SkillCatalogRepository;
     localInstance: LocalInstanceService;
+    /** 自定义技能市场清单地址（实例设置）；仅首页搜索时合并。 */
+    listSources?: () => Promise<readonly string[]>;
   },
 ) {
   // GET /api/skills/marketplace/search — search skills.sh via npm registry
@@ -117,11 +124,24 @@ export async function registerMarketplaceRoutes(
         page = "1",
         limit = "20",
       } = request.query as Record<string, string>;
+      const pageNumber = parseInt(page, 10);
       const result = await searchMarketplace(
         q,
-        parseInt(page, 10),
+        pageNumber,
         parseInt(limit, 10),
       );
+      if (pageNumber === 1 && options.listSources) {
+        const custom = await searchCustomSkillSources(
+          await options.listSources(),
+          q,
+        );
+        if (custom.length > 0) {
+          return reply.code(200).send({
+            skills: [...custom, ...result.skills],
+            total: result.total + custom.length,
+          });
+        }
+      }
       return reply.code(200).send(result);
     } catch (error) {
       if (error instanceof MarketplaceError) {
@@ -185,15 +205,16 @@ export async function registerMarketplaceRoutes(
       const user = await options.localAccess.authenticate(request);
       if (!user) return sendUnauthenticated(reply);
 
-      const { packageName } = marketplaceInstallRequestSchema.parse(
+      const { packageName, installUrl } = marketplaceInstallRequestSchema.parse(
         request.body,
       );
       const viewer = await options.localInstance.resolve(user);
       const instanceId = viewer.instanceId;
 
-      // Download and parse from npm registry
-      const { imported, packageName: pkgName } =
-        await installFromMarketplace(packageName);
+      // Download and parse from npm registry or custom marketplace URL
+      const { imported, packageName: pkgName } = installUrl
+        ? { imported: await importSkillFromUrl(installUrl), packageName }
+        : await installFromMarketplace(packageName);
       const slug = generateSlug(imported.manifest.name);
 
       // Insert skill
@@ -209,7 +230,8 @@ export async function registerMarketplaceRoutes(
             license: imported.manifest.license ?? null,
             metadata: {
               ...(imported.manifest.metadata ?? {}),
-              source_url: `https://www.npmjs.com/package/${packageName}`,
+              source_url:
+                installUrl ?? `https://www.npmjs.com/package/${packageName}`,
               package_name: pkgName,
             },
             name: imported.manifest.name,
@@ -286,6 +308,9 @@ export async function registerMarketplaceRoutes(
 
       return reply.code(201).send(skillDetailResponseSchema.parse({ skill }));
     } catch (error) {
+      if (error instanceof SkillImportError) {
+        return sendError(reply, "skill_import_failed", error.message, 400);
+      }
       if (error instanceof MarketplaceError) {
         return sendError(
           reply,

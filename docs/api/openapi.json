@@ -35829,6 +35829,24 @@
                   "additionalProperties": false
                 }
               },
+              "mcpMarketSources": {
+                "default": [],
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              "skillMarketSources": {
+                "default": [],
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
               "autoCompactEnabled": {
                 "default": true,
                 "type": "boolean"
@@ -36498,6 +36516,8 @@
               "ruleEntries",
               "hooks",
               "commands",
+              "mcpMarketSources",
+              "skillMarketSources",
               "autoCompactEnabled",
               "defaultHarnessId",
               "compactKeepMessages",
@@ -36892,6 +36912,22 @@
                 "name",
                 "prompt"
               ]
+            }
+          },
+          "mcpMarketSources": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "skillMarketSources": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
             }
           },
           "autoCompactEnabled": {
@@ -39108,6 +39144,10 @@
           "packageName": {
             "type": "string",
             "minLength": 1
+          },
+          "installUrl": {
+            "type": "string",
+            "format": "uri"
           }
         },
         "required": [
@@ -54443,6 +54483,24 @@
                       "additionalProperties": false
                     }
                   },
+                  "mcpMarketSources": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "skillMarketSources": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
                   "autoCompactEnabled": {
                     "default": true,
                     "type": "boolean"
@@ -55112,6 +55170,8 @@
                   "ruleEntries",
                   "hooks",
                   "commands",
+                  "mcpMarketSources",
+                  "skillMarketSources",
                   "autoCompactEnabled",
                   "defaultHarnessId",
                   "compactKeepMessages",

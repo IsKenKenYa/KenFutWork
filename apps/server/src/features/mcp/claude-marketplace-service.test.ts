@@ -11,6 +11,11 @@ function fileSource(files: Record<string, string | "404" | "error">) {
     reads,
     async fetchFile(url: string) {
       reads.push(url);
+      if (url in files) {
+        const direct = files[url] ?? "404";
+        if (direct === "error") throw new Error("网络中断");
+        return direct === "404" ? null : direct;
+      }
       // https://raw.githubusercontent.com/<owner>/<repo>/<ref>/<path...>
       const rest = url.replace(/^https:\/\/raw\.githubusercontent\.com\//u, "");
       const parts = rest.split("/");
@@ -74,6 +79,7 @@ function serviceWith(
     limits?: { timeoutMs: number; maxBytes: number; concurrency: number };
     ttlMs?: number;
     now?: () => number;
+    readSources?: () => Promise<readonly string[]>;
   } = {},
 ) {
   const source = fileSource(
@@ -93,6 +99,7 @@ function serviceWith(
         concurrency: 4,
       },
     readCacheTtlMs: async () => options.ttlMs ?? 60_000,
+    ...(options.readSources ? { readSources: options.readSources } : {}),
     now,
   });
   return { service, source };
@@ -247,6 +254,95 @@ describe("Claude 市场读取服务", () => {
       addable: false,
       unsupportedReason: "要登录授权才能连接",
     });
+    service.shutdown();
+  });
+
+  it("自定义 MCP 市场清单并入服务列表，读取失败的来源只计入 unreadable", async () => {
+    const customUrl = "https://market.example.com/mcp-market.json";
+    const badUrl = "https://market.example.com/missing.json";
+    const searchVariable = "$" + "{SEARCH_KEY}";
+    const searchUrl = `https://search.example.com/mcp?key=${searchVariable}`;
+    const customManifest = JSON.stringify({
+      name: "团队市场",
+      description: "团队内部服务",
+      mcpServers: {
+        search: {
+          type: "http",
+          url: searchUrl,
+        },
+      },
+    });
+    const { service } = serviceWith({
+      files: {
+        ".claude-plugin/marketplace.json": MARKETPLACE,
+        "plugins/neon/.mcp.json": NEON_MCP,
+        "plugins/convex/.claude-plugin/plugin.json": CONVEX_PLUGIN,
+        [customUrl]: customManifest,
+      },
+      readSources: async () => [customUrl, badUrl],
+    });
+    const done = await settle(service);
+    expect(done.state).toBe("ready");
+    expect(done.total).toBe(5);
+    expect(done.checked).toBe(5);
+    expect(done.unreadable).toBe(1);
+    const customId = "custom:0:团队市场:search";
+    expect(done.servers.find((server) => server.id === customId)).toMatchObject(
+      {
+        serverName: "search",
+        plugin: "团队市场",
+        pluginTitle: "团队市场",
+        description: "团队内部服务",
+        kind: "http",
+        addable: true,
+      },
+    );
+    const found = service.find(customId);
+    expect(found.template?.url).toBe(searchUrl);
+    expect(found.view.inputs).toEqual([
+      expect.objectContaining({ name: "SEARCH_KEY", required: true }),
+    ]);
+    expect(done.unreadablePlugins.map((entry) => entry.plugin)).toContain(
+      badUrl,
+    );
+    service.shutdown();
+  });
+
+  it("读取中收到 refresh 会在当前读取结束后再读一次，拿到新添加的来源", async () => {
+    const customUrl = "https://market.example.com/new.json";
+    let sourceCalls = 0;
+    let finishFirstSources: (urls: readonly string[]) => void = () => {};
+    const firstSources = new Promise<readonly string[]>((resolve) => {
+      finishFirstSources = resolve;
+    });
+    const { service } = serviceWith({
+      files: {
+        ".claude-plugin/marketplace.json": MARKETPLACE,
+        "plugins/neon/.mcp.json": NEON_MCP,
+        "plugins/convex/.claude-plugin/plugin.json": CONVEX_PLUGIN,
+        [customUrl]: JSON.stringify({
+          mcpServers: {
+            added: { type: "http", url: "https://added.example.com/mcp" },
+          },
+        }),
+      },
+      readSources: async () => {
+        sourceCalls += 1;
+        return sourceCalls === 1 ? firstSources : [customUrl];
+      },
+    });
+    service.read();
+    for (let index = 0; index < 100 && sourceCalls === 0; index += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    expect(sourceCalls).toBe(1);
+    service.refresh();
+    finishFirstSources([]);
+    const done = await settle(service);
+    expect(sourceCalls).toBe(2);
+    expect(done.servers.map((server) => server.id)).toContain(
+      "custom:0:market.example.com:added",
+    );
     service.shutdown();
   });
 

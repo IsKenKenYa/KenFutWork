@@ -178,6 +178,12 @@ function governanceWrites({
     ...(patch.defaultHarnessId === undefined
       ? []
       : [["defaultHarnessId", patch.defaultHarnessId]]),
+    ...(patch.mcpMarketSources === undefined
+      ? []
+      : [["mcpMarketSources", patch.mcpMarketSources]]),
+    ...(patch.skillMarketSources === undefined
+      ? []
+      : [["skillMarketSources", patch.skillMarketSources]]),
   ]);
   if (Object.keys(runtimePatch).length > 0) {
     writes.push(writer.upsertRuntimeGovernance(instanceId, runtimePatch));

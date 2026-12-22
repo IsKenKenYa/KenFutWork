@@ -1,9 +1,3 @@
-import {
-  ChevronDown,
-  Sparkles,
-  SquareArrowRightEnter,
-  Store,
-} from "lucide-react";
 import { Button } from "@zui/components/ui/button.js";
 import {
   DropdownMenu,
@@ -12,22 +6,33 @@ import {
   DropdownMenuTrigger,
 } from "@zui/components/ui/dropdown-menu.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import {
+  ChevronDown,
+  FileArchive,
+  Globe,
+  Link,
+  Store,
+  WandSparkles,
+} from "lucide-react";
 
 /**
- * 技能页的「添加」入口：导入 / 从市场添加 / 使用 agent 创建。
- * 形态与插件页的 PluginAddMenu 相同（主按钮 + 下拉）。
- * 宿主没有接通技能市场时不传 `onAddMarketplace`，这一项不出现。
+ * 技能页的「添加」入口：浏览市场 / Agent 创建 / 添加市场 / 从 URL 导入 / 从 ZIP 导入。
+ * 宿主未接通技能市场时不传 `onBrowseMarketplace` / `onAddMarketplace`，市场相关项不出现。
  */
 export function SkillAddMenu({
-  onImport,
+  onBrowseMarketplace,
   onAddMarketplace,
   onCreateWithAgent,
+  onImportUrl,
+  onImportZip,
   importDisabled = false,
   createDisabled = false,
 }: {
-  onImport: () => void;
+  onBrowseMarketplace?: () => void;
   onAddMarketplace?: () => void;
   onCreateWithAgent: () => void;
+  onImportUrl: () => void;
+  onImportZip: () => void;
   importDisabled?: boolean;
   createDisabled?: boolean;
 }) {
@@ -41,18 +46,10 @@ export function SkillAddMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" data-testid="skill-add-menu">
-        <DropdownMenuItem
-          data-testid="skill-add-import"
-          disabled={importDisabled}
-          onSelect={onImport}
-        >
-          <SquareArrowRightEnter className="size-4" aria-hidden="true" />
-          {intl.formatMessage({ id: "settings.resourceActions.import" })}
-        </DropdownMenuItem>
-        {onAddMarketplace ? (
+        {onBrowseMarketplace ? (
           <DropdownMenuItem
             data-testid="skill-add-marketplace"
-            onSelect={onAddMarketplace}
+            onSelect={onBrowseMarketplace}
           >
             <Store className="size-4" aria-hidden="true" />
             {intl.formatMessage({ id: "settings.skills.add.marketplace" })}
@@ -63,8 +60,33 @@ export function SkillAddMenu({
           disabled={createDisabled}
           onSelect={onCreateWithAgent}
         >
-          <Sparkles className="size-4" aria-hidden="true" />
+          <WandSparkles className="size-4" aria-hidden="true" />
           {intl.formatMessage({ id: "settings.skills.add.agent" })}
+        </DropdownMenuItem>
+        {onAddMarketplace ? (
+          <DropdownMenuItem
+            data-testid="skill-add-add-marketplace"
+            onSelect={onAddMarketplace}
+          >
+            <Globe className="size-4" aria-hidden="true" />
+            {intl.formatMessage({ id: "settings.skills.add.addMarketplace" })}
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem
+          data-testid="skill-add-import-url"
+          disabled={importDisabled}
+          onSelect={onImportUrl}
+        >
+          <Link className="size-4" aria-hidden="true" />
+          {intl.formatMessage({ id: "settings.skills.add.importUrl" })}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-testid="skill-add-import-zip"
+          disabled={importDisabled}
+          onSelect={onImportZip}
+        >
+          <FileArchive className="size-4" aria-hidden="true" />
+          {intl.formatMessage({ id: "settings.skills.add.importZip" })}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

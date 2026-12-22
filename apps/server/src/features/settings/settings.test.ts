@@ -891,12 +891,12 @@ describe("实例归属与本机访问治理", () => {
   });
 
   it("ticket/session 治理从 env 兜底并可保存，库值优先且部分 JSON 更新不覆盖其他键", async () => {
-    const stored: Record<string, string | number | boolean> = {
+    const stored: Record<string, unknown> = {
       codeReadMaxBytes: 8192,
     };
     const writes: Array<{
       instanceId: string;
-      patch: Record<string, string | number | boolean>;
+      patch: Record<string, unknown>;
     }> = [];
     const service = createSettingsService({
       localInstance,
@@ -977,10 +977,10 @@ describe("实例归属与本机访问治理", () => {
   });
 
   it("Harness 选择从 runtime_governance 读取，并在部分保存时写回同一 JSON 键", async () => {
-    const stored: Record<string, string | number | boolean> = {
+    const stored: Record<string, unknown> = {
       defaultHarnessId: "pi-rpc",
     };
-    const writes: Array<Record<string, string | number | boolean>> = [];
+    const writes: Array<Record<string, unknown>> = [];
     const service = createSettingsService({
       localInstance,
       repository: createRepositoryFake({
@@ -999,5 +999,42 @@ describe("实例归属与本机访问治理", () => {
     });
     expect(updated.defaultHarnessId).toBe("first-party");
     expect(writes).toContainEqual({ defaultHarnessId: "first-party" });
+  });
+
+  it("自定义市场来源从 runtime_governance 读取，并在保存时只写变化的键", async () => {
+    const stored: Record<string, unknown> = {
+      mcpMarketSources: ["https://mcp.example.com/market.json"],
+      defaultHarnessId: "first-party",
+    };
+    const writes: Array<Record<string, unknown>> = [];
+    const service = createSettingsService({
+      localInstance,
+      repository: createRepositoryFake({
+        findRuntimeGovernance: async () => ({ ...stored }),
+        upsertRuntimeGovernance: async (_instanceId, patch) => {
+          writes.push(patch);
+          Object.assign(stored, patch);
+        },
+      }),
+    });
+    const initial = await service.getInstanceSettings(ACTOR, INSTANCE_ID);
+    expect(initial.mcpMarketSources).toEqual([
+      "https://mcp.example.com/market.json",
+    ]);
+    expect(initial.skillMarketSources).toEqual([]);
+    const updated = await service.updateInstanceSettings(ACTOR, INSTANCE_ID, {
+      skillMarketSources: ["https://skills.example.com/market.json"],
+    });
+    expect(writes).toEqual([
+      {
+        skillMarketSources: ["https://skills.example.com/market.json"],
+      },
+    ]);
+    expect(updated.mcpMarketSources).toEqual([
+      "https://mcp.example.com/market.json",
+    ]);
+    expect(updated.skillMarketSources).toEqual([
+      "https://skills.example.com/market.json",
+    ]);
   });
 });

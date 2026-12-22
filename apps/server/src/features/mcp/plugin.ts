@@ -100,7 +100,8 @@ export function createMcpPlugin(): PluginDefinition {
       "taskWork",
     ],
     apply(ctx) {
-      settings = ctx.get("settings");
+      const settingsService = ctx.get("settings");
+      settings = settingsService;
       // OAuth 2.0 授权底座：令牌与密钥落在实例数据目录（加密、0600），
       // http 类 MCP 连接没有显式 Authorization 时使用它（DEC-7：不进日志与事件）。
       oauth = createMcpOAuthBroker({
@@ -174,9 +175,17 @@ export function createMcpPlugin(): PluginDefinition {
         },
         readCacheTtlMs: async () =>
           (await readMarketplaceSettings()).mcpMarketplaceCacheTtlMs,
+        readSources: async () =>
+          (await readMarketplaceSettings()).mcpMarketSources,
         logger: console,
       });
       ctx.effect(() => () => marketplace?.shutdown());
+      // 市场来源清单由实例设置保存；任何入口改了这个列表，都让当前快照后台重读。
+      ctx.effect(() =>
+        settingsService.onUpdated(({ changedKeys }) => {
+          if (changedKeys.includes("mcpMarketSources")) marketplace?.refresh();
+        }),
+      );
     },
     mounted(ctx) {
       if (!service) {

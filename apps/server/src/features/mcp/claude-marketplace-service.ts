@@ -1,4 +1,5 @@
 import type { ClaudeMcpMarketplaceSnapshot } from "@kenfutwork/shared";
+import { z } from "zod";
 import {
   CLAUDE_OFFICIAL_MARKETPLACE,
   ClaudeMarketplaceError,
@@ -60,6 +61,8 @@ export interface ClaudeMarketplaceOptions {
   readLimits: () => Promise<ClaudeMarketplaceReadLimits>;
   /** 读取结果视为新鲜的时长（毫秒）。 */
   readCacheTtlMs: () => Promise<number>;
+  /** 用户在页面添加的自定义 MCP 市场清单地址（JSON，`mcpServers` 键）。 */
+  readSources?: () => Promise<readonly string[]>;
   /** 文件来源（生产是 raw.githubusercontent.com；测试注入本地夹具）。 */
   fetchFile?: (
     url: string,
@@ -71,6 +74,13 @@ export interface ClaudeMarketplaceOptions {
     warn(message: string, ...rest: unknown[]): void;
   };
 }
+
+/** 自定义 MCP 市场清单：复用 `.mcp.json` 的 `mcpServers` 形状，可附带名称与说明。 */
+const customMcpMarketSourceSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  description: z.string().max(2_000).optional(),
+  mcpServers: z.record(z.string().min(1), z.unknown()),
+});
 
 /** `null` = 文件不存在（404）；其它失败抛错，由调用方记为插件不可读。 */
 async function fetchRawFile(
@@ -140,6 +150,8 @@ export function createClaudeMarketplaceService(
   let progress: ReadProgress | null = null;
   /** 进行中的读取；null = 空闲。 */
   let running: Promise<void> | null = null;
+  /** 读取中收到强制刷新时，等当前读完再接着读一次，避免新加的来源等到缓存过期。 */
+  let refreshQueued = false;
   /** 最近一次读取的失败原因（有旧结果时只作为提示）。 */
   let failure: string | null = null;
   let lastAttemptAt: number | null = null;
@@ -200,6 +212,87 @@ export function createClaudeMarketplaceService(
     return compiled;
   };
 
+  const readCustomSources = async (
+    urls: readonly string[],
+    limits: ClaudeMarketplaceReadLimits,
+    live: ReadProgress,
+  ): Promise<void> => {
+    const unique = [...new Set(urls.map((url) => url.trim()).filter(Boolean))];
+    for (const [index, url] of unique.entries()) {
+      let label = url;
+      try {
+        const text = await fetchFile(url, limits);
+        if (text === null) {
+          throw new ClaudeMarketplaceError("读不到市场清单。");
+        }
+        let json: unknown;
+        try {
+          json = JSON.parse(text);
+        } catch {
+          throw new ClaudeMarketplaceError("清单不是合法 JSON。");
+        }
+        const parsed = customMcpMarketSourceSchema.safeParse(json);
+        if (!parsed.success) {
+          throw new ClaudeMarketplaceError("清单需要包含 mcpServers 对象。");
+        }
+        const hostname = (() => {
+          try {
+            return new URL(url).hostname;
+          } catch {
+            return "自定义市场";
+          }
+        })();
+        label = parsed.data.name ?? (hostname || "自定义市场");
+        const plugin: MarketplacePlugin = {
+          name: label,
+          source: url,
+          title: label,
+          description: parsed.data.description ?? "",
+          category: null,
+          homepage: null,
+          author: null,
+        };
+        const definitions = Object.entries(parsed.data.mcpServers);
+        live.total += definitions.length;
+        for (const [serverName, spec] of definitions) {
+          const entry = compileMarketplaceServer({
+            definition: { name: serverName, spec },
+            plugin,
+            userConfig: {},
+          });
+          if (entry) {
+            const id = `custom:${index}:${entry.view.id}`;
+            live.compiled.set(id, {
+              ...entry,
+              view: {
+                ...entry.view,
+                id,
+                plugin: label,
+                pluginTitle: label,
+              },
+            });
+          }
+          live.checked += 1;
+        }
+      } catch (error) {
+        if (disposed) return;
+        live.total += 1;
+        live.checked += 1;
+        live.unreadable += 1;
+        if (live.unreadablePlugins.length < 20) {
+          live.unreadablePlugins.push({
+            plugin: label,
+            reason: error instanceof Error ? error.message : String(error),
+          });
+        }
+        options.logger?.warn(
+          `[mcp] 读取自定义市场 ${url} 失败：`,
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    }
+  };
+
   const run = async (): Promise<void> => {
     failure = null;
     lastAttemptAt = now();
@@ -221,6 +314,26 @@ export function createClaudeMarketplaceService(
         unreadablePlugins: [],
       };
       progress = live;
+      let customSourceUrls: readonly string[] = [];
+      if (options.readSources) {
+        try {
+          customSourceUrls = await options.readSources();
+        } catch (error) {
+          options.logger?.warn(
+            "[mcp] 读取自定义 MCP 市场来源失败：",
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+      }
+      if (disposed) return;
+      const customRead = customSourceUrls.length
+        ? readCustomSources(customSourceUrls, limits, live).catch((error) => {
+            options.logger?.warn(
+              "[mcp] 读取自定义 MCP 市场来源失败：",
+              error instanceof Error ? error.message : String(error),
+            );
+          })
+        : Promise.resolve();
       let cursor = 0;
       const worker = async () => {
         while (cursor < marketplace.plugins.length && !disposed) {
@@ -250,12 +363,13 @@ export function createClaudeMarketplaceService(
           live.checked += 1;
         }
       };
-      await Promise.all(
-        Array.from(
+      await Promise.all([
+        ...Array.from(
           { length: Math.max(1, Math.min(limits.concurrency, 32)) },
           worker,
         ),
-      );
+        customRead,
+      ]);
       if (disposed) return;
       // 读完才整体替换：刷新期间界面继续看旧结果
       result = { ...live, completedAt: now() };
@@ -272,7 +386,11 @@ export function createClaudeMarketplaceService(
   };
 
   const startRead = (force: boolean) => {
-    if (disposed || running) return;
+    if (disposed) return;
+    if (running) {
+      if (force) refreshQueued = true;
+      return;
+    }
     if (!force) {
       if (result !== null && now() - result.completedAt <= cacheTtlMs) return;
       if (
@@ -286,6 +404,10 @@ export function createClaudeMarketplaceService(
     }
     const task = run().finally(() => {
       if (running === task) running = null;
+      if (refreshQueued && !disposed) {
+        refreshQueued = false;
+        startRead(true);
+      }
     });
     running = task;
   };

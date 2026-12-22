@@ -1,4 +1,5 @@
 import {
+  instanceSettingsSchema,
   type ManagementTarget,
   type MarketplaceSearchResponse,
   type PluginMarketEntry,
@@ -57,6 +58,40 @@ export function createCodePlatform(
     /Macintosh|Mac OS X/u.test(navigator.userAgent) &&
     !/iPhone|iPad/u.test(navigator.userAgent);
   const windowsDesktop = desktop && /Windows/u.test(navigator.userAgent);
+  type MarketSourcesField = "mcpMarketSources" | "skillMarketSources";
+  const readInstanceSettings = async () => {
+    const response = await client.request<{ settings?: unknown }>(
+      "/api/instance/settings",
+    );
+    const parsed = instanceSettingsSchema.safeParse(response.settings);
+    if (!parsed.success) throw new Error("实例设置响应无效。");
+    return parsed.data;
+  };
+  const updateMarketSources = async (
+    field: MarketSourcesField,
+    update: (sources: string[]) => string[],
+  ): Promise<string[]> => {
+    const settings = await readInstanceSettings();
+    const response = await client.patchRequest<{ settings?: unknown }>(
+      "/api/instance/settings",
+      { [field]: update(settings[field]) },
+    );
+    const parsed = instanceSettingsSchema.safeParse(response.settings);
+    if (!parsed.success) throw new Error("实例设置响应无效。");
+    return parsed.data[field];
+  };
+  const marketplaceSourceActions = (field: MarketSourcesField) => ({
+    list: async () => (await readInstanceSettings())[field],
+    add: async ({ url }: { url: string }) =>
+      updateMarketSources(field, (sources) =>
+        sources.includes(url) ? sources : [...sources, url].slice(-20),
+      ),
+    remove: async ({ url }: { url: string }) =>
+      updateMarketSources(field, (sources) =>
+        sources.filter((item) => item !== url),
+      ),
+  });
+  const mcpSourceActions = marketplaceSourceActions("mcpMarketSources");
   return {
     ...createWebPlatform(),
     ...createMacDesktopChrome(),
@@ -168,6 +203,7 @@ export function createCodePlatform(
               homepage,
               repository,
               license,
+              installUrl,
             }) => ({
               packageName,
               name,
@@ -178,14 +214,16 @@ export function createCodePlatform(
               ...(homepage ? { homepage } : {}),
               ...(repository ? { repository } : {}),
               ...(license ? { license } : {}),
+              ...(installUrl ? { installUrl } : {}),
             }),
           ),
         } satisfies HostSkillMarketplaceSearchResult;
       },
-      install: async ({ packageName }) => {
+      install: async ({ packageName, installUrl }) => {
         try {
           await client.request("/api/skills/marketplace/install", {
             packageName,
+            ...(installUrl ? { installUrl } : {}),
           });
         } catch (error) {
           // 服务端对重复安装回 409：这是「此前已添加过」，界面据此标成已添加
@@ -196,6 +234,7 @@ export function createCodePlatform(
         }
         return { status: "added" as const };
       },
+      marketSources: marketplaceSourceActions("skillMarketSources"),
     },
     // 技能导入来源：git 仓库与 zip 包先暂存到服务端本机目录，导入对话框再从中挑选。
     // 暂存的保留时长与数量上限由实例设置约束，对话框关闭时界面会主动释放。
@@ -254,6 +293,7 @@ export function createCodePlatform(
         }
         return { status: "added" as const };
       },
+      marketSources: mcpSourceActions,
     },
     mcpSettingsCapabilities: {
       databaseRecords: true,
