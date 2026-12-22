@@ -673,6 +673,11 @@ export interface IPlatformService {
     marketplaceSources: boolean;
     instanceScope?: boolean;
   };
+  /** 宿主接通的插件 ZIP 来源：上传到服务端解压后按门禁检查/安装；未声明时不出现入口。 */
+  pluginSourceZip?: {
+    inspect(input: { file: File }): Promise<unknown>;
+    install(input: { file: File }): Promise<unknown>;
+  };
   /** 外部Agent扫描/同步的实际支持态；不将安装包伪装文件目录。 */
   supportsExternalAgentSettingsSync?: boolean;
   /** 宿主已接通的原设置能力；不将数据库记录视为目录或符号链接。 */

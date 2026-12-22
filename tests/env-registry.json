@@ -741,6 +741,13 @@
       "status": "active",
       "note": "插件卡片单字段值字符上限；库值 ?? env ?? defaults（DEC-18）"
     },
+    "KENFUTWORK_PLUGIN_ZIP_MAX_BYTES": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": false,
+      "status": "active",
+      "note": "插件 ZIP 上传与解压后的字节预算；库值 ?? env ?? defaults（DEC-18）"
+    },
     "KENFUTWORK_HARNESS_CAPTURE_FULL_STATE": {
       "surface": "server",
       "readers": [

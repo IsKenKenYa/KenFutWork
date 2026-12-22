@@ -130,6 +130,19 @@ export function createCodePlatform(
       marketplaceSources: false,
       instanceScope: true,
     },
+    // 插件 ZIP 安装：上传到本机服务端解压，与链接来源共用兼容性门禁。
+    pluginSourceZip: {
+      inspect: async ({ file }) => {
+        const form = new FormData();
+        form.append("file", file, file.name);
+        return client.postMultipart<unknown>("/api/plugins/inspect-zip", form);
+      },
+      install: async ({ file }) => {
+        const form = new FormData();
+        form.append("file", file, file.name);
+        return client.postMultipart<unknown>("/api/plugins/install-zip", form);
+      },
+    },
     skillsSettingsCapabilities: { databaseRecords: true },
     // 技能市场：接本机服务的搜索与安装接口。只把界面用得到的字段交给上层，
     // 接口里的 downloads 是用 npm 热度分数折算出来的，不是真实下载量，不外传。

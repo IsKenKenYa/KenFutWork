@@ -3104,6 +3104,30 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
       "拉取并安装第三方插件，安装前过兼容性门禁，未通过返回 422 及完整报告。body 含 builtin 字段时走内置安装分支。需已授权的本机接入。",
   },
   {
+    method: "post",
+    path: "/api/plugins/inspect-zip",
+    tag: "plugins",
+    auth: "local",
+    successStatus: 200,
+    multipart: { fileField: "file" },
+    responseSchema: pluginInspectResponseSchema,
+    summary: "预检 ZIP 插件包",
+    description:
+      "以 multipart 上传单个 ZIP 插件包，在内存中解压出 bundle 文本文件并过兼容性门禁，不落盘不装载；越界路径、超量文件与超预算体积返回 400/413。",
+  },
+  {
+    method: "post",
+    path: "/api/plugins/install-zip",
+    tag: "plugins",
+    auth: "local",
+    successStatus: 201,
+    multipart: { fileField: "file" },
+    responseSchema: pluginInstallResponseSchema,
+    summary: "从 ZIP 安装插件",
+    description:
+      "以 multipart 上传单个 ZIP 插件包，解压并校验通过后安装到本实例，生命周期脚本一律拒绝；兼容性门禁未通过返回 422 与完整报告。",
+  },
+  {
     method: "get",
     path: "/api/plugins/sandbox-bundles",
     tag: "plugins",

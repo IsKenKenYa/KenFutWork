@@ -20,7 +20,10 @@ import {
   PluginHookDetails,
   PluginWarningList,
 } from "@zui/settings/InstalledPluginManagement.js";
-import { AddMarketplaceSourceDialog } from "@zui/settings/AddMarketplaceSourceDialog.js";
+import {
+  AddMarketplaceSourceDialog,
+  type PluginSourceDialogMode,
+} from "@zui/settings/AddMarketplaceSourceDialog.js";
 import { PluginStoreListView, type PluginStoreSegment } from "@zui/settings/PluginStoreListView.js";
 import {
   PluginStoreAdvancedSection,
@@ -66,8 +69,11 @@ export function PluginStorePage({
   onBack,
 }: PluginStorePageProps) {
   const { intl, locale } = useZCodeIntl();
-  const sourceCapabilities = usePlatform().pluginManagementCapabilities;
+  const platform = usePlatform();
+  const sourceCapabilities = platform.pluginManagementCapabilities;
   const nativeSources = sourceCapabilities?.sourceInstall === true;
+  const zipSource = platform.pluginSourceZip;
+  const nativeZipSource = nativeSources && zipSource !== undefined;
   const storeWorkspacePath = workspacePath ?? "";
   const { order: storeOrder, refresh: refreshStoreOrder } = usePluginStoreOrder();
   const { pluginManagementService, skillsService } = useServices();
@@ -107,7 +113,7 @@ export function PluginStorePage({
   const [refreshing, setRefreshing] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [addSourceOpen, setAddSourceOpen] = useState(false);
-  const [sourceMode, setSourceMode] = useState<"marketplace" | "install">("marketplace");
+  const [sourceMode, setSourceMode] = useState<PluginSourceDialogMode>("marketplace");
   const [addMarketplaceError, setAddMarketplaceError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   // 返回列表页时恢复进入详情前的滚动位置（设置页 main 容器滚动）。
@@ -115,8 +121,16 @@ export function PluginStorePage({
   const [initialNavigationTarget] = useState(() => consumePluginStoreOpenTarget());
   const initialNavigationTargetRef = useRef(initialNavigationTarget);
   useEffect(() => {
-    if (initialNavigationTarget?.intent === "add-marketplace") setAddSourceOpen(true);
+    if (initialNavigationTarget?.intent === "add-marketplace") {
+      setSourceMode("marketplace");
+      setAddSourceOpen(true);
+    }
   }, [initialNavigationTarget]);
+  const openSourceDialog = (mode: PluginSourceDialogMode) => {
+    setSourceMode(mode);
+    setAddMarketplaceError(null);
+    setAddSourceOpen(true);
+  };
 
   const normalizedWorkspaceIdentity = workspaceIdentity?.trim() || null;
   const reconcileSources = useCallback(async () => {
@@ -124,7 +138,13 @@ export function PluginStorePage({
     const state = usePluginManagementStore.getState();
     return state.error === null && state.marketplaceAvailabilityKnown && !state.loading;
   }, [initialize, storeWorkspacePath, workspaceIdentity, pluginManagementService]);
-  const sourceInstallation = usePluginSourceInstallation({ open: addSourceOpen && sourceMode === "install", targetKey: normalizedWorkspaceIdentity ?? storeWorkspacePath, service: pluginManagementService, reconcile: reconcileSources });
+  const sourceInstallation = usePluginSourceInstallation({
+    open: addSourceOpen && (sourceMode === "url" || sourceMode === "zip"),
+    targetKey: normalizedWorkspaceIdentity ?? storeWorkspacePath,
+    service: pluginManagementService,
+    zipSource,
+    reconcile: reconcileSources,
+  });
 
   useEffect(() => {
     if (!workspacePath && !nativeSources) {
@@ -481,15 +501,12 @@ export function PluginStorePage({
                   </ControlHintTooltip>
                   <PluginAddMenu
                     testId="plugin-store-create"
-                    onCreateTask={onCreateTask}
+                    showCreate={false}
                     workspacePath={storeWorkspacePath}
                     workspaceIdentity={workspaceIdentity}
-                    onAddMarketplace={() => {
-                      setSourceMode("marketplace");
-                      setAddMarketplaceError(null);
-                      setAddSourceOpen(true);
-                    }}
-                    {...(nativeSources ? { onInstallSource: () => { setSourceMode("install"); setAddMarketplaceError(null); setAddSourceOpen(true); } } : {})}
+                    onAddMarketplace={() => openSourceDialog("marketplace")}
+                    {...(nativeSources ? { onInstallUrl: () => openSourceDialog("url") } : {})}
+                    {...(nativeZipSource ? { onInstallZip: () => openSourceDialog("zip") } : {})}
                   />
                 </div>
               </div>
@@ -634,19 +651,33 @@ export function PluginStorePage({
         key={sourceMode}
         open={addSourceOpen}
         onOpenChange={setAddSourceOpen}
-        onAddMarketplace={sourceMode === "install" ? async (source) => {
-          const installed = await sourceInstallation.install(source);
+        onAddMarketplace={handleAddMarketplace}
+        onInspectSource={(selection) => void sourceInstallation.inspect(selection)}
+        onInstallSource={async (selection) => {
+          const installed = await sourceInstallation.install(selection);
           if (installed) setSegment("personal");
           return installed;
-        } : handleAddMarketplace}
+        }}
         operationId={operationId}
-        error={sourceMode === "install" ? sourceInstallation.error : addMarketplaceError}
+        error={sourceMode === "marketplace" ? addMarketplaceError : sourceInstallation.error}
         mode={sourceMode}
         unavailable={sourceMode === "marketplace" && sourceCapabilities?.marketplaceSources === false}
-        inspection={sourceInstallation.inspection ? { source: sourceInstallation.inspection.source, name: sourceInstallation.inspection.result.manifest.title ?? sourceInstallation.inspection.result.manifest.name, compatible: sourceInstallation.inspection.result.report.compatible, messages: sourceInstallation.inspection.result.report.issues.map((issue) => issue.message) } : null}
+        inspection={
+          sourceInstallation.inspection
+            ? {
+                selection: sourceInstallation.inspection.selection,
+                name:
+                  sourceInstallation.inspection.result.manifest.title ??
+                  sourceInstallation.inspection.result.manifest.name,
+                compatible: sourceInstallation.inspection.result.report.compatible,
+                messages: sourceInstallation.inspection.result.report.issues.map(
+                  (issue) => issue.message,
+                ),
+              }
+            : null
+        }
         inspecting={sourceInstallation.pending === "inspect"}
         installing={sourceInstallation.pending === "install"}
-        onInspectSource={(source) => void sourceInstallation.inspect(source)}
         onSourceChange={sourceInstallation.invalidateSource}
       />
     </div>

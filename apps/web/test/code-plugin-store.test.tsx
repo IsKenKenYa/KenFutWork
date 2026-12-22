@@ -38,6 +38,7 @@ async function openInstancePlugins(
   delayedToggle?: Promise<Response>,
 ) {
   const calls: PluginRpcCall[] = [];
+  const openStore = vi.fn();
   const plugin = {
     id: "local__instance-toggle",
     name: "instance-toggle",
@@ -100,7 +101,7 @@ async function openInstancePlugins(
           <StoreProvider broadcastService={host.services.broadcastService}>
             <TabStoreProvider>
               <TooltipProvider>
-                <PluginsSection onOpenPluginStore={() => {}} />
+                <PluginsSection onOpenPluginStore={openStore} />
               </TooltipProvider>
             </TabStoreProvider>
           </StoreProvider>
@@ -110,8 +111,32 @@ async function openInstancePlugins(
   );
   const view = render(page(client));
   await screen.findByRole("switch", { name: "停用 实例开关" });
-  return { calls, page, view };
+  return { calls, page, view, openStore };
 }
+
+it("插件设置添加菜单合并浏览插件，创建插件改用非四角星图标", async () => {
+  const { openStore } = await openInstancePlugins();
+  expect(screen.queryByTestId("plugin-store-browse")).toBeNull();
+  await userEvent.click(screen.getByTestId("plugin-settings-add"));
+  const menu = await screen.findByTestId("plugin-add-menu");
+  const browse = within(menu).getByTestId("plugin-store-browse");
+  expect(browse.textContent).toContain("浏览插件");
+  expect(browse.querySelector("svg.lucide-store")).not.toBeNull();
+  const create = within(menu).getByTestId("plugin-create-menu-item");
+  expect(create.textContent).toContain("创建插件");
+  expect(create.querySelector("svg.lucide-package-plus")).not.toBeNull();
+  expect(create.querySelector("svg.lucide-sparkles")).toBeNull();
+  const market = within(menu).getByTestId("plugin-store-add-source-menu-item");
+  expect(market.querySelector("svg.lucide-globe")).not.toBeNull();
+  expect(
+    within(menu).queryByTestId("plugin-store-install-url-menu-item"),
+  ).toBeNull();
+  expect(
+    within(menu).queryByTestId("plugin-store-install-zip-menu-item"),
+  ).toBeNull();
+  await userEvent.click(browse);
+  expect(openStore).toHaveBeenCalledWith("user", undefined);
+});
 
 it("无Project的原插件管理页可停用再启用，保留安装且不创建Task", async () => {
   const { calls } = await openInstancePlugins();

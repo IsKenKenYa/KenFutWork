@@ -61,6 +61,8 @@ export const AGENT_GOVERNANCE_DEFAULTS = {
   pluginCardMaxFields: 8,
   /** 插件声明卡片单个值的字符上限；超出截断并保留开头。 */
   pluginCardFieldValueMaxChars: 120,
+  /** 插件 ZIP 上传与解压后的字节预算；同时约束压缩包与解压总量。 */
+  pluginZipMaxBytes: 20_971_520,
   /** MCP 页面的单页与私有结果缓存容量，单位字节。 */
   mcpAppMaxBytes: 16_777_216,
   /** Harness 持久化正文外置阈值，单位字节。 */
@@ -219,6 +221,7 @@ export const RUNTIME_GOVERNANCE_KEYS = [
   "taskAutoArchiveScanIntervalMs",
   "pluginCardMaxFields",
   "pluginCardFieldValueMaxChars",
+  "pluginZipMaxBytes",
   "mcpAppMaxBytes",
   "harnessContentOffloadBytes",
   "agentMaxTurns",
@@ -327,6 +330,7 @@ export type AgentGovernanceOverrides = {
   taskAutoArchiveScanIntervalMs?: number | undefined;
   pluginCardMaxFields?: number | undefined;
   pluginCardFieldValueMaxChars?: number | undefined;
+  pluginZipMaxBytes?: number | undefined;
   mcpAppMaxBytes?: number | undefined;
   harnessContentOffloadBytes?: number | undefined;
   harnessCaptureFullState?: boolean | undefined;
@@ -479,6 +483,7 @@ export const AGENT_GOVERNANCE_LIMITS = {
   taskAutoArchiveScanIntervalMs: { min: 10_000, max: 86_400_000 },
   pluginCardMaxFields: { min: 1, max: 20 },
   pluginCardFieldValueMaxChars: { min: 16, max: 2_000 },
+  pluginZipMaxBytes: { min: 1_048_576, max: 1_073_741_824 },
   mcpAppMaxBytes: { min: 1_024, max: 1_073_741_824 },
   harnessContentOffloadBytes: { min: 1_024, max: 1_048_576 },
   agentMaxTurns: { min: 1, max: 500 },
@@ -667,6 +672,7 @@ export function resolveGovernanceEnvOverrides(
     pluginCardFieldValueMaxChars: parseStrictInt(
       source.KENFUTWORK_PLUGIN_CARD_FIELD_VALUE_MAX_CHARS,
     ),
+    pluginZipMaxBytes: parseStrictInt(source.KENFUTWORK_PLUGIN_ZIP_MAX_BYTES),
     mcpAppMaxBytes: parseStrictInt(source.KENFUTWORK_MCP_APP_MAX_BYTES),
     harnessCaptureFullState: parseBool(
       source.KENFUTWORK_HARNESS_CAPTURE_FULL_STATE,

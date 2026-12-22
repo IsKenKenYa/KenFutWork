@@ -1,16 +1,22 @@
-import { useRef, useState, type DragEvent } from "react";
-import { FolderOpen, Loader2, Plus } from "lucide-react";
+import { useRef, useState, type KeyboardEvent } from "react";
+import { FileArchive, Loader2, Plus } from "lucide-react";
 import { Button } from "@zui/components/ui/button.js";
 import { Dialog, DialogContent, DialogTitle } from "@zui/components/ui/dialog.js";
 import { Input } from "@zui/components/ui/input.js";
-import { cn } from "@zui/components/lib/utils.js";
-import { useOptionalPlatform } from "@zui/hooks/usePlatform.js";
+import {
+  isSamePluginSource,
+  type PluginSourceSelection,
+} from "@zui/host/usePluginSourceInstallation.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { isImeComposingKeyEvent } from "@zui/lib/imeComposition.js";
 
+export type PluginSourceDialogMode = "marketplace" | "url" | "zip";
+
 /**
- * 顶栏 New 直接打开添加市场源对话框：收编原 AddMarketplacePopover 的
- * github/git/URL/本地路径（含拖放与目录选择）能力，零后端新增。
+ * 插件来源对话框：添加市场源、从 URL（GitHub 仓库）安装插件、从本地 ZIP 安装插件。
+ *
+ * URL 与 ZIP 都先「检查」再「安装」；安装前必须看到匹配来源的兼容结果。
+ * 失败保留输入与弹层，便于按上方错误修正后重试。
  */
 export function AddMarketplaceSourceDialog({
   open,
@@ -24,6 +30,7 @@ export function AddMarketplaceSourceDialog({
   inspecting = false,
   installing = false,
   onInspectSource,
+  onInstallSource,
   onSourceChange,
 }: {
   open: boolean;
@@ -31,26 +38,52 @@ export function AddMarketplaceSourceDialog({
   onAddMarketplace: (source: string) => Promise<boolean>;
   operationId: string | null;
   error?: string | null;
-  mode?: "marketplace" | "install";
+  mode?: PluginSourceDialogMode;
   unavailable?: boolean;
-  inspection?: { source: string; name: string; compatible: boolean; messages: string[] } | null;
+  inspection?: {
+    selection: PluginSourceSelection;
+    name: string;
+    compatible: boolean;
+    messages: string[];
+  } | null;
   inspecting?: boolean;
   installing?: boolean;
-  onInspectSource?: (source: string) => void;
+  onInspectSource?: (selection: PluginSourceSelection) => void;
+  onInstallSource?: (selection: PluginSourceSelection) => Promise<boolean>;
   onSourceChange?: () => void;
 }) {
   const { intl } = useZCodeIntl();
-  const platform = useOptionalPlatform();
-  // 仅桌面端能把拖拽 File / 目录选择框解析成 agent 可访问的本地绝对路径；Web 端隐藏这些入口。
-  const canPickPath = platform?.canSelectFilePath ?? false;
   const [source, setSource] = useState("");
-  const [dragActive, setDragActive] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const trimmedSource = source.trim();
-  const adding = installing || operationId === `marketplace:add:${trimmedSource}`;
-  const canSubmit = !unavailable && trimmedSource.length > 0 && !adding && !inspecting && (mode !== "install" || (inspection?.source === trimmedSource && inspection.compatible));
+  const selection: PluginSourceSelection | null =
+    mode === "url"
+      ? trimmedSource
+        ? { kind: "url", url: trimmedSource }
+        : null
+      : mode === "zip"
+        ? file
+          ? { kind: "zip", file }
+          : null
+        : null;
+  const adding =
+    installing ||
+    (mode === "marketplace" && operationId === `marketplace:add:${trimmedSource}`);
+  const activeInspection =
+    selection && inspection && isSamePluginSource(inspection.selection, selection)
+      ? inspection
+      : null;
+  const canSubmit =
+    !unavailable &&
+    !adding &&
+    !inspecting &&
+    (mode === "marketplace"
+      ? trimmedSource.length > 0
+      : Boolean(selection && activeInspection?.compatible));
   // 本地输入法 composition 态：部分平台 isComposing 会提前翻 false，靠 ref 兜底，避免候选确认误触发添加。
   const compositionActiveRef = useRef(false);
-  // 防重复提交：Enter 与点击共用，避免 store 回写前的窗口里重复发起同一来源的添加。
+  // 防重复提交：Enter 与点击共用，避免 store 回写前的窗口里重复发起同一来源的安装或添加。
   const pendingRef = useRef(false);
   const episodeRef = useRef({ open, version: 0 });
   if (episodeRef.current.open !== open) {
@@ -58,15 +91,21 @@ export function AddMarketplaceSourceDialog({
     pendingRef.current = false;
   }
 
-  const handleAdd = async () => {
+  const handleSubmit = async () => {
     if (!canSubmit || pendingRef.current) return;
     const episode = episodeRef.current.version;
     pendingRef.current = true;
     try {
-      const added = await onAddMarketplace(trimmedSource);
-      // 失败时保留输入与弹层，让用户结合上方错误提示修正来源后重试。
+      const added =
+        mode === "marketplace"
+          ? await onAddMarketplace(trimmedSource)
+          : selection
+            ? ((await onInstallSource?.(selection)) ?? false)
+            : false;
+      // 失败时保留输入、文件与弹层，让用户结合上方错误提示修正来源后重试。
       if (added && episode === episodeRef.current.version && episodeRef.current.open) {
-        setSource("");
+        if (mode === "zip") setFile(null);
+        else setSource("");
         onOpenChange(false);
       }
     } finally {
@@ -74,56 +113,48 @@ export function AddMarketplaceSourceDialog({
     }
   };
 
-  const handleChooseDirectory = async () => {
-    if (!platform) return;
-    try {
-      const dir = await platform.selectDirectory();
-      if (dir) { setSource(dir); onSourceChange?.(); }
-    } catch {
-      // 取消或对话框异常时静默：保留当前输入，不打断添加流程。
+  const handleInspect = () => {
+    if (!selection || adding || inspecting) return;
+    onInspectSource?.(selection);
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter") return;
+    if (
+      isImeComposingKeyEvent({
+        compositionActive: compositionActiveRef.current,
+        nativeEvent: event.nativeEvent,
+      })
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (mode === "marketplace" || activeInspection?.compatible) {
+      void handleSubmit();
     }
   };
 
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setDragActive(false);
-    const file = event.dataTransfer.files[0];
-    if (!file) return;
-    const path = platform?.getPathForFile?.(file)?.trim();
-    if (path) { setSource(path); onSourceChange?.(); }
-  };
+  const title =
+    mode === "url"
+      ? "从 URL 安装插件"
+      : mode === "zip"
+        ? "从 ZIP 安装插件"
+        : intl.formatMessage({ id: "settings.plugins.marketplaces.add" });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="plugin-store-add-source-dialog"
-        className={cn(
-          "w-[min(640px,calc(100vw-2rem))] max-w-none transition-colors",
-          canPickPath && dragActive ? "border-border-hover bg-surface-hover" : "",
-        )}
-        onDragOver={
-          canPickPath
-            ? (event) => {
-                event.preventDefault();
-                setDragActive(true);
-              }
-            : undefined
-        }
-        onDragLeave={
-          canPickPath
-            ? (event) => {
-                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                  setDragActive(false);
-                }
-              }
-            : undefined
-        }
-        onDrop={canPickPath ? handleDrop : undefined}
+        className="w-[min(640px,calc(100vw-2rem))] max-w-none"
       >
         <DialogTitle className="text-ui-lg font-medium text-foreground">
-          {mode === "install" ? "安装插件" : intl.formatMessage({ id: "settings.plugins.marketplaces.add" })}
+          {title}
         </DialogTitle>
-        {unavailable ? <p role="status" className="text-ui-base text-foreground-subtle">未接入</p> : null}
+        {unavailable ? (
+          <p role="status" className="text-ui-base text-foreground-subtle">
+            外部市场源未接入
+          </p>
+        ) : null}
         {error ? (
           <div
             className="max-h-[min(240px,40vh)] min-w-0 overflow-y-auto rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base whitespace-pre-wrap break-words text-destructive"
@@ -133,70 +164,117 @@ export function AddMarketplaceSourceDialog({
             {error}
           </div>
         ) : null}
-        <Input
-          type="text"
-          data-testid="plugin-store-add-source-input"
-          size="lg"
-          autoFocus
-          aria-label={mode === "install" ? "链接或目录" : intl.formatMessage({ id: "settings.plugins.marketplaces.source" })}
-          value={source}
-          disabled={unavailable || adding}
-          onChange={(event) => { setSource(event.target.value); onSourceChange?.(); }}
-          onCompositionStart={() => {
-            compositionActiveRef.current = true;
-          }}
-          onCompositionEnd={() => {
-            compositionActiveRef.current = false;
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter") return;
-            if (
-              isImeComposingKeyEvent({
-                compositionActive: compositionActiveRef.current,
-                nativeEvent: event.nativeEvent,
-              })
-            ) {
-              return;
-            }
-            event.preventDefault();
-            void handleAdd();
-          }}
-          placeholder={mode === "install" ? "链接或目录" : intl.formatMessage({ id: "settings.plugins.marketplaces.source" })}
-        />
-        {mode === "install" && inspection?.source === trimmedSource ? <div role="status" className="text-ui-base text-foreground-subtle"><span>{inspection.name}</span><span> · {inspection.compatible ? "兼容" : "不兼容"}</span>{inspection.messages.map((message, index) => <p key={`${index}:${message}`}>{message}</p>)}</div> : null}
-        {canPickPath ? (
-          <p className="text-ui-base text-foreground-subtle">
-            {intl.formatMessage({ id: "settings.plugins.marketplaces.dropHint" })}
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2">
-          {canPickPath ? (
+        {mode === "zip" ? (
+          <div className="flex min-w-0 items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".zip,application/zip"
+              className="sr-only"
+              data-testid="plugin-store-add-source-file-input"
+              onChange={(event) => {
+                const next = event.target.files?.[0] ?? null;
+                setFile(next);
+                onSourceChange?.();
+                // 允许失败后再次选择同一个文件，不因 input 值未变而漏掉 change。
+                event.target.value = "";
+              }}
+            />
             <Button
               type="button"
               variant="outline"
               size="lg"
-              onClick={() => void handleChooseDirectory()}
               disabled={unavailable || adding}
+              onClick={() => fileInputRef.current?.click()}
             >
-              <FolderOpen data-icon="inline-start" aria-hidden="true" />
-              {intl.formatMessage({ id: "settings.plugins.marketplaces.chooseDirectory" })}
+              <FileArchive data-icon="inline-start" aria-hidden="true" />
+              选择 ZIP
+            </Button>
+            <span
+              data-testid="plugin-store-add-source-file-name"
+              className="min-w-0 truncate text-ui-base text-foreground-subtle"
+            >
+              {file ? file.name : "未选择文件"}
+            </span>
+          </div>
+        ) : (
+          <Input
+            type="text"
+            data-testid="plugin-store-add-source-input"
+            size="lg"
+            autoFocus
+            aria-label={
+              mode === "url"
+                ? "GitHub 仓库链接"
+                : intl.formatMessage({
+                    id: "settings.plugins.marketplaces.source",
+                  })
+            }
+            value={source}
+            disabled={unavailable || adding}
+            onChange={(event) => {
+              setSource(event.target.value);
+              onSourceChange?.();
+            }}
+            onCompositionStart={() => {
+              compositionActiveRef.current = true;
+            }}
+            onCompositionEnd={() => {
+              compositionActiveRef.current = false;
+            }}
+            onKeyDown={handleKeyDown}
+            placeholder={
+              mode === "url"
+                ? "https://github.com/owner/repo"
+                : intl.formatMessage({
+                    id: "settings.plugins.marketplaces.source",
+                  })
+            }
+          />
+        )}
+        {mode !== "marketplace" && activeInspection ? (
+          <div role="status" className="text-ui-base text-foreground-subtle">
+            <span>{activeInspection.name}</span>
+            <span>
+              {" · "}
+              {activeInspection.compatible ? "兼容" : "不兼容"}
+            </span>
+            {activeInspection.messages.map((message, index) => (
+              <p key={`${index}:${message}`}>{message}</p>
+            ))}
+          </div>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          {mode !== "marketplace" ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              disabled={unavailable || !selection || adding || inspecting}
+              onClick={handleInspect}
+            >
+              {inspecting ? (
+                <Loader2 data-icon="inline-start" className="animate-spin" aria-hidden="true" />
+              ) : null}
+              检查
             </Button>
           ) : null}
-          {mode === "install" ? <Button type="button" variant="outline" size="lg" disabled={unavailable || !trimmedSource || adding || inspecting} onClick={() => onInspectSource?.(trimmedSource)}>{inspecting ? <Loader2 data-icon="inline-start" className="animate-spin" aria-hidden="true" /> : null}检查</Button> : null}
           <Button
             type="button"
             data-testid="plugin-store-add-source-submit"
             variant="default"
             size="lg"
             disabled={!canSubmit}
-            onClick={() => void handleAdd()}
+            onClick={() => void handleSubmit()}
           >
             {adding ? (
               <Loader2 data-icon="inline-start" className="animate-spin" aria-hidden="true" />
             ) : (
               <Plus data-icon="inline-start" aria-hidden="true" />
             )}
-            {mode === "install" ? "安装" : intl.formatMessage({ id: "settings.plugins.marketplaces.add" })}
+            {mode === "marketplace"
+              ? intl.formatMessage({ id: "settings.plugins.marketplaces.add" })
+              : "安装"}
           </Button>
         </div>
       </DialogContent>

@@ -474,7 +474,10 @@ const enUS: Record<string, string> = {
   "settings.resourceGroup.item.one": "{count} item",
   "settings.resourceGroup.item.other": "{count} items",
   "pluginCreator.add": "Add",
+  "pluginCreator.browse": "Browse plugins",
   "pluginCreator.create": "Create plugin",
+  "pluginCreator.installFromUrl": "Install from URL",
+  "pluginCreator.installFromZip": "Install from ZIP",
   "pluginCreator.addMarketplace": "Add plugin marketplace",
   "pluginCreator.unavailable":
     "The workspace is read-only, so plugins cannot be created.",

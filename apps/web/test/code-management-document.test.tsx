@@ -1,5 +1,6 @@
 import type { ManagementTarget } from "@kenfutwork/shared";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ZCodeIntlProvider } from "@zui/i18n/IntlProvider";
 import { Root as CodeRoot } from "@zui/Root";
 import { createRoot, type Root } from "react-dom/client";
@@ -223,7 +224,8 @@ it("本机插件目录无匹配搜索时保留原空态，不成为白板", asyn
 
 it("原设置的浏览市场操作在同一文档导航，不关闭共用管理文档", async () => {
   const { close } = await openManager({ page: "settings", section: "plugin" });
-  fireEvent.click(await screen.findByTestId("plugin-store-browse"));
+  await userEvent.click(await screen.findByTestId("plugin-settings-add"));
+  await userEvent.click(await screen.findByTestId("plugin-store-browse"));
   await screen.findByTestId("plugin-store-root");
   expect(close).not.toHaveBeenCalled();
 });
@@ -324,7 +326,8 @@ it("管理文档打开插件市场时不向工作台回环触发 onOpenManagemen
     );
     open.mockClear();
 
-    fireEvent.click(await screen.findByTestId("plugin-store-browse"));
+    await userEvent.click(await screen.findByTestId("plugin-settings-add"));
+    await userEvent.click(await screen.findByTestId("plugin-store-browse"));
     await screen.findByTestId("plugin-store-root");
     expect(open).not.toHaveBeenCalled();
 

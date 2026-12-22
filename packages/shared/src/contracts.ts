@@ -512,6 +512,8 @@ export const instanceSettingsSchema = z
       "skillImportStagedMaxSources",
     ),
     skillImportScanDepth: governanceSetting("skillImportScanDepth"),
+    /** 插件 ZIP 上传与解压后的字节预算；默认值与护栏唯一属主是 governance.ts。 */
+    pluginZipMaxBytes: governanceSetting("pluginZipMaxBytes"),
     /** MCP 市场：读取预算、缓存时长与并发，默认值与护栏的唯一属主是 governance.ts。 */
     mcpMarketplaceFetchTimeoutMs: governanceSetting(
       "mcpMarketplaceFetchTimeoutMs",

@@ -142,7 +142,9 @@ Docker 构建基础保留，本期服务仅监听回环，远端自部署接入�
 
 ## 6. 插件
 
-- **安装**：插件市场「从链接安装」（GitHub 仓库 / npm tarball / 本机目录）或「从工作目录安装」（agent 产物）；变更类端点需要已授权本机接入。
+- **安装**：插件市场「添加」菜单提供「从 URL 安装」（GitHub 公开仓库链接或 `owner/repo` 简写，支持 `#ref` 与 `/tree/<ref>/<子目录>`，安装前锁定提交）、「从 ZIP 安装」（上传本地 ZIP，服务端解压后校验并安装）与「添加插件市场」；设置页插件管理「添加」菜单提供「浏览插件」「创建插件」「添加插件市场」。变更类端点需要已授权本机接入。
+- **插件包格式**：包根 `package.json` 声明 `kenfutwork.bundle.patch: "./cordis.patch.yml"`（兼容 `dsh.bundle.patch` 与旧名 `loomic.bundle`），`cordis.patch.yml` 声明注入能力；入口取 `main`/`exports` 或 `index.js`；可带 `kenfutwork` 元信息（`title`、`category`、`assets`、`icon`、`ui`、`scope`）以及 `skills/**/SKILL.md`、`mcp.json` 等文本资产。只收文本扩展名（`.json`、`.js`、`.mjs`、`.cjs`、`.ts`、`.mts`、`.cts`、`.yml`、`.yaml`、`.md`、`.txt`、`.html`、`.htm`、`.css`、`.svg`），单文件上限 512 KB、文件数上限 2000；同时兼容 Pi（`package.json#pi`）与 Claude Code（`.claude-plugin/plugin.json`）插件包布局。外部自定义市场源管理在本机宿主仍标「未接入」禁用。
+- **ZIP 包内容**：把插件包目录打包为 ZIP；`package.json` 在 ZIP 根目录，或整个插件包位于单层文件夹内（自动剥掉该层）；拒绝 `..`、绝对路径等越界条目；解压总量默认不超过 20 MB（实例设置 `pluginZipMaxBytes` 或环境变量 `KENFUTWORK_PLUGIN_ZIP_MAX_BYTES` 可调）。
 - **能力面（四面，落地一套就登记一套）**：
 
 | 能力 | 插件怎么写 | 效果 |

@@ -66,7 +66,7 @@ export function PluginStoreSourcesDialog({
         <DialogTitle className="text-ui-lg font-medium text-foreground">
           {intl.formatMessage({ id: "settings.plugins.store.sources.title" })}
         </DialogTitle>
-        {unavailable ? <p role="status" className="text-ui-base text-foreground-subtle">未接入</p> : null}
+        {unavailable ? <p role="status" className="text-ui-base text-foreground-subtle">外部市场源未接入</p> : null}
         <div className="max-h-[min(640px,72vh)] space-y-1 overflow-y-auto">
           {sortedMarketplaces.length === 0 ? (
             <p className="px-1 py-2 text-ui-base text-foreground-subtle">

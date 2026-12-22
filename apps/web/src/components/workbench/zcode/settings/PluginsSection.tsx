@@ -22,7 +22,6 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@zui/components/ui/tabs.js";
 import { Switch } from "@zui/components/ui/switch.js";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
-import { TID_PLUGIN_STORE_BROWSE } from "@zcode/shared";
 import type { ZCodePluginInfo, ZCodePluginScope, ZCodePluginUserConfigOption } from "@zcode/shared";
 import type { CreateTaskRequest } from "@zui/app-shell/types.js";
 import {
@@ -805,23 +804,14 @@ function PluginList({
             ) : null}
             <SettingsResourceHeaderActions onRefresh={() => void refreshAfterPluginChange()} />
             {configScope === "user" ? (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  data-testid={TID_PLUGIN_STORE_BROWSE}
-                  onClick={onAdd}
-                >
-                  {intl.formatMessage({ id: "settings.plugin.plugins.browse" })}
-                </Button>
-                <PluginAddMenu
-                  testId="plugin-settings-add"
-                  onCreateTask={onCreateTask}
-                  workspacePath={target?.workspacePath}
-                  workspaceIdentity={target?.workspaceIdentity}
-                  onAddMarketplace={() => onOpenPluginStore(undefined, "add-marketplace")}
-                />
-              </>
+              <PluginAddMenu
+                testId="plugin-settings-add"
+                onCreateTask={onCreateTask}
+                onBrowsePlugins={onAdd}
+                workspacePath={target?.workspacePath}
+                workspaceIdentity={target?.workspaceIdentity}
+                onAddMarketplace={() => onOpenPluginStore(undefined, "add-marketplace")}
+              />
             ) : null}
           </div>
         </div>
