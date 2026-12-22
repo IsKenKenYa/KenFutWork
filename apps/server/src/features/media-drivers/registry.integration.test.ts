@@ -27,12 +27,13 @@ import { createMediaDriverArtifacts } from "./artifacts.js";
 import { createMediaDriverRepository } from "./repository.js";
 import { createMediaDriverService } from "./service.js";
 
-const source = `
+const manifestSource = `
 export const manifest = {
   apiVersion: 1, id: "registry-example", version: "1.0.0", name: "安装验证",
   origins: ["https://media.example.com"],
   models: [{ id: "native-picture", name: "图片", capability: "image", execution: "sync" }]
-};
+};`;
+const source = `${manifestSource}
 throw new Error("安装不能执行文件");
 export async function submit() {
   return { state: "succeeded", outputs: [{ kind: "image", url: "https://media.example.com/result.png", mimeType: "image/png" }] };
@@ -163,6 +164,7 @@ async function createConnectionHttp(
   };
   return {
     ...http,
+    previewVersion: http.preview,
     providers,
     provider,
     preview,
@@ -370,6 +372,57 @@ pgTest.each([false, true])(
     }
   },
 );
+
+pgTest("更新为无连接字段后，未指定供应商试跑不带入历史连接配置", async () => {
+  const db = await createTaskWorkDatabase();
+  const http = await createConnectionHttp(
+    db,
+    '[{ key: "region", label: "地区", default: "cn" }]',
+    {},
+  );
+  try {
+    const saved = await http.save({
+      values: { region: "example-region" },
+    });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json().connection.values).toEqual({
+      region: "example-region",
+    });
+
+    const withoutFields = `${manifestSource}
+export async function submit(_input, host) {
+  return { state: "pending", handle: String(Object.keys(host.config).length) };
+}`;
+    const nextPreview = await http.previewVersion(withoutFields);
+    const updated = await http.update({
+      ...nextPreview,
+      expectedGeneration: 1,
+      expectedRevision: 1,
+    });
+    expect(updated.statusCode, updated.body).toBe(201);
+    expect(
+      updated.json().driver.currentVersion.manifest.connectionFields,
+    ).toEqual([]);
+
+    const tested = await http.app.inject({
+      method: "POST",
+      url: "/api/media-drivers/registry-example/test",
+      headers: { authorization: `Bearer ${db.desktopToken}` },
+      payload: {
+        modelId: "native-picture",
+        prompt: "中性试跑提示词",
+      },
+    });
+    expect(tested.statusCode, tested.body).toBe(200);
+    expect(tested.json()).toMatchObject({
+      state: "pending",
+      handle: "0",
+    });
+  } finally {
+    await http.app.close();
+    await db.close();
+  }
+});
 
 pgTest("确认访问地址后安装，公开版本接口读取原始文件", async () => {
   const db = await createTaskWorkDatabase();

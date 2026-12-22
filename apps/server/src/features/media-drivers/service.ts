@@ -568,16 +568,19 @@ export function createMediaDriverService(deps: {
         model.parameters,
         input.parameters ?? {},
       );
-      const resolvedConnection = await connections.readForExecution(
-        context.instanceId,
-        context.dataDir,
-        driverId,
-        input.providerId ? { providerId: input.providerId } : {},
-      );
+      const { connectionFields } = installed.currentVersion.manifest;
+      // 试跑只使用明确选定的连接，驱动升级后可能已经不需要旧凭据。
+      const resolvedConnection =
+        input.providerId && connectionFields.length > 0
+          ? await connections.readForExecution(
+              context.instanceId,
+              context.dataDir,
+              driverId,
+              { providerId: input.providerId },
+            )
+          : null;
       if (
-        installed.currentVersion.manifest.connectionFields.some(
-          (f) => f.required,
-        ) &&
+        connectionFields.some((field) => field.required) &&
         !resolvedConnection
       ) {
         throw new MediaDriverRegistryError(
