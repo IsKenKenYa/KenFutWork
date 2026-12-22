@@ -27,6 +27,7 @@ function renderPanel(providers: readonly ProviderInstanceResponse[]) {
 afterEach(() => {
   cleanup();
   window.sessionStorage.clear();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -614,10 +615,31 @@ it("AI 助手支持 SSE 实时流式推送浏览器工具事件，并在关闭�
     docContext: expect.stringContaining("POST /v1/video/generations"),
   });
 
-  // 点击重置清空 sessionStorage 与预览，重开弹窗恢复干净状态。
+  // 右侧支持在「驱动源码」与「浏览器」实时视图间切换。
+  expect(
+    within(dialog2).getByTestId("media-driver-agent-tab-source"),
+  ).toBeTruthy();
+  expect(
+    within(dialog2).getByTestId("media-driver-agent-tab-browser"),
+  ).toBeTruthy();
+
+  // 点击「新对话」开启新会话同时保留旧对话在「历史」列表中，可随时切回恢复。
+  await userEvent.click(
+    within(dialog2).getByTestId("media-driver-agent-new-session-button"),
+  );
+  expect(within(dialog2).queryByText("SSE 视频驱动")).toBeNull();
+  await userEvent.click(
+    within(dialog2).getByTestId("media-driver-agent-history-button"),
+  );
+  await userEvent.click(
+    await screen.findByRole("menuitem", { name: /SSE 视频驱动/ }),
+  );
+  expect(within(dialog2).getByText("SSE 视频驱动")).toBeTruthy();
+
+  // 点击重置清空当前对话并移除本地持久化记录，恢复干净状态。
   await userEvent.click(within(dialog2).getByRole("button", { name: "重置" }));
   expect(
-    window.sessionStorage.getItem("kfw:media-driver-agent:new"),
+    window.localStorage.getItem("kfw:media-driver-agent:sessions:v1"),
   ).toBeNull();
   expect(within(dialog2).queryByText("SSE 视频驱动")).toBeNull();
 });

@@ -19,6 +19,14 @@ import {
   DialogTitle,
 } from "@zui/components/ui/dialog.js";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@zui/components/ui/dropdown-menu.js";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -40,15 +48,18 @@ import {
   EyeIcon,
   FileCode2Icon,
   GlobeIcon,
+  HistoryIcon,
   Loader2Icon,
   MousePointerClickIcon,
+  PlusIcon,
   RefreshCwIcon,
   RotateCcwIcon,
   SearchIcon,
-  SparklesIcon,
   SquareIcon,
+  Trash2Icon,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { BrowserPane } from "./BrowserPane";
 import { surfaceFetch, surfaceJson } from "./surfaceApi";
 
 interface ChatTurn {
@@ -65,12 +76,21 @@ interface ChatModelChoice {
   label: string;
 }
 
-interface PersistedAgentDraft {
+interface PersistedAgentSession {
+  id: string;
+  title: string;
+  targetKey: string;
+  updatedAt: number;
   turns: ChatTurn[];
   generatedSource: string;
   generatedPreview: MediaDriverPreview | null;
   docContext: string;
 }
+
+type AgentRightTab = "source" | "browser";
+
+const SESSIONS_STORAGE_KEY = "kfw:media-driver-agent:sessions:v1";
+const MAX_SAVED_SESSIONS = 20;
 
 const TOOL_LABELS: Record<MediaDriverAgentToolEvent["name"], string> = {
   fetchDocUrl: "读取文档",
@@ -97,62 +117,115 @@ const QUICK_PROMPTS = [
   },
 ] as const;
 
-function draftStorageKey(editingDriverId?: string): string {
-  return `kfw:media-driver-agent:${editingDriverId ?? "new"}`;
+function targetKeyOf(editingDriverId?: string): string {
+  return editingDriverId ?? "new";
+}
+
+function createSessionId(): string {
+  return `mda-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function deriveSessionTitle(
+  turns: readonly ChatTurn[],
+  preview: MediaDriverPreview | null,
+  editingDriverId?: string,
+): string {
+  if (preview?.manifest.name) return preview.manifest.name;
+  const firstUser = turns.find((turn) => turn.role === "user")?.content.trim();
+  if (firstUser) {
+    const oneLine = firstUser.replace(/\s+/g, " ");
+    return oneLine.length > 28 ? `${oneLine.slice(0, 28)}…` : oneLine;
+  }
+  return editingDriverId ? `修改 ${editingDriverId}` : "新驱动对话";
+}
+
+function readAllSessions(): PersistedAgentSession[] {
+  try {
+    if (typeof window === "undefined") return [];
+    const raw = window.localStorage.getItem(SESSIONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is PersistedAgentSession =>
+          Boolean(item) &&
+          typeof item.id === "string" &&
+          typeof item.targetKey === "string" &&
+          Array.isArray(item.turns) &&
+          item.turns.length > 0,
+      )
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  } catch {
+    return [];
+  }
+}
+
+function writeAllSessions(sessions: readonly PersistedAgentSession[]): void {
+  try {
+    if (typeof window === "undefined") return;
+    const trimmed = [...sessions]
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, MAX_SAVED_SESSIONS);
+    if (trimmed.length === 0) {
+      window.localStorage.removeItem(SESSIONS_STORAGE_KEY);
+      return;
+    }
+    window.localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // 忽略容量上限或受限环境下的存储异常。
+  }
+}
+
+export function listMediaDriverAgentSessions(
+  editingDriverId?: string,
+): PersistedAgentSession[] {
+  const target =
+    editingDriverId === undefined ? null : targetKeyOf(editingDriverId);
+  const all = readAllSessions();
+  return target ? all.filter((item) => item.targetKey === target) : all;
 }
 
 export function clearMediaDriverAgentDraft(editingDriverId?: string): void {
   try {
     if (typeof window === "undefined") return;
-    window.sessionStorage.removeItem(draftStorageKey(editingDriverId));
+    const target = targetKeyOf(editingDriverId);
+    const remaining = readAllSessions().filter(
+      (item) => item.targetKey !== target,
+    );
+    writeAllSessions(remaining);
+    window.sessionStorage.removeItem(`kfw:media-driver-agent:${target}`);
   } catch {
     // 忽略无痕模式或受限环境下的存储异常。
   }
 }
 
-function readAgentDraft(editingDriverId?: string): PersistedAgentDraft | null {
-  try {
-    if (typeof window === "undefined") return null;
-    const raw = window.sessionStorage.getItem(draftStorageKey(editingDriverId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<PersistedAgentDraft>;
-    if (!Array.isArray(parsed.turns) || parsed.turns.length === 0) return null;
-    return {
-      turns: parsed.turns,
-      generatedSource:
-        typeof parsed.generatedSource === "string"
-          ? parsed.generatedSource
-          : "",
-      generatedPreview: parsed.generatedPreview ?? null,
-      docContext:
-        typeof parsed.docContext === "string" ? parsed.docContext : "",
-    };
-  } catch {
-    return null;
-  }
+function upsertAgentSession(
+  session: PersistedAgentSession,
+): PersistedAgentSession[] {
+  const hasProgress =
+    session.turns.some((turn) => turn.id !== "welcome") ||
+    session.generatedSource.length > 0 ||
+    session.docContext.length > 0;
+  const others = readAllSessions().filter((item) => item.id !== session.id);
+  const next = hasProgress ? [session, ...others] : others;
+  writeAllSessions(next);
+  return next;
 }
 
-function writeAgentDraft(
-  editingDriverId: string | undefined,
-  draft: PersistedAgentDraft,
-): void {
-  try {
-    if (typeof window === "undefined") return;
-    const hasProgress =
-      draft.turns.some((turn) => turn.id !== "welcome") ||
-      draft.generatedSource.length > 0 ||
-      draft.docContext.length > 0;
-    if (!hasProgress) {
-      window.sessionStorage.removeItem(draftStorageKey(editingDriverId));
-      return;
-    }
-    window.sessionStorage.setItem(
-      draftStorageKey(editingDriverId),
-      JSON.stringify(draft),
-    );
-  } catch {
-    // 忽略容量上限或受限环境下的存储异常。
-  }
+function deleteAgentSessionById(sessionId: string): PersistedAgentSession[] {
+  const next = readAllSessions().filter((item) => item.id !== sessionId);
+  writeAllSessions(next);
+  return next;
+}
+
+function isBrowserToolEvent(event: MediaDriverAgentToolEvent): boolean {
+  return (
+    event.name === "browser_navigate" ||
+    event.name === "browser_click" ||
+    event.name === "browser_scroll" ||
+    (event.name === "fetchDocUrl" && event.summary.includes("内置浏览器"))
+  );
 }
 
 function mergeToolEvent(
@@ -339,6 +412,12 @@ export function MediaDriverAgentDialog({
   );
 
   const [selectedModelKey, setSelectedModelKey] = useState<string>("");
+  const [sessionId, setSessionId] = useState<string>(() => createSessionId());
+  const [savedSessions, setSavedSessions] = useState<PersistedAgentSession[]>(
+    [],
+  );
+  const [rightTab, setRightTab] = useState<AgentRightTab>("source");
+  const manualRightTabRef = useRef(false);
   const [turns, setTurns] = useState<ChatTurn[]>(() => [
     makeGreeting(editingDriverId),
   ]);
@@ -358,11 +437,43 @@ export function MediaDriverAgentDialog({
   const [revalidating, setRevalidating] = useState(false);
   const [revalidateError, setRevalidateError] = useState<string | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [hydratedKey, setHydratedKey] = useState<string | null>(null);
+  const [hydratedTarget, setHydratedTarget] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef(0);
+  const latestSnapshotRef = useRef<{
+    sessionId: string;
+    targetKey: string;
+    turns: ChatTurn[];
+    streamingReply: string;
+    streamingToolEvents: MediaDriverAgentToolEvent[];
+    generatedSource: string;
+    generatedPreview: MediaDriverPreview | null;
+    docContext: string;
+    sending: boolean;
+  }>({
+    sessionId,
+    targetKey: targetKeyOf(editingDriverId),
+    turns,
+    streamingReply: "",
+    streamingToolEvents: [],
+    generatedSource: "",
+    generatedPreview: null,
+    docContext: "",
+    sending: false,
+  });
+  latestSnapshotRef.current = {
+    sessionId,
+    targetKey: targetKeyOf(editingDriverId),
+    turns,
+    streamingReply,
+    streamingToolEvents,
+    generatedSource,
+    generatedPreview,
+    docContext,
+    sending,
+  };
 
   useEffect(() => {
     if (!sending) {
@@ -378,7 +489,44 @@ export function MediaDriverAgentDialog({
   }, [sending]);
 
   useEffect(() => {
-    // 弹窗关闭或切换目标驱动时立即中止在途流，防止旧流回写污染新会话或误写草稿。
+    // 关闭弹窗或切换目标前先落盘当前在途进度，避免关闭窗口后对话丢失。
+    const snap = latestSnapshotRef.current;
+    if (snap.sending) {
+      const settledTools = snap.streamingToolEvents.map((item) =>
+        item.status === "running"
+          ? { ...item, status: "error" as const, summary: "窗口已关闭" }
+          : item,
+      );
+      const flushedTurns =
+        snap.streamingReply || settledTools.length > 0
+          ? [
+              ...snap.turns,
+              {
+                id: `assistant-${Date.now()}`,
+                role: "assistant" as const,
+                content: snap.streamingReply || "窗口关闭前已保存进度。",
+                ...(settledTools.length > 0
+                  ? { toolEvents: settledTools }
+                  : {}),
+              },
+            ]
+          : snap.turns;
+      upsertAgentSession({
+        id: snap.sessionId,
+        title: deriveSessionTitle(
+          flushedTurns,
+          snap.generatedPreview,
+          snap.targetKey === "new" ? undefined : snap.targetKey,
+        ),
+        targetKey: snap.targetKey,
+        updatedAt: Date.now(),
+        turns: flushedTurns,
+        generatedSource: snap.generatedSource,
+        generatedPreview: snap.generatedPreview,
+        docContext: snap.docContext,
+      });
+    }
+
     requestSeqRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
@@ -387,23 +535,29 @@ export function MediaDriverAgentDialog({
     setStreamingToolEvents([]);
 
     if (!open) {
-      setHydratedKey(null);
+      setHydratedTarget(null);
       return;
     }
-    const key = draftStorageKey(editingDriverId);
-    const saved = readAgentDraft(editingDriverId);
-    if (saved) {
-      setTurns(saved.turns);
-      setGeneratedSource(saved.generatedSource);
-      setGeneratedPreview(saved.generatedPreview);
-      setDocContext(saved.docContext);
+    const target = targetKeyOf(editingDriverId);
+    const sessions = listMediaDriverAgentSessions(editingDriverId);
+    setSavedSessions(sessions);
+    const latest = sessions[0];
+    if (latest) {
+      setSessionId(latest.id);
+      setTurns(latest.turns);
+      setGeneratedSource(latest.generatedSource);
+      setGeneratedPreview(latest.generatedPreview);
+      setDocContext(latest.docContext);
     } else {
+      setSessionId(createSessionId());
       setTurns([makeGreeting(editingDriverId)]);
       setGeneratedSource("");
       setGeneratedPreview(null);
       setDocContext("");
     }
-    setHydratedKey(key);
+    setHydratedTarget(target);
+    setRightTab("source");
+    manualRightTabRef.current = false;
     setEditingCodeInline(false);
     setInlineSourceDirty(false);
     setRevalidateError(null);
@@ -412,18 +566,25 @@ export function MediaDriverAgentDialog({
   }, [open, editingDriverId]);
 
   useEffect(() => {
+    const target = targetKeyOf(editingDriverId);
     if (!open || sending) return;
-    if (hydratedKey !== draftStorageKey(editingDriverId)) return;
-    writeAgentDraft(editingDriverId, {
+    if (hydratedTarget !== target) return;
+    const nextList = upsertAgentSession({
+      id: sessionId,
+      title: deriveSessionTitle(turns, generatedPreview, editingDriverId),
+      targetKey: target,
+      updatedAt: Date.now(),
       turns,
       generatedSource,
       generatedPreview,
       docContext,
     });
+    setSavedSessions(nextList.filter((item) => item.targetKey === target));
   }, [
     open,
     sending,
-    hydratedKey,
+    hydratedTarget,
+    sessionId,
     editingDriverId,
     turns,
     generatedSource,
@@ -507,6 +668,7 @@ export function MediaDriverAgentDialog({
         setGeneratedPreview(response.preview);
         setInlineSourceDirty(false);
         setRevalidateError(null);
+        setRightTab("source");
       }
       if (response.docContext !== undefined) {
         setDocContext(response.docContext);
@@ -570,11 +732,12 @@ export function MediaDriverAgentDialog({
             localStreamReply += payload.text;
             setStreamingReply(localStreamReply);
           } else if (eventName === "tool" && payload.event) {
-            localStreamTools = mergeToolEvent(
-              localStreamTools,
-              payload.event as MediaDriverAgentToolEvent,
-            );
+            const toolEvent = payload.event as MediaDriverAgentToolEvent;
+            localStreamTools = mergeToolEvent(localStreamTools, toolEvent);
             setStreamingToolEvents(localStreamTools);
+            if (!manualRightTabRef.current && isBrowserToolEvent(toolEvent)) {
+              setRightTab("browser");
+            }
           } else if (
             eventName === "preview" &&
             typeof payload.generatedSource === "string" &&
@@ -582,6 +745,7 @@ export function MediaDriverAgentDialog({
           ) {
             setGeneratedSource(payload.generatedSource);
             setGeneratedPreview(payload.preview as MediaDriverPreview);
+            setRightTab("source");
           } else if (eventName === "done") {
             donePayload = payload as unknown as MediaDriverAgentChatResponse;
           } else if (eventName === "error") {
@@ -718,24 +882,81 @@ export function MediaDriverAgentDialog({
     }
   };
 
+  const handleStartNewSession = () => {
+    if (sending) return;
+    setSessionId(createSessionId());
+    setTurns([makeGreeting(editingDriverId)]);
+    setGeneratedSource("");
+    setGeneratedPreview(null);
+    setDocContext("");
+    setError(null);
+    setDraftInput("");
+    setEditingCodeInline(false);
+    setInlineSourceDirty(false);
+    setRevalidateError(null);
+    setRightTab("source");
+    manualRightTabRef.current = false;
+  };
+
+  const handleSelectSession = (targetSession: PersistedAgentSession) => {
+    if (sending) return;
+    setSessionId(targetSession.id);
+    setTurns(targetSession.turns);
+    setGeneratedSource(targetSession.generatedSource);
+    setGeneratedPreview(targetSession.generatedPreview);
+    setDocContext(targetSession.docContext);
+    setError(null);
+    setEditingCodeInline(false);
+    setInlineSourceDirty(false);
+    setRevalidateError(null);
+    setRightTab("source");
+    manualRightTabRef.current = false;
+  };
+
+  const handleDeleteSession = (targetId: string) => {
+    if (sending) return;
+    const target = targetKeyOf(editingDriverId);
+    const remaining = deleteAgentSessionById(targetId).filter(
+      (item) => item.targetKey === target,
+    );
+    setSavedSessions(remaining);
+    if (targetId === sessionId) {
+      const fallback = remaining[0];
+      if (fallback) {
+        handleSelectSession(fallback);
+      } else {
+        handleStartNewSession();
+      }
+    }
+  };
+
   const handleUseCode = () => {
     if (!generatedSource || !generatedPreview || inlineSourceDirty) return;
     onApplySource({ source: generatedSource, preview: generatedPreview });
     onOpenChange(false);
   };
 
+  const browserRunning =
+    sending &&
+    streamingToolEvents.some(
+      (item) => item.status === "running" && isBrowserToolEvent(item),
+    );
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <TooltipProvider>
         <DialogContent
           data-testid="media-driver-agent-dialog"
-          className="h-[min(90vh,860px)] w-[min(95vw,1180px)] max-w-[calc(100vw-2rem)] sm:max-w-[1180px] gap-0 overflow-clip bg-background p-0 grid-rows-[auto_minmax(0,1fr)_auto]"
+          onPointerDownOutside={(event) => {
+            if (sending) event.preventDefault();
+          }}
+          className="h-[min(90vh,860px)] w-[min(95vw,1220px)] max-w-[calc(100vw-2rem)] sm:max-w-[1220px] gap-0 overflow-clip bg-background p-0 grid-rows-[auto_minmax(0,1fr)_auto]"
         >
           <DialogHeader className="border-b border-border bg-panel px-5 py-3.5 pr-12">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <DialogTitle className="flex items-center gap-2.5 text-ui-lg font-medium text-foreground">
                 <span className="flex size-7 items-center justify-center rounded-lg border border-border bg-card text-foreground">
-                  <SparklesIcon className="size-4" aria-hidden="true" />
+                  <Code2Icon className="size-4" aria-hidden="true" />
                 </span>
                 <span>
                   {editingDriverId ? "AI 修改媒体驱动" : "AI 生成媒体驱动"}
@@ -746,23 +967,108 @@ export function MediaDriverAgentDialog({
                   </span>
                 ) : null}
               </DialogTitle>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={sending}
-                onClick={() => {
-                  clearMediaDriverAgentDraft(editingDriverId);
-                  setTurns([makeGreeting(editingDriverId)]);
-                  setGeneratedSource("");
-                  setGeneratedPreview(null);
-                  setDocContext("");
-                  setError(null);
-                }}
-              >
-                <RotateCcwIcon className="size-3.5" aria-hidden="true" />
-                重置
-              </Button>
+              <div className="flex items-center gap-1">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={sending}
+                      data-testid="media-driver-agent-history-button"
+                    >
+                      <HistoryIcon className="size-3.5" aria-hidden="true" />
+                      历史
+                      {savedSessions.length > 0 ? (
+                        <span className="rounded bg-surface px-1 text-ui-xs tabular-nums text-foreground-subtle">
+                          {savedSessions.length}
+                        </span>
+                      ) : null}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-72">
+                    <DropdownMenuLabel className="text-ui-xs text-foreground-subtle">
+                      最近对话记录
+                    </DropdownMenuLabel>
+                    <DropdownMenuSeparator />
+                    {savedSessions.length === 0 ? (
+                      <div className="px-2.5 py-4 text-center text-ui-xs text-foreground-subtle">
+                        暂无历史对话
+                      </div>
+                    ) : (
+                      savedSessions.map((item) => (
+                        <DropdownMenuItem
+                          key={item.id}
+                          onSelect={() => handleSelectSession(item)}
+                          className="flex items-center justify-between gap-2"
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-2">
+                            <span
+                              className={`size-1.5 shrink-0 rounded-full ${
+                                item.generatedPreview
+                                  ? "bg-success"
+                                  : item.id === sessionId
+                                    ? "bg-primary"
+                                    : "bg-border"
+                              }`}
+                            />
+                            <span className="truncate text-ui-sm">
+                              {item.title}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            aria-label={`删除对话 ${item.title}`}
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              handleDeleteSession(item.id);
+                            }}
+                            className="shrink-0 rounded p-1 text-foreground-subtlest hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2Icon className="size-3" aria-hidden="true" />
+                          </button>
+                        </DropdownMenuItem>
+                      ))
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={sending}
+                  data-testid="media-driver-agent-new-session-button"
+                  onClick={handleStartNewSession}
+                >
+                  <PlusIcon className="size-3.5" aria-hidden="true" />
+                  新对话
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={sending}
+                  onClick={() => {
+                    const target = targetKeyOf(editingDriverId);
+                    const remaining = deleteAgentSessionById(sessionId).filter(
+                      (item) => item.targetKey === target,
+                    );
+                    setSavedSessions(remaining);
+                    setSessionId(createSessionId());
+                    setTurns([makeGreeting(editingDriverId)]);
+                    setGeneratedSource("");
+                    setGeneratedPreview(null);
+                    setDocContext("");
+                    setError(null);
+                    setRightTab("source");
+                    manualRightTabRef.current = false;
+                  }}
+                >
+                  <RotateCcwIcon className="size-3.5" aria-hidden="true" />
+                  重置
+                </Button>
+              </div>
             </div>
             <DialogDescription className="sr-only">
               独立媒体驱动接口分析与代码生成对话
@@ -956,7 +1262,74 @@ export function MediaDriverAgentDialog({
               data-testid="media-driver-agent-preview"
               className="flex min-h-0 flex-col bg-panel/60"
             >
-              {generatedPreview ? (
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-panel/80 px-3 py-2">
+                <div
+                  role="tablist"
+                  aria-label="右侧视图"
+                  className="inline-flex items-center gap-1 rounded-full bg-surface p-0.5"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rightTab === "source"}
+                    data-testid="media-driver-agent-tab-source"
+                    onClick={() => {
+                      manualRightTabRef.current = true;
+                      setRightTab("source");
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-ui-xs font-medium transition-colors ${
+                      rightTab === "source"
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-foreground-subtle hover:text-foreground"
+                    }`}
+                  >
+                    <FileCode2Icon className="size-3.5" aria-hidden="true" />
+                    驱动源码
+                    {generatedPreview ? (
+                      <span className="size-1.5 rounded-full bg-success" />
+                    ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rightTab === "browser"}
+                    data-testid="media-driver-agent-tab-browser"
+                    onClick={() => {
+                      manualRightTabRef.current = true;
+                      setRightTab("browser");
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-ui-xs font-medium transition-colors ${
+                      rightTab === "browser"
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-foreground-subtle hover:text-foreground"
+                    }`}
+                  >
+                    {browserRunning ? (
+                      <Loader2Icon
+                        className="size-3.5 animate-spin text-primary"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <GlobeIcon className="size-3.5" aria-hidden="true" />
+                    )}
+                    浏览器
+                  </button>
+                </div>
+                {rightTab === "browser" ? (
+                  <span className="truncate text-ui-xs text-foreground-subtle">
+                    可直接点击操作页面
+                  </span>
+                ) : null}
+              </div>
+
+              {rightTab === "browser" ? (
+                <div
+                  data-testid="media-driver-agent-browser-pane"
+                  className="min-h-0 flex-1 overflow-hidden"
+                >
+                  <BrowserPane />
+                </div>
+              ) : generatedPreview ? (
                 <div className="flex min-h-0 flex-1 flex-col">
                   <div className="space-y-2.5 border-b border-border px-4 py-3.5">
                     <div className="flex items-start justify-between gap-2">
