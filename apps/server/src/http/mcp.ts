@@ -145,7 +145,7 @@ export async function registerMcpRoutes(
   });
 
   // GET /api/mcp/claude-marketplace — Claude Code 官方市场的 MCP 服务快照
-  // 首次调用在后台开始读取（约十几秒），界面按 checked/total 轮询进度。
+  // 首次调用在后台开始读取，先等持久缓存读取完再返回快照。
   app.get("/api/mcp/claude-marketplace", async (request, reply) => {
     if (!(await requireLocalAccess(request, reply))) return;
     if (!options.marketplace) {
@@ -157,6 +157,7 @@ export async function registerMcpRoutes(
       );
     }
     const refresh = (request.query as Record<string, string>).refresh === "1";
+    await options.marketplace.ready();
     const snapshot = refresh
       ? options.marketplace.refresh()
       : options.marketplace.read();

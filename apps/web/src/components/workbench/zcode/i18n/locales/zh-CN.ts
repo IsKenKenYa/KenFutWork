@@ -2593,9 +2593,6 @@ const zhCN: Record<string, string> = {
   "settings.mcp.marketplace.kindLocal": "本地命令",
   "settings.mcp.marketplace.kindRemote": "远程服务",
   "settings.mcp.marketplace.refresh": "重新读取市场",
-  "settings.mcp.marketplace.reading": "正在读取市场 {checked}/{total}",
-  "settings.mcp.marketplace.partial": "已读到的服务先列在这里",
-  "settings.mcp.marketplace.stale": "正在后台更新，下面是上次的结果",
   "settings.mcp.marketplace.loadMore": "加载更多",
   "settings.mcp.emptyTitle": "还没有 MCP 服务器",
   "settings.mcp.emptyDescription":

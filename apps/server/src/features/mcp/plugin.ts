@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { ServerEnv } from "../../config/env.js";
 import { registerMcpRoutes } from "../../http/mcp.js";
 import type { PluginDefinition } from "../../kernel/types.js";
@@ -43,6 +46,35 @@ export interface McpServerConfig {
   command: string;
   args?: string[];
   env?: Record<string, string>;
+}
+
+/** 官方 MCP 市场完整结果的本地缓存；跨服务重启复用，减少重复抓取 300 多个插件。 */
+const MARKETPLACE_CACHE_FILE_NAME = "mcp-marketplace-cache.json";
+
+async function readMarketplaceCacheFile(
+  dataDir: string,
+): Promise<string | null> {
+  try {
+    return await readFile(join(dataDir, MARKETPLACE_CACHE_FILE_NAME), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+async function writeMarketplaceCacheFile(
+  dataDir: string,
+  raw: string,
+): Promise<void> {
+  await mkdir(dataDir, { recursive: true });
+  const file = join(dataDir, MARKETPLACE_CACHE_FILE_NAME);
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, raw, { encoding: "utf8", mode: 0o600 });
+    await rename(temporary, file);
+  } finally {
+    await rm(temporary, { force: true });
+  }
 }
 
 export function parseMcpServers(raw: string | undefined): McpServerConfig[] {
@@ -177,6 +209,15 @@ export function createMcpPlugin(): PluginDefinition {
           (await readMarketplaceSettings()).mcpMarketplaceCacheTtlMs,
         readSources: async () =>
           (await readMarketplaceSettings()).mcpMarketSources,
+        loadPersistedCache: async () =>
+          readMarketplaceCacheFile(
+            (await ctx.get("localInstance").getContext()).dataDir,
+          ),
+        savePersistedCache: async (raw) =>
+          writeMarketplaceCacheFile(
+            (await ctx.get("localInstance").getContext()).dataDir,
+            raw,
+          ),
         logger: console,
       });
       ctx.effect(() => () => marketplace?.shutdown());

@@ -95,6 +95,8 @@ async function openNativeMcpEditor(
       withoutCapability?: boolean;
       /** 首次读取只返回已读到的部分服务（state=loading）。 */
       loadingPartial?: boolean;
+      /** 首次读取返回两条已读服务，下一次读完整结果（测试追加顺序）。 */
+      loadingThenReady?: boolean;
       /** 市场服务总数；超过一页时测试分页。 */
       serverCount?: number;
     };
@@ -142,6 +144,7 @@ async function openNativeMcpEditor(
       );
   });
   const settingsState = instanceSettingsSchema.parse({ defaultModel: "" });
+  let marketReadCount = 0;
   const baseServers = [
     {
       id: "notion:notion",
@@ -230,11 +233,25 @@ async function openNativeMcpEditor(
         method: "read",
         args: [{ refresh: params.get("refresh") === "1" }],
       });
+      marketReadCount += 1;
       if (scenario.marketplace?.registry === "fail")
         return Response.json(
           { error: { code: "mcp_marketplace_failed", message: "读取失败" } },
           { status: 502 },
         );
+      if (scenario.marketplace?.loadingThenReady && marketReadCount === 1) {
+        return Response.json({
+          marketplace: { name: "claude-plugins-official", owner: "Anthropic" },
+          state: "loading",
+          refreshing: false,
+          checked: 2,
+          total: 3,
+          unreadable: 0,
+          completedAt: null,
+          message: null,
+          servers: [baseServers[0], baseServers[2]],
+        });
+      }
       if (scenario.marketplace?.loadingPartial) {
         return Response.json({
           marketplace: { name: "claude-plugins-official", owner: "Anthropic" },
@@ -251,7 +268,9 @@ async function openNativeMcpEditor(
       const serverCount = scenario.marketplace?.serverCount;
       const servers =
         serverCount === undefined
-          ? baseServers
+          ? scenario.marketplace?.loadingThenReady
+            ? [baseServers[0], baseServers[2], baseServers[1]]
+            : baseServers
           : Array.from({ length: serverCount }, (_, index) => ({
               ...baseServers[0],
               id: `srv-${index + 1}:srv-${index + 1}`,
@@ -937,7 +956,7 @@ it("要填变量的条目点添加后才弹配置，填齐并添加成功即关�
   ]);
 });
 
-it("市场读取中先列出已读到的服务，并显示读取进度", async () => {
+it("市场读取中只显示转圈加载标记，不显示进度提示文字", async () => {
   await openNativeMcpEditor({
     skipEdit: true,
     marketplace: { loadingPartial: true },
@@ -949,10 +968,37 @@ it("市场读取中先列出已读到的服务，并显示读取进度", async (
   );
   expect(screen.getByText("notion")).toBeTruthy();
   expect(screen.getByText("zoom-mcp")).toBeTruthy();
-  expect(screen.getByRole("status").textContent).toContain("正在读取市场 2/3");
-  expect(screen.getByRole("status").textContent).toContain(
-    "已读到的服务先列在这里",
+  const status = screen.getByRole("status");
+  expect(status.textContent).toBe("");
+  expect(status.querySelector("svg.animate-spin")).not.toBeNull();
+  expect(screen.queryByText(/正在读取市场/)).toBeNull();
+  expect(screen.queryByText("已读到的服务先列在这里")).toBeNull();
+});
+
+it("市场分页加载过程中与加载完成后顺序不变，新条目只追加", async () => {
+  await openNativeMcpEditor({
+    skipEdit: true,
+    marketplace: { loadingThenReady: true },
+  });
+  await openMcpAddMenu();
+  fireEvent.click(screen.getByTestId("mcp-add-marketplace"));
+  await waitFor(() =>
+    expect(screen.getAllByTestId("mcp-marketplace-item")).toHaveLength(2),
   );
+  const before = screen
+    .getAllByTestId("mcp-marketplace-item")
+    .map((item) => item.textContent ?? "");
+  expect(before[0]).toContain("notion");
+  expect(before[1]).toContain("slack");
+  await waitFor(
+    () => expect(screen.getAllByTestId("mcp-marketplace-item")).toHaveLength(3),
+    { timeout: 3500 },
+  );
+  const after = screen
+    .getAllByTestId("mcp-marketplace-item")
+    .map((item) => item.textContent ?? "");
+  expect(after.slice(0, 2)).toEqual(before);
+  expect(after[2]).toContain("zoom-mcp");
 });
 
 it("市场服务超过一页时先显示二十条，加载更多再展开剩余", async () => {

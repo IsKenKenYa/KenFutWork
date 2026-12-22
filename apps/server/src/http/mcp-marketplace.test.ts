@@ -49,6 +49,7 @@ function marketplaceStub(options: { found?: boolean; addable?: boolean } = {}) {
     unreadablePlugins: [{ plugin: "x", reason: "内部细节" }],
   };
   const service: ClaudeMarketplaceService = {
+    ready: async () => {},
     read() {
       calls.push("read");
       return snapshot;

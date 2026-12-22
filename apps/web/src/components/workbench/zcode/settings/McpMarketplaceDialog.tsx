@@ -29,8 +29,8 @@ const PAGE_SIZE = 20;
 /**
  * Claude Code 官方市场的 MCP 服务。
  *
- * 服务随插件分发（`.mcp.json` / `plugin.json`），服务端读完一份快照要十几秒；
- * 首次打开按进度轮询，读到多少先显示多少，不在读完前清空列表。
+ * 服务随插件分发（`.mcp.json` / `plugin.json`），首次读取期间按进度轮询，
+ * 列表只追加已按固定顺序确定的条目，加载完成不改变原有顺序。
  * 需要填写变量的服务在点击添加时再弹出配置弹窗，列表行不再内嵌输入框。
  */
 export function McpMarketplaceDialog({
@@ -130,14 +130,10 @@ function MarketplaceBody({
               aria-label={intl.formatMessage({
                 id: "settings.mcp.marketplace.refresh",
               })}
-              disabled={market.loading}
+              disabled={market.loading || market.refreshing}
               onClick={market.refresh}
             >
-              {market.loading ? (
-                <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-              ) : (
-                <RefreshCw className="size-3" aria-hidden="true" />
-              )}
+              <RefreshCw className="size-3" aria-hidden="true" />
             </Button>
           </div>
         </DialogHeader>
@@ -247,6 +243,7 @@ function useMarketplaceSnapshot(marketplace: McpMarketplace) {
     snapshot,
     failed,
     loading: reading && !failed,
+    refreshing: snapshot?.refreshing === true,
     refresh: () => void load(true),
   };
 }
@@ -345,12 +342,12 @@ function MarketplaceContent({
   }
   if (snapshot === null) {
     return (
-      <LoadingRow
+      <LoadingSpinner
         label={intl.formatMessage({ id: "settings.mcp.marketplace.loading" })}
+        fill
       />
     );
   }
-  const reading = snapshot.state === "loading";
   const failed = snapshot.state === "failed";
   if (failed) {
     return (
@@ -363,43 +360,26 @@ function MarketplaceContent({
       />
     );
   }
-  const noResults = visible.length === 0;
+  const loading = snapshot.state === "loading" || snapshot.refreshing;
+  if (loading && visible.length === 0) {
+    return (
+      <LoadingSpinner
+        label={intl.formatMessage({ id: "settings.mcp.marketplace.loading" })}
+        fill
+      />
+    );
+  }
   return (
     <div className="flex min-w-0 flex-col">
-      {snapshot.refreshing ? (
-        <p className="mb-2 px-2 text-ui-sm text-foreground-subtle">
-          {intl.formatMessage({ id: "settings.mcp.marketplace.stale" })}
-        </p>
+      {loading ? (
+        <LoadingSpinner
+          label={intl.formatMessage({ id: "settings.mcp.marketplace.loading" })}
+        />
       ) : null}
-      {reading ? (
-        <p
-          role="status"
-          className="mb-2 flex min-w-0 items-center gap-2 px-2 text-ui-sm text-foreground-subtle"
-        >
-          <Loader2
-            className="size-3.5 shrink-0 animate-spin"
-            aria-hidden="true"
-          />
-          <span className="min-w-0 truncate">
-            {intl.formatMessage(
-              { id: "settings.mcp.marketplace.reading" },
-              {
-                checked: String(snapshot.checked),
-                total: String(snapshot.total),
-              },
-            )}
-            {visible.length > 0
-              ? ` · ${intl.formatMessage({ id: "settings.mcp.marketplace.partial" })}`
-              : null}
-          </span>
-        </p>
-      ) : null}
-      {noResults ? (
-        reading && snapshot.servers.length === 0 ? null : (
-          <div className="px-2 py-10 text-center text-ui-base text-foreground-subtle">
-            {intl.formatMessage({ id: "settings.mcp.marketplace.empty" })}
-          </div>
-        )
+      {visible.length === 0 ? (
+        <div className="px-2 py-10 text-center text-ui-base text-foreground-subtle">
+          {intl.formatMessage({ id: "settings.mcp.marketplace.empty" })}
+        </div>
       ) : (
         <ul className="flex flex-col">
           {visible.map((server) => (
@@ -624,14 +604,22 @@ function KindBadge({ kind }: { kind: "stdio" | "http" }) {
   );
 }
 
-function LoadingRow({ label }: { label: string }) {
+function LoadingSpinner({
+  label,
+  fill = false,
+}: {
+  label: string;
+  fill?: boolean;
+}) {
   return (
     <div
       role="status"
-      className="flex min-h-48 items-center justify-center gap-2 px-4 py-10 text-ui-base text-foreground-subtle"
+      aria-label={label}
+      className={`flex items-center justify-center ${
+        fill ? "min-h-48 py-10" : "py-3"
+      }`}
     >
       <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-      {label}
     </div>
   );
 }

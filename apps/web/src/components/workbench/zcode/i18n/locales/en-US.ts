@@ -2736,10 +2736,6 @@ const enUS: Record<string, string> = {
   "settings.mcp.marketplace.kindLocal": "Local command",
   "settings.mcp.marketplace.kindRemote": "Remote server",
   "settings.mcp.marketplace.refresh": "Reload marketplace",
-  "settings.mcp.marketplace.reading": "Reading marketplace {checked}/{total}",
-  "settings.mcp.marketplace.partial": "Showing servers found so far",
-  "settings.mcp.marketplace.stale":
-    "Updating in background; showing last result",
   "settings.mcp.marketplace.loadMore": "Load more",
   "settings.mcp.emptyTitle": "No MCP servers yet",
   "settings.mcp.emptyDescription":
