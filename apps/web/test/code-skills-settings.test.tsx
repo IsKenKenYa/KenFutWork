@@ -600,14 +600,14 @@ async function openMarketplace(
   return { ...opened, dialog };
 }
 
-it("「添加」下拉依次是浏览市场、Agent 创建、添加市场、从 URL 导入、从 ZIP 导入", async () => {
+it("「添加」下拉依次是浏览市场、Agent 创建、从 URL 导入、从压缩包导入、添加市场", async () => {
   await openSkillsPage();
   expect(menuItemNames(await openAddMenu())).toEqual([
     "浏览市场",
     "Agent 创建",
-    "添加市场",
     "从 URL 导入",
-    "从 ZIP 导入",
+    "从压缩包导入",
+    "添加市场",
   ]);
 });
 
@@ -629,7 +629,7 @@ it("宿主未接通技能市场时，下拉里不出现浏览市场与添加市�
   expect(menuItemNames(await openAddMenu())).toEqual([
     "Agent 创建",
     "从 URL 导入",
-    "从 ZIP 导入",
+    "从压缩包导入",
   ]);
 });
 
@@ -693,12 +693,14 @@ it("从 URL 导入打开专用对话框，提交后导入来源里的技能并�
   );
 });
 
-it("从 ZIP 导入上传压缩包并导入其中技能", async () => {
+it("从压缩包导入上传压缩包并导入其中技能", async () => {
   const { calls } = await openSkillsPage();
   await openAddMenu();
-  fireEvent.click(await screen.findByRole("menuitem", { name: "从 ZIP 导入" }));
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "从压缩包导入" }),
+  );
   const dialog = await screen.findByRole("dialog", {
-    name: "从 ZIP 导入技能",
+    name: "从压缩包导入技能",
   });
   const input = dialog.querySelector(
     'input[data-testid="skill-import-zip-input"]',
@@ -718,7 +720,7 @@ it("从 ZIP 导入上传压缩包并导入其中技能", async () => {
   fireEvent.click(submit);
   await waitFor(() =>
     expect(
-      screen.queryByRole("dialog", { name: "从 ZIP 导入技能" }),
+      screen.queryByRole("dialog", { name: "从压缩包导入技能" }),
     ).toBeNull(),
   );
   expect(
@@ -1028,7 +1030,7 @@ it("技能读取失败显示错误，不显示尚未安装的假空态", async (
   expect(screen.queryByText("尚未安装技能")).toBeNull();
 });
 
-it("宿主未接通技能导入来源时，URL 与 ZIP 导入项禁用", async () => {
+it("宿主未接通技能导入来源时，URL 与压缩包导入项禁用", async () => {
   await openSkillsPage({ withoutImportSources: true });
   const menu = await openAddMenu();
   const urlItem = within(menu).getByTestId("skill-add-import-url");
@@ -1273,7 +1275,7 @@ it("原技能目录的诊断条目无效时明确失败，保留原页面", asyn
   expect(screen.queryByText("尚未安装技能")).toBeNull();
 });
 
-it("空态操作按钮与右上角「添加」下拉统一：含 Agent 创建、浏览市场、从 URL 导入与从 ZIP 导入", async () => {
+it("空态操作按钮与右上角「添加」下拉统一：含 Agent 创建、浏览市场、从 URL 导入与从压缩包导入", async () => {
   const onCreateTask = vi.fn();
   await openSkillsPage({ empty: true, onCreateTask });
   await screen.findByText("尚未安装技能");
@@ -1281,7 +1283,7 @@ it("空态操作按钮与右上角「添加」下拉统一：含 Agent 创建、
   const createButton = screen.getByRole("button", { name: "Agent 创建" });
   const marketButton = screen.getByRole("button", { name: "浏览市场" });
   const urlButton = screen.getByRole("button", { name: "从 URL 导入" });
-  const zipButton = screen.getByRole("button", { name: "从 ZIP 导入" });
+  const zipButton = screen.getByRole("button", { name: "从压缩包导入" });
   expect(createButton).toBeTruthy();
   expect(marketButton).toBeTruthy();
   expect(urlButton).toBeTruthy();
@@ -1307,6 +1309,6 @@ it("宿主未接通技能市场时，空态也不展示浏览市场", async () =
   await screen.findByText("尚未安装技能");
   expect(screen.getByRole("button", { name: "Agent 创建" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "从 URL 导入" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "从 ZIP 导入" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "从压缩包导入" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "浏览市场" })).toBeNull();
 });

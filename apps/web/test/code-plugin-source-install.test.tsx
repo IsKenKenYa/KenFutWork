@@ -17,6 +17,7 @@ import { PlatformProvider } from "@zui/hooks/usePlatform";
 import { ServiceProvider } from "@zui/hooks/useServices";
 import { ZCodeIntlProvider } from "@zui/i18n/IntlProvider";
 import { PluginStorePage } from "@zui/settings/PluginStorePage";
+import { PluginsSection } from "@zui/settings/PluginsSection";
 import { StoreProvider } from "@zui/store/StoreProvider";
 import { TabStoreProvider } from "@zui/store/TabStoreProvider";
 import { afterEach, expect, it, vi } from "vitest";
@@ -39,6 +40,7 @@ async function openSourceMarket(
     incompatible?: boolean;
     installResponse?: Promise<Response>;
   } = {},
+  pageMode: "settings" | "store" = "settings",
 ) {
   const calls: Array<{ service: string; method: string; args: unknown[] }> = [];
   const zipUploads: Array<{ path: string; file: File }> = [];
@@ -97,7 +99,7 @@ async function openSourceMarket(
       zipUploads.push({ path: inspecting ? "inspect" : "install", file });
       if (inspecting) return Response.json({ manifest, report });
       installed = true;
-      if (scenario.unknownZipInstall) throw new TypeError("ZIP 安装响应丢失");
+      if (scenario.unknownZipInstall) throw new TypeError("压缩包安装响应丢失");
       return Response.json(
         pluginInstallResponseSchema.parse({
           installed: {
@@ -178,7 +180,11 @@ async function openSourceMarket(
           <StoreProvider broadcastService={host.services.broadcastService}>
             <TabStoreProvider>
               <TooltipProvider>
-                <PluginStorePage onManageInstalled={() => {}} />
+                {pageMode === "settings" ? (
+                  <PluginsSection onOpenPluginStore={() => {}} />
+                ) : (
+                  <PluginStorePage onManageInstalled={() => {}} />
+                )}
               </TooltipProvider>
             </TabStoreProvider>
           </StoreProvider>
@@ -194,14 +200,14 @@ async function openSourceMarket(
   };
 }
 
-it("无Project原市场保留来源安装菜单及原输入对话框，市场源管理明确外部市场源未接入且零写入", async () => {
+it("插件设置菜单可从 URL 安装，输入不合法前不能提交", async () => {
   const { calls } = await openSourceMarket();
   await waitFor(() =>
     expect(calls.some((call) => call.method === "getPluginsOverview")).toBe(
       true,
     ),
   );
-  await userEvent.click(screen.getByTestId("plugin-store-create"));
+  await userEvent.click(await screen.findByTestId("plugin-settings-add"));
   await userEvent.click(
     await screen.findByRole("menuitem", { name: "从 URL 安装" }),
   );
@@ -214,6 +220,20 @@ it("无Project原市场保留来源安装菜单及原输入对话框，市场源
     screen.getByRole("button", { name: "安装" }).hasAttribute("disabled"),
   ).toBe(true);
   await userEvent.keyboard("{Escape}");
+  expect(
+    calls.filter((call) => call.method === "installPluginFromSource"),
+  ).toEqual([]);
+});
+
+it("插件市场页不再放安装菜单，市场源管理仍明确外部市场源未接入且零写入", async () => {
+  const { calls } = await openSourceMarket({}, "store");
+  await waitFor(() =>
+    expect(calls.some((call) => call.method === "getPluginsOverview")).toBe(
+      true,
+    ),
+  );
+  expect(screen.queryByTestId("plugin-store-create")).toBeNull();
+  expect(screen.queryByTestId("plugin-add-menu")).toBeNull();
   await userEvent.click(screen.getByTestId("plugin-store-sources-open"));
   expect(
     within(await screen.findByTestId("plugin-store-sources-dialog")).getByText(
@@ -240,7 +260,7 @@ it("来源安装响应丢失后保留原表单，只读回真实安装态且不�
       true,
     ),
   );
-  screen.getByTestId("plugin-store-create").focus();
+  screen.getByTestId("plugin-settings-add").focus();
   await userEvent.keyboard("{ArrowDown}");
   await userEvent.click(
     await screen.findByRole("menuitem", { name: "从 URL 安装" }),
@@ -276,10 +296,9 @@ it("来源安装响应丢失后保留原表单，只读回真实安装态且不�
     calls.slice(index + 1).some((call) => call.method === "getPluginsOverview"),
   ).toBe(true);
   await userEvent.keyboard("{Escape}");
-  await userEvent.click(screen.getByTestId("plugin-store-segment-personal"));
-  const card = await screen.findByTestId("plugin-store-card");
-  expect(card.textContent).toContain("来源插件");
-  expect(card.getAttribute("data-plugin-id")).toBe("local__source-ui");
+  const row = await screen.findByTestId("plugin-settings-plugin-row");
+  expect(row.textContent).toContain("来源插件");
+  expect(row.getAttribute("data-plugin-id")).toBe("local__source-ui");
 });
 
 it("来源安装在飞时关闭原表单，完成后仍读回安装态且不改写新表单", async () => {
@@ -293,7 +312,7 @@ it("来源安装在飞时关闭原表单，完成后仍读回安装态且不改�
       true,
     ),
   );
-  screen.getByTestId("plugin-store-create").focus();
+  screen.getByTestId("plugin-settings-add").focus();
   await userEvent.keyboard("{ArrowDown}");
   await userEvent.click(
     await screen.findByRole("menuitem", { name: "从 URL 安装" }),
@@ -311,7 +330,7 @@ it("来源安装在飞时关闭原表单，完成后仍读回安装态且不改�
     ).toBe(true),
   );
   await userEvent.keyboard("{Escape}");
-  screen.getByTestId("plugin-store-create").focus();
+  screen.getByTestId("plugin-settings-add").focus();
   await userEvent.keyboard("{ArrowDown}");
   await userEvent.click(
     await screen.findByRole("menuitem", { name: "从 URL 安装" }),
@@ -333,9 +352,8 @@ it("来源安装在飞时关闭原表单，完成后仍读回安装态且不改�
     screen.getByRole("dialog", { name: "从 URL 安装插件" }),
   ).not.toBeNull();
   await userEvent.keyboard("{Escape}");
-  await userEvent.click(screen.getByTestId("plugin-store-segment-personal"));
   expect(
-    (await screen.findByTestId("plugin-store-card")).getAttribute(
+    (await screen.findByTestId("plugin-settings-plugin-row")).getAttribute(
       "data-plugin-id",
     ),
   ).toBe("local__source-ui");
@@ -355,7 +373,7 @@ it("A来源安装迟到不能作废B宿主正在读取的真实库存", async ()
       true,
     ),
   );
-  screen.getByTestId("plugin-store-create").focus();
+  screen.getByTestId("plugin-settings-add").focus();
   await userEvent.keyboard("{ArrowDown}");
   await userEvent.click(
     await screen.findByRole("menuitem", { name: "从 URL 安装" }),
@@ -440,9 +458,8 @@ it("A来源安装迟到不能作废B宿主正在读取的真实库存", async ()
       );
     });
     await userEvent.keyboard("{Escape}");
-    await userEvent.click(screen.getByTestId("plugin-store-segment-personal"));
     expect(
-      (await screen.findByTestId("plugin-store-card")).getAttribute(
+      (await screen.findByTestId("plugin-settings-plugin-row")).getAttribute(
         "data-plugin-id",
       ),
     ).toBe("local__b");
@@ -453,7 +470,7 @@ it("A来源安装迟到不能作废B宿主正在读取的真实库存", async ()
 });
 
 it("原市场顶栏刷新明确读取库存，外部市场源未接入的市场源更新零请求", async () => {
-  const { calls } = await openSourceMarket();
+  const { calls } = await openSourceMarket({}, "store");
   await waitFor(() =>
     expect(calls.some((call) => call.method === "getPluginsOverview")).toBe(
       true,
@@ -480,7 +497,7 @@ it("原来源表单显示真实不兼容报告，点击和Enter均不能提交�
       true,
     ),
   );
-  screen.getByTestId("plugin-store-create").focus();
+  screen.getByTestId("plugin-settings-add").focus();
   await userEvent.keyboard("{ArrowDown}");
   await userEvent.click(
     await screen.findByRole("menuitem", { name: "从 URL 安装" }),
@@ -504,56 +521,55 @@ it("原来源表单显示真实不兼容报告，点击和Enter均不能提交�
   await userEvent.keyboard("{Escape}");
 });
 
-it("插件市场添加菜单分离 URL 与 ZIP 入口且去掉创建插件，图标互不相同", async () => {
+it("插件设置添加菜单依次为浏览市场、Agent 创建、从 URL 安装、从压缩包安装、添加市场", async () => {
   const { calls } = await openSourceMarket();
   await waitFor(() =>
     expect(calls.some((call) => call.method === "getPluginsOverview")).toBe(
       true,
     ),
   );
-  await userEvent.click(screen.getByTestId("plugin-store-create"));
+  await userEvent.click(screen.getByTestId("plugin-settings-add"));
   const menu = await screen.findByTestId("plugin-add-menu");
-  expect(within(menu).queryByTestId("plugin-create-menu-item")).toBeNull();
-
-  const urlItem = within(menu).getByTestId(
-    "plugin-store-install-url-menu-item",
+  const items = within(menu).getAllByRole("menuitem");
+  expect(items.map((item) => item.textContent?.trim())).toEqual([
+    "浏览市场",
+    "Agent 创建",
+    "从 URL 安装",
+    "从压缩包安装",
+    "添加市场",
+  ]);
+  const browse = within(menu).getByTestId("plugin-store-browse");
+  const create = within(menu).getByTestId("plugin-create-menu-item");
+  const urlItem = within(menu).getByTestId("plugin-install-url-menu-item");
+  const archiveItem = within(menu).getByTestId(
+    "plugin-install-archive-menu-item",
   );
-  expect(urlItem.textContent).toContain("从 URL 安装");
-  expect(urlItem.querySelector("svg.lucide-link")).not.toBeNull();
-
-  const zipItem = within(menu).getByTestId(
-    "plugin-store-install-zip-menu-item",
-  );
-  expect(zipItem.textContent).toContain("从 ZIP 安装");
-  expect(zipItem.querySelector("svg.lucide-file-archive")).not.toBeNull();
-
   const marketItem = within(menu).getByTestId(
-    "plugin-store-add-source-menu-item",
+    "plugin-add-marketplace-menu-item",
   );
-  expect(marketItem.textContent).toContain("添加插件市场");
+  expect(browse.querySelector("svg.lucide-store")).not.toBeNull();
+  expect(create.querySelector("svg.lucide-wand-sparkles")).not.toBeNull();
+  expect(create.querySelector("svg.lucide-package-plus")).toBeNull();
+  expect(urlItem.querySelector("svg.lucide-link")).not.toBeNull();
+  expect(archiveItem.querySelector("svg.lucide-file-archive")).not.toBeNull();
   expect(marketItem.querySelector("svg.lucide-globe")).not.toBeNull();
-
-  const iconClasses = [urlItem, zipItem, marketItem].map(
-    (item) => item.querySelector("svg")?.getAttribute("class") ?? "",
-  );
-  expect(new Set(iconClasses).size).toBe(3);
 });
 
-it("从 ZIP 安装先上传检查再安装并读回真实安装态", async () => {
+it("从压缩包安装先上传检查再安装并读回真实安装态", async () => {
   const { calls, zipUploads } = await openSourceMarket();
   await waitFor(() =>
     expect(calls.some((call) => call.method === "getPluginsOverview")).toBe(
       true,
     ),
   );
-  await userEvent.click(screen.getByTestId("plugin-store-create"));
+  await userEvent.click(screen.getByTestId("plugin-settings-add"));
   await userEvent.click(
-    await screen.findByRole("menuitem", { name: "从 ZIP 安装" }),
+    await screen.findByRole("menuitem", { name: "从压缩包安装" }),
   );
   expect(
-    await screen.findByRole("dialog", { name: "从 ZIP 安装插件" }),
+    await screen.findByRole("dialog", { name: "从压缩包安装插件" }),
   ).not.toBeNull();
-  expect(screen.getByText("未选择文件")).not.toBeNull();
+  expect(screen.getByText("未选择压缩包")).not.toBeNull();
   expect(
     screen.getByRole("button", { name: "检查" }).hasAttribute("disabled"),
   ).toBe(true);
@@ -590,22 +606,22 @@ it("从 ZIP 安装先上传检查再安装并读回真实安装态", async () =>
   expect(zipUploads[1]?.file.name).toBe("source-ui.zip");
   expect(zipUploads[1]?.file.size).toBe(archive.size);
   expect(
-    (await screen.findByTestId("plugin-store-card")).getAttribute(
+    (await screen.findByTestId("plugin-settings-plugin-row")).getAttribute(
       "data-plugin-id",
     ),
   ).toBe("local__source-ui");
 });
 
-it("ZIP 检查显示真实不兼容报告，点击安装不会提交上传", async () => {
+it("压缩包检查显示真实不兼容报告，点击安装不会提交上传", async () => {
   const { calls, zipUploads } = await openSourceMarket({ incompatible: true });
   await waitFor(() =>
     expect(calls.some((call) => call.method === "getPluginsOverview")).toBe(
       true,
     ),
   );
-  await userEvent.click(screen.getByTestId("plugin-store-create"));
+  await userEvent.click(screen.getByTestId("plugin-settings-add"));
   await userEvent.click(
-    await screen.findByRole("menuitem", { name: "从 ZIP 安装" }),
+    await screen.findByRole("menuitem", { name: "从压缩包安装" }),
   );
   await userEvent.upload(
     screen.getByTestId("plugin-store-add-source-file-input"),
@@ -619,12 +635,12 @@ it("ZIP 检查显示真实不兼容报告，点击安装不会提交上传", asy
   await userEvent.click(screen.getByRole("button", { name: "安装" }));
   expect(zipUploads.map((item) => item.path)).toEqual(["inspect"]);
   expect(
-    screen.getByRole("dialog", { name: "从 ZIP 安装插件" }),
+    screen.getByRole("dialog", { name: "从压缩包安装插件" }),
   ).not.toBeNull();
   await userEvent.keyboard("{Escape}");
 });
 
-it("ZIP 安装响应丢失后保留已选文件并读回真实安装态", async () => {
+it("压缩包安装响应丢失后保留已选文件并读回真实安装态", async () => {
   const { calls, zipUploads } = await openSourceMarket({
     unknownZipInstall: true,
   });
@@ -633,9 +649,9 @@ it("ZIP 安装响应丢失后保留已选文件并读回真实安装态", async 
       true,
     ),
   );
-  await userEvent.click(screen.getByTestId("plugin-store-create"));
+  await userEvent.click(screen.getByTestId("plugin-settings-add"));
   await userEvent.click(
-    await screen.findByRole("menuitem", { name: "从 ZIP 安装" }),
+    await screen.findByRole("menuitem", { name: "从压缩包安装" }),
   );
   const archive = new File(["zip"], "lost.zip", { type: "application/zip" });
   await userEvent.upload(
@@ -645,16 +661,15 @@ it("ZIP 安装响应丢失后保留已选文件并读回真实安装态", async 
   await userEvent.click(screen.getByRole("button", { name: "检查" }));
   await screen.findByText("兼容", { exact: false });
   await userEvent.click(screen.getByRole("button", { name: "安装" }));
-  await screen.findByText("ZIP 安装响应丢失");
+  await screen.findByText("压缩包安装响应丢失");
   expect(
-    screen.getByRole("dialog", { name: "从 ZIP 安装插件" }),
+    screen.getByRole("dialog", { name: "从压缩包安装插件" }),
   ).not.toBeNull();
   expect(screen.getByText("lost.zip")).not.toBeNull();
   expect(zipUploads.map((item) => item.path)).toEqual(["inspect", "install"]);
   await userEvent.keyboard("{Escape}");
-  await userEvent.click(screen.getByTestId("plugin-store-segment-personal"));
   expect(
-    (await screen.findByTestId("plugin-store-card")).getAttribute(
+    (await screen.findByTestId("plugin-settings-plugin-row")).getAttribute(
       "data-plugin-id",
     ),
   ).toBe("local__source-ui");

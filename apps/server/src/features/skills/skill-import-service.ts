@@ -263,7 +263,15 @@ export function detectImportSource(url: string): ImportSourceType {
   if (hostname === "registry.npmjs.org") {
     return "npm-tarball";
   }
-  if (pathname.endsWith(".tgz") || pathname.endsWith(".tar.gz")) {
+  if (
+    pathname.endsWith(".tgz") ||
+    pathname.endsWith(".tar.gz") ||
+    pathname.endsWith(".tar") ||
+    pathname.endsWith(".tar.br") ||
+    pathname.endsWith(".tbr") ||
+    pathname.endsWith(".tar.zst") ||
+    pathname.endsWith(".tzst")
+  ) {
     return "npm-tarball";
   }
 
@@ -568,13 +576,17 @@ interface ArchiveEntry {
  * npm tarballs typically have a `package/` prefix on all paths;
  * this is automatically detected and stripped.
  */
-async function extractTarballEntries(buffer: Buffer): Promise<ArchiveEntry[]> {
+async function extractTarballEntries(
+  buffer: Buffer,
+  fileName?: string,
+): Promise<ArchiveEntry[]> {
   return new Promise((resolve, reject) => {
     const entries: ArchiveEntry[] = [];
     let rootPrefix: string | null = null;
 
     const parser = new TarParser({
-      // Let tar auto-detect gzip compression
+      // Let tar auto-detect compression and use the filename only as a format hint.
+      ...(fileName ? { file: fileName } : {}),
       onReadEntry(entry) {
         const entryPath = entry.path;
 
@@ -675,7 +687,10 @@ export async function importFromTarballUrl(
     `[skill-import] Tarball downloaded: ${(buffer.length / 1024).toFixed(1)} KB, extracting...`,
   );
 
-  const entries = await extractTarballEntries(buffer);
+  const entries = await extractTarballEntries(
+    buffer,
+    new URL(url).pathname.toLowerCase(),
+  );
   const imported = buildSkillFromArchiveEntries(entries, {
     label: "tarball",
     url,
@@ -920,7 +935,7 @@ export async function importSkillFromUrl(url: string): Promise<ImportedSkill> {
     case "unknown":
       throw new SkillImportError(
         "unsupported_source",
-        `Unsupported import URL format: ${url}. Supported: GitHub repos, npm tarballs (.tgz/.tar.gz), zip archives (.zip/.skill)`,
+        `Unsupported import URL format: ${url}. Supported: GitHub repos, npm tarballs (.tgz/.tar.gz/.tar/.tar.br/.tar.zst), zip archives (.zip/.skill)`,
       );
   }
 }

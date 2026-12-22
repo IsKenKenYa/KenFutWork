@@ -8,6 +8,7 @@ import { zipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import type { LocalActor } from "../features/local-instance/types.js";
 import { createPluginRegistryService } from "../features/plugins/plugin-registry-service.js";
+import { tarArchiveOf } from "../utils/archive-test.fixture.js";
 import { registerPluginRoutes } from "./plugins.js";
 
 const SCRATCH_ROOT = path.resolve(process.cwd(), "..", "..", ".scratch");
@@ -36,11 +37,15 @@ function zipOf(files: Record<string, string | Uint8Array>): Buffer {
   );
 }
 
-function multipartZip(fileName: string, content: Buffer) {
+function multipartZip(
+  fileName: string,
+  content: Buffer,
+  contentType = "application/zip",
+) {
   return {
     payload: Buffer.concat([
       Buffer.from(
-        `--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="${fileName}"\r\nContent-Type: application/zip\r\n\r\n`,
+        `--${BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="${fileName}"\r\nContent-Type: ${contentType}\r\n\r\n`,
       ),
       content,
       Buffer.from(`\r\n--${BOUNDARY}--\r\n`),
@@ -141,8 +146,13 @@ async function postZip(
   route: "inspect-zip" | "install-zip",
   content: Buffer,
   fileName = "plugin.zip",
+  fileContentType = "application/zip",
 ) {
-  const { payload, contentType } = multipartZip(fileName, content);
+  const { payload, contentType } = multipartZip(
+    fileName,
+    content,
+    fileContentType,
+  );
   return app.inject({
     method: "post",
     path: `/api/plugins/${route}`,
@@ -239,7 +249,7 @@ describe("插件 ZIP 上传检查与安装路由", () => {
 
     const notZip = await postZip(app, "inspect-zip", Buffer.from("不是 ZIP"));
     expect(notZip.statusCode).toBe(400);
-    expect(notZip.json().error.message).toContain("ZIP");
+    expect(notZip.json().error.message).toContain("压缩包");
 
     const tooLarge = await postZip(
       app,
@@ -249,5 +259,21 @@ describe("插件 ZIP 上传检查与安装路由", () => {
     expect(tooLarge.statusCode).toBe(413);
     expect(tooLarge.json().error.message).toContain("超过");
     expect((await service.readPackageInventory()).installed).toEqual([]);
+  });
+
+  it("接受 TAR.GZ 压缩包检查与安装", async () => {
+    const { app, service } = await fixture();
+    const archive = await tarArchiveOf(validPluginFiles("tar-root"), {
+      gzip: true,
+    });
+    const response = await postZip(
+      app,
+      "install-zip",
+      archive,
+      "plugin.tar.gz",
+      "application/gzip",
+    );
+    expect(response.statusCode, response.body).toBe(201);
+    expect((await service.readPackageInventory()).installed).toHaveLength(1);
   });
 });

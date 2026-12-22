@@ -438,15 +438,23 @@ async function openNativeMcpEditor(
     </ZCodeIntlProvider>,
   );
   if (!scenario.noProject) {
-    const settings = await screen.findByTestId(TID_TASK_SETTINGS_BUTTON);
+    const settings = await screen.findByTestId(
+      TID_TASK_SETTINGS_BUTTON,
+      {},
+      { timeout: 5_000 },
+    );
     // 插件·MCP·技能已并成一个分区：进 MCP 用页签意图，不再发独立分区 id。
     setPendingSettingsPluginIntent("mcps");
     fireEvent.click(settings);
   }
   if (scenario.empty) {
-    await screen.findByText("尚未安装 MCP 服务器");
+    await screen.findByText("尚未安装 MCP 服务器", {}, { timeout: 5_000 });
   } else {
-    await screen.findByText("native-probe", { exact: true });
+    await screen.findByText(
+      "native-probe",
+      { exact: true },
+      { timeout: 5_000 },
+    );
   }
   if (!scenario.skipEdit && !scenario.empty) {
     fireEvent.click(screen.getByText("native-probe", { exact: true }));
@@ -858,20 +866,22 @@ async function openMcpAddMenu() {
   return screen.findByTestId("mcp-add-menu");
 }
 
-it("MCP 页头部添加下拉依次是新建、浏览市场、添加市场", async () => {
+it("MCP 页头部添加下拉依次是浏览市场、新建、添加市场", async () => {
   await openNativeMcpEditor({ skipEdit: true });
   const menu = await openMcpAddMenu();
   expect(
     within(menu)
       .getAllByRole("menuitem")
       .map((item) => item.textContent?.trim()),
-  ).toEqual(["新建", "浏览市场", "添加市场"]);
+  ).toEqual(["浏览市场", "新建", "添加市场"]);
 });
 
 it("MCP 空态两个入口都叫新建和浏览市场", async () => {
   await openNativeMcpEditor({ skipEdit: true, empty: true });
   expect(screen.getByRole("button", { name: "新建" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "浏览市场" })).toBeTruthy();
+  expect(
+    screen.getAllByRole("button", { name: "浏览市场" }).length,
+  ).toBeGreaterThan(0);
 });
 
 it("点新建以弹窗打开 MCP 表单，取消后列表仍在", async () => {

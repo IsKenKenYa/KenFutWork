@@ -33,6 +33,8 @@ import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { McpSettingsSection } from "@zui/settings/McpSettingsSection.js";
 import { SkillsSection } from "@zui/settings/SkillsSection.js";
 import { CommandsSection } from "@zui/settings/CommandsSection.js";
+import { AddMarketplaceSourceDialog } from "@zui/settings/AddMarketplaceSourceDialog.js";
+import { usePluginSourceInstallation } from "@zui/host/usePluginSourceInstallation.js";
 import { SettingsSearchInput } from "@zui/settings/SettingsSearchInput.js";
 import { SettingsResourceHeaderActions } from "@zui/settings/SettingsResourceHeaderActions.js";
 import { PluginStoreAvatar } from "@zui/settings/PluginStoreAvatar.js";
@@ -160,7 +162,11 @@ function PluginList({
   showMarketplaceBreadcrumb?: boolean;
   onVisibleCountChange?: (count: number) => void;
 }) {
-  const instanceScope = usePlatform().pluginManagementCapabilities?.instanceScope === true && configScope === "user";
+  const platform = usePlatform();
+  const instanceScope = platform.pluginManagementCapabilities?.instanceScope === true && configScope === "user";
+  const sourceCapabilities = platform.pluginManagementCapabilities;
+  const sourceInstallSupported = sourceCapabilities?.sourceInstall === true;
+  const archiveSource = sourceInstallSupported ? platform.pluginSourceZip : undefined;
   const canManageTarget = target !== null || instanceScope;
   const { intl, locale } = useZCodeIntl();
   const targetServiceResolution = useWorkspaceServicesResolution(
@@ -194,6 +200,7 @@ function PluginList({
   const togglingPluginId = usePluginManagementStore((state) => state.togglingPluginId);
   const operationId = usePluginManagementStore((state) => state.operationId);
   const [selectedPluginId, setSelectedPluginId] = useState<string | null>(null);
+  const [sourceImportMode, setSourceImportMode] = useState<"url" | "zip" | null>(null);
   const [pluginOptionsDrafts, setPluginOptionsDrafts] = useState<
     Record<string, Record<string, PluginOptionDraftValue>>
   >({});
@@ -319,6 +326,30 @@ function PluginList({
       pluginService: pluginManagementService,
     });
   }, [initialize, pluginManagementService, configScope, target, targetServiceResolution.rpcReady, canManageTarget]);
+  const sourceWorkspacePath = target?.workspacePath ?? "";
+  const sourceWorkspaceIdentity = target?.workspaceIdentity?.trim() || undefined;
+  const sourceTargetKey = sourceWorkspaceIdentity ?? sourceWorkspacePath;
+  const reconcilePluginSources = useCallback(async () => {
+    await initialize({
+      workspacePath: sourceWorkspacePath,
+      workspaceIdentity: sourceWorkspaceIdentity,
+      configScope: "user",
+      pluginService: pluginManagementService,
+      forceReload: true,
+    });
+    const state = usePluginManagementStore.getState();
+    return state.error === null && state.marketplaceAvailabilityKnown && !state.loading;
+  }, [initialize, pluginManagementService, sourceWorkspaceIdentity, sourceWorkspacePath]);
+  const sourceInstallation = usePluginSourceInstallation({
+    open: sourceImportMode !== null,
+    targetKey: sourceTargetKey,
+    service: pluginManagementService,
+    zipSource: archiveSource,
+    reconcile: reconcilePluginSources,
+  });
+  useEffect(() => {
+    setSourceImportMode(null);
+  }, [sourceTargetKey]);
   const handleSetEnabled = useCallback(
     async (pluginId: string, enabled: boolean) => {
       const plugin = plugins.find((candidate) => candidate.id === pluginId);
@@ -810,6 +841,12 @@ function PluginList({
                 onBrowsePlugins={onAdd}
                 workspacePath={target?.workspacePath}
                 workspaceIdentity={target?.workspaceIdentity}
+                onInstallUrl={
+                  sourceInstallSupported ? () => setSourceImportMode("url") : undefined
+                }
+                onInstallArchive={
+                  archiveSource ? () => setSourceImportMode("zip") : undefined
+                }
                 onAddMarketplace={() => onOpenPluginStore(undefined, "add-marketplace")}
               />
             ) : null}
@@ -923,6 +960,41 @@ function PluginList({
         onMcpSynced={() => {}}
         onPluginsSynced={refreshAfterPluginChange}
       />
+      {sourceImportMode ? (
+        <AddMarketplaceSourceDialog
+          key={sourceImportMode}
+          open
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) {
+              setSourceImportMode(null);
+              sourceInstallation.invalidateSource();
+            }
+          }}
+          onAddMarketplace={async () => false}
+          operationId={operationId}
+          error={sourceInstallation.error}
+          mode={sourceImportMode}
+          onInspectSource={(selection) => void sourceInstallation.inspect(selection)}
+          onInstallSource={(selection) => sourceInstallation.install(selection)}
+          inspection={
+            sourceInstallation.inspection
+              ? {
+                  selection: sourceInstallation.inspection.selection,
+                  name:
+                    sourceInstallation.inspection.result.manifest.title ??
+                    sourceInstallation.inspection.result.manifest.name,
+                  compatible: sourceInstallation.inspection.result.report.compatible,
+                  messages: sourceInstallation.inspection.result.report.issues.map(
+                    (issue) => issue.message,
+                  ),
+                }
+              : null
+          }
+          inspecting={sourceInstallation.pending === "inspect"}
+          installing={sourceInstallation.pending === "install"}
+          onSourceChange={sourceInstallation.invalidateSource}
+        />
+      ) : null}
     </section>
   );
 }

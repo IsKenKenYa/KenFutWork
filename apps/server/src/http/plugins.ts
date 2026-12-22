@@ -31,7 +31,7 @@ import type {
 import {
   BundleSourceError,
   createScopedBundleSource,
-  readZipBundleFiles,
+  readArchiveBundleFiles,
 } from "../features/plugins/bundle-source.js";
 import type { PluginMarketSourceService } from "../features/plugins/market-source.js";
 import type { PluginRegistryService } from "../features/plugins/plugin-registry-service.js";
@@ -141,8 +141,8 @@ export async function registerPluginRoutes(
     return true;
   };
 
-  /** 读取插件 ZIP 上传并在内存中解成 bundle 文件集合；失败时直接回可读原因。 */
-  const readZipUpload = async (
+  /** 读取插件压缩包上传并在内存中解成 bundle 文件集合；支持 ZIP、TAR、TAR.GZ、TAR.BR、TAR.ZST。 */
+  const readArchiveUpload = async (
     request: FastifyRequest,
     reply: FastifyReply,
     user: LocalActor,
@@ -152,14 +152,14 @@ export async function registerPluginRoutes(
       user.instanceId,
     );
     const maxBytes = settings.pluginZipMaxBytes;
-    const tooLargeMessage = `插件 ZIP 超过 ${Math.round(maxBytes / 1_048_576)} MB 上限。`;
+    const tooLargeMessage = `插件压缩包超过 ${Math.round(maxBytes / 1_048_576)} MB 上限。`;
     let upload: Awaited<ReturnType<FastifyRequest["file"]>>;
     try {
       upload = await request.file({
         limits: { files: 1, fileSize: maxBytes },
       });
     } catch (error) {
-      request.log.warn({ err: error }, "plugin zip upload failed");
+      request.log.warn({ err: error }, "plugin archive upload failed");
       const tooLarge =
         error instanceof Error &&
         "statusCode" in error &&
@@ -167,18 +167,22 @@ export async function registerPluginRoutes(
       sendError(
         reply,
         "invalid_request",
-        tooLarge ? tooLargeMessage : "插件 ZIP 上传失败。",
+        tooLarge ? tooLargeMessage : "插件压缩包上传失败。",
         tooLarge ? 413 : 400,
       );
       return null;
     }
     if (!upload) {
-      sendError(reply, "invalid_request", "请选择 ZIP 压缩包。", 400);
+      sendError(reply, "invalid_request", "请选择插件压缩包。", 400);
       return null;
     }
     const label = upload.filename?.trim() || "plugin.zip";
     try {
-      const files = await readZipBundleFiles({ stream: upload.file, maxBytes });
+      const files = await readArchiveBundleFiles({
+        stream: upload.file,
+        fileName: label,
+        maxBytes,
+      });
       if (upload.file.truncated) {
         sendError(reply, "invalid_request", tooLargeMessage, 413);
         return null;
@@ -198,11 +202,11 @@ export async function registerPluginRoutes(
         );
         return null;
       }
-      request.log.warn({ err: error }, "plugin zip read failed");
+      request.log.warn({ err: error }, "plugin archive read failed");
       sendError(
         reply,
         "invalid_request",
-        "插件 ZIP 无法解压，请确认压缩包完整。",
+        "插件压缩包无法解压，请确认压缩包完整。",
         400,
       );
       return null;
@@ -300,31 +304,31 @@ export async function registerPluginRoutes(
     }
   });
 
-  // 上传 ZIP 插件包：在服务端解压后走同一兼容性门禁，只校验不落盘。
+  // 上传压缩包插件包（兼容路径 inspect-zip）：在服务端解压后走同一兼容性门禁，只校验不落盘。
   app.post("/api/plugins/inspect-zip", async (request, reply) => {
     const user = await options.localAccess.authenticate(request);
     if (!user) return sendUnauthenticated(reply);
-    const upload = await readZipUpload(request, reply, user);
+    const upload = await readArchiveUpload(request, reply, user);
     if (!upload) return reply;
     try {
       const result = options.registry.inspectBundle(upload);
       return reply.code(200).send(pluginInspectResponseSchema.parse(result));
     } catch (error) {
-      request.log.warn({ err: error }, "plugin zip inspect failed");
+      request.log.warn({ err: error }, "plugin archive inspect failed");
       return sendError(
         reply,
         "invalid_request",
-        error instanceof Error ? error.message : "插件 ZIP 校验失败。",
+        error instanceof Error ? error.message : "插件压缩包校验失败。",
         400,
       );
     }
   });
 
-  // 上传 ZIP 插件包到本机安装：解压校验通过后才落盘装载，生命周期脚本一律拒绝。
+  // 上传压缩包插件包到本机安装（兼容路径 install-zip）：解压校验通过后才落盘装载，生命周期脚本一律拒绝。
   app.post("/api/plugins/install-zip", async (request, reply) => {
     const user = await options.localAccess.authenticate(request);
     if (!user) return sendUnauthenticated(reply);
-    const upload = await readZipUpload(request, reply, user);
+    const upload = await readArchiveUpload(request, reply, user);
     if (!upload) return reply;
     try {
       const result = await options.registry.installBundle({
@@ -343,7 +347,7 @@ export async function registerPluginRoutes(
         const status = error.code === "system_plugin" ? 403 : 400;
         return sendError(reply, error.code, error.message, status);
       }
-      request.log.error({ err: error }, "plugin zip install failed");
+      request.log.error({ err: error }, "plugin archive install failed");
       return sendError(reply, "install_failed", "安装失败。", 500);
     }
   });

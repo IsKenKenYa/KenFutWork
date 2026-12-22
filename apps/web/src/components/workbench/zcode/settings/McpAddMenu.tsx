@@ -9,7 +9,7 @@ import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { ChevronDown, Globe, Plus, Store } from "lucide-react";
 
 /**
- * MCP 页的「添加」入口：新建 / 浏览市场 / 添加市场。
+ * MCP 页的「添加」入口：浏览市场 / 新建 / 添加市场。
  * 宿主未接通 MCP 市场时不出现市场相关项。
  */
 export function McpAddMenu({
@@ -33,14 +33,6 @@ export function McpAddMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" data-testid="mcp-add-menu">
-        <DropdownMenuItem
-          data-testid="mcp-add-create"
-          disabled={createDisabled}
-          onSelect={onCreate}
-        >
-          <Plus className="size-4" aria-hidden="true" />
-          {intl.formatMessage({ id: "settings.mcp.add.create" })}
-        </DropdownMenuItem>
         {onBrowseMarketplace ? (
           <DropdownMenuItem
             data-testid="mcp-add-marketplace"
@@ -50,6 +42,14 @@ export function McpAddMenu({
             {intl.formatMessage({ id: "settings.mcp.add.marketplace" })}
           </DropdownMenuItem>
         ) : null}
+        <DropdownMenuItem
+          data-testid="mcp-add-create"
+          disabled={createDisabled}
+          onSelect={onCreate}
+        >
+          <Plus className="size-4" aria-hidden="true" />
+          {intl.formatMessage({ id: "settings.mcp.add.create" })}
+        </DropdownMenuItem>
         {onAddMarketplace ? (
           <DropdownMenuItem
             data-testid="mcp-add-market-source"

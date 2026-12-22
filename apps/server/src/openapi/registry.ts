@@ -3111,9 +3111,9 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     successStatus: 200,
     multipart: { fileField: "file" },
     responseSchema: pluginInspectResponseSchema,
-    summary: "预检 ZIP 插件包",
+    summary: "预检插件压缩包",
     description:
-      "以 multipart 上传单个 ZIP 插件包，在内存中解压出 bundle 文本文件并过兼容性门禁，不落盘不装载；越界路径、超量文件与超预算体积返回 400/413。",
+      "以 multipart 上传单个压缩包（支持 ZIP、TAR、TAR.GZ、TAR.BR、TAR.ZST），在内存中解压出 bundle 文本文件并过兼容性门禁，不落盘不装载；越界路径、超量文件与超预算体积返回 400/413。",
   },
   {
     method: "post",
@@ -3123,9 +3123,9 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     successStatus: 201,
     multipart: { fileField: "file" },
     responseSchema: pluginInstallResponseSchema,
-    summary: "从 ZIP 安装插件",
+    summary: "从压缩包安装插件",
     description:
-      "以 multipart 上传单个 ZIP 插件包，解压并校验通过后安装到本实例，生命周期脚本一律拒绝；兼容性门禁未通过返回 422 与完整报告。",
+      "以 multipart 上传单个压缩包（支持 ZIP、TAR、TAR.GZ、TAR.BR、TAR.ZST），解压并校验通过后安装到本实例，生命周期脚本一律拒绝；兼容性门禁未通过返回 422 与完整报告。",
   },
   {
     method: "get",
@@ -3727,9 +3727,9 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     successStatus: 201,
     multipart: { fileField: "file" },
     responseSchema: skillImportSourceResponseSchema,
-    summary: "暂存 zip 包技能来源",
+    summary: "暂存压缩包技能来源",
     description:
-      "上传 ZIP 压缩包并解压到本机临时目录，供导入对话框选择其中的技能；越界路径整包拒绝，解压字节与条目数受实例设置约束。",
+      "上传压缩包（支持 ZIP、TAR、TAR.GZ、TAR.BR、TAR.ZST）并解压到本机临时目录，供导入对话框选择其中的技能；越界路径整包拒绝，解压字节与条目数受实例设置约束。",
   },
   {
     method: "delete",

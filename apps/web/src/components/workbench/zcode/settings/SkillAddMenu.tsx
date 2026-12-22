@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 
 /**
- * 技能页的「添加」入口：浏览市场 / Agent 创建 / 添加市场 / 从 URL 导入 / 从 ZIP 导入。
+ * 技能页的「添加」入口：浏览市场 / Agent 创建 / 从 URL 导入 / 从压缩包导入 / 添加市场。
  * 宿主未接通技能市场时不传 `onBrowseMarketplace` / `onAddMarketplace`，市场相关项不出现。
  */
 export function SkillAddMenu({
@@ -63,15 +63,6 @@ export function SkillAddMenu({
           <WandSparkles className="size-4" aria-hidden="true" />
           {intl.formatMessage({ id: "settings.skills.add.agent" })}
         </DropdownMenuItem>
-        {onAddMarketplace ? (
-          <DropdownMenuItem
-            data-testid="skill-add-add-marketplace"
-            onSelect={onAddMarketplace}
-          >
-            <Globe className="size-4" aria-hidden="true" />
-            {intl.formatMessage({ id: "settings.skills.add.addMarketplace" })}
-          </DropdownMenuItem>
-        ) : null}
         <DropdownMenuItem
           data-testid="skill-add-import-url"
           disabled={importDisabled}
@@ -88,6 +79,15 @@ export function SkillAddMenu({
           <FileArchive className="size-4" aria-hidden="true" />
           {intl.formatMessage({ id: "settings.skills.add.importZip" })}
         </DropdownMenuItem>
+        {onAddMarketplace ? (
+          <DropdownMenuItem
+            data-testid="skill-add-add-marketplace"
+            onSelect={onAddMarketplace}
+          >
+            <Globe className="size-4" aria-hidden="true" />
+            {intl.formatMessage({ id: "settings.skills.add.addMarketplace" })}
+          </DropdownMenuItem>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

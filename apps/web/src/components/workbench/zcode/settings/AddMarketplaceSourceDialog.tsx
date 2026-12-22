@@ -13,9 +13,10 @@ import { isImeComposingKeyEvent } from "@zui/lib/imeComposition.js";
 export type PluginSourceDialogMode = "marketplace" | "url" | "zip";
 
 /**
- * 插件来源对话框：添加市场源、从 URL（GitHub 仓库）安装插件、从本地 ZIP 安装插件。
+ * 插件来源对话框：添加市场源、从 URL（GitHub 仓库）安装插件、从本地压缩包安装插件。
  *
- * URL 与 ZIP 都先「检查」再「安装」；安装前必须看到匹配来源的兼容结果。
+ * URL 与压缩包都先「检查」再「安装」；安装前必须看到匹配来源的兼容结果。
+ * 压缩包支持 ZIP、TAR、TAR.GZ、TAR.BR、TAR.ZST 等格式。
  * 失败保留输入与弹层，便于按上方错误修正后重试。
  */
 export function AddMarketplaceSourceDialog({
@@ -138,7 +139,7 @@ export function AddMarketplaceSourceDialog({
     mode === "url"
       ? "从 URL 安装插件"
       : mode === "zip"
-        ? "从 ZIP 安装插件"
+        ? "从压缩包安装插件"
         : intl.formatMessage({ id: "settings.plugins.marketplaces.add" });
 
   return (
@@ -169,7 +170,7 @@ export function AddMarketplaceSourceDialog({
             <input
               ref={fileInputRef}
               type="file"
-              accept=".zip,application/zip"
+              accept=".zip,.tar,.tar.gz,.tgz,.tar.br,.tbr,.tar.zst,.tzst,application/zip,application/x-zip-compressed,application/x-tar,application/gzip,application/x-gzip,application/zstd,application/x-zstd,application/octet-stream"
               className="sr-only"
               data-testid="plugin-store-add-source-file-input"
               onChange={(event) => {
@@ -188,13 +189,13 @@ export function AddMarketplaceSourceDialog({
               onClick={() => fileInputRef.current?.click()}
             >
               <FileArchive data-icon="inline-start" aria-hidden="true" />
-              选择 ZIP
+              选择压缩包
             </Button>
             <span
               data-testid="plugin-store-add-source-file-name"
               className="min-w-0 truncate text-ui-base text-foreground-subtle"
             >
-              {file ? file.name : "未选择文件"}
+              {file ? file.name : "未选择压缩包"}
             </span>
           </div>
         ) : (

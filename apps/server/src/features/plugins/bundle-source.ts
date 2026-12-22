@@ -2,15 +2,15 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import type { Readable } from "node:stream";
 
-import { Unzip, UnzipInflate, UnzipPassThrough } from "fflate";
 import { Parser as TarParser } from "tar";
+import { ArchiveReadError, readArchive } from "../../utils/archive-reader.js";
 import { readBinary } from "../code-tools/file-media.js";
 import type { ExecutionScopeHandle } from "../execution/scope-service.js";
 import { scopedPackageFiles } from "../execution/scoped-package-files.js";
 import type { BundleFiles } from "./bundle-manifest.js";
 
 /**
- * bundle 来源解析：把「一个 GitHub 仓库链接」「一个本地目录」或「上传的 ZIP 包」
+ * bundle 来源解析：把「一个 GitHub 仓库链接」「一个本地目录」或「上传的压缩包」
  * 变成待校验的文件集合。
  *
  * 安装前固定提交（headSha）是有意设计：git 源不跑构建，上游一次推送就能改变
@@ -44,7 +44,7 @@ export class BundleSourceError extends Error {
       | "not_found"
       | "too_large"
       | "path_invalid"
-      | "zip_invalid",
+      | "archive_invalid",
     options?: ErrorOptions,
   ) {
     super(message, options);
@@ -342,23 +342,7 @@ async function readGitHubBundle(
   return { files: stripSubdir(files, subdir), headSha };
 }
 
-const ZIP_LOCAL_FILE_SIGNATURE = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
-const ZIP_EMPTY_ARCHIVE_SIGNATURE = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
-/** 中央目录结束记录（22 字节）+ 最大注释长度（65535 字节），用于检查归档完整性。 */
-const ZIP_TAIL_BYTES = 65_558;
-const ZIP_UNREADABLE_MESSAGE = "插件 ZIP 无法解压，请确认压缩包完整。";
-
-function hasCompleteZipCentralDirectory(tail: Buffer): boolean {
-  if (tail.length < 22) return false;
-  for (let index = tail.length - 22; index >= 0; index -= 1) {
-    if (tail.readUInt32LE(index) !== 0x06054b50) continue;
-    const commentLength = tail.readUInt16LE(index + 20);
-    if (index + 22 + commentLength === tail.length) return true;
-  }
-  return false;
-}
-
-function stripZipRootDirectory(files: BundleFiles): BundleFiles {
+function stripArchiveRootDirectory(files: BundleFiles): BundleFiles {
   if ("package.json" in files) return files;
   const paths = Object.keys(files);
   const root = paths[0]?.split("/")[0];
@@ -373,198 +357,97 @@ function stripZipRootDirectory(files: BundleFiles): BundleFiles {
   return stripped;
 }
 
-export interface ZipBundleReadOptions {
+export interface ArchiveBundleReadOptions {
   stream: Readable;
+  fileName?: string;
   /** 解压后的总字节预算（上传体积由路由的 multipart 限额单独约束）。 */
   maxBytes: number;
 }
 
 /**
- * 把上传的 ZIP 流解成 bundle 文本文件集合（不落盘、不执行）。
+ * 把上传的压缩包流（ZIP / TAR / TAR.GZ / TAR.BR / TAR.ZST）解成 bundle 文本文件集合
+ * （不落盘、不执行）。
  *
  * 只收 bundle 允许的文本扩展名；越界路径、压缩包总量、条目数与单文件大小
- * 都在解压时约束，避免 zip bomb 或把非 bundle 文件带进安装目录。
- * ZIP 根部多包一层目录（常见于压缩文件夹）且其中含 package.json 时剥掉该层。
+ * 都在解压时约束，避免压缩包炸弹或把非 bundle 文件带进安装目录。
+ * 压缩包根部多包一层目录（常见于压缩文件夹）且其中含 package.json 时剥掉该层。
  */
-export async function readZipBundleFiles(
-  input: ZipBundleReadOptions,
+export async function readArchiveBundleFiles(
+  input: ArchiveBundleReadOptions,
 ): Promise<BundleFiles> {
   const files: BundleFiles = {};
-  let failure: BundleSourceError | undefined;
-  let totalBytes = 0;
-  let entryCount = 0;
-  let openEntries = 0;
-  let header: Buffer = Buffer.alloc(0);
-  let signatureChecked = false;
-  let tail: Buffer = Buffer.alloc(0);
-  const appendTail = (bytes: Buffer) => {
-    const combined = tail.length > 0 ? Buffer.concat([tail, bytes]) : bytes;
-    tail =
-      combined.length > ZIP_TAIL_BYTES
-        ? Buffer.from(combined.subarray(combined.length - ZIP_TAIL_BYTES))
-        : combined;
-  };
-
-  const unzip = new Unzip((file) => {
-    if (failure) return;
-    entryCount += 1;
-    if (entryCount > MAX_FILES) {
-      failure = new BundleSourceError(
-        `插件 ZIP 条目数量超过 ${MAX_FILES} 个上限。`,
-        "too_large",
-      );
-      return;
-    }
-    const rawName = file.name.replaceAll("\\", "/");
-    if (
-      !rawName ||
-      rawName.startsWith("/") ||
-      /^[A-Za-z]:/u.test(rawName) ||
-      rawName.includes("\0") ||
-      rawName.split("/").includes("..")
-    ) {
-      failure = new BundleSourceError(
-        "插件 ZIP 内有越界路径，已拒绝读取。",
-        "path_invalid",
-      );
-      return;
-    }
-    const relativePath = rawName
-      .split("/")
-      .filter((segment) => segment.length > 0 && segment !== ".")
-      .join("/");
-    if (
-      !relativePath ||
-      rawName.endsWith("/") ||
-      shouldSkip(relativePath) ||
-      !TEXT_EXTENSIONS.has(path.posix.extname(relativePath).toLowerCase())
-    ) {
-      return;
-    }
-
-    const chunks: Buffer[] = [];
-    let entryBytes = 0;
-    let oversized = false;
-    openEntries += 1;
-    const abortEntry = () => {
-      try {
-        file.terminate();
-      } catch {
-        // 解码器已退出时终止无需处理；错误由 failure 带回主流程。
-      }
-    };
-    file.ondata = (error, data, final) => {
-      if (error) {
-        failure ??= new BundleSourceError(
-          ZIP_UNREADABLE_MESSAGE,
-          "zip_invalid",
-          {
-            cause: error,
-          },
-        );
-        abortEntry();
-        return;
-      }
-      if (failure) return;
-      if (data.byteLength > 0) {
-        totalBytes += data.byteLength;
-        if (totalBytes > input.maxBytes) {
-          failure = new BundleSourceError(
-            `插件 ZIP 解压后超过 ${Math.round(input.maxBytes / 1_048_576)} MB 上限。`,
-            "too_large",
-          );
-          abortEntry();
-          return;
-        }
-        if (!oversized) {
-          entryBytes += data.byteLength;
-          if (entryBytes > MAX_FILE_BYTES) {
-            oversized = true;
-            chunks.length = 0;
-          } else {
-            chunks.push(Buffer.from(data));
-          }
-        }
-      }
-      if (final) {
-        openEntries -= 1;
-        if (!oversized && !failure) {
-          files[relativePath] = Buffer.concat(chunks).toString("utf8");
-        }
-      }
-    };
-    try {
-      file.start();
-    } catch (error) {
-      failure ??= new BundleSourceError(ZIP_UNREADABLE_MESSAGE, "zip_invalid", {
-        cause: error,
-      });
-    }
-  });
-  unzip.register(UnzipInflate);
-  unzip.register(UnzipPassThrough);
-
-  const feed = (bytes: Buffer) => {
-    unzip.push(
-      new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength),
-      false,
-    );
-  };
-
   try {
-    for await (const chunk of input.stream) {
-      if (failure) break;
-      const bytes = chunk as Buffer;
-      appendTail(bytes);
-      if (!signatureChecked) {
-        header = header.length > 0 ? Buffer.concat([header, bytes]) : bytes;
-        if (header.length < 4) continue;
-        const signature = header.subarray(0, 4);
+    const result = await readArchive({
+      stream: input.stream,
+      ...(input.fileName ? { fileName: input.fileName } : {}),
+      limits: { maxBytes: input.maxBytes, maxEntries: MAX_FILES },
+      onEntry: (entry) => {
+        const rawName = entry.path.replaceAll("\\", "/");
         if (
-          !signature.equals(ZIP_LOCAL_FILE_SIGNATURE) &&
-          !signature.equals(ZIP_EMPTY_ARCHIVE_SIGNATURE)
+          !rawName ||
+          rawName.startsWith("/") ||
+          /^[A-Za-z]:/u.test(rawName) ||
+          rawName.includes("\0") ||
+          rawName.split("/").includes("..")
         ) {
           throw new BundleSourceError(
-            "只支持 ZIP 格式的插件压缩包。",
-            "zip_invalid",
+            "插件压缩包内有越界路径，已拒绝读取。",
+            "path_invalid",
           );
         }
-        signatureChecked = true;
-        feed(header);
-        header = Buffer.alloc(0);
-        continue;
-      }
-      feed(bytes);
-    }
-    if (failure) throw failure;
-    if (!signatureChecked) {
-      throw new BundleSourceError(
-        header.length > 0 ? "只支持 ZIP 格式的插件压缩包。" : "压缩包为空。",
-        "zip_invalid",
-      );
-    }
-    if (!hasCompleteZipCentralDirectory(tail)) {
-      throw new BundleSourceError(
-        "插件 ZIP 不完整，缺少中央目录。",
-        "zip_invalid",
-      );
-    }
-    unzip.push(new Uint8Array(0), true);
-    if (failure) throw failure;
-    if (openEntries > 0) {
-      throw new BundleSourceError(ZIP_UNREADABLE_MESSAGE, "zip_invalid");
-    }
-    if (entryCount === 0) {
-      throw new BundleSourceError("插件 ZIP 里没有文件。", "zip_invalid");
+        if (entry.type !== "file") return;
+        const relativePath = rawName
+          .split("/")
+          .filter((segment) => segment.length > 0 && segment !== ".")
+          .join("/");
+        if (
+          !relativePath ||
+          shouldSkip(relativePath) ||
+          !TEXT_EXTENSIONS.has(path.posix.extname(relativePath).toLowerCase())
+        ) {
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let entryBytes = 0;
+        let oversized = false;
+        return {
+          onData(chunk) {
+            if (oversized) return;
+            entryBytes += chunk.byteLength;
+            if (entryBytes > MAX_FILE_BYTES) {
+              oversized = true;
+              chunks.length = 0;
+              return;
+            }
+            chunks.push(chunk);
+          },
+          onEnd() {
+            if (!oversized) {
+              files[relativePath] = Buffer.concat(chunks).toString("utf8");
+            }
+          },
+        };
+      },
+    });
+    if (result.entryCount === 0) {
+      throw new BundleSourceError("插件压缩包里没有文件。", "archive_invalid");
     }
   } catch (error) {
-    if (failure) throw failure;
     if (error instanceof BundleSourceError) throw error;
-    throw new BundleSourceError(ZIP_UNREADABLE_MESSAGE, "zip_invalid", {
-      cause: error,
-    });
+    if (error instanceof ArchiveReadError) {
+      const reason =
+        error.code === "too_large" || error.code === "entry_limit"
+          ? "too_large"
+          : "archive_invalid";
+      throw new BundleSourceError(error.message, reason, { cause: error });
+    }
+    throw new BundleSourceError(
+      "插件压缩包无法解压，请确认压缩包完整。",
+      "archive_invalid",
+      { cause: error },
+    );
   }
-  return stripZipRootDirectory(files);
+  return stripArchiveRootDirectory(files);
 }
 
 export interface FetchBundleOptions {

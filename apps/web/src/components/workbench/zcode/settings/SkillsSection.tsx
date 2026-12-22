@@ -7,7 +7,6 @@ import {
   ExternalLink,
   FileArchive,
   Link,
-  Sparkles,
   Store,
   Trash2,
   UploadCloud,
@@ -893,7 +892,7 @@ export function SkillsSection({
                       disabled={scopeUnavailable || !onCreateTask}
                       onClick={handleCreateSkill}
                     >
-                      <Sparkles data-icon="inline-start" aria-hidden="true" />
+                      <WandSparkles data-icon="inline-start" aria-hidden="true" />
                       {intl.formatMessage({
                         id: "settings.skills.add.agent",
                       })}

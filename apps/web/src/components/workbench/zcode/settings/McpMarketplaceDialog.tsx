@@ -86,15 +86,18 @@ function MarketplaceBody({
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const appliedFilterRef = useRef(filter);
   const [configuring, setConfiguring] =
     useState<HostMcpMarketplaceServer | null>(null);
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setFilter(query);
-      setLimit(PAGE_SIZE);
-    }, FILTER_DEBOUNCE_MS);
+    const timer = window.setTimeout(() => setFilter(query), FILTER_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [query]);
+  useEffect(() => {
+    if (appliedFilterRef.current === filter) return;
+    appliedFilterRef.current = filter;
+    setLimit(PAGE_SIZE);
+  }, [filter]);
   const visible = useMemo(
     () => filterServers(market.servers, filter),
     [filter, market.servers],

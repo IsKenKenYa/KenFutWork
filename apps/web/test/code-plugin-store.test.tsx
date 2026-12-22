@@ -114,26 +114,35 @@ async function openInstancePlugins(
   return { calls, page, view, openStore };
 }
 
-it("插件设置添加菜单合并浏览插件，创建插件改用非四角星图标", async () => {
+it("插件设置添加菜单依次是浏览市场、Agent 创建、从 URL 安装、从压缩包安装、添加市场", async () => {
   const { openStore } = await openInstancePlugins();
   expect(screen.queryByTestId("plugin-store-browse")).toBeNull();
   await userEvent.click(screen.getByTestId("plugin-settings-add"));
   const menu = await screen.findByTestId("plugin-add-menu");
+  expect(
+    within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent?.trim()),
+  ).toEqual([
+    "浏览市场",
+    "Agent 创建",
+    "从 URL 安装",
+    "从压缩包安装",
+    "添加市场",
+  ]);
   const browse = within(menu).getByTestId("plugin-store-browse");
-  expect(browse.textContent).toContain("浏览插件");
   expect(browse.querySelector("svg.lucide-store")).not.toBeNull();
   const create = within(menu).getByTestId("plugin-create-menu-item");
-  expect(create.textContent).toContain("创建插件");
-  expect(create.querySelector("svg.lucide-package-plus")).not.toBeNull();
-  expect(create.querySelector("svg.lucide-sparkles")).toBeNull();
-  const market = within(menu).getByTestId("plugin-store-add-source-menu-item");
+  expect(create.querySelector("svg.lucide-wand-sparkles")).not.toBeNull();
+  expect(create.querySelector("svg.lucide-package-plus")).toBeNull();
+  const urlItem = within(menu).getByTestId("plugin-install-url-menu-item");
+  expect(urlItem.querySelector("svg.lucide-link")).not.toBeNull();
+  const archiveItem = within(menu).getByTestId(
+    "plugin-install-archive-menu-item",
+  );
+  expect(archiveItem.querySelector("svg.lucide-file-archive")).not.toBeNull();
+  const market = within(menu).getByTestId("plugin-add-marketplace-menu-item");
   expect(market.querySelector("svg.lucide-globe")).not.toBeNull();
-  expect(
-    within(menu).queryByTestId("plugin-store-install-url-menu-item"),
-  ).toBeNull();
-  expect(
-    within(menu).queryByTestId("plugin-store-install-zip-menu-item"),
-  ).toBeNull();
   await userEvent.click(browse);
   expect(openStore).toHaveBeenCalledWith("user", undefined);
 });
