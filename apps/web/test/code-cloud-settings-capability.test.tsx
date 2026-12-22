@@ -231,7 +231,7 @@ it("BYOK 零供应商加载期间仍显示加载占位", async () => {
   }
 });
 
-it("空态卡的添加入口打开手动添加供应商弹窗", async () => {
+it("从空态添加供应商时可选择自定义并打开保存表单", async () => {
   const view = {
     revision: 1,
     providerTemplates: [],
@@ -276,6 +276,9 @@ it("空态卡的添加入口打开手动添加供应商弹窗", async () => {
       within(emptyState).getByRole("button", { name: "添加供应商" }),
     );
     const dialog = await screen.findByTestId("add-provider-dialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: /^自定义/ }),
+    );
     expect(
       within(dialog).getByRole("button", { name: "保存供应商" }),
     ).toBeTruthy();

@@ -25,7 +25,7 @@ import {
 
 const themeHost = vi.hoisted(() => ({
   theme: "system" as string,
-  resolvedTheme: "dark" as string,
+  resolvedTheme: "light" as string,
   setTheme: vi.fn(),
 }));
 
@@ -138,7 +138,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   themeHost.theme = "system";
-  themeHost.resolvedTheme = "dark";
+  themeHost.resolvedTheme = "light";
   themeHost.setTheme.mockReset();
   localStorage.clear();
   sessionStorage.clear();
@@ -202,7 +202,7 @@ describe("Wave 3 同页工作台视觉对齐与 StrictMode 稳定性回归", () 
     expect(globalsDarkBlock).toContain("--color-background-win-alt: #2b2b2b;");
   });
 
-  it("next-themes setTheme 引用变更（如跟随系统切深色且 resolvedTheme 不变）不误删 theme-zai-dark", async () => {
+  it("跟随系统切换到同色主题时保留样式，切换深色后卸载清理主题", async () => {
     stubHostFetch();
     function Harness() {
       const [revision, setRevision] = useState(0);
@@ -216,15 +216,19 @@ describe("Wave 3 同页工作台视觉对齐与 StrictMode 稳定性回归", () 
 
     const view = render(<Harness />);
     await screen.findByTestId("code-workbench-host", {}, { timeout: 15_000 });
-    expect(document.documentElement.classList.contains("dark")).toBe(true);
-    expect(document.documentElement.classList.contains("theme-zai-dark")).toBe(
+    expect(localStorage.getItem("zcode-theme")).toBe("system");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(document.documentElement.classList.contains("theme-zai-light")).toBe(
       true,
+    );
+    expect(document.documentElement.classList.contains("theme-zai-dark")).toBe(
+      false,
     );
 
     act(() => {
-      themeHost.theme = "dark";
+      themeHost.theme = "light";
       window.dispatchEvent(
-        new CustomEvent(CODE_THEME_CHANGE_EVENT, { detail: "zai-dark" }),
+        new CustomEvent(CODE_THEME_CHANGE_EVENT, { detail: "zai-light" }),
       );
     });
 
@@ -233,13 +237,42 @@ describe("Wave 3 同页工作台视觉对齐与 StrictMode 稳定性回归", () 
         view.container.querySelector("[data-revision='1']"),
       ).not.toBeNull(),
     );
+    expect(localStorage.getItem("zcode-theme")).toBe("zai-light");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(document.documentElement.classList.contains("theme-zai-light")).toBe(
+      true,
+    );
+    expect(document.documentElement.classList.contains("theme-zai-dark")).toBe(
+      false,
+    );
+
+    act(() => {
+      themeHost.theme = "dark";
+      themeHost.resolvedTheme = "dark";
+      window.dispatchEvent(
+        new CustomEvent(CODE_THEME_CHANGE_EVENT, { detail: "zai-dark" }),
+      );
+    });
+
+    await waitFor(() =>
+      expect(
+        view.container.querySelector("[data-revision='2']"),
+      ).not.toBeNull(),
+    );
+    expect(localStorage.getItem("zcode-theme")).toBe("zai-dark");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(document.documentElement.classList.contains("theme-zai-dark")).toBe(
       true,
     );
+    expect(document.documentElement.classList.contains("theme-zai-light")).toBe(
+      false,
+    );
 
     view.unmount();
     expect(document.documentElement.classList.contains("theme-zai-dark")).toBe(
+      false,
+    );
+    expect(document.documentElement.classList.contains("theme-zai-light")).toBe(
       false,
     );
   });
