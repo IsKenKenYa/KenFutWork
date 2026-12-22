@@ -28,8 +28,8 @@ import type { MediaDriverService } from "./service.js";
 const DOC_FETCH_TIMEOUT_MS = 15_000;
 const DOC_MAX_BYTES = 2 * 1024 * 1024;
 const DOC_MAX_CHARS = 32_000;
-const DOC_CONTEXT_MAX_CHARS = 24_000;
-const MAX_AGENT_ROUNDS = 12;
+const DOC_CONTEXT_MAX_CHARS = 28_000;
+const MAX_AGENT_ROUNDS = 20;
 const MAX_REDIRECT_HOPS = 5;
 
 export type HostResolverFn = (hostname: string) => Promise<string[]>;
@@ -121,16 +121,20 @@ const BROWSER_AGENT_TOOLS: readonly LlmToolDefinition[] = [
   {
     name: "browser_click",
     description:
-      "在当前浏览器页面点击指定元素（如侧栏接口目录、cURL/响应示例标签或展开按钮），等待渲染后返回最新页面正文与可交互元素。",
+      "在当前浏览器页面点击指定元素（如侧栏接口目录、cURL/响应示例标签或展开按钮），等待渲染后返回最新页面正文与可交互元素。优先传 text（元素可见文字，如“创建生图任务”）或从快照 hint 获取的 CSS selector。",
     parameters: {
       type: "object",
       properties: {
+        text: {
+          type: "string",
+          description:
+            "待点击元素的可见文字（推荐用于侧栏目录、选项卡与按钮）。",
+        },
         selector: {
           type: "string",
           description: "从页面元素 hint 中获取的 CSS 选择器或链接定位。",
         },
       },
-      required: ["selector"],
       additionalProperties: false,
     },
   },
@@ -201,7 +205,7 @@ function formatBrowserSnapshot(snap: {
 }): string {
   const interactive = snap.elements
     .filter((el) => el.text.trim() && el.hint.trim())
-    .slice(0, 60)
+    .slice(0, 100)
     .map(
       (el) => `- [${el.tag}] ${el.text.trim()} (selector: ${el.hint.trim()})`,
     )
@@ -248,13 +252,17 @@ async function openUrlInCdpBrowser(
   signal?.throwIfAborted();
   let snap = await browser.cdp.navigate(parsed.toString());
   await assertSafePublicUrl(snap.url, resolveHost);
-  if (snap.text.trim().length < 200) {
-    await browser.cdp.wait({ ms: 1200 }).catch(() => undefined);
+  // SPA（New API / Apifox / Swagger / Mintlify）首帧常处于骨架加载态，轮询等待正文稳定。
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (snap.text.trim().length >= 500) break;
+    await browser.cdp.wait({ ms: 800 }).catch(() => undefined);
     signal?.throwIfAborted();
     const resnap = await browser.cdp.snapshot();
     await assertSafePublicUrl(resnap.url, resolveHost);
     if (resnap.text.trim().length > snap.text.trim().length) {
       snap = resnap;
+    } else if (snap.text.trim().length >= 200) {
+      break;
     }
   }
   return formatBrowserSnapshot(snap);
@@ -267,7 +275,7 @@ function appendDocExcerpt(
 ): string {
   const trimmed = content.trim();
   if (!trimmed) return existing;
-  const snippet = trimmed.slice(0, 6000);
+  const snippet = trimmed.slice(0, 10_000);
   const block = `[已读取资料: ${label}]\n${snippet}`;
   const combined = existing ? `${existing}\n\n${block}` : block;
   return combined.length > DOC_CONTEXT_MAX_CHARS
@@ -963,12 +971,17 @@ export async function runMediaDriverAgentChat(options: {
       if (call.name === "browser_click" && browser) {
         const selector =
           typeof call.arguments.selector === "string"
-            ? call.arguments.selector
+            ? call.arguments.selector.trim()
             : "";
+        const text =
+          typeof call.arguments.text === "string"
+            ? call.arguments.text.trim()
+            : "";
+        const label = text || selector;
         pushTool({
           name: "browser_click",
           status: "running",
-          summary: `正在点击页面元素：${selector}`,
+          summary: `正在点击页面元素：${label}`,
         });
         try {
           if (!navigatedPublicPageInRun) {
@@ -976,10 +989,18 @@ export async function runMediaDriverAgentChat(options: {
               "请先通过 browser_navigate 或 fetchDocUrl 打开公开接口文档页，再执行点击操作",
             );
           }
+          if (!selector && !text) {
+            throw new MediaDriverFileError(
+              "请提供待点击元素的 text 或 selector",
+            );
+          }
           await ensureCdpConnected(browser);
           signal?.throwIfAborted();
-          await browser.cdp.click({ selector });
-          await browser.cdp.wait({ ms: 800 }).catch(() => undefined);
+          await browser.cdp.click({
+            ...(selector ? { selector } : {}),
+            ...(text ? { text } : {}),
+          });
+          await browser.cdp.wait({ ms: 1000 }).catch(() => undefined);
           signal?.throwIfAborted();
           const snap = await browser.cdp.snapshot();
           await assertSafePublicUrl(snap.url, resolveHost);
@@ -988,7 +1009,7 @@ export async function runMediaDriverAgentChat(options: {
           pushTool({
             name: "browser_click",
             status: "success",
-            summary: `已切换至：${snap.title || snap.url}`,
+            summary: `已点击「${label}」· ${snap.title || snap.url}`,
           });
           messages.push({
             role: "toolResult",

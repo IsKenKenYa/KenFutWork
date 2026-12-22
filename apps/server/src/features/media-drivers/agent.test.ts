@@ -810,7 +810,7 @@ describe("media-drivers agent & url fetcher", () => {
       "browser_scroll:success",
     ]);
     expect(res.docContext).not.toContain("SECRET_INTERNAL_DATA");
-    expect((res.docContext ?? "").length).toBeLessThanOrEqual(24_000);
+    expect((res.docContext ?? "").length).toBeLessThanOrEqual(28_000);
     expect(scrollFn).toHaveBeenCalledTimes(1);
 
     // 2. AbortSignal 在流式输出中断后绝不回退调用 llm.complete()。
@@ -860,5 +860,135 @@ describe("media-drivers agent & url fetcher", () => {
     ).rejects.toThrow();
     expect(completeSpy).not.toHaveBeenCalled();
     snapUrl = "https://docs.example.test/api";
+  });
+
+  it("browser_click 支持直接按可见文字 text 点击侧栏目录并返回更新后的文档快照", async () => {
+    const clickedTargets: Array<{ selector?: string; text?: string }> = [];
+    const connectedStatus = {
+      status: "connected" as const,
+      browser: "chrome",
+      port: 9222,
+      tabs: 1,
+      currentUrl: "https://docs.example.test/docs",
+      owned: true,
+      headless: true,
+    };
+    const browser: MediaDriverAgentBrowser = {
+      cdp: {
+        status: () => connectedStatus,
+        connect: async () => connectedStatus,
+        navigate: async (url) => ({
+          url,
+          title: "Woowu Docs",
+          text: "接口目录\n创建生图任务\nSeedance 视频任务".repeat(25),
+          elements: [
+            {
+              tag: "div",
+              text: "创建生图任务",
+              hint: "aside > div:nth-of-type(2)",
+            },
+          ],
+        }),
+        click: async (target) => {
+          clickedTargets.push(target);
+        },
+        scroll: async () => ({ scrollX: 0, scrollY: 0, detail: "ok" }),
+        wait: async () => ({ waitedMs: 10, detail: "ok" }),
+        snapshot: async () => ({
+          url: "https://docs.example.test/docs#create-image",
+          title: "创建生图任务",
+          text: 'POST /v1/images/generations {"model":"seedream-4","prompt":"cat"}',
+          elements: [],
+        }),
+      },
+    };
+
+    const usage = { inputTokens: 1, outputTokens: 1 };
+    const rounds: LlmCompletionResult[] = [
+      {
+        assistantMessage: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "nav-1",
+              name: "browser_navigate",
+              arguments: { url: "https://docs.example.test/docs" },
+            },
+          ],
+        },
+        stopReason: "tool_calls",
+        usage,
+      },
+      {
+        assistantMessage: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "click-1",
+              name: "browser_click",
+              arguments: { text: "创建生图任务" },
+            },
+          ],
+        },
+        stopReason: "tool_calls",
+        usage,
+      },
+      {
+        assistantMessage: {
+          role: "assistant",
+          content: [{ type: "text", text: "已读取创建生图任务接口字段。" }],
+        },
+        stopReason: "stop",
+        usage,
+      },
+    ];
+    let idx = 0;
+    const res = await runMediaDriverAgentChat({
+      actor: ACTOR,
+      input: {
+        providerId: "33333333-3333-4333-8333-333333333333",
+        modelId: "gpt-4.1",
+        messages: [{ role: "user", content: "读取文档" }],
+      },
+      modelProviders: {
+        async resolveCredentials() {
+          return {
+            instanceId: "33333333-3333-4333-8333-333333333333",
+            name: "Test LLM",
+            protocol: "openai-compatible",
+            baseUrl: "https://llm.example.test/v1",
+            apiKey: "TEST_TOKEN",
+            models: [{ id: "gpt-4.1", name: "GPT-4.1", capability: "chat" }],
+            configRevision: 1,
+          };
+        },
+      },
+      mediaDrivers: {
+        async preview(_actor, source) {
+          return previewMediaDriverSource(source, { maxBytes: 1_048_576 });
+        },
+      },
+      browser,
+      llmFactory: () => ({
+        protocol: "openai-compatible",
+        model: "gpt-4.1",
+        async *stream() {},
+        async complete() {
+          const next = rounds[idx++];
+          if (!next) throw new Error("unexpected round");
+          return next;
+        },
+      }),
+      resolveHost: PUBLIC_RESOLVER,
+    });
+
+    expect(clickedTargets).toEqual([{ text: "创建生图任务" }]);
+    expect(res.docContext).toContain("POST /v1/images/generations");
+    expect(res.toolEvents.map((e) => `${e.name}:${e.status}`)).toEqual([
+      "browser_navigate:success",
+      "browser_click:success",
+    ]);
   });
 });

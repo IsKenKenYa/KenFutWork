@@ -813,19 +813,65 @@ export async function waitForLoad(
  * 标签 + 可读文字 + 定位提示的唯一实现，避免多处各写一份后漂移。
  */
 const PAGE_ELEMENT_HELPERS = `
-  const clean = (value) => (value || "").replace(/\\s+/g, " ").trim().slice(0, 120);
+  const cleanLabel = (value) => (value || "").replace(/\\s+/g, " ").trim().slice(0, 120);
+  const cleanBodyText = (value) =>
+    (value || "")
+      .replace(/\\r\\n?/g, "\\n")
+      .replace(/[ \\t]+\\n/g, "\\n")
+      .replace(/\\n{3,}/g, "\\n\\n")
+      .trim();
+  const cssEsc = (value) =>
+    typeof CSS !== "undefined" && typeof CSS.escape === "function"
+      ? CSS.escape(value)
+      : String(value).replace(/([#.;?+*~':"!^$[\\]()=>|/@])/g, "\\\\$1");
+  const uniqueCssPath = (el) => {
+    const parts = [];
+    let cur = el;
+    for (let depth = 0; cur && cur.nodeType === 1 && depth < 5; depth++) {
+      const tag = cur.tagName.toLowerCase();
+      if (tag === "html" || tag === "body") break;
+      if (cur.id) {
+        parts.unshift(tag + "#" + cssEsc(cur.id));
+        break;
+      }
+      const testId = cur.getAttribute && cur.getAttribute("data-testid");
+      if (testId) {
+        parts.unshift(tag + '[data-testid="' + String(testId).replace(/"/g, '\\\\"') + '"]');
+        break;
+      }
+      let seg = tag;
+      const parent = cur.parentElement;
+      if (parent) {
+        const sameTag = Array.from(parent.children).filter((c) => c.tagName === cur.tagName);
+        if (sameTag.length > 1) {
+          seg += ":nth-of-type(" + (sameTag.indexOf(cur) + 1) + ")";
+        }
+      }
+      parts.unshift(seg);
+      cur = parent;
+    }
+    return parts.join(" > ") || el.tagName.toLowerCase();
+  };
   const hitHint = (el) => {
-    if (el.id) return el.tagName.toLowerCase() + "#" + el.id;
     const tag = el.tagName.toLowerCase();
-    if (el.getAttribute && el.getAttribute("name")) return tag + '[name="' + el.getAttribute("name") + '"]';
-    if (el.getAttribute && el.getAttribute("href")) return tag + '[href^="' + String(el.getAttribute("href")).slice(0, 60) + '"]';
-    return tag;
+    if (el.id) return tag + "#" + cssEsc(el.id);
+    if (el.getAttribute && el.getAttribute("data-testid")) {
+      return tag + '[data-testid="' + String(el.getAttribute("data-testid")).replace(/"/g, '\\\\"') + '"]';
+    }
+    if (el.getAttribute && el.getAttribute("name")) {
+      return tag + '[name="' + String(el.getAttribute("name")).replace(/"/g, '\\\\"') + '"]';
+    }
+    if (el.getAttribute && el.getAttribute("href")) {
+      return tag + '[href="' + String(el.getAttribute("href")).slice(0, 120).replace(/"/g, '\\\\"') + '"]';
+    }
+    return uniqueCssPath(el);
   };
   const describeElement = (el) => {
     const tag = el.tagName.toLowerCase();
-    let text = clean(el.innerText || el.textContent);
+    let text = cleanLabel(el.innerText || el.textContent);
     if (!text && tag === "input") text = el.placeholder || el.name || "(" + (el.type || "text") + ")";
     if (!text && tag === "img") text = el.alt || "(图片)";
+    if (!text && tag === "iframe") text = el.title || el.getAttribute("src") || "(iframe)";
     return { tag, text, hint: hitHint(el) };
   };
 `;
@@ -846,17 +892,57 @@ export async function readDom(
       expression: `(() => {
         ${PAGE_ELEMENT_HELPERS}
         const elements = [];
+        const seen = new Set();
+        const isVisible = (el) => {
+          if (el.tagName.toLowerCase() === "iframe") return true;
+          const rect = el.getBoundingClientRect();
+          if (rect.width <= 0 && rect.height <= 0) return false;
+          const style = window.getComputedStyle(el);
+          return style.visibility !== "hidden" && style.display !== "none";
+        };
         const push = (el) => {
-          if (elements.length >= 60) return;
+          if (elements.length >= 120) return;
+          if (!isVisible(el)) return;
           const described = describeElement(el);
           if (!described.text) return;
+          const key = described.tag + "|" + described.text + "|" + described.hint;
+          if (seen.has(key)) return;
+          seen.add(key);
           elements.push(described);
         };
-        document.querySelectorAll("h1,h2,h3,a,button,input,textarea,select,img[alt]").forEach(push);
+        document
+          .querySelectorAll(
+            'h1,h2,h3,a,button,input,textarea,select,summary,[role="menuitem"],[role="tab"],[role="treeitem"],[role="button"],[role="link"],[aria-expanded],img[alt],iframe[src]',
+          )
+          .forEach(push);
+        const textParts = [];
+        const mainBody = cleanBodyText(document.body ? document.body.innerText : "");
+        if (mainBody) textParts.push(mainBody);
+        const iframeSources = [];
+        document.querySelectorAll("iframe").forEach((frame) => {
+          const src = frame.getAttribute("src");
+          if (src) {
+            try {
+              iframeSources.push(new URL(src, location.href).toString());
+            } catch {
+              iframeSources.push(src);
+            }
+          }
+          try {
+            const doc = frame.contentDocument;
+            const frameText = doc && doc.body ? cleanBodyText(doc.body.innerText) : "";
+            if (frameText) textParts.push("[iframe 正文]\\n" + frameText);
+          } catch {
+            // 跨源 iframe 无法直接读 DOM，保留 src 供后续直接导航。
+          }
+        });
+        if (iframeSources.length > 0) {
+          textParts.push("[页面嵌入 iframe 链接]\\n" + iframeSources.join("\\n"));
+        }
         return JSON.stringify({
           url: location.href,
           title: document.title,
-          text: clean(document.body ? document.body.innerText : "").slice(0, 4000),
+          text: textParts.join("\\n\\n").slice(0, 24000),
           elements,
         });
       })()`,
@@ -909,23 +995,57 @@ export async function captureScreenshotJpeg(
   return Buffer.from(result.data, "base64");
 }
 
-/** 点击：优先选择器（在页面里算中心点），也支持直接给坐标。 */
+/** 点击：优先选择器，支持按可见文本定位，也支持直接给坐标。 */
 export async function clickOn(
   client: CdpClient,
   sessionId: string,
-  target: { selector?: string; x?: number; y?: number },
+  target: { selector?: string; text?: string; x?: number; y?: number },
 ): Promise<void> {
   let { x, y } = target;
   if (typeof x !== "number" || typeof y !== "number") {
-    const selector = target.selector ?? "";
-    if (!selector) {
-      throw new CdpError("command_failed", "点击需要 selector 或坐标");
+    const selector = target.selector?.trim() ?? "";
+    const text = target.text?.trim() ?? "";
+    if (!selector && !text) {
+      throw new CdpError("command_failed", "点击需要 selector、text 或坐标");
     }
     const found = (await client.send(
       "Runtime.evaluate",
       {
         expression: `(() => {
-          const el = document.querySelector(${JSON.stringify(selector)});
+          const isVisible = (el) => {
+            const rect = el.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return false;
+            const style = window.getComputedStyle(el);
+            return style.visibility !== "hidden" && style.display !== "none";
+          };
+          let el = null;
+          const selector = ${JSON.stringify(selector)};
+          const targetText = ${JSON.stringify(text)};
+          if (selector) {
+            try { el = document.querySelector(selector); } catch { el = null; }
+          }
+          if ((!el || !isVisible(el)) && targetText) {
+            const norm = (s) => (s || "").replace(/\\s+/g, " ").trim().toLowerCase();
+            const wanted = norm(targetText);
+            const candidates = Array.from(
+              document.querySelectorAll(
+                'a,button,summary,[role="menuitem"],[role="tab"],[role="treeitem"],[role="button"],[role="link"],[aria-expanded],li,span,div',
+              ),
+            ).filter((node) => {
+              if (!isVisible(node)) return false;
+              const t = norm(node.innerText || node.textContent);
+              return t === wanted || (t.length <= 160 && t.includes(wanted));
+            });
+            candidates.sort((a, b) => {
+              const ta = norm(a.innerText || a.textContent);
+              const tb = norm(b.innerText || b.textContent);
+              const aExact = ta === wanted ? 0 : 1;
+              const bExact = tb === wanted ? 0 : 1;
+              if (aExact !== bExact) return aExact - bExact;
+              return ta.length - tb.length;
+            });
+            el = candidates[0] || null;
+          }
           if (!el) return null;
           el.scrollIntoView({ block: "center" });
           const rect = el.getBoundingClientRect();
@@ -937,7 +1057,7 @@ export async function clickOn(
     )) as { result?: { value?: string | null } };
     const value = found.result?.value;
     if (!value) {
-      throw new CdpError("command_failed", `页面上找不到 ${selector}`);
+      throw new CdpError("command_failed", `页面上找不到 ${selector || text}`);
     }
     ({ x, y } = JSON.parse(value) as { x: number; y: number });
   }

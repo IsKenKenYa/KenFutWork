@@ -254,7 +254,12 @@ export interface CdpBrowserSession {
     width: number;
     height: number;
   }>;
-  click(target: { selector?: string; x?: number; y?: number }): Promise<void>;
+  click(target: {
+    selector?: string;
+    text?: string;
+    x?: number;
+    y?: number;
+  }): Promise<void>;
   type(text: string): Promise<void>;
   key(key: string): Promise<void>;
   scroll(options: {
