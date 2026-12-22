@@ -58,9 +58,12 @@ import {
   SquareIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { BrowserPane } from "./BrowserPane";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { surfaceFetch, surfaceJson } from "./surfaceApi";
+
+const LazyBrowserPane = lazy(() =>
+  import("./BrowserPane").then((module) => ({ default: module.BrowserPane })),
+);
 
 interface ChatTurn {
   id: string;
@@ -1327,7 +1330,19 @@ export function MediaDriverAgentDialog({
                   data-testid="media-driver-agent-browser-pane"
                   className="min-h-0 flex-1 overflow-hidden"
                 >
-                  <BrowserPane />
+                  <Suspense
+                    fallback={
+                      <div className="flex h-full items-center justify-center gap-2 text-ui-xs text-foreground-subtle">
+                        <Loader2Icon
+                          className="size-4 animate-spin"
+                          aria-hidden="true"
+                        />
+                        正在载入浏览器视图
+                      </div>
+                    }
+                  >
+                    <LazyBrowserPane />
+                  </Suspense>
                 </div>
               ) : generatedPreview ? (
                 <div className="flex min-h-0 flex-1 flex-col">
