@@ -999,7 +999,12 @@ export async function captureScreenshotJpeg(
 export async function clickOn(
   client: CdpClient,
   sessionId: string,
-  target: { selector?: string; text?: string; x?: number; y?: number },
+  target: {
+    selector?: string | undefined;
+    text?: string | null | undefined;
+    x?: number | undefined;
+    y?: number | undefined;
+  },
 ): Promise<void> {
   let { x, y } = target;
   if (typeof x !== "number" || typeof y !== "number") {

@@ -863,7 +863,10 @@ describe("media-drivers agent & url fetcher", () => {
   });
 
   it("browser_click 支持直接按可见文字 text 点击侧栏目录并返回更新后的文档快照", async () => {
-    const clickedTargets: Array<{ selector?: string; text?: string }> = [];
+    const clickedTargets: Array<{
+      selector?: string | undefined;
+      text?: string | null | undefined;
+    }> = [];
     const connectedStatus = {
       status: "connected" as const,
       browser: "chrome",

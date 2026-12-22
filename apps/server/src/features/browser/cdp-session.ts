@@ -255,10 +255,10 @@ export interface CdpBrowserSession {
     height: number;
   }>;
   click(target: {
-    selector?: string;
-    text?: string;
-    x?: number;
-    y?: number;
+    selector?: string | undefined;
+    text?: string | null | undefined;
+    x?: number | undefined;
+    y?: number | undefined;
   }): Promise<void>;
   type(text: string): Promise<void>;
   key(key: string): Promise<void>;
