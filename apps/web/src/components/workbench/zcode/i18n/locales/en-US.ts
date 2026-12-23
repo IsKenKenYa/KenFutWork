@@ -4484,7 +4484,7 @@ const enUS: Record<string, string> = {
   "settings.plugin.hooks.installed": "User installed",
   "settings.plugin.hooks.emptyInstalledTitle": "No hooks installed",
   "settings.plugin.hooks.emptyInstalledDescription":
-    "Hooks are currently added through plugins. Create one with Agent or install from the plugin marketplace.",
+    "Add hooks via plugins, or create one with Agent.",
   "settings.plugin.hooks.addFromAgent": "Create from Agent",
   "settings.plugin.hooks.pluginSection": "Plugin hooks",
   "settings.plugin.hooks.searchEmpty": "No hooks match your search",
