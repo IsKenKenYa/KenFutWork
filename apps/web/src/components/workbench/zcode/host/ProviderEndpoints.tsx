@@ -242,9 +242,8 @@ export function ModelApiSelect({
       onValueChange={handleChange}
     >
       <SelectTrigger
-        size="sm"
         aria-label={`模型 ${model.id} 接口`}
-        className="h-7 w-32 shrink-0 text-ui-xs"
+        className="h-8 min-w-36 shrink-0 text-ui-base"
       >
         <SelectValue />
       </SelectTrigger>
@@ -662,7 +661,7 @@ export function ProviderApiDetectionControls({
           disabled={disabled || detecting || applying}
           onChange={(event) => setProbeModel(event.target.value)}
           placeholder="测试模型（可选）"
-          className="h-8 w-44 font-mono text-ui-xs"
+          className="h-9 w-48 font-mono text-ui-base"
         />
         <Button
           type="button"
@@ -711,7 +710,7 @@ export function ProviderApiDetectionControls({
       {detectError ? (
         <div
           role="alert"
-          className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-xs text-destructive"
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-caption text-destructive"
         >
           {detectError}
         </div>
@@ -720,10 +719,10 @@ export function ProviderApiDetectionControls({
       {results ? (
         <div
           data-testid="provider-api-detection-results"
-          className="space-y-2 rounded-lg border border-border bg-surface/50 p-3 text-ui-xs"
+          className="space-y-2 rounded-lg border border-border bg-surface/50 p-3 text-ui-caption"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-medium text-foreground">
+            <span className="text-ui-base font-medium text-foreground">
               {resultPerModel ? "逐模型检测" : "接口检测"}：{okCount} 项可用 ·{" "}
               {results.length - okCount} 项失败
             </span>
@@ -807,6 +806,35 @@ export function ProviderApiDetectionControls({
   );
 }
 
+/** 供应商表单共用字段行：统一标签排版，宽屏双列、小窗单列，避免长标签挤压。 */
+export function ProviderFieldRow({
+  label,
+  htmlFor,
+  labelWidth = "compact",
+  children,
+}: {
+  label: ReactNode;
+  htmlFor?: string | undefined;
+  labelWidth?: "compact" | "wide" | undefined;
+  children: ReactNode;
+}) {
+  const width = labelWidth === "wide" ? "w-46" : "w-24";
+  const labelClass = `${width} max-w-full text-ui-base font-medium leading-snug text-foreground-subtle`;
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+      {htmlFor ? (
+        <label htmlFor={htmlFor} className={labelClass}>
+          {label}
+        </label>
+      ) : (
+        <span className={labelClass}>{label}</span>
+      )}
+      <div className="min-w-0 flex-[1_1_14rem]">{children}</div>
+    </div>
+  );
+}
+
 /** 共用的多协议端点与独立媒体配置折叠面板（新建草稿与已有供应商编辑共用）。 */
 export function ProviderEndpoints({
   endpoints,
@@ -851,9 +879,9 @@ export function ProviderEndpoints({
   return (
     <details
       data-testid="provider-endpoints-details"
-      className="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5 text-ui-sm"
+      className="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5 text-ui-base"
     >
-      <summary className="cursor-pointer select-none font-medium text-foreground-subtle hover:text-foreground">
+      <summary className="cursor-pointer select-none text-ui-base font-medium text-foreground-subtle hover:text-foreground">
         更多端点与媒体配置
         {configuredCount > 0 ? `（已配置 ${configuredCount} 项）` : ""}
         {dirty ? " · 未保存" : ""}
@@ -861,29 +889,25 @@ export function ProviderEndpoints({
 
       <div className="mt-3 space-y-3">
         {showChatEndpoints ? (
-          <div className="space-y-2">
-            <div className="text-ui-xs font-medium text-foreground-subtle">
+          <div className="space-y-2.5">
+            <div className="text-ui-caption font-medium text-foreground-subtle">
               对话协议端点（留空自动跟随主地址）
             </div>
             {CHAT_APIS.map((item) => {
               const inputId = `${idPrefix}-endpoint-${item.api}`;
               return (
-                <div
+                <ProviderFieldRow
                   key={item.api}
-                  className="grid grid-cols-[128px_minmax(0,1fr)] items-center gap-3"
+                  label={`${item.label} 端点`}
+                  htmlFor={inputId}
+                  labelWidth="wide"
                 >
-                  <label
-                    htmlFor={inputId}
-                    className="text-ui-xs text-foreground-subtle"
-                  >
-                    {item.label} 端点
-                  </label>
                   <Input
                     id={inputId}
                     value={endpoints[item.api] ?? ""}
                     disabled={disabled || saving}
                     placeholder={fallbackPlaceholder}
-                    className="h-9 font-mono text-ui-xs"
+                    className="h-10 w-full font-mono text-ui-base"
                     onChange={(event) =>
                       onEndpointsChange({
                         ...endpoints,
@@ -891,39 +915,35 @@ export function ProviderEndpoints({
                       })
                     }
                   />
-                </div>
+                </ProviderFieldRow>
               );
             })}
           </div>
         ) : null}
 
-        <div className="space-y-2 border-t border-border/70 pt-3">
-          <div className="text-ui-xs font-medium text-foreground-subtle">
+        <div className="space-y-2.5 border-t border-border/70 pt-3">
+          <div className="text-ui-caption font-medium text-foreground-subtle">
             独立媒体接口（可选）
           </div>
-          <div className="grid grid-cols-[128px_minmax(0,1fr)] items-center gap-3">
-            <label
-              htmlFor={`${idPrefix}-media-base-url`}
-              className="text-ui-xs text-foreground-subtle"
-            >
-              媒体地址
-            </label>
+          <ProviderFieldRow
+            label="媒体地址"
+            htmlFor={`${idPrefix}-media-base-url`}
+            labelWidth="wide"
+          >
             <Input
               id={`${idPrefix}-media-base-url`}
               value={mediaBaseUrl}
               disabled={disabled || saving}
               placeholder={fallbackPlaceholder}
-              className="h-9 font-mono text-ui-xs"
+              className="h-10 w-full font-mono text-ui-base"
               onChange={(event) => onMediaBaseUrlChange(event.target.value)}
             />
-          </div>
-          <div className="grid grid-cols-[128px_minmax(0,1fr)] items-center gap-3">
-            <label
-              htmlFor={`${idPrefix}-media-protocol`}
-              className="text-ui-xs text-foreground-subtle"
-            >
-              媒体格式
-            </label>
+          </ProviderFieldRow>
+          <ProviderFieldRow
+            label="媒体格式"
+            htmlFor={`${idPrefix}-media-protocol`}
+            labelWidth="wide"
+          >
             <Select
               disabled={disabled || saving}
               value={mediaProtocol || MEDIA_PROTOCOL_DEFAULT}
@@ -938,7 +958,7 @@ export function ProviderEndpoints({
               <SelectTrigger
                 id={`${idPrefix}-media-protocol`}
                 aria-label="媒体格式"
-                className="h-9 w-full text-ui-xs"
+                className="h-10 w-full text-ui-base"
               >
                 <SelectValue />
               </SelectTrigger>
@@ -953,13 +973,13 @@ export function ProviderEndpoints({
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          </ProviderFieldRow>
         </div>
 
         {extraContent}
 
         {saveError ? (
-          <p role="alert" className="text-ui-xs text-destructive">
+          <p role="alert" className="text-ui-caption text-destructive">
             {saveError}
           </p>
         ) : null}

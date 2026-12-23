@@ -14,15 +14,16 @@ import {
   PaletteIcon,
   UploadIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
-  computeContrastInk,
-  exportUiThemeJson,
+  buildTokensFromSwatches,
   importUiThemeJson,
+  normalizeHexColor,
   saveCustomUiTheme,
   type UiThemeDefinition,
   type UiThemeSwatches,
 } from "../lib/uiThemes";
+import { SettingsSegmentedTabs } from "./SettingsSegmentedTabs";
 
 type StudioMode = "visual" | "json";
 type Polarity = "dark" | "light";
@@ -38,10 +39,22 @@ const ACCENT_PRESETS = [
 
 const SWATCH_LABELS = ["主背景", "侧边栏", "卡片面", "强调色"] as const;
 
-const DEFAULT_CUSTOM_SWATCHES: UiThemeSwatches = {
-  light: ["#f7f8fa", "#eef0f4", "#ffffff", "#2563eb"],
-  dark: ["#13161c", "#181c24", "#212631", "#60a5fa"],
-};
+function paletteTokens(
+  source: UiThemeDefinition,
+  swatches: UiThemeSwatches,
+  mode: Polarity,
+) {
+  const next = buildTokensFromSwatches(swatches[mode], mode);
+  const overrides = source.tokens?.[mode];
+  if (!overrides) return next;
+
+  // 只更新受本次配色变化影响的变量，保留导入主题或插件的其余配色。
+  const original = buildTokensFromSwatches(source.swatches[mode], mode);
+  for (const [key, value] of Object.entries(overrides)) {
+    if (original[key] === next[key]) next[key] = value;
+  }
+  return next;
+}
 
 function ColorFieldRow({
   label,
@@ -53,21 +66,21 @@ function ColorFieldRow({
   onChange: (next: string) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface/50 px-3 py-2">
-      <span className="text-ui-sm text-foreground">{label}</span>
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface/50 px-3 py-2">
+      <span className="text-ui-base text-foreground">{label}</span>
       <div className="flex items-center gap-2">
         <input
           type="color"
           aria-label={`${label}取色`}
-          value={/^#[0-9a-f]{6}$/i.test(value) ? value : "#2563eb"}
+          value={normalizeHexColor(value, "#2563eb")}
           onChange={(event) => onChange(event.currentTarget.value)}
-          className="h-7 w-9 cursor-pointer rounded border border-border bg-transparent p-0.5"
+          className="h-8 w-9 shrink-0 cursor-pointer rounded border border-border bg-transparent p-0.5"
         />
         <Input
           aria-label={label}
           value={value}
           onChange={(event) => onChange(event.currentTarget.value)}
-          className="h-7 w-24 font-mono text-ui-xs"
+          className="h-9 w-[10ch] shrink-0 font-mono text-ui-base"
         />
       </div>
     </div>
@@ -75,84 +88,56 @@ function ColorFieldRow({
 }
 
 export function CustomThemeStudioDialog({
-  open,
   initialMode = "visual",
-  editingTheme,
+  source,
+  editing,
   defaultPolarity,
   onOpenChange,
-  onSaved,
 }: {
-  open: boolean;
   initialMode?: StudioMode;
-  editingTheme?: UiThemeDefinition | null;
+  source: UiThemeDefinition;
+  editing: boolean;
   defaultPolarity: Polarity;
   onOpenChange: (open: boolean) => void;
-  onSaved: (theme: UiThemeDefinition) => void;
 }) {
   const [mode, setMode] = useState<StudioMode>(initialMode);
   const [polarity, setPolarity] = useState<Polarity>(defaultPolarity);
-  const [name, setName] = useState("我的主题");
-  const [swatches, setSwatches] = useState<UiThemeSwatches>(
-    DEFAULT_CUSTOM_SWATCHES,
+  const [name, setName] = useState(editing ? source.name : "我的主题");
+  const [swatches, setSwatches] = useState<UiThemeSwatches>(source.swatches);
+  // 手填的 JSON 和可视化配色分别保留，切换页签时不覆盖输入。
+  const [jsonDraft, setJsonDraft] = useState(
+    initialMode === "json" ? "" : undefined,
   );
-  const [jsonText, setJsonText] = useState("");
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    setMode(initialMode);
-    setPolarity(defaultPolarity);
-    setError(null);
-    setCopied(false);
-    if (editingTheme) {
-      setName(editingTheme.name);
-      setSwatches({
-        light: [...editingTheme.swatches.light] as [
-          string,
-          string,
-          string,
-          string,
-        ],
-        dark: [...editingTheme.swatches.dark] as [
-          string,
-          string,
-          string,
-          string,
-        ],
-      });
-      try {
-        setJsonText(exportUiThemeJson(editingTheme.id));
-      } catch {
-        setJsonText("");
-      }
-    } else {
-      setName("我的主题");
-      setSwatches({
-        light: [...DEFAULT_CUSTOM_SWATCHES.light] as [
-          string,
-          string,
-          string,
-          string,
-        ],
-        dark: [...DEFAULT_CUSTOM_SWATCHES.dark] as [
-          string,
-          string,
-          string,
-          string,
-        ],
-      });
-      setJsonText("");
-    }
-  }, [open, initialMode, editingTheme, defaultPolarity]);
+  const visualDraft = {
+    ...(editing ? { id: source.id, tagline: source.tagline } : {}),
+    tokens: {
+      light: paletteTokens(source, swatches, "light"),
+      dark: paletteTokens(source, swatches, "dark"),
+    },
+    name,
+    swatches,
+  };
+  const jsonText =
+    jsonDraft ??
+    (mode === "json"
+      ? JSON.stringify({ schemaVersion: 1, ...visualDraft }, null, 2)
+      : "");
 
   const activePalette = swatches[polarity];
-  const [previewBg, previewSidebar, previewCard, previewAccent] = activePalette;
-  const previewInk = polarity === "dark" ? "#eef1f6" : "#181a1f";
-  const previewSubtle = polarity === "dark" ? "#9aa3b2" : "#646d7a";
-  const previewBtnInk = computeContrastInk(previewAccent);
+  const preview = visualDraft.tokens[polarity];
+  const previewBg = preview["--background"];
+  const previewSidebar = preview["--sidebar"];
+  const previewCard = preview["--card"];
+  const previewAccent = preview["--primary"];
+  const previewInk = preview["--foreground"];
+  const previewSubtle = preview["--color-foreground-subtle"];
+  const previewBtnInk = preview["--primary-foreground"];
 
   const updateColor = (index: 0 | 1 | 2 | 3, nextColor: string) => {
+    setError(null);
     setSwatches((prev) => {
       const tuple = [...prev[polarity]] as [string, string, string, string];
       tuple[index] = nextColor;
@@ -162,13 +147,18 @@ export function CustomThemeStudioDialog({
 
   const handleSaveVisual = () => {
     setError(null);
+    for (const variant of ["light", "dark"] as const) {
+      const index = swatches[variant].findIndex(
+        (color) => !normalizeHexColor(color, ""),
+      );
+      if (index !== -1) {
+        setPolarity(variant);
+        setError(`请为「${SWATCH_LABELS[index]}」填写有效颜色，例如 #2563eb`);
+        return;
+      }
+    }
     try {
-      const saved = saveCustomUiTheme({
-        ...(editingTheme?.source === "custom" ? { id: editingTheme.id } : {}),
-        name,
-        swatches,
-      });
-      onSaved(saved);
+      saveCustomUiTheme(visualDraft);
       onOpenChange(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "保存自定义主题失败");
@@ -178,8 +168,7 @@ export function CustomThemeStudioDialog({
   const handleImportJson = () => {
     setError(null);
     try {
-      const saved = importUiThemeJson(jsonText);
-      onSaved(saved);
+      importUiThemeJson(jsonText);
       onOpenChange(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "导入主题 JSON 失败");
@@ -187,21 +176,8 @@ export function CustomThemeStudioDialog({
   };
 
   const handleCopyJson = async () => {
-    const content =
-      jsonText.trim() ||
-      JSON.stringify(
-        {
-          schemaVersion: 1,
-          id: editingTheme?.id ?? "my-custom-theme",
-          name: name.trim() || "我的主题",
-          swatches,
-        },
-        null,
-        2,
-      );
-    setJsonText(content);
     try {
-      await navigator.clipboard?.writeText(content);
+      await navigator.clipboard.writeText(jsonText);
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     } catch {
@@ -210,41 +186,30 @@ export function CustomThemeStudioDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={onOpenChange}>
       <DialogContent
         data-testid="custom-theme-studio-dialog"
-        className="max-h-[88vh] w-[min(92vw,840px)] max-w-[calc(100vw-2rem)] sm:max-w-[840px] gap-4 overflow-clip p-6 grid-rows-[auto_minmax(0,1fr)_auto]"
+        className="flex max-h-[90vh] w-[min(92vw,780px)] max-w-[calc(100vw-2rem)] flex-col gap-5 overflow-clip p-6 sm:max-w-[780px]"
       >
         <DialogHeader className="pr-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <DialogTitle className="flex items-center gap-2">
               <PaletteIcon className="size-4 text-primary" aria-hidden="true" />
-              {editingTheme ? "编辑主题皮肤" : "自定义主题皮肤"}
+              {editing ? "编辑主题" : "新建主题"}
             </DialogTitle>
-            <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
-              <button
-                type="button"
-                onClick={() => setMode("visual")}
-                className={`rounded-md px-3 py-1 text-ui-xs font-medium transition-colors ${
-                  mode === "visual"
-                    ? "bg-card text-foreground shadow-xs"
-                    : "text-foreground-subtle hover:text-foreground"
-                }`}
-              >
-                可视化配色
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("json")}
-                className={`rounded-md px-3 py-1 text-ui-xs font-medium transition-colors ${
-                  mode === "json"
-                    ? "bg-card text-foreground shadow-xs"
-                    : "text-foreground-subtle hover:text-foreground"
-                }`}
-              >
-                导入导出 JSON
-              </button>
-            </div>
+            <SettingsSegmentedTabs<StudioMode>
+              value={mode}
+              onValueChange={(value) => {
+                if (value === "visual" && !jsonDraft?.trim())
+                  setJsonDraft(undefined);
+                setMode(value);
+                setError(null);
+              }}
+              items={[
+                { value: "visual", label: "可视化配色" },
+                { value: "json", label: "导入导出 JSON" },
+              ]}
+            />
           </div>
           <DialogDescription className="sr-only">
             自定义工作台配色并实时预览
@@ -252,10 +217,10 @@ export function CustomThemeStudioDialog({
         </DialogHeader>
 
         {mode === "visual" ? (
-          <div className="grid min-h-0 grid-cols-1 gap-5 overflow-y-auto md:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
-            <div className="space-y-3.5">
-              <div className="flex items-center justify-between gap-3">
-                <span className="shrink-0 text-ui-sm font-medium text-foreground">
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 overflow-y-auto md:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+            <div className="min-w-0 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="shrink-0 text-ui-base font-medium text-foreground">
                   主题名称
                 </span>
                 <Input
@@ -263,60 +228,46 @@ export function CustomThemeStudioDialog({
                   value={name}
                   onChange={(event) => setName(event.currentTarget.value)}
                   placeholder="输入主题名"
-                  className="w-56 text-ui-sm"
+                  className="h-9 min-w-0 flex-1 text-ui-base sm:max-w-56"
                 />
               </div>
 
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-ui-sm font-medium text-foreground">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-ui-base font-medium text-foreground">
                   配色模式
                 </span>
-                <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setPolarity("dark")}
-                    className={`rounded-md px-3 py-1 text-ui-xs font-medium ${
-                      polarity === "dark"
-                        ? "bg-card text-foreground"
-                        : "text-foreground-subtle"
-                    }`}
-                  >
-                    深色态
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPolarity("light")}
-                    className={`rounded-md px-3 py-1 text-ui-xs font-medium ${
-                      polarity === "light"
-                        ? "bg-card text-foreground"
-                        : "text-foreground-subtle"
-                    }`}
-                  >
-                    浅色态
-                  </button>
-                </div>
+                <SettingsSegmentedTabs<Polarity>
+                  value={polarity}
+                  onValueChange={setPolarity}
+                  items={[
+                    { value: "dark", label: "深色态" },
+                    { value: "light", label: "浅色态" },
+                  ]}
+                />
               </div>
 
               <div className="space-y-2">
-                <span className="text-ui-xs text-foreground-subtle">
+                <span className="text-ui-caption text-foreground-subtle">
                   快捷强调色
                 </span>
                 <div className="flex flex-wrap gap-2">
                   {ACCENT_PRESETS.map((preset) => {
                     const color = preset[polarity];
                     return (
-                      <button
+                      <Button
                         key={preset.name}
                         type="button"
+                        variant="outline"
+                        size="sm"
                         onClick={() => updateColor(3, color)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-ui-xs text-foreground hover:border-border-hover"
+                        className="h-7 gap-1.5 rounded-lg bg-card px-2.5 text-ui-base"
                       >
                         <span
                           className="size-3 rounded-full"
                           style={{ backgroundColor: color }}
                         />
                         {preset.name}
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -334,12 +285,12 @@ export function CustomThemeStudioDialog({
               </div>
             </div>
 
-            <div className="flex flex-col gap-2">
-              <span className="text-ui-xs text-foreground-subtle">
+            <div className="flex min-w-0 flex-col gap-2">
+              <span className="text-ui-caption text-foreground-subtle">
                 实时工作台预览
               </span>
               <div
-                className="flex h-64 overflow-hidden rounded-xl border border-border shadow-xs"
+                className="flex h-64 min-w-0 overflow-hidden rounded-xl border border-border shadow-xs"
                 style={{ backgroundColor: previewBg, color: previewInk }}
               >
                 <div
@@ -348,13 +299,15 @@ export function CustomThemeStudioDialog({
                 >
                   <div className="flex items-center gap-1.5">
                     <span
-                      className="size-2.5 rounded-full"
+                      className="size-2.5 shrink-0 rounded-full"
                       style={{ backgroundColor: previewAccent }}
                     />
-                    <span className="text-ui-xs font-semibold">KenFutWork</span>
+                    <span className="truncate text-ui-xs font-semibold">
+                      KenFutWork
+                    </span>
                   </div>
                   <div
-                    className="rounded-md px-2 py-1 text-ui-xs font-medium"
+                    className="truncate rounded-md px-2 py-1 text-ui-xs font-medium"
                     style={{
                       backgroundColor: previewCard,
                       color: previewInk,
@@ -363,35 +316,35 @@ export function CustomThemeStudioDialog({
                     会话工作台
                   </div>
                   <div
-                    className="px-2 py-1 text-ui-xs"
+                    className="truncate px-2 py-1 text-ui-xs"
                     style={{ color: previewSubtle }}
                   >
                     模型设置
                   </div>
                   <div
-                    className="px-2 py-1 text-ui-xs"
+                    className="truncate px-2 py-1 text-ui-xs"
                     style={{ color: previewSubtle }}
                   >
                     媒体驱动
                   </div>
                 </div>
-                <div className="flex flex-1 flex-col justify-between p-4">
+                <div className="flex min-w-0 flex-1 flex-col justify-between p-4">
                   <div className="space-y-2.5">
                     <div
                       className="rounded-xl border border-black/10 p-3 dark:border-white/10"
                       style={{ backgroundColor: previewCard }}
                     >
-                      <div className="text-ui-sm font-medium">
+                      <div className="truncate text-ui-sm font-medium">
                         {name.trim() || "我的主题"}
                       </div>
                       <div
-                        className="mt-1 text-ui-xs"
+                        className="mt-1 truncate text-ui-xs"
                         style={{ color: previewSubtle }}
                       >
                         实时预览当前卡片与文字层次
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span
                         className="rounded-lg px-3 py-1 text-ui-xs font-medium"
                         style={{
@@ -410,15 +363,15 @@ export function CustomThemeStudioDialog({
                     </div>
                   </div>
                   <div
-                    className="flex items-center justify-between rounded-xl border border-black/10 px-3 py-2 text-ui-xs dark:border-white/10"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-black/10 px-3 py-2 text-ui-xs dark:border-white/10"
                     style={{
                       backgroundColor: previewCard,
                       color: previewSubtle,
                     }}
                   >
-                    <span>输入对话内容</span>
+                    <span className="truncate">输入对话内容</span>
                     <span
-                      className="rounded-md px-2 py-0.5 font-medium"
+                      className="shrink-0 rounded-md px-2 py-0.5 font-medium"
                       style={{
                         backgroundColor: previewAccent,
                         color: previewBtnInk,
@@ -432,15 +385,16 @@ export function CustomThemeStudioDialog({
             </div>
           </div>
         ) : (
-          <div className="flex min-h-0 flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-ui-sm text-foreground-subtle">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-ui-caption text-foreground-subtle">
                 粘贴或复制主题 JSON 配置
               </span>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
+                disabled={!jsonText.trim()}
                 onClick={() => void handleCopyJson()}
               >
                 {copied ? (
@@ -456,9 +410,9 @@ export function CustomThemeStudioDialog({
               rows={11}
               spellCheck={false}
               value={jsonText}
-              onChange={(event) => setJsonText(event.currentTarget.value)}
+              onChange={(event) => setJsonDraft(event.currentTarget.value)}
               placeholder='{"name":"极夜紫","swatches":{"light":["#f7f7fb","#efeff7","#ffffff","#7c3aed"],"dark":["#121118","#1a1824","#242131","#a78bfa"]}}'
-              className="min-h-56 w-full resize-none rounded-xl border border-input-border bg-input p-3 font-mono text-ui-xs text-foreground outline-none focus:border-border-hover"
+              className="min-h-56 w-full resize-none rounded-xl border border-input-border bg-input p-3 font-mono text-ui-base text-foreground outline-none focus:border-border-hover"
             />
           </div>
         )}
@@ -466,13 +420,13 @@ export function CustomThemeStudioDialog({
         {error ? (
           <div
             role="alert"
-            className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-xs text-destructive"
+            className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-caption text-destructive"
           >
             {error}
           </div>
         ) : null}
 
-        <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border pt-3">
           <Button
             type="button"
             variant="ghost"

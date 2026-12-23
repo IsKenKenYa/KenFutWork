@@ -8,6 +8,7 @@ import {
   openSettings,
   openSettingsSection,
   SETTINGS_SECTIONS,
+  settingsNav,
   settingsRow,
 } from "../support/settings";
 
@@ -81,9 +82,14 @@ test.describe("设置页分区与控件", () => {
     await expect(
       management.getByText("代码设置", { exact: true }),
     ).toBeVisible();
-    await expect(
-      settingsRow(management, "界面主题").getByRole("combobox"),
-    ).toBeVisible();
+    for (const name of ["浅色", "深色", "系统"]) {
+      await expect(
+        settingsRow(management, "界面主题").getByRole("button", {
+          name,
+          exact: true,
+        }),
+      ).toBeVisible();
+    }
     await expect(
       settingsRow(management, "显示行号").getByRole("switch"),
     ).toBeVisible();
@@ -98,6 +104,42 @@ test.describe("设置页分区与控件", () => {
     await expect(
       management.getByTestId("model-provider-add-provider-button"),
     ).toBeVisible();
+  });
+
+  test("更换配色后，供应商端点和媒体字段使用统一界面字号", async ({ page }) => {
+    await openSettingsSection(page, "外观");
+    const size = page.getByLabel("界面字号", { exact: true });
+    await size.fill("18");
+    await size.press("Enter");
+    const theme = page.getByTestId("ui-theme-card-warm-paper");
+    await theme.click();
+    await expect(theme).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-ui-theme",
+      "warm-paper",
+    );
+    await settingsNav(page, "模型设置").click();
+    await page.getByTestId("model-provider-add-provider-button").click();
+    await page.getByTestId("add-provider-choice-custom").click();
+    const dialog = page.getByTestId("add-provider-dialog");
+    const summary = dialog.getByText("更多端点与媒体配置", { exact: true });
+    await summary.click();
+    await expect(summary).toHaveCSS("font-size", "18px");
+    for (const label of [
+      "网关地址",
+      "OpenAI Responses 端点",
+      "媒体地址",
+      "媒体格式",
+    ]) {
+      await expect(dialog.getByText(label, { exact: true })).toHaveCSS(
+        "font-size",
+        "18px",
+      );
+      await expect(dialog.getByLabel(label, { exact: true })).toHaveCSS(
+        "font-size",
+        "18px",
+      );
+    }
   });
 
   test("语音分区提供听想说档位与检测入口", async ({ page }) => {

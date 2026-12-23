@@ -1,3 +1,10 @@
+import {
+  DEFAULT_UI_FONT_SIZE_PX,
+  MAX_UI_FONT_SIZE_PX,
+  MIN_UI_FONT_SIZE_PX,
+  UI_FONT_SIZE_STORAGE_KEY,
+} from "../components/workbench/zcode/lib/uiFontSize";
+
 /**
  * 首屏主题引导：`next-themes` 的脚本与 CSS 之间仍有一帧浏览器默认白底，
  * 已持久化深色的实例刷新时会闪白。这里在 body 起始处同步执行一段内联脚本，
@@ -65,6 +72,8 @@ var a=n(t),b=n(z);
 var p=(a==="dark"||a==="light")?a:(b==="dark"||b==="light")?b:"system";
 var dark=p==="dark"||(p==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);
 var r=document.documentElement;
+var size=Number(localStorage.getItem(${JSON.stringify(UI_FONT_SIZE_STORAGE_KEY)})??NaN);
+r.style.setProperty("--ui-font-size",(Number.isFinite(size)?Math.min(${MAX_UI_FONT_SIZE_PX},Math.max(${MIN_UI_FONT_SIZE_PX},Math.round(size))):${DEFAULT_UI_FONT_SIZE_PX})+"px");
 r.classList.toggle("dark",dark);
 r.style.colorScheme=dark?"dark":"light";
 var sb=${JSON.stringify(SKIN_BOOT_BACKGROUND)};

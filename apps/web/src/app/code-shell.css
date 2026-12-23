@@ -9,7 +9,6 @@
 @custom-variant platform-windows-desktop (&:where(.platform-windows-desktop, .platform-windows-desktop *));
 
 @theme {
-  --text-ui-2xs: calc(var(--ui-font-size) - 5px);
   --tracking-wf-label: 0.09em;
   --color-background-win-alt: var(--color-neutral-200);
   --color-trajectory-user: #2563eb;
@@ -831,19 +830,6 @@
   --color-menu: #222c3f;
   --color-menu-hover: #2b3850;
   --color-tag: #263248;
-}
-
-/* 可选自定义字体覆写（仅在用户设置了非空字体名时生效，默认保持原字体不变）。 */
-:root[style*="--kenfutwork-font-sans"] body {
-  font-family:
-    var(--kenfutwork-font-sans), var(--font-sans), ui-sans-serif, system-ui,
-    sans-serif;
-}
-
-:root[style*="--kenfutwork-font-mono"] code,
-:root[style*="--kenfutwork-font-mono"] pre,
-:root[style*="--kenfutwork-font-mono"] .font-mono {
-  font-family: var(--kenfutwork-font-mono), var(--font-mono);
 }
 
 /* 可选圆角风格与界面密度（默认不设属性，保持 ZCode 原有尺度零改动）。 */

@@ -112,7 +112,7 @@ function ProbeChip({
   const status = value === true ? "支持" : value === false ? "不支持" : "未测";
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-ui-xs ${tone}`}
+      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-ui-caption ${tone}`}
     >
       <span>{label}</span>
       <span>{status}</span>
@@ -205,7 +205,7 @@ function AdvancedConfigBlock({
 
   return (
     <details className="space-y-3 text-ui-base">
-      <summary className="cursor-pointer text-foreground-subtle">
+      <summary className="cursor-pointer select-none text-ui-base font-medium text-foreground-subtle hover:text-foreground">
         高级配置
       </summary>
 
@@ -213,7 +213,7 @@ function AdvancedConfigBlock({
         {supportsProbe && provider.native ? (
           <div className="space-y-2 rounded-lg border border-border bg-surface/50 p-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-ui-sm font-medium text-foreground">
+              <span className="text-ui-base font-medium text-foreground">
                 网关方言探测
               </span>
               <Button
@@ -252,7 +252,7 @@ function AdvancedConfigBlock({
               )}
             </div>
             {probeError ? (
-              <p role="alert" className="text-ui-xs text-destructive">
+              <p role="alert" className="text-ui-caption text-destructive">
                 {probeError}
               </p>
             ) : null}
@@ -263,29 +263,33 @@ function AdvancedConfigBlock({
           <div className="flex items-center justify-between gap-2">
             <label
               htmlFor={headersId}
-              className="block text-ui-base text-foreground-subtle"
+              className="block text-ui-base font-medium text-foreground-subtle"
             >
               自定义请求头
             </label>
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={toggleMode}
-              className="text-ui-xs text-foreground-subtle hover:text-foreground"
+              className="h-7 px-2 text-foreground-subtle hover:text-foreground"
             >
               {kvMode ? "切换 JSON" : "切换表单"}
-            </button>
+            </Button>
           </div>
 
           <div className="flex flex-wrap gap-1.5">
             {COMMON_HEADER_PRESETS.map((preset) => (
-              <button
+              <Button
                 key={preset.id}
                 type="button"
+                variant="outline"
+                size="sm"
                 onClick={() => applyPreset(preset.headers)}
-                className="rounded border border-border bg-surface px-2 py-0.5 text-ui-xs text-foreground-subtle hover:text-foreground"
+                className="h-7 px-2.5 font-normal text-foreground-subtle hover:text-foreground"
               >
                 + {preset.label}
-              </button>
+              </Button>
             ))}
           </div>
 
@@ -296,7 +300,7 @@ function AdvancedConfigBlock({
                   <Input
                     value={pair.key}
                     placeholder="Header"
-                    className="w-40 font-mono text-ui-xs"
+                    className="h-10 w-40 font-mono text-ui-base"
                     onChange={(event) =>
                       updatePairs(
                         pairs.map((item) =>
@@ -310,7 +314,7 @@ function AdvancedConfigBlock({
                   <Input
                     value={pair.value}
                     placeholder="Value"
-                    className="min-w-0 flex-1 font-mono text-ui-xs"
+                    className="h-10 min-w-0 flex-1 font-mono text-ui-base"
                     onChange={(event) =>
                       updatePairs(
                         pairs.map((item) =>
@@ -362,7 +366,7 @@ function AdvancedConfigBlock({
           )}
 
           {provider.native?.headerKeys.length ? (
-            <p className="text-ui-sm text-foreground-subtle">
+            <p className="text-ui-caption text-foreground-subtle">
               已存：{provider.native.headerKeys.join(" · ")}
             </p>
           ) : null}
@@ -584,7 +588,7 @@ export function ProviderConnectionPanel({
   const renderSupplementalSections = () => (
     <>
       {parsedHeadersDraft.error && !error ? (
-        <p role="alert" className="text-ui-sm text-destructive">
+        <p role="alert" className="text-ui-caption text-destructive">
           {parsedHeadersDraft.error}
         </p>
       ) : null}
@@ -650,7 +654,7 @@ export function ProviderConnectionPanel({
 
   return (
     <>
-      <div className="flex min-w-0 flex-wrap items-center gap-3 rounded-lg border border-border bg-surface px-3 py-2 text-ui-sm text-foreground-subtle">
+      <div className="flex min-w-0 flex-wrap items-center gap-3 rounded-lg border border-border bg-surface px-3 py-2 text-ui-caption text-foreground-subtle">
         <span>
           {resolveProviderConnectionApiFormatDisplayLabel(
             intl,
@@ -706,7 +710,7 @@ export function ProviderConnectionPanel({
           </fieldset>
           <div className="space-y-3">{renderSupplementalSections()}</div>
           {error ? (
-            <p role="alert" className="text-ui-sm text-destructive">
+            <p role="alert" className="text-ui-caption text-destructive">
               {error}
             </p>
           ) : null}

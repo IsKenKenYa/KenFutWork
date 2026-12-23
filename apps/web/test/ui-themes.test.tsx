@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ZCodeIntlProvider } from "../src/components/workbench/zcode/i18n/IntlProvider";
 import { DEFAULT_CODE_PREVIEW_SETTINGS } from "../src/components/workbench/zcode/lib/codePreviewSettings";
+import { UI_FONT_SIZE_STORAGE_KEY } from "../src/components/workbench/zcode/lib/uiFontSize";
 import { AppearanceSectionContent } from "../src/components/workbench/zcode/settingsCodePreview";
 import { applyTheme } from "../src/components/workbench/zcode/useTheme";
 import { THEME_BOOTSTRAP_SCRIPT } from "../src/lib/theme-bootstrap";
@@ -11,6 +12,7 @@ import {
   deleteCustomUiTheme,
   exportUiThemeJson,
   getActiveUiThemeId,
+  getUiTheme,
   importUiThemeJson,
   normalizeFontFamily,
   registerUiTheme,
@@ -138,6 +140,21 @@ describe("ui-themes extensible skin system", () => {
     ).toBe("");
   });
 
+  it.each([
+    ["17", "17px"],
+    ["9", "12px"],
+    ["24", "20px"],
+    ["invalid", "14px"],
+  ])("首屏按界面字号设置 %s 显示，切换配色保持字号", (stored, size) => {
+    window.localStorage.setItem(UI_FONT_SIZE_STORAGE_KEY, stored);
+    // biome-ignore lint/security/noGlobalEval: 与 Next 首屏使用同一段内联脚本。
+    window.eval(THEME_BOOTSTRAP_SCRIPT);
+    const root = document.documentElement;
+    expect(root.style.getPropertyValue("--ui-font-size")).toBe(size);
+    setActiveUiThemeId("warm-paper");
+    expect(root.style.getPropertyValue("--ui-font-size")).toBe(size);
+  });
+
   it("自定义字体列表自动规范化并支持首屏脚本恢复皮肤与字体", () => {
     expect(
       normalizeFontFamily('Inter, "PingFang SC", sans-serif, bad;font'),
@@ -178,6 +195,10 @@ describe("ui-themes extensible skin system", () => {
       id: "cyber-mint",
       name: "赛博薄荷",
       tagline: "插件青绿配色",
+      tokens: {
+        light: { "--color-primary": "#027257" },
+        dark: { "--color-primary": "#52e3b1", "--color-border": "#334455" },
+      },
       swatches: {
         light: ["#f2fbf8", "#e4f6f0", "#ffffff", "#059669"],
         dark: ["#0c1714", "#11221d", "#162d26", "#34d399"],
@@ -201,6 +222,23 @@ describe("ui-themes extensible skin system", () => {
     expect(screen.getByTestId("ui-theme-card-deepseek-harness")).toBeTruthy();
     expect(screen.getByTestId("ui-theme-card-cyber-mint")).toBeTruthy();
     expect(screen.getByText("插件")).toBeTruthy();
+
+    await userEvent.click(screen.getByTestId("ui-theme-card-cyber-mint"));
+    await userEvent.click(screen.getByRole("button", { name: "新建主题" }));
+    await userEvent.click(screen.getByRole("button", { name: "保存并应用" }));
+    const copy = getUiTheme(getActiveUiThemeId());
+    expect(copy?.source).toBe("custom");
+    expect(copy?.tokens?.light?.["--color-primary"]).toBe("#027257");
+    expect(copy?.tokens?.dark?.["--color-primary"]).toBe("#52e3b1");
+    await userEvent.click(
+      screen.getByRole("button", { name: "编辑 我的主题" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "星云紫" }));
+    await userEvent.click(screen.getByRole("button", { name: "保存并应用" }));
+    expect(getUiTheme(getActiveUiThemeId())?.tokens?.dark).toMatchObject({
+      "--color-primary": "#a78bfa",
+      "--color-border": "#334455",
+    });
 
     await userEvent.click(screen.getByTestId("ui-theme-card-deepseek-harness"));
     expect(document.documentElement.getAttribute("data-ui-theme")).toBe(
@@ -365,29 +403,76 @@ describe("ui-themes extensible skin system", () => {
     deleteCustomUiTheme("midnight-violet");
 
     // 验证「外观」页新建主题弹窗与圆角/密度按钮交互。
-    render(
+    const appearance = (theme: "zai-dark" | "zai-light") => (
       <ZCodeIntlProvider initialLocale="zh-CN">
         <AppearanceSectionContent
           codePreviewSettings={DEFAULT_CODE_PREVIEW_SETTINGS}
           setCodePreviewSettings={vi.fn()}
-          theme="zai-dark"
+          theme={theme}
           setTheme={vi.fn()}
           uiFontSizePx={14}
           setUiFontSizePx={vi.fn()}
         />
-      </ZCodeIntlProvider>,
+      </ZCodeIntlProvider>
     );
+    const { rerender } = render(appearance("zai-dark"));
     await userEvent.click(screen.getByRole("button", { name: "紧致" }));
     expect(document.documentElement.getAttribute("data-ui-radius")).toBe(
       "compact",
     );
+    await userEvent.click(screen.getByTestId("ui-theme-card-warm-paper"));
     await userEvent.click(screen.getByRole("button", { name: "新建主题" }));
     const studio = await screen.findByTestId("custom-theme-studio-dialog");
+    expect(screen.getByLabelText("强调色")).toHaveProperty("value", "#f59e0b");
+    await userEvent.click(screen.getByRole("button", { name: "极光青" }));
     fireEvent.change(screen.getByLabelText("主题名称"), {
       target: { value: "海盐蓝" },
     });
     await userEvent.click(screen.getByRole("button", { name: "保存并应用" }));
     expect(studio).toBeTruthy();
     expect(screen.getByText("海盐蓝")).toBeTruthy();
+    const selected = getActiveUiThemeId();
+    expect(getUiTheme(selected)?.swatches).toEqual({
+      light: ["#f7f4ee", "#eee9df", "#fcfbf8", "#b45309"],
+      dark: ["#171513", "#1d1a17", "#27231f", "#2dd4bf"],
+    });
+    await userEvent.click(screen.getByTestId("ui-theme-card-zcode"));
+    await userEvent.click(screen.getByTestId(`ui-theme-card-${selected}`));
+    expect(
+      document.documentElement.style.getPropertyValue("--color-primary"),
+    ).toBe("#2dd4bf");
+    applyTheme("zai-light");
+    rerender(appearance("zai-light"));
+    expect(
+      document.documentElement.style.getPropertyValue("--color-primary"),
+    ).toBe("#b45309");
+    await userEvent.click(screen.getByRole("button", { name: "编辑 海盐蓝" }));
+    expect(screen.getByLabelText("强调色")).toHaveProperty("value", "#b45309");
+    const jsonTab = screen.getByRole("tab", { name: "导入导出 JSON" });
+    await userEvent.click(jsonTab);
+    const draft = JSON.stringify({ name: "待编辑", tagline: "保留手填内容" });
+    fireEvent.change(screen.getByLabelText("主题 JSON"), {
+      target: { value: draft },
+    });
+    await userEvent.click(screen.getByRole("tab", { name: "可视化配色" }));
+    await userEvent.click(screen.getByRole("button", { name: "星云紫" }));
+    await userEvent.click(jsonTab);
+    expect(screen.getByLabelText("主题 JSON")).toHaveProperty("value", draft);
+    await userEvent.click(screen.getByRole("tab", { name: "可视化配色" }));
+    fireEvent.change(screen.getByLabelText("强调色"), {
+      target: { value: "#12" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "保存并应用" }));
+    expect(screen.getByRole("alert").textContent).toContain("强调色");
+    await userEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(getUiTheme(selected)?.swatches.dark[3]).toBe("#2dd4bf");
+    expect(getUiTheme(selected)?.swatches.light[3]).toBe("#b45309");
+    await userEvent.click(screen.getByRole("button", { name: "导入 JSON" }));
+    expect(screen.getByLabelText("主题 JSON")).toHaveProperty("value", "");
+    await userEvent.click(screen.getByRole("tab", { name: "可视化配色" }));
+    await userEvent.click(screen.getByRole("button", { name: "翡翠绿" }));
+    await userEvent.click(screen.getByRole("tab", { name: "导入导出 JSON" }));
+    const json = screen.getByLabelText<HTMLTextAreaElement>("主题 JSON");
+    expect(JSON.parse(json.value).swatches.light[3]).toBe("#16a34a");
   });
 });

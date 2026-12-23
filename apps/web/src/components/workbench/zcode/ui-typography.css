@@ -1,0 +1,33 @@
+/* Web 与工作台共用字号。只缩放文字，间距与图标仍由各组件控制。 */
+:root {
+  --ui-font-size: 14px;
+}
+
+@theme {
+  /* 等宽字体缺少中文字形时优先使用平台的中文无衬线字体。 */
+  --font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+    "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", monospace;
+  --text-ui-xl: calc(var(--ui-font-size) + 4px);
+  --text-ui-lg: calc(var(--ui-font-size) + 2px);
+  /* 表单标签、输入值、菜单和操作共用正文，标题通过字重区分。 */
+  --text-ui-base: var(--ui-font-size);
+  --text-ui-caption: max(12px, calc(var(--ui-font-size) - 1px));
+  --text-ui-sm: max(12px, calc(var(--ui-font-size) - 2px));
+  /* 微型徽标、快捷键和图表刻度。 */
+  --text-ui-xs: calc(var(--ui-font-size) - 4px);
+  --text-ui-2xs: calc(var(--ui-font-size) - 5px);
+  /* iOS Safari 聚焦小于 16px 的输入框时会缩放页面。 */
+  --text-mobile-input-safe: 16px;
+}
+
+:root[style*="--kenfutwork-font-sans"] body,
+:root[style*="--kenfutwork-font-sans"] .font-sans {
+  font-family: var(--kenfutwork-font-sans), var(--font-sans, system-ui), sans-serif;
+}
+
+:root[style*="--kenfutwork-font-mono"] code,
+:root[style*="--kenfutwork-font-mono"] pre,
+:root[style*="--kenfutwork-font-mono"] .font-mono {
+  font-family: var(--kenfutwork-font-mono), var(--font-mono);
+}

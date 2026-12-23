@@ -19,7 +19,11 @@ import { useServices } from "@zui/hooks/useServices.js";
 import { SettingsSegmentedTabs } from "@zui/settings/SettingsSegmentedTabs.js";
 import { CheckIcon, Loader2Icon, RefreshCwIcon, ZapIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { mergeProviderCompat, protocolToChatApi } from "./ProviderEndpoints";
+import {
+  mergeProviderCompat,
+  ProviderFieldRow,
+  protocolToChatApi,
+} from "./ProviderEndpoints";
 import {
   discoveredToNativeModel,
   isMagpieGatewayUrl,
@@ -329,24 +333,15 @@ export function MagpieConnectPanel({
     >
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
         <div className="space-y-3.5 rounded-lg border border-border bg-surface/60 p-4">
-          <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
-            <span className="text-ui-base text-foreground-subtle">
-              接入协议
-            </span>
+          <ProviderFieldRow label="接入协议">
             <SettingsSegmentedTabs<MagpieProtocol>
               value={protocol}
               onValueChange={handleProtocolChange}
               items={MAGPIE_PROTOCOL_OPTIONS}
             />
-          </div>
+          </ProviderFieldRow>
 
-          <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
-            <label
-              htmlFor="magpie-base-url"
-              className="text-ui-base text-foreground-subtle"
-            >
-              网关地址
-            </label>
+          <ProviderFieldRow label="网关地址" htmlFor="magpie-base-url">
             <Input
               id="magpie-base-url"
               value={baseUrl}
@@ -359,15 +354,9 @@ export function MagpieConnectPanel({
               className="h-10 w-full font-mono text-ui-base"
               placeholder="http://127.0.0.1:3425/v1"
             />
-          </div>
+          </ProviderFieldRow>
 
-          <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
-            <label
-              htmlFor="magpie-api-key"
-              className="text-ui-base text-foreground-subtle"
-            >
-              访问密钥
-            </label>
+          <ProviderFieldRow label="访问密钥" htmlFor="magpie-api-key">
             <div className="flex min-w-0 items-center gap-2">
               <Input
                 id="magpie-api-key"
@@ -399,59 +388,48 @@ export function MagpieConnectPanel({
                 探测
               </Button>
             </div>
-          </div>
+          </ProviderFieldRow>
         </div>
 
         {error ? (
           <div
             role="alert"
-            className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-sm text-destructive"
+            className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-caption text-destructive"
           >
             {error}
           </div>
         ) : null}
 
         {probing ? (
-          <div className="flex items-center justify-center gap-2 py-8 text-ui-sm text-foreground-subtle">
+          <div className="flex items-center justify-center gap-2 py-8 text-ui-caption text-foreground-subtle">
             <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
             正在连接 Magpie
           </div>
         ) : models.length > 0 ? (
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <span className="text-ui-sm font-medium text-foreground">
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <span className="text-ui-base font-medium text-foreground">
                   已发现 {models.length} 个模型
                 </span>
                 {hasGroups ? (
-                  <div className="ml-2 inline-flex rounded-md border border-border bg-surface p-0.5 text-ui-sm">
-                    {(
-                      [
-                        { value: "all", label: "全部" },
-                        { value: "groups", label: "路由分组" },
-                        { value: "models", label: "单模型" },
-                      ] as const
-                    ).map((tab) => (
-                      <button
-                        key={tab.value}
-                        type="button"
-                        onClick={() => setGroupFilter(tab.value)}
-                        className={`rounded px-2.5 py-1 ${
-                          groupFilter === tab.value
-                            ? "bg-card text-foreground"
-                            : "text-foreground-subtle"
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
-                  </div>
+                  <SettingsSegmentedTabs<typeof groupFilter>
+                    value={groupFilter}
+                    onValueChange={setGroupFilter}
+                    items={[
+                      { value: "all", label: "全部" },
+                      { value: "groups", label: "路由分组" },
+                      { value: "models", label: "单模型" },
+                    ]}
+                  />
                 ) : null}
               </div>
-              <div className="flex items-center gap-2.5 text-ui-sm">
-                <button
+              <div className="flex items-center gap-1">
+                <Button
                   type="button"
-                  className="text-foreground-subtle hover:text-foreground"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-foreground-subtle hover:text-foreground"
                   onClick={() =>
                     setSelectedIds(
                       new Set(visibleModels.map((item) => item.id)),
@@ -459,14 +437,16 @@ export function MagpieConnectPanel({
                   }
                 >
                   全选当前
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  className="text-foreground-subtle hover:text-foreground"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-foreground-subtle hover:text-foreground"
                   onClick={() => setSelectedIds(new Set())}
                 >
                   清空
-                </button>
+                </Button>
               </div>
             </div>
 
@@ -500,22 +480,22 @@ export function MagpieConnectPanel({
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="truncate font-mono text-ui-sm text-foreground">
+                        <span className="truncate font-mono text-ui-base text-foreground">
                           {item.id}
                         </span>
                         {isGroup ? (
-                          <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-ui-xs text-primary">
+                          <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-ui-caption text-primary">
                             分组
                           </span>
                         ) : null}
                         {existingMagpie && !existingModelIds.has(item.id) ? (
-                          <span className="shrink-0 rounded bg-success/10 px-1.5 py-0.5 text-ui-xs text-success">
+                          <span className="shrink-0 rounded bg-success/10 px-1.5 py-0.5 text-ui-caption text-success">
                             新增
                           </span>
                         ) : null}
                       </div>
                     </div>
-                    <span className="shrink-0 text-ui-xs text-foreground-subtle">
+                    <span className="shrink-0 text-ui-caption text-foreground-subtle">
                       {[
                         CAPABILITY_LABELS[item.capability],
                         ctx,
@@ -535,13 +515,13 @@ export function MagpieConnectPanel({
 
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="text-ui-xs text-foreground-subtle">
+          <span className="text-ui-caption text-foreground-subtle">
             {existingMagpie
               ? `已选 ${selectedIds.size} · 新增 ${newSelectedCount}`
               : `已选 ${selectedIds.size} 个模型`}
           </span>
           {removedFromMagpieCount > 0 ? (
-            <label className="flex items-center gap-1.5 text-ui-xs text-foreground-subtle">
+            <label className="flex items-center gap-1.5 text-ui-base text-foreground-subtle">
               <input
                 type="checkbox"
                 checked={pruneRemoved}

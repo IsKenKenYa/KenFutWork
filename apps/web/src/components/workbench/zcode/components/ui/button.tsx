@@ -13,11 +13,11 @@ const buttonVariants = cva(
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary/80",
         outline:
-          "border-border text-foreground hover:border-border-hover hover:bg-input/50 hover:text-foreground aria-expanded:bg-input/50 aria-expanded:text-foreground",
+          "border-border text-foreground hover:border-border-hover hover:bg-input/50 hover:text-foreground focus-visible:border-primary aria-expanded:bg-input/50 aria-expanded:text-foreground",
         secondary:
           "bg-secondary text-foreground hover:bg-secondary/80 aria-expanded:bg-secondary aria-expanded:text-foreground",
         ghost:
-          "text-foreground hover:bg-hover hover:text-foreground aria-expanded:bg-hover aria-expanded:text-foreground",
+          "text-foreground hover:bg-hover hover:text-foreground focus-visible:border-primary aria-expanded:bg-hover aria-expanded:text-foreground",
         destructive:
           "bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 aria-expanded:bg-destructive aria-expanded:text-destructive-foreground",
         warning:

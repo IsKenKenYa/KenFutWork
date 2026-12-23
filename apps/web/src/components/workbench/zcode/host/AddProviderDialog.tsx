@@ -84,6 +84,7 @@ import {
   mergeProviderCompat,
   ProviderApiDetectionControls,
   ProviderEndpoints,
+  ProviderFieldRow,
   protocolToChatApi,
   providerApiTypeToChatApi,
   pruneStaleOriginEndpoints,
@@ -874,7 +875,7 @@ export function AddProviderDialog({
                         <span className="block text-ui-base font-medium text-foreground">
                           {item.label}
                         </span>
-                        <span className="block truncate text-ui-xs text-foreground-subtle">
+                        <span className="block truncate text-ui-caption text-foreground-subtle">
                           {item.caption}
                         </span>
                       </span>
@@ -907,10 +908,10 @@ export function AddProviderDialog({
                   value={templateSearch}
                   onChange={(event) => setTemplateSearch(event.target.value)}
                   placeholder="搜索模板名称"
-                  className="h-9 text-ui-sm"
+                  className="h-9 text-ui-base"
                 />
                 {filteredTemplates.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-border bg-surface/40 px-4 py-10 text-center text-ui-sm text-foreground-subtle">
+                  <div className="rounded-lg border border-dashed border-border bg-surface/40 px-4 py-10 text-center text-ui-caption text-foreground-subtle">
                     暂无可用模板
                   </div>
                 ) : (
@@ -973,13 +974,13 @@ export function AddProviderDialog({
                   onChange={(event) => setRawConfigText(event.target.value)}
                   placeholder="粘贴 curl 命令 · .env 或 JSON 配置"
                   rows={7}
-                  className="w-full resize-none rounded-lg border border-input-border bg-input px-3.5 py-3 font-mono text-ui-sm text-foreground placeholder:text-foreground-subtlest outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20"
+                  className="w-full resize-none rounded-lg border border-input-border bg-input px-3.5 py-3 font-mono text-ui-base text-foreground placeholder:text-foreground-subtlest outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20"
                 />
 
                 {rawConfigText.trim() ? (
                   parsedConfigPreview ? (
-                    <div className="space-y-2 rounded-lg border border-border bg-surface/60 p-3.5 text-ui-sm">
-                      <div className="font-medium text-foreground">
+                    <div className="space-y-2 rounded-lg border border-border bg-surface/60 p-3.5 text-ui-caption">
+                      <div className="text-ui-base font-medium text-foreground">
                         已识别配置
                       </div>
                       <div className="space-y-1.5 text-foreground-subtle">
@@ -1021,7 +1022,7 @@ export function AddProviderDialog({
                       </div>
                     </div>
                   ) : (
-                    <div className="rounded-lg border border-dashed border-border bg-surface/40 px-3.5 py-3 text-ui-sm text-foreground-subtle">
+                    <div className="rounded-lg border border-dashed border-border bg-surface/40 px-3.5 py-3 text-ui-caption text-foreground-subtle">
                       未能识别地址或密钥
                     </div>
                   )
@@ -1056,26 +1057,22 @@ export function AddProviderDialog({
             <div className="flex min-h-0 flex-1 flex-col gap-5">
               <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
                 {pasteNotice ? (
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3.5 py-2 text-ui-sm text-primary">
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3.5 py-2 text-ui-caption text-primary">
                     <span>{pasteNotice}</span>
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="icon-sm"
                       aria-label="关闭提示"
                       onClick={() => setPasteNotice(null)}
-                      className="text-primary/70 hover:text-primary"
+                      className="size-6 text-primary/70 hover:text-primary"
                     >
                       <XIcon className="size-3.5" />
-                    </button>
+                    </Button>
                   </div>
                 ) : null}
 
-                <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
-                  <label
-                    htmlFor={nameId}
-                    className="text-ui-base font-medium text-foreground-subtle"
-                  >
-                    名称
-                  </label>
+                <ProviderFieldRow label="名称" htmlFor={nameId}>
                   <Input
                     id={nameId}
                     value={name}
@@ -1083,12 +1080,9 @@ export function AddProviderDialog({
                     placeholder={derivedName}
                     className="h-10 w-full text-ui-base"
                   />
-                </div>
+                </ProviderFieldRow>
 
-                <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
-                  <span className="text-ui-base font-medium text-foreground-subtle">
-                    协议
-                  </span>
+                <ProviderFieldRow label="协议">
                   <div className="flex flex-wrap items-center gap-2">
                     <SettingsSegmentedTabs<ProtocolCategory>
                       value={protocolCategory}
@@ -1131,15 +1125,9 @@ export function AddProviderDialog({
                       </Select>
                     )}
                   </div>
-                </div>
+                </ProviderFieldRow>
 
-                <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
-                  <label
-                    htmlFor={baseUrlId}
-                    className="text-ui-base font-medium text-foreground-subtle"
-                  >
-                    网关地址
-                  </label>
+                <ProviderFieldRow label="网关地址" htmlFor={baseUrlId}>
                   <Input
                     id={baseUrlId}
                     value={baseUrl}
@@ -1151,15 +1139,9 @@ export function AddProviderDialog({
                     }
                     className="h-10 w-full font-mono text-ui-base"
                   />
-                </div>
+                </ProviderFieldRow>
 
-                <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
-                  <label
-                    htmlFor={apiKeyId}
-                    className="text-ui-base font-medium text-foreground-subtle"
-                  >
-                    API Key
-                  </label>
+                <ProviderFieldRow label="API Key" htmlFor={apiKeyId}>
                   <div className="relative min-w-0">
                     <Input
                       id={apiKeyId}
@@ -1192,7 +1174,7 @@ export function AddProviderDialog({
                       )}
                     </Button>
                   </div>
-                </div>
+                </ProviderFieldRow>
 
                 {isChatProtocol ? (
                   <ProviderApiDetectionControls
@@ -1237,17 +1219,19 @@ export function AddProviderDialog({
                   onMediaProtocolChange={setMediaProtocol}
                   extraContent={
                     headers && Object.keys(headers).length > 0 ? (
-                      <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-3 text-ui-xs text-foreground-subtle">
+                      <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-3 text-ui-caption text-foreground-subtle">
                         <span className="truncate font-mono">
                           自定义请求头：{Object.keys(headers).join(" · ")}
                         </span>
-                        <button
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="sm"
                           onClick={() => setHeaders(undefined)}
-                          className="shrink-0 text-foreground-subtle hover:text-foreground"
+                          className="h-7 px-2 text-foreground-subtle hover:text-foreground"
                         >
                           清除
-                        </button>
+                        </Button>
                       </div>
                     ) : null
                   }
@@ -1275,12 +1259,12 @@ export function AddProviderDialog({
                       {models.map((item, index) => (
                         <div
                           key={item.id}
-                          className="flex items-center justify-between gap-2 px-3 py-1.5"
+                          className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
                         >
-                          <span className="min-w-0 flex-1 truncate font-mono text-ui-sm text-foreground">
+                          <span className="min-w-0 font-mono text-ui-base wrap-anywhere text-foreground sm:flex-1 sm:truncate">
                             {item.id}
                           </span>
-                          <div className="flex shrink-0 items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
                             <ModelApiSelect
                               model={item}
                               disabled={saving}
@@ -1292,17 +1276,21 @@ export function AddProviderDialog({
                                 )
                               }
                             />
-                            <button
+                            <Button
                               type="button"
+                              variant="ghost"
+                              size="icon-sm"
                               aria-label={`编辑 ${item.id}`}
                               title="编辑"
                               onClick={() => openEditModelDialog(index)}
-                              className="p-1 text-foreground-subtle hover:text-foreground"
+                              className="size-7 text-foreground-subtle hover:text-foreground"
                             >
                               <Pencil className="size-3.5" aria-hidden="true" />
-                            </button>
-                            <button
+                            </Button>
+                            <Button
                               type="button"
+                              variant="ghost"
+                              size="icon-sm"
                               aria-label={`移除 ${item.id}`}
                               title="移除"
                               onClick={() =>
@@ -1310,10 +1298,10 @@ export function AddProviderDialog({
                                   prev.filter((entry) => entry.id !== item.id),
                                 )
                               }
-                              className="p-1 text-foreground-subtle hover:text-foreground"
+                              className="size-7 text-foreground-subtle hover:text-foreground"
                             >
                               <XIcon className="size-3.5" aria-hidden="true" />
-                            </button>
+                            </Button>
                           </div>
                         </div>
                       ))}
@@ -1329,11 +1317,13 @@ export function AddProviderDialog({
                             setDiscoverFilter(event.target.value)
                           }
                           placeholder={`筛选已发现 ${discovered.length} 个模型`}
-                          className="h-8 flex-1 text-ui-sm"
+                          className="h-9 flex-1 text-ui-base"
                         />
-                        <button
+                        <Button
                           type="button"
-                          className="shrink-0 text-ui-sm text-foreground-subtle hover:text-foreground"
+                          variant="ghost"
+                          size="sm"
+                          className="text-foreground-subtle hover:text-foreground"
                           onClick={() => {
                             const additions = visibleDiscovered
                               .filter((item) => !selectedModelIds.has(item.id))
@@ -1342,7 +1332,7 @@ export function AddProviderDialog({
                           }}
                         >
                           全选显示
-                        </button>
+                        </Button>
                       </div>
                       <div className="flex max-h-48 flex-wrap gap-2 overflow-y-auto">
                         {visibleDiscovered.map((item) => {
@@ -1352,7 +1342,7 @@ export function AddProviderDialog({
                               key={item.id}
                               type="button"
                               onClick={() => toggleDiscoveredModel(item)}
-                              className={`rounded-md border px-2.5 py-1 font-mono text-ui-sm transition-colors ${
+                              className={`rounded-md border px-2.5 py-1 font-mono text-ui-base transition-colors ${
                                 active
                                   ? "border-primary bg-primary/10 text-primary"
                                   : "border-border bg-card text-foreground-subtle hover:text-foreground"
@@ -1364,7 +1354,7 @@ export function AddProviderDialog({
                         })}
                       </div>
                       {filteredDiscovered.length > visibleDiscovered.length ? (
-                        <div className="text-ui-sm text-foreground-subtle">
+                        <div className="text-ui-caption text-foreground-subtle">
                           显示前 {visibleDiscovered.length} / 共{" "}
                           {filteredDiscovered.length} 个
                         </div>
@@ -1376,7 +1366,7 @@ export function AddProviderDialog({
                 {error ? (
                   <div
                     role="alert"
-                    className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-sm text-destructive"
+                    className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-caption text-destructive"
                   >
                     {error}
                   </div>
@@ -1439,7 +1429,9 @@ export function AddProviderDialog({
         onCommit={handleCommitModelDialog}
         headerContent={
           <div className="flex items-center justify-between gap-4 pt-2">
-            <span className="text-ui-base text-foreground-subtle">用途</span>
+            <span className="text-ui-base font-medium text-foreground-subtle">
+              用途
+            </span>
             <Select
               value={nativeDraft.capability}
               onValueChange={(value) => {
@@ -1452,7 +1444,10 @@ export function AddProviderDialog({
                 setModelCommitError(null);
               }}
             >
-              <SelectTrigger aria-label="用途" className="w-56">
+              <SelectTrigger
+                aria-label="用途"
+                className="h-10 w-56 text-ui-base"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

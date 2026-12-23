@@ -32,6 +32,7 @@ import { useEffect, useState } from "react";
 import {
   applyCurrentUiTheme,
   computeContrastInk,
+  DEFAULT_UI_THEME_ID,
   deleteCustomUiTheme,
   getActiveUiThemeId,
   listUiThemes,
@@ -95,7 +96,7 @@ function FontSizeInput({
         }}
         className="pr-8 text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
-      <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-ui-lg text-foreground-subtle">
+      <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-ui-caption text-foreground-subtle">
         px
       </span>
     </div>
@@ -187,15 +188,15 @@ function UiThemeCard({
           ) : null}
         </div>
         <div className="flex items-center justify-between gap-1.5 px-0.5">
-          <span className="truncate text-ui-sm font-medium text-foreground">
+          <span className="truncate text-ui-base font-medium text-foreground">
             {themeDef.name}
           </span>
           {themeDef.source === "plugin" ? (
-            <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+            <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-ui-caption text-foreground-subtle">
               插件
             </span>
           ) : themeDef.source === "custom" ? (
-            <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+            <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-ui-caption text-foreground-subtle">
               自定
             </span>
           ) : null}
@@ -204,24 +205,28 @@ function UiThemeCard({
       {themeDef.source === "custom" && (onEdit || onDelete) ? (
         <div className="absolute top-3.5 right-3.5 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
           {onEdit ? (
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="icon-sm"
               aria-label={`编辑 ${themeDef.name}`}
               onClick={onEdit}
-              className="flex size-6 items-center justify-center rounded-md border border-border bg-card/90 text-foreground hover:bg-hover"
+              className="bg-card/90"
             >
               <PencilIcon className="size-3" aria-hidden="true" />
-            </button>
+            </Button>
           ) : null}
           {onDelete ? (
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="icon-sm"
               aria-label={`删除 ${themeDef.name}`}
               onClick={onDelete}
-              className="flex size-6 items-center justify-center rounded-md border border-border bg-card/90 text-destructive hover:bg-destructive/10"
+              className="bg-card/90 text-destructive hover:bg-destructive/10 hover:text-destructive"
             >
               <Trash2Icon className="size-3" aria-hidden="true" />
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : null}
@@ -260,7 +265,7 @@ function FontFamilyField({
           setDraft(value);
         }
       }}
-      className="w-64 min-w-0 text-ui-sm"
+      className="h-9 w-full min-w-0 text-ui-base sm:w-64"
     />
   );
 }
@@ -308,11 +313,15 @@ export function AppearanceSectionContent({
   const [studioMode, setStudioMode] = useState<"visual" | "json">("visual");
   const [editingCustomTheme, setEditingCustomTheme] =
     useState<UiThemeDefinition | null>(null);
+  const studioSource =
+    editingCustomTheme ?? uiThemes.find((item) => item.id === activeUiThemeId);
 
   useEffect(() => {
     const syncState = () => {
       setUiThemes(listUiThemes());
-      setActiveUiThemeIdState(getActiveUiThemeId());
+      setActiveUiThemeIdState(
+        document.documentElement.dataset.uiTheme ?? DEFAULT_UI_THEME_ID,
+      );
       setFontPrefs(readUiFontPreferences());
       setLayoutPrefs(readUiLayoutPreferences());
     };
@@ -349,8 +358,9 @@ export function AppearanceSectionContent({
               description={intl.formatMessage({
                 id: "settings.themeModeDescription",
               })}
+              controlLayout="wide"
               control={
-                <div className="grid w-full max-w-[300px] grid-cols-3 gap-2">
+                <div className="grid w-full max-w-[300px] min-w-0 grid-cols-3 gap-2">
                   {THEME_MODES.map(({ mode, icon: Icon }) => {
                     const selected = normalizedTheme === mode;
                     return (
@@ -359,7 +369,7 @@ export function AppearanceSectionContent({
                         type="button"
                         aria-pressed={selected}
                         onClick={() => setTheme(mode)}
-                        className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-ui-sm font-medium transition-colors ${
+                        className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-ui-base font-medium transition-colors ${
                           selected
                             ? "border-primary bg-selected text-foreground"
                             : "border-transparent bg-surface text-foreground-subtle hover:bg-hover hover:text-foreground"
@@ -377,12 +387,12 @@ export function AppearanceSectionContent({
                 </div>
               }
             />
-            <div className="border-t border-border px-5 py-4">
+            <div className="border-t border-border px-4 py-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-ui-base font-medium text-foreground">
-                  界面皮肤
+                  主题配色
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <Button
                     type="button"
                     variant="ghost"
@@ -413,7 +423,7 @@ export function AppearanceSectionContent({
               </div>
               <div
                 data-testid="ui-theme-grid"
-                className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+                className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-4"
               >
                 {uiThemes.map((item) => (
                   <UiThemeCard
@@ -421,10 +431,7 @@ export function AppearanceSectionContent({
                     themeDef={item}
                     colorScheme={activePreviewMode}
                     active={activeUiThemeId === item.id}
-                    onSelect={() => {
-                      setActiveUiThemeId(item.id);
-                      setActiveUiThemeIdState(item.id);
-                    }}
+                    onSelect={() => setActiveUiThemeId(item.id)}
                     onEdit={
                       item.source === "custom"
                         ? () => {
@@ -445,8 +452,9 @@ export function AppearanceSectionContent({
             </div>
             <SettingsRow
               label="圆角风格"
+              controlLayout="wide"
               control={
-                <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
+                <div className="inline-flex max-w-full flex-wrap rounded-full bg-surface p-0.5">
                   {RADIUS_OPTIONS.map((option) => (
                     <button
                       key={option.id}
@@ -457,9 +465,9 @@ export function AppearanceSectionContent({
                           setUiLayoutPreferences({ radius: option.id }),
                         )
                       }
-                      className={`rounded-md px-3 py-1 text-ui-xs font-medium transition-colors ${
+                      className={`h-7 rounded-full px-2.5 text-ui-base font-medium transition-colors ${
                         layoutPrefs.radius === option.id
-                          ? "bg-card text-foreground shadow-xs"
+                          ? "bg-background text-foreground"
                           : "text-foreground-subtle hover:text-foreground"
                       }`}
                     >
@@ -471,8 +479,9 @@ export function AppearanceSectionContent({
             />
             <SettingsRow
               label="界面密度"
+              controlLayout="wide"
               control={
-                <div className="inline-flex rounded-lg border border-border bg-surface p-0.5">
+                <div className="inline-flex max-w-full flex-wrap rounded-full bg-surface p-0.5">
                   {DENSITY_OPTIONS.map((option) => (
                     <button
                       key={option.id}
@@ -483,9 +492,9 @@ export function AppearanceSectionContent({
                           setUiLayoutPreferences({ density: option.id }),
                         )
                       }
-                      className={`rounded-md px-3 py-1 text-ui-xs font-medium transition-colors ${
+                      className={`h-7 rounded-full px-2.5 text-ui-base font-medium transition-colors ${
                         layoutPrefs.density === option.id
-                          ? "bg-card text-foreground shadow-xs"
+                          ? "bg-background text-foreground"
                           : "text-foreground-subtle hover:text-foreground"
                       }`}
                     >
@@ -495,17 +504,15 @@ export function AppearanceSectionContent({
                 </div>
               }
             />
-            <CustomThemeStudioDialog
-              open={studioOpen}
-              initialMode={studioMode}
-              editingTheme={editingCustomTheme}
-              defaultPolarity={activePreviewMode}
-              onOpenChange={setStudioOpen}
-              onSaved={(saved) => {
-                setUiThemes(listUiThemes());
-                setActiveUiThemeIdState(saved.id);
-              }}
-            />
+            {studioOpen && studioSource ? (
+              <CustomThemeStudioDialog
+                initialMode={studioMode}
+                source={studioSource}
+                editing={editingCustomTheme !== null}
+                defaultPolarity={activePreviewMode}
+                onOpenChange={setStudioOpen}
+              />
+            ) : null}
             <SettingsRow
               label={intl.formatMessage({ id: "settings.uiFontSize" })}
               description={intl.formatMessage({
@@ -522,12 +529,14 @@ export function AppearanceSectionContent({
                 />
               }
             />
-            <div className="border-t border-border px-5 py-3">
-              <button
+            <div className="border-t border-border px-4 py-3">
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 aria-expanded={showMoreFonts}
                 onClick={() => setShowMoreFonts((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 text-ui-sm font-medium text-foreground-subtle transition-colors hover:text-foreground"
+                className="h-auto px-0 text-ui-base font-medium text-foreground-subtle hover:bg-transparent hover:text-foreground"
               >
                 {showMoreFonts ? (
                   <ChevronDownIcon className="size-3.5" aria-hidden="true" />
@@ -535,12 +544,13 @@ export function AppearanceSectionContent({
                   <ChevronRightIcon className="size-3.5" aria-hidden="true" />
                 )}
                 更多字体设置
-              </button>
+              </Button>
             </div>
             {showMoreFonts ? (
               <>
                 <SettingsRow
                   label="正文字体"
+                  controlLayout="wide"
                   control={
                     <FontFamilyField
                       value={fontPrefs.textFontFamily}
@@ -556,6 +566,7 @@ export function AppearanceSectionContent({
                 />
                 <SettingsRow
                   label="代码字体"
+                  controlLayout="wide"
                   control={
                     <FontFamilyField
                       value={fontPrefs.codeFontFamily}

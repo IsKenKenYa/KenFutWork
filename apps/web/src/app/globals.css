@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "tailwind-scrollbar-hide/v4";
 @import "shadcn/tailwind.css";
+@import "../components/workbench/zcode/ui-typography.css";
 @import "./code-shell.css";
 
 /* streamdown 的运行时类名不在本仓源码里，显式扫描防 Tailwind 漏编（照搬 zcode styles.css 的接法） */
@@ -83,19 +84,6 @@
    background-alt、markdown-inline-code）以 zcode 定义为准；palette 变量（--color-neutral-* 等）
    用 Tailwind v4 默认主题色。滚动条例外：保留本仓细滚动条（用户点名的全项目偏好，见下文滚动条段）。 */
 @theme {
-    /* Windows 的 Consolas 不含中文字形，Tailwind 默认栈最终会让中文落到宋体。
-       保留各平台西文等宽字体，并在通用 monospace 前显式加入各平台 CJK 无衬线字体。 */
-    --font-mono:
-        ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
-        "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", monospace;
-    --text-ui-xl: calc(var(--ui-font-size) + 4px);
-    --text-ui-lg: calc(var(--ui-font-size) + 2px);
-    --text-ui-base: var(--ui-font-size);
-    --text-ui-caption: calc(var(--ui-font-size) - 1px);
-    --text-ui-sm: calc(var(--ui-font-size) - 2px);
-    --text-ui-xs: calc(var(--ui-font-size) - 4px);
-    /* iOS Safari 会缩放小于 16px 的聚焦输入；该平台下限不能跟随界面字号降低。 */
-    --text-mobile-input-safe: 16px;
     --animated-gradient-text-strong: rgba(10, 10, 10, 1);
     --animated-gradient-text-soft: rgba(10, 10, 10, 0.22);
     --color-background-alt: color-mix(in oklab, var(--color-neutral-100) 60%, transparent);
@@ -155,7 +143,6 @@
 }
 
 :root {
-    --ui-font-size: 14px;
     --background: oklch(1 0 0);
     --foreground: oklch(0.145 0 0);
     --card: oklch(1 0 0);

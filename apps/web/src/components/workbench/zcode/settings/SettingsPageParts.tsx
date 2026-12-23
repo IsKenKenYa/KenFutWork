@@ -154,7 +154,7 @@ export function SettingsRow({
             {label}
           </div>
           {description ? (
-            <div className="mt-1 text-ui-sm leading-5 text-foreground-subtle">
+            <div className="mt-1 text-ui-caption leading-normal text-foreground-subtle">
               {description}
             </div>
           ) : null}
