@@ -49,7 +49,11 @@ it("Harness 驱动清单只返回已注册摘要并拒绝未认证请求", async
   ).toEqual([
     {
       id: "first-party",
+      agentRef: "first-party",
+      providerId: "first-party",
       displayName: "内置引擎",
+      iconKind: "first-party",
+      available: true,
       capabilities: {
         context: "host",
         compaction: true,
@@ -59,5 +63,118 @@ it("Harness 驱动清单只返回已注册摘要并拒绝未认证请求", async
       },
     },
   ]);
+  await app.close();
+});
+
+it("listAgents 展开本机 Agent 并隔离单个驱动探测失败", async () => {
+  const app = Fastify();
+  const localAccess = {
+    authenticate: async () => ({
+      instanceId: "instance",
+      accessClientId: "client",
+    }),
+  };
+  registerHarnessProviderRoutes(app, {
+    localAccess,
+    list: () => [
+      {
+        id: "first-party",
+        displayName: "内置引擎",
+        capabilities: {
+          context: "host",
+          compaction: true,
+          branch: true,
+          subagents: true,
+          nativeTools: false,
+        },
+        provider: {
+          id: "first-party",
+          open: async () => {
+            throw new Error("unused");
+          },
+        },
+      },
+      {
+        id: "broken-driver",
+        displayName: "故障驱动",
+        capabilities: {
+          context: "host",
+          compaction: false,
+          branch: false,
+          subagents: false,
+          nativeTools: true,
+        },
+        listAgents: async () => {
+          throw new Error("probe boom");
+        },
+        provider: {
+          id: "broken-driver",
+          open: async () => {
+            throw new Error("unused");
+          },
+        },
+      },
+      {
+        id: "opencode",
+        displayName: "OpenCode",
+        capabilities: {
+          context: "host",
+          compaction: true,
+          branch: false,
+          subagents: false,
+          nativeTools: true,
+        },
+        listAgents: async () => [
+          {
+            id: "opencode:default",
+            agentRef: "opencode:default",
+            providerId: "opencode",
+            displayName: "OpenCode",
+            capabilities: {
+              context: "host",
+              compaction: true,
+              branch: false,
+              subagents: false,
+              nativeTools: true,
+            },
+            iconKind: "opencode",
+            authMode: "native",
+            authModes: ["native", "host-provider"],
+            available: true,
+            version: "1.18.30",
+            binaryPath: "D:\\nvm\\v22.20.0\\opencode.cmd",
+            signedIn: true,
+            supportsDirectInvocation: true,
+          },
+        ],
+        provider: {
+          id: "opencode",
+          open: async () => {
+            throw new Error("unused");
+          },
+        },
+      },
+    ],
+  });
+  const response = await app.inject({
+    method: "GET",
+    url: "/api/instance/harness-providers",
+  });
+  expect(response.statusCode).toBe(200);
+  const providers = harnessProviderListResponseSchema.parse(
+    response.json(),
+  ).providers;
+  expect(providers.map((item) => item.id)).toEqual([
+    "first-party",
+    "opencode:default",
+  ]);
+  expect(providers[1]).toMatchObject({
+    providerId: "opencode",
+    iconKind: "opencode",
+    authMode: "native",
+    authModes: ["native", "host-provider"],
+    available: true,
+    version: "1.18.30",
+  });
   await app.close();
 });

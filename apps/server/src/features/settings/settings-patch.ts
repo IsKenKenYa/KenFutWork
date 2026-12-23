@@ -190,6 +190,9 @@ function governanceWrites({
     ...(patch.marketSourceNames === undefined
       ? []
       : [["marketSourceNames", patch.marketSourceNames]]),
+    ...(patch.cliDriverPreferences === undefined
+      ? []
+      : [["cliDriverPreferences", patch.cliDriverPreferences]]),
   ]);
   if (Object.keys(runtimePatch).length > 0) {
     writes.push(writer.upsertRuntimeGovernance(instanceId, runtimePatch));

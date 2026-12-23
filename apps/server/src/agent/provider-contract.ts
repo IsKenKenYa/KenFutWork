@@ -1,4 +1,9 @@
-import type { StreamEvent } from "@kenfutwork/shared";
+import type {
+  HarnessAuthMode,
+  HarnessIconKind,
+  MessageSender,
+  StreamEvent,
+} from "@kenfutwork/shared";
 import { streamEventSchema } from "@kenfutwork/shared";
 import type { RunUsageTotals } from "../features/usage/run-usage-accumulator.js";
 import type { CompactionPlan } from "./auto-compact.js";
@@ -96,6 +101,8 @@ export interface AgentProviderContext {
   conversationId: string;
   /** 选用的 Harness 驱动标识；未指定时走内置第一方驱动。 */
   harnessId?: string;
+  /** 群聊发言者信息：存在时由驱动或运行时写入流事件 `sender`。 */
+  sender?: MessageSender;
   /** 宿主解析的只读模型路由元信息，供外部 Harness 对齐模型与上下文窗口。 */
   modelRoute?: HarnessModelRoute;
   /** 宿主运行时治理限制，确保不同 Harness 共享同一套实例设置。 */
@@ -125,12 +132,58 @@ export interface AgentRuntimeProvider {
   ): AgentProviderSession | Promise<AgentProviderSession>;
 }
 
+/** 单个可用 Agent 摘要（由驱动 `listAgents` 返回，用于主输入框与群聊成员选择器）。 */
+export interface HarnessAgentDescriptor {
+  id: string;
+  agentRef: string;
+  displayName: string;
+  providerId: string;
+  iconKind: HarnessIconKind;
+  capabilities: HarnessCapabilities;
+  authMode?: HarnessAuthMode;
+  authModes?: readonly HarnessAuthMode[];
+  available: boolean;
+  unavailableReason?: string;
+  version?: string;
+  binaryPath?: string;
+  signedIn?: boolean;
+  supportsDirectInvocation?: boolean;
+}
+
 /** 注册到 capabilities 扩展点的可插拔 Harness 驱动描述。 */
 export interface RegisteredHarnessProvider {
   id: string;
   displayName: string;
   capabilities: HarnessCapabilities;
   provider: AgentRuntimeProvider;
+  iconKind?: HarnessIconKind;
+  authModes?: readonly HarnessAuthMode[];
+  /** 可选动态枚举：按可信实例返回该驱动下的可用 Agent（含本机探测与登录态）。 */
+  listAgents?(context: {
+    instanceId: string;
+  }):
+    | readonly HarnessAgentDescriptor[]
+    | Promise<readonly HarnessAgentDescriptor[]>;
+}
+
+/**
+ * 解析 `<providerId>:<agentId>` 或精确 `<providerId>` 到已注册驱动。
+ * 保持未知 ID 返回 undefined，由调用方明确报错。
+ */
+export function findRegisteredHarnessProvider(
+  registered: readonly RegisteredHarnessProvider[],
+  harnessId: string | undefined,
+): RegisteredHarnessProvider | undefined {
+  const normalized = harnessId?.trim();
+  if (!normalized) return undefined;
+  const exact = registered.find((entry) => entry.id === normalized);
+  if (exact) return exact;
+  const colon = normalized.indexOf(":");
+  if (colon > 0) {
+    const providerId = normalized.slice(0, colon);
+    return registered.find((entry) => entry.id === providerId);
+  }
+  return undefined;
 }
 
 export type HarnessProvider = AgentRuntimeProvider;

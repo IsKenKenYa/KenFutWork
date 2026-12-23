@@ -177,6 +177,10 @@ import {
   generateImageRequestSchema,
   generateVideoRequestSchema,
   generationSubmissionSchema,
+  groupChatCreateRequestSchema,
+  groupChatListResponseSchema,
+  groupChatMessageRequestSchema,
+  groupChatSummarySchema,
   harnessProviderListResponseSchema,
   harnessStorageMetricsQuerySchema,
   harnessStorageMetricsResponseSchema,
@@ -3629,6 +3633,82 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "导出会话对话记录",
     description:
       "在当前本地实例作用域内导出指定会话的完整 Markdown 或 JSON 对话记录，自动剔除内部凭据与原始大二进制，仅保留可读对话与工具摘要；会话不存在或跨实例返回 404。",
+  },
+  // ---- group-chats.ts（多 Agent 群聊与会话级 Agent 归属）----
+  {
+    method: "get",
+    path: "/api/conversations/agents",
+    tag: "settings",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: groupChatListResponseSchema,
+    summary: "列出普通对话与多 Agent 群聊",
+    description:
+      "返回当前本地实例下未删除、未归档的普通单 Agent 对话与多 Agent 群聊（按更新时间倒序），含 conversationKind、agentRef、groupAdminAgentRef 与 groupMembers，与 Task 折叠分组相互独立。",
+  },
+  {
+    method: "post",
+    path: "/api/group-chats",
+    tag: "settings",
+    auth: "local",
+    successStatus: 201,
+    requestSchema: groupChatCreateRequestSchema,
+    responseSchema: groupChatSummarySchema,
+    summary: "创建多 Agent 群聊",
+    description:
+      "在当前实例下创建一条 conversation_kind=group 的群聊根会话，校验至少两名不同成员且管理员属于已选成员列表，支持内置引擎与本机 CLI Agent 混编。",
+  },
+  {
+    method: "patch",
+    path: "/api/conversations/:id/agent",
+    tag: "settings",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: z.object({ agentRef: z.string().trim().min(1).max(160) }),
+    responseSchema: groupChatSummarySchema,
+    summary: "设置单人对话的 Agent 归属",
+    description:
+      "仅允许在空白单人对话上绑定或切换 agentRef；已有历史消息时拒绝静默切换并返回 409，要求新建对话或创建分支。",
+  },
+  {
+    method: "post",
+    path: "/api/group-chats/:id/messages",
+    tag: "settings",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: groupChatMessageRequestSchema,
+    responseSchema: z.object({
+      id: z.string(),
+      sendId: z.string(),
+      targets: z.array(z.string()),
+      replayed: z.boolean(),
+      runIds: z.array(z.string()).optional(),
+    }),
+    summary: "向群聊发送消息并触发管理员或被 @ 成员",
+    description:
+      "支持结构化 mentions 或正文 @成员名 直接唤起目标成员；未指定时默认交给群聊管理员 Agent 处理。sendId 提供幂等去重，同键参数冲突返回 409。",
+  },
+  {
+    method: "post",
+    path: "/api/group-chats/:id/stop",
+    tag: "settings",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: z.object({ stopped: z.boolean(), id: z.string() }),
+    summary: "停止群聊中的全部在途运行",
+    description:
+      "取消指定群聊会话下管理员及全部成员 Agent 的在途 Run，并等待取消结算。",
+  },
+  {
+    method: "delete",
+    path: "/api/group-chats/:id",
+    tag: "settings",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: z.object({ deleted: z.boolean(), id: z.string() }),
+    summary: "删除多 Agent 群聊",
+    description:
+      "按软删除墓碑规则清空 state、agent_ref、group_admin_agent_ref 与 group_members，同步清理关联的团队任务板与消息板，阻止迟到消息复活已删群聊。",
   },
   // ---- settings.ts（实例设置）----
   {

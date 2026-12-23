@@ -1535,7 +1535,7 @@ export function createCodeUiRepository(
           "SELECT pg_advisory_xact_lock(hashtextextended('harness-instance:' || :instance::text,0))",
         );
         await scoped.execute(
-          `update public.code_ui_sessions set deleted_at = now(), state = null, parent_tool_call_id = null, active_run_id = null, root_directory = null, additional_directories = null, unread_at = null, last_unread_at = 0, pin_revision = 0, pinned=false, archived=false, scope_generation = scope_generation + 1, branch_generation=branch_generation+1, execution_state = 'failed', revision = revision + 1
+          `update public.code_ui_sessions set deleted_at = now(), state = null, agent_ref = null, group_admin_agent_ref = null, group_members = '[]'::jsonb, parent_tool_call_id = null, active_run_id = null, root_directory = null, additional_directories = null, unread_at = null, last_unread_at = 0, pin_revision = 0, pinned=false, archived=false, scope_generation = scope_generation + 1, branch_generation=branch_generation+1, execution_state = 'failed', revision = revision + 1
             where instance_id = :instance and root_session_id = $1 and deleted_at is null`,
           [rootSessionId],
         );

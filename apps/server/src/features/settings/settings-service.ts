@@ -94,6 +94,7 @@ export type InstanceSettingsPatch = Partial<
   executeTimeoutMs?: number | undefined;
   harnessCaptureFullState?: boolean | undefined;
   defaultHarnessId?: string | undefined;
+  cliDriverPreferences?: InstanceSettings["cliDriverPreferences"] | undefined;
   subagentModelOverrides?:
     | InstanceSettings["subagentModelOverrides"]
     | undefined;
@@ -398,6 +399,13 @@ export function createSettingsService(options: {
         const parsed = instanceSettingsSchema.shape.marketSourceNames.safeParse(
           runtimeValues.marketSourceNames,
         );
+        return parsed.success ? parsed.data : {};
+      })(),
+      cliDriverPreferences: (() => {
+        const parsed =
+          instanceSettingsSchema.shape.cliDriverPreferences.safeParse(
+            runtimeValues.cliDriverPreferences,
+          );
         return parsed.success ? parsed.data : {};
       })(),
       // 治理五项（DEC-17/DEC-18）：默认值/护栏唯一属主是 shared governance.ts；

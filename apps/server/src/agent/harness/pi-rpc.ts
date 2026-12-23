@@ -1,8 +1,5 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
@@ -13,6 +10,10 @@ import type {
   AgentProviderSession,
   AgentRuntimeProvider,
 } from "../provider-contract.js";
+import {
+  HOST_MCP_SECRET_HEADER,
+  startHostMcpBridge,
+} from "./host-mcp-bridge.js";
 
 /**
  * Pi RPC 外部 Harness 驱动。
@@ -72,11 +73,6 @@ interface PiToolCatalogItem {
   parameters: Record<string, unknown>;
 }
 
-interface PiToolBridge {
-  url: string;
-  server: Server;
-}
-
 /** 把宿主工具目录生成一个最小 Pi 扩展：只注册工具，不放开 Pi 内置工具。 */
 function extensionSource(input: {
   bridgeUrl: string;
@@ -110,7 +106,7 @@ export default function (pi) {
           method: "POST",
           headers: {
             "content-type": "application/json",
-            "x-kenfutwork-harness": BRIDGE_SECRET,
+            ${JSON.stringify(HOST_MCP_SECRET_HEADER)}: BRIDGE_SECRET,
           },
           body: JSON.stringify({ name: tool.name, args: params, toolCallId }),
           signal,
@@ -123,63 +119,6 @@ export default function (pi) {
   }
 }
 `;
-}
-
-async function startToolBridge(
-  context: AgentProviderContext,
-  tools: readonly PiToolCatalogItem[],
-  secret: string,
-): Promise<PiToolBridge> {
-  const server = createServer(async (request, response) => {
-    if (request.method !== "POST" || request.url !== "/tool") {
-      response.writeHead(404).end();
-      return;
-    }
-    if (request.headers["x-kenfutwork-harness"] !== secret) {
-      response.writeHead(403).end();
-      return;
-    }
-    let body = "";
-    for await (const chunk of request) body += chunk;
-    try {
-      const parsed = JSON.parse(body) as {
-        name?: unknown;
-        args?: unknown;
-        toolCallId?: unknown;
-      };
-      if (
-        typeof parsed.name !== "string" ||
-        !parsed.args ||
-        typeof parsed.args !== "object" ||
-        Array.isArray(parsed.args) ||
-        typeof parsed.toolCallId !== "string"
-      )
-        throw new Error("工具调用参数不合法。");
-      if (!tools.some((tool) => tool.name === parsed.name))
-        throw new Error(`工具不属于当前 Harness 目录：${parsed.name}`);
-      const result = await context.tools.execute(
-        parsed.name,
-        parsed.args as Record<string, unknown>,
-        parsed.toolCallId,
-      );
-      response
-        .writeHead(200, { "content-type": "application/json" })
-        .end(JSON.stringify({ ok: true, result }));
-    } catch (error) {
-      response.writeHead(200, { "content-type": "application/json" }).end(
-        JSON.stringify({
-          ok: false,
-          error: error instanceof Error ? error.message : String(error),
-        }),
-      );
-    }
-  });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve());
-  });
-  const address = server.address() as AddressInfo;
-  return { server, url: `http://127.0.0.1:${address.port}/tool` };
 }
 
 function textOfContent(content: unknown): string {
@@ -302,8 +241,12 @@ export function createPiRpcHarnessProvider(
         description: tool.description,
         parameters: structuredClone(tool.parameters),
       }));
-      const secret = randomUUID();
-      const bridge = await startToolBridge(context, tools, secret);
+      const bridge = await startHostMcpBridge({
+        context,
+        tools,
+        serverName: "kenfutwork-pi-host",
+      });
+      const secret = bridge.secret;
       let extensionDirectory: string | undefined;
       let extensionPath: string | undefined;
       if (tools.length > 0) {
@@ -311,7 +254,7 @@ export function createPiRpcHarnessProvider(
         extensionPath = join(extensionDirectory, "host-tools.js");
         await writeFile(
           extensionPath,
-          extensionSource({ bridgeUrl: bridge.url, secret, tools }),
+          extensionSource({ bridgeUrl: bridge.toolUrl, secret, tools }),
           { encoding: "utf8", mode: 0o600 },
         );
       }
@@ -326,7 +269,7 @@ export function createPiRpcHarnessProvider(
           stdio: ["pipe", "pipe", "pipe"],
           env: {
             ...(options.env ?? process.env),
-            KENFUTWORK_PI_BRIDGE_URL: bridge.url,
+            KENFUTWORK_PI_BRIDGE_URL: bridge.toolUrl,
             KENFUTWORK_PI_BRIDGE_SECRET: secret,
           },
         },
@@ -341,10 +284,7 @@ export function createPiRpcHarnessProvider(
         released = true;
         if (child.exitCode === null && child.signalCode === null)
           child.kill("SIGTERM");
-        await new Promise<void>((resolve) => {
-          bridge.server.close(() => resolve());
-          setTimeout(resolve, 2_000).unref();
-        });
+        await bridge.close();
         if (extensionDirectory)
           await rm(extensionDirectory, { recursive: true, force: true });
       };

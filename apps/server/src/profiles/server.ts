@@ -45,6 +45,7 @@ import { createJobLoopPlugin } from "../features/jobs/job-loop-plugin.js";
 import type { JobService } from "../features/jobs/job-service.js";
 import { createJobsPlugin } from "../features/jobs/plugin.js";
 import { createKnowledgePlugin } from "../features/knowledge/plugin.js";
+import { createLocalAgentsPlugin } from "../features/local-agents/plugin.js";
 import {
   createLocalAccessPlugin,
   createLocalAccessRoutesPlugin,
@@ -331,6 +332,7 @@ export function serverProfile(deps: ServerProfileDeps): PluginDefinition[] {
         : { mockEventDelayMs: deps.mockEventDelayMs }),
     }),
     createPiRpcHarnessPlugin(),
+    createLocalAgentsPlugin(),
     createCodeUiPlugin(),
     createProjectEditorPlugin(),
     createTaskOrganizationPlugin(),
