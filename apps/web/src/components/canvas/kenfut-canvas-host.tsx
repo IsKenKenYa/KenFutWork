@@ -566,8 +566,9 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
       ref={containerRef}
       aria-label="画布工作区"
       data-testid="kenfut-canvas-host"
+      data-kfc-theme={canvasTheme}
       style={hostCanvasLayoutStyle}
-      className="relative h-full w-full overflow-hidden bg-background"
+      className="relative h-full w-full overflow-hidden bg-background text-foreground"
       onDragOver={(event) => {
         if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
       }}
@@ -578,14 +579,14 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
       <Surface
         variant="glass"
         padding="none"
-        className="absolute top-2.5 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-1 rounded-full p-0.5"
+        className="absolute top-2.5 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-1 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-0.5 text-foreground shadow-[var(--kfc-shadow-float)]"
       >
         <SegmentedControl<CanvasViewMode>
           ariaLabel="工作区视图切换"
           value={viewMode}
           onValueChange={setViewMode}
           options={VIEW_MODE_OPTIONS}
-          className="border-0 bg-transparent p-0 shadow-none backdrop-blur-none"
+          className="border-0 bg-transparent p-0 shadow-none backdrop-blur-none [&_[data-slot=segmented-control-item]]:rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]"
         />
         <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border/70" />
         <Button
@@ -603,13 +604,17 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           }
           className={
             assetLibraryOpen
-              ? "h-7 gap-1.5 rounded-full px-2.5 text-xs font-medium"
-              : "h-7 gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+              ? "h-7 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
+              : "h-7 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
           }
         >
           <Library className="h-3.5 w-3.5" />
           <span>资产库</span>
-          <Badge variant={assetLibraryOpen ? "outline" : "secondary"} size="sm">
+          <Badge
+            variant={assetLibraryOpen ? "outline" : "secondary"}
+            size="sm"
+            className="rounded-[var(--kfc-chrome-radius,var(--kfc-radius))]"
+          >
             {mediaAssetCount}
           </Badge>
         </Button>
@@ -628,8 +633,8 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           }
           className={
             storyboardOpen
-              ? "h-7 gap-1.5 rounded-full px-2.5 text-xs font-medium"
-              : "h-7 gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+              ? "h-7 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
+              : "h-7 gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
           }
         >
           <Clapperboard className="h-3.5 w-3.5" />

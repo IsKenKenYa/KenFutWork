@@ -92,19 +92,19 @@ export function BrandKitSelector({
         type="button"
         disabled={updating}
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1.5 rounded-xl bg-card border border-border shadow-sm px-3 py-1.5 text-sm transition-colors hover:bg-card disabled:opacity-50"
+        className="flex h-8 items-center gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card px-3 text-sm text-foreground shadow-[var(--kfc-shadow-float)] transition-colors hover:bg-accent disabled:opacity-50"
       >
         <span className="truncate max-w-[120px]">{label}</span>
-        <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
+        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full z-50 mt-1.5 min-w-[180px] rounded-xl border bg-popover shadow-lg p-1.5">
+        <div className="absolute left-0 top-full z-50 mt-1.5 min-w-[180px] rounded-[var(--kfc-radius)] border-[length:var(--kfc-border-width,1px)] border-border bg-popover p-1.5 text-popover-foreground shadow-[var(--kfc-shadow-float)]">
           {/* Unbind option */}
           <button
             type="button"
             onClick={() => handleSelect(null)}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-muted transition-colors cursor-pointer"
+            className="flex w-full items-center gap-2 rounded-[var(--kfc-radius-sm)] px-3 py-2 text-sm text-foreground transition-colors hover:bg-accent cursor-pointer"
           >
             <span className="h-4 w-4 shrink-0">
               {currentBrandKitId === null && <Check className="h-4 w-4" />}
@@ -118,7 +118,7 @@ export function BrandKitSelector({
               key={kit.id}
               type="button"
               onClick={() => handleSelect(kit.id)}
-              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-muted transition-colors cursor-pointer"
+              className="flex w-full items-center gap-2 rounded-[var(--kfc-radius-sm)] px-3 py-2 text-sm text-foreground transition-colors hover:bg-accent cursor-pointer"
             >
               <span className="h-4 w-4 shrink-0">
                 {kit.id === currentBrandKitId && <Check className="h-4 w-4" />}
@@ -152,9 +152,9 @@ export function BrandKitSelector({
                 window.location.assign("/brand-kit");
               }
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-muted transition-colors cursor-pointer"
+            className="flex w-full items-center gap-2 rounded-[var(--kfc-radius-sm)] px-3 py-2 text-sm text-foreground transition-colors hover:bg-accent cursor-pointer"
           >
-            <Settings2 className="h-3.5 w-3.5 shrink-0 opacity-70" />
+            <Settings2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             <span>管理品牌套件…</span>
           </button>
         </div>

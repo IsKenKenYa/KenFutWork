@@ -26,6 +26,7 @@ import {
   type KenFutCanvasHostActions,
   renderDocumentScreenshot,
 } from "../src/components/canvas/kenfut-canvas-host";
+import { useKenFutCanvasTheme } from "../src/components/canvas/kenfut-canvas-toolbar";
 import type { WebSocketHandle } from "../src/hooks/use-websocket";
 import { createCanvasDraftStore } from "../src/lib/canvas-draft-store";
 
@@ -3390,6 +3391,96 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       expect(
         screen.queryByTestId("asset-library-node-node-removable"),
       ).toBeNull();
+    });
+  });
+
+  it("切换画布主题时同步更新宿主 data-kfc-theme 并在多个 useKenFutCanvasTheme 调用点间实时同步", async () => {
+    window.localStorage.removeItem("kenfut-canvas:theme");
+    const ws = createWsStub();
+    mocks.fetchProject.mockResolvedValue({
+      project: { id: "project-theme", name: "主题项目", rootDir: "/tmp/theme" },
+    });
+
+    function ThemeConsumer({ testId }: { testId: string }) {
+      const [theme, setTheme] = useKenFutCanvasTheme();
+      return (
+        <div data-testid={testId} data-theme={theme}>
+          <button
+            type="button"
+            data-testid={`${testId}-swiss`}
+            onClick={() => setTheme("swiss")}
+          >
+            切换瑞士
+          </button>
+        </div>
+      );
+    }
+
+    const initialContent = createEmptyCanvasDocument({ id: "canvas-theme" });
+    render(
+      <>
+        <ThemeConsumer testId="theme-consumer-a" />
+        <ThemeConsumer testId="theme-consumer-b" />
+        <KenFutCanvasHost
+          canvasId="canvas-theme"
+          projectId="project-theme"
+          revision="rev-t-1"
+          accessToken="tok"
+          initialContent={initialContent}
+          remoteSnapshot={null}
+          onRemoteSnapshotHandled={vi.fn()}
+          onRevisionChanged={vi.fn()}
+          onPrepareAssetOperation={vi.fn()}
+          ws={ws}
+        />
+      </>,
+    );
+
+    const host = screen.getByTestId("kenfut-canvas-host");
+    const consumerA = screen.getByTestId("theme-consumer-a");
+    const consumerB = screen.getByTestId("theme-consumer-b");
+    expect(host.getAttribute("data-kfc-theme")).toBe("graphite");
+    expect(consumerA.getAttribute("data-theme")).toBe("graphite");
+    expect(consumerB.getAttribute("data-theme")).toBe("graphite");
+
+    fireEvent.click(screen.getByTestId("theme-consumer-a-swiss"));
+    await waitFor(() => {
+      expect(host.getAttribute("data-kfc-theme")).toBe("swiss");
+      expect(consumerA.getAttribute("data-theme")).toBe("swiss");
+      expect(consumerB.getAttribute("data-theme")).toBe("swiss");
+    });
+    expect(window.localStorage.getItem("kenfut-canvas:theme")).toBe("swiss");
+
+    // 验证跨标签 storage 事件同步
+    act(() => {
+      window.localStorage.setItem("kenfut-canvas:theme", "paper");
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "kenfut-canvas:theme",
+          newValue: "paper",
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(host.getAttribute("data-kfc-theme")).toBe("paper");
+      expect(consumerA.getAttribute("data-theme")).toBe("paper");
+      expect(consumerB.getAttribute("data-theme")).toBe("paper");
+    });
+
+    // 验证清空偏好后回到默认主题
+    act(() => {
+      window.localStorage.removeItem("kenfut-canvas:theme");
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "kenfut-canvas:theme",
+          newValue: null,
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(host.getAttribute("data-kfc-theme")).toBe("graphite");
+      expect(consumerA.getAttribute("data-theme")).toBe("graphite");
+      expect(consumerB.getAttribute("data-theme")).toBe("graphite");
     });
   });
 });

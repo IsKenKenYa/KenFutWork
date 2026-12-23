@@ -91,7 +91,7 @@ export function EditableCanvasName({
               setEditing(false);
             }
           }}
-          className="h-8 rounded-lg bg-card border border-border px-2.5 text-sm font-medium text-foreground outline-none focus:ring-1 focus:ring-ring/20 max-w-[200px]"
+          className="h-8 rounded-[var(--kfc-radius-sm)] bg-card border-[length:var(--kfc-border-width,1px)] border-border px-2.5 text-sm font-medium text-foreground outline-none focus:ring-1 focus:ring-ring/20 max-w-[200px]"
         />
         {error ? (
           <p role="alert" className="text-xs text-destructive">
@@ -106,7 +106,7 @@ export function EditableCanvasName({
     <button
       type="button"
       onClick={startEditing}
-      className="h-8 rounded-lg bg-transparent hover:bg-card px-2.5 text-sm font-medium text-foreground transition-colors truncate max-w-[200px] cursor-text"
+      className="h-8 rounded-[var(--kfc-radius-sm)] bg-transparent hover:bg-muted px-2.5 text-sm font-medium text-foreground transition-colors truncate max-w-[200px] cursor-text"
       title={canvas.name}
     >
       {canvas.name}

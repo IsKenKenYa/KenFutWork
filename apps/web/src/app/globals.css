@@ -316,6 +316,35 @@
     --color-plugin-node-foreground: var(--color-amber-300);
 }
 
+/* 画布工作区主题统一桥接：确保宿主顶栏、列表、剪辑、资产库与分镜工坊全部随当前画布主题同步换肤 */
+[data-kfc-theme] {
+    --background: var(--kfc-bg);
+    --foreground: var(--kfc-text);
+    --card: var(--kfc-chrome-bg);
+    --card-foreground: var(--kfc-text);
+    --popover: var(--kfc-surface);
+    --popover-foreground: var(--kfc-text);
+    --primary: var(--kfc-primary-bg);
+    --primary-foreground: var(--kfc-primary-text);
+    --secondary: var(--kfc-surface-elevated);
+    --secondary-foreground: var(--kfc-text);
+    --muted: var(--kfc-field-bg);
+    --muted-foreground: var(--kfc-text-muted);
+    --accent: var(--kfc-surface-elevated);
+    --accent-foreground: var(--kfc-text);
+    --destructive: var(--kfc-danger);
+    --border: var(--kfc-border);
+    --input: var(--kfc-border);
+    --ring: var(--kfc-accent-ring);
+    --radius: var(--kfc-radius-sm);
+    --radius-sm: calc(var(--kfc-radius-sm) * 0.75);
+    --radius-md: var(--kfc-radius-sm);
+    --radius-lg: var(--kfc-radius);
+    --radius-xl: var(--kfc-chrome-radius, var(--kfc-radius));
+    color: var(--kfc-text);
+    font-family: var(--kfc-font-ui);
+}
+
 /**
  * 品牌标：随主题黑白（用户口径「深色模式 logo 改成白色」）。
  * 浅色 = 纯黑墨迹（brightness(0)，与旧版一致）；深色 = 纯白剪影（brightness(0) invert(1)），

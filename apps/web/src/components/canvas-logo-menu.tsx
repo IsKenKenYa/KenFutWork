@@ -134,10 +134,10 @@ export function CanvasLogoMenu({
         }}
       >
         <DropdownMenuTrigger
-          className="flex size-8 cursor-pointer items-center justify-center rounded-xl border border-border bg-card shadow-sm outline-none transition-colors hover:bg-card"
+          className="flex size-8 cursor-pointer items-center justify-center rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card text-foreground shadow-[var(--kfc-shadow-float)] outline-none transition-colors hover:bg-accent"
           aria-label="菜单"
         >
-          <Menu className="size-4 text-foreground" />
+          <Menu className="size-4" />
         </DropdownMenuTrigger>
 
         <DropdownMenuContent align="start" sideOffset={6} className="w-56">

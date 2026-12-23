@@ -31,6 +31,7 @@ import {
   KenFutCanvasHost,
   type KenFutCanvasHostActions,
 } from "./canvas/kenfut-canvas-host";
+import { useKenFutCanvasTheme } from "./canvas/kenfut-canvas-toolbar";
 import { CanvasInspector } from "./canvas-inspector";
 import { CanvasLogoMenu } from "./canvas-logo-menu";
 import { EditableCanvasName } from "./editable-canvas-name";
@@ -74,6 +75,7 @@ export function CanvasWorkspaceEditor({
   const isVisible = inlineHost ? inlineHost.isVisible : true;
   const inlineHostRef = useRef(inlineHost);
   inlineHostRef.current = inlineHost;
+  const [canvasTheme] = useKenFutCanvasTheme();
 
   useEffect(() => {
     if (isInline) return;
@@ -639,10 +641,11 @@ export function CanvasWorkspaceEditor({
 
   return (
     <div
+      data-kfc-theme={canvasTheme}
       className={
         isInline
-          ? "relative flex h-full w-full min-h-0 overflow-hidden"
-          : "relative flex h-screen w-screen overflow-hidden"
+          ? "relative flex h-full w-full min-h-0 overflow-hidden bg-background text-foreground"
+          : "relative flex h-screen w-screen overflow-hidden bg-background text-foreground"
       }
     >
       <div className="absolute top-2.5 left-3 z-20 flex h-8 items-center gap-1.5">
@@ -678,7 +681,7 @@ export function CanvasWorkspaceEditor({
               type="button"
               onClick={open}
               title={`插件 ${panel.pluginId} 提供的面板`}
-              className="flex h-8 items-center gap-1.5 rounded-lg border-[0.5px] border-border bg-card px-2.5 text-xs text-muted-foreground shadow-sm transition-colors hover:text-foreground"
+              className="flex h-8 items-center gap-1.5 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card px-2.5 text-xs text-muted-foreground shadow-[var(--kfc-shadow-float)] transition-colors hover:bg-accent hover:text-foreground"
             >
               <PanelsTopLeft className="h-3.5 w-3.5" />
               {panel.title}
@@ -692,7 +695,7 @@ export function CanvasWorkspaceEditor({
           onClick={() => void handleSyncFolderCanvases()}
           title="扫描项目 .kenfutwork/canvases 目录并同步新画布"
           aria-label="扫描本地画布"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[0.5px] border-border bg-card text-muted-foreground shadow-sm transition-colors hover:text-foreground disabled:opacity-50"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card text-muted-foreground shadow-[var(--kfc-shadow-float)] transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
         >
           <FolderSync
             className={
@@ -703,7 +706,7 @@ export function CanvasWorkspaceEditor({
         {folderSyncFeedback && (
           <span
             role="status"
-            className="flex h-8 items-center rounded-lg border-[0.5px] border-border bg-card px-2.5 text-xs text-foreground shadow-sm"
+            className="flex h-8 items-center rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card px-2.5 text-xs text-foreground shadow-[var(--kfc-shadow-float)]"
           >
             {folderSyncFeedback}
           </span>

@@ -56,8 +56,10 @@ function NodeLayersPanel({
           return (
             <div
               key={node.id}
-              className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs transition-colors ${
-                isSelected ? "bg-muted text-foreground" : "hover:bg-muted/60"
+              className={`flex items-center justify-between gap-2 rounded-[var(--kfc-radius-sm)] px-2 py-1.5 text-xs transition-colors ${
+                isSelected
+                  ? "bg-accent text-accent-foreground"
+                  : "hover:bg-accent/60"
               }`}
             >
               <button
@@ -83,7 +85,7 @@ function NodeLayersPanel({
               <button
                 type="button"
                 aria-label={node.hidden ? "显示节点" : "隐藏节点"}
-                className="shrink-0 rounded p-1 text-muted-foreground hover:bg-background hover:text-foreground"
+                className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
                 onClick={() => {
                   store?.getState().dispatch({
                     type: "updateNode",
@@ -117,13 +119,13 @@ export function CanvasInspector(props: Omit<CanvasFilesPanelProps, "active">) {
   };
   return (
     <>
-      <div className="absolute top-3 right-3 z-20 flex gap-1 rounded-lg border border-border bg-card p-1 shadow-sm">
+      <div className="absolute top-3 right-3 z-20 flex gap-1 rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] border-[length:var(--kfc-border-width,1px)] border-border bg-card p-1 text-foreground shadow-[var(--kfc-shadow-float)]">
         <button
           type="button"
           aria-label="图层"
           aria-pressed={tab === "layers"}
           aria-controls="canvas-inspector"
-          className="rounded-md p-1.5 hover:bg-muted aria-pressed:bg-muted"
+          className="rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
           onClick={() => toggleTab("layers")}
         >
           <Layers className="size-4" />
@@ -133,7 +135,7 @@ export function CanvasInspector(props: Omit<CanvasFilesPanelProps, "active">) {
           aria-label="素材"
           aria-pressed={tab === "files"}
           aria-controls="canvas-inspector"
-          className="rounded-md p-1.5 hover:bg-muted aria-pressed:bg-muted"
+          className="rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
           onClick={() => toggleTab("files")}
         >
           <FolderOpen className="size-4" />
@@ -142,7 +144,7 @@ export function CanvasInspector(props: Omit<CanvasFilesPanelProps, "active">) {
           <button
             type="button"
             aria-label="收起"
-            className="rounded-md p-1.5 hover:bg-muted"
+            className="rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
             onClick={() => setTab(null)}
           >
             <X className="size-4" />
@@ -155,7 +157,7 @@ export function CanvasInspector(props: Omit<CanvasFilesPanelProps, "active">) {
           aria-label={tab === "layers" ? "图层" : "素材"}
           hidden={tab === null}
           inert={tab === null}
-          className="absolute inset-y-0 right-0 z-10 flex w-72 max-w-[80vw] flex-col border-l border-border bg-card pt-14 shadow-sm [&[hidden]]:hidden"
+          className="absolute inset-y-0 right-0 z-10 flex w-72 max-w-[80vw] flex-col border-l-[length:var(--kfc-border-width,1px)] border-border bg-card pt-14 text-foreground shadow-[var(--kfc-shadow-float)] [&[hidden]]:hidden"
         >
           <div
             hidden={tab !== "layers"}

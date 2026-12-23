@@ -21,6 +21,7 @@ import { useTheme } from "next-themes";
 import { useCallback, useEffect, useState } from "react";
 
 const THEME_STORAGE_KEY = "kenfut-canvas:theme";
+const THEME_CHANGE_EVENT = "kenfut-canvas:theme-change";
 
 /**
  * 画布主题偏好：用户选过则使用保存值，否则跟随应用深浅色（石墨 / 纸面）。
@@ -33,14 +34,41 @@ export function useKenFutCanvasTheme(): [
   const [picked, setPicked] = useState<KenFutCanvasThemeId | null>(null);
 
   useEffect(() => {
-    const stored = window.localStorage.getItem(THEME_STORAGE_KEY) ?? undefined;
-    const meta = getCanvasTheme(stored);
-    if (meta) setPicked(meta.id);
+    const readStored = () => {
+      const stored =
+        window.localStorage.getItem(THEME_STORAGE_KEY) ?? undefined;
+      const meta = getCanvasTheme(stored);
+      setPicked(meta ? meta.id : null);
+    };
+    readStored();
+
+    const handleThemeChange = (event: Event) => {
+      const detail = (event as CustomEvent<unknown>).detail;
+      const meta =
+        typeof detail === "string" ? getCanvasTheme(detail) : undefined;
+      if (meta) setPicked(meta.id);
+    };
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === THEME_STORAGE_KEY || event.key === null) {
+        readStored();
+      }
+    };
+
+    window.addEventListener(THEME_CHANGE_EVENT, handleThemeChange);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener(THEME_CHANGE_EVENT, handleThemeChange);
+      window.removeEventListener("storage", handleStorage);
+    };
   }, []);
 
   const choose = useCallback((theme: KenFutCanvasThemeId) => {
     setPicked(theme);
     window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    window.dispatchEvent(
+      new CustomEvent(THEME_CHANGE_EVENT, { detail: theme }),
+    );
   }, []);
 
   return [picked ?? (resolvedTheme === "light" ? "paper" : "graphite"), choose];
