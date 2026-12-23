@@ -45,6 +45,8 @@ export const MEDIA_PROCESS_CONFIG = {
   } as const,
   defaultClipVideoCodec: "libx264",
   defaultClipAudioCodec: "aac",
+  defaultClipAudioSampleRate: 48000,
+  defaultClipAudioChannels: 2,
   defaultClipPixelFormat: "yuv420p",
   installHint:
     "请先在系统安装 FFmpeg（macOS: brew install ffmpeg；Ubuntu/Debian: sudo apt install ffmpeg；Windows: winget install Gyan.FFmpeg），或通过环境变量 KENFUTWORK_FFMPEG_PATH / KENFUTWORK_FFPROBE_PATH 指定可执行文件路径。",

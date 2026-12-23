@@ -3060,8 +3060,10 @@ span.kfc-edge-label {
 
 .kfc-motion-stage {
   position: relative;
-  width: 100%;
+  width: auto;
+  max-width: 100%;
   max-height: 220px;
+  margin-inline: auto;
   overflow: hidden;
   border: 1px solid var(--kfc-border-subtle);
   border-radius: var(--kfc-radius-sm);

@@ -453,6 +453,9 @@ export function buildStoryboardGraphCommands(
               durationSec,
               shotSize: shot.shotSize,
               cameraMove: shot.cameraMove,
+              ...(effectiveAspectRatio
+                ? { aspectRatio: effectiveAspectRatio }
+                : {}),
               ...(trimmedDialogue ? { dialogue: trimmedDialogue } : {}),
             },
           },

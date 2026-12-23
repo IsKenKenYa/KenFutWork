@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { useCanvasEngine } from "../engine/context.js";
-import { useNodeInputs, useNodeOutputs } from "../engine/flow.js";
+import { resolveNodeInputs, useNodeInputs } from "../engine/flow.js";
 import { findOpenPosition } from "../engine/layout.js";
 import type { NodeTypeDefinition } from "../registry/types.js";
 import type { CanvasNodeData, NodePortDescriptor } from "../schema/index.js";
@@ -117,17 +117,106 @@ function splitUpstreamCopy(
   };
 }
 
+/** 将 #rgb / #rrggbb / #rrggbbaa 规范化为标准 rgba(r, g, b, a) 字符串。 */
+export function colorWithAlpha(hex: string, alpha: number): string {
+  const clampedAlpha = Math.min(
+    1,
+    Math.max(0, Number.isFinite(alpha) ? alpha : 1),
+  );
+  const normalized = hex.trim().replace(/^#/u, "");
+  let r = 245;
+  let g = 158;
+  let b = 11;
+  let baseAlpha = 1;
+  if (/^[0-9a-fA-F]{3}$/u.test(normalized)) {
+    const c0 = normalized.charAt(0);
+    const c1 = normalized.charAt(1);
+    const c2 = normalized.charAt(2);
+    r = Number.parseInt(`${c0}${c0}`, 16);
+    g = Number.parseInt(`${c1}${c1}`, 16);
+    b = Number.parseInt(`${c2}${c2}`, 16);
+  } else if (/^[0-9a-fA-F]{6}$/u.test(normalized)) {
+    r = Number.parseInt(normalized.slice(0, 2), 16);
+    g = Number.parseInt(normalized.slice(2, 4), 16);
+    b = Number.parseInt(normalized.slice(4, 6), 16);
+  } else if (/^[0-9a-fA-F]{8}$/u.test(normalized)) {
+    r = Number.parseInt(normalized.slice(0, 2), 16);
+    g = Number.parseInt(normalized.slice(2, 4), 16);
+    b = Number.parseInt(normalized.slice(4, 6), 16);
+    baseAlpha = Number.parseInt(normalized.slice(6, 8), 16) / 255;
+  }
+  const finalAlpha = Math.round(clampedAlpha * baseAlpha * 1000) / 1000;
+  return `rgba(${r}, ${g}, ${b}, ${finalAlpha})`;
+}
+
+/** 结合上游连接文案解析最终生效的动效配置，供预览、按钮与节点工具共用。 */
+export function resolveEffectiveMotionConfig(
+  params: Record<string, unknown> | undefined,
+  upstreamText: string | undefined,
+): { config: MotionConfig; linked: boolean } {
+  const base = resolveMotionConfig(params);
+  const copy = splitUpstreamCopy(upstreamText, base);
+  return {
+    config: {
+      ...base,
+      title: copy.title,
+      subtitle: copy.subtitle,
+    },
+    linked: copy.linked,
+  };
+}
+
 function prefersReducedMotion(): boolean {
   if (typeof window === "undefined" || !window.matchMedia) return false;
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function renderSnapshotDataUrl(
+function loadSnapshotImage(url: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    if (typeof Image === "undefined") {
+      resolve(null);
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+function drawCoverImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  scale: number,
+): void {
+  const imgW = img.naturalWidth || img.width;
+  const imgH = img.naturalHeight || img.height;
+  if (imgW <= 0 || imgH <= 0) return;
+  const ratio = Math.max(width / imgW, height / imgH) * scale;
+  const drawW = imgW * ratio;
+  const drawH = imgH * ratio;
+  const drawX = x + (width - drawW) * 0.5;
+  const drawY = y + (height - drawH) * 0.5;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, width, height);
+  ctx.clip();
+  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+  ctx.restore();
+}
+
+async function renderMotionFrameToCanvas(
   config: MotionConfig,
   progress: number,
   displayTitle: string,
   displaySubtitle: string,
-): string {
+  refImageUrl?: string,
+): Promise<HTMLCanvasElement> {
   const { width, height } = getMotionCanvasDimensions(config.aspectRatio);
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -138,8 +227,20 @@ function renderSnapshotDataUrl(
   }
 
   const frame = evaluateMotionFrame(progress, config);
+  const refImage = refImageUrl ? await loadSnapshotImage(refImageUrl) : null;
   ctx.fillStyle = config.bgColor;
   ctx.fillRect(0, 0, width, height);
+
+  if (
+    refImage &&
+    config.templateId !== "split-showcase" &&
+    config.templateId !== "product-launch"
+  ) {
+    ctx.save();
+    ctx.globalAlpha = 0.34;
+    drawCoverImage(ctx, refImage, 0, 0, width, height, frame.mediaScale);
+    ctx.restore();
+  }
 
   // 舞台环境光晕
   const glow = ctx.createRadialGradient(
@@ -150,7 +251,7 @@ function renderSnapshotDataUrl(
     height * 0.42,
     width * 0.56,
   );
-  glow.addColorStop(0, `${config.accentColor}44`);
+  glow.addColorStop(0, colorWithAlpha(config.accentColor, 0.27));
   glow.addColorStop(1, "rgba(0, 0, 0, 0)");
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, width, height);
@@ -187,8 +288,70 @@ function renderSnapshotDataUrl(
     ctx.font = `400 ${Math.round(height * 0.04)}px sans-serif`;
     ctx.fillText(displaySubtitle, padX + 20, cardY + cardH * 0.76, cardW - 36);
     ctx.globalAlpha = 1;
-    return canvas.toDataURL("image/png");
+    return canvas;
   }
+
+  if (config.templateId === "split-showcase" && refImage) {
+    const mediaX = Math.round(width * 0.54);
+    const mediaY = Math.round(height * 0.18);
+    const mediaW = Math.round(width * 0.37);
+    const mediaH = Math.round(height * 0.64);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0.12, frame.enterClamped);
+    drawCoverImage(
+      ctx,
+      refImage,
+      mediaX,
+      mediaY,
+      mediaW,
+      mediaH,
+      frame.mediaScale,
+    );
+    ctx.strokeStyle = colorWithAlpha(config.accentColor, 0.33);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(mediaX, mediaY, mediaW, mediaH);
+    ctx.restore();
+  }
+
+  if (config.templateId === "product-launch" && refImage) {
+    const cardW = Math.round(width * 0.58);
+    const cardH = Math.round(height * 0.48);
+    const cardX = Math.round((width - cardW) * 0.5);
+    const cardY = Math.round((height - cardH) * 0.52);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0.08, frame.enterClamped);
+    drawCoverImage(ctx, refImage, cardX, cardY, cardW, cardH, frame.mediaScale);
+    ctx.strokeStyle = colorWithAlpha(config.accentColor, 0.27);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cardX, cardY, cardW, cardH);
+    ctx.restore();
+    ctx.textAlign = "center";
+    ctx.fillStyle = config.accentColor;
+    ctx.font = `600 ${Math.round(Math.min(width, height) * 0.042)}px sans-serif`;
+    ctx.globalAlpha = frame.detail;
+    ctx.fillText(
+      config.kicker || getMotionTemplateMeta(config.templateId).name,
+      width * 0.5,
+      cardY - height * 0.06,
+      width - padX * 2,
+    );
+    ctx.globalAlpha = 0.85 * frame.detail;
+    ctx.fillStyle = config.textColor;
+    ctx.font = `400 ${Math.round(Math.min(width, height) * 0.044)}px sans-serif`;
+    ctx.fillText(
+      `${displayTitle} · ${displaySubtitle}`,
+      width * 0.5,
+      cardY + cardH + height * 0.09,
+      width - padX * 2,
+    );
+    ctx.globalAlpha = 1;
+    return canvas;
+  }
+
+  const maxTextWidth =
+    config.templateId === "split-showcase" && refImage
+      ? Math.round(width * 0.4)
+      : width - padX * 2;
 
   ctx.textAlign = textAlign;
   ctx.fillStyle = config.accentColor;
@@ -198,7 +361,7 @@ function renderSnapshotDataUrl(
     config.kicker || getMotionTemplateMeta(config.templateId).name,
     anchorX,
     centerY - height * 0.16,
-    width - padX * 2,
+    maxTextWidth,
   );
 
   if (config.templateId === "metric-card" && config.metricValue) {
@@ -208,19 +371,19 @@ function renderSnapshotDataUrl(
       config.metricValue,
       anchorX,
       centerY + height * 0.02,
-      width - padX * 2,
+      maxTextWidth,
     );
   } else {
     ctx.globalAlpha = frame.enterClamped;
     ctx.fillStyle = config.textColor;
     ctx.font = `700 ${Math.round(Math.min(width, height) * 0.1)}px sans-serif`;
     const offsetY = (1 - frame.enter) * 18;
-    ctx.fillText(displayTitle, anchorX, centerY + offsetY, width - padX * 2);
+    ctx.fillText(displayTitle, anchorX, centerY + offsetY, maxTextWidth);
   }
 
   // 强调色分割线/进度条
   const barWidth = Math.round(
-    (width - padX * 2) *
+    maxTextWidth *
       (config.templateId === "metric-card" ? 0.65 : 0.36) *
       frame.accent,
   );
@@ -232,14 +395,9 @@ function renderSnapshotDataUrl(
   ctx.globalAlpha = 0.8 * frame.detail;
   ctx.fillStyle = config.textColor;
   ctx.font = `400 ${Math.round(Math.min(width, height) * 0.046)}px sans-serif`;
-  ctx.fillText(
-    displaySubtitle,
-    anchorX,
-    centerY + height * 0.17,
-    width - padX * 2,
-  );
+  ctx.fillText(displaySubtitle, anchorX, centerY + height * 0.17, maxTextWidth);
   ctx.globalAlpha = 1;
-  return canvas.toDataURL("image/png");
+  return canvas;
 }
 
 export const motionNodeDefinition: NodeTypeDefinition = {
@@ -332,20 +490,30 @@ export const motionNodeDefinition: NodeTypeDefinition = {
         mutatesOutputs: true,
       },
       async execute({ node, store }) {
-        const config = resolveMotionConfig(node.data.params);
+        const latestDoc = store.getState().document;
+        const latestNode =
+          latestDoc.nodes.find((item) => item.id === node.id) ?? node;
+        const resolvedInputs = resolveNodeInputs(latestDoc, latestNode.id);
+        const upstreamText = resolvedInputs.byHandle.text?.[0]?.output?.text;
+        const { config } = resolveEffectiveMotionConfig(
+          latestNode.data.params,
+          upstreamText,
+        );
         const recipe = buildMotionMarkdownRecipe(
           config,
-          typeof node.data.label === "string" ? node.data.label : undefined,
+          typeof latestNode.data.label === "string"
+            ? latestNode.data.label
+            : undefined,
         );
-        const prevOutputs = node.data.outputs ?? {};
+        const prevOutputs = latestNode.data.outputs ?? {};
         store.getState().dispatch({
           type: "setNodeOutput",
-          nodeId: node.id,
+          nodeId: latestNode.id,
           status: "succeeded",
           outputs: {
             ...prevOutputs,
             text: {
-              id: `${node.id}-motion-md`,
+              id: `${latestNode.id}-motion-md`,
               kind: "text",
               text: recipe,
               mimeType: "text/markdown",
@@ -419,7 +587,7 @@ function MotionStageVisual(props: {
           style={{
             transform: `translate3d(${(1 - frame.enter) * 16}px, 0, 0) scale(${frame.mediaScale})`,
             opacity: Math.max(0.12, frame.enterClamped),
-            borderColor: `${config.accentColor}55`,
+            borderColor: colorWithAlpha(config.accentColor, 0.33),
           }}
         >
           {refImageUrl ? (
@@ -428,7 +596,7 @@ function MotionStageVisual(props: {
             <div
               className="kfc-motion-media-placeholder"
               style={{
-                background: `linear-gradient(135deg, ${config.accentColor}44, ${config.accentColor}11)`,
+                background: `linear-gradient(135deg, ${colorWithAlpha(config.accentColor, 0.27)}, ${colorWithAlpha(config.accentColor, 0.07)})`,
               }}
             />
           )}
@@ -575,7 +743,7 @@ function MotionStageVisual(props: {
         <span
           className="kfc-motion-pill"
           style={{
-            borderColor: `${config.accentColor}77`,
+            borderColor: colorWithAlpha(config.accentColor, 0.47),
             color: config.accentColor,
             opacity: frame.detail,
           }}
@@ -585,7 +753,7 @@ function MotionStageVisual(props: {
         <div
           className="kfc-motion-hero-card"
           style={{
-            borderColor: `${config.accentColor}44`,
+            borderColor: colorWithAlpha(config.accentColor, 0.27),
             transform: `translate3d(0, ${(1 - frame.enter) * 14}px, 0) scale(${0.92 + 0.08 * frame.enterClamped})`,
             opacity: headlineOpacity,
           }}
@@ -664,7 +832,6 @@ export const MotionNode = memo(function MotionNode(props: NodeProps) {
   const data = (props.data ?? {}) as CanvasNodeData;
   const { store, adapter } = useCanvasEngine();
   const resolvedInputs = useNodeInputs(store, id);
-  const outputs = useNodeOutputs(store, id);
 
   const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState(0.75);
@@ -683,9 +850,17 @@ export const MotionNode = memo(function MotionNode(props: NodeProps) {
     (item) =>
       typeof item.output?.url === "string" && item.output.url.length > 0,
   )?.output?.url;
+  const effectiveMotion = useMemo(
+    () => resolveEffectiveMotionConfig(data.params, upstreamText),
+    [data.params, upstreamText],
+  );
   const resolvedCopy = useMemo(
-    () => splitUpstreamCopy(upstreamText, config),
-    [upstreamText, config],
+    () => ({
+      title: effectiveMotion.config.title,
+      subtitle: effectiveMotion.config.subtitle,
+      linked: effectiveMotion.linked,
+    }),
+    [effectiveMotion],
   );
 
   const label =
@@ -774,13 +949,16 @@ export const MotionNode = memo(function MotionNode(props: NodeProps) {
       ...(selfNode?.parentId ? { parentId: selfNode.parentId } : {}),
     });
     const recipeNodeId = `text-motion-${Date.now().toString(36)}`;
+    const latestOutputs =
+      store.getState().document.nodes.find((item) => item.id === id)?.data
+        .outputs ?? {};
     store.getState().dispatchBatch([
       {
         type: "setNodeOutput",
         nodeId: id,
         status: "succeeded",
         outputs: {
-          ...outputs,
+          ...latestOutputs,
           text: {
             id: `${id}-motion-md`,
             kind: "text",
@@ -837,12 +1015,14 @@ export const MotionNode = memo(function MotionNode(props: NodeProps) {
   const handleCaptureSnapshot = async () => {
     setBusySnapshot(true);
     try {
-      const dataUrl = renderSnapshotDataUrl(
+      const canvas = await renderMotionFrameToCanvas(
         config,
         progress,
         resolvedCopy.title,
         resolvedCopy.subtitle,
+        refImageUrl,
       );
+      const dataUrl = canvas.toDataURL("image/png");
       let finalUrl = dataUrl;
       let assetId: string | undefined;
 
@@ -864,12 +1044,16 @@ export const MotionNode = memo(function MotionNode(props: NodeProps) {
         }
       }
 
+      // 上传异步返回后读取最新 outputs，避免覆盖并发写入的 text 输出。
+      const latestOutputs =
+        store.getState().document.nodes.find((item) => item.id === id)?.data
+          .outputs ?? {};
       store.getState().dispatch({
         type: "setNodeOutput",
         nodeId: id,
         status: "succeeded",
         outputs: {
-          ...outputs,
+          ...latestOutputs,
           image: {
             id: `${id}-snapshot-${Date.now().toString(36)}`,
             kind: "image",
@@ -931,7 +1115,7 @@ export const MotionNode = memo(function MotionNode(props: NodeProps) {
             <div
               className="kfc-motion-glow"
               style={{
-                background: `radial-gradient(circle at 50% 42%, ${config.accentColor}40, transparent 66%)`,
+                background: `radial-gradient(circle at 50% 42%, ${colorWithAlpha(config.accentColor, 0.25)}, transparent 66%)`,
               }}
             />
             <MotionStageVisual

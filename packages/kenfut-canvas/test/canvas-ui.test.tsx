@@ -29,6 +29,7 @@ import {
 } from "../src/engine/templates.js";
 import { resolvePromptWithTextRefs } from "../src/nodes/generation-runner.js";
 import { imageGenNodeDefinition } from "../src/nodes/ImageGenNode.js";
+import { colorWithAlpha } from "../src/nodes/MotionNode.js";
 import {
   BUILTIN_MOTION_TEMPLATES,
   buildMotionMarkdownRecipe,
@@ -1890,7 +1891,117 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
         explicitInputs: {},
       },
     });
-    expect(String(exportResult.recipe)).toContain("Agent 更新片头");
+    // 上游文案已连接至 motion-1，export_motion_recipe 应优先使用上游文案而不是回退本地 params
+    expect(String(exportResult.recipe)).toContain("光影新品发布");
+    expect(String(exportResult.recipe)).toContain("三秒极速出片");
+
+    // 校验 3/6/8 位 hex 颜色规范化工具
+    expect(colorWithAlpha("#f80", 0.25)).toBe("rgba(255, 136, 0, 0.25)");
+    expect(colorWithAlpha("#ff5500", 0.4)).toBe("rgba(255, 85, 0, 0.4)");
+    expect(colorWithAlpha("#ff550080", 0.5)).toBe("rgba(255, 85, 0, 0.251)");
+    expect(colorWithAlpha("invalid", 0.3)).toBe("rgba(245, 158, 11, 0.3)");
+  });
+
+  it("preserves concurrent outputs.text when MotionNode snapshot upload resolves", async () => {
+    const registry = createDemoNodeRegistry();
+    const doc = createEmptyCanvasDocument({ id: "canvas-motion-race" });
+    doc.nodes.push({
+      id: "motion-race",
+      type: "motion",
+      position: { x: 80, y: 80 },
+      size: { width: 320, height: 290 },
+      data: {
+        label: "并发动效",
+        status: "idle",
+        expanded: true,
+        params: { ...DEFAULT_MOTION_TEMPLATE.defaults },
+      },
+    });
+
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    const originalToDataUrl = HTMLCanvasElement.prototype.toDataURL;
+    const stubCtx = {
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      textAlign: "left",
+      globalAlpha: 1,
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      fillText: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      rect: vi.fn(),
+      clip: vi.fn(),
+      drawImage: vi.fn(),
+      createRadialGradient: () => ({ addColorStop: vi.fn() }),
+    } as unknown as CanvasRenderingContext2D;
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+      () => stubCtx,
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+      "data:image/png;base64,ZmFrZQ==",
+    );
+
+    let resolveUpload: ((v: { url: string; assetId: string }) => void) | null =
+      null;
+    const uploadAsset = vi.fn(
+      () =>
+        new Promise<{ url: string; assetId: string }>((resolve) => {
+          resolveUpload = resolve;
+        }),
+    );
+
+    const store = createCanvasStore({ registry, initialDocument: doc });
+    try {
+      render(
+        <div style={{ width: 960, height: 640 }}>
+          <KenFutCanvas
+            store={store}
+            registry={registry}
+            adapter={{ assets: { uploadAsset } }}
+          />
+        </div>,
+      );
+
+      fireEvent.click(screen.getByTestId("motion-capture-frame-motion-race"));
+      await waitFor(() => expect(uploadAsset).toHaveBeenCalledTimes(1));
+
+      // 在上传未完成期间并发写入 outputs.text
+      act(() => {
+        store.getState().dispatch({
+          type: "setNodeOutput",
+          nodeId: "motion-race",
+          status: "succeeded",
+          outputs: {
+            text: {
+              id: "concurrent-md",
+              kind: "text",
+              text: "# Concurrent Motion Recipe",
+              mimeType: "text/markdown",
+            },
+          },
+        });
+      });
+
+      await act(async () => {
+        resolveUpload?.({
+          url: "https://example.test/snap.png",
+          assetId: "asset-snap-1",
+        });
+      });
+
+      const finalOutputs = store
+        .getState()
+        .document.nodes.find((n) => n.id === "motion-race")?.data.outputs;
+      expect(finalOutputs?.image?.url).toBe("https://example.test/snap.png");
+      expect(finalOutputs?.text?.text).toBe("# Concurrent Motion Recipe");
+    } finally {
+      HTMLCanvasElement.prototype.getContext = originalGetContext;
+      HTMLCanvasElement.prototype.toDataURL = originalToDataUrl;
+    }
   });
 
   it("instantiates motion-product-launch builtin template with connected motion stage", () => {

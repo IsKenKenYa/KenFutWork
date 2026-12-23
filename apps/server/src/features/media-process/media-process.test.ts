@@ -531,17 +531,54 @@ describe("media-process argument builders and scene parser", () => {
       "3.5",
       "-i",
       "/w/still.png",
+      "-f",
+      "lavfi",
+      "-t",
+      "3.5",
+      "-i",
+      "anullsrc=channel_layout=stereo:sample_rate=48000",
+      "-map",
+      "0:v:0",
+      "-map",
+      "1:a:0",
       "-vf",
-      "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+      "scale=trunc(iw*sar/2)*2:ih,setsar=1,scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p",
       "-r",
       "25",
       "-c:v",
       "libx264",
       "-pix_fmt",
       "yuv420p",
-      "-an",
+      "-c:a",
+      "aac",
+      "-ar",
+      "48000",
+      "-ac",
+      "2",
+      "-shortest",
       "/tmp/img_seg.mp4",
     ]);
+
+    const gifArgs = buildImageClipArgs({
+      inputPath: "/w/anim.gif",
+      outputPath: "/tmp/gif_seg.mp4",
+      durationSeconds: 4,
+      width: 1280,
+      height: 720,
+    });
+    expect(gifArgs).not.toContain("-loop");
+    expect(gifArgs).toContain(
+      "anullsrc=channel_layout=stereo:sample_rate=48000",
+    );
+    expect(gifArgs).toContain(
+      "trim=end_frame=1,tpad=stop_mode=clone:stop_duration=4,scale=trunc(iw*sar/2)*2:ih,setsar=1,scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p",
+    );
+    expect(gifArgs).toContain("-t");
+    expect(gifArgs).toContain("4");
+    expect(gifArgs).toContain("-ar");
+    expect(gifArgs).toContain("48000");
+    expect(gifArgs).toContain("-ac");
+    expect(gifArgs).toContain("2");
 
     expect(
       buildTrimAudioArgs({
@@ -561,6 +598,10 @@ describe("media-process argument builders and scene parser", () => {
       "-vn",
       "-c:a",
       "aac",
+      "-ar",
+      "48000",
+      "-ac",
+      "2",
       "/tmp/audio_0000.m4a",
     ]);
 
@@ -594,17 +635,69 @@ describe("media-process argument builders and scene parser", () => {
       "/tmp/video_track.mp4",
       "-i",
       "/tmp/audio_track.m4a",
+      "-filter_complex",
+      "[1:a]apad[a_pad]",
       "-map",
       "0:v:0",
       "-map",
-      "1:a:0",
+      "[a_pad]",
       "-c:v",
       "copy",
       "-c:a",
       "aac",
+      "-ar",
+      "48000",
+      "-ac",
+      "2",
       "-shortest",
       "/tmp/final.mp4",
     ]);
+
+    expect(
+      buildMuxAudioArgs({
+        videoPath: "/tmp/video_track.mp4",
+        audioPath: "/tmp/audio_track.m4a",
+        outputPath: "/tmp/final_mix.mp4",
+        mixVideoAudio: true,
+      }),
+    ).toEqual([
+      "-y",
+      "-i",
+      "/tmp/video_track.mp4",
+      "-i",
+      "/tmp/audio_track.m4a",
+      "-filter_complex",
+      "[0:a]apad[v_pad];[1:a]apad[a_pad];[v_pad][a_pad]amix=inputs=2:duration=first:dropout_transition=0[a_mix]",
+      "-map",
+      "0:v:0",
+      "-map",
+      "[a_mix]",
+      "-c:v",
+      "copy",
+      "-c:a",
+      "aac",
+      "-ar",
+      "48000",
+      "-ac",
+      "2",
+      "-shortest",
+      "/tmp/final_mix.mp4",
+    ]);
+
+    const silentVideoArgs = buildTrimClipArgs({
+      inputPath: "/w/silent.mp4",
+      outputPath: "/tmp/silent_norm.mp4",
+      reencode: true,
+      scaleSize: { width: 1280, height: 720 },
+      fps: 25,
+      audioMode: "silence",
+    });
+    expect(silentVideoArgs).toContain(
+      "anullsrc=channel_layout=stereo:sample_rate=48000",
+    );
+    expect(silentVideoArgs).toContain("1:a:0");
+    expect(silentVideoArgs).toContain("-shortest");
+    expect(silentVideoArgs).not.toContain("-an");
   });
 });
 
@@ -996,7 +1089,10 @@ if (outArg.includes("%04d")) {
           [MEDIA_PROCESS_CONFIG.envFfprobePathKey]: fakeFfprobe,
         },
       },
-      runner: async ({ args }) => {
+      runner: async ({ binaryPath, args }) => {
+        if (binaryPath === fakeFfprobe) {
+          return { stdout: "audio\n", stderr: "" };
+        }
         const out = args[args.length - 1];
         if (out) {
           recordedTargets.push(out);
@@ -1052,7 +1148,10 @@ if (outArg.includes("%04d")) {
           [MEDIA_PROCESS_CONFIG.envFfprobePathKey]: fakeFfprobe,
         },
       },
-      runner: async ({ args }) => {
+      runner: async ({ binaryPath, args }) => {
+        if (binaryPath === fakeFfprobe) {
+          return { stdout: "audio\n", stderr: "" };
+        }
         calls.push(args);
         const out = args[args.length - 1];
         if (out) await writeFile(out, Buffer.from("rendered-bytes"));
@@ -1098,20 +1197,43 @@ if (outArg.includes("%04d")) {
     expect(imageCall).toContain("1");
     expect(imageCall).toContain("-t");
     expect(imageCall).toContain("3");
-    expect(imageCall?.join(" ")).toContain("scale=720:1280");
-    expect(imageCall).toContain("-an");
+    expect(imageCall?.join(" ")).toContain(
+      "scale=trunc(iw*sar/2)*2:ih,setsar=1,scale=720:1280",
+    );
+    expect(imageCall).toContain(
+      "anullsrc=channel_layout=stereo:sample_rate=48000",
+    );
+    expect(imageCall).not.toContain("-an");
 
     const normalizedVideoCall = calls.find(
       (args) =>
         args.some((arg) => arg.endsWith("shot.mp4")) && args.includes("-vf"),
     );
-    expect(normalizedVideoCall?.join(" ")).toContain("scale=720:1280");
-    expect(normalizedVideoCall).toContain("-an");
+    expect(normalizedVideoCall?.join(" ")).toContain(
+      "scale=trunc(iw*sar/2)*2:ih,setsar=1,scale=720:1280",
+    );
+    expect(normalizedVideoCall).not.toContain("-an");
+    expect(normalizedVideoCall).toContain("aac");
+    expect(normalizedVideoCall).toContain("48000");
+    expect(normalizedVideoCall).toContain("2");
+
+    const audioTrimCalls = calls.filter((args) => args.includes("-vn"));
+    expect(audioTrimCalls).toHaveLength(2);
+    for (const audioCall of audioTrimCalls) {
+      expect(audioCall).toContain("-ar");
+      expect(audioCall).toContain("48000");
+      expect(audioCall).toContain("-ac");
+      expect(audioCall).toContain("2");
+    }
 
     const muxCall = calls[calls.length - 1];
+    expect(muxCall).toContain("-filter_complex");
+    expect(muxCall?.join(" ")).toContain(
+      "[0:a]apad[v_pad];[1:a]apad[a_pad];[v_pad][a_pad]amix=inputs=2:duration=first:dropout_transition=0[a_mix]",
+    );
     expect(muxCall).toContain("-map");
     expect(muxCall).toContain("0:v:0");
-    expect(muxCall).toContain("1:a:0");
+    expect(muxCall).toContain("[a_mix]");
     expect(muxCall).toContain("-shortest");
   });
 

@@ -30,6 +30,7 @@ import {
 import {
   type MediaCommandRunner,
   type MediaPathAuthority,
+  probeHasAudioStream,
   probeVideoDurationSeconds,
   resolveMediaPath,
   runMediaCommand,
@@ -450,7 +451,23 @@ export function resolveAspectRatioDimensions(aspectRatio?: MediaAspectRatio): {
   );
 }
 
-/** 构建静态图片按指定时长转为恒帧率 H.264 视频段的参数。 */
+function buildNormalizeScaleFilter(width: number, height: number): string {
+  return `scale=trunc(iw*sar/2)*2:ih,setsar=1,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=${MEDIA_PROCESS_CONFIG.defaultClipPixelFormat}`;
+}
+
+function buildSilenceInputArgs(durationSeconds?: number): string[] {
+  const args = ["-f", "lavfi"];
+  if (durationSeconds !== undefined) {
+    args.push("-t", String(durationSeconds));
+  }
+  args.push(
+    "-i",
+    `anullsrc=channel_layout=stereo:sample_rate=${MEDIA_PROCESS_CONFIG.defaultClipAudioSampleRate}`,
+  );
+  return args;
+}
+
+/** 构建静态图片按指定时长转为恒帧率 H.264（含 48kHz 双声道静音轨）视频段的参数。 */
 export function buildImageClipArgs(input: {
   inputPath: string;
   outputPath: string;
@@ -460,29 +477,49 @@ export function buildImageClipArgs(input: {
   fps?: number | undefined;
 }): string[] {
   const fps = input.fps ?? MEDIA_PROCESS_CONFIG.defaultVideoFrameRate;
-  const filter = `scale=${input.width}:${input.height}:force_original_aspect_ratio=decrease,pad=${input.width}:${input.height}:(ow-iw)/2:(oh-ih)/2,format=${MEDIA_PROCESS_CONFIG.defaultClipPixelFormat}`;
-  return [
-    "-y",
-    "-loop",
-    "1",
-    "-t",
-    String(input.durationSeconds),
+  const isGif = extname(input.inputPath).toLowerCase() === ".gif";
+  const scaleFilter = buildNormalizeScaleFilter(input.width, input.height);
+  const filter = isGif
+    ? `trim=end_frame=1,tpad=stop_mode=clone:stop_duration=${input.durationSeconds},${scaleFilter}`
+    : scaleFilter;
+  const args: string[] = ["-y"];
+  if (!isGif) {
+    args.push("-loop", "1", "-t", String(input.durationSeconds));
+  }
+  args.push(
     "-i",
     input.inputPath,
+    ...buildSilenceInputArgs(input.durationSeconds),
+    "-map",
+    "0:v:0",
+    "-map",
+    "1:a:0",
     "-vf",
     filter,
+  );
+  if (isGif) {
+    args.push("-t", String(input.durationSeconds));
+  }
+  args.push(
     "-r",
     String(fps),
     "-c:v",
     MEDIA_PROCESS_CONFIG.defaultClipVideoCodec,
     "-pix_fmt",
     MEDIA_PROCESS_CONFIG.defaultClipPixelFormat,
-    "-an",
+    "-c:a",
+    MEDIA_PROCESS_CONFIG.defaultClipAudioCodec,
+    "-ar",
+    String(MEDIA_PROCESS_CONFIG.defaultClipAudioSampleRate),
+    "-ac",
+    String(MEDIA_PROCESS_CONFIG.defaultClipAudioChannels),
+    "-shortest",
     input.outputPath,
-  ];
+  );
+  return args;
 }
 
-/** 构建单段视频裁剪参数（可选缩放与帧率归一化，供图文混排拼接）。 */
+/** 构建单段视频裁剪参数（可选缩放、帧率与音轨归一化，供图文混排拼接）。 */
 export function buildTrimClipArgs(input: {
   inputPath: string;
   outputPath: string;
@@ -493,12 +530,19 @@ export function buildTrimClipArgs(input: {
   scaleSize?: { width: number; height: number } | undefined;
   fps?: number | undefined;
   disableAudio?: boolean | undefined;
+  audioMode?: "keep" | "silence" | "disable" | undefined;
 }): string[] {
   const args: string[] = ["-y"];
   if (input.startSeconds !== undefined) {
     args.push("-ss", String(input.startSeconds));
   }
   args.push("-i", input.inputPath);
+  const shouldEncode = input.reencode || Boolean(input.scaleSize);
+  const useSilenceFallback =
+    shouldEncode && !input.disableAudio && input.audioMode === "silence";
+  if (useSilenceFallback) {
+    args.push(...buildSilenceInputArgs());
+  }
   if (input.endSeconds !== undefined) {
     const relativeEnd =
       input.startSeconds !== undefined
@@ -509,11 +553,10 @@ export function buildTrimClipArgs(input: {
     args.push("-t", String(input.durationSeconds));
   }
 
-  if (input.reencode || input.scaleSize) {
+  if (shouldEncode) {
     if (input.scaleSize) {
       const { width, height } = input.scaleSize;
-      const filter = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,format=${MEDIA_PROCESS_CONFIG.defaultClipPixelFormat}`;
-      args.push("-vf", filter);
+      args.push("-vf", buildNormalizeScaleFilter(width, height));
     }
     if (input.fps !== undefined) {
       args.push("-r", String(input.fps));
@@ -524,10 +567,31 @@ export function buildTrimClipArgs(input: {
       "-pix_fmt",
       MEDIA_PROCESS_CONFIG.defaultClipPixelFormat,
     );
-    if (input.disableAudio) {
+    if (input.disableAudio || input.audioMode === "disable") {
       args.push("-an");
+    } else if (useSilenceFallback) {
+      args.push(
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
+        "-c:a",
+        MEDIA_PROCESS_CONFIG.defaultClipAudioCodec,
+        "-ar",
+        String(MEDIA_PROCESS_CONFIG.defaultClipAudioSampleRate),
+        "-ac",
+        String(MEDIA_PROCESS_CONFIG.defaultClipAudioChannels),
+        "-shortest",
+      );
     } else {
-      args.push("-c:a", MEDIA_PROCESS_CONFIG.defaultClipAudioCodec);
+      args.push(
+        "-c:a",
+        MEDIA_PROCESS_CONFIG.defaultClipAudioCodec,
+        "-ar",
+        String(MEDIA_PROCESS_CONFIG.defaultClipAudioSampleRate),
+        "-ac",
+        String(MEDIA_PROCESS_CONFIG.defaultClipAudioChannels),
+      );
     }
   } else {
     args.push("-c", "copy");
@@ -536,7 +600,7 @@ export function buildTrimClipArgs(input: {
   return args;
 }
 
-/** 构建单段音频裁剪并统一编码为 AAC 的参数。 */
+/** 构建单段音频裁剪并统一编码为 48kHz 双声道 AAC 的参数。 */
 export function buildTrimAudioArgs(input: {
   inputPath: string;
   outputPath: string;
@@ -562,6 +626,10 @@ export function buildTrimAudioArgs(input: {
     "-vn",
     "-c:a",
     MEDIA_PROCESS_CONFIG.defaultClipAudioCodec,
+    "-ar",
+    String(MEDIA_PROCESS_CONFIG.defaultClipAudioSampleRate),
+    "-ac",
+    String(MEDIA_PROCESS_CONFIG.defaultClipAudioChannels),
     input.outputPath,
   );
   return args;
@@ -586,26 +654,37 @@ export function buildConcatAudioArgs(input: {
   ];
 }
 
-/** 构建视频轨与 A1 音轨混流输出参数。 */
+/** 构建视频轨与 A1 音轨混流参数：补静音确保严格保持 V1 视频时长，并按需保留 V1 原声混音。 */
 export function buildMuxAudioArgs(input: {
   videoPath: string;
   audioPath: string;
   outputPath: string;
+  mixVideoAudio?: boolean | undefined;
 }): string[] {
+  const filterComplex = input.mixVideoAudio
+    ? "[0:a]apad[v_pad];[1:a]apad[a_pad];[v_pad][a_pad]amix=inputs=2:duration=first:dropout_transition=0[a_mix]"
+    : "[1:a]apad[a_pad]";
+  const audioMap = input.mixVideoAudio ? "[a_mix]" : "[a_pad]";
   return [
     "-y",
     "-i",
     input.videoPath,
     "-i",
     input.audioPath,
+    "-filter_complex",
+    filterComplex,
     "-map",
     "0:v:0",
     "-map",
-    "1:a:0",
+    audioMap,
     "-c:v",
     "copy",
     "-c:a",
     MEDIA_PROCESS_CONFIG.defaultClipAudioCodec,
+    "-ar",
+    String(MEDIA_PROCESS_CONFIG.defaultClipAudioSampleRate),
+    "-ac",
+    String(MEDIA_PROCESS_CONFIG.defaultClipAudioChannels),
     "-shortest",
     input.outputPath,
   ];
@@ -1104,34 +1183,53 @@ export function createMediaProcessService(
           ? await mkdtemp(join(tmpdir(), "kfw-media-concat-"))
           : null;
 
+      const caps = await getCapabilities({ ...probeOptions, signal });
+      const videoAudioPresence = new Map<string, boolean | null>();
+      if (reencode && caps.ffprobePath) {
+        for (const clip of resolvedClips) {
+          if (clip.kind !== "video" || videoAudioPresence.has(clip.inputPath)) {
+            continue;
+          }
+          const hasAudio = await probeHasAudioStream(
+            caps.ffprobePath,
+            clip.inputPath,
+            { runner, signal },
+          );
+          videoAudioPresence.set(clip.inputPath, hasAudio);
+        }
+      }
+
       const buildSingleVideoArgs = (
         clip: (typeof resolvedClips)[number],
         outputPath: string,
-      ) =>
-        clip.kind === "image"
-          ? buildImageClipArgs({
-              inputPath: clip.inputPath,
-              outputPath,
-              durationSeconds: resolveImageClipDurationSeconds(clip),
-              width: (
-                targetSize ?? resolveAspectRatioDimensions(input.aspectRatio)
-              ).width,
-              height: (
-                targetSize ?? resolveAspectRatioDimensions(input.aspectRatio)
-              ).height,
-              fps: targetFps,
-            })
-          : buildTrimClipArgs({
-              inputPath: clip.inputPath,
-              outputPath,
-              startSeconds: clip.startSeconds,
-              endSeconds: clip.endSeconds,
-              durationSeconds: clip.durationSeconds,
-              reencode,
-              scaleSize: targetSize,
-              fps: targetFps,
-              disableAudio: hasImageClip,
-            });
+      ) => {
+        if (clip.kind === "image") {
+          return buildImageClipArgs({
+            inputPath: clip.inputPath,
+            outputPath,
+            durationSeconds: resolveImageClipDurationSeconds(clip),
+            width: (
+              targetSize ?? resolveAspectRatioDimensions(input.aspectRatio)
+            ).width,
+            height: (
+              targetSize ?? resolveAspectRatioDimensions(input.aspectRatio)
+            ).height,
+            fps: targetFps,
+          });
+        }
+        const probedAudio = videoAudioPresence.get(clip.inputPath);
+        return buildTrimClipArgs({
+          inputPath: clip.inputPath,
+          outputPath,
+          startSeconds: clip.startSeconds,
+          endSeconds: clip.endSeconds,
+          durationSeconds: clip.durationSeconds,
+          reencode,
+          scaleSize: targetSize,
+          fps: targetFps,
+          audioMode: reencode && probedAudio === false ? "silence" : "keep",
+        });
+      };
 
       try {
         // 有 A1 音轨时先写出视频轨中间文件，再与音轨混流
@@ -1251,12 +1349,26 @@ export function createMediaProcessService(
             });
           }
 
+          const anyRealVideoAudio = reencode
+            ? resolvedClips.some(
+                (clip) =>
+                  clip.kind === "video" &&
+                  videoAudioPresence.get(clip.inputPath) !== false,
+              )
+            : caps.ffprobePath
+              ? (await probeHasAudioStream(caps.ffprobePath, videoTargetPath, {
+                  runner,
+                  signal,
+                })) === true
+              : false;
+
           await runner({
             binaryPath: ffmpegPath,
             args: buildMuxAudioArgs({
               videoPath: videoTargetPath,
               audioPath: audioTrackPath,
               outputPath: tempOutput,
+              mixVideoAudio: anyRealVideoAudio,
             }),
             timeoutMs: limits.timeoutMs,
             signal,

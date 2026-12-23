@@ -13,6 +13,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -628,7 +629,11 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       modality: "image",
       modelId: "inst-img:flux-pro",
       prompt: "赛博雨夜街头",
-      params: { aspectRatio: "16:9", count: 1 },
+      params: {
+        aspectRatio: "16:9",
+        count: 1,
+        negativePrompt: "low quality watermark",
+      },
       references: [
         { kind: "image", order: 0, url: "https://example.test/ref.png" },
       ],
@@ -636,7 +641,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     expect(jobId).toBe("job-1");
     expect(mocks.generateImageDirect).toHaveBeenCalledWith(
       "tok",
-      "赛博雨夜街头",
+      "赛博雨夜街头\n负向约束：low quality watermark",
       expect.objectContaining({
         canvasId: "canvas-1",
         projectId: "project-1",
@@ -1870,6 +1875,73 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     expect(screen.getByTestId("timeline-track-video").textContent).toContain(
       "动效标题",
     );
+
+    // 验证第 2 个 V1 片段（静态图，偏移 3s）字幕按累计时间轴偏移匹配
+    fireEvent.click(screen.getByRole("button", { name: "新增字幕" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "字幕文本" }), {
+      target: { value: "第二段字幕" },
+    });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "字幕开始秒数" }), {
+      target: { value: "3.5" },
+    });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "字幕结束秒数" }), {
+      target: { value: "5.5" },
+    });
+    fireEvent.click(
+      within(screen.getByTestId("timeline-track-video")).getByRole("button", {
+        name: /静态图/,
+      }),
+    );
+    fireEvent.change(screen.getByRole("slider", { name: "播放进度" }), {
+      target: { value: "1" },
+    });
+    expect(screen.getByTestId("timeline-subtitle-overlay").textContent).toBe(
+      "第二段字幕",
+    );
+
+    // 验证静态图片段编辑期强制 <= 60s 上限
+    const imgEndInput = screen.getByRole("spinbutton", {
+      name: "出点秒数",
+    }) as HTMLInputElement;
+    expect(imgEndInput.max).toBe("60");
+    fireEvent.change(imgEndInput, { target: { value: "120" } });
+    expect(imgEndInput.value).toBe("60");
+    fireEvent.change(imgEndInput, { target: { value: "3" } });
+
+    // 验证静态图片段点击播放会通过 requestAnimationFrame 推进进度并在结尾自动暂停
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const rafSpy = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((cb) => {
+        rafCallbacks.push(cb);
+        return rafCallbacks.length;
+      });
+    const cancelRafSpy = vi
+      .spyOn(window, "cancelAnimationFrame")
+      .mockImplementation(() => {});
+    const perfNowSpy = vi.spyOn(performance, "now").mockReturnValue(1000);
+    fireEvent.change(screen.getByRole("slider", { name: "播放进度" }), {
+      target: { value: "0" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "播放" }));
+    act(() => {
+      rafCallbacks.shift()?.(2000);
+    });
+    expect(
+      (screen.getByRole("slider", { name: "播放进度" }) as HTMLInputElement)
+        .value,
+    ).toBe("1");
+    act(() => {
+      rafCallbacks.shift()?.(4500);
+    });
+    expect(
+      (screen.getByRole("slider", { name: "播放进度" }) as HTMLInputElement)
+        .value,
+    ).toBe("3");
+    expect(screen.getByRole("button", { name: "播放" })).toBeTruthy();
+    rafSpy.mockRestore();
+    cancelRafSpy.mockRestore();
+    perfNowSpy.mockRestore();
 
     // 切换比例为 9:16 并加入 A1 音频轨，验证真实混音导出透传参数
     fireEvent.click(screen.getByRole("tab", { name: "9:16" }));
@@ -3732,7 +3804,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
           referenceNodeIds: ["style-ref-1"],
         },
       ],
-      includeVideoNodes: false,
+      includeVideoNodes: true,
       styleLock: savedStyleLock,
       idPrefix: "sb-sl",
     });
@@ -3740,7 +3812,14 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       (cmd): cmd is Extract<typeof cmd, { type: "addNode" }> =>
         cmd.type === "addNode" && cmd.node.type === "image-gen",
     );
+    const vidNodes = built.commands.filter(
+      (cmd): cmd is Extract<typeof cmd, { type: "addNode" }> =>
+        cmd.type === "addNode" && cmd.node.type === "video-gen",
+    );
     expect(imgNodes).toHaveLength(2);
+    expect(vidNodes).toHaveLength(2);
+    expect(vidNodes[0]?.node.data.params?.aspectRatio).toBe("16:9");
+    expect(vidNodes[1]?.node.data.params?.aspectRatio).toBe("16:9");
     expect(imgNodes[0]?.node.data.params).toMatchObject({
       aspectRatio: "16:9",
       negativePrompt: savedStyleLock.negativePrompt,

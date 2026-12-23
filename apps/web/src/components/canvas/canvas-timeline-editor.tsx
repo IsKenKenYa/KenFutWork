@@ -271,6 +271,8 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const playheadSecRef = useRef<number>(0);
+  playheadSecRef.current = playheadSec;
 
   const lastLibraryAssetsRef = useRef<MediaLibraryAsset[]>([]);
   const libraryAssets = useMemo(() => {
@@ -301,21 +303,36 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
     () => subtitles.find((item) => item.id === selectedSubtitleId) ?? null,
     [subtitles, selectedSubtitleId],
   );
+  const previewClip = selectedClip ?? videoClips[0] ?? audioClips[0] ?? null;
+  const previewClipId = previewClip?.id ?? null;
+  const previewMediaKind = previewClip?.mediaKind ?? null;
+  const previewStartSec = previewClip?.startSec ?? 0;
+  const previewEndSec = previewClip?.endSec ?? 0;
+  const previewDuration = previewClip ? clipDuration(previewClip) : 0;
+
+  const activeClipTimelineOffset = useMemo(() => {
+    if (!previewClip || previewClip.track !== "video") return 0;
+    let offset = 0;
+    for (const clip of videoClips) {
+      if (clip.id === previewClip.id) break;
+      offset += clipDuration(clip);
+    }
+    return offset;
+  }, [previewClip, videoClips]);
+
+  // playheadSec 已为当前片段内部偏移秒数，累加前置 V1 片段时长后与 SRT 时间轴一致。
+  const timelineCursorSec = activeClipTimelineOffset + Math.max(0, playheadSec);
+
   const activeSubtitles = useMemo(
     () =>
       subtitles.filter(
         (item) =>
           item.text.trim().length > 0 &&
-          playheadSec >= item.startSec &&
-          playheadSec <= item.endSec,
+          timelineCursorSec >= item.startSec &&
+          timelineCursorSec <= item.endSec,
       ),
-    [subtitles, playheadSec],
+    [subtitles, timelineCursorSec],
   );
-
-  const previewClip = selectedClip ?? videoClips[0] ?? audioClips[0] ?? null;
-  const previewStartSec = previewClip?.startSec ?? 0;
-  const previewEndSec = previewClip?.endSec ?? 0;
-  const previewDuration = previewClip ? clipDuration(previewClip) : 0;
   const hasShotAssets = useMemo(
     () =>
       libraryAssets.some(
@@ -331,9 +348,9 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
 
   useEffect(() => {
     const mediaEl =
-      previewClip?.mediaKind === "video"
+      previewMediaKind === "video"
         ? videoRef.current
-        : previewClip?.mediaKind === "audio"
+        : previewMediaKind === "audio"
           ? audioRef.current
           : null;
     if (!mediaEl) return;
@@ -354,25 +371,63 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
     } else {
       mediaEl.pause?.();
     }
-  }, [isPlaying, previewClip?.mediaKind, previewStartSec, previewEndSec]);
+  }, [isPlaying, previewMediaKind, previewStartSec, previewEndSec]);
+
+  useEffect(() => {
+    if (!isPlaying || previewMediaKind !== "image" || !previewClipId) return;
+    const duration = Math.max(
+      MIN_CLIP_DURATION,
+      previewEndSec - previewStartSec,
+    );
+    const baseOffset =
+      playheadSecRef.current >= duration
+        ? 0
+        : Math.max(0, playheadSecRef.current);
+    const startTime = performance.now();
+    let rafId = 0;
+    const tick = (now: number) => {
+      const next = baseOffset + (now - startTime) / 1000;
+      if (next >= duration) {
+        setPlayheadSec(duration);
+        setIsPlaying(false);
+        return;
+      }
+      setPlayheadSec(next);
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    isPlaying,
+    previewMediaKind,
+    previewClipId,
+    previewStartSec,
+    previewEndSec,
+  ]);
 
   const handleTogglePlay = () => {
     if (!previewClip) return;
     const nextPlaying = !isPlaying;
     if (nextPlaying) {
-      const mediaEl =
-        previewClip.mediaKind === "video"
-          ? videoRef.current
-          : previewClip.mediaKind === "audio"
-            ? audioRef.current
-            : null;
-      if (
-        mediaEl &&
-        (mediaEl.currentTime < previewClip.startSec ||
-          mediaEl.currentTime >= previewClip.endSec)
-      ) {
-        mediaEl.currentTime = previewClip.startSec;
-        setPlayheadSec(0);
+      if (previewClip.mediaKind === "image") {
+        if (playheadSec >= clipDuration(previewClip)) {
+          setPlayheadSec(0);
+        }
+      } else {
+        const mediaEl =
+          previewClip.mediaKind === "video"
+            ? videoRef.current
+            : previewClip.mediaKind === "audio"
+              ? audioRef.current
+              : null;
+        if (
+          mediaEl &&
+          (mediaEl.currentTime < previewClip.startSec ||
+            mediaEl.currentTime >= previewClip.endSec)
+        ) {
+          mediaEl.currentTime = previewClip.startSec;
+          setPlayheadSec(0);
+        }
       }
     }
     setIsPlaying(nextPlaying);
@@ -611,7 +666,11 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
           patch.endSec !== undefined && Number.isFinite(patch.endSec)
             ? patch.endSec
             : clip.endSec;
-        const nextEnd = Math.max(minEnd, rawEnd);
+        const maxEnd =
+          clip.mediaKind === "image"
+            ? nextStart + MAX_IMAGE_CLIP_DURATION
+            : Number.POSITIVE_INFINITY;
+        const nextEnd = Math.min(maxEnd, Math.max(minEnd, rawEnd));
         return {
           ...clip,
           startSec: Number(nextStart.toFixed(1)),
@@ -712,7 +771,9 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
     "aspect-video max-h-[260px]";
 
   const sliderMaxEnd = selectedClip
-    ? Math.max(MAX_CLIP_END_SEC, selectedClip.endSec + 10)
+    ? selectedClip.mediaKind === "image"
+      ? selectedClip.startSec + MAX_IMAGE_CLIP_DURATION
+      : Math.max(MAX_CLIP_END_SEC, selectedClip.endSec + 10)
     : MAX_CLIP_END_SEC;
 
   return (
@@ -1055,6 +1116,11 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
                   size="sm"
                   aria-label="出点秒数"
                   min={selectedClip.startSec + MIN_CLIP_DURATION}
+                  max={
+                    selectedClip.mediaKind === "image"
+                      ? selectedClip.startSec + MAX_IMAGE_CLIP_DURATION
+                      : undefined
+                  }
                   step={0.5}
                   value={selectedClip.endSec}
                   onChange={(event) =>

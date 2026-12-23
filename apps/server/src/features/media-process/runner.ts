@@ -415,3 +415,37 @@ export async function probeVideoDurationSeconds(
   }
   return parsed;
 }
+
+/** 使用 ffprobe 探测媒体文件是否包含音轨；探测失败时返回 null。 */
+export async function probeHasAudioStream(
+  ffprobePath: string,
+  inputPath: string,
+  options: {
+    runner?: MediaCommandRunner | undefined;
+    timeoutMs?: number | undefined;
+    signal?: AbortSignal | undefined;
+  } = {},
+): Promise<boolean | null> {
+  const runner = options.runner ?? runMediaCommand;
+  try {
+    const { stdout } = await runner({
+      binaryPath: ffprobePath,
+      args: [
+        "-v",
+        "error",
+        "-select_streams",
+        "a:0",
+        "-show_entries",
+        "stream=codec_type",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        inputPath,
+      ],
+      timeoutMs: options.timeoutMs ?? MEDIA_PROCESS_CONFIG.probeTimeoutMs,
+      signal: options.signal,
+    });
+    return stdout.trim() === "audio";
+  } catch {
+    return null;
+  }
+}

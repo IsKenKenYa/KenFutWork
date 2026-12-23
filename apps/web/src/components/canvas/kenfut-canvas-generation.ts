@@ -435,9 +435,18 @@ export function createKenFutModelsAndGenerationAdapters(options: {
         ...(options.rpcGrantId ? { rpcGrantId: options.rpcGrantId } : {}),
       };
 
+      const negativePrompt =
+        typeof params.negativePrompt === "string"
+          ? params.negativePrompt.trim()
+          : "";
+      const imagePrompt =
+        negativePrompt.length > 0 && !input.prompt.includes(negativePrompt)
+          ? `${input.prompt}\n负向约束：${negativePrompt}`
+          : input.prompt;
+
       const submission =
         input.modality === "image"
-          ? await generateImageDirect(options.accessToken, input.prompt, {
+          ? await generateImageDirect(options.accessToken, imagePrompt, {
               ...common,
               ...(typeof params.count === "number"
                 ? { count: params.count }
