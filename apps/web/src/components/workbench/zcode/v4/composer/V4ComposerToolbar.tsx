@@ -1059,6 +1059,7 @@ function V4ComposerModelControlsImpl({
       ...(contextWindow.breakdown
         ? { breakdown: contextWindow.breakdown }
         : {}),
+      ...(contextWindow.speed ? { speed: contextWindow.speed } : {}),
     };
   }, [usage?.contextWindow]);
   // 工具条热键已转正为命令表命令：tooltip 快捷键文案读生效表，

@@ -25,6 +25,19 @@ interface AdapterTaskUsage {
   size: number;
   cache?: unknown;
   breakdown?: ReadonlyArray<{ source: string; chars: number }> | undefined;
+  speed?: {
+    avgTokensPerSecond: number | null;
+    lastTokensPerSecond: number | null;
+  };
+}
+
+function formatTokensPerSecond(
+  value: number | null | undefined,
+): string | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+  return `${value.toFixed(1)} tok/s`;
 }
 /** token 数的中文习惯缩写（61.4万 / 100万）。 */
 function formatTokens(value: number): string {
@@ -142,6 +155,12 @@ export function ChatContextUsage({
   const window = taskUsage && taskUsage.size > 0 ? taskUsage.size : null;
   const view = usageView(taskUsage?.used ?? 0, window, cache);
   const breakdown = taskUsage?.breakdown ?? [];
+  const avgSpeedLabel = formatTokensPerSecond(
+    taskUsage?.speed?.avgTokensPerSecond,
+  );
+  const lastSpeedLabel = formatTokensPerSecond(
+    taskUsage?.speed?.lastTokensPerSecond,
+  );
   const openInspection = useOpenContextInspection();
   const [previewOpen, setPreviewOpen] = useState(false);
   const canInspect = Boolean(sessionId && openInspection);
@@ -213,15 +232,27 @@ export function ChatContextUsage({
             ))}
           </ul>
         ) : null}
-        <div className="mt-3 border-t border-border pt-2.5">
+        <div className="mt-3 space-y-1.5 border-t border-border pt-2.5">
           <div className="flex items-center justify-between gap-3 text-ui-sm">
             <span className="text-foreground-subtle">平均缓存命中率</span>
             <span className="tabular-nums text-foreground">
               {view.cacheHitLabel ?? "模型未提供"}
             </span>
           </div>
+          <div className="flex items-center justify-between gap-3 text-ui-sm">
+            <span className="text-foreground-subtle">模型平均速度</span>
+            <span className="tabular-nums text-foreground">
+              {avgSpeedLabel ?? "暂无数据"}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-3 text-ui-sm">
+            <span className="text-foreground-subtle">最近一次速度</span>
+            <span className="tabular-nums text-foreground">
+              {lastSpeedLabel ?? "暂无数据"}
+            </span>
+          </div>
           {canInspect ? (
-            <div className="mt-1.5 text-ui-sm text-foreground-subtle">
+            <div className="pt-0.5 text-ui-sm text-foreground-subtle">
               点击查看分析
             </div>
           ) : null}
