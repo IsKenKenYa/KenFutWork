@@ -1,4 +1,4 @@
-import type { ProviderInstanceResponse } from "@kenfutwork/shared";
+import type { InstalledMediaDriver, MediaDriverManifest, ProviderInstanceResponse } from "@kenfutwork/shared";
 import {
   type ModelConnectivityResult,
   TID_MODEL_PROVIDER_ADD_PROVIDER_BUTTON,
@@ -27,7 +27,7 @@ import {
   AddProviderDialog,
   type AddProviderMode,
 } from "@zui/host/AddProviderDialog.js";
-import { MediaDriversPanel } from "@zui/host/MediaDriversPanel.js";
+import { MediaDriversPanel, useMediaDrivers } from "@zui/host/MediaDriversPanel.js";
 import { ModelDefaultsSection } from "@zui/host/ModelDefaultsSection.js";
 import {
   MODEL_KIND_LABELS,
@@ -95,6 +95,7 @@ function extractHost(baseUrl: string | undefined): string {
 
 function summarizeProviderModels(
   provider: ProviderSettingsFormProvider,
+  driverModelCount: number,
 ): string {
   const counts = Object.entries(MODEL_KIND_LABELS).flatMap(([key, label]) => {
     const count = provider.models.filter(
@@ -102,11 +103,13 @@ function summarizeProviderModels(
     ).length;
     return count > 0 ? [`${label} ${count}`] : [];
   });
+  if (driverModelCount) counts.push(`驱动提供 ${driverModelCount} 个模型`);
   return counts.join(" · ") || "未添加模型";
 }
 
 function ProviderListRow({
   provider,
+  driverModelCount,
   matchedModelId,
   protocolLabel,
   testing,
@@ -118,6 +121,7 @@ function ProviderListRow({
   onToggleEnabled,
 }: {
   provider: ProviderSettingsFormProvider;
+  driverModelCount: number;
   matchedModelId?: string;
   protocolLabel: string;
   testing: boolean;
@@ -138,8 +142,8 @@ function ProviderListRow({
       : null;
   const metaParts = [
     extractHost(baseUrl),
-    protocolLabel,
-    summarizeProviderModels(provider),
+    ...(driverModelCount && !provider.models.length ? [] : [protocolLabel]),
+    summarizeProviderModels(provider, driverModelCount),
   ];
 
   return (
@@ -293,7 +297,24 @@ export function ModelProviderSection({
   });
 
   const [activeTab, setActiveTab] = useState<ModelSettingsTab>("providers");
+  const driverList = useMediaDrivers();
+  const { loadDrivers } = driverList;
+  const connectableDrivers = useMemo(() => driverList.drivers.filter(
+    (driver) => driver.enabled && driver.currentVersion.manifest.connectionFields.length > 0,
+  ), [driverList.drivers]);
+  const driverModels = useMemo(() => {
+    const byProvider = new Map<string, MediaDriverManifest["models"]>();
+    for (const driver of connectableDrivers) {
+      for (const { id } of driver.providers ?? []) {
+        const models = byProvider.get(id) ?? [];
+        models.push(...driver.currentVersion.manifest.models);
+        byProvider.set(id, models);
+      }
+    }
+    return byProvider;
+  }, [connectableDrivers]);
   const [editorTab, setEditorTab] = useState<ModelSettingsTab>("providers");
+  const [connectionDriver, setConnectionDriver] = useState<InstalledMediaDriver>();
   const [searchQuery, setSearchQuery] = useState("");
   const [groupFilter, setGroupFilter] =
     useState<ProviderCapabilityFilter>("all");
@@ -353,17 +374,20 @@ export function ModelProviderSection({
   );
 
   const filteredEntries = useMemo<
-    Array<{ provider: ProviderSettingsFormProvider; matchedModelId?: string }>
+    Array<{ provider: ProviderSettingsFormProvider; driverModelCount: number; matchedModelId?: string }>
   >(() => {
     const q = searchQuery.trim().toLowerCase();
     return orderedProviders.flatMap((provider) => {
+      const linkedModels = driverModels.get(provider.providerId) ?? [];
+      const entry = { provider, driverModelCount: linkedModels.length };
       if (
         groupFilter !== "all" &&
+        !linkedModels.some((model) => model.capability === groupFilter) &&
         !provider.models.some((model) => modelGroup(model) === groupFilter)
       ) {
         return [];
       }
-      if (!q) return [{ provider }];
+      if (!q) return [entry];
       const name = resolveModelProviderDisplayName(provider).toLowerCase();
       const baseUrl = (
         provider.native?.baseUrl ||
@@ -371,7 +395,7 @@ export function ModelProviderSection({
         ""
       ).toLowerCase();
       if (name.includes(q) || baseUrl.includes(q)) {
-        return [{ provider }];
+        return [entry];
       }
       const matchedModel = provider.models.find(
         (model) =>
@@ -379,12 +403,13 @@ export function ModelProviderSection({
           (model.modelId.toLowerCase().includes(q) ||
             (model.native?.name ?? "").toLowerCase().includes(q)),
       );
-      if (matchedModel) {
-        return [{ provider, matchedModelId: matchedModel.modelId }];
-      }
-      return [];
+      const matchedModelId = matchedModel?.modelId ?? linkedModels.find((model) =>
+        (groupFilter === "all" || model.capability === groupFilter) &&
+        (model.id.toLowerCase().includes(q) || model.name.toLowerCase().includes(q)),
+      )?.id;
+      return matchedModelId ? [{ ...entry, matchedModelId }] : [];
     });
-  }, [orderedProviders, searchQuery, groupFilter]);
+  }, [orderedProviders, searchQuery, groupFilter, driverModels]);
 
   const handleDuplicateProvider = useCallback(
     (provider: ProviderSettingsFormProvider) => {
@@ -421,12 +446,15 @@ export function ModelProviderSection({
     async (config: ProviderSettingsFormProvider) => {
       try {
         await saveProvider(config);
+        if (config.providerNameUpdate !== undefined || config.enabledUpdate !== undefined) {
+          void loadDrivers();
+        }
       } catch (error) {
         logger.error("[ModelProviderSection] 保存模型供应商失败", error);
         throw error;
       }
     },
-    [saveProvider],
+    [saveProvider, loadDrivers],
   );
 
   const handleDelete = useCallback(
@@ -437,13 +465,14 @@ export function ModelProviderSection({
         intl,
         deleteProvider: async (providerId) => {
           await deleteProvider(providerId);
+          void loadDrivers();
           setEditingProviderId((current) =>
             current === providerId ? null : current,
           );
         },
       });
     },
-    [confirmDialog, deleteProvider, intl],
+    [confirmDialog, deleteProvider, intl, loadDrivers],
   );
 
   const handleTestModel = useCallback(
@@ -555,6 +584,7 @@ export function ModelProviderSection({
               })}
               onClick={() => {
                 void refresh();
+                void driverList.loadDrivers();
               }}
             >
               <RefreshCwIcon
@@ -584,12 +614,8 @@ export function ModelProviderSection({
 
       {activeTab === "drivers" ? (
         <MediaDriversPanel
+          driverList={driverList}
           providers={nativeProviders}
-          onRequestAddProvider={() => {
-            setInitialPaste(null);
-            setAddDialogInitialMode("choose");
-            setAddDialogOpen(true);
-          }}
         />
       ) : (
         <div className="space-y-6">
@@ -687,10 +713,11 @@ export function ModelProviderSection({
                   data-testid="providers-list"
                   className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
                 >
-                  {visibleEntries.map(({ provider, matchedModelId }) => (
+                  {visibleEntries.map(({ provider, matchedModelId, driverModelCount }) => (
                     <ProviderListRow
                       key={provider.providerId}
                       provider={provider}
+                      driverModelCount={driverModelCount}
                       matchedModelId={matchedModelId}
                       protocolLabel={resolveProviderConnectionApiFormatDisplayLabel(
                         intl,
@@ -699,17 +726,25 @@ export function ModelProviderSection({
                           "openai-chat-completions",
                       )}
                       testing={testingProviderId === provider.providerId}
-                      onSelect={() => setEditingProviderId(provider.providerId)}
+                      onSelect={() => {
+                        setEditorTab(driverModelCount > 0 && !provider.models.length && provider.native?.protocol !== "dify-engine" ? "drivers" : "providers");
+                        setEditingProviderId(provider.providerId);
+                      }}
                       onSync={() => handleSyncProvider(provider)}
                       onDuplicate={() => handleDuplicateProvider(provider)}
                       onTest={() => {
+                        if (!provider.models.length && driverModelCount && provider.native?.protocol !== "dify-engine") {
+                          setEditorTab("drivers");
+                          setEditingProviderId(provider.providerId);
+                          return;
+                        }
                         void handleQuickTestProvider(provider);
                       }}
                       onDelete={() => {
                         void handleDelete(provider);
                       }}
                       onToggleEnabled={(enabled) => {
-                        void handleSave({ ...provider, enabled }).catch(
+                        void handleSave({ ...provider, enabledUpdate: enabled }).catch(
                           () => undefined,
                         );
                       }}
@@ -730,6 +765,7 @@ export function ModelProviderSection({
           if (!open) {
             setEditingProviderId(null);
             setEditorTab("providers");
+            setConnectionDriver(undefined);
           }
         }}
       >
@@ -747,7 +783,10 @@ export function ModelProviderSection({
             {editingProvider?.native && editingProvider.native.protocol !== "dify-engine" ? (
               <SettingsSegmentedTabs<ModelSettingsTab>
                 value={editorTab}
-                onValueChange={setEditorTab}
+                onValueChange={(tab) => {
+                  setConnectionDriver(undefined);
+                  setEditorTab(tab);
+                }}
                 items={[
                   { value: "providers", label: "接口与模型" },
                   { value: "drivers", label: "媒体驱动" },
@@ -762,7 +801,9 @@ export function ModelProviderSection({
                   <MediaDriversPanel
                     key={editingProvider.providerId}
                     providers={nativeProviders}
+                    driverList={driverList}
                     forProvider={editingProvider.native}
+                    initialConnectionDriver={connectionDriver}
                   />
                 ) : null}
                 <div hidden={editorTab === "drivers"}>
@@ -794,16 +835,19 @@ export function ModelProviderSection({
       <AddProviderDialog
         open={addDialogOpen}
         onOpenChange={setAddDialogOpen}
+        drivers={connectableDrivers}
         initialMode={addDialogInitialMode}
         initialPaste={initialPaste}
         providerTemplates={providerTemplates}
         existingProviders={addDialogInitialMode === "magpie" && syncTarget ? [syncTarget] : nativeProviders}
-        onCreated={(providerId, modelCount) => {
-          if (modelCount === 0) {
+        onCreated={(providerId, modelCount, driver) => {
+          if (driver || modelCount === 0) {
+            setActiveTab("providers");
+            setConnectionDriver(driver);
+            setEditorTab(driver ? "drivers" : "providers");
             setEditingProviderId(providerId);
           }
         }}
-        onMagpieConnected={(providerId) => setEditingProviderId(providerId)}
       />
 
       {discoverProvider ? (

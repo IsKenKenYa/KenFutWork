@@ -87,7 +87,7 @@ function getProviderKeyIssue(
     connection.credentialOrigins.length !== 1 ||
     connection.credentialOrigins[0] !== reusableOrigin
   ) {
-    return "授权域名与供应商地址不匹配";
+    return "请重新连接供应商并确认地址";
   }
   return null;
 }
@@ -99,9 +99,9 @@ function getConnectionStatusText(
 ): string {
   if (!providerId) return "";
   if (connection === undefined) return "检查连接中";
-  if (!connection) return "未绑定";
+  if (!connection) return "未连接";
   if (missingRequired) return "缺少必填项";
-  return connection.useProviderKey ? "已绑定 · 使用供应商 Key" : "已绑定";
+  return connection.useProviderKey ? "已连接 · 使用供应商的 API Key" : "已连接";
 }
 
 export function MediaDriverTestDialog({
@@ -249,8 +249,8 @@ export function MediaDriverTestDialog({
         reason instanceof Error
           ? reason.message
           : isPoll
-            ? "查询试跑状态失败，请重试。"
-            : "媒体驱动试跑失败，请重试。",
+            ? "查询测试状态失败，请重试。"
+            : "媒体驱动测试失败，请重试。",
       );
       if (isPoll) setPolling(false);
     } finally {
@@ -311,7 +311,7 @@ export function MediaDriverTestDialog({
       >
         <DialogHeader>
           <DialogTitle>
-            试跑驱动 · {driver.currentVersion.manifest.name}
+            测试驱动 · {driver.currentVersion.manifest.name}
           </DialogTitle>
           <DialogDescription className="sr-only">
             在隔离沙箱中测试已安装媒体驱动
@@ -342,7 +342,7 @@ export function MediaDriverTestDialog({
               <SelectContent>
                 {models.map((item) => (
                   <SelectItem key={item.id} value={item.id}>
-                    {item.name} ({item.execution === "async" ? "异步" : "同步"})
+                    {item.name}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -382,7 +382,7 @@ export function MediaDriverTestDialog({
                   </Select>
                 ) : (
                   <div className="flex items-center gap-2">
-                    <span className="text-ui-xs text-foreground-subtle">
+                    <span className="text-ui-caption text-foreground-subtle">
                       暂无可用供应商
                     </span>
                     {onRequestAddProvider ? (
@@ -401,7 +401,7 @@ export function MediaDriverTestDialog({
               </div>
 
               {providers.length > 0 ? (
-                <div className="flex items-center justify-between gap-2 text-ui-xs">
+                <div className="flex items-center justify-between gap-2 text-ui-caption">
                   <span
                     className={
                       connectionIssue
@@ -422,7 +422,7 @@ export function MediaDriverTestDialog({
                       onClick={onConfigureConnection}
                     >
                       <Link2Icon className="size-3.5" aria-hidden="true" />
-                      配置连接
+                      连接供应商
                     </Button>
                   ) : null}
                 </div>
@@ -443,13 +443,15 @@ export function MediaDriverTestDialog({
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
               placeholder="输入测试提示词"
-              className="w-full rounded-lg border border-input-border bg-input px-3 py-2 text-ui-sm text-foreground outline-none focus:border-ring"
+              className="w-full rounded-lg border border-input-border bg-input px-3 py-2 text-ui-base text-foreground outline-none focus:border-ring"
             />
           </div>
 
           {(activeModel?.parameters ?? []).length > 0 ? (
             <div className="space-y-2.5 border-t border-border pt-3">
-              <div className="text-ui-xs text-foreground-subtle">驱动参数</div>
+              <div className="text-ui-caption text-foreground-subtle">
+                驱动参数
+              </div>
               {(activeModel?.parameters ?? []).map((field) => {
                 const current = paramValues[field.key];
                 const inputId = `media-driver-test-param-${field.key}`;
@@ -570,7 +572,7 @@ export function MediaDriverTestDialog({
                           return next;
                         });
                       }}
-                      className="w-56 font-mono text-ui-sm"
+                      className="w-56 font-mono text-ui-base"
                     />
                   </div>
                 );
@@ -581,30 +583,30 @@ export function MediaDriverTestDialog({
           {error ? (
             <div
               role="alert"
-              className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-sm text-destructive"
+              className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive"
             >
               {error}
             </div>
           ) : null}
 
           {result ? (
-            <div className="space-y-2.5 rounded-lg border border-border bg-surface/50 p-3 text-ui-sm">
+            <div className="space-y-2.5 rounded-lg border border-border bg-surface/50 p-3 text-ui-base">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-medium text-foreground">
                   {result.state === "succeeded"
-                    ? "试跑成功"
+                    ? "测试成功"
                     : result.state === "pending"
-                      ? "异步任务进行中"
-                      : "试跑返回错误"}
+                      ? "正在生成"
+                      : "测试失败"}
                 </span>
-                <span className="font-mono text-ui-xs text-foreground-subtle">
+                <span className="font-mono text-ui-caption text-foreground-subtle">
                   {result.elapsedMs}ms
                 </span>
               </div>
 
               {result.state === "pending" && pendingRun ? (
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate font-mono text-ui-xs text-foreground-subtle">
+                  <span className="truncate font-mono text-ui-caption text-foreground-subtle">
                     {typeof result.handle === "string"
                       ? result.handle
                       : JSON.stringify(result.handle)}
@@ -618,7 +620,7 @@ export function MediaDriverTestDialog({
                         onClick={stopActiveTest}
                       >
                         <SquareIcon className="size-3" />
-                        停止轮询
+                        停止自动查询
                       </Button>
                     ) : (
                       <Button
@@ -636,7 +638,7 @@ export function MediaDriverTestDialog({
               ) : null}
 
               {result.state === "failed" ? (
-                <div className="space-y-1 text-ui-xs text-destructive">
+                <div className="space-y-1 text-ui-caption text-destructive">
                   <div className="font-mono">
                     {result.error.code}
                     {result.error.status
@@ -655,7 +657,7 @@ export function MediaDriverTestDialog({
                         // biome-ignore lint/performance/noImgElement: 外部 BYOK 媒体驱动产物域名动态未知，需原生 img 预览。
                         <img
                           src={output.url}
-                          alt="驱动试跑结果"
+                          alt="驱动测试结果"
                           className="max-h-64 rounded-lg border border-border object-contain"
                         />
                       ) : (
@@ -671,10 +673,10 @@ export function MediaDriverTestDialog({
                         href={output.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 font-mono text-ui-xs text-primary hover:underline"
+                        className="inline-flex items-center gap-1 font-mono text-ui-caption text-primary hover:underline"
                       >
                         <ExternalLinkIcon className="size-3" />
-                        打开产物链接
+                        打开结果
                       </a>
                     </div>
                   ))}
@@ -705,7 +707,7 @@ export function MediaDriverTestDialog({
             ) : (
               <PlayIcon className="size-3.5" />
             )}
-            运行试跑
+            开始测试
           </Button>
         </div>
       </DialogContent>

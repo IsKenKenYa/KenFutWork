@@ -329,28 +329,30 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
     expect(within(chooser).getByText("从 Magpie 同步")).toBeTruthy();
     expect(within(chooser).getByText("自定义")).toBeTruthy();
 
-    // 进入「自定义」：默认突出名称/协议/地址/Key/检测接口/拉取模型，对话与专用媒体分段切换。
+    // 选择图片接口只需一次，更多设置里不再重复选择。
     await userEvent.click(
       within(chooser).getByTestId("add-provider-choice-custom"),
     );
     expect(
       within(dialog).queryByPlaceholderText("输入模型 ID 回车添加"),
     ).toBeNull();
-    expect(within(dialog).getByRole("tab", { name: "对话" })).toBeTruthy();
-    expect(within(dialog).getByRole("tab", { name: "专用媒体" })).toBeTruthy();
+    const api = within(dialog).getByRole("combobox", { name: "接口类型" });
+    expect(api.textContent).toContain("OpenAI Chat");
+    await userEvent.click(api);
     await userEvent.click(
-      within(dialog).getByRole("tab", { name: "专用媒体" }),
+      await screen.findByRole("option", { name: "APIMart" }),
     );
+    expect(api.textContent).toContain("APIMart");
+    expect(within(dialog).queryByLabelText("图片和视频接口")).toBeNull();
+    expect(within(dialog).queryByLabelText("图片和视频地址")).toBeNull();
     expect(
-      within(dialog).queryByRole("tab", { name: "OpenAI Chat" }),
+      within(dialog).queryByRole("button", { name: "检测接口" }),
     ).toBeNull();
-    expect(
-      within(dialog).getByRole("combobox", { name: "媒体协议" }),
-    ).toBeTruthy();
-    await userEvent.click(within(dialog).getByRole("tab", { name: "对话" }));
-    expect(
-      within(dialog).getByRole("tab", { name: "OpenAI Chat" }),
-    ).toBeTruthy();
+    await userEvent.click(api);
+    await userEvent.click(
+      await screen.findByRole("option", { name: "OpenAI Chat" }),
+    );
+    expect(within(dialog).getByLabelText("图片和视频接口")).toBeTruthy();
 
     // 复用 ZCode 添加模型弹窗新增模型，并通过画笔图标编辑。
     await userEvent.click(
@@ -373,14 +375,14 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
     );
 
     // 填写地址与 Key 后直接在未保存草稿上拉取模型。
-    fireEvent.change(within(dialog).getByLabelText("网关地址"), {
+    fireEvent.change(within(dialog).getByLabelText("接口地址"), {
       target: { value: "https://relay.example.test/v1" },
     });
     fireEvent.change(within(dialog).getByLabelText("API Key"), {
       target: { value: "sk-draft-key" },
     });
     await userEvent.click(
-      within(dialog).getByRole("button", { name: "拉取模型" }),
+      within(dialog).getByRole("button", { name: "获取模型" }),
     );
     await within(dialog).findByRole("button", { name: "gpt-4.1" });
     expect(discoverPayloads).toEqual([
@@ -437,7 +439,7 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
       within(importPanel).getByRole("button", { name: "填入并继续" }),
     );
     expect(
-      (within(addAgain).getByLabelText("网关地址") as HTMLInputElement).value,
+      (within(addAgain).getByLabelText("接口地址") as HTMLInputElement).value,
     ).toBe("https://env.example.test/v1");
     expect(
       (within(addAgain).getByLabelText("API Key") as HTMLInputElement).value,
@@ -460,7 +462,7 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
       (within(addAgain).getByLabelText("名称") as HTMLInputElement).value,
     ).toBe("DeepSeek");
     expect(
-      (within(addAgain).getByLabelText("网关地址") as HTMLInputElement).value,
+      (within(addAgain).getByLabelText("接口地址") as HTMLInputElement).value,
     ).toBe("https://api.deepseek.com/v1");
     expect(
       (within(addAgain).getByLabelText("API Key") as HTMLInputElement).value,

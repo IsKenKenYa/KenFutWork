@@ -196,7 +196,7 @@ function AdvancedConfigBlock({
       await providerSettingsService.refresh("provider-probe");
     } catch (reason) {
       setProbeError(
-        reason instanceof Error ? reason.message : "能力探测失败，请重试。",
+        reason instanceof Error ? reason.message : "检查失败，请重试。",
       );
     } finally {
       setProbing(false);
@@ -206,7 +206,7 @@ function AdvancedConfigBlock({
   return (
     <details className="space-y-3 text-ui-base">
       <summary className="cursor-pointer select-none text-ui-base font-medium text-foreground-subtle hover:text-foreground">
-        高级配置
+        {supportsProbe ? "请求头和功能检测" : "请求头设置"}
       </summary>
 
       <div className="space-y-3 pt-2">
@@ -214,7 +214,7 @@ function AdvancedConfigBlock({
           <div className="space-y-2 rounded-lg border border-border bg-surface/50 p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-ui-base font-medium text-foreground">
-                网关方言探测
+                接口支持的功能
               </span>
               <Button
                 type="button"
@@ -228,18 +228,18 @@ function AdvancedConfigBlock({
                 ) : (
                   <ActivityIcon className="size-3.5" />
                 )}
-                能力探测
+                检查支持情况
               </Button>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {provider.native.protocol === "openai-compatible" ? (
                 <>
                   <ProbeChip
-                    label="流式用量"
+                    label="实时用量统计"
                     value={activeProbe?.streamUsage}
                   />
                   <ProbeChip
-                    label="严格工具"
+                    label="工具参数校验"
                     value={activeProbe?.strictToolSchema}
                   />
                   <ProbeChip
@@ -248,7 +248,10 @@ function AdvancedConfigBlock({
                   />
                 </>
               ) : (
-                <ProbeChip label="缓存透传" value={activeProbe?.cacheControl} />
+                <ProbeChip
+                  label="提示词缓存"
+                  value={activeProbe?.cacheControl}
+                />
               )}
             </div>
             {probeError ? (
@@ -618,6 +621,7 @@ export function ProviderConnectionPanel({
           mediaBaseUrl={mediaBaseUrl}
           mediaProtocol={mediaProtocol}
           showChatEndpoints={isChatNative}
+          showMediaOptions
           dirty={draft !== null}
           saving={savingManaged}
           saveError={managedError}

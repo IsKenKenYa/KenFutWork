@@ -283,7 +283,7 @@ export function ProviderConnectionSection({
         )}
         {showApiFormat
           ? renderReadOnlyField(
-              "默认接口",
+              "接口类型",
               resolveProviderConnectionApiFormatDisplayLabel(
                 intl,
                 nativeProtocol ?? resolvedApiFormat,
@@ -339,7 +339,7 @@ export function ProviderConnectionSection({
       {showApiFormat ? (
         <div>
           <label className="mb-1 block text-ui-base text-foreground-subtle">
-            默认接口
+            接口类型
           </label>
           <ProviderApiFormatSelect
             value={apiFormat}

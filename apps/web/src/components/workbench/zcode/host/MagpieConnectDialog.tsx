@@ -341,7 +341,7 @@ export function MagpieConnectPanel({
             />
           </ProviderFieldRow>
 
-          <ProviderFieldRow label="网关地址" htmlFor="magpie-base-url">
+          <ProviderFieldRow label="接口地址" htmlFor="magpie-base-url">
             <Input
               id="magpie-base-url"
               value={baseUrl}
@@ -385,7 +385,7 @@ export function MagpieConnectPanel({
                 ) : (
                   <RefreshCwIcon className="size-4" />
                 )}
-                探测
+                获取模型
               </Button>
             </div>
           </ProviderFieldRow>

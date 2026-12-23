@@ -1,5 +1,6 @@
 import {
   type DiscoveredProviderModel,
+  type InstalledMediaDriver,
   inferModelCapability,
   type ModelCapability,
   modelCapabilitySchema,
@@ -33,18 +34,20 @@ import { Input } from "@zui/components/ui/input.js";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@zui/components/ui/select.js";
 import { useServices } from "@zui/hooks/useServices.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { ProviderSettingsFormModel } from "@zui/lib/providerSettingsFormTypes.js";
+import { ProviderApiFormatSelect } from "@zui/settings/model-provider-section/ProviderApiFormatSelect.js";
 import { ProviderLogo } from "@zui/settings/model-provider-section/ProviderLogo.js";
 import type { ProviderModelDraftValues } from "@zui/settings/model-provider-section/ProviderModelMetadata.js";
 import { ProviderModelMetadataDialog } from "@zui/settings/model-provider-section/ProviderModelMetadataDialog.js";
 import { useProviderModelDraft } from "@zui/settings/model-provider-section/useProviderModelDraft.js";
-import { SettingsSegmentedTabs } from "@zui/settings/SettingsSegmentedTabs.js";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -75,8 +78,8 @@ import { MagpieConnectPanel } from "./MagpieConnectDialog";
 import {
   applyDetectionResultsToDraft,
   CHAT_APIS,
+  chatApiLabel,
   chatApiToProviderProtocol,
-  DEDICATED_MEDIA_PROTOCOLS,
   defaultBaseUrlForProtocol,
   extractUrlOrigin,
   isChatProviderProtocol,
@@ -85,6 +88,7 @@ import {
   ProviderApiDetectionControls,
   ProviderEndpoints,
   ProviderFieldRow,
+  protocolLabel,
   protocolToChatApi,
   providerApiTypeToChatApi,
   pruneStaleOriginEndpoints,
@@ -105,8 +109,6 @@ export type AddProviderMode =
   | "magpie"
   | "custom";
 
-type ProtocolCategory = "chat" | "media";
-
 const ADD_PROVIDER_CHOICES: readonly {
   value: Exclude<AddProviderMode, "choose">;
   label: string;
@@ -116,7 +118,7 @@ const ADD_PROVIDER_CHOICES: readonly {
   {
     value: "templates",
     label: "选择模板",
-    caption: "从预设快速填入草稿",
+    caption: "选择常用供应商",
     icon: LayoutGridIcon,
   },
   {
@@ -128,13 +130,13 @@ const ADD_PROVIDER_CHOICES: readonly {
   {
     value: "magpie",
     label: "从 Magpie 同步",
-    caption: "探测本机网关并同步模型",
+    caption: "获取本机 Magpie 的模型",
     icon: RefreshCwIcon,
   },
   {
     value: "custom",
     label: "自定义",
-    caption: "手动配置协议与模型",
+    caption: "填写接口地址和 API Key",
     icon: SlidersHorizontalIcon,
   },
 ];
@@ -180,7 +182,13 @@ function maskKeyPreview(key: string): string {
   return `${key.slice(0, 4)}••••${key.slice(-4)}`;
 }
 
+function driverAddress(driver: InstalledMediaDriver | undefined): string {
+  const origins = driver?.currentVersion.approvedOrigins;
+  return origins?.length === 1 ? (origins[0] ?? "") : "";
+}
+
 function defaultModelCapability(protocol: ProviderProtocol): ModelCapability {
+  if (protocol === "metaso") return "video";
   return isChatProviderProtocol(protocol) ? "chat" : "image";
 }
 
@@ -313,19 +321,25 @@ export function AddProviderDialog({
   onOpenChange,
   initialMode = "choose",
   initialPaste,
+  initialDriver,
+  drivers,
   providerTemplates = [],
   existingProviders = [],
   onCreated,
-  onMagpieConnected,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialMode?: AddProviderMode;
   initialPaste?: ParsedProviderPaste | null | undefined;
+  initialDriver?: InstalledMediaDriver | undefined;
+  drivers: readonly InstalledMediaDriver[];
   providerTemplates?: ProviderSettingsView["providerTemplates"];
   existingProviders?: readonly ProviderInstanceResponse[];
-  onCreated: (providerId: string, modelCount: number) => void;
-  onMagpieConnected: (providerId: string) => void;
+  onCreated: (
+    providerId: string,
+    modelCount: number,
+    driver?: InstalledMediaDriver,
+  ) => void;
 }) {
   const { providerSettingsService } = useServices();
   const { intl, locale } = useZCodeIntl();
@@ -337,14 +351,15 @@ export function AddProviderDialog({
   const [templateSearch, setTemplateSearch] = useState("");
   const [rawConfigText, setRawConfigText] = useState("");
 
-  const [protocolCategory, setProtocolCategory] =
-    useState<ProtocolCategory>("chat");
-  const [chatApiSelection, setChatApiSelection] =
-    useState<ProviderChatApi>("completions");
-  const [mediaProtocolSelection, setMediaProtocolSelection] =
-    useState<ProviderProtocol>("apimart");
+  const [api, setApi] = useState(() =>
+    chatApiToProviderProtocol("completions"),
+  );
+  const [driverId, setDriverId] = useState("");
   const [name, setName] = useState("");
-  const [baseUrl, setBaseUrl] = useState("");
+  const [enteredUrl, setBaseUrl] = useState<string>();
+  const selectedDriver =
+    initialDriver ?? drivers.find((driver) => driver.id === driverId);
+  const baseUrl = enteredUrl ?? driverAddress(selectedDriver);
   const [apiKey, setApiKey] = useState("");
   const [apiKeyVisible, setApiKeyVisible] = useState(false);
   const [headers, setHeaders] = useState<Record<string, string> | undefined>(
@@ -424,18 +439,12 @@ export function AddProviderDialog({
     setApiKey("");
     setApiKeyVisible(false);
     setHeaders(undefined);
-    if (parsed.protocol) {
-      if (isChatProviderProtocol(parsed.protocol)) {
-        setProtocolCategory("chat");
-        setChatApiSelection(
-          protocolToChatApi(parsed.protocol, parsed.chatApi) ?? "completions",
-        );
-      } else {
-        setProtocolCategory("media");
-        setMediaProtocolSelection(parsed.protocol);
-      }
-      tags.push("协议");
-    }
+    setDriverId("");
+    setApi({
+      protocol: parsed.protocol ?? "openai-compatible",
+      ...(parsed.chatApi ? { chatApi: parsed.chatApi } : {}),
+    });
+    if (parsed.protocol) tags.push("接口类型");
     if (parsed.baseUrl) {
       setBaseUrl(parsed.baseUrl);
       tags.push("地址");
@@ -481,11 +490,10 @@ export function AddProviderDialog({
     setMode(initialPaste ? "custom" : initialMode);
     setTemplateSearch("");
     setRawConfigText("");
-    setProtocolCategory("chat");
-    setChatApiSelection("completions");
-    setMediaProtocolSelection("apimart");
+    setApi(chatApiToProviderProtocol("completions"));
+    setDriverId("");
     setName("");
-    setBaseUrl("");
+    setBaseUrl(undefined);
     setApiKey("");
     setApiKeyVisible(false);
     setHeaders(undefined);
@@ -503,14 +511,14 @@ export function AddProviderDialog({
     if (initialPaste) {
       applyParsed(initialPaste);
     }
-  }, [open, initialMode, initialPaste]);
+  }, [open, initialMode, initialPaste, initialDriver]);
 
-  const isChatProtocol = protocolCategory === "chat";
-  const resolvedProtocol = isChatProtocol
-    ? chatApiToProviderProtocol(chatApiSelection)
-    : { protocol: mediaProtocolSelection };
-  const protocol = resolvedProtocol.protocol;
-  const openaiChatApi = resolvedProtocol.chatApi;
+  const { protocol, chatApi: openaiChatApi } = api;
+  const isChatProtocol = isChatProviderProtocol(protocol);
+  const chatApi = protocolToChatApi(protocol, openaiChatApi);
+  const requestBaseUrl =
+    baseUrl.trim() ||
+    (selectedDriver ? "" : defaultBaseUrlForProtocol(protocol));
 
   const derivedName = useMemo(
     () => deriveProviderNameFromUrl(baseUrl, protocol),
@@ -567,8 +575,8 @@ export function AddProviderDialog({
       }),
     );
 
-    setProtocolCategory("chat");
-    setChatApiSelection(nextChatApi);
+    setApi(chatApiToProviderProtocol(nextChatApi));
+    setDriverId("");
     setName(label);
     setBaseUrl(template.config.api?.baseUrl ?? "");
     setApiKey("");
@@ -602,17 +610,30 @@ export function AddProviderDialog({
     setMode("custom");
   };
 
-  const handleBaseUrlChange = (nextUrl: string) => {
-    setEndpoints((prev) => pruneStaleOriginEndpoints(prev, baseUrl, nextUrl));
-    const previous = extractUrlOrigin(baseUrl);
-    if (
-      previous &&
-      previous !== extractUrlOrigin(nextUrl) &&
-      previous === extractUrlOrigin(mediaBaseUrl)
-    ) {
+  const handleBaseUrlChange = (nextUrl: string, automatic = false) => {
+    setBaseUrl(automatic ? undefined : nextUrl);
+    const previous = extractUrlOrigin(requestBaseUrl);
+    if (previous && previous === extractUrlOrigin(nextUrl)) return;
+    if (automatic) {
+      setApiKey("");
+      setApiKeyVisible(false);
+    }
+    setEndpoints((prev) =>
+      pruneStaleOriginEndpoints(prev, requestBaseUrl, nextUrl),
+    );
+    if (previous && previous === extractUrlOrigin(mediaBaseUrl)) {
       setMediaBaseUrl("");
     }
-    setBaseUrl(nextUrl);
+  };
+
+  const handleDriverChange = (nextId: string, nextProtocol = protocol) => {
+    if (!enteredUrl?.trim()) {
+      const nextUrl = nextId
+        ? driverAddress(drivers.find((driver) => driver.id === nextId))
+        : defaultBaseUrlForProtocol(nextProtocol);
+      handleBaseUrlChange(nextUrl, true);
+    }
+    setDriverId(nextId);
   };
 
   const handleApplyDetection = (
@@ -632,10 +653,7 @@ export function AddProviderDialog({
     setEndpoints(applied.endpoints);
     setModels(applied.models);
     const nextApi = protocolToChatApi(applied.protocol, applied.chatApi);
-    if (nextApi) {
-      setProtocolCategory("chat");
-      setChatApiSelection(nextApi);
-    }
+    if (nextApi) setApi(chatApiToProviderProtocol(nextApi));
   };
 
   const openAddModelDialog = useCallback(() => {
@@ -728,14 +746,12 @@ export function AddProviderDialog({
   const handleDiscover = async () => {
     const cleanKey = sanitizeApiKeyInput(apiKey);
     if (!cleanKey) {
-      setError("请先填写 API Key 再拉取模型列表。");
+      setError("请填写 API Key 后再获取模型");
       return;
     }
     setDiscovering(true);
     setError(null);
     try {
-      const effectiveBase =
-        baseUrl.trim() || defaultBaseUrlForProtocol(protocol) || undefined;
       const response = await surfaceJson<ProviderModelDiscoverResponse>(
         "/api/provider-instances/discover-models",
         {
@@ -743,7 +759,7 @@ export function AddProviderDialog({
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             protocol,
-            ...(effectiveBase ? { baseUrl: effectiveBase } : {}),
+            baseUrl: requestBaseUrl,
             apiKey: cleanKey,
             ...(headers ? { headers } : {}),
           }),
@@ -753,7 +769,9 @@ export function AddProviderDialog({
       setDiscoverFilter("");
     } catch (reason) {
       setError(
-        reason instanceof Error ? reason.message : "拉取远端模型失败，请重试。",
+        reason instanceof Error
+          ? reason.message
+          : "获取模型失败，请检查接口地址和 API Key",
       );
     } finally {
       setDiscovering(false);
@@ -778,11 +796,9 @@ export function AddProviderDialog({
 
   const handleSave = async () => {
     if (saving) return;
-    const cleanUrl =
-      baseUrl.trim() || defaultBaseUrlForProtocol(protocol) || "";
     const cleanKey = sanitizeApiKeyInput(apiKey);
-    if (protocol === "openai-compatible" && !cleanUrl) {
-      setError("请填写网关地址。");
+    if (selectedDriver && !requestBaseUrl) {
+      setError("请填写供应商的接口地址");
       return;
     }
     setSaving(true);
@@ -803,7 +819,7 @@ export function AddProviderDialog({
           body: JSON.stringify({
             name: name.trim() || derivedName,
             protocol,
-            ...(cleanUrl ? { baseUrl: cleanUrl } : {}),
+            ...(requestBaseUrl ? { baseUrl: requestBaseUrl } : {}),
             ...(cleanKey ? { apiKey: cleanKey } : {}),
             ...(headers ? { headers } : {}),
             ...(compat ? { compat } : {}),
@@ -814,7 +830,7 @@ export function AddProviderDialog({
       );
       await providerSettingsService.refresh("add-provider");
       onOpenChange(false);
-      onCreated(created.id, models.length);
+      onCreated(created.id, models.length, selectedDriver);
     } catch (reason) {
       setError(
         reason instanceof Error ? reason.message : "创建供应商失败，请重试。",
@@ -833,7 +849,7 @@ export function AddProviderDialog({
         >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              {mode !== "choose" ? (
+              {mode !== "choose" && !initialDriver ? (
                 <Button
                   type="button"
                   variant="ghost"
@@ -845,7 +861,7 @@ export function AddProviderDialog({
                   <ChevronLeftIcon className="size-4" aria-hidden="true" />
                 </Button>
               ) : null}
-              <span>{MODE_TITLES[mode]}</span>
+              <span>{initialDriver ? "添加供应商" : MODE_TITLES[mode]}</span>
             </DialogTitle>
             <DialogDescription className="sr-only">
               选择方式或填写供应商连接与模型
@@ -986,18 +1002,17 @@ export function AddProviderDialog({
                       <div className="space-y-1.5 text-foreground-subtle">
                         {parsedConfigPreview.protocol ? (
                           <div className="flex items-center justify-between gap-3">
-                            <span>协议</span>
+                            <span>接口类型</span>
                             <span className="font-mono text-foreground">
-                              {parsedConfigPreview.protocol}
                               {parsedConfigPreview.chatApi
-                                ? ` (${parsedConfigPreview.chatApi})`
-                                : ""}
+                                ? chatApiLabel(parsedConfigPreview.chatApi)
+                                : protocolLabel(parsedConfigPreview.protocol)}
                             </span>
                           </div>
                         ) : null}
                         {parsedConfigPreview.baseUrl ? (
                           <div className="flex items-center justify-between gap-3">
-                            <span className="shrink-0">网关地址</span>
+                            <span className="shrink-0">接口地址</span>
                             <span className="truncate font-mono text-foreground">
                               {parsedConfigPreview.baseUrl}
                             </span>
@@ -1051,7 +1066,7 @@ export function AddProviderDialog({
               active={open && mode === "magpie"}
               existingProviders={existingProviders}
               onCancel={() => onOpenChange(false)}
-              onConnected={onMagpieConnected}
+              onConnected={(providerId) => onCreated(providerId, 0)}
             />
           ) : (
             <div className="flex min-h-0 flex-1 flex-col gap-5">
@@ -1077,57 +1092,38 @@ export function AddProviderDialog({
                     id={nameId}
                     value={name}
                     onChange={(event) => setName(event.target.value)}
-                    placeholder={derivedName}
+                    placeholder={
+                      baseUrl.trim() ? derivedName : "可选 · 默认使用网站名称"
+                    }
                     className="h-10 w-full text-ui-base"
                   />
                 </ProviderFieldRow>
 
-                <ProviderFieldRow label="协议">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <SettingsSegmentedTabs<ProtocolCategory>
-                      value={protocolCategory}
-                      onValueChange={setProtocolCategory}
-                      items={[
-                        { value: "chat", label: "对话" },
-                        { value: "media", label: "专用媒体" },
-                      ]}
+                {!initialDriver ? (
+                  <ProviderFieldRow label="接口类型">
+                    <ProviderApiFormatSelect
+                      value={
+                        CHAT_APIS.find((item) => item.api === chatApi)
+                          ?.apiFormat ?? "openai-chat-completions"
+                      }
+                      nativeProtocol={isChatProtocol ? undefined : protocol}
+                      disabled={saving}
+                      onChange={(format) =>
+                        setApi(
+                          chatApiToProviderProtocol(
+                            providerApiTypeToChatApi(format),
+                          ),
+                        )
+                      }
+                      onNativeProtocolChange={(protocol, chatApi) => {
+                        if (selectedDriver) handleDriverChange("", protocol);
+                        setApi({ protocol, ...(chatApi ? { chatApi } : {}) });
+                      }}
                     />
+                  </ProviderFieldRow>
+                ) : null}
 
-                    {isChatProtocol ? (
-                      <SettingsSegmentedTabs<ProviderChatApi>
-                        value={chatApiSelection}
-                        onValueChange={setChatApiSelection}
-                        items={CHAT_APIS.map((option) => ({
-                          value: option.api,
-                          label: option.label,
-                        }))}
-                      />
-                    ) : (
-                      <Select
-                        value={mediaProtocolSelection}
-                        onValueChange={(value) =>
-                          setMediaProtocolSelection(value as ProviderProtocol)
-                        }
-                      >
-                        <SelectTrigger
-                          aria-label="媒体协议"
-                          className="h-10 w-44 text-ui-base"
-                        >
-                          <SelectValue placeholder="选择协议" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {DEDICATED_MEDIA_PROTOCOLS.map((option) => (
-                            <SelectItem key={option.value} value={option.value}>
-                              {option.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
-                  </div>
-                </ProviderFieldRow>
-
-                <ProviderFieldRow label="网关地址" htmlFor={baseUrlId}>
+                <ProviderFieldRow label="接口地址" htmlFor={baseUrlId}>
                   <Input
                     id={baseUrlId}
                     value={baseUrl}
@@ -1135,7 +1131,9 @@ export function AddProviderDialog({
                       handleBaseUrlChange(event.target.value)
                     }
                     placeholder={
-                      defaultBaseUrlForProtocol(protocol) || "https://..."
+                      selectedDriver
+                        ? "https://…"
+                        : defaultBaseUrlForProtocol(protocol)
                     }
                     className="h-10 w-full font-mono text-ui-base"
                   />
@@ -1176,193 +1174,255 @@ export function AddProviderDialog({
                   </div>
                 </ProviderFieldRow>
 
-                {isChatProtocol ? (
-                  <ProviderApiDetectionControls
-                    protocol={protocol}
-                    baseUrl={
-                      baseUrl.trim() || defaultBaseUrlForProtocol(protocol)
-                    }
-                    apiKey={apiKey}
-                    headers={headers}
-                    endpoints={endpoints}
-                    models={models}
-                    disabled={saving || discovering}
-                    onApplyResults={handleApplyDetection}
-                    renderExtraActions={
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={discovering || saving}
-                        onClick={() => void handleDiscover()}
+                {initialDriver ? (
+                  <ProviderFieldRow label="图片和视频">
+                    <span className="text-ui-base wrap-anywhere">
+                      {initialDriver.currentVersion.manifest.name} ·{" "}
+                      {initialDriver.currentVersion.manifest.models.length}{" "}
+                      个模型
+                    </span>
+                  </ProviderFieldRow>
+                ) : isChatProtocol && drivers.length > 0 ? (
+                  <ProviderFieldRow label="图片和视频">
+                    <Select
+                      value={driverId || "_builtin"}
+                      disabled={saving}
+                      onValueChange={(id) =>
+                        handleDriverChange(id === "_builtin" ? "" : id)
+                      }
+                    >
+                      <SelectTrigger
+                        aria-label="图片和视频"
+                        className="h-10 w-full"
                       >
-                        {discovering ? (
-                          <Loader2Icon className="size-3.5 animate-spin" />
-                        ) : (
-                          <RefreshCwIcon className="size-3.5" />
-                        )}
-                        拉取模型
-                      </Button>
-                    }
-                  />
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="_builtin">使用供应商接口</SelectItem>
+                        <SelectGroup>
+                          <SelectLabel>已安装的驱动</SelectLabel>
+                          {drivers.map(
+                            ({ id, currentVersion: { manifest } }) => (
+                              <SelectItem key={id} value={id}>
+                                {manifest.name} · {manifest.models.length}{" "}
+                                个模型
+                              </SelectItem>
+                            ),
+                          )}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                    {selectedDriver ? (
+                      <p className="mt-1 text-ui-caption text-foreground-subtle">
+                        连接后可在画布直接选用
+                      </p>
+                    ) : null}
+                  </ProviderFieldRow>
                 ) : null}
 
-                <ProviderEndpoints
-                  endpoints={endpoints}
-                  primaryBaseUrl={baseUrl}
-                  mediaBaseUrl={mediaBaseUrl}
-                  mediaProtocol={mediaProtocol}
-                  showChatEndpoints={isChatProtocol}
-                  disabled={saving}
-                  onEndpointsChange={setEndpoints}
-                  onMediaBaseUrlChange={setMediaBaseUrl}
-                  onMediaProtocolChange={setMediaProtocol}
-                  extraContent={
-                    headers && Object.keys(headers).length > 0 ? (
-                      <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-3 text-ui-caption text-foreground-subtle">
-                        <span className="truncate font-mono">
-                          自定义请求头：{Object.keys(headers).join(" · ")}
+                {!initialDriver ? (
+                  <>
+                    {isChatProtocol && requestBaseUrl ? (
+                      <ProviderApiDetectionControls
+                        protocol={protocol}
+                        baseUrl={requestBaseUrl}
+                        apiKey={apiKey}
+                        headers={headers}
+                        endpoints={endpoints}
+                        models={models}
+                        disabled={saving || discovering}
+                        onApplyResults={handleApplyDetection}
+                        renderExtraActions={
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={discovering || saving}
+                            onClick={() => void handleDiscover()}
+                          >
+                            {discovering ? (
+                              <Loader2Icon className="size-3.5 animate-spin" />
+                            ) : (
+                              <RefreshCwIcon className="size-3.5" />
+                            )}
+                            获取模型
+                          </Button>
+                        }
+                      />
+                    ) : null}
+
+                    <ProviderEndpoints
+                      endpoints={endpoints}
+                      primaryBaseUrl={baseUrl}
+                      mediaBaseUrl={mediaBaseUrl}
+                      mediaProtocol={mediaProtocol}
+                      showChatEndpoints={isChatProtocol}
+                      showMediaOptions={
+                        Boolean(mediaBaseUrl || mediaProtocol) ||
+                        (isChatProtocol && !selectedDriver)
+                      }
+                      disabled={saving}
+                      onEndpointsChange={setEndpoints}
+                      onMediaBaseUrlChange={setMediaBaseUrl}
+                      onMediaProtocolChange={setMediaProtocol}
+                      extraContent={
+                        headers && Object.keys(headers).length > 0 ? (
+                          <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-3 text-ui-caption text-foreground-subtle">
+                            <span className="truncate font-mono">
+                              自定义请求头：{Object.keys(headers).join(" · ")}
+                            </span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setHeaders(undefined)}
+                              className="h-7 px-2 text-foreground-subtle hover:text-foreground"
+                            >
+                              清除
+                            </Button>
+                          </div>
+                        ) : null
+                      }
+                    />
+
+                    <div className="space-y-3 pt-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-ui-base font-medium text-foreground-subtle">
+                          模型列表
                         </span>
                         <Button
                           type="button"
-                          variant="ghost"
+                          variant="secondary"
                           size="sm"
-                          onClick={() => setHeaders(undefined)}
-                          className="h-7 px-2 text-foreground-subtle hover:text-foreground"
+                          data-testid="add-provider-add-model-button"
+                          onClick={openAddModelDialog}
                         >
-                          清除
+                          <PlusIcon className="size-3.5" aria-hidden="true" />
+                          添加模型
                         </Button>
                       </div>
-                    ) : null
-                  }
-                />
 
-                <div className="space-y-3 pt-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-ui-base font-medium text-foreground-subtle">
-                      模型列表
-                    </span>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      data-testid="add-provider-add-model-button"
-                      onClick={openAddModelDialog}
-                    >
-                      <PlusIcon className="size-3.5" aria-hidden="true" />
-                      添加
-                    </Button>
-                  </div>
+                      {models.length > 0 ? (
+                        <div className="divide-y divide-border rounded-lg border border-border bg-surface/50">
+                          {models.map((item, index) => (
+                            <div
+                              key={item.id}
+                              className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+                            >
+                              <span className="min-w-0 font-mono text-ui-base wrap-anywhere text-foreground sm:flex-1 sm:truncate">
+                                {item.id}
+                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
+                                <ModelApiSelect
+                                  model={item}
+                                  disabled={saving}
+                                  onChange={(nextModel) =>
+                                    setModels((prev) =>
+                                      prev.map((entry, idx) =>
+                                        idx === index ? nextModel : entry,
+                                      ),
+                                    )
+                                  }
+                                />
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`编辑 ${item.id}`}
+                                  title="编辑"
+                                  onClick={() => openEditModelDialog(index)}
+                                  className="size-7 text-foreground-subtle hover:text-foreground"
+                                >
+                                  <Pencil
+                                    className="size-3.5"
+                                    aria-hidden="true"
+                                  />
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`移除 ${item.id}`}
+                                  title="移除"
+                                  onClick={() =>
+                                    setModels((prev) =>
+                                      prev.filter(
+                                        (entry) => entry.id !== item.id,
+                                      ),
+                                    )
+                                  }
+                                  className="size-7 text-foreground-subtle hover:text-foreground"
+                                >
+                                  <XIcon
+                                    className="size-3.5"
+                                    aria-hidden="true"
+                                  />
+                                </Button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
 
-                  {models.length > 0 ? (
-                    <div className="divide-y divide-border rounded-lg border border-border bg-surface/50">
-                      {models.map((item, index) => (
-                        <div
-                          key={item.id}
-                          className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
-                        >
-                          <span className="min-w-0 font-mono text-ui-base wrap-anywhere text-foreground sm:flex-1 sm:truncate">
-                            {item.id}
-                          </span>
-                          <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
-                            <ModelApiSelect
-                              model={item}
-                              disabled={saving}
-                              onChange={(nextModel) =>
-                                setModels((prev) =>
-                                  prev.map((entry, idx) =>
-                                    idx === index ? nextModel : entry,
-                                  ),
-                                )
+                      {discovered.length > 0 ? (
+                        <div className="space-y-2.5 rounded-lg border border-border bg-surface/40 p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <Input
+                              value={discoverFilter}
+                              onChange={(event) =>
+                                setDiscoverFilter(event.target.value)
                               }
+                              placeholder={`筛选已发现 ${discovered.length} 个模型`}
+                              className="h-9 flex-1 text-ui-base"
                             />
                             <Button
                               type="button"
                               variant="ghost"
-                              size="icon-sm"
-                              aria-label={`编辑 ${item.id}`}
-                              title="编辑"
-                              onClick={() => openEditModelDialog(index)}
-                              className="size-7 text-foreground-subtle hover:text-foreground"
+                              size="sm"
+                              className="text-foreground-subtle hover:text-foreground"
+                              onClick={() => {
+                                const additions = visibleDiscovered
+                                  .filter(
+                                    (item) => !selectedModelIds.has(item.id),
+                                  )
+                                  .map(discoveredToNativeModel);
+                                setModels((prev) => [...prev, ...additions]);
+                              }}
                             >
-                              <Pencil className="size-3.5" aria-hidden="true" />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`移除 ${item.id}`}
-                              title="移除"
-                              onClick={() =>
-                                setModels((prev) =>
-                                  prev.filter((entry) => entry.id !== item.id),
-                                )
-                              }
-                              className="size-7 text-foreground-subtle hover:text-foreground"
-                            >
-                              <XIcon className="size-3.5" aria-hidden="true" />
+                              全选当前页
                             </Button>
                           </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  {discovered.length > 0 ? (
-                    <div className="space-y-2.5 rounded-lg border border-border bg-surface/40 p-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <Input
-                          value={discoverFilter}
-                          onChange={(event) =>
-                            setDiscoverFilter(event.target.value)
-                          }
-                          placeholder={`筛选已发现 ${discovered.length} 个模型`}
-                          className="h-9 flex-1 text-ui-base"
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="text-foreground-subtle hover:text-foreground"
-                          onClick={() => {
-                            const additions = visibleDiscovered
-                              .filter((item) => !selectedModelIds.has(item.id))
-                              .map(discoveredToNativeModel);
-                            setModels((prev) => [...prev, ...additions]);
-                          }}
-                        >
-                          全选显示
-                        </Button>
-                      </div>
-                      <div className="flex max-h-48 flex-wrap gap-2 overflow-y-auto">
-                        {visibleDiscovered.map((item) => {
-                          const active = selectedModelIds.has(item.id);
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => toggleDiscoveredModel(item)}
-                              className={`rounded-md border px-2.5 py-1 font-mono text-ui-base transition-colors ${
-                                active
-                                  ? "border-primary bg-primary/10 text-primary"
-                                  : "border-border bg-card text-foreground-subtle hover:text-foreground"
-                              }`}
-                            >
-                              {item.id}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      {filteredDiscovered.length > visibleDiscovered.length ? (
-                        <div className="text-ui-caption text-foreground-subtle">
-                          显示前 {visibleDiscovered.length} / 共{" "}
-                          {filteredDiscovered.length} 个
+                          <div className="flex max-h-48 flex-wrap gap-2 overflow-y-auto">
+                            {visibleDiscovered.map((item) => {
+                              const active = selectedModelIds.has(item.id);
+                              return (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  onClick={() => toggleDiscoveredModel(item)}
+                                  className={`rounded-md border px-2.5 py-1 font-mono text-ui-base transition-colors ${
+                                    active
+                                      ? "border-primary bg-primary/10 text-primary"
+                                      : "border-border bg-card text-foreground-subtle hover:text-foreground"
+                                  }`}
+                                >
+                                  {item.id}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {filteredDiscovered.length >
+                          visibleDiscovered.length ? (
+                            <div className="text-ui-caption text-foreground-subtle">
+                              显示前 {visibleDiscovered.length} / 共{" "}
+                              {filteredDiscovered.length} 个
+                            </div>
+                          ) : null}
                         </div>
                       ) : null}
                     </div>
-                  ) : null}
-                </div>
-
+                  </>
+                ) : null}
                 {error ? (
                   <div
                     role="alert"
@@ -1390,7 +1450,7 @@ export function AddProviderDialog({
                   {saving ? (
                     <Loader2Icon className="size-3.5 animate-spin" />
                   ) : null}
-                  保存供应商
+                  {selectedDriver ? "保存并连接驱动" : "保存供应商"}
                 </Button>
               </div>
             </div>

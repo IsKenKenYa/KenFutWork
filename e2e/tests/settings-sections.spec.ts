@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { openWorkbench } from "../support/local-access";
+import { openWorkbench, serverApi } from "../support/local-access";
 import {
   clearMcpServers,
   expectSectionTitle,
@@ -106,6 +106,85 @@ test.describe("设置页分区与控件", () => {
     ).toBeVisible();
   });
 
+  test("切换图片驱动会清空自动地址和密钥，保留手填的中转站地址", async ({
+    page,
+  }) => {
+    const origin = "https://media.example.test";
+    const source = `export const manifest = {
+      apiVersion: 1, id: "image-${crypto.randomUUID()}", name: "图片接口示例", version: "1.0.0",
+      origins: ["${origin}"],
+      connectionFields: [{key: "apiKey", label: "API Key", secret: true, required: true}],
+      models: [{id: "draw", name: "绘图", capability: "image", execution: "sync"}]
+    };
+    export async function submit() { throw new Error("配置检查不应发起生成"); }`;
+    const preview = await serverApi("POST", "/api/media-drivers/preview", {
+      source,
+    });
+    expect(preview.ok).toBe(true);
+    const { installation, sourceDigest, compiledDigest } = await preview.json();
+    const installed = await serverApi("POST", "/api/media-drivers", {
+      source,
+      installationId: installation.installationId,
+      sourceDigest,
+      compiledDigest,
+      expectedGeneration: 0,
+      expectedRevision: 0,
+      approvedOrigins: [origin],
+    });
+    expect(installed.ok).toBe(true);
+    const { driver } = await installed.json();
+    try {
+      await openSettingsSection(page, "模型设置");
+      await page.getByTestId("model-provider-add-provider-button").click();
+      await page.getByTestId("add-provider-choice-custom").click();
+      const dialog = page.getByTestId("add-provider-dialog");
+      const media = dialog.getByRole("combobox", {
+        name: "图片和视频",
+        exact: true,
+      });
+      const address = dialog.getByLabel("接口地址", { exact: true });
+      const key = dialog.getByLabel("API Key", { exact: true });
+      await media.click();
+      await page.getByRole("option", { name: /图片接口示例/ }).click();
+      await expect(address).toHaveValue(origin);
+      await expect(dialog.getByLabel("图片和视频接口")).toHaveCount(0);
+      await dialog.getByText("更多设置", { exact: true }).click();
+      const responses = dialog.getByLabel("OpenAI Responses 地址");
+      await responses.fill(`${origin}/v1`);
+      const gemini = dialog.getByLabel("Gemini 地址");
+      await gemini.fill("https://other.example.test/v1beta");
+      await key.fill("TEST_TOKEN");
+      await media.click();
+      await page.getByRole("option", { name: "使用供应商接口" }).click();
+      await expect(address).toHaveValue("");
+      await expect(key).toHaveValue("");
+      await expect(responses).toHaveValue("");
+      await expect(gemini).toHaveValue("https://other.example.test/v1beta");
+      await address.fill("https://relay.example.test/v1");
+      await media.click();
+      await page.getByRole("option", { name: /图片接口示例/ }).click();
+      await expect(address).toHaveValue("https://relay.example.test/v1");
+      await address.clear();
+      await expect(
+        dialog.getByRole("button", { name: "获取模型" }),
+      ).toHaveCount(0);
+      await expect(
+        dialog.getByRole("button", { name: "检测接口" }),
+      ).toHaveCount(0);
+    } finally {
+      const removed = await serverApi(
+        "DELETE",
+        `/api/media-drivers/${driver.id}`,
+        {
+          installationId: driver.installationId,
+          expectedGeneration: driver.generation,
+          expectedRevision: driver.revision,
+        },
+      );
+      expect(removed.ok).toBe(true);
+    }
+  });
+
   test("更换配色后，供应商端点和媒体字段使用统一界面字号", async ({ page }) => {
     await openSettingsSection(page, "外观");
     const size = page.getByLabel("界面字号", { exact: true });
@@ -122,14 +201,14 @@ test.describe("设置页分区与控件", () => {
     await page.getByTestId("model-provider-add-provider-button").click();
     await page.getByTestId("add-provider-choice-custom").click();
     const dialog = page.getByTestId("add-provider-dialog");
-    const summary = dialog.getByText("更多端点与媒体配置", { exact: true });
+    const summary = dialog.getByText("更多设置", { exact: true });
     await summary.click();
     await expect(summary).toHaveCSS("font-size", "18px");
     for (const label of [
-      "网关地址",
-      "OpenAI Responses 端点",
-      "媒体地址",
-      "媒体格式",
+      "接口地址",
+      "OpenAI Responses 地址",
+      "图片和视频地址",
+      "图片和视频接口",
     ]) {
       await expect(dialog.getByText(label, { exact: true })).toHaveCSS(
         "font-size",

@@ -11,7 +11,10 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@zui/components/ui/select.js";
@@ -22,9 +25,6 @@ import {
   protocolLabel,
   providerApiTypeToChatApi,
 } from "@zui/host/ProviderEndpoints.js";
-import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import { useEffect, useState } from "react";
-import { SettingsSegmentedTabs } from "../SettingsSegmentedTabs";
 
 const PROVIDER_CONNECTION_API_FORMATS: readonly ProviderApiType[] =
   CHAT_APIS.map((item) => item.apiFormat);
@@ -72,45 +72,19 @@ export function ProviderApiFormatSelect({
   onChange,
   nativeProtocol,
   onNativeProtocolChange,
+  disabled,
 }: {
   apiFormatOptions?: readonly ProviderApiType[];
   triggerId?: string;
   value: ProviderApiType;
   onChange: (value: ProviderApiType) => void;
   nativeProtocol?: ProviderProtocol | undefined;
-  onNativeProtocolChange?: ((value: ProviderProtocol, chatApi?: "completions" | "responses") => void) | undefined;
+  disabled?: boolean;
+  onNativeProtocolChange?:
+    | ((value: ProviderProtocol, chatApi?: "completions" | "responses") => void)
+    | undefined;
 }) {
-  const { intl } = useZCodeIntl();
   const isDify = nativeProtocol === "dify-engine";
-  const isNativeMedia = Boolean(nativeProtocol && !isDify);
-  const canSwitchCategory = Boolean(onNativeProtocolChange) && !isDify;
-  const [category, setCategory] = useState<"chat" | "media">(
-    isNativeMedia ? "media" : "chat",
-  );
-
-  useEffect(() => {
-    setCategory(isNativeMedia ? "media" : "chat");
-  }, [isNativeMedia]);
-
-  const options: readonly { value: string; label: string }[] = isDify
-    ? [{ value: "dify-engine", label: protocolLabel("dify-engine") }]
-    : category === "media"
-      ? DEDICATED_MEDIA_PROTOCOLS.map((item) => ({
-          value: item.value,
-          label: item.label,
-        }))
-      : apiFormatOptions.map((format) => ({
-          value: format,
-          label: resolveProviderConnectionApiFormatDisplayLabel(intl, format),
-        }));
-
-  const selectValue = isDify
-    ? "dify-engine"
-    : category === "media"
-      ? (nativeProtocol ?? "")
-      : isNativeMedia
-        ? ""
-        : value;
 
   const handleValueChange = (nextValue: string) => {
     const parsedNative = providerProtocolSchema.safeParse(nextValue);
@@ -119,7 +93,7 @@ export function ProviderApiFormatSelect({
       return;
     }
     const nextFormat = nextValue as ProviderApiType;
-    if (isNativeMedia && onNativeProtocolChange) {
+    if (nativeProtocol && onNativeProtocolChange) {
       const mapped = chatApiToProviderProtocol(
         providerApiTypeToChatApi(nextFormat),
       );
@@ -130,46 +104,61 @@ export function ProviderApiFormatSelect({
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {canSwitchCategory ? (
-        <SettingsSegmentedTabs<"chat" | "media">
-          value={category}
-          onValueChange={setCategory}
-          items={[
-            { value: "chat", label: "对话" },
-            { value: "media", label: "专用媒体" },
-          ]}
-        />
-      ) : null}
-
-      <div className="min-w-44 flex-1">
-        <Select value={selectValue} onValueChange={handleValueChange}>
-          <SelectTrigger
-            id={triggerId}
-            data-testid={TID_MODEL_PROVIDER_API_FORMAT_TRIGGER}
-            size="lg"
-            className="w-full justify-between"
-          >
-            <SelectValue
-              placeholder={category === "media" ? "选择专用协议" : "选择默认接口"}
-            />
-          </SelectTrigger>
-          <SelectContent align="start">
-            {options.map((option) => (
+    <Select
+      value={nativeProtocol ?? value}
+      disabled={disabled || isDify}
+      onValueChange={handleValueChange}
+    >
+      <SelectTrigger
+        id={triggerId}
+        aria-label="接口类型"
+        data-testid={TID_MODEL_PROVIDER_API_FORMAT_TRIGGER}
+        size="lg"
+        className="h-10 w-full justify-between"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="start">
+        {isDify ? (
+          <SelectItem value="dify-engine">Dify</SelectItem>
+        ) : (
+          <SelectGroup>
+            <SelectLabel>对话与通用接口</SelectLabel>
+            {CHAT_APIS.filter((item) =>
+              apiFormatOptions.includes(item.apiFormat),
+            ).map((item) => (
               <SelectItem
-                key={option.value}
-                value={option.value}
+                key={item.api}
+                value={item.apiFormat}
                 data-testid={testId(
                   TID_MODEL_PROVIDER_API_FORMAT_ITEM,
-                  option.value,
+                  item.apiFormat,
                 )}
               >
-                {option.label}
+                {item.label}
               </SelectItem>
             ))}
-          </SelectContent>
-        </Select>
-      </div>
-    </div>
+          </SelectGroup>
+        )}
+        {onNativeProtocolChange && !isDify ? (
+          <SelectGroup>
+            <SelectSeparator />
+            <SelectLabel>图片和视频</SelectLabel>
+            {DEDICATED_MEDIA_PROTOCOLS.map((item) => (
+              <SelectItem
+                key={item.value}
+                value={item.value}
+                data-testid={testId(
+                  TID_MODEL_PROVIDER_API_FORMAT_ITEM,
+                  item.value,
+                )}
+              >
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        ) : null}
+      </SelectContent>
+    </Select>
   );
 }

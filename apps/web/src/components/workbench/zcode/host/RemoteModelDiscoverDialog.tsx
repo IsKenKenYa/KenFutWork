@@ -99,7 +99,7 @@ export function RemoteModelDiscoverDialog({
       );
     } catch (reason) {
       setError(
-        reason instanceof Error ? reason.message : "拉取远端模型失败，请重试。",
+        reason instanceof Error ? reason.message : "获取模型失败，请重试。",
       );
       setModels([]);
     } finally {
@@ -191,7 +191,7 @@ export function RemoteModelDiscoverDialog({
         className="max-h-[88vh] w-[min(92vw,780px)] sm:max-w-[780px] p-6 gap-5 grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
       >
         <DialogHeader>
-          <DialogTitle>拉取远端模型</DialogTitle>
+          <DialogTitle>同步模型</DialogTitle>
           <DialogDescription className="sr-only">
             {provider.name}
           </DialogDescription>
@@ -217,7 +217,7 @@ export function RemoteModelDiscoverDialog({
               ) : (
                 <RefreshCwIcon className="size-3.5" />
               )}
-              重新拉取
+              重新获取
             </Button>
           </div>
 
@@ -239,7 +239,7 @@ export function RemoteModelDiscoverDialog({
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-8 text-ui-sm text-foreground-subtle">
               <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
-              正在拉取模型列表
+              正在获取模型
             </div>
           ) : models.length > 0 ? (
             <div className="space-y-2">

@@ -2834,7 +2834,7 @@ const zhCN: Record<string, string> = {
   "settings.modelProvider.templatePickerBack": "返回供应商详情",
   "settings.modelProvider.addProviderModelReminder":
     "添加供应商前，请至少添加一个模型。",
-  "settings.modelProvider.baseUrl": "Base URL",
+  "settings.modelProvider.baseUrl": "接口地址",
   "settings.modelProvider.baseUrlPlaceholder": "https://api.example.com/v1",
   "settings.modelProvider.readOnlyField": "{field}（只读）",
   "settings.modelProvider.endpointPath": "接口路径：{format}",

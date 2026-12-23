@@ -12,17 +12,29 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import { MediaDriversPanel } from "../src/components/workbench/zcode/host/MediaDriversPanel";
+import {
+  MediaDriversPanel,
+  useMediaDrivers,
+} from "../src/components/workbench/zcode/host/MediaDriversPanel";
 import { MediaDriverTestDialog } from "../src/components/workbench/zcode/host/MediaDriverTestDialog";
 import { setSurfaceApiBase } from "../src/components/workbench/zcode/host/surfaceApi";
 import { ZCodeIntlProvider } from "../src/components/workbench/zcode/i18n/IntlProvider";
 
 function renderPanel(providers: readonly ProviderInstanceResponse[]) {
-  return render(
-    <ZCodeIntlProvider initialLocale="zh-CN">
-      <MediaDriversPanel providers={providers} />
-    </ZCodeIntlProvider>,
-  );
+  function DriverSettings({
+    items,
+  }: {
+    items: readonly ProviderInstanceResponse[];
+  }) {
+    return (
+      <ZCodeIntlProvider initialLocale="zh-CN">
+        <MediaDriversPanel providers={items} driverList={useMediaDrivers()} />
+      </ZCodeIntlProvider>
+    );
+  }
+  const { rerender } = render(<DriverSettings items={providers} />);
+  return (items: readonly ProviderInstanceResponse[]) =>
+    rerender(<DriverSettings items={items} />);
 }
 
 afterEach(() => {
@@ -126,6 +138,12 @@ it("列出已安装与已停用驱动，支持粘贴代码预览、直链获取�
 
   expect(await screen.findByText("中转 GPT Image")).toBeTruthy();
   expect(screen.getByText("已停用")).toBeTruthy();
+  expect(screen.getByText("1 个模型 · 无需连接")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: /更多操作/ }));
+  expect(
+    await screen.findByRole("menuitem", { name: "编辑代码" }),
+  ).toBeTruthy();
+  await userEvent.keyboard("{Escape}");
 
   await userEvent.click(screen.getByRole("button", { name: "安装驱动" }));
   const dialog = await screen.findByTestId("media-driver-install-dialog");
@@ -368,11 +386,27 @@ it("保存连接时保留已有凭据授权范围，不自动扩大到新增域�
     }),
   );
 
-  renderPanel([SAMPLE_CHAT_PROVIDER]);
+  const updateProviders = renderPanel([SAMPLE_CHAT_PROVIDER]);
   await screen.findByText("Acme 图像驱动");
-  await userEvent.click(screen.getByRole("button", { name: "连接绑定" }));
+  await userEvent.click(screen.getByRole("button", { name: "连接供应商" }));
   const connDialog = await screen.findByRole("dialog");
-  await within(connDialog).findByText("凭据授权域名");
+  await within(connDialog).findByText("允许使用密钥的地址");
+
+  // 刷新期间只出现另一家供应商时，不得代替用户切换连接目标。
+  const another = {
+    ...SAMPLE_CHAT_PROVIDER,
+    id: "55555555-5555-4555-8555-555555555555",
+    name: "另一家供应商",
+  };
+  updateProviders([another]);
+  const target = within(connDialog).getByRole("combobox", { name: "供应商" });
+  expect(target.textContent).not.toContain(another.name);
+  expect(
+    within(connDialog).getByRole("button", { name: "保存连接" }),
+  ).toHaveProperty("disabled", true);
+  updateProviders([another, SAMPLE_CHAT_PROVIDER]);
+  expect(target.textContent).toContain(SAMPLE_CHAT_PROVIDER.name);
+  await within(connDialog).findByText("允许使用密钥的地址");
 
   const apiCheckbox = within(connDialog).getByLabelText(
     "https://api.acme.example.test",
@@ -466,14 +500,14 @@ it("支持在媒体驱动列表直接打开试跑弹窗执行真实沙箱测试�
 
   renderPanel([SAMPLE_CHAT_PROVIDER]);
   await screen.findByText("Acme 图像驱动");
-  await userEvent.click(screen.getByRole("button", { name: "试跑" }));
+  await userEvent.click(screen.getByRole("button", { name: "测试" }));
 
   const testDialog = await screen.findByTestId("media-driver-test-dialog");
   await userEvent.click(
-    within(testDialog).getByRole("button", { name: "运行试跑" }),
+    within(testDialog).getByRole("button", { name: "开始测试" }),
   );
 
-  await within(testDialog).findByText("试跑成功");
+  await within(testDialog).findByText("测试成功");
   expect(within(testDialog).getByText("128ms")).toBeTruthy();
   expect(testCalls).toEqual([
     expect.objectContaining({
@@ -524,7 +558,7 @@ it("试跑弹窗在有必填连接字段时不默认选中供应商，无供应�
   expect(providerSelect.textContent).not.toContain(SAMPLE_CHAT_PROVIDER.name);
   expect(providerSelect.textContent).not.toContain(secondProvider.name);
   expect(
-    within(dialog).getByRole("button", { name: "运行试跑" }),
+    within(dialog).getByRole("button", { name: "开始测试" }),
   ).toHaveProperty("disabled", true);
 
   rerender(
@@ -547,7 +581,7 @@ it("试跑弹窗在有必填连接字段时不默认选中供应商，无供应�
     within(emptyDialog).getByRole("button", { name: "添加供应商" }),
   ).toBeTruthy();
   expect(
-    within(emptyDialog).getByRole("button", { name: "运行试跑" }),
+    within(emptyDialog).getByRole("button", { name: "开始测试" }),
   ).toHaveProperty("disabled", true);
 });
 
@@ -972,9 +1006,11 @@ it("试跑弹窗展示使用供应商 Key 状态，供应商停用或跨来源�
   );
 
   const dialog = screen.getByTestId("media-driver-test-dialog");
-  expect(within(dialog).getByText("已绑定 · 使用供应商 Key")).toBeTruthy();
   expect(
-    within(dialog).getByRole("button", { name: "运行试跑" }),
+    within(dialog).getByText("已连接 · 使用供应商的 API Key"),
+  ).toBeTruthy();
+  expect(
+    within(dialog).getByRole("button", { name: "开始测试" }),
   ).toHaveProperty("disabled", false);
 
   rerender(
@@ -993,7 +1029,7 @@ it("试跑弹窗展示使用供应商 Key 状态，供应商停用或跨来源�
 
   expect(within(dialog).getByText("供应商已停用")).toBeTruthy();
   expect(
-    within(dialog).getByRole("button", { name: "运行试跑" }),
+    within(dialog).getByRole("button", { name: "开始测试" }),
   ).toHaveProperty("disabled", true);
 
   rerender(
@@ -1012,8 +1048,8 @@ it("试跑弹窗展示使用供应商 Key 状态，供应商停用或跨来源�
     </ZCodeIntlProvider>,
   );
 
-  expect(within(dialog).getByText("授权域名与供应商地址不匹配")).toBeTruthy();
+  expect(within(dialog).getByText("请重新连接供应商并确认地址")).toBeTruthy();
   expect(
-    within(dialog).getByRole("button", { name: "运行试跑" }),
+    within(dialog).getByRole("button", { name: "开始测试" }),
   ).toHaveProperty("disabled", true);
 });

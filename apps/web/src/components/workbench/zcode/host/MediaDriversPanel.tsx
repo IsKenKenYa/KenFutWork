@@ -17,6 +17,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@zui/components/ui/dialog.js";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@zui/components/ui/dropdown-menu.js";
 import { Input } from "@zui/components/ui/input.js";
 import {
   Select,
@@ -36,6 +43,7 @@ import {
   Link2Icon,
   LinkIcon,
   Loader2Icon,
+  MoreHorizontalIcon,
   PencilIcon,
   PlayIcon,
   PlusIcon,
@@ -44,6 +52,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AddProviderDialog } from "./AddProviderDialog";
 import {
   clearMediaDriverAgentDraft,
   MediaDriverAgentDialog,
@@ -72,21 +81,72 @@ function buildConnectionForm(
   return { values, origins };
 }
 
+function resolveDefaultProviderId(
+  driver: InstalledMediaDriver | null,
+  providers: readonly ProviderInstanceResponse[],
+): string {
+  if (providers.length === 1) return providers[0]?.id ?? "";
+  if (!driver || providers.length === 0) return "";
+  const connected = (driver.providers ?? []).filter((item) =>
+    providers.some((provider) => provider.id === item.id),
+  );
+  // 多个供应商时，仅在存在唯一已连接供应商时自动定位，避免误绑。
+  return connected.length === 1 ? (connected[0]?.id ?? "") : "";
+}
+
+/** 供应商、添加窗口及驱动页共用已安装列表。连接变更后只刷新这一份。 */
+export function useMediaDrivers() {
+  const [drivers, setDrivers] = useState<InstalledMediaDriver[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const loadDrivers = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await surfaceJson<MediaDriverListResponse>(
+        "/api/media-drivers",
+        { signal: controller.signal },
+      );
+      if (!Array.isArray(result.drivers)) throw new Error("无法读取驱动列表");
+      if (!controller.signal.aborted) setDrivers(result.drivers);
+    } catch (reason) {
+      if (!controller.signal.aborted)
+        setError(
+          reason instanceof Error
+            ? reason.message
+            : "加载媒体驱动失败，请重试。",
+        );
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    void loadDrivers();
+    return () => request.current?.abort();
+  }, [loadDrivers]);
+  return { drivers, loading, error, loadDrivers };
+}
+
 export function MediaDriversPanel({
+  driverList,
   providers: allProviders,
   forProvider,
-  onRequestAddProvider,
+  initialConnectionDriver,
 }: {
+  driverList: ReturnType<typeof useMediaDrivers>;
   providers: readonly ProviderInstanceResponse[];
   forProvider?: ProviderInstanceResponse;
-  onRequestAddProvider?: () => void;
+  initialConnectionDriver?: InstalledMediaDriver | undefined;
 }) {
   const providers = useMemo(
     () => (forProvider ? [forProvider] : allProviders),
     [forProvider, allProviders],
   );
-  const [drivers, setDrivers] = useState<InstalledMediaDriver[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { drivers, loading, loadDrivers } = driverList;
   const [error, setError] = useState<string | null>(null);
   const [busyDriverId, setBusyDriverId] = useState<string | null>(null);
 
@@ -117,9 +177,14 @@ export function MediaDriversPanel({
     versions: MediaDriverVersion[];
   } | null>(null);
 
+  const [addingFor, setAddingFor] = useState<InstalledMediaDriver | null>(null);
   const [connectionDriver, setConnectionDriver] =
-    useState<InstalledMediaDriver | null>(null);
-  const [selectedProviderId, setSelectedProviderId] = useState<string>("");
+    useState<InstalledMediaDriver | null>(() =>
+      forProvider && initialConnectionDriver ? initialConnectionDriver : null,
+    );
+  const [selectedProviderId, setSelectedProviderId] = useState<string>(() =>
+    forProvider && initialConnectionDriver ? forProvider.id : "",
+  );
   const [connectionData, setConnectionData] = useState<
     MediaDriverConnection | null | undefined
   >(undefined);
@@ -170,26 +235,6 @@ export function MediaDriversPanel({
       ),
     [editingDriver, sourceDraft],
   );
-
-  const loadDrivers = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const result =
-        await surfaceJson<MediaDriverListResponse>("/api/media-drivers");
-      setDrivers(result.drivers);
-    } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : "加载媒体驱动失败，请重试。",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadDrivers();
-  }, [loadDrivers]);
 
   const openInstallDialog = (tab: ImportTab = "file") => {
     cancelPendingUrlFetch();
@@ -479,19 +524,16 @@ export function MediaDriversPanel({
   };
 
   const activeConnectionDriver = connectionDriver ?? testingDriver;
-  const singleProviderId =
-    providers.length === 1 ? (providers[0]?.id ?? "") : "";
-  const connectionLoading =
-    Boolean(selectedProviderId) &&
-    !connectionError &&
-    connectionData === undefined;
-  const formDriver = connectionData === undefined ? null : connectionDriver;
-  const needsConnection =
-    activeConnectionDriver?.currentVersion.manifest.connectionFields.length;
   const selectedProvider = useMemo(
     () => providers.find((item) => item.id === selectedProviderId),
     [providers, selectedProviderId],
   );
+  const connectionLoading =
+    Boolean(selectedProvider) &&
+    !connectionError &&
+    connectionData === undefined;
+  const formDriver =
+    selectedProvider && connectionData !== undefined ? connectionDriver : null;
   const driverHasApiKey = Boolean(
     connectionDriver?.currentVersion.manifest.connectionFields.some(
       (field) => field.key === PROVIDER_API_KEY_FIELD && field.secret,
@@ -522,23 +564,6 @@ export function MediaDriversPanel({
     setConnectionCredentialOrigins([]);
     setConnectionUseProviderKey(false);
   }, []);
-
-  useEffect(() => {
-    if (!needsConnection || connectionSaving) return;
-    if (
-      selectedProviderId !== singleProviderId &&
-      !providers.some((item) => item.id === selectedProviderId)
-    ) {
-      selectProvider(singleProviderId);
-    }
-  }, [
-    needsConnection,
-    connectionSaving,
-    providers,
-    selectedProviderId,
-    singleProviderId,
-    selectProvider,
-  ]);
 
   useEffect(() => {
     if (!activeConnectionDriver || !connectionLoading) return;
@@ -593,13 +618,19 @@ export function MediaDriversPanel({
     setTestingDriver(driver);
     selectProvider(
       driver.currentVersion.manifest.connectionFields.length > 0
-        ? singleProviderId
+        ? resolveDefaultProviderId(driver, providers)
         : "",
     );
   };
 
   const openConnectionDialog = (driver: InstalledMediaDriver) => {
-    if (!testingDriver) selectProvider(singleProviderId);
+    if (!providers.length && !forProvider && driver.enabled) {
+      setAddingFor(driver);
+      return;
+    }
+    if (!testingDriver) {
+      selectProvider(resolveDefaultProviderId(driver, providers));
+    }
     setConnectionError(null);
     setConnectionDriver(driver);
   };
@@ -634,21 +665,21 @@ export function MediaDriversPanel({
   const handleSaveConnection = async () => {
     if (
       !connectionDriver ||
-      !selectedProviderId ||
+      !selectedProvider ||
       connectionSaving ||
       connectionData === undefined
     ) {
       return;
     }
     if (connectionUseProviderKey && !reusableOrigin) {
-      setConnectionError("当前供应商不可复用 Key，请关闭开关自行填写 API Key");
+      setConnectionError("无法使用供应商的密钥，请关闭开关并单独填写 API Key");
       return;
     }
     if (!connectionCredentialOrigins.length) {
       setConnectionError(
         connectionUseProviderKey && reusableOrigin
-          ? `请勾选凭据授权域名：${reusableOrigin}`
-          : `请勾选凭据授权域名（${connectionDriver.currentVersion.approvedOrigins.join("、")}）`,
+          ? `请勾选允许使用密钥的地址：${reusableOrigin}`
+          : `请勾选允许使用密钥的地址（${connectionDriver.currentVersion.approvedOrigins.join("、")}）`,
       );
       return;
     }
@@ -658,7 +689,7 @@ export function MediaDriversPanel({
       (connectionCredentialOrigins.length !== 1 ||
         connectionCredentialOrigins[0] !== reusableOrigin)
     ) {
-      setConnectionError(`使用供应商 Key 仅限授权域名：${reusableOrigin}`);
+      setConnectionError(`供应商的密钥只能发往 ${reusableOrigin}`);
       return;
     }
     const fields = connectionDriver.currentVersion.manifest.connectionFields;
@@ -694,7 +725,7 @@ export function MediaDriversPanel({
       }
     }
     if (missingLabels.length > 0) {
-      setConnectionError(`缺少必填连接字段：${missingLabels.join("、")}`);
+      setConnectionError(`请填写${missingLabels.join("、")}`);
       return;
     }
     setConnectionSaving(true);
@@ -724,7 +755,7 @@ export function MediaDriversPanel({
       );
       if (testingDriver) setConnectionData(saved.connection);
       closeConnectionDialog();
-      if (forProvider) void loadDrivers();
+      void loadDrivers();
     } catch (reason) {
       setConnectionError(
         reason instanceof Error ? reason.message : "保存连接失败，请重试。",
@@ -741,7 +772,7 @@ export function MediaDriversPanel({
       className="space-y-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-ui-sm text-foreground-subtle">
+        <div className="text-ui-base text-foreground-subtle">
           {forProvider ? forProvider.name : `已安装 ${drivers.length} 个驱动`}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -777,7 +808,10 @@ export function MediaDriversPanel({
             variant="ghost"
             size="sm"
             disabled={loading}
-            onClick={() => void loadDrivers()}
+            onClick={() => {
+              setError(null);
+              void loadDrivers();
+            }}
           >
             <RefreshCwIcon
               className={`size-3.5 ${loading ? "animate-spin" : ""}`}
@@ -796,17 +830,17 @@ export function MediaDriversPanel({
         </div>
       </div>
 
-      {error ? (
+      {error || driverList.error ? (
         <div
           role="alert"
-          className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-sm text-destructive"
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive"
         >
-          {error}
+          {error ?? driverList.error}
         </div>
       ) : null}
 
       {loading ? (
-        <div className="flex items-center justify-center gap-2 rounded-xl border border-border bg-card py-10 text-ui-sm text-foreground-subtle">
+        <div className="flex items-center justify-center gap-2 rounded-xl border border-border bg-card py-10 text-ui-base text-foreground-subtle">
           <Loader2Icon className="size-4 animate-spin" aria-hidden="true" />
           正在加载媒体驱动
         </div>
@@ -820,8 +854,8 @@ export function MediaDriversPanel({
             <div className="text-ui-base font-medium text-foreground">
               还没有安装媒体驱动
             </div>
-            <div className="text-ui-xs text-foreground-subtle">
-              可由独立 AI 助手分析接口文档生成 .ts 驱动
+            <div className="text-ui-caption text-foreground-subtle">
+              提供接口文档即可让 AI 生成驱动
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2">
@@ -868,44 +902,59 @@ export function MediaDriversPanel({
           {drivers.map((driver) => {
             const manifest = driver.currentVersion.manifest;
             const busy = busyDriverId === driver.id;
-            const bound =
-              forProvider &&
-              driver.providers?.some((item) => item.id === forProvider.id);
+            const requiresConnection = manifest.connectionFields.length > 0;
+            const connectedProviders = driver.providers ?? [];
+            const isConnected = forProvider
+              ? connectedProviders.some((item) => item.id === forProvider.id)
+              : connectedProviders.length > 0;
+            let connectionSummary = requiresConnection ? "未连接" : "无需连接";
+            if (requiresConnection && isConnected) {
+              const names =
+                forProvider?.name ??
+                connectedProviders.map((item) => item.name).join("、");
+              connectionSummary = `已连接：${names}`;
+            }
             return (
               <div
                 key={driver.id}
                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
               >
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-ui-base font-medium text-foreground">
+                <div className="min-w-0 flex-[1_1_16rem] space-y-1 wrap-anywhere">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-ui-base font-medium text-foreground">
                       {manifest.name}
                     </span>
-                    <span className="font-mono text-ui-xs text-foreground-subtle">
-                      {driver.id}
-                    </span>
-                    <span className="rounded bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
-                      v{driver.revision}
-                    </span>
                     {!driver.enabled ? (
-                      <span className="rounded bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtlest">
+                      <span className="rounded bg-surface px-1.5 py-0.5 text-ui-caption text-foreground-subtlest">
                         已停用
                       </span>
                     ) : null}
                   </div>
-                  <div className="truncate text-ui-xs text-foreground-subtle">
-                    {[
-                      bound ? "已绑定" : "",
-                      forProvider
-                        ? manifest.models.map((model) => model.name).join("、")
-                        : `${manifest.models.length} 个模型`,
-                      manifest.origins.join(" · "),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </div>
+                  <details className="text-ui-caption text-foreground-subtle">
+                    <summary className="cursor-pointer hover:text-foreground">
+                      {manifest.models.length} 个模型 · {connectionSummary}
+                    </summary>
+                    <div className="mt-1 leading-relaxed">
+                      {manifest.models.map((model) => model.name).join("、")}
+                    </div>
+                    <div className="mt-1 font-mono">
+                      {manifest.origins.join(" · ")} · v{manifest.version}
+                    </div>
+                  </details>
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {requiresConnection ? (
+                    <Button
+                      type="button"
+                      variant={isConnected ? "ghost" : "outline"}
+                      size="sm"
+                      disabled={busy || !driver.enabled}
+                      onClick={() => openConnectionDialog(driver)}
+                    >
+                      <Link2Icon className="size-3.5" aria-hidden="true" />
+                      {isConnected ? "管理连接" : "连接供应商"}
+                    </Button>
+                  ) : null}
                   {driver.enabled ? (
                     <Button
                       type="button"
@@ -915,61 +964,9 @@ export function MediaDriversPanel({
                       onClick={() => openTestDialog(driver)}
                     >
                       <PlayIcon className="size-3.5" aria-hidden="true" />
-                      试跑
+                      测试
                     </Button>
                   ) : null}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => void openEditDialog(driver)}
-                  >
-                    <PencilIcon className="size-3.5" aria-hidden="true" />
-                    编辑代码
-                  </Button>
-                  {manifest.connectionFields.length > 0 ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={busy}
-                      onClick={() => openConnectionDialog(driver)}
-                    >
-                      <Link2Icon className="size-3.5" aria-hidden="true" />
-                      连接绑定
-                    </Button>
-                  ) : null}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => void handleViewVersions(driver)}
-                  >
-                    <HistoryIcon className="size-3.5" aria-hidden="true" />
-                    版本
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => void handleViewSource(driver)}
-                  >
-                    <CodeIcon className="size-3.5" aria-hidden="true" />
-                    源码
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`卸载 ${manifest.name}`}
-                    disabled={busy}
-                    onClick={() => void handleRemove(driver)}
-                  >
-                    <Trash2Icon className="size-3.5 text-foreground-subtle" />
-                  </Button>
                   <Switch
                     size="sm"
                     checked={driver.enabled}
@@ -979,6 +976,54 @@ export function MediaDriversPanel({
                       void handleToggleEnabled(driver, checked)
                     }
                   />
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        disabled={busy}
+                        aria-label={`更多操作 · ${manifest.name}`}
+                      >
+                        <MoreHorizontalIcon
+                          className="size-4"
+                          aria-hidden="true"
+                        />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem
+                        disabled={busy}
+                        onSelect={() => void openEditDialog(driver)}
+                      >
+                        <PencilIcon className="size-3.5" aria-hidden="true" />
+                        编辑代码
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={busy}
+                        onSelect={() => void handleViewVersions(driver)}
+                      >
+                        <HistoryIcon className="size-3.5" aria-hidden="true" />
+                        版本历史
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={busy}
+                        onSelect={() => void handleViewSource(driver)}
+                      >
+                        <CodeIcon className="size-3.5" aria-hidden="true" />
+                        查看源码
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant="destructive"
+                        disabled={busy}
+                        onSelect={() => void handleRemove(driver)}
+                      >
+                        <Trash2Icon className="size-3.5" aria-hidden="true" />
+                        卸载
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
               </div>
             );
@@ -1299,58 +1344,69 @@ export function MediaDriversPanel({
       </Dialog>
 
       <Dialog
-        open={connectionDriver !== null}
+        open={connectionDriver !== null && !addingFor}
         onOpenChange={(open) => {
           if (!open) closeConnectionDialog();
         }}
       >
         <DialogContent className="max-h-[88vh] w-[min(92vw,720px)] sm:max-w-[720px] p-6 gap-5 grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip">
           <DialogHeader>
-            <DialogTitle>连接绑定</DialogTitle>
-            <DialogDescription className="sr-only">
-              {connectionDriver?.currentVersion.manifest.name ?? "驱动连接"}
+            <DialogTitle>连接供应商</DialogTitle>
+            <DialogDescription className="text-ui-caption text-foreground-subtle">
+              {connectionDriver
+                ? connectionDriver.currentVersion.manifest.name
+                : ""}
             </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 space-y-3 overflow-y-auto pr-1">
             <div className="flex items-center justify-between gap-3">
               <span className="text-ui-base text-foreground-subtle">
-                绑定供应商
+                供应商
               </span>
-              <div className="flex items-center gap-2">
-                {providers.length > 0 ? (
-                  <Select
-                    disabled={connectionSaving}
-                    value={selectedProviderId}
-                    onValueChange={selectProvider}
-                  >
-                    <SelectTrigger aria-label="绑定供应商" className="w-60">
-                      <SelectValue placeholder="选择供应商" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {providers.map((item) => (
-                        <SelectItem key={item.id} value={item.id}>
-                          {item.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <span className="text-ui-xs text-foreground-subtle">
-                    暂无可绑定供应商
-                  </span>
-                )}
-                {onRequestAddProvider ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={connectionSaving}
-                    onClick={onRequestAddProvider}
-                  >
-                    添加供应商
-                  </Button>
-                ) : null}
-              </div>
+              {forProvider ? (
+                <span className="text-ui-base font-medium text-foreground">
+                  {forProvider.name}
+                </span>
+              ) : (
+                <div className="flex items-center gap-2">
+                  {providers.length > 0 ? (
+                    <Select
+                      disabled={connectionSaving}
+                      value={selectedProvider?.id ?? ""}
+                      onValueChange={selectProvider}
+                    >
+                      <SelectTrigger
+                        aria-label="供应商"
+                        className="min-w-0 max-w-full sm:w-60"
+                      >
+                        <SelectValue placeholder="选择供应商" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {providers.map((item) => (
+                          <SelectItem key={item.id} value={item.id}>
+                            {item.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <span className="text-ui-caption text-foreground-subtle">
+                      暂无可用供应商
+                    </span>
+                  )}
+                  {connectionDriver ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={connectionSaving}
+                      onClick={() => setAddingFor(connectionDriver)}
+                    >
+                      添加供应商
+                    </Button>
+                  ) : null}
+                </div>
+              )}
             </div>
             {formDriver?.currentVersion.manifest.connectionFields.map(
               (field) => {
@@ -1368,11 +1424,11 @@ export function MediaDriversPanel({
                     {showProviderKeyToggle ? (
                       <div className="flex items-center justify-between gap-3">
                         <span className="text-ui-base text-foreground-subtle">
-                          使用供应商 Key
+                          使用供应商的 API Key
                         </span>
                         <Switch
                           size="sm"
-                          aria-label="使用供应商 Key"
+                          aria-label="使用供应商的 API Key"
                           disabled={
                             connectionSaving ||
                             (!connectionUseProviderKey && !canUseProviderKey)
@@ -1412,7 +1468,7 @@ export function MediaDriversPanel({
                               }));
                             }
                           }}
-                          className="w-60 font-mono text-ui-sm"
+                          className="w-60 font-mono text-ui-base"
                         />
                       </div>
                     )}
@@ -1423,9 +1479,11 @@ export function MediaDriversPanel({
             {connectionData !== undefined &&
             connectionDriver &&
             connectionDriver.currentVersion.approvedOrigins.length > 0 ? (
-              <div className="space-y-1.5 border-t border-border pt-3">
-                <div className="text-ui-xs text-foreground-subtle">
-                  凭据授权域名
+              <div className="space-y-2 border-t border-border pt-3">
+                <div className="space-y-0.5">
+                  <div className="text-ui-base text-foreground-subtle">
+                    允许使用密钥的地址
+                  </div>
                 </div>
                 <div className="space-y-1.5">
                   {connectionDriver.currentVersion.approvedOrigins.map(
@@ -1438,7 +1496,7 @@ export function MediaDriversPanel({
                       return (
                         <label
                           key={origin}
-                          className={`flex items-center gap-2 font-mono text-ui-xs ${
+                          className={`flex items-center gap-2 font-mono text-ui-base wrap-anywhere ${
                             restrictedByProviderKey
                               ? "text-foreground-subtlest"
                               : "text-foreground"
@@ -1470,7 +1528,7 @@ export function MediaDriversPanel({
             {connectionError ? (
               <div
                 role="alert"
-                className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-sm text-destructive"
+                className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive"
               >
                 {connectionError}
                 {connectionData === undefined ? (
@@ -1499,7 +1557,7 @@ export function MediaDriversPanel({
               type="button"
               disabled={
                 connectionSaving ||
-                !selectedProviderId ||
+                !selectedProvider ||
                 connectionData === undefined
               }
               onClick={() => void handleSaveConnection()}
@@ -1512,18 +1570,33 @@ export function MediaDriversPanel({
           </div>
         </DialogContent>
       </Dialog>
+      {addingFor ? (
+        <AddProviderDialog
+          open
+          initialMode="custom"
+          initialDriver={addingFor}
+          drivers={[]}
+          onOpenChange={() => setAddingFor(null)}
+          onCreated={(providerId) => {
+            selectProvider(providerId);
+            setConnectionDriver(addingFor);
+          }}
+        />
+      ) : null}
       {testingDriver ? (
         <MediaDriverTestDialog
           key={`${testingDriver.id}:${testingDriver.currentVersion.id}`}
-          open={connectionDriver === null}
+          open={!connectionDriver && !addingFor}
           driver={testingDriver}
           providers={providers}
-          providerId={selectedProviderId}
+          providerId={selectedProvider?.id ?? ""}
           onProviderChange={selectProvider}
           connection={connectionData}
           connectionError={connectionError}
           onConfigureConnection={() => openConnectionDialog(testingDriver)}
-          onRequestAddProvider={onRequestAddProvider}
+          onRequestAddProvider={
+            forProvider ? undefined : () => setAddingFor(testingDriver)
+          }
           onClose={() => {
             setTestingDriver(null);
             selectProvider("");
