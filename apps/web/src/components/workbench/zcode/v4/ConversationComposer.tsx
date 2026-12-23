@@ -100,6 +100,13 @@ import { useZCodeSessionStore } from "@zui/store/zcodeSessionStore.js";
 import type { ComposerMentionPrefill } from "@zui/store/zcodeSessionStoreTypes.js";
 import type { AttachmentPutFn } from "@zui/v4/composer/attachmentUpload.js";
 import { CodeCommentAttachmentChip } from "@zui/v4/composer/CodeCommentAttachmentChip.js";
+import type { GroupChatSummary, GroupMember } from "@kenfutwork/shared";
+import { ComposerAgentSelector } from "@zui/host/ComposerAgentSelector.js";
+import { GroupMentionPicker } from "@zui/host/GroupMentionPicker.js";
+import {
+  fetchAgentConversations,
+  sendGroupChatMessage,
+} from "@/lib/agent-directory";
 import { ConversationBackgroundWorkTrigger } from "@zui/v4/composer/ConversationBackgroundWorkTrigger.js";
 import { ConversationSelectionReferenceChip } from "@zui/v4/composer/ConversationSelectionReferenceChip.js";
 import { removeCodeCommentPreview } from "@zui/v4/composer/codeCommentPreviewSync.js";
@@ -615,6 +622,53 @@ function ConversationComposerImpl({
   const configPickerScopeKey = `${workspaceKey}\0${draftScopeId}`;
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
+  const [activeGroupChat, setActiveGroupChat] =
+    useState<GroupChatSummary | null>(null);
+  const [selectedMentionRefs, setSelectedMentionRefs] = useState<string[]>([]);
+  const [groupSendError, setGroupSendError] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setSelectedMentionRefs([]);
+    setGroupSendError(null);
+    if (!sessionId) {
+      setActiveGroupChat(null);
+      return;
+    }
+    void fetchAgentConversations().then((list) => {
+      if (cancelled) return;
+      const found = list.find(
+        (entry) => entry.id === sessionId && entry.conversationKind === "group",
+      );
+      setActiveGroupChat(found ?? null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId]);
+  const groupMentionQuery = useMemo(() => {
+    if (!activeGroupChat) return null;
+    const match = /(?:^|\s)@([^\s@]*)$/u.exec(text);
+    return match ? (match[1] ?? "") : null;
+  }, [activeGroupChat, text]);
+  const handlePickGroupMention = useCallback(
+    (member: GroupMember) => {
+      setSelectedMentionRefs((prev) =>
+        prev.includes(member.agentRef) ? prev : [...prev, member.agentRef],
+      );
+      const nextText = text.replace(
+        /@([^\s@]*)$/u,
+        `@${member.displayName} `,
+      );
+      inputApiRef.current?.setText(nextText);
+      updateText(nextText);
+      updateComposerContent({ text: nextText });
+      inputApiRef.current?.focus();
+    },
+    [text, updateComposerContent, updateText],
+  );
+  const handleRemoveGroupMention = useCallback((agentRef: string) => {
+    setSelectedMentionRefs((prev) => prev.filter((item) => item !== agentRef));
+  }, []);
   const executionModeController = useExecutionModeController({
     sessionId,
     planEnabled: draftConfig?.planEnabled ?? snapshot?.config.planEnabled,
@@ -1506,6 +1560,43 @@ function ConversationComposerImpl({
           cleanupRevision = contentRevisionRef.current;
           editorClearedOptimistically = true;
         }
+        if (activeGroupChat && sessionId === activeGroupChat.id) {
+          setGroupSendError(null);
+          const groupResult = await sendGroupChatMessage(activeGroupChat.id, {
+            content: promptText,
+            ...(selectedMentionRefs.length > 0
+              ? { mentions: selectedMentionRefs }
+              : {}),
+          });
+          if (!groupResult.ok) {
+            rollbackPromptHistory();
+            restoreSubmittedDraft();
+            setGroupSendError(groupResult.message);
+            conversationTelemetry?.settleSendResult({
+              seed: telemetrySeed,
+              sessionId: sessionId ?? null,
+              status: "fail",
+              reasonCode: "group_dispatch_error",
+            });
+            sendAction.reject({
+              resultSource: "authority_ack",
+              admissionResult: "rejected",
+            });
+            return;
+          }
+          setHeldQueueConfirmation(null);
+          if (contentRevisionRef.current === cleanupRevision) {
+            inputApiRef.current?.clear();
+            updateText("");
+          }
+          setSelectedMentionRefs([]);
+          finalizeSubmittedDraft();
+          sendAction.complete({
+            resultSource: "authority_ack",
+            admissionResult: "accepted",
+          });
+          return;
+        }
         const sendResult = await onSendText(promptText, {
           ...(submittedExecutionMode
             ? { executionMode: submittedExecutionMode }
@@ -1622,6 +1713,8 @@ function ConversationComposerImpl({
       }
     },
     [
+      activeGroupChat,
+      selectedMentionRefs,
       attachmentsApi,
       conversationSelectionReferences,
       conversationTelemetry,
@@ -2513,6 +2606,10 @@ function ConversationComposerImpl({
           onOpen={onOpenRunningBackgroundWorks}
           openTarget={backgroundWorkOpenTarget}
         />
+        <ComposerAgentSelector
+          conversationId={sessionId ?? null}
+          hasMessages={(snapshot?.rows.totalCount ?? 0) > 0}
+        />
       </>
     ),
     [
@@ -2605,6 +2702,22 @@ function ConversationComposerImpl({
             {intl.formatMessage({
               id: `chat.selections.limit.${conversationSelectionLimitReason}`,
             })}
+          </div>
+        ) : null}
+        {activeGroupChat ? (
+          <div className="mb-1.5 px-1">
+            <GroupMentionPicker
+              members={activeGroupChat.groupMembers}
+              query={groupMentionQuery}
+              selectedRefs={selectedMentionRefs}
+              onPick={handlePickGroupMention}
+              onRemove={handleRemoveGroupMention}
+            />
+            {groupSendError ? (
+              <p role="alert" className="mt-1 text-ui-sm text-destructive">
+                {groupSendError}
+              </p>
+            ) : null}
           </div>
         ) : null}
         <ChatPromptEditor
