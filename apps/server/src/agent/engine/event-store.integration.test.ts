@@ -399,6 +399,20 @@ it.skipIf(process.env.RUN_CODE_UI_INTEGRATION !== "1")(
         payload: { role: "user", content: afterText },
       });
 
+      // 引用当前头时只需读摘要之后的事件。历史游标仍须属于本分支。
+      expect(
+        await store.readMessages(threadId, { headEventId: afterEv.id }),
+      ).toEqual([
+        { role: "user", content: "压缩摘要" },
+        { role: "user", content: afterText },
+      ]);
+      expect(
+        await store.readMessages(threadId, { headEventId: firstEv.id }),
+      ).toEqual([{ role: "user", content: oldLarge }]);
+      await expect(
+        store.readMessages(threadId, { headEventId: randomUUID() }),
+      ).rejects.toThrow("分支引用无效");
+
       const getObjectsSpy = vi.spyOn(contentStore, "getObjects");
       const messages = await store.readMessages(threadId);
       expect(messages).toEqual([

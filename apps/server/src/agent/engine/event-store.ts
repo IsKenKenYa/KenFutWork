@@ -898,7 +898,10 @@ export class PgAgentEventStore implements AgentEventStore {
     return this.contentStore.withSharedLock(this.instanceId, async () => {
       const { rows, refs } = await this.transaction(async (client) => {
         const current = await this.branch(client, threadId);
-        if (at) await this.validateAncestors(client, current, [at.headEventId]);
+        // 当前分支头已在事务内加锁，只有读取历史位置才需要追溯祖先。
+        if (at && at.headEventId !== current) {
+          await this.validateAncestors(client, current, [at.headEventId]);
+        }
         const result = await client.query<EventRow>(
           stopAtCompaction ? compactedHistorySql : historySql,
           [this.instanceId, at?.headEventId ?? current, offset, limit],
