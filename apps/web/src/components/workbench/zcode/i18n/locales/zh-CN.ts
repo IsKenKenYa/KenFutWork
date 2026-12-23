@@ -4246,7 +4246,7 @@ const zhCN: Record<string, string> = {
   "settings.plugin.hooks.installed": "用户已安装",
   "settings.plugin.hooks.emptyInstalledTitle": "尚未安装钩子",
   "settings.plugin.hooks.emptyInstalledDescription":
-    "独立的用户级钩子暂未接通宿主持久化；可通过「从 Agent 创建」生成带 hooks/hooks.json 的插件，或在插件市场安装。",
+    "暂时只能通过插件添加钩子，用 Agent 创建或去插件市场安装即可。",
   "settings.plugin.hooks.addFromAgent": "从 Agent 创建",
   "settings.plugin.hooks.pluginSection": "插件自带钩子",
   "settings.plugin.hooks.searchEmpty": "没有匹配的钩子",
