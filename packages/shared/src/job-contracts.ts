@@ -239,6 +239,20 @@ export const generateVideoRequestSchema = z.object({
 });
 export type GenerateVideoRequest = z.infer<typeof generateVideoRequestSchema>;
 
+// 单轮文本补全契约：供画布提示词润色与分镜剧本拆解复用 BYOK 聊天模型。
+export const generateTextRequestSchema = z.object({
+  prompt: z.string().min(1).max(20000),
+  systemPrompt: z.string().max(8000).optional(),
+  modelId: z.string().min(1).optional(),
+});
+export type GenerateTextRequest = z.infer<typeof generateTextRequestSchema>;
+
+export const generateTextResponseSchema = z.object({
+  text: z.string(),
+  model: z.string().optional(),
+});
+export type GenerateTextResponse = z.infer<typeof generateTextResponseSchema>;
+
 // --- API Response schemas ---
 
 export const generationSubmissionSchema = z.object({

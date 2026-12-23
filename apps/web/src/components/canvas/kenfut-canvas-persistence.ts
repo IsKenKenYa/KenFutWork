@@ -181,7 +181,10 @@ export function useKenFutCanvasPersistence(
   const saveSession = saveSessionRef.current;
 
   const lastObservedDocRef = useRef<CanvasContent>(store.getState().document);
-  const lastObservedKeyRef = useRef(canvasSceneKey(normalizedInitial));
+  const lastObservedKeyRef = useRef<string | null>(null);
+  if (lastObservedKeyRef.current === null) {
+    lastObservedKeyRef.current = canvasSceneKey(normalizedInitial);
+  }
   const suppressSaveKeyRef = useRef<string | null>(null);
   const draftDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,

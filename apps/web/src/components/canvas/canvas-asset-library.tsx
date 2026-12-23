@@ -367,6 +367,8 @@ function CanvasAssetLibraryPanel(props: Omit<CanvasAssetLibraryProps, "open">) {
       }
     }
     for (const descriptor of remoteAssets) {
+      // 忽略宿主 listLibraryAssets 附带的画布节点快照，确保画布素材仅由实时 store 节点驱动。
+      if (descriptor.assetId.startsWith("canvas-node:")) continue;
       const item = buildLibraryAssetItem(descriptor);
       if (item && !merged.has(item.key)) {
         merged.set(item.key, item);

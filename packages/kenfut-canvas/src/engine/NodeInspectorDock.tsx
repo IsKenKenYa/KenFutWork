@@ -157,14 +157,25 @@ export function NodeInspectorDock(props: NodeInspectorDockProps) {
       return;
     }
     const targetNodeId = node.id;
+    const submittedPrompt = textValue;
     setIsEnhancing(true);
     setEnhanceError(null);
     try {
       const result = await complete({
         systemPrompt: ENHANCE_PROMPT_SYSTEM,
-        prompt: textValue,
+        prompt: submittedPrompt,
       });
       if (!mountedRef.current || activeNodeIdRef.current !== targetNodeId) {
+        return;
+      }
+      const latestNode = store
+        .getState()
+        .document.nodes.find((item) => item.id === targetNodeId);
+      const latestPrompt =
+        typeof latestNode?.data.params?.prompt === "string"
+          ? latestNode.data.params.prompt
+          : "";
+      if (latestPrompt !== submittedPrompt) {
         return;
       }
       const polished = result.text.trim();

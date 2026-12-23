@@ -540,3 +540,167 @@ describe("直连生成：会话上下文落进 job 行（§4.8 占位符渲染�
     }
   });
 });
+
+describe("单轮文本补全：POST /api/generate/text", () => {
+  const PROVIDER_ID = "11111111-2222-4333-8444-555555555555";
+
+  function buildTextApp(options?: {
+    authenticated?: boolean;
+    defaultModel?: string;
+    catalogEntries?: Array<{
+      id: string;
+      name: string;
+      capability: "chat" | "image" | "video";
+      provider: {
+        instanceId: string;
+        name: string;
+        protocol: "openai-compatible";
+        scope: "local";
+      };
+      model: {
+        id: string;
+        name: string;
+        capability: "chat" | "image" | "video";
+      };
+    }>;
+  }) {
+    const localInstance = createRuntimeTestInstance(ACTOR.instanceId);
+    const app = Fastify();
+    const entries = options?.catalogEntries ?? [
+      {
+        id: "gpt-test-mini",
+        name: "GPT Test Mini",
+        capability: "chat" as const,
+        provider: {
+          instanceId: PROVIDER_ID,
+          name: "测试供应商",
+          protocol: "openai-compatible" as const,
+          scope: "local" as const,
+        },
+        model: {
+          id: "gpt-test-mini",
+          name: "GPT Test Mini",
+          capability: "chat" as const,
+        },
+      },
+    ];
+    void registerGenerateRoutes(app, {
+      localAccess: {
+        authenticate: async () =>
+          options?.authenticated === false ? null : ACTOR,
+      },
+      localInstance,
+      modelCatalog: {
+        listCatalog: async () => entries as never,
+      },
+      settings: {
+        getInstanceSettings: async () =>
+          ({
+            defaultModel: options?.defaultModel ?? "",
+          }) as never,
+      },
+      modelProviders: {
+        resolveCredentials: async () => ({
+          instanceId: PROVIDER_ID,
+          name: "测试供应商",
+          protocol: "openai-compatible",
+          baseUrl: "https://llm.example.test/v1",
+          apiKey: "TEST_TOKEN",
+          models: [
+            { id: "gpt-test-mini", name: "GPT Test Mini", capability: "chat" },
+          ],
+          configRevision: 1,
+        }),
+      } as never,
+    });
+    return { app };
+  }
+
+  it("未鉴权请求返回 401", async () => {
+    const { app } = buildTextApp({ authenticated: false });
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/generate/text",
+        payload: { prompt: "润色一下雨夜街道" },
+      });
+      expect(response.statusCode).toBe(401);
+      expect(response.json().error.code).toBe("unauthorized");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("无可用文本模型时 Fail-Loud 返回 503", async () => {
+    const { app } = buildTextApp({ catalogEntries: [] });
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/generate/text",
+        payload: { prompt: "拆解这段剧本" },
+      });
+      expect(response.statusCode).toBe(503);
+      expect(response.json().error.code).toBe("text_model_unavailable");
+      expect(response.json().error.message).toContain("文本模型");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("复用 BYOK 聊天模型返回单轮补全文本", async () => {
+    const { app } = buildTextApp();
+    let capturedBody: Record<string, unknown> | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        capturedBody = JSON.parse(String(init?.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
+        return Response.json({
+          id: "chatcmpl-test-1",
+          object: "chat.completion",
+          created: 1700000000,
+          model: "gpt-test-mini",
+          choices: [
+            {
+              index: 0,
+              message: {
+                role: "assistant",
+                content: "低机位雨夜霓虹街道，保留 {{ref 1}}",
+              },
+              finish_reason: "stop",
+            },
+          ],
+          usage: {
+            prompt_tokens: 12,
+            completion_tokens: 18,
+            total_tokens: 30,
+          },
+        });
+      }),
+    );
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/generate/text",
+        payload: {
+          prompt: "雨夜街道 {{ref 1}}",
+          systemPrompt: "请润色提示词",
+        },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({
+        text: "低机位雨夜霓虹街道，保留 {{ref 1}}",
+        model: "gpt-test-mini",
+      });
+      expect(capturedBody).toMatchObject({
+        model: "gpt-test-mini",
+        stream: false,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      await app.close();
+    }
+  });
+});

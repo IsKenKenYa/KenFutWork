@@ -101,10 +101,13 @@ export function createGenerationPlugin(_deps: {
       const rpcGrantRegistry = ctx
         .get("capabilities")
         .get<CanvasRpcGrantRegistry>(CANVAS_RPC_GRANT_CAPABILITY, "default");
+      const settings = ctx.tryGet("settings");
       void registerGenerateRoutes(ctx.app, {
         localAccess: ctx.get("localAccess"),
         localInstance: ctx.get("localInstance"),
         modelProviders: ctx.get("modelProviders"),
+        modelCatalog: ctx.get("modelCatalog"),
+        ...(settings ? { settings } : {}),
         ...(mediaDrivers ? { mediaDrivers } : {}),
         ...(rpcGrantRegistry ? { rpcGrantRegistry } : {}),
         jobService: ctx.get("jobs"),

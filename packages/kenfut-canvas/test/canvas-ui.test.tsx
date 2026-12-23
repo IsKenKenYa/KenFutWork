@@ -1604,4 +1604,71 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
       screen.queryByTestId("inspector-enhance-prompt"),
     ).not.toBeInTheDocument();
   });
+
+  it("ignores late aiText polish response when user edited prompt while waiting", async () => {
+    const registry = createDemoNodeRegistry();
+    const doc = createEmptyCanvasDocument();
+    doc.nodes.push({
+      id: "gen-polish-race",
+      type: "image-gen",
+      position: { x: 40, y: 40 },
+      size: { width: 290, height: 240 },
+      data: {
+        label: "竞态润色测试",
+        status: "idle",
+        params: { prompt: "原始草稿" },
+      },
+    });
+    const store = createCanvasStore({ registry, initialDocument: doc });
+    let resolvePolish: ((value: { text: string }) => void) | undefined;
+    const completeSpy = vi.fn(
+      () =>
+        new Promise<{ text: string }>((resolve) => {
+          resolvePolish = resolve;
+        }),
+    );
+
+    render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas
+          store={store}
+          registry={registry}
+          adapter={{
+            storage: { loadDocument: vi.fn(), saveDocument: vi.fn() },
+            assets: { uploadAsset: vi.fn(), resolveAssetUrl: vi.fn() },
+            models: { listModels: vi.fn().mockResolvedValue([]) },
+            generation: {
+              submitGeneration: vi.fn(),
+              getGenerationStatus: vi.fn(),
+            },
+            aiText: { complete: completeSpy },
+          }}
+        />
+      </div>,
+    );
+
+    act(() => {
+      store.getState().setFocusedNode("gen-polish-race");
+    });
+
+    fireEvent.click(screen.getByTestId("inspector-enhance-prompt"));
+    await waitFor(() => {
+      expect(completeSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // 用户在等待期间手动修改了提示词
+    fireEvent.change(screen.getByLabelText("快捷提示词"), {
+      target: { value: "用户最新编辑" },
+    });
+
+    await act(async () => {
+      resolvePolish?.({ text: "迟到的润色结果" });
+      await Promise.resolve();
+    });
+
+    expect(
+      store.getState().document.nodes.find((n) => n.id === "gen-polish-race")
+        ?.data.params?.prompt,
+    ).toBe("用户最新编辑");
+  });
 });

@@ -152,6 +152,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   const [timelineVisited, setTimelineVisited] = useState(false);
   const [assetLibraryOpen, setAssetLibraryOpen] = useState(false);
   const [storyboardOpen, setStoryboardOpen] = useState(false);
+  const [storyboardVisited, setStoryboardVisited] = useState(false);
   const accessTokenRef = useRef(accessToken);
   accessTokenRef.current = accessToken;
   const onRevisionChangedRef = useRef(onRevisionChanged);
@@ -192,8 +193,10 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
       }),
     [normalizedInitial, registry],
   );
-  const mediaAssetCount = useStore(store, (state) =>
-    countCanvasMediaAssets(state.document.nodes),
+  const canvasNodes = useStore(store, (state) => state.document.nodes);
+  const mediaAssetCount = useMemo(
+    () => countCanvasMediaAssets(canvasNodes),
+    [canvasNodes],
   );
 
   useEffect(() => {
@@ -440,6 +443,12 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     }
   }, [viewMode]);
 
+  useEffect(() => {
+    if (storyboardOpen) {
+      setStoryboardVisited(true);
+    }
+  }, [storyboardOpen]);
+
   const handleLocateNode = useCallback(
     (nodeId: string) => {
       setViewMode("canvas");
@@ -467,9 +476,52 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     async (
       nodeIds: string[],
     ): Promise<{ succeeded: number; failed: number }> => {
+      if (nodeIds.length === 0) return { succeeded: 0, failed: 0 };
+      try {
+        await performSave(store.getState().document);
+      } catch {
+        return { succeeded: 0, failed: nodeIds.length };
+      }
       let succeeded = 0;
       let failed = 0;
       for (const nodeId of nodeIds) {
+        const currentDoc = store.getState().document;
+        const targetNode = currentDoc.nodes.find((item) => item.id === nodeId);
+        // 实时复查节点状态，避免删除或已入队/运行中节点被重复提交计费。
+        if (
+          !targetNode ||
+          targetNode.data.status === "running" ||
+          targetNode.data.status === "queued"
+        ) {
+          continue;
+        }
+        if (targetNode.type === "video-gen") {
+          const refEdges = currentDoc.edges.filter(
+            (edge) =>
+              edge.target === targetNode.id && edge.targetHandle === "refs",
+          );
+          const hasUnreadyKeyframe = refEdges.some((edge) => {
+            const upstream = currentDoc.nodes.find(
+              (item) => item.id === edge.source,
+            );
+            if (
+              !upstream ||
+              (upstream.type !== "image-gen" && upstream.type !== "image")
+            ) {
+              return false;
+            }
+            const hasImage = Boolean(
+              upstream.data.outputs?.image?.url?.trim() ||
+                (typeof upstream.data.url === "string" &&
+                  upstream.data.url.trim()),
+            );
+            return !hasImage;
+          });
+          if (hasUnreadyKeyframe) {
+            failed += 1;
+            continue;
+          }
+        }
         try {
           const response = await executeCanvasTool(
             store,
@@ -494,7 +546,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
       }
       return { succeeded, failed };
     },
-    [adapter, registry, store],
+    [adapter, performSave, registry, store],
   );
 
   const shouldMountTimeline = timelineVisited || viewMode === "timeline";
@@ -580,16 +632,18 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         onSendToChat={onSendToChat}
       />
 
-      <CanvasStoryboardStudio
-        store={store}
-        adapter={adapter}
-        open={storyboardOpen}
-        onClose={() => setStoryboardOpen(false)}
-        onApplied={(groupId) => {
-          setStoryboardOpen(false);
-          handleLocateNode(groupId);
-        }}
-      />
+      {(storyboardVisited || storyboardOpen) && (
+        <CanvasStoryboardStudio
+          store={store}
+          adapter={adapter}
+          open={storyboardOpen}
+          onClose={() => setStoryboardOpen(false)}
+          onApplied={(groupId) => {
+            setStoryboardOpen(false);
+            handleLocateNode(groupId);
+          }}
+        />
+      )}
 
       {/* 切换视图时保持 KenFutCanvas 挂载与尺寸，避免丢失 React Flow 视口和内部状态。 */}
       <div

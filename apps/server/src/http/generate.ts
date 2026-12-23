@@ -3,11 +3,16 @@ import {
   applicationErrorResponseSchema,
   type BackgroundJob,
   type GenerateImageRequest,
+  type GenerateTextRequest,
   type GenerateVideoRequest,
   generateImageRequestSchema,
+  generateTextRequestSchema,
+  generateTextResponseSchema,
   generateVideoRequestSchema,
   generationSubmissionSchema,
   hasImageGenerationInput,
+  parseInstanceSpecifier,
+  unauthenticatedErrorResponseSchema,
 } from "@kenfutwork/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
@@ -28,13 +33,25 @@ import type {
 import { MediaDriverRegistryError } from "../features/media-drivers/errors.js";
 import { MediaDriverFileError } from "../features/media-drivers/preview.js";
 import type { MediaDriverService } from "../features/media-drivers/service.js";
-import type { ModelProviderService } from "../features/model-providers/model-provider-service.js";
-import { resolveInstanceImageProvider } from "../providers/resolve.js";
+import type { ModelCatalogService } from "../features/model-providers/model-catalog-service.js";
+import {
+  type ModelProviderService,
+  ModelProviderServiceError,
+} from "../features/model-providers/model-provider-service.js";
+import type { SettingsService } from "../features/settings/settings-service.js";
+import { instanceHeadersOption } from "../providers/instance-headers.js";
+import { textContent } from "../providers/llm/common.js";
+import {
+  resolveInstanceImageProvider,
+  resolveInstanceLlmClient,
+} from "../providers/resolve.js";
 
 type GenerateOptions = {
   localAccess: LocalAccessVerifier;
   jobService?: JobService;
   modelProviders?: ModelProviderService;
+  modelCatalog?: Pick<ModelCatalogService, "listCatalog">;
+  settings?: Pick<SettingsService, "getInstanceSettings">;
   mediaDrivers?: MediaDriverService;
   localInstance: LocalInstanceService;
   rpcGrantRegistry?: Pick<CanvasRpcGrantRegistry, "verify"> | undefined;
@@ -82,6 +99,14 @@ function sendError(
   return reply
     .code(status)
     .send(applicationErrorResponseSchema.parse({ error: { code, message } }));
+}
+
+function sendUnauthorized(reply: FastifyReply) {
+  return reply.code(401).send(
+    unauthenticatedErrorResponseSchema.parse({
+      error: { code: "unauthorized", message: "本机接入凭据缺失或无效。" },
+    }),
+  );
 }
 
 async function acceptGeneration(
@@ -262,8 +287,7 @@ function createGenerateHandler(
 ) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const actor = await options.localAccess.authenticate(request);
-    if (!actor)
-      return sendError(reply, 401, "unauthorized", "本机接入凭据缺失或无效。");
+    if (!actor) return sendUnauthorized(reply);
     const parsed = (
       kind === "image" ? generateImageRequestSchema : generateVideoRequestSchema
     ).safeParse(request.body);
@@ -368,6 +392,214 @@ function createGenerateHandler(
   };
 }
 
+class TextGenerationHttpError extends Error {
+  readonly code: string;
+  readonly statusCode: number;
+
+  constructor(code: string, message: string, statusCode: number) {
+    super(message);
+    this.name = "TextGenerationHttpError";
+    this.code = code;
+    this.statusCode = statusCode;
+  }
+}
+
+async function resolveTextModelTarget(
+  actor: LocalActor,
+  requestedModelId: string | undefined,
+  options: GenerateOptions,
+): Promise<{ instanceId: string; modelId: string }> {
+  const catalogEntries = options.modelCatalog
+    ? (await options.modelCatalog.listCatalog(actor)).filter(
+        (entry) => entry.capability === "chat",
+      )
+    : null;
+
+  if (requestedModelId) {
+    const parsed = parseInstanceSpecifier(requestedModelId);
+    if (parsed) {
+      return { instanceId: parsed.instanceId, modelId: parsed.model };
+    }
+    const matched = catalogEntries?.find(
+      (entry) => entry.id === requestedModelId,
+    );
+    if (matched) {
+      return { instanceId: matched.provider.instanceId, modelId: matched.id };
+    }
+    throw new TextGenerationHttpError(
+      "model_not_found",
+      `未找到模型“${requestedModelId}”，请在供应商设置中添加并启用聊天模型。`,
+      400,
+    );
+  }
+
+  if (options.settings) {
+    const settings = await options.settings.getInstanceSettings(
+      actor,
+      actor.instanceId,
+    );
+    const defaultModel = settings.defaultModel?.trim();
+    const parsed = defaultModel ? parseInstanceSpecifier(defaultModel) : null;
+    if (
+      parsed &&
+      (!catalogEntries ||
+        catalogEntries.some(
+          (entry) =>
+            entry.provider.instanceId === parsed.instanceId &&
+            entry.id === parsed.model,
+        ))
+    ) {
+      return { instanceId: parsed.instanceId, modelId: parsed.model };
+    }
+  }
+
+  const firstChatModel = catalogEntries?.[0];
+  if (firstChatModel) {
+    return {
+      instanceId: firstChatModel.provider.instanceId,
+      modelId: firstChatModel.id,
+    };
+  }
+
+  throw new TextGenerationHttpError(
+    "text_model_unavailable",
+    "尚未配置可用文本模型，请在设置中添加并启用聊天模型。",
+    503,
+  );
+}
+
+function sanitizeProviderErrorMessage(error: unknown, apiKey: string): string {
+  const raw = error instanceof Error ? error.message : String(error ?? "");
+  const sanitized = apiKey ? raw.split(apiKey).join("[已隐藏]") : raw;
+  return sanitized.trim() || "模型未返回有效文本";
+}
+
+async function completeText(
+  actor: LocalActor,
+  payload: GenerateTextRequest,
+  options: GenerateOptions & { modelProviders: ModelProviderService },
+) {
+  const release = options.localInstance.beginAdmission();
+  let apiKeyForMask = "";
+  try {
+    await options.localInstance.resolve(actor);
+    const target = await resolveTextModelTarget(
+      actor,
+      payload.modelId,
+      options,
+    );
+    const credentials = await options.modelProviders.resolveCredentials(
+      actor,
+      target.instanceId,
+      target.modelId,
+    );
+    apiKeyForMask = credentials.apiKey;
+    const modelMeta = credentials.models.find(
+      (candidate) => candidate.id === target.modelId,
+    );
+    if (modelMeta && modelMeta.capability !== "chat") {
+      throw new TextGenerationHttpError(
+        "invalid_model",
+        `模型“${modelMeta.id}”不支持文本补全，请选择聊天模型。`,
+        400,
+      );
+    }
+    if (modelMeta && modelMeta.enabled === false) {
+      throw new TextGenerationHttpError(
+        "model_disabled",
+        `模型“${modelMeta.id}”已停用，请在设置中重新选择。`,
+        400,
+      );
+    }
+    const client = resolveInstanceLlmClient(
+      credentials.protocol,
+      target.modelId,
+      {
+        apiKey: credentials.apiKey,
+        ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
+        ...(credentials.useResponsesApi === undefined
+          ? {}
+          : { useResponsesApi: credentials.useResponsesApi }),
+        ...instanceHeadersOption(credentials.headers, {}),
+        invocationMaxRetries: 0,
+        invocationStreaming: false,
+      },
+      modelMeta?.extraBody ? { ...modelMeta.extraBody } : undefined,
+    );
+    const result = await client.complete({
+      systemPrompt: payload.systemPrompt ?? "",
+      messages: [{ role: "user", content: payload.prompt }],
+      streaming: false,
+    });
+    if (result.stopReason === "error") {
+      throw new Error("文本模型调用失败");
+    }
+    return generateTextResponseSchema.parse({
+      text: textContent(result.assistantMessage.content),
+      model: target.modelId,
+    });
+  } catch (error) {
+    if (
+      error instanceof LocalInstanceMaintenanceError ||
+      error instanceof ModelProviderServiceError ||
+      error instanceof TextGenerationHttpError
+    ) {
+      throw error;
+    }
+    throw new TextGenerationHttpError(
+      "text_generation_failed",
+      `文本补全失败：${sanitizeProviderErrorMessage(error, apiKeyForMask)}`,
+      502,
+    );
+  } finally {
+    release();
+  }
+}
+
+function createGenerateTextHandler(options: GenerateOptions) {
+  return async (request: FastifyRequest, reply: FastifyReply) => {
+    const actor = await options.localAccess.authenticate(request);
+    if (!actor) return sendUnauthorized(reply);
+    const parsed = generateTextRequestSchema.safeParse(request.body);
+    if (!parsed.success)
+      return sendError(
+        reply,
+        400,
+        "invalid_request",
+        "文本生成参数无效，请检查提示词与模型参数。",
+      );
+    if (!options.modelProviders)
+      return sendError(
+        reply,
+        503,
+        "service_unavailable",
+        "模型供应商服务未配置，请检查实例设置。",
+      );
+    try {
+      return reply.code(200).send(
+        await completeText(actor, parsed.data, {
+          ...options,
+          modelProviders: options.modelProviders,
+        }),
+      );
+    } catch (error) {
+      if (error instanceof LocalInstanceMaintenanceError)
+        return sendError(reply, 503, error.code, error.message);
+      if (
+        error instanceof ModelProviderServiceError ||
+        error instanceof TextGenerationHttpError
+      )
+        return sendError(reply, error.statusCode, error.code, error.message);
+      return sendError(
+        reply,
+        502,
+        "text_generation_failed",
+        "文本补全失败，请稍后重试。",
+      );
+    }
+  };
+}
+
 export async function registerGenerateRoutes(
   app: FastifyInstance,
   options: GenerateOptions,
@@ -380,4 +612,5 @@ export async function registerGenerateRoutes(
     "/api/agent/generate-video",
     createGenerateHandler("video", options),
   );
+  app.post("/api/generate/text", createGenerateTextHandler(options));
 }

@@ -12409,6 +12409,66 @@
         }
       }
     },
+    "/api/generate/text": {
+      "post": {
+        "operationId": "postGenerateText",
+        "summary": "执行单轮文本补全",
+        "description": "核对本机接入后，复用当前实例的BYOK聊天模型执行单轮文本补全，供画布提示词润色与分镜剧本拆解调用。未指定modelId时优先使用实例默认模型，否则选择首个已启用聊天模型；无可用模型时返回503。",
+        "tags": [
+          "generate"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/generateTextRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/generateTextResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "operationId": "getHealth",
@@ -22654,7 +22714,11 @@
                   "rpc_grant_expired",
                   "rpc_grant_run_aborted",
                   "rpc_grant_stale",
-                  "rpc_grant_unavailable"
+                  "rpc_grant_unavailable",
+                  "model_not_found",
+                  "model_disabled",
+                  "text_model_unavailable",
+                  "text_generation_failed"
                 ]
               },
               "message": {
@@ -30586,7 +30650,11 @@
                       "rpc_grant_expired",
                       "rpc_grant_run_aborted",
                       "rpc_grant_stale",
-                      "rpc_grant_unavailable"
+                      "rpc_grant_unavailable",
+                      "model_not_found",
+                      "model_disabled",
+                      "text_model_unavailable",
+                      "text_generation_failed"
                     ]
                   },
                   "message": {
@@ -36819,6 +36887,44 @@
           "prompt",
           "model"
         ]
+      },
+      "generateTextRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          },
+          "systemPrompt": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "modelId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "generateTextResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
       },
       "generateVideoRequestSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",

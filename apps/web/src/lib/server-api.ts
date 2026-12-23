@@ -12,6 +12,7 @@ import type {
   CanvasSaveResponse,
   ChatMessageCreateRequest,
   DirectoryPickerStatus,
+  GenerateTextResponse,
   ImageGenerationCaps,
   InstanceSettings,
   InstanceSettingsResponse,
@@ -66,6 +67,7 @@ import type {
   WorkSaveResponse,
 } from "@kenfutwork/shared";
 import {
+  generateTextResponseSchema,
   generationSubmissionSchema,
   jobResponseSchema,
   parseInstanceSpecifier,
@@ -1227,6 +1229,34 @@ export async function generateVideoDirect(
     },
   );
   return readGenerationSubmission(response);
+}
+
+export async function generateTextDirect(
+  accessToken: string | null | undefined,
+  input: {
+    prompt: string;
+    systemPrompt?: string | undefined;
+    modelId?: string | undefined;
+    signal?: AbortSignal | undefined;
+  },
+): Promise<GenerateTextResponse> {
+  const response = await serverFetch(
+    `${getServerBaseUrl()}/api/generate/text`,
+    {
+      method: "POST",
+      headers: authJsonHeaders(accessToken),
+      body: JSON.stringify({
+        prompt: input.prompt,
+        ...(input.systemPrompt !== undefined
+          ? { systemPrompt: input.systemPrompt }
+          : {}),
+        ...(input.modelId ? { modelId: input.modelId } : {}),
+      }),
+      ...(input.signal ? { signal: input.signal } : {}),
+    },
+  );
+  if (!response.ok) return handleErrorResponse(response);
+  return generateTextResponseSchema.parse(await response.json());
 }
 
 export async function fetchGenerationRequest(

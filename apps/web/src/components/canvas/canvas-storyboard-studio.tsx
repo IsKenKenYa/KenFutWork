@@ -174,28 +174,18 @@ function extractImageOutputUrl(node: CanvasNode): string | undefined {
   return undefined;
 }
 
-function hasValidMediaOutput(node: CanvasNode): boolean {
-  const outputs = node.data.outputs ?? {};
-  for (const item of Object.values(outputs)) {
-    if (
-      item &&
-      (item.kind === "image" ||
-        item.kind === "video" ||
-        item.kind === "audio") &&
-      item.url?.trim()
-    ) {
-      return true;
-    }
-  }
-  return typeof node.data.url === "string" && node.data.url.trim().length > 0;
-}
-
-function resolveReferenceSourceHandle(node: CanvasNode): string | null {
+/**
+ * 统一解析可用于图像参考连线的输出端口：
+ * 仅允许 image / image-gen（"image"）及已产出有效 frame.url 的 video 节点（"frame"）。
+ */
+export function resolveImageRefPort(
+  node: CanvasNode,
+): "image" | "frame" | null {
   if (node.hidden) return null;
-  if (node.type === "video") return "frame";
   if (node.type === "image" || node.type === "image-gen") return "image";
-  if (node.type === "video-gen" || node.type === "group") return null;
-  if (extractImageOutputUrl(node)) return "image";
+  if (node.type === "video") {
+    return node.data.outputs?.frame?.url?.trim() ? "frame" : null;
+  }
   return null;
 }
 
@@ -204,13 +194,7 @@ function collectReferenceAssets(
 ): StoryboardReferenceAsset[] {
   const result: StoryboardReferenceAsset[] = [];
   for (const node of nodes) {
-    if (node.hidden) continue;
-    const isTargetType =
-      node.type === "image" ||
-      node.type === "image-gen" ||
-      node.type === "video";
-    if (!isTargetType && !hasValidMediaOutput(node)) continue;
-    if (!resolveReferenceSourceHandle(node)) continue;
+    if (!resolveImageRefPort(node)) continue;
     const params = (node.data.params ?? {}) as Record<string, unknown>;
     const category: CanvasAssetCategory = isAssetCategory(params.assetCategory)
       ? params.assetCategory
@@ -235,39 +219,40 @@ function parseStoryboardScriptResponse(rawText: string): StoryboardShotDraft[] {
   if (!trimmed) return [];
 
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenced?.[1]?.trim() ?? trimmed;
-  const startBracket = candidate.indexOf("[");
-  const endBracket = candidate.lastIndexOf("]");
-  if (startBracket >= 0 && endBracket > startBracket) {
-    const jsonSlice = candidate.slice(startBracket, endBracket + 1);
+  const hasJsonFence = Boolean(fenced && /```json\b/i.test(trimmed));
+  const candidate = (fenced?.[1] ?? trimmed).trim();
+  const looksLikeJson =
+    hasJsonFence || candidate.startsWith("[") || candidate.startsWith("{");
+
+  if (looksLikeJson) {
+    let parsed: unknown;
     try {
-      const parsed: unknown = JSON.parse(jsonSlice);
-      if (Array.isArray(parsed)) {
-        const shots: StoryboardShotDraft[] = [];
-        for (const item of parsed) {
-          if (!item || typeof item !== "object") continue;
-          const record = item as Record<string, unknown>;
-          const prompt =
-            typeof record.prompt === "string" ? record.prompt.trim() : "";
-          if (!prompt) continue;
-          shots.push({
-            id: createStoryboardId(`shot-${shots.length + 1}`),
-            shotSize: isShotSize(record.shotSize) ? record.shotSize : "中景",
-            cameraMove: isCameraMove(record.cameraMove)
-              ? record.cameraMove
-              : "固定",
-            durationSec: clampDurationSec(record.durationSec),
-            prompt,
-            dialogue:
-              typeof record.dialogue === "string" ? record.dialogue.trim() : "",
-            referenceNodeIds: [],
-          });
-        }
-        if (shots.length > 0) return shots;
-      }
+      parsed = JSON.parse(candidate);
     } catch {
-      // JSON 解析失败时继续回退到编号行解析。
+      return [];
     }
+    if (!Array.isArray(parsed)) return [];
+    const shots: StoryboardShotDraft[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const record = item as Record<string, unknown>;
+      const prompt =
+        typeof record.prompt === "string" ? record.prompt.trim() : "";
+      if (!prompt) continue;
+      shots.push({
+        id: createStoryboardId(`shot-${shots.length + 1}`),
+        shotSize: isShotSize(record.shotSize) ? record.shotSize : "中景",
+        cameraMove: isCameraMove(record.cameraMove)
+          ? record.cameraMove
+          : "固定",
+        durationSec: clampDurationSec(record.durationSec),
+        prompt,
+        dialogue:
+          typeof record.dialogue === "string" ? record.dialogue.trim() : "",
+        referenceNodeIds: [],
+      });
+    }
+    return shots;
   }
 
   const lines = trimmed
@@ -358,7 +343,7 @@ export function buildStoryboardGraphCommands(
       if (seenRefIds.has(refId)) continue;
       const sourceNode = nodeById.get(refId);
       if (!sourceNode) continue;
-      const sourceHandle = resolveReferenceSourceHandle(sourceNode);
+      const sourceHandle = resolveImageRefPort(sourceNode);
       if (!sourceHandle) continue;
       seenRefIds.add(refId);
       validRefs.push({ nodeId: sourceNode.id, sourceHandle });
@@ -469,22 +454,11 @@ export function buildStoryboardGraphCommands(
  * 分镜工坊右侧抽屉：通过结构化镜头表编排多镜工作流，绑定画布参考节点并一键铺入画布。
  */
 export function CanvasStoryboardStudio(props: CanvasStoryboardStudioProps) {
-  const { store, adapter, open, onClose, onApplied } = props;
-  if (!open) return null;
-  return (
-    <CanvasStoryboardStudioPanel
-      store={store}
-      adapter={adapter}
-      onClose={onClose}
-      onApplied={onApplied}
-    />
-  );
+  return <CanvasStoryboardStudioPanel {...props} />;
 }
 
-function CanvasStoryboardStudioPanel(
-  props: Omit<CanvasStoryboardStudioProps, "open">,
-) {
-  const { store, adapter, onClose, onApplied } = props;
+function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
+  const { store, adapter, open, onClose, onApplied } = props;
   const nodes = useStore(store, (state) => state.document.nodes);
   const referenceAssets = useMemo(() => collectReferenceAssets(nodes), [nodes]);
   const hasAiText = typeof adapter.aiText?.complete === "function";
@@ -581,6 +555,12 @@ function CanvasStoryboardStudioPanel(
     });
     if (!groupId || commands.length === 0) return;
     store.getState().dispatchBatch(commands);
+    // 仅在成功铺入画布后重置草稿，切换抽屉隐藏时保留编辑内容。
+    setShots([createDefaultShotDraft(0), createDefaultShotDraft(1)]);
+    setIncludeVideoNodes(true);
+    setScriptOpen(false);
+    setScriptInput("");
+    setScriptError(null);
     onApplied(groupId);
   };
 
@@ -589,9 +569,18 @@ function CanvasStoryboardStudioPanel(
       asChild
       variant="elevated"
       padding="none"
-      className="absolute top-14 right-3 bottom-3 z-30 flex w-[380px] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border shadow-lg"
+      className={
+        open
+          ? "absolute top-14 right-3 bottom-3 z-30 flex w-[380px] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border shadow-lg"
+          : "hidden"
+      }
     >
-      <aside aria-label="分镜工坊" data-testid="canvas-storyboard-studio">
+      <aside
+        aria-label="分镜工坊"
+        aria-hidden={!open}
+        hidden={!open}
+        data-testid="canvas-storyboard-studio"
+      >
         <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
             <Clapperboard className="h-4 w-4 shrink-0 text-foreground" />

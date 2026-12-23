@@ -16,6 +16,7 @@ import {
   deleteNodeAsset as deleteNodeAssetApi,
   fetchCanvas,
   fetchProject,
+  generateTextDirect,
   getAssetUrl,
   listCanvasNodeAssets,
   saveCanvas,
@@ -459,7 +460,7 @@ export function createKenFutCanvasHostAdapter(
             item.label?.trim() || nodeLabel,
           );
           pushUnique({
-            assetId: item.assetId ?? item.id,
+            assetId: `canvas-node:${item.assetId ?? item.id}`,
             url: item.url,
             mimeType:
               item.mimeType ??
@@ -504,11 +505,22 @@ export function createKenFutCanvasHostAdapter(
           },
         });
 
+  const aiText: NonNullable<KenFutCanvasHostAdapter["aiText"]> = {
+    complete: async ({ prompt, systemPrompt, modelId, signal }) =>
+      generateTextDirect(options.accessToken, {
+        prompt,
+        ...(systemPrompt !== undefined ? { systemPrompt } : {}),
+        ...(modelId !== undefined ? { modelId } : {}),
+        ...(signal !== undefined ? { signal } : {}),
+      }),
+  };
+
   return {
     storage,
     assets,
     models,
     generation,
+    aiText,
     ...(mediaProcess ? { mediaProcess } : {}),
   };
 }

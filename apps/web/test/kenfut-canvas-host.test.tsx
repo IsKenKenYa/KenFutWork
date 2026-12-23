@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => ({
   fetchImageModels: vi.fn(),
   fetchVideoModels: vi.fn(),
   generateImageDirect: vi.fn(),
+  generateTextDirect: vi.fn(),
   generateVideoDirect: vi.fn(),
   fetchJob: vi.fn(),
   cancelBackgroundJob: vi.fn(),
@@ -77,6 +78,7 @@ vi.mock("../src/lib/server-api", async (importOriginal) => {
     fetchImageModels: mocks.fetchImageModels,
     fetchVideoModels: mocks.fetchVideoModels,
     generateImageDirect: mocks.generateImageDirect,
+    generateTextDirect: mocks.generateTextDirect,
     generateVideoDirect: mocks.generateVideoDirect,
     fetchJob: mocks.fetchJob,
     cancelBackgroundJob: mocks.cancelBackgroundJob,
@@ -2597,6 +2599,45 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
                 kind: "video" as const,
                 url: "https://example.test/scene.mp4",
               },
+              frame: {
+                id: "out-scene-frame",
+                kind: "image" as const,
+                url: "https://example.test/scene-frame.png",
+              },
+            },
+          },
+        },
+        {
+          id: "ref-video-no-frame",
+          type: "video",
+          position: { x: 680, y: 40 },
+          size: { width: 280, height: 220 },
+          data: {
+            label: "无帧视频",
+            status: "succeeded" as const,
+            outputs: {
+              video: {
+                id: "out-no-frame",
+                kind: "video" as const,
+                url: "https://example.test/no-frame.mp4",
+              },
+            },
+          },
+        },
+        {
+          id: "ref-frame-analysis",
+          type: "frame-analysis",
+          position: { x: 1000, y: 40 },
+          size: { width: 260, height: 200 },
+          data: {
+            label: "抽帧分析",
+            status: "succeeded" as const,
+            outputs: {
+              image: {
+                id: "out-analysis",
+                kind: "image" as const,
+                url: "https://example.test/analysis.png",
+              },
             },
           },
         },
@@ -2629,7 +2670,12 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
         durationSec: 6,
         prompt: "雨滴落在风衣肩头",
         dialogue: "今晚会变天",
-        referenceNodeIds: ["ref-hero", "ref-scene"],
+        referenceNodeIds: [
+          "ref-hero",
+          "ref-scene",
+          "ref-video-no-frame",
+          "ref-frame-analysis",
+        ],
       },
       {
         id: "s2",
@@ -2817,7 +2863,8 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     fireEvent.click(applyButton);
 
     await waitFor(() => {
-      expect(screen.queryByTestId("canvas-storyboard-studio")).toBeNull();
+      const studio = screen.getByTestId("canvas-storyboard-studio");
+      expect(studio.hasAttribute("hidden")).toBe(true);
       const doc = storeHolder.current?.getState().document;
       const groupNode = doc?.nodes.find((node) => node.type === "group");
       expect(groupNode?.data.label).toBe("分镜工作流 · 1 镜");
@@ -2865,6 +2912,11 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     const storeHolder: { current: CanvasStoreApi | null } = { current: null };
     mocks.fetchProject.mockResolvedValue({
       project: { id: "project-batch", name: "批量项目", rootDir: "/tmp/batch" },
+    });
+    mocks.saveCanvas.mockResolvedValue({
+      ok: true,
+      revision: "rev-batch-2",
+      fileReferences: {},
     });
     mocks.generateImageDirect
       .mockResolvedValueOnce({
@@ -2994,5 +3046,350 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     expect(nodes.find((n) => n.id === "gen-batch-2")?.data.status).toBe(
       "running",
     );
+    expect(mocks.saveCanvas).toHaveBeenCalledTimes(1);
+    expect(mocks.saveCanvas.mock.invocationCallOrder[0] ?? 0).toBeLessThan(
+      mocks.generateImageDirect.mock.invocationCallOrder[0] ?? Infinity,
+    );
+  });
+
+  it("adapter.aiText.complete 接入 generateTextDirect 通道", async () => {
+    mocks.generateTextDirect.mockResolvedValueOnce({
+      text: "润色后的文本",
+      model: "gpt-test-mini",
+    });
+    const adapter = createKenFutCanvasHostAdapter({
+      canvasId: "canvas-ai-text",
+      projectId: "project-ai-text",
+      accessToken: "tok-ai",
+      getRevision: () => "rev-1",
+      onRevisionChanged: vi.fn(),
+    });
+    const controller = new AbortController();
+    const result = await adapter.aiText?.complete({
+      prompt: "雨夜霓虹",
+      systemPrompt: "润色提示词",
+      modelId: "inst-1:gpt-test-mini",
+      signal: controller.signal,
+    });
+    expect(result).toEqual({
+      text: "润色后的文本",
+      model: "gpt-test-mini",
+    });
+    expect(mocks.generateTextDirect).toHaveBeenCalledWith("tok-ai", {
+      prompt: "雨夜霓虹",
+      systemPrompt: "润色提示词",
+      modelId: "inst-1:gpt-test-mini",
+      signal: controller.signal,
+    });
+  });
+
+  it("分镜工坊切换抽屉保留草稿、严格拒绝空 JSON [] 且过滤无有效帧视频", async () => {
+    const ws = createWsStub();
+    mocks.fetchProject.mockResolvedValue({
+      project: { id: "project-sb-2", name: "分镜草稿", rootDir: "/tmp/sb2" },
+    });
+    mocks.listCanvasNodeAssets.mockResolvedValue({ assets: [] });
+    mocks.generateTextDirect
+      .mockResolvedValueOnce({ text: "[]" })
+      .mockResolvedValueOnce({ text: "```json\n[invalid\n```" });
+
+    const initialContent = {
+      ...createEmptyCanvasDocument({ id: "canvas-sb-2" }),
+      nodes: [
+        {
+          id: "node-role-ok",
+          type: "image",
+          position: { x: 40, y: 40 },
+          size: { width: 270, height: 220 },
+          data: {
+            label: "有效角色",
+            status: "succeeded" as const,
+            outputs: {
+              image: {
+                id: "out-role-ok",
+                kind: "image" as const,
+                url: "https://example.test/role-ok.png",
+              },
+            },
+          },
+        },
+        {
+          id: "node-vid-no-frame",
+          type: "video",
+          position: { x: 360, y: 40 },
+          size: { width: 280, height: 220 },
+          data: {
+            label: "无帧视频",
+            status: "succeeded" as const,
+            outputs: {
+              video: {
+                id: "out-vid-only",
+                kind: "video" as const,
+                url: "https://example.test/only.mp4",
+              },
+            },
+          },
+        },
+        {
+          id: "node-fa",
+          type: "frame-analysis",
+          position: { x: 680, y: 40 },
+          size: { width: 260, height: 200 },
+          data: {
+            label: "分析节点",
+            status: "succeeded" as const,
+            outputs: {
+              image: {
+                id: "out-fa",
+                kind: "image" as const,
+                url: "https://example.test/fa.png",
+              },
+            },
+          },
+        },
+      ],
+    };
+
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-sb-2"
+        projectId="project-sb-2"
+        revision="rev-sb-2"
+        accessToken="tok"
+        initialContent={initialContent}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        ws={ws}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("toggle-storyboard-studio"));
+    expect(
+      screen.getByTestId("storyboard-shot-0-ref-node-role-ok"),
+    ).toBeTruthy();
+    expect(
+      screen.queryByTestId("storyboard-shot-0-ref-node-vid-no-frame"),
+    ).toBeNull();
+    expect(screen.queryByTestId("storyboard-shot-0-ref-node-fa")).toBeNull();
+
+    // 填写草稿并勾选参考节点
+    fireEvent.change(screen.getByTestId("storyboard-shot-prompt-0"), {
+      target: { value: "黄昏海边奔跑" },
+    });
+    fireEvent.change(screen.getByTestId("storyboard-shot-dialogue-0"), {
+      target: { value: "快一点" },
+    });
+    fireEvent.click(screen.getByTestId("storyboard-shot-0-ref-node-role-ok"));
+
+    // 切去资产库再切回，验证草稿完整保留
+    fireEvent.click(screen.getByTestId("toggle-asset-library"));
+    expect(
+      screen.getByTestId("canvas-storyboard-studio").hasAttribute("hidden"),
+    ).toBe(true);
+    fireEvent.click(screen.getByTestId("toggle-storyboard-studio"));
+    expect(
+      (screen.getByTestId("storyboard-shot-prompt-0") as HTMLTextAreaElement)
+        .value,
+    ).toBe("黄昏海边奔跑");
+    expect(
+      (screen.getByTestId("storyboard-shot-dialogue-0") as HTMLInputElement)
+        .value,
+    ).toBe("快一点");
+    expect(
+      screen
+        .getByTestId("storyboard-shot-0-ref-node-role-ok")
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    // AI 返回空 JSON [] 与非法 JSON 代码块均被拒绝且保留原草稿
+    fireEvent.click(screen.getByTestId("storyboard-toggle-script"));
+    fireEvent.change(screen.getByTestId("storyboard-script-input"), {
+      target: { value: "测试剧本" },
+    });
+    fireEvent.click(screen.getByTestId("storyboard-breakdown-submit"));
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toContain(
+        "未解析到有效镜头",
+      );
+    });
+    expect(
+      (screen.getByTestId("storyboard-shot-prompt-0") as HTMLTextAreaElement)
+        .value,
+    ).toBe("黄昏海边奔跑");
+
+    fireEvent.click(screen.getByTestId("storyboard-breakdown-submit"));
+    await waitFor(() => {
+      expect(mocks.generateTextDirect).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("alert").textContent).toContain(
+        "未解析到有效镜头",
+      );
+    });
+    expect(
+      (screen.getByTestId("storyboard-shot-prompt-0") as HTMLTextAreaElement)
+        .value,
+    ).toBe("黄昏海边奔跑");
+  });
+
+  it("批量生成前保存失败直接中止，上游关键帧未就绪时拦截视频生成", async () => {
+    const ws = createWsStub();
+    mocks.fetchProject.mockResolvedValue({
+      project: { id: "project-guard", name: "守卫项目", rootDir: "/tmp/guard" },
+    });
+    mocks.saveCanvas.mockRejectedValueOnce(new Error("保存失败"));
+
+    const initialDoc = createEmptyCanvasDocument({ id: "canvas-guard" });
+    initialDoc.nodes.push(
+      {
+        id: "img-pending",
+        type: "image-gen",
+        position: { x: 40, y: 40 },
+        size: { width: 290, height: 240 },
+        data: {
+          label: "关键帧未生成",
+          status: "idle",
+          params: { prompt: "雨夜开场", modelId: "inst-img:flux-pro" },
+        },
+      },
+      {
+        id: "vid-dependent",
+        type: "video-gen",
+        position: { x: 380, y: 40 },
+        size: { width: 290, height: 240 },
+        data: {
+          label: "依赖关键帧的视频",
+          status: "idle",
+          params: { prompt: "镜头推进", modelId: "inst-vid:sora" },
+        },
+      },
+    );
+    initialDoc.edges.push({
+      id: "edge-dep",
+      source: "img-pending",
+      sourceHandle: "image",
+      target: "vid-dependent",
+      targetHandle: "refs",
+      order: 0,
+      dataType: "image",
+      kind: "data",
+    });
+
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-guard"
+        projectId="project-guard"
+        revision="rev-g-1"
+        accessToken="tok"
+        initialContent={initialDoc}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        ws={ws}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "列表" }));
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "选择节点 依赖关键帧的视频" }),
+    );
+
+    // 1. 保存失败时直接中止，不发起任何视频生成请求
+    fireEvent.click(screen.getByTestId("list-batch-generate"));
+    fireEvent.click(screen.getByTestId("list-batch-generate-confirm"));
+    await waitFor(() => {
+      expect(screen.getByTestId("list-batch-bar").textContent).toContain(
+        "成功 0 · 失败 1",
+      );
+    });
+    expect(mocks.generateVideoDirect).not.toHaveBeenCalled();
+
+    // 2. 保存成功后，因上游 image-gen 尚未产出图像，视频节点仍被拦截计入失败
+    mocks.saveCanvas.mockResolvedValueOnce({
+      ok: true,
+      revision: "rev-g-2",
+      fileReferences: {},
+    });
+    fireEvent.click(screen.getByTestId("list-batch-generate"));
+    fireEvent.click(screen.getByTestId("list-batch-generate-confirm"));
+    await waitFor(() => {
+      expect(mocks.saveCanvas).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId("list-batch-bar").textContent).toContain(
+        "成功 0 · 失败 1",
+      );
+    });
+    expect(mocks.generateVideoDirect).not.toHaveBeenCalled();
+  });
+
+  it("删除画布节点后资产库抽屉即时移除该项（忽略 canvas-node: 快照）", async () => {
+    const ws = createWsStub();
+    const storeHolder: { current: CanvasStoreApi | null } = { current: null };
+    mocks.fetchProject.mockResolvedValue({
+      project: { id: "project-lib-del", name: "删除项目", rootDir: "/tmp/ld" },
+    });
+    mocks.listCanvasNodeAssets.mockResolvedValue({ assets: [] });
+
+    const initialContent = {
+      ...createEmptyCanvasDocument({ id: "canvas-lib-del" }),
+      nodes: [
+        {
+          id: "node-removable",
+          type: "image",
+          position: { x: 40, y: 40 },
+          size: { width: 270, height: 220 },
+          data: {
+            label: "可删除图片",
+            status: "succeeded" as const,
+            outputs: {
+              image: {
+                id: "out-rem",
+                kind: "image" as const,
+                url: "https://example.test/removable.png",
+                mimeType: "image/png",
+              },
+            },
+          },
+        },
+      ],
+    };
+
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-lib-del"
+        projectId="project-lib-del"
+        revision="rev-ld-1"
+        accessToken="tok"
+        initialContent={initialContent}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        onStoreReady={(s) => {
+          storeHolder.current = s;
+        }}
+        ws={ws}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("toggle-asset-library"));
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("asset-library-node-node-removable"),
+      ).toBeTruthy();
+    });
+
+    act(() => {
+      storeHolder.current?.getState().dispatch({
+        type: "deleteNodes",
+        nodeIds: ["node-removable"],
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("asset-library-node-node-removable"),
+      ).toBeNull();
+    });
   });
 });

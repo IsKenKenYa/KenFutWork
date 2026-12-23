@@ -910,6 +910,11 @@ export const applicationErrorCodeSchema = z.enum([
   "rpc_grant_run_aborted",
   "rpc_grant_stale",
   "rpc_grant_unavailable",
+  // 单轮文本补全（画布润色 / 分镜剧本拆解）
+  "model_not_found",
+  "model_disabled",
+  "text_model_unavailable",
+  "text_generation_failed",
 ]);
 
 export const applicationErrorResponseSchema = z.object({
