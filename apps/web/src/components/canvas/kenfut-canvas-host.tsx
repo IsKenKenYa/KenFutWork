@@ -11,7 +11,7 @@ import {
   registerBuiltinNodes,
 } from "@kenfut/canvas";
 import type { CanvasContent } from "@kenfutwork/shared";
-import { Film, LayoutGrid, Library, List } from "lucide-react";
+import { Clapperboard, Film, LayoutGrid, Library, List } from "lucide-react";
 import {
   type ComponentProps,
   type CSSProperties,
@@ -42,6 +42,7 @@ import {
   countCanvasMediaAssets,
 } from "./canvas-asset-library";
 import { CanvasListView } from "./canvas-list-view";
+import { CanvasStoryboardStudio } from "./canvas-storyboard-studio";
 import { CanvasTimelineEditor } from "./canvas-timeline-editor";
 import {
   type KenFutCanvasHostActions,
@@ -149,6 +150,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   const [viewMode, setViewMode] = useState<CanvasViewMode>("canvas");
   const [timelineVisited, setTimelineVisited] = useState(false);
   const [assetLibraryOpen, setAssetLibraryOpen] = useState(false);
+  const [storyboardOpen, setStoryboardOpen] = useState(false);
   const accessTokenRef = useRef(accessToken);
   accessTokenRef.current = accessToken;
   const onRevisionChangedRef = useRef(onRevisionChanged);
@@ -499,7 +501,13 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           variant={assetLibraryOpen ? "default" : "outline"}
           aria-pressed={assetLibraryOpen}
           data-testid="toggle-asset-library"
-          onClick={() => setAssetLibraryOpen((prev) => !prev)}
+          onClick={() =>
+            setAssetLibraryOpen((prev) => {
+              const next = !prev;
+              if (next) setStoryboardOpen(false);
+              return next;
+            })
+          }
           className="h-8 gap-1.5 rounded-full bg-card/90 px-3 text-xs shadow-sm backdrop-blur-md"
         >
           <Library className="h-3.5 w-3.5" />
@@ -507,6 +515,24 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           <Badge variant={assetLibraryOpen ? "outline" : "secondary"} size="sm">
             {mediaAssetCount}
           </Badge>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={storyboardOpen ? "default" : "outline"}
+          aria-pressed={storyboardOpen}
+          data-testid="toggle-storyboard-studio"
+          onClick={() =>
+            setStoryboardOpen((prev) => {
+              const next = !prev;
+              if (next) setAssetLibraryOpen(false);
+              return next;
+            })
+          }
+          className="h-8 gap-1.5 rounded-full bg-card/90 px-3 text-xs shadow-sm backdrop-blur-md"
+        >
+          <Clapperboard className="h-3.5 w-3.5" />
+          <span>分镜工坊</span>
         </Button>
       </div>
 
@@ -517,6 +543,17 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         onClose={() => setAssetLibraryOpen(false)}
         onLocateNode={handleLocateNode}
         onSendToChat={onSendToChat}
+      />
+
+      <CanvasStoryboardStudio
+        store={store}
+        adapter={adapter}
+        open={storyboardOpen}
+        onClose={() => setStoryboardOpen(false)}
+        onApplied={(groupId) => {
+          setStoryboardOpen(false);
+          handleLocateNode(groupId);
+        }}
       />
 
       {/* 切换视图时保持 KenFutCanvas 挂载与尺寸，避免丢失 React Flow 视口和内部状态。 */}

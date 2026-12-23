@@ -17,6 +17,10 @@ import {
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  buildStoryboardGraphCommands,
+  type StoryboardShotDraft,
+} from "../src/components/canvas/canvas-storyboard-studio";
+import {
   createKenFutCanvasHostAdapter,
   KenFutCanvasHost,
   type KenFutCanvasHostActions,
@@ -2553,6 +2557,306 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
         "https://example.test/hero.png",
       );
       expect(placed?.data.params?.assetCategory).toBe("role");
+    });
+  });
+
+  it("buildStoryboardGraphCommands 生成分镜组、关键帧/视频节点及有序参考连线", () => {
+    const doc = {
+      ...createEmptyCanvasDocument({ id: "canvas-sb-unit" }),
+      nodes: [
+        {
+          id: "ref-hero",
+          type: "image",
+          position: { x: 40, y: 40 },
+          size: { width: 270, height: 220 },
+          data: {
+            label: "女主定妆",
+            status: "succeeded" as const,
+            params: { assetCategory: "role" },
+            outputs: {
+              image: {
+                id: "out-hero",
+                kind: "image" as const,
+                url: "https://example.test/hero.png",
+              },
+            },
+          },
+        },
+        {
+          id: "ref-scene",
+          type: "video",
+          position: { x: 360, y: 40 },
+          size: { width: 280, height: 220 },
+          data: {
+            label: "雨夜长街",
+            status: "succeeded" as const,
+            params: { assetCategory: "scene" },
+            outputs: {
+              video: {
+                id: "out-scene",
+                kind: "video" as const,
+                url: "https://example.test/scene.mp4",
+              },
+            },
+          },
+        },
+      ],
+    };
+
+    const emptyResult = buildStoryboardGraphCommands({
+      document: doc,
+      shots: [
+        {
+          id: "empty-1",
+          shotSize: "中景",
+          cameraMove: "固定",
+          durationSec: 5,
+          prompt: "   ",
+          dialogue: "",
+          referenceNodeIds: [],
+        },
+      ],
+    });
+    expect(emptyResult.groupId).toBe("");
+    expect(emptyResult.commands).toEqual([]);
+    expect(emptyResult.shotCount).toBe(0);
+
+    const shots: StoryboardShotDraft[] = [
+      {
+        id: "s1",
+        shotSize: "特写",
+        cameraMove: "推镜",
+        durationSec: 6,
+        prompt: "雨滴落在风衣肩头",
+        dialogue: "今晚会变天",
+        referenceNodeIds: ["ref-hero", "ref-scene"],
+      },
+      {
+        id: "s2",
+        shotSize: "全景",
+        cameraMove: "摇镜",
+        durationSec: 20,
+        prompt: "霓虹街道车流穿梭",
+        dialogue: "",
+        referenceNodeIds: ["ref-scene"],
+      },
+      {
+        id: "s3-blank",
+        shotSize: "近景",
+        cameraMove: "固定",
+        durationSec: 5,
+        prompt: "",
+        dialogue: "",
+        referenceNodeIds: [],
+      },
+    ];
+
+    const result = buildStoryboardGraphCommands({
+      document: doc,
+      shots,
+      includeVideoNodes: true,
+      idPrefix: "sb-test",
+    });
+
+    expect(result.shotCount).toBe(2);
+    expect(result.groupId).toBe("sb-test-group");
+
+    const addCommands = result.commands.filter((cmd) => cmd.type === "addNode");
+    const edgeCommands = result.commands.filter(
+      (cmd) => cmd.type === "connectEdge",
+    );
+
+    expect(addCommands.length).toBe(5);
+    const groupNode = addCommands[0]?.node;
+    expect(groupNode?.id).toBe("sb-test-group");
+    expect(groupNode?.type).toBe("group");
+    expect(groupNode?.data?.label).toBe("分镜工作流 · 2 镜");
+
+    const shot1Img = addCommands.find(
+      (cmd) => cmd.node.id === "sb-test-shot-1-img",
+    )?.node;
+    expect(shot1Img?.type).toBe("image-gen");
+    expect(shot1Img?.parentId).toBe("sb-test-group");
+    const shot1Prompt = String(shot1Img?.data?.params?.prompt ?? "");
+    expect(shot1Prompt).toContain("{{ref 1}}");
+    expect(shot1Prompt).toContain("{{ref 2}}");
+    expect(shot1Prompt).toContain("特写");
+    expect(shot1Prompt).toContain("推镜");
+    expect(shot1Prompt).toContain("雨滴落在风衣肩头");
+    expect(shot1Prompt).toContain("今晚会变天");
+
+    const shot1Vid = addCommands.find(
+      (cmd) => cmd.node.id === "sb-test-shot-1-vid",
+    )?.node;
+    expect(shot1Vid?.type).toBe("video-gen");
+    expect(shot1Vid?.parentId).toBe("sb-test-group");
+    expect(shot1Vid?.data?.params?.durationSec).toBe(6);
+
+    const shot2Vid = addCommands.find(
+      (cmd) => cmd.node.id === "sb-test-shot-2-vid",
+    )?.node;
+    expect(shot2Vid?.data?.params?.durationSec).toBe(15);
+
+    const shot1RefEdges = edgeCommands
+      .map((cmd) => cmd.edge)
+      .filter((edge) => edge.target === "sb-test-shot-1-img")
+      .sort((a, b) => a.order - b.order);
+    expect(shot1RefEdges).toHaveLength(2);
+    expect(shot1RefEdges[0]).toMatchObject({
+      source: "ref-hero",
+      sourceHandle: "image",
+      targetHandle: "refs",
+      order: 0,
+      dataType: "image",
+    });
+    expect(shot1RefEdges[1]).toMatchObject({
+      source: "ref-scene",
+      sourceHandle: "frame",
+      targetHandle: "refs",
+      order: 1,
+      dataType: "image",
+    });
+
+    const shot1VidEdge = edgeCommands
+      .map((cmd) => cmd.edge)
+      .find((edge) => edge.target === "sb-test-shot-1-vid");
+    expect(shot1VidEdge).toMatchObject({
+      source: "sb-test-shot-1-img",
+      sourceHandle: "image",
+      targetHandle: "refs",
+      order: 0,
+    });
+
+    const imgOnlyResult = buildStoryboardGraphCommands({
+      document: doc,
+      shots: [shots[0] as StoryboardShotDraft],
+      includeVideoNodes: false,
+      idPrefix: "sb-img-only",
+    });
+    const imgOnlyNodes = imgOnlyResult.commands.filter(
+      (cmd) => cmd.type === "addNode",
+    );
+    expect(imgOnlyNodes.map((cmd) => cmd.node.type)).toEqual([
+      "group",
+      "image-gen",
+    ]);
+  });
+
+  it("分镜工坊抽屉：与资产库互斥、绑定参考节点一键铺入画布且支持单步撤销", async () => {
+    const ws = createWsStub();
+    const storeHolder: { current: CanvasStoreApi | null } = { current: null };
+    mocks.fetchProject.mockResolvedValue({
+      project: { id: "project-sb", name: "分镜项目", rootDir: "/tmp/sb" },
+    });
+    mocks.listCanvasNodeAssets.mockResolvedValue({ assets: [] });
+
+    const initialContent = {
+      ...createEmptyCanvasDocument({ id: "canvas-sb" }),
+      nodes: [
+        {
+          id: "node-role-1",
+          type: "image",
+          position: { x: 40, y: 40 },
+          size: { width: 270, height: 220 },
+          data: {
+            label: "主角阿青",
+            status: "succeeded" as const,
+            params: { assetCategory: "role" },
+            outputs: {
+              image: {
+                id: "out-role-1",
+                kind: "image" as const,
+                url: "https://example.test/role-1.png",
+                mimeType: "image/png",
+              },
+            },
+          },
+        },
+      ],
+    };
+
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-sb"
+        projectId="project-sb"
+        revision="rev-sb-1"
+        accessToken="tok"
+        initialContent={initialContent}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        onStoreReady={(s) => {
+          storeHolder.current = s;
+        }}
+        ws={ws}
+      />,
+    );
+
+    // 打开资产库后再打开分镜工坊，确认二者互斥打开。
+    fireEvent.click(screen.getByTestId("toggle-asset-library"));
+    expect(screen.getByTestId("canvas-asset-library")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("toggle-storyboard-studio"));
+    expect(screen.getByTestId("canvas-storyboard-studio")).toBeTruthy();
+    expect(screen.queryByTestId("canvas-asset-library")).toBeNull();
+
+    // 空描述状态下「一键铺入画布」应处于禁用态。
+    const applyButton = screen.getByTestId(
+      "storyboard-apply-button",
+    ) as HTMLButtonElement;
+    expect(applyButton.disabled).toBe(true);
+
+    // 勾选角色参考节点并填写镜头 #1 描述。
+    fireEvent.click(screen.getByTestId("storyboard-shot-0-ref-node-role-1"));
+    fireEvent.change(screen.getByTestId("storyboard-shot-prompt-0"), {
+      target: { value: "雨夜霓虹巷口回眸" },
+    });
+    expect(applyButton.disabled).toBe(false);
+
+    fireEvent.click(applyButton);
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("canvas-storyboard-studio")).toBeNull();
+      const doc = storeHolder.current?.getState().document;
+      const groupNode = doc?.nodes.find((node) => node.type === "group");
+      expect(groupNode?.data.label).toBe("分镜工作流 · 1 镜");
+      expect(storeHolder.current?.getState().focusedNodeId).toBe(groupNode?.id);
+
+      const imgNode = doc?.nodes.find((node) => node.type === "image-gen");
+      const vidNode = doc?.nodes.find((node) => node.type === "video-gen");
+      expect(imgNode?.parentId).toBe(groupNode?.id);
+      expect(vidNode?.parentId).toBe(groupNode?.id);
+      expect(String(imgNode?.data.params?.prompt ?? "")).toContain("{{ref 1}}");
+
+      const refEdge = doc?.edges.find(
+        (edge) => edge.source === "node-role-1" && edge.target === imgNode?.id,
+      );
+      expect(refEdge).toMatchObject({
+        sourceHandle: "image",
+        targetHandle: "refs",
+        order: 0,
+        dataType: "image",
+      });
+
+      const imgToVidEdge = doc?.edges.find(
+        (edge) => edge.source === imgNode?.id && edge.target === vidNode?.id,
+      );
+      expect(imgToVidEdge).toMatchObject({
+        sourceHandle: "image",
+        targetHandle: "refs",
+        order: 0,
+      });
+    });
+
+    // 验证 dispatchBatch 支持单步撤销。
+    act(() => {
+      storeHolder.current?.getState().undo();
+    });
+    await waitFor(() => {
+      const doc = storeHolder.current?.getState().document;
+      expect(doc?.nodes.map((node) => node.id)).toEqual(["node-role-1"]);
+      expect(doc?.edges).toEqual([]);
     });
   });
 });
