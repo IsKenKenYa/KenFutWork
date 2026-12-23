@@ -158,6 +158,37 @@ describe("Code 会话用量的公共投影与恢复", () => {
         hitRate: 4 / 60_000,
       },
     });
+    // 速度指标：root 调用更新平均与最近一次速度，子代理调用不覆盖主模型速度。
+    host.recordEvent({
+      ...usageA,
+      inputTokens: 50_000,
+      outputTokens: 100,
+      runInputTokens: 110_000,
+      runOutputTokens: 110,
+      contextWindowTokens: 1_000_000,
+      durationMs: 2_000,
+      runSpeedOutputTokens: 100,
+      runSpeedDurationMs: 2_000,
+      modelAvgTokensPerSecond: 62.5,
+    });
+    expect(host.getSnapshot().usage.contextWindow?.speed).toEqual({
+      avgTokensPerSecond: 62.5,
+      lastTokensPerSecond: 50,
+    });
+    host.recordEvent({
+      ...usageA,
+      agentCallId: "child-1",
+      outputTokens: 500,
+      durationMs: 500,
+      modelAvgTokensPerSecond: 999,
+      runInputTokens: 120_000,
+      runOutputTokens: 610,
+      contextWindowTokens: 1_000_000,
+    });
+    expect(host.getSnapshot().usage.contextWindow?.speed).toEqual({
+      avgTokensPerSecond: 62.5,
+      lastTokensPerSecond: 50,
+    });
 
     host.recordEvent({
       ...usageA,

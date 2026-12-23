@@ -94,6 +94,7 @@ import type {
   TaskWorkManager,
   TaskWorkRecord,
 } from "../task-work/types.js";
+import type { UsageService } from "../usage/usage-service.js";
 import { readCodeApprovalContext } from "./approval-context.js";
 import { createCodeApprovedPlanReader } from "./approved-plan-reader.js";
 import { createCodeApprovedPlanStore } from "./approved-plan-store.js";
@@ -214,6 +215,7 @@ export interface CodeUiServiceDeps {
    * 不影响 run 生命周期；开关/跳过/失败静默全部在 code-git 侧收口。
    */
   codeGit?: Pick<CodeGitService, "autoCommitRun">;
+  usage?: Pick<UsageService, "modelAvgSpeed">;
   blob?: BlobStore;
   prepareSnapshotCopy?: ReturnType<typeof createSnapshotReferenceCopy>;
   collectHarnessGarbage?: (instanceId: string) => Promise<unknown>;
@@ -2808,7 +2810,54 @@ export class CodeUiService {
     string,
     { at: number; contextWindowTokens?: number; maxOutputTokens?: number }
   >();
+  private readonly runUsageModelSpeedCache = new Map<
+    string,
+    { at: number; outputTokens: number; durationMs: number }
+  >();
   private static readonly RUN_USAGE_META_TTL_MS = 60_000;
+
+  /**
+   * 补齐 run.usage 的模型历史加权平均速度（与本轮累计速度合并，首轮即准确）。
+   * 查询失败或未注入 usage 服务时静默跳过，不阻断主链路。
+   */
+  private async enrichRunUsageSpeed(
+    event: Extract<StreamEvent, { type: "run.usage" }>,
+    instanceId: string,
+    model: string,
+  ): Promise<Extract<StreamEvent, { type: "run.usage" }>> {
+    if (event.agentCallId || !this.deps.usage) return event;
+    const colon = model.indexOf(":");
+    const providerInstanceId = colon > 0 ? model.slice(0, colon) : undefined;
+    const modelId = colon > 0 ? model.slice(colon + 1) : model;
+    const cacheKey = `${instanceId}:${providerInstanceId ?? ""}:${modelId}`;
+    const now = Date.now();
+    let baseline = this.runUsageModelSpeedCache.get(cacheKey);
+    if (!baseline || now - baseline.at >= CodeUiService.RUN_USAGE_META_TTL_MS) {
+      try {
+        const fetched = await this.deps.usage.modelAvgSpeed(
+          instanceId,
+          modelId,
+          providerInstanceId,
+        );
+        baseline = {
+          at: now,
+          outputTokens: fetched?.outputTokens ?? 0,
+          durationMs: fetched?.durationMs ?? 0,
+        };
+      } catch {
+        baseline = { at: now, outputTokens: 0, durationMs: 0 };
+      }
+      this.runUsageModelSpeedCache.set(cacheKey, baseline);
+    }
+    const totalOutputTokens =
+      baseline.outputTokens + (event.runSpeedOutputTokens ?? 0);
+    const totalDurationMs =
+      baseline.durationMs + (event.runSpeedDurationMs ?? 0);
+    if (totalOutputTokens <= 0 || totalDurationMs <= 0) return event;
+    const modelAvgTokensPerSecond =
+      Math.round((totalOutputTokens / (totalDurationMs / 1000)) * 10) / 10;
+    return { ...event, modelAvgTokensPerSecond };
+  }
 
   /** 补齐 run.usage 的 contextWindowTokens/maxOutputTokens（目录声明优先，兜底表次之）。 */
   private async enrichRunUsageWindow(
@@ -3127,11 +3176,31 @@ export class CodeUiService {
                   : {}),
               approvalCeiling,
               eventSink: async (event) => {
-                const normalized =
+                let normalized =
                   event.type === "run.usage" &&
                   modelInvocation?.contextWindow === undefined
                     ? await this.enrichRunUsageWindow(event, user, model)
                     : event;
+                if (normalized.type === "run.usage") {
+                  normalized = await this.enrichRunUsageSpeed(
+                    normalized,
+                    user.instanceId,
+                    model,
+                  );
+                }
+                if (
+                  normalized.type === "run.completed" ||
+                  normalized.type === "run.failed" ||
+                  normalized.type === "run.canceled"
+                ) {
+                  const colon = model.indexOf(":");
+                  const providerInstanceId =
+                    colon > 0 ? model.slice(0, colon) : undefined;
+                  const modelId = colon > 0 ? model.slice(colon + 1) : model;
+                  this.runUsageModelSpeedCache.delete(
+                    `${user.instanceId}:${providerInstanceId ?? ""}:${modelId}`,
+                  );
+                }
                 await flusher!.handle(normalized);
               },
             },

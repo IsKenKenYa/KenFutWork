@@ -91,6 +91,7 @@ export function createCodeUiPlugin(): PluginDefinition {
       "processSandbox",
       "plugins",
       "codeGit",
+      "usage",
     ],
     apply(ctx) {
       const repository = createCodeUiRepository(
@@ -156,6 +157,7 @@ export function createCodeUiPlugin(): PluginDefinition {
           }),
           // G3/Q8：run 终态自动提交缝（code-git 域内收口开关与失败静默）。
           codeGit: ctx.get("codeGit"),
+          usage: ctx.get("usage"),
           plugins: ctx.get("plugins"),
           pluginMarketSources: () =>
             ctx

@@ -32,6 +32,8 @@ export interface UsageEntry {
   outputTokens?: number;
   totalTokens?: number;
   costUsd?: number;
+  durationMs?: number;
+  speedOutputTokens?: number;
 }
 
 export interface UsageService {
@@ -49,6 +51,12 @@ export interface UsageService {
     instanceId: string,
     sessionId: string,
   ): Promise<RunUsageSummary | null>;
+  /** 单个模型（可选限定供应商实例）的历史已计时输出基数。 */
+  modelAvgSpeed(
+    instanceId: string,
+    model: string,
+    providerInstanceId?: string,
+  ): Promise<{ outputTokens: number; durationMs: number } | null>;
 }
 
 /** 对外暴露的用量汇总形状：在库字段之上补上 totalTokens，便于卡片直接显示。 */
@@ -256,6 +264,10 @@ export function createUsageService(options: {
             ? { totalTokens: entry.totalTokens }
             : {}),
           ...(entry.costUsd != null ? { costUsd: entry.costUsd } : {}),
+          ...(entry.durationMs != null ? { durationMs: entry.durationMs } : {}),
+          ...(entry.speedOutputTokens != null
+            ? { speedOutputTokens: entry.speedOutputTokens }
+            : {}),
         });
       } catch (error) {
         // 媒体Job由持久检查点续写；不能把数据库写入失败确认成已记账。
@@ -340,6 +352,10 @@ export function createUsageService(options: {
         sessionId,
       );
       return aggregate ? toRunUsageSummary(aggregate) : null;
+    },
+
+    async modelAvgSpeed(instanceId, model, providerInstanceId) {
+      return repository.modelAvgSpeed(instanceId, model, providerInstanceId);
     },
   };
 }

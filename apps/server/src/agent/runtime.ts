@@ -2767,6 +2767,14 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                       ...(owner?.providerInstanceId
                         ? { providerInstanceId: owner.providerInstanceId }
                         : {}),
+                      ...(usage.durationMs !== undefined &&
+                      usage.durationMs > 0 &&
+                      usage.outputTokens > 0
+                        ? {
+                            durationMs: usage.durationMs,
+                            speedOutputTokens: usage.outputTokens,
+                          }
+                        : {}),
                       instanceId: run.actor.instanceId,
                       accessClientId: run.actor.accessClientId,
                     });

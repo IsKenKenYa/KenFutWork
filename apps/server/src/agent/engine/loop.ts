@@ -28,6 +28,7 @@ import type {
   EngineTool,
   EngineToolResult,
   EngineTurnResult,
+  ModelCallTiming,
 } from "./types.js";
 
 export interface EngineTurnOptions {
@@ -191,13 +192,18 @@ async function createTurnExecution(options: EngineTurnOptions) {
           : plugins;
       if (selectedPlugins.some((plugin) => plugin.captureFullState))
         request.captureFullState = true;
+      const startedAt = performance.now();
       const result = await invokeModel(
         request,
         () => interruptible(() => llm.complete(request), signal),
         selectedPlugins,
       );
-      if (result.usageObserved !== false)
-        usage(result.usage, request, selectedPlugins);
+      if (result.usageObserved !== false) {
+        const elapsed = Math.round(performance.now() - startedAt);
+        const timing =
+          elapsed > 0 ? { durationMs: Math.max(1, elapsed) } : undefined;
+        usage(result.usage, request, selectedPlugins, timing);
+      }
       await observe(result, request, selectedPlugins);
       return result;
     },
@@ -221,9 +227,10 @@ async function createTurnExecution(options: EngineTurnOptions) {
     value: LlmCompletionResult["usage"],
     request: LlmRequest,
     selectedPlugins = plugins,
+    timing?: ModelCallTiming,
   ) {
     for (const plugin of selectedPlugins)
-      plugin.onModelUsage?.(value, request, context);
+      plugin.onModelUsage?.(value, request, context, timing);
   }
   async function observe(
     result: LlmCompletionResult,
@@ -274,6 +281,18 @@ async function createTurnExecution(options: EngineTurnOptions) {
       let done: Extract<LlmStreamEvent, { type: "done" }> | undefined;
       const invalid = new Set<string>();
       let reportedUsage = false;
+      const startedAt = performance.now();
+      let firstOutputAt: number | undefined;
+      const measureTiming = (): ModelCallTiming | undefined => {
+        const now = performance.now();
+        // 流式优先取首输出增量到结束的解码耗时（与会话统计 TPS 口径一致）。
+        const decode =
+          firstOutputAt !== undefined ? now - firstOutputAt : now - startedAt;
+        const elapsed = decode > 0 ? decode : now - startedAt;
+        return elapsed > 0
+          ? { durationMs: Math.max(1, Math.round(elapsed)) }
+          : undefined;
+      };
       try {
         while (true) {
           const next = await interruptible(() => iterator.next(), signal);
@@ -283,10 +302,18 @@ async function createTurnExecution(options: EngineTurnOptions) {
             done = event;
             break;
           }
+          if (
+            firstOutputAt === undefined &&
+            (event.type === "text_delta" ||
+              event.type === "thinking_delta" ||
+              event.type === "tool_call_delta")
+          ) {
+            firstOutputAt = performance.now();
+          }
           if (event.type === "tool_call_done" && event.error)
             invalid.add(event.toolCall.id);
           if (event.type === "usage") {
-            usage(event.usage, request);
+            usage(event.usage, request, plugins, measureTiming());
             reportedUsage = true;
           }
           emit(event);
@@ -294,7 +321,7 @@ async function createTurnExecution(options: EngineTurnOptions) {
         if (!done) throw new Error("模型流未正常结束。");
         signal?.throwIfAborted();
         if (!reportedUsage && done.usageObserved !== false)
-          usage(done.usage, request);
+          usage(done.usage, request, plugins, measureTiming());
         return { done, invalid };
       } finally {
         // 异步迭代器可能仍等待网络，取消时不可卡在 return 上。

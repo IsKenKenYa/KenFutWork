@@ -238,6 +238,24 @@ export const appUsageToolUsageSchema = z.object({
   avgDurationMs: z.number().nullable(),
 });
 
+export const appUsageModelSpeedSchema = z.object({
+  modelId: z.string(),
+  avgTokensPerSecond: z.number().nonnegative(),
+  outputTokens: z.number().nonnegative(),
+  durationMs: z.number().nonnegative(),
+  sampleCount: z.number().int().nonnegative(),
+});
+
+export const appUsageProviderModelSpeedSchema = z.object({
+  providerInstanceId: z.string().nullable(),
+  providerName: z.string(),
+  modelId: z.string(),
+  avgTokensPerSecond: z.number().nonnegative(),
+  outputTokens: z.number().nonnegative(),
+  durationMs: z.number().nonnegative(),
+  sampleCount: z.number().int().nonnegative(),
+});
+
 export const appUsageSnapshotSchema = z.object({
   range: z.enum(APP_USAGE_RANGES),
   generatedAt: z.number(),
@@ -248,6 +266,8 @@ export const appUsageSnapshotSchema = z.object({
   dailyModelUsage: z.array(appUsageDailyModelUsageSchema),
   models: z.array(appUsageModelUsageSchema),
   tools: z.array(appUsageToolUsageSchema),
+  modelSpeeds: z.array(appUsageModelSpeedSchema).optional(),
+  providerModelSpeeds: z.array(appUsageProviderModelSpeedSchema).optional(),
 });
 
 export type AppUsageSummary = z.infer<typeof appUsageSummarySchema>;
@@ -258,6 +278,8 @@ export type AppUsageDailyModelItem = z.infer<typeof appUsageDailyModelItemSchema
 export type AppUsageDailyModelUsage = z.infer<typeof appUsageDailyModelUsageSchema>;
 export type AppUsageModelUsage = z.infer<typeof appUsageModelUsageSchema>;
 export type AppUsageToolUsage = z.infer<typeof appUsageToolUsageSchema>;
+export type AppUsageModelSpeed = z.infer<typeof appUsageModelSpeedSchema>;
+export type AppUsageProviderModelSpeed = z.infer<typeof appUsageProviderModelSpeedSchema>;
 export type AppUsageFavoriteModel = z.infer<typeof appUsageFavoriteModelSchema>;
 export type AppUsageSnapshot = z.infer<typeof appUsageSnapshotSchema>;
 

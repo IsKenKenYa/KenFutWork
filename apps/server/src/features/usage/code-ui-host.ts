@@ -28,7 +28,10 @@ export function createCodeUiUsageHost(deps: {
   localInstance: LocalInstanceService;
   repository: Pick<
     UsageRepository,
-    "appUsageDaily" | "appUsageRunCount" | "longestSessionSeconds"
+    | "appUsageDaily"
+    | "appUsageRunCount"
+    | "appUsageSpeedStats"
+    | "longestSessionSeconds"
   >;
 }): Record<string, CodeUiHostRpcHandler> {
   return {
@@ -196,6 +199,36 @@ export function createCodeUiUsageHost(deps: {
         const longestSessionMs =
           (await deps.repository.longestSessionSeconds(owner.instanceId)) *
           1000;
+        const speedStats = await deps.repository.appUsageSpeedStats(
+          owner.instanceId,
+          since,
+        );
+        const calcAvgSpeed = (outputTokens: number, durationMs: number) =>
+          outputTokens > 0 && durationMs > 0
+            ? Math.round((outputTokens / (durationMs / 1000)) * 10) / 10
+            : 0;
+        const modelSpeeds = speedStats.byModel
+          .filter((row) => row.outputTokens > 0 && row.durationMs > 0)
+          .map((row) => ({
+            modelId: row.modelId,
+            avgTokensPerSecond: calcAvgSpeed(row.outputTokens, row.durationMs),
+            outputTokens: row.outputTokens,
+            durationMs: row.durationMs,
+            sampleCount: row.sampleCount,
+          }))
+          .sort((a, b) => b.avgTokensPerSecond - a.avgTokensPerSecond);
+        const providerModelSpeeds = speedStats.byProviderModel
+          .filter((row) => row.outputTokens > 0 && row.durationMs > 0)
+          .map((row) => ({
+            providerInstanceId: row.providerInstanceId,
+            providerName: row.providerName,
+            modelId: row.modelId,
+            avgTokensPerSecond: calcAvgSpeed(row.outputTokens, row.durationMs),
+            outputTokens: row.outputTokens,
+            durationMs: row.durationMs,
+            sampleCount: row.sampleCount,
+          }))
+          .sort((a, b) => b.avgTokensPerSecond - a.avgTokensPerSecond);
 
         return appUsageSnapshotSchema.parse({
           range,
@@ -251,6 +284,8 @@ export function createCodeUiUsageHost(deps: {
             share: totalTokens > 0 ? agg.tokens / totalTokens : 0,
           })),
           tools: [],
+          modelSpeeds,
+          providerModelSpeeds,
         });
       },
     },

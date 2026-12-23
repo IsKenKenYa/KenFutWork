@@ -18,6 +18,10 @@ export interface RunUsageEntry extends RunUsageTotals {
   instanceId: string;
   accessClientId?: string | null;
   costUsd?: number;
+  /** 本次/累计产出输出 token 的生成耗时（毫秒），仅统计产出 token 且计时有效的调用。 */
+  durationMs?: number;
+  /** 与 durationMs 对应的输出 token 数。 */
+  speedOutputTokens?: number;
 }
 
 export interface RunUsageAccumulator {
@@ -40,9 +44,17 @@ function validateUsage(entry: RunUsageEntry): void {
     "inputTokens",
     "outputTokens",
     "cachedInputTokens",
+    "durationMs",
+    "speedOutputTokens",
   ] as const) {
     const value = entry[field];
-    if (field === "cachedInputTokens" && value === undefined) continue;
+    if (
+      (field === "cachedInputTokens" ||
+        field === "durationMs" ||
+        field === "speedOutputTokens") &&
+      value === undefined
+    )
+      continue;
     if (value === undefined || !Number.isSafeInteger(value) || value < 0) {
       throw new Error(`[runUsage] ${field} must be a non-negative integer`);
     }
@@ -96,6 +108,15 @@ export function createRunUsageAccumulator(): RunUsageAccumulator {
       if (next.costUsd === undefined && previous?.costUsd !== undefined) {
         next.costUsd = previous.costUsd;
       }
+      if (next.durationMs === undefined && previous?.durationMs !== undefined) {
+        next.durationMs = previous.durationMs;
+      }
+      if (
+        next.speedOutputTokens === undefined &&
+        previous?.speedOutputTokens !== undefined
+      ) {
+        next.speedOutputTokens = previous.speedOutputTokens;
+      }
       calls.set(modelCallId, next);
       runs.set(runId, calls);
       const totals: RunUsageTotals = { inputTokens: 0, outputTokens: 0 };
@@ -117,6 +138,16 @@ export function createRunUsageAccumulator(): RunUsageAccumulator {
         addTotals(bucket, call);
         if (call.costUsd !== undefined) {
           bucket.costUsd = (bucket.costUsd ?? 0) + call.costUsd;
+        }
+        if (
+          call.durationMs !== undefined &&
+          call.durationMs > 0 &&
+          call.speedOutputTokens !== undefined &&
+          call.speedOutputTokens > 0
+        ) {
+          bucket.durationMs = (bucket.durationMs ?? 0) + call.durationMs;
+          bucket.speedOutputTokens =
+            (bucket.speedOutputTokens ?? 0) + call.speedOutputTokens;
         }
       }
       return [...buckets.values()];

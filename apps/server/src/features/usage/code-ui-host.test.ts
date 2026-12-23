@@ -104,6 +104,40 @@ const HOST = createCodeUiUsageHost({
       },
     ],
     appUsageRunCount: async () => 4,
+    appUsageSpeedStats: async () => ({
+      byModel: [
+        {
+          modelId: "GLM-5.3-Flash",
+          outputTokens: 600,
+          durationMs: 10_000,
+          sampleCount: 3,
+        },
+        {
+          modelId: "glm-4-flash",
+          outputTokens: 200,
+          durationMs: 10_000,
+          sampleCount: 1,
+        },
+      ],
+      byProviderModel: [
+        {
+          providerInstanceId: "prov-1",
+          providerName: "Zhipu",
+          modelId: "GLM-5.3-Flash",
+          outputTokens: 400,
+          durationMs: 5_000,
+          sampleCount: 2,
+        },
+        {
+          providerInstanceId: "prov-2",
+          providerName: "SiliconFlow",
+          modelId: "GLM-5.3-Flash",
+          outputTokens: 200,
+          durationMs: 5_000,
+          sampleCount: 1,
+        },
+      ],
+    }),
     longestSessionSeconds: async () => 1800,
   },
 });
@@ -157,6 +191,44 @@ describe("usage code-ui 宿主：usage-stats.getAppUsageSnapshot", () => {
     expect(snapshot?.dailyModelUsage).toHaveLength(2);
     const top = snapshot?.models[0];
     expect(top).toMatchObject({ modelId: "GLM-5.3-Flash", totalTokens: 450 });
+
+    // 模型与供应商+模型加权平均速度（按速度降序）
+    expect(snapshot?.modelSpeeds).toEqual([
+      {
+        modelId: "GLM-5.3-Flash",
+        avgTokensPerSecond: 60,
+        outputTokens: 600,
+        durationMs: 10_000,
+        sampleCount: 3,
+      },
+      {
+        modelId: "glm-4-flash",
+        avgTokensPerSecond: 20,
+        outputTokens: 200,
+        durationMs: 10_000,
+        sampleCount: 1,
+      },
+    ]);
+    expect(snapshot?.providerModelSpeeds).toEqual([
+      {
+        providerInstanceId: "prov-1",
+        providerName: "Zhipu",
+        modelId: "GLM-5.3-Flash",
+        avgTokensPerSecond: 80,
+        outputTokens: 400,
+        durationMs: 5_000,
+        sampleCount: 2,
+      },
+      {
+        providerInstanceId: "prov-2",
+        providerName: "SiliconFlow",
+        modelId: "GLM-5.3-Flash",
+        avgTokensPerSecond: 40,
+        outputTokens: 200,
+        durationMs: 5_000,
+        sampleCount: 1,
+      },
+    ]);
   });
 
   it("空数据：全零 + 无最爱模型 + 空热力图，schema 仍通过", async () => {
@@ -165,6 +237,7 @@ describe("usage code-ui 宿主：usage-stats.getAppUsageSnapshot", () => {
       repository: {
         appUsageDaily: async () => [],
         appUsageRunCount: async () => 0,
+        appUsageSpeedStats: async () => ({ byModel: [], byProviderModel: [] }),
         longestSessionSeconds: async () => 0,
       },
     });
@@ -177,6 +250,8 @@ describe("usage code-ui 宿主：usage-stats.getAppUsageSnapshot", () => {
     expect(snapshot?.summary.favoriteModel).toBeNull();
     expect(snapshot?.heatmap.weeks).toEqual([]);
     expect(snapshot?.models).toEqual([]);
+    expect(snapshot?.modelSpeeds).toEqual([]);
+    expect(snapshot?.providerModelSpeeds).toEqual([]);
   });
 
   it("非法 range 拒绝并给可读原因", async () => {

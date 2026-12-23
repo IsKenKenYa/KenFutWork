@@ -367,7 +367,7 @@ function openSession(
           }),
           createObservationPlugin(),
           {
-            onModelUsage(usage, request, engine) {
+            onModelUsage(usage, request, engine, timing) {
               const owner =
                 binding.modelUsageOwner?.(engine.llm) ??
                 (routed
@@ -379,6 +379,7 @@ function openSession(
                 modelCallId: engine.modelCallId,
                 agent,
                 owner,
+                durationMs: timing?.durationMs,
                 emit,
               });
             },

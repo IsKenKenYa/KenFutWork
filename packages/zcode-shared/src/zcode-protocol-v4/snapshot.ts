@@ -194,6 +194,12 @@ export const sessionUsageStateSchema = z.object({
       autoCompactThresholdTokens: z.number().nullable(),
       cache: zcodeSessionContextCacheUsageSchema.optional(),
       breakdown: zcodeContextUsageBreakdownSchema.optional(),
+      speed: z
+        .object({
+          avgTokensPerSecond: z.number().nonnegative().nullable(),
+          lastTokensPerSecond: z.number().nonnegative().nullable(),
+        })
+        .optional(),
     })
     .nullable(),
   cumulative: z.object({

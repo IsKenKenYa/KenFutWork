@@ -197,6 +197,7 @@ export function createUsageReporter(
     modelCallId: observedId,
     agent,
     owner,
+    durationMs,
     emit,
   }: {
     usage: LlmUsage;
@@ -204,6 +205,7 @@ export function createUsageReporter(
     modelCallId?: string | undefined;
     agent?: EngineAgentIdentity | undefined;
     owner?: ModelUsageOwner | undefined;
+    durationMs?: number | undefined;
     emit: (event: StreamEvent) => void;
   }) => {
     const { inputTokens, outputTokens, cachedInputTokens } = usage;
@@ -214,6 +216,12 @@ export function createUsageReporter(
       )
     )
       return;
+    const validDurationMs =
+      durationMs !== undefined &&
+      Number.isSafeInteger(durationMs) &&
+      durationMs > 0
+        ? durationMs
+        : undefined;
     const modelCallId = observedId ?? identities.get(request) ?? randomUUID();
     identities.set(request, modelCallId);
     const next: ModelCallUsage = {
@@ -223,22 +231,35 @@ export function createUsageReporter(
       ...(cachedInputTokens === undefined ? {} : { cachedInputTokens }),
       ...(agent ? { agentName: agent.agentName, agentId: agent.agentId } : {}),
       ...(owner ? { owner } : {}),
+      ...(validDurationMs === undefined ? {} : { durationMs: validDurationMs }),
     };
     const old = calls.get(modelCallId);
     if (
       old &&
       old.inputTokens === inputTokens &&
       old.outputTokens === outputTokens &&
-      old.cachedInputTokens === cachedInputTokens
+      old.cachedInputTokens === cachedInputTokens &&
+      old.durationMs === validDurationMs
     )
       return;
     calls.set(modelCallId, { ...next, agentCallId: agent?.agentCallId });
     const host = context.onUsage?.(next);
     const total: RunUsageTotals = { inputTokens: 0, outputTokens: 0 };
     const child: RunUsageTotals = { inputTokens: 0, outputTokens: 0 };
+    let runSpeedOutputTokens = 0;
+    let runSpeedDurationMs = 0;
     for (const call of calls.values()) {
       if (!host) sum(total, call);
       if (agent && call.agentCallId === agent.agentCallId) sum(child, call);
+      if (
+        !call.agentCallId &&
+        call.outputTokens > 0 &&
+        call.durationMs !== undefined &&
+        call.durationMs > 0
+      ) {
+        runSpeedOutputTokens += call.outputTokens;
+        runSpeedDurationMs += call.durationMs;
+      }
     }
     const run = host ?? total;
     emit({
@@ -253,6 +274,10 @@ export function createUsageReporter(
       ...(run.cachedInputTokens === undefined
         ? {}
         : { runCachedInputTokens: run.cachedInputTokens }),
+      ...(validDurationMs === undefined ? {} : { durationMs: validDurationMs }),
+      ...(runSpeedDurationMs > 0
+        ? { runSpeedOutputTokens, runSpeedDurationMs }
+        : {}),
       ...(agent
         ? {
             agentCallId: agent.agentCallId,

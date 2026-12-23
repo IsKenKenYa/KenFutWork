@@ -239,4 +239,47 @@ describe("runUsageAccumulator（按模型调用累计绝对用量）", () => {
     ).toThrow("attribution");
     expect(acc.take("run-1")).toEqual([callA]);
   });
+
+  it("累计输出速度基数：同 call 覆盖保留，0 输出调用不计入耗时", () => {
+    const acc = createRunUsageAccumulator();
+    acc.update("run-1", "call-1", {
+      ...callA,
+      outputTokens: 100,
+      durationMs: 2_000,
+      speedOutputTokens: 100,
+    });
+    // 同一 call 的无耗时终态更新保留此前记录的速度基数
+    acc.update("run-1", "call-1", {
+      ...callA,
+      outputTokens: 100,
+    });
+    // 第二个有效 call 累加
+    acc.update("run-1", "call-2", {
+      ...callA,
+      outputTokens: 200,
+      durationMs: 5_000,
+      speedOutputTokens: 200,
+    });
+    // 零输出调用不参与速度基数
+    acc.update("run-1", "call-empty", {
+      ...callA,
+      outputTokens: 0,
+    });
+    const [bucket] = acc.take("run-1");
+    expect(bucket).toMatchObject({
+      outputTokens: 300,
+      durationMs: 7_000,
+      speedOutputTokens: 300,
+    });
+  });
+
+  it("拒绝负耗时或非整数速度字段", () => {
+    const acc = createRunUsageAccumulator();
+    expect(() =>
+      acc.update("run-1", "call-bad", { ...callA, durationMs: -1 }),
+    ).toThrow("[runUsage]");
+    expect(() =>
+      acc.update("run-1", "call-bad", { ...callA, speedOutputTokens: 1.5 }),
+    ).toThrow("[runUsage]");
+  });
 });
