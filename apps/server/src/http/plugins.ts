@@ -141,7 +141,7 @@ export async function registerPluginRoutes(
     return true;
   };
 
-  /** 读取插件压缩包上传并在内存中解成 bundle 文件集合；支持 ZIP、TAR、TAR.GZ、TAR.BR、TAR.ZST。 */
+  /** 读取插件压缩包上传并在内存中解成 bundle 文件集合；支持 ZIP、RAR、TAR、TAR.GZ。 */
   const readArchiveUpload = async (
     request: FastifyRequest,
     reply: FastifyReply,
@@ -180,7 +180,6 @@ export async function registerPluginRoutes(
     try {
       const files = await readArchiveBundleFiles({
         stream: upload.file,
-        fileName: label,
         maxBytes,
       });
       if (upload.file.truncated) {

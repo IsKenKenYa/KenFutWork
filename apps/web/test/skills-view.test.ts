@@ -117,10 +117,13 @@ describe("技能管理页视图逻辑", () => {
     expect(skillCategoryLabel("custom")).toBe("自定义");
   });
 
-  it("导入提示覆盖三种来源（含 ZIP，与后端 detectImportSource 对齐）", () => {
+  it("导入提示覆盖三种来源（含 ZIP 与 RAR，与后端 detectImportSource 对齐）", () => {
     expect(SKILL_IMPORT_HINT).toContain("GitHub");
     expect(SKILL_IMPORT_HINT).toContain(".tgz");
     expect(SKILL_IMPORT_HINT).toContain(".zip");
+    expect(SKILL_IMPORT_HINT).toContain(".rar");
+    expect(SKILL_IMPORT_HINT).toContain(".tar");
+    expect(SKILL_IMPORT_HINT).not.toContain(".tar.br");
     expect(SKILL_IMPORT_HINT).toContain("SKILL.md");
   });
 

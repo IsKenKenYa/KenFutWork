@@ -8,7 +8,7 @@ import { zipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import type { LocalActor } from "../features/local-instance/types.js";
 import { createPluginRegistryService } from "../features/plugins/plugin-registry-service.js";
-import { tarArchiveOf } from "../utils/archive-test.fixture.js";
+import { rarFixture, tarArchiveOf } from "../utils/archive-test.fixture.js";
 import { registerPluginRoutes } from "./plugins.js";
 
 const SCRATCH_ROOT = path.resolve(process.cwd(), "..", "..", ".scratch");
@@ -274,6 +274,32 @@ describe("插件 ZIP 上传检查与安装路由", () => {
       "application/gzip",
     );
     expect(response.statusCode, response.body).toBe(201);
+    expect((await service.readPackageInventory()).installed).toHaveLength(1);
+  });
+
+  it("接受 RAR 压缩包检查与安装", async () => {
+    const { app, service } = await fixture();
+    const archive = rarFixture("plugin-bundle.rar");
+    const inspected = await postZip(
+      app,
+      "inspect-zip",
+      archive,
+      "plugin.rar",
+      "application/vnd.rar",
+    );
+    expect(inspected.statusCode, inspected.body).toBe(200);
+    expect(inspected.json().report.compatible).toBe(true);
+    expect(inspected.json().manifest.name).toBe("rar-demo");
+    expect((await service.readPackageInventory()).installed).toEqual([]);
+
+    const installed = await postZip(
+      app,
+      "install-zip",
+      archive,
+      "plugin.rar",
+      "application/vnd.rar",
+    );
+    expect(installed.statusCode, installed.body).toBe(201);
     expect((await service.readPackageInventory()).installed).toHaveLength(1);
   });
 });

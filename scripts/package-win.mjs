@@ -295,6 +295,9 @@ function main() {
       // sherpa-onnx-node 同理（语音助手的内置「听」）：它 require 平台包（sherpa-onnx-win-x64）
       // 里的 .node，打进单文件后既丢了 .node 也丢了平台包解析路径。
       "--external:sherpa-onnx-node",
+      // node-unrar-js 运行时按 __dirname 读取随包的 unrar.wasm，打进单文件会找不到该文件；
+      // 作为外部包连同 dist/ 放在 <exe>/node_modules/node-unrar-js。
+      "--external:node-unrar-js",
       `--outfile=${join(BUILD, "server.cjs")}`,
       "--log-level=warning",
     ],
@@ -472,6 +475,18 @@ function main() {
   console.log(
     "[package] 捆绑 node-pty（lib/ + prebuilds/win32-x64 + conpty.dll/OpenConsole.exe）",
   );
+
+  // 4c-2b) node-unrar-js（RAR 压缩包解压）：WASM 运行时 unrar.wasm 必须与 JS 包同目录，
+  //   故整包随 release/node_modules/node-unrar-js 分发，服务端通过外部 require 加载。
+  const unrarDir = dirname(serverRequire.resolve("node-unrar-js/package.json"));
+  const unrarOut = join(RELEASE, "node_modules", "node-unrar-js");
+  cpSync(join(unrarDir, "dist"), join(unrarOut, "dist"), {
+    recursive: true,
+    filter: (source) => !source.endsWith(".map"),
+  });
+  cpSync(join(unrarDir, "package.json"), join(unrarOut, "package.json"));
+  cpSync(join(unrarDir, "LICENSE.md"), join(unrarOut, "LICENSE.md"));
+  console.log("[package] 捆绑 node-unrar-js（dist/ 与 unrar.wasm）");
 
   // 4c-3) sherpa-onnx-node（语音助手内置「听」的原生运行时）：**整包拷**。
   //   JS 壳（sherpa-onnx.js 等）+ 平台包 sherpa-onnx-win-x64（onnxruntime.dll + .node）。

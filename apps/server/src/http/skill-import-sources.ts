@@ -156,7 +156,7 @@ export async function registerSkillImportSourceRoutes(
       }
       if (
         file.mimetype &&
-        !/zip|gzip|x-tar|tar|tgz|brotli|zstd|compressed|octet-stream/u.test(
+        !/zip|rar|gzip|x-tar|tar|tgz|compressed|octet-stream/u.test(
           file.mimetype,
         )
       ) {
@@ -164,7 +164,7 @@ export async function registerSkillImportSourceRoutes(
           applicationErrorResponseSchema.parse({
             error: {
               code: "skill_import_source_failed",
-              message: "只支持压缩包（ZIP、TAR、TAR.GZ、TAR.BR、TAR.ZST）。",
+              message: "只支持压缩包（ZIP、RAR、TAR、TAR.GZ）。",
             },
           }),
         );

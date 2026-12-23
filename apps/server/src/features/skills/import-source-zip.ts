@@ -24,7 +24,7 @@ function isPayloadTooLarge(error: unknown): boolean {
 }
 
 /**
- * 把上传的压缩包流（ZIP、TAR、TAR.GZ、TAR.BR、TAR.ZST）解进 `destination`，
+ * 把上传的压缩包流（ZIP、RAR、TAR、TAR.GZ）解进 `destination`，
  * 边解边按预算计数。
  *
  * 每个条目都解压并计入字节预算：被跳过的条目同样消耗处理器时间，
@@ -33,7 +33,6 @@ function isPayloadTooLarge(error: unknown): boolean {
  */
 export async function extractZipSource(input: {
   stream: Readable;
-  fileName?: string;
   destination: string;
   limits: SkillImportSourceLimits;
   signal: AbortSignal;
@@ -44,7 +43,6 @@ export async function extractZipSource(input: {
   try {
     await readArchive({
       stream: input.stream,
-      ...(input.fileName ? { fileName: input.fileName } : {}),
       signal: input.signal,
       limits: {
         maxBytes: input.limits.maxBytes,

@@ -15,7 +15,7 @@ import { useEffect, useRef, useState } from "react";
 export type SkillSourceImportMode = "url" | "zip";
 
 /**
- * 从 URL（git 仓库）或压缩包直接导入技能（支持 ZIP、TAR、TAR.GZ 等格式）：
+ * 从 URL（git 仓库）或压缩包直接导入技能（支持 ZIP、RAR、TAR、TAR.GZ 等格式）：
  * 服务端先暂存来源，扫描出技能后导入全部可导入条目，关闭后释放暂存来源。
  */
 export function SkillSourceImportDialog({
@@ -193,7 +193,7 @@ export function SkillSourceImportDialog({
             <input
               ref={fileInputRef}
               type="file"
-              accept=".zip,.tar,.tar.gz,.tgz,.tar.br,.tbr,.tar.zst,.tzst,application/zip,application/x-tar,application/gzip,application/x-gzip,application/zstd,application/octet-stream"
+              accept=".zip,.rar,.tar,.tar.gz,.tgz,application/zip,application/x-zip-compressed,application/vnd.rar,application/x-rar-compressed,application/x-tar,application/gzip,application/x-gzip,application/octet-stream"
               className="sr-only"
               data-testid="skill-import-zip-input"
               onChange={(event) => {

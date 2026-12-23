@@ -1,7 +1,7 @@
 import { Readable } from "node:stream";
 import { zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { tarArchiveOf } from "../../utils/archive-test.fixture.js";
+import { rarFixture, tarArchiveOf } from "../../utils/archive-test.fixture.js";
 import { BundleSourceError, readArchiveBundleFiles } from "./bundle-source.js";
 
 const encoder = new TextEncoder();
@@ -22,11 +22,9 @@ function zipOf(files: Record<string, string | Uint8Array>): Buffer {
 function readArchive(
   archive: Uint8Array,
   maxBytes = 20_971_520,
-  fileName?: string,
 ): ReturnType<typeof readArchiveBundleFiles> {
   return readArchiveBundleFiles({
     stream: Readable.from([Buffer.from(archive)]),
-    ...(fileName ? { fileName } : {}),
     maxBytes,
   });
 }
@@ -143,7 +141,7 @@ describe("插件压缩包解析", () => {
     });
   });
 
-  it("支持 TAR、TAR.GZ、TAR.BR 与 TAR.ZST 压缩包", async () => {
+  it("支持 TAR、TAR.GZ 与 RAR 压缩包", async () => {
     const sourceFiles = {
       "my-plugin/package.json": JSON.stringify({
         name: "archive-demo",
@@ -158,37 +156,30 @@ describe("插件压缩包解析", () => {
       "cordis.patch.yml": "- insert: []\n",
       "skills/demo/SKILL.md": "# demo\n",
     };
+    expect(await readArchive(await tarArchiveOf(sourceFiles))).toEqual(
+      expected,
+    );
     expect(
-      await readArchive(
-        await tarArchiveOf(sourceFiles),
-        undefined,
-        "plugin.tar",
-      ),
+      await readArchive(await tarArchiveOf(sourceFiles, { gzip: true })),
     ).toEqual(expected);
-    expect(
-      await readArchive(
-        await tarArchiveOf(sourceFiles, { gzip: true }),
-        undefined,
-        "plugin.tar.gz",
-      ),
-    ).toEqual(expected);
-    expect(
-      await readArchive(
-        await tarArchiveOf(sourceFiles, { brotli: true }),
-        undefined,
-        "plugin.tar.br",
-      ),
-    ).toEqual(expected);
-    expect(
-      await readArchive(
-        await tarArchiveOf(sourceFiles, { zstd: true }),
-        undefined,
-        "plugin.tar.zst",
-      ),
-    ).toEqual(expected);
+    const rarExpected = {
+      "package.json": JSON.stringify({
+        name: "rar-demo",
+        version: "1.0.0",
+        kenfutwork: { bundle: { patch: "./cordis.patch.yml" } },
+      }),
+      "cordis.patch.yml": "- insert: []\n",
+      "skills/demo/SKILL.md": "# demo\n",
+    };
+    expect(await readArchive(rarFixture("plugin-bundle.rar"))).toEqual(
+      rarExpected,
+    );
+    expect(await readArchive(rarFixture("plugin-bundle-rar4.rar"))).toEqual(
+      rarExpected,
+    );
   });
 
-  it("TAR 同样拒绝越界路径与超预算体积", async () => {
+  it("TAR 与 RAR 同样拒绝越界路径与超预算体积", async () => {
     await expect(
       readArchive(
         await tarArchiveOf({
@@ -206,5 +197,26 @@ describe("插件压缩包解析", () => {
         200,
       ),
     ).rejects.toMatchObject({ reason: "too_large" });
+    await expect(
+      readArchive(rarFixture("traversal.rar")),
+    ).rejects.toMatchObject({ reason: "path_invalid" });
+    await expect(
+      readArchive(rarFixture("budget.rar"), 200),
+    ).rejects.toMatchObject({ reason: "too_large" });
+  });
+
+  it("拒绝加密或不支持的压缩包格式", async () => {
+    const encrypted = readArchive(rarFixture("encrypted.rar"));
+    await expect(encrypted).rejects.toMatchObject({
+      reason: "archive_invalid",
+    });
+    await expect(encrypted).rejects.toThrow(/加密/u);
+    const unsupported = readArchive(
+      Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0, 0, 0]),
+    );
+    await expect(unsupported).rejects.toMatchObject({
+      reason: "archive_invalid",
+    });
+    await expect(unsupported).rejects.toThrow(/不支持/u);
   });
 });

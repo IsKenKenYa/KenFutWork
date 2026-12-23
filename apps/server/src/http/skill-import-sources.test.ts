@@ -11,7 +11,7 @@ import type {
   SkillImportSourceStager,
   SkillImportStagedSource,
 } from "../features/skills/import-source-staging.js";
-import { tarArchiveOf } from "../utils/archive-test.fixture.js";
+import { rarFixture, tarArchiveOf } from "../utils/archive-test.fixture.js";
 import { registerSkillImportSourceRoutes } from "./skill-import-sources.js";
 
 const cleanups: Array<() => void> = [];
@@ -276,6 +276,27 @@ describe("技能导入来源路由", () => {
     expect(stagedSources.calls[0]?.body).toEqual(content);
   });
 
+  it("rar 压缩包同样以表单上传进入暂存", async () => {
+    const { app, stagedSources } = await fixture({});
+    const content = rarFixture("skills.rar");
+    const { payload, contentType } = multipartBody(
+      "skills.rar",
+      content,
+      "application/vnd.rar",
+    );
+    const response = await app.inject({
+      method: "post",
+      path: "/api/skills/import-sources/zip",
+      headers: { "content-type": contentType },
+      payload,
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.json().source.label).toBe("skills.rar");
+    expect(stagedSources.calls[0]?.op).toBe("zip");
+    expect(stagedSources.calls[0]?.fileName).toBe("skills.rar");
+    expect(stagedSources.calls[0]?.body).toEqual(content);
+  });
+
   it("非压缩包类型的上传被拒绝", async () => {
     const { app, stagedSources } = await fixture({});
     const { payload, contentType } = multipartBody(
@@ -291,7 +312,7 @@ describe("技能导入来源路由", () => {
     });
     expect(response.statusCode).toBe(400);
     expect(response.json().error.message).toBe(
-      "只支持压缩包（ZIP、TAR、TAR.GZ、TAR.BR、TAR.ZST）。",
+      "只支持压缩包（ZIP、RAR、TAR、TAR.GZ）。",
     );
     expect(stagedSources.calls).toEqual([]);
   });

@@ -1,5 +1,10 @@
 import type { Readable } from "node:stream";
 import { Unzip, UnzipInflate, UnzipPassThrough } from "fflate";
+import {
+  createExtractorFromData,
+  type FileHeader,
+  UnrarError,
+} from "node-unrar-js";
 import { Parser as TarParser } from "tar";
 
 export type ArchiveEntryType = "file" | "directory" | "other";
@@ -32,8 +37,6 @@ export interface ArchiveEntrySink {
 
 export interface ReadArchiveInput {
   stream: Readable;
-  /** 用于识别依赖扩展名的压缩格式（如 .tar.br / .tbr）。 */
-  fileName?: string;
   signal?: AbortSignal;
   limits: {
     /** 解压后的总字节上限（按所有条目累计，包含被跳过的条目）。 */
@@ -54,10 +57,10 @@ export interface ReadArchiveResult {
 }
 
 const ZIP_TAIL_BYTES = 65_558;
-const ZIP_UNREADABLE_MESSAGE = "压缩包无法解压，请确认压缩包完整。";
+const UNREADABLE_ARCHIVE_MESSAGE = "压缩包无法解压，请确认压缩包完整。";
 const UNSUPPORTED_ARCHIVE_MESSAGE =
-  "不支持的压缩包格式，请使用 ZIP、TAR、TAR.GZ、TAR.BR 或 TAR.ZST。";
-
+  "不支持的压缩包格式，请使用 ZIP、RAR、TAR 或 TAR.GZ。";
+const ENCRYPTED_ARCHIVE_MESSAGE = "不支持加密的压缩包。";
 const EMPTY_ARCHIVE_MESSAGE = "压缩包为空。";
 
 function zipSignatureOf(prefix: Buffer): boolean {
@@ -67,6 +70,19 @@ function zipSignatureOf(prefix: Buffer): boolean {
     prefix[1] === 0x4b &&
     ((prefix[2] === 0x03 && prefix[3] === 0x04) ||
       (prefix[2] === 0x05 && prefix[3] === 0x06))
+  );
+}
+
+function rarSignatureOf(prefix: Buffer): boolean {
+  if (prefix.length < 7) return false;
+  return (
+    prefix[0] === 0x52 &&
+    prefix[1] === 0x61 &&
+    prefix[2] === 0x72 &&
+    prefix[3] === 0x21 &&
+    prefix[4] === 0x1a &&
+    prefix[5] === 0x07 &&
+    (prefix[6] === 0x00 || prefix[6] === 0x01)
   );
 }
 
@@ -88,12 +104,12 @@ function looksLikeUnsupportedArchive(prefix: Buffer): boolean {
     return true; // 7z
   if (
     prefix.length >= 4 &&
-    prefix[0] === 0x52 &&
-    prefix[1] === 0x61 &&
-    prefix[2] === 0x72 &&
-    prefix[3] === 0x21
+    prefix[0] === 0x28 &&
+    prefix[1] === 0xb5 &&
+    prefix[2] === 0x2f &&
+    prefix[3] === 0xfd
   )
-    return true; // RAR
+    return true; // zstd
   if (
     prefix.length >= 4 &&
     prefix[0] === 0xfd &&
@@ -130,7 +146,7 @@ function entryLimitError(limits: ReadArchiveInput["limits"]): ArchiveReadError {
 }
 
 function invalidArchiveError(cause?: unknown): ArchiveReadError {
-  return new ArchiveReadError("invalid", ZIP_UNREADABLE_MESSAGE, {
+  return new ArchiveReadError("invalid", UNREADABLE_ARCHIVE_MESSAGE, {
     ...(cause !== undefined ? { cause } : {}),
   });
 }
@@ -285,8 +301,9 @@ async function readTarArchive(
   };
 
   parser = new TarParser({
-    ...(input.fileName ? { file: input.fileName } : {}),
     strict: true,
+    brotli: false,
+    zstd: false,
     maxDecompressionRatio: Number.POSITIVE_INFINITY,
     onReadEntry(entry) {
       if (failure) {
@@ -385,8 +402,152 @@ async function readTarArchive(
   }
 }
 
+function mapRarReadError(error: unknown, input: ReadArchiveInput): Error {
+  if (error instanceof ArchiveReadError) return error;
+  if (
+    error instanceof UnrarError &&
+    (error.reason === "ERAR_MISSING_PASSWORD" ||
+      error.reason === "ERAR_BAD_PASSWORD")
+  ) {
+    return new ArchiveReadError("unsupported", ENCRYPTED_ARCHIVE_MESSAGE, {
+      cause: error,
+    });
+  }
+  if (error instanceof UnrarError && error.reason === "ERAR_NO_MEMORY") {
+    return tooLargeError(input.limits);
+  }
+  return invalidArchiveError(error);
+}
+
+async function readRarArchive(
+  input: ReadArchiveInput,
+  chunks: AsyncGenerator<Buffer>,
+): Promise<ReadArchiveResult> {
+  const parts: Buffer[] = [];
+  for await (const chunk of chunks) {
+    if (input.signal?.aborted) {
+      throw input.signal.reason ?? new Error("压缩包读取已中止。");
+    }
+    parts.push(chunk);
+  }
+  if (input.signal?.aborted) {
+    throw input.signal.reason ?? new Error("压缩包读取已中止。");
+  }
+  const archive = Buffer.concat(parts);
+  const data = archive.buffer.slice(
+    archive.byteOffset,
+    archive.byteOffset + archive.byteLength,
+  );
+  let extractor: Awaited<ReturnType<typeof createExtractorFromData>>;
+  const headers: FileHeader[] = [];
+  let entryCount = 0;
+  let declaredBytes = 0;
+  let tooManyEntries = false;
+  let tooLarge = false;
+  let encrypted = false;
+  try {
+    extractor = await createExtractorFromData({ data });
+    const list = extractor.getFileList();
+    for (const header of list.fileHeaders) {
+      entryCount += 1;
+      if (entryCount > input.limits.maxEntries) {
+        tooManyEntries = true;
+        continue;
+      }
+      headers.push(header);
+      declaredBytes += header.unpSize;
+      if (declaredBytes > input.limits.maxBytes) tooLarge = true;
+      if (header.flags.encrypted) encrypted = true;
+    }
+  } catch (error) {
+    throw mapRarReadError(error, input);
+  }
+  if (tooManyEntries) throw entryLimitError(input.limits);
+  if (tooLarge) throw tooLargeError(input.limits);
+  if (encrypted) {
+    throw new ArchiveReadError("unsupported", ENCRYPTED_ARCHIVE_MESSAGE);
+  }
+  if (input.signal?.aborted) {
+    throw input.signal.reason ?? new Error("压缩包读取已中止。");
+  }
+  const sinksByIndex: Array<ArchiveEntrySink | undefined> = [];
+  for (const header of headers) {
+    const type: ArchiveEntryType = header.flags.directory
+      ? "directory"
+      : "file";
+    const sink = input.onEntry({
+      path: header.name.replaceAll("\\", "/"),
+      type,
+    });
+    sinksByIndex.push(type === "file" ? sink : undefined);
+  }
+  if (!sinksByIndex.some((sink) => sink !== undefined)) {
+    return { entryCount };
+  }
+
+  const pendingSinks: ArchiveEntrySink[] = [];
+  let predicateIndex = 0;
+  let skipRemaining = false;
+  let failure: Error | undefined;
+  let totalBytes = 0;
+  let extracted: ReturnType<typeof extractor.extract>;
+  try {
+    extracted = extractor.extract({
+      files: () => {
+        const index = predicateIndex;
+        predicateIndex += 1;
+        if (skipRemaining) return false;
+        const sink = sinksByIndex[index];
+        if (!sink) return false;
+        pendingSinks.push(sink);
+        return true;
+      },
+    });
+  } catch (error) {
+    throw mapRarReadError(error, input);
+  }
+  try {
+    for (const file of extracted.files) {
+      if (failure) continue;
+      if (input.signal?.aborted) {
+        failure =
+          input.signal.reason instanceof Error
+            ? input.signal.reason
+            : new Error("压缩包读取已中止。");
+        skipRemaining = true;
+        continue;
+      }
+      const sink = pendingSinks.shift();
+      const content = file.extraction;
+      if (!sink || !content) {
+        failure = invalidArchiveError();
+        skipRemaining = true;
+        continue;
+      }
+      totalBytes += content.byteLength;
+      if (totalBytes > input.limits.maxBytes) {
+        failure = tooLargeError(input.limits);
+        skipRemaining = true;
+        continue;
+      }
+      try {
+        if (content.byteLength > 0) sink.onData?.(Buffer.from(content));
+        sink.onEnd?.();
+      } catch (error) {
+        failure = error instanceof Error ? error : new Error(String(error));
+        skipRemaining = true;
+      }
+    }
+  } catch (error) {
+    if (failure) throw failure;
+    throw mapRarReadError(error, input);
+  }
+  if (failure) throw failure;
+  return { entryCount };
+}
+
 /**
- * 读取上传的压缩包（ZIP / TAR / TAR.GZ / TAR.BR / TAR.ZST）。
+ * 读取上传的压缩包（ZIP / RAR / TAR / TAR.GZ）。
  *
  * 只做格式识别、解压与总量/条目预算；路径语义、文件过滤与落盘由调用方处理。
  */
@@ -409,7 +570,7 @@ export async function readArchive(
   input.signal?.addEventListener("abort", onAbort, { once: true });
   let prefix = Buffer.alloc(0);
   try {
-    while (prefix.length < 4) {
+    while (prefix.length < 7) {
       const next = await iterator.next();
       if (next.done) break;
       const chunk = toBuffer(next.value);
@@ -423,11 +584,14 @@ export async function readArchive(
     if (prefix.length === 0) {
       throw new ArchiveReadError("empty", EMPTY_ARCHIVE_MESSAGE);
     }
-    if (prefix.length < 4) {
-      throw invalidArchiveError();
-    }
     if (zipSignatureOf(prefix)) {
       return await readZipArchive(input, replayChunks(prefix, iterator, input));
+    }
+    if (rarSignatureOf(prefix)) {
+      return await readRarArchive(input, replayChunks(prefix, iterator, input));
+    }
+    if (prefix.length < 7) {
+      throw invalidArchiveError();
     }
     if (looksLikeUnsupportedArchive(prefix)) {
       throw new ArchiveReadError("unsupported", UNSUPPORTED_ARCHIVE_MESSAGE);

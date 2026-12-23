@@ -706,6 +706,9 @@ it("从压缩包导入上传压缩包并导入其中技能", async () => {
     'input[data-testid="skill-import-zip-input"]',
   ) as HTMLInputElement;
   expect(input).not.toBeNull();
+  expect(input.accept).toContain(".rar");
+  expect(input.accept).toContain(".tgz");
+  expect(input.accept).not.toContain(".tar.zst");
   const submit = within(dialog).getByRole("button", {
     name: "导入",
   }) as HTMLButtonElement;

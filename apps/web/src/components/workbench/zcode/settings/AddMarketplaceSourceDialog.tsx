@@ -16,7 +16,7 @@ export type PluginSourceDialogMode = "marketplace" | "url" | "zip";
  * 插件来源对话框：添加市场源、从 URL（GitHub 仓库）安装插件、从本地压缩包安装插件。
  *
  * URL 与压缩包都先「检查」再「安装」；安装前必须看到匹配来源的兼容结果。
- * 压缩包支持 ZIP、TAR、TAR.GZ、TAR.BR、TAR.ZST 等格式。
+ * 压缩包支持 ZIP、RAR、TAR、TAR.GZ（TGZ）格式。
  * 失败保留输入与弹层，便于按上方错误修正后重试。
  */
 export function AddMarketplaceSourceDialog({
@@ -170,7 +170,7 @@ export function AddMarketplaceSourceDialog({
             <input
               ref={fileInputRef}
               type="file"
-              accept=".zip,.tar,.tar.gz,.tgz,.tar.br,.tbr,.tar.zst,.tzst,application/zip,application/x-zip-compressed,application/x-tar,application/gzip,application/x-gzip,application/zstd,application/x-zstd,application/octet-stream"
+              accept=".zip,.rar,.tar,.tar.gz,.tgz,application/zip,application/x-zip-compressed,application/vnd.rar,application/x-rar-compressed,application/x-tar,application/gzip,application/x-gzip,application/octet-stream"
               className="sr-only"
               data-testid="plugin-store-add-source-file-input"
               onChange={(event) => {

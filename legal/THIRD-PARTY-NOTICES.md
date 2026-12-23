@@ -132,6 +132,7 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | [Tauri 官方目录组件](https://github.com/tauri-apps/plugins-workspace/tree/6aa2854f314481a459be1189b02c65a2450789ab/plugins/dialog)：tauri-plugin-dialog 2.7.3、tauri-plugin-fs 2.5.2、tauri-plugin 2.6.3 | Apache-2.0 OR MIT，本次选择 MIT | 原生目录选择及其运行、构建依赖。版权为 2017–Present Tauri Apps Contributors、2019–2022 The Tauri Programme 及 2019–2024 Tauri Programme；许可原文保存于 `licenses/tauri-dialog-MIT.txt`，随包进入 `legal/upstream/tauri-dialog-MIT.txt`。MIT 允许商业使用，分发保留版权和许可全文。 |
 | [rfd](https://github.com/PolyMeilex/rfd/tree/a7116955d61dad7e7ebd7a2e870ab38c2abe5223) 0.16.1 | MIT | 原生文件对话框。Copyright (c) 2022 Bartłomiej Maryńczak；许可原文保存于 `licenses/rfd-MIT.txt`，随包进入 `legal/upstream/rfd-MIT.txt`。MIT 允许商业使用，分发保留版权和许可全文。 |
 | [sharp](https://github.com/lovell/sharp) / libvips | Apache-2.0 / LGPL-3.0-or-later | 服务端图片处理；商业版需履行 LGPL 或替换（见 §H） |
+| [node-unrar-js](https://github.com/YuJianrong/node-unrar.js) 2.0.2 | 包装层 MIT（Copyright (c) 2017 Jianrong Yu）；内置官方 UnRAR 6.1.7 编成的 WASM 适用 UnRAR 许可（允许在任意软件中处理 RAR 压缩包，禁止用于开发 RAR 压缩器或还原压缩算法；上游 npm 包未随附 UnRAR 许可全文，待核补） | 服务端解压上传的 RAR 压缩包，只做解压不实现压缩；社区版与商业版可用，分发时保留 MIT 与 UnRAR 许可声明 |
 | PGMQ（Postgres 扩展） | 见上游仓库（待核） | 队列；商业版默认排除，法务复核后使用（见 §H） |
 | Node.js 运行时与工具链（pnpm/Turborepo/Biome/Vitest） | MIT / Apache-2.0 等 | 构建与测试；打包进产物的部分见 G2 |
 | Temurin JDK 21（`runtime/jdk`） | GPLv2+CE | 桌面内置 Java 运行时；保留 NOTICE 与源码获取方式（见 §H） |

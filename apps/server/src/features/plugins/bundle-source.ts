@@ -359,13 +359,12 @@ function stripArchiveRootDirectory(files: BundleFiles): BundleFiles {
 
 export interface ArchiveBundleReadOptions {
   stream: Readable;
-  fileName?: string;
   /** 解压后的总字节预算（上传体积由路由的 multipart 限额单独约束）。 */
   maxBytes: number;
 }
 
 /**
- * 把上传的压缩包流（ZIP / TAR / TAR.GZ / TAR.BR / TAR.ZST）解成 bundle 文本文件集合
+ * 把上传的压缩包流（ZIP / RAR / TAR / TAR.GZ）解成 bundle 文本文件集合
  * （不落盘、不执行）。
  *
  * 只收 bundle 允许的文本扩展名；越界路径、压缩包总量、条目数与单文件大小
@@ -379,7 +378,6 @@ export async function readArchiveBundleFiles(
   try {
     const result = await readArchive({
       stream: input.stream,
-      ...(input.fileName ? { fileName: input.fileName } : {}),
       limits: { maxBytes: input.maxBytes, maxEntries: MAX_FILES },
       onEntry: (entry) => {
         const rawName = entry.path.replaceAll("\\", "/");

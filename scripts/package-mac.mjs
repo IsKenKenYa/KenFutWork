@@ -220,6 +220,9 @@ function main() {
     "--external:@computer-use/node-mac-permissions",
     "--external:@napi-rs/canvas",
     "--external:@vscode/ripgrep",
+    // node-unrar-js 运行时按 __dirname 读取随包的 unrar.wasm，打进单文件会找不到该文件；
+    // 作为外部包连同 dist/ 放在 <app>/node_modules/node-unrar-js。
+    "--external:node-unrar-js",
     `--outfile=${serverOut}`,
     "--log-level=warning",
   ]);
@@ -381,6 +384,18 @@ function main() {
   }
   cpSync(join(nodePtyDir, "package.json"), join(nodePtyOut, "package.json"));
   console.log("[package-mac] 捆绑 node-pty（lib/ + prebuilds/darwin-arm64）");
+
+  // 4c-2b) node-unrar-js（RAR 压缩包解压）：WASM 运行时 unrar.wasm 必须与 JS 包同目录，
+  //   故整包随 release/node_modules/node-unrar-js 分发，服务端通过外部 require 加载。
+  const unrarDir = dirname(serverRequire.resolve("node-unrar-js/package.json"));
+  const unrarOut = join(RELEASE, "node_modules", "node-unrar-js");
+  cpSync(join(unrarDir, "dist"), join(unrarOut, "dist"), {
+    recursive: true,
+    filter: (source) => !source.endsWith(".map"),
+  });
+  cpSync(join(unrarDir, "package.json"), join(unrarOut, "package.json"));
+  cpSync(join(unrarDir, "LICENSE.md"), join(unrarOut, "LICENSE.md"));
+  console.log("[package-mac] 捆绑 node-unrar-js（dist/ 与 unrar.wasm）");
 
   // 4d) 随包语言运行时（darwin-arm64 资产，见 fetch-runtimes.mjs 的 darwin 分支）
   const runtimeDir = join(ROOT, "runtime");

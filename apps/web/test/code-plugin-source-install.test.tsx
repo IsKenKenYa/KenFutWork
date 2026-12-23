@@ -570,6 +570,12 @@ it("从压缩包安装先上传检查再安装并读回真实安装态", async (
     await screen.findByRole("dialog", { name: "从压缩包安装插件" }),
   ).not.toBeNull();
   expect(screen.getByText("未选择压缩包")).not.toBeNull();
+  const fileInput = screen.getByTestId(
+    "plugin-store-add-source-file-input",
+  ) as HTMLInputElement;
+  expect(fileInput.accept).toContain(".rar");
+  expect(fileInput.accept).toContain(".tar.gz");
+  expect(fileInput.accept).not.toContain(".tar.br");
   expect(
     screen.getByRole("button", { name: "检查" }).hasAttribute("disabled"),
   ).toBe(true);

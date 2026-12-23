@@ -182,7 +182,6 @@ export function createSkillImportSourceStager(
           (signal) =>
             extractZipSource({
               stream: input.stream,
-              fileName: input.fileName,
               destination: contentRoot,
               limits: input.limits,
               signal,

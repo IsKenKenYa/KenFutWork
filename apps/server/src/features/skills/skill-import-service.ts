@@ -8,8 +8,10 @@
  * @module skill-import-service
  */
 
+import { PassThrough } from "node:stream";
 import { load as loadYaml } from "js-yaml";
 import { Parser as TarParser } from "tar";
+import { ArchiveReadError, readArchive } from "../../utils/archive-reader.js";
 import { readZipArchiveEntries } from "./zip-archive.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────
@@ -46,7 +48,12 @@ export interface ImportedSkill {
 }
 
 /** Classification of an import URL */
-export type ImportSourceType = "github" | "npm-tarball" | "zip" | "unknown";
+export type ImportSourceType =
+  | "github"
+  | "npm-tarball"
+  | "zip"
+  | "rar"
+  | "unknown";
 
 // ── Error Types ───────────────────────────────────────────────────────────
 
@@ -58,6 +65,7 @@ export class SkillImportError extends Error {
     | "github_fetch_error"
     | "tarball_extract_error"
     | "zip_extract_error"
+    | "rar_extract_error"
     | "save_failed"
     | "unsupported_source";
 
@@ -266,18 +274,18 @@ export function detectImportSource(url: string): ImportSourceType {
   if (
     pathname.endsWith(".tgz") ||
     pathname.endsWith(".tar.gz") ||
-    pathname.endsWith(".tar") ||
-    pathname.endsWith(".tar.br") ||
-    pathname.endsWith(".tbr") ||
-    pathname.endsWith(".tar.zst") ||
-    pathname.endsWith(".tzst")
+    pathname.endsWith(".tar")
   ) {
     return "npm-tarball";
   }
 
-  // ZIP detection (future support)
+  // ZIP detection
   if (pathname.endsWith(".zip") || pathname.endsWith(".skill")) {
     return "zip";
+  }
+
+  if (pathname.endsWith(".rar")) {
+    return "rar";
   }
 
   return "unknown";
@@ -576,17 +584,15 @@ interface ArchiveEntry {
  * npm tarballs typically have a `package/` prefix on all paths;
  * this is automatically detected and stripped.
  */
-async function extractTarballEntries(
-  buffer: Buffer,
-  fileName?: string,
-): Promise<ArchiveEntry[]> {
+async function extractTarballEntries(buffer: Buffer): Promise<ArchiveEntry[]> {
   return new Promise((resolve, reject) => {
     const entries: ArchiveEntry[] = [];
     let rootPrefix: string | null = null;
 
     const parser = new TarParser({
-      // Let tar auto-detect compression and use the filename only as a format hint.
-      ...(fileName ? { file: fileName } : {}),
+      // 只支持 TAR 与 TAR.GZ，不接受 brotli 与 zstd。
+      brotli: false,
+      zstd: false,
       onReadEntry(entry) {
         const entryPath = entry.path;
 
@@ -687,10 +693,7 @@ export async function importFromTarballUrl(
     `[skill-import] Tarball downloaded: ${(buffer.length / 1024).toFixed(1)} KB, extracting...`,
   );
 
-  const entries = await extractTarballEntries(
-    buffer,
-    new URL(url).pathname.toLowerCase(),
-  );
+  const entries = await extractTarballEntries(buffer);
   const imported = buildSkillFromArchiveEntries(entries, {
     label: "tarball",
     url,
@@ -727,7 +730,7 @@ function readPackageAuthorName(author: unknown): string | null {
  */
 function buildSkillFromArchiveEntries(
   entries: ArchiveEntry[],
-  source: { label: "tarball" | "zip" | "sandbox"; url: string },
+  source: { label: "tarball" | "zip" | "rar" | "sandbox"; url: string },
 ): ImportedSkill {
   const { label, url } = source;
 
@@ -827,7 +830,7 @@ function buildSkillFromArchiveEntries(
  */
 export function buildSkillFromFiles(
   files: Array<{ path: string; content: string }>,
-  source: { label: "tarball" | "zip" | "sandbox"; url: string },
+  source: { label: "tarball" | "zip" | "rar" | "sandbox"; url: string },
 ): ImportedSkill {
   return buildSkillFromArchiveEntries(files, source);
 }
@@ -883,6 +886,102 @@ export async function importFromZipUrl(url: string): Promise<ImportedSkill> {
   return imported;
 }
 
+/** 与 ZIP URL 导入的 50 MB 总量上限一致；单次常量不进入治理表。 */
+const RAR_URL_MAX_BYTES = 50 * 1024 * 1024;
+/** 与实例设置里技能导入来源的默认条目上限一致；单次常量不进入治理表。 */
+const RAR_URL_MAX_ENTRIES = 10_000;
+
+function normalizeRarEntryPath(rawPath: string): string {
+  const path = rawPath.replaceAll("\\", "/");
+  if (
+    path.startsWith("/") ||
+    /^[a-zA-Z]:/u.test(path) ||
+    path.includes("\0") ||
+    path.split("/").includes("..")
+  ) {
+    throw new SkillImportError(
+      "rar_extract_error",
+      `RAR 含非法路径（越界或绝对路径）：${rawPath}`,
+    );
+  }
+  return path
+    .split("/")
+    .filter((segment) => segment.length > 0 && segment !== ".")
+    .join("/");
+}
+
+async function extractRarEntries(buffer: Buffer): Promise<ArchiveEntry[]> {
+  const entries: ArchiveEntry[] = [];
+  const stream = new PassThrough();
+  stream.end(buffer);
+  try {
+    await readArchive({
+      stream,
+      limits: { maxBytes: RAR_URL_MAX_BYTES, maxEntries: RAR_URL_MAX_ENTRIES },
+      onEntry(entry) {
+        if (entry.type !== "file") return;
+        const path = normalizeRarEntryPath(entry.path);
+        if (!path) return;
+        const chunks: Buffer[] = [];
+        return {
+          onData(chunk) {
+            chunks.push(chunk);
+          },
+          onEnd() {
+            entries.push({
+              path,
+              content: Buffer.concat(chunks).toString("utf-8"),
+            });
+          },
+        };
+      },
+    });
+  } catch (error) {
+    if (error instanceof SkillImportError) throw error;
+    if (error instanceof ArchiveReadError) {
+      throw new SkillImportError("rar_extract_error", error.message);
+    }
+    throw new SkillImportError(
+      "rar_extract_error",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+  return entries;
+}
+
+/**
+ * Import a skill from a .rar URL.
+ */
+export async function importFromRarUrl(url: string): Promise<ImportedSkill> {
+  console.log(`[skill-import] Downloading rar: ${url}`);
+
+  const response = await fetch(url, {
+    headers: { "User-Agent": "KenFutWork-Skill-Importer/1.0" },
+  });
+
+  if (!response.ok) {
+    throw new SkillImportError(
+      "rar_extract_error",
+      `Failed to download rar: HTTP ${response.status} ${response.statusText} for ${url}`,
+    );
+  }
+
+  const buffer = Buffer.from(await response.arrayBuffer());
+  console.log(
+    `[skill-import] Rar downloaded: ${(buffer.length / 1024).toFixed(1)} KB, extracting...`,
+  );
+  const entries = await extractRarEntries(buffer);
+  const stripped = stripSingleRootPrefix(entries);
+  const imported = buildSkillFromArchiveEntries(stripped, {
+    label: "rar",
+    url,
+  });
+  console.log(
+    `[skill-import] Rar import complete: ${imported.files.length} files collected from ${url}`,
+  );
+  return imported;
+}
+
 /** 若所有条目共享同一层根目录前缀（如 `my-skill/`），统一剥掉。 */
 function stripSingleRootPrefix(entries: ArchiveEntry[]): ArchiveEntry[] {
   const firstSlash = entries[0]?.path.indexOf("/") ?? -1;
@@ -932,10 +1031,13 @@ export async function importSkillFromUrl(url: string): Promise<ImportedSkill> {
     case "zip":
       return importFromZipUrl(url);
 
+    case "rar":
+      return importFromRarUrl(url);
+
     case "unknown":
       throw new SkillImportError(
         "unsupported_source",
-        `Unsupported import URL format: ${url}. Supported: GitHub repos, npm tarballs (.tgz/.tar.gz/.tar/.tar.br/.tar.zst), zip archives (.zip/.skill)`,
+        `Unsupported import URL format: ${url}. Supported: GitHub repos, npm tarballs (.tgz/.tar.gz/.tar), zip archives (.zip/.skill), rar archives (.rar)`,
       );
   }
 }

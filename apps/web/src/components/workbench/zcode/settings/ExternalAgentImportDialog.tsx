@@ -779,7 +779,7 @@ function ExternalAgentImportDialog({
                   <input
                     ref={sourceState.zipInputRef}
                     type="file"
-                    accept=".zip,.tar,.tar.gz,.tgz,.tar.br,.tbr,.tar.zst,.tzst,application/zip,application/x-tar,application/gzip,application/zstd,application/octet-stream"
+                    accept=".zip,.rar,.tar,.tar.gz,.tgz,application/zip,application/x-zip-compressed,application/vnd.rar,application/x-rar-compressed,application/x-tar,application/gzip,application/x-gzip,application/octet-stream"
                     className="hidden"
                     aria-hidden="true"
                     tabIndex={-1}
