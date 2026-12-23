@@ -321,6 +321,10 @@ export const claudeMcpMarketplaceServerSchema = z.object({
   category: z.string().nullable(),
   homepage: z.string().nullable(),
   kind: mcpServerKindSchema,
+  /** 来源市场源标识（official 或自定义源 id）；旧缓存缺失时由调用方视为 official。 */
+  sourceId: z.string().min(1).optional(),
+  /** 来源市场展示名。 */
+  sourceName: z.string().min(1).optional(),
   /** 启动命令与参数，或远程地址；变量保留原样。 */
   summary: z.string().min(1),
   inputs: z.array(claudeMcpMarketplaceInputSchema),
@@ -330,6 +334,24 @@ export const claudeMcpMarketplaceServerSchema = z.object({
 });
 export type ClaudeMcpMarketplaceServer = z.infer<
   typeof claudeMcpMarketplaceServerSchema
+>;
+
+export const claudeMcpMarketplaceSourceSchema = z.object({
+  /** 来源稳定标识：official 或自定义来源 id。 */
+  id: z.string().min(1),
+  /** 来源展示名。 */
+  name: z.string().min(1),
+  kind: z.enum(["official", "custom"]),
+  /** 自定义清单地址；官方市场为 null。 */
+  url: z.string().nullable(),
+  state: z.enum(["loading", "ready", "failed"]),
+  /** 该来源当前已编译出的服务数。 */
+  count: z.number().int().min(0),
+  /** 读取失败时的可读原因。 */
+  message: z.string().nullable(),
+});
+export type ClaudeMcpMarketplaceSource = z.infer<
+  typeof claudeMcpMarketplaceSourceSchema
 >;
 
 export const claudeMcpMarketplaceSnapshotSchema = z.object({
@@ -351,6 +373,8 @@ export const claudeMcpMarketplaceSnapshotSchema = z.object({
   /** 这份结果读完的时间（毫秒时间戳）；没读完过为 null。 */
   completedAt: z.number().nullable(),
   servers: z.array(claudeMcpMarketplaceServerSchema),
+  /** 各市场源状态与条目统计（官方 + 自定义源）；旧缓存缺省时由前端回落。 */
+  sources: z.array(claudeMcpMarketplaceSourceSchema).optional(),
   /** `state` 为 failed 时的原因。 */
   message: z.string().nullable(),
 });
