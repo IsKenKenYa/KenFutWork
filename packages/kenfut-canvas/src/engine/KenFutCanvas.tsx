@@ -38,6 +38,7 @@ import type { KenFutCanvasHostAdapter } from "../adapter/types.js";
 import { createBuiltinNodeTypes } from "../nodes/index.js";
 import type { NodeRegistry } from "../registry/types.js";
 import type {
+  CanvasEdge,
   CanvasNode,
   CanvasPosition,
   CanvasViewport,
@@ -46,6 +47,7 @@ import { CanvasContextMenu } from "./CanvasContextMenu.js";
 import { ConnectMenu } from "./ConnectMenu.js";
 import { CanvasEngineContext } from "./context.js";
 import { DefaultCanvasNode } from "./DefaultCanvasNode.js";
+import { KenFutEdge, type KenFutFlowEdge } from "./KenFutEdge.js";
 import { computeDagreLayout, findOpenPosition } from "./layout.js";
 import { type CardColorId, NodeFloatingBar } from "./NodeFloatingBar.js";
 import {
@@ -119,13 +121,67 @@ export interface KenFutCanvasProps {
 
 const BUILTIN_NODE_TYPES = createBuiltinNodeTypes();
 
+const DEFAULT_EDGE_TYPES: EdgeTypes = {
+  kenfut: KenFutEdge,
+};
+
+function buildDuplicateNode(node: CanvasNode): CanvasNode {
+  const clonedData = structuredClone(node.data);
+  if (clonedData.status === "running" || clonedData.status === "queued") {
+    clonedData.status = "idle";
+  }
+  delete clonedData.activeJobId;
+  return {
+    id: createUniqueNodeId(node.type),
+    type: node.type,
+    position: {
+      x: node.position.x + 36,
+      y: node.position.y + 36,
+    },
+    ...(node.size ? { size: { ...node.size } } : {}),
+    ...(node.parentId !== undefined ? { parentId: node.parentId } : {}),
+    ...(node.extent !== undefined ? { extent: node.extent } : {}),
+    ...(node.zIndex !== undefined ? { zIndex: node.zIndex } : {}),
+    data: clonedData,
+  };
+}
+
+function toFlowEdge(
+  edge: CanvasEdge,
+  options: {
+    selected: boolean;
+    refIndex: number | undefined;
+    sourceRunning: boolean;
+  },
+): KenFutFlowEdge {
+  return {
+    id: edge.id,
+    type: "kenfut",
+    source: edge.source,
+    sourceHandle: edge.sourceHandle,
+    target: edge.target,
+    targetHandle: edge.targetHandle,
+    selected: options.selected,
+    ...(edge.label !== undefined ? { label: edge.label } : {}),
+    ...(edge.animated !== undefined ? { animated: edge.animated } : {}),
+    data: {
+      order: edge.order,
+      kind: edge.kind,
+      ...(edge.dataType !== undefined ? { dataType: edge.dataType } : {}),
+      ...(options.refIndex !== undefined ? { refIndex: options.refIndex } : {}),
+      sourceRunning: options.sourceRunning,
+    },
+  };
+}
+
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
     return true;
   }
-  return target.isContentEditable;
+  if (target.isContentEditable) return true;
+  return target.closest('[contenteditable="true"]') !== null;
 }
 
 function toFlowNode(
@@ -300,24 +356,40 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
     [nodes, selectedNodeSet, dragPositions, measuredDimensions],
   );
 
-  const flowEdges: Edge[] = useMemo(
-    () =>
-      edges.map((edge) => ({
-        id: edge.id,
-        source: edge.source,
-        sourceHandle: edge.sourceHandle,
-        target: edge.target,
-        targetHandle: edge.targetHandle,
+  const flowEdges: Edge[] = useMemo(() => {
+    const incomingCountByTarget = new Map<string, number>();
+    for (const edge of edges) {
+      incomingCountByTarget.set(
+        edge.target,
+        (incomingCountByTarget.get(edge.target) ?? 0) + 1,
+      );
+    }
+    const runningNodeIds = new Set<string>();
+    for (const node of nodes) {
+      if (node.data.status === "running" || node.data.status === "queued") {
+        runningNodeIds.add(node.id);
+      }
+    }
+    return edges.map((edge) => {
+      const incomingCount = incomingCountByTarget.get(edge.target) ?? 0;
+      const refIndex =
+        edge.targetHandle === "refs" || incomingCount > 1
+          ? edge.order + 1
+          : undefined;
+      return toFlowEdge(edge, {
         selected: selectedEdgeSet.has(edge.id),
-        ...(edge.label !== undefined ? { label: edge.label } : {}),
-        ...(edge.animated !== undefined ? { animated: edge.animated } : {}),
-        data: {
-          order: edge.order,
-          kind: edge.kind,
-          ...(edge.dataType !== undefined ? { dataType: edge.dataType } : {}),
-        },
-      })),
-    [edges, selectedEdgeSet],
+        refIndex,
+        sourceRunning: runningNodeIds.has(edge.source),
+      });
+    });
+  }, [edges, nodes, selectedEdgeSet]);
+
+  const mergedEdgeTypes = useMemo<EdgeTypes>(
+    () => ({
+      ...DEFAULT_EDGE_TYPES,
+      ...edgeTypes,
+    }),
+    [edgeTypes],
   );
 
   const unknownTypesKey = useMemo(
@@ -688,9 +760,93 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
         return;
       }
 
+      if (mod && key === "d" && !event.shiftKey && !event.altKey) {
+        const currentDoc = store.getState().document;
+        const activeSelectedIds =
+          selectedNodeIds.length > 0
+            ? selectedNodeIds
+            : currentDoc.nodes
+                .filter((node) => node.selected)
+                .map((node) => node.id);
+        const targetIds =
+          activeSelectedIds.length > 0
+            ? activeSelectedIds
+            : focusedNodeId
+              ? [focusedNodeId]
+              : [];
+        if (targetIds.length === 0) return;
+
+        const targetSet = new Set(targetIds);
+        const copies = currentDoc.nodes
+          .filter((node) => targetSet.has(node.id))
+          .map(buildDuplicateNode);
+        if (copies.length === 0) return;
+
+        event.preventDefault();
+        store.getState().dispatchBatch(
+          copies.map((node) => ({
+            type: "addNode" as const,
+            node,
+          })),
+        );
+        const newIds = copies.map((node) => node.id);
+        setSelectedNodeIds(newIds);
+        setSelectedEdgeIds([]);
+        const onlyNewId = newIds.length === 1 ? newIds[0] : undefined;
+        store.getState().setFocusedNode(onlyNewId ?? null);
+        onSelectionChange?.({ nodeIds: newIds, edgeIds: [] });
+        return;
+      }
+
       if (mod && key === "0") {
         event.preventDefault();
         void fitView({ padding: 0.16, duration: 200 });
+        return;
+      }
+
+      if (!mod && !event.altKey && !event.shiftKey && key === "f") {
+        event.preventDefault();
+        void fitView({ padding: 0.18, duration: 200 });
+        return;
+      }
+
+      if (!mod && !event.altKey && !event.shiftKey && key === "e") {
+        event.preventDefault();
+        setEdgesVisible((prev) => !prev);
+        return;
+      }
+
+      if (!mod && !event.altKey && !event.shiftKey && key === "g") {
+        const currentDoc = store.getState().document;
+        const activeSelectedIds =
+          selectedNodeIds.length > 0
+            ? selectedNodeIds
+            : currentDoc.nodes
+                .filter((node) => node.selected)
+                .map((node) => node.id);
+        const nodeById = new Map(
+          currentDoc.nodes.map((node) => [node.id, node]),
+        );
+        const candidateIds = Array.from(new Set(activeSelectedIds)).filter(
+          (id) => {
+            const node = nodeById.get(id);
+            return node !== undefined && node.type !== "group";
+          },
+        );
+        if (candidateIds.length >= 2) {
+          event.preventDefault();
+          const groupId = createUniqueNodeId("group");
+          store.getState().dispatch({
+            type: "groupNodes",
+            groupId,
+            nodeIds: candidateIds,
+            label: "分组",
+          });
+          setSelectedNodeIds([groupId]);
+          setSelectedEdgeIds([]);
+          store.getState().setFocusedNode(null);
+          onSelectionChange?.({ nodeIds: [groupId], edgeIds: [] });
+        }
         return;
       }
 
@@ -713,7 +869,14 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
         }
       }
     },
-    [store, fitView, selectedNodeIds, selectedEdgeIds, onSelectionChange],
+    [
+      store,
+      fitView,
+      focusedNodeId,
+      selectedNodeIds,
+      selectedEdgeIds,
+      onSelectionChange,
+    ],
   );
 
   const focusedNode = useMemo(
@@ -869,35 +1032,12 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
 
   const handleDuplicateFocused = useCallback(() => {
     if (!focusedNode) return;
-    const copyId = createUniqueNodeId(focusedNode.type);
-    const clonedData = structuredClone(focusedNode.data);
-    if (clonedData.status === "running" || clonedData.status === "queued") {
-      clonedData.status = "idle";
-    }
-    delete clonedData.activeJobId;
+    const copy = buildDuplicateNode(focusedNode);
     store.getState().dispatch({
       type: "addNode",
-      node: {
-        id: copyId,
-        type: focusedNode.type,
-        position: {
-          x: focusedNode.position.x + 36,
-          y: focusedNode.position.y + 36,
-        },
-        ...(focusedNode.size ? { size: { ...focusedNode.size } } : {}),
-        ...(focusedNode.parentId !== undefined
-          ? { parentId: focusedNode.parentId }
-          : {}),
-        ...(focusedNode.extent !== undefined
-          ? { extent: focusedNode.extent }
-          : {}),
-        ...(focusedNode.zIndex !== undefined
-          ? { zIndex: focusedNode.zIndex }
-          : {}),
-        data: clonedData,
-      },
+      node: copy,
     });
-    store.getState().setFocusedNode(copyId);
+    store.getState().setFocusedNode(copy.id);
   }, [focusedNode, store]);
 
   const handleDeleteFocused = useCallback(() => {
@@ -929,7 +1069,7 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
         nodes={flowNodes}
         edges={flowEdges}
         nodeTypes={mergedNodeTypes}
-        {...(edgeTypes ? { edgeTypes } : {})}
+        edgeTypes={mergedEdgeTypes}
         defaultViewport={initialViewportRef.current}
         onViewportChange={handleViewportChange}
         onNodesChange={onNodesChange}

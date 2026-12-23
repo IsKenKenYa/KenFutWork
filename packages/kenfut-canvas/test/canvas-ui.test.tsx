@@ -12,8 +12,15 @@ import {
   createDemoNodeRegistry,
   KenFutCanvasDemo,
 } from "../src/demo/KenFutCanvasDemo.js";
+import {
+  computeDocumentFingerprint,
+  computeEdgeHash,
+  computeNodeHash,
+  fnv1a32,
+} from "../src/engine/fingerprint.js";
 import { useNodeInputs, useNodeOutputs } from "../src/engine/flow.js";
 import { KenFutCanvas } from "../src/engine/KenFutCanvas.js";
+import { resolveNodeDisplayKind } from "../src/engine/node-display-state.js";
 import { createCanvasStore } from "../src/engine/store.js";
 import { ToolRail } from "../src/engine/ToolRail.js";
 import { BUILTIN_CANVAS_TEMPLATES } from "../src/engine/templates.js";
@@ -1059,5 +1066,286 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
       "赛博雨夜天台，广角镜头参考 {{ref 2}}",
       "赛博雨夜天台\n缓慢推进镜头",
     ]);
+  });
+
+  it("renders KenFutEdge ref badge, streaming class, and deletes edge from midpoint button", async () => {
+    const registry = createDemoNodeRegistry();
+    const doc = createEmptyCanvasDocument();
+    doc.nodes.push(
+      {
+        id: "src-1",
+        type: "text",
+        position: { x: 0, y: 0 },
+        size: { width: 240, height: 140 },
+        data: { label: "源文本", status: "running" },
+      },
+      {
+        id: "dst-1",
+        type: "image-gen",
+        position: { x: 360, y: 0 },
+        size: { width: 240, height: 160 },
+        data: { label: "目标生成", status: "idle" },
+      },
+    );
+    doc.edges.push({
+      id: "edge-1",
+      source: "src-1",
+      sourceHandle: "text",
+      target: "dst-1",
+      targetHandle: "refs",
+      order: 1,
+      kind: "data",
+    });
+    const store = createCanvasStore({ registry, initialDocument: doc });
+
+    const { container } = render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector(".react-flow__edge-path")).not.toBeNull();
+    });
+
+    const edgePath = container.querySelector(".react-flow__edge-path");
+    expect(edgePath).toHaveClass("kfc-edge--streaming");
+    expect(screen.getByText("#2")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "删除连线" }),
+    ).not.toBeInTheDocument();
+
+    const hitPath = container.querySelector(".kfc-edge__hit") as SVGElement;
+    expect(hitPath).not.toBeNull();
+    fireEvent.mouseEnter(hitPath);
+
+    const deleteBtn = screen.getByRole("button", { name: "删除连线" });
+    fireEvent.click(deleteBtn);
+    expect(store.getState().document.edges).toHaveLength(0);
+  });
+
+  it("supports Cmd/Ctrl+D duplicate, E toggle edges, G group nodes, and ignores shortcuts inside textarea", () => {
+    const registry = createDemoNodeRegistry();
+    const doc = createEmptyCanvasDocument();
+    doc.nodes.push(
+      {
+        id: "n-1",
+        type: "text",
+        position: { x: 40, y: 80 },
+        size: { width: 240, height: 140 },
+        selected: true,
+        data: { label: "节点 A", params: { text: "镜头 A" } },
+      },
+      {
+        id: "n-2",
+        type: "text",
+        position: { x: 340, y: 80 },
+        size: { width: 240, height: 140 },
+        selected: true,
+        data: { label: "节点 B", params: { text: "镜头 B" } },
+      },
+    );
+    const store = createCanvasStore({ registry, initialDocument: doc });
+
+    render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    const root = screen.getByTestId("kenfut-canvas-root");
+
+    // E 切换连线显隐
+    expect(root).toHaveAttribute("data-edges-hidden", "false");
+    fireEvent.keyDown(root, { key: "e" });
+    expect(root).toHaveAttribute("data-edges-hidden", "true");
+    fireEvent.keyDown(root, { key: "e" });
+    expect(root).toHaveAttribute("data-edges-hidden", "false");
+
+    // Ctrl+D 复制当前选中的 2 个节点（+36, +36）并选中新副本
+    fireEvent.keyDown(root, { key: "d", ctrlKey: true });
+    expect(store.getState().document.nodes).toHaveLength(4);
+    const copiedNodes = store
+      .getState()
+      .document.nodes.filter((n) => n.id !== "n-1" && n.id !== "n-2");
+    expect(copiedNodes).toHaveLength(2);
+    expect(copiedNodes.map((n) => n.position)).toEqual([
+      { x: 76, y: 116 },
+      { x: 376, y: 116 },
+    ]);
+
+    // G 将当前选中的 ≥ 2 个非分组节点包裹为 group 分组框
+    fireEvent.keyDown(root, { key: "g" });
+    const groups = store
+      .getState()
+      .document.nodes.filter((n) => n.type === "group");
+    expect(groups).toHaveLength(1);
+    const groupId = groups[0]?.id;
+    expect(
+      copiedNodes.every(
+        (copy) =>
+          store.getState().document.nodes.find((n) => n.id === copy.id)
+            ?.parentId === groupId,
+      ),
+    ).toBe(true);
+
+    // 聚焦文本节点展开 textarea 后按 E / F 不应误触发快捷键
+    act(() => {
+      store.getState().setFocusedNode("n-1");
+    });
+    const textarea = within(screen.getByTestId("expanded-panel-n-1")).getByRole(
+      "textbox",
+    );
+    fireEvent.keyDown(textarea, { key: "e" });
+    fireEvent.keyDown(textarea, { key: "f" });
+    expect(root).toHaveAttribute("data-edges-hidden", "false");
+  });
+
+  it("resolves unified node display kind and exposes data-node-display-kind on NodeShell", () => {
+    expect(
+      resolveNodeDisplayKind({
+        type: "text",
+        data: {},
+      }),
+    ).toBe("empty");
+    expect(
+      resolveNodeDisplayKind({
+        type: "image-gen",
+        data: { status: "running" },
+      }),
+    ).toBe("running");
+    expect(
+      resolveNodeDisplayKind({
+        type: "image-gen",
+        data: { status: "queued" },
+      }),
+    ).toBe("running");
+    expect(
+      resolveNodeDisplayKind({
+        type: "image-gen",
+        data: { status: "failed", error: "网络异常" },
+      }),
+    ).toBe("failed");
+    expect(
+      resolveNodeDisplayKind({
+        type: "text",
+        data: { outputs: { text: { id: "t1", kind: "text", text: "你好" } } },
+      }),
+    ).toBe("ready-text");
+    expect(
+      resolveNodeDisplayKind({
+        type: "image",
+        data: {
+          outputs: {
+            image: {
+              id: "i1",
+              kind: "image",
+              url: "https://example.test/a.png",
+            },
+          },
+        },
+      }),
+    ).toBe("ready-image");
+    expect(
+      resolveNodeDisplayKind({
+        type: "video",
+        data: {
+          outputs: {
+            video: {
+              id: "v1",
+              kind: "video",
+              url: "https://example.test/a.mp4",
+            },
+          },
+        },
+      }),
+    ).toBe("ready-video");
+
+    const registry = createDemoNodeRegistry();
+    const doc = createEmptyCanvasDocument();
+    doc.nodes.push({
+      id: "run-1",
+      type: "image-gen",
+      position: { x: 0, y: 0 },
+      data: { label: "生成中", status: "running" },
+    });
+    const store = createCanvasStore({ registry, initialDocument: doc });
+    render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+    expect(screen.getByTestId("kenfut-node-run-1")).toHaveAttribute(
+      "data-node-display-kind",
+      "running",
+    );
+  });
+
+  it("computes deterministic FNV-1a document fingerprint ignoring viewport and selected", () => {
+    expect(fnv1a32("kenfut")).toMatch(/^[0-9a-f]{8}$/);
+    expect(fnv1a32("kenfut")).toBe(fnv1a32("kenfut"));
+    expect(fnv1a32("kenfut")).not.toBe(fnv1a32("kenfut!"));
+
+    const baseDoc = createDemoCanvasDocument();
+    const fpBase = computeDocumentFingerprint(baseDoc);
+    expect(fpBase).toMatch(/^[0-9a-f]{8}$/);
+    expect(computeDocumentFingerprint(baseDoc)).toBe(fpBase);
+
+    // 仅改 viewport 与 selected 时指纹不变
+    const viewAndSelectDoc = {
+      ...baseDoc,
+      viewport: { x: 420, y: -180, zoom: 1.75 },
+      nodes: baseDoc.nodes.map((node, idx) => ({
+        ...node,
+        selected: idx === 0,
+      })),
+    };
+    expect(computeDocumentFingerprint(viewAndSelectDoc)).toBe(fpBase);
+
+    const firstNode = baseDoc.nodes[0];
+    const firstEdge = baseDoc.edges[0];
+    if (!firstNode || !firstEdge) throw new Error("demo doc missing fixtures");
+    expect(computeNodeHash({ ...firstNode, selected: true })).toBe(
+      computeNodeHash({ ...firstNode, selected: false }),
+    );
+    expect(computeEdgeHash(firstEdge)).toBe(computeEdgeHash({ ...firstEdge }));
+
+    // 改节点坐标、文本、连线时指纹立刻变化
+    const movedDoc = {
+      ...baseDoc,
+      nodes: baseDoc.nodes.map((node) =>
+        node.id === firstNode.id
+          ? {
+              ...node,
+              position: { x: node.position.x + 1, y: node.position.y },
+            }
+          : node,
+      ),
+    };
+    expect(computeDocumentFingerprint(movedDoc)).not.toBe(fpBase);
+
+    const textEditedDoc = {
+      ...baseDoc,
+      nodes: baseDoc.nodes.map((node) =>
+        node.id === "text-1"
+          ? {
+              ...node,
+              data: {
+                ...node.data,
+                params: { ...(node.data.params ?? {}), text: "修改后的文案" },
+              },
+            }
+          : node,
+      ),
+    };
+    expect(computeDocumentFingerprint(textEditedDoc)).not.toBe(fpBase);
+
+    const edgeEditedDoc = {
+      ...baseDoc,
+      edges: baseDoc.edges.map((edge) =>
+        edge.id === firstEdge.id ? { ...edge, order: edge.order + 1 } : edge,
+      ),
+    };
+    expect(computeDocumentFingerprint(edgeEditedDoc)).not.toBe(fpBase);
   });
 });

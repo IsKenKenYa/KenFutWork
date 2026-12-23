@@ -460,6 +460,31 @@
   box-shadow: var(--kfc-shadow-selected), var(--kfc-shadow);
 }
 
+.kfc-node[data-node-display-kind="running"] .kfc-node__card {
+  border-color: color-mix(in srgb, var(--kfc-accent) 60%, var(--kfc-border));
+  animation: kfc-node-running-pulse 1.6s ease-in-out infinite;
+}
+
+.kfc-node[data-node-display-kind="failed"] .kfc-node__card {
+  border-color: color-mix(in srgb, var(--kfc-danger) 75%, var(--kfc-border));
+}
+
+.kfc-node--selected[data-node-display-kind="failed"] .kfc-node__card {
+  border-color: var(--kfc-danger);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--kfc-danger) 20%, transparent),
+    var(--kfc-shadow);
+}
+
+@keyframes kfc-node-running-pulse {
+  50% {
+    border-color: var(--kfc-accent);
+    box-shadow:
+      0 0 0 3px var(--kfc-accent-ring),
+      var(--kfc-shadow);
+  }
+}
+
 .kfc-node__title {
   font-family: var(--kfc-font-title);
   font-weight: var(--kfc-title-weight);
@@ -588,7 +613,8 @@
 @media (prefers-reduced-motion: reduce) {
   .kfc-canvas-root *,
   .kfc-node,
-  .kfc-node__card {
+  .kfc-node__card,
+  .kfc-edge--streaming {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }
@@ -1153,9 +1179,89 @@
 }
 
 .kfc-canvas-root .react-flow__edge:hover .react-flow__edge-path,
-.kfc-canvas-root .react-flow__edge.selected .react-flow__edge-path {
+.kfc-canvas-root .react-flow__edge.selected .react-flow__edge-path,
+.kfc-canvas-root .react-flow__edge-path.kfc-edge--hovered,
+.kfc-canvas-root .react-flow__edge-path.kfc-edge--selected {
   stroke: var(--kfc-border-active);
-  stroke-width: calc(var(--kfc-edge-width) + 0.5px);
+  stroke-width: calc(var(--kfc-edge-width) + 0.75px);
+}
+
+.kfc-canvas-root .react-flow__edge-path.kfc-edge--streaming {
+  stroke: var(--kfc-accent);
+  stroke-dasharray: 6 6;
+  animation: kfc-edge-stream 0.9s linear infinite;
+}
+
+@keyframes kfc-edge-stream {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
+.kfc-edge__hit {
+  cursor: pointer;
+}
+
+.kfc-edge-label {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+  pointer-events: all;
+  z-index: 6;
+}
+
+.kfc-edge-ref {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--kfc-surface-elevated);
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  box-shadow: var(--kfc-shadow);
+  color: var(--kfc-text-muted);
+  font-family: var(--kfc-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+
+.kfc-edge-label[data-active="true"] .kfc-edge-ref {
+  color: var(--kfc-text);
+  border-color: var(--kfc-border-hover);
+}
+
+.kfc-edge-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 999px;
+  border: var(--kfc-border-width) solid var(--kfc-border-hover);
+  background: var(--kfc-surface-elevated);
+  box-shadow: var(--kfc-shadow);
+  color: var(--kfc-text-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--kfc-duration) var(--kfc-ease),
+    border-color var(--kfc-duration) var(--kfc-ease),
+    color var(--kfc-duration) var(--kfc-ease);
+}
+
+.kfc-edge-delete:hover {
+  background: color-mix(in srgb, var(--kfc-danger) 16%, var(--kfc-surface-elevated));
+  border-color: var(--kfc-danger);
+  color: var(--kfc-danger);
 }
 
 .kfc-canvas-root .react-flow__connection-path {
@@ -2275,7 +2381,8 @@
 }
 
 /* 连线显隐开关：保留 React Flow 边数据与选区，仅在视图层隐藏 */
-.kfc-canvas-root[data-edges-hidden="true"] .react-flow__edges {
+.kfc-canvas-root[data-edges-hidden="true"] .react-flow__edges,
+.kfc-canvas-root[data-edges-hidden="true"] .react-flow__edgelabel-renderer {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;

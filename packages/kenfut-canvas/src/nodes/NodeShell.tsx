@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { type CSSProperties, memo, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { useCanvasEngine } from "../engine/context.js";
+import { resolveNodeDisplayKind } from "../engine/node-display-state.js";
 import { canConnectPorts } from "../engine/validation.js";
 import type {
   CanvasNodeData,
@@ -102,6 +103,10 @@ export const NodeShell = memo(function NodeShell(props: NodeShellProps) {
   const isFocused = useStore(store, (state) => state.focusedNodeId === id);
   const isExpanded = data.expanded ?? isFocused;
   const status: NodeStatus = data.status ?? "idle";
+  const displayKind = resolveNodeDisplayKind({
+    type: nodeType ?? "generic",
+    data,
+  });
 
   // 连线拖拽中：逐端口判断能否接上，不兼容的端口与整张卡片淡化
   const connection = useConnection();
@@ -173,6 +178,7 @@ export const NodeShell = memo(function NodeShell(props: NodeShellProps) {
     <div
       data-testid={`kenfut-node-${id}`}
       data-node-type={nodeType}
+      data-node-display-kind={displayKind}
       data-category={definition?.category}
       data-card-color={cardColor}
       data-expanded={isExpanded ? "true" : "false"}
