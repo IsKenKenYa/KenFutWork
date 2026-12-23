@@ -156,3 +156,49 @@ it("未知remoteSession和畸形写请求拒绝准入且不产生安装库存副
     readFile(join(directory, "plugins", "installed.json")),
   ).rejects.toMatchObject({ code: "ENOENT" });
 });
+
+it("listPlugins 返回带钩子的插件时通过严格协议校验并包含 runnable 字段", async () => {
+  const { registry, owner, bundled } = await fixture();
+  const { installed } = await registry.install({
+    builtin: bundled.name,
+    allowLifecycleScripts: false,
+  });
+  const registryWithHooks = {
+    ...registry,
+    listHooks: async () => [
+      {
+        pluginId: installed.id,
+        pluginName: installed.name,
+        event: "tool-pre" as const,
+        matcher: "Bash",
+        command: "node check.mjs",
+        args: [],
+        shell: true,
+        timeoutMs: 5000,
+        pluginRoot: "/tmp/plugin",
+      },
+    ],
+  };
+  const host = createCodeUiPluginsHost({
+    registry: registryWithHooks,
+    resolveInstanceId: async () => owner.instanceId,
+    workspace: async () => {
+      throw new Error("不得访问工作区");
+    },
+  });
+  const list = zcodePluginsListResultSchema.parse(
+    (await host.call(owner, "listPlugins", { configScope: "user" }))?.result,
+  );
+  expect(list.plugins[0]?.hookDetails).toEqual([
+    {
+      event: "PreToolUse",
+      matcher: "Bash",
+      type: "command",
+      command: "node check.mjs",
+      shell: true,
+      timeoutMs: 5000,
+      sourcePath: "hooks/hooks.json",
+      runnable: true,
+    },
+  ]);
+});

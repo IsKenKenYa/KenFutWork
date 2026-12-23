@@ -243,6 +243,7 @@ async function listResult(
           ...(hook.shell ? { shell: true as const } : {}),
           timeoutMs: hook.timeoutMs,
           sourcePath: "hooks/hooks.json",
+          runnable: true,
         }));
         return {
           id: record.id,
