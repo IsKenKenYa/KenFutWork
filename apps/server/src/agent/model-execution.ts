@@ -15,7 +15,6 @@ import { ClientFacingRunError } from "../utils/error-sanitizer.js";
 import type { ModelUsageOwner } from "./model-call-usage.js";
 import type { AgentRunModelControl } from "./run-extension.js";
 
-const responsesFallback = new WeakMap<object, Map<string, number>>();
 const modelFacts = new WeakMap<
   LlmClient,
   { owner: ModelUsageOwner; effectiveOutputTokens: number | null }
@@ -95,15 +94,6 @@ export async function resolveInstanceModelExecution(options: {
   const row = credentials.models?.find((model) => model.id === spec.model);
   const useResponsesApi =
     invocation?.useResponsesApi ?? credentials.useResponsesApi;
-  let fallback = responsesFallback.get(options.providers);
-  if (!fallback) {
-    fallback = new Map();
-    responsesFallback.set(options.providers, fallback);
-  }
-  const fallbackKey = `${options.actor.instanceId}/${credentials.instanceId}/${spec.model}`;
-  const probeResponses =
-    credentials.responsesApi &&
-    fallback.get(fallbackKey) !== credentials.configRevision;
   const model = resolveInstanceLlmClient(
     credentials.protocol,
     spec.model,
@@ -112,16 +102,10 @@ export async function resolveInstanceModelExecution(options: {
       // SDK 不独立重试；宿主按本轮治理设置执行每次实际模型请求。
       invocationMaxRetries: 0,
       ...(useResponsesApi === undefined ? {} : { useResponsesApi }),
-      ...(credentials.responsesApi === undefined
-        ? {}
-        : { responsesApi: probeResponses }),
       ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
       ...instanceHeadersOption(credentials.headers, options.headers),
     },
     structuredClone(invocation?.body ?? row?.extraBody),
-    () => {
-      fallback.set(fallbackKey, credentials.configRevision);
-    },
   );
   const effectiveOutputTokens = resolveEffectiveOutputTokens(
     credentials.protocol,

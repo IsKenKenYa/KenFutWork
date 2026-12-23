@@ -13,14 +13,12 @@ export function createFirstPartyLlmClient({
   model,
   credentials,
   extraBody,
-  onResponsesFallback,
   normalized = false,
 }: {
   protocol: ProviderProtocol;
   model: string;
   credentials: InstanceCredentials;
   extraBody?: Record<string, unknown>;
-  onResponsesFallback?: () => void;
   normalized?: boolean;
 }): LlmClient {
   if (!credentials.apiKey.trim()) throw new Error("Missing apiKey");
@@ -34,14 +32,8 @@ export function createFirstPartyLlmClient({
       : credentials;
   switch (protocol) {
     case "openai-compatible":
-      return (effectiveCredentials.useResponsesApi ??
-        effectiveCredentials.responsesApi)
-        ? createOpenAiResponsesClient(
-            model,
-            effectiveCredentials,
-            extraBody,
-            onResponsesFallback,
-          )
+      return effectiveCredentials.useResponsesApi === true
+        ? createOpenAiResponsesClient(model, effectiveCredentials, extraBody)
         : createOpenAiChatClient(model, effectiveCredentials, extraBody);
     case "anthropic":
       return createAnthropicClient(model, effectiveCredentials, extraBody);

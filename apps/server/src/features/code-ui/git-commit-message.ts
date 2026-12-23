@@ -74,9 +74,6 @@ export function createGitCommitMessageGenerator(
         ...(credentials.useResponsesApi === undefined
           ? {}
           : { useResponsesApi: credentials.useResponsesApi }),
-        ...(credentials.responsesApi === undefined
-          ? {}
-          : { responsesApi: credentials.responsesApi }),
         ...instanceHeadersOption(credentials.headers, {}),
         // 关闭 SDK 自带的隐式重试（局部常量 0，不属于治理表数值）：
         // 重试次数统一由治理表驱动的中间件执行，避免两层重试相乘。

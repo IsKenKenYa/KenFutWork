@@ -116,7 +116,6 @@ export function resolveInstanceLlmClient(
   model: string,
   credentials: InstanceCredentials,
   extraBody?: Record<string, unknown>,
-  onResponsesFallback?: () => void,
 ) {
   return createFirstPartyLlmClient({
     protocol,
@@ -124,6 +123,5 @@ export function resolveInstanceLlmClient(
     credentials,
     normalized: true,
     ...(extraBody ? { extraBody } : {}),
-    ...(onResponsesFallback ? { onResponsesFallback } : {}),
   });
 }

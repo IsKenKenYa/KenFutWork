@@ -9,7 +9,6 @@ import {
   parts,
   textContent,
 } from "./common.js";
-import { createOpenAiChatClient } from "./openai-chat.js";
 import type { LlmContentPart, LlmRequest } from "./types.js";
 
 let openAiSdkPromise: Promise<typeof import("openai")> | null = null;
@@ -79,41 +78,24 @@ export function createOpenAiResponsesClient(
   model: string,
   credentials: InstanceCredentials,
   extraBody?: Record<string, unknown>,
-  onResponsesFallback?: () => void,
 ) {
-  let cachedSdk: {
-    ctor: typeof import("openai").default;
-    sdk: OpenAI;
-  } | null = null;
+  let cachedSdk: OpenAI | null = null;
   const ensureSdk = async () => {
     if (cachedSdk) return cachedSdk;
-    const ctor = (await loadOpenAiSdk()).default;
-    cachedSdk = {
-      ctor,
-      sdk: new ctor({
-        apiKey: credentials.apiKey,
-        ...(credentials.baseUrl ? { baseURL: credentials.baseUrl } : {}),
-        defaultHeaders: credentials.headers ?? {},
-        maxRetries: credentials.invocationMaxRetries ?? 0,
-      }),
-    };
+    const OpenAICtor = (await loadOpenAiSdk()).default;
+    cachedSdk = new OpenAICtor({
+      apiKey: credentials.apiKey,
+      ...(credentials.baseUrl ? { baseURL: credentials.baseUrl } : {}),
+      defaultHeaders: credentials.headers ?? {},
+      maxRetries: credentials.invocationMaxRetries ?? 0,
+    });
     return cachedSdk;
   };
-  const fallback =
-    credentials.useResponsesApi === undefined &&
-    credentials.responsesApi === true
-      ? createOpenAiChatClient(model, credentials, extraBody)
-      : undefined;
-  let responsesActive = true;
   return client(
     "openai-compatible",
     model,
     async function* (request: LlmRequest) {
-      if (!responsesActive && fallback) {
-        yield* fallback.stream(request);
-        return;
-      }
-      const { ctor: OpenAICtor, sdk } = await ensureSdk();
+      const sdk = await ensureSdk();
       const options = bodyFor(request, extraBody);
       const streaming = request.streaming ?? true;
       const body = mergeInvocationParameters(
@@ -179,93 +161,73 @@ export function createOpenAiResponsesClient(
             ? "tool_calls"
             : "stop";
       }
-      let emitted = false;
-      try {
-        if (streaming) {
-          for await (const event of await sdk.responses.create(
-            { ...body, stream: true },
-            transport,
-          )) {
-            rawEvents?.push(event);
-            emitted = true;
-            switch (event.type) {
-              case "response.output_text.delta":
-                yield output.text("text", event.delta);
-                break;
-              case "response.reasoning_summary_text.delta":
-              case "response.reasoning_text.delta":
-                yield output.text("thinking", event.delta);
-                break;
-              case "response.output_item.added":
-                if (event.item.type === "function_call")
-                  yield output.tool(
-                    event.output_index,
-                    event.item.call_id,
-                    event.item.name,
-                    event.item.arguments,
-                  );
-                break;
-              case "response.function_call_arguments.delta":
-                yield output.tool(event.output_index, "", "", event.delta);
-                break;
-              case "response.output_item.done":
-                if (event.item.type === "function_call") {
-                  const done = output.finishTool(
-                    event.output_index,
-                    event.item.arguments,
-                  );
-                  if (done) yield done;
-                }
-                break;
-              case "response.completed":
-                completed(event.response, "completed");
-                break;
-              case "response.incomplete":
-                completed(event.response, "incomplete");
-                break;
-              case "response.failed":
-                completed(event.response, "failed");
-                break;
-              case "error":
-                throw new Error(event.message);
-            }
-          }
-        } else {
-          const response = await sdk.responses.create(
-            { ...body, stream: false },
-            transport,
-          );
-          if (request.captureFullState) rawResponse = response;
-          for (const [index, item] of response.output.entries()) {
-            if (item.type === "message")
-              for (const part of item.content) {
-                if (part.type === "output_text")
-                  yield output.text("text", part.text);
+      if (streaming) {
+        for await (const event of await sdk.responses.create(
+          { ...body, stream: true },
+          transport,
+        )) {
+          rawEvents?.push(event);
+          switch (event.type) {
+            case "response.output_text.delta":
+              yield output.text("text", event.delta);
+              break;
+            case "response.reasoning_summary_text.delta":
+            case "response.reasoning_text.delta":
+              yield output.text("thinking", event.delta);
+              break;
+            case "response.output_item.added":
+              if (event.item.type === "function_call")
+                yield output.tool(
+                  event.output_index,
+                  event.item.call_id,
+                  event.item.name,
+                  event.item.arguments,
+                );
+              break;
+            case "response.function_call_arguments.delta":
+              yield output.tool(event.output_index, "", "", event.delta);
+              break;
+            case "response.output_item.done":
+              if (event.item.type === "function_call") {
+                const done = output.finishTool(
+                  event.output_index,
+                  event.item.arguments,
+                );
+                if (done) yield done;
               }
-            if (item.type === "reasoning")
-              for (const part of item.content ?? item.summary)
-                yield output.text("thinking", part.text);
-            if (item.type === "function_call")
-              yield output.tool(index, item.call_id, item.name, item.arguments);
+              break;
+            case "response.completed":
+              completed(event.response, "completed");
+              break;
+            case "response.incomplete":
+              completed(event.response, "incomplete");
+              break;
+            case "response.failed":
+              completed(event.response, "failed");
+              break;
+            case "error":
+              throw new Error(event.message);
           }
-          completed(response);
         }
-      } catch (error) {
-        // 原生请求固定为 POST /responses，仅在尚未输出且端点返回 404/405 时回退。
-        if (
-          !fallback ||
-          emitted ||
-          request.signal?.aborted ||
-          !(error instanceof OpenAICtor.APIError) ||
-          (error.status !== 404 && error.status !== 405)
-        )
-          throw error;
-        if (responsesActive) {
-          responsesActive = false;
-          onResponsesFallback?.();
+      } else {
+        const response = await sdk.responses.create(
+          { ...body, stream: false },
+          transport,
+        );
+        if (request.captureFullState) rawResponse = response;
+        for (const [index, item] of response.output.entries()) {
+          if (item.type === "message")
+            for (const part of item.content) {
+              if (part.type === "output_text")
+                yield output.text("text", part.text);
+            }
+          if (item.type === "reasoning")
+            for (const part of item.content ?? item.summary)
+              yield output.text("thinking", part.text);
+          if (item.type === "function_call")
+            yield output.tool(index, item.call_id, item.name, item.arguments);
         }
-        yield* fallback.stream(request);
-        return;
+        completed(response);
       }
       request.signal?.throwIfAborted();
       yield* output.finish(

@@ -501,7 +501,7 @@ describe("modelProviders（本地实例 BYOK）", () => {
     });
   });
 
-  it("显式 completions/responses 方言与探测值都保留，包括 false", async () => {
+  it("目录保留探测信息，实际调用只使用配置的 OpenAI 协议", async () => {
     for (const chatApi of ["responses", "completions"] as const) {
       const context = await fixture();
       const created = await context.service.createInstance(ACTOR, {
@@ -511,12 +511,14 @@ describe("modelProviders（本地实例 BYOK）", () => {
       await context.repository.setProbeResult(LOCAL_ID, created.id, {
         responsesApi: true,
       });
-      expect(
-        await context.service.resolveCredentials(ACTOR, created.id),
-      ).toMatchObject({
-        useResponsesApi: chatApi === "responses",
-        responsesApi: true,
-      });
+      const [saved] = await context.service.listInstances(ACTOR);
+      expect(saved?.probe?.responsesApi).toBe(true);
+      const target = await context.service.resolveCredentials(
+        ACTOR,
+        created.id,
+      );
+      expect(target.useResponsesApi).toBe(chatApi === "responses");
+      expect(target).not.toHaveProperty("responsesApi");
     }
   });
 

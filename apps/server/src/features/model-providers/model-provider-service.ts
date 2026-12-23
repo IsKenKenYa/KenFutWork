@@ -92,7 +92,6 @@ export interface ResolvedInstanceCredentials {
   baseUrl?: string;
   apiKey: string;
   useResponsesApi?: boolean;
-  responsesApi?: boolean;
   compat?: Record<string, unknown>;
   /** 自定义请求头（原值，含占位符）：调用方按会话上下文渲染后再交给适配器。 */
   headers?: Record<string, string>;
@@ -224,11 +223,6 @@ function toCredentials(
     ...(row.headers ? { headers: row.headers } : {}),
     models,
     configRevision: Number(row.config_revision),
-    // 已声明的格式走精确 native API，未声明格式由能力探测辅助。
-    ...((row.probe_result as { responsesApi?: boolean } | null)
-      ?.responsesApi === true
-      ? { responsesApi: true }
-      : {}),
   };
 }
 

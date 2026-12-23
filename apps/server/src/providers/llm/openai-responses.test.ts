@@ -1,3 +1,4 @@
+import Fastify from "fastify";
 import { expect, it } from "vitest";
 import { createFirstPartyLlmClient } from "./resolve.js";
 import {
@@ -113,62 +114,34 @@ it("streams Responses text, reasoning and function calls", async () => {
     },
   });
 });
-it.each([404, 405])(
-  "falls back only for probed Responses endpoint (%s), then stays on chat",
-  async (status) => {
-    const server = await stub((hit, res) => {
-      if (hit.url.endsWith("/responses"))
-        json(
-          res,
-          { error: { message: "Unknown /responses endpoint" } },
-          status,
-        );
-      else
-        sse(res, [
-          {
-            choices: [
-              { delta: { content: "fallback" }, finish_reason: "stop" },
-            ],
-          },
-        ]);
-    });
-    let count = 0;
-    const credentials = {
-      apiKey: "key",
-      baseUrl: `${server.baseUrl}/v1`,
-      responsesApi: true,
-    };
+it("does not fall back to chat when Responses endpoint returns 404", async () => {
+  const app = Fastify();
+  const hits: string[] = [];
+  app.addHook("onRequest", async (req) => {
+    hits.push(req.url);
+  });
+  const baseUrl = `${await app.listen({ host: "127.0.0.1", port: 0 })}/v1`;
+  try {
     const client = createFirstPartyLlmClient({
       protocol: "openai-compatible",
       model: "test",
-      credentials,
-      onResponsesFallback: () => {
-        count++;
+      credentials: {
+        apiKey: "key",
+        baseUrl,
+        useResponsesApi: true,
       },
     });
-    for (let i = 0; i < 2; i++)
-      expect(
-        (await collect(client, request)).done.assistantMessage.content,
-      ).toEqual([{ type: "text", text: "fallback" }]);
-    expect(server.hits.map((hit) => hit.url)).toEqual([
-      "/v1/responses",
-      "/v1/chat/completions",
-      "/v1/chat/completions",
-    ]);
-    expect(count).toBe(1);
-    const explicit = createFirstPartyLlmClient({
-      protocol: "openai-compatible",
-      model: "test",
-      credentials: { ...credentials, useResponsesApi: true },
-      onResponsesFallback: () => {
-        count++;
-      },
+    await expect(collect(client, request)).rejects.toMatchObject({
+      status: 404,
     });
-    await expect(collect(explicit, request)).rejects.toThrow();
-    expect(server.hits).toHaveLength(4);
-    expect(count).toBe(1);
-  },
-);
+    await expect(client.complete(request)).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(hits).toEqual(["/v1/responses", "/v1/responses"]);
+  } finally {
+    await app.close();
+  }
+});
 it("rejects a stream closed before a terminal Responses event", async () => {
   const server = await stub((_, res) =>
     sse(res, [{ type: "response.output_text.delta", delta: "partial" }]),

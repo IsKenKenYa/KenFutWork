@@ -775,9 +775,6 @@ export async function runMediaDriverAgentChat(options: {
           ...(credentials.useResponsesApi !== undefined
             ? { useResponsesApi: credentials.useResponsesApi }
             : {}),
-          ...(credentials.responsesApi !== undefined
-            ? { responsesApi: credentials.responsesApi }
-            : {}),
         },
         structuredClone(modelRow?.extraBody),
       );

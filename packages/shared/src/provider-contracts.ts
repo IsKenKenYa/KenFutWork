@@ -208,7 +208,7 @@ export type CodeUiProviderMetadata = z.infer<
 
 /** OpenAI 兼容网关的兼容性开关（按实例覆盖默认行为）。 */
 export const providerCompatSchema = z.object({
-  /** 显式线协议优先于探测结果；缺省才使用自动纠偏。 */
+  /** 默认使用 Chat Completions，选择 Responses 后按指定协议发送。 */
   chatApi: z.enum(["completions", "responses"]).optional(),
   endpoints: providerEndpointsSchema.optional(),
   mediaBaseUrl: endpointUrl.optional(),

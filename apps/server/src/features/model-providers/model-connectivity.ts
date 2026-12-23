@@ -265,9 +265,6 @@ async function invoke(
       ...(credentials.useResponsesApi !== undefined
         ? { useResponsesApi: credentials.useResponsesApi }
         : {}),
-      ...(credentials.responsesApi !== undefined
-        ? { responsesApi: credentials.responsesApi }
-        : {}),
     },
     { ...selected.extraBody, ...input.extraBody },
   );

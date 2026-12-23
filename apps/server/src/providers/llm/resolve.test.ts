@@ -1,3 +1,4 @@
+import Fastify from "fastify";
 import { expect, it } from "vitest";
 import { createFirstPartyLlmClient } from "./resolve.js";
 import { collect, request, sse, stub } from "./test-http.js";
@@ -51,22 +52,38 @@ it("rejects unsupported protocol, blank key and reserved keys at construction an
   expect(server.hits).toHaveLength(0);
 });
 
-it("explicit false selects Chat even when Responses was probed", async () => {
-  const server = await stub((_, res) =>
-    sse(res, [
-      { choices: [{ delta: { content: "chat" }, finish_reason: "stop" }] },
-    ]),
-  );
-  const client = createFirstPartyLlmClient({
-    protocol: "openai-compatible",
-    model: "test",
-    credentials: {
-      ...credentials,
-      baseUrl: server.baseUrl,
-      responsesApi: true,
-      useResponsesApi: false,
-    },
+it("defaults to Chat Completions and only uses Responses when explicitly selected", async () => {
+  const app = Fastify();
+  const hits: string[] = [];
+  app.addHook("onRequest", async (req) => {
+    hits.push(req.url);
   });
-  await collect(client, request);
-  expect(server.hits[0]?.url).toBe("/chat/completions");
+  const baseUrl = `${await app.listen({ host: "127.0.0.1", port: 0 })}/v1`;
+  try {
+    const probedOnly = { ...credentials, baseUrl, responsesApi: true };
+    const cases = [
+      { ...credentials, baseUrl },
+      probedOnly,
+      { ...credentials, baseUrl, useResponsesApi: false },
+      { ...credentials, baseUrl, useResponsesApi: true },
+    ];
+    for (const item of cases) {
+      const client = createFirstPartyLlmClient({
+        protocol: "openai-compatible",
+        model: "test",
+        credentials: item,
+      });
+      await expect(collect(client, request)).rejects.toMatchObject({
+        status: 404,
+      });
+    }
+    expect(hits).toEqual([
+      "/v1/chat/completions",
+      "/v1/chat/completions",
+      "/v1/chat/completions",
+      "/v1/responses",
+    ]);
+  } finally {
+    await app.close();
+  }
 });

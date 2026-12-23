@@ -6,12 +6,8 @@ export interface InstanceCredentials {
    * 实例自定义请求头（§4.8）——**已按会话上下文渲染**（`renderInstanceHeaders`），
    * 不含占位符；保留头（authorization/content-type/host 等）不在其中。
    */
-  headers?: Record<string, string> | undefined /**
-   * 探测结论：网关支持 OpenAI Responses API（probe.responsesApi=true 时带出）。
-   * 缺省 = 未探测或探测为不支持 → 聊天走 chat/completions（fail open）。
-   */;
-  responsesApi?: boolean;
-  /** 用户显式选择的原生OpenAI方言；false同样权威，不参与自动回落。 */
+  headers?: Record<string, string> | undefined;
+  /** 显式选择的 OpenAI Responses API；仅 true 时走 Responses，未选择或 false 一律走 Chat Completions。 */
   useResponsesApi?: boolean;
   /** 单次原生调用的SDK重试次数；连接测试按治理总尝试次数转换，运行时缺省由现有治理链控制。 */
   invocationMaxRetries?: number;
@@ -44,7 +40,7 @@ export interface ModelInvocationSnapshot {
   configRevision: number;
   /** 接纳时固定的容量；旧持久输入缺少此字段时沿现有目录解析。 */
   contextWindow?: number | null;
-  /** 冻结实际界面选定的OpenAI方言；缺省调用方仍可使用探测。 */
+  /** 冻结实际选定的 OpenAI 方言；仅 true 时走 Responses，未选择或 false 一律走 Chat Completions。 */
   useResponsesApi?: boolean;
   body: Record<string, unknown>;
   inputCapabilities: { image: boolean; pdf: boolean };
