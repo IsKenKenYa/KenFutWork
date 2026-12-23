@@ -4481,9 +4481,10 @@ const enUS: Record<string, string> = {
   "settings.plugin.commands.emptyInstalledDescription":
     "Create a command or import one from an external agent.",
   "settings.plugin.commands.searchEmpty": "No commands match your search",
+  "settings.plugin.hooks.installed": "User installed",
   "settings.plugin.hooks.emptyInstalledTitle": "No hooks installed",
   "settings.plugin.hooks.emptyInstalledDescription":
-    "Hooks ship with plugins and run on session or tool lifecycle events. Create a plugin with hooks via Agent, or install one from the marketplace.",
+    "Standalone user-level hooks are not persisted on this host yet. Use Create from Agent to build a plugin with hooks/hooks.json, or install one from the marketplace.",
   "settings.plugin.hooks.addFromAgent": "Create from Agent",
   "settings.plugin.hooks.pluginSection": "Plugin hooks",
   "settings.plugin.hooks.searchEmpty": "No hooks match your search",

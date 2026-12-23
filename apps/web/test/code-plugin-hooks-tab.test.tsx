@@ -102,11 +102,18 @@ it("插件·MCP·技能在技能后显示钩子页签，展示真实插件钩子
   );
 
   const tabs = await screen.findAllByRole("tab");
-  const tabLabels = tabs.map((tab) => tab.textContent?.replace(/\d+/gu, "").trim());
+  const tabLabels = tabs.map((tab) =>
+    tab.textContent?.replace(/\d+/gu, "").trim(),
+  );
   expect(tabLabels).toEqual(["插件", "MCP", "技能", "钩子"]);
 
-  await userEvent.click(tabs[3]!);
+  const hooksTab = tabs[3];
+  if (!hooksTab) throw new Error("未找到钩子页签");
+  await userEvent.click(hooksTab);
   const hooksPanel = await screen.findByTestId("plugin-hooks-settings-section");
+  expect(
+    within(hooksPanel).getByRole("heading", { name: /^用户已安装\s*0$/ }),
+  ).toBeTruthy();
   const row = await within(hooksPanel).findByTestId("plugin-hook-row");
   expect(within(row).getByText("PreToolUse")).toBeTruthy();
   expect(within(row).getByText("Bash")).toBeTruthy();

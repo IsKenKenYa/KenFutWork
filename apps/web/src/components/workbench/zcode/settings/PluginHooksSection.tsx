@@ -26,7 +26,7 @@ import { isWorkspaceReadOnly } from "@zui/store/tabStore.js";
 import { usePaneLayoutStore } from "@zui/v4/paneLayoutStore.js";
 import { useWorkbenchGroupStore } from "@zui/v4/workbenchGroupStore.js";
 import { resolveWorkbenchNewTaskTarget } from "@zui/v4/workbenchNewTaskTarget.js";
-import { Anchor, Info, RefreshCw, WandSparkles } from "lucide-react";
+import { Anchor, RefreshCw, WandSparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo } from "react";
 
 interface PluginHookGroup {
@@ -239,54 +239,78 @@ export function PluginHooksSection({
 
   return (
     <div className="space-y-6" data-testid="plugin-hooks-settings-section">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="flex h-7 items-center gap-1.5 text-ui-base font-medium text-foreground">
-          {intl.formatMessage({ id: "settings.plugin.hooks.pluginSection" })}
-          <span className="text-ui-sm font-normal text-foreground-subtle">
-            {visibleCount}
-          </span>
-        </h3>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-lg"
-            aria-label={intl.formatMessage({ id: "common.refresh" })}
-            disabled={loading}
-            onClick={handleRefresh}
-            data-testid="plugin-hooks-refresh"
-          >
-            <RefreshCw
-              className={loading ? "size-4 animate-spin" : "size-4"}
-              aria-hidden="true"
-            />
-          </Button>
-          {onCreateTask ? (
+      {/* 顶部固定为「用户已安装」，与 MCP / 技能页保持一致；插件自带钩子按插件名列在下方。 */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="flex h-7 items-center gap-1.5 text-ui-base font-medium text-foreground">
+            {intl.formatMessage({ id: "settings.plugin.hooks.installed" })}
+            <span className="text-ui-sm font-normal text-foreground-subtle">
+              0
+            </span>
+          </h3>
+          <div className="flex items-center gap-2">
             <Button
               type="button"
-              variant="default"
-              onClick={handleCreateFromAgent}
-              data-testid="plugin-hooks-create-from-agent"
+              variant="outline"
+              size="icon-lg"
+              aria-label={intl.formatMessage({ id: "common.refresh" })}
+              disabled={loading}
+              onClick={handleRefresh}
+              data-testid="plugin-hooks-refresh"
             >
-              <WandSparkles className="size-4" aria-hidden="true" />
-              {intl.formatMessage({ id: "settings.plugin.hooks.addFromAgent" })}
+              <RefreshCw
+                className={loading ? "size-4 animate-spin" : "size-4"}
+                aria-hidden="true"
+              />
             </Button>
-          ) : null}
+            {onCreateTask ? (
+              <Button
+                type="button"
+                variant="default"
+                onClick={handleCreateFromAgent}
+                data-testid="plugin-hooks-create-from-agent"
+              >
+                <WandSparkles className="size-4" aria-hidden="true" />
+                {intl.formatMessage({
+                  id: "settings.plugin.hooks.addFromAgent",
+                })}
+              </Button>
+            ) : null}
+          </div>
         </div>
-      </div>
 
-      <div className="flex items-start gap-2 rounded-xl border border-border bg-surface/60 px-3.5 py-2.5 text-ui-sm text-foreground-subtle">
-        <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <span>
-          {intl.formatMessage({ id: "settings.plugin.hooks.userNotice" })}
-        </span>
-      </div>
+        {error ? (
+          <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive">
+            {error}
+          </div>
+        ) : null}
 
-      {error ? (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive">
-          {error}
-        </div>
-      ) : null}
+        {!normalizedQuery ? (
+          <PluginInstallEmptyState
+            title={intl.formatMessage({
+              id: "settings.plugin.hooks.emptyInstalledTitle",
+            })}
+            description={intl.formatMessage({
+              id: "settings.plugin.hooks.emptyInstalledDescription",
+            })}
+            actions={
+              onCreateTask ? (
+                <Button
+                  type="button"
+                  variant="default"
+                  size="lg"
+                  onClick={handleCreateFromAgent}
+                >
+                  <WandSparkles className="size-4" aria-hidden="true" />
+                  {intl.formatMessage({
+                    id: "settings.plugin.hooks.addFromAgent",
+                  })}
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : null}
+      </section>
 
       {loading && totalCount === 0 ? (
         <PluginLoadingState
@@ -298,31 +322,7 @@ export function PluginHooksSection({
             id: "settings.plugin.hooks.searchEmpty",
           })}
         />
-      ) : groups.length === 0 ? (
-        <PluginInstallEmptyState
-          title={intl.formatMessage({
-            id: "settings.plugin.hooks.emptyInstalledTitle",
-          })}
-          description={intl.formatMessage({
-            id: "settings.plugin.hooks.emptyInstalledDescription",
-          })}
-          actions={
-            onCreateTask ? (
-              <Button
-                type="button"
-                variant="default"
-                size="lg"
-                onClick={handleCreateFromAgent}
-              >
-                <WandSparkles className="size-4" aria-hidden="true" />
-                {intl.formatMessage({
-                  id: "settings.plugin.hooks.addFromAgent",
-                })}
-              </Button>
-            ) : undefined
-          }
-        />
-      ) : (
+      ) : groups.length > 0 ? (
         <div className="space-y-6">
           {groups.map((item) => (
             <section key={item.pluginId} className="space-y-3">
@@ -380,7 +380,7 @@ export function PluginHooksSection({
             </section>
           ))}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
