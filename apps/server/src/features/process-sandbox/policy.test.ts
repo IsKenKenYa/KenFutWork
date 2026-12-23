@@ -53,6 +53,77 @@ describe("沙箱运行时读取基线", () => {
     expect(roots.filter((path) => path === "/usr")).toHaveLength(1);
   });
 
+  it("runtimeWriteRoots 与 extraAllowedDomains 仅在非只读模式放行，且跳过不存在目录", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "kfw-cli-policy-"));
+    const root = join(directory, "project");
+    const loginDir = join(directory, "cli-auth");
+    const temporaryDirectory = join(directory, "temporary");
+    const privateDirectory = join(directory, "private");
+    try {
+      await Promise.all([
+        mkdir(root),
+        mkdir(loginDir),
+        mkdir(temporaryDirectory),
+        mkdir(privateDirectory),
+      ]);
+      const missingDir = join(directory, "missing-dir");
+      const writablePolicy = await unixPolicy({
+        scope: {
+          instanceId: "instance",
+          projectId: "project",
+          taskId: "cli-policy",
+          generation: 1,
+          rootDirectory: root,
+          additionalDirectories: [],
+          sandboxMode: "workspace-write",
+        },
+        temporaryDirectory,
+        privateDirectory,
+        runtimeWriteRoots: [loginDir, missingDir],
+        extraAllowedDomains: ["127.0.0.1", "api.example.com", "127.0.0.1"],
+        network: {
+          allowedDomains: ["existing.example.com"],
+          deniedDomains: [],
+        },
+      });
+      const canonicalLogin = await realpath(loginDir);
+      expect(writablePolicy.filesystem.allowRead).toContain(canonicalLogin);
+      expect(writablePolicy.filesystem.allowWrite).toContain(canonicalLogin);
+      expect(writablePolicy.filesystem.allowWrite).not.toContain(missingDir);
+      expect(writablePolicy.network.allowedDomains).toEqual([
+        "existing.example.com",
+        "127.0.0.1",
+        "api.example.com",
+      ]);
+
+      const readOnlyPolicy = await unixPolicy({
+        scope: {
+          instanceId: "instance",
+          projectId: "project",
+          taskId: "cli-policy-ro",
+          generation: 1,
+          rootDirectory: root,
+          additionalDirectories: [],
+          sandboxMode: "read-only",
+        },
+        temporaryDirectory,
+        privateDirectory,
+        runtimeWriteRoots: [loginDir],
+        extraAllowedDomains: ["api.example.com"],
+        network: {
+          allowedDomains: ["existing.example.com"],
+          deniedDomains: [],
+        },
+      });
+      expect(readOnlyPolicy.filesystem.allowWrite).not.toContain(
+        canonicalLogin,
+      );
+      expect(readOnlyPolicy.network.allowedDomains).toEqual([]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(process.platform !== "darwin")(
     "系统选择的开发工具仅授予自身资源，不授予安装卷和写入权限",
     async () => {

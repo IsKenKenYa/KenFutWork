@@ -121,6 +121,8 @@ export async function unixPolicy(input: {
   temporaryDirectory: string;
   privateDirectory: string;
   runtimeReadRoots?: readonly string[];
+  runtimeWriteRoots?: readonly string[];
+  extraAllowedDomains?: readonly string[];
   network: {
     allowedDomains: readonly string[];
     deniedDomains: readonly string[];
@@ -134,6 +136,23 @@ export async function unixPolicy(input: {
       path: await realpath(directory.path),
     })),
   );
+  const runtimeWrite =
+    input.scope.sandboxMode === "read-only"
+      ? []
+      : await Promise.all(
+          (input.runtimeWriteRoots ?? []).map(async (entry) => {
+            try {
+              return await realpath(entry);
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code === "ENOENT")
+                return null;
+              throw error;
+            }
+          }),
+        );
+  const resolvedRuntimeWrite = runtimeWrite.filter(
+    (entry): entry is string => entry !== null,
+  );
   const writable =
     input.scope.sandboxMode === "read-only"
       ? []
@@ -142,18 +161,25 @@ export async function unixPolicy(input: {
           ...additional
             .filter((directory) => directory.access === "read-write")
             .map((directory) => directory.path),
+          ...resolvedRuntimeWrite,
         ];
   const readOnly = additional
     .filter((directory) => directory.access === "read-only")
     .map((directory) => directory.path);
   const temporaryDirectory = await realpath(input.temporaryDirectory);
   const privateDirectory = await realpath(input.privateDirectory);
+  const mergedAllowedDomains =
+    input.scope.sandboxMode === "read-only"
+      ? []
+      : [
+          ...new Set([
+            ...input.network.allowedDomains,
+            ...(input.extraAllowedDomains ?? []),
+          ]),
+        ];
   return {
     network: {
-      allowedDomains:
-        input.scope.sandboxMode === "read-only"
-          ? []
-          : [...input.network.allowedDomains],
+      allowedDomains: mergedAllowedDomains,
       deniedDomains: [...input.network.deniedDomains],
       strictAllowlist: true,
     },
@@ -162,6 +188,7 @@ export async function unixPolicy(input: {
       allowRead: [
         root,
         ...additional.map((directory) => directory.path),
+        ...resolvedRuntimeWrite,
         temporaryDirectory,
         ...(input.internalWriteRoots ?? []),
         ...unixRuntimeReadRoots([

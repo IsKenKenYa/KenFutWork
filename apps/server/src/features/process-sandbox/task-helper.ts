@@ -291,6 +291,12 @@ class TaskProcessHelper {
         ...(options.runtimeReadRoots ?? []),
         ...(request.runtimeReadRoots ?? []),
       ],
+      ...(request.runtimeWriteRoots
+        ? { runtimeWriteRoots: request.runtimeWriteRoots }
+        : {}),
+      ...(request.extraAllowedDomains
+        ? { extraAllowedDomains: request.extraAllowedDomains }
+        : {}),
     });
     // SRT 明确的 macOS PTY ioctl 能力；仅该次 PTY 命令启用，目录与网络授权不变。
     return { ...policy, allowPty: request.pty !== undefined };
@@ -491,6 +497,15 @@ if(denied!==2||readonlyFailures.length)process.stderr.write(JSON.stringify({read
       this.assertReady(request, probe);
       const id = randomUUID();
       if (this.windowsBroker) {
+        if (
+          request.scope.sandboxMode !== "danger-full-access" &&
+          (request.extraAllowedDomains?.length ?? 0) > 0
+        ) {
+          throw new ProcessSandboxError(
+            "enforcement_unavailable",
+            "当前原生 Windows PSEC 无法落实客户端专用的受限代理策略；拒绝扩大网络权限。",
+          );
+        }
         this.assertReady(request, probe);
         const launch = await windowsLaunch({
           request,

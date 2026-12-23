@@ -77,6 +77,18 @@ export async function windowsLaunch(input: {
       path: await realpath(directory.path),
     })),
   );
+  const runtimeWrite: string[] = [];
+  if (scope.sandboxMode !== "read-only") {
+    for (const candidate of input.request.runtimeWriteRoots ?? []) {
+      try {
+        if ((await stat(candidate)).isDirectory()) {
+          runtimeWrite.push(await realpath(candidate));
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+    }
+  }
   const readwrite =
     scope.sandboxMode === "read-only"
       ? []
@@ -85,6 +97,7 @@ export async function windowsLaunch(input: {
           ...extra
             .filter((directory) => directory.access === "read-write")
             .map((directory) => directory.path),
+          ...runtimeWrite,
         ];
   const runtime = [
     process.env.SystemRoot,
