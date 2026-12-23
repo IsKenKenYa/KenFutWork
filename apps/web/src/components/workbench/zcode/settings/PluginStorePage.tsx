@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- 插件商店容器统一编排列表/详情、市场源对话框、卸载确认、试用跳转与技能刷新收尾，集中维护保证交互一致。 */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, RefreshCw, Settings } from "lucide-react";
+import { ArrowLeft, RefreshCw } from "lucide-react";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import { Button } from "@zui/components/ui/button.js";
 import { toast } from "@zui/components/ui/toast.js";
@@ -18,7 +18,6 @@ import {
   PluginHookDetails,
   PluginWarningList,
 } from "@zui/settings/InstalledPluginManagement.js";
-import { AddMarketplaceSourceDialog } from "@zui/settings/AddMarketplaceSourceDialog.js";
 import { PluginStoreListView, type PluginStoreSegment } from "@zui/settings/PluginStoreListView.js";
 import {
   PluginStoreAdvancedSection,
@@ -102,10 +101,10 @@ export function PluginStorePage({
   const [view, setView] = useState<PluginStoreView>("store");
   const [detailPluginId, setDetailPluginId] = useState<string | null>(null);
   const [segment, setSegment] = useState<PluginStoreSegment>("public");
+  const [activeSourceId, setActiveSourceId] = useState("all");
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
-  const [addSourceOpen, setAddSourceOpen] = useState(false);
   const [addMarketplaceError, setAddMarketplaceError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   // 返回列表页时恢复进入详情前的滚动位置（设置页 main 容器滚动）。
@@ -114,7 +113,7 @@ export function PluginStorePage({
   const initialNavigationTargetRef = useRef(initialNavigationTarget);
   useEffect(() => {
     if (initialNavigationTarget?.intent === "add-marketplace") {
-      setAddSourceOpen(true);
+      setSourcesOpen(true);
     }
   }, [initialNavigationTarget]);
 
@@ -347,14 +346,21 @@ export function PluginStorePage({
   }, [intl, pluginManagementService, updateMarketplace]);
 
   const handleAddMarketplace = useCallback(
-    async (source: string) => {
-      const succeeded = await addMarketplace(source, pluginManagementService);
+    async (source: string, name?: string) => {
+      const succeeded = await addMarketplace(
+        source,
+        pluginManagementService,
+        name,
+      );
       // 添加市场源的错误要和提交入口同层展示；否则全局错误条会被 Dialog 遮罩压到下面。
       setAddMarketplaceError(
         succeeded ? null : (usePluginManagementStore.getState().error ?? null),
       );
-      // 自定义市场不属于公开分段；添加成功后直接切到「个人」，让用户立刻看到刚加的来源。
-      if (succeeded) setSegment("personal");
+      // 自定义市场不属于公开分段；添加成功后直接切到「个人」并回到全部市场源视图。
+      if (succeeded) {
+        setActiveSourceId("all");
+        setSegment("personal");
+      }
       return succeeded;
     },
     [addMarketplace, pluginManagementService],
@@ -423,79 +429,105 @@ export function PluginStorePage({
         >
           {/* 返回钮左移 10px：icon-lg 的 32px 盒把 16px 箭头墨迹顶到内容列右侧 10.7px，
               与下方头像/标题的左边缘不齐；位移后墨迹与内容列同线（命中盒仍完整）。 */}
-          {onBack ? <ControlHintTooltip title={intl.formatMessage({ id: "workspace.backToWorkspace" })}><Button type="button" variant="ghost" size="icon-lg" className="-ml-2.5" aria-label={intl.formatMessage({ id: "workspace.backToWorkspace" })} onClick={onBack}><ArrowLeft className="size-4" /></Button></ControlHintTooltip> : null}
-          {view === "store" ? (
-            <div className="space-y-2">
-              <h1
-                data-testid="plugin-store-title"
-                className="text-2xl font-semibold tracking-tight text-foreground lg:text-3xl"
+          {view === "detail" ? (
+            <ControlHintTooltip
+              title={intl.formatMessage({
+                id: "settings.plugins.store.backToStore",
+              })}
+            >
+              <Button
+                type="button"
+                data-testid="plugin-store-detail-back"
+                variant="ghost"
+                size="icon-lg"
+                className="-ml-2.5"
+                aria-label={intl.formatMessage({
+                  id: "settings.plugins.store.backToStore",
+                })}
+                onClick={backToStore}
               >
-                {intl.formatMessage({ id: "workspace.openPluginsSettings" })}
-              </h1>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <p className="min-w-0 flex-1 text-ui-base leading-6 text-foreground-subtle">
-                  {intl.formatMessage({ id: "settings.plugins.store.subtitle" })}
-                </p>
-                {/* 顶栏动作：刷新 / 市场源管理（齿轮）/ 新建市场源。 */}
-                <div className="flex shrink-0 items-center gap-2">
-                  <ControlHintTooltip
-                    title={
-                      sourceCapabilities?.marketplaceSources === false ? "刷新库存" : refreshing
-                        ? intl.formatMessage({ id: "settings.plugins.refreshing" })
-                        : intl.formatMessage({ id: "settings.plugins.refresh" })
-                    }
-                  >
-                    <Button
-                      type="button"
-                      data-testid="plugin-store-refresh"
-                      variant="outline"
-                      size="icon-lg"
-                      aria-label={
-                        sourceCapabilities?.marketplaceSources === false ? "刷新库存" : refreshing
-                          ? intl.formatMessage({ id: "settings.plugins.refreshing" })
-                          : intl.formatMessage({ id: "settings.plugins.refresh" })
-                      }
-                      onClick={() => void handleRefresh()}
-                      disabled={refreshing}
-                    >
-                      <RefreshCw
-                        className={refreshing ? "size-3.5 animate-spin" : "size-3.5"}
-                        aria-hidden="true"
-                      />
-                    </Button>
-                  </ControlHintTooltip>
-                  <ControlHintTooltip
-                    title={intl.formatMessage({ id: "settings.plugins.store.sources.title" })}
-                  >
-                    <Button
-                      type="button"
-                      data-testid="plugin-store-sources-open"
-                      variant="outline"
-                      size="icon-lg"
-                      aria-label={intl.formatMessage({ id: "settings.plugins.store.sources.title" })}
-                      onClick={() => setSourcesOpen(true)}
-                    >
-                      <Settings className="size-3.5" aria-hidden="true" />
-                    </Button>
-                  </ControlHintTooltip>
-                </div>
-              </div>
-            </div>
+                <ArrowLeft className="size-4" />
+              </Button>
+            </ControlHintTooltip>
+          ) : onBack ? (
+            <ControlHintTooltip
+              title={intl.formatMessage({ id: "workspace.backToWorkspace" })}
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-lg"
+                className="-ml-2.5"
+                aria-label={intl.formatMessage({
+                  id: "workspace.backToWorkspace",
+                })}
+                onClick={onBack}
+              >
+                <ArrowLeft className="size-4" />
+              </Button>
+            </ControlHintTooltip>
           ) : null}
           {view === "store" ? (
-            <SettingsSearchInput
-              data-testid="plugin-store-search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={intl.formatMessage({
-                id: "settings.plugins.store.searchPlaceholder",
-              })}
-            />
+            <h1
+              data-testid="plugin-store-title"
+              className="text-2xl font-semibold tracking-tight text-foreground lg:text-3xl"
+            >
+              {intl.formatMessage({ id: "workspace.openPluginsSettings" })}
+            </h1>
+          ) : null}
+          {view === "store" ? (
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <SettingsSearchInput
+                  data-testid="plugin-store-search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={intl.formatMessage({
+                    id: "settings.plugins.store.searchPlaceholder",
+                  })}
+                />
+              </div>
+              <ControlHintTooltip
+                title={
+                  sourceCapabilities?.marketplaceSources === false
+                    ? "刷新库存"
+                    : refreshing
+                      ? intl.formatMessage({ id: "settings.plugins.refreshing" })
+                      : intl.formatMessage({ id: "settings.plugins.refresh" })
+                }
+              >
+                <Button
+                  type="button"
+                  data-testid="plugin-store-refresh"
+                  variant="outline"
+                  size="icon-lg"
+                  className="shrink-0"
+                  aria-label={
+                    sourceCapabilities?.marketplaceSources === false
+                      ? "刷新库存"
+                      : refreshing
+                        ? intl.formatMessage({
+                            id: "settings.plugins.refreshing",
+                          })
+                        : intl.formatMessage({ id: "settings.plugins.refresh" })
+                  }
+                  onClick={() => void handleRefresh()}
+                  disabled={refreshing}
+                >
+                  <RefreshCw
+                    className={
+                      refreshing ? "size-3.5 animate-spin" : "size-3.5"
+                    }
+                    aria-hidden="true"
+                  />
+                </Button>
+              </ControlHintTooltip>
+            </div>
           ) : null}
         </header>
       ) : null}
 
-      {error && !addSourceOpen ? (
+      {error && !sourcesOpen ? (
         <div
           className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive"
           data-testid="plugin-store-error"
@@ -583,6 +615,8 @@ export function PluginStorePage({
           onQueryChange={setQuery}
           segment={segment}
           onSegmentChange={setSegment}
+          activeSourceId={activeSourceId}
+          onSourceChange={setActiveSourceId}
           onOpenManage={onManageInstalled}
           hideSearch
         />
@@ -606,24 +640,21 @@ export function PluginStorePage({
       />
       <PluginStoreSourcesDialog
         open={sourcesOpen}
-        onOpenChange={setSourcesOpen}
+        onOpenChange={(nextOpen) => {
+          setSourcesOpen(nextOpen);
+          if (!nextOpen) setAddMarketplaceError(null);
+        }}
         marketplaces={marketplaces}
+        onAddMarketplace={handleAddMarketplace}
+        onValidateSource={platform.pluginMarketSourceValidate}
         onUpdateMarketplace={(marketplace) =>
           void updateMarketplace(marketplace, pluginManagementService)
         }
         onRemoveMarketplace={(marketplace) =>
           void removeMarketplace(marketplace, pluginManagementService)
         }
+        addError={addMarketplaceError}
         operationId={operationId}
-        unavailable={sourceCapabilities?.marketplaceSources === false}
-      />
-      <AddMarketplaceSourceDialog
-        open={addSourceOpen}
-        onOpenChange={setAddSourceOpen}
-        onAddMarketplace={handleAddMarketplace}
-        operationId={operationId}
-        error={addMarketplaceError}
-        mode="marketplace"
         unavailable={sourceCapabilities?.marketplaceSources === false}
       />
     </div>

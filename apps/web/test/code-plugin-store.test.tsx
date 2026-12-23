@@ -114,7 +114,7 @@ async function openInstancePlugins(
   return { calls, page, view, openStore };
 }
 
-it("插件设置添加菜单依次是浏览市场、Agent 创建、从 URL 安装、从压缩包安装、添加市场", async () => {
+it("插件设置添加菜单依次是浏览市场、从 Agent 创建、从 URL 安装、从压缩包安装、添加市场", async () => {
   const { openStore } = await openInstancePlugins();
   expect(screen.queryByTestId("plugin-store-browse")).toBeNull();
   await userEvent.click(screen.getByTestId("plugin-settings-add"));
@@ -125,7 +125,7 @@ it("插件设置添加菜单依次是浏览市场、Agent 创建、从 URL 安�
       .map((item) => item.textContent?.trim()),
   ).toEqual([
     "浏览市场",
-    "Agent 创建",
+    "从 Agent 创建",
     "从 URL 安装",
     "从压缩包安装",
     "添加市场",
@@ -338,9 +338,6 @@ it("原市场个人目录保留已停用的真实安装卡，显示版本与详�
       </PlatformProvider>
     </ServiceProvider>,
   );
-  await userEvent.click(
-    await screen.findByTestId("plugin-store-segment-personal"),
-  );
   expect(await screen.findByText("Probe", { exact: true })).not.toBeNull();
   expect(screen.queryByRole("button", { name: "安装" })).toBeNull();
   await userEvent.click(screen.getByText("Probe", { exact: true }));
@@ -416,9 +413,7 @@ async function renderPluginDetailsFixture(input: {
       </PlatformProvider>
     </ServiceProvider>,
   );
-  await userEvent.click(
-    await screen.findByTestId("plugin-store-segment-personal"),
-  );
+  await screen.findByTestId("plugin-store-source-pill-all");
   return { calls, workspaceIdentity };
 }
 
@@ -660,7 +655,7 @@ it("原候选详情才按名称与来源describe，加载失败可重试，成�
   ).toBe(false);
 });
 
-it("原公开市场展示随发行的官方插件，本机分段不重复列出", async () => {
+it("插件市场移除公开与本机分段，以全部/官方插件 pill 切换且样式一致", async () => {
   await renderPluginDetailsFixture({
     workspacePath: "/official-fixture",
     list: zcodePluginsListResultSchema.parse({ plugins: [], diagnostics: [] }),
@@ -668,8 +663,14 @@ it("原公开市场展示随发行的官方插件，本机分段不重复列出"
       marketplaces: [
         {
           id: "kenfutwork-bundled",
-          name: "KenFutWork 官方插件",
+          name: "官方插件",
           source: { type: "builtin" },
+          pluginCount: 1,
+        },
+        {
+          id: "ext:team",
+          name: "团队源",
+          source: { type: "url", url: "https://team.example.com/market.json" },
           pluginCount: 1,
         },
       ],
@@ -682,6 +683,14 @@ it("原公开市场展示随发行的官方插件，本机分段不重复列出"
           version: "1.0.0",
           listing: { displayName: "米家" },
         },
+        {
+          id: "ext:team__helper",
+          name: "team-helper",
+          marketplace: "ext:team",
+          installed: false,
+          version: "1.0.0",
+          listing: { displayName: "团队助手" },
+        },
       ],
       installedPlugins: [],
       restorableBuiltins: [],
@@ -689,12 +698,21 @@ it("原公开市场展示随发行的官方插件，本机分段不重复列出"
       capability: { supported: true },
     }),
   });
-  expect(screen.getByTestId("plugin-store-segment-personal").textContent).toBe(
-    "本机",
+  expect(screen.queryByTestId("plugin-store-segment-public")).toBeNull();
+  expect(screen.queryByTestId("plugin-store-segment-personal")).toBeNull();
+  const allPill = screen.getByTestId("plugin-store-source-pill-all");
+  const officialPill = screen.getByTestId(
+    "plugin-store-source-pill-kenfutwork-bundled",
   );
-  expect(screen.queryByText("米家", { exact: true })).toBeNull();
-  await userEvent.click(screen.getByTestId("plugin-store-segment-public"));
+  expect(allPill.textContent).toBe("全部");
+  expect(officialPill.textContent).toBe("官方插件");
+  expect(allPill.className).toContain("text-ui-base");
+  expect(allPill.className).toContain("py-1");
   expect(await screen.findByText("米家", { exact: true })).not.toBeNull();
+  expect(await screen.findByText("团队助手", { exact: true })).not.toBeNull();
+  await userEvent.click(officialPill);
+  expect(await screen.findByText("米家", { exact: true })).not.toBeNull();
+  expect(screen.queryByText("团队助手", { exact: true })).toBeNull();
   expect(screen.getByText("官方", { exact: true })).not.toBeNull();
 });
 
@@ -761,4 +779,192 @@ it("停用的本机包仍显示安装记录中的真实图标及名称", async (
       document.querySelector('img[src="blob:https://host.example/local-icon"]'),
     ).not.toBeNull(),
   );
+});
+
+it("插件详情页点击返回回到插件市场列表（上一级），不触发返回工作区", async () => {
+  const onBack = vi.fn();
+  const id = "local__back-check";
+  vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
+    if (url.endsWith("/events"))
+      return codeHostNotificationResponse(options?.signal ?? undefined);
+    const call: PluginRpcCall = JSON.parse(String(options?.body));
+    if (call.service === "client-config")
+      return Response.json({ result: { pluginStoreOrder: null } });
+    if (call.method === "listPlugins")
+      return Response.json({ result: { plugins: [], diagnostics: [] } });
+    if (call.method === "describePlugin")
+      return Response.json({
+        result: { components: [], diagnostics: [] },
+      });
+    return Response.json({
+      result: zcodePluginsOverviewResultSchema.parse({
+        marketplaces: [
+          {
+            id: "kenfutwork-bundled",
+            name: "官方插件",
+            source: { type: "builtin" },
+            pluginCount: 1,
+          },
+        ],
+        availablePlugins: [
+          {
+            id,
+            name: "back-check",
+            marketplace: "kenfutwork-bundled",
+            installed: false,
+            version: "1.0.0",
+            listing: { displayName: "返回校验插件" },
+          },
+        ],
+        installedPlugins: [],
+        restorableBuiltins: [],
+        diagnostics: [],
+        capability: { supported: true },
+      }),
+    });
+  });
+  client = new CodeHttpChannelClient({ apiBase: "https://host.example" });
+  await client.connect();
+  render(
+    <ServiceProvider services={client.services}>
+      <PlatformProvider platform={createCodePlatform(client)}>
+        <ZCodeIntlProvider initialLocale="zh-CN">
+          <StoreProvider broadcastService={client.services.broadcastService}>
+            <TabStoreProvider>
+              <TooltipProvider>
+                <PluginStorePage
+                  workspacePath="/back-fixture"
+                  onManageInstalled={() => {}}
+                  onBack={onBack}
+                />
+              </TooltipProvider>
+            </TabStoreProvider>
+          </StoreProvider>
+        </ZCodeIntlProvider>
+      </PlatformProvider>
+    </ServiceProvider>,
+  );
+  await userEvent.click(
+    await screen.findByText("返回校验插件", { exact: true }),
+  );
+  expect(
+    (await screen.findByTestId("plugin-store-root")).getAttribute("data-view"),
+  ).toBe("detail");
+  await userEvent.click(screen.getByTestId("plugin-store-detail-back"));
+  await waitFor(() =>
+    expect(
+      screen.getByTestId("plugin-store-root").getAttribute("data-view"),
+    ).toBe("store"),
+  );
+  expect(onBack).not.toHaveBeenCalled();
+});
+
+it("已安装条溢出时隐藏滚动条并显示左右箭头按钮，点击平滑翻动", async () => {
+  const scrollBySpy = vi.fn();
+  const originalScrollBy = Element.prototype.scrollBy;
+  Element.prototype.scrollBy = scrollBySpy;
+  try {
+    const installed = Array.from({ length: 12 }, (_, index) => ({
+      id: `local__strip-${index}`,
+      name: `strip-${index}`,
+      marketplace: "kenfutwork-local",
+      version: "1.0.0",
+      enabled: true,
+      source: "url",
+      rootPath: `/packages/strip-${index}`,
+      skillRootCount: 0,
+      commandRootCount: 0,
+      mcpServerNames: [],
+    }));
+    await renderPluginDetailsFixture({
+      workspacePath: "/strip-fixture",
+      list: zcodePluginsListResultSchema.parse({
+        plugins: installed,
+        diagnostics: [],
+      }),
+      overview: zcodePluginsOverviewResultSchema.parse({
+        marketplaces: [
+          {
+            id: "kenfutwork-local",
+            name: "本机插件",
+            source: { type: "local", path: "/packages" },
+            pluginCount: installed.length,
+          },
+        ],
+        availablePlugins: [],
+        installedPlugins: installed.map((item) => ({
+          id: item.id,
+          name: item.name,
+          marketplace: item.marketplace,
+          version: item.version,
+          enabled: true,
+          scope: "user" as const,
+          listing: { displayName: `插件 ${item.name}` },
+        })),
+        restorableBuiltins: [],
+        diagnostics: [],
+        capability: { supported: true },
+      }),
+    });
+    const scrollEl = await screen.findByTestId("plugin-store-installed-scroll");
+    expect(scrollEl.className).not.toContain("sm:-mx-2");
+    expect(scrollEl.className).toContain("[scrollbar-width:none]");
+    expect(scrollEl.className).toContain("[&::-webkit-scrollbar]:hidden");
+    expect(
+      screen.queryByTestId("plugin-store-installed-scroll-left"),
+    ).toBeNull();
+    expect(
+      screen.queryByTestId("plugin-store-installed-scroll-right"),
+    ).toBeNull();
+
+    // 模拟横向溢出：右侧箭头出现，点击向右滚动后左侧箭头出现
+    let currentLeft = 0;
+    Object.defineProperty(scrollEl, "clientWidth", {
+      configurable: true,
+      value: 300,
+    });
+    Object.defineProperty(scrollEl, "scrollWidth", {
+      configurable: true,
+      value: 900,
+    });
+    Object.defineProperty(scrollEl, "scrollLeft", {
+      configurable: true,
+      get: () => currentLeft,
+      set: (value: number) => {
+        currentLeft = value;
+      },
+    });
+    await act(async () => {
+      scrollEl.dispatchEvent(new Event("scroll"));
+    });
+    const rightBtn = await screen.findByTestId(
+      "plugin-store-installed-scroll-right",
+    );
+    expect(
+      screen.queryByTestId("plugin-store-installed-scroll-left"),
+    ).toBeNull();
+    await userEvent.click(rightBtn);
+    expect(scrollBySpy).toHaveBeenCalledWith({
+      left: 210,
+      behavior: "smooth",
+    });
+
+    currentLeft = 600;
+    await act(async () => {
+      scrollEl.dispatchEvent(new Event("scroll"));
+    });
+    const leftBtn = await screen.findByTestId(
+      "plugin-store-installed-scroll-left",
+    );
+    expect(
+      screen.queryByTestId("plugin-store-installed-scroll-right"),
+    ).toBeNull();
+    await userEvent.click(leftBtn);
+    expect(scrollBySpy).toHaveBeenCalledWith({
+      left: -210,
+      behavior: "smooth",
+    });
+  } finally {
+    Element.prototype.scrollBy = originalScrollBy;
+  }
 });

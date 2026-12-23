@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 
 /**
- * 技能页的「添加」入口：浏览市场 / Agent 创建 / 从 URL 导入 / 从压缩包导入 / 添加市场。
+ * 技能页的「添加」入口：浏览市场 / 从 Agent 创建 / 从 URL 导入 / 从压缩包导入 / 添加市场。
  * 宿主未接通技能市场时不传 `onBrowseMarketplace` / `onAddMarketplace`，市场相关项不出现。
  */
 export function SkillAddMenu({

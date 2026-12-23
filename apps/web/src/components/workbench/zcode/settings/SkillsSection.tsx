@@ -231,6 +231,9 @@ export function SkillsSection({
     useState<SkillSourceImportMode | null>(null);
   const [marketDialogOpen, setMarketDialogOpen] = useState(false);
   const [marketSourceDialogOpen, setMarketSourceDialogOpen] = useState(false);
+  const [refreshingMarketSourceId, setRefreshingMarketSourceId] = useState<
+    string | null
+  >(null);
   // 技能市场由宿主提供；技能列表里带市场包名的，就是此前从市场添加过的
   const skillMarketplace = platform.skillMarketplace;
   const installedMarketPackages = useMemo(
@@ -1098,12 +1101,74 @@ export function SkillsSection({
         open={marketSourceDialogOpen}
         onOpenChange={setMarketSourceDialogOpen}
         title={intl.formatMessage({
+          id: "settings.plugins.store.sources.title",
+        })}
+        addLabel={intl.formatMessage({
           id: "settings.skills.marketSource.title",
         })}
-        hint={intl.formatMessage({ id: "settings.skills.marketSource.hint" })}
         placeholder={intl.formatMessage({
           id: "settings.skills.marketSource.placeholder",
         })}
+        unitLabel={intl.formatMessage({
+          id: "settings.marketplaceSource.unit.skills",
+        })}
+        builtinSources={[
+          {
+            id: "official",
+            name: intl.formatMessage({
+              id: "settings.skills.marketplace.officialSource",
+            }),
+            badge: intl.formatMessage({
+              id: "settings.marketplaceSource.builtinBadge",
+            }),
+            subtitle: "https://skills.sh",
+          },
+          {
+            id: "skills-sh",
+            name: intl.formatMessage({
+              id: "settings.skills.marketplace.skillsShSource",
+            }),
+            badge: intl.formatMessage({
+              id: "settings.marketplaceSource.builtinBadge",
+            }),
+            subtitle: "https://skills.sh/api/search",
+          },
+          {
+            id: "anthropic-skills",
+            name: intl.formatMessage({
+              id: "settings.skills.marketplace.anthropicSource",
+            }),
+            badge: intl.formatMessage({
+              id: "settings.marketplaceSource.builtinBadge",
+            }),
+            subtitle: "https://github.com/anthropics/skills",
+          },
+        ]}
+        refreshingSourceId={refreshingMarketSourceId}
+        onRefresh={async (sourceId) => {
+          if (!skillMarketplace || refreshingMarketSourceId) return;
+          setRefreshingMarketSourceId(sourceId ?? "*");
+          try {
+            const targetSource =
+              sourceId === "official" ||
+              sourceId === "skills-sh" ||
+              sourceId === "anthropic-skills"
+                ? sourceId
+                : "all";
+            await skillMarketplace.search({
+              query: "",
+              page: 1,
+              limit: 20,
+              source: targetSource,
+              refresh: true,
+            });
+            toast(intl.formatMessage({ id: "settings.plugins.store.sources.updated" }));
+          } catch (cause) {
+            toast(cause instanceof Error ? cause.message : String(cause));
+          } finally {
+            setRefreshingMarketSourceId(null);
+          }
+        }}
         actions={skillMarketplace?.marketSources}
       />
       <RemoteSyncDialogs

@@ -629,6 +629,9 @@ export function McpSettingsSection({
   const mcpMarketplace = platform.mcpMarketplace;
   const [marketDialogOpen, setMarketDialogOpen] = useState(false);
   const [marketSourceDialogOpen, setMarketSourceDialogOpen] = useState(false);
+  const [refreshingMarketSourceId, setRefreshingMarketSourceId] = useState<
+    string | null
+  >(null);
   const [remoteMcpSyncOpen, setRemoteMcpSyncOpen] = useState(false);
   const query = searchQuery;
   const [editorMode, setEditorMode] = useState<McpEditorMode>("form");
@@ -1566,11 +1569,57 @@ export function McpSettingsSection({
       <MarketplaceSourceDialog
         open={marketSourceDialogOpen}
         onOpenChange={setMarketSourceDialogOpen}
-        title={intl.formatMessage({ id: "settings.mcp.marketSource.title" })}
-        hint={intl.formatMessage({ id: "settings.mcp.marketSource.hint" })}
+        title={intl.formatMessage({ id: "settings.plugins.store.sources.title" })}
+        addLabel={intl.formatMessage({ id: "settings.mcp.marketSource.title" })}
         placeholder={intl.formatMessage({
           id: "settings.mcp.marketSource.placeholder",
         })}
+        unitLabel={intl.formatMessage({
+          id: "settings.marketplaceSource.unit.mcpServers",
+        })}
+        builtinSources={[
+          {
+            id: "official",
+            name: intl.formatMessage({
+              id: "settings.mcp.marketplace.officialSource",
+            }),
+            badge: intl.formatMessage({
+              id: "settings.marketplaceSource.builtinBadge",
+            }),
+            subtitle: "https://github.com/anthropics/claude-plugins-official",
+          },
+          {
+            id: "registry",
+            name: intl.formatMessage({
+              id: "settings.mcp.marketplace.registrySource",
+            }),
+            badge: intl.formatMessage({
+              id: "settings.marketplaceSource.builtinBadge",
+            }),
+            subtitle: "https://registry.modelcontextprotocol.io",
+          },
+        ]}
+        refreshingSourceId={refreshingMarketSourceId}
+        onRefresh={async (sourceId) => {
+          if (!mcpMarketplace || refreshingMarketSourceId) return;
+          setRefreshingMarketSourceId(sourceId ?? "*");
+          try {
+            if (sourceId === "registry" && mcpMarketplace.searchRegistry) {
+              await mcpMarketplace.searchRegistry({
+                query: "",
+                limit: 50,
+                refresh: true,
+              });
+            } else {
+              await mcpMarketplace.read({ refresh: true });
+            }
+            toast(intl.formatMessage({ id: "settings.plugins.store.sources.updated" }));
+          } catch (cause) {
+            toast(cause instanceof Error ? cause.message : String(cause));
+          } finally {
+            setRefreshingMarketSourceId(null);
+          }
+        }}
         actions={mcpMarketplace?.marketSources}
       />
       <Dialog

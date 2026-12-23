@@ -1011,7 +1011,7 @@ it("市场分页加载过程中与加载完成后顺序不变，新条目只追�
   expect(after[2]).toContain("zoom-mcp");
 });
 
-it("市场服务超过一页时先显示二十条，加载更多再展开剩余", async () => {
+it("市场服务超过一页时先显示二十条，可通过分页栏翻页切换", async () => {
   await openNativeMcpEditor({
     skipEdit: true,
     marketplace: { serverCount: 25 },
@@ -1021,32 +1021,68 @@ it("市场服务超过一页时先显示二十条，加载更多再展开剩余"
   await waitFor(() =>
     expect(screen.getAllByTestId("mcp-marketplace-item")).toHaveLength(20),
   );
-  fireEvent.click(screen.getByRole("button", { name: "加载更多" }));
-  await waitFor(() =>
-    expect(screen.getAllByTestId("mcp-marketplace-item")).toHaveLength(25),
+  expect(screen.getByTestId("mcp-marketplace-page-summary").textContent).toBe(
+    "第 1-20 项，共 25 项",
   );
-  expect(screen.queryByRole("button", { name: "加载更多" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+  await waitFor(() =>
+    expect(screen.getAllByTestId("mcp-marketplace-item")).toHaveLength(5),
+  );
+  expect(screen.getByTestId("mcp-marketplace-page-summary").textContent).toBe(
+    "第 21-25 项，共 25 项",
+  );
+  expect(screen.getByText("srv-25")).toBeTruthy();
+  expect(screen.queryByText("srv-1")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "第 1 页" }));
+  await waitFor(() =>
+    expect(screen.getAllByTestId("mcp-marketplace-item")).toHaveLength(20),
+  );
+  expect(screen.getByText("srv-1")).toBeTruthy();
 });
 
-it("添加市场对话框校验 http(s) 地址，保存后可移除来源", async () => {
+it("MCP 页「已安装」改为「用户已安装」，区分下方插件自带 MCP", async () => {
+  await openNativeMcpEditor({ skipEdit: true });
+  expect(screen.getByRole("heading", { name: /^用户已安装\s*\d*$/ })).toBeTruthy();
+});
+
+it("市场源弹窗左侧打开添加 MCP 市场，提示在输入框内，校验 http(s) 地址并可保存/移除来源", async () => {
   const { calls } = await openNativeMcpEditor({ skipEdit: true });
   await openMcpAddMenu();
   fireEvent.click(screen.getByTestId("mcp-add-market-source"));
-  const dialog = await screen.findByRole("dialog", { name: "添加 MCP 市场" });
-  expect(within(dialog).getByText("JSON 需含 mcpServers")).toBeTruthy();
-  const input = within(dialog).getByTestId(
+  const dialog = await screen.findByRole("dialog", { name: "市场源" });
+  expect(within(dialog).getByText("Claude 官方市场")).toBeTruthy();
+  expect(within(dialog).getByText("官方 MCP 注册表")).toBeTruthy();
+  expect(within(dialog).getAllByText("内置")).toHaveLength(2);
+  expect(
+    within(dialog).getAllByTestId("marketplace-source-refresh"),
+  ).toHaveLength(2);
+  expect(within(dialog).queryByText("还没有登记任何市场源")).toBeNull();
+  expect(within(dialog).queryByText("JSON 需含 mcpServers")).toBeNull();
+  const openAdd = within(dialog).getByTestId("marketplace-source-open-add");
+  expect(openAdd.className).not.toContain("bg-primary");
+  expect(openAdd.className).toContain("border-border");
+  fireEvent.click(within(dialog).getAllByTestId("marketplace-source-refresh")[0]!);
+  fireEvent.click(openAdd);
+  const addDialog = await screen.findByTestId("market-source-add-dialog");
+  const input = within(addDialog).getByTestId(
     "marketplace-source-input",
   ) as HTMLInputElement;
+  expect(input.placeholder).toContain("JSON 需含 mcpServers");
   fireEvent.change(input, { target: { value: "file:///tmp/market.json" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "添加" }));
-  expect(await within(dialog).findByText("请输入 http(s) 地址")).toBeTruthy();
+  fireEvent.click(within(addDialog).getByRole("button", { name: "确定" }));
+  expect(
+    await within(addDialog).findByText("请输入 http(s) 地址"),
+  ).toBeTruthy();
   expect(calls.filter((call) => call.service === "instance-settings")).toEqual(
     [],
   );
   fireEvent.change(input, {
     target: { value: "https://example.com/mcp-market.json" },
   });
-  fireEvent.click(within(dialog).getByRole("button", { name: "添加" }));
+  fireEvent.click(within(addDialog).getByRole("button", { name: "确定" }));
+  await waitFor(() =>
+    expect(screen.queryByTestId("market-source-add-dialog")).toBeNull(),
+  );
   await within(dialog).findByTestId("marketplace-source-row");
   expect(
     within(dialog).getByText("https://example.com/mcp-market.json"),

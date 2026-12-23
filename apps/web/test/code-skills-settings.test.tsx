@@ -600,22 +600,24 @@ async function openMarketplace(
   return { ...opened, dialog };
 }
 
-it("「添加」下拉依次是浏览市场、Agent 创建、从 URL 导入、从压缩包导入、添加市场", async () => {
+it("「添加」下拉依次是浏览市场、从 Agent 创建、从 URL 导入、从压缩包导入、添加市场", async () => {
   await openSkillsPage();
   expect(menuItemNames(await openAddMenu())).toEqual([
     "浏览市场",
-    "Agent 创建",
+    "从 Agent 创建",
     "从 URL 导入",
     "从压缩包导入",
     "添加市场",
   ]);
 });
 
-it("「Agent 创建」以创造模式创建新任务", async () => {
+it("「从 Agent 创建」以创造模式创建新任务", async () => {
   const onCreateTask = vi.fn();
   await openSkillsPage({ onCreateTask });
   await openAddMenu();
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Agent 创建" }));
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "从 Agent 创建" }),
+  );
   expect(onCreateTask).toHaveBeenCalledWith(
     expect.objectContaining({
       initialPrompt: "创建一个技能：\n",
@@ -627,7 +629,7 @@ it("「Agent 创建」以创造模式创建新任务", async () => {
 it("宿主未接通技能市场时，下拉里不出现浏览市场与添加市场", async () => {
   await openSkillsPage({ withoutMarketplace: true });
   expect(menuItemNames(await openAddMenu())).toEqual([
-    "Agent 创建",
+    "从 Agent 创建",
     "从 URL 导入",
     "从压缩包导入",
   ]);
@@ -772,21 +774,46 @@ it("导入来源失败时在对话框里显示原因且不假装导入", async (
   expect(calls.filter((call) => call.service === "settings-sync")).toEqual([]);
 });
 
-it("添加技能市场对话框保存与移除来源地址", async () => {
+it("技能页「已安装」改为「用户已安装」，区分下方插件自带技能", async () => {
+  await openSkillsPage();
+  expect(
+    await screen.findByRole("heading", { name: /^用户已安装\s*\d*$/ }),
+  ).toBeTruthy();
+});
+
+it("市场源弹窗左侧打开添加技能市场，提示在输入框内，支持保存与移除来源地址", async () => {
   const { calls } = await openSkillsPage();
   await openAddMenu();
   fireEvent.click(await screen.findByRole("menuitem", { name: "添加市场" }));
   const dialog = await screen.findByRole("dialog", {
-    name: "添加技能市场",
+    name: "市场源",
   });
-  expect(within(dialog).getByText("JSON 需含 skills")).toBeTruthy();
-  const input = within(dialog).getByTestId(
+  expect(within(dialog).getByText("skills.sh 官方")).toBeTruthy();
+  expect(within(dialog).getByText("skills.sh 精选搜索")).toBeTruthy();
+  expect(within(dialog).getByText("Anthropic 官方技能")).toBeTruthy();
+  expect(within(dialog).getAllByText("内置")).toHaveLength(3);
+  expect(
+    within(dialog).getAllByTestId("marketplace-source-refresh"),
+  ).toHaveLength(3);
+  expect(within(dialog).queryByText("还没有登记任何市场源")).toBeNull();
+  expect(within(dialog).queryByText("JSON 需含 skills")).toBeNull();
+  const openAdd = within(dialog).getByTestId("marketplace-source-open-add");
+  expect(openAdd.className).not.toContain("bg-primary");
+  expect(openAdd.className).toContain("border-border");
+  fireEvent.click(within(dialog).getAllByTestId("marketplace-source-refresh")[0]!);
+  fireEvent.click(openAdd);
+  const addDialog = await screen.findByTestId("market-source-add-dialog");
+  const input = within(addDialog).getByTestId(
     "marketplace-source-input",
   ) as HTMLInputElement;
+  expect(input.placeholder).toContain("JSON 需含 skills");
   fireEvent.change(input, {
     target: { value: "https://example.com/skills-market.json" },
   });
-  fireEvent.click(within(dialog).getByRole("button", { name: "添加" }));
+  fireEvent.click(within(addDialog).getByRole("button", { name: "确定" }));
+  await waitFor(() =>
+    expect(screen.queryByTestId("market-source-add-dialog")).toBeNull(),
+  );
   await within(dialog).findByTestId("marketplace-source-row");
   fireEvent.click(within(dialog).getByRole("button", { name: "移除市场" }));
   await waitFor(() =>
@@ -833,24 +860,36 @@ it("输入关键词后等输入停下再按关键词搜索", async () => {
   );
 });
 
-it("超过一页时出现「加载更多」，点击后取下一页接在后面", async () => {
+it("超过一页时显示底部分页栏，点击下一页切换并支持切换每页条数", async () => {
   const { calls, dialog } = await openMarketplace({
     marketplace: { total: 25 },
   });
   await within(dialog).findAllByTestId("skill-marketplace-item");
+  expect(
+    within(dialog).getByTestId("skill-marketplace-page-summary").textContent,
+  ).toBe("第 1-20 项，共 25 项");
   fireEvent.click(
-    await within(dialog).findByRole("button", { name: "加载更多" }),
+    await within(dialog).findByRole("button", { name: "下一页" }),
   );
   await waitFor(() =>
     expect(
       within(dialog).getAllByTestId("skill-marketplace-item"),
-    ).toHaveLength(25),
+    ).toHaveLength(5),
   );
+  expect(
+    within(dialog).getByTestId("skill-marketplace-page-summary").textContent,
+  ).toBe("第 21-25 项，共 25 项");
   expect(marketplaceCalls(calls).map((call) => call.args[0])).toEqual([
     { q: "", page: 1, limit: 20 },
     { q: "", page: 2, limit: 20 },
   ]);
-  expect(within(dialog).queryByRole("button", { name: "加载更多" })).toBeNull();
+  expect(
+    (
+      within(dialog).getByRole("button", {
+        name: "下一页",
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
 });
 
 it("市场里点「添加」安装该技能并刷新技能列表，条目变成「已添加」", async () => {
@@ -952,9 +991,9 @@ it("市场没有结果时显示「没有找到技能」", async () => {
 it("翻下一页失败时保留已有结果，点「重试」只补取失败的那一页", async () => {
   const marketplace = { search: "ok" as "ok" | "fail", total: 25 };
   const { calls, dialog } = await openMarketplace({ marketplace });
-  const more = await within(dialog).findByRole("button", { name: "加载更多" });
+  const next = await within(dialog).findByRole("button", { name: "下一页" });
   marketplace.search = "fail";
-  fireEvent.click(more);
+  fireEvent.click(next);
   const retry = await within(dialog).findByRole("button", { name: "重试" });
   expect(within(dialog).getAllByTestId("skill-marketplace-item")).toHaveLength(
     20,
@@ -964,7 +1003,7 @@ it("翻下一页失败时保留已有结果，点「重试」只补取失败的�
   await waitFor(() =>
     expect(
       within(dialog).getAllByTestId("skill-marketplace-item"),
-    ).toHaveLength(25),
+    ).toHaveLength(5),
   );
   expect(marketplaceCalls(calls).map((call) => call.args[0])).toEqual([
     { q: "", page: 1, limit: 20 },
@@ -1278,12 +1317,12 @@ it("原技能目录的诊断条目无效时明确失败，保留原页面", asyn
   expect(screen.queryByText("尚未安装技能")).toBeNull();
 });
 
-it("空态操作按钮与右上角「添加」下拉统一：含 Agent 创建、浏览市场、从 URL 导入与从压缩包导入", async () => {
+it("空态操作按钮与右上角「添加」下拉统一：含从 Agent 创建、浏览市场、从 URL 导入与从压缩包导入", async () => {
   const onCreateTask = vi.fn();
   await openSkillsPage({ empty: true, onCreateTask });
   await screen.findByText("尚未安装技能");
 
-  const createButton = screen.getByRole("button", { name: "Agent 创建" });
+  const createButton = screen.getByRole("button", { name: "从 Agent 创建" });
   const marketButton = screen.getByRole("button", { name: "浏览市场" });
   const urlButton = screen.getByRole("button", { name: "从 URL 导入" });
   const zipButton = screen.getByRole("button", { name: "从压缩包导入" });
@@ -1310,7 +1349,7 @@ it("空态操作按钮与右上角「添加」下拉统一：含 Agent 创建、
 it("宿主未接通技能市场时，空态也不展示浏览市场", async () => {
   await openSkillsPage({ empty: true, withoutMarketplace: true });
   await screen.findByText("尚未安装技能");
-  expect(screen.getByRole("button", { name: "Agent 创建" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "从 Agent 创建" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "从 URL 导入" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "从压缩包导入" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "浏览市场" })).toBeNull();

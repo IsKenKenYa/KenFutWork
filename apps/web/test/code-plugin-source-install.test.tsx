@@ -43,6 +43,7 @@ async function openSourceMarket(
   pageMode: "settings" | "store" = "settings",
 ) {
   const calls: Array<{ service: string; method: string; args: unknown[] }> = [];
+  const validateRequests: Array<{ path: string; body: unknown }> = [];
   const zipUploads: Array<{ path: string; file: File }> = [];
   const manifest = pluginBundleManifestSchema.parse({
     name: "source-ui",
@@ -87,6 +88,17 @@ async function openSourceMarket(
   vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
     if (url.endsWith("/events"))
       return codeHostNotificationResponse(options?.signal ?? undefined);
+    if (url.endsWith("/api/plugins/market-sources/validate")) {
+      const body = JSON.parse(String(options?.body ?? "{}"));
+      validateRequests.push({ path: url, body });
+      return Response.json({
+        url: body.url,
+        name: "Demo Plugin Market",
+        description: null,
+        count: 3,
+        kind: "claude",
+      });
+    }
     if (
       url.endsWith("/api/plugins/inspect-zip") ||
       url.endsWith("/api/plugins/install-zip")
@@ -195,6 +207,7 @@ async function openSourceMarket(
   const view = render(page(client));
   return {
     calls,
+    validateRequests,
     zipUploads,
     changeHost: (host: CodeHttpChannelClient) => view.rerender(page(host)),
   };
@@ -225,28 +238,85 @@ it("插件设置菜单可从 URL 安装，输入不合法前不能提交", async
   ).toEqual([]);
 });
 
-it("插件市场页不再放安装菜单，市场源管理仍明确外部市场源未接入且零写入", async () => {
-  const { calls } = await openSourceMarket({}, "store");
+it("插件市场页去掉副标题、顶栏齿轮与内侧市场源按钮，刷新位于搜索框右侧；插件管理外侧打开统一市场源弹窗", async () => {
+  const store = await openSourceMarket({}, "store");
+  await waitFor(() =>
+    expect(
+      store.calls.some((call) => call.method === "getPluginsOverview"),
+    ).toBe(true),
+  );
+  expect(screen.queryByTestId("plugin-store-create")).toBeNull();
+  expect(screen.queryByTestId("plugin-add-menu")).toBeNull();
+  expect(screen.queryByTestId("plugin-store-sources-open")).toBeNull();
+  expect(screen.queryByTestId("plugin-store-manage-sources")).toBeNull();
+  expect(
+    screen.queryByText("用插件为 KenFutWork 扩展技能、命令与 MCP 能力"),
+  ).toBeNull();
+  // 搜索框与刷新按钮处于同一行容器内，刷新在搜索框右侧
+  const search = screen.getByTestId("plugin-store-search");
+  const refresh = screen.getByTestId("plugin-store-refresh");
+  expect(
+    search.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).not.toBe(0);
+  // 市场源切换 pill 只显示文字（无数量与地球图标）
+  const allPill = screen.getByTestId("plugin-store-source-pill-all");
+  expect(allPill.textContent).toBe("全部");
+  expect(allPill.querySelector("svg")).toBeNull();
+
+  cleanup();
+  const { calls, validateRequests } = await openSourceMarket({}, "settings");
   await waitFor(() =>
     expect(calls.some((call) => call.method === "getPluginsOverview")).toBe(
       true,
     ),
   );
-  expect(screen.queryByTestId("plugin-store-create")).toBeNull();
-  expect(screen.queryByTestId("plugin-add-menu")).toBeNull();
-  await userEvent.click(screen.getByTestId("plugin-store-sources-open"));
+  await userEvent.click(screen.getByTestId("plugin-settings-add"));
+  await userEvent.click(
+    await screen.findByRole("menuitem", { name: "添加市场" }),
+  );
+  const dialog = await screen.findByTestId("plugin-store-sources-dialog");
+  expect(within(dialog).getByText("市场源")).not.toBeNull();
+  expect(within(dialog).queryByText("外部市场源未接入")).toBeNull();
+  const openAdd = within(dialog).getByTestId("plugin-store-sources-open-add");
+  expect(openAdd.textContent?.trim()).toBe("添加插件市场");
+  expect(openAdd.className).not.toContain("bg-primary");
+  expect(openAdd.className).toContain("border-border");
+  await userEvent.click(openAdd);
+  const addDialog = await screen.findByTestId("market-source-add-dialog");
   expect(
-    within(await screen.findByTestId("plugin-store-sources-dialog")).getByText(
-      "外部市场源未接入",
-    ),
+    within(addDialog).getByTestId("marketplace-source-name-input"),
+  ).not.toBeNull();
+  const urlInput = within(addDialog).getByTestId(
+    "marketplace-source-input",
+  ) as HTMLInputElement;
+  expect(urlInput.placeholder).toContain("JSON 需含 plugins");
+  expect(
+    within(addDialog).getByTestId("marketplace-source-validate"),
   ).not.toBeNull();
   expect(
-    calls.filter((call) =>
-      /addPluginMarketplace|updatePluginMarketplace|installPluginFromSource/.test(
-        call.method,
-      ),
-    ),
-  ).toEqual([]);
+    (
+      within(addDialog).getByTestId(
+        "marketplace-source-add",
+      ) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+  await userEvent.type(urlInput, "https://example.com/marketplace.json");
+  await userEvent.click(
+    within(addDialog).getByTestId("marketplace-source-validate"),
+  );
+  await within(addDialog).findByText(
+    /校验通过：Claude · Demo Plugin Market · 3 个插件/,
+  );
+  expect(validateRequests).toEqual([
+    {
+      path: expect.stringContaining("/api/plugins/market-sources/validate"),
+      body: { url: "https://example.com/marketplace.json" },
+    },
+  ]);
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(screen.queryByTestId("market-source-add-dialog")).toBeNull(),
+  );
   await userEvent.keyboard("{Escape}");
   await waitFor(() =>
     expect(screen.queryByTestId("plugin-store-sources-dialog")).toBeNull(),
@@ -469,7 +539,7 @@ it("A来源安装迟到不能作废B宿主正在读取的真实库存", async ()
   }
 });
 
-it("原市场顶栏刷新明确读取库存，外部市场源未接入的市场源更新零请求", async () => {
+it("原市场顶栏刷新已接入外部市场源更新并触发 updatePluginMarketplace", async () => {
   const { calls } = await openSourceMarket({}, "store");
   await waitFor(() =>
     expect(calls.some((call) => call.method === "getPluginsOverview")).toBe(
@@ -477,17 +547,14 @@ it("原市场顶栏刷新明确读取库存，外部市场源未接入的市场�
     ),
   );
   const before = calls.length;
-  await userEvent.click(
-    await screen.findByRole("button", { name: "刷新库存" }),
-  );
+  await userEvent.click(screen.getByTestId("plugin-store-refresh"));
   await waitFor(() =>
     expect(
-      calls.slice(before).some((call) => call.method === "getPluginsOverview"),
+      calls
+        .slice(before)
+        .some((call) => call.method === "updatePluginMarketplace"),
     ).toBe(true),
   );
-  expect(
-    calls.filter((call) => call.method === "updatePluginMarketplace"),
-  ).toEqual([]);
 });
 
 it("原来源表单显示真实不兼容报告，点击和Enter均不能提交安装", async () => {
@@ -521,7 +588,7 @@ it("原来源表单显示真实不兼容报告，点击和Enter均不能提交�
   await userEvent.keyboard("{Escape}");
 });
 
-it("插件设置添加菜单依次为浏览市场、Agent 创建、从 URL 安装、从压缩包安装、添加市场", async () => {
+it("插件设置添加菜单依次为浏览市场、从 Agent 创建、从 URL 安装、从压缩包安装、添加市场", async () => {
   const { calls } = await openSourceMarket();
   await waitFor(() =>
     expect(calls.some((call) => call.method === "getPluginsOverview")).toBe(
@@ -533,7 +600,7 @@ it("插件设置添加菜单依次为浏览市场、Agent 创建、从 URL 安�
   const items = within(menu).getAllByRole("menuitem");
   expect(items.map((item) => item.textContent?.trim())).toEqual([
     "浏览市场",
-    "Agent 创建",
+    "从 Agent 创建",
     "从 URL 安装",
     "从压缩包安装",
     "添加市场",
