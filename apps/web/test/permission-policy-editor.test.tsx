@@ -236,11 +236,19 @@ it("读回已保存的三张规则表与禁用清单", async () => {
   ).toEqual(["shell_*", "mcp__*"]);
   await openRuleDetail(0);
   expect(await screen.findByLabelText("工具名或前缀")).toHaveValue("shell_*");
+  act(() => screen.getByRole("button", { name: "取消" }).click());
+  await waitFor(() =>
+    expect(screen.queryByTestId("rule-add-dialog")).toBeNull(),
+  );
   await closeRuleDialog();
   await openRuleDialog("文件路径规则");
   await openRuleDetail(0);
   expect(await screen.findByLabelText("路径前缀")).toHaveValue(
     "D:\\项目\\密钥",
+  );
+  act(() => screen.getByRole("button", { name: "取消" }).click());
+  await waitFor(() =>
+    expect(screen.queryByTestId("rule-add-dialog")).toBeNull(),
   );
   await closeRuleDialog();
   await openRuleDialog("命令规则");
@@ -253,17 +261,37 @@ it("新增路径与命令规则后保存，空白行不落库", async () => {
   const { tierPuts } = openPermissionSection(EMPTY_SETTINGS);
 
   await openRuleDialog("文件路径规则");
-  // 添加后直接进新条目的编辑面板：列表里没有输入框。
+  // 添加打开弹窗：填完点「确定」加入列表，空白不允许确认。
   await user.click(await screen.findByRole("button", { name: "添加" }));
+  expect(screen.getByRole("button", { name: "确定" })).toBeDisabled();
   await user.type(await screen.findByLabelText("路径前缀"), "  C:\\机密  ");
+  await user.click(screen.getByRole("button", { name: "确定" }));
+  await waitFor(() =>
+    expect(screen.queryByTestId("rule-add-dialog")).toBeNull(),
+  );
+  // 点取消不会新增规则
+  await user.click(screen.getByRole("button", { name: "添加" }));
+  await user.type(await screen.findByLabelText("路径前缀"), "C:\\取消不保存");
+  await user.click(screen.getByRole("button", { name: "取消" }));
+  await waitFor(() =>
+    expect(screen.queryByTestId("rule-add-dialog")).toBeNull(),
+  );
   await closeRuleDialog();
 
   await openRuleDialog("命令规则");
   await user.click(screen.getByRole("button", { name: "添加" }));
   await user.type(await screen.findByLabelText("命令前缀"), "git push");
-  // 再加一条不填：保存时必须被剔除，空规则会命中一切。
-  act(() => screen.getByRole("button", { name: "返回列表" }).click());
+  await user.click(screen.getByRole("button", { name: "确定" }));
+  await waitFor(() =>
+    expect(screen.queryByTestId("rule-add-dialog")).toBeNull(),
+  );
+  // 空白输入不能点确定，点取消关闭。
   await user.click(screen.getByRole("button", { name: "添加" }));
+  expect(screen.getByRole("button", { name: "确定" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "取消" }));
+  await waitFor(() =>
+    expect(screen.queryByTestId("rule-add-dialog")).toBeNull(),
+  );
   await closeRuleDialog();
 
   await waitFor(() => expect(tierPuts.length).toBeGreaterThanOrEqual(2));
@@ -298,10 +326,14 @@ it("改动作档与删除行写回同一个策略对象", async () => {
   await openRuleDetail(0);
   expect(await screen.findByLabelText("工具名或前缀")).toHaveValue("mcp__*");
   // Base UI 的 Select 在 jsdom 下走键盘交互（与 code-model-defaults 同一手法）。
-  // 详情面板里匹配值与动作各占一行，所以动作下拉直接按名字取。
+  // 编辑弹窗里匹配值与动作各占一行，先改完点「确定」再关闭外层弹窗保存。
   act(() => screen.getByRole("combobox", { name: "动作" }).focus());
   await userEvent.keyboard("[Space]");
   await userEvent.keyboard("[Home][Enter]");
+  await userEvent.click(screen.getByRole("button", { name: "确定" }));
+  await waitFor(() =>
+    expect(screen.queryByTestId("rule-add-dialog")).toBeNull(),
+  );
   await closeRuleDialog();
 
   await waitFor(() => expect(tierPuts).toHaveLength(1));
@@ -338,8 +370,12 @@ it("域名规则（网络安全）读得回、存得出", async () => {
     ),
   ).toEqual(["*.internal.example"]);
   await user.click(screen.getByRole("button", { name: "添加" }));
-  // 新条目直接进编辑面板，填完返回列表继续操作。
+  // 添加弹窗里填完点确定加入列表。
   await user.type(await screen.findByLabelText("域名"), "docs.example.com");
+  await user.click(screen.getByRole("button", { name: "确定" }));
+  await waitFor(() =>
+    expect(screen.queryByTestId("rule-add-dialog")).toBeNull(),
+  );
   await closeRuleDialog();
 
   await waitFor(() => expect(tierPuts).toHaveLength(1));
@@ -389,6 +425,10 @@ it("规则与放行保存时原样带回敏感保护等其它字段，不把别�
   await openRuleDialog("命令规则");
   await user.click(await screen.findByRole("button", { name: "添加" }));
   await user.type(await screen.findByLabelText("命令前缀"), "git push");
+  await user.click(screen.getByRole("button", { name: "确定" }));
+  await waitFor(() =>
+    expect(screen.queryByTestId("rule-add-dialog")).toBeNull(),
+  );
   await closeRuleDialog();
 
   await waitFor(() => expect(tierPuts).toHaveLength(1));
@@ -529,11 +569,28 @@ it("命令执行前审查：三档写回，严格档不展示高危字典", asyn
     },
   });
 
-  // 自动档可进字典弹窗编辑（条数由弹窗里的输入框体现）
+  // 自动档可进字典弹窗编辑（表格居中、操作列含编辑与删除按钮，添加/编辑走同一弹窗）
   act(() => screen.getByRole("button", { name: "编辑高危命令" }).click());
-  expect(await screen.findAllByLabelText("高危命令前缀")).toHaveLength(2);
+  expect(
+    await screen.findAllByRole("button", { name: /^高危命令前缀/ }),
+  ).toHaveLength(2);
+  expect(
+    screen.getAllByRole("button", { name: /^编辑高危命令 / }),
+  ).toHaveLength(2);
+  expect(
+    screen.getAllByRole("button", { name: "删除这条高危命令" }),
+  ).toHaveLength(2);
+  expect(screen.getByText("操作").className).not.toContain("sr-only");
+  // 点编辑图标弹窗修改第一条并确定
+  act(() => screen.getByRole("button", { name: "编辑高危命令 rm" }).click());
+  const patternInput = await screen.findByLabelText("高危命令前缀");
+  expect(patternInput).toHaveValue("rm ");
+  fireEvent.change(patternInput, { target: { value: "rm -rf" } });
+  await user.click(screen.getByRole("button", { name: "确定" }));
+  await waitFor(() =>
+    expect(screen.queryByTestId("pattern-editor-dialog")).toBeNull(),
+  );
   // 关掉弹窗再切档，避免同一个 dialog 遮挡断言（关闭即保存，不需要「完成」）。
-  // 两个弹窗现在都是标题栏自绘的「关闭」按钮。
   act(() => screen.getByRole("button", { name: "关闭" }).click());
   await waitFor(() => expect(tierPuts).toHaveLength(1));
 
@@ -556,7 +613,7 @@ it("文件安全：同一目录可分别配读 / 写 / 删三条规则", async (
   const { tierPuts } = openPermissionSection(EMPTY_SETTINGS);
 
   await openRuleDialog("文件路径规则");
-  // 三条规则指向同一目录，但操作不同。每条添加后进各自的编辑面板填值。
+  // 三条规则指向同一目录，但操作不同。通过添加弹窗依次加入。
   for (const operationLabel of ["读", "写", "删"]) {
     await user.click(screen.getByRole("button", { name: "添加" }));
     fireEvent.change(await screen.findByLabelText("路径前缀"), {
@@ -567,7 +624,10 @@ it("文件安全：同一目录可分别配读 / 写 / 删三条规则", async (
     await user.click(
       await screen.findByRole("option", { name: operationLabel }),
     );
-    act(() => screen.getByRole("button", { name: "返回列表" }).click());
+    await user.click(screen.getByRole("button", { name: "确定" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("rule-add-dialog")).toBeNull(),
+    );
   }
 
   await closeRuleDialog();
@@ -617,12 +677,17 @@ it("页面上不铺规则条目；条目都在弹窗里，可点开编辑、行�
     "*.b.example",
   ]);
 
-  // 点某一条进那一条的编辑面板。
+  // 点某一条进编辑弹窗，取消关闭后不改动数据；再点行尾编辑按钮也可以打开。
   const second = listed[1];
   if (!second) throw new Error("没有找到第二条规则");
   act(() => second.click());
   expect(await screen.findByLabelText("域名")).toHaveValue("*.b.example");
-  act(() => screen.getByRole("button", { name: "返回列表" }).click());
+  await user.click(screen.getByRole("button", { name: "取消" }));
+  await waitFor(() =>
+    expect(screen.queryByTestId("rule-add-dialog")).toBeNull(),
+  );
+  expect(screen.getByText("操作").className).not.toContain("sr-only");
+  expect(screen.getAllByRole("button", { name: /^修改规则/ })).toHaveLength(2);
 
   // 行尾垃圾桶删掉第一条，关闭弹窗后提交。
   const deletes = screen.getAllByRole("button", { name: /^删除规则/ });
