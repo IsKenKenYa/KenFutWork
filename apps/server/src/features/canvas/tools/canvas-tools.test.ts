@@ -1451,6 +1451,12 @@ describe("批量创作编排：ref_id、reorder_refs、局部 auto_layout 与 in
         count: 1,
         items: [{ id: "igen1", type: "image-gen", label: "镜头1" }],
       },
+      categorized: {
+        roles: [],
+        scenes: [],
+        items: [],
+        styles: [],
+      },
     });
 
     const igenSummary = output.nodes.find(
@@ -1779,6 +1785,66 @@ describe("批量创作编排：ref_id、reorder_refs、局部 auto_layout 与 in
       totalLength: 1100,
       hasMore: true,
       nextOffset: 800,
+    });
+  });
+
+  it("inspect_canvas assetInventory.categorized 按 role/scene/item/style 归类节点并忽略未分类与隐藏节点", async () => {
+    const nodes = [
+      {
+        id: "char-1",
+        type: "image",
+        position: { x: 0, y: 0 },
+        data: { label: "主角立绘", params: { assetCategory: "role" } },
+      },
+      {
+        id: "scene-1",
+        type: "image",
+        position: { x: 300, y: 0 },
+        data: { label: "雨夜巷口", params: { assetCategory: "scene" } },
+      },
+      {
+        id: "item-1",
+        type: "image",
+        position: { x: 600, y: 0 },
+        data: { label: "怀表道具", params: { assetCategory: "item" } },
+      },
+      {
+        id: "style-1",
+        type: "image",
+        position: { x: 900, y: 0 },
+        data: { label: "胶片色板", params: { assetCategory: "style" } },
+      },
+      {
+        id: "media-1",
+        type: "video",
+        position: { x: 0, y: 300 },
+        data: { label: "普通视频", params: { assetCategory: "media" } },
+      },
+      {
+        id: "untagged-1",
+        type: "image",
+        position: { x: 300, y: 300 },
+        data: { label: "未分类图" },
+      },
+      {
+        id: "hidden-role",
+        type: "image",
+        hidden: true,
+        position: { x: 600, y: 300 },
+        data: { label: "隐藏角色", params: { assetCategory: "role" } },
+      },
+    ];
+
+    const inspected = await invokeInspect(
+      repo({ findById: async () => canvasRow(nodes, []) }),
+      { canvasId: CANVAS_ID },
+    );
+
+    expect(inspected.assetInventory.categorized).toEqual({
+      roles: [{ id: "char-1", type: "image", label: "主角立绘" }],
+      scenes: [{ id: "scene-1", type: "image", label: "雨夜巷口" }],
+      items: [{ id: "item-1", type: "image", label: "怀表道具" }],
+      styles: [{ id: "style-1", type: "image", label: "胶片色板" }],
     });
   });
 });

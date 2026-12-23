@@ -11,7 +11,7 @@ import {
   registerBuiltinNodes,
 } from "@kenfut/canvas";
 import type { CanvasContent } from "@kenfutwork/shared";
-import { Film, LayoutGrid, List } from "lucide-react";
+import { Film, LayoutGrid, Library, List } from "lucide-react";
 import {
   type ComponentProps,
   type CSSProperties,
@@ -21,7 +21,10 @@ import {
   useRef,
   useState,
 } from "react";
+import { useStore } from "zustand";
 import {
+  Badge,
+  Button,
   SegmentedControl,
   type SegmentedControlOption,
   Surface,
@@ -34,6 +37,10 @@ import {
   notifyActiveCanvasNodeForChat,
   setActiveCanvasNodeForChat,
 } from "../workbench/zcode/host/canvasChatBridge";
+import {
+  CanvasAssetLibrary,
+  countCanvasMediaAssets,
+} from "./canvas-asset-library";
 import { CanvasListView } from "./canvas-list-view";
 import { CanvasTimelineEditor } from "./canvas-timeline-editor";
 import {
@@ -141,6 +148,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   const [canvasTheme, setCanvasTheme] = useKenFutCanvasTheme();
   const [viewMode, setViewMode] = useState<CanvasViewMode>("canvas");
   const [timelineVisited, setTimelineVisited] = useState(false);
+  const [assetLibraryOpen, setAssetLibraryOpen] = useState(false);
   const accessTokenRef = useRef(accessToken);
   accessTokenRef.current = accessToken;
   const onRevisionChangedRef = useRef(onRevisionChanged);
@@ -180,6 +188,9 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         registry,
       }),
     [normalizedInitial, registry],
+  );
+  const mediaAssetCount = useStore(store, (state) =>
+    countCanvasMediaAssets(state.document.nodes),
   );
 
   useEffect(() => {
@@ -475,12 +486,37 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         void handleDrop(event);
       }}
     >
-      <SegmentedControl<CanvasViewMode>
-        ariaLabel="工作区视图切换"
-        value={viewMode}
-        onValueChange={setViewMode}
-        options={VIEW_MODE_OPTIONS}
-        className="absolute top-14 left-1/2 z-20 -translate-x-1/2"
+      <div className="absolute top-14 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2">
+        <SegmentedControl<CanvasViewMode>
+          ariaLabel="工作区视图切换"
+          value={viewMode}
+          onValueChange={setViewMode}
+          options={VIEW_MODE_OPTIONS}
+        />
+        <Button
+          type="button"
+          size="sm"
+          variant={assetLibraryOpen ? "default" : "outline"}
+          aria-pressed={assetLibraryOpen}
+          data-testid="toggle-asset-library"
+          onClick={() => setAssetLibraryOpen((prev) => !prev)}
+          className="h-8 gap-1.5 rounded-full bg-card/90 px-3 text-xs shadow-sm backdrop-blur-md"
+        >
+          <Library className="h-3.5 w-3.5" />
+          <span>资产库</span>
+          <Badge variant={assetLibraryOpen ? "outline" : "secondary"} size="sm">
+            {mediaAssetCount}
+          </Badge>
+        </Button>
+      </div>
+
+      <CanvasAssetLibrary
+        store={store}
+        adapter={adapter}
+        open={assetLibraryOpen}
+        onClose={() => setAssetLibraryOpen(false)}
+        onLocateNode={handleLocateNode}
+        onSendToChat={onSendToChat}
       />
 
       {/* 切换视图时保持 KenFutCanvas 挂载与尺寸，避免丢失 React Flow 视口和内部状态。 */}

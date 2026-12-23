@@ -87,6 +87,13 @@ type AssetInventoryBucket = {
   items: AssetInventoryEntry[];
 };
 
+type CategorizedAssetInventory = {
+  roles: AssetInventoryEntry[];
+  scenes: AssetInventoryEntry[];
+  items: AssetInventoryEntry[];
+  styles: AssetInventoryEntry[];
+};
+
 function paginateText(
   value: string,
   offset: number,
@@ -195,12 +202,19 @@ function buildAssetInventory(nodes: readonly CanvasNode[]): {
   videos: AssetInventoryBucket;
   audios: AssetInventoryBucket;
   generators: AssetInventoryBucket;
+  categorized: CategorizedAssetInventory;
 } {
   const scripts: AssetInventoryEntry[] = [];
   const images: AssetInventoryEntry[] = [];
   const videos: AssetInventoryEntry[] = [];
   const audios: AssetInventoryEntry[] = [];
   const generators: AssetInventoryEntry[] = [];
+  const categorized: CategorizedAssetInventory = {
+    roles: [],
+    scenes: [],
+    items: [],
+    styles: [],
+  };
 
   for (const node of nodes) {
     const entry: AssetInventoryEntry = {
@@ -211,6 +225,18 @@ function buildAssetInventory(nodes: readonly CanvasNode[]): {
           ? node.data.label
           : null,
     };
+    const assetCategory = (
+      node.data.params as Record<string, unknown> | undefined
+    )?.assetCategory;
+    if (assetCategory === "role") {
+      categorized.roles.push(entry);
+    } else if (assetCategory === "scene") {
+      categorized.scenes.push(entry);
+    } else if (assetCategory === "item") {
+      categorized.items.push(entry);
+    } else if (assetCategory === "style") {
+      categorized.styles.push(entry);
+    }
     if (node.type === "text") {
       scripts.push(entry);
     } else if (node.type === "image") {
@@ -234,6 +260,7 @@ function buildAssetInventory(nodes: readonly CanvasNode[]): {
     videos: { count: videos.length, items: videos },
     audios: { count: audios.length, items: audios },
     generators: { count: generators.length, items: generators },
+    categorized,
   };
 }
 

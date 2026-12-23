@@ -2390,4 +2390,169 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       stringifySpy.mockRestore();
     }
   });
+
+  it("创作资产库抽屉：展示画布媒体与去重素材库、修改分类写回 store、支持筛选搜索与放入画布", async () => {
+    const ws = createWsStub();
+    const storeHolder: { current: CanvasStoreApi | null } = { current: null };
+    const onSendToChat = vi.fn();
+    mocks.fetchProject.mockResolvedValue({
+      project: { id: "project-lib", name: "资产项目", rootDir: "/tmp/proj" },
+    });
+    mocks.listCanvasNodeAssets.mockImplementation(
+      async (_tok: string, _canvasId: string, nodeId: string) => {
+        if (nodeId === "_library") {
+          return {
+            assets: [
+              {
+                nodeId: "_library",
+                assetName: "dup.png",
+                mimeType: "image/png",
+                sizeBytes: 128,
+                createdAt: "2026-10-15T00:00:00.000Z",
+                url: "https://example.test/hero.png",
+              },
+              {
+                nodeId: "_library",
+                assetName: "prop-remote.png",
+                mimeType: "image/png",
+                sizeBytes: 256,
+                createdAt: "2026-10-15T00:00:00.000Z",
+                url: "https://example.test/remote-prop.png",
+              },
+            ],
+          };
+        }
+        return { assets: [] };
+      },
+    );
+
+    const initialContent = {
+      ...createEmptyCanvasDocument({ id: "canvas-lib" }),
+      nodes: [
+        {
+          id: "node-hero",
+          type: "image",
+          position: { x: 40, y: 40 },
+          size: { width: 270, height: 220 },
+          data: {
+            label: "女主定妆",
+            status: "succeeded" as const,
+            params: { prompt: "雨夜风衣特写", tags: ["主镜", "定妆"] },
+            outputs: {
+              image: {
+                id: "out-hero",
+                kind: "image" as const,
+                url: "https://example.test/hero.png",
+                mimeType: "image/png",
+              },
+            },
+          },
+        },
+        {
+          id: "node-street",
+          type: "image",
+          position: { x: 360, y: 40 },
+          size: { width: 270, height: 220 },
+          data: {
+            label: "霓虹街景",
+            status: "succeeded" as const,
+            params: { assetCategory: "scene", prompt: "赛博雨夜长街" },
+            outputs: {
+              image: {
+                id: "out-street",
+                kind: "image" as const,
+                url: "https://example.test/street.png",
+                mimeType: "image/png",
+              },
+            },
+          },
+        },
+      ],
+    };
+
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-lib"
+        projectId="project-lib"
+        revision="rev-lib-1"
+        accessToken="tok"
+        initialContent={initialContent}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        onStoreReady={(s) => {
+          storeHolder.current = s;
+        }}
+        onSendToChat={onSendToChat}
+        ws={ws}
+      />,
+    );
+
+    const toggleButton = screen.getByTestId("toggle-asset-library");
+    expect(toggleButton.textContent).toContain("资产库");
+    expect(toggleButton.textContent).toContain("2");
+
+    fireEvent.click(toggleButton);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("canvas-asset-library")).toBeTruthy();
+      expect(screen.getByTestId("asset-library-node-node-hero")).toBeTruthy();
+      expect(screen.getByTestId("asset-library-node-node-street")).toBeTruthy();
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("asset-library-item-_library/prop-remote.png"),
+      ).toBeTruthy();
+    });
+    // 与画布节点同 URL 的远端素材必须去重，画布节点优先保留。
+    expect(
+      screen.queryByTestId("asset-library-item-_library/dup.png"),
+    ).toBeNull();
+
+    // 1. 修改画布节点分类为「角色」并验证写回 store。
+    const heroCategorySelect = screen.getByTestId(
+      "asset-category-select-node-hero",
+    );
+    fireEvent.change(heroCategorySelect, { target: { value: "role" } });
+    await waitFor(() => {
+      const heroNode = storeHolder.current
+        ?.getState()
+        .document.nodes.find((node) => node.id === "node-hero");
+      expect(heroNode?.data.params?.assetCategory).toBe("role");
+    });
+
+    // 2. 按「角色」分类筛选，只保留角色节点。
+    fireEvent.click(screen.getByTestId("asset-filter-role"));
+    expect(screen.getByTestId("asset-library-node-node-hero")).toBeTruthy();
+    expect(screen.queryByTestId("asset-library-node-node-street")).toBeNull();
+
+    // 切回全部后按提示词搜索过滤。
+    fireEvent.click(screen.getByTestId("asset-filter-all"));
+    fireEvent.change(screen.getByTestId("asset-library-search"), {
+      target: { value: "风衣" },
+    });
+    expect(screen.getByTestId("asset-library-node-node-hero")).toBeTruthy();
+    expect(screen.queryByTestId("asset-library-node-node-street")).toBeNull();
+
+    // 3. 点击「放入画布」在画布上新建对应媒体节点并带入 url 与 assetCategory。
+    const beforeCount =
+      storeHolder.current?.getState().document.nodes.length ?? 0;
+    fireEvent.click(screen.getByTestId("asset-place-node-hero"));
+    await waitFor(() => {
+      const nodes = storeHolder.current?.getState().document.nodes ?? [];
+      expect(nodes.length).toBe(beforeCount + 1);
+      const placed = nodes.find(
+        (node) => node.id !== "node-hero" && node.id !== "node-street",
+      );
+      expect(placed?.type).toBe("image");
+      expect(placed?.data.label).toBe("女主定妆");
+      expect(placed?.data.url).toBe("https://example.test/hero.png");
+      expect(placed?.data.outputs?.image?.url).toBe(
+        "https://example.test/hero.png",
+      );
+      expect(placed?.data.params?.assetCategory).toBe("role");
+    });
+  });
 });
