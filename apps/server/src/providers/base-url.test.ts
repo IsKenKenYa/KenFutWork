@@ -1,5 +1,82 @@
 import { describe, expect, it } from "vitest";
-import { normalizeProviderBaseUrl } from "./base-url.js";
+import {
+  normalizeProviderBaseUrl,
+  providerChatTarget,
+  providerModelTarget,
+} from "./base-url.js";
+
+it.each([
+  "v1/messages",
+  "v1beta/models/test:generateContent",
+  "v1/chat/completions",
+])("媒体继承完整对话地址 %s 时保留网关前缀", (path) => {
+  const target = providerModelTarget(
+    {
+      protocol: "anthropic",
+      baseUrl: "https://relay.example.test/gateway/" + path,
+    },
+    {
+      id: "draw",
+      name: "绘图",
+      capability: "image",
+      mediaProtocol: "openai-compatible",
+    },
+  );
+  expect(target.baseUrl).toBe("https://relay.example.test/gateway/v1");
+});
+
+it("同一网关可用 Gemini 绘图、OpenAI 视频和指定的媒体地址", () => {
+  const instance = {
+    protocol: "gemini" as const,
+    baseUrl: "https://relay.example.test/v1beta",
+  };
+  const model = { id: "draw", name: "绘图", capability: "image" as const };
+  expect(providerModelTarget(instance, model)).toMatchObject({
+    protocol: "google-image",
+    baseUrl: "https://relay.example.test",
+  });
+  expect(
+    providerModelTarget(instance, { ...model, capability: "video" }),
+  ).toMatchObject({
+    protocol: "openai-compatible",
+    baseUrl: "https://relay.example.test/v1",
+  });
+  expect(
+    providerModelTarget(
+      {
+        ...instance,
+        compat: { mediaBaseUrl: "https://relay.example.test/api/v3" },
+      },
+      { ...model, mediaProtocol: "volces" },
+    ),
+  ).toMatchObject({
+    protocol: "volces",
+    baseUrl: "https://relay.example.test/api/v3",
+  });
+});
+
+it("同一网关的完整接口地址可用于其他对话协议且保留网关前缀", () => {
+  const base = "https://example.test/relay/v1/chat/completions";
+  expect(providerChatTarget("anthropic", base)).toEqual({
+    protocol: "anthropic",
+    baseUrl: "https://example.test/relay",
+  });
+  expect(providerChatTarget("gemini", base).baseUrl).toBe(
+    "https://example.test/relay",
+  );
+  expect(providerChatTarget("responses", base)).toEqual({
+    protocol: "openai-compatible",
+    baseUrl: "https://example.test/relay/v1",
+    useResponsesApi: true,
+  });
+  expect(
+    providerChatTarget("completions", "https://example.test/v1beta"),
+  ).toEqual({
+    protocol: "openai-compatible",
+    baseUrl: "https://example.test/v1",
+    useResponsesApi: false,
+  });
+});
 
 describe("normalizeProviderBaseUrl", () => {
   it("OpenAI 兼容协议同时兼容根域名、/v1、完整 chat/responses/models 端点与 # 强制原路径", () => {

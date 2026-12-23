@@ -59,13 +59,17 @@ async function resolveComfyUiGovernance(
   };
 }
 
-async function resolveCredentials(instanceId: string, ctx: ExecutorCtx) {
+async function resolveCredentials(
+  instanceId: string,
+  ctx: ExecutorCtx,
+  modelId?: string,
+) {
   if (!ctx.modelProviders) {
     throw new Error(
       `任务携带 provider_instance_id ${instanceId}，但当前进程未装配 modelProviders 缝（fail loud）。`,
     );
   }
-  return ctx.modelProviders.resolveCredentialsById(instanceId);
+  return ctx.modelProviders.resolveCredentialsById(instanceId, modelId);
 }
 
 export async function resolveInstanceImageProviderFromPayload(
@@ -84,7 +88,7 @@ export async function resolveInstanceImageProviderFromPayload(
   if (!instanceId) {
     return undefined;
   }
-  const credentials = await resolveCredentials(instanceId, ctx);
+  const credentials = await resolveCredentials(instanceId, ctx, modelId);
   const comfyGovernance = await resolveComfyUiGovernance(
     credentials.protocol,
     ctx,
@@ -133,7 +137,7 @@ export async function resolveInstanceVideoProviderFromPayload(
   if (!instanceId) {
     return undefined;
   }
-  const credentials = await resolveCredentials(instanceId, ctx);
+  const credentials = await resolveCredentials(instanceId, ctx, modelId);
   const comfyGovernance = await resolveComfyUiGovernance(
     credentials.protocol,
     ctx,

@@ -52,6 +52,7 @@ export function createGitCommitMessageGenerator(
     const credentials = await deps.modelProviders.resolveCredentials(
       actor,
       parsed.instanceId,
+      parsed.model,
     );
     const target = credentials.models.find(
       (model) => model.id === parsed.model,

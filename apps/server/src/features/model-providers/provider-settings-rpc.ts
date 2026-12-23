@@ -118,6 +118,9 @@ class ProviderSettingsRpc implements CodeUiProviderSettingsRpc {
         templateId: preset.id,
         templateNameMap: { "zh-CN": preset.name, "en-US": preset.name },
         config: codeUiTemplateConfig(preset),
+        additionalModels: preset.models.filter(
+          (model) => model.capability !== "chat",
+        ),
       }));
   }
 

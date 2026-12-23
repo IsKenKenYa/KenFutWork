@@ -28,6 +28,31 @@ export const providerProtocolSchema = z.enum([
 ]);
 export type ProviderProtocol = z.infer<typeof providerProtocolSchema>;
 
+export const providerChatApiSchema = z.enum([
+  "completions",
+  "responses",
+  "anthropic",
+  "gemini",
+]);
+export type ProviderChatApi = z.infer<typeof providerChatApiSchema>;
+export const providerMediaProtocolSchema = providerProtocolSchema.exclude([
+  "anthropic",
+  "gemini",
+  "dify-engine",
+]);
+export type ProviderMediaProtocol = z.infer<typeof providerMediaProtocolSchema>;
+
+const endpointUrl = z
+  .url({ protocol: /^https?$/ })
+  .regex(
+    /^https?:\/\/[^@/?#]+(?:\/[^?#]*)?#?$/i,
+    "请使用不含凭据和查询参数的 HTTP 或 HTTPS 地址",
+  );
+const providerEndpointsSchema = z.partialRecord(
+  providerChatApiSchema,
+  endpointUrl,
+);
+
 /**
  * 模型能力词汇表。`audio` 是语音助手插件的「听 / 说」段（ASR / TTS）：一个音频模型
  * 只能被语音链路消费，与 chat/image/video 不通用，故独立成一档。
@@ -45,6 +70,47 @@ export const modelCapabilitySchema = z.enum([
   "rerank",
 ]);
 export type ModelCapability = z.infer<typeof modelCapabilitySchema>;
+
+/** 预设、远端目录和粘贴导入共用。图片输入不代表模型能生成图片。 */
+export function inferModelCapability(
+  id: string,
+  output: readonly string[] = [],
+): ModelCapability {
+  if (/(?:^|[/._-])(?:rerank|bge-reranker|jina-reranker)/i.test(id))
+    return "rerank";
+  if (
+    /(?:^|[/._-])(?:embedding|embed|bge-m3|bge-large|text-embedding)/i.test(id)
+  )
+    return "embedding";
+  if (
+    /(?:^|[/._-])(?:whisper|transcribe|asr|sensevoice|paraformer|speech-to-text)/i.test(
+      id,
+    )
+  )
+    return "asr";
+  if (
+    /(?:^|[/._-])(?:tts|text-to-speech|kokoro|cosyvoice|fish-speech|speech-0)/i.test(
+      id,
+    )
+  )
+    return "tts";
+  if (
+    output.includes("video") ||
+    /(?:^|[/._-])(?:sora|veo|kling|seedance|runway|luma|pika|vidu|hailuo|wan2|cogvideo|video-0)/i.test(
+      id,
+    )
+  )
+    return "video";
+  if (
+    (output.includes("image") && !output.includes("text")) ||
+    /(?:^|[/._-])(?:(?:gemini|gpt|chatgpt)(?:-[^/]+)?-image(?:$|[-.])|dall-e|imagen|flux|seedream|ideogram|midjourney|recraft|kolors|cogview|sdxl|stable-diffusion|nano-banana)/i.test(
+      id,
+    )
+  )
+    return "image";
+  if (output.includes("audio") && !output.includes("text")) return "tts";
+  return "chat";
+}
 
 /**
  * 模型级任务能力声明（实例主人对单个模型的可选细化，docs/future/05 §6）。
@@ -144,6 +210,9 @@ export type CodeUiProviderMetadata = z.infer<
 export const providerCompatSchema = z.object({
   /** 显式线协议优先于探测结果；缺省才使用自动纠偏。 */
   chatApi: z.enum(["completions", "responses"]).optional(),
+  endpoints: providerEndpointsSchema.optional(),
+  mediaBaseUrl: endpointUrl.optional(),
+  mediaProtocol: providerMediaProtocolSchema.optional(),
   codeUi: codeUiProviderMetadataSchema.optional(),
   supportsToolCalling: z.boolean().optional(),
   supportsJsonResponseFormat: z.boolean().optional(),
@@ -255,6 +324,8 @@ export const providerInstanceModelSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   capability: modelCapabilitySchema,
+  chatApi: providerChatApiSchema.optional(),
+  mediaProtocol: providerMediaProtocolSchema.optional(),
   /** 支持图像输入（前端显示「视觉」徽标）。 */
   vision: z.boolean().optional(),
   /** 上下文窗口 token 数（前端按量级显示徽标，如 1M）。 */
@@ -466,6 +537,41 @@ export const providerModelDiscoverRequestSchema = z
   );
 export type ProviderModelDiscoverRequest = z.infer<
   typeof providerModelDiscoverRequestSchema
+>;
+
+export const PROVIDER_DETECTION_BATCH_SIZE = 30;
+
+/** 检测不保存草稿，批量请求只检查用户勾选的对话模型。 */
+export const providerApiDetectionRequestSchema = z
+  .object({
+    ...providerModelDiscoverRequestSchema.shape,
+    baseUrl: endpointUrl.optional(),
+    endpoints: providerEndpointsSchema.optional(),
+    model: z.string().trim().min(1).optional(),
+    picked: z.array(z.string().trim().min(1)).optional(),
+    models: z
+      .array(z.string().trim().min(1))
+      .max(PROVIDER_DETECTION_BATCH_SIZE)
+      .optional(),
+  })
+  .refine((input) => input.instanceId || input.baseUrl, "请填写网关地址");
+export type ProviderApiDetectionRequest = z.infer<
+  typeof providerApiDetectionRequestSchema
+>;
+export const providerApiDetectionResponseSchema = z.object({
+  results: z.array(
+    z.object({
+      api: providerChatApiSchema,
+      model: z.string(),
+      baseUrl: z.string(),
+      ok: z.boolean(),
+      elapsedMs: z.number().nonnegative(),
+      error: z.string().optional(),
+    }),
+  ),
+});
+export type ProviderApiDetectionResponse = z.infer<
+  typeof providerApiDetectionResponseSchema
 >;
 
 export const discoveredProviderModelSchema = z.object({

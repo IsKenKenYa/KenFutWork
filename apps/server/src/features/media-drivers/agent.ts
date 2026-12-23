@@ -732,6 +732,7 @@ export async function runMediaDriverAgentChat(options: {
   const credentials = await modelProviders.resolveCredentials(
     actor,
     input.providerId,
+    input.modelId,
   );
   if (
     credentials.protocol !== "openai-compatible" &&

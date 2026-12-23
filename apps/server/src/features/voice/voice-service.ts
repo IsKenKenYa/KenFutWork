@@ -934,12 +934,16 @@ function probeThinkTtft(deps: VoiceServiceDeps) {
     const credentials = await deps.modelProviders.resolveCredentials(
       user,
       selection.id,
+      selection.model,
     );
     const model = resolveInstanceLlmClient(
       credentials.protocol,
       selection.model,
       {
         apiKey: credentials.apiKey,
+        ...(credentials.useResponsesApi !== undefined
+          ? { useResponsesApi: credentials.useResponsesApi }
+          : {}),
         ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
         ...(credentials.headers ? { headers: credentials.headers } : {}),
       },
@@ -1008,12 +1012,16 @@ function refineWithInstanceChat(deps: VoiceServiceDeps) {
     const credentials = await deps.modelProviders.resolveCredentials(
       user,
       selection.id,
+      selection.model,
     );
     const model = resolveInstanceLlmClient(
       credentials.protocol,
       selection.model,
       {
         apiKey: credentials.apiKey,
+        ...(credentials.useResponsesApi !== undefined
+          ? { useResponsesApi: credentials.useResponsesApi }
+          : {}),
         ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
         ...(credentials.headers ? { headers: credentials.headers } : {}),
       },

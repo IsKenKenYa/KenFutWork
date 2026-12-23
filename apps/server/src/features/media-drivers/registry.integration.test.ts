@@ -15,7 +15,10 @@ import { createExecutionScopes } from "../execution/scope-service.js";
 import { createGenerationTargets } from "../generation/file-targets.js";
 import { createJobService } from "../jobs/job-service.js";
 import { createJobRepository } from "../jobs/repository.js";
-import { createModelProviderService } from "../model-providers/model-provider-service.js";
+import {
+  createModelProviderService,
+  type ModelProviderService,
+} from "../model-providers/model-provider-service.js";
 import { createModelProviderRepository } from "../model-providers/repository.js";
 import { createPostgresPersistence } from "../persistence/providers/postgres.js";
 import type { PersistenceService } from "../persistence/types.js";
@@ -43,6 +46,7 @@ export async function submit() {
 async function createRegistryHttp(
   db: Awaited<ReturnType<typeof createTaskWorkDatabase>>,
   persistence: PersistenceService = db.persistence,
+  modelProviders?: ModelProviderService,
 ) {
   const app = Fastify();
   const headers = { authorization: `Bearer ${db.desktopToken}` };
@@ -55,6 +59,7 @@ async function createRegistryHttp(
       localInstance: db.localInstance,
       settings,
       repository: createMediaDriverRepository(persistence),
+      ...(modelProviders ? { modelProviders } : {}),
     });
   await registerMediaDriverRoutes(app, {
     localAccess: db.localAccess,
@@ -132,15 +137,17 @@ async function createConnectionHttp(
   connectionFields: string,
   secrets: { [key: string]: string },
   persistence: PersistenceService = db.persistence,
+  baseUrl?: string,
 ) {
-  const http = await createRegistryHttp(db, persistence);
   const providers = createModelProviderService({
     localInstance: db.localInstance,
     repository: createModelProviderRepository(db.persistence),
   });
+  const http = await createRegistryHttp(db, persistence, providers);
   const provider = await providers.createInstance(db.actor, {
     name: "媒体连接",
     protocol: "openai-compatible",
+    ...(baseUrl ? { baseUrl } : {}),
     apiKey: "chat-only-key",
     models: [{ id: "native-chat", name: "聊天", capability: "chat" }],
   });
@@ -233,6 +240,128 @@ pgTest("自定义连接保存普通字段和秘密字段，普通读取不包含
     await db.close();
   }
 });
+
+pgTest(
+  "复用供应商 apiKey 仅存元数据，替换 Key 后执行沿用新 Key，跨来源、停用与切独立 Key 均正确",
+  async () => {
+    const db = await createTaskWorkDatabase();
+    const http = await createConnectionHttp(
+      db,
+      '[{ key: "apiKey", label: "API Key", secret: true, required: true }]',
+      {},
+      db.persistence,
+      "https://media.example.com/v1",
+    );
+    try {
+      const saved = await http.save({ useProviderKey: true });
+      expect(saved.statusCode, saved.body).toBe(200);
+      expect(saved.json().connection).toMatchObject({
+        providerId: http.provider.id,
+        revision: 1,
+        secretKeys: ["apiKey"],
+        useProviderKey: true,
+        credentialOrigins: ["https://media.example.com"],
+      });
+      expect(saved.body).not.toContain("chat-only-key");
+      expect((await http.save({ useProviderKey: true })).json()).toEqual({
+        connection: saved.json().connection,
+        replayed: true,
+      });
+      expect(
+        (await http.save({ useProviderKey: false, secrets: { apiKey: "x" } }))
+          .statusCode,
+      ).toBe(409);
+
+      const read = await http.read();
+      expect(read.json().connection).toEqual(saved.json().connection);
+      expect(read.body).not.toContain("chat-only-key");
+      expect((await http.credentials()).json()).toEqual({ secrets: {} });
+      expect(
+        await readFile(
+          join(
+            db.directory,
+            "credentials",
+            "media-drivers",
+            saved.json().connection.id,
+            "fields.json",
+          ),
+          "utf8",
+        ),
+      ).toBe("{}");
+
+      const service = http.service();
+      const [bound] = await service.listEnabled(db.actor);
+      expect(bound?.providers).toEqual([
+        { id: http.provider.id, name: "媒体连接" },
+      ]);
+      await expect(
+        service.prepareJobSubmission(db.actor, {
+          driverId: "registry-example",
+          modelId: "native-picture",
+          capability: "image",
+        }),
+      ).rejects.toMatchObject({ code: "media_driver_permissions" });
+      const resolveSecrets = async () => {
+        const { frozen } = await service.prepareJobSubmission(db.actor, {
+          driverId: "registry-example",
+          modelId: "native-picture",
+          capability: "image",
+          providerInstanceId: http.provider.id,
+        });
+        return (
+          await service.resolveFrozenExecution({
+            frozen,
+            modelId: "native-picture",
+          })
+        ).connectionSecrets;
+      };
+      expect(await resolveSecrets()).toEqual({ apiKey: "chat-only-key" });
+
+      await http.providers.updateInstance(db.actor, http.provider.id, {
+        apiKey: "rotated-provider-key",
+      });
+      expect(await resolveSecrets()).toEqual({
+        apiKey: "rotated-provider-key",
+      });
+
+      await http.providers.updateInstance(db.actor, http.provider.id, {
+        baseUrl: "https://other.example.com/v1",
+      });
+      await expect(resolveSecrets()).rejects.toMatchObject({
+        code: "media_driver_permissions",
+        statusCode: 400,
+      });
+
+      await http.providers.updateInstance(db.actor, http.provider.id, {
+        baseUrl: "https://media.example.com/v1",
+        enabled: false,
+      });
+      await expect(resolveSecrets()).rejects.toMatchObject({
+        code: "media_driver_permissions",
+        statusCode: 409,
+      });
+      expect((await service.listEnabled(db.actor))[0]?.providers).toEqual([]);
+
+      await http.providers.updateInstance(db.actor, http.provider.id, {
+        enabled: true,
+      });
+      const own = await http.save({
+        expectedConnectionRevision: 1,
+        useProviderKey: false,
+        secrets: { apiKey: "independent-secret" },
+      });
+      expect(own.statusCode, own.body).toBe(200);
+      expect(own.json().connection.useProviderKey).toBe(false);
+      expect((await http.credentials()).json()).toEqual({
+        secrets: { apiKey: "independent-secret" },
+      });
+      expect(await resolveSecrets()).toEqual({ apiKey: "independent-secret" });
+    } finally {
+      await http.app.close();
+      await db.close();
+    }
+  },
+);
 
 pgTest("连接校验、并发重放、版本保留和卸载清理", async () => {
   const db = await createTaskWorkDatabase();

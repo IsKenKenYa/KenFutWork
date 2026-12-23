@@ -1,5 +1,7 @@
 import {
   applicationErrorResponseSchema,
+  providerApiDetectionRequestSchema,
+  providerApiDetectionResponseSchema,
   providerInstanceCreateRequestSchema,
   providerInstanceListResponseSchema,
   providerInstanceResponseSchema,
@@ -173,6 +175,37 @@ export async function registerProviderInstanceRoutes(
       }
     },
   );
+
+  // POST /api/provider-instances/detect-apis — 按需检测四种对话接口协议可用性
+  // 支持已保存实例与未保存草稿，不持久化连接信息或检测结果。
+  app.post("/api/provider-instances/detect-apis", async (request, reply) => {
+    try {
+      const user = await options.localAccess.authenticate(request);
+      if (!user) {
+        return reply.code(401).send(
+          unauthenticatedErrorResponseSchema.parse({
+            error: {
+              code: "unauthorized",
+              message: "Missing or invalid bearer token.",
+            },
+          }),
+        );
+      }
+      const input = providerApiDetectionRequestSchema.parse(request.body);
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      reply.raw.once("close", cancel);
+      if (reply.raw.destroyed) cancel();
+      const result = await options.modelProviders
+        .detectApis(user, input, controller.signal)
+        .finally(() => reply.raw.off("close", cancel));
+      return reply
+        .code(200)
+        .send(providerApiDetectionResponseSchema.parse(result));
+    } catch (error) {
+      return sendError(error, reply, "instance_probe_failed");
+    }
+  });
 
   // POST /api/provider-instances/:instanceId/probe — 能力探测（阶段 E）：
   // 连通性 + 中转方言四探测项，结果缓存到实例（运行期据此裁剪请求，fail open）。

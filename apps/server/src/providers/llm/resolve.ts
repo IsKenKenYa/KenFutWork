@@ -14,22 +14,24 @@ export function createFirstPartyLlmClient({
   credentials,
   extraBody,
   onResponsesFallback,
+  normalized = false,
 }: {
   protocol: ProviderProtocol;
   model: string;
   credentials: InstanceCredentials;
   extraBody?: Record<string, unknown>;
   onResponsesFallback?: () => void;
+  normalized?: boolean;
 }): LlmClient {
   if (!credentials.apiKey.trim()) throw new Error("Missing apiKey");
   validateInstanceModelExtraBody(extraBody);
-  const normalizedBaseUrl = normalizeProviderBaseUrl(
-    protocol,
-    credentials.baseUrl,
-  );
-  const effectiveCredentials: InstanceCredentials = normalizedBaseUrl
-    ? { ...credentials, baseUrl: normalizedBaseUrl }
-    : credentials;
+  const normalizedBaseUrl = normalized
+    ? credentials.baseUrl
+    : normalizeProviderBaseUrl(protocol, credentials.baseUrl);
+  const effectiveCredentials: InstanceCredentials =
+    normalizedBaseUrl && normalizedBaseUrl !== credentials.baseUrl
+      ? { ...credentials, baseUrl: normalizedBaseUrl }
+      : credentials;
   switch (protocol) {
     case "openai-compatible":
       return (effectiveCredentials.useResponsesApi ??

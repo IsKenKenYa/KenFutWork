@@ -558,9 +558,18 @@ export function createMediaDriverRepository(persistence: PersistenceService) {
           registry_generation: string;
           registry_revision: string;
           enabled: boolean;
+          providers: { id: string; name: string }[] | null;
         }
       >(
-        `select v.*, d.generation as registry_generation, d.revision as registry_revision, d.enabled
+        `select v.*, d.generation as registry_generation, d.revision as registry_revision, d.enabled,
+           (select case when count(*) > 0 then coalesce(
+                     jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name) order by p.name, p.id)
+                     filter (where p.enabled), '[]'::jsonb) end
+              from public.provider_instances p
+             where p.instance_id = d.instance_id
+               and exists (select 1 from public.media_driver_connections c
+                            where c.instance_id = d.instance_id and c.installation_id = d.installation_id
+                              and c.provider_id = p.id)) as providers
            from public.media_driver_registry d
            join public.media_driver_versions v
              on v.instance_id = d.instance_id
@@ -579,6 +588,7 @@ export function createMediaDriverRepository(persistence: PersistenceService) {
           revision: Number(row.registry_revision),
           enabled: Boolean(row.enabled),
           currentVersion: versionFromRow(row),
+          ...(row.providers ? { providers: row.providers } : {}),
         }),
       );
     },

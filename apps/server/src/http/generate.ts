@@ -186,6 +186,7 @@ async function acceptGeneration(
     const credentials = await options.modelProviders.resolveCredentials(
       actor,
       payload.providerInstanceId!,
+      payload.model,
     );
     const effectiveSessionId = grant ? grant.taskId : payload.sessionId;
     const input = {

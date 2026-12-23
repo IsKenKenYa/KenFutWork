@@ -80,6 +80,7 @@ export async function resolveInstanceModelExecution(options: {
   const credentials = await options.providers.resolveCredentials(
     options.actor,
     spec.instanceId,
+    spec.model,
   );
   const invocation = options.invocation;
   if (
@@ -99,7 +100,7 @@ export async function resolveInstanceModelExecution(options: {
     fallback = new Map();
     responsesFallback.set(options.providers, fallback);
   }
-  const fallbackKey = `${options.actor.instanceId}/${credentials.instanceId}`;
+  const fallbackKey = `${options.actor.instanceId}/${credentials.instanceId}/${spec.model}`;
   const probeResponses =
     credentials.responsesApi &&
     fallback.get(fallbackKey) !== credentials.configRevision;

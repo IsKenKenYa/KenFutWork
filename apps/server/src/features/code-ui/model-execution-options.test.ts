@@ -63,6 +63,17 @@ function fixture(
     input: { instances: [instance], catalog: [], selection },
   };
 }
+it("同一网关明确选择的模型接口优先于供应商默认值", () => {
+  const { instance, input } = fixture();
+  instance.baseUrl = "https://example.test/v1";
+  instance.models[0]!.chatApi = "responses";
+  expect(compileCodeUiModelExecution(input).useResponsesApi).toBe(true);
+  instance.models[0]!.chatApi = "anthropic";
+  expect(compileCodeUiModelExecution(input)).not.toHaveProperty(
+    "useResponsesApi",
+  );
+});
+
 it("原option maps冻结所选档位和输出上限，RFC7386保留false与未改null、删除patch null", () => {
   const { input, instance, extraBody } = fixture();
   const snapshot = compileCodeUiModelExecution(input);

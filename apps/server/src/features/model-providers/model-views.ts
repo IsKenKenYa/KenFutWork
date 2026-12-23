@@ -19,6 +19,7 @@ import {
   parseZCodeBuiltinModelConfigRules,
   serializeRegistryModelConfig,
 } from "@zcode/provider";
+import { providerModelTarget } from "../../providers/base-url.js";
 import {
   codeUiProviderAccessConfig,
   codeUiProviderIssues,
@@ -83,7 +84,18 @@ export function resolveCodeUiModelConfig(
   entry: ModelCatalogEntry,
   override?: { config: ModelConfigObject; useRecommendedConfig: boolean },
 ) {
-  const inherited = inheritedModelConfig(instance, entry);
+  const target = providerModelTarget(instance, entry.model);
+  const effectiveInstance = {
+    ...instance,
+    ...target,
+    compat: {
+      ...instance.compat,
+      chatApi: target.useResponsesApi
+        ? ("responses" as const)
+        : ("completions" as const),
+    },
+  };
+  const inherited = inheritedModelConfig(effectiveInstance, entry);
   const metadata = codeUiProviderMetadata(instance);
   const saved =
     metadata.models && Object.hasOwn(metadata.models, entry.id)
@@ -99,7 +111,7 @@ export function resolveCodeUiModelConfig(
   if (!override)
     effective = effective.overlay(nativeModelDeclarations(entry.model));
   const google = resolveGeminiReasoning(
-    instance,
+    effectiveInstance,
     entry,
     effective,
     personal?.config,
@@ -109,7 +121,16 @@ export function resolveCodeUiModelConfig(
     ? { ok: false as const, issues: [google.issue] }
     : createRegistryModelConfig(effective);
   const issues = [
-    ...codeUiProviderIssues(instance),
+    ...codeUiProviderIssues(effectiveInstance),
+    ...(target.protocol !== instance.protocol && !target.baseUrl
+      ? [
+          {
+            code: "required-field-missing" as const,
+            path: ["model", "api"],
+            message: "请先设置模型接口地址",
+          },
+        ]
+      : []),
     ...(modelComplete.ok ? [] : modelComplete.issues),
   ];
   const complete = issues.length

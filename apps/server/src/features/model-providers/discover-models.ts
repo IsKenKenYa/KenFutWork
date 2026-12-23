@@ -1,15 +1,12 @@
 import type {
   DiscoveredProviderModel,
-  ModelCapability,
   ProviderModelDiscoverResponse,
   ProviderProtocol,
 } from "@kenfutwork/shared";
+import { inferModelCapability } from "@kenfutwork/shared";
 import { normalizeProviderBaseUrl } from "../../providers/base-url.js";
 import { loadBundledModelsDevSnapshot } from "./models-dev-bundled.js";
-import {
-  findModelsDevModel,
-  type ModelsDevModel,
-} from "./models-dev-snapshot.js";
+import { findModelsDevModel } from "./models-dev-snapshot.js";
 
 export interface DiscoverModelsTarget {
   protocol: ProviderProtocol;
@@ -23,63 +20,16 @@ export type DiscoverFetch = (
   init?: RequestInit,
 ) => Promise<Response>;
 
-const DISCOVER_TIMEOUT_MS = 15_000;
+export const DISCOVER_TIMEOUT_MS = 15_000;
 
-const DEFAULT_DISCOVER_BASE_URLS: Partial<Record<ProviderProtocol, string>> = {
+export const DEFAULT_DISCOVER_BASE_URLS: Partial<
+  Record<ProviderProtocol, string>
+> = {
   "openai-compatible": "https://api.openai.com/v1",
   anthropic: "https://api.anthropic.com/v1",
   gemini: "https://generativelanguage.googleapis.com/v1beta",
   volces: "https://ark.cn-beijing.volces.com/api/v3",
 };
-
-/** 按模型 ID 与快照模态推断能力分类（优先快照输出模态，其次明确模型命名规则）。 */
-export function inferModelCapability(
-  modelId: string,
-  snapshotModel?: ModelsDevModel,
-): ModelCapability {
-  const id = modelId.toLowerCase();
-  if (/(?:^|[/._-])(rerank|bge-reranker|jina-reranker)/i.test(id)) {
-    return "rerank";
-  }
-  if (
-    /(?:^|[/._-])(embedding|embed|bge-m3|bge-large|text-embedding)/i.test(id)
-  ) {
-    return "embedding";
-  }
-  if (
-    /(?:^|[/._-])(whisper|transcribe|asr|sensevoice|paraformer|speech-to-text)/i.test(
-      id,
-    )
-  ) {
-    return "asr";
-  }
-  if (
-    /(?:^|[/._-])(tts|text-to-speech|kokoro|cosyvoice|fish-speech|speech-0)/i.test(
-      id,
-    )
-  ) {
-    return "tts";
-  }
-  if (
-    /(?:^|[/._-])(sora|veo|kling|seedance|runway|luma|pika|vidu|hailuo|wan2|cogvideo|video-0)/i.test(
-      id,
-    )
-  ) {
-    return "video";
-  }
-  if (
-    /(?:^|[/._-])(gpt-image|dall-e|imagen|flux|seedream|ideogram|midjourney|recraft|kolors|cogview|sdxl|stable-diffusion|nano-banana)/i.test(
-      id,
-    )
-  ) {
-    return "image";
-  }
-  const output = snapshotModel?.modalities?.output ?? [];
-  if (output.includes("video")) return "video";
-  if (output.includes("image") && !output.includes("text")) return "image";
-  if (output.includes("audio") && !output.includes("text")) return "tts";
-  return "chat";
-}
 
 /** 归一化拉取模型的最终端点地址；末尾 `#` 表示保持原路径不补 `/v1`。 */
 export function resolveDiscoverModelsEndpoint(
@@ -110,9 +60,8 @@ export function resolveDiscoverModelsEndpoint(
       ? `${stripped}/models`
       : `${stripped}/v1beta/models`;
   }
-  // OpenAI 兼容网关（含 /v1 或自定义版本段 /v2 /api/v3 时不再重复拼接 /v1）
-  return /\/v\d+(?:alpha|beta)?$/i.test(stripped) ||
-    /\/api\/v\d+$/i.test(stripped)
+  // 网关可在版本段后再分协议路径，如 /v1/openai。
+  return /\/v\d+(?:alpha|beta)?(?:\/|$)/i.test(new URL(stripped).pathname)
     ? `${stripped}/models`
     : `${stripped}/v1/models`;
 }
@@ -214,6 +163,7 @@ export async function discoverRemoteModels(
   try {
     response = await fetchFn(endpoint, {
       method: "GET",
+      redirect: "error",
       headers,
       signal: AbortSignal.timeout(DISCOVER_TIMEOUT_MS),
     });
@@ -245,7 +195,7 @@ export async function discoverRemoteModels(
   const models: DiscoveredProviderModel[] = rawModels
     .map((item) => {
       const hit = findModelsDevModel(snapshot, item.id, preferred)?.model;
-      const capability = inferModelCapability(item.id, hit);
+      const capability = inferModelCapability(item.id, hit?.modalities?.output);
       const model: DiscoveredProviderModel = {
         id: item.id,
         name: item.name ?? hit?.name ?? item.id,

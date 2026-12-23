@@ -7,6 +7,7 @@ import type {
   ProviderProtocol,
 } from "@kenfutwork/shared";
 import { parseInstanceSpecifier } from "@kenfutwork/shared";
+import { providerModelTarget } from "../../providers/base-url.js";
 
 import type {
   LocalActor,
@@ -107,20 +108,13 @@ function buildHints(
   return hints;
 }
 
-interface CatalogInstance {
-  id: string;
-  name: string;
-  protocol: string;
-  models: ProviderInstanceModel[];
-}
-
 function toCatalogEntry(
   model: ProviderInstanceModel,
-  instance: CatalogInstance,
+  instance: ProviderInstanceResponse,
   scope: "local",
   snapshot: ModelsDevSnapshot | undefined,
 ): ModelCatalogEntry {
-  const protocol = instance.protocol as ProviderProtocol;
+  const { protocol } = providerModelTarget(instance, model);
   const hints = buildHints(model, protocol, snapshot);
   return {
     id: model.id,

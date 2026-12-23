@@ -71,11 +71,13 @@ export async function executeJobCancellation(
             instanceId,
             ctx,
             headers,
+            modelId,
           )
         : await resolveInstanceVideoProviderFromPayload(
             instanceId,
             ctx,
             headers,
+            modelId,
           );
     if (!instance) {
       throw Object.assign(

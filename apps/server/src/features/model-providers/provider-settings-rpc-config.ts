@@ -116,6 +116,9 @@ const PRESET_BUILTIN_LOGO_KEYS: Readonly<Record<string, string>> = {
 
 /** 部分预设在快照中缺少 api 字段，在此显式补齐官方端点，避免误落到 OpenAI 默认地址。 */
 const PRESET_DEFAULT_BASE_URLS: Readonly<Record<string, string>> = {
+  mistral: "https://api.mistral.ai/v1",
+  cohere: "https://api.cohere.ai/compatibility/v1",
+  deepinfra: "https://api.deepinfra.com/v1/openai",
   groq: "https://api.groq.com/openai/v1",
   xai: "https://api.x.ai/v1",
   openrouter: "https://openrouter.ai/api/v1",
@@ -149,7 +152,14 @@ export function codeUiTemplateConfig(
     group: "standard-personal",
     ...(logoKey ? { logo: { type: "builtin" as const, key: logoKey } } : {}),
     access: { type: "api-key" },
-    api: { type: apiType, baseUrl: apiUrl ?? defaultBaseUrls[protocol] },
+    api: {
+      type: apiType,
+      baseUrl:
+        apiUrl ??
+        (preset.id === "openai" || protocol !== "openai-compatible"
+          ? defaultBaseUrls[protocol]
+          : ""),
+    },
     personalModelIds: preset.models
       .filter((model) => model.capability === "chat")
       .map((model) => model.id),

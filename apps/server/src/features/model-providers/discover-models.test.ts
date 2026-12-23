@@ -1,7 +1,7 @@
+import { inferModelCapability } from "@kenfutwork/shared";
 import { describe, expect, it } from "vitest";
 import {
   discoverRemoteModels,
-  inferModelCapability,
   resolveDiscoverModelsEndpoint,
 } from "./discover-models.js";
 
@@ -26,6 +26,12 @@ describe("discover-models", () => {
       ),
     ).toBe("https://relay.example.test/custom/models");
     expect(
+      resolveDiscoverModelsEndpoint(
+        "openai-compatible",
+        "https://relay.example.test/v1/openai",
+      ),
+    ).toBe("https://relay.example.test/v1/openai/models");
+    expect(
       resolveDiscoverModelsEndpoint("anthropic", "https://api.anthropic.com"),
     ).toBe("https://api.anthropic.com/v1/models");
     expect(
@@ -39,6 +45,17 @@ describe("discover-models", () => {
   it("覆盖全部七类模型能力归类", () => {
     expect(inferModelCapability("deepseek-chat")).toBe("chat");
     expect(inferModelCapability("gpt-image-1")).toBe("image");
+    expect(inferModelCapability("gemini-3-pro-image-preview")).toBe("image");
+    expect(inferModelCapability("gemini-3-pro-preview")).toBe("chat");
+    expect(inferModelCapability("openrouter/auto", ["text", "image"])).toBe(
+      "chat",
+    );
+    expect(
+      inferModelCapability("chatgpt-image-latest", ["text", "image"]),
+    ).toBe("image");
+    expect(inferModelCapability("openai/gpt-5-image", ["text", "image"])).toBe(
+      "image",
+    );
     expect(inferModelCapability("flux-pro-1.1")).toBe("image");
     expect(inferModelCapability("kling-v2-master")).toBe("video");
     expect(inferModelCapability("sora-2")).toBe("video");

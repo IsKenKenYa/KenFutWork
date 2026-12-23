@@ -331,6 +331,8 @@ import {
   projectListQuerySchema,
   projectListResponseSchema,
   projectUpdateRequestSchema,
+  providerApiDetectionRequestSchema,
+  providerApiDetectionResponseSchema,
   providerInstanceCreateRequestSchema,
   providerInstanceListResponseSchema,
   providerInstanceResponseSchema,
@@ -3507,7 +3509,7 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     responseSchema: mediaDriverConnectionResponseSchema,
     summary: "读取媒体连接配置",
     description:
-      "读取已有供应商实例的媒体连接修订、普通字段和已配置秘密字段名称，不返回秘密值。",
+      "读取媒体连接修订、普通字段、已配置密钥字段名称及是否使用供应商 Key，不返回密钥值。",
   },
   {
     method: "put",
@@ -3519,7 +3521,7 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     responseSchema: mediaDriverConnectionSaveResponseSchema,
     summary: "保存媒体连接配置",
     description:
-      "核对安装代际、文件修订及连接预期修订后保存不可变连接版本。普通字段和秘密字段分开保存，凭据地址限于安装已确认地址；相同请求重放原回执，同键不同参数返回409。",
+      "核对安装代际、文件修订及连接预期修订后保存连接版本。useProviderKey 开启时引用供应商当前密钥，仅允许显式授权的同源地址。独立密钥单独保存。相同请求重放原回执，同键不同参数返回 409。",
   },
   {
     method: "get",
@@ -3577,6 +3579,18 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "列出供应商预设",
     description:
       "返回 models.dev 供应商预设（供「从预设选择」）；非权威 UI 数据，capability 由模态推导，用户可改。公开端点。",
+  },
+  {
+    method: "post",
+    path: "/api/provider-instances/detect-apis",
+    tag: "provider-instances",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: providerApiDetectionRequestSchema,
+    responseSchema: providerApiDetectionResponseSchema,
+    summary: "检测供应商支持的对话接口",
+    description:
+      "使用草稿或已保存的供应商配置，按模型向四种对话接口发送最小请求并返回各自的地址、耗时和结果，检测过程不修改配置。",
   },
   {
     method: "post",

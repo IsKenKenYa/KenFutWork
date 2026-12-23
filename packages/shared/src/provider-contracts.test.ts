@@ -20,6 +20,36 @@ import {
 } from "./provider-contracts.js";
 
 describe("provider-contracts（BYOK 供应商缝）", () => {
+  it("同一供应商保存多种接口及每个模型的独立选择", () => {
+    const input = {
+      name: "测试网关",
+      protocol: "openai-compatible",
+      baseUrl: "https://example.test/v1",
+      compat: {
+        endpoints: { anthropic: "https://example.test/claude" },
+        mediaBaseUrl: "https://example.test/v3",
+        mediaProtocol: "volces",
+      },
+      models: [
+        { id: "a", name: "A", capability: "chat", chatApi: "anthropic" },
+        { id: "b", name: "B", capability: "chat", chatApi: "responses" },
+        { id: "c", name: "C", capability: "video", mediaProtocol: "volces" },
+      ],
+    };
+    expect(providerInstanceCreateRequestSchema.parse(input)).toMatchObject(
+      input,
+    );
+    expect(providerInstanceUpdateRequestSchema.parse(input)).toMatchObject(
+      input,
+    );
+    expect(
+      providerInstanceModelSchema.safeParse({
+        ...input.models[0],
+        chatApi: "unknown",
+      }).success,
+    ).toBe(false);
+  });
+
   it("供应商作用域只有 local，账户与平台池作用域被拒绝", () => {
     expect(providerScopeSchema.safeParse("local").success).toBe(true);
     expect(providerScopeSchema.safeParse("workspace").success).toBe(false);

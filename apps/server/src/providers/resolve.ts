@@ -122,6 +122,7 @@ export function resolveInstanceLlmClient(
     protocol,
     model,
     credentials,
+    normalized: true,
     ...(extraBody ? { extraBody } : {}),
     ...(onResponsesFallback ? { onResponsesFallback } : {}),
   });

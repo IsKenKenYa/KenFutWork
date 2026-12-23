@@ -12,15 +12,13 @@ import {
   validateModelSelectionOptions,
 } from "@zcode/provider";
 import { z } from "zod";
+import { providerModelTarget } from "../../providers/base-url.js";
 import { validateInstanceModelExtraBody } from "../../providers/request-options.js";
 import {
   codeUiModelEntry,
   resolveCodeUiModelConfig,
 } from "../model-providers/model-views.js";
-import {
-  codeUiApiType,
-  isCodeChatProtocol,
-} from "../model-providers/provider-settings-rpc-config.js";
+import { isCodeChatProtocol } from "../model-providers/provider-settings-rpc-config.js";
 import { CodeUiRepositoryError } from "./repository.js";
 
 export interface CodeUiModelExecutionSnapshot {
@@ -127,13 +125,14 @@ export function compileCodeUiModelExecution(input: {
     maxOutputTokens: config.optionSpecs.maxOutputTokens.max,
   });
   assertCodeUiModelRequestOptions(body);
+  const target = providerModelTarget(instance, model);
   return Object.freeze({
     providerId: instance.id,
     modelId: model.id,
     configRevision: instance.configRevision,
     contextWindow: config.properties.contextWindow,
-    ...(instance.protocol === "openai-compatible"
-      ? { useResponsesApi: codeUiApiType(instance) === "openai-responses" }
+    ...(target.protocol === "openai-compatible"
+      ? { useResponsesApi: target.useResponsesApi ?? false }
       : {}),
     body: freezeJson(body),
     inputCapabilities: Object.freeze({

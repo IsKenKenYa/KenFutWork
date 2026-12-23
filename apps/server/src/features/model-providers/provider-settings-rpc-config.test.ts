@@ -2,6 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { ProviderPreset } from "./models-dev-snapshot.js";
 import { codeUiTemplateConfig } from "./provider-settings-rpc-config.js";
 
+it.each([
+  ["mistral", "https://api.mistral.ai/v1"],
+  ["deepinfra", "https://api.deepinfra.com/v1/openai"],
+  ["cohere", "https://api.cohere.ai/compatibility/v1"],
+])("%s 模板补全自己的网关地址", (id, baseUrl) => {
+  expect(codeUiTemplateConfig(preset(id)).api?.baseUrl).toBe(baseUrl);
+});
+
 function preset(id: string): ProviderPreset {
   return {
     id,

@@ -22,6 +22,7 @@ import type {
   LocalActor,
   LocalInstanceService,
 } from "../local-instance/types.js";
+import type { ModelProviderService } from "../model-providers/model-provider-service.js";
 import type { SettingsService } from "../settings/settings-service.js";
 import {
   createMediaDriverArtifacts,
@@ -119,8 +120,12 @@ export function createMediaDriverService(deps: {
   localInstance: LocalInstanceService;
   settings: SettingsService;
   repository: MediaDriverRepository;
+  modelProviders?: Pick<ModelProviderService, "resolveCredentialsById">;
 }): MediaDriverService {
-  const connections = createMediaDriverConnections(deps.repository);
+  const connections = createMediaDriverConnections(
+    deps.repository,
+    deps.modelProviders,
+  );
   const maxSourceBytes = async (actor: LocalActor) => {
     const { instanceId } = await deps.localInstance.resolve(actor);
     const settings = await deps.settings.getInstanceSettings(actor, instanceId);
@@ -416,14 +421,20 @@ export function createMediaDriverService(deps: {
         model.parameters,
         input.parameters ?? {},
       );
-      const resolvedConnection = await connections.readForExecution(
-        context.instanceId,
-        context.dataDir,
-        input.driverId,
-        input.providerInstanceId
-          ? { providerId: input.providerInstanceId }
-          : {},
-      );
+      const resolvedConnection = installed.currentVersion.manifest
+        .connectionFields.length
+        ? await connections.readForExecution(
+            context.instanceId,
+            context.dataDir,
+            input.driverId,
+            {
+              ...(input.providerInstanceId
+                ? { providerId: input.providerInstanceId }
+                : {}),
+              version: installed.currentVersion,
+            },
+          )
+        : null;
       if (
         installed.currentVersion.manifest.connectionFields.some(
           (f) => f.required,
@@ -479,22 +490,17 @@ export function createMediaDriverService(deps: {
       const compiledCode = await createMediaDriverArtifacts(
         context.dataDir,
       ).readCompiled(input.frozen.driverId, version);
-      const resolvedConnection =
-        input.frozen.connectionId || input.frozen.providerId
-          ? await connections.readForExecution(
-              instanceId,
-              context.dataDir,
-              input.frozen.driverId,
-              {
-                ...(input.frozen.connectionId
-                  ? { connectionId: input.frozen.connectionId }
-                  : {}),
-                ...(input.frozen.providerId
-                  ? { providerId: input.frozen.providerId }
-                  : {}),
-              },
-            )
-          : null;
+      const resolvedConnection = input.frozen.connectionId
+        ? await connections.readForExecution(
+            instanceId,
+            context.dataDir,
+            input.frozen.driverId,
+            {
+              connectionId: input.frozen.connectionId,
+              version,
+            },
+          )
+        : null;
       if (input.frozen.connectionId && !resolvedConnection) {
         throw new MediaDriverRegistryError(
           "media_driver_not_found",
@@ -576,7 +582,10 @@ export function createMediaDriverService(deps: {
               context.instanceId,
               context.dataDir,
               driverId,
-              { providerId: input.providerId },
+              {
+                providerId: input.providerId,
+                version: installed.currentVersion,
+              },
             )
           : null;
       if (

@@ -5,9 +5,51 @@ import {
   mediaDriverConnectionSchema,
   mediaDriverManifestSchema,
 } from "@kenfutwork/shared";
+import { z } from "zod";
 import type { InstanceSqlClient, SqlRow } from "../persistence/types.js";
 import { MediaDriverRegistryError } from "./errors.js";
 import type { MediaDriverRepository } from "./repository.js";
+
+export const PROVIDER_API_KEY_FIELD = "apiKey";
+
+const storedSecretEntrySchema = z.union([
+  z.string(),
+  z
+    .object({
+      source: z.literal("provider"),
+      key: z.literal(PROVIDER_API_KEY_FIELD),
+    })
+    .strict(),
+]);
+
+function parseStoredSecretKeys(raw: unknown): {
+  secretKeys: string[];
+  useProviderKey: boolean;
+} {
+  const entries = z.array(storedSecretEntrySchema).parse(raw);
+  let useProviderKey = false;
+  const keys = new Set<string>();
+  for (const entry of entries) {
+    if (typeof entry === "string") {
+      keys.add(entry);
+    } else {
+      useProviderKey = true;
+      keys.add(entry.key);
+    }
+  }
+  return { secretKeys: [...keys].sort(), useProviderKey };
+}
+
+function serializeStoredSecretKeys(
+  secretKeys: readonly string[],
+  useProviderKey: boolean,
+) {
+  return secretKeys.map((key) =>
+    useProviderKey && key === PROVIDER_API_KEY_FIELD
+      ? { source: "provider" as const, key: PROVIDER_API_KEY_FIELD }
+      : key,
+  );
+}
 
 export type MediaConnectionRow = SqlRow & {
   id: string;
@@ -25,6 +67,7 @@ export type MediaConnectionRow = SqlRow & {
 export function connectionFromRow(
   row: MediaConnectionRow,
 ): MediaDriverConnection {
+  const { secretKeys, useProviderKey } = parseStoredSecretKeys(row.secret_keys);
   return mediaDriverConnectionSchema.parse({
     id: row.id,
     providerId: row.provider_id,
@@ -32,7 +75,8 @@ export function connectionFromRow(
     driverVersionId: row.driver_version_id,
     revision: Number(row.revision),
     values: row.config_values,
-    secretKeys: row.secret_keys,
+    secretKeys,
+    useProviderKey,
     credentialOrigins: row.credential_origins,
     createdAt: new Date(row.created_at).toISOString(),
   });
@@ -183,7 +227,12 @@ export function createMediaDriverConnectionRepository(
             connection.driverVersionId,
             connection.revision,
             JSON.stringify(connection.values),
-            JSON.stringify(connection.secretKeys),
+            JSON.stringify(
+              serializeStoredSecretKeys(
+                connection.secretKeys,
+                Boolean(connection.useProviderKey),
+              ),
+            ),
             JSON.stringify(connection.credentialOrigins),
             prepared.credentialDigest,
             fingerprint,

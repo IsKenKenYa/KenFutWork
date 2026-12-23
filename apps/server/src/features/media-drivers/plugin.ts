@@ -12,13 +12,14 @@ export function createMediaDriversPlugin(
 ): PluginDefinition {
   return {
     name: "media-drivers",
-    inject: ["localInstance", "settings", "persistence"],
+    inject: ["localInstance", "settings", "persistence", "modelProviders"],
     apply(ctx) {
       ctx.register("mediaDrivers", () =>
         createMediaDriverService({
           localInstance: ctx.get("localInstance"),
           settings: ctx.get("settings"),
           repository: createMediaDriverRepository(ctx.get("persistence")),
+          modelProviders: ctx.get("modelProviders"),
         }),
       );
     },

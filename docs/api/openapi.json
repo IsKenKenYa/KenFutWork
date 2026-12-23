@@ -15806,7 +15806,7 @@
       "get": {
         "operationId": "getMediaDriversByDriverIdConnectionsByProviderId",
         "summary": "读取媒体连接配置",
-        "description": "读取已有供应商实例的媒体连接修订、普通字段和已配置秘密字段名称，不返回秘密值。",
+        "description": "读取媒体连接修订、普通字段、已配置密钥字段名称及是否使用供应商 Key，不返回密钥值。",
         "tags": [
           "provider-instances"
         ],
@@ -15874,7 +15874,7 @@
       "put": {
         "operationId": "putMediaDriversByDriverIdConnectionsByProviderId",
         "summary": "保存媒体连接配置",
-        "description": "核对安装代际、文件修订及连接预期修订后保存不可变连接版本。普通字段和秘密字段分开保存，凭据地址限于安装已确认地址；相同请求重放原回执，同键不同参数返回409。",
+        "description": "核对安装代际、文件修订及连接预期修订后保存连接版本。useProviderKey 开启时引用供应商当前密钥，仅允许显式授权的同源地址。独立密钥单独保存。相同请求重放原回执，同键不同参数返回 409。",
         "tags": [
           "provider-instances"
         ],
@@ -16274,6 +16274,66 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/providerPresetListResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/provider-instances/detect-apis": {
+      "post": {
+        "operationId": "postProviderInstancesDetectApis",
+        "summary": "检测供应商支持的对话接口",
+        "description": "使用草稿或已保存的供应商配置，按模型向四种对话接口发送最小请求并返回各自的地址、耗时和结果，检测过程不修改配置。",
+        "tags": [
+          "provider-instances"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/providerApiDetectionRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/providerApiDetectionResponseSchema"
                 }
               }
             }
@@ -42030,6 +42090,9 @@
                       "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"
                     }
                   },
+                  "useProviderKey": {
+                    "type": "boolean"
+                  },
                   "credentialOrigins": {
                     "type": "array",
                     "items": {
@@ -42116,6 +42179,9 @@
                   "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"
                 }
               },
+              "useProviderKey": {
+                "type": "boolean"
+              },
               "credentialOrigins": {
                 "type": "array",
                 "items": {
@@ -42200,6 +42266,9 @@
                 "null"
               ]
             }
+          },
+          "useProviderKey": {
+            "type": "boolean"
           },
           "credentialOrigins": {
             "minItems": 1,
@@ -42762,6 +42831,27 @@
                   "createdAt"
                 ],
                 "additionalProperties": false
+              },
+              "providers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
@@ -43195,6 +43285,27 @@
                     "createdAt"
                   ],
                   "additionalProperties": false
+                },
+                "providers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [
@@ -46366,6 +46477,28 @@
                         "tts",
                         "embedding",
                         "rerank"
+                      ]
+                    },
+                    "chatApi": {
+                      "type": "string",
+                      "enum": [
+                        "completions",
+                        "responses",
+                        "anthropic",
+                        "gemini"
+                      ]
+                    },
+                    "mediaProtocol": {
+                      "type": "string",
+                      "enum": [
+                        "openai-compatible",
+                        "google-image",
+                        "replicate",
+                        "volces",
+                        "metaso",
+                        "grsai",
+                        "apimart",
+                        "comfyui"
                       ]
                     },
                     "vision": {
@@ -52018,6 +52151,138 @@
           }
         }
       },
+      "providerApiDetectionRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "instanceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "openai-compatible",
+              "anthropic",
+              "gemini",
+              "google-image",
+              "replicate",
+              "volces",
+              "metaso",
+              "grsai",
+              "apimart",
+              "comfyui",
+              "dify-engine"
+            ]
+          },
+          "baseUrl": {
+            "type": "string",
+            "pattern": "^https?:\\/\\/[^@/?#]+(?:\\/[^?#]*)?#?$"
+          },
+          "apiKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "headers": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 1024,
+              "pattern": "^[\\x20-\\x7e]*$"
+            }
+          },
+          "endpoints": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "enum": [
+                "completions",
+                "responses",
+                "anthropic",
+                "gemini"
+              ]
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^https?:\\/\\/[^@/?#]+(?:\\/[^?#]*)?#?$"
+            }
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "picked": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "models": {
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      "providerApiDetectionResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "api": {
+                  "type": "string",
+                  "enum": [
+                    "completions",
+                    "responses",
+                    "anthropic",
+                    "gemini"
+                  ]
+                },
+                "model": {
+                  "type": "string"
+                },
+                "baseUrl": {
+                  "type": "string"
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "elapsedMs": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "error": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "api",
+                "model",
+                "baseUrl",
+                "ok",
+                "elapsedMs"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "additionalProperties": false
+      },
       "providerInstanceCreateRequestSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -52075,6 +52340,28 @@
                     "tts",
                     "embedding",
                     "rerank"
+                  ]
+                },
+                "chatApi": {
+                  "type": "string",
+                  "enum": [
+                    "completions",
+                    "responses",
+                    "anthropic",
+                    "gemini"
+                  ]
+                },
+                "mediaProtocol": {
+                  "type": "string",
+                  "enum": [
+                    "openai-compatible",
+                    "google-image",
+                    "replicate",
+                    "volces",
+                    "metaso",
+                    "grsai",
+                    "apimart",
+                    "comfyui"
                   ]
                 },
                 "vision": {
@@ -52267,6 +52554,39 @@
                 "enum": [
                   "completions",
                   "responses"
+                ]
+              },
+              "endpoints": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "enum": [
+                    "completions",
+                    "responses",
+                    "anthropic",
+                    "gemini"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^https?:\\/\\/[^@/?#]+(?:\\/[^?#]*)?#?$"
+                }
+              },
+              "mediaBaseUrl": {
+                "type": "string",
+                "pattern": "^https?:\\/\\/[^@/?#]+(?:\\/[^?#]*)?#?$"
+              },
+              "mediaProtocol": {
+                "type": "string",
+                "enum": [
+                  "openai-compatible",
+                  "google-image",
+                  "replicate",
+                  "volces",
+                  "metaso",
+                  "grsai",
+                  "apimart",
+                  "comfyui"
                 ]
               },
               "codeUi": {
@@ -52666,6 +52986,28 @@
                           "rerank"
                         ]
                       },
+                      "chatApi": {
+                        "type": "string",
+                        "enum": [
+                          "completions",
+                          "responses",
+                          "anthropic",
+                          "gemini"
+                        ]
+                      },
+                      "mediaProtocol": {
+                        "type": "string",
+                        "enum": [
+                          "openai-compatible",
+                          "google-image",
+                          "replicate",
+                          "volces",
+                          "metaso",
+                          "grsai",
+                          "apimart",
+                          "comfyui"
+                        ]
+                      },
                       "vision": {
                         "type": "boolean"
                       },
@@ -52859,6 +53201,39 @@
                       "enum": [
                         "completions",
                         "responses"
+                      ]
+                    },
+                    "endpoints": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "enum": [
+                          "completions",
+                          "responses",
+                          "anthropic",
+                          "gemini"
+                        ]
+                      },
+                      "additionalProperties": {
+                        "type": "string",
+                        "pattern": "^https?:\\/\\/[^@/?#]+(?:\\/[^?#]*)?#?$"
+                      }
+                    },
+                    "mediaBaseUrl": {
+                      "type": "string",
+                      "pattern": "^https?:\\/\\/[^@/?#]+(?:\\/[^?#]*)?#?$"
+                    },
+                    "mediaProtocol": {
+                      "type": "string",
+                      "enum": [
+                        "openai-compatible",
+                        "google-image",
+                        "replicate",
+                        "volces",
+                        "metaso",
+                        "grsai",
+                        "apimart",
+                        "comfyui"
                       ]
                     },
                     "codeUi": {
@@ -53294,6 +53669,28 @@
                     "rerank"
                   ]
                 },
+                "chatApi": {
+                  "type": "string",
+                  "enum": [
+                    "completions",
+                    "responses",
+                    "anthropic",
+                    "gemini"
+                  ]
+                },
+                "mediaProtocol": {
+                  "type": "string",
+                  "enum": [
+                    "openai-compatible",
+                    "google-image",
+                    "replicate",
+                    "volces",
+                    "metaso",
+                    "grsai",
+                    "apimart",
+                    "comfyui"
+                  ]
+                },
                 "vision": {
                   "type": "boolean"
                 },
@@ -53487,6 +53884,39 @@
                 "enum": [
                   "completions",
                   "responses"
+                ]
+              },
+              "endpoints": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "enum": [
+                    "completions",
+                    "responses",
+                    "anthropic",
+                    "gemini"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^https?:\\/\\/[^@/?#]+(?:\\/[^?#]*)?#?$"
+                }
+              },
+              "mediaBaseUrl": {
+                "type": "string",
+                "pattern": "^https?:\\/\\/[^@/?#]+(?:\\/[^?#]*)?#?$"
+              },
+              "mediaProtocol": {
+                "type": "string",
+                "enum": [
+                  "openai-compatible",
+                  "google-image",
+                  "replicate",
+                  "volces",
+                  "metaso",
+                  "grsai",
+                  "apimart",
+                  "comfyui"
                 ]
               },
               "codeUi": {
@@ -53908,6 +54338,28 @@
                     "rerank"
                   ]
                 },
+                "chatApi": {
+                  "type": "string",
+                  "enum": [
+                    "completions",
+                    "responses",
+                    "anthropic",
+                    "gemini"
+                  ]
+                },
+                "mediaProtocol": {
+                  "type": "string",
+                  "enum": [
+                    "openai-compatible",
+                    "google-image",
+                    "replicate",
+                    "volces",
+                    "metaso",
+                    "grsai",
+                    "apimart",
+                    "comfyui"
+                  ]
+                },
                 "vision": {
                   "type": "boolean"
                 },
@@ -54103,6 +54555,39 @@
                 "enum": [
                   "completions",
                   "responses"
+                ]
+              },
+              "endpoints": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "enum": [
+                    "completions",
+                    "responses",
+                    "anthropic",
+                    "gemini"
+                  ]
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "pattern": "^https?:\\/\\/[^@/?#]+(?:\\/[^?#]*)?#?$"
+                }
+              },
+              "mediaBaseUrl": {
+                "type": "string",
+                "pattern": "^https?:\\/\\/[^@/?#]+(?:\\/[^?#]*)?#?$"
+              },
+              "mediaProtocol": {
+                "type": "string",
+                "enum": [
+                  "openai-compatible",
+                  "google-image",
+                  "replicate",
+                  "volces",
+                  "metaso",
+                  "grsai",
+                  "apimart",
+                  "comfyui"
                 ]
               },
               "codeUi": {

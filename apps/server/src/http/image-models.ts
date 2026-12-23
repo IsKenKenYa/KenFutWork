@@ -1,6 +1,7 @@
 // BYOK — Image model list from the user's provider instances（2026-09-18 起内置
 // 目录/遗留 env 注册退役，模型清单来自用户实例目录；specifier = <instanceId>:<model>）。
 
+import { mediaDriverTargets } from "@kenfutwork/shared";
 import type { FastifyInstance } from "fastify";
 import type { LocalAccessVerifier } from "../features/local-access/types.js";
 import type { MediaDriverService } from "../features/media-drivers/service.js";
@@ -53,23 +54,24 @@ export async function registerImageModelRoutes(
           .flatMap((driver) =>
             driver.currentVersion.manifest.models
               .filter((model) => model.capability === "image")
-              .map((model) => ({
-                id: `driver:${driver.id}:${model.id}`,
-                source: "driver" as const,
-                mediaDriverId: driver.id,
-                modelId: model.id,
-                ...(model.imageGeneration
-                  ? { imageGeneration: model.imageGeneration }
-                  : {}),
-                parameters: model.parameters,
-                displayName: model.name,
-                description: `${model.name}（媒体驱动：${driver.currentVersion.manifest.name}）`,
-                iconUrl: undefined,
-                provider: driver.currentVersion.manifest.name,
-                accessible: true,
-                creditCost: 0,
-                minTier: "free" as const,
-              })),
+              .flatMap((model) =>
+                mediaDriverTargets(driver, model.id).map((target) => ({
+                  ...target,
+                  source: "driver" as const,
+                  mediaDriverId: driver.id,
+                  modelId: model.id,
+                  ...(model.imageGeneration
+                    ? { imageGeneration: model.imageGeneration }
+                    : {}),
+                  parameters: model.parameters,
+                  displayName: model.name,
+                  description: `${model.name}（媒体驱动：${driver.currentVersion.manifest.name}）`,
+                  iconUrl: undefined,
+                  accessible: true,
+                  creditCost: 0,
+                  minTier: "free" as const,
+                })),
+              ),
           )
       : [];
 
