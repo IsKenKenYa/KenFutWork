@@ -275,3 +275,50 @@ ModelCapability = { image_in, video_in, audio_in, thinking, tool_use, dynamicall
 | seedance-2.0-skill | VGM 内容层参照 | 随子模块浅克隆 | 见仓库 | `references/{storytelling-framework.md,continuity-qc.md,first-last-frame-guide.md}` |
 
 本次新增的两个子模块（`references/cherry-studio`、`references/kimi-code`）均为**浅克隆**（`.gitmodules` 中 `shallow = true`，URL 为规范 https），由 `references/submodule-maintain.sh` 统一维护：`check` 验证状态、`convert` 转浅、`update` 拉取到远端最新。
+
+## 9. 同步模型时如何识别用途（2026-12-23）
+
+### 9.1 公开目录中的 156 个型号
+
+把公开目录的 156 个不同 ID 逐个交给 KenFutWork `05013cac6` 的分类函数，得到 89 个「对话」。其中 80 个有文本生成标签，3 个只列出对话接口，另外 6 个有明确的媒体生成标签。分类依据取自公开目录，匿名访问同站的 `/v1/models` 返回 HTTP 401，登录后该接口提供哪些字段尚未确认。[公开模型目录](https://ai-space.woowuclub.com/api/pricing)
+
+| 用途 | 当前分类 | 按公开信息核对 | 依据 |
+| --- | ---: | ---: | --- |
+| 对话 | 89 | 83 | 80 个文本生成模型。另有 `kimi-k3`、`deepseek-v4-pro`、`deepseek-v4-flash` 均列出 Chat、Responses 和 Messages 接口 |
+| 图片生成 | 34 | 34 | 包括同时提供图片编辑接口的型号 |
+| 视频生成 | 14 | 19 | 漏掉 `wan3.0-video`、`agnes-video-2.5` 和 `minimax-h3-g`、`minimax-h3-s`、`minimax-h3-w` |
+| 音频生成 | 0 | 1 | `seed-audio-1.5` 支持文生音频、视频翻配、音频分轨 |
+| 向量 | 15 | 15 | 含 7 个多模态向量模型和 2 个异步向量模型 |
+| 重排 | 4 | 4 | 提供重排接口 |
+
+这里按主要用途计数。一个模型能接收视频，可以只输出文本，例如 `seed-2.0-lite`。一个视频模型可以与图片模型共用结果查询接口，例如 H3 使用视频提交接口和通用结果查询接口。判断生成用途应查看提交接口及输出类型。音频生成也需单独区分，现有语音助手处理识别和朗读，媒体驱动的生成类别只包含图片与视频。[语音接口](../../apps/server/src/features/voice/providers/openai-audio.ts) · [媒体驱动](../../packages/shared/src/media-driver-contracts.ts)
+
+### 9.2 公开项目如何识别模型
+
+| 项目与版本 | 公开源码中的处理 | 关键位置 |
+| --- | --- | --- |
+| ZCode `82a618d4` | 按模型 ID、协议、站点依次应用正则，再合并模板和供应商的精确配置，最后应用个人设置。模型 ID 匹配忽略大小写并覆盖整个字符串。规则配置上下文、输入、工具、推理等参数，输出格式只声明文本支持 | `packages/provider/src/config/schema.ts:79`、`model-config.ts:154,379,387,544`、`config/provider/zcode-builtin.json:1386` |
+| Magpie `0428f48` | 读取类别、业务领域、输入和输出信息，结合厂商目录、型号规则与用户标记。通用列表里名称含 video 可以排除误判为图片，视频接口还需要额外依据。阿里预设单独列出 Wan 3 | `internal/catalog/live.go:1138`、`internal/catalog/catalog.go:3039`、`internal/provider/modelkind.go:58`、`internal/provider/presets.go:237` |
+| Cherry Studio `1599af75b` | 根据供应商和规范化的型号查目录。输入、生成、向量、重排分别记录。目录中 `minimax-h3` 输出视频，`minimax-h3-image` 生成图片 | `src/main/data/services/ProviderRegistryService.ts:1266`、`src/shared/utils/model.ts:23`、`packages/provider-registry/data/models.json:14586` |
+| LobeChat `230f1920` | 多厂商列表依次读取可识别的上游类型、已知型号类型、图片或向量关键词，其余归为对话。通用 OpenAI 兼容入口另有过滤规则 | `packages/model-runtime/src/utils/modelParse.ts:558`、`packages/model-runtime/src/core/openaiCompatible/models.ts:42` |
+| Chatbox `1120dbe` | 通用 OpenAI 兼容列表初分向量和对话，再按供应商目录精确匹配或选最长有效前缀补充能力，支持用户修改类型 | `src/shared/models/openai-compatible.ts:171`、`src/shared/model-registry/enrich.ts:35`、`src/shared/providers/model-config.ts:111` |
+
+上游 New API 在构建 OpenAI 格式的模型列表时会附带 `supported_endpoint_types`。若中转站返回该字段，可以直接利用同步响应中的信息。公开价格目录只用于此次核对。[New API 模型列表](https://raw.githubusercontent.com/QuantumNous/new-api/main/controller/model.go) · [返回字段](https://raw.githubusercontent.com/QuantumNous/new-api/main/relaykit/dto/pricing.go)
+
+### 9.3 本项目的规则边界与样本核对
+
+当前同步只提取 ID、显示名和归属，通过 ID 精确查询内置 models.dev 目录，将目录的输出类型与 ID 交给分类函数，无法识别时返回对话。工作台另用 ZCode 规则为已归类的对话模型补充配置。将上表的 6 个漏识别型号和 `seed-2.0-lite` 分别与 ZCode 的 88 条通用型号规则、本项目的 84 条通用型号规则匹配，每个都只命中默认的 `.*`。[同步](../../apps/server/src/features/model-providers/discover-models.ts) · [用途判断](../../packages/shared/src/provider-contracts.ts) · [对话参数](../../apps/server/src/features/model-providers/model-views.ts)
+
+### 9.4 候选规则与适用范围
+
+建议按供应商和模型 ID 保留用户已选用途。对新增型号，优先采用明确的用途、生成接口与输出声明，再查公开目录和限定型号系列的规则。驱动声明只用于其已连接供应商下的驱动模型，同名模型可以有各自的调用方式。线索冲突时允许用户在同步列表改选用途。
+
+离线对照采用三组候选规则，忽略大小写，只匹配 ID 最后一个斜杠之后的完整名称。只改变用途判断，保留请求中的原始 ID。
+
+| 候选规则 | 本批命中 | 边界 |
+| --- | ---: | --- |
+| Wan 加版本号及 `-video` 后缀，或 `agnes-video-` 加版本号 | 2 | 保留系列和生成任务信息，避免仅凭 Wan 前缀判断 |
+| `minimax-h3` 或其视频变体，后缀仅含 `-highspeed`、`-lite`、`-max` 和本目录的 `-g`、`-s`、`-w` | 3 | 排除 `minimax-h3-image`。前三个后缀见 Magpie `internal/gateway/video_minimax.go:32`，后三个仅由本目录确认 |
+| `seed-audio-` 加版本号 | 1 | 标记音频生成，不能据此推定兼容语音识别或朗读接口 |
+
+对照公开目录的首个用途标签，153 个有标签的型号中，当前分类一致 147 个，应用候选规则后一致 153 个。另 3 个只有接口信息的型号单独核对。该结果衡量这一批公开样本的分类一致性，模型生成与实际调用能力需通过对应服务另行验证。
