@@ -1,9 +1,6 @@
 "use client";
 
-import {
-  type CanvasStoreApi,
-  computeDocumentFingerprint,
-} from "@kenfut/canvas";
+import type { CanvasStoreApi } from "@kenfut/canvas";
 import type { CanvasContent } from "@kenfutwork/shared";
 import {
   type MutableRefObject,
@@ -29,6 +26,87 @@ import { normalizeCanvasDocument } from "./kenfut-canvas-adapter";
 const PREVIS3D_NODE_TYPE = "previs3d";
 const DRAFT_DEBOUNCE_MS = 180;
 const SAVE_DEBOUNCE_AFTER_DRAFT_MS = 620;
+
+/** 递归精确比较 JSON 兼容值（快路径优先 ===，忽略值为 undefined 的对象键）。 */
+function areValuesEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a === "number" && typeof b === "number") {
+    return Number.isNaN(a) && Number.isNaN(b);
+  }
+  if (
+    typeof a !== "object" ||
+    typeof b !== "object" ||
+    a === null ||
+    b === null
+  ) {
+    return false;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+      return false;
+    }
+    for (let i = 0; i < a.length; i += 1) {
+      if (!areValuesEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const objA = a as Record<string, unknown>;
+  const objB = b as Record<string, unknown>;
+  let countA = 0;
+  for (const key in objA) {
+    if (!Object.hasOwn(objA, key) || objA[key] === undefined) continue;
+    countA += 1;
+    if (!Object.hasOwn(objB, key) || !areValuesEqual(objA[key], objB[key])) {
+      return false;
+    }
+  }
+  let countB = 0;
+  for (const key in objB) {
+    if (!Object.hasOwn(objB, key) || objB[key] === undefined) continue;
+    countB += 1;
+  }
+  return countA === countB;
+}
+
+/** 精确比较画布持久化内容（忽略 viewport 与节点 selected），零序列化且无哈希碰撞。 */
+function areCanvasDocumentsContentEqual(
+  a: CanvasContent,
+  b: CanvasContent,
+): boolean {
+  if (a === b) return true;
+  if (a.title !== b.title) return false;
+  if (a.edges.length !== b.edges.length) return false;
+  if (a.nodes.length !== b.nodes.length) return false;
+
+  for (let i = 0; i < a.edges.length; i += 1) {
+    const edgeA = a.edges[i];
+    const edgeB = b.edges[i];
+    if (edgeA === edgeB) continue;
+    if (!edgeA || !edgeB || !areValuesEqual(edgeA, edgeB)) return false;
+  }
+
+  for (let i = 0; i < a.nodes.length; i += 1) {
+    const nodeA = a.nodes[i];
+    const nodeB = b.nodes[i];
+    if (nodeA === nodeB) continue;
+    if (!nodeA || !nodeB) return false;
+    if (
+      nodeA.id !== nodeB.id ||
+      nodeA.type !== nodeB.type ||
+      !areValuesEqual(nodeA.position, nodeB.position) ||
+      !areValuesEqual(nodeA.size, nodeB.size) ||
+      nodeA.parentId !== nodeB.parentId ||
+      nodeA.extent !== nodeB.extent ||
+      nodeA.zIndex !== nodeB.zIndex ||
+      nodeA.hidden !== nodeB.hidden ||
+      !areValuesEqual(nodeA.data, nodeB.data)
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
 
 export interface UseKenFutCanvasPersistenceOptions {
   canvasId: string;
@@ -102,9 +180,7 @@ export function useKenFutCanvasPersistence(
   }
   const saveSession = saveSessionRef.current;
 
-  const lastObservedFingerprintRef = useRef(
-    computeDocumentFingerprint(normalizedInitial),
-  );
+  const lastObservedDocRef = useRef<CanvasContent>(store.getState().document);
   const lastObservedKeyRef = useRef(canvasSceneKey(normalizedInitial));
   const suppressSaveKeyRef = useRef<string | null>(null);
   const draftDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -142,7 +218,7 @@ export function useKenFutCanvasPersistence(
 
       const snapshot = sceneState.captureSave(doc);
       lastObservedKeyRef.current = snapshot.key;
-      lastObservedFingerprintRef.current = computeDocumentFingerprint(doc);
+      lastObservedDocRef.current = doc;
       if (suppressSaveKeyRef.current === snapshot.key) {
         suppressSaveKeyRef.current = null;
       }
@@ -199,14 +275,15 @@ export function useKenFutCanvasPersistence(
 
   const processObservedDoc = useCallback(
     (doc: CanvasContent, options?: { scheduleSave?: boolean }) => {
-      const nextFp = computeDocumentFingerprint(doc);
-      if (nextFp === lastObservedFingerprintRef.current) return;
-      const nextKey = canvasSceneKey(doc);
-      if (nextKey === lastObservedKeyRef.current) {
-        lastObservedFingerprintRef.current = nextFp;
+      if (areCanvasDocumentsContentEqual(doc, lastObservedDocRef.current)) {
         return;
       }
-      lastObservedFingerprintRef.current = nextFp;
+      const nextKey = canvasSceneKey(doc);
+      if (nextKey === lastObservedKeyRef.current) {
+        lastObservedDocRef.current = doc;
+        return;
+      }
+      lastObservedDocRef.current = doc;
       lastObservedKeyRef.current = nextKey;
 
       if (suppressSaveKeyRef.current === nextKey) {
@@ -329,8 +406,9 @@ export function useKenFutCanvasPersistence(
     const normalized = normalizeCanvasDocument(merged, canvasId);
     suppressSaveKeyRef.current = canvasSceneKey(normalized);
     lastObservedKeyRef.current = suppressSaveKeyRef.current;
-    lastObservedFingerprintRef.current = computeDocumentFingerprint(normalized);
+    lastObservedDocRef.current = normalized;
     store.getState().loadDocument(normalized, { resetHistory: false });
+    lastObservedDocRef.current = store.getState().document;
     void performSave(normalized)
       .then(() => drafts.confirmRestored(drafts.drafts))
       .catch(() => {});
@@ -388,9 +466,9 @@ export function useKenFutCanvasPersistence(
         const nextKey = canvasSceneKey(nextDoc);
         suppressSaveKeyRef.current = nextKey;
         lastObservedKeyRef.current = nextKey;
-        lastObservedFingerprintRef.current =
-          computeDocumentFingerprint(nextDoc);
+        lastObservedDocRef.current = nextDoc;
         store.getState().loadDocument(nextDoc, { resetHistory: false });
+        lastObservedDocRef.current = store.getState().document;
         if (notifyHandled) onRemoteSnapshotHandled(snapshot.revision);
 
         if (nextKey !== canvasSceneKey(reconciled.remote)) {

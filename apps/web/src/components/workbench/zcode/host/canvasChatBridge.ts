@@ -10,7 +10,7 @@ export const CONVERSATION_PANE_COLLAPSED_STORAGE_KEY =
 const MAX_REFERENCE_PREVIEW_CHARS = 120;
 const MAX_ACTIVE_NODE_TITLE_CHARS = 14;
 
-let activeCanvasNodeForChat: CanvasNode | null = null;
+const activeCanvasNodeGetters = new Map<string, () => CanvasNode | null>();
 
 const NODE_TYPE_LABELS: Readonly<Record<string, string>> = {
   text: "文本节点",
@@ -137,35 +137,50 @@ export function formatCanvasNodeShortTitle(
   return truncatePreview(title, maxChars);
 }
 
-/** 获取当前画布中单个选中节点（内存单值）。 */
-export function getActiveCanvasNodeForChat(): CanvasNode | null {
-  return activeCanvasNodeForChat;
+/** 通知订阅者某个画布的活跃选中节点展示信息发生变化（SSR 安全）。 */
+export function notifyActiveCanvasNodeForChat(canvasId?: string): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<{ canvasId: string | null }>(
+      CANVAS_ACTIVE_NODE_CHANGE_EVENT,
+      { detail: { canvasId: canvasId ?? null } },
+    ),
+  );
 }
 
-/** 更新当前画布中单个选中节点并广播变更事件（SSR 安全）。 */
-export function setActiveCanvasNodeForChat(node: CanvasNode | null): void {
-  if (activeCanvasNodeForChat === node) return;
-  activeCanvasNodeForChat = node;
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(
-      new CustomEvent<CanvasNode | null>(CANVAS_ACTIVE_NODE_CHANGE_EVENT, {
-        detail: node,
-      }),
-    );
+/** 按 canvasId 读取当前画布单个选中节点的最新快照。 */
+export function getActiveCanvasNodeForChat(
+  canvasId: string | null,
+): CanvasNode | null {
+  if (!canvasId) return null;
+  const getNode = activeCanvasNodeGetters.get(canvasId);
+  return getNode ? getNode() : null;
+}
+
+/** 按 canvasId 注册或清除当前画布单个选中节点的实时读取函数并广播变更事件（SSR 安全）。 */
+export function setActiveCanvasNodeForChat(
+  canvasId: string,
+  getNode: (() => CanvasNode | null) | null,
+): void {
+  const prev = activeCanvasNodeGetters.get(canvasId) ?? null;
+  if (prev === getNode) return;
+  if (getNode) {
+    activeCanvasNodeGetters.set(canvasId, getNode);
+  } else {
+    activeCanvasNodeGetters.delete(canvasId);
   }
+  notifyActiveCanvasNodeForChat(canvasId);
 }
 
-/** 订阅当前画布单个选中节点变更，返回取消订阅函数（SSR 安全）。 */
+/** 订阅活跃画布选中节点变更，由订阅者按当前可见 canvasId 拉取最新节点（SSR 安全）。 */
 export function subscribeActiveCanvasNodeForChat(
-  listener: (node: CanvasNode | null) => void,
+  listener: () => void,
 ): () => void {
   if (typeof window === "undefined") {
     return () => {};
   }
-  const handler = (event: Event) => {
-    if (typeof CustomEvent !== "undefined" && event instanceof CustomEvent) {
-      listener((event.detail as CanvasNode | null) ?? null);
-    }
+  const handler = () => {
+    listener();
   };
   window.addEventListener(CANVAS_ACTIVE_NODE_CHANGE_EVENT, handler);
   return () => {

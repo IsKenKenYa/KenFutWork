@@ -43,6 +43,7 @@ export const KenFutEdge = memo(function KenFutEdge(
     selected,
     markerEnd,
     style,
+    label,
     data,
   } = props;
 
@@ -95,13 +96,16 @@ export const KenFutEdge = memo(function KenFutEdge(
     targetPosition,
   });
 
+  const labelText =
+    typeof label === "string" && label.trim().length > 0 ? label : undefined;
   const refIndex =
     typeof data?.refIndex === "number" && data.refIndex >= 1
       ? data.refIndex
       : undefined;
   const sourceRunning = Boolean(data?.sourceRunning);
   const showDelete = Boolean(selected || hovered);
-  const showOverlay = refIndex !== undefined || showDelete;
+  const showOverlay =
+    labelText !== undefined || refIndex !== undefined || showDelete;
 
   const pathClassName = [
     "kfc-edge__path",
@@ -152,6 +156,9 @@ export const KenFutEdge = memo(function KenFutEdge(
               >
                 #{refIndex}
               </span>
+            ) : null}
+            {labelText !== undefined ? (
+              <span className="kfc-edge-label">{labelText}</span>
             ) : null}
             {showDelete ? (
               <button

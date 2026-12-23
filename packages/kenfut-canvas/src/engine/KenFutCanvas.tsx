@@ -356,33 +356,55 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
     [nodes, selectedNodeSet, dragPositions, measuredDimensions],
   );
 
-  const flowEdges: Edge[] = useMemo(() => {
-    const incomingCountByTarget = new Map<string, number>();
-    for (const edge of edges) {
-      incomingCountByTarget.set(
-        edge.target,
-        (incomingCountByTarget.get(edge.target) ?? 0) + 1,
-      );
-    }
-    const runningNodeIds = new Set<string>();
+  const runningNodeIdsKey = useMemo(() => {
+    const ids: string[] = [];
     for (const node of nodes) {
       if (node.data.status === "running" || node.data.status === "queued") {
-        runningNodeIds.add(node.id);
+        ids.push(node.id);
       }
     }
-    return edges.map((edge) => {
-      const incomingCount = incomingCountByTarget.get(edge.target) ?? 0;
-      const refIndex =
-        edge.targetHandle === "refs" || incomingCount > 1
-          ? edge.order + 1
-          : undefined;
-      return toFlowEdge(edge, {
+    return ids.sort().join("\u0000");
+  }, [nodes]);
+
+  const flowEdges: Edge[] = useMemo(() => {
+    const runningNodeIds = new Set(
+      runningNodeIdsKey ? runningNodeIdsKey.split("\u0000") : [],
+    );
+    const incomingByTarget = new Map<string, CanvasEdge[]>();
+    for (const edge of edges) {
+      const list = incomingByTarget.get(edge.target);
+      if (list) {
+        list.push(edge);
+      } else {
+        incomingByTarget.set(edge.target, [edge]);
+      }
+    }
+    const refIndexByEdgeId = new Map<string, number>();
+    for (const incoming of incomingByTarget.values()) {
+      // 与 flow.ts resolveNodeInputs 保持同一排序与 1-based 连续编号规则。
+      incoming.sort(
+        (a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id),
+      );
+      if (incoming.length > 1) {
+        for (let idx = 0; idx < incoming.length; idx += 1) {
+          const item = incoming[idx];
+          if (item) refIndexByEdgeId.set(item.id, idx + 1);
+        }
+      } else {
+        const only = incoming[0];
+        if (only && only.targetHandle === "refs") {
+          refIndexByEdgeId.set(only.id, 1);
+        }
+      }
+    }
+    return edges.map((edge) =>
+      toFlowEdge(edge, {
         selected: selectedEdgeSet.has(edge.id),
-        refIndex,
+        refIndex: refIndexByEdgeId.get(edge.id),
         sourceRunning: runningNodeIds.has(edge.source),
-      });
-    });
-  }, [edges, nodes, selectedEdgeSet]);
+      }),
+    );
+  }, [edges, selectedEdgeSet, runningNodeIdsKey]);
 
   const mergedEdgeTypes = useMemo<EdgeTypes>(
     () => ({
@@ -1056,6 +1078,7 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
   return (
     <div
       ref={rootRef}
+      tabIndex={-1}
       role="application"
       aria-label="KenFutCanvas"
       data-testid="kenfut-canvas-root"
@@ -1082,6 +1105,7 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
           setMenu(null);
           setContextMenu(null);
           store.getState().setFocusedNode(null);
+          rootRef.current?.focus({ preventScroll: true });
         }}
         onPaneContextMenu={handlePaneContextMenu}
         onConnect={onConnect}

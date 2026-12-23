@@ -32,6 +32,7 @@ import {
   formatCanvasNodeShortTitle,
   getActiveCanvasNodeForChat,
   isCanvasSendToChatEvent,
+  notifyActiveCanvasNodeForChat,
   readConversationPaneCollapsed,
   setActiveCanvasNodeForChat,
   subscribeActiveCanvasNodeForChat,
@@ -79,7 +80,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  setActiveCanvasNodeForChat(null);
+  setActiveCanvasNodeForChat("canvas-a", null);
+  setActiveCanvasNodeForChat("canvas-b", null);
   window.localStorage.clear();
   if (typeof Range !== "undefined") {
     if (originalRangeGetRect) {
@@ -438,7 +440,10 @@ describe("dispatchCanvasNodeToChat 与双向联动", () => {
     expect(shell).toContain("CANVAS_SEND_TO_CHAT_EVENT");
     expect(shell).toContain("FOCUS_SESSION_EVENT");
     expect(shell).toContain("subscribeActiveCanvasNodeForChat");
-    expect(shell).toContain("dispatchCanvasNodeToChat(activeCanvasNode)");
+    expect(shell).toContain(
+      "getActiveCanvasNodeForChat(activeCanvasDocumentId)",
+    );
+    expect(shell).toContain("dispatchCanvasNodeToChat(latestNode)");
     expect(shell).toContain("formatCanvasNodeShortTitle(activeCanvasNode, 14)");
     expect(shell).toMatch(/问问 Agent · \$\{activeCanvasNodeTitle\}/);
     expect(sidePane).toContain('data-testid="toggle-agent-pane"');
@@ -453,8 +458,9 @@ describe("dispatchCanvasNodeToChat 与双向联动", () => {
     expect(editor).toContain("dispatchCanvasNodeToChat(node)");
 
     const canvasHost = readSrc("src/components/canvas/kenfut-canvas-host.tsx");
-    expect(canvasHost).toContain("setActiveCanvasNodeForChat(selectedNode)");
-    expect(canvasHost).toContain("setActiveCanvasNodeForChat(null)");
+    expect(canvasHost).toContain("setActiveCanvasNodeForChat(");
+    expect(canvasHost).toContain("setActiveCanvasNodeForChat(canvasId, null)");
+    expect(canvasHost).toContain("notifyActiveCanvasNodeForChat(canvasId)");
     expect(canvasHost).toContain(
       "onSelectionChange={handleCanvasSelectionChange}",
     );
@@ -462,54 +468,82 @@ describe("dispatchCanvasNodeToChat 与双向联动", () => {
 });
 
 describe("activeCanvasNodeForChat 频道", () => {
-  it("广播单个选中节点、去重同引用并支持取消订阅", () => {
-    const received: Array<CanvasNode | null> = [];
-    const rawEvents: Array<CanvasNode | null> = [];
+  it("按 canvasId 隔离、实时读取最新节点内容、支持标题刷新与取消订阅", () => {
+    let notifyCount = 0;
+    const rawCanvasIds: Array<string | null> = [];
     const onRaw = (event: Event) => {
       if (event instanceof CustomEvent) {
-        rawEvents.push((event.detail as CanvasNode | null) ?? null);
+        const detail = event.detail as { canvasId?: string | null } | null;
+        rawCanvasIds.push(detail?.canvasId ?? null);
       }
     };
     window.addEventListener(CANVAS_ACTIVE_NODE_CHANGE_EVENT, onRaw);
-    const unsubscribe = subscribeActiveCanvasNodeForChat((node) => {
-      received.push(node);
+    const unsubscribe = subscribeActiveCanvasNodeForChat(() => {
+      notifyCount += 1;
     });
     try {
-      expect(getActiveCanvasNodeForChat()).toBeNull();
+      expect(getActiveCanvasNodeForChat(null)).toBeNull();
+      expect(getActiveCanvasNodeForChat("canvas-a")).toBeNull();
 
-      const first = makeNode({
+      let nodeA: CanvasNode | null = makeNode({
         id: "node-1",
         type: "image-gen",
-        data: { label: "角色海报" },
+        data: { label: "角色海报", params: { prompt: "初版提示词" } },
       });
-      setActiveCanvasNodeForChat(first);
-      setActiveCanvasNodeForChat(first);
-      expect(getActiveCanvasNodeForChat()).toBe(first);
-      expect(received).toEqual([first]);
-      expect(rawEvents).toEqual([first]);
-
-      const second = makeNode({
+      const nodeB = makeNode({
         id: "node-2",
         type: "text",
         data: { label: "一二三四五六七八九十甲乙丙丁戊己" },
       });
-      expect(formatCanvasNodeShortTitle(first)).toBe("角色海报");
-      expect(formatCanvasNodeShortTitle(second)).toBe(
+      const getNodeA = () => nodeA;
+      const getNodeB = () => nodeB;
+
+      setActiveCanvasNodeForChat("canvas-a", getNodeA);
+      setActiveCanvasNodeForChat("canvas-a", getNodeA);
+      expect(getActiveCanvasNodeForChat("canvas-a")).toBe(nodeA);
+      expect(getActiveCanvasNodeForChat("canvas-b")).toBeNull();
+      expect(notifyCount).toBe(1);
+      expect(rawCanvasIds).toEqual(["canvas-a"]);
+
+      // 另一张画布注册选区不会覆盖 canvas-a 的选区
+      setActiveCanvasNodeForChat("canvas-b", getNodeB);
+      expect(getActiveCanvasNodeForChat("canvas-a")).toBe(nodeA);
+      expect(getActiveCanvasNodeForChat("canvas-b")).toBe(nodeB);
+      expect(notifyCount).toBe(2);
+      expect(formatCanvasNodeShortTitle(nodeA)).toBe("角色海报");
+      expect(formatCanvasNodeShortTitle(nodeB)).toBe(
         "一二三四五六七八九十甲乙丙丁…",
       );
       expect(
         formatCanvasNodeShortTitle(makeNode({ id: "n3", type: "video" })),
       ).toBe("视频节点");
 
-      setActiveCanvasNodeForChat(second);
-      expect(getActiveCanvasNodeForChat()).toBe(second);
-      expect(received).toEqual([first, second]);
+      // 节点被编辑后无需重新注册，直接读取到最新快照；标题变更可主动触发通知刷新
+      nodeA = makeNode({
+        id: "node-1",
+        type: "image-gen",
+        data: { label: "新角色海报", params: { prompt: "修订提示词" } },
+      });
+      expect(getActiveCanvasNodeForChat("canvas-a")).toBe(nodeA);
+      notifyActiveCanvasNodeForChat("canvas-a");
+      expect(notifyCount).toBe(3);
+
+      // 节点被删除后返回 null
+      nodeA = null;
+      expect(getActiveCanvasNodeForChat("canvas-a")).toBeNull();
 
       unsubscribe();
-      setActiveCanvasNodeForChat(null);
-      expect(getActiveCanvasNodeForChat()).toBeNull();
-      expect(received).toEqual([first, second]);
-      expect(rawEvents).toEqual([first, second, null]);
+      setActiveCanvasNodeForChat("canvas-a", null);
+      setActiveCanvasNodeForChat("canvas-a", null);
+      expect(getActiveCanvasNodeForChat("canvas-a")).toBeNull();
+      expect(getActiveCanvasNodeForChat("canvas-b")).toBe(nodeB);
+      expect(notifyCount).toBe(3);
+      expect(rawCanvasIds).toEqual([
+        "canvas-a",
+        "canvas-b",
+        "canvas-a",
+        "canvas-a",
+      ]);
     } finally {
       unsubscribe();
       window.removeEventListener(CANVAS_ACTIVE_NODE_CHANGE_EVENT, onRaw);

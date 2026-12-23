@@ -548,6 +548,11 @@ export const WorkspaceShellLayout = memo(
         ) ?? null,
       [sidePaneState],
     );
+    const activeCanvasDocumentId =
+      activeSidePaneTab?.type === "document" &&
+      activeSidePaneTab.resourceType === "canvas"
+        ? (activeSidePaneTab.documentId ?? null)
+        : null;
     const isCanvasSidePaneVisible =
       isSidePaneVisible &&
       activeSidePaneTab?.type === "document" &&
@@ -585,12 +590,14 @@ export const WorkspaceShellLayout = memo(
       setConversationPaneCollapsedPersisted(true);
     }, [setConversationPaneCollapsedPersisted]);
     const [activeCanvasNode, setActiveCanvasNode] = useState<CanvasNode | null>(
-      () => getActiveCanvasNodeForChat(),
+      () => getActiveCanvasNodeForChat(activeCanvasDocumentId),
     );
     useEffect(() => {
-      setActiveCanvasNode(getActiveCanvasNodeForChat());
-      return subscribeActiveCanvasNodeForChat(setActiveCanvasNode);
-    }, []);
+      setActiveCanvasNode(getActiveCanvasNodeForChat(activeCanvasDocumentId));
+      return subscribeActiveCanvasNodeForChat(() => {
+        setActiveCanvasNode(getActiveCanvasNodeForChat(activeCanvasDocumentId));
+      });
+    }, [activeCanvasDocumentId]);
     const activeCanvasNodeTitle = useMemo(
       () =>
         activeCanvasNode
@@ -600,13 +607,14 @@ export const WorkspaceShellLayout = memo(
     );
     const handleRestoreConversationPane = useCallback(() => {
       setConversationPaneCollapsedPersisted(false);
-      if (activeCanvasNode) {
-        dispatchCanvasNodeToChat(activeCanvasNode);
+      const latestNode = getActiveCanvasNodeForChat(activeCanvasDocumentId);
+      if (latestNode) {
+        dispatchCanvasNodeToChat(latestNode);
       } else {
         focusConversationComposer();
       }
     }, [
-      activeCanvasNode,
+      activeCanvasDocumentId,
       focusConversationComposer,
       setConversationPaneCollapsedPersisted,
     ]);

@@ -25,9 +25,8 @@ function hashByte(hash: number, value: number): number {
 
 function hashCodeUnit(hash: number, code: number): number {
   let next = Math.imul(hash ^ (code & 0xff), FNV_PRIME);
-  if (code > 0xff) {
-    next = Math.imul(next ^ ((code >>> 8) & 0xff), FNV_PRIME);
-  }
+  // 每个 UTF-16 码元固定混入低 8 位与高 8 位，避免中英文混排时的字节边界碰撞。
+  next = Math.imul(next ^ ((code >>> 8) & 0xff), FNV_PRIME);
   return next;
 }
 

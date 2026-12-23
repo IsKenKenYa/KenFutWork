@@ -30,7 +30,10 @@ import { useCanvasGenerationJobs } from "../../hooks/use-canvas-generation-jobs"
 import type { WebSocketHandle } from "../../hooks/use-websocket";
 import type { CanvasSelectedElement } from "../../lib/canvas-editor-bridge";
 import { fetchMediaProcessCapabilities } from "../../lib/server-api";
-import { setActiveCanvasNodeForChat } from "../workbench/zcode/host/canvasChatBridge";
+import {
+  notifyActiveCanvasNodeForChat,
+  setActiveCanvasNodeForChat,
+} from "../workbench/zcode/host/canvasChatBridge";
 import { CanvasListView } from "./canvas-list-view";
 import { CanvasTimelineEditor } from "./canvas-timeline-editor";
 import {
@@ -152,6 +155,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     new Map<string, TrackedGenerationSubmission>(),
   );
   const selectedNodeIdsRef = useRef<string[]>([]);
+  const activeSingleChatNodeIdRef = useRef<string | null>(null);
   const [previsNodeCard, setPrevisNodeCard] = useState<
     ComponentProps<typeof KenFutCanvas>["nodeTypes"] | undefined
   >(undefined);
@@ -370,24 +374,51 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     (selection: { nodeIds: string[]; edgeIds: string[] }) => {
       handleSelectionChange(selection);
       if (selection.nodeIds.length === 1) {
-        const selectedId = selection.nodeIds[0];
-        const selectedNode =
-          store
-            .getState()
-            .document.nodes.find((node) => node.id === selectedId) ?? null;
-        setActiveCanvasNodeForChat(selectedNode);
+        const singleId = selection.nodeIds[0] ?? null;
+        activeSingleChatNodeIdRef.current = singleId;
+        setActiveCanvasNodeForChat(
+          canvasId,
+          singleId
+            ? () =>
+                store
+                  .getState()
+                  .document.nodes.find((node) => node.id === singleId) ?? null
+            : null,
+        );
       } else {
-        setActiveCanvasNodeForChat(null);
+        activeSingleChatNodeIdRef.current = null;
+        setActiveCanvasNodeForChat(canvasId, null);
       }
     },
-    [handleSelectionChange, store],
+    [canvasId, handleSelectionChange, store],
   );
 
   useEffect(() => {
+    const unsubscribe = store.subscribe((state, prevState) => {
+      if (state.document.nodes === prevState.document.nodes) return;
+      const singleId = activeSingleChatNodeIdRef.current;
+      if (!singleId) return;
+      const nextNode = state.document.nodes.find(
+        (node) => node.id === singleId,
+      );
+      if (!nextNode) {
+        activeSingleChatNodeIdRef.current = null;
+        setActiveCanvasNodeForChat(canvasId, null);
+        return;
+      }
+      const prevNode = prevState.document.nodes.find(
+        (node) => node.id === singleId,
+      );
+      if (prevNode?.data.label !== nextNode.data.label) {
+        notifyActiveCanvasNodeForChat(canvasId);
+      }
+    });
     return () => {
-      setActiveCanvasNodeForChat(null);
+      unsubscribe();
+      activeSingleChatNodeIdRef.current = null;
+      setActiveCanvasNodeForChat(canvasId, null);
     };
-  }, []);
+  }, [canvasId, store]);
 
   useEffect(() => {
     if (viewMode === "timeline") {

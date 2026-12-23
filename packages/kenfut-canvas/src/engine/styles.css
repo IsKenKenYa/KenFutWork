@@ -1239,6 +1239,23 @@
   border-color: var(--kfc-border-hover);
 }
 
+span.kfc-edge-label {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--kfc-surface-elevated);
+  border: var(--kfc-border-width) solid var(--kfc-border);
+  box-shadow: var(--kfc-shadow);
+  color: var(--kfc-text);
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+}
+
 .kfc-edge-delete {
   display: inline-flex;
   align-items: center;

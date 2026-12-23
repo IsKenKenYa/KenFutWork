@@ -1110,7 +1110,7 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
 
     const edgePath = container.querySelector(".react-flow__edge-path");
     expect(edgePath).toHaveClass("kfc-edge--streaming");
-    expect(screen.getByText("#2")).toBeInTheDocument();
+    expect(screen.getByText("#1")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "删除连线" }),
     ).not.toBeInTheDocument();
@@ -1122,6 +1122,168 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
     const deleteBtn = screen.getByRole("button", { name: "删除连线" });
     fireEvent.click(deleteBtn);
     expect(store.getState().document.edges).toHaveLength(0);
+  });
+
+  it("renumbers remaining ref badge from #2 to #1 after disconnecting the first reference edge", async () => {
+    const registry = createDemoNodeRegistry();
+    const doc = createEmptyCanvasDocument();
+    doc.nodes.push(
+      {
+        id: "src-a",
+        type: "image",
+        position: { x: 0, y: 0 },
+        size: { width: 220, height: 140 },
+        data: { label: "参考图 A", status: "idle" },
+      },
+      {
+        id: "src-b",
+        type: "image",
+        position: { x: 0, y: 200 },
+        size: { width: 220, height: 140 },
+        data: { label: "参考图 B", status: "idle" },
+      },
+      {
+        id: "dst-ref",
+        type: "image-gen",
+        position: { x: 380, y: 100 },
+        size: { width: 240, height: 160 },
+        data: { label: "目标生成", status: "idle" },
+      },
+    );
+    doc.edges.push(
+      {
+        id: "edge-first",
+        source: "src-a",
+        sourceHandle: "image",
+        target: "dst-ref",
+        targetHandle: "refs",
+        order: 0,
+        kind: "data",
+      },
+      {
+        id: "edge-second",
+        source: "src-b",
+        sourceHandle: "image",
+        target: "dst-ref",
+        targetHandle: "refs",
+        order: 1,
+        kind: "data",
+      },
+    );
+    const store = createCanvasStore({ registry, initialDocument: doc });
+
+    render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("kfc-edge-label-edge-first")).toHaveTextContent(
+        "#1",
+      );
+      expect(
+        screen.getByTestId("kfc-edge-label-edge-second"),
+      ).toHaveTextContent("#2");
+    });
+
+    act(() => {
+      store.getState().dispatch({
+        type: "disconnectEdge",
+        edgeId: "edge-first",
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("kfc-edge-label-edge-first"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByTestId("kfc-edge-label-edge-second"),
+      ).toHaveTextContent("#1");
+    });
+  });
+
+  it("renders KenFutEdge label alongside #N ref badge and hover delete button", async () => {
+    const registry = createDemoNodeRegistry();
+    const doc = createEmptyCanvasDocument();
+    doc.nodes.push(
+      {
+        id: "src-lbl",
+        type: "text",
+        position: { x: 0, y: 0 },
+        size: { width: 220, height: 120 },
+        data: { label: "源文本", status: "idle" },
+      },
+      {
+        id: "dst-lbl",
+        type: "image-gen",
+        position: { x: 360, y: 0 },
+        size: { width: 240, height: 160 },
+        data: { label: "目标生成", status: "idle" },
+      },
+    );
+    doc.edges.push({
+      id: "edge-labeled",
+      source: "src-lbl",
+      sourceHandle: "text",
+      target: "dst-lbl",
+      targetHandle: "refs",
+      order: 0,
+      kind: "data",
+      label: "主风格",
+    });
+    const store = createCanvasStore({ registry, initialDocument: doc });
+
+    const { container } = render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("kfc-edge-label-edge-labeled"),
+      ).toBeInTheDocument();
+    });
+
+    const overlay = screen.getByTestId("kfc-edge-label-edge-labeled");
+    expect(within(overlay).getByText("#1")).toBeInTheDocument();
+    expect(within(overlay).getByText("主风格")).toHaveClass("kfc-edge-label");
+    expect(
+      within(overlay).queryByRole("button", { name: "删除连线" }),
+    ).not.toBeInTheDocument();
+
+    const hitPath = container.querySelector(".kfc-edge__hit") as SVGElement;
+    fireEvent.mouseEnter(hitPath);
+    expect(
+      within(overlay).getByRole("button", { name: "删除连线" }),
+    ).toBeInTheDocument();
+  });
+
+  it("focuses canvas root on blank pane click so E toggles edges immediately", () => {
+    const registry = createDemoNodeRegistry();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: createDemoCanvasDocument(),
+    });
+
+    const { container } = render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    const root = screen.getByTestId("kenfut-canvas-root");
+    const pane = container.querySelector(".react-flow__pane") as HTMLElement;
+    expect(root).toHaveAttribute("tabindex", "-1");
+    expect(root).toHaveAttribute("data-edges-hidden", "false");
+
+    fireEvent.click(pane);
+    expect(document.activeElement).toBe(root);
+
+    fireEvent.keyDown(document.activeElement ?? root, { key: "e" });
+    expect(root).toHaveAttribute("data-edges-hidden", "true");
   });
 
   it("supports Cmd/Ctrl+D duplicate, E toggle edges, G group nodes, and ignores shortcuts inside textarea", () => {
@@ -1285,6 +1447,8 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
     expect(fnv1a32("kenfut")).toMatch(/^[0-9a-f]{8}$/);
     expect(fnv1a32("kenfut")).toBe(fnv1a32("kenfut"));
     expect(fnv1a32("kenfut")).not.toBe(fnv1a32("kenfut!"));
+    // UTF-16 高低字节完整混入，避免中英文混排字节边界碰撞。
+    expect(fnv1a32("中A")).not.toBe(fnv1a32("-䅎"));
 
     const baseDoc = createDemoCanvasDocument();
     const fpBase = computeDocumentFingerprint(baseDoc);
