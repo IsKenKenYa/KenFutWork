@@ -925,7 +925,7 @@ function CommandReviewSection() {
               {/* 卡片底色写死白色（用户口径：卡片颜色改为白色）；全部居中，操作列统一放编辑与删除。 */}
               <div className="overflow-hidden rounded-xl border border-border bg-white">
                 <div className="grid grid-cols-[minmax(0,1fr)_88px] items-center bg-white px-4 py-3 text-center text-ui-base text-foreground-subtle">
-                  <span>命令前缀</span>
+                  <span className="text-left">命令前缀</span>
                   <span>操作</span>
                 </div>
                 {visiblePatterns.length === 0 ? (
@@ -945,7 +945,7 @@ function CommandReviewSection() {
                         onClick={() =>
                           setPatternModal({ index, value: pattern })
                         }
-                        className="min-w-0 truncate text-center font-mono text-foreground hover:underline"
+                        className="min-w-0 truncate text-left font-mono text-foreground hover:underline"
                       >
                         {pattern}
                       </button>
@@ -1690,7 +1690,7 @@ function RuleEditor({
               gridCols,
             )}
           >
-            <span>{ariaLabel}</span>
+            <span className="text-left">{ariaLabel}</span>
             {showOperation ? <span>权限</span> : null}
             <span>动作</span>
             <span>操作</span>
@@ -1714,7 +1714,7 @@ function RuleEditor({
                   disabled={disabled}
                   aria-label={`编辑规则 ${row.value || placeholder}`}
                   onClick={() => openEditDialog(index)}
-                  className="min-w-0 truncate text-center font-mono text-foreground hover:underline"
+                  className="min-w-0 truncate text-left font-mono text-foreground hover:underline"
                 >
                   {row.value || placeholder}
                 </button>
