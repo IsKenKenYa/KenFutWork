@@ -102,6 +102,17 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | DeepSeek 依赖 | [`@deepseek-ai/dsh-client-ui-primitives@0.2.2-rc.3`](https://www.npmjs.com/package/@deepseek-ai/dsh-client-ui-primitives)，MIT，Copyright (c) 2026 DeepSeek；复用真实 Markdown、JSON、图标、剪贴板组件；图标安装适配来自 DeepSeek Harness `ui-theme/icon-sprite.ts`，MIT 全文在 `packages/context-insights-ui/vendor/deepseek-harness/LICENSE` |
 | 分发义务 | 随包保留上述许可、来源和修改说明；商业版允许使用但须保留声明；商标不在代码许可授权范围内 |
 
+### A11. OpenMausBot 本机 CLI 驱动层（Apache-2.0，排除 `enterprise/` 与 `@cursor/sdk`）
+
+| 项 | 内容 |
+| --- | --- |
+| 上游 | [milind-soni/OpenMausBot](https://github.com/milind-soni/OpenMausBot)，固定提交 `f5cd8f9b3db3ef629d971f8ee2913a20f02a25bf` |
+| 版权人 | Copyright 2026 Supamaus Software Private Limited and OpenMausBot contributors；部分 Antigravity ACP 行为改编自 T3 Code（Copyright 2026 T3 Tools Inc.，MIT） |
+| 许可 | Apache License 2.0（严格排除 `enterprise/` 商业专有目录与使用 `@cursor/sdk` 专有依赖的 `server/drivers/grok-build/`） |
+| 使用位置 | `apps/server/src/agent/harness/acp-client.ts`、`apps/server/src/agent/harness/drivers/acp-specs.ts`、`apps/server/src/agent/harness/drivers/claude-code.ts`、`apps/server/src/agent/harness/drivers/codex.ts`、`apps/server/src/agent/harness/drivers/muse-code.ts`、`apps/server/src/agent/harness/cli-detection.ts` |
+| 义务履行 | 仓库保留上游完整许可与声明文本：`licenses/openmausbot-LICENSE.txt`、`licenses/openmausbot-NOTICE.txt`；每个经修改或重写的驱动文件头部均注明源自 OpenMausBot Apache-2.0 且已修改；不使用 OpenMausBot / MausBot 名称与吉祥物商标 |
+| 商标 | OpenMausBot / MausBot 及各 CLI 品牌名归各自权利人，Apache-2.0 第 6 条不授予商标权 |
+
 ### A10. Claude Code 官方市场清单测试夹具（Anthropic 公开数据）
 
 | 项 | 内容 |
@@ -257,6 +268,7 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | 资产 | 许可 | 商业版 | 义务/动作 |
 | --- | --- | --- | --- |
 | ZCode（含移植 UI） | Apache-2.0 | 绿 | 保留 `LICENSE`/`NOTICE.md`，标注修改，不用商标；确认版权人（现写 Z.AI Co., Ltd，上游无 Copyright 行）；补齐 `packages/zcode-*` 缺失的 LICENSE 文本 |
+| OpenMausBot 核心 CLI 驱动层（排除 `enterprise/` 与 `grok-build/`） | Apache-2.0（含 T3 Code MIT 来源声明） | 绿 | 保留 `licenses/openmausbot-LICENSE.txt` 与 `licenses/openmausbot-NOTICE.txt`，文件头注明修改，不使用 OpenMausBot / MausBot 商标 |
 | futureFlow（`flow/`） | MIT | 绿 | 保留 `Copyright (c) 2026 future73807` 与 MIT 全文；发布前核对固定提交远端可获取性 |
 | `cua-driver`（`apps/cua-driver/`） | MIT | 绿 | 保留 `licenses/cua-MIT.txt` 与 `apps/cua-driver/THIRD_PARTY_NOTICES.md`；已剔除 FSL-1.1-MIT 与 AGPL-3.0 组件，不得使用 `Cua` 商标 |
 | Loomic（项目前身） | MIT | 绿 | 保留 `licenses/loomic-MIT.txt` 与 `COPYRIGHT.md`；取得 Xinmin Zeng 书面来源确认 |
