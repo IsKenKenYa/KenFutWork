@@ -23,13 +23,18 @@ import { WorkspaceHeaderActionSection } from "@zui/WorkspaceHeaderSections/Works
 import { useCallback, useEffect, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  CANVAS_ACTIVE_NODE_CHANGE_EVENT,
   CANVAS_SEND_TO_CHAT_EVENT,
   CONVERSATION_PANE_COLLAPSED_STORAGE_KEY,
   dispatchCanvasNodeToChat,
   FOCUS_SESSION_EVENT,
   formatCanvasNodeChatReference,
+  formatCanvasNodeShortTitle,
+  getActiveCanvasNodeForChat,
   isCanvasSendToChatEvent,
   readConversationPaneCollapsed,
+  setActiveCanvasNodeForChat,
+  subscribeActiveCanvasNodeForChat,
   writeConversationPaneCollapsed,
 } from "../src/components/workbench/zcode/host/canvasChatBridge.js";
 
@@ -74,6 +79,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  setActiveCanvasNodeForChat(null);
   window.localStorage.clear();
   if (typeof Range !== "undefined") {
     if (originalRangeGetRect) {
@@ -431,6 +437,10 @@ describe("dispatchCanvasNodeToChat 与双向联动", () => {
     expect(shell).toContain("data-conversation-collapsed=");
     expect(shell).toContain("CANVAS_SEND_TO_CHAT_EVENT");
     expect(shell).toContain("FOCUS_SESSION_EVENT");
+    expect(shell).toContain("subscribeActiveCanvasNodeForChat");
+    expect(shell).toContain("dispatchCanvasNodeToChat(activeCanvasNode)");
+    expect(shell).toContain("formatCanvasNodeShortTitle(activeCanvasNode, 14)");
+    expect(shell).toMatch(/问问 Agent · \$\{activeCanvasNodeTitle\}/);
     expect(sidePane).toContain('data-testid="toggle-agent-pane"');
     expect(sidePane).toContain("data-conversation-collapsed=");
     expect(shellCss).toContain(
@@ -441,5 +451,68 @@ describe("dispatchCanvasNodeToChat 与双向联动", () => {
     expect(composer).toContain("inputApiRef.current?.appendText");
     expect(editor).toContain("onSendToChat={handleSendNodeToChat}");
     expect(editor).toContain("dispatchCanvasNodeToChat(node)");
+
+    const canvasHost = readSrc("src/components/canvas/kenfut-canvas-host.tsx");
+    expect(canvasHost).toContain("setActiveCanvasNodeForChat(selectedNode)");
+    expect(canvasHost).toContain("setActiveCanvasNodeForChat(null)");
+    expect(canvasHost).toContain(
+      "onSelectionChange={handleCanvasSelectionChange}",
+    );
+  });
+});
+
+describe("activeCanvasNodeForChat 频道", () => {
+  it("广播单个选中节点、去重同引用并支持取消订阅", () => {
+    const received: Array<CanvasNode | null> = [];
+    const rawEvents: Array<CanvasNode | null> = [];
+    const onRaw = (event: Event) => {
+      if (event instanceof CustomEvent) {
+        rawEvents.push((event.detail as CanvasNode | null) ?? null);
+      }
+    };
+    window.addEventListener(CANVAS_ACTIVE_NODE_CHANGE_EVENT, onRaw);
+    const unsubscribe = subscribeActiveCanvasNodeForChat((node) => {
+      received.push(node);
+    });
+    try {
+      expect(getActiveCanvasNodeForChat()).toBeNull();
+
+      const first = makeNode({
+        id: "node-1",
+        type: "image-gen",
+        data: { label: "角色海报" },
+      });
+      setActiveCanvasNodeForChat(first);
+      setActiveCanvasNodeForChat(first);
+      expect(getActiveCanvasNodeForChat()).toBe(first);
+      expect(received).toEqual([first]);
+      expect(rawEvents).toEqual([first]);
+
+      const second = makeNode({
+        id: "node-2",
+        type: "text",
+        data: { label: "一二三四五六七八九十甲乙丙丁戊己" },
+      });
+      expect(formatCanvasNodeShortTitle(first)).toBe("角色海报");
+      expect(formatCanvasNodeShortTitle(second)).toBe(
+        "一二三四五六七八九十甲乙丙丁…",
+      );
+      expect(
+        formatCanvasNodeShortTitle(makeNode({ id: "n3", type: "video" })),
+      ).toBe("视频节点");
+
+      setActiveCanvasNodeForChat(second);
+      expect(getActiveCanvasNodeForChat()).toBe(second);
+      expect(received).toEqual([first, second]);
+
+      unsubscribe();
+      setActiveCanvasNodeForChat(null);
+      expect(getActiveCanvasNodeForChat()).toBeNull();
+      expect(received).toEqual([first, second]);
+      expect(rawEvents).toEqual([first, second, null]);
+    } finally {
+      unsubscribe();
+      window.removeEventListener(CANVAS_ACTIVE_NODE_CHANGE_EVENT, onRaw);
+    }
   });
 });

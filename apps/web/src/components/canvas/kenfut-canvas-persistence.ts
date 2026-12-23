@@ -1,6 +1,9 @@
 "use client";
 
-import type { CanvasStoreApi } from "@kenfut/canvas";
+import {
+  type CanvasStoreApi,
+  computeDocumentFingerprint,
+} from "@kenfut/canvas";
 import type { CanvasContent } from "@kenfutwork/shared";
 import {
   type MutableRefObject,
@@ -99,6 +102,9 @@ export function useKenFutCanvasPersistence(
   }
   const saveSession = saveSessionRef.current;
 
+  const lastObservedFingerprintRef = useRef(
+    computeDocumentFingerprint(normalizedInitial),
+  );
   const lastObservedKeyRef = useRef(canvasSceneKey(normalizedInitial));
   const suppressSaveKeyRef = useRef<string | null>(null);
   const draftDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -136,6 +142,7 @@ export function useKenFutCanvasPersistence(
 
       const snapshot = sceneState.captureSave(doc);
       lastObservedKeyRef.current = snapshot.key;
+      lastObservedFingerprintRef.current = computeDocumentFingerprint(doc);
       if (suppressSaveKeyRef.current === snapshot.key) {
         suppressSaveKeyRef.current = null;
       }
@@ -192,8 +199,14 @@ export function useKenFutCanvasPersistence(
 
   const processObservedDoc = useCallback(
     (doc: CanvasContent, options?: { scheduleSave?: boolean }) => {
+      const nextFp = computeDocumentFingerprint(doc);
+      if (nextFp === lastObservedFingerprintRef.current) return;
       const nextKey = canvasSceneKey(doc);
-      if (nextKey === lastObservedKeyRef.current) return;
+      if (nextKey === lastObservedKeyRef.current) {
+        lastObservedFingerprintRef.current = nextFp;
+        return;
+      }
+      lastObservedFingerprintRef.current = nextFp;
       lastObservedKeyRef.current = nextKey;
 
       if (suppressSaveKeyRef.current === nextKey) {
@@ -316,6 +329,7 @@ export function useKenFutCanvasPersistence(
     const normalized = normalizeCanvasDocument(merged, canvasId);
     suppressSaveKeyRef.current = canvasSceneKey(normalized);
     lastObservedKeyRef.current = suppressSaveKeyRef.current;
+    lastObservedFingerprintRef.current = computeDocumentFingerprint(normalized);
     store.getState().loadDocument(normalized, { resetHistory: false });
     void performSave(normalized)
       .then(() => drafts.confirmRestored(drafts.drafts))
@@ -374,6 +388,8 @@ export function useKenFutCanvasPersistence(
         const nextKey = canvasSceneKey(nextDoc);
         suppressSaveKeyRef.current = nextKey;
         lastObservedKeyRef.current = nextKey;
+        lastObservedFingerprintRef.current =
+          computeDocumentFingerprint(nextDoc);
         store.getState().loadDocument(nextDoc, { resetHistory: false });
         if (notifyHandled) onRemoteSnapshotHandled(snapshot.revision);
 

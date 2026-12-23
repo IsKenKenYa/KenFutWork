@@ -1,5 +1,6 @@
 /* eslint-disable max-lines -- workspace shell 当前集中编排 sidebar、chat、terminal 和 browser pane 的布局联动，先保持单文件收口，避免为满足行数限制打散关键布局状态。*/
 
+import type { CanvasNode } from "@kenfut/canvas";
 import {
   parseLocalWorkspaceIdentity,
   TID_APP_HEADER,
@@ -40,8 +41,12 @@ import { useIsOfficeMode } from "@zui/hooks/useInterfaceMode.js";
 import { useBaseWorkspaceServices } from "@zui/hooks/useWorkspaceServices.js";
 import {
   CANVAS_SEND_TO_CHAT_EVENT,
+  dispatchCanvasNodeToChat,
   FOCUS_SESSION_EVENT,
+  formatCanvasNodeShortTitle,
+  getActiveCanvasNodeForChat,
   readConversationPaneCollapsed,
+  subscribeActiveCanvasNodeForChat,
   writeConversationPaneCollapsed,
 } from "@zui/host/canvasChatBridge.js";
 import {
@@ -579,10 +584,32 @@ export const WorkspaceShellLayout = memo(
     const handleCollapseConversationPane = useCallback(() => {
       setConversationPaneCollapsedPersisted(true);
     }, [setConversationPaneCollapsedPersisted]);
+    const [activeCanvasNode, setActiveCanvasNode] = useState<CanvasNode | null>(
+      () => getActiveCanvasNodeForChat(),
+    );
+    useEffect(() => {
+      setActiveCanvasNode(getActiveCanvasNodeForChat());
+      return subscribeActiveCanvasNodeForChat(setActiveCanvasNode);
+    }, []);
+    const activeCanvasNodeTitle = useMemo(
+      () =>
+        activeCanvasNode
+          ? formatCanvasNodeShortTitle(activeCanvasNode, 14)
+          : null,
+      [activeCanvasNode],
+    );
     const handleRestoreConversationPane = useCallback(() => {
       setConversationPaneCollapsedPersisted(false);
-      focusConversationComposer();
-    }, [focusConversationComposer, setConversationPaneCollapsedPersisted]);
+      if (activeCanvasNode) {
+        dispatchCanvasNodeToChat(activeCanvasNode);
+      } else {
+        focusConversationComposer();
+      }
+    }, [
+      activeCanvasNode,
+      focusConversationComposer,
+      setConversationPaneCollapsedPersisted,
+    ]);
     const handleToggleConversationPane = useCallback(() => {
       setIsConversationPaneCollapsed((current) => {
         const next = !current;
@@ -2712,12 +2739,20 @@ export const WorkspaceShellLayout = memo(
                 variant="outline"
                 size="sm"
                 data-testid="restore-agent-pane"
-                aria-label="打开对话面板"
+                aria-label={
+                  activeCanvasNodeTitle
+                    ? `问问 Agent · ${activeCanvasNodeTitle}`
+                    : "打开对话面板"
+                }
                 onClick={handleRestoreConversationPane}
                 className="absolute bottom-4 left-4 z-40 gap-1.5 rounded-full border border-border bg-background/95 px-3.5 py-2 text-foreground shadow-lg backdrop-blur-md hover:bg-hover"
               >
                 <MessageCircleIcon className="size-4" aria-hidden="true" />
-                <span>问问 Agent</span>
+                <span>
+                  {activeCanvasNodeTitle
+                    ? `问问 Agent · ${activeCanvasNodeTitle}`
+                    : "问问 Agent"}
+                </span>
               </Button>
             ) : null}
           </div>

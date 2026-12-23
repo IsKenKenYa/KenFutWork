@@ -1,11 +1,16 @@
 import type { CanvasNode } from "@kenfut/canvas";
 
 export const CANVAS_SEND_TO_CHAT_EVENT = "kenfutwork:canvas-send-to-chat";
+export const CANVAS_ACTIVE_NODE_CHANGE_EVENT =
+  "kenfutwork:canvas-active-node-change";
 export const FOCUS_SESSION_EVENT = "kenfutwork:focus-session";
 export const CONVERSATION_PANE_COLLAPSED_STORAGE_KEY =
   "kenfutwork:conversation-pane-collapsed";
 
 const MAX_REFERENCE_PREVIEW_CHARS = 120;
+const MAX_ACTIVE_NODE_TITLE_CHARS = 14;
+
+let activeCanvasNodeForChat: CanvasNode | null = null;
 
 const NODE_TYPE_LABELS: Readonly<Record<string, string>> = {
   text: "文本节点",
@@ -120,6 +125,52 @@ export function isCanvasSendToChatEvent(
       typeof detail.referenceText === "string" &&
       detail.referenceText.length > 0,
   );
+}
+
+/** 生成画布节点简短标题，供纯画布态迷你对话胶囊展示。 */
+export function formatCanvasNodeShortTitle(
+  node: CanvasNode,
+  maxChars = MAX_ACTIVE_NODE_TITLE_CHARS,
+): string {
+  const title =
+    readNodeString(node.data.label) ?? resolveNodeTypeLabel(node.type);
+  return truncatePreview(title, maxChars);
+}
+
+/** 获取当前画布中单个选中节点（内存单值）。 */
+export function getActiveCanvasNodeForChat(): CanvasNode | null {
+  return activeCanvasNodeForChat;
+}
+
+/** 更新当前画布中单个选中节点并广播变更事件（SSR 安全）。 */
+export function setActiveCanvasNodeForChat(node: CanvasNode | null): void {
+  if (activeCanvasNodeForChat === node) return;
+  activeCanvasNodeForChat = node;
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent<CanvasNode | null>(CANVAS_ACTIVE_NODE_CHANGE_EVENT, {
+        detail: node,
+      }),
+    );
+  }
+}
+
+/** 订阅当前画布单个选中节点变更，返回取消订阅函数（SSR 安全）。 */
+export function subscribeActiveCanvasNodeForChat(
+  listener: (node: CanvasNode | null) => void,
+): () => void {
+  if (typeof window === "undefined") {
+    return () => {};
+  }
+  const handler = (event: Event) => {
+    if (typeof CustomEvent !== "undefined" && event instanceof CustomEvent) {
+      listener((event.detail as CanvasNode | null) ?? null);
+    }
+  };
+  window.addEventListener(CANVAS_ACTIVE_NODE_CHANGE_EVENT, handler);
+  return () => {
+    window.removeEventListener(CANVAS_ACTIVE_NODE_CHANGE_EVENT, handler);
+  };
 }
 
 /** 派发画布节点「添加到对话」事件，并通知工作台展开/聚焦会话面板。 */

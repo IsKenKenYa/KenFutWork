@@ -30,6 +30,7 @@ import { useCanvasGenerationJobs } from "../../hooks/use-canvas-generation-jobs"
 import type { WebSocketHandle } from "../../hooks/use-websocket";
 import type { CanvasSelectedElement } from "../../lib/canvas-editor-bridge";
 import { fetchMediaProcessCapabilities } from "../../lib/server-api";
+import { setActiveCanvasNodeForChat } from "../workbench/zcode/host/canvasChatBridge";
 import { CanvasListView } from "./canvas-list-view";
 import { CanvasTimelineEditor } from "./canvas-timeline-editor";
 import {
@@ -365,6 +366,29 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     ensurePrevis3D,
   });
 
+  const handleCanvasSelectionChange = useCallback(
+    (selection: { nodeIds: string[]; edgeIds: string[] }) => {
+      handleSelectionChange(selection);
+      if (selection.nodeIds.length === 1) {
+        const selectedId = selection.nodeIds[0];
+        const selectedNode =
+          store
+            .getState()
+            .document.nodes.find((node) => node.id === selectedId) ?? null;
+        setActiveCanvasNodeForChat(selectedNode);
+      } else {
+        setActiveCanvasNodeForChat(null);
+      }
+    },
+    [handleSelectionChange, store],
+  );
+
+  useEffect(() => {
+    return () => {
+      setActiveCanvasNodeForChat(null);
+    };
+  }, []);
+
   useEffect(() => {
     if (viewMode === "timeline") {
       setTimelineVisited(true);
@@ -446,7 +470,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           onAddNode={(type, position) => void addCanvasNode(type, position)}
           {...(onSendToChat ? { onSendToChat } : {})}
           {...(previsNodeCard ? { nodeTypes: previsNodeCard } : {})}
-          onSelectionChange={handleSelectionChange}
+          onSelectionChange={handleCanvasSelectionChange}
         >
           <KenFutCanvasToolbar
             onAddNode={(type) => void addCanvasNode(type)}

@@ -23,6 +23,7 @@ import {
   renderDocumentScreenshot,
 } from "../src/components/canvas/kenfut-canvas-host";
 import type { WebSocketHandle } from "../src/hooks/use-websocket";
+import { createCanvasDraftStore } from "../src/lib/canvas-draft-store";
 
 const mocks = vi.hoisted(() => ({
   fetchCanvas: vi.fn(),
@@ -2308,5 +2309,85 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       expect(nodeIds).toContain("node-remote");
       expect(nodeIds).toContain("node-local");
     });
+  });
+
+  it("仅改变节点 selected 选中态不触发持久化写盘、JSON.stringify 或 saveCanvas", async () => {
+    const ws = createWsStub();
+    let mountedStore: CanvasStoreApi | null = null;
+    const baseContent = {
+      ...createEmptyCanvasDocument({
+        id: "canvas-sel-only",
+        title: "选区测试",
+      }),
+      nodes: [
+        {
+          id: "node-sel",
+          type: "text",
+          position: { x: 40, y: 40 },
+          size: { width: 260, height: 160 },
+          selected: false,
+          data: {
+            label: "目标节点",
+            status: "idle" as const,
+            params: { text: "内容不变" },
+          },
+        },
+      ],
+    };
+
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-sel-only"
+        projectId="project-sel-only"
+        revision="rev-sel-1"
+        accessToken="tok"
+        initialContent={baseContent}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        onStoreReady={(s) => {
+          mountedStore = s;
+        }}
+        ws={ws}
+      />,
+    );
+
+    expect(mountedStore).not.toBeNull();
+    // 等待初次挂载与离线草稿读取完成。
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const stringifySpy = vi.spyOn(JSON, "stringify");
+    const draftStore = createCanvasDraftStore();
+
+    try {
+      act(() => {
+        const current = mountedStore?.getState().document;
+        if (!current) return;
+        mountedStore?.getState().loadDocument(
+          {
+            ...current,
+            nodes: current.nodes.map((node) => ({
+              ...node,
+              selected: node.id === "node-sel",
+            })),
+          },
+          { resetHistory: false },
+        );
+      });
+
+      // 超过 180ms 草稿合并 + 620ms 保存排队窗口，确认全程零写盘、零 saveCanvas、零 scene key JSON.stringify。
+      await new Promise((resolve) => setTimeout(resolve, 920));
+
+      const savedDrafts = await draftStore.list({
+        projectId: "project-sel-only",
+        canvasId: "canvas-sel-only",
+      });
+      expect(savedDrafts).toEqual([]);
+      expect(mocks.saveCanvas).not.toHaveBeenCalled();
+      expect(stringifySpy).not.toHaveBeenCalled();
+    } finally {
+      await draftStore.close();
+      stringifySpy.mockRestore();
+    }
   });
 });
