@@ -571,7 +571,7 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
       padding="none"
       className={
         open
-          ? "absolute top-14 right-3 bottom-3 z-30 flex w-[380px] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border shadow-lg"
+          ? "absolute top-[52px] right-3 bottom-3 z-30 flex w-[380px] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border/60 bg-card/95 shadow-lg backdrop-blur-md"
           : "hidden"
       }
     >
@@ -581,7 +581,7 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
         hidden={!open}
         data-testid="canvas-storyboard-studio"
       >
-        <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
+        <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
             <Clapperboard className="h-4 w-4 shrink-0 text-foreground" />
             <h2 className="truncate text-sm font-semibold text-foreground">
@@ -602,7 +602,7 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
           </Button>
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+        <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
           <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
             <input
               type="checkbox"
@@ -626,7 +626,7 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
         </div>
 
         {hasAiText && (
-          <div className="border-b border-border px-3 py-2">
+          <div className="border-b border-border/60 px-3 py-2">
             <Button
               type="button"
               size="xs"
@@ -895,7 +895,7 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-2.5">
+        <div className="flex items-center justify-between gap-2 border-t border-border/60 px-3 py-2.5">
           <span className="text-xs text-muted-foreground">
             {`有效镜头 ${validShotCount}/${shots.length}`}
           </span>

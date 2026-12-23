@@ -554,8 +554,8 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   const hostCanvasLayoutStyle = useMemo(
     () =>
       ({
-        "--kfc-floating-bar-top": "98px",
-        "--kfc-notice-top": "146px",
+        "--kfc-floating-bar-top": "56px",
+        "--kfc-notice-top": "104px",
         "--kfc-inspector-dock-bottom": "64px",
       }) as CSSProperties,
     [],
@@ -575,17 +575,23 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         void handleDrop(event);
       }}
     >
-      <div className="absolute top-14 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2">
+      <Surface
+        variant="glass"
+        padding="none"
+        className="absolute top-2.5 left-1/2 z-20 flex h-8 -translate-x-1/2 items-center gap-1 rounded-full p-0.5"
+      >
         <SegmentedControl<CanvasViewMode>
           ariaLabel="工作区视图切换"
           value={viewMode}
           onValueChange={setViewMode}
           options={VIEW_MODE_OPTIONS}
+          className="border-0 bg-transparent p-0 shadow-none backdrop-blur-none"
         />
+        <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border/70" />
         <Button
           type="button"
           size="sm"
-          variant={assetLibraryOpen ? "default" : "outline"}
+          variant={assetLibraryOpen ? "default" : "ghost"}
           aria-pressed={assetLibraryOpen}
           data-testid="toggle-asset-library"
           onClick={() =>
@@ -595,7 +601,11 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
               return next;
             })
           }
-          className="h-8 gap-1.5 rounded-full bg-card/90 px-3 text-xs shadow-sm backdrop-blur-md"
+          className={
+            assetLibraryOpen
+              ? "h-7 gap-1.5 rounded-full px-2.5 text-xs font-medium"
+              : "h-7 gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+          }
         >
           <Library className="h-3.5 w-3.5" />
           <span>资产库</span>
@@ -606,7 +616,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         <Button
           type="button"
           size="sm"
-          variant={storyboardOpen ? "default" : "outline"}
+          variant={storyboardOpen ? "default" : "ghost"}
           aria-pressed={storyboardOpen}
           data-testid="toggle-storyboard-studio"
           onClick={() =>
@@ -616,12 +626,16 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
               return next;
             })
           }
-          className="h-8 gap-1.5 rounded-full bg-card/90 px-3 text-xs shadow-sm backdrop-blur-md"
+          className={
+            storyboardOpen
+              ? "h-7 gap-1.5 rounded-full px-2.5 text-xs font-medium"
+              : "h-7 gap-1.5 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+          }
         >
           <Clapperboard className="h-3.5 w-3.5" />
           <span>分镜工坊</span>
         </Button>
-      </div>
+      </Surface>
 
       <CanvasAssetLibrary
         store={store}

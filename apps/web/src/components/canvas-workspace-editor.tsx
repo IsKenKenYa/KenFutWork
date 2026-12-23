@@ -645,7 +645,7 @@ export function CanvasWorkspaceEditor({
           : "relative flex h-screen w-screen overflow-hidden"
       }
     >
-      <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5">
+      <div className="absolute top-2.5 left-3 z-20 flex h-8 items-center gap-1.5">
         <CanvasLogoMenu
           accessToken={accessToken}
           canvasId={canvasData.id}
@@ -678,7 +678,7 @@ export function CanvasWorkspaceEditor({
               type="button"
               onClick={open}
               title={`插件 ${panel.pluginId} 提供的面板`}
-              className="flex items-center gap-1.5 rounded-lg border-[0.5px] border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground shadow-sm transition-colors hover:text-foreground"
+              className="flex h-8 items-center gap-1.5 rounded-lg border-[0.5px] border-border bg-card px-2.5 text-xs text-muted-foreground shadow-sm transition-colors hover:text-foreground"
             >
               <PanelsTopLeft className="h-3.5 w-3.5" />
               {panel.title}
@@ -691,15 +691,19 @@ export function CanvasWorkspaceEditor({
           disabled={syncingFolder}
           onClick={() => void handleSyncFolderCanvases()}
           title="扫描项目 .kenfutwork/canvases 目录并同步新画布"
-          className="flex items-center gap-1.5 rounded-lg border-[0.5px] border-border bg-card px-2.5 py-1.5 text-xs text-muted-foreground shadow-sm transition-colors hover:text-foreground disabled:opacity-50"
+          aria-label="扫描本地画布"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border-[0.5px] border-border bg-card text-muted-foreground shadow-sm transition-colors hover:text-foreground disabled:opacity-50"
         >
-          <FolderSync className="h-3.5 w-3.5" />
-          {syncingFolder ? "扫描中…" : "扫描本地画布"}
+          <FolderSync
+            className={
+              syncingFolder ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"
+            }
+          />
         </button>
         {folderSyncFeedback && (
           <span
             role="status"
-            className="rounded-lg border-[0.5px] border-border bg-card px-2.5 py-1.5 text-xs text-foreground shadow-sm"
+            className="flex h-8 items-center rounded-lg border-[0.5px] border-border bg-card px-2.5 text-xs text-foreground shadow-sm"
           >
             {folderSyncFeedback}
           </span>

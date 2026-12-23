@@ -526,12 +526,12 @@ export function CanvasTimelineEditor(props: CanvasTimelineEditorProps) {
   return (
     <div
       data-testid="canvas-timeline-editor"
-      className="flex h-full w-full flex-col overflow-hidden bg-background pt-24 text-foreground"
+      className="flex h-full w-full flex-col overflow-hidden bg-background pt-14 text-foreground"
     >
       <Surface
         variant="default"
         padding="none"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-none border-x-0 border-t-0 border-b px-4 pb-3"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-none border-x-0 border-t-0 border-b border-border/60 bg-background/80 px-4 py-2.5 backdrop-blur-sm"
       >
         <div className="flex items-center gap-2">
           <Film className="h-4 w-4 text-primary" />

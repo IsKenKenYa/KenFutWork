@@ -469,10 +469,10 @@ function CanvasAssetLibraryPanel(props: Omit<CanvasAssetLibraryProps, "open">) {
       asChild
       variant="elevated"
       padding="none"
-      className="absolute top-14 right-3 bottom-3 z-30 flex w-80 max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border shadow-lg"
+      className="absolute top-[52px] right-3 bottom-3 z-30 flex w-80 max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-xl border border-border/60 bg-card/95 shadow-lg backdrop-blur-md"
     >
       <aside aria-label="创作资产库" data-testid="canvas-asset-library">
-        <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
+        <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
             <h2 className="truncate text-sm font-semibold text-foreground">
               创作资产库
@@ -492,7 +492,7 @@ function CanvasAssetLibraryPanel(props: Omit<CanvasAssetLibraryProps, "open">) {
           </Button>
         </div>
 
-        <div className="flex flex-col gap-2 border-b border-border px-3 py-2.5">
+        <div className="flex flex-col gap-2 border-b border-border/60 px-3 py-2.5">
           <div className="relative">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
