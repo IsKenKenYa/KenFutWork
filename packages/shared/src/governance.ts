@@ -198,6 +198,14 @@ export const AGENT_GOVERNANCE_DEFAULTS = {
   mcpMarketplaceCacheTtlMs: 21_600_000,
   /** MCP 市场：同时读取的插件数上限。 */
   mcpMarketplaceFetchConcurrency: 12,
+  /** 本机 CLI Agent 驱动：子进程启动与握手超时（毫秒）。 */
+  cliDriverStartupTimeoutMs: 20_000,
+  /** 本机 CLI Agent 驱动：可执行文件与登录态探测缓存时长（毫秒，0 = 不缓存）。 */
+  cliDriverProbeCacheTtlMs: 30_000,
+  /** Run 级回环 MCP 工具桥：单次宿主工具调用超时（毫秒）。 */
+  hostMcpBridgeTimeoutMs: 120_000,
+  /** 多 Agent 群聊：单个群聊同时运行的成员 Agent 并发上限。 */
+  groupChatMaxActiveMembers: 4,
 } as const;
 
 export type AgentGovernanceValue = keyof typeof AGENT_GOVERNANCE_DEFAULTS;
@@ -294,6 +302,10 @@ export const RUNTIME_GOVERNANCE_KEYS = [
   "mcpMarketplaceReadMaxBytes",
   "mcpMarketplaceCacheTtlMs",
   "mcpMarketplaceFetchConcurrency",
+  "cliDriverStartupTimeoutMs",
+  "cliDriverProbeCacheTtlMs",
+  "hostMcpBridgeTimeoutMs",
+  "groupChatMaxActiveMembers",
 ] as const;
 export type RuntimeGovernanceKey = (typeof RUNTIME_GOVERNANCE_KEYS)[number];
 
@@ -358,6 +370,10 @@ export type AgentGovernanceOverrides = {
   codePdfRenderScale?: number | undefined;
   codeAttachmentMaxBytes?: number | undefined;
   codeAttachmentChunkMaxBytes?: number | undefined;
+  cliDriverStartupTimeoutMs?: number | undefined;
+  cliDriverProbeCacheTtlMs?: number | undefined;
+  hostMcpBridgeTimeoutMs?: number | undefined;
+  groupChatMaxActiveMembers?: number | undefined;
   codeAttachmentMaxChunks?: number | undefined;
   codeAttachmentMaxConcurrent?: number | undefined;
   codeAttachmentStagedMaxBytes?: number | undefined;
@@ -563,6 +579,10 @@ export const AGENT_GOVERNANCE_LIMITS = {
   mcpMarketplaceReadMaxBytes: { min: 262_144, max: 16_777_216 },
   mcpMarketplaceCacheTtlMs: { min: 60_000, max: 604_800_000 },
   mcpMarketplaceFetchConcurrency: { min: 1, max: 32 },
+  cliDriverStartupTimeoutMs: { min: 3_000, max: 120_000 },
+  cliDriverProbeCacheTtlMs: { min: 0, max: 300_000 },
+  hostMcpBridgeTimeoutMs: { min: 5_000, max: 600_000 },
+  groupChatMaxActiveMembers: { min: 1, max: 16 },
 } as const;
 
 /**
@@ -877,6 +897,18 @@ export function resolveGovernanceEnvOverrides(
     ),
     mcpMarketplaceFetchConcurrency: parseStrictInt(
       source.KENFUTWORK_MCP_MARKETPLACE_FETCH_CONCURRENCY,
+    ),
+    cliDriverStartupTimeoutMs: parseStrictInt(
+      source.KENFUTWORK_CLI_DRIVER_STARTUP_TIMEOUT_MS,
+    ),
+    cliDriverProbeCacheTtlMs: parseStrictInt(
+      source.KENFUTWORK_CLI_DRIVER_PROBE_CACHE_TTL_MS,
+    ),
+    hostMcpBridgeTimeoutMs: parseStrictInt(
+      source.KENFUTWORK_HOST_MCP_BRIDGE_TIMEOUT_MS,
+    ),
+    groupChatMaxActiveMembers: parseStrictInt(
+      source.KENFUTWORK_GROUP_CHAT_MAX_ACTIVE_MEMBERS,
     ),
   };
   return Object.fromEntries(

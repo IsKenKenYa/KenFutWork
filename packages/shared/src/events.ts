@@ -12,6 +12,7 @@ import {
 } from "./contracts.js";
 import { kenfutworkErrorSchema } from "./errors.js";
 import { taskWorkStateSchema } from "./execution-contracts.js";
+import { messageSenderSchema } from "./harness-contracts.js";
 
 export type {
   ImageArtifact,
@@ -56,6 +57,8 @@ export const messageDeltaEventSchema = z.object({
   /** 子代理内部正文：按 agentCallId 路由到子代理视图，不进主对话流。 */
   agentName: z.string().min(1).optional(),
   agentCallId: z.string().min(1).optional(),
+  /** 群聊发言者归因（普通单人内置对话可省略）。 */
+  sender: messageSenderSchema.optional(),
   timestamp: timestampSchema,
 });
 

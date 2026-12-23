@@ -9,6 +9,7 @@ import {
   governanceSetting,
   isValidOscillationThresholds,
 } from "./governance.js";
+import { cliDriverPreferenceSchema } from "./harness-contracts.js";
 import { modelDefaultsSchema } from "./model-policy.js";
 
 export const identifierSchema = z.string().min(1);
@@ -98,6 +99,13 @@ export const runCreateRequestSchema = z
      * 画布是资源引用，preset不改变Task固定目录、文件授权或当前Run。
      */
     preset: z.enum(["design", "code"]).optional(),
+    /** 会话级目标 Agent 标识（如 `first-party`、`opencode:default`）；缺省按会话既有 `agent_ref`。 */
+    agentRef: z.string().trim().min(1).max(160).optional(),
+    /** 群聊消息显式 `@成员` 列表：非空时宿主直接唤起对应成员运行。 */
+    agentMentions: z
+      .array(z.string().trim().min(1).max(160))
+      .max(16)
+      .optional(),
   })
   .strict();
 
@@ -566,6 +574,15 @@ export const instanceSettingsSchema = z
     mcpMarketplaceFetchConcurrency: governanceSetting(
       "mcpMarketplaceFetchConcurrency",
     ),
+    /** 本机 CLI Agent 驱动与群聊治理数值：默认值与护栏唯一属主是 governance.ts。 */
+    cliDriverStartupTimeoutMs: governanceSetting("cliDriverStartupTimeoutMs"),
+    cliDriverProbeCacheTtlMs: governanceSetting("cliDriverProbeCacheTtlMs"),
+    hostMcpBridgeTimeoutMs: governanceSetting("hostMcpBridgeTimeoutMs"),
+    groupChatMaxActiveMembers: governanceSetting("groupChatMaxActiveMembers"),
+    /** 每个本机 CLI 驱动的认证与模型偏好（原生登录 / 宿主供应商注入）。 */
+    cliDriverPreferences: z
+      .record(z.string().min(1).max(100), cliDriverPreferenceSchema)
+      .default({}),
   })
   .refine(
     (settings) =>

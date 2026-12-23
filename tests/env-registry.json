@@ -1015,6 +1015,34 @@
       "status": "active",
       "note": "MCP 市场同时读取的插件数上限"
     },
+    "KENFUTWORK_CLI_DRIVER_STARTUP_TIMEOUT_MS": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": false,
+      "status": "active",
+      "note": "本机 CLI Agent 驱动子进程启动与协议握手超时（毫秒）"
+    },
+    "KENFUTWORK_CLI_DRIVER_PROBE_CACHE_TTL_MS": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": false,
+      "status": "active",
+      "note": "本机 CLI Agent 可用性与登录态探测结果缓存时长（毫秒，0 = 不缓存）"
+    },
+    "KENFUTWORK_HOST_MCP_BRIDGE_TIMEOUT_MS": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": false,
+      "status": "active",
+      "note": "Run 级回环 MCP 工具桥单次宿主工具调用超时（毫秒）"
+    },
+    "KENFUTWORK_GROUP_CHAT_MAX_ACTIVE_MEMBERS": {
+      "surface": "server",
+      "readers": ["packages/shared/src/governance.ts"],
+      "inExamples": false,
+      "status": "active",
+      "note": "单个多 Agent 群聊同时运行的成员并发上限"
+    },
     "KENFUTWORK_SEARCH_API_KEY": {
       "surface": "server",
       "readers": ["apps/server/src/config/env.ts"],
