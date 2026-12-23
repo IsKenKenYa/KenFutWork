@@ -127,6 +127,7 @@ export const mediaDriverManifestSchema = z
     id: z.string().regex(/^[a-z][a-z0-9-]{0,127}$/),
     version: z.string().min(1),
     name: z.string().min(1),
+    readme: z.string().max(20_000).optional(),
     origins: z.array(mediaDriverOriginSchema).min(1),
     connectionFields: z.array(mediaDriverConnectionFieldSchema).default([]),
     models: z.array(mediaDriverModelSchema).min(1),
@@ -228,8 +229,8 @@ export const installedMediaDriverSchema = z
     generation: z.number().int().positive().safe(),
     revision: z.number().int().positive().safe(),
     enabled: z.boolean(),
+    configured: z.boolean().optional(),
     currentVersion: mediaDriverVersionSchema,
-    providers: z.array(z.object({ id: z.uuid(), name: z.string() })).optional(),
   })
   .strict();
 export const mediaDriverListResponseSchema = z
@@ -301,28 +302,21 @@ export const mediaDriverVersionParamsSchema = mediaDriverIdParamsSchema.extend({
   versionId: z.uuid(),
 });
 
-export const mediaDriverConnectionParamsSchema =
-  mediaDriverIdParamsSchema.extend({
-    providerId: z.uuid(),
-  });
 export const mediaDriverConnectionSaveSchema =
   mediaDriverRevisionRequestSchema.extend({
     expectedConnectionRevision: z.number().int().nonnegative().safe(),
     values: z.record(fieldKey, z.string()).default({}),
     secrets: z.record(fieldKey, z.string().nullable()).default({}),
-    useProviderKey: z.boolean().optional(),
     credentialOrigins: z.array(mediaDriverOriginSchema).min(1),
   });
 export const mediaDriverConnectionSchema = z
   .object({
     id: z.uuid(),
-    providerId: z.uuid(),
     installationId: z.uuid(),
     driverVersionId: z.uuid(),
     revision: z.number().int().positive().safe(),
     values: z.record(fieldKey, z.string()),
     secretKeys: z.array(fieldKey),
-    useProviderKey: z.boolean().optional(),
     credentialOrigins: z.array(mediaDriverOriginSchema),
     createdAt: z.iso.datetime(),
   })
@@ -347,29 +341,6 @@ export type MediaDriverConnection = z.infer<typeof mediaDriverConnectionSchema>;
 export type MediaDriverConnectionSave = z.infer<
   typeof mediaDriverConnectionSaveSchema
 >;
-
-const providerAddress = z.url({ protocol: /^https?$/, normalize: true });
-
-export function resolveReusableProviderOrigin(input: {
-  approvedOrigins: readonly string[];
-  baseUrl?: string | null | undefined;
-  connectionFields?: MediaDriverManifest["connectionFields"];
-}): string | undefined {
-  if (
-    input.connectionFields &&
-    !input.connectionFields.some(
-      (field) => field.key === "apiKey" && field.secret,
-    )
-  ) {
-    return undefined;
-  }
-  const url = providerAddress.safeParse(input.baseUrl);
-  if (!url.success) return undefined;
-  // 授权地址是完整 origin，末尾的斜线保证主机和端口都精确匹配。
-  return input.approvedOrigins.find((origin) =>
-    url.data.startsWith(`${origin}/`),
-  );
-}
 
 /** 素材仅传宿主签发的引用，脚本不能把本机路径当作素材读取。 */
 export const mediaDriverMaterialSchema = z
@@ -457,20 +428,13 @@ export type MediaDriverManifest = z.infer<typeof mediaDriverManifestSchema>;
 export type MediaDriverVersion = z.infer<typeof mediaDriverVersionSchema>;
 export type InstalledMediaDriver = z.infer<typeof installedMediaDriverSchema>;
 
-/** 驱动模型名本身可含冒号，供应商身份仅放在驱动标识一侧。 */
+/** 每个已安装媒体驱动本身就是一个独立的媒体供应商。 */
 export function mediaDriverTargets(
   driver: InstalledMediaDriver,
   modelId: string,
 ) {
   const { manifest } = driver.currentVersion;
-  if (!driver.providers || !manifest.connectionFields.length) {
-    return [{ id: `driver:${driver.id}:${modelId}`, provider: manifest.name }];
-  }
-  return driver.providers.map((provider) => ({
-    id: `driver:${driver.id}@${provider.id}:${modelId}`,
-    provider: provider.name,
-    providerInstanceId: provider.id,
-  }));
+  return [{ id: `driver:${driver.id}:${modelId}`, provider: manifest.name }];
 }
 export type MediaDriverInstallation = z.infer<
   typeof mediaDriverInstallationSchema
@@ -587,7 +551,6 @@ export type MediaDriverAgentChatResponse = z.infer<
 export const mediaDriverTestRequestSchema = z
   .object({
     modelId: z.string().min(1),
-    providerId: z.uuid().optional(),
     prompt: z.string().min(1).max(4000).optional(),
     parameters: z.record(z.string(), parameterValue).optional(),
     handle: mediaDriverHandleSchema.optional(),

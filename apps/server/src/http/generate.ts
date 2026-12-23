@@ -144,9 +144,6 @@ async function acceptGeneration(
         driverId: payload.mediaDriverId,
         modelId: payload.model,
         capability: kind,
-        ...(payload.providerInstanceId
-          ? { providerInstanceId: payload.providerInstanceId }
-          : {}),
         ...(payload.driverParameters
           ? { parameters: payload.driverParameters }
           : {}),

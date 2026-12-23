@@ -61,6 +61,7 @@ export interface MediaDriverManifest {
   id: string; // 小写字母开头，仅含小写字母/数字/短横线，最长 128 字符，如 "acme-image"
   version: string; // 例如 "1.0.0"
   name: string; // 展示名称
+  readme?: string; // 可选：面向用户的使用说明与接口文档链接，编辑驱动时直接展示
   origins: string[]; // 仅含协议与主机（可选端口），如 "https://api.example.com"，禁止路径与密钥
   connectionFields: MediaDriverConnectionField[];
   models: MediaDriverModel[];

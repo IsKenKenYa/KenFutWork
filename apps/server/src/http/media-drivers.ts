@@ -3,7 +3,6 @@ import {
   applicationErrorResponseSchema,
   mediaDriverAgentChatRequestSchema,
   mediaDriverAgentChatResponseSchema,
-  mediaDriverConnectionParamsSchema,
   mediaDriverConnectionResponseSchema,
   mediaDriverConnectionSaveResponseSchema,
   mediaDriverConnectionSaveSchema,
@@ -376,44 +375,33 @@ export async function registerMediaDriverRoutes(
     }),
   );
   app.get(
-    "/api/media-drivers/:driverId/connections/:providerId",
+    "/api/media-drivers/:driverId/config",
     guarded(200, async (actor, request) => {
-      const { driverId, providerId } = mediaDriverConnectionParamsSchema.parse(
-        request.params,
-      );
+      const { driverId } = mediaDriverIdParamsSchema.parse(request.params);
       return mediaDriverConnectionResponseSchema.parse(
-        await deps.mediaDrivers.connection(actor, driverId, providerId),
+        await deps.mediaDrivers.config(actor, driverId),
       );
     }),
   );
   app.put(
-    "/api/media-drivers/:driverId/connections/:providerId",
+    "/api/media-drivers/:driverId/config",
     guarded(200, async (actor, request) => {
-      const { driverId, providerId } = mediaDriverConnectionParamsSchema.parse(
-        request.params,
-      );
+      const { driverId } = mediaDriverIdParamsSchema.parse(request.params);
       return mediaDriverConnectionSaveResponseSchema.parse(
-        await deps.mediaDrivers.saveConnection(
+        await deps.mediaDrivers.saveConfig(
           actor,
           driverId,
-          providerId,
           mediaDriverConnectionSaveSchema.parse(request.body),
         ),
       );
     }),
   );
   app.get(
-    "/api/media-drivers/:driverId/connections/:providerId/credentials",
+    "/api/media-drivers/:driverId/config/credentials",
     guarded(200, async (actor, request) => {
-      const { driverId, providerId } = mediaDriverConnectionParamsSchema.parse(
-        request.params,
-      );
+      const { driverId } = mediaDriverIdParamsSchema.parse(request.params);
       return mediaDriverCredentialsResponseSchema.parse(
-        await deps.mediaDrivers.connectionCredentials(
-          actor,
-          driverId,
-          providerId,
-        ),
+        await deps.mediaDrivers.configCredentials(actor, driverId),
       );
     }),
   );

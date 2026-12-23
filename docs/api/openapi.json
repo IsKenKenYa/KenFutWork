@@ -15862,11 +15862,11 @@
         }
       }
     },
-    "/api/media-drivers/{driverId}/connections/{providerId}": {
+    "/api/media-drivers/{driverId}/config": {
       "get": {
-        "operationId": "getMediaDriversByDriverIdConnectionsByProviderId",
-        "summary": "读取媒体连接配置",
-        "description": "读取媒体连接修订、普通字段、已配置密钥字段名称及是否使用供应商 Key，不返回密钥值。",
+        "operationId": "getMediaDriversByDriverIdConfig",
+        "summary": "读取媒体驱动独立配置",
+        "description": "读取媒体驱动自身的配置修订、普通字段与已配置密钥字段名，不返回密钥值。",
         "tags": [
           "provider-instances"
         ],
@@ -15881,15 +15881,6 @@
         "parameters": [
           {
             "name": "driverId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "路径参数"
-          },
-          {
-            "name": "providerId",
             "in": "path",
             "required": true,
             "schema": {
@@ -15932,9 +15923,9 @@
         }
       },
       "put": {
-        "operationId": "putMediaDriversByDriverIdConnectionsByProviderId",
-        "summary": "保存媒体连接配置",
-        "description": "核对安装代际、文件修订及连接预期修订后保存连接版本。useProviderKey 开启时引用供应商当前密钥，仅允许显式授权的同源地址。独立密钥单独保存。相同请求重放原回执，同键不同参数返回 409。",
+        "operationId": "putMediaDriversByDriverIdConfig",
+        "summary": "保存媒体驱动独立配置",
+        "description": "核对安装代际、文件修订及预期配置修订后独立保存驱动配置与密钥，不依赖文本供应商。相同请求重放原回执，同键不同参数返回 409。",
         "tags": [
           "provider-instances"
         ],
@@ -15949,15 +15940,6 @@
         "parameters": [
           {
             "name": "driverId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "路径参数"
-          },
-          {
-            "name": "providerId",
             "in": "path",
             "required": true,
             "schema": {
@@ -16010,11 +15992,11 @@
         }
       }
     },
-    "/api/media-drivers/{driverId}/connections/{providerId}/credentials": {
+    "/api/media-drivers/{driverId}/config/credentials": {
       "get": {
-        "operationId": "getMediaDriversByDriverIdConnectionsByProviderIdCredentials",
-        "summary": "读取媒体连接凭据",
-        "description": "授权模型设置按需读取当前媒体连接的秘密字段，响应禁止缓存；普通配置和目录不返回秘密值。",
+        "operationId": "getMediaDriversByDriverIdConfigCredentials",
+        "summary": "读取媒体驱动配置凭据",
+        "description": "授权模型设置按需读取当前媒体驱动的秘密字段，响应禁止缓存；普通配置和目录不返回秘密值。",
         "tags": [
           "provider-instances"
         ],
@@ -16029,15 +16011,6 @@
         "parameters": [
           {
             "name": "driverId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "路径参数"
-          },
-          {
-            "name": "providerId",
             "in": "path",
             "required": true,
             "schema": {
@@ -41714,6 +41687,10 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "readme": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
                   "origins": {
                     "minItems": 1,
                     "type": "array",
@@ -42159,11 +42136,6 @@
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                   },
-                  "providerId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                  },
                   "installationId": {
                     "type": "string",
                     "format": "uuid",
@@ -42196,9 +42168,6 @@
                       "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"
                     }
                   },
-                  "useProviderKey": {
-                    "type": "boolean"
-                  },
                   "credentialOrigins": {
                     "type": "array",
                     "items": {
@@ -42214,7 +42183,6 @@
                 },
                 "required": [
                   "id",
-                  "providerId",
                   "installationId",
                   "driverVersionId",
                   "revision",
@@ -42244,11 +42212,6 @@
             "type": "object",
             "properties": {
               "id": {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              "providerId": {
                 "type": "string",
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -42285,9 +42248,6 @@
                   "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$"
                 }
               },
-              "useProviderKey": {
-                "type": "boolean"
-              },
               "credentialOrigins": {
                 "type": "array",
                 "items": {
@@ -42303,7 +42263,6 @@
             },
             "required": [
               "id",
-              "providerId",
               "installationId",
               "driverVersionId",
               "revision",
@@ -42372,9 +42331,6 @@
                 "null"
               ]
             }
-          },
-          "useProviderKey": {
-            "type": "boolean"
           },
           "credentialOrigins": {
             "minItems": 1,
@@ -42557,6 +42513,9 @@
               "enabled": {
                 "type": "boolean"
               },
+              "configured": {
+                "type": "boolean"
+              },
               "currentVersion": {
                 "type": "object",
                 "properties": {
@@ -42611,6 +42570,10 @@
                       "name": {
                         "type": "string",
                         "minLength": 1
+                      },
+                      "readme": {
+                        "type": "string",
+                        "maxLength": 20000
                       },
                       "origins": {
                         "minItems": 1,
@@ -42937,27 +42900,6 @@
                   "createdAt"
                 ],
                 "additionalProperties": false
-              },
-              "providers": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                    },
-                    "name": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "name"
-                  ],
-                  "additionalProperties": false
-                }
               }
             },
             "required": [
@@ -43009,6 +42951,9 @@
                   "maximum": 9007199254740991
                 },
                 "enabled": {
+                  "type": "boolean"
+                },
+                "configured": {
                   "type": "boolean"
                 },
                 "currentVersion": {
@@ -43065,6 +43010,10 @@
                         "name": {
                           "type": "string",
                           "minLength": 1
+                        },
+                        "readme": {
+                          "type": "string",
+                          "maxLength": 20000
                         },
                         "origins": {
                           "minItems": 1,
@@ -43391,27 +43340,6 @@
                     "createdAt"
                   ],
                   "additionalProperties": false
-                },
-                "providers": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                      },
-                      "name": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "name"
-                    ],
-                    "additionalProperties": false
-                  }
                 }
               },
               "required": [
@@ -43467,6 +43395,10 @@
               "name": {
                 "type": "string",
                 "minLength": 1
+              },
+              "readme": {
+                "type": "string",
+                "maxLength": 20000
               },
               "origins": {
                 "minItems": 1,
@@ -43972,11 +43904,6 @@
             "type": "string",
             "minLength": 1
           },
-          "providerId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-          },
           "prompt": {
             "type": "string",
             "minLength": 1,
@@ -44357,6 +44284,10 @@
                     "name": {
                       "type": "string",
                       "minLength": 1
+                    },
+                    "readme": {
+                      "type": "string",
+                      "maxLength": 20000
                     },
                     "origins": {
                       "minItems": 1,

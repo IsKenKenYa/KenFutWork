@@ -22,7 +22,6 @@ import type {
   LocalActor,
   LocalInstanceService,
 } from "../local-instance/types.js";
-import type { ModelProviderService } from "../model-providers/model-provider-service.js";
 import type { SettingsService } from "../settings/settings-service.js";
 import {
   createMediaDriverArtifacts,
@@ -41,21 +40,18 @@ export type MediaDriverFile = Awaited<
 >;
 
 export interface MediaDriverService {
-  connection(
+  config(
     actor: LocalActor,
     driverId: string,
-    providerId: string,
   ): Promise<{ connection: MediaDriverConnection | null }>;
-  saveConnection(
+  saveConfig(
     actor: LocalActor,
     driverId: string,
-    providerId: string,
     input: MediaDriverConnectionSave,
   ): Promise<{ connection: MediaDriverConnection; replayed: boolean }>;
-  connectionCredentials(
+  configCredentials(
     actor: LocalActor,
     driverId: string,
-    providerId: string,
   ): Promise<{ secrets: { [key: string]: string } }>;
   preview(actor: LocalActor, source: string): Promise<MediaDriverFile>;
   maxSourceBytes(actor: LocalActor): Promise<number>;
@@ -100,7 +96,6 @@ export interface MediaDriverService {
       driverId: string;
       modelId: string;
       capability: "image" | "video";
-      providerInstanceId?: string;
       parameters?: Record<string, MediaDriverParameterValue>;
     },
   ): Promise<{
@@ -120,12 +115,8 @@ export function createMediaDriverService(deps: {
   localInstance: LocalInstanceService;
   settings: SettingsService;
   repository: MediaDriverRepository;
-  modelProviders?: Pick<ModelProviderService, "resolveCredentialsById">;
 }): MediaDriverService {
-  const connections = createMediaDriverConnections(
-    deps.repository,
-    deps.modelProviders,
-  );
+  const connections = createMediaDriverConnections(deps.repository);
   const maxSourceBytes = async (actor: LocalActor) => {
     const { instanceId } = await deps.localInstance.resolve(actor);
     const settings = await deps.settings.getInstanceSettings(actor, instanceId);
@@ -282,11 +273,11 @@ export function createMediaDriverService(deps: {
   }
 
   return {
-    async connection(actor, driverId, providerId) {
+    async config(actor, driverId) {
       const context = await deps.localInstance.resolve(actor);
-      return connections.read(context.instanceId, driverId, providerId);
+      return connections.read(context.instanceId, driverId);
     },
-    async saveConnection(actor, driverId, providerId, input) {
+    async saveConfig(actor, driverId, input) {
       const release = deps.localInstance.beginAdmission();
       try {
         const context = await deps.localInstance.resolve(actor);
@@ -294,20 +285,18 @@ export function createMediaDriverService(deps: {
           context.instanceId,
           context.dataDir,
           driverId,
-          providerId,
           input,
         );
       } finally {
         release();
       }
     },
-    async connectionCredentials(actor, driverId, providerId) {
+    async configCredentials(actor, driverId) {
       const context = await deps.localInstance.resolve(actor);
       return connections.credentials(
         context.instanceId,
         context.dataDir,
         driverId,
-        providerId,
       );
     },
     maxSourceBytes,
@@ -427,12 +416,6 @@ export function createMediaDriverService(deps: {
             context.instanceId,
             context.dataDir,
             input.driverId,
-            {
-              ...(input.providerInstanceId
-                ? { providerId: input.providerInstanceId }
-                : {}),
-              version: installed.currentVersion,
-            },
           )
         : null;
       if (
@@ -443,7 +426,7 @@ export function createMediaDriverService(deps: {
       ) {
         throw new MediaDriverRegistryError(
           "media_driver_permissions",
-          `媒体驱动 ${input.driverId} 尚未配置必需的连接凭据，请在模型设置中完成连接配置。`,
+          `媒体驱动 ${input.driverId} 尚未配置必需的凭据，请在媒体驱动页完成配置。`,
           400,
         );
       }
@@ -454,13 +437,10 @@ export function createMediaDriverService(deps: {
         compiledDigest: installed.currentVersion.compiledDigest,
         ...(resolvedConnection
           ? {
-              providerId: resolvedConnection.connection.providerId,
               connectionId: resolvedConnection.connection.id,
               connectionRevision: resolvedConnection.connection.revision,
             }
-          : input.providerInstanceId
-            ? { providerId: input.providerInstanceId }
-            : {}),
+          : {}),
         parameters,
       };
       return { frozen, driver: installed, model };
@@ -497,7 +477,6 @@ export function createMediaDriverService(deps: {
             input.frozen.driverId,
             {
               connectionId: input.frozen.connectionId,
-              version,
             },
           )
         : null;
@@ -575,17 +554,12 @@ export function createMediaDriverService(deps: {
         input.parameters ?? {},
       );
       const { connectionFields } = installed.currentVersion.manifest;
-      // 试跑只使用明确选定的连接，驱动升级后可能已经不需要旧凭据。
       const resolvedConnection =
-        input.providerId && connectionFields.length > 0
+        connectionFields.length > 0
           ? await connections.readForExecution(
               context.instanceId,
               context.dataDir,
               driverId,
-              {
-                providerId: input.providerId,
-                version: installed.currentVersion,
-              },
             )
           : null;
       if (
@@ -594,7 +568,7 @@ export function createMediaDriverService(deps: {
       ) {
         throw new MediaDriverRegistryError(
           "media_driver_permissions",
-          `媒体驱动 ${driverId} 尚未配置必需的连接凭据，请先点击「连接绑定」填写。`,
+          `媒体驱动 ${driverId} 尚未配置必需的凭据，请先点击「编辑」填写。`,
           400,
         );
       }

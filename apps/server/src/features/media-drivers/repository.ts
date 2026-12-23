@@ -558,39 +558,69 @@ export function createMediaDriverRepository(persistence: PersistenceService) {
           registry_generation: string;
           registry_revision: string;
           enabled: boolean;
-          providers: { id: string; name: string }[] | null;
+          latest_config_values: Record<string, string> | null;
+          latest_secret_keys: unknown;
         }
       >(
         `select v.*, d.generation as registry_generation, d.revision as registry_revision, d.enabled,
-           (select case when count(*) > 0 then coalesce(
-                     jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name) order by p.name, p.id)
-                     filter (where p.enabled), '[]'::jsonb) end
-              from public.provider_instances p
-             where p.instance_id = d.instance_id
-               and exists (select 1 from public.media_driver_connections c
-                            where c.instance_id = d.instance_id and c.installation_id = d.installation_id
-                              and c.provider_id = p.id)) as providers
+           latest_conn.config_values as latest_config_values,
+           latest_conn.secret_keys as latest_secret_keys
            from public.media_driver_registry d
            join public.media_driver_versions v
              on v.instance_id = d.instance_id
              and v.driver_id = d.driver_id
              and v.id = d.current_version
+           left join lateral (
+             select c.config_values, c.secret_keys
+               from public.media_driver_connections c
+              where c.instance_id = d.instance_id
+                and c.installation_id = d.installation_id
+                and c.provider_id is null
+              order by c.revision desc
+              limit 1
+           ) latest_conn on true
            where d.instance_id = :instance
              and d.deleted_at is null
              ${options.enabledOnly ? "and d.enabled = true" : ""}
            order by d.driver_id asc`,
       );
-      return rows.map((row) =>
-        installedMediaDriverSchema.parse({
+      return rows.map((row) => {
+        const currentVersion = versionFromRow(row);
+        const requiredFields = currentVersion.manifest.connectionFields.filter(
+          (field) => field.required,
+        );
+        const secretKeys = new Set(
+          Array.isArray(row.latest_secret_keys)
+            ? row.latest_secret_keys.map((entry) =>
+                typeof entry === "string"
+                  ? entry
+                  : typeof entry === "object" &&
+                      entry !== null &&
+                      "key" in entry
+                    ? String((entry as { key: unknown }).key)
+                    : "",
+              )
+            : [],
+        );
+        const configValues = row.latest_config_values ?? {};
+        const configured =
+          requiredFields.length === 0 ||
+          (row.latest_config_values !== null &&
+            requiredFields.every((field) =>
+              field.secret
+                ? secretKeys.has(field.key)
+                : Boolean(configValues[field.key]?.trim()),
+            ));
+        return installedMediaDriverSchema.parse({
           id: String(row.driver_id),
           installationId: row.installation_id,
           generation: Number(row.registry_generation),
           revision: Number(row.registry_revision),
           enabled: Boolean(row.enabled),
-          currentVersion: versionFromRow(row),
-          ...(row.providers ? { providers: row.providers } : {}),
-        }),
-      );
+          configured,
+          currentVersion,
+        });
+      });
     },
     async findInstalled(
       instanceId: string,
