@@ -20197,7 +20197,7 @@
       "post": {
         "operationId": "postMediaProcessClip",
         "summary": "裁剪并拼接视频片段",
-        "description": "在授权目录内按给定起止时间或时长裁剪多个视频片段并安全拼接为新视频文件，支持自动或强制重编码对齐参数。",
+        "description": "在授权目录内按给定起止时间或时长裁剪多个视频或静态图片定时片段，支持可选 A1 音轨拼接混音与输出画面比例。",
         "tags": [
           "media-process"
         ],
@@ -44681,6 +44681,49 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "kind": {
+                  "description": "片段类型，默认 video；设为 image 时按静态图片定时转视频段",
+                  "type": "string",
+                  "enum": [
+                    "video",
+                    "image"
+                  ]
+                },
+                "startSeconds": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "endSeconds": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "durationSeconds": {
+                  "type": "number",
+                  "minimum": 0.01
+                },
+                "durationSec": {
+                  "description": "静态图片片段时长（秒，最大 60）",
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 60
+                }
+              },
+              "required": [
+                "inputPath"
+              ]
+            }
+          },
+          "audioSegments": {
+            "description": "可选 A1 音轨片段清单（最多 16 段），拼接后与视频轨混音",
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "inputPath": {
+                  "type": "string",
+                  "minLength": 1
+                },
                 "startSeconds": {
                   "type": "number",
                   "minimum": 0
@@ -44698,6 +44741,15 @@
                 "inputPath"
               ]
             }
+          },
+          "aspectRatio": {
+            "description": "包含静态图片段时的输出画面比例，默认 16:9",
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1"
+            ]
           },
           "outputPath": {
             "type": "string",

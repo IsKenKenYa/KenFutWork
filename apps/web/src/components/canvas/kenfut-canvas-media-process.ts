@@ -276,18 +276,38 @@ export function createKenFutMediaProcessAdapter(options: {
       const clips = await Promise.all(
         input.clips.map(async (clip) => ({
           inputPath: await resolveMediaInputPath(clip.sourceUrl),
+          ...(clip.kind ? { kind: clip.kind } : {}),
+          ...(clip.durationSec !== undefined
+            ? { durationSec: clip.durationSec }
+            : {}),
           ...(clip.startSec !== undefined
             ? { startSeconds: clip.startSec }
             : {}),
           ...(clip.endSec !== undefined ? { endSeconds: clip.endSec } : {}),
         })),
       );
+      const audioSegments =
+        input.audioClips && input.audioClips.length > 0
+          ? await Promise.all(
+              input.audioClips.map(async (clip) => ({
+                inputPath: await resolveMediaInputPath(clip.sourceUrl),
+                ...(clip.startSec !== undefined
+                  ? { startSeconds: clip.startSec }
+                  : {}),
+                ...(clip.endSec !== undefined
+                  ? { endSeconds: clip.endSec }
+                  : {}),
+              })),
+            )
+          : undefined;
       const res = await clipMedia(
         options.accessToken,
         {
           projectId: options.projectId,
           ...(options.sessionId ? { taskId: options.sessionId } : {}),
           clips,
+          ...(audioSegments ? { audioSegments } : {}),
+          ...(input.aspectRatio ? { aspectRatio: input.aspectRatio } : {}),
           outputPath: `.kenfutwork/canvases/${options.canvasId}.assets/_media-clip/${fileName}`,
           overwrite: true,
         },

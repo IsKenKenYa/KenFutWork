@@ -23,6 +23,18 @@ export const MEDIA_PROCESS_CONFIG = {
   sceneFilenamePattern: "scene_%04d.png",
   supportedFrameModes: ["first", "last", "timestamp"] as const,
   supportedAudioFormats: ["mp3", "wav", "aac", "m4a", "flac", "ogg"] as const,
+  supportedClipKinds: ["video", "image"] as const,
+  supportedAspectRatios: ["16:9", "9:16", "1:1"] as const,
+  aspectRatioDimensions: {
+    "16:9": { width: 1280, height: 720 },
+    "9:16": { width: 720, height: 1280 },
+    "1:1": { width: 1080, height: 1080 },
+  } as const,
+  defaultAspectRatio: "16:9" as const,
+  defaultImageClipDurationSeconds: 3,
+  maxImageClipDurationSeconds: 60,
+  defaultVideoFrameRate: 25,
+  maxAudioSegmentsPerConcat: 16,
   audioCodecByFormat: {
     mp3: "libmp3lame",
     wav: "pcm_s16le",
@@ -42,6 +54,10 @@ export type MediaFrameMode =
   (typeof MEDIA_PROCESS_CONFIG.supportedFrameModes)[number];
 export type MediaAudioFormat =
   (typeof MEDIA_PROCESS_CONFIG.supportedAudioFormats)[number];
+export type MediaClipKind =
+  (typeof MEDIA_PROCESS_CONFIG.supportedClipKinds)[number];
+export type MediaAspectRatio =
+  (typeof MEDIA_PROCESS_CONFIG.supportedAspectRatios)[number];
 
 export type MediaProcessErrorCode =
   | "ffmpeg_unavailable"

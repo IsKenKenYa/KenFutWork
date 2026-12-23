@@ -4395,7 +4395,7 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     responseSchema: mediaProcessClipResponseSchema,
     summary: "裁剪并拼接视频片段",
     description:
-      "在授权目录内按给定起止时间或时长裁剪多个视频片段并安全拼接为新视频文件，支持自动或强制重编码对齐参数。",
+      "在授权目录内按给定起止时间或时长裁剪多个视频或静态图片定时片段，支持可选 A1 音轨拼接混音与输出画面比例。",
   },
   {
     method: "post",

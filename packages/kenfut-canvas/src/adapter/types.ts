@@ -165,6 +165,8 @@ export interface TrimAndConcatClipInput {
   sourceUrl: string;
   startSec?: number;
   endSec?: number;
+  kind?: "video" | "image";
+  durationSec?: number;
 }
 
 export interface CanvasMediaProcessAdapter {
@@ -183,6 +185,8 @@ export interface CanvasMediaProcessAdapter {
   extractAudio?(input: { sourceUrl: string }): Promise<CanvasAssetDescriptor>;
   trimAndConcat?(input: {
     clips: TrimAndConcatClipInput[];
+    audioClips?: TrimAndConcatClipInput[];
+    aspectRatio?: "16:9" | "9:16" | "1:1";
     outputFileName?: string;
   }): Promise<CanvasAssetDescriptor>;
 }

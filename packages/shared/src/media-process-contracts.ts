@@ -17,12 +17,16 @@ export const MEDIA_PROCESS_AUDIO_FORMATS = [
   "flac",
   "ogg",
 ] as const;
+export const MEDIA_PROCESS_CLIP_KINDS = ["video", "image"] as const;
+export const MEDIA_PROCESS_ASPECT_RATIOS = ["16:9", "9:16", "1:1"] as const;
 
 export const MEDIA_PROCESS_MIN_SCENE_THRESHOLD = 0.01;
 export const MEDIA_PROCESS_MAX_SCENE_THRESHOLD = 0.99;
 export const MEDIA_PROCESS_MAX_SCENE_FRAMES =
   AGENT_GOVERNANCE_DEFAULTS.mediaProcessMaxFrames;
 export const MEDIA_PROCESS_MIN_CLIP_DURATION_SECONDS = 0.01;
+export const MEDIA_PROCESS_MAX_IMAGE_CLIP_DURATION_SECONDS = 60;
+export const MEDIA_PROCESS_MAX_AUDIO_SEGMENTS = 16;
 export const MEDIA_PROCESS_MAX_CLIPS_PER_CONCAT =
   AGENT_GOVERNANCE_DEFAULTS.mediaProcessMaxClips;
 
@@ -118,6 +122,28 @@ export const mediaProcessDetectScenesResponseSchema = z.object({
 
 export const mediaProcessClipSegmentSchema = z.object({
   inputPath: z.string().trim().min(1, "clip.inputPath 不能为空"),
+  kind: z
+    .enum(MEDIA_PROCESS_CLIP_KINDS)
+    .optional()
+    .describe("片段类型，默认 video；设为 image 时按静态图片定时转视频段"),
+  startSeconds: z.number().finite().min(0).optional(),
+  endSeconds: z.number().finite().positive().optional(),
+  durationSeconds: z
+    .number()
+    .finite()
+    .min(MEDIA_PROCESS_MIN_CLIP_DURATION_SECONDS)
+    .optional(),
+  durationSec: z
+    .number()
+    .finite()
+    .positive()
+    .max(MEDIA_PROCESS_MAX_IMAGE_CLIP_DURATION_SECONDS)
+    .optional()
+    .describe("静态图片片段时长（秒，最大 60）"),
+});
+
+export const mediaProcessAudioSegmentSchema = z.object({
+  inputPath: z.string().trim().min(1, "audio.inputPath 不能为空"),
   startSeconds: z.number().finite().min(0).optional(),
   endSeconds: z.number().finite().positive().optional(),
   durationSeconds: z
@@ -134,6 +160,15 @@ export const mediaProcessClipRequestSchema = z
       .array(mediaProcessClipSegmentSchema)
       .min(1, "至少需要 1 个视频片段")
       .max(AGENT_GOVERNANCE_LIMITS.mediaProcessMaxClips.max),
+    audioSegments: z
+      .array(mediaProcessAudioSegmentSchema)
+      .max(MEDIA_PROCESS_MAX_AUDIO_SEGMENTS)
+      .optional()
+      .describe("可选 A1 音轨片段清单（最多 16 段），拼接后与视频轨混音"),
+    aspectRatio: z
+      .enum(MEDIA_PROCESS_ASPECT_RATIOS)
+      .optional()
+      .describe("包含静态图片段时的输出画面比例，默认 16:9"),
     outputPath: z.string().trim().min(1, "outputPath 不能为空"),
     reencode: z.boolean().optional(),
     overwrite: z.boolean().optional(),
@@ -178,6 +213,15 @@ export type MediaProcessDetectScenesRequest = z.infer<
 export type MediaProcessDetectScenesResponse = z.infer<
   typeof mediaProcessDetectScenesResponseSchema
 >;
+export type MediaProcessClipSegment = z.infer<
+  typeof mediaProcessClipSegmentSchema
+>;
+export type MediaProcessAudioSegment = z.infer<
+  typeof mediaProcessAudioSegmentSchema
+>;
+export type MediaProcessClipKind = (typeof MEDIA_PROCESS_CLIP_KINDS)[number];
+export type MediaProcessAspectRatio =
+  (typeof MEDIA_PROCESS_ASPECT_RATIOS)[number];
 export type MediaProcessClipRequest = z.infer<
   typeof mediaProcessClipRequestSchema
 >;

@@ -20,6 +20,7 @@ import {
   buildStoryboardGraphCommands,
   type StoryboardShotDraft,
 } from "../src/components/canvas/canvas-storyboard-studio";
+import { formatTimelineSrt } from "../src/components/canvas/canvas-timeline-editor";
 import {
   createKenFutCanvasHostAdapter,
   KenFutCanvasHost,
@@ -1695,6 +1696,24 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
           },
         },
       },
+      {
+        id: "node-motion-1",
+        type: "motion",
+        position: { x: 960, y: 40 },
+        size: { width: 320, height: 290 },
+        data: {
+          label: "动效标题",
+          status: "succeeded",
+          params: { durationSec: 4 },
+          outputs: {
+            image: {
+              id: "out-motion-1",
+              kind: "image",
+              url: "/api/canvases/canvas-tl-1/nodes/node-motion-1/assets/motion.png",
+            },
+          },
+        },
+      },
     );
 
     const firstRender = render(
@@ -1761,11 +1780,11 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       expect(screen.queryByText("未启用 FFmpeg · 导出已禁用")).toBeNull();
     });
 
-    // 静态图片禁止加入 V1 视频轨
+    // 静态图片现在允许加入 V1 视频轨（默认 3s）
     const imageAddBtn = screen.getByRole("button", {
-      name: "静态图 暂不支持图片拼接",
+      name: "将 静态图 加入轨道",
     }) as HTMLButtonElement;
-    expect(imageAddBtn.disabled).toBe(true);
+    expect(imageAddBtn.disabled).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "将 镜头一 加入轨道" }));
     expect(screen.getByTestId("timeline-track-video").textContent).toContain(
@@ -1799,21 +1818,65 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     expect(pauseSpy).toHaveBeenCalled();
     expect(videoEl.currentTime).toBeCloseTo(4.5, 1);
 
-    // 音频轨 A1 非空时阻止导出并显示提示
+    // 新增并编辑 T1 字幕，验证预览区叠层实时显示
+    fireEvent.click(screen.getByRole("button", { name: "新增字幕" }));
+    const subTextInput = screen.getByRole("textbox", { name: "字幕文本" });
+    fireEvent.change(subTextInput, { target: { value: "开场字幕" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "字幕开始秒数" }), {
+      target: { value: "0" },
+    });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "字幕结束秒数" }), {
+      target: { value: "3" },
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "顶部" }));
+    expect(
+      (screen.getByRole("button", { name: "导出 SRT" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+
+    // 将进度条拖回 1s，验证字幕叠层命中并渲染在顶部
+    fireEvent.change(progressSlider, { target: { value: "1" } });
+    const overlay = screen.getByTestId("timeline-subtitle-overlay");
+    expect(overlay.textContent).toBe("开场字幕");
+    expect(overlay.getAttribute("data-position")).toBe("top");
+
+    // 校验纯函数 formatTimelineSrt 输出格式
+    expect(
+      formatTimelineSrt([
+        {
+          id: "sub-2",
+          text: "第二句",
+          startSec: 3.5,
+          endSec: 6.25,
+          position: "center",
+        },
+        {
+          id: "sub-1",
+          text: "第一句",
+          startSec: 0,
+          endSec: 2.5,
+          position: "bottom",
+        },
+      ]),
+    ).toBe(
+      "1\n00:00:00,000 --> 00:00:02,500\n第一句\n\n2\n00:00:03,500 --> 00:00:06,250\n第二句\n",
+    );
+
+    // 一键导入全部镜头（含静态图与动效节点，自动去重已有视频段）
+    fireEvent.click(screen.getByRole("button", { name: "导入全部镜头" }));
+    expect(screen.getByTestId("timeline-track-video").textContent).toContain(
+      "静态图",
+    );
+    expect(screen.getByTestId("timeline-track-video").textContent).toContain(
+      "动效标题",
+    );
+
+    // 切换比例为 9:16 并加入 A1 音频轨，验证真实混音导出透传参数
+    fireEvent.click(screen.getByRole("tab", { name: "9:16" }));
     fireEvent.click(screen.getByRole("button", { name: "将 配乐一 加入轨道" }));
     const exportBtn = screen.getByRole("button", {
       name: "导出成片",
     }) as HTMLButtonElement;
-    await act(async () => {
-      fireEvent.click(exportBtn);
-    });
-    expect(screen.getByRole("alert").textContent).toContain(
-      "暂不支持混入音频轨，请先清空 A1",
-    );
-    expect(mocks.clipMedia).not.toHaveBeenCalled();
-
-    // 移除音频片段后正常导出
-    fireEvent.click(screen.getByRole("button", { name: "移除片段" }));
     expect(exportBtn.disabled).toBe(false);
     await act(async () => {
       fireEvent.click(exportBtn);
@@ -1824,12 +1887,38 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
         "tok",
         expect.objectContaining({
           projectId: "project-1",
+          aspectRatio: "9:16",
           clips: [
             {
               inputPath:
                 ".kenfutwork/canvases/canvas-tl-1.assets/node-vid-1/shot1.mp4",
+              kind: "video",
               startSeconds: 1.5,
               endSeconds: 4.5,
+            },
+            {
+              inputPath:
+                ".kenfutwork/canvases/canvas-tl-1.assets/node-img-static/still.png",
+              kind: "image",
+              durationSec: 3,
+              startSeconds: 0,
+              endSeconds: 3,
+            },
+            {
+              inputPath:
+                ".kenfutwork/canvases/canvas-tl-1.assets/node-motion-1/motion.png",
+              kind: "image",
+              durationSec: 4,
+              startSeconds: 0,
+              endSeconds: 4,
+            },
+          ],
+          audioSegments: [
+            {
+              inputPath:
+                ".kenfutwork/canvases/canvas-tl-1.assets/node-aud-1/bgm.mp3",
+              startSeconds: 0,
+              endSeconds: 5,
             },
           ],
           overwrite: true,

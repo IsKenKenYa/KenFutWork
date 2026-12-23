@@ -35,13 +35,18 @@ import {
 } from "./routes.js";
 import { resolveBoundedPath, runMediaCommand } from "./runner.js";
 import {
+  buildConcatAudioArgs,
   buildConcatDemuxerArgs,
   buildDetectScenesArgs,
   buildExtractAudioArgs,
   buildExtractFrameArgs,
+  buildImageClipArgs,
+  buildMuxAudioArgs,
+  buildTrimAudioArgs,
   buildTrimClipArgs,
   createMediaProcessService,
   parseSceneShowinfoOutput,
+  resolveAspectRatioDimensions,
 } from "./service.js";
 
 const tempDirs: string[] = [];
@@ -496,6 +501,110 @@ describe("media-process argument builders and scene parser", () => {
       "libmp3lame",
       "/w/out.mp3",
     ]);
+
+    expect(resolveAspectRatioDimensions("16:9")).toEqual({
+      width: 1280,
+      height: 720,
+    });
+    expect(resolveAspectRatioDimensions("9:16")).toEqual({
+      width: 720,
+      height: 1280,
+    });
+    expect(resolveAspectRatioDimensions("1:1")).toEqual({
+      width: 1080,
+      height: 1080,
+    });
+
+    expect(
+      buildImageClipArgs({
+        inputPath: "/w/still.png",
+        outputPath: "/tmp/img_seg.mp4",
+        durationSeconds: 3.5,
+        width: 720,
+        height: 1280,
+      }),
+    ).toEqual([
+      "-y",
+      "-loop",
+      "1",
+      "-t",
+      "3.5",
+      "-i",
+      "/w/still.png",
+      "-vf",
+      "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+      "-r",
+      "25",
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      "-an",
+      "/tmp/img_seg.mp4",
+    ]);
+
+    expect(
+      buildTrimAudioArgs({
+        inputPath: "/w/bgm.mp3",
+        outputPath: "/tmp/audio_0000.m4a",
+        startSeconds: 1,
+        endSeconds: 4.5,
+      }),
+    ).toEqual([
+      "-y",
+      "-ss",
+      "1",
+      "-i",
+      "/w/bgm.mp3",
+      "-t",
+      "3.5",
+      "-vn",
+      "-c:a",
+      "aac",
+      "/tmp/audio_0000.m4a",
+    ]);
+
+    expect(
+      buildConcatAudioArgs({
+        listFilePath: "/tmp/audio_concat.txt",
+        outputPath: "/tmp/audio_track.m4a",
+      }),
+    ).toEqual([
+      "-y",
+      "-f",
+      "concat",
+      "-safe",
+      "0",
+      "-i",
+      "/tmp/audio_concat.txt",
+      "-c:a",
+      "copy",
+      "/tmp/audio_track.m4a",
+    ]);
+
+    expect(
+      buildMuxAudioArgs({
+        videoPath: "/tmp/video_track.mp4",
+        audioPath: "/tmp/audio_track.m4a",
+        outputPath: "/tmp/final.mp4",
+      }),
+    ).toEqual([
+      "-y",
+      "-i",
+      "/tmp/video_track.mp4",
+      "-i",
+      "/tmp/audio_track.m4a",
+      "-map",
+      "0:v:0",
+      "-map",
+      "1:a:0",
+      "-c:v",
+      "copy",
+      "-c:a",
+      "aac",
+      "-shortest",
+      "/tmp/final.mp4",
+    ]);
   });
 });
 
@@ -911,6 +1020,144 @@ if (outArg.includes("%04d")) {
     expect(result.reencoded).toBe(true);
     expect(recordedTargets[0]).toMatch(/seg_0000\.mp4$/u);
     expect(recordedTargets[1]).toMatch(/seg_0001\.mp4$/u);
+  });
+
+  it("supports timed image segments, mixed video normalization, and A1 audioSegments with path whitelist checks", async () => {
+    const baseDir = await makeTempDir("kfw-mp-mix-");
+    const workspace = join(baseDir, "workspace");
+    await mkdir(workspace, { recursive: true });
+    await writeFile(join(baseDir, "outside.mp3"), "secret-audio");
+    const binDir = await makeTempDir("kfw-mp-mix-bin-");
+    await writeFile(join(workspace, "still.png"), "png-bytes");
+    await writeFile(join(workspace, "shot.mp4"), "mp4-bytes");
+    await writeFile(join(workspace, "bgm.mp3"), "mp3-bytes");
+    await writeFile(join(workspace, "sfx.mp3"), "sfx-bytes");
+    const fakeFfmpeg = await createExecutableScript(
+      binDir,
+      "ffmpeg",
+      "process.exit(0);",
+    );
+    const fakeFfprobe = await createExecutableScript(
+      binDir,
+      "ffprobe",
+      "process.exit(0);",
+    );
+
+    const calls: Array<readonly string[]> = [];
+    const service = createMediaProcessService({
+      probeOptions: {
+        env: {
+          PATH: "",
+          [MEDIA_PROCESS_CONFIG.envFfmpegPathKey]: fakeFfmpeg,
+          [MEDIA_PROCESS_CONFIG.envFfprobePathKey]: fakeFfprobe,
+        },
+      },
+      runner: async ({ args }) => {
+        calls.push(args);
+        const out = args[args.length - 1];
+        if (out) await writeFile(out, Buffer.from("rendered-bytes"));
+        return { stdout: "", stderr: "" };
+      },
+    });
+
+    // 音频段越界路径必须被拒绝
+    await expect(
+      service.trimAndConcatClips(
+        { kind: "root", rootDir: workspace },
+        {
+          clips: [{ inputPath: "shot.mp4", startSeconds: 0, endSeconds: 2 }],
+          audioSegments: [{ inputPath: "../outside.mp3" }],
+          outputPath: "blocked.mp4",
+        },
+      ),
+    ).rejects.toMatchObject({ code: "path_outside_root", statusCode: 403 });
+    expect(calls).toHaveLength(0);
+
+    // 图片定时段 + 视频混排 + 多段 A1 音轨混音
+    const mixed = await service.trimAndConcatClips(
+      { kind: "root", rootDir: workspace },
+      {
+        clips: [
+          { inputPath: "still.png", kind: "image", durationSec: 3 },
+          { inputPath: "shot.mp4", startSeconds: 1, endSeconds: 4 },
+        ],
+        audioSegments: [
+          { inputPath: "bgm.mp3", startSeconds: 0, endSeconds: 4 },
+          { inputPath: "sfx.mp3", startSeconds: 0, endSeconds: 2 },
+        ],
+        aspectRatio: "9:16",
+        outputPath: "mixed.mp4",
+      },
+    );
+    expect(mixed.clipCount).toBe(2);
+    expect(mixed.reencoded).toBe(true);
+
+    const imageCall = calls.find((args) => args.includes("-loop"));
+    expect(imageCall).toBeTruthy();
+    expect(imageCall).toContain("-loop");
+    expect(imageCall).toContain("1");
+    expect(imageCall).toContain("-t");
+    expect(imageCall).toContain("3");
+    expect(imageCall?.join(" ")).toContain("scale=720:1280");
+    expect(imageCall).toContain("-an");
+
+    const normalizedVideoCall = calls.find(
+      (args) =>
+        args.some((arg) => arg.endsWith("shot.mp4")) && args.includes("-vf"),
+    );
+    expect(normalizedVideoCall?.join(" ")).toContain("scale=720:1280");
+    expect(normalizedVideoCall).toContain("-an");
+
+    const muxCall = calls[calls.length - 1];
+    expect(muxCall).toContain("-map");
+    expect(muxCall).toContain("0:v:0");
+    expect(muxCall).toContain("1:a:0");
+    expect(muxCall).toContain("-shortest");
+  });
+
+  it("keeps fast stream-copy path for pure video clips without audioSegments", async () => {
+    const workspace = await makeTempDir("kfw-mp-fast-");
+    const binDir = await makeTempDir("kfw-mp-fast-bin-");
+    await writeFile(join(workspace, "v1.mp4"), "v1");
+    const fakeFfmpeg = await createExecutableScript(
+      binDir,
+      "ffmpeg",
+      "process.exit(0);",
+    );
+    const fakeFfprobe = await createExecutableScript(
+      binDir,
+      "ffprobe",
+      "process.exit(0);",
+    );
+
+    const calls: Array<readonly string[]> = [];
+    const service = createMediaProcessService({
+      probeOptions: {
+        env: {
+          PATH: "",
+          [MEDIA_PROCESS_CONFIG.envFfmpegPathKey]: fakeFfmpeg,
+          [MEDIA_PROCESS_CONFIG.envFfprobePathKey]: fakeFfprobe,
+        },
+      },
+      runner: async ({ args }) => {
+        calls.push(args);
+        const out = args[args.length - 1];
+        if (out) await writeFile(out, Buffer.from("copied"));
+        return { stdout: "", stderr: "" };
+      },
+    });
+
+    const result = await service.trimAndConcatClips(
+      { kind: "root", rootDir: workspace },
+      {
+        clips: [{ inputPath: "v1.mp4", startSeconds: 0, endSeconds: 2 }],
+        outputPath: "fast.mp4",
+      },
+    );
+    expect(result.reencoded).toBe(false);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("-c");
+    expect(calls[0]).toContain("copy");
   });
 
   it("遵循 DEC-18 治理覆盖：路由读取 SettingsService 的 maxFrames/maxClips/timeoutMs 并实际限流", async () => {

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import {
+  mediaProcessAudioSegmentSchema,
   mediaProcessCapabilitiesResponseSchema,
   mediaProcessClipRequestSchema,
   mediaProcessClipResponseSchema,
@@ -43,6 +44,7 @@ import type {
 } from "./service.js";
 
 export {
+  mediaProcessAudioSegmentSchema,
   mediaProcessCapabilitiesResponseSchema,
   mediaProcessClipRequestSchema,
   mediaProcessClipResponseSchema,
@@ -332,6 +334,12 @@ export async function registerMediaProcessRoutes(
           authority,
           {
             clips: payload.clips,
+            ...(payload.audioSegments
+              ? { audioSegments: payload.audioSegments }
+              : {}),
+            ...(payload.aspectRatio
+              ? { aspectRatio: payload.aspectRatio }
+              : {}),
             outputPath: payload.outputPath,
             reencode: payload.reencode,
             overwrite: payload.overwrite,

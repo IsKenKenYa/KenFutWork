@@ -15,7 +15,9 @@ import { dirname, extname, join } from "node:path";
 import { resolveGovernanceEnvOverrides } from "@kenfutwork/shared";
 import {
   MEDIA_PROCESS_CONFIG,
+  type MediaAspectRatio,
   type MediaAudioFormat,
+  type MediaClipKind,
   type MediaFrameMode,
   MediaProcessError,
 } from "./config.js";
@@ -82,6 +84,15 @@ export interface DetectScenesResult {
 
 export interface ClipSegmentInput {
   inputPath: string;
+  kind?: MediaClipKind | undefined;
+  startSeconds?: number | undefined;
+  endSeconds?: number | undefined;
+  durationSeconds?: number | undefined;
+  durationSec?: number | undefined;
+}
+
+export interface AudioSegmentInput {
+  inputPath: string;
   startSeconds?: number | undefined;
   endSeconds?: number | undefined;
   durationSeconds?: number | undefined;
@@ -89,6 +100,8 @@ export interface ClipSegmentInput {
 
 export interface TrimAndConcatClipsInput {
   clips: readonly ClipSegmentInput[];
+  audioSegments?: readonly AudioSegmentInput[] | undefined;
+  aspectRatio?: MediaAspectRatio | undefined;
   outputPath: string;
   reencode?: boolean | undefined;
   overwrite?: boolean | undefined;
@@ -423,7 +436,53 @@ export function parseSceneShowinfoOutput(
   return shots;
 }
 
-/** 构建单段视频裁剪参数。 */
+/** 根据画面比例解析图片转视频与混排缩放的目标分辨率。 */
+export function resolveAspectRatioDimensions(aspectRatio?: MediaAspectRatio): {
+  width: number;
+  height: number;
+} {
+  const key = aspectRatio ?? MEDIA_PROCESS_CONFIG.defaultAspectRatio;
+  return (
+    MEDIA_PROCESS_CONFIG.aspectRatioDimensions[key] ??
+    MEDIA_PROCESS_CONFIG.aspectRatioDimensions[
+      MEDIA_PROCESS_CONFIG.defaultAspectRatio
+    ]
+  );
+}
+
+/** 构建静态图片按指定时长转为恒帧率 H.264 视频段的参数。 */
+export function buildImageClipArgs(input: {
+  inputPath: string;
+  outputPath: string;
+  durationSeconds: number;
+  width: number;
+  height: number;
+  fps?: number | undefined;
+}): string[] {
+  const fps = input.fps ?? MEDIA_PROCESS_CONFIG.defaultVideoFrameRate;
+  const filter = `scale=${input.width}:${input.height}:force_original_aspect_ratio=decrease,pad=${input.width}:${input.height}:(ow-iw)/2:(oh-ih)/2,format=${MEDIA_PROCESS_CONFIG.defaultClipPixelFormat}`;
+  return [
+    "-y",
+    "-loop",
+    "1",
+    "-t",
+    String(input.durationSeconds),
+    "-i",
+    input.inputPath,
+    "-vf",
+    filter,
+    "-r",
+    String(fps),
+    "-c:v",
+    MEDIA_PROCESS_CONFIG.defaultClipVideoCodec,
+    "-pix_fmt",
+    MEDIA_PROCESS_CONFIG.defaultClipPixelFormat,
+    "-an",
+    input.outputPath,
+  ];
+}
+
+/** 构建单段视频裁剪参数（可选缩放与帧率归一化，供图文混排拼接）。 */
 export function buildTrimClipArgs(input: {
   inputPath: string;
   outputPath: string;
@@ -431,6 +490,9 @@ export function buildTrimClipArgs(input: {
   endSeconds?: number | undefined;
   durationSeconds?: number | undefined;
   reencode: boolean;
+  scaleSize?: { width: number; height: number } | undefined;
+  fps?: number | undefined;
+  disableAudio?: boolean | undefined;
 }): string[] {
   const args: string[] = ["-y"];
   if (input.startSeconds !== undefined) {
@@ -447,20 +509,106 @@ export function buildTrimClipArgs(input: {
     args.push("-t", String(input.durationSeconds));
   }
 
-  if (input.reencode) {
+  if (input.reencode || input.scaleSize) {
+    if (input.scaleSize) {
+      const { width, height } = input.scaleSize;
+      const filter = `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,format=${MEDIA_PROCESS_CONFIG.defaultClipPixelFormat}`;
+      args.push("-vf", filter);
+    }
+    if (input.fps !== undefined) {
+      args.push("-r", String(input.fps));
+    }
     args.push(
       "-c:v",
       MEDIA_PROCESS_CONFIG.defaultClipVideoCodec,
       "-pix_fmt",
       MEDIA_PROCESS_CONFIG.defaultClipPixelFormat,
-      "-c:a",
-      MEDIA_PROCESS_CONFIG.defaultClipAudioCodec,
     );
+    if (input.disableAudio) {
+      args.push("-an");
+    } else {
+      args.push("-c:a", MEDIA_PROCESS_CONFIG.defaultClipAudioCodec);
+    }
   } else {
     args.push("-c", "copy");
   }
   args.push(input.outputPath);
   return args;
+}
+
+/** 构建单段音频裁剪并统一编码为 AAC 的参数。 */
+export function buildTrimAudioArgs(input: {
+  inputPath: string;
+  outputPath: string;
+  startSeconds?: number | undefined;
+  endSeconds?: number | undefined;
+  durationSeconds?: number | undefined;
+}): string[] {
+  const args: string[] = ["-y"];
+  if (input.startSeconds !== undefined) {
+    args.push("-ss", String(input.startSeconds));
+  }
+  args.push("-i", input.inputPath);
+  if (input.endSeconds !== undefined) {
+    const relativeEnd =
+      input.startSeconds !== undefined
+        ? Number((input.endSeconds - input.startSeconds).toFixed(3))
+        : input.endSeconds;
+    args.push("-t", String(relativeEnd));
+  } else if (input.durationSeconds !== undefined) {
+    args.push("-t", String(input.durationSeconds));
+  }
+  args.push(
+    "-vn",
+    "-c:a",
+    MEDIA_PROCESS_CONFIG.defaultClipAudioCodec,
+    input.outputPath,
+  );
+  return args;
+}
+
+/** 构建音频 concat demuxer 拼接参数。 */
+export function buildConcatAudioArgs(input: {
+  listFilePath: string;
+  outputPath: string;
+}): string[] {
+  return [
+    "-y",
+    "-f",
+    "concat",
+    "-safe",
+    "0",
+    "-i",
+    input.listFilePath,
+    "-c:a",
+    "copy",
+    input.outputPath,
+  ];
+}
+
+/** 构建视频轨与 A1 音轨混流输出参数。 */
+export function buildMuxAudioArgs(input: {
+  videoPath: string;
+  audioPath: string;
+  outputPath: string;
+}): string[] {
+  return [
+    "-y",
+    "-i",
+    input.videoPath,
+    "-i",
+    input.audioPath,
+    "-map",
+    "0:v:0",
+    "-map",
+    "1:a:0",
+    "-c:v",
+    "copy",
+    "-c:a",
+    MEDIA_PROCESS_CONFIG.defaultClipAudioCodec,
+    "-shortest",
+    input.outputPath,
+  ];
 }
 
 /** 构建 FFmpeg concat demuxer 拼接参数。 */
@@ -516,9 +664,73 @@ function resolveAudioFormat(
   return candidate as MediaAudioFormat;
 }
 
+function resolveImageClipDurationSeconds(clip: ClipSegmentInput): number {
+  if (clip.durationSec !== undefined) return clip.durationSec;
+  if (clip.durationSeconds !== undefined) return clip.durationSeconds;
+  if (clip.endSeconds !== undefined) {
+    return Number((clip.endSeconds - (clip.startSeconds ?? 0)).toFixed(3));
+  }
+  return MEDIA_PROCESS_CONFIG.defaultImageClipDurationSeconds;
+}
+
+function validateTimingFields(
+  segment: {
+    startSeconds?: number | undefined;
+    endSeconds?: number | undefined;
+    durationSeconds?: number | undefined;
+  },
+  label: string,
+): void {
+  if (
+    segment.endSeconds !== undefined &&
+    segment.durationSeconds !== undefined
+  ) {
+    throw new MediaProcessError(
+      "invalid_input",
+      `${label}不能同时指定 endSeconds 与 durationSeconds。`,
+      400,
+    );
+  }
+  if (
+    segment.startSeconds !== undefined &&
+    (!Number.isFinite(segment.startSeconds) || segment.startSeconds < 0)
+  ) {
+    throw new MediaProcessError(
+      "invalid_input",
+      `${label}的 startSeconds 必须大于等于 0。`,
+      400,
+    );
+  }
+  if (segment.endSeconds !== undefined) {
+    const start = segment.startSeconds ?? 0;
+    if (
+      !Number.isFinite(segment.endSeconds) ||
+      segment.endSeconds - start < MEDIA_PROCESS_CONFIG.minClipDurationSeconds
+    ) {
+      throw new MediaProcessError(
+        "invalid_input",
+        `${label}的 endSeconds 必须大于起始时间。`,
+        400,
+      );
+    }
+  }
+  if (
+    segment.durationSeconds !== undefined &&
+    (!Number.isFinite(segment.durationSeconds) ||
+      segment.durationSeconds < MEDIA_PROCESS_CONFIG.minClipDurationSeconds)
+  ) {
+    throw new MediaProcessError(
+      "invalid_input",
+      `${label}的 durationSeconds 必须大于等于 ${MEDIA_PROCESS_CONFIG.minClipDurationSeconds} 秒。`,
+      400,
+    );
+  }
+}
+
 function validateClipSegments(
   clips: readonly ClipSegmentInput[],
   maxClipsPerConcat: number,
+  audioSegments?: readonly AudioSegmentInput[],
 ): void {
   if (clips.length === 0) {
     throw new MediaProcessError(
@@ -537,46 +749,34 @@ function validateClipSegments(
   for (let i = 0; i < clips.length; i += 1) {
     const clip = clips[i];
     if (!clip) continue;
-    if (clip.endSeconds !== undefined && clip.durationSeconds !== undefined) {
-      throw new MediaProcessError(
-        "invalid_input",
-        `第 ${i + 1} 个片段不能同时指定 endSeconds 与 durationSeconds。`,
-        400,
-      );
-    }
-    if (
-      clip.startSeconds !== undefined &&
-      (!Number.isFinite(clip.startSeconds) || clip.startSeconds < 0)
-    ) {
-      throw new MediaProcessError(
-        "invalid_input",
-        `第 ${i + 1} 个片段的 startSeconds 必须大于等于 0。`,
-        400,
-      );
-    }
-    if (clip.endSeconds !== undefined) {
-      const start = clip.startSeconds ?? 0;
+    validateTimingFields(clip, `第 ${i + 1} 个片段`);
+    if (clip.kind === "image") {
+      const dur = resolveImageClipDurationSeconds(clip);
       if (
-        !Number.isFinite(clip.endSeconds) ||
-        clip.endSeconds - start < MEDIA_PROCESS_CONFIG.minClipDurationSeconds
+        !Number.isFinite(dur) ||
+        dur < MEDIA_PROCESS_CONFIG.minClipDurationSeconds ||
+        dur > MEDIA_PROCESS_CONFIG.maxImageClipDurationSeconds
       ) {
         throw new MediaProcessError(
           "invalid_input",
-          `第 ${i + 1} 个片段的 endSeconds 必须大于起始时间。`,
+          `第 ${i + 1} 个图片片段时长必须在 ${MEDIA_PROCESS_CONFIG.minClipDurationSeconds} 到 ${MEDIA_PROCESS_CONFIG.maxImageClipDurationSeconds} 秒之间。`,
           400,
         );
       }
     }
-    if (
-      clip.durationSeconds !== undefined &&
-      (!Number.isFinite(clip.durationSeconds) ||
-        clip.durationSeconds < MEDIA_PROCESS_CONFIG.minClipDurationSeconds)
-    ) {
+  }
+  if (audioSegments && audioSegments.length > 0) {
+    if (audioSegments.length > MEDIA_PROCESS_CONFIG.maxAudioSegmentsPerConcat) {
       throw new MediaProcessError(
         "invalid_input",
-        `第 ${i + 1} 个片段的 durationSeconds 必须大于等于 ${MEDIA_PROCESS_CONFIG.minClipDurationSeconds} 秒。`,
+        `单次最多混入 ${MEDIA_PROCESS_CONFIG.maxAudioSegmentsPerConcat} 个音频片段。`,
         400,
       );
+    }
+    for (let i = 0; i < audioSegments.length; i += 1) {
+      const seg = audioSegments[i];
+      if (!seg) continue;
+      validateTimingFields(seg, `第 ${i + 1} 个音频片段`);
     }
   }
 }
@@ -832,14 +1032,17 @@ export function createMediaProcessService(
 
     async trimAndConcatClips(authority, input, signal) {
       const limits = resolveLimits(input.limits);
-      validateClipSegments(input.clips, limits.maxClips);
+      const rawAudioSegments = input.audioSegments ?? [];
+      validateClipSegments(input.clips, limits.maxClips, rawAudioSegments);
       const ffmpegPath = await requireFfmpeg({ ...probeOptions, signal });
 
       const resolvedClips: Array<{
         inputPath: string;
+        kind: MediaClipKind;
         startSeconds?: number | undefined;
         endSeconds?: number | undefined;
         durationSeconds?: number | undefined;
+        durationSec?: number | undefined;
       }> = [];
       for (const clip of input.clips) {
         const resolvedClipPath = await resolveMediaPath(
@@ -849,9 +1052,32 @@ export function createMediaProcessService(
         );
         resolvedClips.push({
           inputPath: resolvedClipPath,
+          kind: clip.kind === "image" ? "image" : "video",
           startSeconds: clip.startSeconds,
           endSeconds: clip.endSeconds,
           durationSeconds: clip.durationSeconds,
+          durationSec: clip.durationSec,
+        });
+      }
+
+      // 音频段走与视频段完全相同的路径白名单校验，防止越权读取工作区外文件
+      const resolvedAudioSegments: Array<{
+        inputPath: string;
+        startSeconds?: number | undefined;
+        endSeconds?: number | undefined;
+        durationSeconds?: number | undefined;
+      }> = [];
+      for (const audioSeg of rawAudioSegments) {
+        const resolvedAudioPath = await resolveMediaPath(
+          authority,
+          audioSeg.inputPath,
+          "read",
+        );
+        resolvedAudioSegments.push({
+          inputPath: resolvedAudioPath,
+          startSeconds: audioSeg.startSeconds,
+          endSeconds: audioSeg.endSeconds,
+          durationSeconds: audioSeg.durationSeconds,
         });
       }
 
@@ -862,15 +1088,58 @@ export function createMediaProcessService(
         overwrite,
       );
 
-      const reencode = input.reencode === true;
+      const hasImageClip = resolvedClips.some((clip) => clip.kind === "image");
+      const hasAudioSegments = resolvedAudioSegments.length > 0;
+      const reencode = input.reencode === true || hasImageClip;
+      const targetSize = hasImageClip
+        ? resolveAspectRatioDimensions(input.aspectRatio)
+        : undefined;
+      const targetFps = hasImageClip
+        ? MEDIA_PROCESS_CONFIG.defaultVideoFrameRate
+        : undefined;
       const outExt = extname(resolvedOutput) || ".mp4";
       const tempOutput = join(outputDir, `.kfw-clip-${randomUUID()}${outExt}`);
       const stagingDir =
-        resolvedClips.length > 1
+        resolvedClips.length > 1 || hasAudioSegments
           ? await mkdtemp(join(tmpdir(), "kfw-media-concat-"))
           : null;
 
+      const buildSingleVideoArgs = (
+        clip: (typeof resolvedClips)[number],
+        outputPath: string,
+      ) =>
+        clip.kind === "image"
+          ? buildImageClipArgs({
+              inputPath: clip.inputPath,
+              outputPath,
+              durationSeconds: resolveImageClipDurationSeconds(clip),
+              width: (
+                targetSize ?? resolveAspectRatioDimensions(input.aspectRatio)
+              ).width,
+              height: (
+                targetSize ?? resolveAspectRatioDimensions(input.aspectRatio)
+              ).height,
+              fps: targetFps,
+            })
+          : buildTrimClipArgs({
+              inputPath: clip.inputPath,
+              outputPath,
+              startSeconds: clip.startSeconds,
+              endSeconds: clip.endSeconds,
+              durationSeconds: clip.durationSeconds,
+              reencode,
+              scaleSize: targetSize,
+              fps: targetFps,
+              disableAudio: hasImageClip,
+            });
+
       try {
+        // 有 A1 音轨时先写出视频轨中间文件，再与音轨混流
+        const videoTargetPath =
+          hasAudioSegments && stagingDir
+            ? join(stagingDir, `video_track${hasImageClip ? ".mp4" : outExt}`)
+            : tempOutput;
+
         if (resolvedClips.length === 1) {
           const single = resolvedClips[0];
           if (!single) {
@@ -880,17 +1149,9 @@ export function createMediaProcessService(
               400,
             );
           }
-          const args = buildTrimClipArgs({
-            inputPath: single.inputPath,
-            outputPath: tempOutput,
-            startSeconds: single.startSeconds,
-            endSeconds: single.endSeconds,
-            durationSeconds: single.durationSeconds,
-            reencode,
-          });
           await runner({
             binaryPath: ffmpegPath,
-            args,
+            args: buildSingleVideoArgs(single, videoTargetPath),
             timeoutMs: limits.timeoutMs,
             signal,
           });
@@ -899,23 +1160,15 @@ export function createMediaProcessService(
           for (let i = 0; i < resolvedClips.length; i += 1) {
             const clip = resolvedClips[i];
             if (!clip) continue;
-            // reencode=true 时固定使用 libx264+aac，若输入为 .webm 等不兼容容器必须使用兼容临时封装
+            // reencode=true 或含图片段时固定输出 .mp4，避免 .webm 等容器与 libx264 拼接冲突
             const segExt = reencode
               ? ".mp4"
               : extname(clip.inputPath) || outExt;
             const segName = `seg_${String(i).padStart(4, "0")}${segExt}`;
             const segPath = join(stagingDir, segName);
-            const trimArgs = buildTrimClipArgs({
-              inputPath: clip.inputPath,
-              outputPath: segPath,
-              startSeconds: clip.startSeconds,
-              endSeconds: clip.endSeconds,
-              durationSeconds: clip.durationSeconds,
-              reencode,
-            });
             await runner({
               binaryPath: ffmpegPath,
-              args: trimArgs,
+              args: buildSingleVideoArgs(clip, segPath),
               timeoutMs: limits.timeoutMs,
               signal,
             });
@@ -923,14 +1176,88 @@ export function createMediaProcessService(
           }
           const listFilePath = join(stagingDir, "concat.txt");
           await writeFile(listFilePath, `${listEntries.join("\n")}\n`, "utf8");
-          const concatArgs = buildConcatDemuxerArgs({
-            listFilePath,
-            outputPath: tempOutput,
-            reencode: false,
-          });
           await runner({
             binaryPath: ffmpegPath,
-            args: concatArgs,
+            args: buildConcatDemuxerArgs({
+              listFilePath,
+              outputPath: videoTargetPath,
+              reencode: false,
+            }),
+            timeoutMs: limits.timeoutMs,
+            signal,
+          });
+        }
+
+        if (hasAudioSegments && stagingDir) {
+          let audioTrackPath: string;
+          if (resolvedAudioSegments.length === 1) {
+            const singleAudio = resolvedAudioSegments[0];
+            if (!singleAudio) {
+              throw new MediaProcessError(
+                "invalid_input",
+                "缺少待混音的音频片段。",
+                400,
+              );
+            }
+            audioTrackPath = join(stagingDir, "audio_0000.m4a");
+            await runner({
+              binaryPath: ffmpegPath,
+              args: buildTrimAudioArgs({
+                inputPath: singleAudio.inputPath,
+                outputPath: audioTrackPath,
+                startSeconds: singleAudio.startSeconds,
+                endSeconds: singleAudio.endSeconds,
+                durationSeconds: singleAudio.durationSeconds,
+              }),
+              timeoutMs: limits.timeoutMs,
+              signal,
+            });
+          } else {
+            const audioEntries: string[] = [];
+            for (let i = 0; i < resolvedAudioSegments.length; i += 1) {
+              const audioSeg = resolvedAudioSegments[i];
+              if (!audioSeg) continue;
+              const segName = `audio_${String(i).padStart(4, "0")}.m4a`;
+              const segPath = join(stagingDir, segName);
+              await runner({
+                binaryPath: ffmpegPath,
+                args: buildTrimAudioArgs({
+                  inputPath: audioSeg.inputPath,
+                  outputPath: segPath,
+                  startSeconds: audioSeg.startSeconds,
+                  endSeconds: audioSeg.endSeconds,
+                  durationSeconds: audioSeg.durationSeconds,
+                }),
+                timeoutMs: limits.timeoutMs,
+                signal,
+              });
+              audioEntries.push(`file '${segName}'`);
+            }
+            const audioListPath = join(stagingDir, "audio_concat.txt");
+            await writeFile(
+              audioListPath,
+              `${audioEntries.join("\n")}\n`,
+              "utf8",
+            );
+            audioTrackPath = join(stagingDir, "audio_track.m4a");
+            await runner({
+              binaryPath: ffmpegPath,
+              args: buildConcatAudioArgs({
+                listFilePath: audioListPath,
+                outputPath: audioTrackPath,
+              }),
+              timeoutMs: limits.timeoutMs,
+              signal,
+            });
+          }
+
+          await runner({
+            binaryPath: ffmpegPath,
+            args: buildMuxAudioArgs({
+              videoPath: videoTargetPath,
+              audioPath: audioTrackPath,
+              outputPath: tempOutput,
+            }),
             timeoutMs: limits.timeoutMs,
             signal,
           });
