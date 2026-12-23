@@ -4,7 +4,6 @@ import type {
   ProviderChatApi,
   ProviderCompat,
   ProviderInstanceModel,
-  ProviderMediaProtocol,
   ProviderProbeResult,
   ProviderProtocol,
 } from "@kenfutwork/shared";
@@ -55,8 +54,6 @@ interface HeaderPair {
 interface EndpointDraft {
   baseRevision: number;
   endpoints: Partial<Record<ProviderChatApi, string>>;
-  mediaBaseUrl: string;
-  mediaProtocol: ProviderMediaProtocol | "";
 }
 
 function parseHeadersToPairs(raw: string): HeaderPair[] | null {
@@ -433,12 +430,6 @@ export function ProviderConnectionPanel({
   }, [provider.providerId]);
 
   const endpoints = draft ? draft.endpoints : (native?.compat?.endpoints ?? {});
-  const mediaBaseUrl = draft
-    ? draft.mediaBaseUrl
-    : (native?.compat?.mediaBaseUrl ?? "");
-  const mediaProtocol = draft
-    ? draft.mediaProtocol
-    : (native?.compat?.mediaProtocol ?? "");
 
   const parsedHeadersDraft = useMemo(() => {
     try {
@@ -468,8 +459,6 @@ export function ProviderConnectionPanel({
         prev ?? {
           baseRevision: native.configRevision,
           endpoints: native.compat?.endpoints ?? {},
-          mediaBaseUrl: native.compat?.mediaBaseUrl ?? "",
-          mediaProtocol: native.compat?.mediaProtocol ?? "",
         },
       ),
     );
@@ -517,8 +506,6 @@ export function ProviderConnectionPanel({
     if (!native || !draft) return;
     const nextCompat = mergeProviderCompat(native.compat, {
       ...(isChatNative ? { endpoints: draft.endpoints } : {}),
-      mediaBaseUrl: draft.mediaBaseUrl,
-      mediaProtocol: draft.mediaProtocol,
     });
     await commitManagedPatch({ compat: nextCompat ?? {} });
   };
@@ -542,12 +529,6 @@ export function ProviderConnectionPanel({
     const nextCompat = mergeProviderCompat(native.compat, {
       chatApi: applied.chatApi,
       endpoints: applied.endpoints,
-      ...(draft
-        ? {
-            mediaBaseUrl: draft.mediaBaseUrl,
-            mediaProtocol: draft.mediaProtocol,
-          }
-        : {}),
     });
     const ok = await commitManagedPatch({
       protocol: applied.protocol,
@@ -574,8 +555,6 @@ export function ProviderConnectionPanel({
       if (draft && native) {
         const nextCompat = mergeProviderCompat(native.compat, {
           ...(isChatNative ? { endpoints: draft.endpoints } : {}),
-          mediaBaseUrl: draft.mediaBaseUrl,
-          mediaProtocol: draft.mediaProtocol,
         });
         const ok = await commitManagedPatch({ compat: nextCompat ?? {} });
         if (!ok) return;
@@ -618,27 +597,15 @@ export function ProviderConnectionPanel({
         />
       ) : null}
 
-      {isChatNative || mediaBaseUrl || mediaProtocol ? (
+      {isChatNative ? (
         <ProviderEndpoints
           primaryChatApi={primaryChatApi}
           endpoints={endpoints}
-          mediaBaseUrl={mediaBaseUrl}
-          mediaProtocol={mediaProtocol}
-          showChatEndpoints={isChatNative}
-          showMediaOptions={
-            isChatNative || Boolean(mediaBaseUrl || mediaProtocol)
-          }
           dirty={draft !== null}
           saving={savingManaged}
           saveError={managedError}
           onEndpointsChange={(next) =>
             updateDraft((prev) => ({ ...prev, endpoints: next }))
-          }
-          onMediaBaseUrlChange={(value) =>
-            updateDraft((prev) => ({ ...prev, mediaBaseUrl: value }))
-          }
-          onMediaProtocolChange={(value) =>
-            updateDraft((prev) => ({ ...prev, mediaProtocol: value }))
           }
           onSave={handleSaveEndpoints}
         />

@@ -1,12 +1,10 @@
-import {
-  type InstalledMediaDriver,
-  type MediaDriverConnection,
-  type MediaDriverManifest,
-  type MediaDriverParameterValue,
-  type MediaDriverTestRequest,
-  type MediaDriverTestResponse,
-  type ProviderInstanceResponse,
-  resolveReusableProviderOrigin,
+import type {
+  InstalledMediaDriver,
+  MediaDriverConnection,
+  MediaDriverManifest,
+  MediaDriverParameterValue,
+  MediaDriverTestRequest,
+  MediaDriverTestResponse,
 } from "@kenfutwork/shared";
 import { Button } from "@zui/components/ui/button.js";
 import {
@@ -27,10 +25,10 @@ import {
 import { Switch } from "@zui/components/ui/switch.js";
 import {
   ExternalLinkIcon,
-  Link2Icon,
   Loader2Icon,
   PlayIcon,
   RefreshCwIcon,
+  SettingsIcon,
   SquareIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -50,7 +48,7 @@ function buildDefaultParameters(
   return defaults;
 }
 
-function hasMissingRequiredConnection(
+function hasMissingRequiredConfig(
   fields: MediaDriverManifest["connectionFields"],
   connection: MediaDriverConnection | null,
 ): boolean {
@@ -62,83 +60,44 @@ function hasMissingRequiredConnection(
   });
 }
 
-function getProviderKeyIssue(
-  driver: InstalledMediaDriver,
-  provider: ProviderInstanceResponse | undefined,
-  connection: MediaDriverConnection | null | undefined,
-): string | null {
-  if (!connection?.useProviderKey) return null;
-  if (
-    !driver.currentVersion.manifest.connectionFields.some(
-      (field) => field.secret && field.key === "apiKey",
-    )
-  )
-    return null;
-  if (!provider) return "供应商不存在";
-  if (!provider.enabled) return "供应商已停用";
-  if (!provider.hasCredential) return "供应商未配置 API Key";
-  const reusableOrigin = resolveReusableProviderOrigin({
-    approvedOrigins: driver.currentVersion.approvedOrigins,
-    baseUrl: provider.baseUrl,
-    connectionFields: driver.currentVersion.manifest.connectionFields,
-  });
-  if (
-    !reusableOrigin ||
-    connection.credentialOrigins.length !== 1 ||
-    connection.credentialOrigins[0] !== reusableOrigin
-  ) {
-    return "请重新连接供应商并确认地址";
-  }
-  return null;
-}
-
-function getConnectionStatusText(
-  providerId: string,
+function getConfigStatusText(
   connection: MediaDriverConnection | null | undefined,
   missingRequired: boolean,
 ): string {
-  if (!providerId) return "";
-  if (connection === undefined) return "检查连接中";
-  if (!connection) return "未连接";
+  if (connection === undefined) return "读取配置中";
+  if (!connection) return "未配置";
   if (missingRequired) return "缺少必填项";
-  return connection.useProviderKey ? "已连接 · 使用供应商的 API Key" : "已连接";
+  return "已配置";
 }
 
 export function MediaDriverTestDialog({
   open,
   driver,
-  providers,
-  providerId,
-  onProviderChange,
+  initialModelId,
   connection,
   connectionError,
   onConfigureConnection,
-  onRequestAddProvider,
   onClose,
 }: {
   open: boolean;
   driver: InstalledMediaDriver;
-  providers: readonly ProviderInstanceResponse[];
-  providerId: string;
-  onProviderChange: (providerId: string) => void;
+  initialModelId?: string | undefined;
   connection: MediaDriverConnection | null | undefined;
   connectionError?: string | null;
   onConfigureConnection?: () => void;
-  onRequestAddProvider?: (() => void) | undefined;
   onClose: () => void;
 }) {
   const models = driver.currentVersion.manifest.models;
   const connectionFields = driver.currentVersion.manifest.connectionFields;
   const hasConnectionFields = connectionFields.length > 0;
-  const hasRequiredConnectionFields = connectionFields.some(
-    (field) => field.required,
-  );
 
-  const [modelId, setModelId] = useState(() => models[0]?.id ?? "");
+  const initialModel =
+    models.find((item) => item.id === initialModelId) ?? models[0];
+  const [modelId, setModelId] = useState(() => initialModel?.id ?? "");
   const [prompt, setPrompt] = useState("一只戴墨镜的橘猫在海边冲浪");
   const [paramValues, setParamValues] = useState<
     Record<string, MediaDriverParameterValue>
-  >(() => buildDefaultParameters(models[0]));
+  >(() => buildDefaultParameters(initialModel));
   const [running, setRunning] = useState(false);
   const [polling, setPolling] = useState(false);
   const busy = running || polling;
@@ -170,37 +129,23 @@ export function MediaDriverTestDialog({
 
   useEffect(() => () => stopActiveTest(), [stopActiveTest]);
 
-  // 取消配置后仍能查询原任务，只有换了供应商或保存了新连接才清除结果。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 保存新配置后清除旧测试结果，允许重新试跑。
   useEffect(() => {
     clearTestOutput();
-  }, [providerId, connection?.id, clearTestOutput]);
+  }, [connection?.id, clearTestOutput]);
 
   const activeModel = useMemo(
     () => models.find((item) => item.id === modelId) ?? models[0],
     [models, modelId],
   );
 
-  const selectedProvider = useMemo(
-    () => providers.find((item) => item.id === providerId),
-    [providers, providerId],
-  );
-  const providerKeyIssue = useMemo(
-    () => getProviderKeyIssue(driver, selectedProvider, connection),
-    [driver, selectedProvider, connection],
-  );
   const missingRequired =
     connection !== undefined &&
-    hasMissingRequiredConnection(connectionFields, connection);
+    hasMissingRequiredConfig(connectionFields, connection);
 
   const connectionBlocked =
     hasConnectionFields &&
-    (providers.length === 0
-      ? hasRequiredConnectionFields
-      : !providerId ||
-        Boolean(connectionError) ||
-        Boolean(providerKeyIssue) ||
-        connection === undefined ||
-        missingRequired);
+    (Boolean(connectionError) || connection === undefined || missingRequired);
 
   const runTestRequest = async (request: MediaDriverTestRequest) => {
     if (abortRef.current) return;
@@ -277,23 +222,14 @@ export function MediaDriverTestDialog({
     }
     void runTestRequest({
       modelId: activeModel.id,
-      ...(hasConnectionFields && providerId ? { providerId } : {}),
       parameters: paramValues,
       prompt: trimmedPrompt,
     });
   };
 
-  const connectionStatusText = getConnectionStatusText(
-    providerId,
-    connection,
-    missingRequired,
-  );
-  const connectionIssue = connectionError ?? providerKeyIssue;
+  const connectionStatusText = getConfigStatusText(connection, missingRequired);
   const connectionReadyTone =
-    Boolean(providerId) &&
-    Boolean(connection) &&
-    !missingRequired &&
-    !connectionIssue;
+    Boolean(connection) && !missingRequired && !connectionError;
 
   return (
     <Dialog
@@ -350,82 +286,32 @@ export function MediaDriverTestDialog({
           </div>
 
           {hasConnectionFields ? (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-ui-base text-foreground-subtle">
-                  供应商
-                  {hasRequiredConnectionFields ? (
-                    <span
-                      className="ml-0.5 text-destructive"
-                      aria-hidden="true"
-                    >
-                      *
-                    </span>
-                  ) : null}
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface/50 px-3 py-2 text-ui-sm">
+              <div className="flex items-center gap-2">
+                <span className="text-foreground-subtle">驱动配置</span>
+                <span
+                  className={
+                    connectionError
+                      ? "text-destructive"
+                      : connectionReadyTone
+                        ? "text-success"
+                        : "text-foreground-subtle"
+                  }
+                >
+                  {connectionError ?? connectionStatusText}
                 </span>
-                {providers.length > 0 ? (
-                  <Select
-                    disabled={busy}
-                    value={providerId}
-                    onValueChange={onProviderChange}
-                  >
-                    <SelectTrigger aria-label="供应商" className="w-64">
-                      <SelectValue placeholder="选择供应商" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {providers.map((item) => (
-                        <SelectItem key={item.id} value={item.id}>
-                          {item.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <span className="text-ui-caption text-foreground-subtle">
-                      暂无可用供应商
-                    </span>
-                    {onRequestAddProvider ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        onClick={onRequestAddProvider}
-                      >
-                        添加供应商
-                      </Button>
-                    ) : null}
-                  </div>
-                )}
               </div>
-
-              {providers.length > 0 ? (
-                <div className="flex items-center justify-between gap-2 text-ui-caption">
-                  <span
-                    className={
-                      connectionIssue
-                        ? "text-destructive"
-                        : connectionReadyTone
-                          ? "text-success"
-                          : "text-foreground-subtle"
-                    }
-                  >
-                    {connectionIssue ?? connectionStatusText}
-                  </span>
-                  {onConfigureConnection ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      disabled={busy}
-                      onClick={onConfigureConnection}
-                    >
-                      <Link2Icon className="size-3.5" aria-hidden="true" />
-                      连接供应商
-                    </Button>
-                  ) : null}
-                </div>
+              {onConfigureConnection ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={onConfigureConnection}
+                >
+                  <SettingsIcon className="size-3.5" aria-hidden="true" />
+                  编辑配置
+                </Button>
               ) : null}
             </div>
           ) : null}

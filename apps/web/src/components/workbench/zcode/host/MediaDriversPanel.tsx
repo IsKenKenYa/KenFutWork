@@ -7,7 +7,6 @@ import {
   type MediaDriverPreview,
   type MediaDriverVersion,
   type ProviderInstanceResponse,
-  resolveReusableProviderOrigin,
 } from "@kenfutwork/shared";
 import { Button } from "@zui/components/ui/button.js";
 import {
@@ -25,22 +24,15 @@ import {
   DropdownMenuTrigger,
 } from "@zui/components/ui/dropdown-menu.js";
 import { Input } from "@zui/components/ui/input.js";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@zui/components/ui/select.js";
 import { Switch } from "@zui/components/ui/switch.js";
 import {
+  BotIcon,
   CheckIcon,
   CodeIcon,
   CopyIcon,
   FileCode2Icon,
   FolderOpenIcon,
   HistoryIcon,
-  Link2Icon,
   LinkIcon,
   Loader2Icon,
   MoreHorizontalIcon,
@@ -48,11 +40,10 @@ import {
   PlayIcon,
   PlusIcon,
   RefreshCwIcon,
-  SparklesIcon,
+  SettingsIcon,
   Trash2Icon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AddProviderDialog } from "./AddProviderDialog";
 import {
   clearMediaDriverAgentDraft,
   MediaDriverAgentDialog,
@@ -62,9 +53,7 @@ import { surfaceJson } from "./surfaceApi";
 
 type ImportTab = "file" | "code" | "url";
 
-const PROVIDER_API_KEY_FIELD = "apiKey";
-
-function buildConnectionForm(
+function buildConfigForm(
   driver: InstalledMediaDriver,
   connection: MediaDriverConnection | null,
 ) {
@@ -75,23 +64,10 @@ function buildConnectionForm(
     }
   }
   const allowed = new Set(driver.currentVersion.approvedOrigins);
-  const origins = (connection?.credentialOrigins ?? []).filter((origin) =>
-    allowed.has(origin),
-  );
+  const origins = connection
+    ? connection.credentialOrigins.filter((origin) => allowed.has(origin))
+    : [...driver.currentVersion.approvedOrigins];
   return { values, origins };
-}
-
-function resolveDefaultProviderId(
-  driver: InstalledMediaDriver | null,
-  providers: readonly ProviderInstanceResponse[],
-): string {
-  if (providers.length === 1) return providers[0]?.id ?? "";
-  if (!driver || providers.length === 0) return "";
-  const connected = (driver.providers ?? []).filter((item) =>
-    providers.some((provider) => provider.id === item.id),
-  );
-  // 多个供应商时，仅在存在唯一已连接供应商时自动定位，避免误绑。
-  return connected.length === 1 ? (connected[0]?.id ?? "") : "";
 }
 
 /** 供应商、添加窗口及驱动页共用已安装列表。连接变更后只刷新这一份。 */
@@ -134,18 +110,10 @@ export function useMediaDrivers() {
 export function MediaDriversPanel({
   driverList,
   providers: allProviders,
-  forProvider,
-  initialConnectionDriver,
 }: {
   driverList: ReturnType<typeof useMediaDrivers>;
   providers: readonly ProviderInstanceResponse[];
-  forProvider?: ProviderInstanceResponse;
-  initialConnectionDriver?: InstalledMediaDriver | undefined;
 }) {
-  const providers = useMemo(
-    () => (forProvider ? [forProvider] : allProviders),
-    [forProvider, allProviders],
-  );
   const { drivers, loading, loadDrivers } = driverList;
   const [error, setError] = useState<string | null>(null);
   const [busyDriverId, setBusyDriverId] = useState<string | null>(null);
@@ -170,36 +138,31 @@ export function MediaDriversPanel({
     title: string;
     source: string;
   } | null>(null);
-  const [testingDriver, setTestingDriver] =
-    useState<InstalledMediaDriver | null>(null);
+  const [testingState, setTestingState] = useState<{
+    driver: InstalledMediaDriver;
+    initialModelId?: string;
+  } | null>(null);
   const [versionsModal, setVersionsModal] = useState<{
     driver: InstalledMediaDriver;
     versions: MediaDriverVersion[];
   } | null>(null);
 
-  const [addingFor, setAddingFor] = useState<InstalledMediaDriver | null>(null);
-  const [connectionDriver, setConnectionDriver] =
-    useState<InstalledMediaDriver | null>(() =>
-      forProvider && initialConnectionDriver ? initialConnectionDriver : null,
-    );
-  const [selectedProviderId, setSelectedProviderId] = useState<string>(() =>
-    forProvider && initialConnectionDriver ? forProvider.id : "",
+  const [configDriver, setConfigDriver] = useState<InstalledMediaDriver | null>(
+    null,
   );
-  const [connectionData, setConnectionData] = useState<
+  const [configData, setConfigData] = useState<
     MediaDriverConnection | null | undefined
   >(undefined);
-  const [connectionValues, setConnectionValues] = useState<
-    Record<string, string>
-  >({});
-  const [connectionSecrets, setConnectionSecrets] = useState<
-    Record<string, string>
-  >({});
-  const [connectionCredentialOrigins, setConnectionCredentialOrigins] =
-    useState<string[]>([]);
-  const [connectionUseProviderKey, setConnectionUseProviderKey] =
-    useState(false);
-  const [connectionSaving, setConnectionSaving] = useState(false);
-  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [configValues, setConfigValues] = useState<Record<string, string>>({});
+  const [configSecrets, setConfigSecrets] = useState<Record<string, string>>(
+    {},
+  );
+  const [configCredentialOrigins, setConfigCredentialOrigins] = useState<
+    string[]
+  >([]);
+  const [configSaving, setConfigSaving] = useState(false);
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [configRetryNonce, setConfigRetryNonce] = useState(0);
   const installSessionRef = useRef(0);
   const fetchUrlAbortRef = useRef<AbortController | null>(null);
 
@@ -523,200 +486,123 @@ export function MediaDriversPanel({
     }
   };
 
-  const activeConnectionDriver = connectionDriver ?? testingDriver;
-  const selectedProvider = useMemo(
-    () => providers.find((item) => item.id === selectedProviderId),
-    [providers, selectedProviderId],
+  const activeConfigDriver = configDriver ?? testingState?.driver ?? null;
+  const activeDriverHasFields = Boolean(
+    activeConfigDriver?.currentVersion.manifest.connectionFields.length,
   );
-  const connectionLoading =
-    Boolean(selectedProvider) &&
-    !connectionError &&
-    connectionData === undefined;
-  const formDriver =
-    selectedProvider && connectionData !== undefined ? connectionDriver : null;
-  const driverHasApiKey = Boolean(
-    connectionDriver?.currentVersion.manifest.connectionFields.some(
-      (field) => field.key === PROVIDER_API_KEY_FIELD && field.secret,
-    ),
-  );
-  const reusableOrigin = useMemo(
-    () =>
-      connectionDriver &&
-      selectedProvider?.enabled &&
-      selectedProvider.hasCredential
-        ? resolveReusableProviderOrigin({
-            approvedOrigins: connectionDriver.currentVersion.approvedOrigins,
-            baseUrl: selectedProvider.baseUrl,
-            connectionFields:
-              connectionDriver.currentVersion.manifest.connectionFields,
-          })
-        : undefined,
-    [connectionDriver, selectedProvider],
-  );
-  const canUseProviderKey = Boolean(reusableOrigin);
+  const configLoading =
+    Boolean(activeConfigDriver) &&
+    activeDriverHasFields &&
+    !configError &&
+    configData === undefined;
 
-  const selectProvider = useCallback((providerId: string) => {
-    setSelectedProviderId(providerId);
-    setConnectionData(undefined);
-    setConnectionError(null);
-    setConnectionSecrets({});
-    setConnectionValues({});
-    setConnectionCredentialOrigins([]);
-    setConnectionUseProviderKey(false);
-  }, []);
-
+  // biome-ignore lint/correctness/useExhaustiveDependencies: configRetryNonce 用于显式重试读取驱动配置。
   useEffect(() => {
-    if (!activeConnectionDriver || !connectionLoading) return;
+    if (!activeConfigDriver || !configLoading) return;
     const controller = new AbortController();
     void (async () => {
       try {
         const result = await surfaceJson<{
           connection: MediaDriverConnection | null;
         }>(
-          `/api/media-drivers/${encodeURIComponent(activeConnectionDriver.id)}/connections/${encodeURIComponent(selectedProviderId)}`,
+          `/api/media-drivers/${encodeURIComponent(activeConfigDriver.id)}/config`,
           { signal: controller.signal },
         );
         if (controller.signal.aborted) return;
-        setConnectionData(result.connection);
+        setConfigData(result.connection);
       } catch (reason) {
         if (controller.signal.aborted) return;
-        setConnectionError(
-          reason instanceof Error ? reason.message : "读取连接失败，请重试。",
+        setConfigError(
+          reason instanceof Error ? reason.message : "读取配置失败，请重试。",
         );
       }
     })();
     return () => {
       controller.abort();
     };
-  }, [activeConnectionDriver, selectedProviderId, connectionLoading]);
+  }, [activeConfigDriver, configLoading, configRetryNonce]);
 
-  // 绑定窗口独占编辑草稿，试跑只使用已保存的连接。
   useEffect(() => {
-    if (!connectionDriver || connectionData === undefined) return;
-    const form = buildConnectionForm(connectionDriver, connectionData);
-    setConnectionValues(form.values);
-    const reuse =
-      driverHasApiKey &&
-      (connectionData
-        ? Boolean(connectionData.useProviderKey)
-        : canUseProviderKey);
-    setConnectionCredentialOrigins(
-      reuse
-        ? form.origins.filter((origin) => origin === reusableOrigin)
-        : form.origins,
-    );
-    setConnectionUseProviderKey(reuse);
-  }, [
-    connectionDriver,
-    connectionData,
-    canUseProviderKey,
-    driverHasApiKey,
-    reusableOrigin,
-  ]);
+    if (!configDriver) return;
+    if (configDriver.currentVersion.manifest.connectionFields.length === 0) {
+      setConfigValues({});
+      setConfigSecrets({});
+      setConfigCredentialOrigins([
+        ...configDriver.currentVersion.approvedOrigins,
+      ]);
+      return;
+    }
+    if (configData === undefined) return;
+    const form = buildConfigForm(configDriver, configData);
+    setConfigValues(form.values);
+    setConfigCredentialOrigins(form.origins);
+  }, [configDriver, configData]);
 
-  const openTestDialog = (driver: InstalledMediaDriver) => {
-    setTestingDriver(driver);
-    selectProvider(
-      driver.currentVersion.manifest.connectionFields.length > 0
-        ? resolveDefaultProviderId(driver, providers)
-        : "",
-    );
+  const resetConfigState = () => {
+    setConfigData(undefined);
+    setConfigError(null);
+    setConfigSecrets({});
+    setConfigValues({});
+    setConfigCredentialOrigins([]);
   };
 
-  const openConnectionDialog = (driver: InstalledMediaDriver) => {
-    if (!providers.length && !forProvider && driver.enabled) {
-      setAddingFor(driver);
-      return;
-    }
-    if (!testingDriver) {
-      selectProvider(resolveDefaultProviderId(driver, providers));
-    }
-    setConnectionError(null);
-    setConnectionDriver(driver);
+  const openConfigDialog = (driver: InstalledMediaDriver) => {
+    resetConfigState();
+    setConfigDriver(driver);
   };
 
-  const closeConnectionDialog = () => {
-    if (connectionSaving) return;
-    setConnectionDriver(null);
-    setConnectionSecrets({});
-    setConnectionUseProviderKey(false);
-    if (connectionData !== undefined) setConnectionError(null);
-    if (!testingDriver) selectProvider("");
+  const closeConfigDialog = () => {
+    if (configSaving) return;
+    setConfigDriver(null);
+    setConfigSecrets({});
+    if (configData !== undefined) setConfigError(null);
   };
 
-  const handleToggleUseProviderKey = (checked: boolean) => {
-    setConnectionError(null);
-    setConnectionUseProviderKey(checked);
-    if (checked) {
-      setConnectionSecrets((prev) => {
-        if (!Object.hasOwn(prev, PROVIDER_API_KEY_FIELD)) return prev;
-        const next = { ...prev };
-        delete next[PROVIDER_API_KEY_FIELD];
-        return next;
-      });
-      setConnectionCredentialOrigins((prev) =>
-        reusableOrigin
-          ? prev.filter((origin) => origin === reusableOrigin)
-          : [],
-      );
+  const openTestDialog = (
+    driver: InstalledMediaDriver,
+    initialModelId?: string,
+  ) => {
+    if (activeConfigDriver?.id !== driver.id) {
+      resetConfigState();
     }
+    setTestingState({
+      driver,
+      ...(initialModelId ? { initialModelId } : {}),
+    });
   };
 
-  const handleSaveConnection = async () => {
-    if (
-      !connectionDriver ||
-      !selectedProvider ||
-      connectionSaving ||
-      connectionData === undefined
-    ) {
+  const handleSaveConfig = async () => {
+    if (!configDriver || configSaving) return;
+    const fields = configDriver.currentVersion.manifest.connectionFields;
+    if (fields.length === 0) {
+      closeConfigDialog();
       return;
     }
-    if (connectionUseProviderKey && !reusableOrigin) {
-      setConnectionError("无法使用供应商的密钥，请关闭开关并单独填写 API Key");
+    if (configData === undefined) return;
+    const origins =
+      configCredentialOrigins.length > 0
+        ? configCredentialOrigins
+        : [...configDriver.currentVersion.approvedOrigins];
+    if (!origins.length) {
+      setConfigError("请至少勾选一个允许使用密钥的地址");
       return;
     }
-    if (!connectionCredentialOrigins.length) {
-      setConnectionError(
-        connectionUseProviderKey && reusableOrigin
-          ? `请勾选允许使用密钥的地址：${reusableOrigin}`
-          : `请勾选允许使用密钥的地址（${connectionDriver.currentVersion.approvedOrigins.join("、")}）`,
-      );
-      return;
-    }
-    if (
-      connectionUseProviderKey &&
-      reusableOrigin &&
-      (connectionCredentialOrigins.length !== 1 ||
-        connectionCredentialOrigins[0] !== reusableOrigin)
-    ) {
-      setConnectionError(`供应商的密钥只能发往 ${reusableOrigin}`);
-      return;
-    }
-    const fields = connectionDriver.currentVersion.manifest.connectionFields;
     const values: Record<string, string> = {};
     const secrets: Record<string, string> = {};
     const missingLabels: string[] = [];
     for (const field of fields) {
       if (field.secret) {
-        if (field.key === PROVIDER_API_KEY_FIELD && connectionUseProviderKey) {
-          continue;
-        }
-        const val = (connectionSecrets[field.key] ?? "").trim();
+        const val = (configSecrets[field.key] ?? "").trim();
         if (val) {
           secrets[field.key] = val;
         } else if (field.required) {
-          const hasStoredIndependent =
-            Boolean(connectionData?.secretKeys.includes(field.key)) &&
-            !(
-              field.key === PROVIDER_API_KEY_FIELD &&
-              connectionData?.useProviderKey
-            );
-          if (!hasStoredIndependent) {
+          const hasStored = Boolean(configData?.secretKeys.includes(field.key));
+          if (!hasStored) {
             missingLabels.push(field.label);
           }
         }
       } else {
-        const raw = (connectionValues[field.key] ?? "").trim();
+        const raw = (configValues[field.key] ?? "").trim();
         if (raw) {
           values[field.key] = raw;
         } else if (field.required) {
@@ -725,43 +611,39 @@ export function MediaDriversPanel({
       }
     }
     if (missingLabels.length > 0) {
-      setConnectionError(`请填写${missingLabels.join("、")}`);
+      setConfigError(`请填写${missingLabels.join("、")}`);
       return;
     }
-    setConnectionSaving(true);
-    setConnectionError(null);
+    setConfigSaving(true);
+    setConfigError(null);
     try {
       const saved = await surfaceJson<{
         connection: MediaDriverConnection;
         replayed: boolean;
-      }>(
-        `/api/media-drivers/${encodeURIComponent(connectionDriver.id)}/connections/${encodeURIComponent(selectedProviderId)}`,
-        {
-          method: "PUT",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            installationId: connectionDriver.installationId,
-            expectedGeneration: connectionDriver.generation,
-            expectedRevision: connectionDriver.revision,
-            expectedConnectionRevision: connectionData?.revision ?? 0,
-            credentialOrigins: connectionCredentialOrigins,
-            values,
-            secrets,
-            ...(driverHasApiKey
-              ? { useProviderKey: connectionUseProviderKey }
-              : {}),
-          }),
-        },
-      );
-      if (testingDriver) setConnectionData(saved.connection);
-      closeConnectionDialog();
+      }>(`/api/media-drivers/${encodeURIComponent(configDriver.id)}/config`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          installationId: configDriver.installationId,
+          expectedGeneration: configDriver.generation,
+          expectedRevision: configDriver.revision,
+          expectedConnectionRevision: configData?.revision ?? 0,
+          credentialOrigins: origins,
+          values,
+          secrets,
+        }),
+      });
+      if (testingState?.driver.id === configDriver.id) {
+        setConfigData(saved.connection);
+      }
+      closeConfigDialog();
       void loadDrivers();
     } catch (reason) {
-      setConnectionError(
-        reason instanceof Error ? reason.message : "保存连接失败，请重试。",
+      setConfigError(
+        reason instanceof Error ? reason.message : "保存配置失败，请重试。",
       );
     } finally {
-      setConnectionSaving(false);
+      setConfigSaving(false);
     }
   };
 
@@ -773,7 +655,7 @@ export function MediaDriversPanel({
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-ui-base text-foreground-subtle">
-          {forProvider ? forProvider.name : `已安装 ${drivers.length} 个驱动`}
+          已安装 {drivers.length} 个驱动
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -786,7 +668,7 @@ export function MediaDriversPanel({
               setAgentOpen(true);
             }}
           >
-            <SparklesIcon className="size-3.5" aria-hidden="true" />
+            <BotIcon className="size-3.5" aria-hidden="true" />
             AI 生成驱动
           </Button>
           <Button
@@ -867,7 +749,7 @@ export function MediaDriversPanel({
                 setAgentOpen(true);
               }}
             >
-              <SparklesIcon className="size-3.5" aria-hidden="true" />
+              <BotIcon className="size-3.5" aria-hidden="true" />
               AI 生成驱动
             </Button>
             <Button
@@ -902,59 +784,61 @@ export function MediaDriversPanel({
           {drivers.map((driver) => {
             const manifest = driver.currentVersion.manifest;
             const busy = busyDriverId === driver.id;
-            const requiresConnection = manifest.connectionFields.length > 0;
-            const connectedProviders = driver.providers ?? [];
-            const isConnected = forProvider
-              ? connectedProviders.some((item) => item.id === forProvider.id)
-              : connectedProviders.length > 0;
-            let connectionSummary = requiresConnection ? "未连接" : "无需连接";
-            if (requiresConnection && isConnected) {
-              const names =
-                forProvider?.name ??
-                connectedProviders.map((item) => item.name).join("、");
-              connectionSummary = `已连接：${names}`;
-            }
+            const hasRequiredFields = manifest.connectionFields.some(
+              (field) => field.required,
+            );
+            const statusText = !hasRequiredFields
+              ? "开箱即用"
+              : driver.configured
+                ? "已配置"
+                : "待配置";
             return (
               <div
                 key={driver.id}
                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
               >
-                <div className="min-w-0 flex-[1_1_16rem] space-y-1 wrap-anywhere">
+                <button
+                  type="button"
+                  onClick={() => openConfigDialog(driver)}
+                  className="min-w-0 flex-[1_1_16rem] space-y-1 text-left wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring/30 rounded-md"
+                >
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-ui-base font-medium text-foreground">
                       {manifest.name}
                     </span>
+                    <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-ui-xs text-foreground-subtle">
+                      v{manifest.version}
+                    </span>
                     {!driver.enabled ? (
-                      <span className="rounded bg-surface px-1.5 py-0.5 text-ui-caption text-foreground-subtlest">
+                      <span className="rounded bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtlest">
                         已停用
+                      </span>
+                    ) : hasRequiredFields && !driver.configured ? (
+                      <span className="rounded bg-warning/10 px-1.5 py-0.5 text-ui-xs text-warning">
+                        待配置
                       </span>
                     ) : null}
                   </div>
-                  <details className="text-ui-caption text-foreground-subtle">
-                    <summary className="cursor-pointer hover:text-foreground">
-                      {manifest.models.length} 个模型 · {connectionSummary}
-                    </summary>
-                    <div className="mt-1 leading-relaxed">
-                      {manifest.models.map((model) => model.name).join("、")}
-                    </div>
-                    <div className="mt-1 font-mono">
-                      {manifest.origins.join(" · ")} · v{manifest.version}
-                    </div>
-                  </details>
-                </div>
+                  <div className="text-ui-caption text-foreground-subtle">
+                    {manifest.models.length} 个模型 · {statusText} ·{" "}
+                    {manifest.origins.join(" · ")}
+                  </div>
+                </button>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {requiresConnection ? (
-                    <Button
-                      type="button"
-                      variant={isConnected ? "ghost" : "outline"}
-                      size="sm"
-                      disabled={busy || !driver.enabled}
-                      onClick={() => openConnectionDialog(driver)}
-                    >
-                      <Link2Icon className="size-3.5" aria-hidden="true" />
-                      {isConnected ? "管理连接" : "连接供应商"}
-                    </Button>
-                  ) : null}
+                  <Button
+                    type="button"
+                    variant={
+                      hasRequiredFields && !driver.configured
+                        ? "outline"
+                        : "ghost"
+                    }
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => openConfigDialog(driver)}
+                  >
+                    <SettingsIcon className="size-3.5" aria-hidden="true" />
+                    编辑
+                  </Button>
                   {driver.enabled ? (
                     <Button
                       type="button"
@@ -1235,7 +1119,7 @@ export function MediaDriversPanel({
                   data-testid="media-driver-dialog-open-agent"
                   onClick={() => setAgentOpen(true)}
                 >
-                  <SparklesIcon className="size-3.5" aria-hidden="true" />
+                  <BotIcon className="size-3.5" aria-hidden="true" />
                   {editingDriver ? "AI 修改驱动" : "AI 生成驱动"}
                 </Button>
                 <Button
@@ -1344,262 +1228,251 @@ export function MediaDriversPanel({
       </Dialog>
 
       <Dialog
-        open={connectionDriver !== null && !addingFor}
+        open={configDriver !== null}
         onOpenChange={(open) => {
-          if (!open) closeConnectionDialog();
+          if (!open) closeConfigDialog();
         }}
       >
-        <DialogContent className="max-h-[88vh] w-[min(92vw,720px)] sm:max-w-[720px] p-6 gap-5 grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip">
+        <DialogContent
+          data-testid="media-driver-config-dialog"
+          className="max-h-[90vh] w-[min(92vw,780px)] sm:max-w-[780px] p-6 gap-5 grid-rows-[auto_minmax(0,1fr)_auto] overflow-clip"
+        >
           <DialogHeader>
-            <DialogTitle>连接供应商</DialogTitle>
-            <DialogDescription className="text-ui-caption text-foreground-subtle">
-              {connectionDriver
-                ? connectionDriver.currentVersion.manifest.name
-                : ""}
+            <DialogTitle>
+              编辑媒体供应商：
+              {configDriver ? configDriver.currentVersion.manifest.name : ""}
+            </DialogTitle>
+            <DialogDescription className="sr-only">
+              配置媒体驱动凭据并管理模型
             </DialogDescription>
           </DialogHeader>
-          <div className="min-h-0 space-y-3 overflow-y-auto pr-1">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-ui-base text-foreground-subtle">
-                供应商
-              </span>
-              {forProvider ? (
-                <span className="text-ui-base font-medium text-foreground">
-                  {forProvider.name}
-                </span>
-              ) : (
-                <div className="flex items-center gap-2">
-                  {providers.length > 0 ? (
-                    <Select
-                      disabled={connectionSaving}
-                      value={selectedProvider?.id ?? ""}
-                      onValueChange={selectProvider}
-                    >
-                      <SelectTrigger
-                        aria-label="供应商"
-                        className="min-w-0 max-w-full sm:w-60"
-                      >
-                        <SelectValue placeholder="选择供应商" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {providers.map((item) => (
-                          <SelectItem key={item.id} value={item.id}>
-                            {item.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  ) : (
-                    <span className="text-ui-caption text-foreground-subtle">
-                      暂无可用供应商
-                    </span>
-                  )}
-                  {connectionDriver ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={connectionSaving}
-                      onClick={() => setAddingFor(connectionDriver)}
-                    >
-                      添加供应商
-                    </Button>
-                  ) : null}
+          {configDriver ? (
+            <div className="min-h-0 space-y-5 overflow-y-auto pr-1">
+              {configDriver.currentVersion.manifest.readme ? (
+                <div className="rounded-lg border border-border bg-surface/50 px-4 py-3 text-ui-sm leading-relaxed whitespace-pre-wrap text-foreground-subtle">
+                  {configDriver.currentVersion.manifest.readme}
                 </div>
-              )}
-            </div>
-            {formDriver?.currentVersion.manifest.connectionFields.map(
-              (field) => {
-                const isProviderApiKeyField =
-                  field.secret && field.key === PROVIDER_API_KEY_FIELD;
-                const showProviderKeyToggle =
-                  isProviderApiKeyField &&
-                  (canUseProviderKey || connectionUseProviderKey);
-                const configuredSecret =
-                  field.secret &&
-                  Boolean(connectionData?.secretKeys.includes(field.key)) &&
-                  !(isProviderApiKeyField && connectionData?.useProviderKey);
-                return (
-                  <div key={field.key} className="space-y-2">
-                    {showProviderKeyToggle ? (
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-ui-base text-foreground-subtle">
-                          使用供应商的 API Key
-                        </span>
-                        <Switch
-                          size="sm"
-                          aria-label="使用供应商的 API Key"
-                          disabled={
-                            connectionSaving ||
-                            (!connectionUseProviderKey && !canUseProviderKey)
-                          }
-                          checked={connectionUseProviderKey}
-                          onCheckedChange={handleToggleUseProviderKey}
-                        />
-                      </div>
-                    ) : null}
-                    {isProviderApiKeyField &&
-                    connectionUseProviderKey ? null : (
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-ui-base text-foreground-subtle">
-                          {field.label}
-                        </span>
-                        <Input
-                          aria-label={field.label}
-                          disabled={connectionSaving}
-                          type={field.secret ? "password" : "text"}
-                          value={
-                            field.secret
-                              ? (connectionSecrets[field.key] ?? "")
-                              : (connectionValues[field.key] ?? "")
-                          }
-                          placeholder={configuredSecret ? "已配置" : field.key}
-                          onChange={(event) => {
-                            const value = event.target.value;
-                            if (field.secret) {
-                              setConnectionSecrets((prev) => ({
-                                ...prev,
-                                [field.key]: value,
-                              }));
-                            } else {
-                              setConnectionValues((prev) => ({
-                                ...prev,
-                                [field.key]: value,
-                              }));
-                            }
-                          }}
-                          className="w-60 font-mono text-ui-base"
-                        />
-                      </div>
-                    )}
-                  </div>
-                );
-              },
-            )}
-            {connectionData !== undefined &&
-            connectionDriver &&
-            connectionDriver.currentVersion.approvedOrigins.length > 0 ? (
-              <div className="space-y-2 border-t border-border pt-3">
-                <div className="space-y-0.5">
-                  <div className="text-ui-base text-foreground-subtle">
-                    允许使用密钥的地址
-                  </div>
-                </div>
-                <div className="space-y-1.5">
-                  {connectionDriver.currentVersion.approvedOrigins.map(
-                    (origin) => {
-                      const restrictedByProviderKey =
-                        connectionUseProviderKey && origin !== reusableOrigin;
-                      const checked =
-                        !restrictedByProviderKey &&
-                        connectionCredentialOrigins.includes(origin);
+              ) : null}
+
+              {configDriver.currentVersion.manifest.connectionFields.length >
+              0 ? (
+                <div className="space-y-3">
+                  {configDriver.currentVersion.manifest.connectionFields.map(
+                    (field) => {
+                      const configuredSecret =
+                        field.secret &&
+                        Boolean(configData?.secretKeys.includes(field.key));
+                      const inputId = `media-driver-config-${field.key}`;
                       return (
-                        <label
-                          key={origin}
-                          className={`flex items-center gap-2 font-mono text-ui-base wrap-anywhere ${
-                            restrictedByProviderKey
-                              ? "text-foreground-subtlest"
-                              : "text-foreground"
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            disabled={
-                              connectionSaving || restrictedByProviderKey
+                        <div key={field.key} className="space-y-1.5">
+                          <label
+                            htmlFor={inputId}
+                            className="block text-ui-base font-medium text-foreground-subtle"
+                          >
+                            {field.required ? (
+                              <span
+                                className="mr-1 text-destructive"
+                                aria-hidden="true"
+                              >
+                                *
+                              </span>
+                            ) : null}
+                            {field.label}
+                          </label>
+                          <Input
+                            id={inputId}
+                            aria-label={field.label}
+                            disabled={configSaving || configLoading}
+                            type={field.secret ? "password" : "text"}
+                            value={
+                              field.secret
+                                ? (configSecrets[field.key] ?? "")
+                                : (configValues[field.key] ?? "")
                             }
-                            checked={checked}
+                            placeholder={
+                              configuredSecret
+                                ? "已配置 · 留空保持不变"
+                                : (field.default ?? field.key)
+                            }
                             onChange={(event) => {
-                              const nextChecked = event.target.checked;
-                              setConnectionCredentialOrigins((prev) =>
-                                nextChecked
-                                  ? [...new Set([...prev, origin])]
-                                  : prev.filter((item) => item !== origin),
-                              );
+                              const value = event.target.value;
+                              if (field.secret) {
+                                setConfigSecrets((prev) => ({
+                                  ...prev,
+                                  [field.key]: value,
+                                }));
+                              } else {
+                                setConfigValues((prev) => ({
+                                  ...prev,
+                                  [field.key]: value,
+                                }));
+                              }
                             }}
+                            className="h-10 w-full font-mono text-ui-base"
                           />
-                          {origin}
-                        </label>
+                        </div>
                       );
                     },
                   )}
+
+                  {configDriver.currentVersion.approvedOrigins.length > 0 ? (
+                    <details className="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5 text-ui-sm">
+                      <summary className="cursor-pointer select-none font-medium text-foreground-subtle hover:text-foreground">
+                        凭据授权地址（
+                        {configCredentialOrigins.length}/
+                        {configDriver.currentVersion.approvedOrigins.length}）
+                      </summary>
+                      <div className="mt-2.5 space-y-1.5">
+                        {configDriver.currentVersion.approvedOrigins.map(
+                          (origin) => (
+                            <label
+                              key={origin}
+                              className="flex items-center gap-2 font-mono text-ui-sm wrap-anywhere text-foreground"
+                            >
+                              <input
+                                type="checkbox"
+                                disabled={configSaving}
+                                checked={configCredentialOrigins.includes(
+                                  origin,
+                                )}
+                                onChange={(event) => {
+                                  const checked = event.target.checked;
+                                  setConfigCredentialOrigins((prev) =>
+                                    checked
+                                      ? [...new Set([...prev, origin])]
+                                      : prev.filter((item) => item !== origin),
+                                  );
+                                }}
+                              />
+                              {origin}
+                            </label>
+                          ),
+                        )}
+                      </div>
+                    </details>
+                  ) : null}
                 </div>
-              </div>
-            ) : null}
-            {connectionError ? (
-              <div
-                role="alert"
-                className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive"
-              >
-                {connectionError}
-                {connectionData === undefined ? (
+              ) : null}
+
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-ui-base font-medium text-foreground">
+                    模型配置{" "}
+                    <span className="text-foreground-subtle">
+                      {configDriver.currentVersion.manifest.models.length}
+                    </span>
+                  </span>
                   <Button
                     type="button"
-                    size="sm"
                     variant="ghost"
-                    onClick={() => setConnectionError(null)}
+                    size="sm"
+                    onClick={() => {
+                      const target = configDriver;
+                      closeConfigDialog();
+                      void openEditDialog(target);
+                    }}
                   >
-                    重新读取
+                    <PencilIcon className="size-3.5" aria-hidden="true" />
+                    编辑源码
                   </Button>
-                ) : null}
+                </div>
+                <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface/40">
+                  {configDriver.currentVersion.manifest.models.map((model) => (
+                    <div
+                      key={model.id}
+                      className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-ui-base font-medium text-foreground">
+                            {model.name}
+                          </span>
+                          <span className="rounded bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+                            {model.capability === "image" ? "图片" : "视频"}
+                          </span>
+                          <span className="rounded bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+                            {model.execution === "async" ? "异步" : "同步"}
+                          </span>
+                        </div>
+                        <div className="truncate font-mono text-ui-xs text-foreground-subtle">
+                          {model.id}
+                        </div>
+                      </div>
+                      {configDriver.enabled ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => openTestDialog(configDriver, model.id)}
+                        >
+                          <PlayIcon className="size-3.5" aria-hidden="true" />
+                          测试
+                        </Button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
               </div>
-            ) : null}
-          </div>
+
+              {configError ? (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-ui-base text-destructive"
+                >
+                  {configError}
+                  {configData === undefined ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setConfigError(null);
+                        setConfigRetryNonce((n) => n + 1);
+                      }}
+                    >
+                      重新读取
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <div className="flex justify-end gap-2 border-t border-border pt-3">
             <Button
               type="button"
               variant="ghost"
-              disabled={connectionSaving}
-              onClick={closeConnectionDialog}
+              disabled={configSaving}
+              onClick={closeConfigDialog}
             >
               取消
             </Button>
-            <Button
-              type="button"
-              disabled={
-                connectionSaving ||
-                !selectedProvider ||
-                connectionData === undefined
-              }
-              onClick={() => void handleSaveConnection()}
-            >
-              {connectionLoading || connectionSaving ? (
-                <Loader2Icon className="size-3.5 animate-spin" />
-              ) : null}
-              保存连接
-            </Button>
+            {configDriver?.currentVersion.manifest.connectionFields.length ? (
+              <Button
+                type="button"
+                disabled={configSaving || configData === undefined}
+                onClick={() => void handleSaveConfig()}
+              >
+                {configLoading || configSaving ? (
+                  <Loader2Icon className="size-3.5 animate-spin" />
+                ) : null}
+                保存
+              </Button>
+            ) : null}
           </div>
         </DialogContent>
       </Dialog>
-      {addingFor ? (
-        <AddProviderDialog
-          open
-          initialMode="custom"
-          initialDriver={addingFor}
-          drivers={[]}
-          onOpenChange={() => setAddingFor(null)}
-          onCreated={(providerId) => {
-            selectProvider(providerId);
-            setConnectionDriver(addingFor);
-          }}
-        />
-      ) : null}
-      {testingDriver ? (
+
+      {testingState ? (
         <MediaDriverTestDialog
-          key={`${testingDriver.id}:${testingDriver.currentVersion.id}`}
-          open={!connectionDriver && !addingFor}
-          driver={testingDriver}
-          providers={providers}
-          providerId={selectedProvider?.id ?? ""}
-          onProviderChange={selectProvider}
-          connection={connectionData}
-          connectionError={connectionError}
-          onConfigureConnection={() => openConnectionDialog(testingDriver)}
-          onRequestAddProvider={
-            forProvider ? undefined : () => setAddingFor(testingDriver)
-          }
+          key={`${testingState.driver.id}:${testingState.driver.currentVersion.id}:${testingState.initialModelId ?? ""}`}
+          open={!configDriver}
+          driver={testingState.driver}
+          initialModelId={testingState.initialModelId}
+          connection={configData}
+          connectionError={configError}
+          onConfigureConnection={() => openConfigDialog(testingState.driver)}
           onClose={() => {
-            setTestingDriver(null);
-            selectProvider("");
+            setTestingState(null);
           }}
         />
       ) : null}

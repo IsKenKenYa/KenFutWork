@@ -116,15 +116,6 @@ export const DEDICATED_MEDIA_PROTOCOLS = MEDIA_PROTOCOLS.filter(
 
 const MODEL_API_AUTO = "__auto__";
 
-const MEDIA_FORMAT_PILLS: readonly {
-  value: ProviderMediaProtocol | "";
-  label: string;
-}[] = [
-  { value: "", label: "自动" },
-  { value: "openai-compatible", label: "OpenAI" },
-  { value: "volces", label: "火山方舟" },
-];
-
 export function modelProtocolOverrideLabel(
   model: ProviderInstanceModel,
 ): string | null {
@@ -857,18 +848,12 @@ export function ProviderFieldRow({
   );
 }
 
-/** 共用的更多端点折叠面板（参考 Magpie：隐藏主协议，图片和视频收口为格式分段 + 地址一行）。 */
+/** 共用的更多端点折叠面板（参考 Magpie：隐藏主协议，只填写与上方不同的对话协议地址）。 */
 export function ProviderEndpoints({
   primaryChatApi,
   endpoints,
-  mediaBaseUrl,
-  mediaProtocol,
   onEndpointsChange,
-  onMediaBaseUrlChange,
-  onMediaProtocolChange,
   disabled = false,
-  showChatEndpoints = true,
-  showMediaOptions = showChatEndpoints,
   dirty = false,
   saving = false,
   saveError = null,
@@ -877,14 +862,8 @@ export function ProviderEndpoints({
 }: {
   primaryChatApi?: ProviderChatApi | undefined;
   endpoints: Partial<Record<ProviderChatApi, string>>;
-  mediaBaseUrl: string;
-  mediaProtocol: ProviderMediaProtocol | "";
   onEndpointsChange: (next: Partial<Record<ProviderChatApi, string>>) => void;
-  onMediaBaseUrlChange: (value: string) => void;
-  onMediaProtocolChange: (value: ProviderMediaProtocol | "") => void;
   disabled?: boolean | undefined;
-  showChatEndpoints?: boolean | undefined;
-  showMediaOptions?: boolean | undefined;
   dirty?: boolean | undefined;
   saving?: boolean | undefined;
   saveError?: string | null | undefined;
@@ -892,33 +871,14 @@ export function ProviderEndpoints({
   extraContent?: ReactNode | undefined;
 }) {
   const idPrefix = useId();
-  const otherChatApis = showChatEndpoints
-    ? CHAT_APIS.filter((item) => item.api !== primaryChatApi)
-    : [];
-  if (
-    otherChatApis.length === 0 &&
-    !showMediaOptions &&
-    !extraContent &&
-    !saveError
-  ) {
+  const otherChatApis = CHAT_APIS.filter((item) => item.api !== primaryChatApi);
+  if (otherChatApis.length === 0 && !extraContent && !saveError) {
     return null;
   }
 
-  const configuredCount =
-    otherChatApis.filter((item) => endpoints[item.api]?.trim()).length +
-    (showMediaOptions && mediaBaseUrl.trim() ? 1 : 0) +
-    (showMediaOptions && mediaProtocol ? 1 : 0);
-
-  const hasCustomMediaProtocol =
-    mediaProtocol !== "" &&
-    !MEDIA_FORMAT_PILLS.some((pill) => pill.value === mediaProtocol);
-  const mediaPills = hasCustomMediaProtocol
-    ? [
-        ...MEDIA_FORMAT_PILLS,
-        { value: mediaProtocol, label: protocolLabel(mediaProtocol) },
-      ]
-    : MEDIA_FORMAT_PILLS;
-  const mediaUrlId = `${idPrefix}-media-base-url`;
+  const configuredCount = otherChatApis.filter((item) =>
+    endpoints[item.api]?.trim(),
+  ).length;
 
   return (
     <details
@@ -957,55 +917,6 @@ export function ProviderEndpoints({
             </ProviderFieldRow>
           );
         })}
-
-        {showMediaOptions ? (
-          <div
-            className={
-              otherChatApis.length > 0 ? "border-t border-border/70 pt-3" : ""
-            }
-          >
-            <ProviderFieldRow
-              label="图片和视频地址"
-              htmlFor={mediaUrlId}
-              labelWidth="wide"
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <fieldset
-                  aria-label="图片和视频格式"
-                  className="inline-flex shrink-0 items-center rounded-lg border border-border bg-surface p-0.5"
-                >
-                  {mediaPills.map((pill) => {
-                    const active = mediaProtocol === pill.value;
-                    return (
-                      <button
-                        key={pill.value || "auto"}
-                        type="button"
-                        disabled={disabled || saving}
-                        aria-pressed={active}
-                        onClick={() => onMediaProtocolChange(pill.value)}
-                        className={`rounded-md px-2.5 py-1.5 text-ui-sm transition-colors ${
-                          active
-                            ? "bg-card font-medium text-foreground shadow-2xs"
-                            : "text-foreground-subtle hover:text-foreground"
-                        }`}
-                      >
-                        {pill.label}
-                      </button>
-                    );
-                  })}
-                </fieldset>
-                <Input
-                  id={mediaUrlId}
-                  value={mediaBaseUrl}
-                  disabled={disabled || saving}
-                  placeholder="留空沿用上方地址"
-                  className="h-10 min-w-44 flex-1 font-mono text-ui-base"
-                  onChange={(event) => onMediaBaseUrlChange(event.target.value)}
-                />
-              </div>
-            </ProviderFieldRow>
-          </div>
-        ) : null}
 
         {extraContent}
 

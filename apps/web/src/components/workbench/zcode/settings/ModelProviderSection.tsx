@@ -1,7 +1,4 @@
-import type {
-  MediaDriverManifest,
-  ProviderInstanceResponse,
-} from "@kenfutwork/shared";
+import type { ProviderInstanceResponse } from "@kenfutwork/shared";
 import {
   type ModelConnectivityResult,
   TID_MODEL_PROVIDER_ADD_PROVIDER_BUTTON,
@@ -37,7 +34,6 @@ import {
 import { ModelDefaultsSection } from "@zui/host/ModelDefaultsSection.js";
 import {
   MODEL_KIND_LABELS,
-  modelGroup,
   modelKind,
 } from "@zui/host/ModelSettingsSummary.js";
 import {
@@ -80,14 +76,12 @@ export {
 type ModelSettingsTab = "providers" | "drivers";
 type ProviderStatusFilter = "all" | "enabled" | "disabled";
 
-const PROVIDER_CAPABILITY_FILTERS = [
-  { value: "all", label: "全部" },
-  { value: "chat", label: "对话" },
-  { value: "image", label: "图片" },
-  { value: "video", label: "视频" },
-] as const;
-type ProviderCapabilityFilter =
-  (typeof PROVIDER_CAPABILITY_FILTERS)[number]["value"];
+function isNonMediaModel(
+  model: ProviderSettingsFormProvider["models"][number],
+): boolean {
+  const kind = modelKind(model);
+  return kind !== "image" && kind !== "video";
+}
 
 function extractHost(baseUrl: string | undefined): string {
   if (!baseUrl?.trim()) return "默认地址";
@@ -101,21 +95,18 @@ function extractHost(baseUrl: string | undefined): string {
 
 function summarizeProviderModels(
   provider: ProviderSettingsFormProvider,
-  driverModelCount: number,
 ): string {
+  const textModels = provider.models.filter(isNonMediaModel);
   const counts = Object.entries(MODEL_KIND_LABELS).flatMap(([key, label]) => {
-    const count = provider.models.filter(
-      (model) => modelKind(model) === key,
-    ).length;
+    if (key === "image" || key === "video") return [];
+    const count = textModels.filter((model) => modelKind(model) === key).length;
     return count > 0 ? [`${label} ${count}`] : [];
   });
-  if (driverModelCount) counts.push(`驱动提供 ${driverModelCount} 个模型`);
   return counts.join(" · ") || "未添加模型";
 }
 
 function ProviderListRow({
   provider,
-  driverModelCount,
   matchedModelId,
   protocolLabel,
   testing,
@@ -127,7 +118,6 @@ function ProviderListRow({
   onToggleEnabled,
 }: {
   provider: ProviderSettingsFormProvider;
-  driverModelCount: number;
   matchedModelId?: string;
   protocolLabel: string;
   testing: boolean;
@@ -148,8 +138,8 @@ function ProviderListRow({
       : null;
   const metaParts = [
     extractHost(baseUrl),
-    ...(driverModelCount && !provider.models.length ? [] : [protocolLabel]),
-    summarizeProviderModels(provider, driverModelCount),
+    protocolLabel,
+    summarizeProviderModels(provider),
   ];
 
   return (
@@ -304,22 +294,7 @@ export function ModelProviderSection({
 
   const [activeTab, setActiveTab] = useState<ModelSettingsTab>("providers");
   const driverList = useMediaDrivers();
-  const { loadDrivers } = driverList;
-  const driverModels = useMemo(() => {
-    const byProvider = new Map<string, MediaDriverManifest["models"]>();
-    for (const driver of driverList.drivers) {
-      if (!driver.enabled) continue;
-      for (const { id } of driver.providers ?? []) {
-        const models = byProvider.get(id) ?? [];
-        models.push(...driver.currentVersion.manifest.models);
-        byProvider.set(id, models);
-      }
-    }
-    return byProvider;
-  }, [driverList.drivers]);
   const [searchQuery, setSearchQuery] = useState("");
-  const [groupFilter, setGroupFilter] =
-    useState<ProviderCapabilityFilter>("all");
   const [statusFilter, setStatusFilter] = useState<ProviderStatusFilter>("all");
   const [editingProviderId, setEditingProviderId] = useState<string | null>(
     null,
@@ -378,21 +353,12 @@ export function ModelProviderSection({
   const filteredEntries = useMemo<
     Array<{
       provider: ProviderSettingsFormProvider;
-      driverModelCount: number;
       matchedModelId?: string;
     }>
   >(() => {
     const q = searchQuery.trim().toLowerCase();
     return orderedProviders.flatMap((provider) => {
-      const linkedModels = driverModels.get(provider.providerId) ?? [];
-      const entry = { provider, driverModelCount: linkedModels.length };
-      if (
-        groupFilter !== "all" &&
-        !linkedModels.some((model) => model.capability === groupFilter) &&
-        !provider.models.some((model) => modelGroup(model) === groupFilter)
-      ) {
-        return [];
-      }
+      const entry = { provider };
       if (!q) return [entry];
       const name = resolveModelProviderDisplayName(provider).toLowerCase();
       const baseUrl = (
@@ -405,21 +371,15 @@ export function ModelProviderSection({
       }
       const matchedModel = provider.models.find(
         (model) =>
-          (groupFilter === "all" || modelGroup(model) === groupFilter) &&
+          isNonMediaModel(model) &&
           (model.modelId.toLowerCase().includes(q) ||
             (model.native?.name ?? "").toLowerCase().includes(q)),
       );
-      const matchedModelId =
-        matchedModel?.modelId ??
-        linkedModels.find(
-          (model) =>
-            (groupFilter === "all" || model.capability === groupFilter) &&
-            (model.id.toLowerCase().includes(q) ||
-              model.name.toLowerCase().includes(q)),
-        )?.id;
-      return matchedModelId ? [{ ...entry, matchedModelId }] : [];
+      return matchedModel
+        ? [{ ...entry, matchedModelId: matchedModel.modelId }]
+        : [];
     });
-  }, [orderedProviders, searchQuery, groupFilter, driverModels]);
+  }, [orderedProviders, searchQuery]);
 
   const handleDuplicateProvider = useCallback(
     (provider: ProviderSettingsFormProvider) => {
@@ -456,18 +416,12 @@ export function ModelProviderSection({
     async (config: ProviderSettingsFormProvider) => {
       try {
         await saveProvider(config);
-        if (
-          config.providerNameUpdate !== undefined ||
-          config.enabledUpdate !== undefined
-        ) {
-          void loadDrivers();
-        }
       } catch (error) {
         logger.error("[ModelProviderSection] 保存模型供应商失败", error);
         throw error;
       }
     },
-    [saveProvider, loadDrivers],
+    [saveProvider],
   );
 
   const handleDelete = useCallback(
@@ -478,14 +432,13 @@ export function ModelProviderSection({
         intl,
         deleteProvider: async (providerId) => {
           await deleteProvider(providerId);
-          void loadDrivers();
           setEditingProviderId((current) =>
             current === providerId ? null : current,
           );
         },
       });
     },
-    [confirmDialog, deleteProvider, intl, loadDrivers],
+    [confirmDialog, deleteProvider, intl],
   );
 
   const handleTestModel = useCallback(
@@ -580,7 +533,7 @@ export function ModelProviderSection({
           value={activeTab}
           onValueChange={setActiveTab}
           items={[
-            { value: "providers", label: "供应商" },
+            { value: "providers", label: "文本模型" },
             { value: "drivers", label: "媒体驱动" },
           ]}
         />
@@ -663,8 +616,8 @@ export function ModelProviderSection({
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="space-y-2.5">
-                <div className="relative">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative min-w-48 flex-1">
                   <SearchIcon
                     className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-foreground-subtlest"
                     aria-hidden="true"
@@ -687,34 +640,15 @@ export function ModelProviderSection({
                   />
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {PROVIDER_CAPABILITY_FILTERS.map((item) => (
-                      <button
-                        key={item.value}
-                        type="button"
-                        onClick={() => setGroupFilter(item.value)}
-                        className={`rounded-md border px-3 py-1 text-ui-sm transition-colors ${
-                          groupFilter === item.value
-                            ? "border-primary bg-primary/10 font-medium text-primary"
-                            : "border-border bg-surface text-foreground-subtle hover:text-foreground"
-                        }`}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <SettingsSegmentedTabs<ProviderStatusFilter>
-                    value={statusFilter}
-                    onValueChange={setStatusFilter}
-                    items={[
-                      { value: "all", label: "全部" },
-                      { value: "enabled", label: "启用" },
-                      { value: "disabled", label: "禁用" },
-                    ]}
-                  />
-                </div>
+                <SettingsSegmentedTabs<ProviderStatusFilter>
+                  value={statusFilter}
+                  onValueChange={setStatusFilter}
+                  items={[
+                    { value: "all", label: "全部" },
+                    { value: "enabled", label: "启用" },
+                    { value: "disabled", label: "禁用" },
+                  ]}
+                />
               </div>
 
               {visibleEntries.length === 0 ? (
@@ -726,13 +660,11 @@ export function ModelProviderSection({
                   data-testid="providers-list"
                   className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
                 >
-                  {visibleEntries.map(
-                    ({ provider, matchedModelId, driverModelCount }) => (
-                      <ProviderListRow
-                        key={provider.providerId}
-                        provider={provider}
-                        driverModelCount={driverModelCount}
-                        matchedModelId={matchedModelId}
+                  {visibleEntries.map(({ provider, matchedModelId }) => (
+                    <ProviderListRow
+                      key={provider.providerId}
+                      provider={provider}
+                      matchedModelId={matchedModelId}
                         protocolLabel={resolveProviderConnectionApiFormatDisplayLabel(
                           intl,
                           (provider.native?.protocol === "openai-compatible"
@@ -767,7 +699,7 @@ export function ModelProviderSection({
             </div>
           )}
 
-          <ModelDefaultsSection showHeading />
+          <ModelDefaultsSection showHeading kinds={["chat", "approval"]} />
         </div>
       )}
 

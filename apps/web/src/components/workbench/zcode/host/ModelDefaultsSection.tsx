@@ -133,10 +133,12 @@ function useModelDefaults() {
 export function ModelDefaultsSection({
   approvalOnly = false,
   showHeading = true,
+  kinds,
 }: {
   approvalOnly?: boolean;
   /** 调用方已有同名分组标题时传 false，避免重复标题。 */
   showHeading?: boolean;
+  kinds?: readonly ModelDefaultKind[];
 } = {}) {
   const { view, defaults, error, loading, saving, save, retry } =
     useModelDefaults();
@@ -169,9 +171,8 @@ export function ModelDefaultsSection({
           })),
       );
 
-  const coreList: readonly ModelDefaultKind[] = approvalOnly
-    ? ["approval"]
-    : CORE_KINDS;
+  const coreList: readonly ModelDefaultKind[] =
+    kinds ?? (approvalOnly ? ["approval"] : CORE_KINDS);
 
   const currentValue = (kind: ModelDefaultKind) => {
     const policy = defaults?.[kind];

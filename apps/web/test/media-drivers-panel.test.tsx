@@ -138,7 +138,9 @@ it("列出已安装与已停用驱动，支持粘贴代码预览、直链获取�
 
   expect(await screen.findByText("中转 GPT Image")).toBeTruthy();
   expect(screen.getByText("已停用")).toBeTruthy();
-  expect(screen.getByText("1 个模型 · 无需连接")).toBeTruthy();
+  expect(
+    screen.getByText("1 个模型 · 开箱即用 · https://relay.example.test"),
+  ).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: /更多操作/ }));
   expect(
     await screen.findByRole("menuitem", { name: "编辑代码" }),
@@ -289,7 +291,7 @@ it("独立 AI 助手对话分析接口文档、右侧实时预览并一键回填
   ).toBeTruthy();
 });
 
-it("保存连接时保留已有凭据授权范围，不自动扩大到新增域名", async () => {
+it("独立编辑媒体供应商配置保留已有凭据授权范围，不依赖文本供应商", async () => {
   const savedPayloads: unknown[] = [];
   const driverWithTwoOrigins: InstalledMediaDriver = {
     id: "acme-image",
@@ -297,6 +299,7 @@ it("保存连接时保留已有凭据授权范围，不自动扩大到新增域�
     generation: 1,
     revision: 1,
     enabled: true,
+    configured: true,
     currentVersion: {
       id: "22222222-2222-4222-8222-222222222222",
       installationId: "11111111-1111-4111-8111-111111111111",
@@ -310,6 +313,8 @@ it("保存连接时保留已有凭据授权范围，不自动扩大到新增域�
         id: "acme-image",
         version: "1.0.0",
         name: "Acme 图像驱动",
+        readme:
+          "填写 Acme API Key 即可使用。\n文档：https://api.acme.example.test/docs",
         origins: [
           "https://api.acme.example.test",
           "https://cdn.acme.example.test",
@@ -345,25 +350,24 @@ it("保存连接时保留已有凭据授权范围，不自动扩大到新增域�
         return Response.json({ drivers: [driverWithTwoOrigins] });
       }
       if (
-        url.includes("/api/media-drivers/acme-image/connections/") &&
+        url.endsWith("/api/media-drivers/acme-image/config") &&
         method === "GET"
       ) {
         return Response.json({
           connection: {
             id: "44444444-4444-4444-8444-444444444444",
             installationId: driverWithTwoOrigins.installationId,
-            providerId: SAMPLE_CHAT_PROVIDER.id,
-            generation: 1,
+            driverVersionId: driverWithTwoOrigins.currentVersion.id,
             revision: 2,
             credentialOrigins: ["https://api.acme.example.test"],
             values: {},
             secretKeys: ["apiKey"],
-            updatedAt: "2026-12-19T00:00:00.000Z",
+            createdAt: "2026-12-19T00:00:00.000Z",
           },
         });
       }
       if (
-        url.includes("/api/media-drivers/acme-image/connections/") &&
+        url.endsWith("/api/media-drivers/acme-image/config") &&
         method === "PUT"
       ) {
         savedPayloads.push(JSON.parse(String(init?.body ?? "{}")));
@@ -371,13 +375,12 @@ it("保存连接时保留已有凭据授权范围，不自动扩大到新增域�
           connection: {
             id: "44444444-4444-4444-8444-444444444444",
             installationId: driverWithTwoOrigins.installationId,
-            providerId: SAMPLE_CHAT_PROVIDER.id,
-            generation: 1,
+            driverVersionId: driverWithTwoOrigins.currentVersion.id,
             revision: 3,
             credentialOrigins: ["https://api.acme.example.test"],
             values: {},
             secretKeys: ["apiKey"],
-            updatedAt: "2026-12-19T00:00:01.000Z",
+            createdAt: "2026-12-19T00:00:01.000Z",
           },
           replayed: false,
         });
@@ -386,39 +389,31 @@ it("保存连接时保留已有凭据授权范围，不自动扩大到新增域�
     }),
   );
 
-  const updateProviders = renderPanel([SAMPLE_CHAT_PROVIDER]);
+  // 即使没有任何文本供应商，也能直接独立编辑和保存媒体驱动配置。
+  renderPanel([]);
   await screen.findByText("Acme 图像驱动");
-  await userEvent.click(screen.getByRole("button", { name: "连接供应商" }));
-  const connDialog = await screen.findByRole("dialog");
-  await within(connDialog).findByText("允许使用密钥的地址");
-
-  // 刷新期间只出现另一家供应商时，不得代替用户切换连接目标。
-  const another = {
-    ...SAMPLE_CHAT_PROVIDER,
-    id: "55555555-5555-4555-8555-555555555555",
-    name: "另一家供应商",
-  };
-  updateProviders([another]);
-  const target = within(connDialog).getByRole("combobox", { name: "供应商" });
-  expect(target.textContent).not.toContain(another.name);
+  await userEvent.click(screen.getByRole("button", { name: "编辑" }));
+  const configDialog = await screen.findByTestId("media-driver-config-dialog");
   expect(
-    within(connDialog).getByRole("button", { name: "保存连接" }),
-  ).toHaveProperty("disabled", true);
-  updateProviders([another, SAMPLE_CHAT_PROVIDER]);
-  expect(target.textContent).toContain(SAMPLE_CHAT_PROVIDER.name);
-  await within(connDialog).findByText("允许使用密钥的地址");
+    within(configDialog).getByText(/填写 Acme API Key 即可使用/),
+  ).toBeTruthy();
+  expect(within(configDialog).getByText("Acme V1")).toBeTruthy();
+  expect(
+    within(configDialog).queryByRole("combobox", { name: "供应商" }),
+  ).toBeNull();
 
-  const apiCheckbox = within(connDialog).getByLabelText(
+  await userEvent.click(await within(configDialog).findByText(/凭据授权地址/));
+  const apiCheckbox = within(configDialog).getByLabelText(
     "https://api.acme.example.test",
   ) as HTMLInputElement;
-  const cdnCheckbox = within(connDialog).getByLabelText(
+  const cdnCheckbox = within(configDialog).getByLabelText(
     "https://cdn.acme.example.test",
   ) as HTMLInputElement;
   expect(apiCheckbox.checked).toBe(true);
   expect(cdnCheckbox.checked).toBe(false);
 
   await userEvent.click(
-    within(connDialog).getByRole("button", { name: "保存连接" }),
+    within(configDialog).getByRole("button", { name: "保存" }),
   );
   expect(savedPayloads).toEqual([
     expect.objectContaining({
@@ -517,8 +512,8 @@ it("支持在媒体驱动列表直接打开试跑弹窗执行真实沙箱测试�
   expect(testCalls[0]).not.toHaveProperty("providerId");
 });
 
-it("试跑弹窗在有必填连接字段时不默认选中供应商，无供应商时显示添加入口并禁用试跑", () => {
-  const driverWithRequiredConnection: InstalledMediaDriver = {
+it("试跑弹窗在缺少必填驱动配置时阻断试跑，配好后直接放行且不再选择文本供应商", () => {
+  const driverWithRequiredConfig: InstalledMediaDriver = {
     ...SAMPLE_ENABLED_DRIVER,
     currentVersion: {
       ...SAMPLE_ENABLED_DRIVER.currentVersion,
@@ -530,33 +525,23 @@ it("试跑弹窗在有必填连接字段时不默认选中供应商，无供应�
       },
     },
   };
-  const secondProvider: ProviderInstanceResponse = {
-    ...SAMPLE_CHAT_PROVIDER,
-    id: "44444444-4444-4444-8444-444444444444",
-    name: "备用对话网关",
-  };
 
   const { rerender } = render(
     <ZCodeIntlProvider initialLocale="zh-CN">
       <MediaDriverTestDialog
         open
-        driver={driverWithRequiredConnection}
-        providers={[SAMPLE_CHAT_PROVIDER, secondProvider]}
-        providerId=""
-        onProviderChange={() => {}}
-        connection={undefined}
-        onRequestAddProvider={() => {}}
+        driver={driverWithRequiredConfig}
+        connection={null}
+        onConfigureConnection={() => {}}
         onClose={() => {}}
       />
     </ZCodeIntlProvider>,
   );
 
   const dialog = screen.getByTestId("media-driver-test-dialog");
-  const providerSelect = within(dialog).getByRole("combobox", {
-    name: "供应商",
-  });
-  expect(providerSelect.textContent).not.toContain(SAMPLE_CHAT_PROVIDER.name);
-  expect(providerSelect.textContent).not.toContain(secondProvider.name);
+  expect(within(dialog).queryByRole("combobox", { name: "供应商" })).toBeNull();
+  expect(within(dialog).getByText("未配置")).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "编辑配置" })).toBeTruthy();
   expect(
     within(dialog).getByRole("button", { name: "开始测试" }),
   ).toHaveProperty("disabled", true);
@@ -565,24 +550,27 @@ it("试跑弹窗在有必填连接字段时不默认选中供应商，无供应�
     <ZCodeIntlProvider initialLocale="zh-CN">
       <MediaDriverTestDialog
         open
-        driver={driverWithRequiredConnection}
-        providers={[]}
-        providerId=""
-        onProviderChange={() => {}}
-        connection={undefined}
-        onRequestAddProvider={() => {}}
+        driver={driverWithRequiredConfig}
+        connection={{
+          id: "77777777-7777-4777-8777-777777777777",
+          installationId: driverWithRequiredConfig.installationId,
+          driverVersionId: driverWithRequiredConfig.currentVersion.id,
+          revision: 1,
+          values: {},
+          secretKeys: ["apiKey"],
+          credentialOrigins: ["https://api.acme.example.test"],
+          createdAt: "2026-12-23T00:00:00.000Z",
+        }}
+        onConfigureConnection={() => {}}
         onClose={() => {}}
       />
     </ZCodeIntlProvider>,
   );
 
-  const emptyDialog = screen.getByTestId("media-driver-test-dialog");
+  expect(within(dialog).getByText("已配置")).toBeTruthy();
   expect(
-    within(emptyDialog).getByRole("button", { name: "添加供应商" }),
-  ).toBeTruthy();
-  expect(
-    within(emptyDialog).getByRole("button", { name: "开始测试" }),
-  ).toHaveProperty("disabled", true);
+    within(dialog).getByRole("button", { name: "开始测试" }),
+  ).toHaveProperty("disabled", false);
 });
 
 it("AI 助手支持 SSE 实时流式推送浏览器工具事件，并在关闭重开后保留对话与 docContext", async () => {
@@ -957,99 +945,4 @@ it("AI 助手支持在预览区直接微调源码并一键重新校验", async (
   expect(
     within(dialog).getByRole("button", { name: "使用此代码" }),
   ).toHaveProperty("disabled", false);
-});
-
-it("试跑弹窗展示使用供应商 Key 状态，供应商停用或跨来源时阻断试跑", () => {
-  const driverWithApiKey: InstalledMediaDriver = {
-    ...SAMPLE_ENABLED_DRIVER,
-    currentVersion: {
-      ...SAMPLE_ENABLED_DRIVER.currentVersion,
-      manifest: {
-        ...SAMPLE_ENABLED_DRIVER.currentVersion.manifest,
-        connectionFields: [
-          { key: "apiKey", label: "API Key", secret: true, required: true },
-        ],
-      },
-    },
-  };
-  const activeProvider: ProviderInstanceResponse = {
-    ...SAMPLE_CHAT_PROVIDER,
-    baseUrl: "https://api.acme.example.test/v1",
-    hasCredential: true,
-    enabled: true,
-  };
-  const reusedConnection = {
-    id: "77777777-7777-4777-8777-777777777777",
-    providerId: activeProvider.id,
-    installationId: driverWithApiKey.installationId,
-    driverVersionId: driverWithApiKey.currentVersion.id,
-    revision: 1,
-    values: {},
-    secretKeys: ["apiKey"],
-    useProviderKey: true,
-    credentialOrigins: ["https://api.acme.example.test"],
-    createdAt: "2026-12-23T00:00:00.000Z",
-  };
-
-  const { rerender } = render(
-    <ZCodeIntlProvider initialLocale="zh-CN">
-      <MediaDriverTestDialog
-        open
-        driver={driverWithApiKey}
-        providers={[activeProvider]}
-        providerId={activeProvider.id}
-        onProviderChange={() => {}}
-        connection={reusedConnection}
-        onClose={() => {}}
-      />
-    </ZCodeIntlProvider>,
-  );
-
-  const dialog = screen.getByTestId("media-driver-test-dialog");
-  expect(
-    within(dialog).getByText("已连接 · 使用供应商的 API Key"),
-  ).toBeTruthy();
-  expect(
-    within(dialog).getByRole("button", { name: "开始测试" }),
-  ).toHaveProperty("disabled", false);
-
-  rerender(
-    <ZCodeIntlProvider initialLocale="zh-CN">
-      <MediaDriverTestDialog
-        open
-        driver={driverWithApiKey}
-        providers={[{ ...activeProvider, enabled: false }]}
-        providerId={activeProvider.id}
-        onProviderChange={() => {}}
-        connection={reusedConnection}
-        onClose={() => {}}
-      />
-    </ZCodeIntlProvider>,
-  );
-
-  expect(within(dialog).getByText("供应商已停用")).toBeTruthy();
-  expect(
-    within(dialog).getByRole("button", { name: "开始测试" }),
-  ).toHaveProperty("disabled", true);
-
-  rerender(
-    <ZCodeIntlProvider initialLocale="zh-CN">
-      <MediaDriverTestDialog
-        open
-        driver={driverWithApiKey}
-        providers={[
-          { ...activeProvider, baseUrl: "https://other.example.test/v1" },
-        ]}
-        providerId={activeProvider.id}
-        onProviderChange={() => {}}
-        connection={reusedConnection}
-        onClose={() => {}}
-      />
-    </ZCodeIntlProvider>,
-  );
-
-  expect(within(dialog).getByText("请重新连接供应商并确认地址")).toBeTruthy();
-  expect(
-    within(dialog).getByRole("button", { name: "开始测试" }),
-  ).toHaveProperty("disabled", true);
 });

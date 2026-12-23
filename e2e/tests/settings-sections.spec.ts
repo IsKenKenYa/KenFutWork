@@ -177,11 +177,7 @@ test.describe("设置页分区与控件", () => {
     const summary = dialog.getByText("更多端点", { exact: true });
     await summary.click();
     await expect(summary).toHaveCSS("font-size", "18px");
-    for (const label of [
-      "接口地址",
-      "OpenAI Responses 地址",
-      "图片和视频地址",
-    ]) {
+    for (const label of ["接口地址", "OpenAI Responses 地址"]) {
       await expect(dialog.getByText(label, { exact: true })).toHaveCSS(
         "font-size",
         "18px",

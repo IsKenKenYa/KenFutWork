@@ -11,17 +11,13 @@ import {
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
-  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@zui/components/ui/select.js";
 import {
   CHAT_APIS,
   chatApiToProviderProtocol,
-  DEDICATED_MEDIA_PROTOCOLS,
   protocolLabel,
   providerApiTypeToChatApi,
 } from "@zui/host/ProviderEndpoints.js";
@@ -122,42 +118,21 @@ export function ProviderApiFormatSelect({
         {isDify ? (
           <SelectItem value="dify-engine">Dify</SelectItem>
         ) : (
-          <SelectGroup>
-            <SelectLabel>对话与通用接口</SelectLabel>
-            {CHAT_APIS.filter((item) =>
-              apiFormatOptions.includes(item.apiFormat),
-            ).map((item) => (
-              <SelectItem
-                key={item.api}
-                value={item.apiFormat}
-                data-testid={testId(
-                  TID_MODEL_PROVIDER_API_FORMAT_ITEM,
-                  item.apiFormat,
-                )}
-              >
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
+          CHAT_APIS.filter((item) =>
+            apiFormatOptions.includes(item.apiFormat),
+          ).map((item) => (
+            <SelectItem
+              key={item.api}
+              value={item.apiFormat}
+              data-testid={testId(
+                TID_MODEL_PROVIDER_API_FORMAT_ITEM,
+                item.apiFormat,
+              )}
+            >
+              {item.label}
+            </SelectItem>
+          ))
         )}
-        {onNativeProtocolChange && !isDify ? (
-          <SelectGroup>
-            <SelectSeparator />
-            <SelectLabel>图片和视频</SelectLabel>
-            {DEDICATED_MEDIA_PROTOCOLS.map((item) => (
-              <SelectItem
-                key={item.value}
-                value={item.value}
-                data-testid={testId(
-                  TID_MODEL_PROVIDER_API_FORMAT_ITEM,
-                  item.value,
-                )}
-              >
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        ) : null}
       </SelectContent>
     </Select>
   );

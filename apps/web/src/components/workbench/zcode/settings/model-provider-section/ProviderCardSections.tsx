@@ -478,10 +478,20 @@ export function ProviderModelsSection({
   nativeProvider?: ProviderInstanceResponse | undefined;
 }) {
   const { intl } = useZCodeIntl();
-  // 两个大类（用户口径）：文字模型 / 图片视频模型。「全部」仍保留，方便跨类排序。
   const [kind, setKind] = useState<ModelGroup | "all">("all");
   const [query, setQuery] = useState("");
-  const visibleModels = models.filter(
+  // 文本供应商仅展示非媒体模型，图片和视频模型统一由「媒体驱动」管理。
+  const textModels = models.filter((model) => {
+    const group = modelGroup(model);
+    return group !== "image" && group !== "video";
+  });
+  const activeGroups = (Object.keys(MODEL_GROUPS) as ModelGroup[]).filter(
+    (value) =>
+      value !== "image" &&
+      value !== "video" &&
+      textModels.some((model) => modelGroup(model) === value),
+  );
+  const visibleModels = textModels.filter(
     (model) =>
       (kind === "all" || modelGroup(model) === kind) &&
       `${model.modelId} ${model.native?.name ?? ""}`
@@ -635,28 +645,30 @@ export function ProviderModelsSection({
 
   return (
     <div>
-      <Tabs
-        className="max-w-full overflow-x-auto"
-        value={kind}
-        onValueChange={(value) => {
-          setKind(value as ModelGroup | "all");
-          setQuery("");
-        }}
-      >
-        <TabsList variant="line" className="mb-4">
-          <TabsTrigger value="all">全部 {models.length}</TabsTrigger>
-          {(Object.keys(MODEL_GROUPS) as ModelGroup[]).map((value) => {
-            const count = models.filter(
-              (model) => modelGroup(model) === value,
-            ).length;
-            return count > 0 ? (
-              <TabsTrigger key={value} value={value}>
-                {MODEL_GROUPS[value].label} {count}
-              </TabsTrigger>
-            ) : null;
-          })}
-        </TabsList>
-      </Tabs>
+      {activeGroups.length > 1 ? (
+        <Tabs
+          className="max-w-full overflow-x-auto"
+          value={kind}
+          onValueChange={(value) => {
+            setKind(value as ModelGroup | "all");
+            setQuery("");
+          }}
+        >
+          <TabsList variant="line" className="mb-4">
+            <TabsTrigger value="all">全部 {textModels.length}</TabsTrigger>
+            {activeGroups.map((value) => {
+              const count = textModels.filter(
+                (model) => modelGroup(model) === value,
+              ).length;
+              return (
+                <TabsTrigger key={value} value={value}>
+                  {MODEL_GROUPS[value].label} {count}
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
+        </Tabs>
+      ) : null}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <Input
           size="lg"
@@ -845,9 +857,6 @@ export function ProviderModelsSection({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="chat">对话</SelectItem>
-                    <SelectItem value="image">图像</SelectItem>
-                    <SelectItem value="image-edit">图像编辑</SelectItem>
-                    <SelectItem value="video">视频</SelectItem>
                     <SelectItem value="asr">语音识别</SelectItem>
                     <SelectItem value="tts">语音合成</SelectItem>
                     <SelectItem value="audio">音频</SelectItem>

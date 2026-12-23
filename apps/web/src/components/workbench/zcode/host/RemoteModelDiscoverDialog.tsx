@@ -35,12 +35,14 @@ const CAPABILITY_LABELS: Record<ModelCapability, string> = {
 const CAPABILITY_FILTERS = [
   { value: "all", label: "全部" },
   { value: "chat", label: "对话" },
-  { value: "image", label: "图片" },
-  { value: "video", label: "视频" },
   { value: "voice", label: "语音" },
   { value: "retrieval", label: "向量" },
 ] as const;
 type CapabilityFilter = (typeof CAPABILITY_FILTERS)[number]["value"];
+
+function isTextProviderCapability(cap: ModelCapability): boolean {
+  return cap !== "image" && cap !== "image-edit" && cap !== "video";
+}
 
 function matchesCapabilityFilter(
   cap: ModelCapability,
@@ -48,8 +50,6 @@ function matchesCapabilityFilter(
 ): boolean {
   if (filter === "all") return true;
   if (filter === "chat") return cap === "chat";
-  if (filter === "image") return cap === "image" || cap === "image-edit";
-  if (filter === "video") return cap === "video";
   if (filter === "voice")
     return cap === "asr" || cap === "tts" || cap === "audio";
   return cap === "embedding" || cap === "rerank";
@@ -92,8 +92,11 @@ export function RemoteModelDiscoverDialog({
         },
       );
       setEndpoint(result.endpoint);
-      setModels(result.models);
-      const remoteSet = new Set(result.models.map((item) => item.id));
+      const textModels = result.models.filter((item) =>
+        isTextProviderCapability(item.capability),
+      );
+      setModels(textModels);
+      const remoteSet = new Set(textModels.map((item) => item.id));
       setCheckedIds(
         new Set([...existingIds].filter((id) => remoteSet.has(id))),
       );

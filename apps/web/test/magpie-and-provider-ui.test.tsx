@@ -192,9 +192,13 @@ it("单列供应商列表支持状态切换、精简行操作（设置/开关/�
   renderSection(client);
 
   try {
-    // 默认「全部」状态同时显示启用与禁用项；能力筛选仅保留全部/对话/图片/视频。
+    // 顶部采用「文本模型 / 媒体驱动」双页签分离；文本页只保留全部/启用/禁用，不再混入图片/视频能力筛选。
+    expect(screen.getByRole("tab", { name: "文本模型" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "媒体驱动" })).toBeTruthy();
     const activeRow = await screen.findByTestId(`provider-row-${activeId}`);
     expect(screen.getByTestId(`provider-row-${disabledId}`)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "图片" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "视频" })).toBeNull();
     expect(screen.queryByRole("button", { name: "语音" })).toBeNull();
     expect(screen.queryByRole("button", { name: "向量与重排" })).toBeNull();
     expect(within(activeRow).queryByText("已配 Key")).toBeNull();
@@ -244,36 +248,19 @@ it("单列供应商列表支持状态切换、精简行操作（设置/开关/�
     expect(main.getByRole("button", { name: "检测协议" })).toBeTruthy();
     // 模型列表行保持简洁，不再为每一行铺开协议下拉。
     expect(main.queryByRole("combobox", { name: /deepseek-r1/ })).toBeNull();
-    // 「更多端点」隐藏当前主协议（OpenAI Chat），只显示其余协议与 Magpie 风格的图片和视频格式分段。
+    // 「更多端点」隐藏当前主协议（OpenAI Chat），只显示其余对话协议，不再包含图片和视频配置。
     const addresses = main.getByTestId("provider-endpoints-details");
     await userEvent.click(within(addresses).getByText("更多端点"));
     expect(within(addresses).queryByLabelText("OpenAI Chat 地址")).toBeNull();
+    expect(within(addresses).queryByLabelText("图片和视频地址")).toBeNull();
+    expect(
+      within(addresses).queryByRole("group", { name: "图片和视频格式" }),
+    ).toBeNull();
     const responses = within(addresses).getByLabelText("OpenAI Responses 地址");
     fireEvent.change(responses, {
       target: { value: "https://responses.example.test" },
     });
     expect(responses).toHaveProperty("value", "https://responses.example.test");
-    const formatGroup = within(addresses).getByRole("group", {
-      name: "图片和视频格式",
-    });
-    expect(
-      within(formatGroup).getByRole("button", { name: "自动" }),
-    ).toBeTruthy();
-    expect(
-      within(formatGroup).getByRole("button", { name: "OpenAI" }),
-    ).toBeTruthy();
-    const arkButton = within(formatGroup).getByRole("button", {
-      name: "火山方舟",
-    });
-    await userEvent.click(arkButton);
-    expect(arkButton.getAttribute("aria-pressed")).toBe("true");
-    fireEvent.change(within(addresses).getByLabelText("图片和视频地址"), {
-      target: { value: "https://media.example.test" },
-    });
-    expect(within(addresses).getByLabelText("图片和视频地址")).toHaveProperty(
-      "value",
-      "https://media.example.test",
-    );
     // 高级折叠区采用直白中文标题「高级」。
     expect(main.getByText("高级")).toBeTruthy();
   } finally {
@@ -304,6 +291,11 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
               name: "GPT-4.1",
               capability: "chat",
               contextWindow: 1047576,
+            },
+            {
+              id: "gpt-image-2",
+              name: "GPT Image 2",
+              capability: "image",
             },
           ],
         });
@@ -360,7 +352,7 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
     expect(within(chooser).getByText("从 Magpie 同步")).toBeTruthy();
     expect(within(chooser).getByText("自定义")).toBeTruthy();
 
-    // 选择专用媒体接口时隐藏「更多端点」与「检测协议」；切回对话接口时展示精简「更多端点」。
+    // 自定义文本供应商仅提供对话协议，「更多端点」隐藏主协议且不含图片和视频字段。
     await userEvent.click(
       within(chooser).getByTestId("add-provider-choice-custom"),
     );
@@ -370,16 +362,11 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
     const api = within(dialog).getByRole("combobox", { name: "接口类型" });
     expect(api.textContent).toContain("OpenAI Chat");
     await userEvent.click(api);
+    expect(screen.queryByRole("option", { name: "APIMart" })).toBeNull();
     await userEvent.click(
-      await screen.findByRole("option", { name: "APIMart" }),
+      await screen.findByRole("option", { name: "Anthropic" }),
     );
-    expect(api.textContent).toContain("APIMart");
-    expect(
-      within(dialog).queryByTestId("provider-endpoints-details"),
-    ).toBeNull();
-    expect(
-      within(dialog).queryByRole("button", { name: "检测协议" }),
-    ).toBeNull();
+    expect(api.textContent).toContain("Anthropic");
     await userEvent.click(api);
     await userEvent.click(
       await screen.findByRole("option", { name: "OpenAI Chat" }),
@@ -391,9 +378,9 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
     expect(
       within(addEndpoints).queryByLabelText("OpenAI Chat 地址"),
     ).toBeNull();
-    expect(within(addEndpoints).getByLabelText("图片和视频地址")).toBeTruthy();
+    expect(within(addEndpoints).queryByLabelText("图片和视频地址")).toBeNull();
     expect(
-      within(addEndpoints).getByRole("group", { name: "图片和视频格式" }),
+      within(addEndpoints).getByLabelText("OpenAI Responses 地址"),
     ).toBeTruthy();
 
     // 复用 ZCode 添加模型弹窗新增模型，并通过画笔图标编辑。
@@ -427,6 +414,10 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
       within(dialog).getByRole("button", { name: "获取模型" }),
     );
     await within(dialog).findByRole("button", { name: "gpt-4.1" });
+    // 拉取结果自动排除图片和视频模型，避免混入文本供应商。
+    expect(
+      within(dialog).queryByRole("button", { name: "gpt-image-2" }),
+    ).toBeNull();
     expect(discoverPayloads).toEqual([
       {
         protocol: "openai-compatible",
