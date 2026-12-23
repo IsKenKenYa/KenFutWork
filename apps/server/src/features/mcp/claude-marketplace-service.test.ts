@@ -80,8 +80,10 @@ function serviceWith(
     ttlMs?: number;
     now?: () => number;
     readSources?: () => Promise<readonly string[]>;
+    readSourceNames?: () => Promise<Record<string, string>>;
     loadPersistedCache?: () => Promise<string | null>;
     savePersistedCache?: (raw: string) => Promise<void>;
+    prewarm?: boolean;
     fetchFile?: (
       url: string,
       limits: { timeoutMs: number; maxBytes: number },
@@ -106,12 +108,16 @@ function serviceWith(
       },
     readCacheTtlMs: async () => options.ttlMs ?? 60_000,
     ...(options.readSources ? { readSources: options.readSources } : {}),
+    ...(options.readSourceNames
+      ? { readSourceNames: options.readSourceNames }
+      : {}),
     ...(options.loadPersistedCache
       ? { loadPersistedCache: options.loadPersistedCache }
       : {}),
     ...(options.savePersistedCache
       ? { savePersistedCache: options.savePersistedCache }
       : {}),
+    ...(options.prewarm !== undefined ? { prewarm: options.prewarm } : {}),
     now,
   });
   return { service, source };
@@ -552,5 +558,233 @@ describe("Claude 市场读取服务", () => {
     service.read();
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(source.reads).toEqual([]);
+  });
+
+  it("多个自定义来源并发读取且最终按配置顺序稳定追加", async () => {
+    const slowUrl = "https://slow.example.com/market.json";
+    const fastUrl = "https://fast.example.com/market.json";
+    const inner = fileSource({
+      ".claude-plugin/marketplace.json": MARKETPLACE,
+      "plugins/neon/.mcp.json": NEON_MCP,
+      "plugins/convex/.claude-plugin/plugin.json": CONVEX_PLUGIN,
+      [slowUrl]: JSON.stringify({
+        name: "SlowMarket",
+        mcpServers: {
+          first: { type: "http", url: "https://first.example.com/mcp" },
+        },
+      }),
+      [fastUrl]: JSON.stringify({
+        name: "FastMarket",
+        mcpServers: {
+          second: { type: "http", url: "https://second.example.com/mcp" },
+        },
+      }),
+    });
+    const inFlightCustoms = new Set<string>();
+    let releaseSlow: () => void = () => {};
+    const slowGate = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    let sawConcurrentCustoms = false;
+    const { service } = serviceWith({
+      files: {},
+      readSources: async () => [slowUrl, fastUrl],
+      fetchFile: async (url) => {
+        if (url === slowUrl || url === fastUrl) {
+          inFlightCustoms.add(url);
+          if (inFlightCustoms.size === 2) {
+            sawConcurrentCustoms = true;
+            releaseSlow();
+          }
+          if (url === slowUrl) await slowGate;
+        }
+        return inner.fetchFile(url);
+      },
+    });
+    const done = await settle(service);
+    expect(sawConcurrentCustoms).toBe(true);
+    const customIds = done.servers
+      .filter((server) => server.id.startsWith("custom:"))
+      .map((server) => server.id);
+    expect(customIds).toEqual([
+      "custom:0:SlowMarket:first",
+      "custom:1:FastMarket:second",
+    ]);
+    expect(done.sources).toEqual([
+      {
+        id: "official",
+        name: "claude-plugins-official",
+        kind: "official",
+        url: null,
+        state: "ready",
+        count: 2,
+        message: null,
+      },
+      {
+        id: "custom:0",
+        name: "SlowMarket",
+        kind: "custom",
+        url: slowUrl,
+        state: "ready",
+        count: 1,
+        message: null,
+      },
+      {
+        id: "custom:1",
+        name: "FastMarket",
+        kind: "custom",
+        url: fastUrl,
+        state: "ready",
+        count: 1,
+        message: null,
+      },
+    ]);
+    expect(
+      done.servers.find((server) => server.id === "custom:0:SlowMarket:first"),
+    ).toMatchObject({
+      sourceId: "custom:0",
+      sourceName: "SlowMarket",
+    });
+    expect(
+      done.servers.find((server) => server.id === "neon:neon"),
+    ).toMatchObject({
+      sourceId: "official",
+      sourceName: "claude-plugins-official",
+    });
+    service.shutdown();
+  });
+
+  it("旧版持久缓存缺少 sourceSummaries 时自动补全来源摘要和条目 sourceId", async () => {
+    const legacyCache = JSON.stringify({
+      version: 1,
+      completedAt: Date.now(),
+      marketplace: { name: "claude-plugins-official", owner: "Anthropic" },
+      checked: 1,
+      total: 1,
+      unreadable: 0,
+      unreadablePlugins: [],
+      sources: [],
+      servers: [
+        {
+          view: {
+            id: "neon:neon",
+            serverName: "neon",
+            suggestedName: "neon",
+            plugin: "neon",
+            pluginTitle: "Neon",
+            description: "Neon DB",
+            author: null,
+            category: "database",
+            homepage: null,
+            kind: "http",
+            summary: "https://mcp.neon.tech/mcp",
+            inputs: [],
+            addable: true,
+            unsupportedReason: null,
+          },
+          template: null,
+        },
+      ],
+    });
+    const { service } = serviceWith({
+      files: {},
+      loadPersistedCache: async () => legacyCache,
+    });
+    await service.ready();
+    const snap = service.read();
+    expect(snap.sources).toEqual([
+      {
+        id: "official",
+        name: "claude-plugins-official",
+        kind: "official",
+        url: null,
+        state: "ready",
+        count: 1,
+        message: null,
+      },
+    ]);
+    expect(snap.servers[0]).toMatchObject({
+      sourceId: "official",
+      sourceName: "claude-plugins-official",
+    });
+    service.shutdown();
+  });
+
+  it("prewarm 在无缓存时启动自动预热，命中新鲜缓存时不重复联网", async () => {
+    let saved: string | null = null;
+    const cold = serviceWith({
+      prewarm: true,
+      loadPersistedCache: async () => null,
+      savePersistedCache: async (raw) => {
+        saved = raw;
+      },
+    });
+    await cold.service.ready();
+    // 即使从未手动调用 read()，prewarm 也会把后台抓取跑完
+    for (let index = 0; index < 200 && saved === null; index += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(saved).not.toBeNull();
+    const coldSnapshot = cold.service.read();
+    expect(coldSnapshot.state).toBe("ready");
+    expect(coldSnapshot.servers).toHaveLength(2);
+    cold.service.shutdown();
+
+    // 命中新鲜持久缓存时，prewarm 不会再发起网络请求
+    const warm = serviceWith({
+      prewarm: true,
+      files: {},
+      loadPersistedCache: async () => saved,
+    });
+    await warm.service.ready();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(warm.source.reads).toEqual([]);
+    expect(warm.service.read().servers).toHaveLength(2);
+    warm.service.shutdown();
+  });
+
+  it("probe 校验自定义 MCP 市场清单，readSourceNames 覆盖显示名", async () => {
+    const customUrl = "https://custom.example.com/mcp-market.json";
+    const { service } = serviceWith({
+      files: {
+        ".claude-plugin/marketplace.json": MARKETPLACE,
+        "plugins/neon/.mcp.json": NEON_MCP,
+        "plugins/convex/.claude-plugin/plugin.json": CONVEX_PLUGIN,
+        [customUrl]: JSON.stringify({
+          name: "Manifest Name",
+          description: "团队 MCP 清单",
+          mcpServers: {
+            alpha: { type: "http", url: "https://alpha.example.com/mcp" },
+            beta: { command: "npx", args: ["-y", "beta-mcp"] },
+          },
+        }),
+      },
+      readSources: async () => [customUrl],
+      readSourceNames: async () => ({ [customUrl]: "自定义团队源" }),
+    });
+    const probed = await service.probe(customUrl);
+    expect(probed).toEqual({
+      url: customUrl,
+      name: "Manifest Name",
+      description: "团队 MCP 清单",
+      count: 2,
+      kind: "mcp",
+    });
+    await expect(service.probe("file:///tmp/mcp.json")).rejects.toThrow(
+      /http 或 https/,
+    );
+    await expect(
+      service.probe("https://custom.example.com/missing.json"),
+    ).rejects.toThrow(/读不到市场清单/);
+
+    const snapshot = await settle(service);
+    expect(
+      snapshot.sources?.find((source) => source.url === customUrl)?.name,
+    ).toBe("自定义团队源");
+    expect(
+      snapshot.servers.find((server) => server.serverName === "alpha")
+        ?.sourceName,
+    ).toBe("自定义团队源");
+    service.shutdown();
   });
 });

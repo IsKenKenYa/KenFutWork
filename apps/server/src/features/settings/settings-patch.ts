@@ -184,6 +184,12 @@ function governanceWrites({
     ...(patch.skillMarketSources === undefined
       ? []
       : [["skillMarketSources", patch.skillMarketSources]]),
+    ...(patch.pluginMarketSources === undefined
+      ? []
+      : [["pluginMarketSources", patch.pluginMarketSources]]),
+    ...(patch.marketSourceNames === undefined
+      ? []
+      : [["marketSourceNames", patch.marketSourceNames]]),
   ]);
   if (Object.keys(runtimePatch).length > 0) {
     writes.push(writer.upsertRuntimeGovernance(instanceId, runtimePatch));

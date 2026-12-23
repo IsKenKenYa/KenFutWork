@@ -80,6 +80,7 @@ import type {
   ApprovalHostContext,
 } from "../permissions/approval-types.js";
 import type { PermissionService } from "../permissions/permission-service.js";
+import type { PluginMarketSourceController } from "../plugins/market-source.js";
 import type { PluginRegistryService } from "../plugins/plugin-registry-service.js";
 import type { ProcessSandbox } from "../process-sandbox/types.js";
 import type { ProjectService } from "../projects/project-service.js";
@@ -199,6 +200,7 @@ export interface CodeUiServiceDeps {
     method: string,
   ) => CodeUiHostRpcHandler | undefined;
   plugins?: PluginRegistryService;
+  pluginMarketSources?: () => PluginMarketSourceController | undefined;
   /** 项目长期记忆通道（设置页目录与记忆文件读取）。 */
   memory?: ProjectMemoryRpc;
   checkpoints?: CheckpointService;
@@ -533,6 +535,9 @@ export class CodeUiService {
     this.plugins = deps.plugins
       ? createCodeUiPluginsHost({
           registry: deps.plugins,
+          ...(deps.pluginMarketSources
+            ? { marketSources: deps.pluginMarketSources }
+            : {}),
           resolveInstanceId: async (actor) =>
             (await deps.localInstance.resolve(actor)).instanceId,
           workspace: async (actor, request) => {

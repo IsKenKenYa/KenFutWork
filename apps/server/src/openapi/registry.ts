@@ -213,6 +213,8 @@ import {
   localAccessTicketRequestSchema,
   localAccessTicketResponseSchema,
   marketplaceInstallRequestSchema,
+  marketSourceValidateRequestSchema,
+  marketSourceValidateResponseSchema,
   mcpOAuthAuthorizeRequestSchema,
   mcpOAuthAuthorizeResponseSchema,
   mcpOAuthCallbackQuerySchema,
@@ -2885,7 +2887,7 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     }),
     summary: "读取 Claude Code 市场的 MCP 服务",
     description:
-      "官方市场 anthropics/claude-plugins-official 的 MCP 服务随插件分发。首次调用在后台开始读取（约十几秒），按 checked/total 轮询进度；state=loading 时 servers 是已读到的部分，读完整体替换并缓存，缓存过期先给旧结果再后台重读。未装配市场返回 503。",
+      "合并官方市场 anthropics/claude-plugins-official 与用户自定义 mcpMarketSources 清单的 MCP 服务，响应携带 sources（各市场源状态与条目数）及条目 sourceId/sourceName。首次调用在后台开始读取，按 checked/total 轮询进度；state=loading 时 servers 是已读到的部分，读完整体替换并缓存，缓存过期先给旧结果再后台重读。未装配市场返回 503。",
   },
   {
     method: "post",
@@ -2898,6 +2900,18 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "按市场定义添加 MCP 服务器",
     description:
       "按市场条目 id 取回服务定义，用 values 替换声明里的变量后落库并连接；同名已存在返回 409，定义不在当前结果或变量缺失返回 400 mcp_marketplace_failed。需已授权的本机接入。",
+  },
+  {
+    method: "post",
+    path: "/api/mcp/claude-marketplace/sources/validate",
+    tag: "mcp",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: marketSourceValidateRequestSchema,
+    responseSchema: marketSourceValidateResponseSchema,
+    summary: "校验自定义 MCP 市场清单地址",
+    description:
+      "只读拉取并校验用户填写的 MCP 市场 JSON 地址（需包含 mcpServers 对象及有效条目），返回清单名称、说明与条目数量，不写入实例设置。未装配市场返回 503，地址或清单无效返回 400。",
   },
   {
     method: "post",
@@ -3077,7 +3091,19 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     responseSchema: pluginMarketSourcesResponseSchema,
     summary: "读取外部插件市场源",
     description:
-      "按部署配置（KENFUTWORK_PLUGIN_MARKET_SOURCES）逐个读取外部市场清单，归一化为可安装条目并识别 Claude Code / Pi / DSH 生态；未配置来源返回 503。读取失败如实返回 state=error 与原因，不静默返回空列表。只读公开文件，响应不含任何凭据。",
+      "合并环境变量（KENFUTWORK_PLUGIN_MARKET_SOURCES，只读）与实例设置（pluginMarketSources，可增删）中的外部市场清单，归一化为可安装条目并识别 Claude Code / Pi / DSH 生态；未装配服务返回 503。读取失败如实返回 state=error 与原因，不静默返回空列表。只读公开文件，响应不含任何凭据。",
+  },
+  {
+    method: "post",
+    path: "/api/plugins/market-sources/validate",
+    tag: "plugins",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: marketSourceValidateRequestSchema,
+    responseSchema: marketSourceValidateResponseSchema,
+    summary: "校验外部插件市场清单地址",
+    description:
+      "只读拉取并校验用户填写的外部插件市场 JSON 地址（需包含 plugins 数组），返回清单名称、生态类型（claude/pi/dsh）、说明与条目数量，不写入实例设置。未装配服务返回 503，地址或清单无效返回 400。",
   },
   {
     method: "post",
@@ -3836,10 +3862,31 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     querySchema: z.object({
       q: z.string().optional().describe("搜索关键词"),
       page: z.string().optional().describe("页码"),
-      limit: z.string().optional().describe("每页条数"),
+      limit: z.string().optional().describe("每页条数（1-100）"),
+      source: z
+        .string()
+        .optional()
+        .describe("市场源筛选：all（默认）/ official / custom:<index>"),
+      refresh: z
+        .string()
+        .optional()
+        .describe("传 1 跳过自定义市场源缓存重新读取"),
     }),
     summary: "搜索技能市场",
-    description: "经 npm registry 搜索 skills.sh 技能市场。市场故障返回 502。",
+    description:
+      "合并内置 skills.sh（npm registry）与用户自定义 skillMarketSources 清单进行搜索和分页，支持按 source 切换单个市场源并返回 sources 源状态与条目统计。市场故障返回 502。",
+  },
+  {
+    method: "post",
+    path: "/api/skills/marketplace/sources/validate",
+    tag: "skills",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: marketSourceValidateRequestSchema,
+    responseSchema: marketSourceValidateResponseSchema,
+    summary: "校验自定义技能市场清单地址",
+    description:
+      "只读拉取并校验用户填写的技能市场 JSON 地址（需包含 skills 数组），返回清单名称、说明与条目数量，不写入实例设置。地址或清单无效返回 400。",
   },
   {
     method: "get",

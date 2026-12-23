@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  clearSkillCustomSourceCache,
   matchesMarketQuery,
   searchCustomSkillSources,
+  searchCustomSkillSourcesWithMeta,
 } from "./marketplace-service.js";
 
 afterEach(() => {
+  clearSkillCustomSourceCache();
   vi.unstubAllGlobals();
 });
 
@@ -123,5 +126,65 @@ describe("自定义技能市场来源", () => {
         "",
       ),
     ).toEqual([]);
+  });
+
+  it("searchCustomSkillSourcesWithMeta 并发拉取、缓存结果并如实报告失败源", async () => {
+    let okFetches = 0;
+    const goodUrl = "https://good.example.com/skills.json";
+    const badUrl = "https://bad.example.com/skills.json";
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url === goodUrl) {
+        okFetches += 1;
+        return Response.json({
+          name: "优质源",
+          skills: [
+            {
+              name: "alpha",
+              description: "第一个技能",
+              url: "https://github.com/acme/alpha",
+            },
+          ],
+        });
+      }
+      return new Response(null, { status: 503 });
+    });
+
+    const first = await searchCustomSkillSourcesWithMeta([goodUrl, badUrl], "");
+    expect(first.skills).toMatchObject([
+      {
+        name: "alpha",
+        sourceId: "custom:0",
+        sourceName: "优质源",
+      },
+    ]);
+    expect(first.sources).toEqual([
+      {
+        id: "custom:0",
+        name: "优质源",
+        kind: "custom",
+        url: goodUrl,
+        state: "ready",
+        count: 1,
+        message: null,
+      },
+      {
+        id: "custom:1",
+        name: "bad.example.com",
+        kind: "custom",
+        url: badUrl,
+        state: "failed",
+        count: 0,
+        message: "读取失败（HTTP 503）",
+      },
+    ]);
+    expect(okFetches).toBe(1);
+
+    // 命中缓存时不重复拉取正常源
+    await searchCustomSkillSourcesWithMeta([goodUrl], "");
+    expect(okFetches).toBe(1);
+
+    // refresh: true 强制重新拉取
+    await searchCustomSkillSourcesWithMeta([goodUrl], "", { refresh: true });
+    expect(okFetches).toBe(2);
   });
 });

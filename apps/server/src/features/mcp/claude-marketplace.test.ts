@@ -278,6 +278,48 @@ describe("插件定义读取", () => {
       true,
     );
   });
+
+  it("并行发起 .mcp.json 与 plugin.json 读取，合并顺序仍保持后者覆盖前者", async () => {
+    const started: string[] = [];
+    let releaseBoth: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releaseBoth = resolve;
+    });
+    const result = await readPluginDefinitions({
+      readFile: async (relativePath) => {
+        started.push(relativePath);
+        if (started.length === 2) releaseBoth();
+        await gate;
+        if (relativePath === ".mcp.json") {
+          return JSON.stringify({
+            mcpServers: {
+              shared: { type: "http", url: "https://from-mcp-json/mcp" },
+              onlyMcp: { command: "npx", args: ["-y", "a"] },
+            },
+          });
+        }
+        if (relativePath === ".claude-plugin/plugin.json") {
+          return JSON.stringify({
+            name: "parallel-plugin",
+            mcpServers: {
+              shared: { type: "http", url: "https://from-plugin-json/mcp" },
+            },
+          });
+        }
+        return null;
+      },
+    });
+    expect(started.sort()).toEqual([".claude-plugin/plugin.json", ".mcp.json"]);
+    expect(
+      result.servers.find((entry) => entry.name === "shared")?.spec,
+    ).toEqual({
+      type: "http",
+      url: "https://from-plugin-json/mcp",
+    });
+    expect(
+      result.servers.find((entry) => entry.name === "onlyMcp"),
+    ).toBeDefined();
+  });
 });
 
 describe("服务定义换算", () => {

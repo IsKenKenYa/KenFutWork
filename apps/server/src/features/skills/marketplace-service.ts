@@ -33,8 +33,20 @@ const NPM_REGISTRY_BASE = "https://registry.npmjs.org";
 const SKILLS_SH_BASE = "https://skills.sh";
 const SKILL_KEYWORD = "agent-skill";
 const USER_AGENT = "KenFutWork-Marketplace/1.0";
-const MAX_PAGE_SIZE = 50;
+const MAX_PAGE_SIZE = 100;
 const FETCH_TIMEOUT_MS = 15_000;
+const CUSTOM_SOURCE_CACHE_TTL_MS = 5 * 60_000;
+
+export const OFFICIAL_SKILL_SOURCE_ID = "official";
+export const OFFICIAL_SKILL_SOURCE_NAME = "skills.sh";
+export const SKILLS_SH_SEARCH_SOURCE_ID = "skills-sh";
+export const SKILLS_SH_SEARCH_SOURCE_NAME = "skills.sh 精选搜索";
+export const ANTHROPIC_SKILLS_SOURCE_ID = "anthropic-skills";
+export const ANTHROPIC_SKILLS_SOURCE_NAME = "Anthropic 官方技能";
+export const ANTHROPIC_SKILLS_MARKETPLACE_URL =
+  "https://raw.githubusercontent.com/anthropics/skills/main/.claude-plugin/marketplace.json";
+const ANTHROPIC_SKILLS_REPO_BASE = "https://github.com/anthropics/skills";
+const SKILLS_SH_DEFAULT_QUERY = "agent";
 
 // ── Error Class ────────────────────────────────────────────────────────────
 
@@ -53,6 +65,16 @@ export class MarketplaceError extends Error {
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
+export interface SkillMarketplaceSource {
+  id: string;
+  name: string;
+  kind: "official" | "builtin" | "custom";
+  url: string | null;
+  state: "ready" | "failed";
+  count: number;
+  message: string | null;
+}
+
 export interface MarketplaceSkill {
   packageName: string;
   name: string;
@@ -65,6 +87,8 @@ export interface MarketplaceSkill {
   repository?: string;
   license?: string;
   installUrl?: string;
+  sourceId?: string;
+  sourceName?: string;
 }
 
 /** 复用 MCP 市场的读取预算，避免为自定义技能市场另写一套超时/体积数字。 */
@@ -122,6 +146,553 @@ async function fetchCustomSkillManifest(url: string): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+interface CachedCustomSkillSource {
+  readAt: number;
+  name: string;
+  state: "ready" | "failed";
+  message: string | null;
+  skills: MarketplaceSkill[];
+}
+
+const customSourceCache = new Map<string, CachedCustomSkillSource>();
+
+const claudeSkillMarketplaceSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  metadata: z
+    .object({
+      description: z.string().max(2_000).optional(),
+    })
+    .optional(),
+  plugins: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(120),
+        description: z.string().max(2_000).optional(),
+        skills: z.array(z.string().trim().min(1)).optional(),
+      }),
+    )
+    .max(500),
+});
+
+function inferGitHubRepoBaseFromManifestUrl(manifestUrl: string): string {
+  const match =
+    /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)\//u.exec(
+      manifestUrl,
+    );
+  if (match) {
+    return `https://github.com/${match[1]}/${match[2]}/tree/${match[3]}`;
+  }
+  return `${ANTHROPIC_SKILLS_REPO_BASE}/tree/main`;
+}
+
+function parseClaudeSkillEntries(
+  json: unknown,
+  manifestUrl: string,
+  sourceId: string,
+  sourceName: string,
+): {
+  name: string | null;
+  description: string | null;
+  skills: MarketplaceSkill[];
+} | null {
+  const parsed = claudeSkillMarketplaceSchema.safeParse(json);
+  if (!parsed.success) return null;
+  const repoTreeBase = inferGitHubRepoBaseFromManifestUrl(manifestUrl);
+  const seenSlugs = new Set<string>();
+  const skills: MarketplaceSkill[] = [];
+  for (const plugin of parsed.data.plugins) {
+    for (const rawPath of plugin.skills ?? []) {
+      const normalized = rawPath
+        .replace(/\\/gu, "/")
+        .replace(/^\.\//u, "")
+        .replace(/^\/+|\/+$/gu, "");
+      if (!normalized || normalized.includes("..")) continue;
+      if (seenSlugs.has(normalized)) continue;
+      seenSlugs.add(normalized);
+      const slug = normalized.split("/").pop() || normalized;
+      skills.push({
+        packageName: `${sourceId}:${slug}`,
+        name: slug,
+        description: plugin.description ?? "",
+        author: sourceName,
+        version: "1.0.0",
+        downloads: 0,
+        keywords: [plugin.name],
+        homepage: `${repoTreeBase}/${normalized}`,
+        repository: repoTreeBase.replace(/\/tree\/[^/]+$/u, ""),
+        installUrl: `${repoTreeBase}/${normalized}`,
+        sourceId,
+        sourceName,
+      });
+    }
+  }
+  if (skills.length === 0) return null;
+  return {
+    name: parsed.data.name ?? null,
+    description: parsed.data.metadata?.description ?? null,
+    skills,
+  };
+}
+
+export function clearSkillCustomSourceCache(): void {
+  customSourceCache.clear();
+  builtinSkillCache.clear();
+}
+
+const builtinSkillCache = new Map<
+  string,
+  {
+    readAt: number;
+    state: "ready" | "failed";
+    message: string | null;
+    skills: MarketplaceSkill[];
+  }
+>();
+
+export async function searchAnthropicSkillsMarketplace(
+  query: string,
+  options: { refresh?: boolean } = {},
+): Promise<{
+  skills: MarketplaceSkill[];
+  source: SkillMarketplaceSource;
+}> {
+  const cacheKey = ANTHROPIC_SKILLS_SOURCE_ID;
+  const cached = builtinSkillCache.get(cacheKey);
+  let loaded = cached;
+  if (
+    options.refresh ||
+    !loaded ||
+    Date.now() - loaded.readAt >= CUSTOM_SOURCE_CACHE_TTL_MS
+  ) {
+    try {
+      const text = await fetchCustomSkillManifest(
+        ANTHROPIC_SKILLS_MARKETPLACE_URL,
+      );
+      const json: unknown = JSON.parse(text);
+      const parsed = parseClaudeSkillEntries(
+        json,
+        ANTHROPIC_SKILLS_MARKETPLACE_URL,
+        ANTHROPIC_SKILLS_SOURCE_ID,
+        ANTHROPIC_SKILLS_SOURCE_NAME,
+      );
+      if (!parsed) throw new Error("Anthropic 技能清单缺少有效的 skills 列表");
+      loaded = {
+        readAt: Date.now(),
+        state: "ready",
+        message: null,
+        skills: parsed.skills,
+      };
+      builtinSkillCache.set(cacheKey, loaded);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      loaded = {
+        readAt: Date.now(),
+        state: "failed",
+        message: reason,
+        skills: [],
+      };
+      builtinSkillCache.delete(cacheKey);
+    }
+  }
+  const matched = loaded.skills.filter((skill) =>
+    matchesMarketQuery(
+      {
+        name: skill.name,
+        description: skill.description,
+        keywords: skill.keywords,
+      },
+      query,
+    ),
+  );
+  return {
+    skills: matched,
+    source: {
+      id: ANTHROPIC_SKILLS_SOURCE_ID,
+      name: ANTHROPIC_SKILLS_SOURCE_NAME,
+      kind: "builtin",
+      url: ANTHROPIC_SKILLS_MARKETPLACE_URL,
+      state: loaded.state,
+      count: loaded.state === "ready" ? matched.length : 0,
+      message: loaded.message,
+    },
+  };
+}
+
+export async function searchSkillsShLive(
+  query: string,
+  limit = 20,
+  options: { refresh?: boolean } = {},
+): Promise<{
+  skills: MarketplaceSkill[];
+  source: SkillMarketplaceSource;
+}> {
+  const safeLimit = Math.max(1, Math.min(limit, 50));
+  const trimmed = query.trim();
+  const effectiveQuery =
+    trimmed.length >= 2 ? trimmed : SKILLS_SH_DEFAULT_QUERY;
+  const cacheKey = `${SKILLS_SH_SEARCH_SOURCE_ID}:${effectiveQuery.toLowerCase()}:${safeLimit}`;
+  const cached = builtinSkillCache.get(cacheKey);
+  let loaded = cached;
+  if (
+    options.refresh ||
+    !loaded ||
+    Date.now() - loaded.readAt >= CUSTOM_SOURCE_CACHE_TTL_MS
+  ) {
+    try {
+      const params = new URLSearchParams({
+        q: effectiveQuery,
+        limit: String(safeLimit),
+      });
+      const response = await fetch(`${SKILLS_SH_BASE}/api/search?${params}`, {
+        headers: { accept: "application/json", "user-agent": USER_AGENT },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (!response.ok) {
+        throw new Error(`skills.sh 搜索失败（HTTP ${response.status}）`);
+      }
+      const payload = (await response.json()) as {
+        skills?: Array<{
+          id?: string;
+          source?: string;
+          skillId?: string;
+          name?: string;
+          installs?: number;
+        }>;
+      };
+      const skills: MarketplaceSkill[] = [];
+      for (const item of payload.skills ?? []) {
+        const repoSource = item.source?.trim();
+        const skillId = item.skillId?.trim();
+        const name = item.name?.trim() || skillId;
+        if (!repoSource || !skillId || !name) continue;
+        const installs = typeof item.installs === "number" ? item.installs : 0;
+        skills.push({
+          packageName: `${SKILLS_SH_SEARCH_SOURCE_ID}:${repoSource}/${skillId}`,
+          name,
+          description: `${repoSource}${installs > 0 ? ` · ${installs.toLocaleString()} 次安装` : ""}`,
+          author: repoSource.split("/")[0] || repoSource,
+          version: "latest",
+          downloads: installs,
+          keywords: [repoSource, skillId],
+          homepage: `${SKILLS_SH_BASE}/${repoSource}/${skillId}`,
+          repository: `https://github.com/${repoSource}`,
+          installUrl: `${SKILLS_SH_BASE}/api/download/${repoSource}/${skillId}`,
+          sourceId: SKILLS_SH_SEARCH_SOURCE_ID,
+          sourceName: SKILLS_SH_SEARCH_SOURCE_NAME,
+        });
+      }
+      loaded = {
+        readAt: Date.now(),
+        state: "ready",
+        message: null,
+        skills,
+      };
+      builtinSkillCache.set(cacheKey, loaded);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      loaded = {
+        readAt: Date.now(),
+        state: "failed",
+        message: reason,
+        skills: [],
+      };
+      builtinSkillCache.delete(cacheKey);
+    }
+  }
+  return {
+    skills: loaded.skills,
+    source: {
+      id: SKILLS_SH_SEARCH_SOURCE_ID,
+      name: SKILLS_SH_SEARCH_SOURCE_NAME,
+      kind: "builtin",
+      url: SKILLS_SH_BASE,
+      state: loaded.state,
+      count: loaded.skills.length,
+      message: loaded.message,
+    },
+  };
+}
+
+export function getCachedBuiltinSkillSources(): SkillMarketplaceSource[] {
+  const anthropic = builtinSkillCache.get(ANTHROPIC_SKILLS_SOURCE_ID);
+  const skillsSh = [...builtinSkillCache.entries()].find(([key]) =>
+    key.startsWith(`${SKILLS_SH_SEARCH_SOURCE_ID}:`),
+  )?.[1];
+  return [
+    {
+      id: SKILLS_SH_SEARCH_SOURCE_ID,
+      name: SKILLS_SH_SEARCH_SOURCE_NAME,
+      kind: "builtin",
+      url: SKILLS_SH_BASE,
+      state: skillsSh?.state ?? "ready",
+      count: skillsSh?.skills.length ?? 0,
+      message: skillsSh?.message ?? null,
+    },
+    {
+      id: ANTHROPIC_SKILLS_SOURCE_ID,
+      name: ANTHROPIC_SKILLS_SOURCE_NAME,
+      kind: "builtin",
+      url: ANTHROPIC_SKILLS_MARKETPLACE_URL,
+      state: anthropic?.state ?? "ready",
+      count: anthropic?.skills.length ?? 0,
+      message: anthropic?.message ?? null,
+    },
+  ];
+}
+
+function customSourceFallbackName(url: string): string {
+  try {
+    return new URL(url).hostname || "自定义市场";
+  } catch {
+    return "自定义市场";
+  }
+}
+
+/**
+ * 校验单个自定义技能市场 JSON 地址（真实拉取并按清单规则解析，不写入缓存）。
+ */
+export async function validateCustomSkillMarketSource(rawUrl: string): Promise<{
+  url: string;
+  name: string | null;
+  description: string | null;
+  count: number;
+  kind: "skill";
+}> {
+  const normalized = rawUrl.trim();
+  const parsedUrl = httpUrlSchema.safeParse(normalized);
+  if (!parsedUrl.success) {
+    throw new Error("请输入有效的 http(s) 市场清单地址。");
+  }
+  const text = await fetchCustomSkillManifest(normalized);
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new Error("清单不是合法 JSON。");
+  }
+  const parsed = customSkillMarketManifestSchema.safeParse(json);
+  if (!parsed.success) {
+    const claudeParsed = parseClaudeSkillEntries(
+      json,
+      normalized,
+      "claude",
+      customSourceFallbackName(normalized),
+    );
+    if (!claudeParsed) {
+      throw new Error(
+        "清单缺少有效的 skills 数组（或 Claude plugins[].skills），无法识别条目。",
+      );
+    }
+    return {
+      url: normalized,
+      name: claudeParsed.name ?? customSourceFallbackName(normalized),
+      description: claudeParsed.description,
+      count: claudeParsed.skills.length,
+      kind: "skill",
+    };
+  }
+  if (parsed.data.skills.length === 0) {
+    throw new Error("清单里没有可用技能条目。");
+  }
+  return {
+    url: normalized,
+    name: parsed.data.name ?? customSourceFallbackName(normalized),
+    description: parsed.data.description ?? null,
+    count: parsed.data.skills.length,
+    kind: "skill",
+  };
+}
+
+async function loadCustomSkillSource(
+  sourceIndex: number,
+  url: string,
+  options: { refresh?: boolean; customName?: string } = {},
+): Promise<CachedCustomSkillSource> {
+  const customName = options.customName?.trim();
+  const cached = customSourceCache.get(url);
+  if (
+    !options.refresh &&
+    cached &&
+    Date.now() - cached.readAt < CUSTOM_SOURCE_CACHE_TTL_MS
+  ) {
+    if (customName && cached.name !== customName) {
+      return { ...cached, name: customName };
+    }
+    return cached;
+  }
+  try {
+    const text = await fetchCustomSkillManifest(url);
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new Error("清单不是合法 JSON");
+    }
+    const sourceId = `custom:${sourceIndex}`;
+    const parsed = customSkillMarketManifestSchema.safeParse(json);
+    let sourceName: string;
+    let skills: MarketplaceSkill[];
+    if (parsed.success) {
+      sourceName =
+        customName || parsed.data.name || customSourceFallbackName(url);
+      skills = parsed.data.skills.map((skill, skillIndex) => ({
+        packageName: `custom:${sourceIndex}:${skillIndex}:${skill.name}`,
+        name: skill.name,
+        description: skill.description ?? "",
+        author: skill.author ?? sourceName,
+        version: skill.version ?? "1.0.0",
+        downloads: 0,
+        keywords: [],
+        ...(skill.homepage ? { homepage: skill.homepage } : {}),
+        ...(skill.repository ? { repository: skill.repository } : {}),
+        ...(skill.license ? { license: skill.license } : {}),
+        installUrl: skill.url,
+        sourceId,
+        sourceName,
+      }));
+    } else {
+      const claudeParsed = parseClaudeSkillEntries(
+        json,
+        url,
+        sourceId,
+        customName || customSourceFallbackName(url),
+      );
+      if (!claudeParsed) throw new Error("清单缺少 skills 条目");
+      sourceName =
+        customName || claudeParsed.name || customSourceFallbackName(url);
+      skills = claudeParsed.skills.map((skill) => ({
+        ...skill,
+        author: sourceName,
+        sourceId,
+        sourceName,
+      }));
+    }
+    const entry: CachedCustomSkillSource = {
+      readAt: Date.now(),
+      name: sourceName,
+      state: "ready",
+      message: null,
+      skills,
+    };
+    customSourceCache.set(url, entry);
+    return entry;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn(`[marketplace] 自定义技能市场读取失败 ${url}：`, reason);
+    const failed: CachedCustomSkillSource = {
+      readAt: Date.now(),
+      name: customName || customSourceFallbackName(url),
+      state: "failed",
+      message: reason,
+      skills: [],
+    };
+    customSourceCache.delete(url);
+    return failed;
+  }
+}
+
+/**
+ * 并发读取用户添加的自定义技能市场清单，并带上每个来源的状态、计数与失败原因。
+ * 清单是公开 JSON：`{ name?, description?, skills: [{ name, description?, url, ... }] }`。
+ */
+export async function searchCustomSkillSourcesWithMeta(
+  urls: readonly string[],
+  query: string,
+  options: {
+    refresh?: boolean;
+    onlySourceId?: string;
+    sourceNames?: Record<string, string>;
+  } = {},
+): Promise<{
+  skills: MarketplaceSkill[];
+  sources: SkillMarketplaceSource[];
+}> {
+  const unique = [...new Set(urls.map((url) => url.trim()).filter(Boolean))];
+  if (unique.length === 0) return { skills: [], sources: [] };
+  const loaded = await Promise.all(
+    unique.map(async (url, sourceIndex) => {
+      const id = `custom:${sourceIndex}`;
+      const customName = options.sourceNames?.[url]?.trim();
+      if (options.onlySourceId && options.onlySourceId !== id) {
+        const cached = customSourceCache.get(url);
+        return {
+          id,
+          url,
+          entry: cached
+            ? customName
+              ? { ...cached, name: customName }
+              : cached
+            : ({
+                readAt: 0,
+                name: customName || customSourceFallbackName(url),
+                state: "ready" as const,
+                message: null,
+                skills: [],
+              } satisfies CachedCustomSkillSource),
+          includeItems: false,
+        };
+      }
+      const entry = await loadCustomSkillSource(sourceIndex, url, {
+        ...(options.refresh !== undefined ? { refresh: options.refresh } : {}),
+        ...(customName ? { customName } : {}),
+      });
+      return { id, url, entry, includeItems: true };
+    }),
+  );
+  const skills: MarketplaceSkill[] = [];
+  const sources: SkillMarketplaceSource[] = loaded.map(
+    ({ id, url, entry, includeItems }) => {
+      const matched = entry.skills.filter((skill) =>
+        matchesMarketQuery(
+          {
+            name: skill.name,
+            description: skill.description,
+            keywords: skill.keywords,
+          },
+          query,
+        ),
+      );
+      if (includeItems) {
+        // 确保 sourceId 跟随当前索引稳定对齐（缓存命中后索引可能变动）。
+        for (const item of matched) {
+          skills.push({ ...item, sourceId: id, sourceName: entry.name });
+        }
+      }
+      return {
+        id,
+        name: entry.name,
+        kind: "custom" as const,
+        url,
+        state: entry.state,
+        count: includeItems ? matched.length : entry.skills.length,
+        message: entry.message,
+      };
+    },
+  );
+  return { skills, sources };
+}
+
+/** 从内存缓存读取已加载过的自定义来源摘要（分页翻页时不重复发网络请求）。 */
+export function getCachedCustomSkillSourceSummaries(
+  urls: readonly string[],
+  sourceNames?: Record<string, string>,
+): SkillMarketplaceSource[] {
+  const unique = [...new Set(urls.map((url) => url.trim()).filter(Boolean))];
+  return unique.map((url, sourceIndex) => {
+    const cached = customSourceCache.get(url);
+    const customName = sourceNames?.[url]?.trim();
+    return {
+      id: `custom:${sourceIndex}`,
+      name: customName || cached?.name || customSourceFallbackName(url),
+      kind: "custom" as const,
+      url,
+      state: cached?.state ?? "ready",
+      count: cached?.skills.length ?? 0,
+      message: cached?.message ?? null,
+    };
+  });
+}
+
 /**
  * 读取用户添加的自定义技能市场清单。
  * 清单是公开 JSON：`{ name?, description?, skills: [{ name, description?, url, ... }] }`。
@@ -131,61 +702,14 @@ export async function searchCustomSkillSources(
   urls: readonly string[],
   query: string,
 ): Promise<MarketplaceSkill[]> {
-  const unique = [...new Set(urls.map((url) => url.trim()).filter(Boolean))];
-  if (unique.length === 0) return [];
-  const results: MarketplaceSkill[] = [];
-  for (const [sourceIndex, url] of unique.entries()) {
-    try {
-      const text = await fetchCustomSkillManifest(url);
-      let json: unknown;
-      try {
-        json = JSON.parse(text);
-      } catch {
-        throw new Error("清单不是合法 JSON");
-      }
-      const parsed = customSkillMarketManifestSchema.safeParse(json);
-      if (!parsed.success) throw new Error("清单缺少 skills 条目");
-      const sourceName = parsed.data.name ?? new URL(url).hostname;
-      for (const [skillIndex, skill] of parsed.data.skills.entries()) {
-        if (
-          !matchesMarketQuery(
-            {
-              name: skill.name,
-              description: skill.description ?? "",
-              keywords: [],
-            },
-            query,
-          )
-        ) {
-          continue;
-        }
-        results.push({
-          packageName: `custom:${sourceIndex}:${skillIndex}:${skill.name}`,
-          name: skill.name,
-          description: skill.description ?? "",
-          author: skill.author ?? sourceName,
-          version: skill.version ?? "1.0.0",
-          downloads: 0,
-          keywords: [],
-          ...(skill.homepage ? { homepage: skill.homepage } : {}),
-          ...(skill.repository ? { repository: skill.repository } : {}),
-          ...(skill.license ? { license: skill.license } : {}),
-          installUrl: skill.url,
-        });
-      }
-    } catch (error) {
-      console.warn(
-        `[marketplace] 自定义技能市场读取失败 ${url}：`,
-        error instanceof Error ? error.message : String(error),
-      );
-    }
-  }
-  return results;
+  const { skills } = await searchCustomSkillSourcesWithMeta(urls, query);
+  return skills;
 }
 
 export interface MarketplaceSearchResult {
   skills: MarketplaceSkill[];
   total: number;
+  sources?: SkillMarketplaceSource[];
 }
 
 export interface MarketplaceSkillDetail extends MarketplaceSkill {
@@ -349,6 +873,8 @@ export async function searchMarketplace(
       version: pkg.version,
       downloads: Math.round((obj.score?.detail?.popularity ?? 0) * 20000),
       keywords: pkg.keywords ?? [],
+      sourceId: OFFICIAL_SKILL_SOURCE_ID,
+      sourceName: OFFICIAL_SKILL_SOURCE_NAME,
     };
     if (pkg.links?.homepage) result.homepage = pkg.links.homepage;
     if (pkg.links?.repository) result.repository = pkg.links.repository;
@@ -507,21 +1033,47 @@ export async function installFromMarketplace(
  * The API returns: { files: [{path, contents}], hash }
  * This is the fastest way to get skill files without cloning a repo.
  */
-async function trySkillsShDownload(
+export async function downloadSkillFromSkillsShUrl(
+  downloadUrl: string,
+): Promise<ImportedSkill> {
+  const match =
+    /^https:\/\/skills\.sh\/api\/download\/([^/]+)\/([^/]+)\/([^/?#]+)/u.exec(
+      downloadUrl.trim(),
+    );
+  if (!match) {
+    throw new MarketplaceError(
+      "install_failed",
+      `无效的 skills.sh 下载地址：${downloadUrl}`,
+    );
+  }
+  const [, owner, repo, slug] = match;
+  if (!owner || !repo || !slug) {
+    throw new MarketplaceError(
+      "install_failed",
+      `无效的 skills.sh 下载地址：${downloadUrl}`,
+    );
+  }
+  const imported = await fetchSkillsShDownload(
+    owner,
+    repo,
+    slug,
+    `https://github.com/${owner}/${repo}`,
+  );
+  if (!imported) {
+    throw new MarketplaceError(
+      "install_failed",
+      `未能从 skills.sh 下载技能 ${owner}/${repo}/${slug}`,
+    );
+  }
+  return imported;
+}
+
+async function fetchSkillsShDownload(
+  owner: string,
+  repo: string,
+  slug: string,
   repoUrl: string,
 ): Promise<ImportedSkill | null> {
-  // Parse GitHub URL: https://github.com/owner/repo → owner, repo
-  const match = repoUrl.match(/github\.com\/([^/]+)\/([^/]+)/);
-  if (!match) return null;
-
-  const owner = match[1];
-  const repo = match[2];
-
-  // Try to discover skills in the repo via skills.sh
-  // skills.sh API: GET /api/download/{owner}/{repo}/{slug}
-  // But we don't know the slug yet. Try the repo name as slug first.
-  const slug = repo?.replace(/[^a-z0-9-]/gi, "-").toLowerCase() ?? "";
-
   const downloadUrl = `${SKILLS_SH_BASE}/api/download/${owner}/${repo}/${slug}`;
   console.log(`[marketplace] Trying skills.sh download: ${downloadUrl}`);
 
@@ -588,4 +1140,22 @@ async function trySkillsShDownload(
     console.log(`[marketplace] skills.sh download error: ${err}`);
     return null;
   }
+}
+
+async function trySkillsShDownload(
+  repoUrl: string,
+): Promise<ImportedSkill | null> {
+  // Parse GitHub URL: https://github.com/owner/repo → owner, repo
+  const match = repoUrl.match(/github\.com\/([^/]+)\/([^/]+)/);
+  if (!match) return null;
+
+  const owner = match[1];
+  const repo = match[2];
+  if (!owner || !repo) return null;
+
+  // Try to discover skills in the repo via skills.sh
+  // skills.sh API: GET /api/download/{owner}/{repo}/{slug}
+  // But we don't know the slug yet. Try the repo name as slug first.
+  const slug = repo.replace(/[^a-z0-9-]/gi, "-").toLowerCase();
+  return fetchSkillsShDownload(owner, repo, slug, repoUrl);
 }

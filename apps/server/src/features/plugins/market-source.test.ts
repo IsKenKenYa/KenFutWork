@@ -4,7 +4,10 @@ import {
   type PluginMarketSourceConfig,
   parsePluginMarketSources,
 } from "../../config/env.js";
-import { createPluginMarketSourceService } from "./market-source.js";
+import {
+  createPluginMarketSourceService,
+  type RuntimePluginMarketSourceConfig,
+} from "./market-source.js";
 
 /**
  * 外部市场源：真实本地 HTTP 服务 + 真实 fetch。
@@ -317,4 +320,164 @@ it("配置解析：非法 JSON、缺字段、重复 id、非 http 地址、未�
       ]),
     ),
   ).toThrow(/kind must be claude, pi or dsh/);
+});
+
+it("支持动态 readSources、probe 校验、invalidate 与 git-subdir 仓库地址归一", async () => {
+  const state = fixture;
+  if (!state) throw new Error("测试服务器未启动。");
+  let dynamicSources: RuntimePluginMarketSourceConfig[] = sourcesOf([
+    { id: "claude", url: "{base}/claude.json" },
+  ]);
+  const service = createPluginMarketSourceService({
+    readSources: async () => dynamicSources,
+    cacheTtlMs: 60_000,
+    fetchText: async (url) => {
+      if (url.endsWith("/subdir.json")) {
+        return JSON.stringify({
+          name: "Subdir Market",
+          description: "包含 monorepo 子目录插件",
+          owner: { name: "Anthropic" },
+          plugins: [
+            {
+              name: "api-sec",
+              description: "API 安全测试",
+              source: {
+                source: "git-subdir",
+                url: "https://github.com/42Crunch-AI/claude-plugins.git",
+                path: "plugins/api-security-testing",
+                ref: "v1.5.5",
+              },
+            },
+          ],
+        });
+      }
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.text();
+    },
+  });
+
+  const probed = await service.probe("https://example.com/subdir.json");
+  expect(probed.id.startsWith("ext:example-com-")).toBe(true);
+  expect(probed.name).toBe("Subdir Market");
+  expect(probed.kind).toBe("claude");
+  expect(probed.removable).toBe(true);
+  expect(probed.entries[0]?.installUrl).toBe(
+    "https://github.com/42Crunch-AI/claude-plugins/tree/v1.5.5/plugins/api-security-testing",
+  );
+  await expect(service.probe("file:///etc/passwd")).rejects.toThrow(
+    /http 或 https/,
+  );
+
+  const first = await service.list();
+  expect(first).toHaveLength(1);
+  expect(first[0]?.name).toBe("claude-demo");
+  dynamicSources = [
+    ...dynamicSources,
+    { id: "dsh", url: `${state.baseUrl}/dsh.json`, removable: true },
+  ];
+  const second = await service.list();
+  expect(second).toHaveLength(2);
+  expect(second[1]?.removable).toBe(true);
+  service.invalidate();
+  const requestsBefore = state.requests.get("/dsh.json") ?? 0;
+  await service.list();
+  expect((state.requests.get("/dsh.json") ?? 0) > requestsBefore).toBe(true);
+});
+
+it("code-ui-host 兼容平铺 workspacePath 与可选 name 参数，避免原协议 400", async () => {
+  const { createCodeUiPluginSourceHost } = await import("./code-ui-host.js");
+  const addedCalls: Array<{ url: string; name?: string }> = [];
+  const removedCalls: string[] = [];
+  const updatedCalls: Array<string | undefined> = [];
+  const snapshot = {
+    id: "ext:team-12345678",
+    name: "团队插件源",
+    description: null,
+    url: "https://team.example.com/marketplace.json",
+    declaredKind: null,
+    kind: "claude" as const,
+    enabled: true,
+    removable: true,
+    state: "ready" as const,
+    entries: [],
+    message: null,
+    checkedAt: 1_700_000_000_000,
+  };
+  const handlers = createCodeUiPluginSourceHost({
+    localInstance: {
+      resolve: async () => ({
+        instanceId: "inst-1",
+        dataDir: "/tmp/inst-1",
+        createdAt: "2026-01-01T00:00:00Z",
+      }),
+    } as never,
+    registry: {} as never,
+    marketSources: {
+      list: async () => [snapshot],
+      add: async (url, name) => {
+        addedCalls.push({ url, ...(name ? { name } : {}) });
+        return { added: snapshot, sources: [snapshot] };
+      },
+      remove: async (id) => {
+        removedCalls.push(id);
+        return { sources: [] };
+      },
+      update: async (id) => {
+        updatedCalls.push(id);
+        return { sources: [snapshot] };
+      },
+    },
+  });
+  const actor = {
+    instanceId: "inst-1",
+    accessClientId: "client-1",
+    kind: "local" as const,
+  };
+  const context = {
+    instanceId: "inst-1",
+    actor,
+  };
+
+  // 前端 IPluginManagementService 发送平铺 workspacePath / marketplace 字段
+  const updateHandler = handlers["plugin-management.updatePluginMarketplace"];
+  const addHandler = handlers["plugin-management.addPluginMarketplace"];
+  const removeHandler = handlers["plugin-management.removePluginMarketplace"];
+  if (!updateHandler || !addHandler || !removeHandler) {
+    throw new Error("市场源 RPC handler 未注册。");
+  }
+  const updateRes = await updateHandler.call(
+    actor,
+    [{ workspacePath: "", marketplace: "zcode-plugins-official" }],
+    context as never,
+  );
+  expect(updatedCalls).toEqual(["zcode-plugins-official"]);
+  expect(updateRes).toMatchObject({ marketplaces: [{ id: snapshot.id }] });
+
+  await addHandler.call(
+    actor,
+    [
+      {
+        workspacePath: "/demo",
+        workspaceIdentity: "ws-1",
+        source: snapshot.url,
+        name: "团队插件源",
+      },
+    ],
+    context as never,
+  );
+  expect(addedCalls).toEqual([{ url: snapshot.url, name: "团队插件源" }]);
+
+  // 线协议嵌套 workspace 形式同样兼容
+  await removeHandler.call(
+    actor,
+    [
+      {
+        workspace: { path: "/demo" },
+        marketplace: snapshot.id,
+      },
+    ],
+    context as never,
+  );
+  expect(removedCalls).toEqual([snapshot.id]);
 });

@@ -2,6 +2,8 @@ import { Readable } from "node:stream";
 import {
   type ApplicationErrorCode,
   applicationErrorResponseSchema,
+  marketSourceValidateRequestSchema,
+  marketSourceValidateResponseSchema,
   pluginExportRequestSchema,
   pluginInspectRequestSchema,
   pluginInspectResponseSchema,
@@ -248,6 +250,49 @@ export async function registerPluginRoutes(
     return reply
       .code(200)
       .send(pluginMarketSourcesResponseSchema.parse({ sources }));
+  });
+
+  // POST /api/plugins/market-sources/validate — 校验外部插件市场清单地址（不落盘）
+  app.post("/api/plugins/market-sources/validate", async (request, reply) => {
+    const user = await options.localAccess.authenticate(request);
+    if (!user) return sendUnauthenticated(reply);
+    const service = options.marketSources;
+    if (!service) {
+      return sendError(
+        reply,
+        "service_unavailable",
+        "外部插件市场源未装配，请重启应用。",
+        503,
+      );
+    }
+    const parsed = marketSourceValidateRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return sendError(
+        reply,
+        "invalid_request",
+        parsed.error.issues[0]?.message ?? "市场地址必须是 http(s) 地址。",
+        400,
+      );
+    }
+    try {
+      const probed = await service.probe(parsed.data.url);
+      return reply.code(200).send(
+        marketSourceValidateResponseSchema.parse({
+          url: probed.url,
+          name: probed.name,
+          description: probed.description,
+          count: probed.entries.length,
+          kind: probed.kind,
+        }),
+      );
+    } catch (error) {
+      return sendError(
+        reply,
+        "plugin_source_failed",
+        error instanceof Error ? error.message : "市场清单校验失败。",
+        400,
+      );
+    }
   });
 
   // 只校验不安装：让 UI 在用户点「安装」前就能看到门禁结论

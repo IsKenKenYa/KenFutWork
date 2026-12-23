@@ -3,6 +3,8 @@ import {
   applicationErrorResponseSchema,
   claudeMcpMarketplaceAddRequestSchema,
   localAccessErrorResponseSchema,
+  marketSourceValidateRequestSchema,
+  marketSourceValidateResponseSchema,
   mcpOAuthAuthorizeRequestSchema,
   mcpOAuthAuthorizeResponseSchema,
   mcpOAuthCallbackQuerySchema,
@@ -30,7 +32,10 @@ import {
   type McpOAuthBroker,
   McpOAuthError,
 } from "../features/mcp/oauth-broker.js";
-import { searchOfficialRegistry } from "../features/mcp/registry-client.js";
+import {
+  clearRegistryCache,
+  searchOfficialRegistry,
+} from "../features/mcp/registry-client.js";
 import { redactSecrets } from "../utils/redact-secrets.js";
 
 /**
@@ -125,7 +130,12 @@ export async function registerMcpRoutes(
   // 只读：验证本机访问。检索词走官方 `search`（对名称做子串匹配）。
   app.get("/api/mcp/registry", async (request, reply) => {
     if (!(await requireLocalAccess(request, reply))) return;
-    const { q = "", limit = "20" } = request.query as Record<string, string>;
+    const {
+      q = "",
+      limit = "20",
+      refresh = "",
+    } = request.query as Record<string, string>;
+    if (refresh === "1" || refresh === "true") clearRegistryCache();
     try {
       const result = await searchOfficialRegistry(
         q,
@@ -165,6 +175,44 @@ export async function registerMcpRoutes(
     const { unreadablePlugins: _diagnostics, ...visible } = snapshot;
     return reply.code(200).send(visible);
   });
+
+  // POST /api/mcp/claude-marketplace/sources/validate — 校验自定义 MCP 市场清单（不落盘）
+  app.post(
+    "/api/mcp/claude-marketplace/sources/validate",
+    async (request, reply) => {
+      if (!(await requireLocalAccess(request, reply))) return;
+      if (!options.marketplace) {
+        return sendError(
+          reply,
+          "service_unavailable",
+          "MCP 市场未装配，请重启应用。",
+          503,
+        );
+      }
+      const parsed = marketSourceValidateRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return sendError(
+          reply,
+          "invalid_request",
+          parsed.error.issues[0]?.message ?? "市场地址必须是 http(s) 地址。",
+          400,
+        );
+      }
+      try {
+        const result = await options.marketplace.probe(parsed.data.url);
+        return reply
+          .code(200)
+          .send(marketSourceValidateResponseSchema.parse(result));
+      } catch (error) {
+        return sendError(
+          reply,
+          "mcp_marketplace_failed",
+          error instanceof Error ? error.message : "MCP 市场清单校验失败。",
+          400,
+        );
+      }
+    },
+  );
 
   // POST /api/mcp/claude-marketplace/servers — 按市场里的服务定义一键添加
   app.post("/api/mcp/claude-marketplace/servers", async (request, reply) => {

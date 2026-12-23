@@ -27,6 +27,10 @@ import {
 } from "../memory/project-memory.js";
 import { createProjectMemoryRpc } from "../memory/rpc.js";
 import { installNetworkProxy } from "../network/proxy.js";
+import {
+  PLUGIN_MARKET_SOURCES_CAPABILITY,
+  type PluginMarketSourceController,
+} from "../plugins/market-source.js";
 import { createTaskResourceCloser } from "../task-work/close-resources.js";
 import { createApprovedPlanPromptSection } from "./approved-plan-prompt.js";
 import { createAskUserQuestionToolDefinition } from "./ask-user-question.js";
@@ -153,6 +157,13 @@ export function createCodeUiPlugin(): PluginDefinition {
           // G3/Q8：run 终态自动提交缝（code-git 域内收口开关与失败静默）。
           codeGit: ctx.get("codeGit"),
           plugins: ctx.get("plugins"),
+          pluginMarketSources: () =>
+            ctx
+              .get("capabilities")
+              .get<PluginMarketSourceController>(
+                PLUGIN_MARKET_SOURCES_CAPABILITY,
+                "plugin-registry:market-sources",
+              ),
           blob: ctx.get("blob"),
           prepareSnapshotCopy: createSnapshotReferenceCopy({
             persistence: ctx.get("persistence"),

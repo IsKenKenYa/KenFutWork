@@ -193,6 +193,8 @@ export function createMcpPlugin(): PluginDefinition {
           (await readMarketplaceSettings()).mcpMarketplaceCacheTtlMs,
         readSources: async () =>
           (await readMarketplaceSettings()).mcpMarketSources,
+        readSourceNames: async () =>
+          (await readMarketplaceSettings()).marketSourceNames ?? {},
         loadPersistedCache: async () =>
           readMarketplaceCacheFile(
             (await ctx.get("localInstance").getContext()).dataDir,
@@ -202,13 +204,21 @@ export function createMcpPlugin(): PluginDefinition {
             (await ctx.get("localInstance").getContext()).dataDir,
             raw,
           ),
+        // 运行态在持久缓存缺失或过期时后台自动预热，避免首次点开市场再从零抓取；
+        // 单测环境不自动发起外网请求。
+        prewarm: !process.env.VITEST && process.env.NODE_ENV !== "test",
         logger: console,
       });
       ctx.effect(() => () => marketplace?.shutdown());
       // 市场来源清单由实例设置保存；任何入口改了这个列表，都让当前快照后台重读。
       ctx.effect(() =>
         settingsService.onUpdated(({ changedKeys }) => {
-          if (changedKeys.includes("mcpMarketSources")) marketplace?.refresh();
+          if (
+            changedKeys.includes("mcpMarketSources") ||
+            changedKeys.includes("marketSourceNames")
+          ) {
+            marketplace?.refresh();
+          }
         }),
       );
     },

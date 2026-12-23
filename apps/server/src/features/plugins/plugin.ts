@@ -17,7 +17,15 @@ import { createCodeUiPluginSourceHost } from "./code-ui-host.js";
 import { CompatLoadError } from "./compat-context.js";
 import { validateBundleFiles } from "./compat-validator.js";
 import { createInstallPluginTool } from "./install-plugin-tool.js";
-import { createPluginMarketSourceService } from "./market-source.js";
+import {
+  BUILTIN_PLUGIN_MARKET_SOURCES,
+  createPluginMarketSourceService,
+  createUserPluginMarketSourceId,
+  PLUGIN_MARKET_SOURCES_CAPABILITY,
+  type PluginMarketSourceController,
+  PluginMarketSourceError,
+  type RuntimePluginMarketSourceConfig,
+} from "./market-source.js";
 import {
   type BundledBundle,
   createPluginRegistryService,
@@ -218,6 +226,7 @@ export function createPluginsPlugin(deps: PluginsPluginDeps): PluginDefinition {
   let marketSources:
     | ReturnType<typeof createPluginMarketSourceService>
     | undefined;
+  let marketSourceController: PluginMarketSourceController | undefined;
 
   return {
     name: "plugin-registry",
@@ -228,16 +237,169 @@ export function createPluginsPlugin(deps: PluginsPluginDeps): PluginDefinition {
       "projects",
       "executionScopes",
       "systemPrompt",
+      "settings",
     ],
     apply(ctx) {
       ctx.effect(() =>
         ctx.get("systemPrompt").register(pluginAuthoringPromptSection),
       );
+      const settingsService = ctx.get("settings");
+      const localInstance = ctx.get("localInstance");
       const pluginsDir = resolvePluginsDir(ctx.env, deps.pluginsDir);
-      // 外部市场源：默认空配置（不发外连）；显式配置的源只读公开清单。
+      const readAllSources = async (): Promise<
+        RuntimePluginMarketSourceConfig[]
+      > => {
+        const envSources: RuntimePluginMarketSourceConfig[] = (
+          ctx.env.pluginMarketSources ?? []
+        ).map((source) => ({ ...source, removable: false }));
+        const seenUrls = new Set(envSources.map((source) => source.url));
+        const builtinSources: RuntimePluginMarketSourceConfig[] = [];
+        for (const source of BUILTIN_PLUGIN_MARKET_SOURCES) {
+          if (seenUrls.has(source.url)) continue;
+          seenUrls.add(source.url);
+          builtinSources.push({ ...source, removable: false });
+        }
+        const actor = await localInstance.serviceActor();
+        const settings = await settingsService.getInstanceSettings(
+          actor,
+          actor.instanceId,
+        );
+        const userSources: RuntimePluginMarketSourceConfig[] = [];
+        const sourceNames = settings.marketSourceNames ?? {};
+        for (const rawUrl of settings.pluginMarketSources ?? []) {
+          const url = rawUrl.trim();
+          if (!url || seenUrls.has(url)) continue;
+          seenUrls.add(url);
+          const customName = sourceNames[url]?.trim();
+          userSources.push({
+            id: createUserPluginMarketSourceId(url),
+            url,
+            ...(customName ? { name: customName } : {}),
+            enabled: true,
+            removable: true,
+          });
+        }
+        return [...envSources, ...builtinSources, ...userSources];
+      };
+      // 外部市场源：合并环境变量只读源与用户持久化源，只读公开清单。
       marketSources = createPluginMarketSourceService({
-        sources: ctx.env.pluginMarketSources ?? [],
+        readSources: readAllSources,
       });
+      const activeMarketSources = marketSources;
+      marketSourceController = {
+        list: (options) => activeMarketSources.list(options),
+        async add(rawUrl, rawName) {
+          const probed = await activeMarketSources.probe(rawUrl);
+          const customName = rawName?.trim() || "";
+          const actor = await localInstance.serviceActor();
+          const current = await settingsService.getInstanceSettings(
+            actor,
+            actor.instanceId,
+          );
+          const envUrls = new Set([
+            ...(ctx.env.pluginMarketSources ?? []).map((source) => source.url),
+            ...BUILTIN_PLUGIN_MARKET_SOURCES.map((source) => source.url),
+          ]);
+          const existing = current.pluginMarketSources ?? [];
+          if (envUrls.has(probed.url) || existing.includes(probed.url)) {
+            throw new PluginMarketSourceError("该插件市场源已存在。");
+          }
+          if (existing.length >= 20) {
+            throw new PluginMarketSourceError("最多支持添加 20 个插件市场源。");
+          }
+          const nextNames = { ...(current.marketSourceNames ?? {}) };
+          if (customName) nextNames[probed.url] = customName.slice(0, 120);
+          else delete nextNames[probed.url];
+          await settingsService.updateInstanceSettings(
+            actor,
+            actor.instanceId,
+            {
+              pluginMarketSources: [...existing, probed.url],
+              marketSourceNames: nextNames,
+            },
+          );
+          activeMarketSources.invalidate();
+          const sources = await activeMarketSources.list();
+          const added =
+            sources.find((source) => source.url === probed.url) ??
+            (customName ? { ...probed, name: customName } : probed);
+          return { added, sources };
+        },
+        async remove(marketplaceIdOrUrl) {
+          const target = marketplaceIdOrUrl.trim();
+          const actor = await localInstance.serviceActor();
+          const current = await settingsService.getInstanceSettings(
+            actor,
+            actor.instanceId,
+          );
+          const builtinSource = BUILTIN_PLUGIN_MARKET_SOURCES.find(
+            (source) => source.id === target || source.url === target,
+          );
+          if (builtinSource) {
+            throw new PluginMarketSourceError("内置插件市场源无法移除。");
+          }
+          const envSource = (ctx.env.pluginMarketSources ?? []).find(
+            (source) => source.id === target || source.url === target,
+          );
+          if (envSource) {
+            throw new PluginMarketSourceError(
+              "环境变量配置的插件市场源为只读，无法在界面移除。",
+            );
+          }
+          const existing = current.pluginMarketSources ?? [];
+          const removedUrls = existing.filter(
+            (url) =>
+              url === target || createUserPluginMarketSourceId(url) === target,
+          );
+          const next = existing.filter(
+            (url) =>
+              url !== target && createUserPluginMarketSourceId(url) !== target,
+          );
+          if (next.length === existing.length) {
+            throw new PluginMarketSourceError("未找到对应的外部插件市场源。");
+          }
+          const remaining = new Set([
+            ...next,
+            ...(current.mcpMarketSources ?? []),
+            ...(current.skillMarketSources ?? []),
+          ]);
+          const nextNames = { ...(current.marketSourceNames ?? {}) };
+          let namesChanged = false;
+          for (const removedUrl of removedUrls) {
+            if (!remaining.has(removedUrl) && removedUrl in nextNames) {
+              delete nextNames[removedUrl];
+              namesChanged = true;
+            }
+          }
+          await settingsService.updateInstanceSettings(
+            actor,
+            actor.instanceId,
+            {
+              pluginMarketSources: next,
+              ...(namesChanged ? { marketSourceNames: nextNames } : {}),
+            },
+          );
+          activeMarketSources.invalidate();
+          return { sources: await activeMarketSources.list() };
+        },
+        async update(marketplaceId) {
+          const sources = await activeMarketSources.list({
+            refresh: true,
+            ...(marketplaceId ? { sourceId: marketplaceId } : {}),
+          });
+          return { sources };
+        },
+      };
+      ctx.effect(() =>
+        settingsService.onUpdated(({ changedKeys }) => {
+          if (
+            changedKeys.includes("pluginMarketSources") ||
+            changedKeys.includes("marketSourceNames")
+          ) {
+            activeMarketSources.invalidate();
+          }
+        }),
+      );
       const hostNodeMajor = resolveHostNodeMajor(deps.hostNodeMajor);
       const bundledBundles = loadBundledBundles(
         deps.builtinPluginsDir,
@@ -312,10 +474,22 @@ export function createPluginsPlugin(deps: PluginsPluginDeps): PluginDefinition {
     },
     mounted(ctx) {
       const registry = ctx.get("plugins");
+      if (marketSourceController) {
+        const controller = marketSourceController;
+        ctx.effect(() =>
+          ctx.get("capabilities").register(PLUGIN_MARKET_SOURCES_CAPABILITY, {
+            id: "plugin-registry:market-sources",
+            value: controller,
+          }),
+        );
+      }
       for (const [id, value] of Object.entries(
         createCodeUiPluginSourceHost({
           registry,
           localInstance: ctx.get("localInstance"),
+          ...(marketSourceController
+            ? { marketSources: marketSourceController }
+            : {}),
         }),
       )) {
         ctx.effect(() =>

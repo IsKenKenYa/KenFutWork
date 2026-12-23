@@ -58,6 +58,16 @@ function marketplaceStub(options: { found?: boolean; addable?: boolean } = {}) {
       calls.push("refresh");
       return { ...snapshot, refreshing: true };
     },
+    async probe(url: string) {
+      calls.push(`probe:${url}`);
+      return {
+        url,
+        name: "Demo MCP Market",
+        description: null,
+        count: 1,
+        kind: "mcp" as const,
+      };
+    },
     find(id: string) {
       calls.push(`find:${id}`);
       if (options.found === false) {
