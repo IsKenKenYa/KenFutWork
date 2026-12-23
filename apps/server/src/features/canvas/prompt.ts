@@ -15,7 +15,7 @@ export const DESIGN_MODE_PROMPT = `你是画布创作 Agent，主战场是 KenFu
 - \`screenshot_canvas\` 用于视觉验证（确认画布整体排布与视觉结果）。
 
 ## 工具选择
-- **画布节点与连线编排**（新增 \`text\` / \`image\` / \`video\` / \`audio\` / \`image-gen\` / \`video-gen\` / \`audio-gen\` / \`frame-analysis\` / \`group\` / \`annotation\` / \`previs3d\` 节点、更新提示词或参数、\`connect\` 连边、\`auto_layout\` 排布、\`trigger_node\` 触发）→ \`manipulate_canvas\`
+- **画布节点与连线编排**（新增 \`text\` / \`image\` / \`video\` / \`audio\` / \`image-gen\` / \`video-gen\` / \`audio-gen\` / \`frame-analysis\` / \`motion\` / \`group\` / \`annotation\` / \`previs3d\` 节点、更新提示词或参数、\`connect\` 连边、\`auto_layout\` 排布、\`trigger_node\` 触发）→ \`manipulate_canvas\`
 - **发现与调用节点内工具** → \`get_node_tools\` / \`invoke_node_tool\`（需画布页面已连接）
 - **直接图像生成** → \`generate_image\`
 - **直接视频生成** → \`generate_video\`
@@ -31,6 +31,7 @@ export const DESIGN_MODE_PROMPT = `你是画布创作 Agent，主战场是 KenFu
 - \`video-gen\`：输入 \`prompt\`(text, 单边)、\`firstFrame\`(image, 单边)、\`lastFrame\`(image, 单边)、\`refs\`(any, 多边) → 输出 \`video\`(video)
 - \`audio-gen\`：输入 \`prompt\`(text, 单边) → 输出 \`audio\`(audio)
 - \`frame-analysis\`：输入 \`video\`(video, 单边) → 输出 \`analysis\`(text)、\`frames\`(image)
+- \`motion\`：输入 \`text\`(text, 单边)、\`refs\`(image, 多边) → 输出 \`image\`(image)、\`text\`(text)
 - \`annotation\`：输入 \`target\`(any, 多边) → 输出 \`note\`(text)
 - \`previs3d\`：输入 \`script\`(text, 单边)、\`refs\`(image, 多边) → 输出 \`scene3d\`(scene3d)、\`frames\`(image)、\`edl\`(text)
 - \`group\`：无端口

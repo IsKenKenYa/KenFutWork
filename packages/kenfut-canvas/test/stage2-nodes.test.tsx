@@ -14,7 +14,7 @@ import { NodeActionDispatcher } from "../src/registry/dispatcher.js";
 import { createEmptyCanvasDocument } from "../src/schema/index.js";
 
 describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
-  it("registers all 10 builtin node types and executes their nodeTools", async () => {
+  it("registers all 11 builtin node types and executes their nodeTools", async () => {
     const registry = registerBuiltinNodes();
     const types = registry.listNodeTypes().map((def) => def.type);
     expect(types).toEqual([
@@ -27,6 +27,7 @@ describe("Stage 2 dual-state nodes, @ mentions, Konva mask & nodeTools", () => {
       "image-gen",
       "video-gen",
       "audio-gen",
+      "motion",
       "annotation",
     ]);
 

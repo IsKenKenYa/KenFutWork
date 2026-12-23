@@ -23,9 +23,19 @@ import { KenFutCanvas } from "../src/engine/KenFutCanvas.js";
 import { resolveNodeDisplayKind } from "../src/engine/node-display-state.js";
 import { createCanvasStore } from "../src/engine/store.js";
 import { ToolRail } from "../src/engine/ToolRail.js";
-import { BUILTIN_CANVAS_TEMPLATES } from "../src/engine/templates.js";
+import {
+  BUILTIN_CANVAS_TEMPLATES,
+  instantiateCanvasTemplate,
+} from "../src/engine/templates.js";
 import { resolvePromptWithTextRefs } from "../src/nodes/generation-runner.js";
 import { imageGenNodeDefinition } from "../src/nodes/ImageGenNode.js";
+import {
+  BUILTIN_MOTION_TEMPLATES,
+  buildMotionMarkdownRecipe,
+  DEFAULT_MOTION_TEMPLATE,
+  evaluateMotionEasing,
+  resolveMotionConfig,
+} from "../src/nodes/motion-templates.js";
 import { videoGenNodeDefinition } from "../src/nodes/VideoGenNode.js";
 import { createEmptyCanvasDocument } from "../src/schema/index.js";
 
@@ -1670,5 +1680,244 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
       store.getState().document.nodes.find((n) => n.id === "gen-polish-race")
         ?.data.params?.prompt,
     ).toBe("用户最新编辑");
+  });
+
+  it("renders MotionNode stage, switches all 6 templates, scrubs timeline, exports Motion.md, and runs node tools", async () => {
+    // 验证纯函数缓动边界与确定性
+    expect(evaluateMotionEasing(0, "linear")).toBe(0);
+    expect(evaluateMotionEasing(0.5, "linear")).toBe(0.5);
+    expect(evaluateMotionEasing(1, "linear")).toBe(1);
+    expect(evaluateMotionEasing(0, "ease-out")).toBe(0);
+    expect(evaluateMotionEasing(1, "ease-out")).toBe(1);
+    expect(evaluateMotionEasing(0.5, "ease-out")).toBeGreaterThan(0.5);
+    expect(evaluateMotionEasing(0, "spring")).toBe(0);
+    expect(evaluateMotionEasing(1, "spring")).toBe(1);
+    expect(evaluateMotionEasing(-0.2, "linear")).toBe(0);
+    expect(evaluateMotionEasing(1.5, "linear")).toBe(1);
+
+    const recipePreview = buildMotionMarkdownRecipe(
+      resolveMotionConfig({ templateId: "metric-card", metricValue: "+340%" }),
+      "季度指标",
+    );
+    expect(recipePreview).toContain("# Motion Recipe: 季度指标");
+    expect(recipePreview).toContain("metric-card");
+    expect(recipePreview).toContain("+340%");
+    expect(recipePreview).toContain("## 时间轴节拍");
+
+    const registry = createDemoNodeRegistry();
+    const doc = createEmptyCanvasDocument();
+    doc.nodes.push(
+      {
+        id: "copy-1",
+        type: "text",
+        position: { x: 0, y: 0 },
+        data: {
+          label: "上游文案",
+          outputs: {
+            text: {
+              id: "copy-1-text",
+              kind: "text",
+              text: "光影新品发布\n三秒极速出片",
+            },
+          },
+        },
+      },
+      {
+        id: "ref-img-1",
+        type: "image",
+        position: { x: 0, y: 200 },
+        data: {
+          label: "视觉参考",
+          outputs: {
+            image: {
+              id: "ref-img-1-out",
+              kind: "image",
+              url: "https://example.test/hero.png",
+            },
+          },
+        },
+      },
+      {
+        id: "motion-1",
+        type: "motion",
+        position: { x: 360, y: 40 },
+        size: { width: 320, height: 290 },
+        data: {
+          label: "开场动效",
+          status: "idle",
+          expanded: true,
+          params: { ...DEFAULT_MOTION_TEMPLATE.defaults },
+        },
+      },
+    );
+    doc.edges.push(
+      {
+        id: "e-text-motion",
+        source: "copy-1",
+        sourceHandle: "text",
+        target: "motion-1",
+        targetHandle: "text",
+        order: 0,
+        dataType: "text",
+        kind: "data",
+      },
+      {
+        id: "e-img-motion",
+        source: "ref-img-1",
+        sourceHandle: "image",
+        target: "motion-1",
+        targetHandle: "refs",
+        order: 0,
+        dataType: "image",
+        kind: "data",
+      },
+    );
+
+    const store = createCanvasStore({ registry, initialDocument: doc });
+    render(
+      <div style={{ width: 960, height: 640 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+
+    // 上游文案与视觉参考图自动联动到实时舞台
+    const stage = screen.getByTestId("motion-stage-motion-1");
+    expect(stage).toHaveTextContent("光影新品发布");
+    expect(stage.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://example.test/hero.png",
+    );
+    expect(screen.getByTestId("kenfut-node-motion-1")).toHaveAttribute(
+      "data-node-display-kind",
+      "ready-video",
+    );
+
+    // 依次切换全部 6 套动效模板
+    const templateSelect = screen.getByLabelText(
+      "动效模板",
+    ) as HTMLSelectElement;
+    expect(BUILTIN_MOTION_TEMPLATES).toHaveLength(6);
+    for (const tpl of BUILTIN_MOTION_TEMPLATES) {
+      fireEvent.change(templateSelect, { target: { value: tpl.id } });
+      expect(stage).toHaveAttribute("data-template", tpl.id);
+    }
+
+    // 拖动时间轴进度更新读数
+    const timeline = screen.getByTestId(
+      "motion-timeline-motion-1",
+    ) as HTMLInputElement;
+    fireEvent.change(timeline, { target: { value: "1.2" } });
+    expect(screen.getByTestId("motion-time-motion-1")).toHaveTextContent(
+      "1.2s / 4.0s",
+    );
+
+    // 导出 Motion.md 写入 outputs.text 并创建连接的 Markdown 节点
+    fireEvent.click(screen.getByTestId("motion-export-md-motion-1"));
+    const motionAfterExport = store
+      .getState()
+      .document.nodes.find((n) => n.id === "motion-1");
+    expect(motionAfterExport?.data.outputs?.text?.text).toContain(
+      "# Motion Recipe: 开场动效",
+    );
+    expect(motionAfterExport?.data.outputs?.text?.text).toContain(
+      "lower-third",
+    );
+    const derivedMarkdownNode = store
+      .getState()
+      .document.nodes.find((n) => n.id.startsWith("text-motion-"));
+    expect(derivedMarkdownNode?.type).toBe("text");
+    expect(derivedMarkdownNode?.data.params?.textType).toBe("markdown");
+    expect(
+      store
+        .getState()
+        .document.edges.some(
+          (e) =>
+            e.source === "motion-1" &&
+            e.sourceHandle === "text" &&
+            e.target === derivedMarkdownNode?.id,
+        ),
+    ).toBe(true);
+
+    // 验证 nodeTools set_motion 与 export_motion_recipe
+    const setMotionTool = registry.getNodeToolHandler("motion", "set_motion");
+    const exportRecipeTool = registry.getNodeToolHandler(
+      "motion",
+      "export_motion_recipe",
+    );
+    if (!setMotionTool || !exportRecipeTool) {
+      throw new Error("missing motion node tools");
+    }
+    const targetNode = store
+      .getState()
+      .document.nodes.find((n) => n.id === "motion-1");
+    if (!targetNode) throw new Error("missing motion-1 node");
+    const setResult = await setMotionTool.execute({
+      node: targetNode,
+      args: {
+        templateId: "cinematic-intro",
+        title: "Agent 更新片头",
+        durationSec: 7,
+        accentColor: "#ff5500",
+      },
+      store,
+      resolvedInputs: {
+        nodeId: "motion-1",
+        ordered: [],
+        byHandle: {},
+        references: [],
+        explicitInputs: {},
+      },
+    });
+    expect(setResult.config).toMatchObject({
+      templateId: "cinematic-intro",
+      title: "Agent 更新片头",
+      durationSec: 7,
+      accentColor: "#ff5500",
+    });
+    const updatedNode = store
+      .getState()
+      .document.nodes.find((n) => n.id === "motion-1");
+    if (!updatedNode) throw new Error("missing updated motion-1 node");
+    const exportResult = await exportRecipeTool.execute({
+      node: updatedNode,
+      args: {},
+      store,
+      resolvedInputs: {
+        nodeId: "motion-1",
+        ordered: [],
+        byHandle: {},
+        references: [],
+        explicitInputs: {},
+      },
+    });
+    expect(String(exportResult.recipe)).toContain("Agent 更新片头");
+  });
+
+  it("instantiates motion-product-launch builtin template with connected motion stage", () => {
+    const registry = createDemoNodeRegistry();
+    const store = createCanvasStore({
+      registry,
+      initialDocument: createEmptyCanvasDocument(),
+    });
+    const result = instantiateCanvasTemplate(store, "motion-product-launch");
+    expect(result.template.name).toBe("动效产品宣传片");
+    expect(result.nodes.map((n) => n.type)).toEqual([
+      "text",
+      "image-gen",
+      "motion",
+      "video-gen",
+    ]);
+    expect(result.edges).toHaveLength(4);
+    const motionNode = result.nodes.find((n) => n.type === "motion");
+    const videoNode = result.nodes.find((n) => n.type === "video-gen");
+    expect(
+      result.edges.some(
+        (e) =>
+          e.source === motionNode?.id &&
+          e.sourceHandle === "image" &&
+          e.target === videoNode?.id &&
+          e.targetHandle === "refs",
+      ),
+    ).toBe(true);
   });
 });

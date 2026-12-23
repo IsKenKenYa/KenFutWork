@@ -8,6 +8,7 @@ import type {
 } from "@kenfut/canvas";
 import {
   Box,
+  Clapperboard,
   Crosshair,
   FileText,
   Film,
@@ -113,7 +114,7 @@ function matchesCategory(type: string, category: CategoryFilter): boolean {
   if (category === "text") return type === "text";
   if (category === "image") return type === "image";
   if (category === "video") {
-    return type === "video" || type === "frame-analysis";
+    return type === "video" || type === "frame-analysis" || type === "motion";
   }
   if (category === "audio") return type === "audio";
   if (category === "generate") {
@@ -131,6 +132,9 @@ function resolveNodeTitle(node: CanvasNode, registry: NodeRegistry): string {
 }
 
 function resolveNodeTypeLabel(type: string, registry: NodeRegistry): string {
+  if (type === "motion") {
+    return registry.getNodeType(type)?.label ?? "动效图形";
+  }
   return registry.getNodeType(type)?.label ?? type;
 }
 
@@ -140,6 +144,7 @@ function extractPreviewText(node: CanvasNode): string {
     params.text,
     params.prompt,
     params.note,
+    node.type === "motion" ? params.title : undefined,
     node.data.outputs?.text?.text,
     node.data.outputs?.note?.text,
   ];
@@ -186,6 +191,9 @@ function renderNodeIcon(type: string, className = "h-3.5 w-3.5 shrink-0") {
   if (type === "image") return <ImageIcon className={className} />;
   if (type === "video" || type === "frame-analysis") {
     return <Film className={className} />;
+  }
+  if (type === "motion") {
+    return <Clapperboard className={className} />;
   }
   if (type === "audio") return <Volume2 className={className} />;
   if (type === "image-gen" || type === "video-gen" || type === "audio-gen") {

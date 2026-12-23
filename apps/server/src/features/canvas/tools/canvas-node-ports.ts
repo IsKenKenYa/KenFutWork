@@ -21,7 +21,7 @@ export type CanvasNodeTypePortSpec = {
 };
 
 /**
- * KenFutCanvas 内置 11 种节点类型的端口与默认触发工具权威表（与 @kenfut/canvas 节点定义对齐）。
+ * KenFutCanvas 内置 12 种节点类型的端口与默认触发工具权威表（与 @kenfut/canvas 节点定义对齐）。
  */
 export const CANVAS_NODE_PORTS: Readonly<
   Record<string, CanvasNodeTypePortSpec>
@@ -100,6 +100,18 @@ export const CANVAS_NODE_PORTS: Readonly<
       { id: "frames", label: "关键帧", dataType: "image" },
     ],
     defaultTriggerTool: "analyze_video",
+  },
+  motion: {
+    type: "motion",
+    inputs: [
+      { id: "text", label: "文案输入", dataType: "text", multiple: false },
+      { id: "refs", label: "视觉素材", dataType: "image", multiple: true },
+    ],
+    outputs: [
+      { id: "image", label: "静帧快照", dataType: "image" },
+      { id: "text", label: "Motion.md 配方", dataType: "text" },
+    ],
+    defaultTriggerTool: "export_motion_recipe",
   },
   annotation: {
     type: "annotation",

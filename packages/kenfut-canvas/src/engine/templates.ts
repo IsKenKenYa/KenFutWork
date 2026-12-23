@@ -398,6 +398,104 @@ export const BUILTIN_CANVAS_TEMPLATES: readonly CanvasWorkflowTemplate[] = [
       return { nodes, edges };
     },
   },
+  {
+    id: "motion-product-launch",
+    name: "动效产品宣传片",
+    summary: "串联创意简报、主视觉画面、动效片头舞台与动态宣传镜头",
+    category: "商业广告",
+    buildGraph(origin = DEFAULT_TEMPLATE_ORIGIN) {
+      const p = createTemplatePrefix("motion-product-launch");
+      const briefId = `${p}-brief`;
+      const briefText = "极简光学投影灯新品发布\n微光浮雕纹理与无声散热结构";
+      const visualId = `${p}-visual`;
+      const motionId = `${p}-motion`;
+      const videoId = `${p}-video`;
+
+      const nodes: CanvasNode[] = [
+        {
+          id: briefId,
+          type: "text",
+          position: offsetPos(origin, 0, 10),
+          size: { width: 260, height: 170 },
+          data: {
+            label: "创意简报",
+            status: "idle",
+            expanded: false,
+            params: {
+              textType: "document",
+              text: briefText,
+            },
+            outputs: {
+              text: { id: `${briefId}:text`, kind: "text", text: briefText },
+            },
+          },
+        },
+        {
+          id: visualId,
+          type: "image-gen",
+          position: offsetPos(origin, 340, -120),
+          size: { width: 290, height: 240 },
+          data: {
+            label: "主视觉画面",
+            status: "idle",
+            expanded: false,
+            params: {
+              prompt: "{{ref 1}}，商业产品主视觉特写，冷暖对比轮廓光",
+              aspectRatio: "16:9",
+            },
+          },
+        },
+        {
+          id: motionId,
+          type: "motion",
+          position: offsetPos(origin, 720, 0),
+          size: { width: 320, height: 290 },
+          data: {
+            label: "动效片头舞台",
+            status: "idle",
+            expanded: false,
+            params: {
+              templateId: "product-launch",
+              title: "极简光学投影灯",
+              subtitle: "微光浮雕纹理与无声散热结构",
+              kicker: "NEW RELEASE",
+              durationSec: 5,
+              aspectRatio: "16:9",
+              bgColor: "#111318",
+              accentColor: "#38bdf8",
+              textColor: "#f8fafc",
+              easing: "spring",
+            },
+          },
+        },
+        {
+          id: videoId,
+          type: "video-gen",
+          position: offsetPos(origin, 1120, 0),
+          size: { width: 290, height: 240 },
+          data: {
+            label: "动态宣传镜头",
+            status: "idle",
+            expanded: false,
+            params: {
+              prompt: "延续 {{ref 1}} 的片头光影与品牌色调，缓慢环绕产品推镜",
+              durationSec: 5,
+              aspectRatio: "16:9",
+            },
+          },
+        },
+      ];
+
+      const edges: CanvasEdge[] = [
+        makeEdge(p, briefId, "text", visualId, "prompt", 0, "text"),
+        makeEdge(p, briefId, "text", motionId, "text", 0, "text"),
+        makeEdge(p, visualId, "image", motionId, "refs", 0, "image"),
+        makeEdge(p, motionId, "image", videoId, "refs", 0, "image"),
+      ];
+
+      return { nodes, edges };
+    },
+  },
 ];
 
 export function instantiateCanvasTemplate(

@@ -74,7 +74,7 @@ const operationSchema = z.object({
     .string()
     .optional()
     .describe(
-      "Node type for add_node (e.g. group, text, image, video, audio, image-gen, video-gen, audio-gen, frame-analysis, annotation, previs3d)",
+      "Node type for add_node (e.g. group, text, image, video, audio, image-gen, video-gen, audio-gen, frame-analysis, motion, annotation, previs3d)",
     ),
   parent_id: z.string().optional().describe("Optional parent group node ID"),
 

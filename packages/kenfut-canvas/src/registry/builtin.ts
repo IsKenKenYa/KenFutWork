@@ -5,6 +5,7 @@ import { audioNodeDefinition } from "../nodes/AudioNode.js";
 import { frameAnalysisNodeDefinition } from "../nodes/FrameAnalysisNode.js";
 import { imageGenNodeDefinition } from "../nodes/ImageGenNode.js";
 import { imageNodeDefinition } from "../nodes/ImageNode.js";
+import { motionNodeDefinition } from "../nodes/MotionNode.js";
 import { textNodeDefinition } from "../nodes/TextNode.js";
 import { videoGenNodeDefinition } from "../nodes/VideoGenNode.js";
 import { videoNodeDefinition } from "../nodes/VideoNode.js";
@@ -21,6 +22,7 @@ export const BUILTIN_NODE_DEFINITIONS: NodeTypeDefinition[] = [
   imageGenNodeDefinition,
   videoGenNodeDefinition,
   audioGenNodeDefinition,
+  motionNodeDefinition,
   annotationNodeDefinition,
 ];
 

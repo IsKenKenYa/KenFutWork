@@ -13,6 +13,7 @@ export const DEFAULT_NODE_SIZES: Readonly<
   "video-gen": { width: 340, height: 280 },
   "audio-gen": { width: 320, height: 240 },
   "frame-analysis": { width: 300, height: 240 },
+  motion: { width: 320, height: 290 },
   annotation: { width: 260, height: 160 },
   previs3d: { width: 400, height: 300 },
 };

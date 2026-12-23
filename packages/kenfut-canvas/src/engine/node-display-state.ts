@@ -63,6 +63,12 @@ function resolveKindFromParams(
     return "ready-audio";
   }
   if (
+    nodeType === "motion" &&
+    (hasNonEmptyString(params.templateId) || hasNonEmptyString(params.title))
+  ) {
+    return "ready-video";
+  }
+  if (
     nodeType === "previs3d" &&
     (hasNonEmptyString(params.url) ||
       hasNonEmptyString(params.sceneUrl) ||

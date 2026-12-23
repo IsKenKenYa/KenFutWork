@@ -59,6 +59,7 @@ const ADD_NODE_CATEGORIES: readonly AddNodeCategory[] = [
     label: "分析与预演",
     icon: Clapperboard,
     items: [
+      { type: "motion", label: "动效图形", icon: Clapperboard },
       { type: "frame-analysis", label: "拉片分析", icon: Clapperboard },
       { type: "previs3d", label: "3D 预演", icon: Box },
     ],

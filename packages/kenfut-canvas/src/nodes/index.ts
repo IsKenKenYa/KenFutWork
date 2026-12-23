@@ -6,6 +6,7 @@ import { AudioNode } from "./AudioNode.js";
 import { FrameAnalysisNode } from "./FrameAnalysisNode.js";
 import { ImageGenNode } from "./ImageGenNode.js";
 import { ImageNode } from "./ImageNode.js";
+import { MotionNode } from "./MotionNode.js";
 import { TextNode } from "./TextNode.js";
 import { VideoGenNode } from "./VideoGenNode.js";
 import { VideoNode } from "./VideoNode.js";
@@ -20,6 +21,8 @@ export * from "./HistoryStrip.js";
 export * from "./ImageGenNode.js";
 export * from "./ImageNode.js";
 export * from "./ModelPicker.js";
+export * from "./MotionNode.js";
+export * from "./motion-templates.js";
 export * from "./NodeShell.js";
 export * from "./TextNode.js";
 export * from "./VideoGenNode.js";
@@ -36,6 +39,7 @@ export function createBuiltinNodeTypes(): NodeTypes {
     "image-gen": ImageGenNode,
     "video-gen": VideoGenNode,
     "audio-gen": AudioGenNode,
+    motion: MotionNode,
     annotation: AnnotationNode,
   };
 }

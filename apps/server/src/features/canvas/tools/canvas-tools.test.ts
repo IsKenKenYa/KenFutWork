@@ -1847,4 +1847,116 @@ describe("批量创作编排：ref_id、reorder_refs、局部 auto_layout 与 in
       styles: [{ id: "style-1", type: "image", label: "胶片色板" }],
     });
   });
+
+  it("manipulate_canvas 支持创建 motion 节点并与 text / image-gen 合法连线", async () => {
+    const savedDocs: Array<{
+      nodes: Array<{ id: string; type: string }>;
+      edges: Array<{
+        source: string;
+        sourceHandle: string;
+        target: string;
+        targetHandle: string;
+        dataType?: string;
+      }>;
+    }> = [];
+    const output = await invokeManipulate(
+      repo({
+        findById: async () =>
+          canvasRow([
+            rect("brief-1", 0, 0),
+            {
+              id: "igen-1",
+              type: "image-gen",
+              position: { x: 260, y: 0 },
+              data: { label: "主视觉" },
+            },
+          ]),
+        saveContent: async (_i, _c, content) => {
+          savedDocs.push(
+            canvasContentSchema.parse(
+              content,
+            ) as unknown as (typeof savedDocs)[number],
+          );
+          return 1;
+        },
+      }),
+      {
+        operations: [
+          {
+            action: "add_node",
+            ref_id: "m1",
+            node_type: "motion",
+            x: 620,
+            y: 0,
+            label: "片头动效",
+            params: { templateId: "product-launch", durationSec: 5 },
+          },
+          {
+            action: "connect",
+            source: "brief-1",
+            source_handle: "text",
+            target: "m1",
+            target_handle: "text",
+          },
+          {
+            action: "connect",
+            source: "igen-1",
+            source_handle: "image",
+            target: "m1",
+            target_handle: "refs",
+          },
+          {
+            action: "connect",
+            source: "m1",
+            source_handle: "image",
+            target: "igen-1",
+            target_handle: "refs",
+          },
+        ],
+      },
+    );
+
+    expect(output.success).toBe(true);
+    // 第 4 条边构成环路（igen-1 -> m1 -> igen-1），应被拦截；前 3 步全部成功。
+    expect(output.applied).toBe(3);
+    expect(output.errors).toHaveLength(1);
+    expect(output.errors[0]).toContain("would create cycle");
+    const saved = savedDocs[0];
+    if (!saved) throw new Error("expected saved canvas doc");
+    const motionNode = saved.nodes.find((n) => n.type === "motion");
+    if (!motionNode) throw new Error("expected motion node");
+    expect(saved.edges).toEqual([
+      expect.objectContaining({
+        source: "brief-1",
+        sourceHandle: "text",
+        target: motionNode.id,
+        targetHandle: "text",
+        dataType: "text",
+      }),
+      expect.objectContaining({
+        source: "igen-1",
+        sourceHandle: "image",
+        target: motionNode.id,
+        targetHandle: "refs",
+        dataType: "image",
+      }),
+    ]);
+
+    const inspected = await invokeInspect(
+      repo({ findById: async () => canvasRow(saved.nodes, saved.edges) }),
+      { canvasId: CANVAS_ID },
+    );
+    expect(inspected.nodePorts.motion).toEqual({
+      type: "motion",
+      inputs: [
+        { id: "text", label: "文案输入", dataType: "text", multiple: false },
+        { id: "refs", label: "视觉素材", dataType: "image", multiple: true },
+      ],
+      outputs: [
+        { id: "image", label: "静帧快照", dataType: "image" },
+        { id: "text", label: "Motion.md 配方", dataType: "text" },
+      ],
+      defaultTriggerTool: "export_motion_recipe",
+    });
+  });
 });

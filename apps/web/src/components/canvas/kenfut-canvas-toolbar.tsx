@@ -110,6 +110,7 @@ const TOOL_GROUPS: ToolRailGroup[] = [
     label: "分析与预演",
     icon: Clapperboard,
     items: [
+      { type: "motion", label: "动效图形" },
       { type: "frame-analysis", label: "拉片分析" },
       { type: PREVIS3D_NODE_TYPE, label: "3D 预演", icon: Box },
     ],

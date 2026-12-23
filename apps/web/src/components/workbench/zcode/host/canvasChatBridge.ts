@@ -22,6 +22,7 @@ const NODE_TYPE_LABELS: Readonly<Record<string, string>> = {
   "image-gen": "图像生成节点",
   "video-gen": "视频生成节点",
   "audio-gen": "音频生成节点",
+  motion: "动效图形节点",
   previs3d: "3D预演节点",
   group: "分组节点",
 };
