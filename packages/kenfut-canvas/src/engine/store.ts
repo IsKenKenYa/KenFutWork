@@ -56,6 +56,31 @@ export interface CanvasStoreState {
 
 export type CanvasStoreApi = StoreApi<CanvasStoreState>;
 
+function applySetStyleLock(
+  draft: Draft<CanvasDocument>,
+  command: Extract<CanvasCommand, { type: "setStyleLock" }>,
+): boolean {
+  if (command.styleLock === null) {
+    if (draft.styleLock === undefined) return false;
+    delete draft.styleLock;
+    return true;
+  }
+  const prev = draft.styleLock;
+  const next = command.styleLock;
+  if (
+    prev &&
+    prev.stylePrompt === next.stylePrompt &&
+    prev.negativePrompt === next.negativePrompt &&
+    prev.aspectRatio === next.aspectRatio &&
+    prev.referenceNodeId === next.referenceNodeId &&
+    prev.presetName === next.presetName
+  ) {
+    return false;
+  }
+  draft.styleLock = structuredClone(next);
+  return true;
+}
+
 function applyCommand(
   draft: Draft<CanvasDocument>,
   rawCommand: CanvasCommand,
@@ -97,6 +122,8 @@ function applyCommand(
       return applySetNodeOutput(draft, command);
     case "selectNodeHistory":
       return applySelectNodeHistory(draft, command);
+    case "setStyleLock":
+      return applySetStyleLock(draft, command);
   }
 }
 

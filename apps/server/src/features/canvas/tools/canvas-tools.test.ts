@@ -1959,4 +1959,69 @@ describe("批量创作编排：ref_id、reorder_refs、局部 auto_layout 与 in
       defaultTriggerTool: "export_motion_recipe",
     });
   });
+
+  it("manipulate_canvas set_style_lock 支持写入与清除，且 inspect_canvas 透出 styleLock", async () => {
+    let persisted = canvasRow([rect("ref-style", 0, 0)]);
+    const repository = repo({
+      findById: async () => persisted,
+      saveContent: async (_i, _c, content) => {
+        persisted = {
+          ...persisted,
+          content: canvasContentSchema.parse(content),
+        };
+        return 1;
+      },
+    });
+
+    const initialInspect = await invokeInspect(repository, {
+      canvasId: CANVAS_ID,
+    });
+    expect(initialInspect.styleLock).toBeNull();
+
+    const setResult = await invokeManipulate(repository, {
+      operations: [
+        {
+          action: "set_style_lock",
+          style_lock: {
+            presetName: "赛博霓虹电影",
+            stylePrompt: "Cyberpunk neon cinema anamorphic lens",
+            negativePrompt: "low detail watermark",
+            aspectRatio: "16:9",
+            referenceNodeId: "ref-style",
+          },
+        },
+      ],
+    });
+    expect(setResult.success).toBe(true);
+    expect(setResult.applied).toBe(1);
+
+    const lockedInspect = await invokeInspect(repository, {
+      canvasId: CANVAS_ID,
+    });
+    expect(lockedInspect.styleLock).toEqual({
+      presetName: "赛博霓虹电影",
+      stylePrompt: "Cyberpunk neon cinema anamorphic lens",
+      negativePrompt: "low detail watermark",
+      aspectRatio: "16:9",
+      referenceNodeId: "ref-style",
+    });
+
+    const skipResult = await invokeManipulate(repository, {
+      operations: [{ action: "set_style_lock" }],
+    });
+    expect(skipResult.errors).toEqual([
+      "[skip] set_style_lock requires style_lock",
+    ]);
+
+    const clearResult = await invokeManipulate(repository, {
+      operations: [{ action: "set_style_lock", style_lock: null }],
+    });
+    expect(clearResult.success).toBe(true);
+    expect(clearResult.applied).toBe(1);
+
+    const clearedInspect = await invokeInspect(repository, {
+      canvasId: CANVAS_ID,
+    });
+    expect(clearedInspect.styleLock).toBeNull();
+  });
 });

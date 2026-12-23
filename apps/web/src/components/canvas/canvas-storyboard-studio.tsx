@@ -5,6 +5,7 @@ import {
   type CanvasDocument,
   type CanvasNode,
   type CanvasStoreApi,
+  type CanvasStyleLock,
   findOpenPosition,
   type KenFutCanvasHostAdapter,
   type NodeOutputItem,
@@ -46,6 +47,7 @@ export interface BuildStoryboardGraphOptions {
   shots: readonly StoryboardShotDraft[];
   includeVideoNodes?: boolean | undefined;
   idPrefix?: string | undefined;
+  styleLock?: CanvasStyleLock | undefined;
 }
 
 export interface BuildStoryboardGraphResult {
@@ -286,7 +288,17 @@ function parseStoryboardScriptResponse(rawText: string): StoryboardShotDraft[] {
 export function buildStoryboardGraphCommands(
   options: BuildStoryboardGraphOptions,
 ): BuildStoryboardGraphResult {
-  const { document, shots, includeVideoNodes = true, idPrefix } = options;
+  const {
+    document,
+    shots,
+    includeVideoNodes = true,
+    idPrefix,
+    styleLock,
+  } = options;
+  const effectiveStylePrompt = styleLock?.stylePrompt.trim() ?? "";
+  const effectiveNegativePrompt = styleLock?.negativePrompt?.trim() ?? "";
+  const effectiveAspectRatio = styleLock?.aspectRatio;
+  const effectiveStyleRefNodeId = styleLock?.referenceNodeId?.trim() ?? "";
   const validShots = shots.filter((shot) => shot.prompt.trim().length > 0);
   if (validShots.length === 0) {
     return { groupId: "", commands: [], shotCount: 0 };
@@ -339,22 +351,32 @@ export function buildStoryboardGraphCommands(
 
     const validRefs: Array<{ nodeId: string; sourceHandle: string }> = [];
     const seenRefIds = new Set<string>();
-    for (const refId of shot.referenceNodeIds) {
-      if (seenRefIds.has(refId)) continue;
+    const appendRefIfValid = (refId: string) => {
+      if (!refId || seenRefIds.has(refId)) return;
       const sourceNode = nodeById.get(refId);
-      if (!sourceNode) continue;
+      if (!sourceNode) return;
       const sourceHandle = resolveImageRefPort(sourceNode);
-      if (!sourceHandle) continue;
+      if (!sourceHandle) return;
       seenRefIds.add(refId);
       validRefs.push({ nodeId: sourceNode.id, sourceHandle });
+    };
+    for (const refId of shot.referenceNodeIds) {
+      appendRefIfValid(refId);
+    }
+    if (effectiveStyleRefNodeId) {
+      appendRefIfValid(effectiveStyleRefNodeId);
     }
 
     const refTokens = validRefs.map((_, refIdx) => `{{ref ${refIdx + 1}}}`);
+    const shouldInjectStylePrompt =
+      effectiveStylePrompt.length > 0 &&
+      !trimmedPrompt.includes(effectiveStylePrompt);
     const imagePromptParts = [
       ...refTokens,
       `景别：${shot.shotSize}`,
       `运镜：${shot.cameraMove}`,
       trimmedPrompt,
+      ...(shouldInjectStylePrompt ? [`画风：${effectiveStylePrompt}`] : []),
       ...(trimmedDialogue ? [`对白：${trimmedDialogue}`] : []),
     ];
     const imagePrompt = imagePromptParts.join(" ");
@@ -376,6 +398,12 @@ export function buildStoryboardGraphCommands(
             shotSize: shot.shotSize,
             cameraMove: shot.cameraMove,
             durationSec,
+            ...(effectiveAspectRatio
+              ? { aspectRatio: effectiveAspectRatio }
+              : {}),
+            ...(effectiveNegativePrompt
+              ? { negativePrompt: effectiveNegativePrompt }
+              : {}),
             ...(trimmedDialogue ? { dialogue: trimmedDialogue } : {}),
           },
         },
@@ -460,6 +488,7 @@ export function CanvasStoryboardStudio(props: CanvasStoryboardStudioProps) {
 function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
   const { store, adapter, open, onClose, onApplied } = props;
   const nodes = useStore(store, (state) => state.document.nodes);
+  const styleLock = useStore(store, (state) => state.document.styleLock);
   const referenceAssets = useMemo(() => collectReferenceAssets(nodes), [nodes]);
   const hasAiText = typeof adapter.aiText?.complete === "function";
 
@@ -552,6 +581,7 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
       document: doc,
       shots,
       includeVideoNodes,
+      styleLock: doc.styleLock,
     });
     if (!groupId || commands.length === 0) return;
     store.getState().dispatchBatch(commands);
@@ -590,6 +620,16 @@ function CanvasStoryboardStudioPanel(props: CanvasStoryboardStudioProps) {
             <Badge variant="secondary" size="sm">
               {shots.length}
             </Badge>
+            {styleLock && (
+              <Badge
+                variant="outline"
+                size="sm"
+                data-testid="storyboard-style-lock-badge"
+                className="shrink-0 whitespace-nowrap"
+              >
+                已应用画风锁定
+              </Badge>
+            )}
           </div>
           <Button
             type="button"

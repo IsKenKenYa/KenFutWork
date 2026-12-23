@@ -33,5 +33,9 @@ it("DESIGN_MODE_PROMPT 包含阶段化创作制片工作流与视觉一致性规
   expect(DESIGN_MODE_PROMPT).toContain("referenceBindings");
   expect(DESIGN_MODE_PROMPT).toContain("reorder_refs");
   expect(DESIGN_MODE_PROMPT).toContain("角色与视觉一致性准则");
+  expect(DESIGN_MODE_PROMPT).toContain("set_style_lock");
+  expect(DESIGN_MODE_PROMPT).toContain("set_motion");
+  expect(DESIGN_MODE_PROMPT).toContain("export_motion_recipe");
+  expect(DESIGN_MODE_PROMPT).toContain("Motion.md");
   expect(DESIGN_MODE_PROMPT).toContain("算力消耗门禁");
 });

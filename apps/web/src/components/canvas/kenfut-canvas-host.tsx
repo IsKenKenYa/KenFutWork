@@ -12,7 +12,14 @@ import {
   registerBuiltinNodes,
 } from "@kenfut/canvas";
 import type { CanvasContent } from "@kenfutwork/shared";
-import { Clapperboard, Film, LayoutGrid, Library, List } from "lucide-react";
+import {
+  Clapperboard,
+  Film,
+  LayoutGrid,
+  Library,
+  List,
+  Palette,
+} from "lucide-react";
 import {
   type ComponentProps,
   type CSSProperties,
@@ -44,6 +51,7 @@ import {
 } from "./canvas-asset-library";
 import { CanvasListView } from "./canvas-list-view";
 import { CanvasStoryboardStudio } from "./canvas-storyboard-studio";
+import { CanvasStyleLockPanel } from "./canvas-style-lock";
 import { CanvasTimelineEditor } from "./canvas-timeline-editor";
 import {
   type KenFutCanvasHostActions,
@@ -153,6 +161,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   const [assetLibraryOpen, setAssetLibraryOpen] = useState(false);
   const [storyboardOpen, setStoryboardOpen] = useState(false);
   const [storyboardVisited, setStoryboardVisited] = useState(false);
+  const [styleLockOpen, setStyleLockOpen] = useState(false);
   const accessTokenRef = useRef(accessToken);
   accessTokenRef.current = accessToken;
   const onRevisionChangedRef = useRef(onRevisionChanged);
@@ -194,6 +203,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     [normalizedInitial, registry],
   );
   const canvasNodes = useStore(store, (state) => state.document.nodes);
+  const styleLock = useStore(store, (state) => state.document.styleLock);
   const mediaAssetCount = useMemo(
     () => countCanvasMediaAssets(canvasNodes),
     [canvasNodes],
@@ -598,7 +608,10 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           onClick={() =>
             setAssetLibraryOpen((prev) => {
               const next = !prev;
-              if (next) setStoryboardOpen(false);
+              if (next) {
+                setStoryboardOpen(false);
+                setStyleLockOpen(false);
+              }
               return next;
             })
           }
@@ -627,7 +640,10 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           onClick={() =>
             setStoryboardOpen((prev) => {
               const next = !prev;
-              if (next) setAssetLibraryOpen(false);
+              if (next) {
+                setAssetLibraryOpen(false);
+                setStyleLockOpen(false);
+              }
               return next;
             })
           }
@@ -640,6 +656,41 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           <Clapperboard className="h-3.5 w-3.5" />
           <span>分镜工坊</span>
         </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={styleLockOpen ? "default" : "ghost"}
+          aria-pressed={styleLockOpen}
+          data-testid="toggle-style-lock"
+          onClick={() =>
+            setStyleLockOpen((prev) => {
+              const next = !prev;
+              if (next) {
+                setAssetLibraryOpen(false);
+                setStoryboardOpen(false);
+              }
+              return next;
+            })
+          }
+          className={
+            styleLockOpen
+              ? "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium"
+              : "h-7 shrink-0 gap-1.5 whitespace-nowrap rounded-[var(--kfc-chrome-radius,var(--kfc-radius))] px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+          }
+        >
+          <Palette className="h-3.5 w-3.5" />
+          <span>画风</span>
+          {styleLock && (
+            <>
+              <span
+                aria-hidden="true"
+                data-testid="style-lock-active-indicator"
+                className="inline-flex h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
+              />
+              <span className="sr-only">已锁定</span>
+            </>
+          )}
+        </Button>
       </Surface>
 
       <CanvasAssetLibrary
@@ -649,6 +700,12 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
         onClose={() => setAssetLibraryOpen(false)}
         onLocateNode={handleLocateNode}
         onSendToChat={onSendToChat}
+      />
+
+      <CanvasStyleLockPanel
+        store={store}
+        open={styleLockOpen}
+        onClose={() => setStyleLockOpen(false)}
       />
 
       {(storyboardVisited || storyboardOpen) && (

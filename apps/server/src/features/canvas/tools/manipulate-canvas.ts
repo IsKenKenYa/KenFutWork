@@ -6,6 +6,7 @@ import {
   canvasEdgeKindSchema,
   canvasNodeStatusSchema,
   canvasPortDataTypeSchema,
+  canvasStyleLockSchema,
 } from "@kenfutwork/shared";
 import { z } from "zod";
 import type { ToolDefinition } from "../../../kernel/types.js";
@@ -55,6 +56,7 @@ const operationSchema = z.object({
       "distribute",
       "auto_layout",
       "trigger_node",
+      "set_style_lock",
     ])
     .describe("The KenFutCanvas graph operation to perform"),
 
@@ -150,6 +152,12 @@ const operationSchema = z.object({
     .enum(["horizontal", "vertical"])
     .optional()
     .describe("Distribution direction (distribute)"),
+  style_lock: canvasStyleLockSchema
+    .nullable()
+    .optional()
+    .describe(
+      "Global canvas style lock configuration to persist, or null to clear (for set_style_lock)",
+    ),
 });
 
 const manipulateCanvasSchema = z.object({
@@ -788,7 +796,7 @@ export function createManipulateCanvasToolDefinition(deps: {
   return {
     name: "manipulate_canvas",
     description:
-      "Manipulate KenFutCanvas nodes and edges. Supports: add_node (optional ref_id for same-batch references), update_node (prompt/params/status/history), move, resize, delete, connect (validates ports, types, single-input limits, and acyclic data edges), disconnect, reorder_refs (reorders incoming edge order for {{ref N}}), group (optional ref_id), ungroup, align, distribute, auto_layout (optional group_id or node_ids for scoped layout), and trigger_node (dispatches real node tool execution via connected canvas RPC). Returns created node IDs, refMap, and versions.",
+      "Manipulate KenFutCanvas nodes and edges. Supports: add_node (optional ref_id for same-batch references), update_node (prompt/params/status/history), move, resize, delete, connect (validates ports, types, single-input limits, and acyclic data edges), disconnect, reorder_refs (reorders incoming edge order for {{ref N}}), group (optional ref_id), ungroup, align, distribute, auto_layout (optional group_id or node_ids for scoped layout), set_style_lock (writes or clears global styleLock on canvas document), and trigger_node (dispatches real node tool execution via connected canvas RPC). Returns created node IDs, refMap, and versions.",
     scope: "design",
     access: "write",
     zodSchema: manipulateCanvasSchema,
@@ -894,6 +902,22 @@ export function createManipulateCanvasToolDefinition(deps: {
             case "auto_layout":
               result = applyAutoLayout(content.nodes, content.edges, op);
               break;
+            case "set_style_lock": {
+              if (op.style_lock === undefined) {
+                result = {
+                  description: "[skip] set_style_lock requires style_lock",
+                };
+              } else if (op.style_lock === null) {
+                delete content.styleLock;
+                result = { description: "cleared global style lock" };
+              } else {
+                content.styleLock = structuredClone(op.style_lock);
+                result = {
+                  description: `set global style lock${op.style_lock.presetName ? ` (${op.style_lock.presetName})` : ""}`,
+                };
+              }
+              break;
+            }
           }
 
           if (result.description.startsWith("[skip]")) {

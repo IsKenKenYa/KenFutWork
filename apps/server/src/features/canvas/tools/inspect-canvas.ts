@@ -562,6 +562,7 @@ export function createInspectCanvasToolDefinition(deps: {
         matchedCount: filtered.length,
         boundingBox: computeBoundingBox(filtered),
         viewport: content.viewport,
+        styleLock: content.styleLock ?? null,
         assetInventory: buildAssetInventory(visibleNodes),
         nodePorts:
           Object.keys(nodePorts).length > 0 ? nodePorts : CANVAS_NODE_PORTS,

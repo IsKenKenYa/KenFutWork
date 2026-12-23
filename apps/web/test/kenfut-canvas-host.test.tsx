@@ -3572,4 +3572,230 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       expect(consumerB.getAttribute("data-theme")).toBe("graphite");
     });
   });
+
+  it("支持画风锁定抽屉预设保存、互斥切换、分镜自动注入与解除锁定", async () => {
+    const ws = createWsStub();
+    let mountedStore: CanvasStoreApi | null = null;
+    mocks.saveCanvas.mockResolvedValue({
+      ok: true,
+      id: "canvas-style-lock",
+      revision: "rev-sl-2",
+      updatedAt: "2026-10-15T00:00:00.000Z",
+    });
+
+    const initialContent = createEmptyCanvasDocument({
+      id: "canvas-style-lock",
+    });
+    initialContent.nodes.push(
+      {
+        id: "style-ref-1",
+        type: "image",
+        position: { x: 40, y: 40 },
+        size: { width: 240, height: 180 },
+        data: {
+          label: "画风参考板",
+          status: "succeeded",
+          params: { assetCategory: "style" },
+          outputs: {
+            image: {
+              id: "out-style-ref",
+              kind: "image",
+              url: "https://example.test/style-ref.png",
+            },
+          },
+        },
+      },
+      {
+        id: "role-ref-1",
+        type: "image",
+        position: { x: 320, y: 40 },
+        size: { width: 240, height: 180 },
+        data: {
+          label: "主角立绘",
+          status: "succeeded",
+          params: { assetCategory: "role" },
+          outputs: {
+            image: {
+              id: "out-role-ref",
+              kind: "image",
+              url: "https://example.test/role-ref.png",
+            },
+          },
+        },
+      },
+    );
+
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-style-lock"
+        projectId="project-sl"
+        revision="rev-sl-1"
+        accessToken="tok"
+        initialContent={initialContent}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        onStoreReady={(s) => {
+          mountedStore = s;
+        }}
+        ws={ws}
+      />,
+    );
+
+    // 三个抽屉互斥展开
+    fireEvent.click(screen.getByTestId("toggle-asset-library"));
+    expect(
+      screen.getByTestId("toggle-asset-library").getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.click(screen.getByTestId("toggle-style-lock"));
+    expect(
+      screen.getByTestId("toggle-style-lock").getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      screen.getByTestId("toggle-asset-library").getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(screen.queryByTestId("style-lock-active-indicator")).toBeNull();
+
+    // 选择预设并关联画风参考图保存
+    fireEvent.click(screen.getByTestId("style-preset-cyber-neon-cinema"));
+    fireEvent.change(screen.getByTestId("style-lock-ref-select"), {
+      target: { value: "style-ref-1" },
+    });
+    fireEvent.click(screen.getByTestId("style-lock-save"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("style-lock-active-indicator")).toBeTruthy();
+    });
+
+    const activeStore = mountedStore as CanvasStoreApi | null;
+    if (!activeStore) throw new Error("expected mounted store");
+    const savedStyleLock = activeStore.getState().document.styleLock;
+    expect(savedStyleLock).toEqual({
+      presetName: "赛博霓虹电影",
+      stylePrompt:
+        "Cyberpunk neon cinema anamorphic lens rain reflections moody teal and magenta lighting high contrast volumetric fog 35mm film grain",
+      negativePrompt:
+        "flat lighting washed out colors low detail cartoon watermark",
+      aspectRatio: "16:9",
+      referenceNodeId: "style-ref-1",
+    });
+    if (!savedStyleLock) throw new Error("expected saved styleLock");
+
+    // 持久化会自动保存画风锁定变更
+    await waitFor(
+      () => {
+        expect(mocks.saveCanvas).toHaveBeenCalled();
+      },
+      { timeout: 2500 },
+    );
+
+    // 撤销与重做覆盖 setStyleLock 命令
+    act(() => {
+      activeStore.getState().undo();
+    });
+    expect(activeStore.getState().document.styleLock).toBeUndefined();
+    act(() => {
+      activeStore.getState().redo();
+    });
+    expect(activeStore.getState().document.styleLock).toEqual(savedStyleLock);
+
+    // 切换到分镜工坊时互斥关闭画风抽屉并展示徽标
+    fireEvent.click(screen.getByTestId("toggle-storyboard-studio"));
+    expect(
+      screen.getByTestId("toggle-style-lock").getAttribute("aria-pressed"),
+    ).toBe("false");
+    expect(screen.getByTestId("storyboard-style-lock-badge").textContent).toBe(
+      "已应用画风锁定",
+    );
+
+    // 验证分镜构图自动注入画风提示词、负向约束、画幅与参考边（且不重复注入已含提示词或已绑参考边）
+    const built = buildStoryboardGraphCommands({
+      document: activeStore.getState().document,
+      shots: [
+        {
+          id: "s1",
+          shotSize: "中景",
+          cameraMove: "推镜",
+          durationSec: 5,
+          prompt: "主角走过雨夜巷口",
+          dialogue: "",
+          referenceNodeIds: ["role-ref-1"],
+        },
+        {
+          id: "s2",
+          shotSize: "近景",
+          cameraMove: "固定",
+          durationSec: 4,
+          prompt: `雨中回眸 ${savedStyleLock.stylePrompt}`,
+          dialogue: "",
+          referenceNodeIds: ["style-ref-1"],
+        },
+      ],
+      includeVideoNodes: false,
+      styleLock: savedStyleLock,
+      idPrefix: "sb-sl",
+    });
+    const imgNodes = built.commands.filter(
+      (cmd): cmd is Extract<typeof cmd, { type: "addNode" }> =>
+        cmd.type === "addNode" && cmd.node.type === "image-gen",
+    );
+    expect(imgNodes).toHaveLength(2);
+    expect(imgNodes[0]?.node.data.params).toMatchObject({
+      aspectRatio: "16:9",
+      negativePrompt: savedStyleLock.negativePrompt,
+    });
+    expect(String(imgNodes[0]?.node.data.params?.prompt)).toContain(
+      `画风：${savedStyleLock.stylePrompt}`,
+    );
+    expect(String(imgNodes[1]?.node.data.params?.prompt)).not.toContain(
+      `画风：${savedStyleLock.stylePrompt}`,
+    );
+    const refEdges = built.commands.filter(
+      (cmd): cmd is Extract<typeof cmd, { type: "connectEdge" }> =>
+        cmd.type === "connectEdge",
+    );
+    expect(
+      refEdges
+        .filter((cmd) => cmd.edge.target === "sb-sl-shot-1-img")
+        .map((cmd) => cmd.edge.source),
+    ).toEqual(["role-ref-1", "style-ref-1"]);
+    expect(
+      refEdges
+        .filter((cmd) => cmd.edge.target === "sb-sl-shot-2-img")
+        .map((cmd) => cmd.edge.source),
+    ).toEqual(["style-ref-1"]);
+
+    // 铺入画布后核验实际派发结果
+    fireEvent.change(screen.getByTestId("storyboard-shot-prompt-0"), {
+      target: { value: "雨夜开场镜头" },
+    });
+    fireEvent.click(screen.getByTestId("storyboard-apply-button"));
+    const generatedImgNode = activeStore
+      .getState()
+      .document.nodes.find((n) => n.type === "image-gen");
+    expect(generatedImgNode).toBeTruthy();
+    expect(String(generatedImgNode?.data.params?.prompt)).toContain(
+      savedStyleLock.stylePrompt,
+    );
+    expect(generatedImgNode?.data.params?.aspectRatio).toBe("16:9");
+    expect(generatedImgNode?.data.params?.negativePrompt).toBe(
+      savedStyleLock.negativePrompt,
+    );
+    expect(
+      activeStore
+        .getState()
+        .document.edges.some(
+          (edge) =>
+            edge.source === "style-ref-1" &&
+            edge.target === generatedImgNode?.id,
+        ),
+    ).toBe(true);
+
+    // 重新打开画风面板并解除锁定
+    fireEvent.click(screen.getByTestId("toggle-style-lock"));
+    fireEvent.click(screen.getByTestId("style-lock-clear"));
+    expect(activeStore.getState().document.styleLock).toBeUndefined();
+    expect(screen.queryByTestId("style-lock-active-indicator")).toBeNull();
+  });
 });

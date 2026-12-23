@@ -4,6 +4,7 @@ import {
   canvasNodeSchema,
   canvasPositionSchema,
   canvasSizeSchema,
+  canvasStyleLockSchema,
   nodeHistoryEntrySchema,
   nodeOutputItemSchema,
   nodeStatusSchema,
@@ -123,6 +124,11 @@ export const selectNodeHistoryCommandSchema = z.object({
   historyId: z.string().min(1),
 });
 
+export const setStyleLockCommandSchema = z.object({
+  type: z.literal("setStyleLock"),
+  styleLock: canvasStyleLockSchema.nullable(),
+});
+
 export const canvasCommandSchema = z.discriminatedUnion("type", [
   addNodeCommandSchema,
   updateNodeCommandSchema,
@@ -137,6 +143,7 @@ export const canvasCommandSchema = z.discriminatedUnion("type", [
   arrangeNodesCommandSchema,
   setNodeOutputCommandSchema,
   selectNodeHistoryCommandSchema,
+  setStyleLockCommandSchema,
 ]);
 
 export type CanvasCommand = z.infer<typeof canvasCommandSchema>;

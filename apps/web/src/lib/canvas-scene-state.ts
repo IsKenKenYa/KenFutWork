@@ -2,6 +2,7 @@ import {
   type CanvasContent,
   type CanvasEdge,
   type CanvasNode,
+  type CanvasStyleLock,
   createEmptyCanvasDocument,
 } from "@kenfutwork/shared";
 
@@ -171,12 +172,22 @@ export function reconcileCanvasScene(options: {
   );
   if (!titleMerge) return null;
 
+  const styleLockMerge = mergeValue(
+    localBaseline.styleLock,
+    options.local.styleLock,
+    options.remote.styleLock,
+  );
+  if (!styleLockMerge) return null;
+
   const mergedDoc: CanvasContent = {
     schemaVersion: 1,
     ...((options.remote.id ?? options.local.id ?? options.base.id)
       ? { id: options.remote.id ?? options.local.id ?? options.base.id }
       : {}),
     ...(titleMerge.value !== undefined ? { title: titleMerge.value } : {}),
+    ...(styleLockMerge.value !== undefined
+      ? { styleLock: styleLockMerge.value }
+      : {}),
     viewport: options.local.viewport,
     nodes: ensureParentOrder(mergedNodes),
     edges: mergedEdges,
@@ -197,19 +208,22 @@ export function canvasSceneKey(scene: CanvasContent): string {
     scene.title ?? "",
     scene.nodes.map(normalizeNodeForKey),
     scene.edges,
+    scene.styleLock ?? null,
   ]);
 }
 
 export function canvasSceneFromKey(key: string): CanvasContent {
-  const [title, nodes, edges] = JSON.parse(key) as [
+  const [title, nodes, edges, styleLock] = JSON.parse(key) as [
     string,
     CanvasNode[],
     CanvasEdge[],
+    CanvasStyleLock | null | undefined,
   ];
   return {
     ...createEmptyCanvasDocument(title ? { title } : undefined),
     nodes,
     edges,
+    ...(styleLock ? { styleLock } : {}),
   };
 }
 

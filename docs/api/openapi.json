@@ -23792,6 +23792,42 @@
                       ],
                       "additionalProperties": false
                     }
+                  },
+                  "styleLock": {
+                    "type": "object",
+                    "properties": {
+                      "stylePrompt": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "negativePrompt": {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      "aspectRatio": {
+                        "type": "string",
+                        "enum": [
+                          "16:9",
+                          "9:16",
+                          "1:1",
+                          "4:3",
+                          "3:4"
+                        ]
+                      },
+                      "referenceNodeId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "presetName": {
+                        "type": "string",
+                        "maxLength": 64
+                      }
+                    },
+                    "required": [
+                      "stylePrompt"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -24515,6 +24551,41 @@
                     "targetHandle"
                   ]
                 }
+              },
+              "styleLock": {
+                "type": "object",
+                "properties": {
+                  "stylePrompt": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "negativePrompt": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "aspectRatio": {
+                    "type": "string",
+                    "enum": [
+                      "16:9",
+                      "9:16",
+                      "1:1",
+                      "4:3",
+                      "3:4"
+                    ]
+                  },
+                  "referenceNodeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "presetName": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "stylePrompt"
+                ]
               }
             },
             "required": [

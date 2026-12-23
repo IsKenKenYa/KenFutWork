@@ -103,6 +103,27 @@ export const canvasEdgeSchema = z.object({
 });
 export type CanvasEdge = z.infer<typeof canvasEdgeSchema>;
 
+export const canvasStyleLockAspectRatioSchema = z.enum([
+  "16:9",
+  "9:16",
+  "1:1",
+  "4:3",
+  "3:4",
+]);
+export type CanvasStyleLockAspectRatio = z.infer<
+  typeof canvasStyleLockAspectRatioSchema
+>;
+
+/** 画布级全局画风锁定配置。 */
+export const canvasStyleLockSchema = z.object({
+  stylePrompt: z.string().min(1).max(2000),
+  negativePrompt: z.string().max(1000).optional(),
+  aspectRatio: canvasStyleLockAspectRatioSchema.optional(),
+  referenceNodeId: z.string().min(1).optional(),
+  presetName: z.string().max(64).optional(),
+});
+export type CanvasStyleLock = z.infer<typeof canvasStyleLockSchema>;
+
 export const canvasDocumentSchema = z.object({
   schemaVersion: z.literal(1),
   id: z.string().min(1).optional(),
@@ -110,6 +131,7 @@ export const canvasDocumentSchema = z.object({
   viewport: canvasViewportSchema,
   nodes: z.array(canvasNodeSchema),
   edges: z.array(canvasEdgeSchema),
+  styleLock: canvasStyleLockSchema.optional(),
 });
 export type CanvasDocument = z.infer<typeof canvasDocumentSchema>;
 

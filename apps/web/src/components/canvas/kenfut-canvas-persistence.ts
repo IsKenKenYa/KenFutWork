@@ -75,6 +75,7 @@ function areCanvasDocumentsContentEqual(
 ): boolean {
   if (a === b) return true;
   if (a.title !== b.title) return false;
+  if (!areValuesEqual(a.styleLock, b.styleLock)) return false;
   if (a.edges.length !== b.edges.length) return false;
   if (a.nodes.length !== b.nodes.length) return false;
 
@@ -362,7 +363,8 @@ export function useKenFutCanvasPersistence(
       if (
         doc.nodes === prevDoc.nodes &&
         doc.edges === prevDoc.edges &&
-        doc.title === prevDoc.title
+        doc.title === prevDoc.title &&
+        doc.styleLock === prevDoc.styleLock
       ) {
         return;
       }
