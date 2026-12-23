@@ -767,6 +767,8 @@ it("Code供应商卡可从标准协议切换到GRSAI并保留修订及未提交�
     fireEvent.change(screen.getByLabelText("自定义请求头"), {
       target: { value: '{"x-route":"{{sessionId}}"}' },
     });
+    await userEvent.click(screen.getByRole("tab", { name: "专用媒体" }));
+    expect(savedProviders).toEqual([]);
     const trigger = await screen.findByTestId(
       "model-provider-api-format-trigger",
     );

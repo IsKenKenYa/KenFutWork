@@ -1,6 +1,7 @@
 import type {
   DiscoveredProviderModel,
   ModelCapability,
+  ProviderChatApi,
   ProviderInstanceModel,
   ProviderInstanceResponse,
   ProviderModelDiscoverResponse,
@@ -15,8 +16,10 @@ import {
 } from "@zui/components/ui/dialog.js";
 import { Input } from "@zui/components/ui/input.js";
 import { useServices } from "@zui/hooks/useServices.js";
+import { SettingsSegmentedTabs } from "@zui/settings/SettingsSegmentedTabs.js";
 import { CheckIcon, Loader2Icon, RefreshCwIcon, ZapIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { mergeProviderCompat, protocolToChatApi } from "./ProviderEndpoints";
 import {
   discoveredToNativeModel,
   isMagpieGatewayUrl,
@@ -85,6 +88,7 @@ export function MagpieConnectPanel({
   );
   const [apiKey, setApiKey] = useState<string>(MAGPIE_DEFAULT_KEY);
   const [probing, setProbing] = useState(false);
+  const probeRequest = useRef<AbortController | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [models, setModels] = useState<DiscoveredProviderModel[]>([]);
@@ -100,26 +104,35 @@ export function MagpieConnectPanel({
       targetUrl: string,
       targetKey: string,
     ) => {
+      probeRequest.current?.abort();
+      const controller = new AbortController();
+      probeRequest.current = controller;
       setProbing(true);
+      setModels([]);
+      setSelectedIds(new Set());
       setError(null);
       try {
         const cleanUrl = targetUrl.trim();
-        const cleanKey = sanitizeApiKeyInput(targetKey) || MAGPIE_DEFAULT_KEY;
+        const cleanKey = sanitizeApiKeyInput(targetKey);
         const result = await surfaceJson<ProviderModelDiscoverResponse>(
           "/api/provider-instances/discover-models",
           {
             method: "POST",
+            signal: controller.signal,
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
               protocol: targetProtocol,
               baseUrl: cleanUrl,
-              apiKey: cleanKey,
+              ...(existingMagpie ? { instanceId: existingMagpie.id } : {}),
+              ...(cleanKey ? { apiKey: cleanKey } : {}),
             }),
           },
         );
+        if (controller.signal.aborted) return;
         setModels(result.models);
         setSelectedIds(new Set(result.models.map((item) => item.id)));
       } catch (reason) {
+        if (controller.signal.aborted) return;
         setModels([]);
         setSelectedIds(new Set());
         setError(
@@ -128,10 +141,10 @@ export function MagpieConnectPanel({
             : "无法连接本机 Magpie（127.0.0.1:3425），请先启动 Magpie。",
         );
       } finally {
-        setProbing(false);
+        if (probeRequest.current === controller) setProbing(false);
       }
     },
-    [],
+    [existingMagpie],
   );
 
   useEffect(() => {
@@ -145,10 +158,12 @@ export function MagpieConnectPanel({
       existingMagpie?.baseUrl || MAGPIE_PROTOCOL_URLS[initialProtocol];
     setProtocol(initialProtocol);
     setBaseUrl(initialUrl);
-    setApiKey(MAGPIE_DEFAULT_KEY);
+    const initialKey = existingMagpie?.hasCredential ? "" : MAGPIE_DEFAULT_KEY;
+    setApiKey(initialKey);
     setQuery("");
     setGroupFilter("all");
-    void probe(initialProtocol, initialUrl, MAGPIE_DEFAULT_KEY);
+    void probe(initialProtocol, initialUrl, initialKey);
+    return () => probeRequest.current?.abort();
   }, [active, existingMagpie, probe]);
 
   const handleProtocolChange = (next: MagpieProtocol) => {
@@ -216,10 +231,34 @@ export function MagpieConnectPanel({
     setError(null);
     try {
       const cleanUrl = baseUrl.trim();
-      const cleanKey = sanitizeApiKeyInput(apiKey) || MAGPIE_DEFAULT_KEY;
+      const cleanKey = sanitizeApiKeyInput(apiKey);
       const picked = models
         .filter((item) => selectedIds.has(item.id))
         .map(discoveredToNativeModel);
+
+      const existingChatApi = existingMagpie?.compat?.chatApi;
+      const activeApi = protocolToChatApi(protocol, existingChatApi);
+      const isDefaultMagpieUrl = Object.values(MAGPIE_PROTOCOL_URLS).includes(
+        cleanUrl as (typeof MAGPIE_PROTOCOL_URLS)[MagpieProtocol],
+      );
+      const baseEndpoints: Partial<Record<ProviderChatApi, string>> = {
+        ...(existingMagpie?.compat?.endpoints ?? {}),
+      };
+      if (!existingMagpie && isDefaultMagpieUrl) {
+        baseEndpoints.completions = MAGPIE_PROTOCOL_URLS["openai-compatible"];
+        baseEndpoints.responses = MAGPIE_PROTOCOL_URLS["openai-compatible"];
+        baseEndpoints.anthropic = MAGPIE_PROTOCOL_URLS.anthropic;
+        baseEndpoints.gemini = MAGPIE_PROTOCOL_URLS.gemini;
+      }
+      if (activeApi && cleanUrl) {
+        baseEndpoints[activeApi] = cleanUrl;
+      }
+      const nextCompat = mergeProviderCompat(existingMagpie?.compat, {
+        ...(protocol === "openai-compatible" && existingChatApi
+          ? { chatApi: existingChatApi }
+          : {}),
+        endpoints: baseEndpoints,
+      });
 
       let savedId: string;
       if (existingMagpie) {
@@ -242,7 +281,8 @@ export function MagpieConnectPanel({
             body: JSON.stringify({
               protocol,
               baseUrl: cleanUrl,
-              apiKey: cleanKey,
+              ...(cleanKey ? { apiKey: cleanKey } : {}),
+              ...(nextCompat ? { compat: nextCompat } : {}),
               models: merged,
               enabled: true,
               expectedRevision: existingMagpie.configRevision,
@@ -260,7 +300,8 @@ export function MagpieConnectPanel({
               name: "Magpie",
               protocol,
               baseUrl: cleanUrl,
-              apiKey: cleanKey,
+              ...(cleanKey ? { apiKey: cleanKey } : {}),
+              ...(nextCompat ? { compat: nextCompat } : {}),
               models: picked,
               enabled: true,
             }),
@@ -292,22 +333,11 @@ export function MagpieConnectPanel({
             <span className="text-ui-base text-foreground-subtle">
               接入协议
             </span>
-            <div className="inline-flex w-fit rounded-lg border border-border bg-background p-1">
-              {MAGPIE_PROTOCOL_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  onClick={() => handleProtocolChange(option.value)}
-                  className={`rounded-md px-3.5 py-1.5 text-ui-base font-medium transition-colors ${
-                    protocol === option.value
-                      ? "bg-card text-foreground shadow-xs"
-                      : "text-foreground-subtle hover:text-foreground"
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
+            <SettingsSegmentedTabs<MagpieProtocol>
+              value={protocol}
+              onValueChange={handleProtocolChange}
+              items={MAGPIE_PROTOCOL_OPTIONS}
+            />
           </div>
 
           <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4">
@@ -320,7 +350,12 @@ export function MagpieConnectPanel({
             <Input
               id="magpie-base-url"
               value={baseUrl}
-              onChange={(event) => setBaseUrl(event.target.value)}
+              disabled={probing || saving}
+              onChange={(event) => {
+                setBaseUrl(event.target.value);
+                setModels([]);
+                setSelectedIds(new Set());
+              }}
               className="h-10 w-full font-mono text-ui-base"
               placeholder="http://127.0.0.1:3425/v1"
             />
@@ -337,9 +372,17 @@ export function MagpieConnectPanel({
               <Input
                 id="magpie-api-key"
                 value={apiKey}
-                onChange={(event) => setApiKey(event.target.value)}
+                type="password"
+                disabled={probing || saving}
+                onChange={(event) => {
+                  setApiKey(event.target.value);
+                  setModels([]);
+                  setSelectedIds(new Set());
+                }}
                 className="h-10 min-w-0 flex-1 font-mono text-ui-base"
-                placeholder="magpie"
+                placeholder={
+                  existingMagpie?.hasCredential ? "使用已保存的密钥" : "magpie"
+                }
               />
               <Button
                 type="button"

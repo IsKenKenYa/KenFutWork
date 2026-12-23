@@ -1,42 +1,33 @@
-import type { ProviderApiType } from "@zcode/provider";
-import { providerProtocolSchema, type ProviderProtocol } from "@kenfutwork/shared";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectSeparator,
-  SelectTrigger,
-  SelectValue,
-} from "@zui/components/ui/select.js";
-import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+  type ProviderProtocol,
+  providerProtocolSchema,
+} from "@kenfutwork/shared";
+import type { ProviderApiType } from "@zcode/provider";
 import {
   TID_MODEL_PROVIDER_API_FORMAT_ITEM,
   TID_MODEL_PROVIDER_API_FORMAT_TRIGGER,
   testId,
 } from "@zcode/shared";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@zui/components/ui/select.js";
+import {
+  CHAT_APIS,
+  chatApiToProviderProtocol,
+  DEDICATED_MEDIA_PROTOCOLS,
+  protocolLabel,
+  providerApiTypeToChatApi,
+} from "@zui/host/ProviderEndpoints.js";
+import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import { useEffect, useState } from "react";
+import { SettingsSegmentedTabs } from "../SettingsSegmentedTabs";
 
-const PROVIDER_CONNECTION_API_FORMATS: readonly ProviderApiType[] = [
-  "anthropic-messages",
-  "openai-chat-completions",
-  "openai-responses",
-  "google-generative-language",
-];
-const NATIVE_PROTOCOL_LABELS: Partial<Record<ProviderProtocol, string>> = {
-  "openai-compatible": "OpenAI 兼容", anthropic: "Anthropic", gemini: "Gemini", apimart: "APIMart",
-  "google-image": "Google Image",
-  replicate: "Replicate",
-  volces: "Volcengine",
-  metaso: "Metaso",
-  grsai: "GRSAI",
-  comfyui: "ComfyUI",
-  "dify-engine": "Dify",
-};
-
-const NATIVE_PROTOCOLS = providerProtocolSchema.options.filter(
-  (protocol) => !["openai-compatible", "anthropic", "gemini"].includes(protocol),
-);
+const PROVIDER_CONNECTION_API_FORMATS: readonly ProviderApiType[] =
+  CHAT_APIS.map((item) => item.apiFormat);
 
 const PROVIDER_CONNECTION_API_FORMAT_PATHS: Record<ProviderApiType, string> = {
   "anthropic-messages": "/v1/messages",
@@ -45,9 +36,14 @@ const PROVIDER_CONNECTION_API_FORMAT_PATHS: Record<ProviderApiType, string> = {
   "google-generative-language": "/models/{model}:streamGenerateContent",
 };
 
-const PROVIDER_CONNECTION_API_FORMAT_TITLE_IDS: Record<ProviderApiType, string> = {
-  "anthropic-messages": "settings.modelProvider.apiFormat.title.anthropicMessages",
-  "openai-chat-completions": "settings.modelProvider.apiFormat.title.chatCompletions",
+const PROVIDER_CONNECTION_API_FORMAT_TITLE_IDS: Record<
+  ProviderApiType,
+  string
+> = {
+  "anthropic-messages":
+    "settings.modelProvider.apiFormat.title.anthropicMessages",
+  "openai-chat-completions":
+    "settings.modelProvider.apiFormat.title.chatCompletions",
   "openai-responses": "settings.modelProvider.apiFormat.title.responses",
   "google-generative-language": "settings.modelProvider.apiFormat.title.gemini",
 };
@@ -60,7 +56,9 @@ export function resolveProviderConnectionApiFormatDisplayLabel(
   intl: { formatMessage: (descriptor: { id: string }) => string },
   format: ProviderApiType | ProviderProtocol,
 ): string {
-  if (providerProtocolSchema.safeParse(format).success) return NATIVE_PROTOCOL_LABELS[format as ProviderProtocol] ?? format;
+  if (providerProtocolSchema.safeParse(format).success) {
+    return protocolLabel(format as ProviderProtocol);
+  }
   const title = intl.formatMessage({
     id: PROVIDER_CONNECTION_API_FORMAT_TITLE_IDS[format as ProviderApiType],
   });
@@ -80,56 +78,98 @@ export function ProviderApiFormatSelect({
   value: ProviderApiType;
   onChange: (value: ProviderApiType) => void;
   nativeProtocol?: ProviderProtocol | undefined;
-  onNativeProtocolChange?: ((value: ProviderProtocol) => void) | undefined;
+  onNativeProtocolChange?: ((value: ProviderProtocol, chatApi?: "completions" | "responses") => void) | undefined;
 }) {
   const { intl } = useZCodeIntl();
-  const showMediaGroup = Boolean(nativeProtocol || onNativeProtocolChange);
+  const isDify = nativeProtocol === "dify-engine";
+  const isNativeMedia = Boolean(nativeProtocol && !isDify);
+  const canSwitchCategory = Boolean(onNativeProtocolChange) && !isDify;
+  const [category, setCategory] = useState<"chat" | "media">(
+    isNativeMedia ? "media" : "chat",
+  );
+
+  useEffect(() => {
+    setCategory(isNativeMedia ? "media" : "chat");
+  }, [isNativeMedia]);
+
+  const options: readonly { value: string; label: string }[] = isDify
+    ? [{ value: "dify-engine", label: protocolLabel("dify-engine") }]
+    : category === "media"
+      ? DEDICATED_MEDIA_PROTOCOLS.map((item) => ({
+          value: item.value,
+          label: item.label,
+        }))
+      : apiFormatOptions.map((format) => ({
+          value: format,
+          label: resolveProviderConnectionApiFormatDisplayLabel(intl, format),
+        }));
+
+  const selectValue = isDify
+    ? "dify-engine"
+    : category === "media"
+      ? (nativeProtocol ?? "")
+      : isNativeMedia
+        ? ""
+        : value;
+
+  const handleValueChange = (nextValue: string) => {
+    const parsedNative = providerProtocolSchema.safeParse(nextValue);
+    if (parsedNative.success) {
+      onNativeProtocolChange?.(parsedNative.data);
+      return;
+    }
+    const nextFormat = nextValue as ProviderApiType;
+    if (isNativeMedia && onNativeProtocolChange) {
+      const mapped = chatApiToProviderProtocol(
+        providerApiTypeToChatApi(nextFormat),
+      );
+      onNativeProtocolChange(mapped.protocol, mapped.chatApi);
+      return;
+    }
+    onChange(nextFormat);
+  };
 
   return (
-    <Select value={nativeProtocol ?? value} onValueChange={(nextValue) => {
-      const native = providerProtocolSchema.safeParse(nextValue);
-      if (native.success) onNativeProtocolChange?.(native.data);
-      else onChange(nextValue as ProviderApiType);
-    }}>
-      <SelectTrigger
-        id={triggerId}
-        data-testid={TID_MODEL_PROVIDER_API_FORMAT_TRIGGER}
-        size="lg"
-        className="w-full justify-between"
-      >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent align="start">
-        {!nativeProtocol ? (
-          <SelectGroup>
-            <SelectLabel>对话接口格式</SelectLabel>
-            {apiFormatOptions.map((format) => (
+    <div className="flex flex-wrap items-center gap-2">
+      {canSwitchCategory ? (
+        <SettingsSegmentedTabs<"chat" | "media">
+          value={category}
+          onValueChange={setCategory}
+          items={[
+            { value: "chat", label: "对话" },
+            { value: "media", label: "专用媒体" },
+          ]}
+        />
+      ) : null}
+
+      <div className="min-w-44 flex-1">
+        <Select value={selectValue} onValueChange={handleValueChange}>
+          <SelectTrigger
+            id={triggerId}
+            data-testid={TID_MODEL_PROVIDER_API_FORMAT_TRIGGER}
+            size="lg"
+            className="w-full justify-between"
+          >
+            <SelectValue
+              placeholder={category === "media" ? "选择专用协议" : "选择默认接口"}
+            />
+          </SelectTrigger>
+          <SelectContent align="start">
+            {options.map((option) => (
               <SelectItem
-                key={format}
-                value={format}
-                data-testid={testId(TID_MODEL_PROVIDER_API_FORMAT_ITEM, format)}
+                key={option.value}
+                value={option.value}
+                data-testid={testId(
+                  TID_MODEL_PROVIDER_API_FORMAT_ITEM,
+                  option.value,
+                )}
               >
-                {resolveProviderConnectionApiFormatDisplayLabel(intl, format)}
+                {option.label}
               </SelectItem>
             ))}
-          </SelectGroup>
-        ) : null}
-        {!nativeProtocol && showMediaGroup ? <SelectSeparator /> : null}
-        {showMediaGroup ? (
-          <SelectGroup>
-            <SelectLabel>媒体与专用协议</SelectLabel>
-            {NATIVE_PROTOCOLS.map((format) => (
-              <SelectItem
-                key={format}
-                value={format}
-                data-testid={testId(TID_MODEL_PROVIDER_API_FORMAT_ITEM, format)}
-              >
-                {resolveProviderConnectionApiFormatDisplayLabel(intl, format)}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        ) : null}
-      </SelectContent>
-    </Select>
+          </SelectContent>
+        </Select>
+      </div>
+    </div>
   );
 }

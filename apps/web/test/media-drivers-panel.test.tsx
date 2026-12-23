@@ -924,3 +924,96 @@ it("AI 助手支持在预览区直接微调源码并一键重新校验", async (
     within(dialog).getByRole("button", { name: "使用此代码" }),
   ).toHaveProperty("disabled", false);
 });
+
+it("试跑弹窗展示使用供应商 Key 状态，供应商停用或跨来源时阻断试跑", () => {
+  const driverWithApiKey: InstalledMediaDriver = {
+    ...SAMPLE_ENABLED_DRIVER,
+    currentVersion: {
+      ...SAMPLE_ENABLED_DRIVER.currentVersion,
+      manifest: {
+        ...SAMPLE_ENABLED_DRIVER.currentVersion.manifest,
+        connectionFields: [
+          { key: "apiKey", label: "API Key", secret: true, required: true },
+        ],
+      },
+    },
+  };
+  const activeProvider: ProviderInstanceResponse = {
+    ...SAMPLE_CHAT_PROVIDER,
+    baseUrl: "https://api.acme.example.test/v1",
+    hasCredential: true,
+    enabled: true,
+  };
+  const reusedConnection = {
+    id: "77777777-7777-4777-8777-777777777777",
+    providerId: activeProvider.id,
+    installationId: driverWithApiKey.installationId,
+    driverVersionId: driverWithApiKey.currentVersion.id,
+    revision: 1,
+    values: {},
+    secretKeys: ["apiKey"],
+    useProviderKey: true,
+    credentialOrigins: ["https://api.acme.example.test"],
+    createdAt: "2026-12-23T00:00:00.000Z",
+  };
+
+  const { rerender } = render(
+    <ZCodeIntlProvider initialLocale="zh-CN">
+      <MediaDriverTestDialog
+        open
+        driver={driverWithApiKey}
+        providers={[activeProvider]}
+        providerId={activeProvider.id}
+        onProviderChange={() => {}}
+        connection={reusedConnection}
+        onClose={() => {}}
+      />
+    </ZCodeIntlProvider>,
+  );
+
+  const dialog = screen.getByTestId("media-driver-test-dialog");
+  expect(within(dialog).getByText("已绑定 · 使用供应商 Key")).toBeTruthy();
+  expect(
+    within(dialog).getByRole("button", { name: "运行试跑" }),
+  ).toHaveProperty("disabled", false);
+
+  rerender(
+    <ZCodeIntlProvider initialLocale="zh-CN">
+      <MediaDriverTestDialog
+        open
+        driver={driverWithApiKey}
+        providers={[{ ...activeProvider, enabled: false }]}
+        providerId={activeProvider.id}
+        onProviderChange={() => {}}
+        connection={reusedConnection}
+        onClose={() => {}}
+      />
+    </ZCodeIntlProvider>,
+  );
+
+  expect(within(dialog).getByText("供应商已停用")).toBeTruthy();
+  expect(
+    within(dialog).getByRole("button", { name: "运行试跑" }),
+  ).toHaveProperty("disabled", true);
+
+  rerender(
+    <ZCodeIntlProvider initialLocale="zh-CN">
+      <MediaDriverTestDialog
+        open
+        driver={driverWithApiKey}
+        providers={[
+          { ...activeProvider, baseUrl: "https://other.example.test/v1" },
+        ]}
+        providerId={activeProvider.id}
+        onProviderChange={() => {}}
+        connection={reusedConnection}
+        onClose={() => {}}
+      />
+    </ZCodeIntlProvider>,
+  );
+
+  expect(within(dialog).getByText("授权域名与供应商地址不匹配")).toBeTruthy();
+  expect(
+    within(dialog).getByRole("button", { name: "运行试跑" }),
+  ).toHaveProperty("disabled", true);
+});

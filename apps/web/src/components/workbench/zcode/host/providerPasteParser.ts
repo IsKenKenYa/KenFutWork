@@ -1,5 +1,6 @@
 import type {
   DiscoveredProviderModel,
+  ProviderCompat,
   ProviderInstanceModel,
   ProviderProtocol,
 } from "@kenfutwork/shared";
@@ -11,6 +12,8 @@ export interface ParsedProviderPaste {
   baseUrl?: string;
   apiKey?: string;
   modelIds?: string[];
+  models?: ProviderInstanceModel[];
+  compat?: ProviderCompat;
   headers?: Record<string, string>;
   name?: string;
 }

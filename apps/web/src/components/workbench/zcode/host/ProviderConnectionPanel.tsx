@@ -1,4 +1,14 @@
-import type { ProviderProbeResult } from "@kenfutwork/shared";
+import type {
+  ModelManagementService,
+  ProviderApiDetectionResponse,
+  ProviderChatApi,
+  ProviderCompat,
+  ProviderInstanceModel,
+  ProviderMediaProtocol,
+  ProviderProbeResult,
+  ProviderProtocol,
+} from "@kenfutwork/shared";
+import type { ProviderApiType } from "@zcode/provider";
 import { Button } from "@zui/components/ui/button.js";
 import {
   Dialog,
@@ -12,6 +22,7 @@ import { useServices } from "@zui/hooks/useServices.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { ProviderSettingsFormProvider } from "@zui/lib/providerSettingsFormTypes.js";
 import { resolveProviderConnectionApiFormatDisplayLabel } from "@zui/settings/model-provider-section/ProviderApiFormatSelect.js";
+import { parseHeadersDraft } from "@zui/settings/model-provider-section/ProviderDraftSave.js";
 import {
   ActivityIcon,
   KeyRound,
@@ -21,7 +32,16 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  applyDetectionResultsToDraft,
+  defaultBaseUrlForProtocol,
+  isChatProviderProtocol,
+  mergeProviderCompat,
+  ProviderApiDetectionControls,
+  ProviderEndpoints,
+  providerApiTypeToChatApi,
+} from "./ProviderEndpoints";
 import { COMMON_HEADER_PRESETS } from "./providerPasteParser";
 import { surfaceJson } from "./surfaceApi";
 
@@ -29,6 +49,13 @@ interface HeaderPair {
   id: number;
   key: string;
   value: string;
+}
+
+interface EndpointDraft {
+  baseRevision: number;
+  endpoints: Partial<Record<ProviderChatApi, string>>;
+  mediaBaseUrl: string;
+  mediaProtocol: ProviderMediaProtocol | "";
 }
 
 function parseHeadersToPairs(raw: string): HeaderPair[] | null {
@@ -62,6 +89,11 @@ function pairsToHeadersJson(pairs: readonly HeaderPair[]): string {
     if (key) obj[key] = pair.value;
   }
   return Object.keys(obj).length > 0 ? JSON.stringify(obj, null, 2) : "";
+}
+
+function isRevisionConflict(reason: unknown): boolean {
+  const message = reason instanceof Error ? reason.message : String(reason);
+  return /409|revision|冲突|已变化/i.test(message);
 }
 
 function ProbeChip({
@@ -112,7 +144,6 @@ function AdvancedConfigBlock({
   const supportsProbe =
     provider.native?.protocol === "openai-compatible" ||
     provider.native?.protocol === "anthropic";
-
   const activeProbe = probeResult ?? provider.native?.probe ?? null;
 
   const toggleMode = () => {
@@ -135,8 +166,7 @@ function AdvancedConfigBlock({
       if (pair.key.trim()) merged[pair.key.trim()] = pair.value;
     }
     Object.assign(merged, presetHeaders);
-    const json = JSON.stringify(merged, null, 2);
-    onHeadersChange(json);
+    onHeadersChange(JSON.stringify(merged, null, 2));
     if (kvMode) {
       const nextPairs = Object.entries(merged).map(([key, value], index) => ({
         id: index + 1,
@@ -346,25 +376,180 @@ function AdvancedConfigBlock({
 export function ProviderConnectionPanel({
   provider,
   collapsed,
+  baseUrlDraft,
+  apiKeyDraft,
+  apiFormatDraft,
   onCommit,
   onHeadersChange,
   children,
 }: {
   provider: ProviderSettingsFormProvider;
   collapsed: boolean;
+  baseUrlDraft?: string | undefined;
+  apiKeyDraft?: string | undefined;
+  apiFormatDraft?: ProviderApiType | undefined;
   onCommit(): Promise<void>;
   onHeadersChange(value: string): void;
   children: ReactNode;
 }) {
   const { intl } = useZCodeIntl();
+  const { providerSettingsService } = useServices();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
   const headersId = useId();
   const [headersText, setHeadersText] = useState("");
+  const [draft, setDraft] = useState<EndpointDraft | null>(null);
+  const [savingManaged, setSavingManaged] = useState(false);
+  const [managedError, setManagedError] = useState<string | null>(null);
+
+  const native = provider.native;
+  const isChatNative = Boolean(
+    native && isChatProviderProtocol(native.protocol),
+  );
+  const supportsEndpoints = Boolean(
+    native && native.protocol !== "dify-engine",
+  );
+
+  const lastProviderIdRef = useRef(provider.providerId);
+  useEffect(() => {
+    if (lastProviderIdRef.current === provider.providerId) return;
+    lastProviderIdRef.current = provider.providerId;
+    setHeadersText("");
+    setDraft(null);
+    setManagedError(null);
+  }, [provider.providerId]);
+
+  const endpoints = draft ? draft.endpoints : (native?.compat?.endpoints ?? {});
+  const mediaBaseUrl = draft
+    ? draft.mediaBaseUrl
+    : (native?.compat?.mediaBaseUrl ?? "");
+  const mediaProtocol = draft
+    ? draft.mediaProtocol
+    : (native?.compat?.mediaProtocol ?? "");
+
+  const parsedHeadersDraft = useMemo(() => {
+    try {
+      return { headers: parseHeadersDraft(headersText) };
+    } catch (reason) {
+      return {
+        error: reason instanceof Error ? reason.message : "请检查请求头。",
+      };
+    }
+  }, [headersText]);
+
+  const effectiveDetectionProtocol = useMemo(() => {
+    if (!native) return "openai-compatible" as const;
+    if (!isChatProviderProtocol(native.protocol)) return native.protocol;
+    if (!apiFormatDraft) return native.protocol;
+    const api = providerApiTypeToChatApi(apiFormatDraft);
+    if (api === "anthropic") return "anthropic" as const;
+    if (api === "gemini") return "gemini" as const;
+    return "openai-compatible" as const;
+  }, [native, apiFormatDraft]);
+
+  const updateDraft = (updater: (current: EndpointDraft) => EndpointDraft) => {
+    if (!native) return;
+    setManagedError(null);
+    setDraft((prev) =>
+      updater(
+        prev ?? {
+          baseRevision: native.configRevision,
+          endpoints: native.compat?.endpoints ?? {},
+          mediaBaseUrl: native.compat?.mediaBaseUrl ?? "",
+          mediaProtocol: native.compat?.mediaProtocol ?? "",
+        },
+      ),
+    );
+  };
+
+  /** 统一原生提交动作：固定首次编辑修订，复用 saveManagedProvider 并刷新视图。 */
+  const commitManagedPatch = async (patch: {
+    protocol?: ProviderProtocol;
+    compat?: ProviderCompat;
+    models?: ProviderInstanceModel[];
+  }): Promise<boolean> => {
+    if (!native || savingManaged) return false;
+    const expectedRevision = draft?.baseRevision ?? native.configRevision;
+    if (draft && native.configRevision !== draft.baseRevision) {
+      setManagedError("配置已被其他操作更新，请重新打开后再保存。");
+      return false;
+    }
+
+    setSavingManaged(true);
+    setManagedError(null);
+    try {
+      const managedService = providerSettingsService as ModelManagementService;
+      await managedService.saveManagedProvider({
+        providerId: native.id,
+        patch: { ...patch, expectedRevision },
+      });
+      setDraft(null);
+      await providerSettingsService.refresh("provider-endpoints");
+      return true;
+    } catch (reason) {
+      setManagedError(
+        isRevisionConflict(reason)
+          ? "配置已被其他操作更新，请重新打开后再保存。"
+          : reason instanceof Error
+            ? reason.message
+            : "保存配置失败，请重试。",
+      );
+      return false;
+    } finally {
+      setSavingManaged(false);
+    }
+  };
+
+  const handleSaveEndpoints = async () => {
+    if (!native || !draft) return;
+    const nextCompat = mergeProviderCompat(native.compat, {
+      ...(isChatNative ? { endpoints: draft.endpoints } : {}),
+      mediaBaseUrl: draft.mediaBaseUrl,
+      mediaProtocol: draft.mediaProtocol,
+    });
+    await commitManagedPatch({ compat: nextCompat ?? {} });
+  };
+
+  const handleApplyDetectionResults = async (
+    results: ProviderApiDetectionResponse["results"],
+    options: { perModel: boolean },
+  ) => {
+    if (!native) return;
+    const applied = applyDetectionResultsToDraft({
+      results,
+      primaryBaseUrl: baseUrlDraft ?? native.baseUrl,
+      currentEndpoints: endpoints,
+      currentProtocol: native.protocol,
+      currentChatApi: native.compat?.chatApi,
+      models: native.models,
+      perModel: options.perModel,
+    });
+    if (applied.appliedCount === 0) return;
+
+    const nextCompat = mergeProviderCompat(native.compat, {
+      chatApi: applied.chatApi,
+      endpoints: applied.endpoints,
+      ...(draft
+        ? {
+            mediaBaseUrl: draft.mediaBaseUrl,
+            mediaProtocol: draft.mediaProtocol,
+          }
+        : {}),
+    });
+    const ok = await commitManagedPatch({
+      protocol: applied.protocol,
+      compat: nextCompat ?? {},
+      ...(options.perModel ? { models: applied.models } : {}),
+    });
+    if (!ok) {
+      throw new Error("应用检测结果失败，请检查配置修订后重试。");
+    }
+  };
 
   const handleHeadersUpdate = (next: string) => {
+    setError(null);
     setHeadersText(next);
     onHeadersChange(next);
   };
@@ -375,6 +560,15 @@ export function ProviderConnectionPanel({
     setSaving(true);
     setError(null);
     try {
+      if (draft && native) {
+        const nextCompat = mergeProviderCompat(native.compat, {
+          ...(isChatNative ? { endpoints: draft.endpoints } : {}),
+          mediaBaseUrl: draft.mediaBaseUrl,
+          mediaProtocol: draft.mediaProtocol,
+        });
+        const ok = await commitManagedPatch({ compat: nextCompat ?? {} });
+        if (!ok) return;
+      }
       await onCommit();
       setOpen(false);
     } catch (reason) {
@@ -387,18 +581,69 @@ export function ProviderConnectionPanel({
     }
   };
 
+  const renderSupplementalSections = () => (
+    <>
+      {parsedHeadersDraft.error && !error ? (
+        <p role="alert" className="text-ui-sm text-destructive">
+          {parsedHeadersDraft.error}
+        </p>
+      ) : null}
+      {isChatNative && native ? (
+        <ProviderApiDetectionControls
+          key={`detect-${native.id}`}
+          instanceId={native.id}
+          protocol={effectiveDetectionProtocol}
+          baseUrl={baseUrlDraft ?? native.baseUrl}
+          savedBaseUrl={
+            native.baseUrl || defaultBaseUrlForProtocol(native.protocol)
+          }
+          apiKey={apiKeyDraft}
+          headers={parsedHeadersDraft.headers}
+          disabled={Boolean(parsedHeadersDraft.error)}
+          endpoints={endpoints}
+          models={native.models}
+          applying={savingManaged}
+          onApplyResults={handleApplyDetectionResults}
+        />
+      ) : null}
+
+      {supportsEndpoints ? (
+        <ProviderEndpoints
+          endpoints={endpoints}
+          primaryBaseUrl={baseUrlDraft ?? native?.baseUrl}
+          mediaBaseUrl={mediaBaseUrl}
+          mediaProtocol={mediaProtocol}
+          showChatEndpoints={isChatNative}
+          dirty={draft !== null}
+          saving={savingManaged}
+          saveError={managedError}
+          onEndpointsChange={(next) =>
+            updateDraft((prev) => ({ ...prev, endpoints: next }))
+          }
+          onMediaBaseUrlChange={(value) =>
+            updateDraft((prev) => ({ ...prev, mediaBaseUrl: value }))
+          }
+          onMediaProtocolChange={(value) =>
+            updateDraft((prev) => ({ ...prev, mediaProtocol: value }))
+          }
+          onSave={handleSaveEndpoints}
+        />
+      ) : null}
+
+      <AdvancedConfigBlock
+        provider={provider}
+        headersId={headersId}
+        headersText={headersText}
+        onHeadersChange={handleHeadersUpdate}
+      />
+    </>
+  );
+
   if (!collapsed) {
     return (
       <div className="space-y-3">
         {children}
-        {provider.native ? (
-          <AdvancedConfigBlock
-            provider={provider}
-            headersId={headersId}
-            headersText={headersText}
-            onHeadersChange={handleHeadersUpdate}
-          />
-        ) : null}
+        {renderSupplementalSections()}
       </div>
     );
   }
@@ -431,6 +676,7 @@ export function ProviderConnectionPanel({
           size="sm"
           onClick={() => {
             setError(null);
+            setManagedError(null);
             setOpen(true);
           }}
         >
@@ -457,13 +703,8 @@ export function ProviderConnectionPanel({
             className="space-y-4 border-0 p-0 [&>div]:grid [&>div]:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] [&>div]:items-center [&>div]:gap-4 [&>div>label]:mb-0 [&>div>input]:min-w-0 [&>div>div]:min-w-0"
           >
             {children}
-            <AdvancedConfigBlock
-              provider={provider}
-              headersId={headersId}
-              headersText={headersText}
-              onHeadersChange={handleHeadersUpdate}
-            />
           </fieldset>
+          <div className="space-y-3">{renderSupplementalSections()}</div>
           {error ? (
             <p role="alert" className="text-ui-sm text-destructive">
               {error}

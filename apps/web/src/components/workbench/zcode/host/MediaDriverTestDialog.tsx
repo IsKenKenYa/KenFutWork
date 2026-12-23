@@ -1,11 +1,12 @@
-import type {
-  InstalledMediaDriver,
-  MediaDriverConnection,
-  MediaDriverManifest,
-  MediaDriverParameterValue,
-  MediaDriverTestRequest,
-  MediaDriverTestResponse,
-  ProviderInstanceResponse,
+import {
+  type InstalledMediaDriver,
+  type MediaDriverConnection,
+  type MediaDriverManifest,
+  type MediaDriverParameterValue,
+  type MediaDriverTestRequest,
+  type MediaDriverTestResponse,
+  type ProviderInstanceResponse,
+  resolveReusableProviderOrigin,
 } from "@kenfutwork/shared";
 import { Button } from "@zui/components/ui/button.js";
 import {
@@ -61,6 +62,36 @@ function hasMissingRequiredConnection(
   });
 }
 
+function getProviderKeyIssue(
+  driver: InstalledMediaDriver,
+  provider: ProviderInstanceResponse | undefined,
+  connection: MediaDriverConnection | null | undefined,
+): string | null {
+  if (!connection?.useProviderKey) return null;
+  if (
+    !driver.currentVersion.manifest.connectionFields.some(
+      (field) => field.secret && field.key === "apiKey",
+    )
+  )
+    return null;
+  if (!provider) return "供应商不存在";
+  if (!provider.enabled) return "供应商已停用";
+  if (!provider.hasCredential) return "供应商未配置 API Key";
+  const reusableOrigin = resolveReusableProviderOrigin({
+    approvedOrigins: driver.currentVersion.approvedOrigins,
+    baseUrl: provider.baseUrl,
+    connectionFields: driver.currentVersion.manifest.connectionFields,
+  });
+  if (
+    !reusableOrigin ||
+    connection.credentialOrigins.length !== 1 ||
+    connection.credentialOrigins[0] !== reusableOrigin
+  ) {
+    return "授权域名与供应商地址不匹配";
+  }
+  return null;
+}
+
 function getConnectionStatusText(
   providerId: string,
   connection: MediaDriverConnection | null | undefined,
@@ -70,7 +101,7 @@ function getConnectionStatusText(
   if (connection === undefined) return "检查连接中";
   if (!connection) return "未绑定";
   if (missingRequired) return "缺少必填项";
-  return "已绑定";
+  return connection.useProviderKey ? "已绑定 · 使用供应商 Key" : "已绑定";
 }
 
 export function MediaDriverTestDialog({
@@ -149,6 +180,14 @@ export function MediaDriverTestDialog({
     [models, modelId],
   );
 
+  const selectedProvider = useMemo(
+    () => providers.find((item) => item.id === providerId),
+    [providers, providerId],
+  );
+  const providerKeyIssue = useMemo(
+    () => getProviderKeyIssue(driver, selectedProvider, connection),
+    [driver, selectedProvider, connection],
+  );
   const missingRequired =
     connection !== undefined &&
     hasMissingRequiredConnection(connectionFields, connection);
@@ -159,6 +198,7 @@ export function MediaDriverTestDialog({
       ? hasRequiredConnectionFields
       : !providerId ||
         Boolean(connectionError) ||
+        Boolean(providerKeyIssue) ||
         connection === undefined ||
         missingRequired);
 
@@ -248,8 +288,12 @@ export function MediaDriverTestDialog({
     connection,
     missingRequired,
   );
+  const connectionIssue = connectionError ?? providerKeyIssue;
   const connectionReadyTone =
-    Boolean(providerId) && Boolean(connection) && !missingRequired;
+    Boolean(providerId) &&
+    Boolean(connection) &&
+    !missingRequired &&
+    !connectionIssue;
 
   return (
     <Dialog
@@ -360,14 +404,14 @@ export function MediaDriverTestDialog({
                 <div className="flex items-center justify-between gap-2 text-ui-xs">
                   <span
                     className={
-                      connectionError
+                      connectionIssue
                         ? "text-destructive"
                         : connectionReadyTone
                           ? "text-success"
                           : "text-foreground-subtle"
                     }
                   >
-                    {connectionError ?? connectionStatusText}
+                    {connectionIssue ?? connectionStatusText}
                   </span>
                   {onConfigureConnection ? (
                     <Button

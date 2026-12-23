@@ -1,5 +1,5 @@
 import { isApiKeyAccess } from "@zcode/provider";
-import type { ProviderInstanceModel, ProviderInstanceResponse, ProviderProtocol } from "@kenfutwork/shared";
+import type { ProviderInstanceModel, ProviderInstanceResponse, ProviderInstanceUpdateRequest } from "@kenfutwork/shared";
 import type {
   ConfigValidationIssue,
   AccountProviderState,
@@ -16,7 +16,7 @@ export interface ProviderSettingsFormProvider extends Pick<
   providerId: string;
   /** 宿主的真实协议与模型定义；生成用途不经过聊天配置解释。 */
   native?: ProviderInstanceResponse | undefined;
-  nativeProtocolUpdate?: ProviderProtocol;
+  nativeProtocolUpdate?: Pick<ProviderInstanceUpdateRequest, "protocol" | "compat">;
   nativeModelUpdate?: { originalModelId?: string; model: ProviderInstanceModel };
   /** 仅本次显式改名的补丁；其他编辑不得把继承名称物化成个人配置。 */
   providerNameUpdate?: string | null;

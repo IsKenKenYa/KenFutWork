@@ -16,6 +16,13 @@ import { ModelProviderSection } from "@zui/settings/ModelProviderSection";
 import { StoreProvider } from "@zui/store/StoreProvider";
 import { afterEach, expect, it, vi } from "vitest";
 import { CodeHttpChannelClient } from "../src/components/workbench/zcode/host/httpChannelClient";
+import {
+  applyDetectionResultsToDraft,
+  defaultBaseUrlForProtocol,
+  extractChatModelIdsForDetection,
+  mediaProtocolsForCapability,
+  pruneStaleOriginEndpoints,
+} from "../src/components/workbench/zcode/host/ProviderEndpoints";
 import { createCodePlatform } from "../src/components/workbench/zcode/host/platform";
 import { setSurfaceApiBase } from "../src/components/workbench/zcode/host/surfaceApi";
 import { codeHostNotificationResponse } from "./setup/code-host-http";
@@ -231,6 +238,13 @@ it("单列供应商列表支持状态切换、精简行操作（设置/开关/�
     );
     const editor = await screen.findByTestId("provider-editor-dialog");
     expect(within(editor).getByText("deepseek-r1")).toBeTruthy();
+    expect(within(editor).getByRole("tab", { name: "媒体驱动" })).toBeTruthy();
+    expect(
+      within(editor).getByRole("button", { name: "检测接口" }),
+    ).toBeTruthy();
+    expect(
+      within(editor).getByRole("combobox", { name: "模型 deepseek-r1 接口" }),
+    ).toBeTruthy();
   } finally {
     client.dispose();
   }
@@ -315,25 +329,27 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
     expect(within(chooser).getByText("从 Magpie 同步")).toBeTruthy();
     expect(within(chooser).getByText("自定义")).toBeTruthy();
 
-    // 进入「自定义」：支持文本/创作协议按需切换，复用 ZCode 模型添加与画笔编辑。
+    // 进入「自定义」：默认突出名称/协议/地址/Key/检测接口/拉取模型，对话与专用媒体分段切换。
     await userEvent.click(
       within(chooser).getByTestId("add-provider-choice-custom"),
     );
     expect(
       within(dialog).queryByPlaceholderText("输入模型 ID 回车添加"),
     ).toBeNull();
-    expect(within(dialog).getByRole("tab", { name: "文本" })).toBeTruthy();
-    expect(within(dialog).getByRole("tab", { name: "创作" })).toBeTruthy();
-    await userEvent.click(within(dialog).getByRole("tab", { name: "创作" }));
+    expect(within(dialog).getByRole("tab", { name: "对话" })).toBeTruthy();
+    expect(within(dialog).getByRole("tab", { name: "专用媒体" })).toBeTruthy();
+    await userEvent.click(
+      within(dialog).getByRole("tab", { name: "专用媒体" }),
+    );
     expect(
-      within(dialog).queryByRole("button", { name: "OpenAI Chat" }),
+      within(dialog).queryByRole("tab", { name: "OpenAI Chat" }),
     ).toBeNull();
     expect(
-      within(dialog).getByRole("combobox", { name: "创作协议" }),
+      within(dialog).getByRole("combobox", { name: "媒体协议" }),
     ).toBeTruthy();
-    await userEvent.click(within(dialog).getByRole("tab", { name: "文本" }));
+    await userEvent.click(within(dialog).getByRole("tab", { name: "对话" }));
     expect(
-      within(dialog).getByRole("button", { name: "OpenAI Chat" }),
+      within(dialog).getByRole("tab", { name: "OpenAI Chat" }),
     ).toBeTruthy();
 
     // 复用 ZCode 添加模型弹窗新增模型，并通过画笔图标编辑。
@@ -402,18 +418,8 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
     );
     const addAgain = await screen.findByTestId("add-provider-dialog");
 
-    // 选择「选择模板」进入预设模板网格，点击返回可回到选择屏。
-    await userEvent.click(
-      within(addAgain).getByTestId("add-provider-choice-templates"),
-    );
-    const templatePanel = await within(addAgain).findByTestId(
-      "provider-templates-panel",
-    );
-    expect(within(templatePanel).getByText("DeepSeek")).toBeTruthy();
-
-    await userEvent.click(
-      within(addAgain).getByRole("button", { name: "返回选择方式" }),
-    );
+    // 先经「读取配置」填入外部 Key，再切去「选择模板」，确认预设进入可编辑草稿、
+    // 不立即创建空供应商、清除跨来源 Key，且模板模型可勾选切换。
     await userEvent.click(
       within(addAgain).getByTestId("add-provider-choice-import"),
     );
@@ -433,6 +439,44 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
     expect(
       (within(addAgain).getByLabelText("网关地址") as HTMLInputElement).value,
     ).toBe("https://env.example.test/v1");
+    expect(
+      (within(addAgain).getByLabelText("API Key") as HTMLInputElement).value,
+    ).toBe("sk-env-token-9999");
+
+    await userEvent.click(
+      within(addAgain).getByRole("button", { name: "返回选择方式" }),
+    );
+    await userEvent.click(
+      within(addAgain).getByTestId("add-provider-choice-templates"),
+    );
+    const templatePanel = await within(addAgain).findByTestId(
+      "provider-templates-panel",
+    );
+    await userEvent.click(
+      within(templatePanel).getByRole("button", { name: "DeepSeek" }),
+    );
+    expect(createdPayloads).toHaveLength(1);
+    expect(
+      (within(addAgain).getByLabelText("名称") as HTMLInputElement).value,
+    ).toBe("DeepSeek");
+    expect(
+      (within(addAgain).getByLabelText("网关地址") as HTMLInputElement).value,
+    ).toBe("https://api.deepseek.com/v1");
+    expect(
+      (within(addAgain).getByLabelText("API Key") as HTMLInputElement).value,
+    ).toBe("");
+    // 模板填充模型默认已选且可点击芯片取消/重新勾选。
+    const templateChip = within(addAgain).getByRole("button", {
+      name: "deepseek-chat",
+    });
+    await userEvent.click(templateChip);
+    expect(
+      within(addAgain).queryByRole("button", { name: "移除 deepseek-chat" }),
+    ).toBeNull();
+    await userEvent.click(templateChip);
+    expect(
+      within(addAgain).getByRole("button", { name: "移除 deepseek-chat" }),
+    ).toBeTruthy();
   } finally {
     client.dispose();
   }
@@ -552,4 +596,151 @@ it("在添加供应商内切换「从 Magpie 同步」自动探测 127.0.0.1:342
   } finally {
     client.dispose();
   }
+});
+
+it("接口检测结果应用仅在逐个检测时锁定单协议模型并保留额外属性，普通检测不锁模型，媒体模型不参与对话探测", () => {
+  const models = [
+    {
+      id: "claude-sonnet-4",
+      name: "Claude Sonnet 4",
+      capability: "chat" as const,
+      contextWindow: 200000,
+      maxOutputTokens: 16384,
+      vision: true,
+      reasoningEfforts: ["low", "high"],
+    },
+    {
+      id: "gpt-4.1",
+      name: "GPT 4.1",
+      capability: "chat" as const,
+      contextWindow: 1047576,
+    },
+    {
+      id: "flux-pro",
+      name: "Flux Pro",
+      capability: "image" as const,
+    },
+  ];
+
+  // 媒体模型不纳入对话探测列表。
+  expect(extractChatModelIdsForDetection(models)).toEqual([
+    "claude-sonnet-4",
+    "gpt-4.1",
+  ]);
+
+  const detectionResults = [
+    {
+      api: "completions" as const,
+      model: "claude-sonnet-4",
+      baseUrl: "https://relay.example.test/v1",
+      ok: false,
+      elapsedMs: 110,
+      error: "HTTP 404",
+    },
+    {
+      api: "anthropic" as const,
+      model: "claude-sonnet-4",
+      baseUrl: "https://relay.example.test/anthropic",
+      ok: true,
+      elapsedMs: 65,
+    },
+    {
+      api: "responses" as const,
+      model: "gpt-4.1",
+      baseUrl: "https://relay.example.test/v1",
+      ok: true,
+      elapsedMs: 72,
+    },
+    {
+      api: "anthropic" as const,
+      model: "gpt-4.1",
+      baseUrl: "https://relay.example.test/anthropic",
+      ok: true,
+      elapsedMs: 80,
+    },
+  ];
+
+  // 普通「检测接口」（perModel: false）即使不同协议用不同模型试探，绝不把模型锁定到单一协议。
+  const protocolOnly = applyDetectionResultsToDraft({
+    results: detectionResults,
+    currentEndpoints: {
+      gemini: "https://manual.example.test/v1beta",
+    },
+    currentProtocol: "openai-compatible",
+    currentChatApi: "completions",
+    models,
+    perModel: false,
+  });
+  expect(protocolOnly.protocol).toBe("openai-compatible");
+  expect(protocolOnly.chatApi).toBe("responses");
+  expect(protocolOnly.endpoints).toEqual({
+    gemini: "https://manual.example.test/v1beta",
+    anthropic: "https://relay.example.test/anthropic",
+    responses: "https://relay.example.test/v1",
+  });
+  expect(protocolOnly.models[0]?.chatApi).toBeUndefined();
+  expect(protocolOnly.models[1]?.chatApi).toBeUndefined();
+  const sharedUrl = applyDetectionResultsToDraft({
+    results: detectionResults,
+    primaryBaseUrl: "https://relay.example.test/v1",
+    currentProtocol: "openai-compatible",
+    models: protocolOnly.models,
+    perModel: false,
+  });
+  expect(sharedUrl.endpoints).toEqual({});
+  expect(
+    pruneStaleOriginEndpoints(
+      { responses: "https://api.openai.com/v1" },
+      defaultBaseUrlForProtocol("openai-compatible"),
+      "https://relay.example.test/v1",
+    ),
+  ).toEqual({});
+  expect(
+    pruneStaleOriginEndpoints(
+      { responses: "https://old.example.test/v1" },
+      "https://old.example.test",
+      "",
+    ),
+  ).toEqual({});
+
+  // 「逐个检测」（perModel: true）仅把只通过一种协议的对话模型设为 chatApi，完整保留其余属性。
+  const perModelApplied = applyDetectionResultsToDraft({
+    results: detectionResults,
+    currentEndpoints: {
+      gemini: "https://manual.example.test/v1beta",
+    },
+    currentProtocol: "openai-compatible",
+    currentChatApi: "completions",
+    models,
+    perModel: true,
+  });
+  expect(perModelApplied.models[0]).toEqual({
+    ...models[0],
+    chatApi: "anthropic",
+  });
+  expect(perModelApplied.models[1]).toEqual(models[1]);
+  expect(perModelApplied.models[2]).toEqual(models[2]);
+
+  // 切换网关 host 时清除指向旧网关的端点，保留独立 host 的手动端点。
+  expect(
+    pruneStaleOriginEndpoints(
+      {
+        anthropic: "https://old.example.test/anthropic",
+        gemini: "https://dedicated.example.test/v1beta",
+      },
+      "https://old.example.test/v1",
+      "https://new.example.test/v1",
+    ),
+  ).toEqual({
+    gemini: "https://dedicated.example.test/v1beta",
+  });
+
+  // 图片不支持 metaso，视频不支持 google-image，向量等能力不提供媒体协议选择。
+  expect(
+    mediaProtocolsForCapability("image").map((item) => item.value),
+  ).not.toContain("metaso");
+  expect(
+    mediaProtocolsForCapability("video").map((item) => item.value),
+  ).not.toContain("google-image");
+  expect(mediaProtocolsForCapability("embedding")).toEqual([]);
 });

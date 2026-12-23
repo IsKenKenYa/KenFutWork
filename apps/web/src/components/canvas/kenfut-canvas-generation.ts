@@ -37,12 +37,21 @@ function splitColonSpecifier(
   };
 }
 
-function splitDriverSpecifier(
-  specifier: string,
-): { mediaDriverId: string; model: string } | null {
+function splitDriverSpecifier(specifier: string): {
+  mediaDriverId: string;
+  model: string;
+  providerInstanceId?: string;
+} | null {
   if (!specifier.startsWith("driver:")) return null;
   const parsed = splitColonSpecifier(specifier.slice("driver:".length));
-  return parsed ? { mediaDriverId: parsed.prefix, model: parsed.rest } : null;
+  if (!parsed) return null;
+  const [mediaDriverId, providerInstanceId] = parsed.prefix.split("@");
+  if (!mediaDriverId) return null;
+  return {
+    mediaDriverId,
+    model: parsed.rest,
+    ...(providerInstanceId ? { providerInstanceId } : {}),
+  };
 }
 
 function buildDriverParamsSchema(
@@ -324,8 +333,8 @@ export function createKenFutModelsAndGenerationAdapters(options: {
     const driverSpec = splitDriverSpecifier(requestedModelId);
     if (driverSpec) {
       return {
+        ...driverSpec,
         mediaDriverId: explicitMediaDriverId ?? driverSpec.mediaDriverId,
-        model: driverSpec.model,
       };
     }
     if (explicitMediaDriverId) {
@@ -349,6 +358,7 @@ export function createKenFutModelsAndGenerationAdapters(options: {
         candidate.mediaDriverId ?? candDriver?.mediaDriverId;
       if (resolvedDriverId) {
         return {
+          ...candDriver,
           mediaDriverId: resolvedDriverId,
           model: candDriver?.model ?? candidate.id,
         };

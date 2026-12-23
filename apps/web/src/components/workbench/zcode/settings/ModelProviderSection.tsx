@@ -263,7 +263,7 @@ export function ModelProviderSection({
   pendingModelProviderTarget?: SettingsModelProviderTarget;
   onConsumePendingModelProviderTarget?: () => void;
 } = {}) {
-  const { intl, locale } = useZCodeIntl();
+  const { intl } = useZCodeIntl();
   const confirmDialog = useConfirmDialog();
   const {
     modelProviders,
@@ -275,7 +275,6 @@ export function ModelProviderSection({
     refreshing,
     refresh,
     saveProvider,
-    createPersonalProvider,
     addPersonalModel,
     savePersonalModelDraft,
     setPersonalModelEnabled,
@@ -294,6 +293,7 @@ export function ModelProviderSection({
   });
 
   const [activeTab, setActiveTab] = useState<ModelSettingsTab>("providers");
+  const [editorTab, setEditorTab] = useState<ModelSettingsTab>("providers");
   const [searchQuery, setSearchQuery] = useState("");
   const [groupFilter, setGroupFilter] =
     useState<ProviderCapabilityFilter>("all");
@@ -307,6 +307,7 @@ export function ModelProviderSection({
     null,
   );
   const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [syncTarget, setSyncTarget] = useState<ProviderInstanceResponse>();
   const [addDialogInitialMode, setAddDialogInitialMode] =
     useState<AddProviderMode>("choose");
   const [initialPaste, setInitialPaste] = useState<ParsedProviderPaste | null>(
@@ -393,6 +394,8 @@ export function ModelProviderSection({
         protocol: native?.protocol ?? "openai-compatible",
         ...(native?.compat?.chatApi ? { chatApi: native.compat.chatApi } : {}),
         ...(native?.baseUrl ? { baseUrl: native.baseUrl } : {}),
+        ...(native?.compat ? { compat: native.compat } : {}),
+        ...(native ? { models: native.models } : {}),
         modelIds: provider.models.map((item) => item.modelId),
       });
       setAddDialogInitialMode("custom");
@@ -443,14 +446,6 @@ export function ModelProviderSection({
     [confirmDialog, deleteProvider, intl],
   );
 
-  const handleCreateFromTemplate = useCallback(
-    async (templateId: string) => {
-      const created = await createPersonalProvider({ templateId, locale });
-      setEditingProviderId(created.providerId);
-    },
-    [createPersonalProvider, locale],
-  );
-
   const handleTestModel = useCallback(
     async (
       providerId: string,
@@ -468,6 +463,7 @@ export function ModelProviderSection({
       const isMagpie =
         isMagpieGatewayUrl(baseUrl) || name.trim().toLowerCase() === "magpie";
       if (isMagpie) {
+        setSyncTarget(provider.native);
         setInitialPaste(null);
         setAddDialogInitialMode("magpie");
         setAddDialogOpen(true);
@@ -698,7 +694,7 @@ export function ModelProviderSection({
                       matchedModelId={matchedModelId}
                       protocolLabel={resolveProviderConnectionApiFormatDisplayLabel(
                         intl,
-                        provider.native?.protocol ??
+                        (provider.native?.protocol === "openai-compatible" ? provider.config.api?.type : provider.native?.protocol) ??
                           provider.config.api?.type ??
                           "openai-chat-completions",
                       )}
@@ -731,24 +727,45 @@ export function ModelProviderSection({
       <Dialog
         open={editingProvider !== null}
         onOpenChange={(open) => {
-          if (!open) setEditingProviderId(null);
+          if (!open) {
+            setEditingProviderId(null);
+            setEditorTab("providers");
+          }
         }}
       >
         <DialogContent
           data-testid="provider-editor-dialog"
           className="max-h-[90vh] w-[min(92vw,920px)] sm:max-w-[920px] p-6 grid-rows-[auto_minmax(0,1fr)] overflow-clip"
         >
-          <DialogHeader className="sr-only">
-            <DialogTitle>
+          <DialogHeader className="pr-8">
+            <DialogTitle className="sr-only">
               {editingProvider
                 ? resolveModelProviderDisplayName(editingProvider)
                 : "编辑供应商"}
             </DialogTitle>
-            <DialogDescription>供应商连接与模型配置</DialogDescription>
+            <DialogDescription className="sr-only">供应商连接与模型配置</DialogDescription>
+            {editingProvider?.native && editingProvider.native.protocol !== "dify-engine" ? (
+              <SettingsSegmentedTabs<ModelSettingsTab>
+                value={editorTab}
+                onValueChange={setEditorTab}
+                items={[
+                  { value: "providers", label: "接口与模型" },
+                  { value: "drivers", label: "媒体驱动" },
+                ]}
+              />
+            ) : null}
           </DialogHeader>
           {editingProvider ? (
             <div className="relative min-h-0 overflow-y-auto pr-1 pb-12">
               <ProviderDetailFeedbackBoundary key={editingProvider.providerId}>
+                {editorTab === "drivers" && editingProvider.native ? (
+                  <MediaDriversPanel
+                    key={editingProvider.providerId}
+                    providers={nativeProviders}
+                    forProvider={editingProvider.native}
+                  />
+                ) : null}
+                <div hidden={editorTab === "drivers"}>
                 <InlineEditableProviderCard
                   key={editingProvider.providerId}
                   provider={editingProvider}
@@ -767,6 +784,7 @@ export function ModelProviderSection({
                   }
                   onTestModel={handleTestModel}
                 />
+                </div>
               </ProviderDetailFeedbackBoundary>
             </div>
           ) : null}
@@ -779,13 +797,12 @@ export function ModelProviderSection({
         initialMode={addDialogInitialMode}
         initialPaste={initialPaste}
         providerTemplates={providerTemplates}
-        existingProviders={nativeProviders}
+        existingProviders={addDialogInitialMode === "magpie" && syncTarget ? [syncTarget] : nativeProviders}
         onCreated={(providerId, modelCount) => {
           if (modelCount === 0) {
             setEditingProviderId(providerId);
           }
         }}
-        onSelectTemplate={handleCreateFromTemplate}
         onMagpieConnected={(providerId) => setEditingProviderId(providerId)}
       />
 

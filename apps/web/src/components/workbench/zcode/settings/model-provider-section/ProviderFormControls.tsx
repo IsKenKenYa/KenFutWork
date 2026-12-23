@@ -1,3 +1,5 @@
+import type { ProviderInstanceModel } from "@kenfutwork/shared";
+import { ModelApiSelect } from "@zui/host/ProviderEndpoints.js";
 import { ModelSettingsSummary } from "@zui/host/ModelSettingsSummary.js";
 import { useCallback, useRef, useState } from "react";
 import { GenerationModelFields, parseGenerationModelDraft } from "@zui/host/GenerationModelFields.js";
@@ -21,6 +23,7 @@ export function ModelRowInput({
   inputTestId,
   deleteTestId,
   onCommit,
+  onProtocolChange,
   onResolveDraft,
   settingsRevision = 0,
   providerRevision,
@@ -36,6 +39,7 @@ export function ModelRowInput({
   inputTestId?: string;
   deleteTestId?: string;
   onCommit: (model: ProviderSettingsFormModel, basedOnRevision: number) => void | Promise<void>;
+  onProtocolChange?: ((model: ProviderInstanceModel) => Promise<void>) | undefined;
   onResolveDraft?: (
     nextModelId: string,
     personalConfig: ProviderSettingsFormModel["personalConfig"],
@@ -53,6 +57,8 @@ export function ModelRowInput({
   const changeNativeDraft = (value: typeof model.native) => { nativeDraftRef.current = value; setNativeDraft(value); };
   const { showFeedback } = useProviderDetailFeedback();
   const [isTesting, setIsTesting] = useState(false);
+  const [savingProtocol, setSavingProtocol] = useState(false);
+  const [protocolError, setProtocolError] = useState<string | null>(null);
   const [metadataDialogOpen, setMetadataDialogOpen] = useState(false);
   const [metadataSaving, setMetadataSaving] = useState(false);
   const metadataSavingRef = useRef(false);
@@ -256,10 +262,34 @@ export function ModelRowInput({
   const shouldShowTestButton = !generation && Boolean(onTest);
   const testDisabled = !providerEnabled || isTesting || !draft.idValue.trim() || !onTest;
 
+  const handleProtocolChange = async (nextNative: ProviderInstanceModel) => {
+    if (!onProtocolChange || savingProtocol) return;
+    setSavingProtocol(true);
+    setProtocolError(null);
+    try {
+      await onProtocolChange(nextNative);
+    } catch (error) {
+      setProtocolError(
+        error instanceof Error ? error.message : "保存模型接口失败，请重试。",
+      );
+    } finally {
+      setSavingProtocol(false);
+    }
+  };
+
   return (
     <div className="space-y-2 px-3 py-2">
       <div className="flex items-center gap-2">
         <ModelSettingsSummary model={model} inputTestId={inputTestId} />
+        {model.native && onProtocolChange ? (
+          <ModelApiSelect
+            model={model.native}
+            disabled={savingProtocol}
+            onChange={(nextNative) => {
+              void handleProtocolChange(nextNative);
+            }}
+          />
+        ) : null}
         {shouldShowTestButton ? (
           <Button
             type="button"
@@ -341,6 +371,11 @@ export function ModelRowInput({
           />
         ) : null}
       </div>
+      {protocolError ? (
+        <div role="alert" className="text-ui-xs text-destructive">
+          {protocolError}
+        </div>
+      ) : null}
     </div>
   );
 }

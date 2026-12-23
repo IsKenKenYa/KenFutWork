@@ -33,7 +33,7 @@ function normalizeConfiguredBaseUrl(value: string): string {
   }
 }
 
-function parseHeadersDraft(raw: string | undefined): Record<string, string> | undefined {
+export function parseHeadersDraft(raw: string | undefined): Record<string, string> | undefined {
   if (!raw?.trim()) return undefined;
   let value: unknown;
   try { value = JSON.parse(raw); }

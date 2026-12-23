@@ -18,7 +18,7 @@ export async function persistPersonalProvider(params: {
     if (params.provider.configRevision === undefined) throw new Error("供应商配置已变化，请刷新后重试。");
     return (params.providerSettingsService as ModelManagementService).saveManagedProvider({
       providerId: params.provider.providerId,
-      patch: { protocol: params.provider.nativeProtocolUpdate, expectedRevision: params.provider.configRevision },
+      patch: { ...params.provider.nativeProtocolUpdate, expectedRevision: params.provider.configRevision },
     });
   }
   if (params.provider.nativeModelUpdate) {

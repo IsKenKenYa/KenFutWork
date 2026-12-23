@@ -1,4 +1,5 @@
 /* oxlint-disable eslint(max-lines) -- provider 卡片同时承载名称、连接、鉴权、模型和映射编辑；本阶段先维持单组件，后续再按表单域拆分。 */
+import type { ProviderInstanceModel } from "@kenfutwork/shared";
 import { ProviderConnectionPanel } from "@zui/host/ProviderConnectionPanel.js";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -712,6 +713,23 @@ export function InlineEditableProviderCard({
     [models, onSavePersonalModelDraft, provider, onSave, runSaveOperation],
   );
 
+  const handleModelProtocolChange = useCallback(
+    async (originalModelId: string, nextNative: ProviderInstanceModel) => {
+      await runSaveOperation(
+        () =>
+          Promise.resolve(
+            onSave({
+              ...provider,
+              configRevision: provider.configRevision,
+              nativeModelUpdate: { originalModelId, model: nextNative },
+            }),
+          ),
+        { modelId: nextNative.id, draftOwnsRetry: true },
+      );
+    },
+    [onSave, provider, runSaveOperation],
+  );
+
   const handleDeleteModel = useCallback(
     (modelId: string) => {
       const index = models.findIndex((model) => model.modelId === modelId);
@@ -864,7 +882,18 @@ export function InlineEditableProviderCard({
       {statusSection}
 
       <div className="space-y-3">
-        <ProviderConnectionPanel provider={provider} collapsed={connectionCollapsed} onCommit={() => commitPendingDraft("connection-close")} onHeadersChange={value => { draftRef.current.headersValue = value; markDraftDirty("headersValue"); }}>
+        <ProviderConnectionPanel
+          provider={provider}
+          collapsed={connectionCollapsed}
+          baseUrlDraft={baseUrlValue}
+          apiKeyDraft={apiKeyValue}
+          apiFormatDraft={apiFormat}
+          onCommit={() => commitPendingDraft("connection-close")}
+          onHeadersChange={(value) => {
+            draftRef.current.headersValue = value;
+            markDraftDirty("headersValue");
+          }}
+        >
         {isAccountProvider ? null : (
           <ProviderConnectionSection
             provider={provider}
@@ -872,8 +901,14 @@ export function InlineEditableProviderCard({
             apiFormat={apiFormat}
             baseUrlValue={baseUrlValue}
             onApiFormatChange={handleApiFormatChange}
-            onNativeProtocolChange={(value) => {
-              void saveProviderWithCleanupGuard({ ...provider, nativeProtocolUpdate: value }).catch(() => undefined);
+            onNativeProtocolChange={(protocol, chatApi) => {
+              void saveProviderWithCleanupGuard({
+                ...provider,
+                nativeProtocolUpdate: {
+                  protocol,
+                  ...(chatApi ? { compat: { ...provider.native?.compat, chatApi } } : {}),
+                },
+              }).catch((error) => logger.error("切换供应商接口失败", error));
             }}
             onBaseUrlChange={handleBaseUrlValueChange}
             onBaseUrlBlur={saveConnection}
@@ -915,6 +950,7 @@ export function InlineEditableProviderCard({
           models={models}
           onTestModel={onTestModel ? handleTestModel : undefined}
           onModelCommit={handleModelCommit}
+          onModelProtocolChange={provider.native ? handleModelProtocolChange : undefined}
           onModelEnabledChange={handleModelEnabledChange}
           onDeleteModel={handleDeleteModel}
           onAddModel={handleAddModel}

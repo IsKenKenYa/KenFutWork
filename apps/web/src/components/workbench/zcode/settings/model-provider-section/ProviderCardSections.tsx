@@ -234,7 +234,7 @@ export function ProviderConnectionSection({
   apiFormat: ProviderApiType;
   baseUrlValue: string;
   onApiFormatChange: (value: ProviderApiType) => void;
-  onNativeProtocolChange?: ((value: ProviderProtocol) => void) | undefined;
+  onNativeProtocolChange?: ((value: ProviderProtocol, chatApi?: "completions" | "responses") => void) | undefined;
   onBaseUrlChange: (value: string) => void;
   onBaseUrlBlur: () => void;
   onBaseUrlKeyDown?: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
@@ -283,7 +283,7 @@ export function ProviderConnectionSection({
         )}
         {showApiFormat
           ? renderReadOnlyField(
-              intl.formatMessage({ id: "settings.modelProvider.apiFormat" }),
+              "默认接口",
               resolveProviderConnectionApiFormatDisplayLabel(
                 intl,
                 nativeProtocol ?? resolvedApiFormat,
@@ -339,7 +339,7 @@ export function ProviderConnectionSection({
       {showApiFormat ? (
         <div>
           <label className="mb-1 block text-ui-base text-foreground-subtle">
-            {intl.formatMessage({ id: "settings.modelProvider.apiFormat" })}
+            默认接口
           </label>
           <ProviderApiFormatSelect
             value={apiFormat}
@@ -437,6 +437,7 @@ export function ProviderModelsSection({
   models,
   onTestModel,
   onModelCommit,
+  onModelProtocolChange,
   onModelEnabledChange,
   onDeleteModel,
   onAddModel,
@@ -456,6 +457,10 @@ export function ProviderModelsSection({
     model: ProviderSettingsFormModel,
     basedOnRevision: number,
   ) => void | Promise<void>;
+  onModelProtocolChange?: ((
+    originalModelId: string,
+    model: ProviderInstanceModel,
+  ) => Promise<void>) | undefined;
   onDeleteModel: (modelId: string) => void;
   onModelEnabledChange?: (
     modelId: string,
@@ -759,6 +764,12 @@ export function ProviderModelsSection({
                     model={model}
                     onCommit={(value, basedOnRevision) =>
                       onModelCommit(model.modelId, value, basedOnRevision)
+                    }
+                    onProtocolChange={
+                      onModelProtocolChange
+                        ? (nextNative) =>
+                            onModelProtocolChange(model.modelId, nextNative)
+                        : undefined
                     }
                     onResolveDraft={(nextModelId, personalConfig) =>
                       providerSettingsService.resolveModelConfig({

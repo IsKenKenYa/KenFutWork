@@ -7,6 +7,7 @@ import {
   type MediaDriverPreview,
   type MediaDriverVersion,
   type ProviderInstanceResponse,
+  resolveReusableProviderOrigin,
 } from "@kenfutwork/shared";
 import { Button } from "@zui/components/ui/button.js";
 import {
@@ -52,6 +53,8 @@ import { surfaceJson } from "./surfaceApi";
 
 type ImportTab = "file" | "code" | "url";
 
+const PROVIDER_API_KEY_FIELD = "apiKey";
+
 function buildConnectionForm(
   driver: InstalledMediaDriver,
   connection: MediaDriverConnection | null,
@@ -70,12 +73,18 @@ function buildConnectionForm(
 }
 
 export function MediaDriversPanel({
-  providers,
+  providers: allProviders,
+  forProvider,
   onRequestAddProvider,
 }: {
   providers: readonly ProviderInstanceResponse[];
+  forProvider?: ProviderInstanceResponse;
   onRequestAddProvider?: () => void;
 }) {
+  const providers = useMemo(
+    () => (forProvider ? [forProvider] : allProviders),
+    [forProvider, allProviders],
+  );
   const [drivers, setDrivers] = useState<InstalledMediaDriver[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -122,6 +131,8 @@ export function MediaDriversPanel({
   >({});
   const [connectionCredentialOrigins, setConnectionCredentialOrigins] =
     useState<string[]>([]);
+  const [connectionUseProviderKey, setConnectionUseProviderKey] =
+    useState(false);
   const [connectionSaving, setConnectionSaving] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const installSessionRef = useRef(0);
@@ -136,7 +147,7 @@ export function MediaDriversPanel({
 
   const hasChatModel = useMemo(
     () =>
-      providers.some(
+      allProviders.some(
         (provider) =>
           provider.enabled &&
           provider.hasCredential &&
@@ -147,7 +158,7 @@ export function MediaDriversPanel({
             (model) => model.capability === "chat" && model.enabled !== false,
           ),
       ),
-    [providers],
+    [allProviders],
   );
 
   const developmentPrompt = useMemo(
@@ -477,6 +488,30 @@ export function MediaDriversPanel({
   const formDriver = connectionData === undefined ? null : connectionDriver;
   const needsConnection =
     activeConnectionDriver?.currentVersion.manifest.connectionFields.length;
+  const selectedProvider = useMemo(
+    () => providers.find((item) => item.id === selectedProviderId),
+    [providers, selectedProviderId],
+  );
+  const driverHasApiKey = Boolean(
+    connectionDriver?.currentVersion.manifest.connectionFields.some(
+      (field) => field.key === PROVIDER_API_KEY_FIELD && field.secret,
+    ),
+  );
+  const reusableOrigin = useMemo(
+    () =>
+      connectionDriver &&
+      selectedProvider?.enabled &&
+      selectedProvider.hasCredential
+        ? resolveReusableProviderOrigin({
+            approvedOrigins: connectionDriver.currentVersion.approvedOrigins,
+            baseUrl: selectedProvider.baseUrl,
+            connectionFields:
+              connectionDriver.currentVersion.manifest.connectionFields,
+          })
+        : undefined,
+    [connectionDriver, selectedProvider],
+  );
+  const canUseProviderKey = Boolean(reusableOrigin);
 
   const selectProvider = useCallback((providerId: string) => {
     setSelectedProviderId(providerId);
@@ -485,6 +520,7 @@ export function MediaDriversPanel({
     setConnectionSecrets({});
     setConnectionValues({});
     setConnectionCredentialOrigins([]);
+    setConnectionUseProviderKey(false);
   }, []);
 
   useEffect(() => {
@@ -534,8 +570,24 @@ export function MediaDriversPanel({
     if (!connectionDriver || connectionData === undefined) return;
     const form = buildConnectionForm(connectionDriver, connectionData);
     setConnectionValues(form.values);
-    setConnectionCredentialOrigins(form.origins);
-  }, [connectionDriver, connectionData]);
+    const reuse =
+      driverHasApiKey &&
+      (connectionData
+        ? Boolean(connectionData.useProviderKey)
+        : canUseProviderKey);
+    setConnectionCredentialOrigins(
+      reuse
+        ? form.origins.filter((origin) => origin === reusableOrigin)
+        : form.origins,
+    );
+    setConnectionUseProviderKey(reuse);
+  }, [
+    connectionDriver,
+    connectionData,
+    canUseProviderKey,
+    driverHasApiKey,
+    reusableOrigin,
+  ]);
 
   const openTestDialog = (driver: InstalledMediaDriver) => {
     setTestingDriver(driver);
@@ -556,8 +608,27 @@ export function MediaDriversPanel({
     if (connectionSaving) return;
     setConnectionDriver(null);
     setConnectionSecrets({});
+    setConnectionUseProviderKey(false);
     if (connectionData !== undefined) setConnectionError(null);
     if (!testingDriver) selectProvider("");
+  };
+
+  const handleToggleUseProviderKey = (checked: boolean) => {
+    setConnectionError(null);
+    setConnectionUseProviderKey(checked);
+    if (checked) {
+      setConnectionSecrets((prev) => {
+        if (!Object.hasOwn(prev, PROVIDER_API_KEY_FIELD)) return prev;
+        const next = { ...prev };
+        delete next[PROVIDER_API_KEY_FIELD];
+        return next;
+      });
+      setConnectionCredentialOrigins((prev) =>
+        reusableOrigin
+          ? prev.filter((origin) => origin === reusableOrigin)
+          : [],
+      );
+    }
   };
 
   const handleSaveConnection = async () => {
@@ -569,25 +640,66 @@ export function MediaDriversPanel({
     ) {
       return;
     }
+    if (connectionUseProviderKey && !reusableOrigin) {
+      setConnectionError("当前供应商不可复用 Key，请关闭开关自行填写 API Key");
+      return;
+    }
     if (!connectionCredentialOrigins.length) {
-      setConnectionError("请勾选允许使用凭据的域名");
+      setConnectionError(
+        connectionUseProviderKey && reusableOrigin
+          ? `请勾选凭据授权域名：${reusableOrigin}`
+          : `请勾选凭据授权域名（${connectionDriver.currentVersion.approvedOrigins.join("、")}）`,
+      );
+      return;
+    }
+    if (
+      connectionUseProviderKey &&
+      reusableOrigin &&
+      (connectionCredentialOrigins.length !== 1 ||
+        connectionCredentialOrigins[0] !== reusableOrigin)
+    ) {
+      setConnectionError(`使用供应商 Key 仅限授权域名：${reusableOrigin}`);
+      return;
+    }
+    const fields = connectionDriver.currentVersion.manifest.connectionFields;
+    const values: Record<string, string> = {};
+    const secrets: Record<string, string> = {};
+    const missingLabels: string[] = [];
+    for (const field of fields) {
+      if (field.secret) {
+        if (field.key === PROVIDER_API_KEY_FIELD && connectionUseProviderKey) {
+          continue;
+        }
+        const val = (connectionSecrets[field.key] ?? "").trim();
+        if (val) {
+          secrets[field.key] = val;
+        } else if (field.required) {
+          const hasStoredIndependent =
+            Boolean(connectionData?.secretKeys.includes(field.key)) &&
+            !(
+              field.key === PROVIDER_API_KEY_FIELD &&
+              connectionData?.useProviderKey
+            );
+          if (!hasStoredIndependent) {
+            missingLabels.push(field.label);
+          }
+        }
+      } else {
+        const raw = (connectionValues[field.key] ?? "").trim();
+        if (raw) {
+          values[field.key] = raw;
+        } else if (field.required) {
+          missingLabels.push(field.label);
+        }
+      }
+    }
+    if (missingLabels.length > 0) {
+      setConnectionError(`缺少必填连接字段：${missingLabels.join("、")}`);
       return;
     }
     setConnectionSaving(true);
     setConnectionError(null);
     try {
-      const fields = connectionDriver.currentVersion.manifest.connectionFields;
-      const values: Record<string, string> = {};
-      const secrets: Record<string, string> = {};
-      for (const field of fields) {
-        if (field.secret) {
-          const val = (connectionSecrets[field.key] ?? "").trim();
-          if (val) secrets[field.key] = val;
-        } else {
-          const raw = (connectionValues[field.key] ?? "").trim();
-          if (raw) values[field.key] = raw;
-        }
-      }
       const saved = await surfaceJson<{
         connection: MediaDriverConnection;
         replayed: boolean;
@@ -604,11 +716,15 @@ export function MediaDriversPanel({
             credentialOrigins: connectionCredentialOrigins,
             values,
             secrets,
+            ...(driverHasApiKey
+              ? { useProviderKey: connectionUseProviderKey }
+              : {}),
           }),
         },
       );
       if (testingDriver) setConnectionData(saved.connection);
       closeConnectionDialog();
+      if (forProvider) void loadDrivers();
     } catch (reason) {
       setConnectionError(
         reason instanceof Error ? reason.message : "保存连接失败，请重试。",
@@ -626,7 +742,7 @@ export function MediaDriversPanel({
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-ui-sm text-foreground-subtle">
-          已安装 {drivers.length} 个驱动
+          {forProvider ? forProvider.name : `已安装 ${drivers.length} 个驱动`}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -752,6 +868,9 @@ export function MediaDriversPanel({
           {drivers.map((driver) => {
             const manifest = driver.currentVersion.manifest;
             const busy = busyDriverId === driver.id;
+            const bound =
+              forProvider &&
+              driver.providers?.some((item) => item.id === forProvider.id);
             return (
               <div
                 key={driver.id}
@@ -776,7 +895,10 @@ export function MediaDriversPanel({
                   </div>
                   <div className="truncate text-ui-xs text-foreground-subtle">
                     {[
-                      `${manifest.models.length} 个模型`,
+                      bound ? "已绑定" : "",
+                      forProvider
+                        ? manifest.models.map((model) => model.name).join("、")
+                        : `${manifest.models.length} 个模型`,
                       manifest.origins.join(" · "),
                     ]
                       .filter(Boolean)
@@ -1144,7 +1266,7 @@ export function MediaDriversPanel({
       <MediaDriverAgentDialog
         open={agentOpen}
         onOpenChange={setAgentOpen}
-        providers={providers}
+        providers={allProviders}
         editingDriverId={editingDriver?.id}
         initialSource={editingDriver ? sourceDraft : undefined}
         onApplySource={({ source, preview: nextPreview }) => {
@@ -1232,43 +1354,68 @@ export function MediaDriversPanel({
             </div>
             {formDriver?.currentVersion.manifest.connectionFields.map(
               (field) => {
+                const isProviderApiKeyField =
+                  field.secret && field.key === PROVIDER_API_KEY_FIELD;
+                const showProviderKeyToggle =
+                  isProviderApiKeyField &&
+                  (canUseProviderKey || connectionUseProviderKey);
                 const configuredSecret =
                   field.secret &&
-                  connectionData?.secretKeys.includes(field.key);
+                  Boolean(connectionData?.secretKeys.includes(field.key)) &&
+                  !(isProviderApiKeyField && connectionData?.useProviderKey);
                 return (
-                  <div
-                    key={field.key}
-                    className="flex items-center justify-between gap-3"
-                  >
-                    <span className="text-ui-base text-foreground-subtle">
-                      {field.label}
-                    </span>
-                    <Input
-                      aria-label={field.label}
-                      disabled={connectionSaving}
-                      type={field.secret ? "password" : "text"}
-                      value={
-                        field.secret
-                          ? (connectionSecrets[field.key] ?? "")
-                          : (connectionValues[field.key] ?? "")
-                      }
-                      placeholder={configuredSecret ? "已配置" : field.key}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        if (field.secret) {
-                          setConnectionSecrets((prev) => ({
-                            ...prev,
-                            [field.key]: value,
-                          }));
-                        } else {
-                          setConnectionValues((prev) => ({
-                            ...prev,
-                            [field.key]: value,
-                          }));
-                        }
-                      }}
-                      className="w-60 font-mono text-ui-sm"
-                    />
+                  <div key={field.key} className="space-y-2">
+                    {showProviderKeyToggle ? (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-ui-base text-foreground-subtle">
+                          使用供应商 Key
+                        </span>
+                        <Switch
+                          size="sm"
+                          aria-label="使用供应商 Key"
+                          disabled={
+                            connectionSaving ||
+                            (!connectionUseProviderKey && !canUseProviderKey)
+                          }
+                          checked={connectionUseProviderKey}
+                          onCheckedChange={handleToggleUseProviderKey}
+                        />
+                      </div>
+                    ) : null}
+                    {isProviderApiKeyField &&
+                    connectionUseProviderKey ? null : (
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-ui-base text-foreground-subtle">
+                          {field.label}
+                        </span>
+                        <Input
+                          aria-label={field.label}
+                          disabled={connectionSaving}
+                          type={field.secret ? "password" : "text"}
+                          value={
+                            field.secret
+                              ? (connectionSecrets[field.key] ?? "")
+                              : (connectionValues[field.key] ?? "")
+                          }
+                          placeholder={configuredSecret ? "已配置" : field.key}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            if (field.secret) {
+                              setConnectionSecrets((prev) => ({
+                                ...prev,
+                                [field.key]: value,
+                              }));
+                            } else {
+                              setConnectionValues((prev) => ({
+                                ...prev,
+                                [field.key]: value,
+                              }));
+                            }
+                          }}
+                          className="w-60 font-mono text-ui-sm"
+                        />
+                      </div>
+                    )}
                   </div>
                 );
               },
@@ -1283,16 +1430,25 @@ export function MediaDriversPanel({
                 <div className="space-y-1.5">
                   {connectionDriver.currentVersion.approvedOrigins.map(
                     (origin) => {
+                      const restrictedByProviderKey =
+                        connectionUseProviderKey && origin !== reusableOrigin;
                       const checked =
+                        !restrictedByProviderKey &&
                         connectionCredentialOrigins.includes(origin);
                       return (
                         <label
                           key={origin}
-                          className="flex items-center gap-2 font-mono text-ui-xs text-foreground"
+                          className={`flex items-center gap-2 font-mono text-ui-xs ${
+                            restrictedByProviderKey
+                              ? "text-foreground-subtlest"
+                              : "text-foreground"
+                          }`}
                         >
                           <input
                             type="checkbox"
-                            disabled={connectionSaving}
+                            disabled={
+                              connectionSaving || restrictedByProviderKey
+                            }
                             checked={checked}
                             onChange={(event) => {
                               const nextChecked = event.target.checked;

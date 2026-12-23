@@ -421,7 +421,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
     mocks.fetchImageModels.mockResolvedValue({
       models: [
         {
-          id: "driver:drv-img:sdxl-inpaint",
+          id: "driver:drv-img@aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:sdxl-inpaint",
           name: "SDXL Inpaint",
           providerId: "drv-img",
           providerName: "ComfyDriver",
@@ -507,7 +507,8 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       nodeId: "node-img-drv",
       modality: "image",
       prompt: "局部重绘背景",
-      modelId: "driver:drv-img:sdxl-inpaint",
+      modelId:
+        "driver:drv-img@aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa:sdxl-inpaint",
       references: imageRefs,
       maskUrl: "https://example.test/mask.png",
       maskFormat: "canvas-strokes",
@@ -520,6 +521,7 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       expect.objectContaining({
         model: "sdxl-inpaint",
         mediaDriverId: "drv-img",
+        providerInstanceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         driverParameters: { steps: 32 },
         inputImages: ["https://example.test/base.png"],
         maskUrl: "https://example.test/mask.png",
