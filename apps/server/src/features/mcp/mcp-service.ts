@@ -86,11 +86,6 @@ export interface McpService {
   remove(id: string): Promise<number>;
   /** 手动重连（配置未变但连接掉线时用）；`idOrName` 允许环境变量条目按名称传入。 */
   reconnect(idOrName: string): Promise<McpServerStatus | null>;
-  /**
-   * 插件安装、启用、停用、卸载或重装后，按当前插件贡献同步连接与工具：
-   * 新增或变更的插件 server 重连，不再贡献或停用的断开；不触碰库内与环境变量条目。
-   */
-  syncPluginServers(): Promise<void>;
   shutdown(): Promise<void>;
 }
 
@@ -111,7 +106,6 @@ interface Connection {
   client: Client;
   disposeTools: () => void;
   toolCount: number;
-  source: "env" | "managed" | "plugin";
   call: McpClientLike["callTool"];
 }
 
@@ -181,8 +175,6 @@ export function createMcpService(options: {
   const initializing = new Set<Client>();
   /** 已经自动重启过一次的条目；再次掉线只报错，避免崩溃循环。 */
   const autoRestartBlocked = new Set<string>();
-  /** 插件状态变化同步串行执行，避免连续安装/启停在途连接互相覆盖。 */
-  let pluginSyncTail: Promise<void> = Promise.resolve();
   let closed = false;
   const ensureOpen = () => {
     if (closed) throw new Error("MCP服务已关闭，禁止迟到连接或配置变更。");
@@ -211,7 +203,6 @@ export function createMcpService(options: {
       args: string[];
       env: Record<string, string>;
       headers: Record<string, string>;
-      source: "env" | "managed" | "plugin";
     },
   ) {
     ensureOpen();
@@ -441,7 +432,6 @@ export function createMcpService(options: {
         client: mcpClient,
         disposeTools: disposeRegistrations,
         toolCount: modelTools.length + resourceCount,
-        source: spec.source,
         call: taskClient.callTool,
       });
       failures.delete(name);
@@ -482,29 +472,6 @@ export function createMcpService(options: {
     ]);
   }
 
-  async function reconcileByName(name: string) {
-    ensureOpen();
-    const prior = pending.get(name) ?? Promise.resolve();
-    const next = prior
-      .catch(() => {})
-      .then(async () => {
-        ensureOpen();
-        const current = (await effectiveServers()).find(
-          (candidate) => candidate.name === name,
-        );
-        if (!current?.enabled) {
-          await disconnect(name);
-          return;
-        }
-        await connect(current.name, current);
-      });
-    const tracked = next.finally(() => {
-      if (pending.get(name) === tracked) pending.delete(name);
-    });
-    pending.set(name, tracked);
-    await tracked;
-  }
-
   async function reconcile(server: {
     name: string;
     kind: "stdio" | "http";
@@ -515,42 +482,26 @@ export function createMcpService(options: {
     headers: Record<string, string>;
     enabled: boolean;
   }) {
-    await reconcileByName(server.name);
-  }
-
-  /**
-   * 插件安装态变化后的同步：当前插件贡献的 server 重连，之前由插件建立但已不再
-   * 贡献的连接断开（工具随 `disconnect` 注销）。库内/环境变量条目的同名优先关系
-   * 仍在 `effectiveServers()` 一处裁决。
-   */
-  async function syncPluginServers(): Promise<void> {
-    const run = pluginSyncTail
+    ensureOpen();
+    const prior = pending.get(server.name) ?? Promise.resolve();
+    const next = prior
       .catch(() => {})
       .then(async () => {
         ensureOpen();
-        const servers = await effectiveServers();
-        const current = new Set(
-          servers
-            .filter((server) => server.source === "plugin" && server.enabled)
-            .map((server) => server.name),
+        const current = (await effectiveServers()).find(
+          (candidate) => candidate.name === server.name,
         );
-        const connected = new Set(
-          [...connections]
-            .filter(([, connection]) => connection.source === "plugin")
-            .map(([name]) => name),
-        );
-        // 启动连接或手动重连可能在途：排队一次重评，避免插件停用发生在握手期间时
-        // 连接完成后仍把工具留在注册表里。
-        const inFlight = new Set(pending.keys());
-        for (const name of new Set([...current, ...connected, ...inFlight])) {
-          await reconcileByName(name);
+        if (!current?.enabled) {
+          await disconnect(server.name);
+          return;
         }
+        await connect(current.name, current);
       });
-    pluginSyncTail = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    await run;
+    const tracked = next.finally(() => {
+      if (pending.get(server.name) === tracked) pending.delete(server.name);
+    });
+    pending.set(server.name, tracked);
+    await tracked;
   }
 
   async function toStatus(server: {
@@ -843,10 +794,6 @@ export function createMcpService(options: {
           (target.id !== null || status.name === target.name),
       );
       return refreshed ?? null;
-    },
-
-    async syncPluginServers() {
-      await syncPluginServers();
     },
 
     async shutdown() {

@@ -125,39 +125,12 @@ export interface AgentRuntimeProvider {
   ): AgentProviderSession | Promise<AgentProviderSession>;
 }
 
-export interface HarnessAgentDescriptor {
-  id: string;
-  displayName: string;
-  description?: string;
-}
-
 /** 注册到 capabilities 扩展点的可插拔 Harness 驱动描述。 */
 export interface RegisteredHarnessProvider {
   id: string;
   displayName: string;
   capabilities: HarnessCapabilities;
   provider: AgentRuntimeProvider;
-  /**
-   * 可选：同一驱动提供多个可切换的外部智能体（如 MausBot 的 Bot）。
-   * 宿主以 `驱动 id:智能体 id` 作为 harnessId 传给 provider；未提供时该驱动本身是单选项。
-   */
-  listAgents?(context: {
-    instanceId: string;
-  }): Promise<readonly HarnessAgentDescriptor[]>;
-}
-
-/** 按 harnessId 查找驱动：先精确匹配，再匹配 `驱动id:智能体id` 前缀。 */
-export function findRegisteredHarnessProvider(
-  registered: readonly RegisteredHarnessProvider[],
-  harnessId: string | undefined,
-): AgentRuntimeProvider | undefined {
-  if (!harnessId) return undefined;
-  const exact = registered.find((entry) => entry.id === harnessId);
-  if (exact) return exact.provider;
-  const separator = harnessId.indexOf(":");
-  if (separator <= 0) return undefined;
-  const baseId = harnessId.slice(0, separator);
-  return registered.find((entry) => entry.id === baseId)?.provider;
 }
 
 export type HarnessProvider = AgentRuntimeProvider;

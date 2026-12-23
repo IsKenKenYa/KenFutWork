@@ -130,7 +130,6 @@ import {
   shouldReverseFollowupDeliveryForPointer,
 } from "@zui/v4/composer/followupModeSettings.js";
 import { PptxElementReferenceChip } from "@zui/v4/composer/PptxElementReferenceChip.js";
-import { ComposerAgentControl } from "@zui/v4/composer/ComposerAgentControl.js";
 import { useCodeCommentContexts } from "@zui/v4/composer/useCodeCommentContexts.js";
 import { useComposerAttachments } from "@zui/v4/composer/useComposerAttachments.js";
 import { useConversationSelectionReferences } from "@zui/v4/composer/useConversationSelectionReferences.js";
@@ -2500,7 +2499,6 @@ function ConversationComposerImpl({
             draftConfig?.planEnabled ?? snapshot?.config.planEnabled
           }
         />
-        <ComposerAgentControl disabled={disabled} />
         {/* 附件画廊重构曾整段覆盖 leadingActions，误删 CUA 常驻入口。
             入口自身继续负责平台、远程与设置可见性，不在 composer 重复判定。 */}
         <V4ComposerCuaEntry

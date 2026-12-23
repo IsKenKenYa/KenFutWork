@@ -1,8 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import { instanceSettingsSchema } from "@kenfutwork/shared";
 import Fastify from "fastify";
 import { afterEach, expect, it } from "vitest";
@@ -11,11 +7,6 @@ import {
   createPersistenceFromRunner,
   type PostgresQueryRunner,
 } from "../persistence/providers/postgres.js";
-import type { PluginRegistryService } from "../plugins/plugin-registry-service.js";
-import {
-  PLUGIN_STATE_LIFECYCLE_CAPABILITY,
-  type PluginStateLifecycle,
-} from "../plugins/state-lifecycle.js";
 import { createProcessSandbox } from "../process-sandbox/service.js";
 import { createTaskWorkStore } from "../task-work/repository.js";
 import { createTaskWorkManager } from "../task-work/service.js";
@@ -27,15 +18,7 @@ const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
-async function fixture(
-  options: Parameters<typeof stdioSandbox>[0] = {},
-  extra: {
-    plugins?: Pick<
-      PluginRegistryService,
-      "listMcpServers" | "readPluginStorageValue"
-    >;
-  } = {},
-) {
+async function fixture(options: Parameters<typeof stdioSandbox>[0] = {}) {
   const f = await taskMcpFixture(options, (cleanup) => {
     cleanups.push(cleanup);
   });
@@ -126,9 +109,6 @@ async function fixture(
           executionHostId: "mcp-public-test",
           resolveMaxConcurrent: async () => 1,
         }),
-        ...(extra.plugins
-          ? { plugins: extra.plugins as unknown as PluginRegistryService }
-          : {}),
       },
     },
   );
@@ -232,157 +212,4 @@ it("保留现有MCP管理HTTP读取接口，CodeTask安装不写全局配置", a
   expect(
     (await f.app.inject({ method: "GET", url: "/api/mcp/servers" })).json(),
   ).toEqual({ servers: [] });
-});
-
-it("插件状态变化触发插件 MCP server 同步，并按实例解析插件存储令牌", async () => {
-  const fixtureScript = fileURLToPath(
-    new URL("./fixtures/mcp-env-log-server.mjs", import.meta.url),
-  );
-  const directory = await mkdtemp(join(tmpdir(), "kfw-mcp-wired-plugin-"));
-  cleanups.push(() => rm(directory, { recursive: true, force: true }));
-  const envLog = join(directory, "env.log");
-  let expectedInstanceId = "";
-  let token: string | null = "wired-token";
-  let contributed: Awaited<
-    ReturnType<PluginRegistryService["listMcpServers"]>
-  > = [];
-  const reads: Array<{ pluginId: string; instanceId: string; key: string }> =
-    [];
-  const plugins: Pick<
-    PluginRegistryService,
-    "listMcpServers" | "readPluginStorageValue"
-  > = {
-    listMcpServers: async () => contributed,
-    readPluginStorageValue: async (input) => {
-      reads.push(input);
-      if (input.instanceId !== expectedInstanceId) return null;
-      if (
-        input.pluginId !== "bundled__kenfutwork-mausbot" ||
-        input.key !== "openmausbotToken"
-      )
-        return null;
-      return token;
-    },
-  };
-  const f = await fixture({}, { plugins });
-  expectedInstanceId = f.scope.instanceId;
-
-  const registrations = f.kernel
-    .get("capabilities")
-    .list<PluginStateLifecycle>(PLUGIN_STATE_LIFECYCLE_CAPABILITY);
-  const lifecycle = registrations.find(
-    (registration) => registration.id === "mcp:plugin-servers",
-  );
-  if (!lifecycle) throw new Error("MCP 插件未注册插件状态生命周期能力。");
-
-  contributed = [
-    {
-      pluginId: "bundled__kenfutwork-mausbot",
-      pluginName: "kenfutwork-mausbot",
-      name: "mausbot-wired",
-      kind: "stdio",
-      command: process.execPath,
-      args: [fixtureScript],
-      url: null,
-      env: {
-        // biome-ignore lint/suspicious/noTemplateCurlyInString: 验证插件清单引用经宿主解析
-        OPENMAUSBOT_TOKEN: "${plugin_storage.openmausbotToken}",
-        MCP_TEST_ENV_LOG: envLog,
-      },
-      headers: {},
-      timeoutMs: null,
-      enabled: true,
-    },
-  ];
-  lifecycle.value.afterStateChanged?.({
-    reason: "install",
-    previous: null,
-    current: null,
-  });
-
-  let status: Record<string, unknown> | undefined;
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const payload = (
-      await f.app.inject({ method: "GET", url: "/api/mcp/servers" })
-    ).json() as {
-      servers?: readonly Record<string, unknown>[];
-    };
-    status = payload.servers?.find((server) => server.name === "mausbot-wired");
-    if (status?.status === "connected") break;
-    await delay(50);
-  }
-  expect(status).toMatchObject({
-    name: "mausbot-wired",
-    source: "plugin",
-    status: "connected",
-    toolCount: 1,
-  });
-  expect(status?.envKeys).toContain("OPENMAUSBOT_TOKEN");
-  expect((await readFile(envLog, "utf8")).trim()).toBe("wired-token");
-  expect(JSON.stringify(status)).not.toContain("wired-token");
-  expect(reads.length).toBeGreaterThan(0);
-  expect(
-    reads.every(
-      (item) =>
-        item.pluginId === "bundled__kenfutwork-mausbot" &&
-        item.instanceId === expectedInstanceId &&
-        item.key === "openmausbotToken",
-    ),
-  ).toBe(true);
-
-  // 再次广播状态变化时令牌已清除：重连后 env 键省略，子进程拿到 <missing>
-  token = null;
-  contributed = contributed.map((server) => ({ ...server }));
-  lifecycle.value.afterStateChanged?.({
-    reason: "enable",
-    previous: null,
-    current: null,
-  });
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const lines = (await readFile(envLog, "utf8")).trim().split("\n");
-    const payload = (
-      await f.app.inject({ method: "GET", url: "/api/mcp/servers" })
-    ).json() as {
-      servers?: Array<{
-        name?: string;
-        status?: string;
-        envKeys?: string[];
-      }>;
-    };
-    const target = payload.servers?.find(
-      (server) => server.name === "mausbot-wired",
-    );
-    if (
-      lines.length >= 2 &&
-      target?.status === "connected" &&
-      Array.isArray(target.envKeys) &&
-      !target.envKeys.includes("OPENMAUSBOT_TOKEN")
-    )
-      break;
-    await delay(50);
-  }
-  expect((await readFile(envLog, "utf8")).trim().split("\n")).toEqual([
-    "wired-token",
-    "<missing>",
-  ]);
-
-  // 插件停用后贡献收回：连接与工具一并移除
-  contributed = [];
-  lifecycle.value.afterStateChanged?.({
-    reason: "disable",
-    previous: null,
-    current: null,
-  });
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const payload = (
-      await f.app.inject({ method: "GET", url: "/api/mcp/servers" })
-    ).json() as { servers?: readonly Record<string, unknown>[] };
-    if (!payload.servers?.some((server) => server.name === "mausbot-wired"))
-      break;
-    await delay(50);
-  }
-  const afterDisable = (
-    await f.app.inject({ method: "GET", url: "/api/mcp/servers" })
-  ).json() as { servers?: readonly Record<string, unknown>[] };
-  expect(afterDisable.servers).toEqual([]);
 });

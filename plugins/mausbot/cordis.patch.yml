@@ -1,4 +1,0 @@
-- insert:
-    - id: kenfutwork-mausbot
-      name: kenfutwork-mausbot
-      inject: [routes, storage]

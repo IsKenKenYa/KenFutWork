@@ -327,15 +327,6 @@ export interface PluginRegistryService {
   listMcpServers(
     mode?: "code" | "design",
   ): Promise<PluginMcpServerContribution[]>;
-  /**
-   * 宿主能力缝读取插件存储的单个键（解析插件 MCP env 的 `${plugin_storage.<key>}`）。
-   * 按精确插件 id + 实例 + 键读取，不枚举、不回显、不入日志；缺失返回 null。
-   */
-  readPluginStorageValue(input: {
-    pluginId: string;
-    instanceId: string;
-    key: string;
-  }): Promise<string | null>;
   /** 启用插件贡献的斜杠命令（`commands/*.md` 与 Pi `registerCommand`）。 */
   listCommands(mode?: "code" | "design"): Promise<PluginCommandContribution[]>;
   /**
@@ -1287,14 +1278,6 @@ export function createPluginRegistryService(
     async listMcpServers(mode) {
       const rows = await readContributionRows(mode);
       return rows.flatMap(({ contributions }) => contributions.mcpServers);
-    },
-    async readPluginStorageValue({ pluginId, instanceId, key }) {
-      if (!pluginId.trim() || !instanceId.trim() || !key.trim()) {
-        throw new Error(
-          "[plugins] 读取插件存储需要 pluginId、instanceId 与 key（fail loud）。",
-        );
-      }
-      return deps.storage.get(instanceId, pluginId, key);
     },
     async listCommands(mode) {
       const rows = await readContributionRows(mode);

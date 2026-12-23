@@ -7,7 +7,6 @@ import type { PluginDefinition } from "../../kernel/types.js";
 import { CODE_UI_HOST_RPC_CAPABILITY } from "../code-ui/host-rpc-handler.js";
 import type { ComputerUseMcpSource } from "../computer-use/mcp-backend.js";
 import type { CodeApprovalService } from "../permissions/approval-types.js";
-import { PLUGIN_STATE_LIFECYCLE_CAPABILITY } from "../plugins/state-lifecycle.js";
 import type { SettingsService } from "../settings/settings-service.js";
 import {
   type ClaudeMarketplaceService,
@@ -22,7 +21,6 @@ import { createMcpAppPages } from "./mcp-app-pages.js";
 import { createMcpService, type McpService } from "./mcp-service.js";
 import { mcpConfigurationVersion } from "./mcp-tools.js";
 import { createMcpOAuthBroker, type McpOAuthBroker } from "./oauth-broker.js";
-import { resolvePluginServerStorageEnv } from "./plugin-storage-env.js";
 import { createMcpServerStore } from "./server-store.js";
 import {
   createTaskMcpService,
@@ -149,22 +147,8 @@ export function createMcpPlugin(): PluginDefinition {
           ctx.get("localInstance"),
         ),
         // 可选依赖：测试装配可以没有插件内核；生产装配在 apply 之后仍可懒解析。
-        pluginServers: async () => {
-          const plugins = ctx.tryGet("plugins");
-          if (!plugins) return [];
-          const servers = await plugins.listMcpServers();
-          if (servers.length === 0) return [];
-          // 插件清单只能带 `${plugin_storage.<key>}` 引用；按当前本机实例解析成
-          // 真实 env（缺失的键由解析层省略，不传字面占位符）。值不进日志与状态。
-          const actor = await ctx.get("localInstance").serviceActor();
-          return resolvePluginServerStorageEnv(servers, (pluginId, key) =>
-            plugins.readPluginStorageValue({
-              pluginId,
-              instanceId: actor.instanceId,
-              key,
-            }),
-          );
-        },
+        pluginServers: async () =>
+          ctx.tryGet("plugins")?.listMcpServers() ?? [],
         // 网络安全：HTTP 类 MCP 连接同样受域名规则管控（运行期读，改设置后重连即生效）。
         checkUrlPolicy: (url) => ctx.tryGet("permissions")?.checkUrlPolicy(url),
         // 本地 OAuth 授权头：配置里没有显式 Authorization 时使用（拿不到则照旧发起）。
@@ -335,23 +319,6 @@ export function createMcpPlugin(): PluginDefinition {
           }),
         );
       }
-      // 插件安装/启用/停用/卸载会改插件贡献的 MCP server 集合与 env（含插件存储令牌）：
-      // 状态提交后同步连接与工具，不等重启或手动重连。
-      ctx.effect(() =>
-        ctx.get("capabilities").register(PLUGIN_STATE_LIFECYCLE_CAPABILITY, {
-          id: "mcp:plugin-servers",
-          value: {
-            afterStateChanged() {
-              void service?.syncPluginServers().catch((error: unknown) => {
-                console.warn(
-                  "[mcp] 插件状态变化后同步插件 MCP server 失败：",
-                  error instanceof Error ? error.message : error,
-                );
-              });
-            },
-          },
-        }),
-      );
       ctx.effect(() =>
         ctx
           .get("executionScopes")

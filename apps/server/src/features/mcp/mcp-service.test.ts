@@ -14,7 +14,6 @@ import type {
   ToolRegistry,
 } from "../../kernel/types.js";
 import { createMcpService } from "./mcp-service.js";
-import { resolvePluginServerStorageEnv } from "./plugin-storage-env.js";
 import type { McpServerStore, StoredMcpServer } from "./server-store.js";
 
 function fakeStore(rows: StoredMcpServer[]): McpServerStore {
@@ -679,111 +678,5 @@ describe("插件贡献的 MCP server（只读来源）", () => {
     const status = await service.reconnect("broken-plugin");
     expect(status?.source).toBe("plugin");
     expect(status?.status).toBe("error");
-  });
-
-  it("syncPluginServers：插件贡献出现时连接、消失时断开并注销工具", async () => {
-    const fixture = fileURLToPath(
-      new URL("./fixtures/mcp-env-log-server.mjs", import.meta.url),
-    );
-    const directory = await mkdtemp(join(tmpdir(), "kfw-mcp-plugin-sync-"));
-    const envLog = join(directory, "env.log");
-    let enabled = false;
-    let token: string | null = "plugin-token-1";
-    const { registry, dynamicEntries } = fakeRegistry();
-    const service = createMcpService({
-      env: EMPTY_ENV,
-      registry,
-      store: fakeStore([]),
-      pluginServers: async () => {
-        if (!enabled) return [];
-        return resolvePluginServerStorageEnv(
-          [
-            {
-              pluginId: "kenfutwork-mausbot",
-              name: "mausbot-sync",
-              kind: "stdio" as const,
-              command: process.execPath,
-              args: [fixture],
-              url: null,
-              env: {
-                // biome-ignore lint/suspicious/noTemplateCurlyInString: 验证存储引用被解析进子进程 env
-                OPENMAUSBOT_TOKEN: "${plugin_storage.openmausbotToken}",
-                MCP_TEST_ENV_LOG: envLog,
-              },
-              headers: {},
-              enabled: true,
-            },
-          ],
-          async (pluginId, key) => {
-            expect(pluginId).toBe("kenfutwork-mausbot");
-            expect(key).toBe("openmausbotToken");
-            return token;
-          },
-        );
-      },
-    });
-    try {
-      await service.connectAll();
-      expect(await service.listStatuses()).toEqual([]);
-
-      enabled = true;
-      await service.syncPluginServers();
-      expect(dynamicEntries.size).toBe(1);
-      const connected = await service.listStatuses();
-      expect(connected).toMatchObject([
-        {
-          name: "mausbot-sync",
-          source: "plugin",
-          status: "connected",
-          toolCount: 1,
-        },
-      ]);
-      expect(connected[0]?.envKeys).toContain("OPENMAUSBOT_TOKEN");
-      expect(JSON.stringify(connected)).not.toContain("plugin-token-1");
-      expect((await readFile(envLog, "utf8")).trim()).toBe("plugin-token-1");
-
-      // 令牌清除后重连：env 键省略，子进程拿不到占位符或旧令牌
-      token = null;
-      await service.syncPluginServers();
-      expect(dynamicEntries.size).toBe(1);
-      expect((await readFile(envLog, "utf8")).trim().split("\n")).toEqual([
-        "plugin-token-1",
-        "<missing>",
-      ]);
-      const cleared = await service.listStatuses();
-      expect(cleared[0]?.envKeys).not.toContain("OPENMAUSBOT_TOKEN");
-
-      // 插件停用：断开连接并注销工具
-      enabled = false;
-      await service.syncPluginServers();
-      expect(dynamicEntries.size).toBe(0);
-      expect(await service.listStatuses()).toEqual([]);
-    } finally {
-      await service.shutdown();
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
-
-  it("syncPluginServers 不改动库内管理条目", async () => {
-    const { registry } = fakeRegistry();
-    const store = fakeStore([stored({ name: "managed-off", enabled: false })]);
-    const service = createMcpService({
-      env: EMPTY_ENV,
-      registry,
-      store,
-      pluginServers: async () => pluginServers,
-    });
-    await service.syncPluginServers();
-    const statuses = await service.listStatuses();
-    expect(statuses.map((item) => item.name).sort()).toEqual([
-      "managed-off",
-      "tripo",
-    ]);
-    expect(statuses.find((item) => item.name === "managed-off")?.source).toBe(
-      "managed",
-    );
-    expect(statuses.find((item) => item.name === "tripo")?.source).toBe(
-      "plugin",
-    );
   });
 });
