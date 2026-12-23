@@ -34,9 +34,7 @@ import { Input } from "@zui/components/ui/input.js";
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@zui/components/ui/select.js";
@@ -84,7 +82,9 @@ import {
   extractUrlOrigin,
   isChatProviderProtocol,
   ModelApiSelect,
+  mediaProtocolsForCapability,
   mergeProviderCompat,
+  modelProtocolOverrideLabel,
   ProviderApiDetectionControls,
   ProviderEndpoints,
   ProviderFieldRow,
@@ -322,7 +322,6 @@ export function AddProviderDialog({
   initialMode = "choose",
   initialPaste,
   initialDriver,
-  drivers,
   providerTemplates = [],
   existingProviders = [],
   onCreated,
@@ -332,7 +331,7 @@ export function AddProviderDialog({
   initialMode?: AddProviderMode;
   initialPaste?: ParsedProviderPaste | null | undefined;
   initialDriver?: InstalledMediaDriver | undefined;
-  drivers: readonly InstalledMediaDriver[];
+  drivers?: readonly InstalledMediaDriver[] | undefined;
   providerTemplates?: ProviderSettingsView["providerTemplates"];
   existingProviders?: readonly ProviderInstanceResponse[];
   onCreated: (
@@ -354,11 +353,9 @@ export function AddProviderDialog({
   const [api, setApi] = useState(() =>
     chatApiToProviderProtocol("completions"),
   );
-  const [driverId, setDriverId] = useState("");
   const [name, setName] = useState("");
   const [enteredUrl, setBaseUrl] = useState<string>();
-  const selectedDriver =
-    initialDriver ?? drivers.find((driver) => driver.id === driverId);
+  const selectedDriver = initialDriver;
   const baseUrl = enteredUrl ?? driverAddress(selectedDriver);
   const [apiKey, setApiKey] = useState("");
   const [apiKeyVisible, setApiKeyVisible] = useState(false);
@@ -439,7 +436,6 @@ export function AddProviderDialog({
     setApiKey("");
     setApiKeyVisible(false);
     setHeaders(undefined);
-    setDriverId("");
     setApi({
       protocol: parsed.protocol ?? "openai-compatible",
       ...(parsed.chatApi ? { chatApi: parsed.chatApi } : {}),
@@ -491,7 +487,6 @@ export function AddProviderDialog({
     setTemplateSearch("");
     setRawConfigText("");
     setApi(chatApiToProviderProtocol("completions"));
-    setDriverId("");
     setName("");
     setBaseUrl(undefined);
     setApiKey("");
@@ -576,7 +571,6 @@ export function AddProviderDialog({
     );
 
     setApi(chatApiToProviderProtocol(nextChatApi));
-    setDriverId("");
     setName(label);
     setBaseUrl(template.config.api?.baseUrl ?? "");
     setApiKey("");
@@ -624,16 +618,6 @@ export function AddProviderDialog({
     if (previous && previous === extractUrlOrigin(mediaBaseUrl)) {
       setMediaBaseUrl("");
     }
-  };
-
-  const handleDriverChange = (nextId: string, nextProtocol = protocol) => {
-    if (!enteredUrl?.trim()) {
-      const nextUrl = nextId
-        ? driverAddress(drivers.find((driver) => driver.id === nextId))
-        : defaultBaseUrlForProtocol(nextProtocol);
-      handleBaseUrlChange(nextUrl, true);
-    }
-    setDriverId(nextId);
   };
 
   const handleApplyDetection = (
@@ -699,7 +683,14 @@ export function AddProviderDialog({
         }
         const previous =
           editingModelIndex !== null ? models[editingModelIndex] : undefined;
-        nextModel = formModelToNativeChatModel(result.model, previous);
+        const baseModel = formModelToNativeChatModel(result.model, previous);
+        const nextChatApi = nativeDraftRef.current.chatApi;
+        if (nextChatApi) {
+          nextModel = { ...baseModel, chatApi: nextChatApi };
+        } else {
+          const { chatApi: _removed, ...rest } = baseModel;
+          nextModel = rest;
+        }
       }
 
       const duplicateIndex = models.findIndex(
@@ -1116,7 +1107,6 @@ export function AddProviderDialog({
                         )
                       }
                       onNativeProtocolChange={(protocol, chatApi) => {
-                        if (selectedDriver) handleDriverChange("", protocol);
                         setApi({ protocol, ...(chatApi ? { chatApi } : {}) });
                       }}
                     />
@@ -1175,48 +1165,12 @@ export function AddProviderDialog({
                 </ProviderFieldRow>
 
                 {initialDriver ? (
-                  <ProviderFieldRow label="图片和视频">
+                  <ProviderFieldRow label="媒体驱动">
                     <span className="text-ui-base wrap-anywhere">
                       {initialDriver.currentVersion.manifest.name} ·{" "}
                       {initialDriver.currentVersion.manifest.models.length}{" "}
                       个模型
                     </span>
-                  </ProviderFieldRow>
-                ) : isChatProtocol && drivers.length > 0 ? (
-                  <ProviderFieldRow label="图片和视频">
-                    <Select
-                      value={driverId || "_builtin"}
-                      disabled={saving}
-                      onValueChange={(id) =>
-                        handleDriverChange(id === "_builtin" ? "" : id)
-                      }
-                    >
-                      <SelectTrigger
-                        aria-label="图片和视频"
-                        className="h-10 w-full"
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="_builtin">使用供应商接口</SelectItem>
-                        <SelectGroup>
-                          <SelectLabel>已安装的驱动</SelectLabel>
-                          {drivers.map(
-                            ({ id, currentVersion: { manifest } }) => (
-                              <SelectItem key={id} value={id}>
-                                {manifest.name} · {manifest.models.length}{" "}
-                                个模型
-                              </SelectItem>
-                            ),
-                          )}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                    {selectedDriver ? (
-                      <p className="mt-1 text-ui-caption text-foreground-subtle">
-                        连接后可在画布直接选用
-                      </p>
-                    ) : null}
                   </ProviderFieldRow>
                 ) : null}
 
@@ -1252,14 +1206,13 @@ export function AddProviderDialog({
                     ) : null}
 
                     <ProviderEndpoints
+                      primaryChatApi={isChatProtocol ? chatApi : undefined}
                       endpoints={endpoints}
-                      primaryBaseUrl={baseUrl}
                       mediaBaseUrl={mediaBaseUrl}
                       mediaProtocol={mediaProtocol}
                       showChatEndpoints={isChatProtocol}
                       showMediaOptions={
-                        Boolean(mediaBaseUrl || mediaProtocol) ||
-                        (isChatProtocol && !selectedDriver)
+                        isChatProtocol || Boolean(mediaBaseUrl || mediaProtocol)
                       }
                       disabled={saving}
                       onEndpointsChange={setEndpoints}
@@ -1304,63 +1257,63 @@ export function AddProviderDialog({
 
                       {models.length > 0 ? (
                         <div className="divide-y divide-border rounded-lg border border-border bg-surface/50">
-                          {models.map((item, index) => (
-                            <div
-                              key={item.id}
-                              className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
-                            >
-                              <span className="min-w-0 font-mono text-ui-base wrap-anywhere text-foreground sm:flex-1 sm:truncate">
-                                {item.id}
-                              </span>
-                              <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
-                                <ModelApiSelect
-                                  model={item}
-                                  disabled={saving}
-                                  onChange={(nextModel) =>
-                                    setModels((prev) =>
-                                      prev.map((entry, idx) =>
-                                        idx === index ? nextModel : entry,
-                                      ),
-                                    )
-                                  }
-                                />
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  aria-label={`编辑 ${item.id}`}
-                                  title="编辑"
-                                  onClick={() => openEditModelDialog(index)}
-                                  className="size-7 text-foreground-subtle hover:text-foreground"
-                                >
-                                  <Pencil
-                                    className="size-3.5"
-                                    aria-hidden="true"
-                                  />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  aria-label={`移除 ${item.id}`}
-                                  title="移除"
-                                  onClick={() =>
-                                    setModels((prev) =>
-                                      prev.filter(
-                                        (entry) => entry.id !== item.id,
-                                      ),
-                                    )
-                                  }
-                                  className="size-7 text-foreground-subtle hover:text-foreground"
-                                >
-                                  <XIcon
-                                    className="size-3.5"
-                                    aria-hidden="true"
-                                  />
-                                </Button>
+                          {models.map((item, index) => {
+                            const protocolOverride =
+                              modelProtocolOverrideLabel(item);
+                            return (
+                              <div
+                                key={item.id}
+                                className="flex items-center justify-between gap-2 px-3 py-2"
+                              >
+                                <div className="flex min-w-0 flex-1 items-center gap-2">
+                                  <span className="min-w-0 truncate font-mono text-ui-base text-foreground">
+                                    {item.id}
+                                  </span>
+                                  {protocolOverride ? (
+                                    <span className="shrink-0 rounded bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+                                      {protocolOverride}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1">
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={`编辑 ${item.id}`}
+                                    title="编辑"
+                                    onClick={() => openEditModelDialog(index)}
+                                    className="size-7 text-foreground-subtle hover:text-foreground"
+                                  >
+                                    <Pencil
+                                      className="size-3.5"
+                                      aria-hidden="true"
+                                    />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={`移除 ${item.id}`}
+                                    title="移除"
+                                    onClick={() =>
+                                      setModels((prev) =>
+                                        prev.filter(
+                                          (entry) => entry.id !== item.id,
+                                        ),
+                                      )
+                                    }
+                                    className="size-7 text-foreground-subtle hover:text-foreground"
+                                  >
+                                    <XIcon
+                                      className="size-3.5"
+                                      aria-hidden="true"
+                                    />
+                                  </Button>
+                                </div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       ) : null}
 
@@ -1488,40 +1441,54 @@ export function AddProviderDialog({
         }}
         onCommit={handleCommitModelDialog}
         headerContent={
-          <div className="flex items-center justify-between gap-4 pt-2">
-            <span className="text-ui-base font-medium text-foreground-subtle">
-              用途
-            </span>
-            <Select
-              value={nativeDraft.capability}
-              onValueChange={(value) => {
-                const nextCap = modelCapabilitySchema.parse(value);
-                changeNativeDraft({
-                  ...nativeDraftRef.current,
-                  capability: nextCap,
-                });
-                setModelDraftErrorField(null);
-                setModelCommitError(null);
-              }}
-            >
-              <SelectTrigger
-                aria-label="用途"
-                className="h-10 w-56 text-ui-base"
+          <div className="space-y-2.5 pt-2">
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-ui-base font-medium text-foreground-subtle">
+                用途
+              </span>
+              <Select
+                value={nativeDraft.capability}
+                onValueChange={(value) => {
+                  const nextCap = modelCapabilitySchema.parse(value);
+                  changeNativeDraft({
+                    ...nativeDraftRef.current,
+                    capability: nextCap,
+                  });
+                  setModelDraftErrorField(null);
+                  setModelCommitError(null);
+                }}
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="chat">对话</SelectItem>
-                <SelectItem value="image">图像</SelectItem>
-                <SelectItem value="image-edit">图像编辑</SelectItem>
-                <SelectItem value="video">视频</SelectItem>
-                <SelectItem value="asr">语音识别</SelectItem>
-                <SelectItem value="tts">语音合成</SelectItem>
-                <SelectItem value="audio">音频</SelectItem>
-                <SelectItem value="embedding">向量</SelectItem>
-                <SelectItem value="rerank">重排</SelectItem>
-              </SelectContent>
-            </Select>
+                <SelectTrigger
+                  aria-label="用途"
+                  className="h-10 w-56 text-ui-base"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="chat">对话</SelectItem>
+                  <SelectItem value="image">图像</SelectItem>
+                  <SelectItem value="image-edit">图像编辑</SelectItem>
+                  <SelectItem value="video">视频</SelectItem>
+                  <SelectItem value="asr">语音识别</SelectItem>
+                  <SelectItem value="tts">语音合成</SelectItem>
+                  <SelectItem value="audio">音频</SelectItem>
+                  <SelectItem value="embedding">向量</SelectItem>
+                  <SelectItem value="rerank">重排</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {nativeDraft.capability === "chat" ||
+            mediaProtocolsForCapability(nativeDraft.capability).length > 0 ? (
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-ui-base font-medium text-foreground-subtle">
+                  请求协议
+                </span>
+                <ModelApiSelect
+                  model={nativeDraft}
+                  onChange={changeNativeDraft}
+                />
+              </div>
+            ) : null}
           </div>
         }
         {...(isGenerationDraft

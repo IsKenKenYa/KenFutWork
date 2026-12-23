@@ -232,19 +232,50 @@ it("单列供应商列表支持状态切换、精简行操作（设置/开关/�
       ]),
     );
 
-    // 点击设置图标按钮弹出聚焦编辑弹窗。
+    // 点击设置图标按钮弹出聚焦编辑弹窗，不再嵌套重复的「接口与模型 / 媒体驱动」选项卡。
     await userEvent.click(
       screen.getByRole("button", { name: "设置 主中转站" }),
     );
     const editor = await screen.findByTestId("provider-editor-dialog");
-    expect(within(editor).getByText("deepseek-r1")).toBeTruthy();
-    expect(within(editor).getByRole("tab", { name: "媒体驱动" })).toBeTruthy();
+    const main = within(editor);
+    expect(main.queryByRole("tab", { name: "接口与模型" })).toBeNull();
+    expect(main.queryByRole("tab", { name: "媒体驱动" })).toBeNull();
+    expect(main.getByText("deepseek-r1")).toBeTruthy();
+    expect(main.getByRole("button", { name: "检测协议" })).toBeTruthy();
+    // 模型列表行保持简洁，不再为每一行铺开协议下拉。
+    expect(main.queryByRole("combobox", { name: /deepseek-r1/ })).toBeNull();
+    // 「更多端点」隐藏当前主协议（OpenAI Chat），只显示其余协议与 Magpie 风格的图片和视频格式分段。
+    const addresses = main.getByTestId("provider-endpoints-details");
+    await userEvent.click(within(addresses).getByText("更多端点"));
+    expect(within(addresses).queryByLabelText("OpenAI Chat 地址")).toBeNull();
+    const responses = within(addresses).getByLabelText("OpenAI Responses 地址");
+    fireEvent.change(responses, {
+      target: { value: "https://responses.example.test" },
+    });
+    expect(responses).toHaveProperty("value", "https://responses.example.test");
+    const formatGroup = within(addresses).getByRole("group", {
+      name: "图片和视频格式",
+    });
     expect(
-      within(editor).getByRole("button", { name: "检测接口" }),
+      within(formatGroup).getByRole("button", { name: "自动" }),
     ).toBeTruthy();
     expect(
-      within(editor).getByRole("combobox", { name: "模型 deepseek-r1 接口" }),
+      within(formatGroup).getByRole("button", { name: "OpenAI" }),
     ).toBeTruthy();
+    const arkButton = within(formatGroup).getByRole("button", {
+      name: "火山方舟",
+    });
+    await userEvent.click(arkButton);
+    expect(arkButton.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.change(within(addresses).getByLabelText("图片和视频地址"), {
+      target: { value: "https://media.example.test" },
+    });
+    expect(within(addresses).getByLabelText("图片和视频地址")).toHaveProperty(
+      "value",
+      "https://media.example.test",
+    );
+    // 高级折叠区采用直白中文标题「高级」。
+    expect(main.getByText("高级")).toBeTruthy();
   } finally {
     client.dispose();
   }
@@ -329,7 +360,7 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
     expect(within(chooser).getByText("从 Magpie 同步")).toBeTruthy();
     expect(within(chooser).getByText("自定义")).toBeTruthy();
 
-    // 选择图片接口只需一次，更多设置里不再重复选择。
+    // 选择专用媒体接口时隐藏「更多端点」与「检测协议」；切回对话接口时展示精简「更多端点」。
     await userEvent.click(
       within(chooser).getByTestId("add-provider-choice-custom"),
     );
@@ -343,16 +374,27 @@ it("添加供应商默认打开手动表单、支持草稿拉取模型，预设�
       await screen.findByRole("option", { name: "APIMart" }),
     );
     expect(api.textContent).toContain("APIMart");
-    expect(within(dialog).queryByLabelText("图片和视频接口")).toBeNull();
-    expect(within(dialog).queryByLabelText("图片和视频地址")).toBeNull();
     expect(
-      within(dialog).queryByRole("button", { name: "检测接口" }),
+      within(dialog).queryByTestId("provider-endpoints-details"),
+    ).toBeNull();
+    expect(
+      within(dialog).queryByRole("button", { name: "检测协议" }),
     ).toBeNull();
     await userEvent.click(api);
     await userEvent.click(
       await screen.findByRole("option", { name: "OpenAI Chat" }),
     );
-    expect(within(dialog).getByLabelText("图片和视频接口")).toBeTruthy();
+    const addEndpoints = within(dialog).getByTestId(
+      "provider-endpoints-details",
+    );
+    await userEvent.click(within(addEndpoints).getByText("更多端点"));
+    expect(
+      within(addEndpoints).queryByLabelText("OpenAI Chat 地址"),
+    ).toBeNull();
+    expect(within(addEndpoints).getByLabelText("图片和视频地址")).toBeTruthy();
+    expect(
+      within(addEndpoints).getByRole("group", { name: "图片和视频格式" }),
+    ).toBeTruthy();
 
     // 复用 ZCode 添加模型弹窗新增模型，并通过画笔图标编辑。
     await userEvent.click(

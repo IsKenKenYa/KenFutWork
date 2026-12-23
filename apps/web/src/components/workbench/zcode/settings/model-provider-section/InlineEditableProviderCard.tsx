@@ -1,33 +1,43 @@
 /* oxlint-disable eslint(max-lines) -- provider 卡片同时承载名称、连接、鉴权、模型和映射编辑；本阶段先维持单组件，后续再按表单域拆分。 */
 import type { ProviderInstanceModel } from "@kenfutwork/shared";
-import { ProviderConnectionPanel } from "@zui/host/ProviderConnectionPanel.js";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import {
-  getProviderFormApiKey,
-  getProviderFormLabel,
-  type ProviderSettingsFormProvider,
-  type ProviderSettingsFormModel,
-} from "@zui/lib/providerSettingsFormTypes.js";
-import type { ModelConnectivityResult } from "@zcode/shared";
 import {
   isApiKeyAccess,
   type ProviderApiType,
   type SavePersonalModelDraftInput,
 } from "@zcode/provider";
-import { logger } from "@zui/logger.js";
-import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import { Switch } from "@zui/components/ui/switch.js";
+import type { ModelConnectivityResult } from "@zcode/shared";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
+import { Switch } from "@zui/components/ui/switch.js";
+import { ProviderConnectionPanel } from "@zui/host/ProviderConnectionPanel.js";
+import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { isImeComposingKeyEvent } from "@zui/lib/imeComposition.js";
-import { resolvePendingProviderDraftSave, type ProviderDraftValues } from "./ProviderDraftSave";
+import {
+  getProviderFormApiKey,
+  getProviderFormLabel,
+  type ProviderSettingsFormModel,
+  type ProviderSettingsFormProvider,
+} from "@zui/lib/providerSettingsFormTypes.js";
+import { logger } from "@zui/logger.js";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { resolveModelProviderDisplayName } from "./constants";
 import {
   ProviderApiKeySection,
   ProviderCardHeader,
   ProviderConnectionSection,
   ProviderModelsSection,
 } from "./ProviderCardSections";
-import { resolveModelProviderDisplayName } from "./constants";
 import { useProviderDetailFeedback } from "./ProviderDetailFeedback";
+import {
+  type ProviderDraftValues,
+  resolvePendingProviderDraftSave,
+} from "./ProviderDraftSave";
 import { useIdleTrigger } from "./useIdleTrigger";
 import { useOptimisticReorder } from "./useOptimisticReorder";
 
@@ -134,7 +144,10 @@ function projectModelsToOrder(
     return model ? [model] : [];
   });
   const orderedIds = new Set(ordered.map((model) => model.modelId));
-  return [...ordered, ...models.filter((model) => !orderedIds.has(model.modelId))];
+  return [
+    ...ordered,
+    ...models.filter((model) => !orderedIds.has(model.modelId)),
+  ];
 }
 
 export function InlineEditableProviderCard({
@@ -165,15 +178,23 @@ export function InlineEditableProviderCard({
     config: ProviderSettingsFormModel["personalConfig"],
     useRecommendedConfig?: boolean,
   ) => Promise<unknown>;
-  onSavePersonalModelDraft?: (input: SavePersonalModelDraftInput) => Promise<unknown>;
+  onSavePersonalModelDraft?: (
+    input: SavePersonalModelDraftInput,
+  ) => Promise<unknown>;
   onSetPersonalModelEnabled?: (
     providerId: string,
     modelId: string,
     enabled: boolean,
   ) => Promise<unknown>;
-  onDeletePersonalModel?: (providerId: string, modelId: string) => Promise<unknown>;
+  onDeletePersonalModel?: (
+    providerId: string,
+    modelId: string,
+  ) => Promise<unknown>;
   onDelete?: () => void | Promise<void>;
-  onTestModel?: (providerId: string, modelId: string) => Promise<ModelConnectivityResult>;
+  onTestModel?: (
+    providerId: string,
+    modelId: string,
+  ) => Promise<ModelConnectivityResult>;
   onReorderModelIds?: (modelIds: string[]) => Promise<void>;
   readOnlyEndpoints?: boolean;
   presetApiKeyUrl?: string;
@@ -192,8 +213,12 @@ export function InlineEditableProviderCard({
   const [apiFormat, setApiFormat] = useState<ProviderApiType>(
     provider.config.api?.type ?? "anthropic-messages",
   );
-  const [baseUrlValue, setBaseUrlValue] = useState(provider.config.api?.baseUrl ?? "");
-  const [apiKeyValue, setApiKeyValue] = useState(getProviderFormApiKey(provider));
+  const [baseUrlValue, setBaseUrlValue] = useState(
+    provider.config.api?.baseUrl ?? "",
+  );
+  const [apiKeyValue, setApiKeyValue] = useState(
+    getProviderFormApiKey(provider),
+  );
   const [apiKeyVisible, setApiKeyVisible] = useState(false);
   const [savingEnabled, setSavingEnabled] = useState(false);
   const authoritativeModels = useMemo(
@@ -217,7 +242,10 @@ export function InlineEditableProviderCard({
   const draftRevisionRef = useRef(0);
   const apiKeyDraftRevisionRef = useRef(0);
   const lastSubmittedDraftSignatureRef = useRef<string | null>(null);
-  const pendingDraftSaveRef = useRef<{ signature: string; operation: Promise<void> } | null>(null);
+  const pendingDraftSaveRef = useRef<{
+    signature: string;
+    operation: Promise<void>;
+  } | null>(null);
   const providerDisplayName = resolveModelProviderDisplayName(provider);
   const saveNotificationRef = useRef({
     providerId: provider.providerId,
@@ -259,7 +287,11 @@ export function InlineEditableProviderCard({
       value: ProviderDraftValues[TKey],
       apply: (next: ProviderDraftValues[TKey]) => void,
     ) => {
-      if (dirtyProviderFieldsRef.current.has(key) && draftRef.current[key] !== value) return;
+      if (
+        dirtyProviderFieldsRef.current.has(key) &&
+        draftRef.current[key] !== value
+      )
+        return;
       dirtyProviderFieldsRef.current.delete(key);
       draftRef.current[key] = value;
       apply(value);
@@ -274,11 +306,16 @@ export function InlineEditableProviderCard({
     dirtyProviderFieldsRef.current.add(field);
     selfSaveRequestedRef.current = false;
     draftRevisionRef.current += 1;
-    saveNotificationRef.current.dismissFeedback(`provider-save:${providerIdRef.current}`);
+    saveNotificationRef.current.dismissFeedback(
+      `provider-save:${providerIdRef.current}`,
+    );
   }, []);
 
   const runSaveOperation = useCallback(
-    async (operation: () => Promise<void>, target: ProviderSaveNotificationTarget = {}) => {
+    async (
+      operation: () => Promise<void>,
+      target: ProviderSaveNotificationTarget = {},
+    ) => {
       selfSaveRequestedRef.current = true;
       const revision = draftRevisionRef.current + 1;
       draftRevisionRef.current = revision;
@@ -320,7 +357,10 @@ export function InlineEditableProviderCard({
       });
       try {
         await operation();
-        if (!shouldApplyProviderSaveCompletion(draftRevisionRef.current, revision)) return;
+        if (
+          !shouldApplyProviderSaveCompletion(draftRevisionRef.current, revision)
+        )
+          return;
         notification.showFeedback({
           key: dedupeKey,
           message: notification.formatMessage(
@@ -333,7 +373,9 @@ export function InlineEditableProviderCard({
         });
       } catch (error) {
         selfSaveRequestedRef.current = false;
-        if (shouldApplyProviderSaveCompletion(draftRevisionRef.current, revision)) {
+        if (
+          shouldApplyProviderSaveCompletion(draftRevisionRef.current, revision)
+        ) {
           notification.showFeedback({
             key: dedupeKey,
             message: notification.formatMessage(
@@ -350,9 +392,13 @@ export function InlineEditableProviderCard({
             ...(target.draftOwnsRetry
               ? {}
               : {
-                  actionLabel: notification.formatMessage({ id: "common.retry" }),
+                  actionLabel: notification.formatMessage({
+                    id: "common.retry",
+                  }),
                   onAction: () => {
-                    void runSaveOperation(operation, target).catch(() => undefined);
+                    void runSaveOperation(operation, target).catch(
+                      () => undefined,
+                    );
                   },
                 }),
             dismissible: true,
@@ -385,24 +431,41 @@ export function InlineEditableProviderCard({
   // 成员与配置只有 Host View 一份事实。旧本地副本在异步成功/失败时会覆盖新 View，
   // 甚至短暂移除正在编辑的模型。只保留拖拽顺序这一份明确的 pending intent。
   const models = useMemo(
-    () => projectModelsToOrder(authoritativeModels, optimisticModelOrder.renderedIds),
+    () =>
+      projectModelsToOrder(
+        authoritativeModels,
+        optimisticModelOrder.renderedIds,
+      ),
     [authoritativeModels, optimisticModelOrder.renderedIds],
   );
 
   const saveProviderWithCleanupGuard = useCallback(
-    async (nextProvider: ProviderSettingsFormProvider, onFailure?: () => void): Promise<void> => {
+    async (
+      nextProvider: ProviderSettingsFormProvider,
+      onFailure?: () => void,
+    ): Promise<void> => {
       const keyRevision = apiKeyDraftRevisionRef.current;
       // 原生协议/模型补丁不会提交连接字段，不能确认或清理这些字段的草稿。
-      const submitsProviderFields = !nextProvider.nativeProtocolUpdate && !nextProvider.nativeModelUpdate;
-      const submittedHeaders = submitsProviderFields && nextProvider.personalConfig.api?.headers !== undefined
-        ? draftRef.current.headersValue : undefined;
+      const submitsProviderFields =
+        !nextProvider.nativeProtocolUpdate && !nextProvider.nativeModelUpdate;
+      const submittedHeaders =
+        submitsProviderFields &&
+        nextProvider.personalConfig.api?.headers !== undefined
+          ? draftRef.current.headersValue
+          : undefined;
       const submittedProviderId = nextProvider.providerId;
-      const submittedKey = submitsProviderFields && isApiKeyAccess(nextProvider.personalConfig.access)
-        ? nextProvider.personalConfig.access.apiKey
-        : undefined;
+      const submittedKey =
+        submitsProviderFields &&
+        isApiKeyAccess(nextProvider.personalConfig.access)
+          ? nextProvider.personalConfig.access.apiKey
+          : undefined;
       const operation = async () => {
         await onSave(nextProvider);
-        if (submittedHeaders !== undefined && providerIdRef.current === submittedProviderId && draftRef.current.headersValue === submittedHeaders) {
+        if (
+          submittedHeaders !== undefined &&
+          providerIdRef.current === submittedProviderId &&
+          draftRef.current.headersValue === submittedHeaders
+        ) {
           delete draftRef.current.headersValue;
           dirtyProviderFieldsRef.current.delete("headersValue");
         }
@@ -428,13 +491,22 @@ export function InlineEditableProviderCard({
         throw error;
       });
     },
-    [onSave, provider.providerId, provider.credentialConfigured, runSaveOperation],
+    [
+      onSave,
+      provider.providerId,
+      provider.credentialConfigured,
+      runSaveOperation,
+    ],
   );
 
   const cancelIdleDraftSaveRef = useRef<() => void>(() => undefined);
 
   const commitPendingDraft = useCallback(
-    async (reason: string, nameConfirmed = false, clearApiKey = false): Promise<void> => {
+    async (
+      reason: string,
+      nameConfirmed = false,
+      clearApiKey = false,
+    ): Promise<void> => {
       cancelIdleDraftSaveRef.current();
       const nextProvider = resolvePendingProviderDraftSave({
         provider,
@@ -450,7 +522,9 @@ export function InlineEditableProviderCard({
       const signature = JSON.stringify({
         clearApiKey,
         ...draftRef.current,
-        nameValue: nameConfirmed ? draftRef.current.nameValue : getProviderFormLabel(provider),
+        nameValue: nameConfirmed
+          ? draftRef.current.nameValue
+          : getProviderFormLabel(provider),
       });
       if (lastSubmittedDraftSignatureRef.current === signature) {
         await pendingDraftSaveRef.current?.operation;
@@ -471,8 +545,12 @@ export function InlineEditableProviderCard({
         }
       });
       pendingDraftSaveRef.current = { signature, operation };
-      try { await operation; }
-      finally { if (pendingDraftSaveRef.current?.operation === operation) pendingDraftSaveRef.current = null; }
+      try {
+        await operation;
+      } finally {
+        if (pendingDraftSaveRef.current?.operation === operation)
+          pendingDraftSaveRef.current = null;
+      }
     },
     [provider, readOnlyEndpoints, saveProviderWithCleanupGuard],
   );
@@ -514,18 +592,24 @@ export function InlineEditableProviderCard({
       if (cleanupAction === "skip-delete") {
         // 确认删除会触发详情卡片卸载；如果 cleanup 继续补保存草稿，
         // 被删除的 provider 会在 delete 后又被 save 重新创建。
-        logger.info("[ModelProviderSection] 删除中的供应商跳过 cleanup 草稿保存", {
-          providerId: provider.providerId,
-        });
+        logger.info(
+          "[ModelProviderSection] 删除中的供应商跳过 cleanup 草稿保存",
+          {
+            providerId: provider.providerId,
+          },
+        );
         return;
       }
       if (selfSaveRequestedRef.current) {
         selfSaveRequestedRef.current = false;
         // 模型编辑会先保存新的有效模型列表，随后父层乐观更新会触发本组件 cleanup。
         // 此时如果再用旧草稿补保存，会覆盖刚提交的模型列表。
-        logger.info("[ModelProviderSection] 内部保存触发的刷新跳过 cleanup 草稿保存", {
-          providerId: provider.providerId,
-        });
+        logger.info(
+          "[ModelProviderSection] 内部保存触发的刷新跳过 cleanup 草稿保存",
+          {
+            providerId: provider.providerId,
+          },
+        );
         return;
       }
       void commitPendingDraft("cleanup").catch(() => undefined);
@@ -628,22 +712,25 @@ export function InlineEditableProviderCard({
     void commitPendingDraft("api-key-blur").catch(() => undefined);
   }, [commitPendingDraft]);
 
-  const handleTextCommitKeyDown = useCallback((event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "Enter") {
-      return;
-    }
-    // 候选确认的 Enter 不能被当作表单提交。本地 ref 覆盖
-    // Electron/macOS 上 nativeEvent.isComposing 过早变回 false 的时序。
-    if (
-      isImeComposingKeyEvent({
-        compositionActive: technicalInputCompositionActiveRef.current,
-        nativeEvent: event.nativeEvent,
-      })
-    ) {
-      return;
-    }
-    event.currentTarget.blur();
-  }, []);
+  const handleTextCommitKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (event.key !== "Enter") {
+        return;
+      }
+      // 候选确认的 Enter 不能被当作表单提交。本地 ref 覆盖
+      // Electron/macOS 上 nativeEvent.isComposing 过早变回 false 的时序。
+      if (
+        isImeComposingKeyEvent({
+          compositionActive: technicalInputCompositionActiveRef.current,
+          nativeEvent: event.nativeEvent,
+        })
+      ) {
+        return;
+      }
+      event.currentTarget.blur();
+    },
+    [],
+  );
   const handleTechnicalInputCompositionStart = useCallback(() => {
     technicalInputCompositionActiveRef.current = true;
   }, []);
@@ -676,15 +763,26 @@ export function InlineEditableProviderCard({
       basedOnRevision: number,
     ): Promise<void> => {
       if (nextModel.native && nextModel.native.capability !== "chat") {
-        await runSaveOperation(() => Promise.resolve(onSave({
-          ...provider,
-          configRevision: basedOnRevision,
-          nativeModelUpdate: { originalModelId, model: nextModel.native! },
-        })), { modelId: nextModel.modelId, draftOwnsRetry: true });
+        await runSaveOperation(
+          () =>
+            Promise.resolve(
+              onSave({
+                ...provider,
+                configRevision: basedOnRevision,
+                nativeModelUpdate: {
+                  originalModelId,
+                  model: nextModel.native!,
+                },
+              }),
+            ),
+          { modelId: nextModel.modelId, draftOwnsRetry: true },
+        );
         return;
       }
       const trimmed = nextModel.modelId.trim();
-      const index = models.findIndex((model) => model.modelId === originalModelId);
+      const index = models.findIndex(
+        (model) => model.modelId === originalModelId,
+      );
       const currentModel = models[index];
       if (!currentModel || !trimmed || !onSavePersonalModelDraft) {
         throw new Error("当前设置入口未装配原子 Model Draft 保存能力");
@@ -714,13 +812,17 @@ export function InlineEditableProviderCard({
   );
 
   const handleModelProtocolChange = useCallback(
-    async (originalModelId: string, nextNative: ProviderInstanceModel) => {
+    async (
+      originalModelId: string,
+      nextNative: ProviderInstanceModel,
+      expectedRevision?: number,
+    ) => {
       await runSaveOperation(
         () =>
           Promise.resolve(
             onSave({
               ...provider,
-              configRevision: provider.configRevision,
+              configRevision: expectedRevision ?? provider.configRevision,
               nativeModelUpdate: { originalModelId, model: nextNative },
             }),
           ),
@@ -760,10 +862,13 @@ export function InlineEditableProviderCard({
 
   const handleModelEnabledChange = useCallback(
     async (modelId: string, enabled: boolean) => {
-      if (!onSetPersonalModelEnabled) throw new Error("当前设置入口未装配 Model 启停能力");
+      if (!onSetPersonalModelEnabled)
+        throw new Error("当前设置入口未装配 Model 启停能力");
       await runSaveOperation(
         () =>
-          onSetPersonalModelEnabled(provider.providerId, modelId, enabled).then(() => undefined),
+          onSetPersonalModelEnabled(provider.providerId, modelId, enabled).then(
+            () => undefined,
+          ),
         { modelId },
       );
     },
@@ -773,15 +878,26 @@ export function InlineEditableProviderCard({
   const handleAddModel = useCallback(
     async (model: ProviderSettingsFormModel) => {
       if (model.native) {
-        await runSaveOperation(() => Promise.resolve(onSave({
-          ...provider,
-          configRevision: model.providerRevision,
-          nativeModelUpdate: { model: model.native! },
-        })), { modelId: model.modelId, draftOwnsRetry: true });
+        await runSaveOperation(
+          () =>
+            Promise.resolve(
+              onSave({
+                ...provider,
+                configRevision: model.providerRevision,
+                nativeModelUpdate: { model: model.native! },
+              }),
+            ),
+          { modelId: model.modelId, draftOwnsRetry: true },
+        );
         return;
       }
-      if (!onAddPersonalModel) throw new Error("当前设置入口未装配 Personal Model 添加能力");
-      const added = { ...model, modelId: model.modelId.trim(), hasPersonalConfig: true };
+      if (!onAddPersonalModel)
+        throw new Error("当前设置入口未装配 Personal Model 添加能力");
+      const added = {
+        ...model,
+        modelId: model.modelId.trim(),
+        hasPersonalConfig: true,
+      };
       if (!added.modelId) return;
       await runSaveOperation(
         async () => {
@@ -894,69 +1010,80 @@ export function InlineEditableProviderCard({
             markDraftDirty("headersValue");
           }}
         >
-        {isAccountProvider ? null : (
-          <ProviderConnectionSection
-            provider={provider}
-            readOnly={readOnlyEndpoints}
-            apiFormat={apiFormat}
-            baseUrlValue={baseUrlValue}
-            onApiFormatChange={handleApiFormatChange}
-            onNativeProtocolChange={(protocol, chatApi) => {
-              void saveProviderWithCleanupGuard({
-                ...provider,
-                nativeProtocolUpdate: {
-                  protocol,
-                  ...(chatApi ? { compat: { ...provider.native?.compat, chatApi } } : {}),
-                },
-              }).catch((error) => logger.error("切换供应商接口失败", error));
-            }}
-            onBaseUrlChange={handleBaseUrlValueChange}
-            onBaseUrlBlur={saveConnection}
-            onBaseUrlKeyDown={handleTextCommitKeyDown}
-            onBaseUrlCompositionStart={handleTechnicalInputCompositionStart}
-            onBaseUrlCompositionEnd={handleTechnicalInputCompositionEnd}
+          {isAccountProvider ? null : (
+            <ProviderConnectionSection
+              provider={provider}
+              readOnly={readOnlyEndpoints}
+              apiFormat={apiFormat}
+              baseUrlValue={baseUrlValue}
+              onApiFormatChange={handleApiFormatChange}
+              onNativeProtocolChange={(protocol, chatApi) => {
+                void saveProviderWithCleanupGuard({
+                  ...provider,
+                  nativeProtocolUpdate: {
+                    protocol,
+                    ...(chatApi
+                      ? { compat: { ...provider.native?.compat, chatApi } }
+                      : {}),
+                  },
+                }).catch((error) => logger.error("切换供应商接口失败", error));
+              }}
+              onBaseUrlChange={handleBaseUrlValueChange}
+              onBaseUrlBlur={saveConnection}
+              onBaseUrlKeyDown={handleTextCommitKeyDown}
+              onBaseUrlCompositionStart={handleTechnicalInputCompositionStart}
+              onBaseUrlCompositionEnd={handleTechnicalInputCompositionEnd}
+            />
+          )}
+
+          {isApiKeyProvider ? (
+            <ProviderApiKeySection
+              apiKeyValue={apiKeyValue}
+              apiKeyVisible={apiKeyVisible}
+              credentialConfigured={provider.credentialConfigured}
+              onClearApiKey={() => {
+                void commitPendingDraft("clear-key", false, true).catch(
+                  () => undefined,
+                );
+              }}
+              presetApiKeyUrl={presetApiKeyUrl}
+              onOpenPresetApiKey={onOpenPresetApiKey}
+              onApiKeyChange={handleApiKeyValueChange}
+              onApiKeyBlur={handleApiKeyBlur}
+              onApiKeyKeyDown={handleTextCommitKeyDown}
+              onApiKeyCompositionStart={handleTechnicalInputCompositionStart}
+              onApiKeyCompositionEnd={handleTechnicalInputCompositionEnd}
+              onToggleApiKeyVisibility={() =>
+                setApiKeyVisible((value) => !value)
+              }
+            />
+          ) : null}
+        </ProviderConnectionPanel>
+        {provider.native?.protocol === "dify-engine" ? null : (
+          <ProviderModelsSection
+            nativeProvider={provider.native}
+            // 不同 Provider 可以有同名模型；不能复用上一供应商的打开中草稿和版本。
+            key={provider.providerId}
+            providerId={provider.providerId}
+            providerRevision={provider.configRevision}
+            providerName={getProviderFormLabel(provider)}
+            providerEnabled={provider.enabled}
+            providerAccess={provider.config.access}
+            models={models}
+            onTestModel={onTestModel ? handleTestModel : undefined}
+            onModelCommit={handleModelCommit}
+            onModelProtocolChange={
+              provider.native ? handleModelProtocolChange : undefined
+            }
+            onModelEnabledChange={handleModelEnabledChange}
+            onDeleteModel={handleDeleteModel}
+            onAddModel={handleAddModel}
+            onReorderModelIds={
+              onReorderModelIds ? handleReorderModelIds : undefined
+            }
+            settingsRevision={settingsRevision ?? 0}
           />
         )}
-
-        {isApiKeyProvider ? (
-          <ProviderApiKeySection
-            apiKeyValue={apiKeyValue}
-            apiKeyVisible={apiKeyVisible}
-            credentialConfigured={provider.credentialConfigured}
-            onClearApiKey={() => {
-              void commitPendingDraft("clear-key", false, true).catch(() => undefined);
-            }}
-            presetApiKeyUrl={presetApiKeyUrl}
-            onOpenPresetApiKey={onOpenPresetApiKey}
-            onApiKeyChange={handleApiKeyValueChange}
-            onApiKeyBlur={handleApiKeyBlur}
-            onApiKeyKeyDown={handleTextCommitKeyDown}
-            onApiKeyCompositionStart={handleTechnicalInputCompositionStart}
-            onApiKeyCompositionEnd={handleTechnicalInputCompositionEnd}
-            onToggleApiKeyVisibility={() => setApiKeyVisible((value) => !value)}
-          />
-        ) : null}
-
-        </ProviderConnectionPanel>
-        {provider.native?.protocol === "dify-engine" ? null : <ProviderModelsSection
-          nativeProvider={provider.native}
-          // 不同 Provider 可以有同名模型；不能复用上一供应商的打开中草稿和版本。
-          key={provider.providerId}
-          providerId={provider.providerId}
-          providerRevision={provider.configRevision}
-          providerName={getProviderFormLabel(provider)}
-          providerEnabled={provider.enabled}
-          providerAccess={provider.config.access}
-          models={models}
-          onTestModel={onTestModel ? handleTestModel : undefined}
-          onModelCommit={handleModelCommit}
-          onModelProtocolChange={provider.native ? handleModelProtocolChange : undefined}
-          onModelEnabledChange={handleModelEnabledChange}
-          onDeleteModel={handleDeleteModel}
-          onAddModel={handleAddModel}
-          onReorderModelIds={onReorderModelIds ? handleReorderModelIds : undefined}
-          settingsRevision={settingsRevision ?? 0}
-        />}
       </div>
     </div>
   );

@@ -1,4 +1,7 @@
-import type { InstalledMediaDriver, MediaDriverManifest, ProviderInstanceResponse } from "@kenfutwork/shared";
+import type {
+  MediaDriverManifest,
+  ProviderInstanceResponse,
+} from "@kenfutwork/shared";
 import {
   type ModelConnectivityResult,
   TID_MODEL_PROVIDER_ADD_PROVIDER_BUTTON,
@@ -27,7 +30,10 @@ import {
   AddProviderDialog,
   type AddProviderMode,
 } from "@zui/host/AddProviderDialog.js";
-import { MediaDriversPanel, useMediaDrivers } from "@zui/host/MediaDriversPanel.js";
+import {
+  MediaDriversPanel,
+  useMediaDrivers,
+} from "@zui/host/MediaDriversPanel.js";
 import { ModelDefaultsSection } from "@zui/host/ModelDefaultsSection.js";
 import {
   MODEL_KIND_LABELS,
@@ -299,12 +305,10 @@ export function ModelProviderSection({
   const [activeTab, setActiveTab] = useState<ModelSettingsTab>("providers");
   const driverList = useMediaDrivers();
   const { loadDrivers } = driverList;
-  const connectableDrivers = useMemo(() => driverList.drivers.filter(
-    (driver) => driver.enabled && driver.currentVersion.manifest.connectionFields.length > 0,
-  ), [driverList.drivers]);
   const driverModels = useMemo(() => {
     const byProvider = new Map<string, MediaDriverManifest["models"]>();
-    for (const driver of connectableDrivers) {
+    for (const driver of driverList.drivers) {
+      if (!driver.enabled) continue;
       for (const { id } of driver.providers ?? []) {
         const models = byProvider.get(id) ?? [];
         models.push(...driver.currentVersion.manifest.models);
@@ -312,9 +316,7 @@ export function ModelProviderSection({
       }
     }
     return byProvider;
-  }, [connectableDrivers]);
-  const [editorTab, setEditorTab] = useState<ModelSettingsTab>("providers");
-  const [connectionDriver, setConnectionDriver] = useState<InstalledMediaDriver>();
+  }, [driverList.drivers]);
   const [searchQuery, setSearchQuery] = useState("");
   const [groupFilter, setGroupFilter] =
     useState<ProviderCapabilityFilter>("all");
@@ -374,7 +376,11 @@ export function ModelProviderSection({
   );
 
   const filteredEntries = useMemo<
-    Array<{ provider: ProviderSettingsFormProvider; driverModelCount: number; matchedModelId?: string }>
+    Array<{
+      provider: ProviderSettingsFormProvider;
+      driverModelCount: number;
+      matchedModelId?: string;
+    }>
   >(() => {
     const q = searchQuery.trim().toLowerCase();
     return orderedProviders.flatMap((provider) => {
@@ -403,10 +409,14 @@ export function ModelProviderSection({
           (model.modelId.toLowerCase().includes(q) ||
             (model.native?.name ?? "").toLowerCase().includes(q)),
       );
-      const matchedModelId = matchedModel?.modelId ?? linkedModels.find((model) =>
-        (groupFilter === "all" || model.capability === groupFilter) &&
-        (model.id.toLowerCase().includes(q) || model.name.toLowerCase().includes(q)),
-      )?.id;
+      const matchedModelId =
+        matchedModel?.modelId ??
+        linkedModels.find(
+          (model) =>
+            (groupFilter === "all" || model.capability === groupFilter) &&
+            (model.id.toLowerCase().includes(q) ||
+              model.name.toLowerCase().includes(q)),
+        )?.id;
       return matchedModelId ? [{ ...entry, matchedModelId }] : [];
     });
   }, [orderedProviders, searchQuery, groupFilter, driverModels]);
@@ -446,7 +456,10 @@ export function ModelProviderSection({
     async (config: ProviderSettingsFormProvider) => {
       try {
         await saveProvider(config);
-        if (config.providerNameUpdate !== undefined || config.enabledUpdate !== undefined) {
+        if (
+          config.providerNameUpdate !== undefined ||
+          config.enabledUpdate !== undefined
+        ) {
           void loadDrivers();
         }
       } catch (error) {
@@ -713,43 +726,42 @@ export function ModelProviderSection({
                   data-testid="providers-list"
                   className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
                 >
-                  {visibleEntries.map(({ provider, matchedModelId, driverModelCount }) => (
-                    <ProviderListRow
-                      key={provider.providerId}
-                      provider={provider}
-                      driverModelCount={driverModelCount}
-                      matchedModelId={matchedModelId}
-                      protocolLabel={resolveProviderConnectionApiFormatDisplayLabel(
-                        intl,
-                        (provider.native?.protocol === "openai-compatible" ? provider.config.api?.type : provider.native?.protocol) ??
-                          provider.config.api?.type ??
-                          "openai-chat-completions",
-                      )}
-                      testing={testingProviderId === provider.providerId}
-                      onSelect={() => {
-                        setEditorTab(driverModelCount > 0 && !provider.models.length && provider.native?.protocol !== "dify-engine" ? "drivers" : "providers");
-                        setEditingProviderId(provider.providerId);
-                      }}
-                      onSync={() => handleSyncProvider(provider)}
-                      onDuplicate={() => handleDuplicateProvider(provider)}
-                      onTest={() => {
-                        if (!provider.models.length && driverModelCount && provider.native?.protocol !== "dify-engine") {
-                          setEditorTab("drivers");
+                  {visibleEntries.map(
+                    ({ provider, matchedModelId, driverModelCount }) => (
+                      <ProviderListRow
+                        key={provider.providerId}
+                        provider={provider}
+                        driverModelCount={driverModelCount}
+                        matchedModelId={matchedModelId}
+                        protocolLabel={resolveProviderConnectionApiFormatDisplayLabel(
+                          intl,
+                          (provider.native?.protocol === "openai-compatible"
+                            ? provider.config.api?.type
+                            : provider.native?.protocol) ??
+                            provider.config.api?.type ??
+                            "openai-chat-completions",
+                        )}
+                        testing={testingProviderId === provider.providerId}
+                        onSelect={() => {
                           setEditingProviderId(provider.providerId);
-                          return;
-                        }
-                        void handleQuickTestProvider(provider);
-                      }}
-                      onDelete={() => {
-                        void handleDelete(provider);
-                      }}
-                      onToggleEnabled={(enabled) => {
-                        void handleSave({ ...provider, enabledUpdate: enabled }).catch(
-                          () => undefined,
-                        );
-                      }}
-                    />
-                  ))}
+                        }}
+                        onSync={() => handleSyncProvider(provider)}
+                        onDuplicate={() => handleDuplicateProvider(provider)}
+                        onTest={() => {
+                          void handleQuickTestProvider(provider);
+                        }}
+                        onDelete={() => {
+                          void handleDelete(provider);
+                        }}
+                        onToggleEnabled={(enabled) => {
+                          void handleSave({
+                            ...provider,
+                            enabledUpdate: enabled,
+                          }).catch(() => undefined);
+                        }}
+                      />
+                    ),
+                  )}
                 </div>
               )}
             </div>
@@ -764,8 +776,6 @@ export function ModelProviderSection({
         onOpenChange={(open) => {
           if (!open) {
             setEditingProviderId(null);
-            setEditorTab("providers");
-            setConnectionDriver(undefined);
           }
         }}
       >
@@ -773,40 +783,17 @@ export function ModelProviderSection({
           data-testid="provider-editor-dialog"
           className="max-h-[90vh] w-[min(92vw,920px)] sm:max-w-[920px] p-6 grid-rows-[auto_minmax(0,1fr)] overflow-clip"
         >
-          <DialogHeader className="pr-8">
-            <DialogTitle className="sr-only">
+          <DialogHeader className="sr-only">
+            <DialogTitle>
               {editingProvider
                 ? resolveModelProviderDisplayName(editingProvider)
                 : "编辑供应商"}
             </DialogTitle>
-            <DialogDescription className="sr-only">供应商连接与模型配置</DialogDescription>
-            {editingProvider?.native && editingProvider.native.protocol !== "dify-engine" ? (
-              <SettingsSegmentedTabs<ModelSettingsTab>
-                value={editorTab}
-                onValueChange={(tab) => {
-                  setConnectionDriver(undefined);
-                  setEditorTab(tab);
-                }}
-                items={[
-                  { value: "providers", label: "接口与模型" },
-                  { value: "drivers", label: "媒体驱动" },
-                ]}
-              />
-            ) : null}
+            <DialogDescription>供应商连接与模型配置</DialogDescription>
           </DialogHeader>
           {editingProvider ? (
             <div className="relative min-h-0 overflow-y-auto pr-1 pb-12">
               <ProviderDetailFeedbackBoundary key={editingProvider.providerId}>
-                {editorTab === "drivers" && editingProvider.native ? (
-                  <MediaDriversPanel
-                    key={editingProvider.providerId}
-                    providers={nativeProviders}
-                    driverList={driverList}
-                    forProvider={editingProvider.native}
-                    initialConnectionDriver={connectionDriver}
-                  />
-                ) : null}
-                <div hidden={editorTab === "drivers"}>
                 <InlineEditableProviderCard
                   key={editingProvider.providerId}
                   provider={editingProvider}
@@ -825,7 +812,6 @@ export function ModelProviderSection({
                   }
                   onTestModel={handleTestModel}
                 />
-                </div>
               </ProviderDetailFeedbackBoundary>
             </div>
           ) : null}
@@ -835,16 +821,17 @@ export function ModelProviderSection({
       <AddProviderDialog
         open={addDialogOpen}
         onOpenChange={setAddDialogOpen}
-        drivers={connectableDrivers}
         initialMode={addDialogInitialMode}
         initialPaste={initialPaste}
         providerTemplates={providerTemplates}
-        existingProviders={addDialogInitialMode === "magpie" && syncTarget ? [syncTarget] : nativeProviders}
-        onCreated={(providerId, modelCount, driver) => {
-          if (driver || modelCount === 0) {
+        existingProviders={
+          addDialogInitialMode === "magpie" && syncTarget
+            ? [syncTarget]
+            : nativeProviders
+        }
+        onCreated={(providerId, modelCount) => {
+          if (modelCount === 0) {
             setActiveTab("providers");
-            setConnectionDriver(driver);
-            setEditorTab(driver ? "drivers" : "providers");
             setEditingProviderId(providerId);
           }
         }}

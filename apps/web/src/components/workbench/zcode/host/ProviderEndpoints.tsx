@@ -89,7 +89,7 @@ export const MEDIA_PROTOCOLS: readonly {
   },
   {
     value: "volces",
-    label: "Volcengine",
+    label: "火山方舟",
     defaultBaseUrl: "https://ark.cn-beijing.volces.com/api/v3",
   },
   {
@@ -114,8 +114,28 @@ export const DEDICATED_MEDIA_PROTOCOLS = MEDIA_PROTOCOLS.filter(
   (item) => item.value !== "openai-compatible",
 );
 
-const MEDIA_PROTOCOL_DEFAULT = "__default__";
 const MODEL_API_AUTO = "__auto__";
+
+const MEDIA_FORMAT_PILLS: readonly {
+  value: ProviderMediaProtocol | "";
+  label: string;
+}[] = [
+  { value: "", label: "自动" },
+  { value: "openai-compatible", label: "OpenAI" },
+  { value: "volces", label: "火山方舟" },
+];
+
+export function modelProtocolOverrideLabel(
+  model: ProviderInstanceModel,
+): string | null {
+  if (model.capability === "chat" && model.chatApi) {
+    return chatApiLabel(model.chatApi);
+  }
+  if (model.capability !== "chat" && model.mediaProtocol) {
+    return protocolLabel(model.mediaProtocol);
+  }
+  return null;
+}
 
 export function chatApiLabel(api: ProviderChatApi): string {
   return CHAT_APIS.find((item) => item.api === api)?.label ?? api;
@@ -194,14 +214,16 @@ export function mediaProtocolsForCapability(
   return [];
 }
 
-/** 紧凑的单模型协议选择器：对话选 chatApi，图/视频选 mediaProtocol，其他能力不显示。 */
+/** 单模型协议选择器（收口在模型编辑弹窗内，默认自动跟随供应商）。 */
 export function ModelApiSelect({
   model,
   disabled = false,
+  className,
   onChange,
 }: {
   model: ProviderInstanceModel;
   disabled?: boolean | undefined;
+  className?: string | undefined;
   onChange: (nextModel: ProviderInstanceModel) => void;
 }) {
   const isChat = model.capability === "chat";
@@ -242,13 +264,13 @@ export function ModelApiSelect({
       onValueChange={handleChange}
     >
       <SelectTrigger
-        aria-label={`模型 ${model.id} 接口`}
-        className="h-8 min-w-36 shrink-0 text-ui-base"
+        aria-label={`模型 ${model.id || "当前"} 协议`}
+        className={className ?? "h-10 w-56 text-ui-base"}
       >
         <SelectValue />
       </SelectTrigger>
       <SelectContent align="end">
-        <SelectItem value={MODEL_API_AUTO}>跟随供应商</SelectItem>
+        <SelectItem value={MODEL_API_AUTO}>自动</SelectItem>
         {isChat
           ? CHAT_APIS.map((item) => (
               <SelectItem key={item.api} value={item.api}>
@@ -660,7 +682,7 @@ export function ProviderApiDetectionControls({
           value={probeModel}
           disabled={disabled || detecting || applying}
           onChange={(event) => setProbeModel(event.target.value)}
-          placeholder="测试用的模型名（可选）"
+          placeholder="指定模型名（可选）"
           className="h-9 w-48 font-mono text-ui-base"
         />
         <Button
@@ -675,7 +697,7 @@ export function ProviderApiDetectionControls({
           ) : (
             <ActivityIcon className="size-3.5" aria-hidden="true" />
           )}
-          检测接口
+          检测协议
         </Button>
         {chatModelIds.length > 0 ? (
           <Button
@@ -691,7 +713,7 @@ export function ProviderApiDetectionControls({
                 aria-hidden="true"
               />
             ) : null}
-            逐个测试对话模型
+            逐个测模型
             {chatModelIds.length > PROVIDER_DETECTION_BATCH_SIZE
               ? ` (${chatModelIds.length})`
               : ""}
@@ -723,7 +745,7 @@ export function ProviderApiDetectionControls({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-ui-base font-medium text-foreground">
-              {resultPerModel ? "模型测试" : "接口检测"}：{okCount} 项可用 ·{" "}
+              {resultPerModel ? "模型测试" : "协议检测"}：{okCount} 项可用 ·{" "}
               {results.length - okCount} 项失败
             </span>
             <div className="flex items-center gap-2">
@@ -835,10 +857,10 @@ export function ProviderFieldRow({
   );
 }
 
-/** 共用的多协议端点与独立媒体配置折叠面板（新建草稿与已有供应商编辑共用）。 */
+/** 共用的更多端点折叠面板（参考 Magpie：隐藏主协议，图片和视频收口为格式分段 + 地址一行）。 */
 export function ProviderEndpoints({
+  primaryChatApi,
   endpoints,
-  primaryBaseUrl,
   mediaBaseUrl,
   mediaProtocol,
   onEndpointsChange,
@@ -853,8 +875,8 @@ export function ProviderEndpoints({
   onSave,
   extraContent,
 }: {
+  primaryChatApi?: ProviderChatApi | undefined;
   endpoints: Partial<Record<ProviderChatApi, string>>;
-  primaryBaseUrl?: string | undefined;
   mediaBaseUrl: string;
   mediaProtocol: ProviderMediaProtocol | "";
   onEndpointsChange: (next: Partial<Record<ProviderChatApi, string>>) => void;
@@ -870,15 +892,33 @@ export function ProviderEndpoints({
   extraContent?: ReactNode | undefined;
 }) {
   const idPrefix = useId();
-  if (!showChatEndpoints && !showMediaOptions && !extraContent && !saveError)
+  const otherChatApis = showChatEndpoints
+    ? CHAT_APIS.filter((item) => item.api !== primaryChatApi)
+    : [];
+  if (
+    otherChatApis.length === 0 &&
+    !showMediaOptions &&
+    !extraContent &&
+    !saveError
+  ) {
     return null;
-  const sharedAddress = primaryBaseUrl?.trim() || "使用上面的接口地址";
+  }
+
   const configuredCount =
-    (showChatEndpoints
-      ? CHAT_APIS.filter((item) => endpoints[item.api]?.trim()).length
-      : 0) +
+    otherChatApis.filter((item) => endpoints[item.api]?.trim()).length +
     (showMediaOptions && mediaBaseUrl.trim() ? 1 : 0) +
     (showMediaOptions && mediaProtocol ? 1 : 0);
+
+  const hasCustomMediaProtocol =
+    mediaProtocol !== "" &&
+    !MEDIA_FORMAT_PILLS.some((pill) => pill.value === mediaProtocol);
+  const mediaPills = hasCustomMediaProtocol
+    ? [
+        ...MEDIA_FORMAT_PILLS,
+        { value: mediaProtocol, label: protocolLabel(mediaProtocol) },
+      ]
+    : MEDIA_FORMAT_PILLS;
+  const mediaUrlId = `${idPrefix}-media-base-url`;
 
   return (
     <details
@@ -886,95 +926,83 @@ export function ProviderEndpoints({
       className="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5 text-ui-base"
     >
       <summary className="cursor-pointer select-none text-ui-base font-medium text-foreground-subtle hover:text-foreground">
-        更多设置
-        {configuredCount > 0 ? `（已配置 ${configuredCount} 项）` : ""}
+        更多端点
+        {configuredCount > 0 ? `（已填 ${configuredCount} 项）` : ""}
         {dirty ? " · 未保存" : ""}
       </summary>
 
-      <div className="mt-3 space-y-3">
-        {showChatEndpoints ? (
-          <div className="space-y-2.5">
-            <div className="text-ui-caption font-medium text-foreground-subtle">
-              只填写与上方不同的地址
-            </div>
-            {CHAT_APIS.map((item) => {
-              const inputId = `${idPrefix}-endpoint-${item.api}`;
-              return (
-                <ProviderFieldRow
-                  key={item.api}
-                  label={`${item.label} 地址`}
-                  htmlFor={inputId}
-                  labelWidth="wide"
-                >
-                  <Input
-                    id={inputId}
-                    value={endpoints[item.api] ?? ""}
-                    disabled={disabled || saving}
-                    placeholder={sharedAddress}
-                    className="h-10 w-full font-mono text-ui-base"
-                    onChange={(event) =>
-                      onEndpointsChange({
-                        ...endpoints,
-                        [item.api]: event.target.value,
-                      })
-                    }
-                  />
-                </ProviderFieldRow>
-              );
-            })}
-          </div>
-        ) : null}
-
-        {showMediaOptions ? (
-          <div className="space-y-2.5 border-t border-border/70 pt-3">
+      <div className="mt-3 space-y-2.5">
+        {otherChatApis.map((item) => {
+          const inputId = `${idPrefix}-endpoint-${item.api}`;
+          return (
             <ProviderFieldRow
-              label="图片和视频地址"
-              htmlFor={`${idPrefix}-media-base-url`}
+              key={item.api}
+              label={`${item.label} 地址`}
+              htmlFor={inputId}
               labelWidth="wide"
             >
               <Input
-                id={`${idPrefix}-media-base-url`}
-                value={mediaBaseUrl}
+                id={inputId}
+                value={endpoints[item.api] ?? ""}
                 disabled={disabled || saving}
-                placeholder={sharedAddress}
+                placeholder="留空沿用上方地址"
                 className="h-10 w-full font-mono text-ui-base"
-                onChange={(event) => onMediaBaseUrlChange(event.target.value)}
+                onChange={(event) =>
+                  onEndpointsChange({
+                    ...endpoints,
+                    [item.api]: event.target.value,
+                  })
+                }
               />
             </ProviderFieldRow>
+          );
+        })}
+
+        {showMediaOptions ? (
+          <div
+            className={
+              otherChatApis.length > 0 ? "border-t border-border/70 pt-3" : ""
+            }
+          >
             <ProviderFieldRow
-              label="图片和视频接口"
-              htmlFor={`${idPrefix}-media-protocol`}
+              label="图片和视频地址"
+              htmlFor={mediaUrlId}
               labelWidth="wide"
             >
-              <Select
-                disabled={disabled || saving}
-                value={mediaProtocol || MEDIA_PROTOCOL_DEFAULT}
-                onValueChange={(value) =>
-                  onMediaProtocolChange(
-                    value === MEDIA_PROTOCOL_DEFAULT
-                      ? ""
-                      : (value as ProviderMediaProtocol),
-                  )
-                }
-              >
-                <SelectTrigger
-                  id={`${idPrefix}-media-protocol`}
-                  aria-label="图片和视频接口"
-                  className="h-10 w-full text-ui-base"
+              <div className="flex flex-wrap items-center gap-2">
+                <fieldset
+                  aria-label="图片和视频格式"
+                  className="inline-flex shrink-0 items-center rounded-lg border border-border bg-surface p-0.5"
                 >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align="start">
-                  <SelectItem value={MEDIA_PROTOCOL_DEFAULT}>
-                    跟随接口类型
-                  </SelectItem>
-                  {MEDIA_PROTOCOLS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                  {mediaPills.map((pill) => {
+                    const active = mediaProtocol === pill.value;
+                    return (
+                      <button
+                        key={pill.value || "auto"}
+                        type="button"
+                        disabled={disabled || saving}
+                        aria-pressed={active}
+                        onClick={() => onMediaProtocolChange(pill.value)}
+                        className={`rounded-md px-2.5 py-1.5 text-ui-sm transition-colors ${
+                          active
+                            ? "bg-card font-medium text-foreground shadow-2xs"
+                            : "text-foreground-subtle hover:text-foreground"
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+                </fieldset>
+                <Input
+                  id={mediaUrlId}
+                  value={mediaBaseUrl}
+                  disabled={disabled || saving}
+                  placeholder="留空沿用上方地址"
+                  className="h-10 min-w-44 flex-1 font-mono text-ui-base"
+                  onChange={(event) => onMediaBaseUrlChange(event.target.value)}
+                />
+              </div>
             </ProviderFieldRow>
           </div>
         ) : null}
@@ -1002,7 +1030,7 @@ export function ProviderEndpoints({
                   aria-hidden="true"
                 />
               ) : null}
-              保存设置
+              保存端点
             </Button>
           </div>
         ) : null}

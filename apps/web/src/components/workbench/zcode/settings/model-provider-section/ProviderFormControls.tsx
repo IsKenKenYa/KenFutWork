@@ -1,18 +1,28 @@
 import type { ProviderInstanceModel } from "@kenfutwork/shared";
-import { ModelApiSelect } from "@zui/host/ProviderEndpoints.js";
-import { ModelSettingsSummary } from "@zui/host/ModelSettingsSummary.js";
-import { useCallback, useRef, useState } from "react";
-import { GenerationModelFields, parseGenerationModelDraft } from "@zui/host/GenerationModelFields.js";
-import type { ProviderSettingsFormModel } from "@zui/lib/providerSettingsFormTypes.js";
+import type {
+  ModelConfigResolution,
+  ProviderConfigObject,
+} from "@zcode/provider";
 import type { ModelConnectivityResult } from "@zcode/shared";
-import { Loader2Icon, Trash2, Unplug } from "lucide-react";
 import { Button } from "@zui/components/ui/button.js";
 import { Switch } from "@zui/components/ui/switch.js";
+import {
+  GenerationModelFields,
+  parseGenerationModelDraft,
+} from "@zui/host/GenerationModelFields.js";
+import { ModelSettingsSummary } from "@zui/host/ModelSettingsSummary.js";
+import {
+  ModelApiSelect,
+  mediaProtocolsForCapability,
+  modelProtocolOverrideLabel,
+} from "@zui/host/ProviderEndpoints.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
-import { useProviderModelDraft } from "@zui/settings/model-provider-section/useProviderModelDraft.js";
-import { ProviderModelMetadataDialog } from "@zui/settings/model-provider-section/ProviderModelMetadataDialog.js";
-import type { ModelConfigResolution, ProviderConfigObject } from "@zcode/provider";
+import type { ProviderSettingsFormModel } from "@zui/lib/providerSettingsFormTypes.js";
 import { useProviderDetailFeedback } from "@zui/settings/model-provider-section/ProviderDetailFeedback.js";
+import { ProviderModelMetadataDialog } from "@zui/settings/model-provider-section/ProviderModelMetadataDialog.js";
+import { useProviderModelDraft } from "@zui/settings/model-provider-section/useProviderModelDraft.js";
+import { Loader2Icon, Trash2, Unplug } from "lucide-react";
+import { useCallback, useRef, useState } from "react";
 
 export function ModelRowInput({
   model,
@@ -38,8 +48,14 @@ export function ModelRowInput({
   providerAccess?: ProviderConfigObject["access"];
   inputTestId?: string;
   deleteTestId?: string;
-  onCommit: (model: ProviderSettingsFormModel, basedOnRevision: number) => void | Promise<void>;
-  onProtocolChange?: ((model: ProviderInstanceModel) => Promise<void>) | undefined;
+  onCommit: (
+    model: ProviderSettingsFormModel,
+    basedOnRevision: number,
+  ) => void | Promise<void>;
+  onProtocolChange?: (
+    model: ProviderInstanceModel,
+    expectedRevision?: number,
+  ) => Promise<void> | undefined;
   onResolveDraft?: (
     nextModelId: string,
     personalConfig: ProviderSettingsFormModel["personalConfig"],
@@ -51,19 +67,25 @@ export function ModelRowInput({
   onTest?: (model: string) => Promise<ModelConnectivityResult>;
 }) {
   const { intl } = useZCodeIntl();
-  const generation = Boolean(model.native && model.native.capability !== "chat");
+  const generation = Boolean(
+    model.native && model.native.capability !== "chat",
+  );
   const [nativeDraft, setNativeDraft] = useState(model.native);
   const nativeDraftRef = useRef(model.native);
-  const changeNativeDraft = (value: typeof model.native) => { nativeDraftRef.current = value; setNativeDraft(value); };
+  const changeNativeDraft = (value: typeof model.native) => {
+    nativeDraftRef.current = value;
+    setNativeDraft(value);
+  };
   const { showFeedback } = useProviderDetailFeedback();
   const [isTesting, setIsTesting] = useState(false);
-  const [savingProtocol, setSavingProtocol] = useState(false);
-  const [protocolError, setProtocolError] = useState<string | null>(null);
   const [metadataDialogOpen, setMetadataDialogOpen] = useState(false);
   const [metadataSaving, setMetadataSaving] = useState(false);
   const metadataSavingRef = useRef(false);
-  const [commitErrorMessage, setCommitErrorMessage] = useState<string | null>(null);
-  const [draftBasedOnRevision, setDraftBasedOnRevision] = useState(settingsRevision);
+  const [commitErrorMessage, setCommitErrorMessage] = useState<string | null>(
+    null,
+  );
+  const [draftBasedOnRevision, setDraftBasedOnRevision] =
+    useState(settingsRevision);
   // 外部 View 每次投影会产生新对象；编辑事务固定打开时的模型与 revision，不能跟随对象刷新重置。
   const [editingModel, setEditingModel] = useState(model);
   const editor = useProviderModelDraft({
@@ -90,7 +112,10 @@ export function ModelRowInput({
   const commitDraft = async (): Promise<boolean> => {
     if (generation && nativeDraftRef.current) {
       const native = parseGenerationModelDraft(nativeDraftRef.current);
-      await onCommit({ ...model, native, modelId: native.id }, draftBasedOnRevision);
+      await onCommit(
+        { ...model, native, modelId: native.id },
+        draftBasedOnRevision,
+      );
       return true;
     }
     const result = await editor.commit();
@@ -99,7 +124,28 @@ export function ModelRowInput({
       return false;
     }
     setDraftErrorField(null);
-    await onCommit(result.model, draftBasedOnRevision);
+    const metadataChanged =
+      JSON.stringify(result.model) !== JSON.stringify(editingModel);
+    const nextChatApi = nativeDraftRef.current?.chatApi;
+    const protocolChanged =
+      Boolean(editingModel.native && onProtocolChange) &&
+      nextChatApi !== editingModel.native?.chatApi;
+    if (metadataChanged) {
+      await onCommit(result.model, draftBasedOnRevision);
+    }
+    if (protocolChanged && editingModel.native && onProtocolChange) {
+      const { chatApi: _removed, ...baseNative } = editingModel.native;
+      const nextNative: ProviderInstanceModel = {
+        ...baseNative,
+        id: result.model.modelId.trim() || editingModel.native.id,
+        ...(nextChatApi ? { chatApi: nextChatApi } : {}),
+      };
+      const expectedRevision =
+        providerRevision !== undefined
+          ? providerRevision + (metadataChanged ? 1 : 0)
+          : undefined;
+      await onProtocolChange(nextNative, expectedRevision);
+    }
     return true;
   };
 
@@ -116,7 +162,9 @@ export function ModelRowInput({
     editor.reset(model);
     setDraftErrorField(null);
     setCommitErrorMessage(null);
-    setDraftBasedOnRevision(generation ? (providerRevision ?? settingsRevision) : settingsRevision);
+    setDraftBasedOnRevision(
+      generation ? (providerRevision ?? settingsRevision) : settingsRevision,
+    );
     setMetadataDialogOpen(true);
   }, [model, settingsRevision, generation, providerRevision]);
 
@@ -143,7 +191,9 @@ export function ModelRowInput({
       setMetadataDialogOpen(false);
       return true;
     } catch (error) {
-      setCommitErrorMessage(error instanceof Error ? error.message : String(error));
+      setCommitErrorMessage(
+        error instanceof Error ? error.message : String(error),
+      );
       return false;
     } finally {
       metadataSavingRef.current = false;
@@ -187,12 +237,17 @@ export function ModelRowInput({
       } else {
         const localizedReason =
           result.error.code === "provider-unavailable"
-            ? intl.formatMessage({ id: "settings.modelProvider.testModel.providerUnavailable" })
+            ? intl.formatMessage({
+                id: "settings.modelProvider.testModel.providerUnavailable",
+              })
             : result.error.code === "model-unavailable"
-              ? intl.formatMessage({ id: "settings.modelProvider.testModel.modelUnavailable" })
+              ? intl.formatMessage({
+                  id: "settings.modelProvider.testModel.modelUnavailable",
+                })
               : result.error.message.trim();
         const reason =
-          localizedReason || intl.formatMessage({ id: "settings.modelProvider.testModel.failed" });
+          localizedReason ||
+          intl.formatMessage({ id: "settings.modelProvider.testModel.failed" });
         showFeedback({
           key: dedupeKey,
           message: intl.formatMessage(
@@ -213,7 +268,9 @@ export function ModelRowInput({
       const reason =
         error instanceof Error
           ? error.message
-          : intl.formatMessage({ id: "settings.modelProvider.testModel.failed" });
+          : intl.formatMessage({
+              id: "settings.modelProvider.testModel.failed",
+            });
       showFeedback({
         key: dedupeKey,
         message: intl.formatMessage(
@@ -260,35 +317,28 @@ export function ModelRowInput({
         })
       : null);
   const shouldShowTestButton = !generation && Boolean(onTest);
-  const testDisabled = !providerEnabled || isTesting || !draft.idValue.trim() || !onTest;
-
-  const handleProtocolChange = async (nextNative: ProviderInstanceModel) => {
-    if (!onProtocolChange || savingProtocol) return;
-    setSavingProtocol(true);
-    setProtocolError(null);
-    try {
-      await onProtocolChange(nextNative);
-    } catch (error) {
-      setProtocolError(
-        error instanceof Error ? error.message : "保存模型接口失败，请重试。",
-      );
-    } finally {
-      setSavingProtocol(false);
-    }
-  };
+  const testDisabled =
+    !providerEnabled || isTesting || !draft.idValue.trim() || !onTest;
+  const protocolOverride = model.native
+    ? modelProtocolOverrideLabel(model.native)
+    : null;
+  const showProtocolSelect =
+    Boolean(nativeDraft) &&
+    ((!generation && Boolean(onProtocolChange)) ||
+      (generation &&
+        Boolean(
+          nativeDraft &&
+            mediaProtocolsForCapability(nativeDraft.capability).length > 0,
+        )));
 
   return (
     <div className="space-y-2 px-3 py-2">
       <div className="flex items-center gap-2">
         <ModelSettingsSummary model={model} inputTestId={inputTestId} />
-        {model.native && onProtocolChange ? (
-          <ModelApiSelect
-            model={model.native}
-            disabled={savingProtocol}
-            onChange={(nextNative) => {
-              void handleProtocolChange(nextNative);
-            }}
-          />
+        {protocolOverride ? (
+          <span className="shrink-0 rounded bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+            {protocolOverride}
+          </span>
         ) : null}
         {shouldShowTestButton ? (
           <Button
@@ -311,14 +361,37 @@ export function ModelRowInput({
           </Button>
         ) : null}
         <ProviderModelMetadataDialog
-          editorContent={generation && nativeDraft ? <GenerationModelFields model={nativeDraft} onChange={changeNativeDraft} /> : undefined}
+          headerContent={
+            showProtocolSelect && nativeDraft ? (
+              <div className="flex items-center justify-between gap-4 pt-2">
+                <span className="text-ui-base font-medium text-foreground-subtle">
+                  请求协议
+                </span>
+                <ModelApiSelect
+                  model={nativeDraft}
+                  disabled={metadataSaving}
+                  onChange={changeNativeDraft}
+                />
+              </div>
+            ) : undefined
+          }
+          editorContent={
+            generation && nativeDraft ? (
+              <GenerationModelFields
+                model={nativeDraft}
+                onChange={changeNativeDraft}
+              />
+            ) : undefined
+          }
           onRestore={() => {
             setDraftErrorField(null);
             setCommitErrorMessage(null);
             void editor
               .restore()
               .catch((error) =>
-                setCommitErrorMessage(error instanceof Error ? error.message : String(error)),
+                setCommitErrorMessage(
+                  error instanceof Error ? error.message : String(error),
+                ),
               );
           }}
           mode="edit"
@@ -346,7 +419,9 @@ export function ModelRowInput({
             size="icon-sm"
             className="shrink-0 text-foreground-subtle"
             data-testid={deleteTestId}
-            aria-label={intl.formatMessage({ id: "settings.modelProvider.delete" })}
+            aria-label={intl.formatMessage({
+              id: "settings.modelProvider.delete",
+            })}
             title={intl.formatMessage({ id: "settings.modelProvider.delete" })}
             onMouseDown={(event) => {
               // 输入框聚焦时点击删除会先触发 blur 保存，父层刷新后原按钮的 click 会丢失。
@@ -371,11 +446,6 @@ export function ModelRowInput({
           />
         ) : null}
       </div>
-      {protocolError ? (
-        <div role="alert" className="text-ui-xs text-destructive">
-          {protocolError}
-        </div>
-      ) : null}
     </div>
   );
 }

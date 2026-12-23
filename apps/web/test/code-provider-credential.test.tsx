@@ -763,7 +763,7 @@ it("Code供应商卡可从标准协议切换到GRSAI并保留修订及未提交�
     await userEvent.click(
       await screen.findByRole("button", { name: "连接设置" }),
     );
-    await userEvent.click(screen.getByText("请求头和功能检测"));
+    await userEvent.click(screen.getByText("高级"));
     fireEvent.change(screen.getByLabelText("自定义请求头"), {
       target: { value: '{"x-route":"{{sessionId}}"}' },
     });
@@ -788,13 +788,8 @@ it("Code供应商卡可从标准协议切换到GRSAI并保留修订及未提交�
         screen.getByTestId("model-provider-api-format-trigger").textContent,
       ).toContain("GRSAI"),
     );
-    const more = screen.getByTestId("provider-endpoints-details");
-    expect(more.hasAttribute("open")).toBe(false);
-    await userEvent.click(within(more).getByText("更多设置"));
-    expect(within(more).getByLabelText("图片和视频地址")).toHaveProperty(
-      "value",
-      "",
-    );
+    // 切换为专用媒体协议后不再重复展示「更多端点」。
+    expect(screen.queryByTestId("provider-endpoints-details")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "完成" }));
     await waitFor(() =>
       expect(savedOverlays).toEqual([
@@ -852,7 +847,7 @@ it("统一连接设置保留自定义头编辑，非法JSON不保存且不丢输
     await userEvent.click(
       await screen.findByRole("button", { name: "连接设置" }),
     );
-    await userEvent.click(screen.getByText(/请求头和功能检测|请求头设置/));
+    await userEvent.click(screen.getByText("高级"));
     const input = screen.getByLabelText("自定义请求头");
     fireEvent.change(input, { target: { value: "not-json" } });
     await userEvent.click(screen.getByRole("button", { name: "完成" }));

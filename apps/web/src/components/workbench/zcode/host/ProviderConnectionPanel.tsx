@@ -40,6 +40,7 @@ import {
   mergeProviderCompat,
   ProviderApiDetectionControls,
   ProviderEndpoints,
+  protocolToChatApi,
   providerApiTypeToChatApi,
 } from "./ProviderEndpoints";
 import { COMMON_HEADER_PRESETS } from "./providerPasteParser";
@@ -206,7 +207,7 @@ function AdvancedConfigBlock({
   return (
     <details className="space-y-3 text-ui-base">
       <summary className="cursor-pointer select-none text-ui-base font-medium text-foreground-subtle hover:text-foreground">
-        {supportsProbe ? "请求头和功能检测" : "请求头设置"}
+        高级
       </summary>
 
       <div className="space-y-3 pt-2">
@@ -214,7 +215,7 @@ function AdvancedConfigBlock({
           <div className="space-y-2 rounded-lg border border-border bg-surface/50 p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-ui-base font-medium text-foreground">
-                接口支持的功能
+                特性检测
               </span>
               <Button
                 type="button"
@@ -228,18 +229,18 @@ function AdvancedConfigBlock({
                 ) : (
                   <ActivityIcon className="size-3.5" />
                 )}
-                检查支持情况
+                检测
               </Button>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {provider.native.protocol === "openai-compatible" ? (
                 <>
                   <ProbeChip
-                    label="实时用量统计"
+                    label="流式用量"
                     value={activeProbe?.streamUsage}
                   />
                   <ProbeChip
-                    label="工具参数校验"
+                    label="工具严格校验"
                     value={activeProbe?.strictToolSchema}
                   />
                   <ProbeChip
@@ -415,9 +416,12 @@ export function ProviderConnectionPanel({
   const isChatNative = Boolean(
     native && isChatProviderProtocol(native.protocol),
   );
-  const supportsEndpoints = Boolean(
-    native && native.protocol !== "dify-engine",
-  );
+  const primaryChatApi =
+    isChatNative && native
+      ? apiFormatDraft
+        ? providerApiTypeToChatApi(apiFormatDraft)
+        : protocolToChatApi(native.protocol, native.compat?.chatApi)
+      : undefined;
 
   const lastProviderIdRef = useRef(provider.providerId);
   useEffect(() => {
@@ -614,14 +618,16 @@ export function ProviderConnectionPanel({
         />
       ) : null}
 
-      {supportsEndpoints ? (
+      {isChatNative || mediaBaseUrl || mediaProtocol ? (
         <ProviderEndpoints
+          primaryChatApi={primaryChatApi}
           endpoints={endpoints}
-          primaryBaseUrl={baseUrlDraft ?? native?.baseUrl}
           mediaBaseUrl={mediaBaseUrl}
           mediaProtocol={mediaProtocol}
           showChatEndpoints={isChatNative}
-          showMediaOptions
+          showMediaOptions={
+            isChatNative || Boolean(mediaBaseUrl || mediaProtocol)
+          }
           dirty={draft !== null}
           saving={savingManaged}
           saveError={managedError}

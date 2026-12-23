@@ -234,7 +234,9 @@ export function ProviderConnectionSection({
   apiFormat: ProviderApiType;
   baseUrlValue: string;
   onApiFormatChange: (value: ProviderApiType) => void;
-  onNativeProtocolChange?: ((value: ProviderProtocol, chatApi?: "completions" | "responses") => void) | undefined;
+  onNativeProtocolChange?:
+    | ((value: ProviderProtocol, chatApi?: "completions" | "responses") => void)
+    | undefined;
   onBaseUrlChange: (value: string) => void;
   onBaseUrlBlur: () => void;
   onBaseUrlKeyDown?: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
@@ -457,10 +459,13 @@ export function ProviderModelsSection({
     model: ProviderSettingsFormModel,
     basedOnRevision: number,
   ) => void | Promise<void>;
-  onModelProtocolChange?: ((
-    originalModelId: string,
-    model: ProviderInstanceModel,
-  ) => Promise<void>) | undefined;
+  onModelProtocolChange?:
+    | ((
+        originalModelId: string,
+        model: ProviderInstanceModel,
+        expectedRevision?: number,
+      ) => Promise<void>)
+    | undefined;
   onDeleteModel: (modelId: string) => void;
   onModelEnabledChange?: (
     modelId: string,
@@ -767,8 +772,12 @@ export function ProviderModelsSection({
                     }
                     onProtocolChange={
                       onModelProtocolChange
-                        ? (nextNative) =>
-                            onModelProtocolChange(model.modelId, nextNative)
+                        ? (nextNative, expectedRevision) =>
+                            onModelProtocolChange(
+                              model.modelId,
+                              nextNative,
+                              expectedRevision,
+                            )
                         : undefined
                     }
                     onResolveDraft={(nextModelId, personalConfig) =>

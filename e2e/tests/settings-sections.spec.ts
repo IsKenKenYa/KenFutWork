@@ -106,7 +106,7 @@ test.describe("设置页分区与控件", () => {
     ).toBeVisible();
   });
 
-  test("切换图片驱动会清空自动地址和密钥，保留手填的中转站地址", async ({
+  test("已安装媒体驱动统一在媒体驱动页管理，不混入对话供应商新建表单", async ({
     page,
   }) => {
     const origin = "https://media.example.test";
@@ -138,39 +138,12 @@ test.describe("设置页分区与控件", () => {
       await page.getByTestId("model-provider-add-provider-button").click();
       await page.getByTestId("add-provider-choice-custom").click();
       const dialog = page.getByTestId("add-provider-dialog");
-      const media = dialog.getByRole("combobox", {
-        name: "图片和视频",
-        exact: true,
-      });
-      const address = dialog.getByLabel("接口地址", { exact: true });
-      const key = dialog.getByLabel("API Key", { exact: true });
-      await media.click();
-      await page.getByRole("option", { name: /图片接口示例/ }).click();
-      await expect(address).toHaveValue(origin);
-      await expect(dialog.getByLabel("图片和视频接口")).toHaveCount(0);
-      await dialog.getByText("更多设置", { exact: true }).click();
-      const responses = dialog.getByLabel("OpenAI Responses 地址");
-      await responses.fill(`${origin}/v1`);
-      const gemini = dialog.getByLabel("Gemini 地址");
-      await gemini.fill("https://other.example.test/v1beta");
-      await key.fill("TEST_TOKEN");
-      await media.click();
-      await page.getByRole("option", { name: "使用供应商接口" }).click();
-      await expect(address).toHaveValue("");
-      await expect(key).toHaveValue("");
-      await expect(responses).toHaveValue("");
-      await expect(gemini).toHaveValue("https://other.example.test/v1beta");
-      await address.fill("https://relay.example.test/v1");
-      await media.click();
-      await page.getByRole("option", { name: /图片接口示例/ }).click();
-      await expect(address).toHaveValue("https://relay.example.test/v1");
-      await address.clear();
       await expect(
-        dialog.getByRole("button", { name: "获取模型" }),
+        dialog.getByRole("combobox", { name: "图片和视频", exact: true }),
       ).toHaveCount(0);
-      await expect(
-        dialog.getByRole("button", { name: "检测接口" }),
-      ).toHaveCount(0);
+      await dialog.getByRole("button", { name: "取消" }).click();
+      await page.getByRole("tab", { name: "媒体驱动" }).click();
+      await expect(page.getByText("图片接口示例")).toBeVisible();
     } finally {
       const removed = await serverApi(
         "DELETE",
@@ -201,14 +174,13 @@ test.describe("设置页分区与控件", () => {
     await page.getByTestId("model-provider-add-provider-button").click();
     await page.getByTestId("add-provider-choice-custom").click();
     const dialog = page.getByTestId("add-provider-dialog");
-    const summary = dialog.getByText("更多设置", { exact: true });
+    const summary = dialog.getByText("更多端点", { exact: true });
     await summary.click();
     await expect(summary).toHaveCSS("font-size", "18px");
     for (const label of [
       "接口地址",
       "OpenAI Responses 地址",
       "图片和视频地址",
-      "图片和视频接口",
     ]) {
       await expect(dialog.getByText(label, { exact: true })).toHaveCSS(
         "font-size",
