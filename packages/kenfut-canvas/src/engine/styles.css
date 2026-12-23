@@ -2720,6 +2720,20 @@ span.kfc-edge-label {
   color: var(--kfc-text);
 }
 
+.kfc-inspector-dock__action:disabled,
+.kfc-inspector-dock__icon-btn:disabled,
+.kfc-inspector-dock__submit:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.kfc-inspector-dock__error {
+  margin: 0;
+  color: var(--kfc-danger);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
 .kfc-inspector-dock__composer {
   display: flex;
   align-items: flex-end;

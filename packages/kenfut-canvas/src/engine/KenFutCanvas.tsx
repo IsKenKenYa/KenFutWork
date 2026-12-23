@@ -1224,6 +1224,7 @@ function KenFutCanvasInner(props: KenFutCanvasProps) {
           adapter={adapter}
           isExpanded={isFocusedNodeExpanded}
           onToggleExpand={handleToggleFocusedExpand}
+          onNotice={setNotice}
         />
       ) : null}
       {notice ? (

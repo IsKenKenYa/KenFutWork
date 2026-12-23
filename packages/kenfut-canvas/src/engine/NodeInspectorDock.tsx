@@ -1,5 +1,17 @@
-import { Minimize2, PencilLine, Send, SlidersHorizontal } from "lucide-react";
-import { type KeyboardEvent, useMemo, useState } from "react";
+import {
+  Minimize2,
+  PencilLine,
+  Send,
+  SlidersHorizontal,
+  Sparkles,
+} from "lucide-react";
+import {
+  type KeyboardEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { KenFutCanvasHostAdapter } from "../adapter/types.js";
 import type { NodeRegistry } from "../registry/types.js";
 import type { CanvasEdge, CanvasNode } from "../schema/index.js";
@@ -18,6 +30,9 @@ const DOCK_SUPPORTED_TYPES = new Set([
 
 const GENERATION_NODE_TYPES = new Set(["image-gen", "video-gen", "audio-gen"]);
 
+const ENHANCE_PROMPT_SYSTEM =
+  "你是提示词润色助手。请增强画面的构图、光影与镜头语言细节，原样保留所有 {{ref N}} 引用占位符，直接返回润色后的提示词正文，不要添加解释或引号。";
+
 export function supportsInspectorDock(nodeType: string): boolean {
   return DOCK_SUPPORTED_TYPES.has(nodeType);
 }
@@ -31,6 +46,7 @@ export interface NodeInspectorDockProps {
   adapter?: KenFutCanvasHostAdapter | undefined;
   isExpanded: boolean;
   onToggleExpand: () => void;
+  onNotice?: ((message: string) => void) | undefined;
 }
 
 function resolveNodeTitle(
@@ -56,14 +72,29 @@ export function NodeInspectorDock(props: NodeInspectorDockProps) {
     adapter,
     isExpanded,
     onToggleExpand,
+    onNotice,
   } = props;
   const [minimized, setMinimized] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isEnhancing, setIsEnhancing] = useState(false);
+  const [enhanceError, setEnhanceError] = useState<string | null>(null);
+  const activeNodeIdRef = useRef(node.id);
+  activeNodeIdRef.current = node.id;
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const isTextNode = node.type === "text";
   const isGenerationNode = GENERATION_NODE_TYPES.has(node.type);
   const isNodeBusy =
     node.data.status === "running" || node.data.status === "queued";
+  const canEnhancePrompt =
+    isGenerationNode && typeof adapter?.aiText?.complete === "function";
   const title = resolveNodeTitle(node, registry);
   const refCount = useMemo(
     () => resolveNodeInputs({ nodes, edges }, node.id).references.length,
@@ -79,6 +110,9 @@ export function NodeInspectorDock(props: NodeInspectorDockProps) {
       : "";
 
   const commitValue = (nextValue: string) => {
+    if (enhanceError) {
+      setEnhanceError(null);
+    }
     if (isTextNode) {
       store.getState().dispatchBatch([
         {
@@ -107,6 +141,55 @@ export function NodeInspectorDock(props: NodeInspectorDockProps) {
       nodeId: node.id,
       patch: { params: { prompt: nextValue } },
     });
+  };
+
+  const handleEnhancePrompt = async () => {
+    const complete = adapter?.aiText?.complete;
+    const rawPrompt = textValue.trim();
+    if (
+      !canEnhancePrompt ||
+      !complete ||
+      !rawPrompt ||
+      isEnhancing ||
+      isSubmitting ||
+      isNodeBusy
+    ) {
+      return;
+    }
+    const targetNodeId = node.id;
+    setIsEnhancing(true);
+    setEnhanceError(null);
+    try {
+      const result = await complete({
+        systemPrompt: ENHANCE_PROMPT_SYSTEM,
+        prompt: textValue,
+      });
+      if (!mountedRef.current || activeNodeIdRef.current !== targetNodeId) {
+        return;
+      }
+      const polished = result.text.trim();
+      if (polished) {
+        store.getState().dispatch({
+          type: "updateNode",
+          nodeId: targetNodeId,
+          patch: { params: { prompt: polished } },
+        });
+      }
+    } catch (error: unknown) {
+      if (!mountedRef.current || activeNodeIdRef.current !== targetNodeId) {
+        return;
+      }
+      const message = error instanceof Error ? error.message : "提示词润色失败";
+      if (onNotice) {
+        onNotice(message);
+      } else {
+        setEnhanceError(message);
+      }
+    } finally {
+      if (mountedRef.current && activeNodeIdRef.current === targetNodeId) {
+        setIsEnhancing(false);
+      }
+    }
   };
 
   const handleQuickTrigger = () => {
@@ -203,6 +286,21 @@ export function NodeInspectorDock(props: NodeInspectorDockProps) {
           <span className="kfc-inspector-dock__chip">引用 {refCount}</span>
         </div>
         <div className="kfc-inspector-dock__header-actions">
+          {canEnhancePrompt ? (
+            <button
+              type="button"
+              className="kfc-inspector-dock__action"
+              data-testid="inspector-enhance-prompt"
+              aria-label="润色提示词"
+              disabled={
+                isEnhancing || isSubmitting || isNodeBusy || !textValue.trim()
+              }
+              onClick={() => void handleEnhancePrompt()}
+            >
+              <Sparkles size={12} />
+              <span>{isEnhancing ? "润色中" : "润色"}</span>
+            </button>
+          ) : null}
           {isGenerationNode ? (
             <button
               type="button"
@@ -257,6 +355,11 @@ export function NodeInspectorDock(props: NodeInspectorDockProps) {
           <Send size={13} />
         </button>
       </div>
+      {enhanceError ? (
+        <p role="alert" className="kfc-inspector-dock__error">
+          {enhanceError}
+        </p>
+      ) : null}
     </div>
   );
 }

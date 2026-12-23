@@ -2859,4 +2859,140 @@ describe("createKenFutCanvasHostAdapter & KenFutCanvasHost", () => {
       expect(doc?.edges).toEqual([]);
     });
   });
+
+  it("列表视图支持多选生成节点二次确认并批量提交队列", async () => {
+    const ws = createWsStub();
+    const storeHolder: { current: CanvasStoreApi | null } = { current: null };
+    mocks.fetchProject.mockResolvedValue({
+      project: { id: "project-batch", name: "批量项目", rootDir: "/tmp/batch" },
+    });
+    mocks.generateImageDirect
+      .mockResolvedValueOnce({
+        request_id: "req-batch-1",
+        jobs: [{ job_id: "job-batch-1", status: "queued" }],
+      })
+      .mockResolvedValueOnce({
+        request_id: "req-batch-2",
+        jobs: [{ job_id: "job-batch-2", status: "queued" }],
+      });
+    mocks.fetchJob.mockImplementation(async (_tok: string, jobId: string) => ({
+      job: makeJob({ id: jobId, status: "running", result: null }),
+    }));
+
+    const initialDoc = createEmptyCanvasDocument({ id: "canvas-batch-1" });
+    initialDoc.nodes.push(
+      {
+        id: "gen-batch-1",
+        type: "image-gen",
+        position: { x: 40, y: 40 },
+        size: { width: 290, height: 240 },
+        data: {
+          label: "分镜一生成",
+          status: "idle",
+          params: { prompt: "雨夜霓虹巷口", modelId: "inst-img:flux-pro" },
+        },
+      },
+      {
+        id: "gen-batch-2",
+        type: "image-gen",
+        position: { x: 380, y: 40 },
+        size: { width: 290, height: 240 },
+        data: {
+          label: "分镜二生成",
+          status: "idle",
+          params: { prompt: "清晨海边栈桥", modelId: "inst-img:flux-pro" },
+        },
+      },
+      {
+        id: "gen-batch-running",
+        type: "image-gen",
+        position: { x: 720, y: 40 },
+        size: { width: 290, height: 240 },
+        data: {
+          label: "运行中生图",
+          status: "running",
+          params: { prompt: "正在生成的画面" },
+        },
+      },
+      {
+        id: "text-batch-1",
+        type: "text",
+        position: { x: 40, y: 320 },
+        size: { width: 240, height: 140 },
+        data: {
+          label: "脚本文本",
+          status: "idle",
+          params: { text: "旁白内容" },
+        },
+      },
+    );
+
+    render(
+      <KenFutCanvasHost
+        canvasId="canvas-batch-1"
+        projectId="project-batch"
+        revision="rev-batch-1"
+        accessToken="tok"
+        initialContent={initialDoc}
+        remoteSnapshot={null}
+        onRemoteSnapshotHandled={vi.fn()}
+        onRevisionChanged={vi.fn()}
+        onPrepareAssetOperation={vi.fn()}
+        onStoreReady={(s) => {
+          storeHolder.current = s;
+        }}
+        ws={ws}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "列表" }));
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "选择节点 分镜一生成" }),
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "选择节点 分镜二生成" }),
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "选择节点 运行中生图" }),
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "选择节点 脚本文本" }),
+    );
+
+    // 仅统计可运行的 2 个生成节点（跳过 running 与 text）
+    const batchBtn = screen.getByTestId("list-batch-generate");
+    expect(batchBtn.textContent).toContain("批量生成 (2)");
+
+    // 首次点击进入行内二次确认，未实际提交
+    fireEvent.click(batchBtn);
+    expect(screen.getByTestId("list-batch-generate-confirm").textContent).toBe(
+      "确认生成 2 项",
+    );
+    expect(mocks.generateImageDirect).not.toHaveBeenCalled();
+
+    // 点击取消回到默认态且不提交
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(screen.queryByTestId("list-batch-generate-confirm")).toBeNull();
+    expect(mocks.generateImageDirect).not.toHaveBeenCalled();
+
+    // 再次点击并确认提交两个节点
+    fireEvent.click(screen.getByTestId("list-batch-generate"));
+    fireEvent.click(screen.getByTestId("list-batch-generate-confirm"));
+
+    await waitFor(() => {
+      expect(mocks.generateImageDirect).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId("list-batch-bar").textContent).toContain(
+        "已提交 2 项",
+      );
+    });
+
+    const nodes = storeHolder.current?.getState().document.nodes ?? [];
+    expect(nodes.find((n) => n.id === "gen-batch-1")?.data.status).toBe(
+      "running",
+    );
+    expect(nodes.find((n) => n.id === "gen-batch-2")?.data.status).toBe(
+      "running",
+    );
+  });
 });

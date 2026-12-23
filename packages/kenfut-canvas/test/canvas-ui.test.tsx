@@ -1512,4 +1512,96 @@ describe("KenFutCanvas UI, GroupNode, hooks & standalone demo", () => {
     };
     expect(computeDocumentFingerprint(edgeEditedDoc)).not.toBe(fpBase);
   });
+
+  it("polishes prompt in NodeInspectorDock via adapter.aiText, hides button when unavailable, and surfaces errors", async () => {
+    const registry = createDemoNodeRegistry();
+    const doc = createEmptyCanvasDocument();
+    doc.nodes.push({
+      id: "gen-polish-1",
+      type: "image-gen",
+      position: { x: 40, y: 40 },
+      size: { width: 290, height: 240 },
+      data: {
+        label: "海报生成",
+        status: "idle",
+        params: { prompt: "雨夜街道上的 {{ref 1}}" },
+      },
+    });
+    const store = createCanvasStore({ registry, initialDocument: doc });
+    const completeSpy = vi
+      .fn()
+      .mockResolvedValueOnce({
+        text: "广角低机位雨夜霓虹街道，湿地倒影光影，主角 {{ref 1}} 居中构图",
+      })
+      .mockRejectedValueOnce(new Error("模型限流"));
+    const adapterWithAi = {
+      storage: { loadDocument: vi.fn(), saveDocument: vi.fn() },
+      assets: { uploadAsset: vi.fn(), resolveAssetUrl: vi.fn() },
+      models: { listModels: vi.fn().mockResolvedValue([]) },
+      generation: { submitGeneration: vi.fn(), getGenerationStatus: vi.fn() },
+      aiText: { complete: completeSpy },
+    };
+
+    const { rerender } = render(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas
+          store={store}
+          registry={registry}
+          adapter={adapterWithAi}
+        />
+      </div>,
+    );
+
+    act(() => {
+      store.getState().setFocusedNode("gen-polish-1");
+    });
+
+    const enhanceBtn = screen.getByTestId(
+      "inspector-enhance-prompt",
+    ) as HTMLButtonElement;
+    expect(enhanceBtn).toHaveAttribute("aria-label", "润色提示词");
+    expect(enhanceBtn.disabled).toBe(false);
+
+    fireEvent.click(enhanceBtn);
+    await waitFor(() => {
+      expect(completeSpy).toHaveBeenCalledTimes(1);
+      expect(completeSpy.mock.calls[0]?.[0]).toEqual({
+        systemPrompt: expect.stringContaining("{{ref N}}"),
+        prompt: "雨夜街道上的 {{ref 1}}",
+      });
+      expect(
+        store.getState().document.nodes.find((n) => n.id === "gen-polish-1")
+          ?.data.params?.prompt,
+      ).toBe("广角低机位雨夜霓虹街道，湿地倒影光影，主角 {{ref 1}} 居中构图");
+    });
+
+    // 第二次失败应通过画布 notice 提示，不吞异常
+    fireEvent.click(screen.getByTestId("inspector-enhance-prompt"));
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("模型限流");
+    });
+
+    // running 状态禁用润色按钮
+    act(() => {
+      store.getState().dispatch({
+        type: "updateNode",
+        nodeId: "gen-polish-1",
+        patch: { status: "running" },
+      });
+    });
+    expect(
+      (screen.getByTestId("inspector-enhance-prompt") as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+
+    // 无 aiText 能力时不渲染润色按钮
+    rerender(
+      <div style={{ width: 960, height: 600 }}>
+        <KenFutCanvas store={store} registry={registry} />
+      </div>,
+    );
+    expect(
+      screen.queryByTestId("inspector-enhance-prompt"),
+    ).not.toBeInTheDocument();
+  });
 });

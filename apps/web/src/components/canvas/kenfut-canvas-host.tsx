@@ -7,6 +7,7 @@ import {
   type CanvasStoreApi,
   createCanvasStore,
   createNodeRegistry,
+  executeCanvasTool,
   KenFutCanvas,
   registerBuiltinNodes,
 } from "@kenfut/canvas";
@@ -462,6 +463,40 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
     [store],
   );
 
+  const handleBatchGenerate = useCallback(
+    async (
+      nodeIds: string[],
+    ): Promise<{ succeeded: number; failed: number }> => {
+      let succeeded = 0;
+      let failed = 0;
+      for (const nodeId of nodeIds) {
+        try {
+          const response = await executeCanvasTool(
+            store,
+            registry,
+            {
+              tool: "invoke_node_tool",
+              nodeId,
+              toolName: "generate",
+              // 批量提交仅入队并由异步订阅/轮询收敛终态，避免串行阻塞队列。
+              args: { enqueueOnly: true },
+            },
+            adapter,
+          );
+          if (response.ok) {
+            succeeded += 1;
+          } else {
+            failed += 1;
+          }
+        } catch {
+          failed += 1;
+        }
+      }
+      return { succeeded, failed };
+    },
+    [adapter, registry, store],
+  );
+
   const shouldMountTimeline = timelineVisited || viewMode === "timeline";
 
   const hostCanvasLayoutStyle = useMemo(
@@ -593,6 +628,7 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
             onAddNode={(type) => void addCanvasNode(type)}
             onLocateNode={handleLocateNode}
             onSendToChat={onSendToChat}
+            onBatchGenerate={handleBatchGenerate}
           />
         </div>
       )}

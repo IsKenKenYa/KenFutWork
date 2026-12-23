@@ -22,7 +22,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import { Badge, Button, Input, Surface } from "@/components/ui";
 
@@ -32,6 +32,9 @@ export interface CanvasListViewProps {
   onAddNode: (type: string) => void;
   onLocateNode: (nodeId: string) => void;
   onSendToChat?: ((node: CanvasNode) => void) | undefined;
+  onBatchGenerate?:
+    | ((nodeIds: string[]) => Promise<{ succeeded: number; failed: number }>)
+    | undefined;
 }
 
 type CategoryFilter =
@@ -206,7 +209,14 @@ function countConnectedEdges(edges: CanvasEdge[]): Map<string, number> {
  * 脱离无限画布的节点列表管理视图，与画布共享同一个 CanvasStoreApi。
  */
 export function CanvasListView(props: CanvasListViewProps) {
-  const { store, registry, onAddNode, onLocateNode, onSendToChat } = props;
+  const {
+    store,
+    registry,
+    onAddNode,
+    onLocateNode,
+    onSendToChat,
+    onBatchGenerate,
+  } = props;
   const nodes = useStore(store, (state) => state.document.nodes);
   const edges = useStore(store, (state) => state.document.edges);
 
@@ -214,6 +224,12 @@ export function CanvasListView(props: CanvasListViewProps) {
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [sortMode, setSortMode] = useState<SortMode>("default");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [confirmingBatch, setConfirmingBatch] = useState(false);
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchResult, setBatchResult] = useState<{
+    succeeded: number;
+    failed: number;
+  } | null>(null);
 
   const edgeCounts = useMemo(() => countConnectedEdges(edges), [edges]);
 
@@ -257,7 +273,44 @@ export function CanvasListView(props: CanvasListViewProps) {
     return Array.from(selectedIds).filter((id) => existing.has(id));
   }, [nodes, selectedIds]);
 
+  const runnableIds = useMemo(() => {
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    return validSelectedIds.filter((id) => {
+      const node = byId.get(id);
+      if (!node) return false;
+      if (node.type !== "image-gen" && node.type !== "video-gen") {
+        return false;
+      }
+      return node.data.status !== "running" && node.data.status !== "queued";
+    });
+  }, [nodes, validSelectedIds]);
+
+  const runnableKey = runnableIds.join("|");
+  useEffect(() => {
+    void runnableKey;
+    setConfirmingBatch(false);
+  }, [runnableKey]);
+
+  const handleConfirmBatchGenerate = async () => {
+    if (!onBatchGenerate || batchRunning || runnableIds.length === 0) {
+      return;
+    }
+    const targetIds = [...runnableIds];
+    setConfirmingBatch(false);
+    setBatchRunning(true);
+    setBatchResult(null);
+    try {
+      const summary = await onBatchGenerate(targetIds);
+      setBatchResult(summary);
+    } catch {
+      setBatchResult({ succeeded: 0, failed: targetIds.length });
+    } finally {
+      setBatchRunning(false);
+    }
+  };
+
   const toggleSelect = (nodeId: string) => {
+    setBatchResult(null);
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(nodeId)) {
@@ -375,7 +428,7 @@ export function CanvasListView(props: CanvasListViewProps) {
             data-testid="list-batch-bar"
             variant="muted"
             padding="none"
-            className="flex items-center justify-between gap-2 rounded-lg border-primary/30 bg-primary/5 px-3 py-2 text-xs"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border-primary/30 bg-primary/5 px-3 py-2 text-xs"
           >
             <div className="flex items-center gap-3">
               <label className="inline-flex cursor-pointer items-center gap-1.5">
@@ -387,8 +440,59 @@ export function CanvasListView(props: CanvasListViewProps) {
                 />
                 <span>已选 {validSelectedIds.length} 项</span>
               </label>
+              {batchResult ? (
+                <Badge
+                  variant={batchResult.failed > 0 ? "warning" : "success"}
+                  size="sm"
+                >
+                  {batchResult.failed > 0
+                    ? `成功 ${batchResult.succeeded} · 失败 ${batchResult.failed}`
+                    : `已提交 ${batchResult.succeeded} 项`}
+                </Badge>
+              ) : null}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {onBatchGenerate && (batchRunning || runnableIds.length > 0) ? (
+                confirmingBatch && !batchRunning ? (
+                  <>
+                    <Button
+                      type="button"
+                      size="xs"
+                      data-testid="list-batch-generate-confirm"
+                      onClick={() => void handleConfirmBatchGenerate()}
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>确认生成 {runnableIds.length} 项</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => setConfirmingBatch(false)}
+                    >
+                      取消
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    type="button"
+                    size="xs"
+                    data-testid="list-batch-generate"
+                    disabled={batchRunning}
+                    onClick={() => {
+                      setBatchResult(null);
+                      setConfirmingBatch(true);
+                    }}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>
+                      {batchRunning
+                        ? "批量运行中"
+                        : `批量生成 (${runnableIds.length})`}
+                    </span>
+                  </Button>
+                )
+              ) : null}
               <Button
                 type="button"
                 size="xs"
@@ -402,7 +506,11 @@ export function CanvasListView(props: CanvasListViewProps) {
                 type="button"
                 size="xs"
                 variant="outline"
-                onClick={() => setSelectedIds(new Set())}
+                onClick={() => {
+                  setConfirmingBatch(false);
+                  setBatchResult(null);
+                  setSelectedIds(new Set());
+                }}
               >
                 <X className="h-3.5 w-3.5" />
                 <span>取消选择</span>
