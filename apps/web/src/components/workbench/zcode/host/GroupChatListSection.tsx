@@ -61,17 +61,13 @@ export function GroupChatListSection({
   const [dialogOpen, setDialogOpen] = useState(false);
 
   const reload = useCallback(async () => {
+    const convList = await fetchAgentConversations();
+    setGroups(convList.filter((entry) => entry.conversationKind === "group"));
     if (!pluginEnabled) {
       setAgents([]);
-      setGroups([]);
       return;
     }
-    const [agentList, convList] = await Promise.all([
-      fetchAvailableAgents(),
-      fetchAgentConversations(),
-    ]);
-    setAgents(agentList);
-    setGroups(convList.filter((entry) => entry.conversationKind === "group"));
+    setAgents(await fetchAvailableAgents());
   }, [pluginEnabled]);
 
   useEffect(() => {
@@ -79,7 +75,6 @@ export function GroupChatListSection({
   }, [reload]);
 
   useEffect(() => {
-    if (!pluginEnabled) return;
     const unsubGroups = subscribeGroupChatsChanged(() => {
       void reload();
     });
@@ -90,7 +85,7 @@ export function GroupChatListSection({
       unsubGroups();
       unsubAgents();
     };
-  }, [pluginEnabled, reload]);
+  }, [reload]);
 
   const handleOpenChange = useCallback((next: boolean) => {
     setOpen(next);
@@ -113,7 +108,7 @@ export function GroupChatListSection({
     [],
   );
 
-  if (!pluginEnabled) return null;
+  if (!pluginEnabled && groups.length === 0) return null;
 
   const availableCount = agents.filter(
     (entry) => entry.available !== false,
@@ -148,23 +143,27 @@ export function GroupChatListSection({
               )}
             </button>
           </CollapsibleTrigger>
-          <div className="flex shrink-0 items-center pr-1.5 opacity-65 transition-opacity group-hover/purpose-section:opacity-100 group-focus-within/purpose-section:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
-            <ControlHintTooltip
-              title={availableCount < 2 ? "至少需要两个可用智能体" : "新建群聊"}
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                className="text-foreground-subtle hover:text-foreground"
-                aria-label="新建群聊"
-                disabled={availableCount < 2}
-                onClick={() => setDialogOpen(true)}
+          {pluginEnabled ? (
+            <div className="flex shrink-0 items-center pr-1.5 opacity-65 transition-opacity group-hover/purpose-section:opacity-100 group-focus-within/purpose-section:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
+              <ControlHintTooltip
+                title={
+                  availableCount < 2 ? "至少需要两个可用智能体" : "新建群聊"
+                }
               >
-                <Plus className="size-3.5" />
-              </Button>
-            </ControlHintTooltip>
-          </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-foreground-subtle hover:text-foreground"
+                  aria-label="新建群聊"
+                  disabled={availableCount < 2}
+                  onClick={() => setDialogOpen(true)}
+                >
+                  <Plus className="size-3.5" />
+                </Button>
+              </ControlHintTooltip>
+            </div>
+          ) : null}
         </div>
         <CollapsibleContent>
           {groups.length === 0 ? (

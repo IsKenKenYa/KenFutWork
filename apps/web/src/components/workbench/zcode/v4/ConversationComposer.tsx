@@ -105,7 +105,7 @@ import { GroupMentionPicker } from "@zui/host/GroupMentionPicker.js";
 import {
   consumePendingDraftAgentRef,
   setPendingDraftAgentRef,
-  useLocalAgentsPluginEnabled,
+  useLocalAgentsPluginStatus,
 } from "@zui/host/localAgentsPluginState.js";
 import {
   fetchAgentConversations,
@@ -632,7 +632,8 @@ function ConversationComposerImpl({
     useState<GroupChatSummary | null>(null);
   const [selectedMentionRefs, setSelectedMentionRefs] = useState<string[]>([]);
   const [groupSendError, setGroupSendError] = useState<string | null>(null);
-  const localAgentsPluginEnabled = useLocalAgentsPluginEnabled();
+  const { enabled: localAgentsPluginEnabled, loaded: localAgentsPluginLoaded } =
+    useLocalAgentsPluginStatus();
   const [agentSelection, setAgentSelection] = useState<{
     scopeKey: string;
     agentRef: string;
@@ -672,10 +673,12 @@ function ConversationComposerImpl({
     let cancelled = false;
     setSelectedMentionRefs([]);
     setGroupSendError(null);
-    if (!sessionId || !localAgentsPluginEnabled) {
+    if (!sessionId) {
       setActiveGroupChat(null);
       return;
     }
+    // 插件停用或卸载时仍读取会话归属真相：避免旧群聊或外部 Agent 对话
+    // 退化为普通内置单聊并意外续聊，改为保留历史记录且明确禁止发送。
     void fetchAgentConversations().then((list) => {
       if (cancelled) return;
       const found = list.find((entry) => entry.id === sessionId);
@@ -690,7 +693,14 @@ function ConversationComposerImpl({
     return () => {
       cancelled = true;
     };
-  }, [configPickerScopeKey, localAgentsPluginEnabled, sessionId]);
+  }, [configPickerScopeKey, sessionId]);
+  const localAgentsDisabledForConversation =
+    localAgentsPluginLoaded &&
+    !localAgentsPluginEnabled &&
+    (Boolean(activeGroupChat) ||
+      (Boolean(sessionId) &&
+        Boolean(selectedAgentRef) &&
+        selectedAgentRef !== "first-party"));
   const groupMentionQuery = useMemo(() => {
     if (!activeGroupChat) return null;
     const match = /(?:^|\s)@([^\s@]*)$/u.exec(text);
@@ -1606,6 +1616,18 @@ function ConversationComposerImpl({
           cleanupRevision = contentRevisionRef.current;
           editorClearedOptimistically = true;
         }
+        if (localAgentsDisabledForConversation) {
+          rollbackPromptHistory();
+          restoreSubmittedDraft();
+          setGroupSendError(
+            "智能体团队插件未安装或已停用，仅保留历史记录，无法继续对话。",
+          );
+          sendAction.reject({
+            resultSource: "authority_ack",
+            admissionResult: "rejected",
+          });
+          return;
+        }
         if (activeGroupChat && sessionId === activeGroupChat.id) {
           setGroupSendError(null);
           const groupResult = await sendGroupChatMessage(activeGroupChat.id, {
@@ -1763,6 +1785,7 @@ function ConversationComposerImpl({
     },
     [
       activeGroupChat,
+      localAgentsDisabledForConversation,
       selectedAgentRef,
       selectedMentionRefs,
       attachmentsApi,
@@ -2760,7 +2783,16 @@ function ConversationComposerImpl({
             })}
           </div>
         ) : null}
-        {activeGroupChat ? (
+        {localAgentsDisabledForConversation ? (
+          <div
+            role="alert"
+            data-testid="local-agents-disabled-notice"
+            className="mb-2 w-full rounded-lg border border-border bg-muted/60 px-3 py-2 text-ui-base text-muted-foreground"
+          >
+            智能体团队插件未安装或已停用，仅保留历史记录，无法继续对话。
+          </div>
+        ) : null}
+        {activeGroupChat && !localAgentsDisabledForConversation ? (
           <div className="mb-1.5 px-1">
             <GroupMentionPicker
               members={activeGroupChat.groupMembers}
@@ -2782,10 +2814,13 @@ function ConversationComposerImpl({
           taskId={sessionId}
           skillCatalogSessionId={skillCatalogSessionId}
           placeholder={placeholder}
-          disabled={disabled || mode === "reject"}
+          disabled={
+            disabled || mode === "reject" || localAgentsDisabledForConversation
+          }
           submitting={pending}
           submitDisabled={
             pending ||
+            localAgentsDisabledForConversation ||
             !routingAllowsSend ||
             !attachmentsReady ||
             !submissionReady

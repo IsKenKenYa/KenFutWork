@@ -23,6 +23,7 @@ const AGENTS_CHANGED_EVENT = "kenfutwork:agents-changed";
 const CACHE_TTL_MS = 2_000;
 
 let pluginEnabledSnapshot = false;
+let pluginLoadedSnapshot = false;
 let pluginCheckedAt = 0;
 let pluginFetchRef: typeof globalThis.fetch | null = null;
 let inflightPluginCheck: Promise<void> | null = null;
@@ -52,6 +53,7 @@ export function consumePendingDraftAgentRef(
 
 function publishPluginEnabled(next: boolean) {
   pluginEnabledSnapshot = next;
+  pluginLoadedSnapshot = true;
   pluginCheckedAt = Date.now();
   pluginFetchRef = globalThis.fetch;
   for (const listener of pluginListeners) listener();
@@ -158,7 +160,10 @@ export async function refreshLocalAgentsPluginEnabled(): Promise<void> {
   return task;
 }
 
-export function useLocalAgentsPluginEnabled(): boolean {
+export function useLocalAgentsPluginStatus(): {
+  enabled: boolean;
+  loaded: boolean;
+} {
   useEffect(() => {
     ensureWindowListeners();
     const isFresh =
@@ -168,7 +173,7 @@ export function useLocalAgentsPluginEnabled(): boolean {
       void refreshLocalAgentsPluginEnabled();
     }
   }, []);
-  return useSyncExternalStore(
+  const enabled = useSyncExternalStore(
     (listener) => {
       pluginListeners.add(listener);
       return () => {
@@ -178,6 +183,21 @@ export function useLocalAgentsPluginEnabled(): boolean {
     () => pluginEnabledSnapshot,
     () => false,
   );
+  const loaded = useSyncExternalStore(
+    (listener) => {
+      pluginListeners.add(listener);
+      return () => {
+        pluginListeners.delete(listener);
+      };
+    },
+    () => pluginLoadedSnapshot,
+    () => false,
+  );
+  return { enabled, loaded };
+}
+
+export function useLocalAgentsPluginEnabled(): boolean {
+  return useLocalAgentsPluginStatus().enabled;
 }
 
 /**

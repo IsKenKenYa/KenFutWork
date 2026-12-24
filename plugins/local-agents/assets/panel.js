@@ -458,12 +458,15 @@
     }
 
     if (isPi) {
+      const unavailable = provider.available === false;
       const box = el(
         "div",
-        "callout",
-        provider.version
-          ? `已就绪（v${provider.version}），跟随本机 Pi 配置运行。`
-          : "跟随本机 Pi 配置运行。",
+        unavailable ? "callout warn" : "callout",
+        unavailable
+          ? provider.unavailableReason || "未安装 Pi CLI。"
+          : provider.version
+            ? `已就绪（v${provider.version}），跟随本机 Pi 配置运行。`
+            : "跟随本机 Pi 配置运行。",
       );
       if (provider.binaryPath) {
         box.appendChild(el("div", "callout-path", provider.binaryPath));
