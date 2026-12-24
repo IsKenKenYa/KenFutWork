@@ -263,7 +263,7 @@ export function ChatContextUsage({
                 }}
                 className="-mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-ui-sm font-medium text-foreground-subtle transition-colors hover:bg-hover hover:text-foreground"
               >
-                <span>点击查看分析</span>
+                <span>上下文分析与调用轨迹</span>
                 <ChevronRight
                   className="size-3.5 opacity-70"
                   aria-hidden="true"

@@ -15,9 +15,7 @@ import {
   deleteGroupChat,
   fetchAgentConversations,
   fetchAvailableAgents,
-  inferAgentIconKind,
 } from "@zui/lib/agentDirectory.js";
-import { AgentIcon } from "@zui/lib/agentIcons.js";
 import { formatTaskRelativeTime } from "@zui/lib/taskListItemPresentation.js";
 import { ChevronDown, ChevronRight, Plus, Trash2, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -173,44 +171,54 @@ export function GroupChatListSection({
           ) : (
             <ul className="space-y-0.5 pb-2">
               {groups.map((group) => {
-                const adminIconKind = inferAgentIconKind(
-                  group.groupAdminAgentRef,
+                const adminMember = group.groupMembers.find(
+                  (member) => member.agentRef === group.groupAdminAgentRef,
                 );
                 const isActive = activeConversationId === group.id;
                 const parsedTime = Date.parse(group.updatedAt);
                 const timeLabel = Number.isFinite(parsedTime)
                   ? formatTaskRelativeTime(parsedTime, intl)
                   : "";
+                const rowTooltip = adminMember
+                  ? `${group.title} · 管理员：${adminMember.displayName} · ${group.groupMembers.length} 位成员`
+                  : `${group.title} · ${group.groupMembers.length} 位成员`;
                 return (
                   <li
                     key={group.id}
                     data-conversation-kind="group"
                     className={cn(
-                      "group/task-item flex items-center gap-2 rounded-lg pl-2.5 pr-1 py-1 transition-[background-color,border-color,box-shadow]",
+                      "group/task-item flex cursor-pointer items-center gap-2 rounded-lg pl-2.5 pr-1 py-1 transition-[background-color,border-color,box-shadow]",
                       isActive ? "bg-selected" : "hover:bg-surface-hover",
                     )}
                   >
                     <button
                       type="button"
+                      title={rowTooltip}
                       onClick={() => onOpenConversation?.(group)}
-                      className="flex min-w-0 flex-1 items-center gap-2 text-left outline-none"
+                      className="flex h-6 min-w-0 flex-1 items-center gap-2 text-left outline-none"
                     >
-                      <span className="relative flex size-4 shrink-0 items-center justify-center">
-                        <AgentIcon
-                          iconKind={adminIconKind}
-                          size="xs"
-                          decorative
+                      <span className="relative flex size-4 shrink-0 items-center justify-center text-foreground-subtle">
+                        <Users
+                          className="size-3.5 shrink-0"
+                          aria-hidden="true"
                         />
                       </span>
                       <span className="min-w-0 flex-1 truncate text-ui-base text-foreground">
                         {group.title}
                       </span>
-                      <span className="mr-0.5 flex shrink-0 items-center gap-1.5 text-ui-sm text-foreground-subtle tabular-nums group-hover/task-item:hidden">
-                        <span className="inline-flex items-center gap-0.5">
-                          <Users className="size-3 shrink-0" />
-                          {group.groupMembers.length}
-                        </span>
-                        {timeLabel ? <span>{timeLabel}</span> : null}
+                      <span className="mr-1 flex shrink-0 items-center gap-1 text-ui-base text-foreground-subtle tabular-nums group-hover/task-item:hidden">
+                        <span>{group.groupMembers.length}人</span>
+                        {timeLabel ? (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              className="text-foreground-subtlest"
+                            >
+                              ·
+                            </span>
+                            <span>{timeLabel}</span>
+                          </>
+                        ) : null}
                       </span>
                     </button>
                     <button

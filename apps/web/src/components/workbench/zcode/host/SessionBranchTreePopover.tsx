@@ -171,7 +171,7 @@ export function SessionBranchTreePopover({
           data-testid="session-branch-tree-trigger"
           aria-label="会话分支树"
           className={cn(
-            "pointer-events-auto h-7 gap-1.5 rounded-md border-[var(--color-border)] bg-[var(--color-popover)] px-2 text-ui-xs shadow-md",
+            "h-6 gap-1.5 rounded-md border-border/70 bg-background px-2 text-ui-xs font-normal text-foreground-subtle shadow-none hover:bg-hover hover:text-foreground",
             className,
           )}
         >

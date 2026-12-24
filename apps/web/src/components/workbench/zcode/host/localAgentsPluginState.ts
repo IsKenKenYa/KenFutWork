@@ -1,5 +1,13 @@
-import { LOCAL_AGENTS_PLUGIN_BUNDLE_NAME } from "@kenfutwork/shared";
-import { fetchAgentConversations } from "@zui/lib/agentDirectory.js";
+import {
+  type GroupChatSummary,
+  type HarnessIconKind,
+  LOCAL_AGENTS_PLUGIN_BUNDLE_NAME,
+} from "@kenfutwork/shared";
+import {
+  fetchAgentConversations,
+  inferAgentIconKind,
+  resolveAgentIconLabel,
+} from "@zui/lib/agentDirectory.js";
 import { useEffect, useSyncExternalStore } from "react";
 import { PLUGIN_INVENTORY_CHANGED_EVENT_NAME } from "./hostBridge";
 import { getSurfaceApiBase, surfaceJson } from "./surfaceApi";
@@ -30,7 +38,17 @@ let inflightPluginCheck: Promise<void> | null = null;
 const pluginListeners = new Set<() => void>();
 let windowListenersBound = false;
 
+export interface ConversationAgentInfo {
+  kind: "single" | "group";
+  agentRef: string;
+  displayName: string;
+  iconKind: HarnessIconKind;
+  memberCount?: number;
+}
+
 let conversationAgentsSnapshot: ReadonlyMap<string, string> = new Map();
+let conversationInfoSnapshot: ReadonlyMap<string, ConversationAgentInfo> =
+  new Map();
 let conversationAgentsFetchedAt = 0;
 let inflightAgentMap: Promise<void> | null = null;
 const agentMapListeners = new Set<() => void>();
@@ -59,10 +77,65 @@ function publishPluginEnabled(next: boolean) {
   for (const listener of pluginListeners) listener();
 }
 
-function publishAgentMap(next: ReadonlyMap<string, string>) {
+function publishAgentMap(
+  next: ReadonlyMap<string, string>,
+  nextInfo: ReadonlyMap<string, ConversationAgentInfo>,
+) {
   conversationAgentsSnapshot = next;
+  conversationInfoSnapshot = nextInfo;
   conversationAgentsFetchedAt = Date.now();
   for (const listener of agentMapListeners) listener();
+}
+
+function buildConversationInfo(item: GroupChatSummary): ConversationAgentInfo {
+  if (item.conversationKind === "group") {
+    const adminRef = item.groupAdminAgentRef ?? item.agentRef ?? "first-party";
+    const adminMember = item.groupMembers.find(
+      (member) => member.agentRef === adminRef,
+    );
+    const iconKind = adminMember?.iconKind ?? inferAgentIconKind(adminRef);
+    return {
+      kind: "group",
+      agentRef: adminRef,
+      displayName: adminMember?.displayName || resolveAgentIconLabel(iconKind),
+      iconKind,
+      memberCount: item.groupMembers.length,
+    };
+  }
+  const ref = item.agentRef || "first-party";
+  const iconKind = inferAgentIconKind(ref);
+  return {
+    kind: "single",
+    agentRef: ref,
+    displayName: resolveAgentIconLabel(iconKind),
+    iconKind,
+  };
+}
+
+function loadConversationAgentCache(force: boolean) {
+  const isFresh = !force && Date.now() - conversationAgentsFetchedAt < 5_000;
+  if (isFresh || inflightAgentMap) return;
+  const task = fetchAgentConversations()
+    .then((list) => {
+      const next = new Map<string, string>();
+      const nextInfo = new Map<string, ConversationAgentInfo>();
+      for (const item of list) {
+        nextInfo.set(item.id, buildConversationInfo(item));
+        if (
+          item.conversationKind === "single" &&
+          item.agentRef &&
+          item.agentRef !== "first-party"
+        ) {
+          next.set(item.id, item.agentRef);
+        }
+      }
+      publishAgentMap(next, nextInfo);
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (inflightAgentMap === task) inflightAgentMap = null;
+    });
+  inflightAgentMap = task;
 }
 
 function ensureWindowListeners() {
@@ -208,32 +281,8 @@ export function useConversationAgentRef(taskId: string): string | null {
   const enabled = useLocalAgentsPluginEnabled();
   useEffect(() => {
     if (!enabled) return;
-    const loadMap = (force: boolean) => {
-      const isFresh =
-        !force && Date.now() - conversationAgentsFetchedAt < 5_000;
-      if (isFresh || inflightAgentMap) return;
-      const task = fetchAgentConversations()
-        .then((list) => {
-          const next = new Map<string, string>();
-          for (const item of list) {
-            if (
-              item.conversationKind === "single" &&
-              item.agentRef &&
-              item.agentRef !== "first-party"
-            ) {
-              next.set(item.id, item.agentRef);
-            }
-          }
-          publishAgentMap(next);
-        })
-        .catch(() => {})
-        .finally(() => {
-          if (inflightAgentMap === task) inflightAgentMap = null;
-        });
-      inflightAgentMap = task;
-    };
-    loadMap(false);
-    return subscribeGroupChatsChanged(() => loadMap(true));
+    loadConversationAgentCache(false);
+    return subscribeGroupChatsChanged(() => loadConversationAgentCache(true));
   }, [enabled]);
 
   const map = useSyncExternalStore(
@@ -247,4 +296,30 @@ export function useConversationAgentRef(taskId: string): string | null {
     () => new Map<string, string>(),
   );
   return enabled ? (map.get(taskId) ?? null) : null;
+}
+
+/**
+ * 读取指定会话的当前智能体（单聊）或管理员智能体（群聊）信息，供顶栏等位置展示。
+ */
+export function useConversationAgentInfo(
+  taskId: string | null | undefined,
+): ConversationAgentInfo | null {
+  useEffect(() => {
+    if (!taskId) return;
+    loadConversationAgentCache(false);
+    return subscribeGroupChatsChanged(() => loadConversationAgentCache(true));
+  }, [taskId]);
+
+  const infoMap = useSyncExternalStore(
+    (listener) => {
+      agentMapListeners.add(listener);
+      return () => {
+        agentMapListeners.delete(listener);
+      };
+    },
+    () => conversationInfoSnapshot,
+    () => new Map<string, ConversationAgentInfo>(),
+  );
+  if (!taskId) return null;
+  return infoMap.get(taskId) ?? null;
 }

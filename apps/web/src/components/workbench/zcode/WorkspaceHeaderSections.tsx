@@ -15,6 +15,8 @@ import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import { cn } from "@zui/components/lib/utils.js";
 import { Button } from "@zui/components/ui/button.js";
 import { Box, Cloud, Ellipsis, Folder, GitBranch, LoaderIcon, Lock } from "lucide-react";
+import { useConversationAgentInfo } from "@zui/host/localAgentsPluginState.js";
+import { AgentIcon } from "@zui/lib/agentIcons.js";
 import { useConfirmDialog } from "@zui/hooks/useConfirmDialog.js";
 import { useGlobalTaskList } from "@zui/hooks/useGlobalTaskList.js";
 import { useBaseWorkspaceServices, useWorkspaceServices } from "@zui/hooks/useWorkspaceServices.js";
@@ -155,6 +157,14 @@ export function WorkspaceHeaderTitleSection({
   });
   const pinnedTasks = headerPinnedTaskList.items;
   const activeTaskMeta = resolvedActiveTaskMeta ?? null;
+  const conversationAgentInfo = useConversationAgentInfo(
+    activeTaskMeta?.taskId ?? activeTaskId,
+  );
+  const headerAgentIconKind = conversationAgentInfo?.iconKind ?? "first-party";
+  const headerAgentLabel =
+    conversationAgentInfo?.kind === "group"
+      ? `管理员 · ${conversationAgentInfo.displayName}`
+      : (conversationAgentInfo?.displayName ?? "内置");
   const isPinned = Boolean(
     activeTaskId && pinnedTasks.some((task) => task.taskId === activeTaskId),
   );
@@ -428,6 +438,18 @@ export function WorkspaceHeaderTitleSection({
               data-workspace-header-context-info=""
               className="flex w-full min-w-0 flex-col gap-3 text-left"
             >
+              <span className="flex min-w-0 items-center gap-2 border-b border-border/50 pb-2.5">
+                <AgentIcon iconKind={headerAgentIconKind} size="xs" decorative />
+                <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                  {conversationAgentInfo?.kind === "group"
+                    ? `群聊管理员：${conversationAgentInfo.displayName}${
+                        conversationAgentInfo.memberCount
+                          ? `（${conversationAgentInfo.memberCount} 位成员）`
+                          : ""
+                      }`
+                    : `当前智能体：${headerAgentLabel}`}
+                </span>
+              </span>
               <span className="flex min-w-0 items-start gap-2">
                 {isSandboxWorkspace ? (
                   <Box className="size-4 shrink-0" />
@@ -475,9 +497,10 @@ export function WorkspaceHeaderTitleSection({
           <Button
             type="button"
             variant="ghost"
-            size={compact ? "icon-sm" : "icon-md"}
+            size="sm"
             data-testid={TID_WORKSPACE_PATH}
             aria-label={[
+              headerAgentLabel,
               workspaceContextLabel,
               isSandboxWorkspace ? "沙箱" : null,
               workspaceBranchLabel,
@@ -485,14 +508,15 @@ export function WorkspaceHeaderTitleSection({
               .filter(Boolean)
               .join(" · ")}
             onClick={() => setWorkspaceContextOpen(true)}
-          >
-            {isSandboxWorkspace ? (
-              <Box className="size-4 text-foreground-subtle" />
-            ) : isRemoteWorkspace ? (
-              <Cloud className="size-4 text-foreground-subtle" />
-            ) : (
-              <Folder className="size-4 text-foreground-subtle" />
+            className={cn(
+              "h-7 max-w-44 shrink-0 gap-1.5 rounded-md border border-border/60 bg-background px-2 font-normal text-foreground hover:bg-hover",
+              compact && "h-6 px-1.5 text-xs",
             )}
+          >
+            <AgentIcon iconKind={headerAgentIconKind} size="xs" decorative />
+            <span className="min-w-0 truncate text-xs font-medium text-foreground-subtle">
+              {headerAgentLabel}
+            </span>
           </Button>
         </ControlHintTooltip>
       ) : null}

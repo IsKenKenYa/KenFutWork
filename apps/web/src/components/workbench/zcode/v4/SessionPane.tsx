@@ -5355,7 +5355,7 @@ export function SessionPane({
         workspaceBadge={workspaceBadge}
         branchControl={
           !isDraft && sessionId ? (
-            <div className="inline-flex items-center gap-1">
+            <div className="flex w-full min-w-0 items-center justify-between gap-2">
               <SessionBranchTreePopover
                 threadId={sessionId}
                 onBranchSwitched={() => {

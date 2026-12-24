@@ -93,7 +93,7 @@ export function SessionQueryControls({
   );
 
   return (
-    <div className="relative inline-flex items-center gap-1">
+    <div className="relative ml-auto inline-flex shrink-0 items-center gap-1">
       <button
         type="button"
         aria-label="跨会话搜索"

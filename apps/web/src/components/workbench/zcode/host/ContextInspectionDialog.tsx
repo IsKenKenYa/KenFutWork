@@ -1,7 +1,16 @@
 import { Modal } from "@kenfutwork/context-insights-ui";
-import type { ContextRequestSummary } from "@kenfutwork/shared";
+import type {
+  ContextRequestInput,
+  ContextRequestSummary,
+} from "@kenfutwork/shared";
 import { RefreshCw, X } from "lucide-react";
-import { type RefObject, useId, useLayoutEffect, useMemo } from "react";
+import {
+  type RefObject,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from "react";
 import { mountContextInspectionIcons } from "./contextInspectionIcons";
 import {
   buildContextTimeline,
@@ -23,6 +32,283 @@ const statusLabels = {
 function formatTokenCount(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "未知";
   return value.toLocaleString("zh-CN");
+}
+
+interface TrajectoryStep {
+  key: string;
+  role: "system" | "user" | "assistant" | "tool" | "other";
+  roleLabel: string;
+  text: string;
+  toolName?: string;
+  toolError?: boolean;
+  toolCalls: Array<{ id: string; name: string; args: string }>;
+}
+
+function stringifyPayload(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value === null || value === undefined) return "";
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
+function extractMessageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    const parts: string[] = [];
+    for (const part of content) {
+      if (typeof part === "string") {
+        parts.push(part);
+      } else if (part && typeof part === "object") {
+        const record = part as Record<string, unknown>;
+        if (typeof record.text === "string") parts.push(record.text);
+        else if (typeof record.thinking === "string")
+          parts.push(`[思考] ${record.thinking}`);
+        else parts.push(stringifyPayload(record));
+      }
+    }
+    return parts.join("\n").trim();
+  }
+  return stringifyPayload(content);
+}
+
+function buildTrajectorySteps(input: ContextRequestInput): TrajectoryStep[] {
+  const steps: TrajectoryStep[] = [];
+  let index = 0;
+  for (const batch of input.messages) {
+    for (const msg of batch) {
+      index += 1;
+      const rawType = msg.type;
+      const role: TrajectoryStep["role"] =
+        rawType === "system"
+          ? "system"
+          : rawType === "human"
+            ? "user"
+            : rawType === "ai"
+              ? "assistant"
+              : rawType === "tool" || rawType === "function"
+                ? "tool"
+                : "other";
+      const roleLabel =
+        role === "system"
+          ? "系统提示词"
+          : role === "user"
+            ? "用户输入"
+            : role === "assistant"
+              ? "模型回复"
+              : role === "tool"
+                ? "工具结果"
+                : rawType;
+      const data = msg.data as Record<string, unknown>;
+      const rawCalls = Array.isArray(data.tool_calls) ? data.tool_calls : [];
+      const toolCalls = rawCalls
+        .filter(
+          (call): call is Record<string, unknown> =>
+            Boolean(call) && typeof call === "object",
+        )
+        .map((call, callIndex) => ({
+          id:
+            typeof call.id === "string" && call.id
+              ? call.id
+              : `call-${index}-${callIndex}`,
+          name:
+            typeof call.name === "string" && call.name
+              ? call.name
+              : `tool-${callIndex + 1}`,
+          args: stringifyPayload(call.args ?? {}),
+        }));
+      const toolName =
+        typeof data.name === "string" && data.name
+          ? data.name
+          : typeof data.tool_call_id === "string" && data.tool_call_id
+            ? data.tool_call_id
+            : undefined;
+      const toolError = data.status === "error";
+      steps.push({
+        key: `${index}-${rawType}`,
+        role,
+        roleLabel,
+        text: extractMessageText(data.content),
+        ...(toolName ? { toolName } : {}),
+        ...(toolError ? { toolError } : {}),
+        toolCalls,
+      });
+    }
+  }
+  return steps;
+}
+
+function formatModelOutput(raw: string): string {
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    return raw;
+  }
+}
+
+function parseOutputMessages(raw: string): TrajectoryStep[] | null {
+  if (!raw || raw === "null") return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    const valid = parsed.filter(
+      (item): item is { type: string; data: Record<string, unknown> } =>
+        Boolean(item) &&
+        typeof item === "object" &&
+        typeof (item as Record<string, unknown>).type === "string" &&
+        Boolean((item as Record<string, unknown>).data) &&
+        typeof (item as Record<string, unknown>).data === "object",
+    );
+    if (valid.length === 0) return null;
+    return buildTrajectorySteps({
+      messages: [valid as ContextRequestInput["messages"][number]],
+      tools: null,
+      model: null,
+    });
+  } catch {
+    return null;
+  }
+}
+
+function ContextTrajectoryTimeline({
+  input,
+  output,
+  outputPending,
+  status,
+}: {
+  input: ContextRequestInput;
+  output: string;
+  outputPending: boolean;
+  status: ContextRequestSummary["status"];
+}) {
+  const steps = useMemo(() => buildTrajectorySteps(input), [input]);
+  const outputSteps = useMemo(() => parseOutputMessages(output), [output]);
+  const formattedOutput = useMemo(
+    () => (output && output !== "null" ? formatModelOutput(output) : ""),
+    [output],
+  );
+  return (
+    <section
+      className="context-inspection-trajectory"
+      aria-label="模型调用轨迹"
+    >
+      <div className="context-inspection-trajectory-head">
+        <h2>消息与工具调用轨迹</h2>
+        <span className="context-inspection-note">
+          共 {steps.length} 条输入消息
+        </span>
+      </div>
+      <ol className="context-inspection-trajectory-list">
+        {steps.map((step, idx) => (
+          <li
+            key={step.key}
+            className="context-inspection-traj-item"
+            data-role={step.role}
+          >
+            <div className="context-inspection-traj-meta">
+              <span className="context-inspection-traj-index">#{idx + 1}</span>
+              <span
+                className="context-inspection-traj-role"
+                data-role={step.role}
+              >
+                {step.roleLabel}
+              </span>
+              {step.toolName ? (
+                <span className="context-inspection-traj-tool-badge">
+                  {step.toolName}
+                </span>
+              ) : null}
+              {step.toolError ? (
+                <span className="context-inspection-traj-err">错误</span>
+              ) : null}
+            </div>
+            {step.role === "system" ? (
+              <details className="context-inspection-traj-fold">
+                <summary>
+                  展开系统提示词（{step.text.length.toLocaleString("zh-CN")}{" "}
+                  字符）
+                </summary>
+                <pre>{step.text}</pre>
+              </details>
+            ) : step.text ? (
+              <pre className="context-inspection-traj-text">{step.text}</pre>
+            ) : null}
+            {step.toolCalls.length > 0 ? (
+              <div className="context-inspection-traj-calls">
+                {step.toolCalls.map((toolCall) => (
+                  <details
+                    key={toolCall.id}
+                    className="context-inspection-traj-call"
+                  >
+                    <summary>
+                      <span className="context-inspection-traj-call-label">
+                        调用工具
+                      </span>
+                      <code>{toolCall.name}</code>
+                    </summary>
+                    <pre>{toolCall.args || "{}"}</pre>
+                  </details>
+                ))}
+              </div>
+            ) : null}
+          </li>
+        ))}
+        <li
+          className="context-inspection-traj-item context-inspection-traj-output"
+          data-role="output"
+        >
+          <div className="context-inspection-traj-meta">
+            <span className="context-inspection-traj-role" data-role="output">
+              本次模型输出
+            </span>
+            <span
+              className="context-inspection-status-pill"
+              data-status={status}
+            >
+              {statusLabels[status]}
+            </span>
+          </div>
+          {outputPending ? (
+            <p className="context-inspection-empty-note">响应待重新读取</p>
+          ) : outputSteps ? (
+            outputSteps.map((step) => (
+              <div key={step.key} className="context-inspection-traj-calls">
+                {step.text ? (
+                  <pre className="context-inspection-traj-text">
+                    {step.text}
+                  </pre>
+                ) : null}
+                {step.toolCalls.map((toolCall) => (
+                  <details
+                    key={toolCall.id}
+                    className="context-inspection-traj-call"
+                  >
+                    <summary>
+                      <span className="context-inspection-traj-call-label">
+                        调用工具
+                      </span>
+                      <code>{toolCall.name}</code>
+                    </summary>
+                    <pre>{toolCall.args || "{}"}</pre>
+                  </details>
+                ))}
+              </div>
+            ))
+          ) : !formattedOutput ? (
+            <p className="context-inspection-empty-note">
+              {status === "running" ? "等待模型响应" : "未记录响应"}
+            </p>
+          ) : (
+            <pre className="context-inspection-traj-text">
+              {formattedOutput}
+            </pre>
+          )}
+        </li>
+      </ol>
+    </section>
+  );
 }
 
 export function ContextAttemptLinks({
@@ -76,6 +362,9 @@ export default function ContextInspectionDialog({
   background: RefObject<HTMLDivElement | null>;
 }) {
   const titleId = useId();
+  const [activeTab, setActiveTab] = useState<"context" | "trajectory">(
+    "context",
+  );
   const state = useContextInspection(call, taskId);
   const data = useMemo(
     () => buildContextTimeline(state.inspected),
@@ -104,6 +393,38 @@ export default function ContextInspectionDialog({
         <header className="context-inspection-header">
           <div className="context-inspection-header-title">
             <h1 id={titleId}>上下文分析</h1>
+            <div
+              className="context-inspection-tabs"
+              role="tablist"
+              aria-label="分析视图"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "context"}
+                className={
+                  activeTab === "context"
+                    ? "context-inspection-tab is-active"
+                    : "context-inspection-tab"
+                }
+                onClick={() => setActiveTab("context")}
+              >
+                上下文分布
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "trajectory"}
+                className={
+                  activeTab === "trajectory"
+                    ? "context-inspection-tab is-active"
+                    : "context-inspection-tab"
+                }
+                onClick={() => setActiveTab("trajectory")}
+              >
+                调用轨迹
+              </button>
+            </div>
             {state.requests.length > 0 ? (
               <span className="context-inspection-count">
                 {state.requests.length} 条记录
@@ -295,44 +616,53 @@ export default function ContextInspectionDialog({
                   />
                 </section>
                 {state.content ? (
-                  <>
-                    <ContextInspectionViews
-                      key={JSON.stringify([
-                        state.selected.runId,
-                        state.selected.agentCallId,
-                        state.selected.purpose,
-                      ])}
-                      data={data}
-                      requestId={state.selected.id}
-                      onSelect={state.select}
+                  activeTab === "trajectory" ? (
+                    <ContextTrajectoryTimeline
+                      input={state.content.input}
+                      output={state.content.output}
+                      outputPending={state.outputPending}
+                      status={state.selected.status}
                     />
-                    <details className="context-inspection-disclosure">
-                      <summary>请求原文</summary>
-                      <div className="context-inspection-disclosure-body">
-                        <pre>
-                          {JSON.stringify(state.content.input, null, 2)}
-                        </pre>
-                      </div>
-                    </details>
-                    <details className="context-inspection-disclosure">
-                      <summary>模型响应</summary>
-                      <div className="context-inspection-disclosure-body">
-                        {state.outputPending ? (
-                          <p className="context-inspection-empty-note">
-                            响应待重新读取
-                          </p>
-                        ) : state.content.output === "null" ? (
-                          <p className="context-inspection-empty-note">
-                            {state.selected.status === "running"
-                              ? "等待模型响应"
-                              : "未记录响应"}
-                          </p>
-                        ) : (
-                          <pre>{state.content.output}</pre>
-                        )}
-                      </div>
-                    </details>
-                  </>
+                  ) : (
+                    <>
+                      <ContextInspectionViews
+                        key={JSON.stringify([
+                          state.selected.runId,
+                          state.selected.agentCallId,
+                          state.selected.purpose,
+                        ])}
+                        data={data}
+                        requestId={state.selected.id}
+                        onSelect={state.select}
+                      />
+                      <details className="context-inspection-disclosure">
+                        <summary>请求原文</summary>
+                        <div className="context-inspection-disclosure-body">
+                          <pre>
+                            {JSON.stringify(state.content.input, null, 2)}
+                          </pre>
+                        </div>
+                      </details>
+                      <details className="context-inspection-disclosure">
+                        <summary>模型响应</summary>
+                        <div className="context-inspection-disclosure-body">
+                          {state.outputPending ? (
+                            <p className="context-inspection-empty-note">
+                              响应待重新读取
+                            </p>
+                          ) : state.content.output === "null" ? (
+                            <p className="context-inspection-empty-note">
+                              {state.selected.status === "running"
+                                ? "等待模型响应"
+                                : "未记录响应"}
+                            </p>
+                          ) : (
+                            <pre>{state.content.output}</pre>
+                          )}
+                        </div>
+                      </details>
+                    </>
+                  )
                 ) : null}
               </>
             ) : null}
