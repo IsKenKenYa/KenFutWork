@@ -37,12 +37,15 @@ import {
   exportThemePackJson,
   FormField,
   findThemeById,
+  GlassGroup,
+  GlassGroupDivider,
   getBuiltinStylePack,
   Input,
   importThemePackJson,
   isWallpaperActive,
   Kbd,
   Label,
+  LIQUID_GLASS_OVERLAY_OPTICS,
   LiquidGlassSurfaceOverlay,
   Popover,
   PopoverContent,
@@ -188,6 +191,7 @@ export function DesignSystemShowcase() {
       kfChrome: root.getAttribute("data-kf-chrome"),
       kfWallpaper: root.getAttribute("data-kf-wallpaper"),
       kfWallpaperKind: root.getAttribute("data-kf-wallpaper-kind"),
+      kfWallpaperId: root.getAttribute("data-kf-wallpaper-id"),
     };
     return () => {
       root.className = prevSnapshot.className;
@@ -209,6 +213,7 @@ export function DesignSystemShowcase() {
         ["data-kf-chrome", prevSnapshot.kfChrome],
         ["data-kf-wallpaper", prevSnapshot.kfWallpaper],
         ["data-kf-wallpaper-kind", prevSnapshot.kfWallpaperKind],
+        ["data-kf-wallpaper-id", prevSnapshot.kfWallpaperId],
       ];
       for (const [attr, value] of pairs) {
         if (value === null) root.removeAttribute(attr);
@@ -425,22 +430,25 @@ export function DesignSystemShowcase() {
                   },
                 ]}
               />
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setSettings(DEFAULT_APPEARANCE_SETTINGS);
-                  setScheme("light");
-                  setGlassLabExpanded(false);
-                  setPreviewLocalWallpaper(null);
-                }}
-              >
-                <RotateCcwIcon aria-hidden="true" className="size-3.5" />
-                重置默认
-              </Button>
-              <Button variant="outline" size="sm" asChild>
-                <Link href="/workbench">返回工作台</Link>
-              </Button>
+              <GlassGroup aria-label="快捷操作">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setSettings(DEFAULT_APPEARANCE_SETTINGS);
+                    setScheme("light");
+                    setGlassLabExpanded(false);
+                    setPreviewLocalWallpaper(null);
+                  }}
+                >
+                  <RotateCcwIcon aria-hidden="true" className="size-3.5" />
+                  重置默认
+                </Button>
+                <GlassGroupDivider />
+                <Button variant="outline" size="sm" asChild>
+                  <Link href="/workbench">返回工作台</Link>
+                </Button>
+              </GlassGroup>
             </nav>
           </div>
         </header>
@@ -711,7 +719,11 @@ export function DesignSystemShowcase() {
                 }`}
               >
                 {liquidGlassActive ? (
-                  <LiquidGlassSurfaceOverlay surface="hybrid" swell={false} />
+                  <LiquidGlassSurfaceOverlay
+                    surface="hybrid"
+                    swell={false}
+                    optics={LIQUID_GLASS_OVERLAY_OPTICS}
+                  />
                 ) : null}
                 <div className="flex flex-col gap-2.5">
                   <div className="flex items-center justify-between gap-2 px-1 pt-0.5">
@@ -925,6 +937,7 @@ export function DesignSystemShowcase() {
                         surface="hybrid"
                         floating
                         swell={false}
+                        optics={LIQUID_GLASS_OVERLAY_OPTICS}
                       />
                     ) : null}
                     <div className="flex items-center gap-3 border-b border-[var(--kf-border)] bg-[var(--kf-bg-alt)]/60 px-3.5 py-1.5 text-xs text-[var(--kf-fg-muted)]">

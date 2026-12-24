@@ -1,4 +1,5 @@
 import {
+  LIQUID_GLASS_TRACK_OPTICS,
   LiquidGlassLensOverlay,
   LiquidGlassSurfaceOverlay,
   useLiquidGlassRuntime,
@@ -41,8 +42,6 @@ const MODE_ICONS: Record<HostWorkbenchMode, ReactNode> = {
   flow: <Workflow className="h-4 w-4 shrink-0" />,
 };
 
-const MODE_TRACK_OPTICS = { pointerLight: false } as const;
-
 /** 从CanvasSidebar原横排及收起按钮提取，Code／Design／Work／Flow共用展示。 */
 export function WorkbenchModeNavigation({
   mode,
@@ -78,7 +77,7 @@ export function WorkbenchModeNavigation({
             <LiquidGlassSurfaceOverlay
               surface="hybrid"
               swell={false}
-              optics={MODE_TRACK_OPTICS}
+              optics={LIQUID_GLASS_TRACK_OPTICS}
             />
             <LiquidGlassLensOverlay
               value={mode}
@@ -137,7 +136,7 @@ export function WorkbenchModeNavigation({
             <LiquidGlassSurfaceOverlay
               surface="hybrid"
               swell={false}
-              optics={MODE_TRACK_OPTICS}
+              optics={LIQUID_GLASS_TRACK_OPTICS}
             />
             <LiquidGlassLensOverlay value={mode} surface="hybrid" />
           </>

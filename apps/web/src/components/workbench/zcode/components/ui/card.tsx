@@ -1,4 +1,5 @@
 import {
+  LIQUID_GLASS_OVERLAY_OPTICS,
   LiquidGlassSurfaceOverlay,
   useLiquidGlassRuntime,
 } from "@kenfutwork/ui";
@@ -8,16 +9,26 @@ import { cn } from "../lib/utils";
 
 const CARD_CLIPPING_RE = /\boverflow-(?:hidden|clip)\b/;
 
+/**
+ * 遵循 Apple macOS Liquid Glass 内容层/控制层分离原则：
+ * - material（内容卡片默认）：零 WebGL2 画布，使用轻量合成层磨砂材质保障 20+ 列表卡片高帧率与低显存占用；
+ * - optical（仅限悬浮 HUD/展示卡片显式开启）：挂载 WebGL2 光学折射层。
+ */
 function Card({
   className,
   size = "default",
+  glass = "material",
   children,
   ...props
-}: React.ComponentProps<"div"> & { size?: "default" | "sm" }) {
+}: React.ComponentProps<"div"> & {
+  size?: "default" | "sm";
+  glass?: "material" | "optical";
+}) {
   const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const blocksGlassLayer =
     typeof className === "string" && CARD_CLIPPING_RE.test(className);
-  const enableGlass = liquidGlassActive && !blocksGlassLayer;
+  const enableGlass =
+    liquidGlassActive && glass === "optical" && !blocksGlassLayer;
   return (
     <div
       data-slot="card"
@@ -31,7 +42,11 @@ function Card({
       {...props}
     >
       {enableGlass ? (
-        <LiquidGlassSurfaceOverlay surface="hybrid" swell={false} />
+        <LiquidGlassSurfaceOverlay
+          surface="hybrid"
+          swell={false}
+          optics={LIQUID_GLASS_OVERLAY_OPTICS}
+        />
       ) : null}
       {children}
     </div>

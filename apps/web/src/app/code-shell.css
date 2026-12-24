@@ -1036,6 +1036,23 @@
   background-color: color-mix(in oklab, var(--kf-sidebar) 54%, transparent);
   backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
   -webkit-backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
+  box-shadow: inset -1px 0 0 color-mix(in oklab, var(--kf-fg) 8%, transparent);
+}
+
+/* macOS 大屏渐进式顶部滚动边缘（scrollEdgeEffect 语义）：仅作用于任务态顶栏，保留草稿无接缝透明顶栏与报错横幅 */
+:root[data-ui-theme="liquid-glass"]
+  [data-workspace-conversation-frame="true"]
+  > header[data-workspace-header-variant="task"],
+:root[data-kf-pack="liquid-glass"]
+  [data-workspace-conversation-frame="true"]
+  > header[data-workspace-header-variant="task"],
+:root[data-kf-surface="liquid"]
+  [data-workspace-conversation-frame="true"]
+  > header[data-workspace-header-variant="task"] {
+  background-color: color-mix(in oklab, var(--kf-panel) 62%, transparent);
+  backdrop-filter: saturate(185%) blur(18px);
+  -webkit-backdrop-filter: saturate(185%) blur(18px);
+  border-bottom-color: color-mix(in oklab, var(--kf-border) 72%, transparent);
 }
 
 :root[data-ui-theme="liquid-glass"]

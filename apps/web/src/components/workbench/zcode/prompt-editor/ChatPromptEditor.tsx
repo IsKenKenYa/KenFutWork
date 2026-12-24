@@ -9,6 +9,7 @@ import type {
 } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  LIQUID_GLASS_OVERLAY_OPTICS,
   LiquidGlassSurfaceOverlay,
   useLiquidGlassRuntime,
 } from "@kenfutwork/ui";
@@ -361,7 +362,12 @@ export function ChatPromptEditor({
         )}
       >
         {liquidGlassActive ? (
-          <LiquidGlassSurfaceOverlay surface="hybrid" floating swell={false} />
+          <LiquidGlassSurfaceOverlay
+            surface="hybrid"
+            floating
+            swell={false}
+            optics={LIQUID_GLASS_OVERLAY_OPTICS}
+          />
         ) : null}
         {draggingOverlayHint ? (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-accent/55 backdrop-blur-sm">
