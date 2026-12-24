@@ -5,8 +5,14 @@ import type {
   GroupMember,
 } from "@kenfutwork/shared";
 import { groupMemberSchema } from "@kenfutwork/shared";
+import { DEFAULT_SANDBOX_ROOT } from "../../agent/sandbox-dir.js";
+import {
+  type CodeUiConversationState,
+  createCodeUiConversation,
+} from "../code-ui/conversation.js";
 import type { LocalActor } from "../local-instance/types.js";
 import type { PersistenceService, SqlRow } from "../persistence/types.js";
+import { resolveProjectWorkDirectory } from "../projects/work-dir.js";
 
 /**
  * 多 Agent 群聊与单对话归属元数据服务。
@@ -37,12 +43,50 @@ interface SessionRow extends SqlRow {
   id: string;
   project_id: string;
   title?: string | null;
-  state: { title?: string } | null;
+  state:
+    | (Partial<CodeUiConversationState> & {
+        title?: string;
+      })
+    | null;
   conversation_kind: "single" | "group";
   agent_ref: string | null;
   group_admin_agent_ref: string | null;
   group_members: unknown;
   updated_at: string | Date;
+}
+
+/** 构造符合 Code UI v4 契约的群聊初始根快照，避免打开群聊时触发“Code 根快照缺失”。 */
+export function buildInitialGroupChatState(input: {
+  sessionId: string;
+  workspacePath: string;
+  projectId: string;
+  title: string;
+}): CodeUiConversationState {
+  const host = createCodeUiConversation({
+    sessionId: input.sessionId,
+    workspacePath: input.workspacePath,
+    config: {
+      provider: "zcode",
+      model: "",
+      thought: "",
+      followupMode: "queue",
+      mode: "build",
+      planEnabled: false,
+    },
+    taskControl: {
+      projectId: input.projectId,
+      branchGeneration: 1,
+    },
+  });
+  const exported = host.exportState();
+  const rootSnapshot = exported.snapshots.find(
+    (item) => item.sessionId === input.sessionId,
+  );
+  if (rootSnapshot) {
+    rootSnapshot.meta.title = input.title;
+    rootSnapshot.meta.titleSource = "custom";
+  }
+  return exported;
 }
 
 function parseMembers(raw: unknown): GroupMember[] {
@@ -56,6 +100,9 @@ function parseMembers(raw: unknown): GroupMember[] {
 }
 
 function toSummary(row: SessionRow): GroupChatSummary {
+  const snapshotTitle = row.state?.snapshots
+    ?.find((item) => item.sessionId === row.id)
+    ?.meta?.title?.trim();
   const titleFromState =
     row.state && typeof row.state.title === "string" && row.state.title.trim()
       ? row.state.title.trim()
@@ -65,6 +112,7 @@ function toSummary(row: SessionRow): GroupChatSummary {
     projectId: row.project_id,
     title:
       row.title?.trim() ||
+      snapshotTitle ||
       titleFromState ||
       (row.conversation_kind === "group" ? "新建群聊" : "新对话"),
     conversationKind: row.conversation_kind,
@@ -177,6 +225,7 @@ function parseTargetRefs(raw: unknown): string[] {
 
 export function createGroupChatService(deps: {
   persistence: PersistenceService;
+  sandboxRoot?: string | undefined;
 }): GroupChatService {
   const { persistence } = deps;
 
@@ -253,9 +302,20 @@ export function createGroupChatService(deps: {
         );
       }
       const id = randomUUID();
-      const state = { title: input.title, snapshots: [] };
       const rootDir =
-        input.rootDirectory ?? projectRow.work_dir ?? process.cwd();
+        input.rootDirectory ??
+        (await resolveProjectWorkDirectory({
+          instanceId: actor.instanceId,
+          projectId: projectRow.id,
+          sandboxRoot: deps.sandboxRoot ?? DEFAULT_SANDBOX_ROOT,
+          workDir: projectRow.work_dir,
+        }));
+      const state = buildInitialGroupChatState({
+        sessionId: id,
+        workspacePath: rootDir,
+        projectId: projectRow.id,
+        title: input.title,
+      });
       const scoped = persistence.forInstance(actor.instanceId);
       await scoped.execute(
         `insert into public.chat_sessions (id, instance_id, project_id, mode, created_by_client_id, thread_id, title)

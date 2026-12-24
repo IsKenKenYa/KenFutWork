@@ -19,6 +19,7 @@ export function codeUiTaskMeta(
   );
   if (
     record.deleted_at ||
+    record.conversation_kind === "group" ||
     !snapshot ||
     !snapshot.rows.window.some((row) => row.kind === "userInput")
   )
