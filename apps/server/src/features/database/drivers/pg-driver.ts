@@ -4,6 +4,8 @@ import type {
   DatabaseEngine,
   DatabaseForeignKeyInfo,
   DatabaseIndexInfo,
+  DatabaseObjectDefinitionQuery,
+  DatabaseObjectDefinitionResponse,
   DatabaseObjectSummary,
   DatabaseObjectsQuery,
   DatabaseSchemaOverviewQuery,
@@ -677,6 +679,264 @@ export function createPgFamilyDriver(
               tableName: null,
               detail: row.owner ?? null,
             }));
+          }
+        }
+      });
+    },
+
+    async getObjectDefinition(
+      target,
+      query: DatabaseObjectDefinitionQuery,
+      timeoutMs,
+    ): Promise<DatabaseObjectDefinitionResponse> {
+      const schema =
+        query.schema?.trim() || target.connection.schema.trim() || "public";
+      const base = {
+        kind: query.kind,
+        schema,
+        name: query.name,
+        tableName: query.tableName?.trim() || null,
+      };
+      const q = (ident: string) => quoteIdentifier(engine, ident);
+      const qualified = `${q(schema)}.${q(query.name)}`;
+      return withPgClient(target, timeoutMs, undefined, async (client) => {
+        switch (query.kind) {
+          case "index": {
+            const res = await client.query<{
+              tablename: string;
+              indexdef: string | null;
+            }>(
+              `SELECT tablename, indexdef
+                 FROM pg_indexes
+                WHERE schemaname = $1 AND indexname = $2
+                  AND ($3::text IS NULL OR tablename = $3)
+                ORDER BY tablename
+                LIMIT 1`,
+              [schema, query.name, base.tableName],
+            );
+            const row = res.rows[0];
+            return {
+              ...base,
+              tableName: row?.tablename ?? base.tableName,
+              language: row?.indexdef ? "sql" : null,
+              definition: row?.indexdef ?? null,
+              note: row?.indexdef ? null : "未找到该索引。",
+            };
+          }
+          case "procedure":
+          case "function": {
+            const prokind = query.kind === "procedure" ? "p" : "f";
+            const res = await client.query<{ def: string | null }>(
+              `SELECT pg_get_functiondef(p.oid) AS def
+                 FROM pg_proc p
+                 JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE n.nspname = $1 AND p.proname = $2 AND p.prokind = $3
+                ORDER BY p.oid`,
+              [schema, query.name, prokind],
+            );
+            const defs = res.rows
+              .map((row) => row.def)
+              .filter((def): def is string => Boolean(def));
+            return {
+              ...base,
+              language: defs.length > 0 ? "plpgsql" : null,
+              definition: defs.length > 0 ? defs.join("\n\n") : null,
+              note:
+                defs.length > 0
+                  ? null
+                  : `未找到该${query.kind === "procedure" ? "存储过程" : "函数"}。`,
+            };
+          }
+          case "sequence": {
+            const res = await client.query<{
+              data_type: string | null;
+              start_value: string | null;
+              minimum_value: string | null;
+              maximum_value: string | null;
+              increment_by: string | null;
+              cycle_option: string | null;
+            }>(
+              `SELECT data_type::text AS data_type,
+                      start_value::text AS start_value,
+                      minimum_value::text AS minimum_value,
+                      maximum_value::text AS maximum_value,
+                      increment::text AS increment_by,
+                      cycle_option
+                 FROM information_schema.sequences
+                WHERE sequence_schema = $1 AND sequence_name = $2
+                LIMIT 1`,
+              [schema, query.name],
+            );
+            const row = res.rows[0];
+            if (!row) {
+              return {
+                ...base,
+                language: null,
+                definition: null,
+                note: "未找到该序列。",
+              };
+            }
+            const parts = [
+              `CREATE SEQUENCE ${qualified}`,
+              row.data_type ? `    AS ${row.data_type}` : null,
+              row.increment_by ? `    INCREMENT BY ${row.increment_by}` : null,
+              row.minimum_value ? `    MINVALUE ${row.minimum_value}` : null,
+              row.maximum_value ? `    MAXVALUE ${row.maximum_value}` : null,
+              row.start_value ? `    START WITH ${row.start_value}` : null,
+              row.cycle_option === "YES" ? "    CYCLE" : "    NO CYCLE",
+            ].filter((part): part is string => part !== null);
+            return {
+              ...base,
+              language: "sql",
+              definition: `${parts.join("\n")};`,
+              note: null,
+            };
+          }
+          case "trigger": {
+            const res = await client.query<{
+              table_name: string;
+              def: string | null;
+            }>(
+              `SELECT c.relname AS table_name,
+                      pg_get_triggerdef(t.oid, true) AS def
+                 FROM pg_trigger t
+                 JOIN pg_class c ON c.oid = t.tgrelid
+                 JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = $1 AND t.tgname = $2
+                  AND ($3::text IS NULL OR c.relname = $3)
+                ORDER BY c.relname
+                LIMIT 1`,
+              [schema, query.name, base.tableName],
+            );
+            const row = res.rows[0];
+            return {
+              ...base,
+              tableName: row?.table_name ?? base.tableName,
+              language: row?.def ? "plpgsql" : null,
+              definition: row?.def ?? null,
+              note: row?.def ? null : "未找到该触发器。",
+            };
+          }
+          case "data_type": {
+            const typeRes = await client.query<{
+              oid: number;
+              typtype: string;
+            }>(
+              `SELECT t.oid, t.typtype
+                 FROM pg_type t
+                 JOIN pg_namespace n ON n.oid = t.typnamespace
+                WHERE n.nspname = $1 AND t.typname = $2
+                LIMIT 1`,
+              [schema, query.name],
+            );
+            const type = typeRes.rows[0];
+            if (!type) {
+              return {
+                ...base,
+                language: null,
+                definition: null,
+                note: "未找到该类型。",
+              };
+            }
+            if (type.typtype === "e") {
+              const enumRes = await client.query<{ labels: string | null }>(
+                `SELECT string_agg(quote_literal(e.enumlabel), E',\\n  ' ORDER BY e.enumsortorder) AS labels
+                   FROM pg_enum e
+                  WHERE e.enumtypid = $1`,
+                [type.oid],
+              );
+              const labels = enumRes.rows[0]?.labels;
+              return {
+                ...base,
+                language: "sql",
+                definition: labels
+                  ? `CREATE TYPE ${qualified} AS ENUM (\n  ${labels}\n);`
+                  : `CREATE TYPE ${qualified} AS ENUM;`,
+                note: null,
+              };
+            }
+            if (type.typtype === "c") {
+              const attrRes = await client.query<{
+                attname: string;
+                data_type: string;
+                attnotnull: boolean;
+              }>(
+                `SELECT a.attname,
+                        format_type(a.atttypid, a.atttypmod) AS data_type,
+                        a.attnotnull
+                   FROM pg_attribute a
+                  WHERE a.attrelid = (SELECT typrelid FROM pg_type WHERE oid = $1)
+                    AND a.attnum > 0 AND NOT a.attisdropped
+                  ORDER BY a.attnum`,
+                [type.oid],
+              );
+              const attrs = attrRes.rows.map(
+                (attr) =>
+                  `    ${q(attr.attname)} ${attr.data_type}${attr.attnotnull ? " NOT NULL" : ""}`,
+              );
+              return {
+                ...base,
+                language: "sql",
+                definition: `CREATE TYPE ${qualified} AS (\n${attrs.join(",\n")}\n);`,
+                note: null,
+              };
+            }
+            if (type.typtype === "d") {
+              const domainRes = await client.query<{
+                base_type: string;
+                not_null: boolean;
+                default_expr: string | null;
+              }>(
+                `SELECT format_type(t.typbasetype, t.typtypmod) AS base_type,
+                        t.typnotnull AS not_null,
+                        pg_get_expr(t.typdefaultbin, t.oid) AS default_expr
+                   FROM pg_type t
+                  WHERE t.oid = $1`,
+                [type.oid],
+              );
+              const domain = domainRes.rows[0];
+              if (!domain) {
+                return {
+                  ...base,
+                  language: null,
+                  definition: null,
+                  note: "未找到该域。",
+                };
+              }
+              const constraintRes = await client.query<{
+                conname: string;
+                def: string;
+              }>(
+                `SELECT c.conname, pg_get_constraintdef(c.oid, true) AS def
+                   FROM pg_constraint c
+                  WHERE c.contypid = $1
+                  ORDER BY c.conname`,
+                [type.oid],
+              );
+              const lines = [
+                `CREATE DOMAIN ${qualified} AS ${domain.base_type}`,
+                domain.default_expr
+                  ? `    DEFAULT ${domain.default_expr}`
+                  : null,
+                domain.not_null ? "    NOT NULL" : null,
+                ...constraintRes.rows.map(
+                  (constraint) =>
+                    `    CONSTRAINT ${q(constraint.conname)} ${constraint.def}`,
+                ),
+              ].filter((line): line is string => line !== null);
+              return {
+                ...base,
+                language: "sql",
+                definition: `${lines.join("\n")};`,
+                note: null,
+              };
+            }
+            return {
+              ...base,
+              language: null,
+              definition: null,
+              note: "该类型暂不支持生成定义。",
+            };
           }
         }
       });

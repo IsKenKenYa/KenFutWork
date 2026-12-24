@@ -61,6 +61,15 @@ export function createUsagePlugin(
             outputTokens: entry.outputTokens,
             totalTokens: entry.inputTokens + entry.outputTokens,
             ...(entry.costUsd != null ? { costUsd: entry.costUsd } : {}),
+            ...(entry.durationMs != null &&
+            entry.durationMs > 0 &&
+            entry.speedOutputTokens != null &&
+            entry.speedOutputTokens > 0
+              ? {
+                  durationMs: entry.durationMs,
+                  speedOutputTokens: entry.speedOutputTokens,
+                }
+              : {}),
           });
         }
         await next();

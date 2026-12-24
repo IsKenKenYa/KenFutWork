@@ -1,14 +1,17 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import type { Readable } from "node:stream";
 
 import { entries as readTarEntries } from "tar";
+import { ArchiveReadError, readArchive } from "../../utils/archive-reader.js";
 import { readBinary } from "../code-tools/file-media.js";
 import type { ExecutionScopeHandle } from "../execution/scope-service.js";
 import { scopedPackageFiles } from "../execution/scoped-package-files.js";
 import type { BundleFiles } from "./bundle-manifest.js";
 
 /**
- * bundle 来源解析：把「一个 GitHub 仓库链接」或「一个本地目录」变成待校验的文件集合。
+ * bundle 来源解析：把「一个 GitHub 仓库链接」「一个本地目录」或「上传的压缩包」
+ * 变成待校验的文件集合。
  *
  * 安装前固定提交（headSha）是有意设计：git 源不跑构建，上游一次推送就能改变
  * 实际执行的代码；固定 sha 后「你审的是哪份代码」与「装的是哪份代码」才一致。
@@ -40,9 +43,11 @@ export class BundleSourceError extends Error {
       | "fetch_failed"
       | "not_found"
       | "too_large"
-      | "path_invalid",
+      | "path_invalid"
+      | "archive_invalid",
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = "BundleSourceError";
   }
 }
@@ -76,6 +81,7 @@ const SKIP_DIRECTORIES = new Set([
   ".next",
   "coverage",
   "__pycache__",
+  "__MACOSX",
 ]);
 
 const MAX_FILES = 2000;
@@ -319,6 +325,112 @@ async function readGitHubBundle(
   }
 
   return { files: stripSubdir(files, subdir), headSha };
+}
+
+function stripArchiveRootDirectory(files: BundleFiles): BundleFiles {
+  if ("package.json" in files) return files;
+  const paths = Object.keys(files);
+  const root = paths[0]?.split("/")[0];
+  if (!root || !paths.every((item) => item.startsWith(`${root}/`)))
+    return files;
+  if (!files[`${root}/package.json`]) return files;
+  const stripped: BundleFiles = {};
+  for (const [filePath, content] of Object.entries(files)) {
+    const relative = filePath.slice(root.length + 1);
+    if (relative) stripped[relative] = content;
+  }
+  return stripped;
+}
+
+export interface ArchiveBundleReadOptions {
+  stream: Readable;
+  /** 解压后的总字节预算（上传体积由路由的 multipart 限额单独约束）。 */
+  maxBytes: number;
+}
+
+/**
+ * 把上传的压缩包流（ZIP / RAR / TAR / TAR.GZ）解成 bundle 文本文件集合
+ * （不落盘、不执行）。
+ *
+ * 只收 bundle 允许的文本扩展名；越界路径、压缩包总量、条目数与单文件大小
+ * 都在解压时约束，避免压缩包炸弹或把非 bundle 文件带进安装目录。
+ * 压缩包根部多包一层目录（常见于压缩文件夹）且其中含 package.json 时剥掉该层。
+ */
+export async function readArchiveBundleFiles(
+  input: ArchiveBundleReadOptions,
+): Promise<BundleFiles> {
+  const files: BundleFiles = {};
+  try {
+    const result = await readArchive({
+      stream: input.stream,
+      limits: { maxBytes: input.maxBytes, maxEntries: MAX_FILES },
+      onEntry: (entry) => {
+        const rawName = entry.path.replaceAll("\\", "/");
+        if (
+          !rawName ||
+          rawName.startsWith("/") ||
+          /^[A-Za-z]:/u.test(rawName) ||
+          rawName.includes("\0") ||
+          rawName.split("/").includes("..")
+        ) {
+          throw new BundleSourceError(
+            "插件压缩包内有越界路径，已拒绝读取。",
+            "path_invalid",
+          );
+        }
+        if (entry.type !== "file") return;
+        const relativePath = rawName
+          .split("/")
+          .filter((segment) => segment.length > 0 && segment !== ".")
+          .join("/");
+        if (
+          !relativePath ||
+          shouldSkip(relativePath) ||
+          !TEXT_EXTENSIONS.has(path.posix.extname(relativePath).toLowerCase())
+        ) {
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let entryBytes = 0;
+        let oversized = false;
+        return {
+          onData(chunk) {
+            if (oversized) return;
+            entryBytes += chunk.byteLength;
+            if (entryBytes > MAX_FILE_BYTES) {
+              oversized = true;
+              chunks.length = 0;
+              return;
+            }
+            chunks.push(chunk);
+          },
+          onEnd() {
+            if (!oversized) {
+              files[relativePath] = Buffer.concat(chunks).toString("utf8");
+            }
+          },
+        };
+      },
+    });
+    if (result.entryCount === 0) {
+      throw new BundleSourceError("插件压缩包里没有文件。", "archive_invalid");
+    }
+  } catch (error) {
+    if (error instanceof BundleSourceError) throw error;
+    if (error instanceof ArchiveReadError) {
+      const reason =
+        error.code === "too_large" || error.code === "entry_limit"
+          ? "too_large"
+          : "archive_invalid";
+      throw new BundleSourceError(error.message, reason, { cause: error });
+    }
+    throw new BundleSourceError(
+      "插件压缩包无法解压，请确认压缩包完整。",
+      "archive_invalid",
+      { cause: error },
+    );
+  }
+  return stripArchiveRootDirectory(files);
 }
 
 export interface FetchBundleOptions {

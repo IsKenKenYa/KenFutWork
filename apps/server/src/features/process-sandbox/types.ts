@@ -100,6 +100,10 @@ export interface ProcessSpawnRequest {
   env?: Readonly<Record<string, string>>;
   /** 仅可信执行 Provider 签发的本次运行时目录；不是模型参数，不增加 Task 文件写权限。 */
   runtimeReadRoots?: readonly string[];
+  /** 仅可信本机 CLI 驱动签发的登录配置目录白名单（允许读取与令牌刷新写入）。 */
+  runtimeWriteRoots?: readonly string[];
+  /** 仅可信驱动签发的额外允许域名（目标模型 API 与 127.0.0.1 回环工具桥）。 */
+  extraAllowedDomains?: readonly string[];
 }
 
 export type ProcessPtySpawnRequest = Omit<

@@ -31,7 +31,17 @@ import {
   SettingsSubheading,
 } from "@zui/settings/SettingsPageParts.js";
 import { SettingsSearchInput } from "@zui/settings/SettingsSearchInput.js";
-import { Trash2, X } from "lucide-react";
+import {
+  Hand,
+  type LucideIcon,
+  Pencil,
+  ScanEye,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { surfaceJson } from "./surfaceApi";
 
@@ -204,25 +214,37 @@ export function tierToCodeMode(
 }
 
 /**
- * composer 会话设置的权限三档（与设置页同一套措辞）。
+ * composer 会话设置的权限三档：变更前确认 / 自动审批 / 完全访问。
  *
- * `custom`（自定义规则表）不在此出现——它只在设置页的权限分区里编辑，
- * 聊天框摆一个出来会多一个档位却无从配置。
+ * `custom`（自定义规则表）与 `auto-review`（自动审查，需配审查模型）只在设置页的
+ * 权限分区里配置，不在输入框快捷菜单里占位。
  */
+export const permissionTierIcons: Record<PermissionTier, LucideIcon> = {
+  default: Hand,
+  "auto-approve": ShieldCheck,
+  "full-access": ShieldAlert,
+  custom: SlidersHorizontal,
+  "auto-review": ScanEye,
+};
+
 export const PERMISSION_MENU_TIERS: ReadonlyArray<{
   value: PermissionTier;
   label: string;
   hint: string;
 }> = [
   { value: "default", label: "变更前确认", hint: "人工或审批模型" },
-  { value: "auto-approve", label: "自动编辑", hint: "自动修改文件" },
+  { value: "auto-approve", label: "自动审批", hint: "已批准的调用自动通过" },
   { value: "full-access", label: "完全访问", hint: "访问本机文件与网络" },
-  {
-    value: "auto-review",
-    label: "自动审查",
-    hint: "模型先审 · 高风险再问",
-  },
 ];
+
+/** 权限档显示名：快捷菜单三档优先，其余（自定义 / 自动审查）回退设置页名称。 */
+export function permissionTierLabel(tier: PermissionTier): string {
+  return (
+    PERMISSION_MENU_TIERS.find((entry) => entry.value === tier)?.label ??
+    TIERS.find((entry) => entry.value === tier)?.label ??
+    tier
+  );
+}
 
 /**
  * 权限页的「自动审查模型」行（`modelDefaults.approval`）。
@@ -742,6 +764,10 @@ function CommandReviewSection() {
   const [editorOpen, setEditorOpen] = useState(false);
   /** 高危命令列表的搜索（用户口径 2026-11-23：这边也要有搜索框）。 */
   const [patternQuery, setPatternQuery] = useState("");
+  const [patternModal, setPatternModal] = useState<{
+    index: number | null;
+    value: string;
+  } | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -902,7 +928,7 @@ function CommandReviewSection() {
                 type="button"
                 variant="ghost"
                 size="lg"
-                onClick={() => setPatterns((current) => [...current, ""])}
+                onClick={() => setPatternModal({ index: null, value: "" })}
                 className={cn(CONTROL_HALF_WIDTH, CONTROL_ADD_BUTTON)}
               >
                 添加
@@ -918,11 +944,11 @@ function CommandReviewSection() {
               />
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
-              {/* 卡片底色写死白色（用户口径：卡片颜色改为白色）。 */}
+              {/* 卡片底色写死白色（用户口径：卡片颜色改为白色）；全部居中，操作列统一放编辑与删除。 */}
               <div className="overflow-hidden rounded-xl border border-border bg-white">
-                <div className="grid grid-cols-[minmax(0,1fr)_56px] items-center bg-white px-4 py-3 text-ui-base text-foreground-subtle">
-                  <span>命令前缀</span>
-                  <span className="sr-only">操作</span>
+                <div className="grid grid-cols-[minmax(0,1fr)_88px] items-center bg-white px-4 py-3 text-center text-ui-base text-foreground-subtle">
+                  <span className="text-left">命令前缀</span>
+                  <span>操作</span>
                 </div>
                 {visiblePatterns.length === 0 ? (
                   <div className="border-t border-border px-4 py-8 text-center text-ui-base text-foreground-subtle">
@@ -933,22 +959,31 @@ function CommandReviewSection() {
                     <div
                       // biome-ignore lint/suspicious/noArrayIndexKey: 前缀可重复，索引是唯一稳定键。
                       key={index}
-                      className="grid grid-cols-[minmax(0,1fr)_56px] items-center border-t border-border px-4 py-3"
+                      className="grid grid-cols-[minmax(0,1fr)_88px] items-center border-t border-border px-4 py-3 text-center text-ui-base"
                     >
-                      {/* 与规则弹窗同形：值就是输入框，行尾删除。 */}
-                      <Input
-                        aria-label="高危命令前缀"
-                        value={pattern}
-                        onChange={(event) =>
-                          setPatterns((current) =>
-                            current.map((item, i) =>
-                              i === index ? event.target.value : item,
-                            ),
-                          )
+                      <button
+                        type="button"
+                        aria-label={`高危命令前缀 ${pattern}`}
+                        onClick={() =>
+                          setPatternModal({ index, value: pattern })
                         }
-                        className="min-w-0 border-transparent bg-transparent px-0 font-mono text-ui-base focus-visible:border-input-border"
-                      />
-                      <span className="flex justify-end">
+                        className="min-w-0 truncate text-left font-mono text-foreground hover:underline"
+                      >
+                        {pattern}
+                      </button>
+                      <span className="flex items-center justify-center gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`编辑高危命令 ${pattern}`}
+                          onClick={() =>
+                            setPatternModal({ index, value: pattern })
+                          }
+                          className="text-foreground-subtle hover:text-foreground"
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>
                         <Button
                           type="button"
                           variant="ghost"
@@ -971,6 +1006,86 @@ function CommandReviewSection() {
             </div>
           </div>
           {/* 关闭即保存（用户口径 2026-11-23：不需要「完成」按钮，操作完自动保存）。 */}
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={patternModal !== null}
+        onOpenChange={(open) => {
+          if (!open) setPatternModal(null);
+        }}
+      >
+        <DialogContent
+          className="w-[min(480px,calc(100vw-2rem))] max-w-none"
+          data-testid="pattern-editor-dialog"
+        >
+          <DialogHeader>
+            <DialogTitle className="text-base font-medium">
+              {patternModal?.index === null ? "添加高危命令" : "编辑高危命令"}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <span className="text-ui-base text-foreground-subtle">
+              命令前缀
+            </span>
+            <Input
+              autoFocus
+              aria-label="高危命令前缀"
+              placeholder="例如 rm -rf"
+              value={patternModal?.value ?? ""}
+              disabled={saving}
+              onChange={(event) =>
+                setPatternModal((current) =>
+                  current ? { ...current, value: event.target.value } : null,
+                )
+              }
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && patternModal?.value.trim()) {
+                  event.preventDefault();
+                  const trimmed = patternModal.value.trim();
+                  setPatterns((current) =>
+                    patternModal.index === null
+                      ? [...current, trimmed]
+                      : current.map((item, i) =>
+                          i === patternModal.index ? trimmed : item,
+                        ),
+                  );
+                  setPatternModal(null);
+                }
+              }}
+              className="w-full font-mono text-ui-base"
+            />
+          </div>
+          <DialogFooter className="gap-2 sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              onClick={() => setPatternModal(null)}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              size="lg"
+              disabled={saving || !patternModal?.value.trim()}
+              onClick={() => {
+                if (!patternModal) return;
+                const trimmed = patternModal.value.trim();
+                if (!trimmed) return;
+                setPatterns((current) =>
+                  patternModal.index === null
+                    ? [...current, trimmed]
+                    : current.map((item, i) =>
+                        i === patternModal.index ? trimmed : item,
+                      ),
+                );
+                setPatternModal(null);
+              }}
+            >
+              确定
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>
@@ -1127,7 +1242,6 @@ function PermissionPolicySection() {
     index: number | null;
   } | null>(null);
   /** 弹窗打开时锁定到规则详情：从列表点进来先展示那一条，从「编辑」进来先看列表。 */
-  const [editorDetail, setEditorDetail] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -1285,10 +1399,9 @@ function PermissionPolicySection() {
     ? RULE_GROUPS.find((group) => group.kind === editor.kind)
     : undefined;
 
-  /** 打开某一组规则：`index` 有值时直接进入该条详情，否则展示列表。 */
+  /** 打开某一组规则弹窗，统一在弹窗表格内通过子弹窗添加/编辑。 */
   const openEditor = (kind: RuleKind, index: number | null) => {
     setEditor({ kind, index });
-    setEditorDetail(index);
   };
 
   return (
@@ -1353,7 +1466,6 @@ function PermissionPolicySection() {
             // 规则表与两个协议开关都已在改动时写进 state，这里统一提交一次。
             void savePolicy();
             setEditor(null);
-            setEditorDetail(null);
           }
         }}
       >
@@ -1417,38 +1529,16 @@ function PermissionPolicySection() {
               ? null
               : (() => {
                   const table = ruleTable[editor.kind];
-                  const detailRow =
-                    editorDetail === null
-                      ? undefined
-                      : table.rows[editorDetail];
-                  return detailRow === undefined ? (
+                  return (
                     <RuleEditor
+                      title={editorGroup.title}
                       rows={table.rows}
                       onChange={table.setRows}
                       placeholder={editorGroup.placeholder}
                       ariaLabel={editorGroup.ariaLabel}
                       disabled={saving}
                       showOperation={editorGroup.showOperation === true}
-                      onEditRow={(index) => setEditorDetail(index)}
                     />
-                  ) : (
-                    <div className="min-h-0 flex-1 overflow-y-auto">
-                      <RuleDetail
-                        row={detailRow}
-                        placeholder={editorGroup.placeholder}
-                        ariaLabel={editorGroup.ariaLabel}
-                        disabled={saving}
-                        showOperation={editorGroup.showOperation === true}
-                        onChange={(next) =>
-                          table.setRows(
-                            table.rows.map((row, i) =>
-                              i === editorDetail ? next : row,
-                            ),
-                          )
-                        }
-                        onBack={() => setEditorDetail(null)}
-                      />
-                    </div>
                   );
                 })()}
             {/* 失败时的说明：成功不打扰（操作完自动保存）。 */}
@@ -1509,26 +1599,64 @@ function NetworkToggleRow({
  * 两个下拉和删除按钮挤在同一行——那是弹窗宽度溢出与右侧控件贴边的原因。
  */
 function RuleEditor({
+  title,
   rows,
   onChange,
   placeholder,
   ariaLabel,
   disabled,
   showOperation = false,
-  onEditRow,
 }: {
+  title: string;
   rows: EditableRule[];
   onChange: (next: EditableRule[]) => void;
   placeholder: string;
   ariaLabel: string;
   disabled: boolean;
   showOperation?: boolean;
-  onEditRow: (index: number) => void;
 }) {
-  /** 新增一条后直接进它的详情：新条目没内容，停在列表里没有可编辑的对象。 */
-  const addRow = () => {
-    onChange([...rows, { value: "", action: "ask" }]);
-    onEditRow(rows.length);
+  const [modalState, setModalState] = useState<{
+    index: number | null;
+    draft: EditableRule;
+  } | null>(null);
+  const openAddDialog = () => {
+    setModalState({
+      index: null,
+      draft: {
+        value: "",
+        action: "ask",
+        ...(showOperation ? { operation: "read" as const } : {}),
+      },
+    });
+  };
+  const openEditDialog = (index: number) => {
+    const row = rows[index];
+    if (!row) return;
+    setModalState({
+      index,
+      draft: {
+        ...row,
+        ...(showOperation ? { operation: row.operation ?? "read" } : {}),
+      },
+    });
+  };
+  const confirmModal = () => {
+    if (!modalState) return;
+    const trimmed = modalState.draft.value.trim();
+    if (!trimmed) return;
+    const nextRule: EditableRule = {
+      value: trimmed,
+      action: modalState.draft.action,
+      ...(showOperation
+        ? { operation: modalState.draft.operation ?? "read" }
+        : {}),
+    };
+    if (modalState.index === null) {
+      onChange([...rows, nextRule]);
+    } else {
+      onChange(rows.map((row, i) => (i === modalState.index ? nextRule : row)));
+    }
+    setModalState(null);
   };
   const [query, setQuery] = useState("");
   const normalizedQuery = query.trim().toLowerCase();
@@ -1541,10 +1669,10 @@ function RuleEditor({
         : true,
     );
 
-  // 表格列：匹配值占满剩余，操作/动作定宽，行尾固定操作列。
+  // 表格列：匹配值占满剩余，权限/动作定宽，行尾固定「操作」列（编辑 + 删除）。
   const gridCols = showOperation
-    ? "grid-cols-[minmax(0,1fr)_72px_96px_56px]"
-    : "grid-cols-[minmax(0,1fr)_96px_56px]";
+    ? "grid-cols-[minmax(0,1fr)_88px_104px_88px]"
+    : "grid-cols-[minmax(0,1fr)_104px_88px]";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -1559,7 +1687,7 @@ function RuleEditor({
           variant="ghost"
           size="lg"
           disabled={disabled}
-          onClick={addRow}
+          onClick={openAddDialog}
           className={cn(CONTROL_HALF_WIDTH, CONTROL_ADD_BUTTON)}
         >
           添加
@@ -1575,24 +1703,19 @@ function RuleEditor({
           onClear={() => setQuery("")}
         />
       </div>
-      {/* 表格：表头 + 分隔线行（参照快捷键页）。
-          卡片底色写死白色（用户口径 2026-11-23「卡片颜色改为白色」）：
-          `bg-card` 在深色主题下会变成深灰，这里要的是白色。 */}
+      {/* 表格：全部居中，最后一列「操作」统一提供编辑与删除按钮。 */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="overflow-hidden rounded-xl border border-border bg-white">
-          {/* 表头字号与数据行一致（用户口径：表头字号和下面保持一致），
-              只靠颜色低一档区分层级。 */}
           <div
             className={cn(
-              "grid items-center bg-white px-4 py-3 text-ui-base text-foreground-subtle",
+              "grid items-center bg-white px-4 py-3 text-center text-ui-base text-foreground-subtle",
               gridCols,
             )}
           >
-            <span>{ariaLabel}</span>
-            {/* 「读 / 写 / 删」这一列叫「权限」，避免与行尾操作列同名。 */}
+            <span className="text-left">{ariaLabel}</span>
             {showOperation ? <span>权限</span> : null}
             <span>动作</span>
-            <span className="sr-only">操作</span>
+            <span>操作</span>
           </div>
           {visible.length === 0 ? (
             <div className="border-t border-border px-4 py-8 text-center text-ui-base text-foreground-subtle">
@@ -1604,7 +1727,7 @@ function RuleEditor({
                 // biome-ignore lint/suspicious/noArrayIndexKey: 规则表允许重复值，索引是唯一稳定键。
                 key={index}
                 className={cn(
-                  "grid items-center border-t border-border px-4 py-3 text-ui-base",
+                  "grid items-center border-t border-border px-4 py-3 text-center text-ui-base",
                   gridCols,
                 )}
               >
@@ -1612,7 +1735,7 @@ function RuleEditor({
                   type="button"
                   disabled={disabled}
                   aria-label={`编辑规则 ${row.value || placeholder}`}
-                  onClick={() => onEditRow(index)}
+                  onClick={() => openEditDialog(index)}
                   className="min-w-0 truncate text-left font-mono text-foreground hover:underline"
                 >
                   {row.value || placeholder}
@@ -1628,8 +1751,18 @@ function RuleEditor({
                   {RULE_ACTIONS.find((entry) => entry.value === row.action)
                     ?.label ?? ""}
                 </span>
-                <span className="flex justify-end">
-                  {/* 删除按钮标红（用户口径 2026-11-23）。 */}
+                <span className="flex items-center justify-center gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`修改规则 ${row.value || ariaLabel}`}
+                    disabled={disabled}
+                    onClick={() => openEditDialog(index)}
+                    className="text-foreground-subtle hover:text-foreground"
+                  >
+                    <Pencil className="size-3.5" />
+                  </Button>
                   <Button
                     type="button"
                     variant="ghost"
@@ -1647,98 +1780,144 @@ function RuleEditor({
           )}
         </div>
       </div>
-    </div>
-  );
-}
-
-/**
- * 单条规则的编辑面板：匹配值与动作各一行（标签在上、控件铺满），
- * 顶部可返回列表。宽度随弹窗，控件不再横向挤在一起。
- */
-function RuleDetail({
-  row,
-  placeholder,
-  ariaLabel,
-  disabled,
-  showOperation = false,
-  onChange,
-  onBack,
-}: {
-  row: EditableRule;
-  placeholder: string;
-  ariaLabel: string;
-  disabled: boolean;
-  showOperation?: boolean;
-  onChange: (next: EditableRule) => void;
-  onBack: () => void;
-}) {
-  return (
-    <div className="space-y-4">
-      <button
-        type="button"
-        onClick={onBack}
-        className="text-ui-base text-foreground-subtle hover:text-foreground"
+      <Dialog
+        open={modalState !== null}
+        onOpenChange={(open) => {
+          if (!open) setModalState(null);
+        }}
       >
-        返回列表
-      </button>
-      <div className="space-y-1.5">
-        <span className="text-ui-base text-foreground-subtle">{ariaLabel}</span>
-        <Input
-          aria-label={ariaLabel}
-          placeholder={placeholder}
-          value={row.value}
-          disabled={disabled}
-          onChange={(event) => onChange({ ...row, value: event.target.value })}
-          className="w-full font-mono text-ui-base"
-        />
-      </div>
-      {showOperation ? (
-        <div className="space-y-1.5">
-          <span className="text-ui-base text-foreground-subtle">操作</span>
-          <Select
-            value={row.operation ?? "read"}
-            disabled={disabled}
-            onValueChange={(next) =>
-              onChange({
-                ...row,
-                operation: next as NonNullable<EditableRule["operation"]>,
-              })
-            }
-          >
-            <SelectTrigger size="lg" aria-label="操作" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {FILE_OPERATIONS.map((entry) => (
-                <SelectItem key={entry.value} value={entry.value}>
-                  {entry.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      ) : null}
-      <div className="space-y-1.5">
-        <span className="text-ui-base text-foreground-subtle">动作</span>
-        <Select
-          value={row.action}
-          disabled={disabled}
-          onValueChange={(next) =>
-            onChange({ ...row, action: next as PolicyRule["action"] })
-          }
+        <DialogContent
+          className="w-[min(480px,calc(100vw-2rem))] max-w-none"
+          data-testid="rule-add-dialog"
         >
-          <SelectTrigger size="lg" aria-label="动作" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {RULE_ACTIONS.map((entry) => (
-              <SelectItem key={entry.value} value={entry.value}>
-                {entry.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
+          <DialogHeader>
+            <DialogTitle className="text-base font-medium">
+              {modalState?.index === null ? `添加${title}` : `编辑${title}`}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <span className="text-ui-base text-foreground-subtle">
+                {ariaLabel}
+              </span>
+              <Input
+                autoFocus
+                aria-label={ariaLabel}
+                placeholder={placeholder}
+                value={modalState?.draft.value ?? ""}
+                disabled={disabled}
+                onChange={(event) =>
+                  setModalState((current) =>
+                    current
+                      ? {
+                          ...current,
+                          draft: {
+                            ...current.draft,
+                            value: event.target.value,
+                          },
+                        }
+                      : null,
+                  )
+                }
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    confirmModal();
+                  }
+                }}
+                className="w-full font-mono text-ui-base"
+              />
+            </div>
+            {showOperation ? (
+              <div className="space-y-1.5">
+                <span className="text-ui-base text-foreground-subtle">
+                  操作
+                </span>
+                <Select
+                  value={modalState?.draft.operation ?? "read"}
+                  disabled={disabled}
+                  onValueChange={(next) =>
+                    setModalState((current) =>
+                      current
+                        ? {
+                            ...current,
+                            draft: {
+                              ...current.draft,
+                              operation: next as NonNullable<
+                                EditableRule["operation"]
+                              >,
+                            },
+                          }
+                        : null,
+                    )
+                  }
+                >
+                  <SelectTrigger size="lg" aria-label="操作" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {FILE_OPERATIONS.map((entry) => (
+                      <SelectItem key={entry.value} value={entry.value}>
+                        {entry.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
+            <div className="space-y-1.5">
+              <span className="text-ui-base text-foreground-subtle">动作</span>
+              <Select
+                value={modalState?.draft.action ?? "ask"}
+                disabled={disabled}
+                onValueChange={(next) =>
+                  setModalState((current) =>
+                    current
+                      ? {
+                          ...current,
+                          draft: {
+                            ...current.draft,
+                            action: next as PolicyRule["action"],
+                          },
+                        }
+                      : null,
+                  )
+                }
+              >
+                <SelectTrigger size="lg" aria-label="动作" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {RULE_ACTIONS.map((entry) => (
+                    <SelectItem key={entry.value} value={entry.value}>
+                      {entry.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter className="gap-2 sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="lg"
+              onClick={() => setModalState(null)}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              variant="default"
+              size="lg"
+              disabled={disabled || !modalState?.draft.value.trim()}
+              onClick={confirmModal}
+            >
+              确定
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -570,6 +570,46 @@ export type DatabaseObjectsResponse = z.infer<
   typeof databaseObjectsResponseSchema
 >;
 
+/** 支持读取定义的扩展对象类型（表空间没有可展示的定义，不在此列）。 */
+export const databaseObjectDefinitionKindSchema = z.enum([
+  "index",
+  "procedure",
+  "function",
+  "sequence",
+  "trigger",
+  "data_type",
+]);
+export type DatabaseObjectDefinitionKind = z.infer<
+  typeof databaseObjectDefinitionKindSchema
+>;
+
+export const databaseObjectDefinitionQuerySchema = z.object({
+  schema: z.string().trim().max(255).optional(),
+  kind: databaseObjectDefinitionKindSchema,
+  name: z.string().trim().min(1).max(255),
+  /** 同名索引或触发器可能属于不同的表，带上表名才能定位到具体对象。 */
+  tableName: z.string().trim().max(255).optional(),
+});
+export type DatabaseObjectDefinitionQuery = z.infer<
+  typeof databaseObjectDefinitionQuerySchema
+>;
+
+export const databaseObjectDefinitionResponseSchema = z.object({
+  kind: databaseObjectDefinitionKindSchema,
+  schema: z.string().nullable(),
+  name: z.string(),
+  tableName: z.string().nullable(),
+  /** 定义语言，例如 sql / plpgsql；读不到定义时为 null。 */
+  language: z.string().nullable(),
+  /** 对象的 CREATE 语句或源码；当前引擎或对象类型不支持读取时为 null。 */
+  definition: z.string().nullable(),
+  /** 读不到定义时给用户看的原因。 */
+  note: z.string().nullable(),
+});
+export type DatabaseObjectDefinitionResponse = z.infer<
+  typeof databaseObjectDefinitionResponseSchema
+>;
+
 export const databaseTableFilterSchema = z.object({
   column: z.string().trim().min(1).max(255),
   operator: z.enum([

@@ -593,12 +593,18 @@ export type PluginMarketSourceEntry = z.infer<
 /** 一个市场源的当前快照：读取失败如实报错，不静默返回空列表。 */
 export const pluginMarketSourceSnapshotSchema = z.object({
   id: z.string().min(1),
+  /** 清单展示名（缺省回落 hostname 或 id）。 */
+  name: z.string().min(1).optional(),
+  /** 清单说明（可选）。 */
+  description: z.string().nullable().optional(),
   url: z.string().min(1),
   /** 声明的生态；null 表示按清单形状识别。 */
   declaredKind: pluginMarketSourceKindSchema.nullable(),
   /** 实际使用的生态（识别结果）；未启用或读取失败时可能为 null。 */
   kind: pluginMarketSourceKindSchema.nullable(),
   enabled: z.boolean(),
+  /** 用户通过界面添加的来源可移除；环境变量配置源只读。 */
+  removable: z.boolean().optional(),
   state: z.enum(["ready", "error", "disabled"]),
   entries: z.array(pluginMarketSourceEntrySchema),
   /** state=error 时的可读原因；ready 时为 null。 */

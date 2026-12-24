@@ -102,6 +102,26 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | DeepSeek 依赖 | [`@deepseek-ai/dsh-client-ui-primitives@0.2.2-rc.3`](https://www.npmjs.com/package/@deepseek-ai/dsh-client-ui-primitives)，MIT，Copyright (c) 2026 DeepSeek；复用真实 Markdown、JSON、图标、剪贴板组件；图标安装适配来自 DeepSeek Harness `ui-theme/icon-sprite.ts`，MIT 全文在 `packages/context-insights-ui/vendor/deepseek-harness/LICENSE` |
 | 分发义务 | 随包保留上述许可、来源和修改说明；商业版允许使用但须保留声明；商标不在代码许可授权范围内 |
 
+### A11. OpenMausBot 本机 CLI 驱动层（Apache-2.0，排除 `enterprise/` 与 `@cursor/sdk`）
+
+| 项 | 内容 |
+| --- | --- |
+| 上游 | [milind-soni/OpenMausBot](https://github.com/milind-soni/OpenMausBot)，固定提交 `f5cd8f9b3db3ef629d971f8ee2913a20f02a25bf` |
+| 版权人 | Copyright 2026 Supamaus Software Private Limited and OpenMausBot contributors；部分 Antigravity ACP 行为改编自 T3 Code（Copyright 2026 T3 Tools Inc.，MIT） |
+| 许可 | Apache License 2.0（严格排除 `enterprise/` 商业专有目录与使用 `@cursor/sdk` 专有依赖的 `server/drivers/grok-build/`） |
+| 使用位置 | `apps/server/src/agent/harness/acp-client.ts`、`apps/server/src/agent/harness/drivers/acp-specs.ts`、`apps/server/src/agent/harness/drivers/claude-code.ts`、`apps/server/src/agent/harness/drivers/codex.ts`、`apps/server/src/agent/harness/drivers/muse-code.ts`、`apps/server/src/agent/harness/cli-detection.ts`；品牌矢量图标来自 `src/components/ProviderIcons.tsx` 与 `src/components/HermesMark.tsx`，分别汇总于 `apps/web/src/components/workbench/zcode/lib/agentBrandSvgs.ts` 与 `plugins/local-agents/assets/brand-icons.js` |
+| 义务履行 | 仓库保留上游完整许可与声明文本：`licenses/openmausbot-LICENSE.txt`、`licenses/openmausbot-NOTICE.txt`；每个经修改或重写的驱动与图标文件头部均注明源自 OpenMausBot Apache-2.0 且已修改；不使用 OpenMausBot / MausBot 名称与吉祥物商标 |
+| 商标 | OpenMausBot / MausBot 及各 CLI 品牌名归各自权利人，Apache-2.0 第 6 条不授予商标权 |
+
+### A12. Lobe Icons 智能体品牌矢量图标（MIT）
+
+| 项 | 内容 |
+| --- | --- |
+| 上游 | [lobehub/lobe-icons](https://github.com/lobehub/lobe-icons)（`@lobehub/icons-static-svg`）：`cline.svg`、`minimax-color.svg`、`qoder.svg`、`gemini-color.svg` |
+| 许可与版权 | MIT，Copyright (c) 2024 LobeHub |
+| 使用位置 | `apps/web/src/components/workbench/zcode/lib/agentBrandSvgs.ts`、`plugins/local-agents/assets/brand-icons.js`（仅作对应智能体名称旁的指示性标识，修改为内联独立 SVG 字符串并加前缀区分渐变 id） |
+| 商标 | Cline、MiniMax、Qoder、Google Gemini 等商标归各自权利人，MIT 许可仅覆盖图标文件本身，不授予商标权 |
+
 ### A10. Claude Code 官方市场清单测试夹具（Anthropic 公开数据）
 
 | 项 | 内容 |
@@ -138,6 +158,7 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | [Tauri 官方目录组件](https://github.com/tauri-apps/plugins-workspace/tree/6aa2854f314481a459be1189b02c65a2450789ab/plugins/dialog)：tauri-plugin-dialog 2.7.3、tauri-plugin-fs 2.5.2、tauri-plugin 2.6.3 | Apache-2.0 OR MIT，本次选择 MIT | 原生目录选择及其运行、构建依赖。版权为 2017–Present Tauri Apps Contributors、2019–2022 The Tauri Programme 及 2019–2024 Tauri Programme；许可原文保存于 `licenses/tauri-dialog-MIT.txt`，随包进入 `legal/upstream/tauri-dialog-MIT.txt`。MIT 允许商业使用，分发保留版权和许可全文。 |
 | [rfd](https://github.com/PolyMeilex/rfd/tree/a7116955d61dad7e7ebd7a2e870ab38c2abe5223) 0.16.1 | MIT | 原生文件对话框。Copyright (c) 2022 Bartłomiej Maryńczak；许可原文保存于 `licenses/rfd-MIT.txt`，随包进入 `legal/upstream/rfd-MIT.txt`。MIT 允许商业使用，分发保留版权和许可全文。 |
 | [sharp](https://github.com/lovell/sharp) / libvips | Apache-2.0 / LGPL-3.0-or-later | 服务端图片处理；商业版需履行 LGPL 或替换（见 §H） |
+| [node-unrar-js](https://github.com/YuJianrong/node-unrar.js) 2.0.2 | 包装层 MIT（Copyright (c) 2017 Jianrong Yu）；内置官方 UnRAR 6.1.7 编成的 WASM 适用 UnRAR 许可（允许在任意软件中处理 RAR 压缩包，禁止用于开发 RAR 压缩器或还原压缩算法；上游 npm 包未随附 UnRAR 许可全文，待核补） | 服务端解压上传的 RAR 压缩包，只做解压不实现压缩；社区版与商业版可用，分发时保留 MIT 与 UnRAR 许可声明 |
 | PGMQ（Postgres 扩展） | 见上游仓库（待核） | 队列；商业版默认排除，法务复核后使用（见 §H） |
 | Node.js 运行时与工具链（pnpm/Turborepo/Biome/Vitest） | MIT / Apache-2.0 等 | 构建与测试；打包进产物的部分见 G2 |
 | Temurin JDK 21（`runtime/jdk`） | GPLv2+CE | 桌面内置 Java 运行时；保留 NOTICE 与源码获取方式（见 §H） |
@@ -264,6 +285,7 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | 资产 | 许可 | 商业版 | 义务/动作 |
 | --- | --- | --- | --- |
 | ZCode（含移植 UI） | Apache-2.0 | 绿 | 保留 `LICENSE`/`NOTICE.md`，标注修改，不用商标；确认版权人（现写 Z.AI Co., Ltd，上游无 Copyright 行）；补齐 `packages/zcode-*` 缺失的 LICENSE 文本 |
+| OpenMausBot 核心 CLI 驱动层（排除 `enterprise/` 与 `grok-build/`） | Apache-2.0（含 T3 Code MIT 来源声明） | 绿 | 保留 `licenses/openmausbot-LICENSE.txt` 与 `licenses/openmausbot-NOTICE.txt`，文件头注明修改，不使用 OpenMausBot / MausBot 商标 |
 | futureFlow（`flow/`） | MIT | 绿 | 保留 `Copyright (c) 2026 future73807` 与 MIT 全文；发布前核对固定提交远端可获取性 |
 | `cua-driver`（`apps/cua-driver/`） | MIT | 绿 | 保留 `licenses/cua-MIT.txt` 与 `apps/cua-driver/THIRD_PARTY_NOTICES.md`；已剔除 FSL-1.1-MIT 与 AGPL-3.0 组件，不得使用 `Cua` 商标 |
 | Loomic（项目前身） | MIT | 绿 | 保留 `licenses/loomic-MIT.txt` 与 `COPYRIGHT.md`；取得 Xinmin Zeng 书面来源确认 |

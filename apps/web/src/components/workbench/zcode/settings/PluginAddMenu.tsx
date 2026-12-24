@@ -1,5 +1,3 @@
-import { ChevronDown, Loader2, Plus, Sparkles } from "lucide-react";
-import type { CreateTaskRequest } from "@zui/app-shell/types.js";
 import { Button } from "@zui/components/ui/button.js";
 import {
   DropdownMenu,
@@ -9,18 +7,33 @@ import {
 } from "@zui/components/ui/dropdown-menu.js";
 import { usePluginCreator } from "@zui/hooks/usePluginCreator.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import { TID_PLUGIN_STORE_BROWSE } from "@zcode/shared";
+import type { CreateTaskRequest } from "@zui/app-shell/types.js";
+import {
+  ChevronDown,
+  FileArchive,
+  Globe,
+  Link,
+  Loader2,
+  Store,
+  WandSparkles,
+} from "lucide-react";
 
 export function PluginAddMenu({
   onCreateTask,
+  onBrowsePlugins,
+  onInstallUrl,
+  onInstallArchive,
   onAddMarketplace,
-  onInstallSource,
   testId,
   workspacePath,
   workspaceIdentity,
 }: {
   onCreateTask?: (request?: CreateTaskRequest) => void;
+  onBrowsePlugins?: () => void;
+  onInstallUrl?: () => void;
+  onInstallArchive?: () => void;
   onAddMarketplace: () => void;
-  onInstallSource?: () => void;
   testId: string;
   workspacePath?: string | null;
   workspaceIdentity?: string | null;
@@ -37,20 +50,43 @@ export function PluginAddMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" data-testid="plugin-add-menu">
-        {onInstallSource ? <DropdownMenuItem data-testid="plugin-store-install-source-menu-item" onSelect={onInstallSource}><Plus className="size-4" aria-hidden="true" />从链接或目录安装</DropdownMenuItem> : null}
+        {onBrowsePlugins ? (
+          <DropdownMenuItem data-testid={TID_PLUGIN_STORE_BROWSE} onSelect={onBrowsePlugins}>
+            <Store className="size-4" aria-hidden="true" />
+            {intl.formatMessage({ id: "pluginCreator.browse" })}
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem
           data-testid="plugin-create-menu-item"
           disabled={creator.busy || !creator.available}
           onSelect={() => void creator.create()}
         >
-          <Sparkles className="size-4" aria-hidden="true" />
+          <WandSparkles className="size-4" aria-hidden="true" />
           {intl.formatMessage({ id: "pluginCreator.create" })}
         </DropdownMenuItem>
+        {onInstallUrl ? (
+          <DropdownMenuItem
+            data-testid="plugin-install-url-menu-item"
+            onSelect={onInstallUrl}
+          >
+            <Link className="size-4" aria-hidden="true" />
+            {intl.formatMessage({ id: "pluginCreator.installFromUrl" })}
+          </DropdownMenuItem>
+        ) : null}
+        {onInstallArchive ? (
+          <DropdownMenuItem
+            data-testid="plugin-install-archive-menu-item"
+            onSelect={onInstallArchive}
+          >
+            <FileArchive className="size-4" aria-hidden="true" />
+            {intl.formatMessage({ id: "pluginCreator.installFromZip" })}
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem
-          data-testid="plugin-store-add-source-menu-item"
+          data-testid="plugin-add-marketplace-menu-item"
           onSelect={onAddMarketplace}
         >
-          <Plus className="size-4" aria-hidden="true" />
+          <Globe className="size-4" aria-hidden="true" />
           {intl.formatMessage({ id: "pluginCreator.addMarketplace" })}
         </DropdownMenuItem>
       </DropdownMenuContent>

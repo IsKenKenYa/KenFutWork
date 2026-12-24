@@ -10,6 +10,7 @@ import { PassThrough, Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { zipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
+import { rarFixture, tarArchiveOf } from "../../utils/archive-test.fixture.js";
 import { SkillImportSourceError } from "./import-source-support.js";
 import { extractZipSource } from "./import-source-zip.js";
 
@@ -161,9 +162,80 @@ describe("zip 来源解压", () => {
     expect(result.fileCount).toBe(0);
   });
 
-  it("不是 zip 的字节流给「无法解压」原因，不静默当作空包", async () => {
+  it("不是压缩包的字节流给「无法解压」原因，不静默当作空包", async () => {
     const { promise } = extract(Buffer.from("这绝对不是一个 zip 包"));
     await expect(promise).rejects.toThrow(SkillImportSourceError);
+  });
+
+  it("支持 TAR、TAR.GZ 与 RAR 压缩包", async () => {
+    const files = {
+      "SKILL.md": "---\nname: demo\n---\n",
+      "scripts/run.py": "print(1)",
+    };
+    const formats: Array<{
+      options: { gzip?: boolean };
+      label: string;
+    }> = [
+      { options: {}, label: "skills.tar" },
+      { options: { gzip: true }, label: "skills.tar.gz" },
+    ];
+    for (const format of formats) {
+      const archive = await tarArchiveOf(files, format.options);
+      const { destination, promise } = extract(archive);
+      const result = await promise;
+      expect(result.fileCount, format.label).toBe(2);
+      expect(
+        readFileSync(join(destination, "SKILL.md"), "utf8"),
+        format.label,
+      ).toContain("name: demo");
+      expect(
+        readFileSync(join(destination, "scripts/run.py"), "utf8"),
+        format.label,
+      ).toBe("print(1)");
+    }
+
+    const rar = extract(rarFixture("skills.rar"));
+    const rarResult = await rar.promise;
+    expect(rarResult.fileCount).toBe(2);
+    expect(readFileSync(join(rar.destination, "SKILL.md"), "utf8")).toBe(
+      "---\nname: rar-demo\ndescription: RAR 技能\nauthor: tester\n---\n\n# RAR 技能\n",
+    );
+    expect(readFileSync(join(rar.destination, "scripts/run.py"), "utf8")).toBe(
+      "print('rar')\n",
+    );
+    expect(existsSync(join(rar.destination, "assets"))).toBe(true);
+  });
+
+  it("TAR 与 RAR 越界路径整包拒绝，超预算与条目上限抛 413", async () => {
+    const traversal = extract(
+      await tarArchiveOf({
+        "SKILL.md": "内容",
+        "../evil.txt": "越界",
+      }),
+    );
+    await expect(traversal.promise).rejects.toThrow(/暂存目录之外/);
+    const tooLarge = extract(
+      await tarArchiveOf({ "a.txt": "x".repeat(64), "b.txt": "y".repeat(64) }),
+      { maxBytes: 100 },
+    );
+    await expect(tooLarge.promise).rejects.toMatchObject({ statusCode: 413 });
+
+    const rarTraversal = extract(rarFixture("traversal.rar"));
+    await expect(rarTraversal.promise).rejects.toThrow(/暂存目录之外/);
+    const rarTooLarge = extract(rarFixture("budget.rar"), { maxBytes: 200 });
+    await expect(rarTooLarge.promise).rejects.toMatchObject({
+      statusCode: 413,
+    });
+    const rarTooMany = extract(rarFixture("budget.rar"), { maxEntries: 1 });
+    await expect(rarTooMany.promise).rejects.toMatchObject({
+      statusCode: 413,
+    });
+    await expect(rarTooMany.promise).rejects.toThrow(/超过 1 个上限/);
+    const rarEncrypted = extract(rarFixture("encrypted.rar"));
+    await expect(rarEncrypted.promise).rejects.toMatchObject({
+      statusCode: 400,
+    });
+    await expect(rarEncrypted.promise).rejects.toThrow("不支持加密的压缩包。");
   });
 
   it("中途中止以中止原因结束", async () => {

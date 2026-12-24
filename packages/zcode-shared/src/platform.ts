@@ -578,6 +578,17 @@ export interface HostWorkbenchNavigation {
   setActiveMode(mode: HostWorkbenchMode): void;
 }
 
+/** 技能市场源摘要（官方 npm / skills.sh 或用户添加的自定义清单）。 */
+export interface HostSkillMarketplaceSource {
+  id: string;
+  name: string;
+  kind: "official" | "builtin" | "custom";
+  url: string | null;
+  state: "ready" | "failed";
+  count: number;
+  message: string | null;
+}
+
 /** 技能市场条目（宿主返回的只读摘要）。 */
 export interface HostSkillMarketplaceItem {
   packageName: string;
@@ -589,11 +600,15 @@ export interface HostSkillMarketplaceItem {
   homepage?: string;
   repository?: string;
   license?: string;
+  installUrl?: string;
+  sourceId?: string;
+  sourceName?: string;
 }
 
 export interface HostSkillMarketplaceSearchResult {
   skills: readonly HostSkillMarketplaceItem[];
   total: number;
+  sources?: readonly HostSkillMarketplaceSource[];
 }
 
 /** 已暂存的技能导入来源：git 仓库快照或 zip 压缩包。 */
@@ -617,6 +632,10 @@ export interface HostMcpMarketplaceServer {
   category: string | null;
   homepage: string | null;
   kind: "stdio" | "http";
+  /** 来源市场源标识（official 或自定义源 id）。 */
+  sourceId?: string;
+  /** 来源市场展示名。 */
+  sourceName?: string;
   /** 启动命令与参数，或远程地址。 */
   summary: string;
   /** 添加时要填的变量（`${VAR}`、`${VAR:-默认值}`、`user_config.*`）。 */
@@ -635,7 +654,41 @@ export interface HostMcpMarketplaceServer {
   unsupportedReason: string | null;
 }
 
+/** 官方 MCP 注册表条目（registry.modelcontextprotocol.io）。 */
+export interface HostMcpRegistryServer {
+  name: string;
+  description: string;
+  version: string;
+  repositoryUrl: string | null;
+  kind: "stdio" | "http";
+  installable: boolean;
+  unsupportedReason: string | null;
+  suggestedCommand: string | null;
+  suggestedArgs: readonly string[];
+  suggestedUrl: string | null;
+  suggestedName: string;
+}
+
+/** MCP 市场源摘要（官方 Claude Code 市场、官方注册表或自定义 JSON 清单）。 */
+export interface HostMcpMarketplaceSource {
+  id: string;
+  name: string;
+  kind: "official" | "builtin" | "custom";
+  url: string | null;
+  state: "loading" | "ready" | "failed";
+  count: number;
+  message: string | null;
+}
+
 /** 市场读取快照：首次读取时逐条增长，读完整体替换并缓存。 */
+export interface HostMarketSourceValidateResult {
+  url: string;
+  name: string | null;
+  description: string | null;
+  count: number;
+  kind: string | null;
+}
+
 export interface HostMcpMarketplaceSnapshot {
   marketplace: { name: string; owner: string } | null;
   /** loading：首次读取进行中（servers 是已读到的部分）；ready：有完整结果；failed：读不到且无旧结果。 */
@@ -647,6 +700,8 @@ export interface HostMcpMarketplaceSnapshot {
   unreadable: number;
   completedAt: number | null;
   servers: readonly HostMcpMarketplaceServer[];
+  /** 各市场源状态与条目统计（官方 + 自定义源）。 */
+  sources?: readonly HostMcpMarketplaceSource[];
   message: string | null;
 }
 
@@ -673,6 +728,15 @@ export interface IPlatformService {
     marketplaceSources: boolean;
     instanceScope?: boolean;
   };
+  /** 宿主接通的插件市场源校验入口；与 MCP/技能市场源弹窗共用「校验」动作。 */
+  pluginMarketSourceValidate?: (input: {
+    url: string;
+  }) => Promise<HostMarketSourceValidateResult>;
+  /** 宿主接通的插件 ZIP 来源：上传到服务端解压后按门禁检查/安装；未声明时不出现入口。 */
+  pluginSourceZip?: {
+    inspect(input: { file: File }): Promise<unknown>;
+    install(input: { file: File }): Promise<unknown>;
+  };
   /** 外部Agent扫描/同步的实际支持态；不将安装包伪装文件目录。 */
   supportsExternalAgentSettingsSync?: boolean;
   /** 宿主已接通的原设置能力；不将数据库记录视为目录或符号链接。 */
@@ -687,10 +751,24 @@ export interface IPlatformService {
       query: string;
       page: number;
       limit: number;
+      /** 指定市场源 id（如 "official" / "custom:0"）；缺省或 "all" 查全部。 */
+      source?: string;
+      /** 传 true 时跳过自定义市场源缓存。 */
+      refresh?: boolean;
     }): Promise<HostSkillMarketplaceSearchResult>;
     install(input: {
       packageName: string;
+      installUrl?: string;
     }): Promise<{ status: "added" | "alreadyInstalled" }>;
+    marketSources?: {
+      list(): Promise<string[]>;
+      listNames?: () => Promise<Record<string, string>>;
+      validate?: (input: {
+        url: string;
+      }) => Promise<HostMarketSourceValidateResult>;
+      add(input: { url: string; name?: string }): Promise<string[]>;
+      remove(input: { url: string }): Promise<string[]>;
+    };
   };
   /**
    * 宿主接通的技能导入来源（git 仓库 / zip 包暂存）；未声明的平台不出现对应入口。
@@ -715,6 +793,29 @@ export interface IPlatformService {
       name: string;
       values: Record<string, string>;
     }): Promise<{ status: "added" | "alreadyInstalled" }>;
+    /** 检索官方 MCP Registry（registry.modelcontextprotocol.io）。 */
+    searchRegistry?: (input: {
+      query: string;
+      limit?: number;
+      refresh?: boolean;
+    }) => Promise<{ servers: readonly HostMcpRegistryServer[]; count: number }>;
+    /** 将官方 MCP Registry 条目直接写入实例 MCP 列表。 */
+    addRegistryServer?: (input: {
+      name: string;
+      kind: "stdio" | "http";
+      command?: string;
+      args?: readonly string[];
+      url?: string;
+    }) => Promise<{ status: "added" | "alreadyInstalled" }>;
+    marketSources?: {
+      list(): Promise<string[]>;
+      listNames?: () => Promise<Record<string, string>>;
+      validate?: (input: {
+        url: string;
+      }) => Promise<HostMarketSourceValidateResult>;
+      add(input: { url: string; name?: string }): Promise<string[]>;
+      remove(input: { url: string }): Promise<string[]>;
+    };
   };
   mcpSettingsCapabilities?: {
     databaseRecords: boolean;

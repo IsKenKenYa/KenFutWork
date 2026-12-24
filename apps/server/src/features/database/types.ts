@@ -15,6 +15,8 @@ import type {
   DatabaseEngine,
   DatabaseEngineOptions,
   DatabaseEnvironment,
+  DatabaseObjectDefinitionQuery,
+  DatabaseObjectDefinitionResponse,
   DatabaseObjectSummary,
   DatabaseObjectsQuery,
   DatabaseObjectsResponse,
@@ -154,6 +156,12 @@ export interface DatabaseDriver {
     query: DatabaseObjectsQuery,
     timeoutMs: number,
   ): Promise<DatabaseObjectSummary[]>;
+  /** 读取扩展对象（索引/存储过程/函数/序列/触发器/类型）的 CREATE 语句或源码。 */
+  getObjectDefinition?(
+    target: DatabaseDriverConnectTarget,
+    query: DatabaseObjectDefinitionQuery,
+    timeoutMs: number,
+  ): Promise<DatabaseObjectDefinitionResponse>;
   readTableData(
     target: DatabaseDriverConnectTarget,
     request: DatabaseTableDataRequest,
@@ -247,6 +255,11 @@ export interface DatabaseService {
     connectionId: string,
     query: DatabaseObjectsQuery,
   ): Promise<DatabaseObjectsResponse>;
+  getObjectDefinition(
+    ctx: DatabaseExecutionContext,
+    connectionId: string,
+    query: DatabaseObjectDefinitionQuery,
+  ): Promise<DatabaseObjectDefinitionResponse>;
   readTableData(
     ctx: DatabaseExecutionContext,
     connectionId: string,

@@ -124,6 +124,8 @@ import {
   databaseDriverRemoveJarRequestSchema,
   databaseDriverStatusResponseSchema,
   databaseDriverUninstallRequestSchema,
+  databaseObjectDefinitionQuerySchema,
+  databaseObjectDefinitionResponseSchema,
   databaseObjectsQuerySchema,
   databaseObjectsResponseSchema,
   databasePolicyUpdateRequestSchema,
@@ -182,6 +184,10 @@ import {
   generateTextResponseSchema,
   generateVideoRequestSchema,
   generationSubmissionSchema,
+  groupChatCreateRequestSchema,
+  groupChatListResponseSchema,
+  groupChatMessageRequestSchema,
+  groupChatSummarySchema,
   harnessProviderListResponseSchema,
   harnessStorageMetricsQuerySchema,
   harnessStorageMetricsResponseSchema,
@@ -218,6 +224,8 @@ import {
   localAccessTicketRequestSchema,
   localAccessTicketResponseSchema,
   marketplaceInstallRequestSchema,
+  marketSourceValidateRequestSchema,
+  marketSourceValidateResponseSchema,
   mcpOAuthAuthorizeRequestSchema,
   mcpOAuthAuthorizeResponseSchema,
   mcpOAuthCallbackQuerySchema,
@@ -2978,7 +2986,7 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     }),
     summary: "读取 Claude Code 市场的 MCP 服务",
     description:
-      "官方市场 anthropics/claude-plugins-official 的 MCP 服务随插件分发。首次调用在后台开始读取（约十几秒），按 checked/total 轮询进度；state=loading 时 servers 是已读到的部分，读完整体替换并缓存，缓存过期先给旧结果再后台重读。未装配市场返回 503。",
+      "合并官方市场 anthropics/claude-plugins-official 与用户自定义 mcpMarketSources 清单的 MCP 服务，响应携带 sources（各市场源状态与条目数）及条目 sourceId/sourceName。首次调用在后台开始读取，按 checked/total 轮询进度；state=loading 时 servers 是已读到的部分，读完整体替换并缓存，缓存过期先给旧结果再后台重读。未装配市场返回 503。",
   },
   {
     method: "post",
@@ -2991,6 +2999,18 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "按市场定义添加 MCP 服务器",
     description:
       "按市场条目 id 取回服务定义，用 values 替换声明里的变量后落库并连接；同名已存在返回 409，定义不在当前结果或变量缺失返回 400 mcp_marketplace_failed。需已授权的本机接入。",
+  },
+  {
+    method: "post",
+    path: "/api/mcp/claude-marketplace/sources/validate",
+    tag: "mcp",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: marketSourceValidateRequestSchema,
+    responseSchema: marketSourceValidateResponseSchema,
+    summary: "校验自定义 MCP 市场清单地址",
+    description:
+      "只读拉取并校验用户填写的 MCP 市场 JSON 地址（需包含 mcpServers 对象及有效条目），返回清单名称、说明与条目数量，不写入实例设置。未装配市场返回 503，地址或清单无效返回 400。",
   },
   {
     method: "post",
@@ -3170,7 +3190,19 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     responseSchema: pluginMarketSourcesResponseSchema,
     summary: "读取外部插件市场源",
     description:
-      "按部署配置（KENFUTWORK_PLUGIN_MARKET_SOURCES）逐个读取外部市场清单，归一化为可安装条目并识别 Claude Code / Pi / DSH 生态；未配置来源返回 503。读取失败如实返回 state=error 与原因，不静默返回空列表。只读公开文件，响应不含任何凭据。",
+      "合并环境变量（KENFUTWORK_PLUGIN_MARKET_SOURCES，只读）与实例设置（pluginMarketSources，可增删）中的外部市场清单，归一化为可安装条目并识别 Claude Code / Pi / DSH 生态；未装配服务返回 503。读取失败如实返回 state=error 与原因，不静默返回空列表。只读公开文件，响应不含任何凭据。",
+  },
+  {
+    method: "post",
+    path: "/api/plugins/market-sources/validate",
+    tag: "plugins",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: marketSourceValidateRequestSchema,
+    responseSchema: marketSourceValidateResponseSchema,
+    summary: "校验外部插件市场清单地址",
+    description:
+      "只读拉取并校验用户填写的外部插件市场 JSON 地址（需包含 plugins 数组），返回清单名称、生态类型（claude/pi/dsh）、说明与条目数量，不写入实例设置。未装配服务返回 503，地址或清单无效返回 400。",
   },
   {
     method: "post",
@@ -3195,6 +3227,30 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "安装插件",
     description:
       "拉取并安装第三方插件，安装前过兼容性门禁，未通过返回 422 及完整报告。body 含 builtin 字段时走内置安装分支。需已授权的本机接入。",
+  },
+  {
+    method: "post",
+    path: "/api/plugins/inspect-zip",
+    tag: "plugins",
+    auth: "local",
+    successStatus: 200,
+    multipart: { fileField: "file" },
+    responseSchema: pluginInspectResponseSchema,
+    summary: "预检插件压缩包",
+    description:
+      "以 multipart 上传单个压缩包（支持 ZIP、RAR、TAR、TAR.GZ），在内存中解压出 bundle 文本文件并过兼容性门禁，不落盘不装载；越界路径、超量文件与超预算体积返回 400/413。",
+  },
+  {
+    method: "post",
+    path: "/api/plugins/install-zip",
+    tag: "plugins",
+    auth: "local",
+    successStatus: 201,
+    multipart: { fileField: "file" },
+    responseSchema: pluginInstallResponseSchema,
+    summary: "从压缩包安装插件",
+    description:
+      "以 multipart 上传单个压缩包（支持 ZIP、RAR、TAR、TAR.GZ），解压并校验通过后安装到本实例，生命周期脚本一律拒绝；兼容性门禁未通过返回 422 与完整报告。",
   },
   {
     method: "get",
@@ -3744,6 +3800,82 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     description:
       "在当前本地实例作用域内导出指定会话的完整 Markdown 或 JSON 对话记录，自动剔除内部凭据与原始大二进制，仅保留可读对话与工具摘要；会话不存在或跨实例返回 404。",
   },
+  // ---- group-chats.ts（多 Agent 群聊与会话级 Agent 归属）----
+  {
+    method: "get",
+    path: "/api/conversations/agents",
+    tag: "settings",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: groupChatListResponseSchema,
+    summary: "列出普通对话与多 Agent 群聊",
+    description:
+      "返回当前本地实例下未删除、未归档的普通单 Agent 对话与多 Agent 群聊（按更新时间倒序），含 conversationKind、agentRef、groupAdminAgentRef 与 groupMembers，与 Task 折叠分组相互独立。",
+  },
+  {
+    method: "post",
+    path: "/api/group-chats",
+    tag: "settings",
+    auth: "local",
+    successStatus: 201,
+    requestSchema: groupChatCreateRequestSchema,
+    responseSchema: groupChatSummarySchema,
+    summary: "创建多 Agent 群聊",
+    description:
+      "在当前实例下创建一条 conversation_kind=group 的群聊根会话，校验至少两名不同成员且管理员属于已选成员列表，支持内置引擎与本机 CLI Agent 混编。",
+  },
+  {
+    method: "patch",
+    path: "/api/conversations/:id/agent",
+    tag: "settings",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: z.object({ agentRef: z.string().trim().min(1).max(160) }),
+    responseSchema: groupChatSummarySchema,
+    summary: "设置单人对话的 Agent 归属",
+    description:
+      "仅允许在空白单人对话上绑定或切换 agentRef；已有历史消息时拒绝静默切换并返回 409，要求新建对话或创建分支。",
+  },
+  {
+    method: "post",
+    path: "/api/group-chats/:id/messages",
+    tag: "settings",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: groupChatMessageRequestSchema,
+    responseSchema: z.object({
+      id: z.string(),
+      sendId: z.string(),
+      targets: z.array(z.string()),
+      replayed: z.boolean(),
+      runIds: z.array(z.string()).optional(),
+    }),
+    summary: "向群聊发送消息并触发管理员或被 @ 成员",
+    description:
+      "支持结构化 mentions 或正文 @成员名 直接唤起目标成员；未指定时默认交给群聊管理员 Agent 处理。sendId 提供幂等去重，同键参数冲突返回 409。",
+  },
+  {
+    method: "post",
+    path: "/api/group-chats/:id/stop",
+    tag: "settings",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: z.object({ stopped: z.boolean(), id: z.string() }),
+    summary: "停止群聊中的全部在途运行",
+    description:
+      "取消指定群聊会话下管理员及全部成员 Agent 的在途 Run，并等待取消结算。",
+  },
+  {
+    method: "delete",
+    path: "/api/group-chats/:id",
+    tag: "settings",
+    auth: "local",
+    successStatus: 200,
+    responseSchema: z.object({ deleted: z.boolean(), id: z.string() }),
+    summary: "删除多 Agent 群聊",
+    description:
+      "按软删除墓碑规则清空 state、agent_ref、group_admin_agent_ref 与 group_members，同步清理关联的团队任务板与消息板，阻止迟到消息复活已删群聊。",
+  },
   // ---- settings.ts（实例设置）----
   {
     method: "get",
@@ -3867,9 +3999,9 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     successStatus: 201,
     multipart: { fileField: "file" },
     responseSchema: skillImportSourceResponseSchema,
-    summary: "暂存 zip 包技能来源",
+    summary: "暂存压缩包技能来源",
     description:
-      "上传 ZIP 压缩包并解压到本机临时目录，供导入对话框选择其中的技能；越界路径整包拒绝，解压字节与条目数受实例设置约束。",
+      "上传压缩包（支持 ZIP、RAR、TAR、TAR.GZ）并解压到本机临时目录，供导入对话框选择其中的技能；越界路径整包拒绝，解压字节与条目数受实例设置约束。",
   },
   {
     method: "delete",
@@ -3976,10 +4108,31 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     querySchema: z.object({
       q: z.string().optional().describe("搜索关键词"),
       page: z.string().optional().describe("页码"),
-      limit: z.string().optional().describe("每页条数"),
+      limit: z.string().optional().describe("每页条数（1-100）"),
+      source: z
+        .string()
+        .optional()
+        .describe("市场源筛选：all（默认）/ official / custom:<index>"),
+      refresh: z
+        .string()
+        .optional()
+        .describe("传 1 跳过自定义市场源缓存重新读取"),
     }),
     summary: "搜索技能市场",
-    description: "经 npm registry 搜索 skills.sh 技能市场。市场故障返回 502。",
+    description:
+      "合并内置 skills.sh（npm registry）与用户自定义 skillMarketSources 清单进行搜索和分页，支持按 source 切换单个市场源并返回 sources 源状态与条目统计。市场故障返回 502。",
+  },
+  {
+    method: "post",
+    path: "/api/skills/marketplace/sources/validate",
+    tag: "skills",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: marketSourceValidateRequestSchema,
+    responseSchema: marketSourceValidateResponseSchema,
+    summary: "校验自定义技能市场清单地址",
+    description:
+      "只读拉取并校验用户填写的技能市场 JSON 地址（需包含 skills 数组），返回清单名称、说明与条目数量，不写入实例设置。地址或清单无效返回 400。",
   },
   {
     method: "get",
@@ -4525,6 +4678,18 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "按类型懒加载数据库对象",
     description:
       "按指定模式与对象类型查询索引、存储过程、函数、序列、触发器、自定义数据类型或表空间。",
+  },
+  {
+    method: "get",
+    path: "/api/database/connections/{id}/object-definition",
+    tag: "database",
+    auth: "local",
+    successStatus: 200,
+    querySchema: databaseObjectDefinitionQuerySchema,
+    responseSchema: databaseObjectDefinitionResponseSchema,
+    summary: "读取扩展对象的定义",
+    description:
+      "读取索引、存储过程、函数、序列、触发器或自定义数据类型的 CREATE 语句或源码；当前引擎不支持时返回说明。",
   },
   {
     method: "post",

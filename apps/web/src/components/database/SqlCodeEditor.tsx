@@ -33,6 +33,8 @@ export interface SqlCodeEditorProps {
   onRun?: (selectedOrFullSql: string) => void;
   readOnly?: boolean;
   className?: string;
+  /** 递增此值可将焦点移到编辑器（例如从对象菜单选择「编辑」）。 */
+  focusRequest?: number;
 }
 
 function resolveSqlDialect(engine: DatabaseEngine) {
@@ -176,6 +178,7 @@ export function SqlCodeEditor({
   onRun,
   readOnly = false,
   className = "",
+  focusRequest = 0,
 }: SqlCodeEditorProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -313,6 +316,10 @@ export function SqlCodeEditor({
       ),
     });
   }, [readOnly]);
+
+  useEffect(() => {
+    if (focusRequest > 0) viewRef.current?.focus();
+  }, [focusRequest]);
 
   return (
     <div

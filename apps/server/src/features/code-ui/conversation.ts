@@ -1312,6 +1312,34 @@ export function createCodeUiConversation(input: {
         const capacity =
           event.contextWindowTokens ??
           (projectedRun === event.runId ? contextWindow?.maxTokens : undefined);
+        const roundSpeed = (value: number) => Math.round(value * 10) / 10;
+        const nextLastSpeed =
+          !event.agentCallId &&
+          event.outputTokens > 0 &&
+          event.durationMs !== undefined &&
+          event.durationMs > 0
+            ? roundSpeed(event.outputTokens / (event.durationMs / 1000))
+            : (contextWindow?.speed?.lastTokensPerSecond ?? null);
+        const nextAvgSpeed =
+          !event.agentCallId && event.modelAvgTokensPerSecond !== undefined
+            ? roundSpeed(event.modelAvgTokensPerSecond)
+            : !event.agentCallId &&
+                event.runSpeedOutputTokens !== undefined &&
+                event.runSpeedOutputTokens > 0 &&
+                event.runSpeedDurationMs !== undefined &&
+                event.runSpeedDurationMs > 0
+              ? roundSpeed(
+                  event.runSpeedOutputTokens /
+                    (event.runSpeedDurationMs / 1000),
+                )
+              : (contextWindow?.speed?.avgTokensPerSecond ?? null);
+        const speed =
+          nextLastSpeed !== null || nextAvgSpeed !== null
+            ? {
+                avgTokensPerSecond: nextAvgSpeed,
+                lastTokensPerSecond: nextLastSpeed,
+              }
+            : undefined;
         if (
           contextWindow &&
           !projectedRun &&
@@ -1321,6 +1349,7 @@ export function createCodeUiConversation(input: {
           root.usage.contextWindow = {
             ...contextWindow,
             maxTokens: event.contextWindowTokens,
+            ...(speed ? { speed } : {}),
           };
         } else if (
           (!contextWindow || projectedRun === event.runId) &&
@@ -1343,6 +1372,7 @@ export function createCodeUiConversation(input: {
                   ? event.runCachedInputTokens / event.runInputTokens
                   : null,
             },
+            ...(speed ? { speed } : {}),
           };
           contextWindowProjections.set(root.sessionId, event.runId);
         }

@@ -1,0 +1,37 @@
+{
+  "name": "kenfutwork-local-agents",
+  "version": "1.0.0",
+  "description": "智能体团队插件：接入本机各类智能体，支持在会话中选择不同智能体、切换模型来源与创建多智能体群聊协作。",
+  "type": "module",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "README.md",
+    "assets/icon.svg",
+    "assets/kenfutwork-logo.svg",
+    "assets/brand-icons.js",
+    "assets/panel.html",
+    "assets/panel.js"
+  ],
+  "license": "GPL-3.0",
+  "kenfutwork": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "title": "智能体团队",
+    "category": "Agent 能力",
+    "assets": true,
+    "scope": "shared",
+    "icon": "assets/icon.svg",
+    "ui": [
+      {
+        "id": "local-agents",
+        "title": "智能体团队",
+        "slot": "sidebar",
+        "url": "assets/panel.html",
+        "icon": "assets/icon.svg"
+      }
+    ]
+  }
+}

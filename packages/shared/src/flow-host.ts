@@ -413,7 +413,11 @@ export function resolveFlowEntry(input: {
 export type FfEmbedOutboundMessage =
   | { type: "ff-embed/hello-ack"; version: string }
   | { type: "ff-embed/identity"; version: string; hostToken: string }
-  | { type: "ff-embed/navigate"; version: string; path: string };
+  | { type: "ff-embed/navigate"; version: string; path: string }
+  | { type: "ff-embed/theme"; version: string; mode: FlowThemeMode };
+
+/** 宿主外观（flow 据此切换自己的浅色 / 深色两套界面）。 */
+export type FlowThemeMode = "light" | "dark";
 
 export function buildFlowHelloAck(version: string): FfEmbedOutboundMessage {
   return { type: "ff-embed/hello-ack", version };
@@ -431,6 +435,13 @@ export function buildFlowNavigate(
   path: string,
 ): FfEmbedOutboundMessage {
   return { type: "ff-embed/navigate", version, path };
+}
+
+export function buildFlowTheme(
+  version: string,
+  mode: FlowThemeMode,
+): FfEmbedOutboundMessage {
+  return { type: "ff-embed/theme", version, mode };
 }
 
 /** flow 前端会发来的消息类型（宿主侧只认这个集合，其余忽略）。 */

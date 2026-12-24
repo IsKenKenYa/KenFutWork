@@ -319,8 +319,13 @@ export async function readPluginDefinitions(input: {
   servers: RawServerDefinition[];
   userConfig: UserConfigMap;
 }> {
+  // 两个文件彼此独立，并行读取把单插件等待从两轮 RTT 压到一轮；合并顺序仍保持
+  // `.mcp.json` 在前、`plugin.json` 在后（同名服务后者覆盖前者）。
+  const [mcpText, manifestText] = await Promise.all([
+    input.readFile(".mcp.json"),
+    input.readFile(".claude-plugin/plugin.json"),
+  ]);
   const merged = new Map<string, RawServerDefinition>();
-  const mcpText = await input.readFile(".mcp.json");
   if (mcpText !== null) {
     for (const definition of readServersFromDocument(
       parseJsonObject(mcpText, ".mcp.json"),
@@ -330,25 +335,32 @@ export async function readPluginDefinitions(input: {
     }
   }
 
-  const manifestText = await input.readFile(".claude-plugin/plugin.json");
   if (manifestText === null) {
     return { servers: [...merged.values()], userConfig: {} };
   }
   const manifest = parseJsonObject(manifestText, "plugin.json");
   if ("mcpServers" in manifest) {
     // 声明可以是单个形状，也可以是多种形状的数组（Claude Code 按顺序合并）
-    for (const shape of [manifest.mcpServers].flat()) {
+    const shapes = [manifest.mcpServers].flat();
+    const resolvedPaths: Array<string | null> = shapes.map((shape) => {
+      if (typeof shape !== "string") return null;
+      if (/^https?:\/\//u.test(shape) || /\.(?:mcpb|dxt)$/iu.test(shape)) {
+        throw new ClaudeMarketplaceError("插件用 MCP 安装包声明服务。");
+      }
+      const relativePath = normalizePluginRelativePath(shape);
+      if (!relativePath) {
+        throw new ClaudeMarketplaceError(`插件声明的文件路径不合法：${shape}`);
+      }
+      return relativePath;
+    });
+    const externalTexts = await Promise.all(
+      resolvedPaths.map((relativePath) =>
+        relativePath ? input.readFile(relativePath) : Promise.resolve(null),
+      ),
+    );
+    for (const [index, shape] of shapes.entries()) {
       if (typeof shape === "string") {
-        if (/^https?:\/\//u.test(shape) || /\.(?:mcpb|dxt)$/iu.test(shape)) {
-          throw new ClaudeMarketplaceError("插件用 MCP 安装包声明服务。");
-        }
-        const relativePath = normalizePluginRelativePath(shape);
-        if (!relativePath) {
-          throw new ClaudeMarketplaceError(
-            `插件声明的文件路径不合法：${shape}`,
-          );
-        }
-        const text = await input.readFile(relativePath);
+        const text = externalTexts[index] ?? null;
         if (text === null) {
           throw new ClaudeMarketplaceError(`插件声明的文件不存在：${shape}`);
         }

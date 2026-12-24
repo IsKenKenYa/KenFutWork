@@ -23,6 +23,12 @@ import type {
 } from "@zcode/shared";
 import { isZCodeAgentMcpStatusModeUnsupportedError, type IMcpSyncService } from "@zcode/services";
 import { Button } from "@zui/components/ui/button.js";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@zui/components/ui/dialog.js";
 import { toast } from "@zui/components/ui/toast.js";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
@@ -36,7 +42,6 @@ import {
   type McpEditorMode,
   type ServerScope,
 } from "@zui/settings/mcpSettingsShared.js";
-import { SettingsBreadcrumbReporter } from "@zui/settings/SettingsHeaderBreadcrumb.js";
 import { SettingsResourceHeaderActions } from "@zui/settings/SettingsResourceHeaderActions.js";
 import { PluginStoreAvatar } from "@zui/settings/PluginStoreAvatar.js";
 import {
@@ -61,6 +66,7 @@ import {
 } from "@zui/settings/SettingsResourceGroup.js";
 import { McpAddMenu } from "@zui/settings/McpAddMenu.js";
 import { McpMarketplaceDialog } from "@zui/settings/McpMarketplaceDialog.js";
+import { MarketplaceSourceDialog } from "@zui/settings/MarketplaceSourceDialog.js";
 import { RemoteSyncDialogs, shouldShowRemoteSyncActions } from "@zui/settings/RemoteSyncActions.js";
 import { useMcpStore } from "@zui/store/mcpStore.js";
 import { usePluginManagementStore } from "@zui/store/pluginManagementStore.js";
@@ -564,8 +570,6 @@ export function McpSettingsSection({
   onVisibleCountChange,
   onEditorOpenChange,
   onFormScopeKeyChange,
-  onOpenPluginStore,
-  showMarketplaceBreadcrumb = false,
 }: McpSettingsSectionProps) {
   const { intl, locale } = useZCodeIntl();
   const confirmDialog = useConfirmDialog();
@@ -624,6 +628,10 @@ export function McpSettingsSection({
   // MCP 市场由宿主提供（Claude Code 官方市场的 MCP 服务）；未接通时菜单里不出现这一项
   const mcpMarketplace = platform.mcpMarketplace;
   const [marketDialogOpen, setMarketDialogOpen] = useState(false);
+  const [marketSourceDialogOpen, setMarketSourceDialogOpen] = useState(false);
+  const [refreshingMarketSourceId, setRefreshingMarketSourceId] = useState<
+    string | null
+  >(null);
   const [remoteMcpSyncOpen, setRemoteMcpSyncOpen] = useState(false);
   const query = searchQuery;
   const [editorMode, setEditorMode] = useState<McpEditorMode>("form");
@@ -1384,87 +1392,13 @@ export function McpSettingsSection({
     platform.openExternal(authorizationUrl);
   }
 
-  if (isFormView) {
-    const closeFormView = () => {
-      editorReadGeneration.current += 1;
-      setShowForm(false);
-      setEditingServer(null);
-      setEditorMode("form");
-      onFormScopeKeyChange?.(null);
-    };
-    const pluginsBreadcrumbLabel = intl.formatMessage({ id: "settings.plugins.title" });
-    const formBreadcrumbLabel =
-      editingServer?.name ?? intl.formatMessage({ id: "settings.mcp.form.createTitle" });
-    return (
-      <div className="space-y-6">
-        <SettingsBreadcrumbReporter
-          items={
-            showMarketplaceBreadcrumb
-              ? [
-                  { label: pluginsBreadcrumbLabel, onSelect: closeFormView },
-                  { label: formBreadcrumbLabel },
-                ]
-              : [{ label: formBreadcrumbLabel }]
-          }
-          onSectionSelect={
-            showMarketplaceBreadcrumb && onOpenPluginStore ? onOpenPluginStore : closeFormView
-          }
-        />
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="min-w-0 space-y-1">
-              <h3 className="text-ui-xl font-semibold text-foreground">
-                {editingServer
-                  ? intl.formatMessage({ id: "settings.mcp.form.editTitle" })
-                  : intl.formatMessage({ id: "settings.mcp.form.createTitle" })}
-              </h3>
-              <p className="text-ui-base text-foreground-subtle">
-                {editingServer
-                  ? intl.formatMessage({
-                      id: "settings.mcp.form.editDescription",
-                    })
-                  : intl.formatMessage({
-                      id: "settings.mcp.form.createDescription",
-                    })}
-              </p>
-            </div>
-            <div className="shrink-0 self-end">
-              <SettingsSegmentedTabs
-                value={editorMode}
-                items={[
-                  {
-                    value: "form",
-                    label: intl.formatMessage({
-                      id: "settings.mcp.form.mode.form",
-                    }),
-                  },
-                  { value: "json", label: "JSON" },
-                ]}
-                onValueChange={(value) => setEditorMode(value as McpEditorMode)}
-              />
-            </div>
-          </div>
-
-          <McpServerForm
-            initial={editingServer ?? undefined}
-            editingId={editingServer?.id}
-            editorMode={editorMode}
-            source={editingServer?.source ?? DEFAULT_MCP_SOURCE}
-            scopeKey={formScopeKey}
-            workspaceTabs={workspaceTabs}
-            onScopeKeyChange={(nextScopeKey) => {
-              setFormScopeKey(nextScopeKey);
-              onFormScopeKeyChange?.(nextScopeKey);
-            }}
-            onEditorModeChange={setEditorMode}
-            onSave={handleSave}
-            onDelete={editingServer ? handleDelete : undefined}
-            onCancel={closeFormView}
-          />
-        </div>
-      </div>
-    );
-  }
+  const closeFormView = () => {
+    editorReadGeneration.current += 1;
+    setShowForm(false);
+    setEditingServer(null);
+    setEditorMode("form");
+    onFormScopeKeyChange?.(null);
+  };
 
   return (
     <div className="space-y-4">
@@ -1527,8 +1461,13 @@ export function McpSettingsSection({
                       handleCreate();
                     }}
                     createDisabled={databaseRecords && scopeFilter === "workspace"}
-                    onAddMarketplace={
+                    onBrowseMarketplace={
                       mcpMarketplace ? () => setMarketDialogOpen(true) : undefined
+                    }
+                    onAddMarketplace={
+                      mcpMarketplace?.marketSources
+                        ? () => setMarketSourceDialogOpen(true)
+                        : undefined
                     }
                   />
                 </div>
@@ -1627,6 +1566,128 @@ export function McpSettingsSection({
           onAdded={() => void handleManualRefresh()}
         />
       ) : null}
+      <MarketplaceSourceDialog
+        open={marketSourceDialogOpen}
+        onOpenChange={setMarketSourceDialogOpen}
+        title={intl.formatMessage({ id: "settings.plugins.store.sources.title" })}
+        addLabel={intl.formatMessage({ id: "settings.mcp.marketSource.title" })}
+        placeholder={intl.formatMessage({
+          id: "settings.mcp.marketSource.placeholder",
+        })}
+        unitLabel={intl.formatMessage({
+          id: "settings.marketplaceSource.unit.mcpServers",
+        })}
+        builtinSources={[
+          {
+            id: "official",
+            name: intl.formatMessage({
+              id: "settings.mcp.marketplace.officialSource",
+            }),
+            badge: intl.formatMessage({
+              id: "settings.marketplaceSource.builtinBadge",
+            }),
+            subtitle: "https://github.com/anthropics/claude-plugins-official",
+          },
+          {
+            id: "registry",
+            name: intl.formatMessage({
+              id: "settings.mcp.marketplace.registrySource",
+            }),
+            badge: intl.formatMessage({
+              id: "settings.marketplaceSource.builtinBadge",
+            }),
+            subtitle: "https://registry.modelcontextprotocol.io",
+          },
+        ]}
+        refreshingSourceId={refreshingMarketSourceId}
+        onRefresh={async (sourceId) => {
+          if (!mcpMarketplace || refreshingMarketSourceId) return;
+          setRefreshingMarketSourceId(sourceId ?? "*");
+          try {
+            if (sourceId === "registry" && mcpMarketplace.searchRegistry) {
+              await mcpMarketplace.searchRegistry({
+                query: "",
+                limit: 50,
+                refresh: true,
+              });
+            } else {
+              await mcpMarketplace.read({ refresh: true });
+            }
+            toast(intl.formatMessage({ id: "settings.plugins.store.sources.updated" }));
+          } catch (cause) {
+            toast(cause instanceof Error ? cause.message : String(cause));
+          } finally {
+            setRefreshingMarketSourceId(null);
+          }
+        }}
+        actions={mcpMarketplace?.marketSources}
+      />
+      <Dialog
+        open={isFormView}
+        onOpenChange={(open) => {
+          if (!open) closeFormView();
+        }}
+      >
+        <DialogContent className="max-h-[min(90vh,820px)] w-[min(760px,calc(100vw-2rem))] max-w-none overflow-y-auto">
+          <DialogHeader>
+            <div className="flex flex-wrap items-end justify-between gap-3 pr-8">
+              <div className="min-w-0 space-y-1">
+                <DialogTitle className="text-ui-xl font-semibold text-foreground">
+                  {editingServer
+                    ? intl.formatMessage({ id: "settings.mcp.form.editTitle" })
+                    : intl.formatMessage({
+                        id: "settings.mcp.form.createTitle",
+                      })}
+                </DialogTitle>
+                <p className="text-ui-base text-foreground-subtle">
+                  {editingServer
+                    ? intl.formatMessage({
+                        id: "settings.mcp.form.editDescription",
+                      })
+                    : intl.formatMessage({
+                        id: "settings.mcp.form.createDescription",
+                      })}
+                </p>
+              </div>
+              <div className="shrink-0 self-end">
+                <SettingsSegmentedTabs
+                  value={editorMode}
+                  items={[
+                    {
+                      value: "form",
+                      label: intl.formatMessage({
+                        id: "settings.mcp.form.mode.form",
+                      }),
+                    },
+                    { value: "json", label: "JSON" },
+                  ]}
+                  onValueChange={(value) =>
+                    setEditorMode(value as McpEditorMode)
+                  }
+                />
+              </div>
+            </div>
+          </DialogHeader>
+          {isFormView ? (
+            <McpServerForm
+              initial={editingServer ?? undefined}
+              editingId={editingServer?.id}
+              editorMode={editorMode}
+              source={editingServer?.source ?? DEFAULT_MCP_SOURCE}
+              scopeKey={formScopeKey}
+              workspaceTabs={workspaceTabs}
+              onScopeKeyChange={(nextScopeKey) => {
+                setFormScopeKey(nextScopeKey);
+                onFormScopeKeyChange?.(nextScopeKey);
+              }}
+              onEditorModeChange={setEditorMode}
+              onSave={handleSave}
+              onDelete={editingServer ? handleDelete : undefined}
+              onCancel={closeFormView}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
       <RemoteSyncDialogs
         canSyncSkills={false}
         canSyncMcp={Boolean(connectedRemoteSyncTarget && activeWorkspacePath)}

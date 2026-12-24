@@ -34,6 +34,29 @@ export type NewUsageRecord = {
   outputTokens?: number | undefined;
   totalTokens?: number | undefined;
   costUsd?: number | undefined;
+  durationMs?: number | undefined;
+  speedOutputTokens?: number | undefined;
+};
+
+export type UsageModelSpeedRow = {
+  modelId: string;
+  outputTokens: number;
+  durationMs: number;
+  sampleCount: number;
+};
+
+export type UsageProviderModelSpeedRow = {
+  providerInstanceId: string | null;
+  providerName: string;
+  modelId: string;
+  outputTokens: number;
+  durationMs: number;
+  sampleCount: number;
+};
+
+export type UsageSpeedStats = {
+  byModel: UsageModelSpeedRow[];
+  byProviderModel: UsageProviderModelSpeedRow[];
 };
 
 /**
@@ -80,6 +103,17 @@ export interface UsageRepository {
   >;
   /** 应用用量涉及的去重会话数（distinct run_id）——不能把逐组 runs 相加（跨天/跨模型会重）。 */
   appUsageRunCount(instanceId: string, since: Date | null): Promise<number>;
+  /** 按模型、按供应商+模型聚合已计时的输出速度基数（加权平均速度 = outputTokens / (durationMs / 1000)）。 */
+  appUsageSpeedStats(
+    instanceId: string,
+    since: Date | null,
+  ): Promise<UsageSpeedStats>;
+  /** 单个模型（可选限定供应商实例）的历史已计时输出基数，供上下文圆环实时计算模型平均速度。 */
+  modelAvgSpeed(
+    instanceId: string,
+    model: string,
+    providerInstanceId?: string,
+  ): Promise<{ outputTokens: number; durationMs: number } | null>;
   /** 单轮 Run 的用量汇总；没有任何记账行时返回 null（与「有调用但零 token」区分）。 */
   runSummary(
     instanceId: string,
@@ -131,8 +165,9 @@ export function createUsageRepository(
         `insert into public.usage_records
                 (instance_id, access_client_id, provider, model, capability,
                  provider_instance_id, run_id, job_id,
-                 input_tokens, output_tokens, total_tokens, cost_usd)
-         values (:instance, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                 input_tokens, output_tokens, total_tokens, cost_usd,
+                 duration_ms, speed_output_tokens)
+         values (:instance, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          on conflict (instance_id,job_id) where job_id is not null and capability in ('image','video') do nothing`,
         [
           record.accessClientId ?? null,
@@ -146,6 +181,8 @@ export function createUsageRepository(
           record.outputTokens ?? 0,
           record.totalTokens ?? null,
           record.costUsd ?? null,
+          record.durationMs ?? null,
+          record.speedOutputTokens ?? null,
         ],
       );
     },
@@ -240,6 +277,98 @@ export function createUsageRepository(
           [since],
         );
       return Number(rows[0]?.runs ?? 0) || 0;
+    },
+
+    async appUsageSpeedStats(instanceId, since) {
+      const scoped = persistence.forInstance(instanceId);
+      const [byModelRows, byProviderModelRows] = await Promise.all([
+        scoped.query<{
+          model: string;
+          speed_output_tokens: string | number;
+          duration_ms: string | number;
+          sample_count: string | number;
+        }>(
+          `select model,
+                  sum(speed_output_tokens) as speed_output_tokens,
+                  sum(duration_ms) as duration_ms,
+                  count(*) as sample_count
+             from public.usage_records
+            where instance_id = :instance
+              and duration_ms is not null
+              and duration_ms > 0
+              and speed_output_tokens is not null
+              and speed_output_tokens > 0
+              and ($1::timestamptz is null or occurred_at >= $1)
+            group by model`,
+          [since],
+        ),
+        scoped.query<{
+          provider_instance_id: string | null;
+          provider_name: string;
+          model: string;
+          speed_output_tokens: string | number;
+          duration_ms: string | number;
+          sample_count: string | number;
+        }>(
+          `select u.provider_instance_id,
+                  coalesce(pi.name, u.provider) as provider_name,
+                  u.model,
+                  sum(u.speed_output_tokens) as speed_output_tokens,
+                  sum(u.duration_ms) as duration_ms,
+                  count(*) as sample_count
+             from public.usage_records u
+             left join public.provider_instances pi
+               on pi.id = u.provider_instance_id
+              and pi.instance_id = :instance
+            where u.instance_id = :instance
+              and u.duration_ms is not null
+              and u.duration_ms > 0
+              and u.speed_output_tokens is not null
+              and u.speed_output_tokens > 0
+              and ($1::timestamptz is null or u.occurred_at >= $1)
+            group by u.provider_instance_id, coalesce(pi.name, u.provider), u.model`,
+          [since],
+        ),
+      ]);
+      return {
+        byModel: byModelRows.map((row) => ({
+          modelId: row.model,
+          outputTokens: Number(row.speed_output_tokens) || 0,
+          durationMs: Number(row.duration_ms) || 0,
+          sampleCount: Number(row.sample_count) || 0,
+        })),
+        byProviderModel: byProviderModelRows.map((row) => ({
+          providerInstanceId: row.provider_instance_id ?? null,
+          providerName: row.provider_name,
+          modelId: row.model,
+          outputTokens: Number(row.speed_output_tokens) || 0,
+          durationMs: Number(row.duration_ms) || 0,
+          sampleCount: Number(row.sample_count) || 0,
+        })),
+      };
+    },
+
+    async modelAvgSpeed(instanceId, model, providerInstanceId) {
+      const rows = await persistence.forInstance(instanceId).query<{
+        speed_output_tokens: string | number | null;
+        duration_ms: string | number | null;
+      }>(
+        `select sum(speed_output_tokens) as speed_output_tokens,
+                  sum(duration_ms) as duration_ms
+             from public.usage_records
+            where instance_id = :instance
+              and model = $1
+              and ($2::text is null or provider_instance_id::text = $2)
+              and duration_ms is not null
+              and duration_ms > 0
+              and speed_output_tokens is not null
+              and speed_output_tokens > 0`,
+        [model, providerInstanceId ?? null],
+      );
+      const outputTokens = Number(rows[0]?.speed_output_tokens ?? 0) || 0;
+      const durationMs = Number(rows[0]?.duration_ms ?? 0) || 0;
+      if (outputTokens <= 0 || durationMs <= 0) return null;
+      return { outputTokens, durationMs };
     },
 
     async runSummary(instanceId, runId) {

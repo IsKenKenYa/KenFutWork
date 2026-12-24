@@ -1,4 +1,3 @@
-import { ChevronDown, Plus, Store } from "lucide-react";
 import { Button } from "@zui/components/ui/button.js";
 import {
   DropdownMenu,
@@ -7,18 +6,20 @@ import {
   DropdownMenuTrigger,
 } from "@zui/components/ui/dropdown-menu.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
+import { ChevronDown, Globe, Plus, Store } from "lucide-react";
 
 /**
- * MCP 页的「添加」入口：新建 / 从市场添加。
- * 形态与技能页的 SkillAddMenu 相同（主按钮 + 下拉）。
- * 宿主没有接通 MCP 市场时只出现「新建」。
+ * MCP 页的「添加」入口：浏览市场 / 新建 / 添加市场。
+ * 宿主未接通 MCP 市场时不出现市场相关项。
  */
 export function McpAddMenu({
   onCreate,
+  onBrowseMarketplace,
   onAddMarketplace,
   createDisabled = false,
 }: {
   onCreate: () => void;
+  onBrowseMarketplace?: () => void;
   onAddMarketplace?: () => void;
   createDisabled?: boolean;
 }) {
@@ -32,6 +33,15 @@ export function McpAddMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" data-testid="mcp-add-menu">
+        {onBrowseMarketplace ? (
+          <DropdownMenuItem
+            data-testid="mcp-add-marketplace"
+            onSelect={onBrowseMarketplace}
+          >
+            <Store className="size-4" aria-hidden="true" />
+            {intl.formatMessage({ id: "settings.mcp.add.marketplace" })}
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem
           data-testid="mcp-add-create"
           disabled={createDisabled}
@@ -42,11 +52,11 @@ export function McpAddMenu({
         </DropdownMenuItem>
         {onAddMarketplace ? (
           <DropdownMenuItem
-            data-testid="mcp-add-marketplace"
+            data-testid="mcp-add-market-source"
             onSelect={onAddMarketplace}
           >
-            <Store className="size-4" aria-hidden="true" />
-            {intl.formatMessage({ id: "settings.mcp.add.marketplace" })}
+            <Globe className="size-4" aria-hidden="true" />
+            {intl.formatMessage({ id: "settings.mcp.add.addMarketplace" })}
           </DropdownMenuItem>
         ) : null}
       </DropdownMenuContent>

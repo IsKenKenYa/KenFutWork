@@ -253,6 +253,9 @@ importers:
       node-sql-parser:
         specifier: ^5.4.0
         version: 5.4.0
+      node-unrar-js:
+        specifier: 2.0.2
+        version: 2.0.2
       openai:
         specifier: ^7.41.0
         version: 7.41.0(google-auth-library@11.1.0)(undici@8.12.3)(ws@8.23.4)(zod@4.6.7)
@@ -7045,6 +7048,10 @@ packages:
   node-sql-parser@5.4.0:
     resolution: {integrity: sha512-jVe6Z61gPcPjCElPZ6j8llB3wnqGcuQzefim1ERsqIakxnEy5JlzV7XKdO1KmacRG5TKwPc4vJTgSRQ0LfkbFw==}
     engines: {node: '>=8'}
+
+  node-unrar-js@2.0.2:
+    resolution: {integrity: sha512-hLNmoJzqaKJnod8yiTVGe9hnlNRHotUi0CreSv/8HtfRi/3JnRC8DvsmKfeGGguRjTEulhZK6zXX5PXoVuDZ2w==}
+    engines: {node: '>=10.0.0'}
 
   nopt@10.0.1:
     resolution: {integrity: sha512-df3sBr/6ax9hSGuC3CspvLlbnX8cP5L5nZwXF8cGN8l0zSWR6BvzmQ6jPUKjvo6+/xdpkNvEcucBNUdBeeV13g==}
@@ -15014,6 +15021,8 @@ snapshots:
     dependencies:
       '@types/pegjs': 0.10.6
       big-integer: 1.6.52
+
+  node-unrar-js@2.0.2: {}
 
   nopt@10.0.1:
     dependencies:

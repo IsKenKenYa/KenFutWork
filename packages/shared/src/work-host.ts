@@ -248,6 +248,8 @@ export const workOfficePinnedPackageSchema = z.object({
   kind: workOfficePackageKindSchema,
   asset: z.string().min(1).max(128),
   bytes: z.number().int().positive(),
+  /** 解包后大概占用的磁盘字节数（按安装包解包后的文件总量统计）；未安装时界面显示「占用约」。 */
+  installedBytes: z.number().int().positive(),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   url: z.string().url(),
   /** 主程序在安装目录内的相对路径（统一用正斜杠）。 */

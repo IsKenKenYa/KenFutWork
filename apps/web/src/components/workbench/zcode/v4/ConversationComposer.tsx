@@ -104,6 +104,17 @@ import { useZCodeSessionStore } from "@zui/store/zcodeSessionStore.js";
 import type { ComposerMentionPrefill } from "@zui/store/zcodeSessionStoreTypes.js";
 import type { AttachmentPutFn } from "@zui/v4/composer/attachmentUpload.js";
 import { CodeCommentAttachmentChip } from "@zui/v4/composer/CodeCommentAttachmentChip.js";
+import type { GroupChatSummary, GroupMember } from "@kenfutwork/shared";
+import { GroupMentionPicker } from "@zui/host/GroupMentionPicker.js";
+import {
+  consumePendingDraftAgentRef,
+  setPendingDraftAgentRef,
+  useLocalAgentsPluginEnabled,
+} from "@zui/host/localAgentsPluginState.js";
+import {
+  fetchAgentConversations,
+  sendGroupChatMessage,
+} from "@zui/lib/agentDirectory.js";
 import { ConversationBackgroundWorkTrigger } from "@zui/v4/composer/ConversationBackgroundWorkTrigger.js";
 import { ConversationSelectionReferenceChip } from "@zui/v4/composer/ConversationSelectionReferenceChip.js";
 import { removeCodeCommentPreview } from "@zui/v4/composer/codeCommentPreviewSync.js";
@@ -198,6 +209,8 @@ export interface ConversationComposerSendOptions {
   /** 点击发送时的 Task 控制事实，等待附件和配置期间保持原值。 */
   taskControl?: ConversationTaskControl | null;
   executionMode?: import("@kenfutwork/shared").ExecutionMode;
+  /** 草稿首发时绑定的本机智能体标识（`first-party` 可省略）。 */
+  agentRef?: string;
   /** 点击发送时复制的配置；null 表示未完成选择，Host 不得从 Session 补齐。 */
   submission?: ComposerSubmissionConfig | null;
   heldQueueDisposition?: "clearQueueAndSend" | "keepQueueAndSend";
@@ -619,6 +632,74 @@ function ConversationComposerImpl({
   const configPickerScopeKey = `${workspaceKey}\0${draftScopeId}`;
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
+  const [activeGroupChat, setActiveGroupChat] =
+    useState<GroupChatSummary | null>(null);
+  const [selectedMentionRefs, setSelectedMentionRefs] = useState<string[]>([]);
+  const [groupSendError, setGroupSendError] = useState<string | null>(null);
+  const localAgentsPluginEnabled = useLocalAgentsPluginEnabled();
+  const [agentSelection, setAgentSelection] = useState<{
+    scopeKey: string;
+    agentRef: string;
+  }>(() => ({
+    scopeKey: configPickerScopeKey,
+    agentRef: consumePendingDraftAgentRef(sessionId) ?? "first-party",
+  }));
+  if (agentSelection.scopeKey !== configPickerScopeKey) {
+    setAgentSelection({
+      scopeKey: configPickerScopeKey,
+      agentRef: consumePendingDraftAgentRef(sessionId) ?? "first-party",
+    });
+  }
+  const selectedAgentRef =
+    agentSelection.scopeKey === configPickerScopeKey
+      ? agentSelection.agentRef
+      : "first-party";
+  const handleSelectAgentRef = useCallback(
+    (nextRef: string) => {
+      setAgentSelection({
+        scopeKey: configPickerScopeKey,
+        agentRef: nextRef,
+      });
+    },
+    [configPickerScopeKey],
+  );
+  const handleRequestNewChatWithAgent = useCallback(
+    (targetAgentRef: string) => {
+      setPendingDraftAgentRef(targetAgentRef);
+      useZCodeSessionStore
+        .getState()
+        .startDraft(workspacePath, provider, workspaceIdentity);
+    },
+    [provider, workspaceIdentity, workspacePath],
+  );
+  useEffect(() => {
+    let cancelled = false;
+    setSelectedMentionRefs([]);
+    setGroupSendError(null);
+    if (!sessionId || !localAgentsPluginEnabled) {
+      setActiveGroupChat(null);
+      return;
+    }
+    void fetchAgentConversations().then((list) => {
+      if (cancelled) return;
+      const found = list.find((entry) => entry.id === sessionId);
+      setActiveGroupChat(found?.conversationKind === "group" ? found : null);
+      if (found?.conversationKind === "single") {
+        setAgentSelection({
+          scopeKey: configPickerScopeKey,
+          agentRef: found.agentRef || "first-party",
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [configPickerScopeKey, localAgentsPluginEnabled, sessionId]);
+  const groupMentionQuery = useMemo(() => {
+    if (!activeGroupChat) return null;
+    const match = /(?:^|\s)@([^\s@]*)$/u.exec(text);
+    return match ? (match[1] ?? "") : null;
+  }, [activeGroupChat, text]);
   const executionModeController = useExecutionModeController({
     sessionId,
     planEnabled: draftConfig?.planEnabled ?? snapshot?.config.planEnabled,
@@ -703,6 +784,25 @@ function ConversationComposerImpl({
     },
     [onTextChange, workspaceIdentity, workspacePath],
   );
+  const handlePickGroupMention = useCallback(
+    (member: GroupMember) => {
+      setSelectedMentionRefs((prev) =>
+        prev.includes(member.agentRef) ? prev : [...prev, member.agentRef],
+      );
+      const nextText = text.replace(
+        /@([^\s@]*)$/u,
+        `@${member.displayName} `,
+      );
+      inputApiRef.current?.setText(nextText);
+      updateText(nextText);
+      updateComposerContent({ text: nextText });
+      inputApiRef.current?.focus();
+    },
+    [text, updateComposerContent, updateText],
+  );
+  const handleRemoveGroupMention = useCallback((agentRef: string) => {
+    setSelectedMentionRefs((prev) => prev.filter((item) => item !== agentRef));
+  }, []);
 
   // ── 附件全链路（选择/粘贴/拖拽/画板/预传/门禁）──
   const attachmentsApi = useComposerAttachments({
@@ -1510,9 +1610,49 @@ function ConversationComposerImpl({
           cleanupRevision = contentRevisionRef.current;
           editorClearedOptimistically = true;
         }
+        if (activeGroupChat && sessionId === activeGroupChat.id) {
+          setGroupSendError(null);
+          const groupResult = await sendGroupChatMessage(activeGroupChat.id, {
+            content: promptText,
+            ...(selectedMentionRefs.length > 0
+              ? { mentions: selectedMentionRefs }
+              : {}),
+          });
+          if (!groupResult.ok) {
+            rollbackPromptHistory();
+            restoreSubmittedDraft();
+            setGroupSendError(groupResult.message);
+            conversationTelemetry?.settleSendResult({
+              seed: telemetrySeed,
+              sessionId: sessionId ?? null,
+              status: "fail",
+              reasonCode: "failed",
+            });
+            sendAction.reject({
+              resultSource: "authority_ack",
+              admissionResult: "rejected",
+            });
+            return;
+          }
+          setHeldQueueConfirmation(null);
+          if (contentRevisionRef.current === cleanupRevision) {
+            inputApiRef.current?.clear();
+            updateText("");
+          }
+          setSelectedMentionRefs([]);
+          finalizeSubmittedDraft();
+          sendAction.complete({
+            resultSource: "authority_ack",
+            admissionResult: "accepted",
+          });
+          return;
+        }
         const sendResult = await onSendText(promptText, {
           ...(submittedExecutionMode
             ? { executionMode: submittedExecutionMode }
+            : {}),
+          ...(selectedAgentRef && selectedAgentRef !== "first-party"
+            ? { agentRef: selectedAgentRef }
             : {}),
           submission,
           taskControl,
@@ -1626,6 +1766,9 @@ function ConversationComposerImpl({
       }
     },
     [
+      activeGroupChat,
+      selectedAgentRef,
+      selectedMentionRefs,
       attachmentsApi,
       conversationSelectionReferences,
       conversationTelemetry,
@@ -2516,7 +2659,14 @@ function ConversationComposerImpl({
           sessionId={sessionId}
           draftMode={draftConfig?.mode}
           draftModeSource={composerDraft.modeSource}
-          planEnabled={draftConfig?.planEnabled ?? snapshot?.config.planEnabled}
+          planEnabled={
+            draftConfig?.planEnabled ?? snapshot?.config.planEnabled
+          }
+          hasMessages={(snapshot?.rows.totalCount ?? 0) > 0}
+          isGroupChat={Boolean(activeGroupChat)}
+          selectedAgentRef={selectedAgentRef}
+          onSelectAgentRef={handleSelectAgentRef}
+          onRequestNewChatWithAgent={handleRequestNewChatWithAgent}
         />
         {/* 附件画廊重构曾整段覆盖 leadingActions，误删 CUA 常驻入口。
             入口自身继续负责平台、远程与设置可见性，不在 composer 重复判定。 */}
@@ -2536,9 +2686,12 @@ function ConversationComposerImpl({
     ),
     [
       activeConfigPicker,
+      activeGroupChat,
       canStop,
       disabled,
       handleConfigPickerOpenChange,
+      handleRequestNewChatWithAgent,
+      handleSelectAgentRef,
       backgroundWorkOpenTarget,
       onOpenRunningBackgroundWorks,
       remoteSessionId,
@@ -2549,9 +2702,11 @@ function ConversationComposerImpl({
       draftConfig?.mode,
       draftConfig?.planEnabled,
       composerDraft.modeSource,
+      selectedAgentRef,
       sessionId,
       snapshot?.backgroundWorks,
       snapshot?.config.planEnabled,
+      snapshot?.rows.totalCount,
       workspaceIdentity,
       workspacePath,
     ],
@@ -2624,6 +2779,22 @@ function ConversationComposerImpl({
             {intl.formatMessage({
               id: `chat.selections.limit.${conversationSelectionLimitReason}`,
             })}
+          </div>
+        ) : null}
+        {activeGroupChat ? (
+          <div className="mb-1.5 px-1">
+            <GroupMentionPicker
+              members={activeGroupChat.groupMembers}
+              query={groupMentionQuery}
+              selectedRefs={selectedMentionRefs}
+              onPick={handlePickGroupMention}
+              onRemove={handleRemoveGroupMention}
+            />
+            {groupSendError ? (
+              <p role="alert" className="mt-1 text-ui-sm text-destructive">
+                {groupSendError}
+              </p>
+            ) : null}
           </div>
         ) : null}
         <ChatPromptEditor

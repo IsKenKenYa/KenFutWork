@@ -318,6 +318,27 @@ describe("ddl-builder 五方言 DDL 生成器", () => {
     expect(buildDropObjectDdl("mysql", "db", "t1", "table")).toBe(
       "DROP TABLE `db`.`t1`;",
     );
+    expect(buildDropObjectDdl("postgresql", "public", "idx_a", "index")).toBe(
+      `DROP INDEX "public"."idx_a";`,
+    );
+    expect(buildDropObjectDdl("mysql", "db", "idx_a", "index", "t1")).toBe(
+      "DROP INDEX `idx_a` ON `db`.`t1`;",
+    );
+    expect(
+      buildDropObjectDdl("postgresql", "public", "trg_a", "trigger", "t1"),
+    ).toBe(`DROP TRIGGER "public"."trg_a" ON "public"."t1";`);
+    expect(
+      buildDropObjectDdl("postgresql", "public", "sp_a", "procedure"),
+    ).toBe(`DROP PROCEDURE "public"."sp_a";`);
+    expect(buildDropObjectDdl("postgresql", "public", "fn_a", "function")).toBe(
+      `DROP FUNCTION "public"."fn_a";`,
+    );
+    expect(
+      buildDropObjectDdl("postgresql", "public", "seq_a", "sequence"),
+    ).toBe(`DROP SEQUENCE "public"."seq_a";`);
+    expect(
+      buildDropObjectDdl("postgresql", "public", "typ_a", "data_type"),
+    ).toBe(`DROP TYPE "public"."typ_a";`);
     expect(createEmptyTableDraft("oracle", "HR").columns[0]?.dataType).toBe(
       "NUMBER(19)",
     );

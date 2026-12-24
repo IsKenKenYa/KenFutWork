@@ -99,7 +99,28 @@ function ensurePlayer() {
   return cameraState.player;
 }
 
+// 实时画面进入浏览器全屏（顶层），盖住宿主弹窗；浏览器拒绝时留在面板内的弹窗里。
+// 状态以 document.fullscreenElement 为准，请求/退出完成后主动同步按钮文案。
+function enterCameraFullscreen() {
+  if (document.fullscreenElement === els.camStage) return;
+  const request = els.camStage.requestFullscreen?.();
+  if (request)
+    request.then(syncCameraFullscreenButton, syncCameraFullscreenButton);
+}
+
+function exitCameraFullscreen() {
+  if (document.fullscreenElement !== els.camStage) return;
+  const exit = document.exitFullscreen?.();
+  if (exit) exit.then(syncCameraFullscreenButton, syncCameraFullscreenButton);
+}
+
+function syncCameraFullscreenButton() {
+  els.camFullscreen.textContent =
+    document.fullscreenElement === els.camStage ? "退出全屏" : "全屏";
+}
+
 function closeCameraStage() {
+  exitCameraFullscreen();
   cameraState.player?.stop();
   cameraState.activeDevice = null;
   els.camStage.hidden = true;
@@ -111,6 +132,7 @@ function closeCameraStage() {
 function openCameraStage(device) {
   cameraState.activeDevice = device;
   els.camStage.hidden = false;
+  enterCameraFullscreen();
   document.body.classList.add("cam-modal-open");
   els.camTitle.textContent = device.name || device.did;
   els.camStatus.textContent = "连接中";
@@ -711,11 +733,13 @@ els.camAudio.addEventListener("click", () => {
 
 els.camFullscreen.addEventListener("click", () => {
   if (document.fullscreenElement) {
-    void document.exitFullscreen();
+    exitCameraFullscreen();
   } else {
-    void els.camViewport.requestFullscreen?.();
+    enterCameraFullscreen();
   }
 });
+
+document.addEventListener("fullscreenchange", syncCameraFullscreenButton);
 
 els.camPtz.addEventListener("click", (event) => {
   const button = event.target?.closest?.("button[data-ptz]");

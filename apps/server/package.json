@@ -44,6 +44,7 @@
     "mysql2": "^3.26.7",
     "node-pty": "^1.1.0",
     "node-sql-parser": "^5.4.0",
+    "node-unrar-js": "2.0.2",
     "openai": "^7.41.0",
     "oracledb": "^26.1.0",
     "parse5": "8.0.1",

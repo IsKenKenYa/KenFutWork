@@ -85,6 +85,8 @@ describe("office tool registry facts", () => {
         expect(workOfficePlatformSchema.safeParse(platform).success).toBe(true);
         expect(pinned.sha256).toMatch(/^[a-f0-9]{64}$/u);
         expect(pinned.bytes).toBeGreaterThan(0);
+        // 解包后大概占用不小于安装包本身
+        expect(pinned.installedBytes).toBeGreaterThanOrEqual(pinned.bytes);
         expect(pinned.url).toMatch(/^https:\/\//u);
         expect(pinned.url).toContain(pinned.asset);
         // 主程序是包内的相对路径，不允许越界或反斜杠

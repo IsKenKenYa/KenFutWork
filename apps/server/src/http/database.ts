@@ -16,6 +16,8 @@ import {
   databaseDriverRemoveJarRequestSchema,
   databaseDriverStatusResponseSchema,
   databaseDriverUninstallRequestSchema,
+  databaseObjectDefinitionQuerySchema,
+  databaseObjectDefinitionResponseSchema,
   databaseObjectsQuerySchema,
   databaseObjectsResponseSchema,
   databasePolicyUpdateRequestSchema,
@@ -309,6 +311,28 @@ export function registerDatabaseRoutes(
       return handleError(error, reply);
     }
   });
+
+  app.get(
+    "/api/database/connections/:id/object-definition",
+    async (request, reply) => {
+      try {
+        const instanceId = await resolveActorInstance(request, reply, deps);
+        if (!instanceId) return;
+        const { id } = idParamSchema.parse(request.params);
+        const query = databaseObjectDefinitionQuerySchema.parse(request.query);
+        const result = await deps.database.getObjectDefinition(
+          { instanceId, actorKind: "human" },
+          id,
+          query,
+        );
+        return reply
+          .code(200)
+          .send(databaseObjectDefinitionResponseSchema.parse(result));
+      } catch (error) {
+        return handleError(error, reply);
+      }
+    },
+  );
 
   app.post(
     "/api/database/connections/:id/table-data",

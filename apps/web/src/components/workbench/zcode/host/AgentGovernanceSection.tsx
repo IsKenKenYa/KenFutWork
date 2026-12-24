@@ -51,7 +51,7 @@ type StorageMetrics = ReturnType<
 
 const BUILT_IN_HARNESS: RegisteredHarnessProviderSummary = {
   id: "first-party",
-  displayName: "内置引擎",
+  displayName: "内置",
   capabilities: {
     context: "host",
     compaction: true,
@@ -248,6 +248,9 @@ export function HostAgentGovernanceSection() {
   const [tuningPolicy, setTuningPolicy] = useState<AgentSettingsTuningPolicy>(
     AGENT_SETTINGS_TUNING_POLICY_DEFAULT,
   );
+  const [driverPreferences, setDriverPreferences] = useState<
+    InstanceSettings["cliDriverPreferences"]
+  >({});
   const [harnessProviders, setHarnessProviders] = useState<
     RegisteredHarnessProviderSummary[]
   >([BUILT_IN_HARNESS]);
@@ -283,6 +286,7 @@ export function HostAgentGovernanceSection() {
       setCaptureFullState(selected.harnessCaptureFullState);
       setHarnessId(parsed.data.defaultHarnessId);
       setTuningPolicy(parsed.data.agentSettingsTuningPolicy);
+      setDriverPreferences(parsed.data.cliDriverPreferences ?? {});
       if (providersRes?.ok) {
         const parsedProviders = harnessProviderListResponseSchema.safeParse(
           await providersRes.json(),
@@ -411,6 +415,7 @@ export function HostAgentGovernanceSection() {
           ...patch,
           defaultHarnessId: harnessId,
           agentSettingsTuningPolicy: tuningPolicy,
+          cliDriverPreferences: driverPreferences,
         }),
       });
       if (!response.ok) {
@@ -423,6 +428,7 @@ export function HostAgentGovernanceSection() {
         setSettings(parsed.data);
         setHarnessId(parsed.data.defaultHarnessId);
         setTuningPolicy(parsed.data.agentSettingsTuningPolicy);
+        setDriverPreferences(parsed.data.cliDriverPreferences ?? {});
       }
       setFeedback("已保存");
     } catch {
@@ -623,6 +629,56 @@ export function HostAgentGovernanceSection() {
             </div>
           </SettingsGroupCard>
         </section>
+
+        {harnessProviders.some((p) => p.authModes && p.authModes.length > 1) ? (
+          <section className="space-y-3">
+            <SettingsSubheading>智能体团队认证</SettingsSubheading>
+            <SettingsGroupCard>
+              {harnessProviders
+                .filter((p) => p.authModes && p.authModes.length > 1)
+                .map((provider) => {
+                  const key = provider.providerId ?? provider.id;
+                  const current = driverPreferences[key]?.authMode ?? "native";
+                  return (
+                    <div
+                      key={provider.id}
+                      className="flex items-center justify-between gap-4 border-t border-border px-4 py-3 first:border-t-0"
+                    >
+                      <span className="min-w-0 truncate text-ui-base font-medium text-foreground">
+                        {provider.displayName}
+                      </span>
+                      <Select
+                        value={current}
+                        disabled={saving}
+                        onValueChange={(next) => {
+                          if (next !== "native" && next !== "host-provider")
+                            return;
+                          setDriverPreferences((prev) => ({
+                            ...prev,
+                            [key]: { ...prev[key], authMode: next },
+                          }));
+                        }}
+                      >
+                        <SelectTrigger
+                          size="lg"
+                          aria-label={`${provider.displayName} 认证模式`}
+                          className="w-44 shrink-0 justify-between"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="native">自带配置</SelectItem>
+                          <SelectItem value="host-provider">
+                            KenFutWork 模型
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  );
+                })}
+            </SettingsGroupCard>
+          </section>
+        ) : null}
 
         <section className="space-y-3">
           <SettingsSubheading>执行与重试</SettingsSubheading>

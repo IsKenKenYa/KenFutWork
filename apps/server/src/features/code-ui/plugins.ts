@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import type { PluginMarketSourceSnapshot } from "@kenfutwork/shared";
 import {
   type CodeUiWorkspace,
   createPluginIconResourceReference,
@@ -23,6 +24,10 @@ import {
 import { z } from "zod";
 import type { LocalActor } from "../local-instance/types.js";
 import {
+  type PluginMarketSourceController,
+  toZCodeMarketplaceSummary,
+} from "../plugins/market-source.js";
+import {
   PluginRegistryError,
   type PluginRegistryService,
   SYSTEM_PLUGIN_NAMES,
@@ -35,6 +40,7 @@ export interface CodeUiPluginsTarget {
 }
 export interface CodeUiPluginsHostDeps {
   registry: PluginRegistryService;
+  marketSources?: () => PluginMarketSourceController | undefined;
   resolveInstanceId(actor: LocalActor): Promise<string>;
   workspace(
     actor: LocalActor,
@@ -194,16 +200,51 @@ function packageComponents(
     : [];
 }
 
+function formatHookEventName(
+  event: "turn-start" | "tool-pre" | "tool-post" | "turn-stop",
+): string {
+  switch (event) {
+    case "turn-start":
+      return "SessionStart";
+    case "tool-pre":
+      return "PreToolUse";
+    case "tool-post":
+      return "PostToolUse";
+    case "turn-stop":
+      return "Stop";
+  }
+}
+
 async function listResult(
   inventory: Inventory,
   marketplace: (id: string) => string,
   diagnostics: z.infer<typeof zcodePluginsListResultSchema>["diagnostics"],
   registry: PluginRegistryService,
 ) {
+  const hookContributions =
+    typeof registry.listHooks === "function" ? await registry.listHooks() : [];
+  const hooksByPluginId = new Map<string, typeof hookContributions>();
+  for (const hook of hookContributions) {
+    const bucket = hooksByPluginId.get(hook.pluginId) ?? [];
+    bucket.push(hook);
+    hooksByPluginId.set(hook.pluginId, bucket);
+  }
   return zcodePluginsListResultSchema.parse({
     plugins: await Promise.all(
       inventory.installed.map(async ({ record, rootPath }) => {
         const description = await registry.readPackageDescription(record.id);
+        const pluginHooks = hooksByPluginId.get(record.id) ?? [];
+        const hookDetails = pluginHooks.map((hook) => ({
+          event: formatHookEventName(hook.event),
+          ...(hook.matcher ? { matcher: hook.matcher } : {}),
+          type: hook.shell ? ("command" as const) : ("process" as const),
+          command: hook.command,
+          ...(hook.args.length > 0 ? { args: hook.args } : {}),
+          ...(hook.shell ? { shell: true as const } : {}),
+          timeoutMs: hook.timeoutMs,
+          sourcePath: "hooks/hooks.json",
+          runnable: true,
+        }));
         return {
           id: record.id,
           name: record.name,
@@ -216,6 +257,7 @@ async function listResult(
           skillRootCount: description.skills.length ? 1 : 0,
           skillCount: description.skills.length,
           components: packageComponents(description),
+          ...(hookDetails.length > 0 ? { hookDetails } : {}),
           // 声明组件来自包文本；KWF tools贡献不能冒充MCP实例。
           commandRootCount: 0,
           mcpServerNames: [],
@@ -227,24 +269,64 @@ async function listResult(
     diagnostics,
   });
 }
+function normalizeRepoKey(raw: string | null | undefined): string {
+  return (raw ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/^git\+/u, "")
+    .replace(/\.git\/?$/u, "")
+    .replace(/\/+$/u, "");
+}
+
 function overviewResult(
   inventory: Inventory,
   marketplace: (id: string) => string,
   diagnostics: z.infer<typeof zcodePluginsListResultSchema>["diagnostics"],
+  externalSources: readonly PluginMarketSourceSnapshot[] = [],
 ) {
   const installed = new Set(
     inventory.installed.map((entry) => entry.record.id),
   );
+  const installedRepoUrls = new Set(
+    inventory.installed
+      .map((entry) => normalizeRepoKey(entry.record.repositoryUrl))
+      .filter(Boolean),
+  );
+  const installedNames = new Set(
+    inventory.installed.map((entry) => entry.record.name),
+  );
   const local = inventory.installed.filter(
     (entry) => marketplace(entry.record.id) === LOCAL_MARKETPLACE,
   );
+  const externalAvailable = externalSources.flatMap((source) => {
+    if (source.state !== "ready") return [];
+    return source.entries.map((entry) => {
+      const repoKey = normalizeRepoKey(entry.repositoryUrl);
+      const isInstalled =
+        (repoKey.length > 0 && installedRepoUrls.has(repoKey)) ||
+        installedNames.has(entry.name);
+      return {
+        id: `${entry.name}@${source.id}`,
+        name: entry.name,
+        marketplace: source.id,
+        ...(entry.description ? { description: entry.description } : {}),
+        ...(entry.version ? { version: entry.version } : {}),
+        installed: isInstalled,
+        listing: {
+          displayName: entry.name,
+          ...(source.kind ? { category: source.kind } : {}),
+          ...(entry.repositoryUrl ? { homepage: entry.repositoryUrl } : {}),
+        },
+      };
+    });
+  });
   return zcodePluginsOverviewResultSchema.parse({
     marketplaces: [
       ...(inventory.bundled.length
         ? [
             {
               id: BUNDLED_MARKETPLACE,
-              name: "KenFutWork 官方插件",
+              name: "官方插件",
               source: { type: "builtin" },
               pluginCount: inventory.bundled.length,
             },
@@ -260,16 +342,20 @@ function overviewResult(
             },
           ]
         : []),
+      ...externalSources.map(toZCodeMarketplaceSummary),
     ],
-    availablePlugins: inventory.bundled.map((entry) => ({
-      id: entry.id,
-      name: entry.name,
-      marketplace: BUNDLED_MARKETPLACE,
-      description: entry.manifest.description,
-      version: entry.manifest.version,
-      installed: installed.has(entry.id),
-      listing: pluginListing(entry.id, entry.manifest),
-    })),
+    availablePlugins: [
+      ...inventory.bundled.map((entry) => ({
+        id: entry.id,
+        name: entry.name,
+        marketplace: BUNDLED_MARKETPLACE,
+        description: entry.manifest.description,
+        version: entry.manifest.version,
+        installed: installed.has(entry.id),
+        listing: pluginListing(entry.id, entry.manifest),
+      })),
+      ...externalAvailable,
+    ],
     installedPlugins: inventory.installed.map((entry) =>
       installedSummary(entry, marketplace, inventory.bundled),
     ),
@@ -302,13 +388,69 @@ export function createCodeUiPluginsHost(deps: CodeUiPluginsHostDeps) {
     await requireMutation(actor, target, input.scope);
     const inventory = await deps.registry.readPackageInventory();
     const bundle =
-      input.marketplace === BUNDLED_MARKETPLACE &&
-      inventory.bundled.find((entry) => entry.name === input.pluginName);
-    if (!bundle)
+      input.marketplace === BUNDLED_MARKETPLACE
+        ? inventory.bundled.find((entry) => entry.name === input.pluginName)
+        : undefined;
+    if (!bundle) {
+      const controller = deps.marketSources?.();
+      if (controller && input.marketplace !== BUNDLED_MARKETPLACE) {
+        const sources = await controller.list();
+        const source = sources.find((item) => item.id === input.marketplace);
+        const entry = source?.entries.find(
+          (item) => item.name === input.pluginName,
+        );
+        if (source && entry) {
+          if (!entry.installUrl) {
+            throw new PluginRegistryError(
+              "该插件条目未提供可安装的仓库地址。",
+              "invalid_request",
+            );
+          }
+          if (input.dryRun) {
+            const checked = await deps.registry.inspect({
+              url: entry.installUrl,
+            });
+            return zcodePluginsInstallResultSchema.parse({
+              installedPlugins: [],
+              dependencyClosure: [],
+              diagnostics: checked.report.issues.map((issue) => ({
+                code: issue.code,
+                message: issue.message,
+                severity: issue.severity === "blocker" ? "error" : "warning",
+              })),
+            });
+          }
+          const { installed, report } = await deps.registry.install({
+            url: entry.installUrl,
+            allowLifecycleScripts: false,
+            activation: "preserve",
+          });
+          const refreshed = await deps.registry.readPackageInventory();
+          return zcodePluginsInstallResultSchema.parse({
+            installedPlugins: [
+              installedSummary(
+                {
+                  record: installed,
+                  rootPath: join(refreshed.rootPath, installed.id),
+                },
+                marketplaceResolver(refreshed),
+                refreshed.bundled,
+              ),
+            ],
+            dependencyClosure: [],
+            diagnostics: report.issues.map((issue) => ({
+              code: issue.code,
+              message: issue.message,
+              severity: issue.severity === "blocker" ? "error" : "warning",
+            })),
+          });
+        }
+      }
       throw new PluginRegistryError(
         "插件来源或名称不存在。",
         "plugin_not_found",
       );
+    }
     const diagnostics = bundle.report.issues.map((issue) => ({
       code: issue.code,
       message: issue.message,
@@ -391,8 +533,30 @@ export function createCodeUiPluginsHost(deps: CodeUiPluginsHostDeps) {
         ? inventory.bundled.find((entry) => entry.name === input.pluginName)
         : undefined;
     const id = installed?.record.id ?? bundled?.id;
-    if (!id)
+    if (!id) {
+      const controller = deps.marketSources?.();
+      if (controller && input.marketplace !== BUNDLED_MARKETPLACE) {
+        const sources = await controller.list();
+        const source = sources.find((item) => item.id === input.marketplace);
+        const entry = source?.entries.find(
+          (item) => item.name === input.pluginName,
+        );
+        if (source && entry) {
+          return zcodePluginsDescribeResultSchema.parse({
+            components: [],
+            metadata: {
+              sourceUrl: source.url,
+              ...(source.kind ? { kind: source.kind } : {}),
+              ...(entry.version ? { version: entry.version } : {}),
+              ...(entry.repositoryUrl
+                ? { repositoryUrl: entry.repositoryUrl }
+                : {}),
+            },
+          });
+        }
+      }
       throw new PluginRegistryError("插件来源或包不存在。", "plugin_not_found");
+    }
     const details = await deps.registry.readPackageDescription(id);
     return zcodePluginsDescribeResultSchema.parse({
       components: packageComponents(details),
@@ -538,16 +702,24 @@ export function createCodeUiPluginsHost(deps: CodeUiPluginsHostDeps) {
               },
             ]
           : [];
+      if (method === "listPlugins") {
+        return {
+          result: await listResult(
+            inventory,
+            marketplace,
+            diagnostics,
+            deps.registry,
+          ),
+        };
+      }
+      const externalSources = (await deps.marketSources?.()?.list()) ?? [];
       return {
-        result:
-          method === "listPlugins"
-            ? await listResult(
-                inventory,
-                marketplace,
-                diagnostics,
-                deps.registry,
-              )
-            : overviewResult(inventory, marketplace, diagnostics),
+        result: overviewResult(
+          inventory,
+          marketplace,
+          diagnostics,
+          externalSources,
+        ),
       };
     },
   };

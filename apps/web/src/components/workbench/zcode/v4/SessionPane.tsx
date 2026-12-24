@@ -141,6 +141,8 @@ import { useZCodeStoreWithDefault } from "@zui/store/StoreProvider.js";
 import { useOptionalTabStore } from "@zui/store/TabStoreProvider.js";
 import { useZCodeSessionStore } from "@zui/store/zcodeSessionStore.js";
 import type { GroupedDraftTaskState } from "@zui/store/zcodeSessionStoreTypes.js";
+import { notifyGroupChatsChanged } from "@zui/host/localAgentsPluginState.js";
+import { updateConversationAgent } from "@zui/lib/agentDirectory.js";
 import {
   type AssistantPreviewPptxAutoOpenTarget,
   advanceAssistantPreviewPptxAutoOpenGate,
@@ -3162,11 +3164,24 @@ export function SessionPane({
         return;
       }
       if (!sessionId) {
+        const draftAgentRef =
+          options?.agentRef && options.agentRef !== "first-party"
+            ? options.agentRef
+            : undefined;
         // 草稿附件在 composer 中已绑定预热 session 完成预传。
         // 这里只提交 ready ref，禁止在 send click 内再启动上传。
         const prewarm = prewarmBindingRef.current;
         if (prewarm?.beginPromotion()) {
           try {
+            if (draftAgentRef) {
+              const bind = await updateConversationAgent(
+                prewarm.sessionId,
+                draftAgentRef,
+              );
+              if (!bind.ok) {
+                throw new Error(bind.message);
+              }
+            }
             const ack = await dispatchSubmissionCommand(
               "sendText",
               {
@@ -3190,6 +3205,7 @@ export function SessionPane({
             );
             if (ack.status === "accepted") {
               prewarm.promote();
+              if (draftAgentRef) notifyGroupChatsChanged();
               handleDraftSessionCreated(
                 prewarm.sessionId,
                 groupedDraftTaskAtSend,
@@ -3228,7 +3244,11 @@ export function SessionPane({
           },
           appFollowupMode,
         );
-        if (readyAttachments.length === 0 && !sharedContextRefs?.length) {
+        if (
+          readyAttachments.length === 0 &&
+          !sharedContextRefs?.length &&
+          !draftAgentRef
+        ) {
           const ack = await dispatchSubmissionCommand(
             "createSession",
             {
@@ -3259,8 +3279,7 @@ export function SessionPane({
           return;
         }
         // 本地 desktop localPath 是零拷贝 ready，不依赖 attachment transaction；极短窗口内
-        // 预热 session 可能还未返回。此时仍可先创建空 session，再提交现成 ref，发送点击内
-        // 不做任何附件上传，也不会让非 ready 附件绕过 composer 门禁。
+        // 预热 session 可能还未返回。此时仍可先创建空 session，再绑定本机智能体或提交现成 ref。
         const createAck = await dispatchSubmissionCommand(
           "createSession",
           { workspaceId: workspaceKey, ...draftConfigPayload },
@@ -3274,11 +3293,23 @@ export function SessionPane({
           throw new Error("createSession 缺少 sessionId");
         }
         const newSessionId = createResult.sessionId;
+        if (draftAgentRef) {
+          const bind = await updateConversationAgent(
+            newSessionId,
+            draftAgentRef,
+          );
+          if (!bind.ok) {
+            throw new Error(bind.message);
+          }
+          notifyGroupChatsChanged();
+        }
         const sendAck = await dispatchSubmissionCommand(
           "sendText",
           {
             text: effectiveText,
-            attachments: readyAttachments,
+            ...(readyAttachments.length > 0
+              ? { attachments: readyAttachments }
+              : {}),
             ...submission,
             ...(sharedContextRefs?.length
               ? { context_refs: sharedContextRefs }

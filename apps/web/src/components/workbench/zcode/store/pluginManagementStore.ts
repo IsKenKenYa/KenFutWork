@@ -64,6 +64,7 @@ export interface PluginManagementState {
   addMarketplace: (
     source: string,
     pluginService: IPluginManagementService,
+    name?: string,
   ) => Promise<boolean>;
   updateMarketplace: (
     marketplace: string | null,
@@ -219,7 +220,8 @@ export const usePluginManagementStore = create<PluginManagementState>(
       });
     },
 
-    async addMarketplace(source, pluginService) {
+    async addMarketplace(source, pluginService, name) {
+      const trimmedName = name?.trim();
       return runWorkspaceOperation(
         set,
         get,
@@ -229,6 +231,7 @@ export const usePluginManagementStore = create<PluginManagementState>(
           await pluginService.addPluginMarketplace({
             ...workspace,
             source,
+            ...(trimmedName ? { name: trimmedName } : {}),
           });
         },
       );

@@ -103,6 +103,17 @@ function createFakeSqlDriver(
         totalCount: 1,
       };
     },
+    async getObjectDefinition(_target, query) {
+      return {
+        kind: query.kind,
+        schema: query.schema ?? "public",
+        name: query.name,
+        tableName: query.tableName ?? null,
+        language: "sql",
+        definition: `CREATE ${query.kind.toUpperCase()} ${query.name};`,
+        note: null,
+      };
+    },
     async executeStatement(_target, input) {
       calls.push({
         sql: input.sql,
@@ -646,6 +657,35 @@ describe("database service, routes, tool gating, and staged SQL compiler", () =>
     });
     expect(preview.statusCode).toBe(200);
     expect(preview.json().statements[0]).toContain("UPDATE");
+
+    // 读取扩展对象定义：需鉴权，返回结构按共享 schema 校验
+    const definitionUnauth = await app.inject({
+      method: "GET",
+      url: `/api/database/connections/${connId}/object-definition?kind=procedure&name=refresh_stats`,
+    });
+    expect(definitionUnauth.statusCode).toBe(401);
+    const definition = await app.inject({
+      method: "GET",
+      url: `/api/database/connections/${connId}/object-definition?schema=public&kind=procedure&name=refresh_stats`,
+      headers: { authorization: "Bearer ok" },
+    });
+    expect(definition.statusCode).toBe(200);
+    expect(definition.json()).toMatchObject({
+      kind: "procedure",
+      schema: "public",
+      name: "refresh_stats",
+      language: "sql",
+      note: null,
+    });
+    expect(definition.json().definition).toContain("refresh_stats");
+
+    // 缺少对象名时按参数校验失败返回 400
+    const definitionBad = await app.inject({
+      method: "GET",
+      url: `/api/database/connections/${connId}/object-definition?kind=procedure`,
+      headers: { authorization: "Bearer ok" },
+    });
+    expect(definitionBad.statusCode).toBe(400);
 
     // open-dir 拒绝未鉴权与非法路径枚举
     const openUnauth = await app.inject({

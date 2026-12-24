@@ -195,6 +195,21 @@ function governanceWrites({
     ...(patch.agentSettingsTuningPolicy === undefined
       ? []
       : [["agentSettingsTuningPolicy", patch.agentSettingsTuningPolicy]]),
+    ...(patch.mcpMarketSources === undefined
+      ? []
+      : [["mcpMarketSources", patch.mcpMarketSources]]),
+    ...(patch.skillMarketSources === undefined
+      ? []
+      : [["skillMarketSources", patch.skillMarketSources]]),
+    ...(patch.pluginMarketSources === undefined
+      ? []
+      : [["pluginMarketSources", patch.pluginMarketSources]]),
+    ...(patch.marketSourceNames === undefined
+      ? []
+      : [["marketSourceNames", patch.marketSourceNames]]),
+    ...(patch.cliDriverPreferences === undefined
+      ? []
+      : [["cliDriverPreferences", patch.cliDriverPreferences]]),
   ]);
   if (Object.keys(runtimePatch).length > 0) {
     writes.push(writer.upsertRuntimeGovernance(instanceId, runtimePatch));

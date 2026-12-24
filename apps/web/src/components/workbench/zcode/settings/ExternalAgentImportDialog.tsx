@@ -330,10 +330,6 @@ function groupAgentsBySourceRootScope(
   }));
 }
 
-export function SkillsImportDialog(props: ExternalAgentImportDialogProps) {
-  return <ExternalAgentImportDialog {...props} category="skills" />;
-}
-
 export function CommandsImportDialog(props: ExternalAgentImportDialogProps) {
   return <ExternalAgentImportDialog {...props} category="commands" />;
 }
@@ -497,7 +493,7 @@ export function useExternalAgentImportCategoryState({
 }
 
 /**
- * 技能导入的暂存来源：git 仓库地址与 zip 上传，交给服务端暂存后从扫描结果里挑选。
+ * 技能导入的暂存来源：git 仓库地址与压缩包上传，交给服务端暂存后从扫描结果里挑选。
  * 关闭对话框时释放本轮添加的来源；释放失败由服务端的保留期兜底清理。
  */
 function useStagedImportSources({
@@ -783,7 +779,7 @@ function ExternalAgentImportDialog({
                   <input
                     ref={sourceState.zipInputRef}
                     type="file"
-                    accept=".zip,application/zip,application/x-zip-compressed"
+                    accept=".zip,.rar,.tar,.tar.gz,.tgz,application/zip,application/x-zip-compressed,application/vnd.rar,application/x-rar-compressed,application/x-tar,application/gzip,application/x-gzip,application/octet-stream"
                     className="hidden"
                     aria-hidden="true"
                     tabIndex={-1}

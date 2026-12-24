@@ -1,12 +1,16 @@
 import {
+  instanceSettingsSchema,
   type ManagementTarget,
   type MarketplaceSearchResponse,
+  marketSourceValidateResponseSchema,
   type PluginMarketEntry,
   projectPluginPanels,
 } from "@kenfutwork/shared";
 import {
   type ApplicationIconInfo,
+  type HostMarketSourceValidateResult,
   type HostMcpMarketplaceSnapshot,
+  type HostMcpRegistryServer,
   type HostSkillImportSource,
   type HostSkillMarketplaceSearchResult,
   type HostWorkbenchNavigation,
@@ -57,6 +61,76 @@ export function createCodePlatform(
     /Macintosh|Mac OS X/u.test(navigator.userAgent) &&
     !/iPhone|iPad/u.test(navigator.userAgent);
   const windowsDesktop = desktop && /Windows/u.test(navigator.userAgent);
+  type MarketSourcesField = "mcpMarketSources" | "skillMarketSources";
+  const readInstanceSettings = async () => {
+    const response = await client.request<{ settings?: unknown }>(
+      "/api/instance/settings",
+    );
+    const parsed = instanceSettingsSchema.safeParse(response.settings);
+    if (!parsed.success) throw new Error("实例设置响应无效。");
+    return parsed.data;
+  };
+  const updateMarketSources = async (
+    field: MarketSourcesField,
+    update: (
+      sources: string[],
+      names: Record<string, string>,
+    ) => { sources: string[]; names?: Record<string, string> },
+  ): Promise<string[]> => {
+    const settings = await readInstanceSettings();
+    const currentNames = settings.marketSourceNames ?? {};
+    const next = update(settings[field], currentNames);
+    const patch: Record<string, unknown> = { [field]: next.sources };
+    if (next.names !== undefined) patch.marketSourceNames = next.names;
+    const response = await client.patchRequest<{ settings?: unknown }>(
+      "/api/instance/settings",
+      patch,
+    );
+    const parsed = instanceSettingsSchema.safeParse(response.settings);
+    if (!parsed.success) throw new Error("实例设置响应无效。");
+    return parsed.data[field];
+  };
+  const validateMarketSource = async (
+    path: string,
+    url: string,
+  ): Promise<HostMarketSourceValidateResult> => {
+    const response = await client.request<unknown>(path, { url });
+    return marketSourceValidateResponseSchema.parse(response);
+  };
+  const marketplaceSourceActions = (
+    field: MarketSourcesField,
+    validatePath: string,
+  ) => ({
+    list: async () => (await readInstanceSettings())[field],
+    listNames: async () =>
+      (await readInstanceSettings()).marketSourceNames ?? {},
+    validate: async ({ url }: { url: string }) =>
+      validateMarketSource(validatePath, url),
+    add: async ({ url, name }: { url: string; name?: string }) =>
+      updateMarketSources(field, (sources, currentNames) => {
+        const trimmedName = name?.trim();
+        const nextSources = sources.includes(url)
+          ? sources
+          : [...sources, url].slice(-20);
+        if (!trimmedName) return { sources: nextSources };
+        return {
+          sources: nextSources,
+          names: { ...currentNames, [url]: trimmedName.slice(0, 120) },
+        };
+      }),
+    remove: async ({ url }: { url: string }) =>
+      updateMarketSources(field, (sources, currentNames) => {
+        const nextSources = sources.filter((item) => item !== url);
+        if (!(url in currentNames)) return { sources: nextSources };
+        const nextNames = { ...currentNames };
+        delete nextNames[url];
+        return { sources: nextSources, names: nextNames };
+      }),
+  });
+  const mcpSourceActions = marketplaceSourceActions(
+    "mcpMarketSources",
+    "/api/mcp/claude-marketplace/sources/validate",
+  );
   return {
     ...createWebPlatform(),
     ...createMacDesktopChrome(),
@@ -127,23 +201,50 @@ export function createCodePlatform(
     resolvePluginIcon: (resource) => client.resolvePluginIcon(resource),
     pluginManagementCapabilities: {
       sourceInstall: true,
-      marketplaceSources: false,
+      marketplaceSources: true,
       instanceScope: true,
+    },
+    pluginMarketSourceValidate: ({ url }) =>
+      validateMarketSource("/api/plugins/market-sources/validate", url),
+    // 插件 ZIP 安装：上传到本机服务端解压，与链接来源共用兼容性门禁。
+    pluginSourceZip: {
+      inspect: async ({ file }) => {
+        const form = new FormData();
+        form.append("file", file, file.name);
+        return client.postMultipart<unknown>("/api/plugins/inspect-zip", form);
+      },
+      install: async ({ file }) => {
+        const form = new FormData();
+        form.append("file", file, file.name);
+        return client.postMultipart<unknown>("/api/plugins/install-zip", form);
+      },
     },
     skillsSettingsCapabilities: { databaseRecords: true },
     // 技能市场：接本机服务的搜索与安装接口。只把界面用得到的字段交给上层，
     // 接口里的 downloads 是用 npm 热度分数折算出来的，不是真实下载量，不外传。
     skillMarketplace: {
-      search: async ({ query, page, limit }) => {
-        const result = await client.request<MarketplaceSearchResponse>(
-          `/api/skills/marketplace/search?${new URLSearchParams({
-            q: query,
-            page: String(page),
-            limit: String(limit),
-          })}`,
-        );
+      search: async ({ query, page, limit, source, refresh }) => {
+        const params = new URLSearchParams({
+          q: query,
+          page: String(page),
+          limit: String(limit),
+          ...(source ? { source } : {}),
+          ...(refresh ? { refresh: "1" } : {}),
+        });
+        const result = await client.request<
+          Omit<MarketplaceSearchResponse, "skills"> & {
+            sources?: HostSkillMarketplaceSearchResult["sources"];
+            skills: Array<
+              MarketplaceSearchResponse["skills"][number] & {
+                sourceId?: string;
+                sourceName?: string;
+              }
+            >;
+          }
+        >(`/api/skills/marketplace/search?${params}`);
         return {
           total: result.total,
+          ...(result.sources ? { sources: result.sources } : {}),
           skills: result.skills.map(
             ({
               packageName,
@@ -155,6 +256,9 @@ export function createCodePlatform(
               homepage,
               repository,
               license,
+              installUrl,
+              sourceId,
+              sourceName,
             }) => ({
               packageName,
               name,
@@ -165,14 +269,18 @@ export function createCodePlatform(
               ...(homepage ? { homepage } : {}),
               ...(repository ? { repository } : {}),
               ...(license ? { license } : {}),
+              ...(installUrl ? { installUrl } : {}),
+              ...(sourceId ? { sourceId } : {}),
+              ...(sourceName ? { sourceName } : {}),
             }),
           ),
         } satisfies HostSkillMarketplaceSearchResult;
       },
-      install: async ({ packageName }) => {
+      install: async ({ packageName, installUrl }) => {
         try {
           await client.request("/api/skills/marketplace/install", {
             packageName,
+            ...(installUrl ? { installUrl } : {}),
           });
         } catch (error) {
           // 服务端对重复安装回 409：这是「此前已添加过」，界面据此标成已添加
@@ -183,6 +291,10 @@ export function createCodePlatform(
         }
         return { status: "added" as const };
       },
+      marketSources: marketplaceSourceActions(
+        "skillMarketSources",
+        "/api/skills/marketplace/sources/validate",
+      ),
     },
     // 技能导入来源：git 仓库与 zip 包先暂存到服务端本机目录，导入对话框再从中挑选。
     // 暂存的保留时长与数量上限由实例设置约束，对话框关闭时界面会主动释放。
@@ -234,6 +346,35 @@ export function createCodePlatform(
           });
         } catch (error) {
           // 服务端对同名 server 回 409：这是「此前已添加过」
+          if (error instanceof CodeHostHttpError && error.status === 409) {
+            return { status: "alreadyInstalled" as const };
+          }
+          throw error;
+        }
+        return { status: "added" as const };
+      },
+      marketSources: mcpSourceActions,
+      searchRegistry: async ({ query, limit, refresh }) => {
+        const params = new URLSearchParams({
+          ...(query.trim() ? { q: query.trim() } : {}),
+          limit: String(limit ?? 50),
+          ...(refresh ? { refresh: "1" } : {}),
+        });
+        return client.request<{
+          servers: readonly HostMcpRegistryServer[];
+          count: number;
+        }>(`/api/mcp/registry?${params}`);
+      },
+      addRegistryServer: async ({ name, kind, command, args, url }) => {
+        try {
+          await client.request("/api/mcp/servers", {
+            name,
+            kind,
+            ...(kind === "stdio"
+              ? { command, args: args ? [...args] : [] }
+              : { url }),
+          });
+        } catch (error) {
           if (error instanceof CodeHostHttpError && error.status === 409) {
             return { status: "alreadyInstalled" as const };
           }

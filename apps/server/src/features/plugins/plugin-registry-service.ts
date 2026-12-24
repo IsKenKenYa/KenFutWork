@@ -361,6 +361,11 @@ export interface PluginRegistryService {
     manifest: PluginBundleManifest;
     report: CompatReport;
   }>;
+  /** 校验上传解压后的 bundle 文件集合（ZIP 安装）；不落盘不装载。 */
+  inspectBundle(input: { files: BundleFiles; label: string }): {
+    manifest: PluginBundleManifest;
+    report: CompatReport;
+  };
   install(input: {
     /** 来源链接（与 `builtin` 二选一） */
     url?: string | undefined;
@@ -369,6 +374,14 @@ export interface PluginRegistryService {
     builtin?: string | undefined;
     allowLifecycleScripts: boolean;
     localSource?: ScopedBundleSource;
+    /** 重装时保留已停用状态；默认安装直接启用。 */
+    activation?: "enable" | "preserve";
+  }): Promise<{ installed: InstalledPlugin; report: CompatReport }>;
+  /** 安装上传解压后的 bundle 文件集合（ZIP 安装）；与来源安装共用门禁与事务。 */
+  installBundle(input: {
+    files: BundleFiles;
+    label: string;
+    allowLifecycleScripts: boolean;
     /** 重装时保留已停用状态；默认安装直接启用。 */
     activation?: "enable" | "preserve";
   }): Promise<{ installed: InstalledPlugin; report: CompatReport }>;
@@ -962,6 +975,30 @@ export function createPluginRegistryService(
     }
   }
 
+  function inspectFiles(
+    files: BundleFiles,
+    label: string,
+  ): { manifest: PluginBundleManifest; report: CompatReport } {
+    const report = validateBundleFiles(files, {
+      hostNodeMajor: deps.hostNodeMajor,
+      allowLifecycleScripts: false,
+      fallbackName: label,
+    });
+    return {
+      manifest: manifestOrPlaceholder(files, label, report),
+      report,
+    };
+  }
+
+  function assertThirdPartyInstallAllowed(): void {
+    if (deps.allowThirdParty !== false) return;
+    throw new PluginRegistryError(
+      "当前部署形态不允许安装第三方插件（云端的共享基础设施不执行租户代码；" +
+        "如确需开启，请显式设置 KENFUTWORK_ALLOW_THIRD_PARTY_PLUGINS=true）。",
+      "install_failed",
+    );
+  }
+
   /** 安装事务共用体：先门禁、后落盘、再装载；装载失败回滚落盘。 */
   async function installFromFiles(
     files: BundleFiles,
@@ -1439,15 +1476,11 @@ export function createPluginRegistryService(
         ...(input.ref ? { ref: input.ref } : {}),
         ...(deps.githubToken ? { token: deps.githubToken } : {}),
       });
-      const report = validateBundleFiles(files, {
-        hostNodeMajor: deps.hostNodeMajor,
-        allowLifecycleScripts: false,
-        fallbackName: origin.label,
-      });
-      return {
-        manifest: manifestOrPlaceholder(files, origin.label, report),
-        report,
-      };
+      return inspectFiles(files, origin.label);
+    },
+
+    inspectBundle(input) {
+      return inspectFiles(input.files, input.label);
     },
 
     async install(input) {
@@ -1472,13 +1505,7 @@ export function createPluginRegistryService(
       }
 
       // 云端等多租户形态：默认不允许在本实例上跑租户装的任意代码
-      if (deps.allowThirdParty === false) {
-        throw new PluginRegistryError(
-          "当前部署形态不允许安装第三方插件（云端的共享基础设施不执行租户代码；" +
-            "如确需开启，请显式设置 KENFUTWORK_ALLOW_THIRD_PARTY_PLUGINS=true）。",
-          "install_failed",
-        );
-      }
+      assertThirdPartyInstallAllowed();
       const { files, origin } = await fetchBundleFiles(input.url ?? "", {
         ...(input.ref ? { ref: input.ref } : {}),
         ...(deps.githubToken ? { token: deps.githubToken } : {}),
@@ -1491,6 +1518,18 @@ export function createPluginRegistryService(
         source: "url",
         repositoryUrl: origin.repositoryUrl,
         headSha: origin.headSha,
+        allowLifecycleScripts: input.allowLifecycleScripts,
+        ...(input.activation ? { activation: input.activation } : {}),
+      });
+    },
+
+    async installBundle(input) {
+      assertThirdPartyInstallAllowed();
+      return installFromFiles(input.files, {
+        fallbackLabel: input.label,
+        source: "url",
+        repositoryUrl: null,
+        headSha: null,
         allowLifecycleScripts: input.allowLifecycleScripts,
         ...(input.activation ? { activation: input.activation } : {}),
       });

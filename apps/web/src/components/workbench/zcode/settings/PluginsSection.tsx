@@ -22,7 +22,6 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@zui/components/ui/tabs.js";
 import { Switch } from "@zui/components/ui/switch.js";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
-import { TID_PLUGIN_STORE_BROWSE } from "@zcode/shared";
 import type { ZCodePluginInfo, ZCodePluginScope, ZCodePluginUserConfigOption } from "@zcode/shared";
 import type { CreateTaskRequest } from "@zui/app-shell/types.js";
 import {
@@ -34,6 +33,10 @@ import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import { McpSettingsSection } from "@zui/settings/McpSettingsSection.js";
 import { SkillsSection } from "@zui/settings/SkillsSection.js";
 import { CommandsSection } from "@zui/settings/CommandsSection.js";
+import { PluginHooksSection } from "@zui/settings/PluginHooksSection.js";
+import { AddMarketplaceSourceDialog } from "@zui/settings/AddMarketplaceSourceDialog.js";
+import { PluginStoreSourcesDialog } from "@zui/settings/PluginStoreSourcesDialog.js";
+import { usePluginSourceInstallation } from "@zui/host/usePluginSourceInstallation.js";
 import { SettingsSearchInput } from "@zui/settings/SettingsSearchInput.js";
 import { SettingsResourceHeaderActions } from "@zui/settings/SettingsResourceHeaderActions.js";
 import { PluginStoreAvatar } from "@zui/settings/PluginStoreAvatar.js";
@@ -55,7 +58,6 @@ import {
   type PluginStoreActions,
 } from "@zui/settings/PluginStoreCard.js";
 import { SettingsBreadcrumbReporter } from "@zui/settings/SettingsHeaderBreadcrumb.js";
-import { SettingsScopeBadge } from "@zui/settings/SettingsScopeBadge.js";
 import {
   buildPluginConfigPatch,
   type PluginOptionDraftValue,
@@ -99,7 +101,7 @@ import {
   useRemoteSyncDialogIntent,
 } from "@zui/settings/RemoteSyncActions.js";
 
-type PluginTabTarget = "plugins" | "mcps" | "skills" | "commands";
+type PluginTabTarget = "plugins" | "mcps" | "skills" | "hooks" | "commands";
 type PluginTab = Exclude<PluginTabTarget, "commands">;
 
 function normalizePluginTab(tab: PluginTabTarget): PluginTab {
@@ -161,7 +163,11 @@ function PluginList({
   showMarketplaceBreadcrumb?: boolean;
   onVisibleCountChange?: (count: number) => void;
 }) {
-  const instanceScope = usePlatform().pluginManagementCapabilities?.instanceScope === true && configScope === "user";
+  const platform = usePlatform();
+  const instanceScope = platform.pluginManagementCapabilities?.instanceScope === true && configScope === "user";
+  const sourceCapabilities = platform.pluginManagementCapabilities;
+  const sourceInstallSupported = sourceCapabilities?.sourceInstall === true;
+  const archiveSource = sourceInstallSupported ? platform.pluginSourceZip : undefined;
   const canManageTarget = target !== null || instanceScope;
   const { intl, locale } = useZCodeIntl();
   const targetServiceResolution = useWorkspaceServicesResolution(
@@ -189,12 +195,18 @@ function PluginList({
   const initialize = usePluginManagementStore((state) => state.initialize);
   const setEnabled = usePluginManagementStore((state) => state.setEnabled);
   const updatePlugin = usePluginManagementStore((state) => state.updatePlugin);
+  const addMarketplace = usePluginManagementStore((state) => state.addMarketplace);
+  const updateMarketplace = usePluginManagementStore((state) => state.updateMarketplace);
+  const removeMarketplace = usePluginManagementStore((state) => state.removeMarketplace);
   const configurePlugin = usePluginManagementStore((state) => state.configurePlugin);
   const currentConfigScope = usePluginManagementStore((state) => state.configScope);
   const resetPluginConfig = usePluginManagementStore((state) => state.resetPluginConfig);
   const togglingPluginId = usePluginManagementStore((state) => state.togglingPluginId);
   const operationId = usePluginManagementStore((state) => state.operationId);
   const [selectedPluginId, setSelectedPluginId] = useState<string | null>(null);
+  const [sourceImportMode, setSourceImportMode] = useState<"url" | "zip" | null>(null);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [addMarketplaceError, setAddMarketplaceError] = useState<string | null>(null);
   const [pluginOptionsDrafts, setPluginOptionsDrafts] = useState<
     Record<string, Record<string, PluginOptionDraftValue>>
   >({});
@@ -320,6 +332,30 @@ function PluginList({
       pluginService: pluginManagementService,
     });
   }, [initialize, pluginManagementService, configScope, target, targetServiceResolution.rpcReady, canManageTarget]);
+  const sourceWorkspacePath = target?.workspacePath ?? "";
+  const sourceWorkspaceIdentity = target?.workspaceIdentity?.trim() || undefined;
+  const sourceTargetKey = sourceWorkspaceIdentity ?? sourceWorkspacePath;
+  const reconcilePluginSources = useCallback(async () => {
+    await initialize({
+      workspacePath: sourceWorkspacePath,
+      workspaceIdentity: sourceWorkspaceIdentity,
+      configScope: "user",
+      pluginService: pluginManagementService,
+      forceReload: true,
+    });
+    const state = usePluginManagementStore.getState();
+    return state.error === null && state.marketplaceAvailabilityKnown && !state.loading;
+  }, [initialize, pluginManagementService, sourceWorkspaceIdentity, sourceWorkspacePath]);
+  const sourceInstallation = usePluginSourceInstallation({
+    open: sourceImportMode !== null,
+    targetKey: sourceTargetKey,
+    service: pluginManagementService,
+    zipSource: archiveSource,
+    reconcile: reconcilePluginSources,
+  });
+  useEffect(() => {
+    setSourceImportMode(null);
+  }, [sourceTargetKey]);
   const handleSetEnabled = useCallback(
     async (pluginId: string, enabled: boolean) => {
       const plugin = plugins.find((candidate) => candidate.id === pluginId);
@@ -513,28 +549,6 @@ function PluginList({
                     }
                   </div>
                 ) : null}
-                <div className="mt-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <SettingsScopeBadge
-                      scope={plugin.enabledSource ?? "default"}
-                      label={
-                        configScope === "user" && plugin.enabledSource === "user"
-                          ? intl.formatMessage({
-                              id: "settings.plugins.scope.userDefault",
-                            })
-                          : plugin.enabledSource === "user"
-                            ? intl.formatMessage({
-                                id: "settings.plugins.scope.inheritedUser",
-                              })
-                            : plugin.enabledSource === "workspace"
-                              ? intl.formatMessage({
-                                  id: "settings.plugins.scope.workspaceOverride",
-                                })
-                              : undefined
-                      }
-                    />
-                  </div>
-                </div>
               </div>
             </button>
             <PluginStoreUpdateButton item={storeItemById.get(plugin.id)} actions={actions} />
@@ -805,23 +819,20 @@ function PluginList({
             ) : null}
             <SettingsResourceHeaderActions onRefresh={() => void refreshAfterPluginChange()} />
             {configScope === "user" ? (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  data-testid={TID_PLUGIN_STORE_BROWSE}
-                  onClick={onAdd}
-                >
-                  {intl.formatMessage({ id: "settings.plugin.plugins.browse" })}
-                </Button>
-                <PluginAddMenu
-                  testId="plugin-settings-add"
-                  onCreateTask={onCreateTask}
-                  workspacePath={target?.workspacePath}
-                  workspaceIdentity={target?.workspaceIdentity}
-                  onAddMarketplace={() => onOpenPluginStore(undefined, "add-marketplace")}
-                />
-              </>
+              <PluginAddMenu
+                testId="plugin-settings-add"
+                onCreateTask={onCreateTask}
+                onBrowsePlugins={onAdd}
+                workspacePath={target?.workspacePath}
+                workspaceIdentity={target?.workspaceIdentity}
+                onInstallUrl={
+                  sourceInstallSupported ? () => setSourceImportMode("url") : undefined
+                }
+                onInstallArchive={
+                  archiveSource ? () => setSourceImportMode("zip") : undefined
+                }
+                onAddMarketplace={() => setSourcesOpen(true)}
+              />
             ) : null}
           </div>
         </div>
@@ -933,6 +944,72 @@ function PluginList({
         onMcpSynced={() => {}}
         onPluginsSynced={refreshAfterPluginChange}
       />
+      {sourceImportMode ? (
+        <AddMarketplaceSourceDialog
+          key={sourceImportMode}
+          open
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) {
+              setSourceImportMode(null);
+              sourceInstallation.invalidateSource();
+            }
+          }}
+          onAddMarketplace={async () => false}
+          operationId={operationId}
+          error={sourceInstallation.error}
+          mode={sourceImportMode}
+          onInspectSource={(selection) => void sourceInstallation.inspect(selection)}
+          onInstallSource={(selection) => sourceInstallation.install(selection)}
+          inspection={
+            sourceInstallation.inspection
+              ? {
+                  selection: sourceInstallation.inspection.selection,
+                  name:
+                    sourceInstallation.inspection.result.manifest.title ??
+                    sourceInstallation.inspection.result.manifest.name,
+                  compatible: sourceInstallation.inspection.result.report.compatible,
+                  messages: sourceInstallation.inspection.result.report.issues.map(
+                    (issue) => issue.message,
+                  ),
+                }
+              : null
+          }
+          inspecting={sourceInstallation.pending === "inspect"}
+          installing={sourceInstallation.pending === "install"}
+          onSourceChange={sourceInstallation.invalidateSource}
+        />
+      ) : null}
+      <PluginStoreSourcesDialog
+        open={sourcesOpen}
+        onOpenChange={(nextOpen) => {
+          setSourcesOpen(nextOpen);
+          if (!nextOpen) setAddMarketplaceError(null);
+        }}
+        marketplaces={marketplaces}
+        onAddMarketplace={async (source, name) => {
+          const succeeded = await addMarketplace(
+            source,
+            pluginManagementService,
+            name,
+          );
+          setAddMarketplaceError(
+            succeeded
+              ? null
+              : (usePluginManagementStore.getState().error ?? null),
+          );
+          return succeeded;
+        }}
+        onValidateSource={platform.pluginMarketSourceValidate}
+        onUpdateMarketplace={(marketplace) =>
+          void updateMarketplace(marketplace, pluginManagementService)
+        }
+        onRemoveMarketplace={(marketplace) =>
+          void removeMarketplace(marketplace, pluginManagementService)
+        }
+        addError={addMarketplaceError}
+        operationId={operationId}
+        unavailable={sourceCapabilities?.marketplaceSources === false}
+      />
     </section>
   );
 }
@@ -1021,12 +1098,14 @@ export function PluginsSection({
     plugins: "",
     mcps: "",
     skills: "",
+    hooks: "",
     commands: "",
   });
   const [capabilityCounts, setCapabilityCounts] = useState<Record<PluginTabTarget, number>>({
     plugins: 0,
     mcps: 0,
     skills: 0,
+    hooks: 0,
     commands: 0,
   });
   const [mcpEditorOpen, setMcpEditorOpen] = useState(false);
@@ -1131,6 +1210,14 @@ export function PluginsSection({
     },
     [selectedScope.key, selectedTargetKey],
   );
+  const updateHookCount = useCallback(
+    (count: number) => {
+      setCapabilityCounts((current) =>
+        current.hooks === count ? current : { ...current, hooks: count },
+      );
+    },
+    [selectedScope.key, selectedTargetKey],
+  );
   const updateCommandCount = useCallback(
     (count: number) => {
       setCapabilityCounts((current) =>
@@ -1218,6 +1305,17 @@ export function PluginsSection({
                       {capabilityCounts.skills}
                     </span>
                   </TabsTrigger>
+                  <TabsTrigger
+                    value="hooks"
+                    className="h-7 flex-none rounded-full px-3 hover:bg-hover data-active:!bg-selected data-active:hover:!bg-hover after:hidden"
+                  >
+                    {intl.formatMessage({
+                      id: "settings.plugin.tab.hooks",
+                    })}
+                    <span className={getPluginTabCountClass("hooks", selectedTab)}>
+                      {capabilityCounts.hooks}
+                    </span>
+                  </TabsTrigger>
                 </TabsList>
               ) : (
                 <div
@@ -1270,7 +1368,9 @@ export function PluginsSection({
                       ? "settings.mcp.searchPlaceholder"
                       : selectedTab === "skills"
                         ? "settings.skills.searchPlaceholder"
-                        : "settings.commands.searchPlaceholder",
+                        : selectedTab === "hooks"
+                          ? "settings.hooks.searchPlaceholder"
+                          : "settings.commands.searchPlaceholder",
               })}
             />
           </div>
@@ -1363,6 +1463,17 @@ export function PluginsSection({
                 })}
               />
             )}
+          </TabsContent>
+        ) : null}
+        {mode === "plugin" ? (
+          <TabsContent forceMount value="hooks" className="mt-6 data-[state=inactive]:hidden">
+            <PluginHooksSection
+              workspacePath={target?.workspacePath}
+              workspaceIdentity={target?.workspaceIdentity}
+              searchQuery={searchQueries.hooks}
+              onCreateTask={onCreateTask}
+              onVisibleCountChange={updateHookCount}
+            />
           </TabsContent>
         ) : null}
         {mode === "command" ? (

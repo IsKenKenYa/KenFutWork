@@ -10,6 +10,7 @@ import {
   buildFlowHelloAck,
   buildFlowIdentity,
   buildFlowNavigate,
+  buildFlowTheme,
   FLOW_EMBED_PROTOCOL_VERSION,
   isFlowProjectReady,
   parseFlowInbound,
@@ -51,6 +52,11 @@ import {
   setFlowSurfaceView,
   subscribeFlowSurface,
 } from "./flowSurfaceState";
+import {
+  readHostThemeMode,
+  useHostThemeMode,
+  withFlowThemeHint,
+} from "./hostTheme";
 import { surfaceFetch, surfaceJson } from "./surfaceApi";
 
 /** 引擎安装状态（与 shared 的 flowEngineInstallStatusSchema.state 同一枚举）。 */
@@ -311,7 +317,7 @@ export function HostFlowSurface({ active = true }: { active?: boolean }) {
   );
 }
 
-/** flow 前端 iframe 与 `ff-embed/v1` 握手（hello-ack + 一次性身份票据注入 + 站内导航）。 */
+/** flow 前端 iframe 与 `ff-embed/v1` 握手（hello-ack + 一次性身份票据注入 + 主题跟随 + 站内导航）。 */
 function FlowCanvasEmbed({
   frontendUrl,
   active,
@@ -324,6 +330,13 @@ function FlowCanvasEmbed({
   generation: number;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const themeMode = useHostThemeMode();
+  const themeModeRef = useRef(themeMode);
+  themeModeRef.current = themeMode;
+  // 首帧外观只取挂载时的值：改 src 会让 iframe 重新加载，之后的切换走主题消息。
+  const [frameSrc] = useState(() =>
+    withFlowThemeHint(frontendUrl, readHostThemeMode()),
+  );
   const [connected, setConnected] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [frameLoaded, setFrameLoaded] = useState(false);
@@ -365,6 +378,11 @@ function FlowCanvasEmbed({
         identitySent = false;
         frame.postMessage(
           buildFlowHelloAck(FLOW_EMBED_PROTOCOL_VERSION),
+          flowOrigin,
+        );
+        // flow 在发 hello 之前已装好消息监听：主题紧跟 hello-ack 下发，界面随宿主外观。
+        frame.postMessage(
+          buildFlowTheme(FLOW_EMBED_PROTOCOL_VERSION, themeModeRef.current),
           flowOrigin,
         );
         setConnected(false);
@@ -414,6 +432,17 @@ function FlowCanvasEmbed({
     };
   }, [flowOrigin, projectId, generation]);
 
+  // 宿主切换外观时同步给 flow。握手前 flow 还没有监听，这条消息会被丢弃，
+  // 随后 hello 到达时握手分支会补发当前主题。
+  useEffect(() => {
+    const frame = frameRef.current?.contentWindow;
+    if (!flowOrigin || !frame) return;
+    frame.postMessage(
+      buildFlowTheme(FLOW_EMBED_PROTOCOL_VERSION, themeMode),
+      flowOrigin,
+    );
+  }, [flowOrigin, themeMode]);
+
   // 站内导航把手（握手前点击是 no-op，flow 会按默认页落地）；注册进共享状态，
   // 壳侧栏的 flow 导航项经 flowSurfaceState 驱动这里的 iframe 路由。
   useEffect(() => {
@@ -453,7 +482,7 @@ function FlowCanvasEmbed({
       ) : null}
       <iframe
         ref={frameRef}
-        src={frontendUrl}
+        src={frameSrc}
         title="Flow 工作流画布"
         className={`h-full w-full border-0 transition-opacity duration-300 ${
           frameLoaded ? "opacity-100" : "opacity-0"

@@ -61,6 +61,8 @@ export const AGENT_GOVERNANCE_DEFAULTS = {
   pluginCardMaxFields: 8,
   /** 插件声明卡片单个值的字符上限；超出截断并保留开头。 */
   pluginCardFieldValueMaxChars: 120,
+  /** 插件 ZIP 上传与解压后的字节预算；同时约束压缩包与解压总量。 */
+  pluginZipMaxBytes: 20_971_520,
   /** MCP 页面的单页与私有结果缓存容量，单位字节。 */
   mcpAppMaxBytes: 16_777_216,
   /** Harness 持久化正文外置阈值，单位字节。 */
@@ -216,6 +218,14 @@ export const AGENT_GOVERNANCE_DEFAULTS = {
   comfyuiMaxOutputBytes: 134_217_728,
   /** 画布节点资产：单文件上传字节上限。 */
   canvasNodeAssetMaxBytes: 20_971_520,
+  /** 本机 CLI Agent 驱动：子进程启动与握手超时（毫秒）。 */
+  cliDriverStartupTimeoutMs: 20_000,
+  /** 本机 CLI Agent 驱动：可执行文件与登录态探测缓存时长（毫秒，0 = 不缓存）。 */
+  cliDriverProbeCacheTtlMs: 30_000,
+  /** Run 级回环 MCP 工具桥：单次宿主工具调用超时（毫秒）。 */
+  hostMcpBridgeTimeoutMs: 120_000,
+  /** 多 Agent 群聊：单个群聊同时运行的成员 Agent 并发上限。 */
+  groupChatMaxActiveMembers: 4,
 } as const;
 
 export type AgentGovernanceValue = keyof typeof AGENT_GOVERNANCE_DEFAULTS;
@@ -239,6 +249,7 @@ export const RUNTIME_GOVERNANCE_KEYS = [
   "taskAutoArchiveScanIntervalMs",
   "pluginCardMaxFields",
   "pluginCardFieldValueMaxChars",
+  "pluginZipMaxBytes",
   "mcpAppMaxBytes",
   "harnessContentOffloadBytes",
   "agentMaxTurns",
@@ -321,6 +332,10 @@ export const RUNTIME_GOVERNANCE_KEYS = [
   "comfyuiRequestTimeoutMs",
   "comfyuiMaxOutputBytes",
   "canvasNodeAssetMaxBytes",
+  "cliDriverStartupTimeoutMs",
+  "cliDriverProbeCacheTtlMs",
+  "hostMcpBridgeTimeoutMs",
+  "groupChatMaxActiveMembers",
 ] as const;
 export type RuntimeGovernanceKey = (typeof RUNTIME_GOVERNANCE_KEYS)[number];
 
@@ -357,6 +372,7 @@ export type AgentGovernanceOverrides = {
   taskAutoArchiveScanIntervalMs?: number | undefined;
   pluginCardMaxFields?: number | undefined;
   pluginCardFieldValueMaxChars?: number | undefined;
+  pluginZipMaxBytes?: number | undefined;
   mcpAppMaxBytes?: number | undefined;
   harnessContentOffloadBytes?: number | undefined;
   harnessCaptureFullState?: boolean | undefined;
@@ -384,6 +400,10 @@ export type AgentGovernanceOverrides = {
   codePdfRenderScale?: number | undefined;
   codeAttachmentMaxBytes?: number | undefined;
   codeAttachmentChunkMaxBytes?: number | undefined;
+  cliDriverStartupTimeoutMs?: number | undefined;
+  cliDriverProbeCacheTtlMs?: number | undefined;
+  hostMcpBridgeTimeoutMs?: number | undefined;
+  groupChatMaxActiveMembers?: number | undefined;
   codeAttachmentMaxChunks?: number | undefined;
   codeAttachmentMaxConcurrent?: number | undefined;
   codeAttachmentStagedMaxBytes?: number | undefined;
@@ -519,6 +539,7 @@ export const AGENT_GOVERNANCE_LIMITS = {
   taskAutoArchiveScanIntervalMs: { min: 10_000, max: 86_400_000 },
   pluginCardMaxFields: { min: 1, max: 20 },
   pluginCardFieldValueMaxChars: { min: 16, max: 2_000 },
+  pluginZipMaxBytes: { min: 1_048_576, max: 1_073_741_824 },
   mcpAppMaxBytes: { min: 1_024, max: 1_073_741_824 },
   harnessContentOffloadBytes: { min: 1_024, max: 1_048_576 },
   agentMaxTurns: { min: 1, max: 500 },
@@ -608,6 +629,10 @@ export const AGENT_GOVERNANCE_LIMITS = {
   comfyuiRequestTimeoutMs: { min: 1_000, max: 300_000 },
   comfyuiMaxOutputBytes: { min: 1_048_576, max: 1_073_741_824 },
   canvasNodeAssetMaxBytes: { min: 1_024, max: 104_857_600 },
+  cliDriverStartupTimeoutMs: { min: 3_000, max: 120_000 },
+  cliDriverProbeCacheTtlMs: { min: 0, max: 300_000 },
+  hostMcpBridgeTimeoutMs: { min: 5_000, max: 600_000 },
+  groupChatMaxActiveMembers: { min: 1, max: 16 },
 } as const;
 
 /**
@@ -717,6 +742,7 @@ export function resolveGovernanceEnvOverrides(
     pluginCardFieldValueMaxChars: parseStrictInt(
       source.KENFUTWORK_PLUGIN_CARD_FIELD_VALUE_MAX_CHARS,
     ),
+    pluginZipMaxBytes: parseStrictInt(source.KENFUTWORK_PLUGIN_ZIP_MAX_BYTES),
     mcpAppMaxBytes: parseStrictInt(source.KENFUTWORK_MCP_APP_MAX_BYTES),
     harnessCaptureFullState: parseBool(
       source.KENFUTWORK_HARNESS_CAPTURE_FULL_STATE,
@@ -951,6 +977,18 @@ export function resolveGovernanceEnvOverrides(
     ),
     canvasNodeAssetMaxBytes: parseStrictInt(
       source.KENFUTWORK_CANVAS_NODE_ASSET_MAX_BYTES,
+    ),
+    cliDriverStartupTimeoutMs: parseStrictInt(
+      source.KENFUTWORK_CLI_DRIVER_STARTUP_TIMEOUT_MS,
+    ),
+    cliDriverProbeCacheTtlMs: parseStrictInt(
+      source.KENFUTWORK_CLI_DRIVER_PROBE_CACHE_TTL_MS,
+    ),
+    hostMcpBridgeTimeoutMs: parseStrictInt(
+      source.KENFUTWORK_HOST_MCP_BRIDGE_TIMEOUT_MS,
+    ),
+    groupChatMaxActiveMembers: parseStrictInt(
+      source.KENFUTWORK_GROUP_CHAT_MAX_ACTIVE_MEMBERS,
     ),
   };
   return Object.fromEntries(

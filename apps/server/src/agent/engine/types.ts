@@ -46,6 +46,10 @@ export interface EngineRunContext {
   ): Promise<LlmCompletionResult>;
   emit(event: EngineStreamEvent): void;
 }
+export interface ModelCallTiming {
+  /** 本次模型调用的生成耗时（毫秒；流式优先取首输出到结束的解码耗时）。 */
+  durationMs: number;
+}
 export interface EnginePlugin {
   captureFullState?: boolean;
   hasPendingModelInput?(context: EngineRunContext): Promise<boolean> | boolean;
@@ -96,6 +100,7 @@ export interface EnginePlugin {
     usage: LlmUsage,
     request: LlmRequest,
     context: EngineRunContext,
+    timing?: ModelCallTiming,
   ): void;
   afterModelRequest?(
     result: LlmCompletionResult,

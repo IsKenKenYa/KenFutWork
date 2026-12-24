@@ -26,7 +26,7 @@ export function createPiRpcHarnessPlugin(options?: {
       );
       const registered: RegisteredHarnessProvider = {
         id: PI_RPC_HARNESS_ID,
-        displayName: "Pi RPC",
+        displayName: "Pi",
         capabilities: provider.capabilities ?? {
           context: "host",
           compaction: false,

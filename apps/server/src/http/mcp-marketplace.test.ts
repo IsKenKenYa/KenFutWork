@@ -49,6 +49,7 @@ function marketplaceStub(options: { found?: boolean; addable?: boolean } = {}) {
     unreadablePlugins: [{ plugin: "x", reason: "内部细节" }],
   };
   const service: ClaudeMarketplaceService = {
+    ready: async () => {},
     read() {
       calls.push("read");
       return snapshot;
@@ -56,6 +57,16 @@ function marketplaceStub(options: { found?: boolean; addable?: boolean } = {}) {
     refresh() {
       calls.push("refresh");
       return { ...snapshot, refreshing: true };
+    },
+    async probe(url: string) {
+      calls.push(`probe:${url}`);
+      return {
+        url,
+        name: "Demo MCP Market",
+        description: null,
+        count: 1,
+        kind: "mcp" as const,
+      };
     },
     find(id: string) {
       calls.push(`find:${id}`);

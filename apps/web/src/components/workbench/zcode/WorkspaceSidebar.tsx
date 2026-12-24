@@ -105,6 +105,7 @@ import {
 import { WorkspacePurposeSection } from "@zui/WorkspaceSidebar/WorkspacePurposeSection.js";
 import { WorkspaceSidebarFooter } from "@zui/WorkspaceSidebarFooter.js";
 import { WorkspaceTimelineTasksSection } from "@zui/WorkspaceTimelineTasksSection.js";
+import { GroupChatListSection } from "@zui/host/GroupChatListSection.js";
 import { WorkspaceGroupedTasksSection } from "@zui/host/WorkspaceGroupedTasksSection.js";
 import {
   Archive,
@@ -1743,6 +1744,30 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                       </SortableContext>
                     </DndContext>
                   )}
+                  {!canvasSection &&
+                  (taskViewMode === "workspace" ||
+                    taskViewMode === "timeline") ? (
+                    <GroupChatListSection
+                      {...(activeCanvasProjectId
+                        ? { projectId: activeCanvasProjectId }
+                        : {})}
+                      activeConversationId={activeTaskId ?? null}
+                      onOpenConversation={(conversation) => {
+                        const matchedTab = workspaceTabs.find(
+                          (tab) =>
+                            parseLocalWorkspaceIdentity(
+                              tab.workspaceIdentity,
+                              tab.workspacePath,
+                            )?.projectId === conversation.projectId,
+                        );
+                        handleTaskRowSelect(
+                          matchedTab?.workspacePath ?? workspacePath,
+                          conversation.id,
+                          matchedTab?.workspaceIdentity ?? workspaceIdentity,
+                        );
+                      }}
+                    />
+                  ) : null}
                 </div>
               </div>
             </div>

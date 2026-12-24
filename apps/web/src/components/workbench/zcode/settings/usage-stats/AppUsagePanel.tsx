@@ -10,6 +10,7 @@ import { useAppUsageStats } from "@zui/hooks/useUsageStats.js";
 import { UsageChartLoadBoundary } from "@zui/settings/usage-stats/UsageChartLoadBoundary.js";
 import { UsageHeatmap } from "@zui/settings/usage-stats/UsageHeatmap.js";
 import { UsageStatsErrorNotice } from "@zui/settings/usage-stats/UsageStatsErrorNotice.js";
+import { AppUsageSpeedSection } from "@zui/settings/usage-stats/AppUsageSpeedSection.js";
 import {
   USAGE_STATS_TABS_LIST_CLASS,
   USAGE_STATS_TABS_TRIGGER_CLASS,
@@ -112,6 +113,8 @@ export function AppUsagePanel() {
       >
         <AppUsageModelUsagePieChart snapshot={snapshot} />
       </UsageChartLoadBoundary>
+
+      <AppUsageSpeedSection snapshot={snapshot} />
 
       <div className="flex justify-end">
         <Button

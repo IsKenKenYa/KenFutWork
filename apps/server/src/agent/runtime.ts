@@ -457,6 +457,10 @@ type RuntimeRunRecord = RunCreateRequest & {
     >
   >;
   inputIdentity?: { clientId: string; sourceCommandId: string };
+  /** 会话级目标 Agent 标识（优先于实例默认 defaultHarnessId）。 */
+  harnessId?: string;
+  /** 群聊发言者标识（写入外部驱动事件 sender）。 */
+  sender?: import("@kenfutwork/shared").MessageSender;
   inputOrigin?: "userInput" | "backgroundResult" | "controlOperation";
   operation?: { kind: "compact" };
   codeInputs?: TrustedCodeInput[];
@@ -692,6 +696,8 @@ function copyRunInput(input: RunCreateRequest): RunCreateRequest {
     ...(input.mentions ? { mentions: input.mentions } : {}),
     ...(input.model ? { model: input.model } : {}),
     ...(input.preset ? { preset: input.preset } : {}),
+    ...(input.agentRef ? { agentRef: input.agentRef } : {}),
+    ...(input.agentMentions ? { agentMentions: input.agentMentions } : {}),
   };
 }
 
@@ -921,6 +927,10 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
         /** 自定义智能体显式关闭实例级默认 AGENTS.md 注入。 */
         omitInstanceInstructions?: boolean;
         approvalCeiling?: import("../features/permissions/approval-types.js").CodeApprovalMode;
+        /** 会话级或群聊派发指定的 Harness 驱动 / `<providerId>:<agentId>` 标识。 */
+        harnessId?: string;
+        /** 群聊发言者身份，写入产出的消息流事件。 */
+        sender?: import("@kenfutwork/shared").MessageSender;
       },
     ): RunCreateResponse {
       if (!runOptions?.actor) throw new Error("运行缺少可信的本地实例身份。");
@@ -1002,6 +1012,10 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
         ...(runOptions?.delegationDepth !== undefined
           ? { delegationDepth: runOptions.delegationDepth }
           : {}),
+        ...(runOptions?.harnessId || input.agentRef
+          ? { harnessId: (runOptions?.harnessId ?? input.agentRef)!.trim() }
+          : {}),
+        ...(runOptions?.sender ? { sender: runOptions.sender } : {}),
         ...(runOptions?.roleInstructions
           ? { roleInstructions: runOptions.roleInstructions }
           : {}),
@@ -1071,6 +1085,24 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
       for (const run of runs.values()) {
         if (run.scopeHandle?.describe().taskId !== taskId) continue;
         run.stopReason ??= "task_stopped";
+        run.controller.abort(run.stopReason);
+        const completion = completions.get(run.runId);
+        const accepted = settleAcceptedCancellation(run);
+        if (accepted) waits.push(accepted);
+        if (completion) waits.push(completion.promise);
+      }
+      await Promise.all(waits);
+    },
+
+    async cancelRunsForConversation(conversationId: string): Promise<void> {
+      const waits: Promise<void>[] = [];
+      for (const run of runs.values()) {
+        if (
+          run.conversationId !== conversationId &&
+          run.sessionId !== conversationId
+        )
+          continue;
+        run.stopReason ??= "user_cancelled";
         run.controller.abort(run.stopReason);
         const completion = completions.get(run.runId);
         const accepted = settleAcceptedCancellation(run);
@@ -1988,6 +2020,8 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
           }
 
           requestedHarnessId =
+            run.harnessId?.trim() ||
+            run.agentRef?.trim() ||
             options.defaultHarnessId?.trim() ||
             settingsForRun?.defaultHarnessId?.trim() ||
             undefined;
@@ -2658,6 +2692,7 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             sessionId: run.sessionId,
             conversationId: run.conversationId,
             ...(requestedHarnessId ? { harnessId: requestedHarnessId } : {}),
+            ...(run.sender ? { sender: run.sender } : {}),
             ...(modelRoute ? { modelRoute } : {}),
             limits: {
               maxTurns: governanceMaxTurns,
@@ -2766,6 +2801,14 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                         : { cachedInputTokens: usage.cachedInputTokens }),
                       ...(owner?.providerInstanceId
                         ? { providerInstanceId: owner.providerInstanceId }
+                        : {}),
+                      ...(usage.durationMs !== undefined &&
+                      usage.durationMs > 0 &&
+                      usage.outputTokens > 0
+                        ? {
+                            durationMs: usage.durationMs,
+                            speedOutputTokens: usage.outputTokens,
+                          }
                         : {}),
                       instanceId: run.actor.instanceId,
                       accessClientId: run.actor.accessClientId,

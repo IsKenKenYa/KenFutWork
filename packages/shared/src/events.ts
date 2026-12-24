@@ -12,6 +12,7 @@ import {
 } from "./contracts.js";
 import { kenfutworkErrorSchema } from "./errors.js";
 import { taskWorkStateSchema } from "./execution-contracts.js";
+import { messageSenderSchema } from "./harness-contracts.js";
 
 export type {
   ImageArtifact,
@@ -56,6 +57,8 @@ export const messageDeltaEventSchema = z.object({
   /** 子代理内部正文：按 agentCallId 路由到子代理视图，不进主对话流。 */
   agentName: z.string().min(1).optional(),
   agentCallId: z.string().min(1).optional(),
+  /** 群聊发言者归因（普通单人内置对话可省略）。 */
+  sender: messageSenderSchema.optional(),
   timestamp: timestampSchema,
 });
 
@@ -207,6 +210,14 @@ export const runUsageEventSchema = z.object({
   contextWindowTokens: z.number().int().positive().optional(),
   /** 模型声明的单次最大输出（「预留输出」段来源）；未声明时缺省，界面不画该段。 */
   maxOutputTokens: z.number().int().positive().optional(),
+  /** 本次模型调用的生成耗时（毫秒；流式优先取首 token 到结束的解码耗时）。 */
+  durationMs: z.number().int().positive().optional(),
+  /** 本轮 run 累计已计时且产出输出 token 的输出量（用于计算本轮加权平均速度）。 */
+  runSpeedOutputTokens: z.number().int().nonnegative().optional(),
+  /** 本轮 run 累计已计时且产出输出 token 的生成耗时（毫秒）。 */
+  runSpeedDurationMs: z.number().int().positive().optional(),
+  /** 当前模型（优先按供应商实例+模型）的历史加权平均输出速度（tok/s）。 */
+  modelAvgTokensPerSecond: z.number().nonnegative().optional(),
   timestamp: timestampSchema,
 });
 

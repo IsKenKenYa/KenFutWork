@@ -13132,7 +13132,7 @@
       "get": {
         "operationId": "getMcpClaudeMarketplace",
         "summary": "读取 Claude Code 市场的 MCP 服务",
-        "description": "官方市场 anthropics/claude-plugins-official 的 MCP 服务随插件分发。首次调用在后台开始读取（约十几秒），按 checked/total 轮询进度；state=loading 时 servers 是已读到的部分，读完整体替换并缓存，缓存过期先给旧结果再后台重读。未装配市场返回 503。",
+        "description": "合并官方市场 anthropics/claude-plugins-official 与用户自定义 mcpMarketSources 清单的 MCP 服务，响应携带 sources（各市场源状态与条目数）及条目 sourceId/sourceName。首次调用在后台开始读取，按 checked/total 轮询进度；state=loading 时 servers 是已读到的部分，读完整体替换并缓存，缓存过期先给旧结果再后台重读。未装配市场返回 503。",
         "tags": [
           "mcp"
         ],
@@ -13215,6 +13215,66 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/claudeMcpMarketplaceAddResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mcp/claude-marketplace/sources/validate": {
+      "post": {
+        "operationId": "postMcpClaudeMarketplaceSourcesValidate",
+        "summary": "校验自定义 MCP 市场清单地址",
+        "description": "只读拉取并校验用户填写的 MCP 市场 JSON 地址（需包含 mcpServers 对象及有效条目），返回清单名称、说明与条目数量，不写入实例设置。未装配市场返回 503，地址或清单无效返回 400。",
+        "tags": [
+          "mcp"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/marketSourceValidateRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/marketSourceValidateResponseSchema"
                 }
               }
             }
@@ -13971,7 +14031,7 @@
       "get": {
         "operationId": "getPluginsMarketSources",
         "summary": "读取外部插件市场源",
-        "description": "按部署配置（KENFUTWORK_PLUGIN_MARKET_SOURCES）逐个读取外部市场清单，归一化为可安装条目并识别 Claude Code / Pi / DSH 生态；未配置来源返回 503。读取失败如实返回 state=error 与原因，不静默返回空列表。只读公开文件，响应不含任何凭据。",
+        "description": "合并环境变量（KENFUTWORK_PLUGIN_MARKET_SOURCES，只读）与实例设置（pluginMarketSources，可增删）中的外部市场清单，归一化为可安装条目并识别 Claude Code / Pi / DSH 生态；未装配服务返回 503。读取失败如实返回 state=error 与原因，不静默返回空列表。只读公开文件，响应不含任何凭据。",
         "tags": [
           "plugins"
         ],
@@ -14001,6 +14061,66 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/pluginMarketSourcesResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/market-sources/validate": {
+      "post": {
+        "operationId": "postPluginsMarketSourcesValidate",
+        "summary": "校验外部插件市场清单地址",
+        "description": "只读拉取并校验用户填写的外部插件市场 JSON 地址（需包含 plugins 数组），返回清单名称、生态类型（claude/pi/dsh）、说明与条目数量，不写入实例设置。未装配服务返回 503，地址或清单无效返回 400。",
+        "tags": [
+          "plugins"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/marketSourceValidateRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/marketSourceValidateResponseSchema"
                 }
               }
             }
@@ -14110,6 +14230,144 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/pluginInstallRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/pluginInstallResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/inspect-zip": {
+      "post": {
+        "operationId": "postPluginsInspectZip",
+        "summary": "预检插件压缩包",
+        "description": "以 multipart 上传单个压缩包（支持 ZIP、RAR、TAR、TAR.GZ），在内存中解压出 bundle 文本文件并过兼容性门禁，不落盘不装载；越界路径、超量文件与超预算体积返回 400/413。",
+        "tags": [
+          "plugins"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/pluginInspectResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/plugins/install-zip": {
+      "post": {
+        "operationId": "postPluginsInstallZip",
+        "summary": "从压缩包安装插件",
+        "description": "以 multipart 上传单个压缩包（支持 ZIP、RAR、TAR、TAR.GZ），解压并校验通过后安装到本实例，生命周期脚本一律拒绝；兼容性门禁未通过返回 422 与完整报告。",
+        "tags": [
+          "plugins"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
               }
             }
           }
@@ -17094,6 +17352,450 @@
         }
       }
     },
+    "/api/conversations/agents": {
+      "get": {
+        "operationId": "getConversationsAgents",
+        "summary": "列出普通对话与多 Agent 群聊",
+        "description": "返回当前本地实例下未删除、未归档的普通单 Agent 对话与多 Agent 群聊（按更新时间倒序），含 conversationKind、agentRef、groupAdminAgentRef 与 groupMembers，与 Task 折叠分组相互独立。",
+        "tags": [
+          "settings"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/groupChatListResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/group-chats": {
+      "post": {
+        "operationId": "postGroupChats",
+        "summary": "创建多 Agent 群聊",
+        "description": "在当前实例下创建一条 conversation_kind=group 的群聊根会话，校验至少两名不同成员且管理员属于已选成员列表，支持内置引擎与本机 CLI Agent 混编。",
+        "tags": [
+          "settings"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/groupChatCreateRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/groupChatSummarySchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{id}/agent": {
+      "patch": {
+        "operationId": "patchConversationsByIdAgent",
+        "summary": "设置单人对话的 Agent 归属",
+        "description": "仅允许在空白单人对话上绑定或切换 agentRef；已有历史消息时拒绝静默切换并返回 409，要求新建对话或创建分支。",
+        "tags": [
+          "settings"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "agentRef": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  }
+                },
+                "required": [
+                  "agentRef"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/groupChatSummarySchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/group-chats/{id}/messages": {
+      "post": {
+        "operationId": "postGroupChatsByIdMessages",
+        "summary": "向群聊发送消息并触发管理员或被 @ 成员",
+        "description": "支持结构化 mentions 或正文 @成员名 直接唤起目标成员；未指定时默认交给群聊管理员 Agent 处理。sendId 提供幂等去重，同键参数冲突返回 409。",
+        "tags": [
+          "settings"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/groupChatMessageRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "sendId": {
+                      "type": "string"
+                    },
+                    "targets": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "replayed": {
+                      "type": "boolean"
+                    },
+                    "runIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "sendId",
+                    "targets",
+                    "replayed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/group-chats/{id}/stop": {
+      "post": {
+        "operationId": "postGroupChatsByIdStop",
+        "summary": "停止群聊中的全部在途运行",
+        "description": "取消指定群聊会话下管理员及全部成员 Agent 的在途 Run，并等待取消结算。",
+        "tags": [
+          "settings"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "stopped": {
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "stopped",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/group-chats/{id}": {
+      "delete": {
+        "operationId": "deleteGroupChatsById",
+        "summary": "删除多 Agent 群聊",
+        "description": "按软删除墓碑规则清空 state、agent_ref、group_admin_agent_ref 与 group_members，同步清理关联的团队任务板与消息板，阻止迟到消息复活已删群聊。",
+        "tags": [
+          "settings"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean"
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "deleted",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/instance/harness-providers": {
       "get": {
         "operationId": "getInstanceHarnessProviders",
@@ -17781,8 +18483,8 @@
     "/api/skills/import-sources/zip": {
       "post": {
         "operationId": "postSkillsImportSourcesZip",
-        "summary": "暂存 zip 包技能来源",
-        "description": "上传 ZIP 压缩包并解压到本机临时目录，供导入对话框选择其中的技能；越界路径整包拒绝，解压字节与条目数受实例设置约束。",
+        "summary": "暂存压缩包技能来源",
+        "description": "上传压缩包（支持 ZIP、RAR、TAR、TAR.GZ）并解压到本机临时目录，供导入对话框选择其中的技能；越界路径整包拒绝，解压字节与条目数受实例设置约束。",
         "tags": [
           "skills"
         ],
@@ -18233,7 +18935,7 @@
       "get": {
         "operationId": "getSkillsMarketplaceSearch",
         "summary": "搜索技能市场",
-        "description": "经 npm registry 搜索 skills.sh 技能市场。市场故障返回 502。",
+        "description": "合并内置 skills.sh（npm registry）与用户自定义 skillMarketSources 清单进行搜索和分页，支持按 source 切换单个市场源并返回 sources 源状态与条目统计。市场故障返回 502。",
         "tags": [
           "skills"
         ],
@@ -18269,7 +18971,25 @@
             "in": "query",
             "required": false,
             "schema": {
-              "description": "每页条数",
+              "description": "每页条数（1-100）",
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "市场源筛选：all（默认）/ official / custom:<index>",
+              "type": "string"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "传 1 跳过自定义市场源缓存重新读取",
               "type": "string"
             }
           }
@@ -18277,6 +18997,66 @@
         "responses": {
           "200": {
             "description": "成功"
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/skills/marketplace/sources/validate": {
+      "post": {
+        "operationId": "postSkillsMarketplaceSourcesValidate",
+        "summary": "校验自定义技能市场清单地址",
+        "description": "只读拉取并校验用户填写的技能市场 JSON 地址（需包含 skills 数组），返回清单名称、说明与条目数量，不写入实例设置。地址或清单无效返回 400。",
+        "tags": [
+          "skills"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/marketSourceValidateRequestSchema"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/marketSourceValidateResponseSchema"
+                }
+              }
+            }
           },
           "401": {
             "description": "未认证或令牌无效",
@@ -20960,6 +21740,111 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/databaseObjectsResponseSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证或令牌无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/unauthenticatedErrorResponseSchema"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "业务错误（错误码为封闭枚举，见 ApplicationError 契约）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/applicationErrorResponseSchema"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/database/connections/{id}/object-definition": {
+      "get": {
+        "operationId": "getDatabaseConnections{id}ObjectDefinition",
+        "summary": "读取扩展对象的定义",
+        "description": "读取索引、存储过程、函数、序列、触发器或自定义数据类型的 CREATE 语句或源码；当前引擎不支持时返回说明。",
+        "tags": [
+          "database"
+        ],
+        "security": [
+          {
+            "localCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "路径参数"
+          },
+          {
+            "name": "schema",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "index",
+                "procedure",
+                "function",
+                "sequence",
+                "trigger",
+                "data_type"
+              ]
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          {
+            "name": "tableName",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/databaseObjectDefinitionResponseSchema"
                 }
               }
             }
@@ -34029,6 +34914,66 @@
           "id"
         ]
       },
+      "databaseObjectDefinitionResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "index",
+              "procedure",
+              "function",
+              "sequence",
+              "trigger",
+              "data_type"
+            ]
+          },
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "tableName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "definition": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "schema",
+          "name",
+          "tableName",
+          "language",
+          "definition",
+          "note"
+        ],
+        "additionalProperties": false
+      },
       "databaseObjectsResponseSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -37147,6 +38092,371 @@
         ],
         "additionalProperties": false
       },
+      "groupChatCreateRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "members": {
+            "minItems": 2,
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "agentRef": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "displayName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "iconKind": {
+                  "type": "string",
+                  "enum": [
+                    "first-party",
+                    "claude-code",
+                    "codex",
+                    "opencode",
+                    "deepseek",
+                    "command-code",
+                    "antigravity",
+                    "pi",
+                    "grok",
+                    "gemini",
+                    "qwen",
+                    "kimi",
+                    "kiro",
+                    "qoder",
+                    "cline",
+                    "copilot",
+                    "devin",
+                    "droid",
+                    "hermes",
+                    "minimax-code",
+                    "mistral-vibe",
+                    "muse-code",
+                    "omp",
+                    "acp",
+                    "generic"
+                  ]
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "admin",
+                    "member"
+                  ]
+                }
+              },
+              "required": [
+                "agentRef",
+                "displayName",
+                "iconKind",
+                "role"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "adminAgentRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "rootDirectory": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "title",
+          "members",
+          "adminAgentRef"
+        ],
+        "additionalProperties": false
+      },
+      "groupChatListResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "conversations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "conversationKind": {
+                  "type": "string",
+                  "enum": [
+                    "single",
+                    "group"
+                  ]
+                },
+                "agentRef": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "groupAdminAgentRef": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "groupMembers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "agentRef": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160
+                      },
+                      "displayName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "iconKind": {
+                        "type": "string",
+                        "enum": [
+                          "first-party",
+                          "claude-code",
+                          "codex",
+                          "opencode",
+                          "deepseek",
+                          "command-code",
+                          "antigravity",
+                          "pi",
+                          "grok",
+                          "gemini",
+                          "qwen",
+                          "kimi",
+                          "kiro",
+                          "qoder",
+                          "cline",
+                          "copilot",
+                          "devin",
+                          "droid",
+                          "hermes",
+                          "minimax-code",
+                          "mistral-vibe",
+                          "muse-code",
+                          "omp",
+                          "acp",
+                          "generic"
+                        ]
+                      },
+                      "role": {
+                        "type": "string",
+                        "enum": [
+                          "admin",
+                          "member"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "agentRef",
+                      "displayName",
+                      "iconKind",
+                      "role"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "updatedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "projectId",
+                "title",
+                "conversationKind",
+                "agentRef",
+                "groupAdminAgentRef",
+                "groupMembers",
+                "updatedAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "conversations"
+        ],
+        "additionalProperties": false
+      },
+      "groupChatMessageRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32000
+          },
+          "mentions": {
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            }
+          },
+          "sendId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "additionalProperties": false
+      },
+      "groupChatSummarySchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "conversationKind": {
+            "type": "string",
+            "enum": [
+              "single",
+              "group"
+            ]
+          },
+          "agentRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "groupAdminAgentRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "groupMembers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "agentRef": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "displayName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "iconKind": {
+                  "type": "string",
+                  "enum": [
+                    "first-party",
+                    "claude-code",
+                    "codex",
+                    "opencode",
+                    "deepseek",
+                    "command-code",
+                    "antigravity",
+                    "pi",
+                    "grok",
+                    "gemini",
+                    "qwen",
+                    "kimi",
+                    "kiro",
+                    "qoder",
+                    "cline",
+                    "copilot",
+                    "devin",
+                    "droid",
+                    "hermes",
+                    "minimax-code",
+                    "mistral-vibe",
+                    "muse-code",
+                    "omp",
+                    "acp",
+                    "generic"
+                  ]
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "admin",
+                    "member"
+                  ]
+                }
+              },
+              "required": [
+                "agentRef",
+                "displayName",
+                "iconKind",
+                "role"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "title",
+          "conversationKind",
+          "agentRef",
+          "groupAdminAgentRef",
+          "groupMembers",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
       "harnessProviderListResponseSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -37197,6 +38507,84 @@
                     "nativeTools"
                   ],
                   "additionalProperties": false
+                },
+                "providerId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "agentRef": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "iconKind": {
+                  "type": "string",
+                  "enum": [
+                    "first-party",
+                    "claude-code",
+                    "codex",
+                    "opencode",
+                    "deepseek",
+                    "command-code",
+                    "antigravity",
+                    "pi",
+                    "grok",
+                    "gemini",
+                    "qwen",
+                    "kimi",
+                    "kiro",
+                    "qoder",
+                    "cline",
+                    "copilot",
+                    "devin",
+                    "droid",
+                    "hermes",
+                    "minimax-code",
+                    "mistral-vibe",
+                    "muse-code",
+                    "omp",
+                    "acp",
+                    "generic"
+                  ]
+                },
+                "authMode": {
+                  "type": "string",
+                  "enum": [
+                    "native",
+                    "host-provider"
+                  ]
+                },
+                "authModes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "native",
+                      "host-provider"
+                    ]
+                  }
+                },
+                "available": {
+                  "type": "boolean"
+                },
+                "unavailableReason": {
+                  "type": "string",
+                  "maxLength": 500
+                },
+                "version": {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "binaryPath": {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                "supportsDirectInvocation": {
+                  "type": "boolean"
+                },
+                "signedIn": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -38239,6 +39627,47 @@
                   "additionalProperties": false
                 }
               },
+              "mcpMarketSources": {
+                "default": [],
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              "skillMarketSources": {
+                "default": [],
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              "pluginMarketSources": {
+                "default": [],
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              "marketSourceNames": {
+                "default": {},
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                }
+              },
               "autoCompactEnabled": {
                 "default": true,
                 "type": "boolean"
@@ -38875,6 +40304,12 @@
                 "minimum": 1,
                 "maximum": 10
               },
+              "pluginZipMaxBytes": {
+                "default": 20971520,
+                "type": "integer",
+                "minimum": 1048576,
+                "maximum": 1073741824
+              },
               "mcpMarketplaceFetchTimeoutMs": {
                 "default": 15000,
                 "type": "integer",
@@ -38958,6 +40393,79 @@
                 "type": "integer",
                 "minimum": 1024,
                 "maximum": 104857600
+              },
+              "cliDriverStartupTimeoutMs": {
+                "default": 20000,
+                "type": "integer",
+                "minimum": 3000,
+                "maximum": 120000
+              },
+              "cliDriverProbeCacheTtlMs": {
+                "default": 30000,
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 300000
+              },
+              "hostMcpBridgeTimeoutMs": {
+                "default": 120000,
+                "type": "integer",
+                "minimum": 5000,
+                "maximum": 600000
+              },
+              "groupChatMaxActiveMembers": {
+                "default": 4,
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16
+              },
+              "cliDriverPreferences": {
+                "default": {},
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "authMode": {
+                      "default": "native",
+                      "type": "string",
+                      "enum": [
+                        "native",
+                        "host-provider"
+                      ]
+                    },
+                    "providerInstanceId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "model": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "cliPath": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    "args": {
+                      "maxItems": 32,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 256
+                      }
+                    }
+                  },
+                  "required": [
+                    "authMode"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
@@ -38972,6 +40480,10 @@
               "ruleEntries",
               "hooks",
               "commands",
+              "mcpMarketSources",
+              "skillMarketSources",
+              "pluginMarketSources",
+              "marketSourceNames",
               "autoCompactEnabled",
               "defaultHarnessId",
               "agentSettingsTuningPolicy",
@@ -39076,6 +40588,7 @@
               "skillImportStagingTtlMs",
               "skillImportStagedMaxSources",
               "skillImportScanDepth",
+              "pluginZipMaxBytes",
               "mcpMarketplaceFetchTimeoutMs",
               "mcpMarketplaceReadMaxBytes",
               "mcpMarketplaceCacheTtlMs",
@@ -39089,7 +40602,12 @@
               "mediaDriverMaxResponseBytes",
               "comfyuiRequestTimeoutMs",
               "comfyuiMaxOutputBytes",
-              "canvasNodeAssetMaxBytes"
+              "canvasNodeAssetMaxBytes",
+              "cliDriverStartupTimeoutMs",
+              "cliDriverProbeCacheTtlMs",
+              "hostMcpBridgeTimeoutMs",
+              "groupChatMaxActiveMembers",
+              "cliDriverPreferences"
             ],
             "additionalProperties": false
           }
@@ -39767,6 +41285,43 @@
               ]
             }
           },
+          "mcpMarketSources": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "skillMarketSources": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "pluginMarketSources": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "marketSourceNames": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            }
+          },
           "autoCompactEnabled": {
             "type": "boolean"
           },
@@ -40298,6 +41853,11 @@
             "minimum": 1,
             "maximum": 10
           },
+          "pluginZipMaxBytes": {
+            "type": "integer",
+            "minimum": 1048576,
+            "maximum": 1073741824
+          },
           "mcpMarketplaceFetchTimeoutMs": {
             "type": "integer",
             "minimum": 1000,
@@ -40367,6 +41927,71 @@
             "type": "integer",
             "minimum": 1024,
             "maximum": 104857600
+          },
+          "cliDriverStartupTimeoutMs": {
+            "type": "integer",
+            "minimum": 3000,
+            "maximum": 120000
+          },
+          "cliDriverProbeCacheTtlMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 300000
+          },
+          "hostMcpBridgeTimeoutMs": {
+            "type": "integer",
+            "minimum": 5000,
+            "maximum": 600000
+          },
+          "groupChatMaxActiveMembers": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16
+          },
+          "cliDriverPreferences": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "authMode": {
+                  "default": "native",
+                  "type": "string",
+                  "enum": [
+                    "native",
+                    "host-provider"
+                  ]
+                },
+                "providerInstanceId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "cliPath": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "args": {
+                  "maxItems": 32,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 256
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
           }
         }
       },
@@ -42034,11 +43659,69 @@
           "packageName": {
             "type": "string",
             "minLength": 1
+          },
+          "installUrl": {
+            "type": "string",
+            "format": "uri"
           }
         },
         "required": [
           "packageName"
         ]
+      },
+      "marketSourceValidateRequestSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "marketSourceValidateResponseSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "url",
+          "name",
+          "description",
+          "count",
+          "kind"
+        ],
+        "additionalProperties": false
       },
       "mcpOAuthAuthorizeRequestSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -50999,6 +52682,16 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "url": {
                   "type": "string",
                   "minLength": 1
@@ -51034,6 +52727,9 @@
                   ]
                 },
                 "enabled": {
+                  "type": "boolean"
+                },
+                "removable": {
                   "type": "boolean"
                 },
                 "state": {
@@ -56309,6 +58005,20 @@
               "design",
               "code"
             ]
+          },
+          "agentRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "agentMentions": {
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            }
           }
         },
         "required": [
@@ -60354,6 +62064,47 @@
                       "additionalProperties": false
                     }
                   },
+                  "mcpMarketSources": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "skillMarketSources": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "pluginMarketSources": {
+                    "default": [],
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "marketSourceNames": {
+                    "default": {},
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2048
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    }
+                  },
                   "autoCompactEnabled": {
                     "default": true,
                     "type": "boolean"
@@ -60990,6 +62741,12 @@
                     "minimum": 1,
                     "maximum": 10
                   },
+                  "pluginZipMaxBytes": {
+                    "default": 20971520,
+                    "type": "integer",
+                    "minimum": 1048576,
+                    "maximum": 1073741824
+                  },
                   "mcpMarketplaceFetchTimeoutMs": {
                     "default": 15000,
                     "type": "integer",
@@ -61073,6 +62830,79 @@
                     "type": "integer",
                     "minimum": 1024,
                     "maximum": 104857600
+                  },
+                  "cliDriverStartupTimeoutMs": {
+                    "default": 20000,
+                    "type": "integer",
+                    "minimum": 3000,
+                    "maximum": 120000
+                  },
+                  "cliDriverProbeCacheTtlMs": {
+                    "default": 30000,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 300000
+                  },
+                  "hostMcpBridgeTimeoutMs": {
+                    "default": 120000,
+                    "type": "integer",
+                    "minimum": 5000,
+                    "maximum": 600000
+                  },
+                  "groupChatMaxActiveMembers": {
+                    "default": 4,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 16
+                  },
+                  "cliDriverPreferences": {
+                    "default": {},
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "authMode": {
+                          "default": "native",
+                          "type": "string",
+                          "enum": [
+                            "native",
+                            "host-provider"
+                          ]
+                        },
+                        "providerInstanceId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "model": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "cliPath": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 512
+                        },
+                        "args": {
+                          "maxItems": 32,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 256
+                          }
+                        }
+                      },
+                      "required": [
+                        "authMode"
+                      ],
+                      "additionalProperties": false
+                    }
                   }
                 },
                 "required": [
@@ -61087,6 +62917,10 @@
                   "ruleEntries",
                   "hooks",
                   "commands",
+                  "mcpMarketSources",
+                  "skillMarketSources",
+                  "pluginMarketSources",
+                  "marketSourceNames",
                   "autoCompactEnabled",
                   "defaultHarnessId",
                   "agentSettingsTuningPolicy",
@@ -61191,6 +63025,7 @@
                   "skillImportStagingTtlMs",
                   "skillImportStagedMaxSources",
                   "skillImportScanDepth",
+                  "pluginZipMaxBytes",
                   "mcpMarketplaceFetchTimeoutMs",
                   "mcpMarketplaceReadMaxBytes",
                   "mcpMarketplaceCacheTtlMs",
@@ -61204,7 +63039,12 @@
                   "mediaDriverMaxResponseBytes",
                   "comfyuiRequestTimeoutMs",
                   "comfyuiMaxOutputBytes",
-                  "canvasNodeAssetMaxBytes"
+                  "canvasNodeAssetMaxBytes",
+                  "cliDriverStartupTimeoutMs",
+                  "cliDriverProbeCacheTtlMs",
+                  "hostMcpBridgeTimeoutMs",
+                  "groupChatMaxActiveMembers",
+                  "cliDriverPreferences"
                 ],
                 "additionalProperties": false
               },
@@ -62275,6 +64115,11 @@
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
                         },
+                        "installedBytes": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "sha256": {
                           "type": "string",
                           "pattern": "^[a-f0-9]{64}$"
@@ -62294,6 +64139,7 @@
                         "kind",
                         "asset",
                         "bytes",
+                        "installedBytes",
                         "sha256",
                         "url",
                         "bin"

@@ -325,7 +325,15 @@ export function PluginStoreCard({
             {displayName}
           </span>
           <PluginStorePaidPlanBadge item={item} />
-          {item.marketplace === HOST_BUNDLED_PLUGIN_MARKETPLACE_ID ? <Badge variant="secondary">{intl.formatMessage({ id: "settings.plugins.marketplaces.official" })}</Badge> : null}
+          {item.marketplace === HOST_BUNDLED_PLUGIN_MARKETPLACE_ID ? (
+            <Badge variant="secondary">
+              {intl.formatMessage({ id: "settings.plugins.marketplaces.official" })}
+            </Badge>
+          ) : item.marketplace.startsWith("ext:") ? (
+            <Badge variant="outline" className="h-5 px-1.5 text-ui-xs font-normal text-foreground-subtle">
+              {item.listing?.category ?? "外部源"}
+            </Badge>
+          ) : null}
           <PluginStoreUpdateBadge item={item} />
         </div>
         {item.orphaned ? (

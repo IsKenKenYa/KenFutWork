@@ -13,7 +13,7 @@ import {
 /**
  * 技能导入的暂存来源登记表。
  *
- * 用户给出 git 地址或上传 zip 后，服务端先把内容解到本机临时目录，
+ * 用户给出 git 地址或上传压缩包后，服务端先把内容解到本机临时目录，
  * 扫描与导入都读这个目录。目录名随机，只能经实例内登记表按来源 id 访问；
  * 保留时长与数量上限来自实例设置，超出后删除最早暂存的来源。
  */
@@ -170,7 +170,7 @@ export function createSkillImportSourceStager(
       await dropExpired();
       const workDirectory = join(
         parentDirectory,
-        `kfw-skill-import-zip-${randomUUID()}`,
+        `kfw-skill-import-archive-${randomUUID()}`,
       );
       const contentRoot = join(workDirectory, "content");
       mkdirSync(contentRoot, { recursive: true });

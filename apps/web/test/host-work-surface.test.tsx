@@ -77,6 +77,7 @@ function officeTool(id: string, overrides: Record<string, unknown> = {}) {
       kind: "zip",
       asset: `${id}.zip`,
       bytes: 28114690,
+      installedBytes: 87320967,
       sha256: "c".repeat(64),
       url: `https://example.invalid/${id}.zip`,
       bin: "bin/tool",
@@ -224,11 +225,12 @@ describe("HostWorkSurface 信息页", () => {
     await waitFor(() => expect(screen.getByText("已就绪")).toBeTruthy());
     // 已安装：版本与占用
     expect(screen.getByText(/版本 12\.4\.3 · 占用 9 MB/u)).toBeTruthy();
-    // 未安装且有下载：下载体积（pandoc 与 libreoffice 各一处）
-    expect(screen.getAllByText(/· 下载 27 MB$/u).length).toBe(2);
-    // 当前平台没有提供下载：如实说明，本机装了就标出来
+    // 未安装：显示大概占用空间（pandoc 与 libreoffice 各一处）
+    expect(screen.getAllByText(/· 占用约 83 MB$/u).length).toBe(2);
+    // 当前平台没有提供下载：如实说明
     expect(screen.getByText("本平台未提供")).toBeTruthy();
-    expect(screen.getByText("已安装于本机")).toBeTruthy();
+    // 不再显示「已安装于本机」徽章
+    expect(screen.queryByText("已安装于本机")).toBeNull();
     // 只有尚未开始安装的 pandoc 标「未安装」；libreoffice 正在进行中
     expect(screen.getAllByText("未安装").length).toBe(1);
     // 安装进行中：状态与下载进度

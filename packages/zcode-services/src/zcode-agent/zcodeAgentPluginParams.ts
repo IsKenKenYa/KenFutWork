@@ -25,6 +25,7 @@ export interface ZCodeAgentAddPluginMarketplaceParams extends ZCodeAgentWorkspac
   dryRun?: boolean;
   operationId?: string;
   source: string;
+  name?: string;
 }
 
 export interface ZCodeAgentRemovePluginMarketplaceParams extends ZCodeAgentWorkspaceTarget {

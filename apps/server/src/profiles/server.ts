@@ -49,6 +49,7 @@ import {
   createLocalAccessPlugin,
   createLocalAccessRoutesPlugin,
 } from "../features/local-access/plugin.js";
+import { createLocalAgentsPlugin } from "../features/local-agents/plugin.js";
 import { createInstanceRoutesPlugin } from "../features/local-instance/http-plugin.js";
 import { createLocalInstancePlugin } from "../features/local-instance/plugin.js";
 import { createLspPlugin } from "../features/lsp/plugin.js";
@@ -333,6 +334,7 @@ export function serverProfile(deps: ServerProfileDeps): PluginDefinition[] {
         : { mockEventDelayMs: deps.mockEventDelayMs }),
     }),
     createPiRpcHarnessPlugin(),
+    createLocalAgentsPlugin(),
     createCodeUiPlugin(),
     createProjectEditorPlugin(),
     createTaskOrganizationPlugin(),

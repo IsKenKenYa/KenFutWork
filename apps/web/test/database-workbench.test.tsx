@@ -89,6 +89,9 @@ function resetStore() {
     activeConnectionId: null,
     activeTab: "sql",
     selectedTable: null,
+    selectedObject: null,
+    objectEditSeq: 0,
+    objectEditMode: false,
     schemaByConnection: {},
     expandedTreeKeys: [],
     schemaOverviewCache: {},
@@ -1168,10 +1171,43 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
       port: 5433,
     });
     const fetchedUrls: string[] = [];
+    const queryBodies: Array<Record<string, unknown>> = [];
 
-    globalThis.fetch = vi.fn(async (input) => {
+    globalThis.fetch = vi.fn(async (input, init) => {
       const url = String(input);
       fetchedUrls.push(url);
+      if (url.endsWith("/query") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body ?? "{}")) as Record<
+          string,
+          unknown
+        >;
+        queryBodies.push(body);
+        return new Response(
+          JSON.stringify({
+            executionId: "exec-object-def",
+            columns: [],
+            rows: [],
+            rowCount: 0,
+            totalCount: null,
+            affectedRows: 1,
+            durationMs: 1,
+            truncated: false,
+            truncatedReason: null,
+            dryRun: false,
+            dryRunRolledBack: false,
+            classification: {
+              category: "DDL",
+              riskLevel: "medium",
+              statementCount: 1,
+              statements: [],
+              warnings: [],
+              failClosed: false,
+            },
+            warnings: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
       if (url.endsWith("/api/database/connections")) {
         return new Response(JSON.stringify({ connections: [connA, connB] }), {
           status: 200,
@@ -1220,13 +1256,9 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
       }
-      if (
-        url.includes(`${connA.id}/objects`) &&
-        url.includes("kind=sequence")
-      ) {
-        return new Response(
-          JSON.stringify({
-            objects: [
+      if (url.includes(`${connA.id}/objects`)) {
+        const objects = url.includes("kind=sequence")
+          ? [
               {
                 kind: "sequence",
                 schema: "public",
@@ -1234,7 +1266,29 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
                 detail: "bigint",
                 tableName: null,
               },
-            ],
+            ]
+          : [];
+        return new Response(JSON.stringify({ objects }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes(`${connB.id}/objects`)) {
+        return new Response(JSON.stringify({ objects: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/object-definition")) {
+        return new Response(
+          JSON.stringify({
+            kind: "sequence",
+            schema: "public",
+            name: "seq_order_id",
+            tableName: null,
+            language: "sql",
+            definition: 'CREATE SEQUENCE "public"."seq_order_id";',
+            note: null,
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
@@ -1253,11 +1307,29 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
       expect(screen.getByText("alpha_orders")).toBeTruthy();
     });
 
-    // 初始仅加载第一个活动连接，不预请求第二个连接或扩展对象
+    // 初始只加载第一个活动连接；该连接默认模式的扩展对象目录随概览一起加载，数量直接可见
     expect(fetchedUrls.some((u) => u.includes(`${connB.id}/schema`))).toBe(
       false,
     );
-    expect(fetchedUrls.some((u) => u.includes("/objects"))).toBe(false);
+    expect(
+      fetchedUrls.some(
+        (u) => u.includes(`${connA.id}/objects`) && u.includes("kind=sequence"),
+      ),
+    ).toBe(true);
+    expect(
+      fetchedUrls.some(
+        (u) => u.includes(`${connA.id}/objects`) && u.includes("kind=index"),
+      ),
+    ).toBe(true);
+    const seqFolderBefore = screen.getAllByRole("button", {
+      name: /^序列/u,
+    })[0];
+    await waitFor(() => {
+      expect(seqFolderBefore?.textContent).toMatch(/序列\s*\(1\)/u);
+    });
+    expect(
+      screen.getAllByRole("button", { name: /^索引/u })[0]?.textContent,
+    ).toMatch(/索引\s*\(0\)/u);
 
     // 展开第二个连接后，两个连接的表同时可见
     fireEvent.click(screen.getByTestId(`db-tree-toggle-conn-${connB.id}`));
@@ -1266,17 +1338,94 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
     });
     expect(screen.getByText("alpha_orders")).toBeTruthy();
 
-    // 点开第一个连接的「序列」才懒加载 /objects?kind=sequence
+    // 展开第一个连接的「序列」直接显示已加载的条目
     const seqButtons = screen.getAllByRole("button", { name: /^序列/u });
     fireEvent.click(seqButtons[0]!);
     await waitFor(() => {
       expect(screen.getByText("seq_order_id")).toBeTruthy();
     });
+
+    // 存储过程与函数使用不同目录图标
+    const procedureFolder = screen.getAllByRole("button", {
+      name: /^存储过程/u,
+    })[0];
+    const functionFolder = screen.getAllByRole("button", { name: /^函数/u })[0];
+    expect(procedureFolder?.querySelector("svg.lucide-braces")).toBeTruthy();
+    expect(
+      functionFolder?.querySelector("svg.lucide-function-square"),
+    ).toBeTruthy();
+
+    // 扩展对象条目带类型图标，单击打开「对象定义」页并读取定义
+    const seqItem = screen.getByText("seq_order_id");
+    expect(
+      seqItem.closest("button")?.querySelector("svg.lucide-hash"),
+    ).toBeTruthy();
+    expect(seqItem.closest("button")?.getAttribute("aria-current")).toBeNull();
+    fireEvent.click(seqItem);
+    await waitFor(() => {
+      const editor = screen.getByTestId("database-object-definition-editor");
+      expect(editor.textContent).toContain("CREATE SEQUENCE");
+    });
+    expect(seqItem.closest("button")?.getAttribute("aria-current")).toBe(
+      "true",
+    );
     expect(
       fetchedUrls.some(
-        (u) => u.includes(`${connA.id}/objects`) && u.includes("kind=sequence"),
+        (u) =>
+          u.includes(`${connA.id}/object-definition`) &&
+          u.includes("kind=sequence") &&
+          u.includes("name=seq_order_id"),
       ),
     ).toBe(true);
+    // 对象定义页不再显示「所属表」「定义」这类说明行
+    expect(screen.queryByText(/所属表/u)).toBeNull();
+    expect(screen.queryByText(/^定义\s+CREATE SEQUENCE/u)).toBeNull();
+    // 查看态没有执行按钮，需先点编辑
+    expect(screen.queryByTestId("database-object-definition-run")).toBeNull();
+    fireEvent.click(screen.getByTestId("database-object-definition-edit"));
+    await waitFor(() => {
+      expect(screen.getByTestId("database-object-definition-run")).toBeTruthy();
+    });
+    expect(screen.queryByTestId("database-object-definition-edit")).toBeNull();
+
+    // 编辑态点执行提交定义，成功后回到查看态
+    fireEvent.click(screen.getByTestId("database-object-definition-run"));
+    await waitFor(() => {
+      expect(queryBodies.length).toBe(1);
+    });
+    expect(queryBodies[0]).toMatchObject({
+      sql: 'CREATE SEQUENCE "public"."seq_order_id";',
+      schema: "public",
+      dryRun: false,
+      readOnly: false,
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("database-object-definition-notice").textContent,
+      ).toContain("已执行");
+      expect(screen.queryByTestId("database-object-definition-run")).toBeNull();
+      expect(
+        screen.getByTestId("database-object-definition-edit"),
+      ).toBeTruthy();
+    });
+
+    // 条目更多操作包含编辑、查看定义、新建查询与删除
+    fireEvent.click(
+      screen.getByRole("button", { name: "序列 seq_order_id 更多操作" }),
+    );
+    expect(screen.getByRole("menuitem", { name: "编辑" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "查看定义" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "新建查询" })).toBeTruthy();
+    expect(screen.getByRole("menuitem", { name: "删除序列" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "编辑" }));
+    await waitFor(() => {
+      expect(useDatabaseWorkbenchStore.getState().objectEditSeq).toBe(1);
+      expect(screen.getByTestId("database-object-definition-run")).toBeTruthy();
+    });
+    fireEvent.click(screen.getByTestId("database-object-definition-cancel"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("database-object-definition-run")).toBeNull();
+    });
 
     // 删除表弹窗需输入精确表名才启用确认按钮
     fireEvent.click(
@@ -1306,6 +1455,121 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
     expect(screen.queryByTestId("database-object-tree")).toBeNull();
     fireEvent.click(screen.getByTestId("db-sidebar-expand-btn"));
     expect(screen.getByTestId("database-object-tree")).toBeTruthy();
+  });
+
+  it("执行改结构的 SQL 后对象树自动刷新，目录数量不用再点开", async () => {
+    const conn = makeConnection();
+    let indexCreated = false;
+    let schemaCalls = 0;
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/database/connections")) {
+        return new Response(JSON.stringify({ connections: [conn] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes(`${conn.id}/schema`)) {
+        schemaCalls += 1;
+        return new Response(
+          JSON.stringify({
+            engine: "postgresql",
+            currentDatabase: "app_db",
+            currentSchema: "public",
+            databases: ["app_db"],
+            schemas: ["public"],
+            tables: [
+              {
+                schema: "public",
+                name: "orders",
+                kind: "table",
+                estimatedRows: 1,
+                comment: null,
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes(`${conn.id}/objects`)) {
+        const objects =
+          indexCreated && url.includes("kind=index")
+            ? [
+                {
+                  kind: "index",
+                  schema: "public",
+                  name: "idx_orders_created",
+                  detail: "btree (created_at)",
+                  tableName: "orders",
+                },
+              ]
+            : [];
+        return new Response(JSON.stringify({ objects }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/query") && init?.method === "POST") {
+        indexCreated = true;
+        return new Response(
+          JSON.stringify({
+            executionId: "exec-ddl",
+            columns: [],
+            rows: [],
+            rowCount: 0,
+            totalCount: null,
+            affectedRows: 0,
+            durationMs: 2,
+            truncated: false,
+            truncatedReason: null,
+            dryRun: false,
+            dryRunRolledBack: false,
+            classification: {
+              category: "SCHEMA_CREATE",
+              riskLevel: "medium",
+              statementCount: 1,
+              statements: [
+                {
+                  index: 0,
+                  category: "SCHEMA_CREATE",
+                  command: "CREATE",
+                  reason: "",
+                  warnings: [],
+                },
+              ],
+              warnings: [],
+              failClosed: false,
+            },
+            warnings: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.includes("/saved-queries")) {
+        return new Response(JSON.stringify({ queries: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as typeof fetch;
+
+    useDatabaseWorkbenchStore.getState().updateSqlTab("sql-init", {
+      sql: "CREATE INDEX idx_orders_created ON public.orders (created_at);",
+    });
+    render(<DatabaseWorkbench surfaceMode="modal" />);
+    const indexFolder = () =>
+      screen.getAllByRole("button", { name: /^索引/u })[0];
+    await waitFor(() => {
+      expect(indexFolder()?.textContent).toMatch(/索引\s*\(0\)/u);
+    });
+    const before = schemaCalls;
+
+    fireEvent.click(screen.getByTestId("db-run-sql-btn"));
+    await waitFor(() => {
+      expect(schemaCalls).toBeGreaterThan(before);
+      expect(indexFolder()?.textContent).toMatch(/索引\s*\(1\)/u);
+    });
   });
 
   it("TableStructureDesigner 支持修改表名、新增列/索引/外键并打开可编辑 DDL 预览弹窗执行", async () => {

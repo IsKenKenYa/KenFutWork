@@ -78,6 +78,8 @@ function createFakeRepository(
     longestSessionSeconds: async () => 0,
     appUsageDaily: async () => [],
     appUsageRunCount: async () => 0,
+    appUsageSpeedStats: async () => ({ byModel: [], byProviderModel: [] }),
+    modelAvgSpeed: async () => null,
     runSummary: async () => null,
     runSummaryBySession: async () => null,
     ...overrides,
@@ -98,7 +100,7 @@ describe("usage repository（workspace 作用域 + 驱动数值归一）", () =>
     const sql = calls[0]?.text.replace(/\s+/g, " ").trim() ?? "";
     expect(sql).toContain("insert into public.usage_records");
     expect(sql).toContain(
-      "values ($12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+      "values ($14, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
     );
     expect(calls[0]?.values).toEqual([
       null,
@@ -110,6 +112,8 @@ describe("usage repository（workspace 作用域 + 驱动数值归一）", () =>
       null,
       0,
       0,
+      null,
+      null,
       null,
       null,
       INSTANCE_ID,
@@ -132,6 +136,8 @@ describe("usage repository（workspace 作用域 + 驱动数值归一）", () =>
       outputTokens: 20,
       totalTokens: 30,
       costUsd: 0.5,
+      durationMs: 1200,
+      speedOutputTokens: 20,
     });
 
     expect(calls[0]?.values).toEqual([
@@ -146,6 +152,8 @@ describe("usage repository（workspace 作用域 + 驱动数值归一）", () =>
       20,
       30,
       0.5,
+      1200,
+      20,
       INSTANCE_ID,
     ]);
   });

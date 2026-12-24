@@ -30,6 +30,7 @@ import {
   governanceSetting,
   isValidOscillationThresholds,
 } from "./governance.js";
+import { cliDriverPreferenceSchema } from "./harness-contracts.js";
 import { modelDefaultsSchema } from "./model-policy.js";
 
 export const identifierSchema = z.string().min(1);
@@ -119,6 +120,13 @@ export const runCreateRequestSchema = z
      * 画布是资源引用，preset不改变Task固定目录、文件授权或当前Run。
      */
     preset: z.enum(["design", "code"]).optional(),
+    /** 会话级目标 Agent 标识（如 `first-party`、`opencode:default`）；缺省按会话既有 `agent_ref`。 */
+    agentRef: z.string().trim().min(1).max(160).optional(),
+    /** 群聊消息显式 `@成员` 列表：非空时宿主直接唤起对应成员运行。 */
+    agentMentions: z
+      .array(z.string().trim().min(1).max(160))
+      .max(16)
+      .optional(),
   })
   .strict();
 
@@ -330,6 +338,49 @@ export const instanceSettingsSchema = z
       .max(50)
       .default([]),
     /**
+     * 用户添加的 MCP 市场清单地址（JSON：`{ name?, mcpServers: {...} }`）。
+     * 官方 Claude 市场仍内置读取；列表最多 20 条，保存前只接受 http(s) URL。
+     */
+    mcpMarketSources: z
+      .array(
+        z.url().refine((value) => /^https?:\/\//u.test(value), {
+          message: "市场地址必须是 http(s) 地址。",
+        }),
+      )
+      .max(20)
+      .default([]),
+    /**
+     * 用户添加的技能市场清单地址（JSON：`{ name?, skills: [{ name, description?, url }] }`）。
+     * 内置 npm 技能市场保持可用；列表最多 20 条。
+     */
+    skillMarketSources: z
+      .array(
+        z.url().refine((value) => /^https?:\/\//u.test(value), {
+          message: "市场地址必须是 http(s) 地址。",
+        }),
+      )
+      .max(20)
+      .default([]),
+    /**
+     * 用户添加的外部插件市场源清单地址（Claude Code / Pi / DSH JSON 清单）。
+     * 官方内置插件目录保持可用；环境变量配置的源只读不可删；列表最多 20 条。
+     */
+    pluginMarketSources: z
+      .array(
+        z.url().refine((value) => /^https?:\/\//u.test(value), {
+          message: "市场地址必须是 http(s) 地址。",
+        }),
+      )
+      .max(20)
+      .default([]),
+    /**
+     * 用户为自定义市场源指定的显示名称（URL → 名称，插件/MCP/技能三处共用）。
+     * 缺省时回退到清单自带 name 或 URL hostname；最多保留 60 条。
+     */
+    marketSourceNames: z
+      .record(z.string().min(1).max(2_048), z.string().trim().min(1).max(120))
+      .default({}),
+    /**
      * 上下文自动压缩：超阈值时把较早的消息摘要掉（阈值 = 窗口 − 预留输出，摘要用本轮模型，
      * 用户转录不变、原文 offload 到工作区 /conversation_history/）。关掉时中间件不挂。
      */
@@ -533,6 +584,8 @@ export const instanceSettingsSchema = z
       "skillImportStagedMaxSources",
     ),
     skillImportScanDepth: governanceSetting("skillImportScanDepth"),
+    /** 插件 ZIP 上传与解压后的字节预算；默认值与护栏唯一属主是 governance.ts。 */
+    pluginZipMaxBytes: governanceSetting("pluginZipMaxBytes"),
     /** MCP 市场：读取预算、缓存时长与并发，默认值与护栏的唯一属主是 governance.ts。 */
     mcpMarketplaceFetchTimeoutMs: governanceSetting(
       "mcpMarketplaceFetchTimeoutMs",
@@ -562,6 +615,15 @@ export const instanceSettingsSchema = z
     comfyuiMaxOutputBytes: governanceSetting("comfyuiMaxOutputBytes"),
     /** 画布节点资产：单文件字节上限。 */
     canvasNodeAssetMaxBytes: governanceSetting("canvasNodeAssetMaxBytes"),
+    /** 本机 CLI Agent 驱动与群聊治理数值：默认值与护栏唯一属主是 governance.ts。 */
+    cliDriverStartupTimeoutMs: governanceSetting("cliDriverStartupTimeoutMs"),
+    cliDriverProbeCacheTtlMs: governanceSetting("cliDriverProbeCacheTtlMs"),
+    hostMcpBridgeTimeoutMs: governanceSetting("hostMcpBridgeTimeoutMs"),
+    groupChatMaxActiveMembers: governanceSetting("groupChatMaxActiveMembers"),
+    /** 每个本机 CLI 驱动的认证与模型偏好（原生登录 / 宿主供应商注入）。 */
+    cliDriverPreferences: z
+      .record(z.string().min(1).max(100), cliDriverPreferenceSchema)
+      .default({}),
   })
   .refine(
     (settings) =>
@@ -801,6 +863,31 @@ export const harnessStorageMetricsResponseSchema = z.object({
     })
     .optional(),
 });
+
+export const marketSourceValidateRequestSchema = z
+  .object({
+    url: z.url().refine((value) => /^https?:\/\//u.test(value), {
+      message: "市场地址必须是 http(s) 地址。",
+    }),
+  })
+  .strict();
+
+export const marketSourceValidateResponseSchema = z
+  .object({
+    url: z.string(),
+    name: z.string().nullable(),
+    description: z.string().nullable(),
+    count: z.number().int().min(0),
+    kind: z.string().nullable(),
+  })
+  .strict();
+
+export type MarketSourceValidateRequest = z.infer<
+  typeof marketSourceValidateRequestSchema
+>;
+export type MarketSourceValidateResponse = z.infer<
+  typeof marketSourceValidateResponseSchema
+>;
 
 export type InstanceSettings = z.infer<typeof instanceSettingsSchema>;
 export type ModelInfo = z.infer<typeof modelInfoSchema>;

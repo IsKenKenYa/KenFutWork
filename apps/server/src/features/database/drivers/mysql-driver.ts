@@ -3,6 +3,8 @@ import type {
   DatabaseConnectionTestResponse,
   DatabaseForeignKeyInfo,
   DatabaseIndexInfo,
+  DatabaseObjectDefinitionQuery,
+  DatabaseObjectDefinitionResponse,
   DatabaseObjectSummary,
   DatabaseObjectsQuery,
   DatabaseSchemaOverviewQuery,
@@ -539,6 +541,136 @@ export function createMysqlDriver(): DatabaseDriver {
               return [];
             }
           }
+        }
+      });
+    },
+
+    async getObjectDefinition(
+      target,
+      query: DatabaseObjectDefinitionQuery,
+      timeoutMs,
+    ): Promise<DatabaseObjectDefinitionResponse> {
+      const schema = query.schema?.trim() || target.connection.database.trim();
+      const base = {
+        kind: query.kind,
+        schema,
+        name: query.name,
+        tableName: query.tableName?.trim() || null,
+      };
+      if (query.kind === "sequence" || query.kind === "data_type") {
+        return {
+          ...base,
+          language: null,
+          definition: null,
+          note: "MySQL 不支持该对象类型。",
+        };
+      }
+      return withMysqlConnection(target, timeoutMs, schema, async (conn) => {
+        switch (query.kind) {
+          case "index": {
+            const [rows] = await conn.query(
+              `SELECT INDEX_NAME, TABLE_NAME, NON_UNIQUE, INDEX_TYPE,
+                      SEQ_IN_INDEX, COLUMN_NAME, SUB_PART, EXPRESSION
+                 FROM information_schema.STATISTICS
+                WHERE TABLE_SCHEMA = ? AND INDEX_NAME = ?
+                  AND (? IS NULL OR TABLE_NAME = ?)
+                ORDER BY TABLE_NAME, SEQ_IN_INDEX`,
+              [schema, query.name, base.tableName, base.tableName],
+            );
+            const stats = rows as Array<{
+              INDEX_NAME: string;
+              TABLE_NAME: string;
+              NON_UNIQUE: number;
+              INDEX_TYPE: string | null;
+              SEQ_IN_INDEX: number;
+              COLUMN_NAME: string | null;
+              SUB_PART: number | null;
+              EXPRESSION: string | null;
+            }>;
+            const first = stats[0];
+            if (!first) {
+              return {
+                ...base,
+                language: null,
+                definition: null,
+                note: "未找到该索引。",
+              };
+            }
+            const tableName = base.tableName ?? first.TABLE_NAME;
+            const columns = stats
+              .filter((row) => row.TABLE_NAME === tableName)
+              .map((row) => {
+                const target = row.EXPRESSION
+                  ? `(${row.EXPRESSION})`
+                  : `\`${row.COLUMN_NAME ?? ""}\``;
+                return `${target}${row.SUB_PART ? `(${row.SUB_PART})` : ""}`;
+              });
+            const indexType = (first.INDEX_TYPE ?? "").toUpperCase();
+            const kindPrefix =
+              indexType === "FULLTEXT"
+                ? "FULLTEXT "
+                : indexType === "SPATIAL"
+                  ? "SPATIAL "
+                  : "";
+            const unique =
+              !kindPrefix && Number(first.NON_UNIQUE) === 0 ? "UNIQUE " : "";
+            const using = ["BTREE", "HASH"].includes(indexType)
+              ? ` USING ${indexType}`
+              : "";
+            return {
+              ...base,
+              tableName,
+              language: "sql",
+              definition: `CREATE ${kindPrefix}${unique}INDEX \`${query.name}\` ON \`${schema}\`.\`${tableName}\` (${columns.join(", ")})${using};`,
+              note: null,
+            };
+          }
+          case "procedure":
+          case "function": {
+            const routineType =
+              query.kind === "procedure" ? "PROCEDURE" : "FUNCTION";
+            const [rows] = await conn.query(`SHOW CREATE ${routineType} ??`, [
+              query.name,
+            ]);
+            const row = (rows as Array<Record<string, unknown>>)[0];
+            const definition =
+              (row?.[
+                query.kind === "procedure"
+                  ? "Create Procedure"
+                  : "Create Function"
+              ] as string | undefined) ?? null;
+            return {
+              ...base,
+              language: definition ? "sql" : null,
+              definition,
+              note: definition
+                ? null
+                : `未找到该${query.kind === "procedure" ? "存储过程" : "函数"}。`,
+            };
+          }
+          case "trigger": {
+            const [rows] = await conn.query("SHOW CREATE TRIGGER ??", [
+              query.name,
+            ]);
+            const row = (rows as Array<Record<string, unknown>>)[0];
+            const definition =
+              (row?.["SQL Original Statement"] as string | undefined) ??
+              (row?.["Create Trigger"] as string | undefined) ??
+              null;
+            return {
+              ...base,
+              language: definition ? "sql" : null,
+              definition,
+              note: definition ? null : "未找到该触发器。",
+            };
+          }
+          default:
+            return {
+              ...base,
+              language: null,
+              definition: null,
+              note: "MySQL 不支持该对象类型。",
+            };
         }
       });
     },

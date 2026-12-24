@@ -3,6 +3,7 @@
 import {
   DATABASE_ENGINE_META,
   type DatabaseConnectionSummary,
+  type DatabaseObjectDefinitionKind,
   type DatabaseSavedQuery,
   type DatabaseTableDetailResponse,
 } from "@kenfutwork/shared";
@@ -65,7 +66,9 @@ import {
   buildDropObjectDdl,
   buildRenameTableDdl,
   buildTruncateTableDdl,
+  type DatabaseDroppableKind,
 } from "./ddl-builder";
+import { ObjectDefinitionPanel } from "./ObjectDefinitionPanel";
 import {
   AuditLogPanel,
   DriverManagerPanel,
@@ -78,6 +81,18 @@ import { TableStructureDesigner } from "./TableStructureDesigner";
 const EDITOR_RATIO_STORAGE_KEY = "kenfutwork.database.editorRatio";
 const SIDEBAR_WIDTH_STORAGE_KEY = "kenfutwork.database.sidebarWidth";
 const DEFAULT_SIDEBAR_WIDTH = 296;
+
+const DROP_KIND_LABELS: Record<DatabaseDroppableKind, string> = {
+  table: "表",
+  view: "视图",
+  materialized_view: "物化视图",
+  index: "索引",
+  procedure: "存储过程",
+  function: "函数",
+  sequence: "序列",
+  trigger: "触发器",
+  data_type: "数据类型",
+};
 
 function readStoredSidebarWidth(): number {
   if (typeof window === "undefined") return DEFAULT_SIDEBAR_WIDTH;
@@ -115,6 +130,9 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
     activeConnectionId,
     activeTab,
     selectedTable,
+    selectedObject,
+    objectEditSeq,
+    objectEditMode,
     schemaByConnection,
     schemaOverviewCache,
     tableDetailCache,
@@ -127,11 +145,14 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
     setActiveConnectionId,
     setActiveTab,
     selectTableInConnection,
+    selectObjectInConnection,
+    clearSelectedObject,
     setSchemaOverviewForSchema,
     setTableDetailCached,
     invalidateConnectionCache,
     setTreeKeysExpanded,
     setRedisDb,
+    reloadObjects,
     addSqlTab,
     openSqlTabForConnection,
     closeSqlTab,
@@ -194,7 +215,8 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
     conn: DatabaseConnectionSummary;
     schema: string;
     name: string;
-    kind: "table" | "view" | "materialized_view";
+    kind: DatabaseDroppableKind;
+    tableName: string | null;
   } | null>(null);
   const [toast, setToast] = useState<{
     kind: "success" | "error";
@@ -433,6 +455,20 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
           controller.signal,
         );
         updateSqlTab(tabId, { running: false, result: res, error: null });
+        // 执行了改结构的语句（建表 / 删表 / 索引 / 函数等）：立即刷新对象树，目录数量不用再手动点开
+        const changesSchema =
+          !options.dryRun &&
+          res.classification.statements.some(
+            (item) =>
+              item.category === "SCHEMA_CREATE" ||
+              item.category === "SCHEMA_DESTRUCTIVE",
+          );
+        if (changesSchema) {
+          void refreshSchemaInStore(
+            activeConnection,
+            selectedTable?.schema ?? activeSchema?.currentSchema,
+          );
+        }
       } catch (err) {
         const isAbort =
           controller.signal.aborted ||
@@ -455,6 +491,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
       activeConnection,
       activeSchema?.currentSchema,
       activeSqlTab.id,
+      refreshSchemaInStore,
       selectedTable?.schema,
       updateSqlTab,
     ],
@@ -580,8 +617,8 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
 
   const confirmDropObject = async () => {
     if (!pendingDropObject) return;
-    const { conn, schema, name, kind } = pendingDropObject;
-    const sql = buildDropObjectDdl(conn.engine, schema, name, kind);
+    const { conn, schema, name, kind, tableName } = pendingDropObject;
+    const sql = buildDropObjectDdl(conn.engine, schema, name, kind, tableName);
     await databaseApi.executeQuery(conn.id, {
       sql,
       ...(schema ? { schema } : {}),
@@ -589,7 +626,13 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
       readOnly: false,
     });
     setPendingDropObject(null);
-    await refreshSchemaInStore(conn, schema);
+    const isExtendedObject =
+      kind !== "table" && kind !== "view" && kind !== "materialized_view";
+    if (isExtendedObject) {
+      await reloadObjects(conn.id, schema, kind);
+    } else {
+      await refreshSchemaInStore(conn, schema);
+    }
     if (
       activeConnectionId === conn.id &&
       selectedTable?.schema === schema &&
@@ -597,6 +640,14 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
     ) {
       useDatabaseWorkbenchStore.setState({ selectedTable: null });
       setTableDetail(null);
+    }
+    if (
+      activeConnectionId === conn.id &&
+      selectedObject?.schema === schema &&
+      selectedObject.name === name &&
+      selectedObject.kind === kind
+    ) {
+      clearSelectedObject();
     }
     showToast("success", `已删除 ${name}`);
   };
@@ -863,9 +914,29 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                 onTruncateTable={(conn, schema, table) =>
                   setPendingTruncateTable({ conn, schema, table })
                 }
-                onDropObject={(conn, schema, name, kind) =>
-                  setPendingDropObject({ conn, schema, name, kind })
+                onDropObject={(conn, schema, name, kind, tableName) =>
+                  setPendingDropObject({
+                    conn,
+                    schema,
+                    name,
+                    kind,
+                    tableName: tableName ?? null,
+                  })
                 }
+                onOpenObject={(conn, schema, object, mode) => {
+                  if (object.kind === "tablespace") return;
+                  selectObjectInConnection(
+                    conn.id,
+                    {
+                      schema,
+                      kind: object.kind as DatabaseObjectDefinitionKind,
+                      name: object.name,
+                      tableName: object.tableName,
+                      detail: object.detail,
+                    },
+                    { edit: mode === "edit" },
+                  );
+                }}
                 onNewQuery={(conn, initialSql, title) =>
                   openSqlTabForConnection(conn.id, initialSql, title)
                 }
@@ -998,6 +1069,13 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                     className={underlineTabClass(activeTab === "schema")}
                   >
                     表结构
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("object")}
+                    className={underlineTabClass(activeTab === "object")}
+                  >
+                    对象定义
                   </button>
                 </>
               )}
@@ -1135,6 +1213,16 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
                   0
                 }
                 onDbChange={(db) => setRedisDb(activeConnection.id, db)}
+              />
+            ) : activeTab === "object" ? (
+              <ObjectDefinitionPanel
+                connection={activeConnection}
+                target={selectedObject}
+                editRequestSeq={objectEditSeq}
+                startEditing={objectEditMode}
+                onOpenInSql={(sql, title) =>
+                  openSqlTabForConnection(activeConnection.id, sql, title)
+                }
               />
             ) : activeTab === "table" ? (
               <DataGridPanel
@@ -1533,7 +1621,7 @@ export function DatabaseWorkbench({ surfaceMode }: DatabaseWorkbenchProps) {
         open={pendingDropObject !== null}
         mode="prompt"
         danger
-        title={pendingDropObject?.kind === "table" ? "删除表" : "删除视图"}
+        title={`删除${DROP_KIND_LABELS[pendingDropObject?.kind ?? "table"]}`}
         description={
           pendingDropObject
             ? `此操作将永久删除「${pendingDropObject.name}」${

@@ -1,217 +1,222 @@
-# MausBot 插件规划
+# 本机多 Agent 接入规划（吸收 OpenMausBot 驱动层）
 
-> **角色声明**：方案稿（参考级，非权威）——把 OpenMausBot（MausBot）的一队 Bot 做成本仓库插件 `plugins/mausbot/` 的实施蓝图。文内决策用 `MB-*` 本地编号占位，拍板后归并《[改造计划](../方案设计/改造计划.md)》§6 并分配 `DEC-*` 编号；结论与理由以《改造计划》§6 为准。
+> 状态：2026-12-23 第五版定稿，用户已拍板全部范围与交互决策，可进入 M0 源码核查并按 M1–M5 顺序实施。
 >
-> 状态：2026-12-01 改为插件形态；2026-12-02 补交互要求（侧边栏配置、主输入框切换 agent）。
->
-> 需求来源：2026-12-02 用户口径（§1.1、§1.2）。
+> 目标：完整吸收开源项目 `milind-soni/OpenMausBot`（Apache License 2.0 核心部分，严格排除 `enterprise/`）中的全部本机 Agent 驱动与协议转换逻辑，不保留独立 OpenMausBot 桌面端或 MCP 插件。统一接进 KenFutWork 的 `AgentRuntimeProvider` 体系，实现接入本机多种 Agent、按对话选择 Agent、多 Agent 群聊（管理员显式分派 + 输入框 `@成员名` 唤起）、侧栏混排群聊与普通对话并显示不同图标，以及通过宿主回环 MCP 工具桥让各外部 Agent 会话完整调用 KenFutWork 的 Skill、其他 MCP、插件、画布等全部宿主能力。
 
-## 0. 结论速览
+## 1. 已拍板产品目标
 
-| 决策点 | 结论 |
-| --- | --- |
-| 交付形态 | 本仓库插件 bundle `plugins/mausbot/`：市场可见、可安装、可启用/停用；配置在侧边栏面板 |
-| 接入通道 | 插件自带 `mcp.json` 声明 stdio MCP server（`openmausbot mcp`），由宿主 MCP 服务连接 |
-| 交互 | 侧边栏面板配置，不做设置面板；配置后工作台主输入框可切换不同 agent（机制 `MB-7`） |
-| 宿主改动 | 插件本体不动 `app.ts` / `worker.ts` / `kernel/` 与 `packages/shared`；主输入框 agent 切换另需一条宿主缝（§9.2） |
-| 前置条件 | 本机安装并启动 MausBot（MCP server 自动探测 `127.0.0.1:8799`，不用填地址）；写操作类工具需要配对会话令牌 |
-| 凭据 | `OPENMAUSBOT_TOKEN` 只写不读；配置位置在侧边栏面板，注入机制待实测（`MB-4`） |
-| 已验证 | 2026-11-29 本机实测：MCP 握手成功、工具 20、`get_system_health` 返回 `connected`（§2、§5） |
-| 尚未验证 | 插件形态的端到端验收（§7） |
+1. **驱动范围与 OpenMausBot 一致**：完整适配 OpenMausBot 核心 `server/drivers/` 里的全部本机 Agent 驱动（具体清单以 M0 拉取目标 commit 源码核查为准，涵盖 Claude Code、Codex、OpenCode、Grok CLI、Cursor、Hermes 及通用出站 ACP CLI 等），与内置引擎和现有 Pi RPC 统一展示；未安装或不可用的驱动隐藏或标注原因，不展示空壳。
+2. **仅吸收核心驱动代码**：不保留 OpenMausBot 桌面端依赖，也不保留 `plugins/mausbot/` MCP 控制插件。
+3. **按对话选择 Agent**：主输入框与新建会话入口可选任意可用 Agent，选择结果绑定到该单条会话，不修改全局 `defaultHarnessId`。
+4. **群聊、管理员显式分派与 `@成员名` 唤起**：
+   - 支持创建包含多个 Agent 的群聊并指定 1 位管理员 Agent，支持内置引擎与各类本机 CLI Agent 混编。
+   - 管理员调用派发工具时显式指定目标成员 `agentRef`，立刻启动对应成员子会话执行并关联任务板。
+   - 用户在群聊输入框输入 `@成员名`（支持单人或多人）时，宿主直接唤起对应成员运行；未带 `@` 时默认交给管理员 Agent 处理并统筹分派。
+5. **对话列表与图标区分**：侧栏同一对话列表按更新时间混排普通对话与群聊；不同 Agent 的普通对话显示对应图标；群聊展示独立群聊标识、管理员图标与成员数量角标，在视觉和文案上明确区分既有的「Task 折叠分组」（`packages/shared/src/code-task-groups.ts`）。
+6. **保留 CLI 自带工具并完整注入宿主能力**：保留各 CLI 自带的文件读写、终端命令等原生工具，同时经由宿主回环 MCP 工具桥注入 KenFutWork 全部宿主工具——Skill（数据库只读资源与 `use_skill`）、其他已连接 MCP 服务、已安装插件工具与提示段、画布工具（`inspect_canvas`、`manipulate_canvas`、截图与选区上下文）、项目记忆、Goal（`GetGoal`、`VerifyGoal`）、`ask_user_question`、`agent-teams` 任务板与消息板，以及流式输出、取消与用量统计。
+7. **认证与模型双模式可选**：每个驱动均支持用户在「原生登录模式（默认）」与「宿主供应商注入模式（可选）」之间按需切换。
 
-## 1. 需求与形态选择
+## 2. 核心架构：吸收驱动层 + 宿主回环 MCP 工具桥
 
-### 1.1 需求
+本设计由 KenFutWork 宿主直接启动和管理各家本机 CLI 子进程。
 
-接入 OpenMausBot，作为一个插件，串联本机其他 agent。
-
-### 1.2 交互要求
-
-- 配置在侧边栏面板里完成；不做设置面板。
-- 配置完成后，工作台主输入框可以切换不同的 agent（MausBot 的 Bot）。
-- 用户需要配置的内容尽量，必须配置的内容放进侧边栏面板。
-
-### 1.3 插件形态
-
-```
-本仓库（宿主：插件内核、Code/Design、Task/Run、数据根）
-   └── 插件 plugins/mausbot（清单 + 图标 + 技能 + mcp.json + 侧边栏面板）
-          └── 宿主 MCP 服务（stdio）──> openmausbot mcp ──> 它的一队 Bot
+```mermaid
+flowchart LR
+  UI["侧栏与主输入框 (支持 @成员名)"] --> Run["agentRuns (绑定真实 Task 与 executionScopes)"]
+  Run --> Registry["Harness 驱动注册表 (AGENT_HARNESS_PROVIDER_CAPABILITY)"]
+  Registry --> BuiltIn["内置引擎 first-party"]
+  Registry --> Pi["Pi RPC (pi-rpc.ts)"]
+  Registry --> Drivers["吸收自 OpenMausBot 的全部本机 CLI 驱动"]
+  Drivers --> Sandbox["processSandbox (受控子进程 + 可选目录/域名白名单 + 退出确认)"]
+  Sandbox --> CLI["本机 CLI 子进程 (保留原生工具)"]
+  CLI -->|"stream-json / JSON-RPC / ACP 输出"| Drivers
+  Drivers -->|"统一 StreamEvent (含发言者身份)"| UI
+  CLI -->|"Streamable HTTP MCP 工具桥 (127.0.0.1 + 一次性密钥)"| Bridge["Run 级回环 MCP 工具桥"]
+  Bridge -->|"AgentProviderTools.execute"| Tools["宿主统一工具注册表 (Skill / MCP / 插件 / 画布 / Goal / 记忆 / agent-teams / task)"]
 ```
 
-- 插件自带清单、图标、技能、MCP 声明与侧边栏面板；安装与停用由插件注册处裁决。
-- MCP 连接由宿主 MCP 服务负责：Task 作用域隔离、审批、错误可见、断线重连。插件自己不 spawn 子进程，与 `plugins/jev/index.js` 的判断一致。
-- 与 `plugins/jev` 的差别：jev 的 MCP 来源是宿主精选目录条目；本插件自带 `mcp.json`，宿主零改动。
+### 2.1 吸收范围与开源许可合规
 
-### 1.4 关于「MausBot 自身没有插件运行时」
+- **唯一吸收来源**：`milind-soni/OpenMausBot` 核心 Apache License 2.0 下的 `server/drivers/` 及必要的纯协议解析辅助模块；严禁复制或参考 `enterprise/` 商业专有目录。
+- **只吸收驱动逻辑**：仅吸收「CLI 探测、登录状态检查、启动参数拼装、MCP 配置注入、供应商参数注入、原生输出流（`stream-json` / JSON-RPC / ACP）解析为统一事件、中断与清理」这些逻辑，归一为 KenFutWork 自有 TypeScript 模块（放入 `apps/server/src/agent/harness/`）。不引入对方 Electron 壳、独立 HTTP 服务、第二套会话表或第二套审批界面；构建与运行不依赖外部整份上游仓库。
+- **法定义务**：合入代码的同一 PR 须在 `legal/THIRD-PARTY-NOTICES.md` 登记上游仓库、固定 commit SHA、Apache-2.0 许可、版权人与商业版可用性；保留上游版权声明与 `LICENSE` / `NOTICE` 文本；每个经修改的吸收文件头部注明已修改；不冒用上游商标。
+- **仓库参考现状说明**：本仓 `references/` 目录下目前仅 `zcode`（50 项）非空，其余 19 个目录（`pi`、`codex`、`deepseek-harness`、`dsh-context`、`kimi-code`、`octop` 等）均为空目录。本设计依据本仓现有实现（`apps/server/src/agent/harness/pi-rpc.ts`、`apps/server/src/features/agent-teams/`、`zcode`）与 OpenMausBot 公开架构说明；M0 阶段拉取目标 commit 的 Apache-2.0 源码（排除 `enterprise/`）逐文件核查并记入 `docs/日志.md`。
 
-上游事实不变（§2）：MausBot 全仓库没有插件运行时，它是宿主，把别的 CLI 拉进来当 Bot。本插件是**本仓库侧的插件**，MausBot 仍是外部应用；插件把它的一队 Bot 接成 agent 可用的工具来源。
+### 2.2 Run 级回环 MCP 工具桥
 
-### 1.5 三个「不做」
+- **统一复用先例**：抽出 `apps/server/src/agent/harness/pi-rpc.ts` 里已验证的「`127.0.0.1` 随机端口 + 一次性密钥 + `AgentProviderTools.execute` 转发」模式，建立通用模块 `apps/server/src/agent/harness/host-mcp-bridge.ts`，供 Pi RPC 和全部本机 CLI 驱动共用。
+- **传输协议**：优先暴露单次 Run 生命周期的 Streamable HTTP MCP 端点（必要时按 CLI 要求提供 stdio 代理脚本转发到同一回环端口与密钥），把当前 Run 经 `toolAllowedForRun` 与权限闸门解析后的完整 `AgentProviderTools.catalog` 注入目标 CLI。
+- **宿主工具完整覆盖**：
+  - **Skill**：系统提示词目录与 `use_skill` 工具（经只读资源标识 `kenfutwork-skill:` / `kenfutwork-plugin-skill:` 读取数据库内容，不签发宿主机路径）。
+  - **其他 MCP**：宿主级与 Task 级已连接的其他 MCP 服务工具。
+  - **插件**：已启用插件注册的工具、提示段与钩子。
+  - **画布**：Design 模式下的画布状态摘要、`inspect_canvas`、`manipulate_canvas`、截图与选区工具。
+  - **协作与治理**：`GetGoal`、`VerifyGoal`、`ask_user_question`、项目记忆、`agent-teams` 任务板/消息板工具，以及群聊主会话的 `task` / `task_background` 成员派发工具。
+- **工具执行路径说明**：
+  - 所有经 `host-mcp-bridge.ts` 注入的宿主工具一律回到 `AgentProviderTools.execute`，绑定真实 `Task`、`LocalActor`、`scopeGeneration`、`branchGeneration`、五档审批判定和工具回执（`tool.started` / `tool.completed`），同时触发插件工具钩子。
+  - 各 CLI 自身自带的本地文件读写、终端命令等原生工具保持开启并按 CLI 原生执行链路运行；若某驱动的输出事件里包含原生审批请求，由驱动层转成可读状态并交给宿主界面响应。
+  - 若 `host-mcp-bridge.ts` 启动或注入失败，宿主直接返回可读错误并拒绝启动该次运行，不静默降级为缺失宿主工具的会话。
 
-- 不做「把 MausBot 打包进本仓库」：只接协议，不抄代码。
-- 不做反向通道（本仓库当 MausBot 的 MCP server）：那意味着交出宿主地位，侧边栏让位给聊天列表，Code 模式与 Design 画布不再是一等公民；只能暴露 MausBot 允许的动作子集。仅当确实需要在手机 app 上指挥本仓库时才值得做。
-- 不合并两套凭据体系：MausBot 的令牌与本仓库凭据分开存放，日志与审计分清来源。
+### 2.3 运行时能力一致对照矩阵
 
-## 2. 上游事实取证
-
-| 事实 | 结论 | 来源与日期 |
+| 能力项 | 接入方式 | 差异处理与验证要求 |
 | --- | --- | --- |
-| 项目规模 | 27,634 star / 3,950 fork / Apache-2.0 / TypeScript | GitHub API，2026-11-25 |
-| npm 版本 | `openmausbot@0.1.187`（`latest`） | registry.npmjs.org，2026-11-29 |
-| Node 要求 | `engines.node >= 24`；本机 22.22.2 有 `EBADENGINE` 警告但实测可运行 | 包 `package.json`；本机实测 2026-11-29 |
-| MCP server | `openmausbot mcp`，stdio，`serverInfo` 为 `openmausbot-mcp@1.1.0` | 本机实测 2026-11-29（§5） |
-| 工具数量 | 20（上游文档写 16，实测 20） | 本机 `tools/list`，2026-11-29 |
-| 地址探测 | 未配 `OPENMAUSBOT_URL` 时依次探测 `127.0.0.1:8799/18799/28799`，正常情况不用填地址 | 本机安装包 `dist-server/scripts/mcp-server.js`，2026-12-02 核对 |
-| 服务端点 | `127.0.0.1:8799`（harness）+ `127.0.0.1:8800`（webhook 接收器） | 本机 `openmausbot serve` 日志，2026-11-29 |
-| 无通用 API | 官方文档明确 webhook 接收器不暴露完整的 MausBot API | 上游 `docs/headless-cli.md`，2026-11-29 |
-| 无插件 API | 全仓库无 `REST API` / `HTTP API` / `API token`；`plugin` 命中 4 次都指 Claude/Codex 自身插件 | 上游文档全文（481 KB）与 10,198 条路径扫描，2026-11-25 |
-| MCP 写操作授权 | MCP v1 明确不能 approve、不能删数据、不能改凭据、不能控 computer 生命周期 | 上游 `docs/mcp-server.md`，2026-11-29 |
-| 凭据读取 | MCP server 从 `process.env.OPENMAUSBOT_TOKEN` 取令牌；没有令牌时只读工具可用，写操作被拒 | 本机安装包 `dist-server/scripts/mcp-server.js`，2026-12-02 核对 |
-| 反向通道 | MausBot 支持 Hermes 作为引擎（走 ACP）；本仓库还没有 ACP | 上游文档；本仓库 `acp` 关键词命中 0 |
+| Skill / MCP / 插件 / 画布 / 记忆 / Goal / 提问 | Run 级回环 MCP 工具桥 → `AgentProviderTools.execute` | M5 逐驱动实测通过；工具桥失败直接报错 |
+| CLI 自带文件与命令工具 | 保持各 CLI 原生工具开启 | 经受控进程边界运行；驱动原生审批事件按上游能力转发到界面 |
+| 流式输出与思考段 | 子进程 stdout 事件流实时翻译为 `StreamEvent`（`message.delta` / `thinking.delta`） | 某 CLI 若仅支持按段输出则按段转发，不伪造逐字效果 |
+| 系统提示词与用户规则 | 由 `systemPromptRegistry` 组装后通过 CLI 系统提示词参数或首轮指令注入 | 逐驱动验证品牌、项目规则、Skill 目录与插件提示段生效 |
+| 插件钩子（`PreToolUse` / `PostToolUse` / `Stop`） | 宿主工具桥执行前后与回合收尾统一触发 | 宿主工具调用钩子与内置引擎一致 |
+| 会话上下文、压缩与分支 | 声明 `capabilities.context: "host"`，由宿主 `HarnessContextPort` 保存事件真相；新开或恢复时传入宿主历史 | 原生会话压缩仅在该驱动显式支持时开启，否则由宿主统一管理 |
+| 中断与进程清理 | 经 `processSandbox` 停止受控进程并确认进程范围清空后再关闭工具桥 | 遵循既有 `stop_unconfirmed` 规则，不留孤儿进程 |
+| token 用量统计 | 从各驱动事件流解析 `inputTokens` / `outputTokens` / `cachedInputTokens` 回传 `onUsage` | 某 CLI 未回传精确 token 时留空并标注「上游未提供」，不编造估值 |
 
-## 3. 插件结构
+## 3. 认证、供应商配置与进程沙箱
 
-### 3.1 文件清单
+### 3.1 认证与模型双模式（可选配置）
 
-```
-plugins/mausbot/
-├── package.json
-├── cordis.patch.yml
-├── index.js
-├── mcp.json
-├── README.md
-├── assets/icon.svg
-├── assets/panel.html
-└── skills/mausbot-team/SKILL.md
-```
+用户可在驱动设置中为每个本机 CLI 选择以下两种模式之一（切换仅影响后续新发起的 Run）：
 
-### 3.2 package.json
+1. **原生登录模式（默认）**：
+   - 直接复用该 CLI 在本机已完成的账号登录与默认模型（无需重复填写 API Key）。
+   - 若本机尚未登录，探测结果返回可读提示及登录指引，不伪造可用状态。
+2. **宿主供应商注入模式（可选）**：
+   - 用户从 KenFutWork 既有 `modelProviders` / BYOK 设置中选择一个供应商实例与模型。
+   - 启动 CLI 子进程时，由对应驱动把地址、模型名和凭据按该 CLI 支持的参数或环境变量注入；凭据遵循 `DEC-7` 边界，不进入日志、工具参数、持久化事件或普通 HTTP 响应。
+   - 若目标 CLI 不支持某种注入协议，在设置页与启动校验阶段直接给出可读原因。
 
-| 字段 | 值 | 理由 |
-| --- | --- | --- |
-| `name` | `kenfutwork-mausbot` | 与其他内置插件同形（`kenfutwork-<名>`） |
-| `version` | `0.1.0` | 首版 |
-| `type` / `main` | `module` / `index.js` | ESM |
-| `files` | 见 §3.1 | 随包分发 |
-| `license` | `GPL-3.0` | 与本仓库其他插件同口径 |
-| `kenfutwork.bundle.patch` | `./cordis.patch.yml` | 插件清单入口 |
-| `kenfutwork.title` | `MausBot 团队` | 市场与侧栏显示名 |
-| `kenfutwork.category` | `工具与集成` | 市场分组 |
-| `kenfutwork.assets` | `true` | 托管 `assets/` 静态资源 |
-| `kenfutwork.icon` | `assets/icon.svg` | 单色图标 |
-| `kenfutwork.scope` | `shared` | Code 与 Design 都可用（MCP 工具与工作方式无关） |
-| `kenfutwork.ui` | `slot: "sidebar"`，`url: "assets/panel.html"` | 配置面板放侧边栏，不做设置面板 |
-| `kenfutwork.userConfig` | 见 §4 | 令牌填写项（`MB-4`） |
+### 3.2 `processSandbox` 扩展与跨平台边界
 
-### 3.3 mcp.json（MCP 贡献）
+当前 `apps/server/src/features/process-sandbox/types.ts` 默认不继承服务端 `process.env`，会把 `HOME` / `USERPROFILE` / `APPDATA` / `LOCALAPPDATA` 重定向到沙箱目录，且默认网络规则为空列表。为让本机 CLI 正常运行，需在 `processSandbox` 中新增仅限可信驱动注册时声明的显式放行项：
 
-```json
-{
-  "mcpServers": {
-    "mausbot": {
-      "type": "stdio",
-      "command": "openmausbot",
-      "args": ["mcp"],
-      "env": { "OPENMAUSBOT_TOKEN": "${user_config.openmausbotToken}" },
-      "enabled": true
-    }
-  }
-}
+- **回环工具桥放行**：允许访问 `host-mcp-bridge.ts` 本次绑定的 `127.0.0.1:<随机端口>`。
+- **原生登录目录白名单（仅原生登录模式）**：按目标 CLI 显式声明真实用户主目录下的对应登录配置目录（例如各自的凭证与配置文件目录），允许读取以及必要的令牌刷新写入，不放开整个用户主目录。
+- **模型 API 域名放行**：原生登录模式按该 CLI 官方 API 域名放行；宿主供应商注入模式按用户所选供应商实例的基地址域名放行（仍受既有云元数据与域名安全策略校验）。
+- **跨平台启动**：全部 CLI 子进程均经 `processSandbox` 启动，禁止在业务代码中裸调 `child_process.spawn`（Windows 核验 `.cmd` / `.exe` 路径与作业对象完整退出；macOS/Linux 核验路径与环境隔离）。
+- **最小环境变量**：仅向子进程透传必要系统运行变量与本次驱动显式声明的环境变量，不批量透传服务端全部 `process.env`。
+
+## 4. 通用宿主扩展与模块职责
+
+### 4.1 模块目录规划
+
+```text
+apps/server/src/agent/harness/
+├── host-mcp-bridge.ts       // 通用 Run 级回环 MCP 工具桥（Pi RPC 与全部 CLI 驱动共用）
+├── pi-rpc.ts                // 既有 Pi RPC 驱动（改为复用 host-mcp-bridge.ts）
+├── cli-detection.ts         // 本机 CLI 可执行文件与登录态探测（含缓存）
+├── cli-driver-registry.ts   // 驱动清单、认证模式配置与图标类型元信息
+└── drivers/                 // 从 OpenMausBot Apache-2.0 server/drivers/ 完整吸收的全部驱动
+    └── ...                  // 文件划分与数量以 M0 核查 OpenMausBot 目标 commit 后保持一致
 ```
 
-- 宿主的 MCP 服务把它读成 `source: "plugin"` 的只读条目，负责连接、重连与状态展示；连接失败在状态里给出原因，不阻断启动。
-- MCP server 自动探测 `127.0.0.1:8799`，正常情况不需要配地址。
-- 工具名前缀 `mcp__mausbot__<tool>`。
-- `env` 的令牌注入方式见 §4。
+### 4.2 通用扩展点与跨端协议
 
-### 3.4 index.js
+1. **`provider-contract.ts` 与 `agent-runs`**：
+   - `RegisteredHarnessProvider` 增加可选字段：`iconKind`（标准图标分类）、`authModes`（支持的认证模式）、`listAgents({ actor })`（返回可用 Agent 清单，含 `agentRef`、`displayName`、`providerId`、`iconKind`、`capabilities`、`authMode`、`unavailableReason`）。
+   - 解析器支持 `<providerId>:<agentId>` 复合标识，精确匹配或归到对应驱动；未知标识继续报错。
+   - `/api/instance/harness-providers` 按可信 `LocalActor` 返回可用 Agent 清单；单个驱动探测失败只记录告警并标明不可用原因，不阻断内置引擎与其他驱动。
+2. **事件协议与投影（补齐发言者身份）**：
+   - `packages/shared/src/events.ts` 中的 `message.delta`（及关联消息事件）增加可选发言者字段 `sender`：`{ agentRef, displayName, iconKind }`；单人内置对话可省略，群聊消息必须携带。
+   - `code_ui_events` 投影同步保存并透出 `sender`，供前端消息流逐条展示发言 Agent 身份与图标。
+3. **派发工具扩展（支撑管理员显式指定）**：
+   - `apps/server/src/agent/subagent-definitions.ts` 与 `apps/server/src/agent/runtime.ts` 中的 `task` / `task_background` 工具增加可选字段 `agentRef`（与 `teamTaskId` 关联任务板记录）。
+   - 当会话为群聊且管理员指定 `agentRef` 时，校验该 `agentRef` 属于当前群聊 `group_members`，然后立刻启动对应驱动的子会话执行任务并把输出汇总回群聊消息流。
+4. **同步权威表与接口文档**：
+   - 新增或调整的 `ctx` key 与扩展能力名，在实施 PR 中同步登记到 `docs/方案设计/改造计划.md` §4.2（单源权威表），不往 `app.ts` / `worker.ts` 堆积手工装配。
+   - 同步更新 `packages/shared/src/harness-contracts.ts`、`packages/shared/src/events.ts`、`apps/server/src/openapi/registry.ts`、`docs/api/openapi.json`（`pnpm api:spec`）与 Apifox。
+5. **区分入站与出站 ACP**：
+   - 现有 `apps/server/src/features/acp/` 保持「外部编辑器（Zed / JetBrains）接入 KenFutWork」的入站定位；从 OpenMausBot 吸收的出站 ACP CLI 驱动属于 `apps/server/src/agent/harness/drivers/`。
 
-薄插件，`apply()` 不做额外动作：能力全部经清单声明（MCP 贡献由 `mcp.json`，技能由 bundle 扫描发现，图标与面板入口由清单声明）。
+## 5. 数据库前向迁移与治理参数
 
-### 3.5 侧边栏面板
+### 5.1 `code_ui_sessions` 前向 SQL 迁移
 
-`assets/panel.html`，按「尽量少配置」的原则只放必需项：
+在 `docker/pg/migrations/` 新增 UTC 时间戳前向迁移（禁止修改历史迁移，须通过历史 SHA-256、空库全量重放与二次 no-op 验证）：
 
-- 连接状态：MCP 是否连上（读宿主 MCP 状态）。
-- 令牌：写操作需要时填写（`MB-4`）。
-- Bot 列表：来自 `list_bots`。
+- **M1 前置核验**：先检查当前完整 schema 中 `code_ui_sessions.canvas_id` 是否仍为 `NOT NULL`；若仍为非空，同一前向迁移中改为可空，确保群聊与普通 Code 会话无需强制创建画布。
+- **新增列与约束**：
+  - `conversation_kind text NOT NULL DEFAULT 'single'`，检查约束 `IN ('single', 'group')`；
+  - `agent_ref text NULL`：普通对话绑定的 Agent 标识（如 `first-party`、`codex:default`、`claude-code:default`）；历史记录为空时按 `first-party` 展示；
+  - `group_admin_agent_ref text NULL`：群聊管理员 Agent 标识；检查约束要求未删除且 `conversation_kind = 'group'` 时非空、`conversation_kind = 'single'` 时为空；
+  - `group_members jsonb NOT NULL DEFAULT '[]'::jsonb`：群聊成员列表（含 `agentRef`、`displayName`、`iconKind`、`role`），加 `jsonb_typeof(group_members) = 'array'` 约束；
+- **索引**：新增 `(instance_id, conversation_kind, updated_at DESC)` 索引支撑侧栏混排按时间排序；新增 `(instance_id, agent_ref)` 局部索引（`WHERE agent_ref IS NOT NULL AND deleted_at IS NULL`）。
+- **兼容规则**：保留 `instance_settings.defaultHarnessId` 作为新建空白会话的默认候选，禁止再用它覆盖或代替已有会话的 `agent_ref`。
+- **删除墓碑规则**：遵循 `code_ui_sessions` 既有墓碑约束，删除会话或群聊时清空 `state`、派发元信息、`agent_ref`、`group_admin_agent_ref` 并把 `group_members` 置为 `'[]'::jsonb`，仅保留不透明 ID 与时间；同时级联清理 `agent_team_tasks`、`agent_team_messages` 与子会话记录，拒绝迟到消息复活已删群聊。
 
-### 3.6 主输入框切换 agent
+### 5.2 运行时可调数值（`DEC-18`）
 
-- 目标：配置完成后，工作台主输入框可以切换不同的 agent（MausBot 的 Bot）。
-- 现状：插件体系里没有把 agent 列表送进 composer 的现成入口——composer 的模型/供应商选择归宿主模型供应商，子智能体（`@`）列表归 ZCode 的 subagents 服务。
-- 待设计（`MB-7`）：需要一条宿主缝（或 ZCode 壳改动）把插件提供的 agent 列表接进 composer；这会打破「宿主零改动」，需要确认。
+以下参数优先复用 `packages/shared/src/governance.ts` 既有项，新增项统一登记进 `AGENT_GOVERNANCE_DEFAULTS` 与 `AGENT_GOVERNANCE_LIMITS`（业务代码禁止写固定数字字面量）：
 
-### 3.7 技能
+- **直接复用既有项**：`executeTimeoutMs`、`agentStreamIdleTimeoutMs`、`agentMaxTurns`、`subagentMaxConcurrency`、`processYieldMs`、`processKillGraceMs`。
+- **新增建议项**（默认值与区间在 M1 写入 `governance.ts` 并在设置页可调）：
+  - `cliDriverStartupTimeoutMs`：CLI 子进程启动与协议握手超时（建议默认 `20_000`，区间 `3_000`–`120_000`）；
+  - `cliDriverProbeCacheTtlMs`：本机 CLI 可用性与登录态探测结果缓存时长（建议默认 `30_000`，区间 `0`–`300_000`）；
+  - `hostMcpBridgeTimeoutMs`：回环 MCP 工具桥单次工具调用超时（建议默认 `120_000`，区间 `5_000`–`600_000`）；
+  - `groupChatMaxActiveMembers`：单个群聊同时运行的成员 Agent 并发上限（建议默认 `4`，区间 `1`–`16`）。
 
-`skills/mausbot-team/SKILL.md`：教会 agent 什么时候调 `mcp__mausbot__*`——列 Bot、派活、等它跑完、看交付物；写操作前先确认。
+## 6. 群聊、管理员显式分派与 `@成员名` 唤起
 
-### 3.8 图标
+直接复用仓库既有的 `apps/server/src/features/agent-teams/`（Postgres 表 `agent_team_tasks` 与 `agent_team_messages`，按 `(instance_id, root_task_id)` 隔离），不另建第二套任务板与消息板。
 
-`assets/icon.svg`：单色线条或纯色形状，宿主按 CSS mask 跟随文字色渲染。
+1. **会话结构**：
+   - 每个群聊是 KenFutWork 内的一个根会话（`conversation_kind = 'group'`），绑定唯一真实 Task 与 `root_task_id`。
+   - 成员允许混编：内置引擎 + 任意已探测可用的本机 CLI Agent + Pi RPC。
+   - 成员 Agent 以子会话身份执行（复用 `code_ui_sessions.parent_session_id` / `root_session_id`），每个成员均通过同一个 `host-mcp-bridge.ts` 调用宿主工具，其目录与命令权限范围继承根 Task 的 `executionScopes`。
+2. **两条触发路径**：
+   - **管理员显式分派**：未带 `@` 的用户消息默认发给管理员 Agent；管理员使用 `team_task_create` / `team_task_update` 维护任务板（含依赖与 `write_paths` 冲突提醒），并显式调用 `task` / `task_background`（传入 `agentRef` 与可选 `teamTaskId`）立刻拉起目标成员执行，完成后把结果写入 `team_message_send` 并回到群聊汇总。
+   - **用户输入 `@成员名` 直接唤起**：群聊输入框输入 `@` 弹出当前群聊成员候选列表；提交消息时携带结构化 `mentions: agentRef[]`（后端校验全部属于当前群聊成员），宿主跳过管理员转发，直接按并发上限并行或排队拉起被 `@` 的成员运行；每个成员的回复独立携带 `sender` 信息呈现在群聊消息流里。
+3. **消息顺序、幂等与停止**：
+   - 用户发送消息由宿主生成稳定业务幂等键（作用域为 `(instance_id, root_task_id)`）；同键同参数重放返回原结果，同键不同参数返回 409 冲突；删除后的迟到请求直接拒绝。
+   - 同一群聊同时运行的成员数量不超过 `groupChatMaxActiveMembers`。
+   - 点击停止时，同时取消管理员与该群聊下全部在途成员的 Run，等待各进程范围与回环工具桥释放完毕后再报告已停止。
 
-## 4. 凭据与授权
+## 7. 前端交互、图标与模式不变量
 
-- MCP server 自动探测 `127.0.0.1:8799`（也认 `OPENMAUSBOT_URL` / `OMB_PORT`），正常情况不用填地址。
-- 令牌从 `process.env.OPENMAUSBOT_TOKEN` 取（§2）。没有令牌时只读工具可用，写操作类工具会被 MausBot 拒绝。
-- 令牌注入（`MB-4`）：按「必须配置的放侧边栏面板」，令牌在侧边栏面板填写。机制待实测/设计：
-  - 先核验 A：`mcp.json` 用 `${user_config.openmausbotToken}`，看用户填写的值能否进入插件贡献的 MCP env（当前 `plugin-contributions.ts` 对 `${user_config.*}` 只取清单默认值，未确认）。
-  - A 不成立则走 C：面板填写后写进宿主凭据存储，再由宿主注入 MCP env（需要一条宿主凭据读取缝）。
-  - B（放宿主进程环境）不符合「配置放侧边栏面板」，不采用。
-- 纪律：令牌只写不读，不进日志、事件、run 快照与模型输入（`DEC-7`）。
+1. **会话级 Agent 选择与切换**：
+   - 新建空白会话时在主输入框显示可用 Agent 选择器（仅列出内置引擎与本机实际可用的驱动；只有一个内置引擎时不渲染冗余选择器）。
+   - **已发消息的普通对话禁止静默切换 Agent**：用户尝试切换时提供「新建对话」或「从当前节点创建分支」（将宿主事件存储的历史作为只读上下文传入新会话），避免上下文错乱。
+   - **驱动失效处理**：若会话绑定的本机 CLI 被卸载或退出登录，历史对话保留为只读并显示原 Agent 名称、图标及「本机 Agent 不可用」提示，尝试继续发送时给出可读原因与处理指引，不静默切回内置引擎。
+2. **设置页认证与模型切换**：
+   - 在驱动设置行提供每个 CLI 的认证模式切换（原生登录 / 宿主供应商注入）；选择「宿主供应商注入」时才展示供应商与模型选择器。
+3. **群聊创建与 `@成员名` 补全**：
+   - 侧栏新建入口提供「新建对话」「新建群聊」；创建群聊时勾选参与成员并指定 1 位管理员。
+   - 群聊输入框支持 `@` 触发成员候选下拉（含图标与名称），选中后以清晰标签呈现并在提交时传递结构化 `mentions`。
+4. **侧栏列表区分与图标规则**：
+   - 普通对话与群聊在同一对话列表按更新时间排序。
+   - 明确区分「多 Agent 群聊」（独立群聊标识、管理员图标加成员数量角标）与既有的「Task 折叠分组」（文件夹容器）。
+   - 内置标准图标映射表按 `iconKind` 渲染，覆盖从 OpenMausBot `server/drivers/` 吸收的全部驱动类型及 `first-party`、`pi`、`acp`；未命中时使用通用机器人图形。消息流内每条回复独立展示发言 Agent 的名称与图标。
+5. **Design 模式不变量**：
+   - Design 模式下同样允许选择已可用的本机 CLI Agent；右侧画布保持挂载，发送、切换、审批、恢复或 `@成员` 均不得抢占画布焦点；画布状态摘要与 `inspect_canvas` / `manipulate_canvas` / 截图工具通过 `host-mcp-bridge.ts` 提供。
+6. **界面文案门禁**：
+   - 所有新增标签与报错文案遵守 `apps/web/test/settings-copy-guard.test.ts` 与 `settings-rows-structure.test.tsx`，短语直接表达操作、原因与处理方法。
 
-## 5. 边界与风险
+## 8. 实施里程碑与验证门禁
 
-| 风险 | 影响 | 处理 |
-| --- | --- | --- |
-| 审批不在本仓库手里 | 它的 Bot 卡在审批时，人得去 MausBot 那边点 | 接入前明确接受；文档写明 |
-| 两套凭据体系 | 它存自己的令牌，本仓库存数据根 | 分开存放；日志与审计分清来源 |
-| 服务不常驻 | 它关了，工具即 `error` | 运行态已支持（`status=error` + 原因），界面如实显示 |
-| Task 模型不互通 | 本仓库调度的是它的 Bot 与它的 job | 不硬映射；本仓库是发起方，它是执行方 |
-| 版本耦合 | `0.1.187` 迭代快 | 固定版本；升级连带核对工具表与随包技能文本 |
-| 许可 | 上游 Apache-2.0，含 source-available 的 `enterprise/`；本仓库 GPL-3.0 | 只接协议不抄代码；若日后抄代码需先排 `enterprise/` 并过法务 |
-| 令牌注入未定 | 写操作类工具可能不可用 | §4，机制实测后实施 |
+### M0：OpenMausBot 上游源码核查与可行性实测
+- 选定 `milind-soni/OpenMausBot` 的具体 commit SHA，确认排除 `enterprise/` 目录后的 Apache-2.0 文件范围，导出 `server/drivers/` 的完整驱动清单（确保本规划驱动范围与上游保持一致）。
+- 登记 `legal/THIRD-PARTY-NOTICES.md` 与版权声明草案。
+- 逐驱动核验 Windows/macOS/Linux 下：① 可执行文件与登录态探测方式；② 原生登录目录路径与模型 API 域名清单；③ 宿主供应商与模型注入方式（参数与环境变量）；④ 挂载 `host-mcp-bridge.ts`（Streamable HTTP 或 stdio 代理）的实际方式；⑤ 输出流格式（逐字流式、思考段、原生审批事件、token 用量）；⑥ 取消后子进程树能否完整退出。
 
-## 6. 分阶段路线
+### M1：通用宿主底座、沙箱与数据迁移
+- 抽出 `apps/server/src/agent/harness/host-mcp-bridge.ts`，将 `pi-rpc.ts` 改为复用该模块并回归测试通过。
+- 扩展 `processSandbox` 支持受控回环工具桥放行、按驱动白名单的登录配置目录放行与目标 API 域名放行。
+- 扩展 `provider-contract.ts`（`iconKind`、`authModes`、`listAgents`、复合 `agentRef` 解析）、`packages/shared/src/events.ts`（`sender`）、`packages/shared/src/harness-contracts.ts`、`/api/instance/harness-providers` 与 `apps/server/src/openapi/registry.ts`（同步 `pnpm api:spec` 与 Apifox）。
+- 核验并执行 `code_ui_sessions` 前向 SQL 迁移（含 `canvas_id` 可空检查、约束、索引与删除清空规则），在 `packages/shared/src/governance.ts` 登记第 5.2 节治理项，在 `docs/方案设计/改造计划.md` §4.2 登记新增能力键。
 
-| 阶段 | 内容 | 出口 |
-| --- | --- | --- |
-| M0 | 核验令牌注入机制（§4：先 A 后 C），实测 `openmausbot mcp` 在插件贡献下能连上 | 有实测记录 |
-| M1 | 插件骨架：`package.json` / `cordis.patch.yml` / `index.js` / `mcp.json` / 图标 | 安装后 MCP 状态可见，工具出现 |
-| M2 | 侧边栏面板：连接状态、令牌、Bot 列表 | 面板可用，配置项最少 |
-| M3 | 主输入框切换 agent（机制见 `MB-7`） | 输入框可选 Bot 并送达 |
-| M4 | 技能 `mausbot-team` | 技能清单可见 |
-| M5 | 端到端验收（§7） | 回执写进《日志》 |
+### M2：完整吸收 OpenMausBot 全部本机 CLI 驱动
+- 将 M0 核查后的全部 OpenMausBot Apache-2.0 驱动归一进 `apps/server/src/agent/harness/drivers/`，逐文件注明修改说明并完成 `THIRD-PARTY-NOTICES.md` 最终登记。
+- 接入 `cli-detection.ts`、原生登录/宿主供应商注入双模式、原生工具保留与回环工具桥注入、卸载/未登录只读提示处理。
+- 补齐各驱动单测与默认跳过的真实集成测试（`*.integration.test.ts`）。
 
-反向通道（本仓库当 MausBot 的 MCP server）与 ACP 通道不在本路线内，理由见 §1.5。
+### M3：群聊编排（显式分派 + `@成员名`）
+- 扩展 `task` / `task_background` 支持 `agentRef` 与 `teamTaskId`（校验成员归属当前群聊）。
+- 复用 `agent-teams` 接通管理员显式派发、输入框 `mentions` 直接唤起、并发上限、稳定幂等 `sendId`、全群停止释放与删除墓碑保护。
 
-## 7. 测试与验收
+### M4：前端工作台
+- 实现主输入框会话级 Agent 选择器、已发消息防静默切换（新建/分支）、设置页双认证模式切换、群聊创建入口、`@成员名` 补全与标签、侧栏普通对话/群聊混排与全部驱动图标规则、以及与「Task 折叠分组」的区分展示。
+- 验证 Design 模式下外部 CLI 会话调用画布工具且不抢占画布焦点。
 
-- 单测：插件清单归一化（`mcp.json` → 贡献条目）、`scope: shared` 在 Code 与 Design 都可见、同名冲突时库内条目优先。
-- 集成：安装插件后 MCP 服务连上 `openmausbot mcp`，`tools/list` 出现 20 个工具；停用插件后工具消失。
-- 侧边栏面板：连接状态正确；令牌保存后写操作可用。
-- 主输入框：可切换 agent（MausBot 的 Bot）并送达。
-- 验收场景：本机跑起本仓库服务端，agent 调 `mcp__mausbot__*` 完成一件工作（列 Bot → 派活 → 等完成 → 看交付物）。
-- 门禁：`pnpm test`、`pnpm typecheck`、`pnpm test:docs`。
-
-## 8. 合规与治理
-
-- 只接协议，不抄上游代码；如引用上游技能文本，按 `legal/THIRD-PARTY-NOTICES.md` 登记。
-- 文档地图登记：`docs/README.md`。
-- 实施回执写进 `docs/日志.md`。
-
-## 9. 决策与待办
-
-### 9.1 已定
-
-- 交付形态：插件 bundle `plugins/mausbot/`（`MB-1`）。
-- 接入通道：插件自带 `mcp.json` 声明 stdio server（`MB-2`）。
-- 面板：配置在侧边栏面板，不做设置面板（`MB-5`）。
-- `scope`：`shared`（`MB-6`）。
-- 交互：配置后工作台主输入框可切换 agent（`MB-7` 的需求部分）。
-
-### 9.2 待办（技术任务）
-
-- `MB-4` 令牌注入：配置位置已定（侧边栏面板）；注入机制在 M0 实测——用户填写的值能否进入插件贡献的 MCP env。
-- `MB-7` 主输入框 agent 切换：需要一条宿主缝（或 ZCode 壳改动），已确认接受（2026-12-02 用户口径）；缝的形状在 M1 设计。
+### M5：全仓门禁与能力一致性验收
+- **能力一致性验收**：在各已接入本机 CLI 会话内实测调用 `use_skill`、其他已连接 MCP、插件工具、画布工具（Design 模式）、项目记忆、`GetGoal`/`VerifyGoal`、`ask_user_question`，验证 CLI 原生工具正常工作、双认证模式切换、流式输出、中断清理，以及群聊混编（管理员显式分派 + `@成员名` 直唤）。
+- **异常与边界验收**：未安装/未登录隐藏或提示、运行中卸载 CLI 后历史保持只读、工具桥启动失败直接报错不降级、已发消息切换触发新建或分支、群聊并发同键重放与 409 参数冲突、删除后迟到消息不复活记录、日志与普通事件不含供应商 Key 与登录令牌。
+- **全仓门禁**：`pnpm typecheck --force`、`pnpm lint`、`pnpm test`、`pnpm test:docs`、`pnpm test:env`、`pnpm api:spec`、`pnpm build`；数据库迁移通过空库全量重放与二次 no-op 校验；在 `docs/日志.md` 追加实施回执。

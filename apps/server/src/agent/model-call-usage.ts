@@ -22,6 +22,8 @@ export interface ModelCallUsage extends RunUsageTotals {
   agentName?: string;
   agentId?: string;
   owner?: ModelUsageOwner;
+  /** 本次模型调用的生成耗时（毫秒；仅在观测到正耗时时写入）。 */
+  durationMs?: number;
 }
 type ModelEvent = { run_id?: string; metadata?: Record<string, unknown> };
 type UsageMessage = {

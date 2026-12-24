@@ -21,10 +21,10 @@ import { SkillImportSourceError } from "../features/skills/import-source-support
 import { isZodError } from "./zod-error.js";
 
 /**
- * 技能导入来源的 HTTP 面：git 地址暂存、zip 上传暂存、释放暂存。
+ * 技能导入来源的 HTTP 面：git 地址暂存、压缩包上传暂存、释放暂存。
  *
  * 用户点「导入」后先把来源内容收进本机临时目录，扫描与导入都在暂存目录里进行。
- * 上传走 multipart（JSON 装不下 zip 包）；git 地址走 JSON。
+ * 上传走 multipart（JSON 装不下压缩包）；git 地址走 JSON。
  */
 export async function registerSkillImportSourceRoutes(
   app: FastifyInstance,
@@ -154,12 +154,17 @@ export async function registerSkillImportSourceRoutes(
           }),
         );
       }
-      if (file.mimetype && !/zip|x-zip|x-compressed/u.test(file.mimetype)) {
+      if (
+        file.mimetype &&
+        !/zip|rar|gzip|x-tar|tar|tgz|compressed|octet-stream/u.test(
+          file.mimetype,
+        )
+      ) {
         return reply.code(400).send(
           applicationErrorResponseSchema.parse({
             error: {
               code: "skill_import_source_failed",
-              message: "只支持 ZIP 压缩包。",
+              message: "只支持压缩包（ZIP、RAR、TAR、TAR.GZ）。",
             },
           }),
         );
@@ -263,7 +268,7 @@ export async function registerSkillImportSourceRoutes(
         applicationErrorResponseSchema.parse({
           error: {
             code: "skill_import_source_failed",
-            message: "请以表单方式上传 ZIP 压缩包。",
+            message: "请以表单方式上传压缩包。",
           },
         }),
       );

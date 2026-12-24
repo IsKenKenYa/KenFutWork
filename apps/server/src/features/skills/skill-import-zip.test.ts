@@ -1,7 +1,9 @@
 import { deflateRawSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { rarFixture } from "../../utils/archive-test.fixture.js";
 
 import {
+  importFromRarUrl,
   importFromZipUrl,
   importSkillFromUrl,
   SkillImportError,
@@ -179,8 +181,26 @@ describe("技能 ZIP 导入", () => {
     expect(imported.manifest.name).toBe("text-summarizer");
   });
 
+  it("importFromRarUrl 解包 RAR 并收集技能与附属文件", async () => {
+    stubDownload(rarFixture("skills.rar"));
+    const imported = await importFromRarUrl("https://host/skills.rar");
+    expect(imported.manifest.name).toBe("rar-demo");
+    expect(imported.manifest.description).toBe("RAR 技能");
+    expect(imported.manifest.author).toBe("tester");
+    expect(imported.skillContent).toContain("# RAR 技能");
+    expect(imported.files.map((file) => file.filePath)).toEqual([
+      "scripts/run.py",
+    ]);
+  });
+
+  it("importSkillFromUrl 按 .rar 扩展名分派到 RAR 导入", async () => {
+    stubDownload(rarFixture("skills.rar"));
+    const imported = await importSkillFromUrl("https://host/s.rar");
+    expect(imported.manifest.name).toBe("rar-demo");
+  });
+
   it("不支持的来源仍明确报错，且提示已含 zip", async () => {
-    const error = await importSkillFromUrl("https://host/x.rar").catch(
+    const error = await importSkillFromUrl("https://host/x.xz").catch(
       (e: unknown) => e,
     );
     expect((error as SkillImportError).code).toBe("unsupported_source");

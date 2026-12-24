@@ -166,5 +166,42 @@ describe("自带插件目录解析（打包布局契约）", () => {
       "computer-use",
     );
     expect(computerUseSkills[0]?.description).toContain("原生桌面应用");
+
+    // 智能体团队插件：自带侧栏管理面板、官方品牌矢量图标与居中配置弹窗，顶部提供重新检测且移除底栏与云端冗余分区。
+    const localAgents = byName.get("kenfutwork-local-agents");
+    expect(localAgents, "kenfutwork-local-agents").toBeTruthy();
+    expect(localAgents?.report.compatible).toBe(true);
+    expect(localAgents?.manifest.title).toBe("智能体团队");
+    expect(localAgents?.manifest.assets).toBe(true);
+    expect(localAgents?.manifest.ui?.[0]?.slot).toBe("sidebar");
+    expect(localAgents?.manifest.ui?.[0]?.title).toBe("智能体团队");
+    expect(localAgents?.files["assets/kenfutwork-logo.svg"]).toContain(
+      "image/png;base64,",
+    );
+    expect(localAgents?.files["assets/brand-icons.js"]).toContain(
+      "__KFW_BRAND_ICONS__",
+    );
+    expect(localAgents?.files["assets/panel.html"]).toContain(
+      "./brand-icons.js",
+    );
+    expect(localAgents?.files["assets/panel.html"]).toContain("./panel.js");
+    expect(localAgents?.files["assets/panel.html"]).toContain("btn-refresh");
+    expect(localAgents?.files["assets/panel.html"]).toContain("modal-dialog");
+    expect(localAgents?.files["assets/panel.html"]).not.toContain(
+      "backdrop-filter",
+    );
+    expect(localAgents?.files["assets/panel.html"]).not.toContain("btn-add");
+    expect(localAgents?.files["assets/panel.html"]).not.toContain("<footer");
+    expect(localAgents?.files["assets/panel.js"]).toContain(
+      "/api/instance/harness-providers?refresh=1",
+    );
+    expect(localAgents?.files["assets/panel.js"]).toContain(
+      "./kenfutwork-logo.svg",
+    );
+    expect(localAgents?.files["assets/panel.js"]).toContain("自带配置");
+    expect(localAgents?.files["assets/panel.js"]).toContain("KenFutWork 模型");
+    expect(localAgents?.files["assets/panel.js"]).not.toContain(
+      "云端 API 供应商",
+    );
   });
 });

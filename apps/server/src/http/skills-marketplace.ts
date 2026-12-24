@@ -1,6 +1,8 @@
 import {
   applicationErrorResponseSchema,
   marketplaceInstallRequestSchema,
+  marketSourceValidateRequestSchema,
+  marketSourceValidateResponseSchema,
   skillDetailResponseSchema,
   unauthenticatedErrorResponseSchema,
 } from "@kenfutwork/shared";
@@ -12,12 +14,29 @@ import {
   SqlError,
 } from "../features/persistence/errors.js";
 import {
+  ANTHROPIC_SKILLS_SOURCE_ID,
+  clearSkillCustomSourceCache,
+  downloadSkillFromSkillsShUrl,
+  getCachedBuiltinSkillSources,
+  getCachedCustomSkillSourceSummaries,
   getMarketplaceDetail,
   installFromMarketplace,
   MarketplaceError,
+  OFFICIAL_SKILL_SOURCE_ID,
+  OFFICIAL_SKILL_SOURCE_NAME,
+  SKILLS_SH_SEARCH_SOURCE_ID,
+  type SkillMarketplaceSource,
+  searchAnthropicSkillsMarketplace,
+  searchCustomSkillSourcesWithMeta,
   searchMarketplace,
+  searchSkillsShLive,
+  validateCustomSkillMarketSource,
 } from "../features/skills/marketplace-service.js";
 import type { SkillCatalogRepository } from "../features/skills/repository.js";
+import {
+  importSkillFromUrl,
+  SkillImportError,
+} from "../features/skills/skill-import-service.js";
 
 // ---------------------------------------------------------------------------
 // Skill row mappers (duplicated from skills.ts to avoid circular imports)
@@ -104,9 +123,44 @@ export async function registerMarketplaceRoutes(
     /** 安装态与目录的数据访问（persistence 缝）。 */
     skillsRepository: SkillCatalogRepository;
     localInstance: LocalInstanceService;
+    /** 自定义技能市场清单地址（实例设置）；仅首页搜索时合并。 */
+    listSources?: () => Promise<readonly string[]>;
+    /** 用户为自定义市场源指定的显示名称（URL → 名称）。 */
+    listSourceNames?: () => Promise<Record<string, string>>;
   },
 ) {
-  // GET /api/skills/marketplace/search — search skills.sh via npm registry
+  // POST /api/skills/marketplace/sources/validate — 校验自定义技能市场清单（不落盘）
+  app.post(
+    "/api/skills/marketplace/sources/validate",
+    async (request, reply) => {
+      const user = await options.localAccess.authenticate(request);
+      if (!user) return sendUnauthenticated(reply);
+      const parsed = marketSourceValidateRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return sendError(
+          reply,
+          "invalid_request",
+          parsed.error.issues[0]?.message ?? "市场地址必须是 http(s) 地址。",
+          400,
+        );
+      }
+      try {
+        const result = await validateCustomSkillMarketSource(parsed.data.url);
+        return reply
+          .code(200)
+          .send(marketSourceValidateResponseSchema.parse(result));
+      } catch (error) {
+        return sendError(
+          reply,
+          "marketplace_search_failed",
+          error instanceof Error ? error.message : "技能市场清单校验失败。",
+          400,
+        );
+      }
+    },
+  );
+
+  // GET /api/skills/marketplace/search — search skills.sh via npm registry + custom sources
   app.get("/api/skills/marketplace/search", async (request, reply) => {
     try {
       const user = await options.localAccess.authenticate(request);
@@ -116,13 +170,166 @@ export async function registerMarketplaceRoutes(
         q = "",
         page = "1",
         limit = "20",
+        source = "all",
+        refresh = "",
       } = request.query as Record<string, string>;
-      const result = await searchMarketplace(
-        q,
-        parseInt(page, 10),
-        parseInt(limit, 10),
+      const pageNumber = Math.max(1, Number.parseInt(page, 10) || 1);
+      const limitNumber = Math.max(
+        1,
+        Math.min(Number.parseInt(limit, 10) || 20, 100),
       );
-      return reply.code(200).send(result);
+      const normalizedSource = source.trim() || "all";
+      const forceRefresh = refresh === "1" || refresh === "true";
+      if (forceRefresh) clearSkillCustomSourceCache();
+      const [sourceUrls, sourceNames] = await Promise.all([
+        options.listSources ? options.listSources() : Promise.resolve([]),
+        options.listSourceNames
+          ? options.listSourceNames()
+          : Promise.resolve({}),
+      ]);
+
+      if (normalizedSource === SKILLS_SH_SEARCH_SOURCE_ID) {
+        const live = await searchSkillsShLive(q, limitNumber, {
+          refresh: forceRefresh,
+        });
+        const cachedBuiltins = getCachedBuiltinSkillSources();
+        const anthropicSummary = cachedBuiltins.find(
+          (item) => item.id === ANTHROPIC_SKILLS_SOURCE_ID,
+        );
+        const sources: SkillMarketplaceSource[] = [
+          {
+            id: OFFICIAL_SKILL_SOURCE_ID,
+            name: OFFICIAL_SKILL_SOURCE_NAME,
+            kind: "official",
+            url: null,
+            state: "ready",
+            count: 0,
+            message: null,
+          },
+          live.source,
+          ...(anthropicSummary ? [anthropicSummary] : []),
+          ...getCachedCustomSkillSourceSummaries(sourceUrls, sourceNames),
+        ];
+        return reply.code(200).send({
+          skills: live.skills,
+          total: live.skills.length,
+          sources,
+        });
+      }
+
+      if (normalizedSource === ANTHROPIC_SKILLS_SOURCE_ID) {
+        const anthropic = await searchAnthropicSkillsMarketplace(q, {
+          refresh: forceRefresh,
+        });
+        const offset = (pageNumber - 1) * limitNumber;
+        const cachedBuiltins = getCachedBuiltinSkillSources();
+        const skillsShSummary = cachedBuiltins.find(
+          (item) => item.id === SKILLS_SH_SEARCH_SOURCE_ID,
+        );
+        const sources: SkillMarketplaceSource[] = [
+          {
+            id: OFFICIAL_SKILL_SOURCE_ID,
+            name: OFFICIAL_SKILL_SOURCE_NAME,
+            kind: "official",
+            url: null,
+            state: "ready",
+            count: 0,
+            message: null,
+          },
+          ...(skillsShSummary ? [skillsShSummary] : []),
+          anthropic.source,
+          ...getCachedCustomSkillSourceSummaries(sourceUrls, sourceNames),
+        ];
+        return reply.code(200).send({
+          skills: anthropic.skills.slice(offset, offset + limitNumber),
+          total: anthropic.skills.length,
+          sources,
+        });
+      }
+
+      if (normalizedSource.startsWith("custom:")) {
+        const custom = await searchCustomSkillSourcesWithMeta(sourceUrls, q, {
+          refresh: forceRefresh,
+          onlySourceId: normalizedSource,
+          sourceNames,
+        });
+        const offset = (pageNumber - 1) * limitNumber;
+        const pagedSkills = custom.skills.slice(offset, offset + limitNumber);
+        const sources: SkillMarketplaceSource[] = [
+          {
+            id: OFFICIAL_SKILL_SOURCE_ID,
+            name: OFFICIAL_SKILL_SOURCE_NAME,
+            kind: "official",
+            url: null,
+            state: "ready",
+            count: 0,
+            message: null,
+          },
+          ...getCachedBuiltinSkillSources(),
+          ...custom.sources,
+        ];
+        return reply.code(200).send({
+          skills: pagedSkills,
+          total: custom.skills.length,
+          sources,
+        });
+      }
+
+      const result = await searchMarketplace(q, pageNumber, limitNumber);
+      const officialSource: SkillMarketplaceSource = {
+        id: OFFICIAL_SKILL_SOURCE_ID,
+        name: OFFICIAL_SKILL_SOURCE_NAME,
+        kind: "official",
+        url: null,
+        state: "ready",
+        count: result.total,
+        message: null,
+      };
+
+      if (normalizedSource === OFFICIAL_SKILL_SOURCE_ID) {
+        return reply.code(200).send({
+          ...result,
+          sources: [
+            officialSource,
+            ...getCachedBuiltinSkillSources(),
+            ...getCachedCustomSkillSourceSummaries(sourceUrls, sourceNames),
+          ],
+        });
+      }
+
+      if (pageNumber === 1) {
+        const [anthropic, custom] = await Promise.all([
+          searchAnthropicSkillsMarketplace(q, { refresh: forceRefresh }),
+          options.listSources
+            ? searchCustomSkillSourcesWithMeta(sourceUrls, q, {
+                refresh: forceRefresh,
+                sourceNames,
+              })
+            : Promise.resolve({ skills: [], sources: [] }),
+        ]);
+        const cachedBuiltins = getCachedBuiltinSkillSources();
+        const skillsShSummary = cachedBuiltins.find(
+          (item) => item.id === SKILLS_SH_SEARCH_SOURCE_ID,
+        );
+        return reply.code(200).send({
+          skills: [...custom.skills, ...anthropic.skills, ...result.skills],
+          total: result.total + custom.skills.length + anthropic.skills.length,
+          sources: [
+            officialSource,
+            ...(skillsShSummary ? [skillsShSummary] : []),
+            anthropic.source,
+            ...custom.sources,
+          ],
+        });
+      }
+      return reply.code(200).send({
+        ...result,
+        sources: [
+          officialSource,
+          ...getCachedBuiltinSkillSources(),
+          ...getCachedCustomSkillSourceSummaries(sourceUrls, sourceNames),
+        ],
+      });
     } catch (error) {
       if (error instanceof MarketplaceError) {
         return sendError(
@@ -185,15 +392,21 @@ export async function registerMarketplaceRoutes(
       const user = await options.localAccess.authenticate(request);
       if (!user) return sendUnauthenticated(reply);
 
-      const { packageName } = marketplaceInstallRequestSchema.parse(
+      const { packageName, installUrl } = marketplaceInstallRequestSchema.parse(
         request.body,
       );
       const viewer = await options.localInstance.resolve(user);
       const instanceId = viewer.instanceId;
 
-      // Download and parse from npm registry
-      const { imported, packageName: pkgName } =
-        await installFromMarketplace(packageName);
+      // Download and parse from npm registry, skills.sh download API, or custom URL
+      const { imported, packageName: pkgName } = installUrl
+        ? {
+            imported: installUrl.startsWith("https://skills.sh/api/download/")
+              ? await downloadSkillFromSkillsShUrl(installUrl)
+              : await importSkillFromUrl(installUrl),
+            packageName,
+          }
+        : await installFromMarketplace(packageName);
       const slug = generateSlug(imported.manifest.name);
 
       // Insert skill
@@ -209,7 +422,8 @@ export async function registerMarketplaceRoutes(
             license: imported.manifest.license ?? null,
             metadata: {
               ...(imported.manifest.metadata ?? {}),
-              source_url: `https://www.npmjs.com/package/${packageName}`,
+              source_url:
+                installUrl ?? `https://www.npmjs.com/package/${packageName}`,
               package_name: pkgName,
             },
             name: imported.manifest.name,
@@ -286,6 +500,9 @@ export async function registerMarketplaceRoutes(
 
       return reply.code(201).send(skillDetailResponseSchema.parse({ skill }));
     } catch (error) {
+      if (error instanceof SkillImportError) {
+        return sendError(reply, "skill_import_failed", error.message, 400);
+      }
       if (error instanceof MarketplaceError) {
         return sendError(
           reply,

@@ -15,6 +15,7 @@ import { createCodeUiSkillsHost } from "./code-ui-host.js";
 import { createCodeUiSettingsSyncHost } from "./code-ui-settings-sync-host.js";
 import { createCreateSkillTool } from "./create-skill-tool.js";
 import { createSkillImportSourceStager } from "./import-source-staging.js";
+import { clearSkillCustomSourceCache } from "./marketplace-service.js";
 import {
   createProjectSkillRepository,
   createSkillCatalogRepository,
@@ -245,7 +246,31 @@ export function createSkillsPlugin(): PluginDefinition {
         localAccess: ctx.get("localAccess"),
         skillsRepository,
         localInstance: ctx.get("localInstance"),
+        listSources: async () => {
+          const actor = await ctx.get("localInstance").serviceActor();
+          const settings = await ctx
+            .get("settings")
+            .getInstanceSettings(actor, actor.instanceId);
+          return settings.skillMarketSources;
+        },
+        listSourceNames: async () => {
+          const actor = await ctx.get("localInstance").serviceActor();
+          const settings = await ctx
+            .get("settings")
+            .getInstanceSettings(actor, actor.instanceId);
+          return settings.marketSourceNames ?? {};
+        },
       });
+      ctx.effect(() =>
+        ctx.get("settings").onUpdated(({ changedKeys }) => {
+          if (
+            changedKeys.includes("skillMarketSources") ||
+            changedKeys.includes("marketSourceNames")
+          ) {
+            clearSkillCustomSourceCache();
+          }
+        }),
+      );
       void registerSkillImportSourceRoutes(ctx.app, {
         localAccess: ctx.get("localAccess"),
         localInstance: ctx.get("localInstance"),

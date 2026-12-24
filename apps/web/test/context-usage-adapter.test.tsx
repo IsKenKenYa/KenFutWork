@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 
 // @zui/chat-input-toolbar/contextUsage.js 指向 zcode 层实现的 16px 圆环 + HoverCard（G6 旧版形态）。
@@ -76,4 +76,33 @@ test("有占用时圆环弧与进度条都用蓝色（sky-500），空环只画�
   expect(circles).toHaveLength(2);
   expect(circles[1]?.getAttribute("class")).toContain("stroke-sky-500");
   expect(circles[1]?.getAttribute("stroke-linecap")).toBe("round");
+});
+
+test("悬停面板展示模型平均速度与最近一次速度，缺省时显示暂无数据", async () => {
+  render(
+    <ChatContextUsage
+      taskUsage={{
+        used: 45_000,
+        size: 1_000_000,
+        speed: {
+          avgTokensPerSecond: 58.4,
+          lastTokensPerSecond: 42.1,
+        },
+      }}
+    />,
+  );
+  const ring = screen.getByTestId("context-usage-ring");
+  fireEvent.pointerEnter(ring);
+  fireEvent.mouseEnter(ring);
+  expect(await screen.findByText("模型平均速度")).toBeTruthy();
+  expect(screen.getByText("58.4 tok/s")).toBeTruthy();
+  expect(screen.getByText("最近一次速度")).toBeTruthy();
+  expect(screen.getByText("42.1 tok/s")).toBeTruthy();
+
+  cleanup();
+  render(<ChatContextUsage taskUsage={{ used: 45_000, size: 1_000_000 }} />);
+  const emptyRing = screen.getByTestId("context-usage-ring");
+  fireEvent.pointerEnter(emptyRing);
+  fireEvent.mouseEnter(emptyRing);
+  expect(await screen.findAllByText("暂无数据")).toHaveLength(2);
 });
