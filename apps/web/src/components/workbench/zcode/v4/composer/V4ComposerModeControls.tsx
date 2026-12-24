@@ -370,7 +370,7 @@ function V4ComposerModeSwitchImpl({
         <DropdownMenuContent
           side="top"
           sideOffset={4}
-          className="w-auto max-w-[min(36rem,calc(100vw-2rem))]"
+          className="w-auto max-w-[min(32rem,calc(100vw-2rem))]"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             if (!isCoarseTouchDevice())
@@ -383,7 +383,7 @@ function V4ComposerModeSwitchImpl({
         >
           {/* 并列面板：左列执行方式、中列权限，智能体团队插件启用时右侧并列第三列智能体（超出时独立滚动）。 */}
           <div className="flex items-stretch gap-1 p-1">
-            <div className="w-36 shrink-0">
+            <div className="w-28 shrink-0">
               <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                 执行方式
               </div>
@@ -399,7 +399,7 @@ function V4ComposerModeSwitchImpl({
                       key={mode.id}
                       value={mode.id}
                       disabled={disabled}
-                      className="min-h-9 pl-2 pr-8"
+                      className="min-h-9 pl-2 pr-7"
                     >
                       <ModeIcon className="size-4 shrink-0" />
                       <span className="truncate">{mode.label}</span>
@@ -412,7 +412,7 @@ function V4ComposerModeSwitchImpl({
               className="my-1 w-px self-stretch bg-border"
               aria-hidden="true"
             />
-            <div className="w-44 shrink-0">
+            <div className="w-36 shrink-0">
               <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                 权限
               </div>
@@ -430,7 +430,7 @@ function V4ComposerModeSwitchImpl({
                       key={entry.value}
                       value={entry.value}
                       disabled={disabled || tierSaving}
-                      className="min-h-9 items-center pl-2 pr-8"
+                      className="min-h-9 items-center pl-2 pr-7"
                     >
                       <TierIcon className="size-4 shrink-0" />
                       <span className="truncate">{entry.label}</span>
@@ -445,7 +445,7 @@ function V4ComposerModeSwitchImpl({
                   className="my-1 w-px self-stretch bg-border"
                   aria-hidden="true"
                 />
-                <div className="flex w-52 shrink-0 flex-col">
+                <div className="flex w-48 shrink-0 flex-col">
                   <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                     智能体
                   </div>
@@ -466,7 +466,7 @@ function V4ComposerModeSwitchImpl({
                             key={ref}
                             value={ref}
                             disabled={disabled || agentSaving}
-                            className="min-h-9 pl-2 pr-8"
+                            className="min-h-9 pl-2 pr-7"
                             onSelect={(event) => {
                               if (hasMessages && ref !== effectiveAgentRef) {
                                 event.preventDefault();
