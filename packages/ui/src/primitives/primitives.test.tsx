@@ -1,8 +1,11 @@
+import { DEFAULT_APPEARANCE_SETTINGS } from "@kenfutwork/shared";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SettingsIcon } from "lucide-react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Switch as RealLiquidGlassSwitch } from "../liquid-glass/controls/Switch.js";
+import { applyAppearanceToDocument } from "../theme/engine.js";
 import { ActionIcon, Button, SegmentedControl } from "./actions.js";
 import {
   Table,
@@ -24,10 +27,14 @@ import {
 } from "./display.js";
 import { Checkbox, FormField, Input, Switch } from "./fields.js";
 import {
-  type LiquidGlassRuntimeKit,
+  isLiquidGlassDocumentActive,
   registerLiquidGlassLoader,
 } from "./liquid-glass-bridge.js";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Select,
   SelectContent,
   SelectGroup,
@@ -348,34 +355,12 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
     expect(screen.getByText("全部")).toBeTruthy();
   });
 
-  it("仅在激活 liquid-glass 主题时按需加载 WebGL2 光学层，并将其挂载到按钮、分段器、标签栏、开关与浮层表面", async () => {
+  it("仅在激活 liquid-glass 主题时按需加载真实 WebGL2 光学运行时，并将其挂载到按钮、分段器、开关与浮层表面", async () => {
     document.documentElement.removeAttribute("data-kf-pack");
     document.documentElement.removeAttribute("data-kf-surface");
     document.documentElement.removeAttribute("data-ui-theme");
 
-    const loaderSpy = vi.fn<() => Promise<LiquidGlassRuntimeKit>>(async () => ({
-      GlassLayer: ({ material, surface }) => (
-        <span
-          data-testid="stub-glass-layer"
-          data-material={material ?? "clear"}
-          data-surface={surface ?? "liquid"}
-        />
-      ),
-      GlassLens: ({ value }) => (
-        <span data-testid="stub-glass-lens" data-value={String(value)} />
-      ),
-      GlassSwitch: ({ id, checked, onChange, "aria-label": ariaLabel }) => (
-        <button
-          id={id}
-          type="button"
-          role="switch"
-          aria-label={ariaLabel}
-          aria-checked={Boolean(checked)}
-          data-testid="stub-glass-switch"
-          onClick={() => onChange?.(!checked)}
-        />
-      ),
-    }));
+    const loaderSpy = vi.fn(() => import("../liquid-glass/index.js"));
     registerLiquidGlassLoader(loaderSpy);
 
     const { rerender } = render(
@@ -396,22 +381,28 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
       </div>,
     );
 
-    // 默认非液态玻璃主题下不调用加载器，不标记 data-glass-host
+    // 默认非液态玻璃主题下不调用加载器，不标记 data-glass-host，开关不渲染光学画布
     expect(loaderSpy).not.toHaveBeenCalled();
     expect(document.querySelectorAll("[data-glass-host]").length).toBe(0);
+    expect(
+      screen.getByRole("switch", { name: "光学开关" }).querySelector("canvas"),
+    ).toBeNull();
 
-    // 切换至 liquid-glass 主题包后立即触发按需加载并挂载光学层与透镜
+    // 切换至 liquid-glass 主题包后立即触发按需加载真实运行时并挂载光学宿主与液态开关画布
     document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
     await waitFor(() => {
       expect(loaderSpy).toHaveBeenCalledTimes(1);
       expect(
-        screen.getAllByTestId("stub-glass-layer").length,
+        document.querySelectorAll("[data-glass-host]").length,
       ).toBeGreaterThanOrEqual(4);
-      expect(screen.getByTestId("stub-glass-lens")).toBeTruthy();
-      expect(screen.getByTestId("stub-glass-switch")).toBeTruthy();
+      expect(
+        screen
+          .getByRole("switch", { name: "光学开关" })
+          .querySelector("canvas"),
+      ).toBeTruthy();
     });
 
-    // 切回普通主题后立即卸载全部液态玻璃宿主标记
+    // 切回普通主题后立即卸载全部液态玻璃宿主标记与光学开关画布
     document.documentElement.setAttribute("data-kf-pack", "kenfut-studio");
     rerender(
       <div>
@@ -432,7 +423,180 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
     );
     await waitFor(() => {
       expect(document.querySelectorAll("[data-glass-host]").length).toBe(0);
+      expect(
+        screen
+          .getByRole("switch", { name: "光学开关" })
+          .querySelector("canvas"),
+      ).toBeNull();
     });
     document.documentElement.removeAttribute("data-kf-pack");
+  });
+
+  it("液态玻璃模式下保护 TabsTrigger asChild、Dialog 直接子布局、Dropdown 滚动与 Switch 受控及属性透传", async () => {
+    const user = userEvent.setup();
+    const clickSpy = vi.fn();
+    const checkedChangeSpy = vi.fn();
+    const guardedChangeSpy = vi.fn();
+
+    registerLiquidGlassLoader(() => import("../liquid-glass/index.js"));
+    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+
+    const { container } = render(
+      <div>
+        <Tabs defaultValue="t1">
+          <TabsList>
+            <TabsTrigger value="t1" asChild>
+              <button type="button" data-testid="as-child-tab">
+                子元素标签
+              </button>
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        <Tabs defaultValue="term">
+          <TabsList disableGlass data-testid="disabled-glass-tabs">
+            <TabsTrigger value="term">终端</TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        <Tabs defaultValue="plain">
+          <TabsList
+            data-testid="plain-tabs"
+            className="rounded-none bg-transparent"
+          >
+            <TabsTrigger value="plain">无底色标签</TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        <Surface data-testid="clipped-surface" className="overflow-hidden">
+          裁剪表面
+        </Surface>
+
+        <Switch
+          checked={false}
+          onCheckedChange={checkedChangeSpy}
+          onClick={clickSpy}
+          data-testid="forwarded-switch"
+          aria-label="受控转发开关"
+          aria-hidden="true"
+          tabIndex={-1}
+        />
+
+        <RealLiquidGlassSwitch
+          label=""
+          checked={false}
+          onChange={guardedChangeSpy}
+          data-testid="real-controlled-switch"
+          aria-label="真实受控液态开关"
+        />
+      </div>,
+    );
+
+    await waitFor(() => {
+      const sw = screen.getByTestId("forwarded-switch");
+      expect(sw.querySelector("canvas")).toBeTruthy();
+    });
+
+    // 1. TabsTrigger asChild 不触发 React.Children.only 异常，且 disableGlass / 透明轨道跳过 GlassLens
+    expect(screen.getByTestId("as-child-tab").getAttribute("data-slot")).toBe(
+      "tabs-trigger",
+    );
+    expect(
+      screen.getByTestId("disabled-glass-tabs").hasAttribute("data-glass-host"),
+    ).toBe(false);
+    expect(
+      screen.getByTestId("plain-tabs").hasAttribute("data-glass-host"),
+    ).toBe(false);
+    expect(
+      screen.getByTestId("clipped-surface").hasAttribute("data-glass-host"),
+    ).toBe(false);
+
+    // 2. Switch 完整透传 onClick / tabIndex / aria-hidden / data-testid，且真实受控 GlassSwitch 不会脱节
+    const forwardedSw = screen.getByTestId("forwarded-switch");
+    expect(forwardedSw.getAttribute("aria-hidden")).toBe("true");
+    expect(forwardedSw.getAttribute("tabindex")).toBe("-1");
+    await user.click(forwardedSw);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(checkedChangeSpy).toHaveBeenCalledWith(true);
+    expect(forwardedSw.getAttribute("data-state")).toBe("unchecked");
+    expect(forwardedSw.getAttribute("aria-checked")).toBe("false");
+
+    const realSw = screen.getByTestId("real-controlled-switch");
+    expect(realSw.getAttribute("data-state")).toBe("unchecked");
+    expect(realSw.getAttribute("aria-checked")).toBe("false");
+    await user.click(realSw);
+    expect(guardedChangeSpy).toHaveBeenCalledWith(true);
+    // 父组件未更新 checked 时，真实受控开关保持 unchecked 不脱节
+    expect(realSw.getAttribute("data-state")).toBe("unchecked");
+    expect(realSw.getAttribute("aria-checked")).toBe("false");
+
+    // 3. DialogContent 保持直接子元素层级，DialogOverlay 带 data-glass-skip，透明/裁剪弹窗不挂 GlassLayer
+    cleanup();
+    render(
+      <>
+        <Dialog open>
+          <DialogContent>
+            <div data-testid="dialog-direct-child">直接子项</div>
+          </DialogContent>
+        </Dialog>
+        <Dialog open>
+          <DialogContent
+            data-testid="transparent-dialog"
+            className="overflow-hidden bg-transparent"
+          >
+            <div>透明灯箱</div>
+          </DialogContent>
+        </Dialog>
+        <DropdownMenu open>
+          <DropdownMenuTrigger asChild>
+            <button type="button">触发菜单</button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>菜单项</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </>,
+    );
+
+    const directChild = screen.getByTestId("dialog-direct-child");
+    expect(directChild.parentElement?.getAttribute("data-slot")).toBe(
+      "dialog-content",
+    );
+    const overlays = document.querySelectorAll('[data-slot="dialog-overlay"]');
+    expect(overlays.length).toBeGreaterThanOrEqual(1);
+    for (const overlay of overlays) {
+      expect(overlay.hasAttribute("data-glass-skip")).toBe(true);
+    }
+    expect(
+      screen.getByTestId("transparent-dialog").hasAttribute("data-glass-host"),
+    ).toBe(false);
+
+    // 4. DropdownMenuContent 在液态玻璃下提供内部滚动区且不使用 !shadow- 阻断 WebGL 阴影清理
+    const menuContent = document.querySelector(
+      '[data-slot="dropdown-menu-content"]',
+    );
+    expect(menuContent?.hasAttribute("data-glass-host")).toBe(true);
+    expect(menuContent?.className).not.toContain("!shadow-");
+    const menuScroll = menuContent?.querySelector(
+      '[data-slot="dropdown-menu-scroll"]',
+    );
+    expect(menuScroll?.className).toContain("overflow-y-auto");
+
+    // 5. data-kf-pack 优先于遗留 data-ui-theme="liquid-glass"，切换主题时自动清理旧属性
+    document.documentElement.setAttribute("data-ui-theme", "liquid-glass");
+    document.documentElement.setAttribute("data-kf-pack", "warm-paper");
+    expect(isLiquidGlassDocumentActive()).toBe(false);
+
+    applyAppearanceToDocument(
+      { ...DEFAULT_APPEARANCE_SETTINGS, lightThemeId: "warm-paper" },
+      "light",
+    );
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBeNull();
+    expect(isLiquidGlassDocumentActive()).toBe(false);
+
+    expect(container).toBeTruthy();
+    document.documentElement.removeAttribute("data-kf-pack");
+    document.documentElement.removeAttribute("data-kf-surface");
+    document.documentElement.removeAttribute("data-ui-theme");
   });
 });

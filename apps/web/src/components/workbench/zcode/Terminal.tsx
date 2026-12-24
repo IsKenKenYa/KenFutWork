@@ -325,7 +325,10 @@ export function Terminal({
           </div>
 
           <div className="min-w-0 flex-1 overflow-x-auto !scrollbar-hide">
-            <TabsList className="flex !h-7 w-max justify-start gap-1 rounded-none bg-transparent p-0">
+            <TabsList
+              disableGlass
+              className="flex !h-7 w-max justify-start gap-1 rounded-none bg-transparent p-0"
+            >
               {currentSessions.map((session) => {
                 const projectName =
                   getPathLeaf(session.cwd ?? "") || intl.formatMessage({ id: "terminal.title" });

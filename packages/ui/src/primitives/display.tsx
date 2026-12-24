@@ -35,6 +35,8 @@ export const surfaceVariants = cva(
   },
 );
 
+const SURFACE_CLIPPING_RE = /\boverflow-(?:hidden|clip)\b/;
+
 export function Surface({
   className,
   variant = "default",
@@ -47,9 +49,12 @@ export function Surface({
     asChild?: boolean;
   }) {
   const liquidGlass = useLiquidGlassRuntime();
+  const blocksGlassLayer =
+    typeof className === "string" && SURFACE_CLIPPING_RE.test(className);
   const enableGlass =
     liquidGlass.active &&
     !asChild &&
+    !blocksGlassLayer &&
     (variant === "default" || variant === "elevated" || variant === "glass");
   const GlassLayer = enableGlass ? liquidGlass.kit?.GlassLayer : undefined;
 

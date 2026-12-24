@@ -4,7 +4,13 @@
 // Needs @ui-sdk/core and @ui-sdk/react.
 
 import { Switch as SwitchControl } from "@ui-sdk/react/switch";
-import { type PointerEvent, useId, useRef } from "react";
+import {
+  type ComponentPropsWithoutRef,
+  type PointerEvent,
+  useId,
+  useRef,
+  useState,
+} from "react";
 
 import { drawTrack, scaleOptics } from "./glass/draw";
 import {
@@ -17,13 +23,23 @@ import {
 } from "./glass/physics";
 import { glassTokens } from "./glass/tokens";
 import { useGlassCanvas } from "./glass/useGlassCanvas";
-import { focusRing, type Theme, useSyncedState } from "./shared";
+import { focusRing, type Theme } from "./shared";
 
-export type SwitchProps = {
-  id?: string;
-  "aria-label"?: string;
-  "aria-labelledby"?: string;
+type ForwardedSwitchControlProps = Omit<
+  ComponentPropsWithoutRef<"button">,
+  | "children"
+  | "className"
+  | "color"
+  | "defaultChecked"
+  | "onChange"
+  | "style"
+  | "type"
+  | "value"
+>;
+
+export type SwitchProps = ForwardedSwitchControlProps & {
   checked?: boolean;
+  defaultChecked?: boolean;
   onChange?: (checked: boolean) => void;
   label?: string;
   description?: string;
@@ -35,6 +51,8 @@ export type SwitchProps = {
   disabled?: boolean;
   /** Submits with the form around it under this name while on. */
   name?: string;
+  value?: string;
+  required?: boolean;
   /** Pressed lens size relative to the resting knob. */
   lensScale?: number;
   refraction?: number;
@@ -52,9 +70,8 @@ const FLICK = { speed: 0.11, window: 80 };
 
 export function Switch({
   id: ownId,
-  "aria-label": ariaLabel,
-  "aria-labelledby": ariaLabelledBy,
-  checked = false,
+  checked,
+  defaultChecked = false,
   onChange,
   label = "Notifications",
   description,
@@ -64,13 +81,28 @@ export function Switch({
   labelSide = "right",
   disabled = false,
   name,
+  required,
   lensScale = 1.55,
   refraction = 26,
   knobBounce = 0.3,
+  onPointerDown: userOnPointerDown,
+  onPointerMove: userOnPointerMove,
+  onPointerUp: userOnPointerUp,
+  onPointerCancel: userOnPointerCancel,
+  tabIndex,
+  ...controlRest
 }: SwitchProps) {
   const generatedId = useId();
   const id = ownId ?? generatedId;
-  const [on, setOn] = useSyncedState(checked, onChange);
+  const isControlled = checked !== undefined;
+  const [uncontrolledOn, setUncontrolledOn] = useState(defaultChecked);
+  const on = isControlled ? checked : uncontrolledOn;
+  const setOn = (next: boolean) => {
+    if (!isControlled) {
+      setUncontrolledOn(next);
+    }
+    onChange?.(next);
+  };
   const unit = heights[size] / TRACK.h;
   const w = TRACK.w * unit;
   const h = TRACK.h * unit;
@@ -213,10 +245,10 @@ export function Switch({
 
   const control = (
     <SwitchControl
+      {...controlRest}
       id={id}
       data-slot="switch"
-      aria-label={ariaLabel}
-      aria-labelledby={ariaLabelledBy}
+      data-state={on ? "checked" : "unchecked"}
       checked={on}
       // Pointer presses toggle on pointerup; keyboard and label clicks only arrive here.
       onCheckedChange={(next, details) => {
@@ -226,10 +258,28 @@ export function Switch({
       }}
       disabled={disabled}
       name={name}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      required={required}
+      render={
+        tabIndex !== undefined
+          ? (renderProps) => <button {...renderProps} tabIndex={tabIndex} />
+          : undefined
+      }
+      onPointerDown={(e) => {
+        userOnPointerDown?.(e);
+        onPointerDown(e);
+      }}
+      onPointerMove={(e) => {
+        userOnPointerMove?.(e);
+        onPointerMove(e);
+      }}
+      onPointerUp={(e) => {
+        userOnPointerUp?.(e);
+        onPointerUp(e);
+      }}
+      onPointerCancel={(e) => {
+        userOnPointerCancel?.(e);
+        onPointerUp(e);
+      }}
       className={`relative shrink-0 cursor-pointer touch-none rounded-full disabled:cursor-not-allowed disabled:opacity-40 ${focusRing}`}
       style={{ width: w, height: h }}
     >

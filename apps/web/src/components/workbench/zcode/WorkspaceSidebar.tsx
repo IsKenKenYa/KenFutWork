@@ -17,6 +17,7 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
+import { useLiquidGlassRuntime } from "@kenfutwork/ui";
 import type {
   Locale,
   RemoteTarget,
@@ -356,6 +357,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   onFileTreeOpenChange?: (open: boolean) => void;
 }) {
   const { intl, localePreference, setLocalePreference } = useZCodeIntl();
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   const platform = useOptionalPlatform();
   const supportsAutomations = platform?.supportsAutomations !== false;
   const handleTaskRowSelect = useCallback(
@@ -1024,6 +1026,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
               {/* TabsList 默认横向态是 h-8；这里同步覆盖 variant，避免实际 Radix 横向态把外壳撑高。 */}
               <TabsList
                 ref={primaryTaskTabsListRef}
+                disableGlass
                 className="relative h-7 w-fit overflow-hidden rounded-full bg-surface p-0.5 group-data-horizontal/tabs:h-7"
               >
                 <span
@@ -1342,7 +1345,10 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     return (
       <aside
         data-testid={TID_SIDEBAR}
-        className="flex h-full flex-col overflow-hidden"
+        className={cn(
+          "flex h-full flex-col",
+          liquidGlassActive ? "overflow-visible" : "overflow-hidden",
+        )}
       >
         <HostSidebarRail
           onExpand={() => onToggleSidebar?.()}
@@ -1356,7 +1362,10 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     <aside
       data-testid={TID_SIDEBAR}
       // 这里用设计系统的结构面 token 固定侧栏层级，避免不同合成器把左侧容器混成异常灰块。
-      className="flex h-full flex-col overflow-hidden"
+      className={cn(
+        "flex h-full flex-col",
+        liquidGlassActive ? "overflow-visible" : "overflow-hidden",
+      )}
     >
       {/* 顶部空白拖拽条已按用户口径去掉（品牌行自带拖拽区、贴窗口顶）；
           仅 Mac 桌面 chrome 保留：红绿灯安全区与顶部浮层按钮仍需要这块空间。 */}

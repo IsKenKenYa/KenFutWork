@@ -6,6 +6,8 @@ import * as React from "react";
 
 import { cn } from "../lib/utils";
 
+const CARD_CLIPPING_RE = /\boverflow-(?:hidden|clip)\b/;
+
 function Card({
   className,
   size = "default",
@@ -13,19 +15,22 @@ function Card({
   ...props
 }: React.ComponentProps<"div"> & { size?: "default" | "sm" }) {
   const { active: liquidGlassActive } = useLiquidGlassRuntime();
+  const blocksGlassLayer =
+    typeof className === "string" && CARD_CLIPPING_RE.test(className);
+  const enableGlass = liquidGlassActive && !blocksGlassLayer;
   return (
     <div
       data-slot="card"
       data-size={size}
-      data-glass-host={liquidGlassActive ? "" : undefined}
+      data-glass-host={enableGlass ? "" : undefined}
       className={cn(
         "group/card flex flex-col gap-4 rounded-xl border border-card-border bg-card py-4 text-ui-base/relaxed text-foreground has-[>img:first-child]:pt-0 data-[size=sm]:gap-3 data-[size=sm]:py-3 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl",
-        liquidGlassActive ? "relative isolate overflow-visible" : "overflow-hidden",
+        enableGlass ? "relative isolate overflow-visible" : "overflow-hidden",
         className,
       )}
       {...props}
     >
-      {liquidGlassActive ? (
+      {enableGlass ? (
         <LiquidGlassSurfaceOverlay surface="hybrid" swell={false} />
       ) : null}
       {children}

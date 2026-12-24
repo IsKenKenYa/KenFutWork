@@ -21,15 +21,26 @@ export interface LiquidGlassLensAdapterProps {
   surface?: "liquid" | "frosted" | "hybrid";
 }
 
-export interface LiquidGlassSwitchAdapterProps {
-  id?: string;
-  "aria-label"?: string;
-  "aria-labelledby"?: string;
+export interface LiquidGlassSwitchAdapterProps
+  extends Omit<
+    React.ComponentPropsWithoutRef<"button">,
+    | "children"
+    | "className"
+    | "color"
+    | "defaultChecked"
+    | "onChange"
+    | "style"
+    | "type"
+    | "value"
+  > {
   checked?: boolean;
+  defaultChecked?: boolean;
   onChange?: (checked: boolean) => void;
   label?: string;
   disabled?: boolean;
   name?: string;
+  value?: string;
+  required?: boolean;
   size?: "sm" | "md" | "lg";
   theme?: "light" | "dark";
 }
@@ -60,11 +71,10 @@ function notifyListeners(): void {
 export function isLiquidGlassDocumentActive(): boolean {
   if (typeof document === "undefined") return false;
   const root = document.documentElement;
-  return (
-    root.getAttribute("data-kf-pack") === "liquid-glass" ||
-    root.getAttribute("data-kf-surface") === "liquid" ||
-    root.getAttribute("data-ui-theme") === "liquid-glass"
-  );
+  if (root.getAttribute("data-kf-surface") === "liquid") return true;
+  const pack = root.getAttribute("data-kf-pack");
+  if (pack) return pack === "liquid-glass";
+  return root.getAttribute("data-ui-theme") === "liquid-glass";
 }
 
 function triggerLoadIfNeeded(): void {

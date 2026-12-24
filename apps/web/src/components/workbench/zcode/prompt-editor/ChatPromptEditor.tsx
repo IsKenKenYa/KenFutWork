@@ -351,10 +351,10 @@ export function ChatPromptEditor({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          "relative flex flex-col gap-3 rounded-2xl border border-input-border bg-input p-3 transition-colors hover:border-input-border-hover focus-within:!border-input-border-focused focus-within:bg-input-focused",
+          "relative flex flex-col gap-3 rounded-2xl border border-input-border bg-input p-3 transition-colors hover:border-input-border-hover focus-within:bg-input-focused",
           liquidGlassActive
-            ? "isolate overflow-visible rounded-[24px]"
-            : "overflow-hidden",
+            ? "isolate overflow-visible rounded-[24px] focus-within:border-input-border-focused"
+            : "overflow-hidden focus-within:!border-input-border-focused",
           (isWorkspaceFileDropActive || isExternalFileDropActive) &&
             "border-brand bg-input-focused ring-1 ring-brand/30",
           shellClassName,

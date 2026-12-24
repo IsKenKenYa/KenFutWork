@@ -99,6 +99,9 @@ export function DialogClose(
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
 }
 
+const DIALOG_BLOCKS_GLASS_RE =
+  /\b(?:bg-transparent|overflow-(?:hidden|clip|auto|scroll|y-auto|x-hidden))\b/;
+
 export function DialogOverlay({
   className,
   ...props
@@ -106,6 +109,7 @@ export function DialogOverlay({
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
+      data-glass-skip=""
       className={cn(
         "fixed inset-0 isolate z-50 bg-black/50 duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
         className,
@@ -121,6 +125,7 @@ export function DialogContent({
   size = "md",
   showCloseButton = true,
   showOverlay = true,
+  disableGlass = false,
   overlayClassName,
   closeLabel = "关闭对话框",
   portalProps,
@@ -130,6 +135,7 @@ export function DialogContent({
   size?: DialogSize;
   showCloseButton?: boolean;
   showOverlay?: boolean;
+  disableGlass?: boolean;
   overlayClassName?: string;
   closeLabel?: string;
   portalProps?: React.ComponentProps<typeof DialogPrimitive.Portal> & {
@@ -181,9 +187,10 @@ export function DialogContent({
   }, [shouldKeepMounted, isOpen, contentEl]);
 
   const liquidGlass = useLiquidGlassRuntime();
-  const GlassLayer = liquidGlass.active
-    ? liquidGlass.kit?.GlassLayer
-    : undefined;
+  const blocksGlassLayer =
+    typeof className === "string" && DIALOG_BLOCKS_GLASS_RE.test(className);
+  const enableGlass = liquidGlass.active && !disableGlass && !blocksGlassLayer;
+  const GlassLayer = enableGlass ? liquidGlass.kit?.GlassLayer : undefined;
 
   return (
     <DialogPortal {...restPortalProps} {...(forceMount ? { forceMount } : {})}>
@@ -202,11 +209,11 @@ export function DialogContent({
         ref={setContentEl}
         data-slot="dialog-content"
         data-size={size}
-        data-glass-host={liquidGlass.active ? "" : undefined}
+        data-glass-host={enableGlass ? "" : undefined}
         {...(shouldKeepMounted ? { forceMount: true as const } : {})}
         className={cn(
           "fixed top-1/2 left-1/2 z-50 grid max-h-[min(88dvh,820px)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[var(--kf-radius-xl)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-5 text-sm text-[var(--kf-fg)] shadow-[var(--kf-shadow-lg)] duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
-          liquidGlass.active ? "overflow-visible" : "overflow-y-auto",
+          enableGlass ? "overflow-visible" : "overflow-y-auto",
           DIALOG_SIZE_CLASS[size],
           shouldKeepMounted && "data-[state=closed]:hidden",
           className,
@@ -216,13 +223,7 @@ export function DialogContent({
         {GlassLayer ? (
           <GlassLayer surface="hybrid" floating swell={false} />
         ) : null}
-        {liquidGlass.active ? (
-          <div className="grid max-h-[min(80dvh,760px)] min-w-0 gap-4 overflow-y-auto">
-            {children}
-          </div>
-        ) : (
-          children
-        )}
+        {children}
         {showCloseButton ? (
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
             <Button
@@ -258,10 +259,15 @@ export function DialogBody({
   className,
   ...props
 }: React.ComponentProps<"div">) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   return (
     <div
       data-slot="dialog-body"
-      className={cn("min-w-0 space-y-3", className)}
+      className={cn(
+        "min-w-0 space-y-3",
+        liquidGlassActive && "max-h-[min(65dvh,640px)] overflow-y-auto",
+        className,
+      )}
       {...props}
     />
   );
@@ -487,7 +493,10 @@ export function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          "z-[60] w-72 origin-(--radix-popover-content-transform-origin) rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-4 text-sm text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)] duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "z-[60] w-72 origin-(--radix-popover-content-transform-origin) rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-4 text-sm text-[var(--kf-fg)] duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          liquidGlass.active
+            ? "overflow-visible shadow-[var(--kf-shadow-md)]"
+            : "!shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
           className,
         )}
         {...props}

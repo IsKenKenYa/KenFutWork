@@ -95,17 +95,31 @@ export const tabsListVariants = cva(
   },
 );
 
+const NON_PILL_OR_CLIPPING_TABS_RE =
+  /\b(?:bg-transparent|rounded-none|overflow-(?:hidden|clip))\b/;
+
 export function TabsList({
   className,
   variant = "segmented",
+  disableGlass = false,
   children,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.List> &
-  VariantProps<typeof tabsListVariants>) {
+  VariantProps<typeof tabsListVariants> & {
+    disableGlass?: boolean;
+  }) {
   const liquidGlass = useLiquidGlassRuntime();
   const { value, orientation } = React.useContext(TabsValueContext);
   const isPillTrack = variant === "segmented" || variant === "default";
-  const useGlassLens = liquidGlass.active && isPillTrack;
+  const isPlainOrClippingList =
+    typeof className === "string" &&
+    NON_PILL_OR_CLIPPING_TABS_RE.test(className);
+  const useGlassLens =
+    liquidGlass.active &&
+    isPillTrack &&
+    !props.asChild &&
+    !disableGlass &&
+    !isPlainOrClippingList;
   const GlassLayer = useGlassLens ? liquidGlass.kit?.GlassLayer : undefined;
   const GlassLens = useGlassLens ? liquidGlass.kit?.GlassLens : undefined;
 
@@ -143,35 +157,40 @@ export function TabsTrigger({
   className,
   children,
   value,
+  asChild,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
   const inGlassList = React.useContext(TabsListGlassContext);
   const { value: activeValue } = React.useContext(TabsValueContext);
-  const isActive = inGlassList && activeValue === value;
+  const decorateGlass = inGlassList && !asChild;
+  const isActive = decorateGlass && activeValue === value;
 
   return (
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       value={value}
+      {...(asChild !== undefined ? { asChild } : {})}
       className={cn(
         "relative inline-flex min-h-[var(--kf-control-h-sm)] cursor-pointer items-center justify-center gap-1.5 rounded-[var(--kf-radius-sm)] px-3 text-xs font-medium text-[var(--kf-fg-muted)] whitespace-nowrap transition-[background-color,color] duration-[var(--kf-duration-fast)] select-none hover:text-[var(--kf-fg)] data-[state=active]:bg-[var(--kf-card)] data-[state=active]:text-[var(--kf-fg)] data-[state=active]:shadow-[var(--kf-shadow-xs)] group-data-[variant=line]/tabs-list:rounded-none group-data-[variant=line]/tabs-list:data-[state=active]:bg-transparent group-data-[variant=line]/tabs-list:data-[state=active]:shadow-none group-data-[variant=underline]/tabs-list:rounded-none group-data-[variant=underline]/tabs-list:data-[state=active]:bg-transparent group-data-[variant=underline]/tabs-list:data-[state=active]:shadow-none after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-[var(--kf-primary)] after:opacity-0 after:transition-opacity group-data-[variant=line]/tabs-list:data-[state=active]:after:opacity-100 group-data-[variant=underline]/tabs-list:data-[state=active]:after:opacity-100 disabled:pointer-events-none disabled:opacity-50",
-        inGlassList &&
+        decorateGlass &&
           "rounded-full data-[state=active]:bg-transparent data-[state=active]:shadow-none [[data-glass-moving]_&]:transition-none",
         className,
       )}
       {...props}
     >
-      {isActive ? (
-        <span
-          aria-hidden="true"
-          data-glass-highlight=""
-          className="pointer-events-none absolute inset-0 rounded-full bg-white/90 shadow-[var(--kf-shadow-xs)] dark:bg-white/20 [[data-glass-moving]_&]:opacity-0"
-        />
-      ) : null}
-      {inGlassList ? (
-        <span className="relative z-20 inline-flex items-center gap-[inherit]">
-          {children}
-        </span>
+      {decorateGlass ? (
+        <>
+          {isActive ? (
+            <span
+              aria-hidden="true"
+              data-glass-highlight=""
+              className="pointer-events-none absolute inset-0 rounded-full bg-white/90 shadow-[var(--kf-shadow-xs)] dark:bg-white/20 [[data-glass-moving]_&]:opacity-0"
+            />
+          ) : null}
+          <span className="relative z-20 inline-flex items-center gap-[inherit]">
+            {children}
+          </span>
+        </>
       ) : (
         children
       )}
@@ -431,11 +450,13 @@ export function SelectScrollUpButton({
   className,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.ScrollUpButton>) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   return (
     <SelectPrimitive.ScrollUpButton
       data-slot="select-scroll-up-button"
       className={cn(
-        "z-10 flex cursor-default items-center justify-center bg-[var(--kf-popover)] py-1 text-[var(--kf-fg-muted)] [&_svg:not([class*='size-'])]:size-3.5",
+        "z-10 flex shrink-0 cursor-default items-center justify-center py-1 text-[var(--kf-fg-muted)] [&_svg:not([class*='size-'])]:size-3.5",
+        liquidGlassActive ? "bg-transparent" : "bg-[var(--kf-popover)]",
         className,
       )}
       {...props}
@@ -449,11 +470,13 @@ export function SelectScrollDownButton({
   className,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.ScrollDownButton>) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   return (
     <SelectPrimitive.ScrollDownButton
       data-slot="select-scroll-down-button"
       className={cn(
-        "z-10 flex cursor-default items-center justify-center bg-[var(--kf-popover)] py-1 text-[var(--kf-fg-muted)] [&_svg:not([class*='size-'])]:size-3.5",
+        "z-10 flex shrink-0 cursor-default items-center justify-center py-1 text-[var(--kf-fg-muted)] [&_svg:not([class*='size-'])]:size-3.5",
+        liquidGlassActive ? "bg-transparent" : "bg-[var(--kf-popover)]",
         className,
       )}
       {...props}
@@ -490,10 +513,10 @@ export function SelectContent({
         side={side}
         sideOffset={sideOffset}
         className={cn(
-          "relative z-[60] max-h-(--radix-select-content-available-height) min-w-[calc(var(--radix-select-trigger-width)+0.5rem)] origin-(--radix-select-content-transform-origin) rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
+          "relative z-[60] flex max-h-(--radix-select-content-available-height) min-w-[calc(var(--radix-select-trigger-width)+0.5rem)] origin-(--radix-select-content-transform-origin) flex-col rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
           liquidGlass.active
-            ? "overflow-visible"
-            : "overflow-x-hidden overflow-y-auto",
+            ? "overflow-visible shadow-[var(--kf-shadow-md)]"
+            : "overflow-x-hidden overflow-y-auto !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
           className,
         )}
         {...props}
@@ -506,8 +529,7 @@ export function SelectContent({
           data-position={position}
           className={cn(
             "flex flex-col gap-0.5 data-[position=popper]:w-full data-[position=popper]:min-w-(--radix-select-trigger-width)",
-            liquidGlass.active &&
-              "max-h-[calc(var(--radix-select-content-available-height)-0.5rem)] overflow-y-auto",
+            liquidGlass.active && "min-h-0 flex-1 overflow-y-auto",
           )}
         >
           {children}
@@ -634,10 +656,10 @@ export function DropdownMenuContent({
         side={side}
         sideOffset={sideOffset}
         className={cn(
-          "z-[60] flex max-h-(--radix-dropdown-menu-content-available-height) min-w-36 origin-(--radix-dropdown-menu-content-transform-origin) flex-col gap-0.5 rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "z-[60] flex max-h-(--radix-dropdown-menu-content-available-height) min-w-36 origin-(--radix-dropdown-menu-content-transform-origin) flex-col gap-0.5 rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           liquidGlass.active
-            ? "overflow-visible"
-            : "overflow-x-hidden overflow-y-auto",
+            ? "overflow-visible shadow-[var(--kf-shadow-md)]"
+            : "overflow-x-hidden overflow-y-auto !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
           className,
         )}
         {...props}
@@ -645,7 +667,16 @@ export function DropdownMenuContent({
         {GlassLayer ? (
           <GlassLayer surface="hybrid" floating swell={false} />
         ) : null}
-        {children}
+        {liquidGlass.active ? (
+          <div
+            data-slot="dropdown-menu-scroll"
+            className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto"
+          >
+            {children}
+          </div>
+        ) : (
+          children
+        )}
       </DropdownMenuPrimitive.Content>
     </DropdownMenuPrimitive.Portal>
   );
