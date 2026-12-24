@@ -64,8 +64,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     cliNames: ["dsh"],
     spawnArgs: () => ["--profile", "acp"],
     isSignedIn: hasDeepSeekCredential,
-    loginHint:
-      "未检测到 DeepSeek Harness 凭据，请配置 DEEPSEEK_API_KEY 或完成 dsh 登录。",
+    loginHint: "请先完成 dsh 登录，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
     credentialEnv: ["DEEPSEEK_API_KEY"],
     nativeConfigDirs: [".dsh"],
@@ -93,7 +92,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
       ) ||
       existsSync(join(homeOf(env), ".config", "opencode", "opencode.jsonc")) ||
       existsSync(join(homeOf(env), ".config", "opencode", "opencode.json")),
-    loginHint: "未检测到 OpenCode 登录态或配置，请先运行 opencode auth login。",
+    loginHint: "请先运行 opencode auth login，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
     credentialEnv: ["OPENCODE_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"],
     nativeConfigDirs: [".config/opencode", ".local/share/opencode"],
@@ -120,8 +119,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     isSignedIn: (env) =>
       hasNonEmptyEnv(env, ["COMMAND_CODE_API_KEY"]) ||
       hasJsonField(join(homeOf(env), ".commandcode", "auth.json"), "apiKey"),
-    loginHint:
-      "未登录 Command Code，请在终端运行 cmd login 或配置 COMMAND_CODE_API_KEY。",
+    loginHint: "请先运行 cmd login 登录，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
     credentialEnv: ["COMMAND_CODE_API_KEY"],
     nativeConfigDirs: [".commandcode"],
@@ -150,8 +148,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
       process.platform === "win32" ? ["agy.exe"] : ["agy", "antigravity"],
     spawnArgs: () => [],
     requireCompiledOutsideApp: true,
-    loginHint:
-      "未检测到独立的 Antigravity ACP CLI（agy/antigravity）。桌面端应用已存在但不等于独立 ACP 二进制。",
+    loginHint: "请先安装可调用的 Antigravity 命令行程序。",
     authModes: ["native"],
     nativeConfigDirs: [".gemini/antigravity"],
   },
@@ -164,8 +161,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     isSignedIn: (env) =>
       hasNonEmptyEnv(env, ["QODER_PERSONAL_ACCESS_TOKEN"]) ||
       existsSync(join(homeOf(env), ".qoder", ".auth", "user")),
-    loginHint:
-      "未登录 Qoder，请运行 qodercli login 或配置 QODER_PERSONAL_ACCESS_TOKEN。",
+    loginHint: "请先运行 qodercli login 登录，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
     credentialEnv: ["QODER_PERSONAL_ACCESS_TOKEN"],
     nativeConfigDirs: [".qoder", ".qoder-cn"],
@@ -182,7 +178,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     isSignedIn: (env) =>
       hasNonEmptyEnv(env, ["CLINE_API_KEY"]) ||
       existsSync(join(homeOf(env), ".cline")),
-    loginHint: "请先配置 CLINE_API_KEY 或完成 Cline 登录。",
+    loginHint: "请先完成 Cline 登录，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
     credentialEnv: ["CLINE_API_KEY"],
     nativeConfigDirs: [".cline"],
@@ -194,7 +190,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     iconKind: "copilot",
     cliNames: ["copilot"],
     spawnArgs: () => ["--acp"],
-    loginHint: "请先完成 GitHub Copilot CLI 登录。",
+    loginHint: "请先完成 GitHub Copilot 登录。",
     authModes: ["native"],
     nativeConfigDirs: [".copilot"],
   },
@@ -204,7 +200,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     iconKind: "devin",
     cliNames: ["devin"],
     spawnArgs: () => ["--acp"],
-    loginHint: "请先完成 Devin CLI 登录或配置 API Key。",
+    loginHint: "请先完成 Devin 登录，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
   },
   {
@@ -214,7 +210,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     cliNames: ["droid"],
     spawnArgs: () => ["exec", "-o", "acp"],
     isSignedIn: (env) => hasNonEmptyEnv(env, ["FACTORY_API_KEY"]),
-    loginHint: "请先配置 FACTORY_API_KEY 或完成 Droid 登录。",
+    loginHint: "请先完成 Droid 登录，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
     credentialEnv: ["FACTORY_API_KEY"],
     hostProviderEnv: ({ apiKey }) =>
@@ -229,7 +225,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     isSignedIn: (env) =>
       hasNonEmptyEnv(env, ["GEMINI_API_KEY", "GOOGLE_API_KEY"]) ||
       existsSync(join(homeOf(env), ".gemini")),
-    loginHint: "请先登录 Gemini CLI 或配置 GEMINI_API_KEY。",
+    loginHint: "请先完成 Gemini 登录，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
     credentialEnv: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
     nativeConfigDirs: [".gemini"],
@@ -241,7 +237,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     iconKind: "grok",
     cliNames: ["grok"],
     spawnArgs: () => ["--acp"],
-    loginHint: "请先运行 grok login 完成登录。",
+    loginHint: "请先运行 grok login，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
   },
   {
@@ -250,7 +246,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     iconKind: "hermes",
     cliNames: ["hermes"],
     spawnArgs: () => ["acp"],
-    loginHint: "请先安装并登录 Hermes CLI。",
+    loginHint: "请先安装并登录 Hermes。",
     authModes: ["native", "host-provider"],
   },
   {
@@ -259,7 +255,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     iconKind: "kimi",
     cliNames: ["kimi"],
     spawnArgs: () => ["acp"],
-    loginHint: "请先完成 Kimi CLI 登录。",
+    loginHint: "请先完成 Kimi 登录，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
   },
   {
@@ -268,7 +264,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     iconKind: "kiro",
     cliNames: ["kiro-cli"],
     spawnArgs: () => ["acp"],
-    loginHint: "请先完成 Kiro CLI 登录。",
+    loginHint: "请先完成 Kiro 登录，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
   },
   {
@@ -277,7 +273,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     iconKind: "minimax-code",
     cliNames: ["mcode"],
     spawnArgs: () => ["acp"],
-    loginHint: "请先完成 MiniMax Code 登录。",
+    loginHint: "请先完成 MiniMax Code 登录，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
   },
   {
@@ -287,7 +283,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     cliNames: ["vibe-acp"],
     spawnArgs: () => [],
     isSignedIn: (env) => hasNonEmptyEnv(env, ["MISTRAL_API_KEY"]),
-    loginHint: "请先配置 MISTRAL_API_KEY。",
+    loginHint: "请先完成 Mistral 配置，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
     credentialEnv: ["MISTRAL_API_KEY"],
     hostProviderEnv: ({ apiKey }) =>
@@ -299,7 +295,7 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     iconKind: "omp",
     cliNames: ["omp"],
     spawnArgs: () => ["acp"],
-    loginHint: "请先完成 OMP CLI 配置。",
+    loginHint: "请先完成 OMP 配置，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
   },
   {
@@ -308,16 +304,16 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     iconKind: "qwen",
     cliNames: ["qwen"],
     spawnArgs: () => ["--acp"],
-    loginHint: "请先完成 Qwen CLI 登录。",
+    loginHint: "请先完成 Qwen 登录，或改用 KenFutWork 模型。",
     authModes: ["native", "host-provider"],
   },
   {
     id: "custom-acp",
-    displayName: "自定义 ACP",
+    displayName: "通用",
     iconKind: "acp",
     cliNames: [],
     spawnArgs: () => [],
-    loginHint: "请在设置中填写自定义 ACP 命令路径与参数。",
+    loginHint: "请填写程序路径与启动参数。",
     authModes: ["native", "host-provider"],
   },
 ];

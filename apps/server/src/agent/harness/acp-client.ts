@@ -890,7 +890,10 @@ export async function probeAcpDriverStatus(
       detected: null,
       signedIn: false,
       available: false,
-      unavailableReason: `未检测到 ${spec.displayName} CLI。`,
+      unavailableReason:
+        spec.id === "custom-acp"
+          ? "点击填写程序路径与启动参数。"
+          : `未安装 ${spec.displayName}`,
     };
   }
   if (options.authMode === "host-provider") {
@@ -899,8 +902,7 @@ export async function probeAcpDriverStatus(
         detected,
         signedIn: false,
         available: false,
-        unavailableReason:
-          "已切换为 KenFutWork 模型，请先在侧栏选择供应商实例。",
+        unavailableReason: "已切换为 KenFutWork 模型，请先选择一个供应商。",
       };
     }
     return { detected, signedIn: true, available: true };

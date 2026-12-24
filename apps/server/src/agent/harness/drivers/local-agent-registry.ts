@@ -242,13 +242,13 @@ export function createOpenMausBotLocalDrivers(
           available: Boolean(detected) && signedIn,
           signedIn,
           ...(!detected
-            ? { unavailableReason: "未检测到 Claude Code CLI（claude）。" }
+            ? { unavailableReason: "未安装 Claude Code" }
             : !signedIn
               ? {
                   unavailableReason:
                     auth.authMode === "host-provider"
-                      ? "已切换为 KenFutWork 模型，请先在侧栏选择供应商实例。"
-                      : "Claude Code 尚未登录，请运行 claude login 或切换为 KenFutWork 模型。",
+                      ? "已切换为 KenFutWork 模型，请先选择一个供应商。"
+                      : "请先运行 claude login，或改用 KenFutWork 模型。",
                 }
               : {}),
           ...(detected?.version ? { version: detected.version } : {}),
@@ -310,13 +310,13 @@ export function createOpenMausBotLocalDrivers(
           available: Boolean(detected) && signedIn,
           signedIn,
           ...(!detected
-            ? { unavailableReason: "未检测到 Codex CLI（codex）。" }
+            ? { unavailableReason: "未安装 Codex" }
             : !signedIn
               ? {
                   unavailableReason:
                     auth.authMode === "host-provider"
-                      ? "已切换为 KenFutWork 模型，请先在侧栏选择供应商实例。"
-                      : "Codex 尚未登录，请运行 codex login 或切换为 KenFutWork 模型。",
+                      ? "已切换为 KenFutWork 模型，请先选择一个供应商。"
+                      : "请先运行 codex login，或改用 KenFutWork 模型。",
                 }
               : {}),
           ...(detected?.version ? { version: detected.version } : {}),
@@ -364,8 +364,8 @@ export function createOpenMausBotLocalDrivers(
           available: false,
           signedIn: false,
           unavailableReason: detected
-            ? "已检测到 Muse Code CLI，运行需要可选依赖 @muse-code/sdk。"
-            : "未检测到 Muse Code CLI（muse）。",
+            ? "需要安装扩展依赖 @muse-code/sdk 后可用。"
+            : "未安装 Muse Code",
           ...(detected?.version ? { version: detected.version } : {}),
           ...(detected?.binaryPath ? { binaryPath: detected.binaryPath } : {}),
         }),

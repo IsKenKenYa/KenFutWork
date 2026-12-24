@@ -536,7 +536,7 @@ export function createAgentRunsPlugin(
             .map((entry) => entry.value);
           const builtIn: RegisteredHarnessProvider = {
             id: "first-party",
-            displayName: "内置引擎",
+            displayName: "内置",
             capabilities: FIRST_PARTY_HARNESS_CAPABILITIES,
             provider: {
               id: "first-party",
