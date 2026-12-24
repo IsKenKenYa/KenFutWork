@@ -2125,6 +2125,10 @@ describe("统一多连接对象树、表结构设计器与数据编辑工具栏"
       expect(screen.queryByRole("button", { name: "新建表" })).toBeNull();
       fireEvent.click(screen.getByTestId("database-toolbar-overflow-btn"));
       const dMenu = screen.getByTestId("database-toolbar-overflow-menu");
+      expect(dMenu.className).toContain("pointer-events-auto");
+      expect(
+        dMenu.closest('[data-database-portal-layer="true"]')?.className,
+      ).toContain("pointer-events-auto");
       expect(dMenu.textContent).toContain("查看表数据");
       expect(dMenu.textContent).toContain("新建表");
       expect(dMenu.textContent).toContain("丢弃更改");

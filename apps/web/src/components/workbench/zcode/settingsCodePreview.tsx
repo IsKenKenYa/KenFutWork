@@ -445,21 +445,19 @@ export function AppearanceSectionContent({
                     colorScheme={activePreviewMode}
                     active={activeUiThemeId === item.id}
                     onSelect={() => {
-                      setActiveUiThemeId(item.id);
                       if (appearanceCtx) {
                         const mappedPackId =
                           item.id === DEFAULT_UI_THEME_ID
                             ? "zcode-classic"
                             : KENFUT_BRIDGE_THEME_IDS.has(item.id)
                               ? item.id
-                              : null;
-                        if (mappedPackId) {
-                          appearanceCtx.updateAppearance({
-                            lightThemeId: mappedPackId,
-                            darkThemeId: mappedPackId,
-                          });
-                        }
+                              : "zcode-classic";
+                        appearanceCtx.updateAppearance({
+                          lightThemeId: mappedPackId,
+                          darkThemeId: mappedPackId,
+                        });
                       }
+                      setActiveUiThemeId(item.id);
                     }}
                     onEdit={
                       item.source === "custom"

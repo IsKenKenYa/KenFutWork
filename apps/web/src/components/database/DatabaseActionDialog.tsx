@@ -14,11 +14,17 @@ import { createPortal } from "react-dom";
 
 /**
  * 将数据库工作台内部弹窗传送到 `document.body`，避免在 `side-pane`（右侧画布位）等
- * 独立堆叠上下文中被左侧聊天栏或横幅遮挡。
+ * 独立堆叠上下文中被左侧聊天栏或横幅遮挡；同时显式恢复 `pointer-events-auto`，
+ * 防止外层 Radix 模态 Dialog 冻结 `body` 指针事件时导致右键/更多菜单无法点击。
  */
 export function DatabaseDialogPortal({ children }: { children: ReactNode }) {
   if (typeof document === "undefined") return null;
-  return createPortal(children, document.body);
+  return createPortal(
+    <div className="pointer-events-auto" data-database-portal-layer="true">
+      {children}
+    </div>,
+    document.body,
+  );
 }
 
 /** 测量容器当前可用宽度（使用回调 ref，支持条件挂载）；未布局（如 jsdom 为 0）时返回 null。 */
@@ -162,7 +168,7 @@ export function ToolbarOverflowMenu({
             role="menu"
             data-testid="database-toolbar-overflow-menu"
             style={{ left: pos.left, top: pos.top }}
-            className="fixed z-[130] min-w-[152px] rounded-lg border border-border/80 bg-popover p-1 text-xs text-popover-foreground shadow-lg"
+            className="pointer-events-auto fixed z-[130] min-w-[152px] rounded-lg border border-border/80 bg-popover p-1 text-xs text-popover-foreground shadow-lg"
           >
             {items.map((item) =>
               item.type === "separator" ? (

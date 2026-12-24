@@ -770,6 +770,8 @@ export function applyUiTheme(
     root.setAttribute("data-ui-theme", resolved.id);
     if (KENFUT_BRIDGE_THEME_IDS.has(resolved.id)) {
       root.setAttribute("data-kf-pack", resolved.id);
+    } else {
+      root.removeAttribute("data-kf-pack");
     }
     const overrides = resolved.tokens?.[colorScheme];
     if (overrides) {

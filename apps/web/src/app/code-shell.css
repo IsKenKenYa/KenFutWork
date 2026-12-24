@@ -832,10 +832,15 @@
   --color-tag: #263248;
 }
 
-/* ── 存量皮肤反向镜像到 --kf-* 令牌，确保 @kenfutwork/ui 组件在全部 8 套皮肤下视觉完全一致 ── */
+/* ── 存量与自定义皮肤反向镜像到 --kf-* 令牌，确保 @kenfutwork/ui 组件在全部皮肤下色彩一致 ── */
+:root[data-ui-theme]:not([data-ui-theme="kenfut-studio"]):not([data-ui-theme="swiss-grid"]):not([data-ui-theme="frosted-glass"]):not([data-ui-theme="liquid-glass"]):not([data-ui-theme="warm-paper"]),
+:root.dark[data-ui-theme]:not([data-ui-theme="kenfut-studio"]):not([data-ui-theme="swiss-grid"]):not([data-ui-theme="frosted-glass"]):not([data-ui-theme="liquid-glass"]):not([data-ui-theme="warm-paper"]),
 :root[data-ui-theme="deepseek-harness"],
+:root.dark[data-ui-theme="deepseek-harness"],
 :root[data-ui-theme="warm-paper"],
-:root[data-ui-theme="nordic-slate"] {
+:root.dark[data-ui-theme="warm-paper"],
+:root[data-ui-theme="nordic-slate"],
+:root.dark[data-ui-theme="nordic-slate"] {
   --kf-bg: var(--background);
   --kf-bg-alt: var(--muted);
   --kf-sidebar: var(--sidebar);

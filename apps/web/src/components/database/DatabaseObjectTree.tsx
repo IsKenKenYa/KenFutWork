@@ -2139,7 +2139,7 @@ export function DatabaseObjectTree({
             role="menu"
             data-testid="database-tree-context-menu"
             style={{ left: contextMenu.x, top: contextMenu.y }}
-            className="fixed z-[130] min-w-[164px] rounded-lg border border-border/80 bg-popover p-1 text-xs text-popover-foreground shadow-lg"
+            className="pointer-events-auto fixed z-[130] min-w-[164px] rounded-lg border border-border/80 bg-popover p-1 text-xs text-popover-foreground shadow-lg"
           >
             {contextMenu.items.map((item, idx) =>
               item.type === "separator" ? (
@@ -2149,6 +2149,7 @@ export function DatabaseObjectTree({
                   key={`${item.label}-${idx}`}
                   type="button"
                   role="menuitem"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
                     setContextMenu(null);
                     item.onSelect();

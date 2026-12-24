@@ -1,3 +1,4 @@
+import { AppearanceProvider } from "@kenfutwork/ui";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -488,5 +489,72 @@ describe("ui-themes extensible skin system", () => {
     await userEvent.click(screen.getByRole("tab", { name: "导入导出 JSON" }));
     const json = screen.getByLabelText<HTMLTextAreaElement>("主题 JSON");
     expect(JSON.parse(json.value).swatches.light[3]).toBe("#16a34a");
+  });
+
+  it("从液态玻璃切换回存量皮肤时清除 data-kf-pack、重置已保存风格包并在重载首帧不复现液态玻璃", async () => {
+    const persisted: Array<{ lightThemeId?: string; darkThemeId?: string }> =
+      [];
+    render(
+      <AppearanceProvider
+        onPersist={(next) => {
+          persisted.push({
+            lightThemeId: next.lightThemeId,
+            darkThemeId: next.darkThemeId,
+          });
+        }}
+      >
+        <ZCodeIntlProvider initialLocale="zh-CN">
+          <AppearanceSectionContent
+            codePreviewSettings={DEFAULT_CODE_PREVIEW_SETTINGS}
+            setCodePreviewSettings={vi.fn()}
+            theme="zai-dark"
+            setTheme={vi.fn()}
+            uiFontSizePx={14}
+            setUiFontSizePx={vi.fn()}
+          />
+        </ZCodeIntlProvider>
+      </AppearanceProvider>,
+    );
+
+    await userEvent.click(screen.getByTestId("ui-theme-card-liquid-glass"));
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBe(
+      "liquid-glass",
+    );
+    expect(document.documentElement.getAttribute("data-kf-pack")).toBe(
+      "liquid-glass",
+    );
+    expect(persisted.at(-1)).toEqual({
+      lightThemeId: "liquid-glass",
+      darkThemeId: "liquid-glass",
+    });
+
+    await userEvent.click(screen.getByTestId("ui-theme-card-deepseek-harness"));
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBe(
+      "deepseek-harness",
+    );
+    expect(document.documentElement.getAttribute("data-kf-pack")).not.toBe(
+      "liquid-glass",
+    );
+    expect(persisted.at(-1)).toEqual({
+      lightThemeId: "zcode-classic",
+      darkThemeId: "zcode-classic",
+    });
+
+    // 模拟残留的液态玻璃快照 + 已切换的存量皮肤，在重载首帧引导脚本中不得恢复 liquid-glass
+    window.localStorage.setItem(
+      "kenfutwork-appearance",
+      JSON.stringify({
+        lightThemeId: "liquid-glass",
+        darkThemeId: "liquid-glass",
+      }),
+    );
+    window.localStorage.setItem(UI_THEME_STORAGE_KEY, "deepseek-harness");
+    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+    // biome-ignore lint/security/noGlobalEval: 验证首屏引导脚本对存量皮肤与风格包互斥的恢复效果。
+    window.eval(THEME_BOOTSTRAP_SCRIPT);
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBe(
+      "deepseek-harness",
+    );
+    expect(document.documentElement.getAttribute("data-kf-pack")).toBeNull();
   });
 });
