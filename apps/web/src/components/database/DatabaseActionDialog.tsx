@@ -1,5 +1,6 @@
 "use client";
 
+import { Dialog, DialogContent, DialogTitle } from "@kenfutwork/ui";
 import { MoreHorizontal, X } from "lucide-react";
 import {
   type ReactNode,
@@ -240,17 +241,7 @@ export function DatabaseActionDialog({
     setValue(initialValue);
     setBusy(false);
     setError(null);
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        onCancel();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [open, initialValue, onCancel]);
-
-  if (!open) return null;
+  }, [open, initialValue]);
 
   const promptValid =
     mode !== "prompt" ||
@@ -272,85 +263,93 @@ export function DatabaseActionDialog({
   };
 
   return (
-    <DatabaseDialogPortal>
-      <div
-        role="dialog"
-        aria-modal="true"
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !busy) onCancel();
+      }}
+    >
+      <DialogContent
+        size="sm"
+        showCloseButton={false}
         aria-label={title}
+        aria-describedby={undefined}
         data-testid="database-action-dialog"
-        className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]"
-        onMouseDown={(event) => {
-          if (event.target === event.currentTarget && !busy) {
-            onCancel();
-          }
+        overlayProps={{ className: "z-[120] bg-black/40 backdrop-blur-[1px]" }}
+        onEscapeKeyDown={(event) => {
+          if (busy) event.preventDefault();
         }}
+        onInteractOutside={(event) => {
+          if (busy) event.preventDefault();
+        }}
+        className="z-[120] gap-0 overflow-hidden p-0 shadow-2xl"
       >
-        <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-border/80 bg-background shadow-2xl">
-          <div className="flex items-start justify-between gap-2 px-5 pt-4 pb-2">
-            <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onCancel}
-              aria-label="关闭对话框"
-              className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-          <div className="space-y-3 px-5 pb-4 text-xs">
-            {description ? (
-              <p className="leading-relaxed text-muted-foreground">
-                {description}
-              </p>
-            ) : null}
-            {mode === "prompt" ? (
-              <input
-                type="text"
-                aria-label={title}
-                ref={(el) => el?.focus()}
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    void submit();
-                  }
-                }}
-                placeholder={placeholder}
-                className="h-9 w-full rounded-lg border border-border/80 bg-background px-3 text-sm text-foreground outline-none focus:border-foreground/50"
-              />
-            ) : null}
-            {error ? (
-              <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive">
-                {error}
-              </div>
-            ) : null}
-          </div>
-          <div className="flex items-center justify-end gap-2 border-t border-border/70 px-5 py-3">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onCancel}
-              className="inline-flex h-8 items-center rounded-lg px-3 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
-            >
-              {cancelLabel}
-            </button>
-            <button
-              type="button"
-              disabled={busy || !promptValid}
-              onClick={() => void submit()}
-              className={`inline-flex h-8 items-center rounded-lg px-3.5 text-xs font-medium transition-colors disabled:opacity-40 ${
-                danger
-                  ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                  : "bg-primary text-primary-foreground hover:bg-primary/90"
-              }`}
-            >
-              {confirmLabel}
-            </button>
-          </div>
+        <div className="flex items-start justify-between gap-2 px-5 pt-4 pb-2">
+          <DialogTitle className="text-sm font-semibold text-foreground">
+            {title}
+          </DialogTitle>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onCancel}
+            aria-label="关闭对话框"
+            className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+          >
+            <X className="size-4" />
+          </button>
         </div>
-      </div>
-    </DatabaseDialogPortal>
+        <div className="space-y-3 px-5 pb-4 text-xs">
+          {description ? (
+            <p className="leading-relaxed text-muted-foreground">
+              {description}
+            </p>
+          ) : null}
+          {mode === "prompt" ? (
+            <input
+              type="text"
+              aria-label={title}
+              ref={(el) => el?.focus()}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void submit();
+                }
+              }}
+              placeholder={placeholder}
+              className="h-9 w-full rounded-lg border border-border/80 bg-background px-3 text-sm text-foreground outline-none focus:border-foreground/50"
+            />
+          ) : null}
+          {error ? (
+            <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive">
+              {error}
+            </div>
+          ) : null}
+        </div>
+        <div className="flex items-center justify-end gap-2 border-t border-border/70 px-5 py-3">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onCancel}
+            className="inline-flex h-8 items-center rounded-lg px-3 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+          >
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            disabled={busy || !promptValid}
+            onClick={() => void submit()}
+            className={`inline-flex h-8 items-center rounded-lg px-3.5 text-xs font-medium transition-colors disabled:opacity-40 ${
+              danger
+                ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                : "bg-primary text-primary-foreground hover:bg-primary/90"
+            }`}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

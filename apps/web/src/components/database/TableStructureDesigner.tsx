@@ -4,6 +4,7 @@ import type {
   DatabaseConnectionSummary,
   DatabaseTableDetailResponse,
 } from "@kenfutwork/shared";
+import { Dialog, DialogContent, DialogTitle } from "@kenfutwork/ui";
 import {
   Check,
   Code2,
@@ -26,7 +27,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  DatabaseDialogPortal,
   type ToolbarOverflowItem,
   ToolbarOverflowMenu,
   useElementWidth,
@@ -1325,94 +1325,100 @@ export function TableStructureDesigner({
       </div>
 
       {/* 可编辑 DDL 预览与执行弹窗 */}
-      {previewOpen ? (
-        <DatabaseDialogPortal>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="预览并执行 SQL"
-            data-testid="database-ddl-preview-dialog"
-            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]"
-            onMouseDown={(e) => {
-              if (e.target === e.currentTarget && !executing) {
-                setPreviewOpen(false);
-              }
-            }}
-          >
-            <div className="flex max-h-[82vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border/80 bg-background shadow-2xl">
-              <div className="flex items-center justify-between border-b border-border/70 px-5 py-3.5">
-                <h3 className="text-sm font-semibold text-foreground">
-                  {mode === "create" ? "预览建表 SQL" : "预览变更 SQL"}
-                </h3>
-                <button
-                  type="button"
-                  disabled={executing}
-                  aria-label="关闭预览"
-                  onClick={() => setPreviewOpen(false)}
-                  className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
-                >
-                  <X className="size-4" />
-                </button>
+      <Dialog
+        open={previewOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && !executing) setPreviewOpen(false);
+        }}
+      >
+        <DialogContent
+          size="lg"
+          showCloseButton={false}
+          aria-label="预览并执行 SQL"
+          aria-describedby={undefined}
+          data-testid="database-ddl-preview-dialog"
+          overlayProps={{
+            className: "z-[120] bg-black/40 backdrop-blur-[1px]",
+          }}
+          onEscapeKeyDown={(event) => {
+            if (executing) event.preventDefault();
+          }}
+          onInteractOutside={(event) => {
+            if (executing) event.preventDefault();
+          }}
+          className="z-[120] flex max-h-[82vh] flex-col gap-0 overflow-hidden bg-background p-0 shadow-2xl"
+        >
+          <div className="flex items-center justify-between border-b border-border/70 px-5 py-3.5">
+            <DialogTitle className="text-sm font-semibold text-foreground">
+              {mode === "create" ? "预览建表 SQL" : "预览变更 SQL"}
+            </DialogTitle>
+            <button
+              type="button"
+              disabled={executing}
+              aria-label="关闭预览"
+              onClick={() => setPreviewOpen(false)}
+              className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col gap-3 p-5 text-xs">
+            <p className="text-muted-foreground">
+              执行前可修改 SQL · 提交至「{connection.name}」
+            </p>
+            <textarea
+              data-testid="designer-ddl-textarea"
+              aria-label="待执行 DDL"
+              value={editableSql}
+              onChange={(e) => setEditableSql(e.target.value)}
+              spellCheck={false}
+              rows={12}
+              className="min-h-[200px] w-full flex-1 resize-y rounded-lg border border-border/80 bg-muted/20 p-3 font-mono text-xs leading-relaxed text-foreground outline-none focus:border-foreground/50 [scrollbar-gutter:stable]"
+            />
+            {executeError ? (
+              <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive">
+                {executeError}
               </div>
-              <div className="flex min-h-0 flex-1 flex-col gap-3 p-5 text-xs">
-                <p className="text-muted-foreground">
-                  执行前可修改 SQL · 提交至「{connection.name}」
-                </p>
-                <textarea
-                  data-testid="designer-ddl-textarea"
-                  aria-label="待执行 DDL"
-                  value={editableSql}
-                  onChange={(e) => setEditableSql(e.target.value)}
-                  spellCheck={false}
-                  rows={12}
-                  className="min-h-[200px] w-full flex-1 resize-y rounded-lg border border-border/80 bg-muted/20 p-3 font-mono text-xs leading-relaxed text-foreground outline-none focus:border-foreground/50 [scrollbar-gutter:stable]"
-                />
-                {executeError ? (
-                  <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive">
-                    {executeError}
-                  </div>
+            ) : null}
+          </div>
+          <div className="flex items-center justify-between border-t border-border/70 px-5 py-3">
+            <button
+              type="button"
+              disabled={executing}
+              onClick={() => {
+                setEditableSql(pendingStatements.join("\n\n"));
+                setExecuteError(null);
+              }}
+              className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+            >
+              <RotateCcw className="size-3" />
+              重置
+            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={executing}
+                onClick={() => setPreviewOpen(false)}
+                className="inline-flex h-8 items-center rounded-lg px-3 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                data-testid="designer-ddl-execute-btn"
+                disabled={executing || !editableSql.trim()}
+                onClick={() => void handleExecuteDdl()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
+              >
+                {executing ? (
+                  <Loader2 className="size-3.5 animate-spin" />
                 ) : null}
-              </div>
-              <div className="flex items-center justify-between border-t border-border/70 px-5 py-3">
-                <button
-                  type="button"
-                  disabled={executing}
-                  onClick={() => {
-                    setEditableSql(pendingStatements.join("\n\n"));
-                    setExecuteError(null);
-                  }}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
-                >
-                  <RotateCcw className="size-3" />
-                  重置
-                </button>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={executing}
-                    onClick={() => setPreviewOpen(false)}
-                    className="inline-flex h-8 items-center rounded-lg px-3 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-40"
-                  >
-                    取消
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="designer-ddl-execute-btn"
-                    disabled={executing || !editableSql.trim()}
-                    onClick={() => void handleExecuteDdl()}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
-                  >
-                    {executing ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : null}
-                    确认执行
-                  </button>
-                </div>
-              </div>
+                确认执行
+              </button>
             </div>
           </div>
-        </DatabaseDialogPortal>
-      ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

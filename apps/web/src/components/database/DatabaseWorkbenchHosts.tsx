@@ -1,7 +1,8 @@
 "use client";
 
+import { Dialog, DialogContent, DialogTitle } from "@kenfutwork/ui";
 import { Loader2 } from "lucide-react";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense } from "react";
 import { useDatabaseWorkbenchStore } from "./database-store";
 
 // 重型数据库 IDE（CodeMirror 6 / sql-formatter / TanStack Table）仅在用户打开数据库时按需懒加载，
@@ -21,6 +22,9 @@ function DatabaseWorkbenchFallback() {
   );
 }
 
+const DATABASE_NESTED_POPUP_SELECTOR =
+  '[data-slot="select-content"][data-state="open"], [role="listbox"], [data-testid="database-action-dialog"], [data-testid="database-audit-detail-dialog"], [data-testid="database-ddl-preview-dialog"], [data-testid="database-grid-preview-dialog"], [data-testid="database-grid-inspect-dialog"], [data-testid="database-tree-context-menu"], [data-testid="database-toolbar-overflow-menu"], [data-testid="database-cell-inline-input"]';
+
 /**
  * 形态 1：侧边栏悬浮弹窗 / 全屏弹窗（同米家、知识库弹窗风格，挂在 CodeWorkbenchFrame 顶层）。
  */
@@ -35,54 +39,44 @@ export function DatabaseWorkbenchModal({
   const visible =
     active && (placement === "modal" || placement === "modal-max");
 
-  useEffect(() => {
-    if (!visible) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (
-        document.querySelector(
-          '[data-slot="select-content"][data-state="open"], [role="listbox"], [data-testid="database-action-dialog"], [data-testid="database-audit-detail-dialog"], [data-testid="database-ddl-preview-dialog"], [data-testid="database-grid-preview-dialog"], [data-testid="database-grid-inspect-dialog"], [data-testid="database-tree-context-menu"], [data-testid="database-toolbar-overflow-menu"], [data-testid="database-cell-inline-input"]',
-        )
-      ) {
-        return;
-      }
-      closeWorkbench();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [visible, closeWorkbench]);
-
-  if (!visible) return null;
-
   const isMax = placement === "modal-max";
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="数据库工作台"
-      data-testid="database-workbench-modal"
-      className={`fixed inset-0 z-[65] flex items-center justify-center bg-black/40 backdrop-blur-[1px] ${
-        isMax ? "p-0" : "p-4 md:p-7"
-      }`}
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          closeWorkbench();
-        }
+    <Dialog
+      open={visible}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) closeWorkbench();
       }}
     >
-      <div
-        className={`flex overflow-hidden border border-border/80 bg-background shadow-2xl ${
+      <DialogContent
+        size="xl"
+        showCloseButton={false}
+        aria-label="数据库工作台"
+        aria-describedby={undefined}
+        data-testid="database-workbench-modal"
+        overlayProps={{ className: "z-[65] bg-black/40 backdrop-blur-[1px]" }}
+        onEscapeKeyDown={(event) => {
+          if (document.querySelector(DATABASE_NESTED_POPUP_SELECTOR)) {
+            event.preventDefault();
+          }
+        }}
+        onInteractOutside={(event) => {
+          if (document.querySelector(DATABASE_NESTED_POPUP_SELECTOR)) {
+            event.preventDefault();
+          }
+        }}
+        className={`z-[65] flex gap-0 overflow-hidden bg-background p-0 shadow-2xl ${
           isMax
-            ? "h-full w-full rounded-none border-0"
-            : "h-[86vh] w-[92vw] max-w-[1320px] rounded-2xl"
+            ? "h-dvh max-h-dvh w-screen max-w-none rounded-none border-0 sm:max-w-none"
+            : "h-[86vh] max-h-[86vh] w-[92vw] max-w-[1320px] rounded-2xl border-border/80 sm:max-w-[1320px]"
         }`}
       >
+        <DialogTitle className="sr-only">数据库工作台</DialogTitle>
         <Suspense fallback={<DatabaseWorkbenchFallback />}>
           <LazyDatabaseWorkbench surfaceMode={isMax ? "modal-max" : "modal"} />
         </Suspense>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

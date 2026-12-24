@@ -34,20 +34,9 @@ function stripComments(source) {
 }
 
 /**
- * 历史手搓全屏弹窗（fixed inset-0 + dialog）只许减不许增（Phase 6 逐步迁移至 @kenfutwork/ui Dialog）。
+ * 全站手搓全屏弹窗（fixed inset-0 + dialog）已全部清零，禁止新增。
  */
-const LEGACY_ADHOC_MODAL_ALLOWLIST = new Set([
-  "apps/web/src/components/database/ConnectionFormDialog.tsx",
-  "apps/web/src/components/database/DataGridPanel.tsx",
-  "apps/web/src/components/database/DatabaseActionDialog.tsx",
-  "apps/web/src/components/database/DatabaseWorkbenchHosts.tsx",
-  "apps/web/src/components/database/PolicyAndAuditPanel.tsx",
-  "apps/web/src/components/database/RedisBrowserPanel.tsx",
-  "apps/web/src/components/database/TableStructureDesigner.tsx",
-  "apps/web/src/components/model-edit-dialog.tsx",
-  "apps/web/src/components/workbench/zcode/ToolCallBlocks/ToolOutputFullTextLink.tsx",
-  "apps/web/src/components/workbench/zcode/host/GroupChatCreateDialog.tsx",
-]);
+const LEGACY_ADHOC_MODAL_ALLOWLIST = new Set([]);
 
 /**
  * 历史 ZCode 内部 Radix UI 直接导入只许减不许增（Phase 6 吸收归一后清零）。
