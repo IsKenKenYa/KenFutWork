@@ -1,7 +1,11 @@
 "use client";
 
 import { cva, type VariantProps } from "class-variance-authority";
-import { Separator as SeparatorPrimitive, Slot } from "radix-ui";
+import {
+  ScrollArea as ScrollAreaPrimitive,
+  Separator as SeparatorPrimitive,
+  Slot,
+} from "radix-ui";
 import type * as React from "react";
 import { cn } from "../lib/cn.js";
 
@@ -70,6 +74,9 @@ export const badgeVariants = cva(
         warning:
           "border-[color-mix(in_oklab,var(--kf-warning)_28%,transparent)] bg-[var(--kf-warning-surface)] text-[var(--kf-warning)]",
         info: "border-[color-mix(in_oklab,var(--kf-info)_28%,transparent)] bg-[var(--kf-info-surface)] text-[var(--kf-info)]",
+        ghost:
+          "border-transparent bg-transparent text-[var(--kf-fg-muted)] hover:bg-[var(--kf-surface-hover)] hover:text-[var(--kf-fg)]",
+        link: "border-transparent bg-transparent text-[var(--kf-primary)] underline-offset-4 hover:underline",
       },
       size: {
         sm: "px-1.5 py-0.5 text-[11px] leading-tight [&_svg:not([class*='size-'])]:size-3",
@@ -88,10 +95,13 @@ export function Badge({
   className,
   variant = "default",
   size = "default",
+  asChild = false,
   ...props
-}: React.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
+}: React.ComponentProps<"span"> &
+  VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
+  const Comp = asChild ? Slot.Root : "span";
   return (
-    <span
+    <Comp
       data-slot="badge"
       data-variant={variant}
       data-size={size}
@@ -149,37 +159,134 @@ export function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
   );
 }
 
+export function KbdGroup({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="kbd-group"
+      className={cn("inline-flex items-center gap-1", className)}
+      {...props}
+    />
+  );
+}
+
+export interface ProgressSegment {
+  className?: string;
+  id: string;
+  percent: number;
+  style?: React.CSSProperties;
+}
+
+export interface ProgressProps extends React.ComponentProps<"div"> {
+  value?: number | null | undefined;
+  max?: number;
+  label?: string;
+  indicatorClassName?: string;
+  segments?: readonly ProgressSegment[];
+}
+
 export function Progress({
   value,
   max = 100,
   label,
+  indicatorClassName,
+  segments,
   className,
-}: {
-  value: number;
-  max?: number;
-  label: string;
-  className?: string;
-}) {
-  const clamped = Math.min(max, Math.max(0, value));
+  ...props
+}: ProgressProps) {
+  const clamped = Math.min(max, Math.max(0, value ?? 0));
   const percent = max > 0 ? (clamped / max) * 100 : 0;
+  const normalizedSegments =
+    segments
+      ?.map((segment) => ({
+        ...segment,
+        percent: Math.min(Math.max(segment.percent, 0), 1),
+      }))
+      .filter((segment) => segment.percent > 0) ?? [];
   return (
     <div
       role="progressbar"
-      aria-label={label}
+      {...(label ? { "aria-label": label } : {})}
       aria-valuemin={0}
       aria-valuemax={max}
       aria-valuenow={clamped}
       data-slot="progress"
       className={cn(
-        "h-1.5 w-full overflow-hidden rounded-full bg-[var(--kf-bg-alt)]",
+        "relative flex h-1.5 w-full items-center overflow-hidden rounded-full bg-[var(--kf-bg-alt)]",
         className,
       )}
+      {...props}
     >
       <div
-        className="h-full bg-[var(--kf-primary)] transition-[width] duration-[var(--kf-duration-base)] ease-[var(--kf-ease-out)]"
+        data-slot="progress-indicator"
+        className={cn(
+          "h-full rounded-full transition-[width] duration-[var(--kf-duration-base)] ease-[var(--kf-ease-out)]",
+          normalizedSegments.length > 0
+            ? "flex overflow-hidden bg-transparent"
+            : "bg-[var(--kf-primary)]",
+          clamped > 0 && indicatorClassName,
+        )}
         style={{ width: `${percent}%` }}
-      />
+      >
+        {normalizedSegments.map((segment) => (
+          <span
+            aria-hidden="true"
+            className={cn("h-full shrink-0", segment.className)}
+            key={segment.id}
+            style={{ ...segment.style, flexBasis: `${segment.percent * 100}%` }}
+          />
+        ))}
+      </div>
     </div>
+  );
+}
+
+export function ScrollArea({
+  className,
+  scrollbarClassName,
+  children,
+  ...props
+}: React.ComponentProps<typeof ScrollAreaPrimitive.Root> & {
+  scrollbarClassName?: string;
+}) {
+  return (
+    <ScrollAreaPrimitive.Root
+      data-slot="scroll-area"
+      className={cn("relative", className)}
+      {...props}
+    >
+      <ScrollAreaPrimitive.Viewport
+        data-slot="scroll-area-viewport"
+        className="size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-[var(--kf-focus-ring)]/50 focus-visible:outline-1"
+      >
+        {children}
+      </ScrollAreaPrimitive.Viewport>
+      <ScrollBar className={scrollbarClassName} />
+      <ScrollAreaPrimitive.Corner className="bg-transparent" />
+    </ScrollAreaPrimitive.Root>
+  );
+}
+
+export function ScrollBar({
+  className,
+  orientation = "vertical",
+  ...props
+}: React.ComponentProps<typeof ScrollAreaPrimitive.ScrollAreaScrollbar>) {
+  return (
+    <ScrollAreaPrimitive.ScrollAreaScrollbar
+      data-slot="scroll-area-scrollbar"
+      data-orientation={orientation}
+      orientation={orientation}
+      className={cn(
+        "flex touch-none select-none transition-colors data-[orientation=horizontal]:h-2 data-[orientation=horizontal]:flex-col data-[orientation=horizontal]:p-[2px] data-[orientation=vertical]:h-full data-[orientation=vertical]:w-2 data-[orientation=vertical]:p-[2px]",
+        className,
+      )}
+      {...props}
+    >
+      <ScrollAreaPrimitive.ScrollAreaThumb
+        data-slot="scroll-area-thumb"
+        className="relative min-h-2 min-w-2 flex-1 rounded-full bg-[var(--kf-border-strong)]"
+      />
+    </ScrollAreaPrimitive.ScrollAreaScrollbar>
   );
 }
 

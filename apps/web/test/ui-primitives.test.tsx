@@ -38,15 +38,19 @@ describe("统一 UI 基础组件与语义主题令牌", () => {
     expect(badge.getAttribute("data-slot")).toBe("badge");
     expect(badge.getAttribute("data-variant")).toBe("default");
     expect(badge.getAttribute("data-size")).toBe("default");
-    expect(badge.className).toContain("bg-primary/10");
-    expect(badge.className).toContain("text-primary");
+    expect(badge.className).toContain("bg-[var(--kf-accent)]");
+    expect(badge.className).toContain("text-[var(--kf-accent-fg)]");
 
     const cases = [
-      ["secondary", "bg-muted", "text-muted-foreground"],
-      ["outline", "border-border", "bg-background"],
-      ["destructive", "bg-destructive/10", "text-destructive"],
-      ["success", "bg-success/15", "text-success"],
-      ["warning", "bg-warning/15", "text-warning"],
+      ["secondary", "bg-[var(--kf-bg-alt)]", "text-[var(--kf-fg-muted)]"],
+      ["outline", "border-[var(--kf-border-strong)]", "text-[var(--kf-fg)]"],
+      [
+        "destructive",
+        "bg-[var(--kf-destructive-surface)]",
+        "text-[var(--kf-destructive)]",
+      ],
+      ["success", "bg-[var(--kf-success-surface)]", "text-[var(--kf-success)]"],
+      ["warning", "bg-[var(--kf-warning-surface)]", "text-[var(--kf-warning)]"],
     ] as const;
 
     for (const [variant, expectedBg, expectedText] of cases) {
@@ -75,9 +79,11 @@ describe("统一 UI 基础组件与语义主题令牌", () => {
     const input = screen.getByRole("textbox", { name: "搜索" });
     expect(input.getAttribute("data-slot")).toBe("input");
     expect(input.getAttribute("data-size")).toBe("default");
-    expect(input.className).toContain("border-input");
-    expect(input.className).toContain("bg-background");
-    expect(input.className).toContain("focus-visible:ring-ring/50");
+    expect(input.className).toContain("border-[var(--kf-input-border)]");
+    expect(input.className).toContain("bg-[var(--kf-input)]");
+    expect(input.className).toContain(
+      "focus-visible:border-[var(--kf-focus-ring)]",
+    );
 
     fireEvent.change(input, { target: { value: "分镜" } });
     expect(handleChange).toHaveBeenCalledTimes(1);
@@ -85,15 +91,15 @@ describe("统一 UI 基础组件与语义主题令牌", () => {
     rerender(<Input aria-label="入点" size="sm" type="number" />);
     const smallInput = screen.getByRole("spinbutton", { name: "入点" });
     expect(smallInput.getAttribute("data-size")).toBe("sm");
-    expect(smallInput.className).toContain("h-7");
+    expect(smallInput.className).toContain("min-h-[var(--kf-control-h-sm)]");
   });
 
   it("Surface 渲染四种语义表面样式并支持 asChild 保留语义标签", () => {
     const variants = [
-      ["default", "bg-card"],
-      ["elevated", "bg-popover"],
-      ["muted", "bg-muted/60"],
-      ["glass", "backdrop-blur-md"],
+      ["default", "bg-[var(--kf-card)]"],
+      ["elevated", "bg-[var(--kf-popover)]"],
+      ["muted", "bg-[var(--kf-bg-alt)]"],
+      ["glass", "kf-glass-surface"],
     ] as const;
 
     const { rerender } = render(<Surface data-testid="surface">内容</Surface>);

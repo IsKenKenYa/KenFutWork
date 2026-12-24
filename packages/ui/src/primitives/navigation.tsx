@@ -1,6 +1,12 @@
 "use client";
 
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { cva, type VariantProps } from "class-variance-authority";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ChevronUpIcon,
+} from "lucide-react";
 import {
   DropdownMenu as DropdownMenuPrimitive,
   Select as SelectPrimitive,
@@ -12,35 +18,53 @@ import { cn } from "../lib/cn.js";
 /* ── 标签页（Tabs） ── */
 export function Tabs({
   className,
+  orientation = "horizontal",
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Root>) {
   return (
     <TabsPrimitive.Root
       data-slot="tabs"
-      className={cn("flex flex-col gap-3", className)}
+      data-orientation={orientation}
+      orientation={orientation}
+      className={cn(
+        "group/tabs flex flex-col gap-3 data-[orientation=vertical]:flex-row",
+        className,
+      )}
       {...props}
     />
   );
 }
 
+export const tabsListVariants = cva(
+  "group/tabs-list inline-flex items-center gap-1 group-data-[orientation=vertical]/tabs:flex-col",
+  {
+    variants: {
+      variant: {
+        segmented:
+          "w-fit rounded-[var(--kf-radius-md)] border border-[var(--kf-border)] bg-[var(--kf-bg-alt)] p-0.5",
+        default:
+          "w-fit rounded-[var(--kf-radius-md)] border border-[var(--kf-border)] bg-[var(--kf-bg-alt)] p-0.5",
+        underline: "border-b border-[var(--kf-border)]",
+        line: "gap-1 rounded-none border-b border-[var(--kf-border)] bg-transparent",
+      },
+    },
+    defaultVariants: {
+      variant: "segmented",
+    },
+  },
+);
+
 export function TabsList({
   className,
   variant = "segmented",
   ...props
-}: React.ComponentProps<typeof TabsPrimitive.List> & {
-  variant?: "segmented" | "underline";
-}) {
+}: React.ComponentProps<typeof TabsPrimitive.List> &
+  VariantProps<typeof tabsListVariants>) {
   return (
     <TabsPrimitive.List
       data-slot="tabs-list"
       data-variant={variant}
-      className={cn(
-        "inline-flex items-center gap-1",
-        variant === "segmented"
-          ? "w-fit rounded-[var(--kf-radius-md)] border border-[var(--kf-border)] bg-[var(--kf-bg-alt)] p-0.5"
-          : "border-b border-[var(--kf-border)]",
-        className,
-      )}
+      className={cn(tabsListVariants({ variant }), className)}
       {...props}
     />
   );
@@ -54,7 +78,7 @@ export function TabsTrigger({
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "inline-flex min-h-[var(--kf-control-h-sm)] cursor-pointer items-center justify-center gap-1.5 rounded-[var(--kf-radius-sm)] px-3 text-xs font-medium text-[var(--kf-fg-muted)] whitespace-nowrap transition-[background-color,color] duration-[var(--kf-duration-fast)] select-none hover:text-[var(--kf-fg)] data-[state=active]:bg-[var(--kf-card)] data-[state=active]:text-[var(--kf-fg)] data-[state=active]:shadow-[var(--kf-shadow-xs)] disabled:pointer-events-none disabled:opacity-50",
+        "relative inline-flex min-h-[var(--kf-control-h-sm)] cursor-pointer items-center justify-center gap-1.5 rounded-[var(--kf-radius-sm)] px-3 text-xs font-medium text-[var(--kf-fg-muted)] whitespace-nowrap transition-[background-color,color] duration-[var(--kf-duration-fast)] select-none hover:text-[var(--kf-fg)] data-[state=active]:bg-[var(--kf-card)] data-[state=active]:text-[var(--kf-fg)] data-[state=active]:shadow-[var(--kf-shadow-xs)] group-data-[variant=line]/tabs-list:rounded-none group-data-[variant=line]/tabs-list:data-[state=active]:bg-transparent group-data-[variant=line]/tabs-list:data-[state=active]:shadow-none group-data-[variant=underline]/tabs-list:rounded-none group-data-[variant=underline]/tabs-list:data-[state=active]:bg-transparent group-data-[variant=underline]/tabs-list:data-[state=active]:shadow-none after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-[var(--kf-primary)] after:opacity-0 after:transition-opacity group-data-[variant=line]/tabs-list:data-[state=active]:after:opacity-100 group-data-[variant=underline]/tabs-list:data-[state=active]:after:opacity-100 disabled:pointer-events-none disabled:opacity-50",
         className,
       )}
       {...props}
@@ -90,13 +114,56 @@ const SelectContext = React.createContext<SelectContextValue>({
   currentValue: undefined,
 });
 
-function encodeSelectValue(value: string | undefined): string | undefined {
+function encodeSelectValue(
+  value: string | undefined,
+  hasEmptyOption: boolean,
+): string | undefined {
   if (value === undefined) return undefined;
-  return value === "" ? EMPTY_SELECT_VALUE : value;
+  return value === "" && hasEmptyOption ? EMPTY_SELECT_VALUE : value;
 }
 
 function decodeSelectValue(value: string): string {
   return value === EMPTY_SELECT_VALUE ? "" : value;
+}
+
+function hasEmptySelectOption(
+  children: React.ReactNode,
+  items?: readonly SelectItemOption[],
+): boolean {
+  if (items?.some((item) => item.value === "")) return true;
+  let found = false;
+  const walk = (node: React.ReactNode): void => {
+    if (
+      found ||
+      node === null ||
+      node === undefined ||
+      typeof node === "boolean"
+    ) {
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const child of node) walk(child);
+      return;
+    }
+    if (
+      React.isValidElement<{ value?: unknown; children?: React.ReactNode }>(
+        node,
+      )
+    ) {
+      if (
+        (node.type === SelectItem || node.type === SelectPrimitive.Item) &&
+        node.props.value === ""
+      ) {
+        found = true;
+        return;
+      }
+      if (node.props.children !== undefined) {
+        walk(node.props.children);
+      }
+    }
+  };
+  walk(children);
+  return found;
 }
 
 export type SelectProps = Omit<
@@ -115,6 +182,7 @@ export function Select({
   defaultValue,
   onValueChange,
   items,
+  children,
   "aria-label": _ariaLabel,
   ...props
 }: SelectProps) {
@@ -132,8 +200,11 @@ export function Select({
     [onValueChange, value],
   );
 
-  const encodedValue = encodeSelectValue(value);
-  const encodedDefault = encodeSelectValue(defaultValue);
+  // 仅在选项列表确实包含空字符串项时才编码为哨兵值，
+  // 避免受控空值在无空项场景下吞掉 Radix SelectValue 的 placeholder。
+  const hasEmptyOption = hasEmptySelectOption(children, items);
+  const encodedValue = encodeSelectValue(value, hasEmptyOption);
+  const encodedDefault = encodeSelectValue(defaultValue, hasEmptyOption);
   const contextValue = React.useMemo(
     () => ({ items, currentValue }),
     [items, currentValue],
@@ -149,36 +220,92 @@ export function Select({
           : {})}
         onValueChange={handleValueChange}
         {...props}
-      />
+      >
+        {children}
+      </SelectPrimitive.Root>
     </SelectContext.Provider>
   );
 }
 
+export function SelectGroup({
+  className,
+  ...props
+}: React.ComponentProps<typeof SelectPrimitive.Group>) {
+  return (
+    <SelectPrimitive.Group
+      data-slot="select-group"
+      className={cn("flex flex-col gap-0.5 scroll-my-1 p-1", className)}
+      {...props}
+    />
+  );
+}
+
+export const selectTriggerVariants = cva(
+  "flex cursor-pointer items-center justify-between gap-2 border whitespace-nowrap transition-[border-color,background-color] duration-[var(--kf-duration-fast)] disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-[var(--kf-fg-subtle)] data-[state=open]:border-[var(--kf-focus-ring)] [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  {
+    variants: {
+      variant: {
+        input:
+          "border-[var(--kf-input-border)] bg-[var(--kf-input)] text-[var(--kf-fg)] hover:border-[var(--kf-border-strong)]",
+        default:
+          "border-transparent bg-[var(--kf-primary)] text-[var(--kf-primary-fg)] hover:bg-[var(--kf-primary-hover)]",
+        outline:
+          "border-[var(--kf-border)] bg-transparent text-[var(--kf-fg)] hover:bg-[var(--kf-surface-hover)]",
+        secondary:
+          "border-transparent bg-[var(--kf-bg-alt)] text-[var(--kf-fg)] hover:bg-[var(--kf-surface-hover)]",
+        ghost:
+          "border-transparent bg-transparent text-[var(--kf-fg)] hover:bg-[var(--kf-surface-hover)]",
+        destructive:
+          "border-[color-mix(in_oklab,var(--kf-destructive)_35%,transparent)] bg-[var(--kf-destructive-surface)] text-[var(--kf-destructive)] hover:bg-[var(--kf-destructive)] hover:text-[var(--kf-destructive-fg)]",
+      },
+      size: {
+        xs: "min-h-[var(--kf-control-h-xs)] rounded-[var(--kf-radius-xs)] py-0.5 pr-1.5 pl-2 text-xs [&_svg:not([class*='size-'])]:size-2.5",
+        sm: "min-h-[var(--kf-control-h-sm)] rounded-[var(--kf-radius-sm)] py-1 pr-2 pl-2.5 text-xs [&_svg:not([class*='size-'])]:size-3",
+        default:
+          "min-h-[var(--kf-control-h-md)] rounded-[var(--kf-radius-md)] px-3 py-1.5 text-sm [&_svg:not([class*='size-'])]:size-3.5",
+        lg: "min-h-[var(--kf-control-h-lg)] rounded-[var(--kf-radius-md)] py-1.5 pr-2.5 pl-3.5 text-sm [&_svg:not([class*='size-'])]:size-4",
+      },
+    },
+    defaultVariants: {
+      variant: "input",
+      size: "default",
+    },
+  },
+);
+
 export function SelectTrigger({
   className,
+  variant = "input",
+  size = "default",
   children,
   hideChevron = false,
   chevronClassName,
+  indicator,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
-  hideChevron?: boolean;
-  chevronClassName?: string;
-}) {
+}: React.ComponentProps<typeof SelectPrimitive.Trigger> &
+  VariantProps<typeof selectTriggerVariants> & {
+    hideChevron?: boolean;
+    chevronClassName?: string;
+    indicator?: React.ReactNode;
+  }) {
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
-      className={cn(
-        "flex min-h-[var(--kf-control-h-md)] cursor-pointer items-center justify-between gap-2 rounded-[var(--kf-radius-md)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] px-3 py-1.5 text-sm text-[var(--kf-fg)] whitespace-nowrap transition-[border-color,background-color] duration-[var(--kf-duration-fast)] hover:border-[var(--kf-border-strong)] disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-[var(--kf-fg-subtle)] data-[state=open]:border-[var(--kf-focus-ring)] [&_svg]:pointer-events-none [&_svg]:shrink-0",
-        className,
-      )}
+      data-variant={variant}
+      data-size={size}
+      className={cn(selectTriggerVariants({ variant, size }), className)}
       {...props}
     >
       {children}
       {hideChevron ? null : (
         <SelectPrimitive.Icon asChild>
-          <span aria-hidden="true" className={chevronClassName}>
-            <ChevronDownIcon className="size-3.5 text-[var(--kf-fg-muted)]" />
-          </span>
+          {indicator ? (
+            indicator
+          ) : (
+            <span aria-hidden="true" className={chevronClassName}>
+              <ChevronDownIcon className="size-3.5 text-[var(--kf-fg-muted)]" />
+            </span>
+          )}
         </SelectPrimitive.Icon>
       )}
     </SelectPrimitive.Trigger>
@@ -207,6 +334,42 @@ export function SelectValue({
   );
 }
 
+export function SelectScrollUpButton({
+  className,
+  ...props
+}: React.ComponentProps<typeof SelectPrimitive.ScrollUpButton>) {
+  return (
+    <SelectPrimitive.ScrollUpButton
+      data-slot="select-scroll-up-button"
+      className={cn(
+        "z-10 flex cursor-default items-center justify-center bg-[var(--kf-popover)] py-1 text-[var(--kf-fg-muted)] [&_svg:not([class*='size-'])]:size-3.5",
+        className,
+      )}
+      {...props}
+    >
+      <ChevronUpIcon aria-hidden="true" />
+    </SelectPrimitive.ScrollUpButton>
+  );
+}
+
+export function SelectScrollDownButton({
+  className,
+  ...props
+}: React.ComponentProps<typeof SelectPrimitive.ScrollDownButton>) {
+  return (
+    <SelectPrimitive.ScrollDownButton
+      data-slot="select-scroll-down-button"
+      className={cn(
+        "z-10 flex cursor-default items-center justify-center bg-[var(--kf-popover)] py-1 text-[var(--kf-fg-muted)] [&_svg:not([class*='size-'])]:size-3.5",
+        className,
+      )}
+      {...props}
+    >
+      <ChevronDownIcon aria-hidden="true" />
+    </SelectPrimitive.ScrollDownButton>
+  );
+}
+
 export function SelectContent({
   className,
   children,
@@ -221,18 +384,26 @@ export function SelectContent({
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
         data-slot="select-content"
+        data-align-trigger={position === "item-aligned"}
         position={position}
         align={align}
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
         className={cn(
-          "z-50 max-h-(--radix-select-content-available-height) min-w-[calc(var(--radix-select-trigger-width)+0.5rem)] origin-(--radix-select-content-transform-origin) overflow-y-auto rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] shadow-[var(--kf-shadow-md)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "relative z-[60] max-h-(--radix-select-content-available-height) min-w-[calc(var(--radix-select-trigger-width)+0.5rem)] origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
           className,
         )}
         {...props}
       >
-        <SelectPrimitive.Viewport>{children}</SelectPrimitive.Viewport>
+        <SelectScrollUpButton />
+        <SelectPrimitive.Viewport
+          data-position={position}
+          className="flex flex-col gap-0.5 data-[position=popper]:w-full data-[position=popper]:min-w-(--radix-select-trigger-width)"
+        >
+          {children}
+        </SelectPrimitive.Viewport>
+        <SelectScrollDownButton />
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   );
@@ -242,8 +413,11 @@ export function SelectItem({
   className,
   children,
   value,
+  trailing,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Item>) {
+}: React.ComponentProps<typeof SelectPrimitive.Item> & {
+  trailing?: React.ReactNode;
+}) {
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
@@ -254,8 +428,13 @@ export function SelectItem({
       )}
       {...props}
     >
+      {trailing ? (
+        <span className="pointer-events-auto absolute right-2 flex items-center justify-center">
+          {trailing}
+        </span>
+      ) : null}
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-      <span className="absolute right-2 flex items-center">
+      <span className="pointer-events-none absolute right-2 flex items-center">
         <SelectPrimitive.ItemIndicator>
           <CheckIcon aria-hidden="true" className="size-3.5" />
         </SelectPrimitive.ItemIndicator>
@@ -339,7 +518,7 @@ export function DropdownMenuContent({
         side={side}
         sideOffset={sideOffset}
         className={cn(
-          "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-36 origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] shadow-[var(--kf-shadow-md)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "z-[60] flex max-h-(--radix-dropdown-menu-content-available-height) min-w-36 origin-(--radix-dropdown-menu-content-transform-origin) flex-col gap-0.5 overflow-x-hidden overflow-y-auto rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className,
         )}
         {...props}
@@ -348,11 +527,16 @@ export function DropdownMenuContent({
   );
 }
 
-export function DropdownMenuGroup(
-  props: React.ComponentProps<typeof DropdownMenuPrimitive.Group>,
-) {
+export function DropdownMenuGroup({
+  className,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Group>) {
   return (
-    <DropdownMenuPrimitive.Group data-slot="dropdown-menu-group" {...props} />
+    <DropdownMenuPrimitive.Group
+      data-slot="dropdown-menu-group"
+      className={cn("flex flex-col gap-0.5", className)}
+      {...props}
+    />
   );
 }
 
@@ -416,9 +600,11 @@ export function DropdownMenuSubTrigger({
   className,
   inset,
   children,
+  indicator,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger> & {
   inset?: boolean;
+  indicator?: React.ReactNode;
 }) {
   return (
     <DropdownMenuPrimitive.SubTrigger
@@ -431,7 +617,9 @@ export function DropdownMenuSubTrigger({
       {...props}
     >
       {children}
-      <ChevronRightIcon aria-hidden="true" className="ml-auto size-4" />
+      {indicator ?? (
+        <ChevronRightIcon aria-hidden="true" className="ml-auto size-4" />
+      )}
     </DropdownMenuPrimitive.SubTrigger>
   );
 }
@@ -446,7 +634,7 @@ export function DropdownMenuSubContent({
     <DropdownMenuPrimitive.SubContent
       data-slot="dropdown-menu-sub-content"
       className={cn(
-        "z-50 w-auto min-w-32 origin-(--radix-dropdown-menu-content-transform-origin) rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] shadow-[var(--kf-shadow-md)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+        "z-[60] flex w-auto min-w-32 origin-(--radix-dropdown-menu-content-transform-origin) flex-col gap-0.5 rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
         className,
       )}
       alignOffset={alignOffset}
@@ -486,12 +674,14 @@ export function DropdownMenuCheckboxItem({
   );
 }
 
-export function DropdownMenuRadioGroup(
-  props: React.ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>,
-) {
+export function DropdownMenuRadioGroup({
+  className,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>) {
   return (
     <DropdownMenuPrimitive.RadioGroup
       data-slot="dropdown-menu-radio-group"
+      className={cn("flex flex-col gap-0.5", className)}
       {...props}
     />
   );

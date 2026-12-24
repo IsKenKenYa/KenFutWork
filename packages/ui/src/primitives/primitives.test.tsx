@@ -13,16 +13,45 @@ import {
   TableHeader,
   TableRow,
 } from "./data.js";
-import { Badge, EmptyState, Progress } from "./display.js";
+import {
+  Badge,
+  EmptyState,
+  Kbd,
+  KbdGroup,
+  Progress,
+  ScrollArea,
+} from "./display.js";
 import { Checkbox, FormField, Input, Switch } from "./fields.js";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "./navigation.js";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "./navigation.js";
 import {
   ConfirmDialog,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
   Dialog,
   DialogBody,
   DialogContent,
   DialogHeader,
   DialogTitle,
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
 } from "./overlays.js";
 
 afterEach(() => {
@@ -198,5 +227,119 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
     ).toBeTruthy();
     expect(screen.getByText("15.2:1")).toBeTruthy();
     expect(screen.getByRole("button", { name: "新建主题" })).toBeTruthy();
+  });
+
+  it("支持分段 Progress、Checkbox 半选、Badge asChild、ScrollArea、KbdGroup 与无遮罩 Dialog", () => {
+    const { container } = render(
+      <div>
+        <Badge asChild variant="ghost">
+          <a href="#preview">文档链接</a>
+        </Badge>
+        <Progress
+          value={80}
+          segments={[
+            { id: "sys", percent: 0.3 },
+            { id: "user", percent: 0.7 },
+          ]}
+        />
+        <Checkbox aria-label="部分选中" checked="indeterminate" />
+        <KbdGroup>
+          <Kbd>⌘</Kbd>
+          <Kbd>K</Kbd>
+        </KbdGroup>
+        <ScrollArea className="h-20">
+          <div>可滚动内容</div>
+        </ScrollArea>
+        <Select defaultValue="a">
+          <SelectTrigger variant="outline" size="sm" aria-label="选择分组项">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              <SelectLabel>分组</SelectLabel>
+              <SelectItem value="a">选项一</SelectItem>
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        <Popover open>
+          <PopoverTrigger asChild>
+            <Button>触发气泡</Button>
+          </PopoverTrigger>
+          <PopoverContent>
+            <PopoverHeader>
+              <PopoverTitle>气泡标题</PopoverTitle>
+              <PopoverDescription>气泡说明</PopoverDescription>
+            </PopoverHeader>
+          </PopoverContent>
+        </Popover>
+        <ContextMenu>
+          <ContextMenuTrigger>右键区域</ContextMenuTrigger>
+          <ContextMenuContent>
+            <ContextMenuItem>复制</ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+      </div>,
+    );
+
+    const link = screen.getByRole("link", { name: "文档链接" });
+    expect(link.getAttribute("data-slot")).toBe("badge");
+
+    const progress = screen.getByRole("progressbar");
+    expect(progress.getAttribute("aria-valuenow")).toBe("80");
+    expect(
+      progress.querySelectorAll('[data-slot="progress-indicator"] > span')
+        .length,
+    ).toBe(2);
+
+    const checkbox = screen.getByRole("checkbox", { name: "部分选中" });
+    expect(checkbox.getAttribute("data-state")).toBe("indeterminate");
+
+    expect(container.querySelector('[data-slot="kbd-group"]')).toBeTruthy();
+    expect(
+      container.querySelector('[data-slot="scroll-area-viewport"]'),
+    ).toBeTruthy();
+    expect(screen.getByText("气泡标题")).toBeTruthy();
+    expect(screen.getByText("右键区域")).toBeTruthy();
+
+    cleanup();
+    render(
+      <Dialog open>
+        <DialogContent size="auto" showOverlay={false}>
+          <DialogHeader>
+            <DialogTitle>无遮罩浮窗</DialogTitle>
+          </DialogHeader>
+        </DialogContent>
+      </Dialog>,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.getAttribute("data-size")).toBe("auto");
+    expect(document.querySelector('[data-slot="dialog-overlay"]')).toBeNull();
+  });
+
+  it("Select 在无空值选项时保留 placeholder，在含空值选项时正确选中空项", () => {
+    render(
+      <div>
+        <Select value="">
+          <SelectTrigger aria-label="未选择下拉">
+            <SelectValue placeholder="请选择" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="opt-1">选项一</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value="">
+          <SelectTrigger aria-label="含全部下拉">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">全部</SelectItem>
+            <SelectItem value="human">人工</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>,
+    );
+
+    expect(screen.getByText("请选择")).toBeTruthy();
+    expect(screen.getByText("全部")).toBeTruthy();
   });
 });

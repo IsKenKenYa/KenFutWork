@@ -1,7 +1,7 @@
 "use client";
 
 import { cva, type VariantProps } from "class-variance-authority";
-import { CheckIcon } from "lucide-react";
+import { CheckIcon, MinusIcon } from "lucide-react";
 import {
   Checkbox as CheckboxPrimitive,
   Label as LabelPrimitive,
@@ -10,11 +10,12 @@ import {
 import * as React from "react";
 import { cn } from "../lib/cn.js";
 
-const inputVariants = cva(
+export const inputVariants = cva(
   "w-full min-w-0 rounded-[var(--kf-radius-md)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] text-[var(--kf-fg)] transition-[border-color,background-color] duration-[var(--kf-duration-fast)] placeholder:text-[var(--kf-fg-subtle)] hover:border-[var(--kf-border-strong)] focus-visible:border-[var(--kf-focus-ring)] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-[var(--kf-destructive)]",
   {
     variants: {
       size: {
+        xs: "min-h-[var(--kf-control-h-xs)] rounded-[var(--kf-radius-xs)] px-2 text-xs",
         sm: "min-h-[var(--kf-control-h-sm)] px-2.5 text-xs",
         default: "min-h-[var(--kf-control-h-md)] px-3 text-sm",
         lg: "min-h-[var(--kf-control-h-lg)] px-3.5 text-sm",
@@ -27,10 +28,13 @@ const inputVariants = cva(
 );
 
 export type InputProps = Omit<React.ComponentProps<"input">, "size"> &
-  VariantProps<typeof inputVariants>;
+  VariantProps<typeof inputVariants> & {
+    htmlSize?: number;
+  };
 
 export function Input({
   className,
+  htmlSize,
   size = "default",
   type,
   ...props
@@ -38,6 +42,7 @@ export function Input({
   return (
     <input
       type={type}
+      size={htmlSize}
       data-slot="input"
       data-size={size}
       className={cn(inputVariants({ size, className }))}
@@ -146,20 +151,24 @@ export function FormField({
 
 export function Switch({
   className,
+  size = "default",
   ...props
-}: React.ComponentProps<typeof SwitchPrimitive.Root>) {
+}: React.ComponentProps<typeof SwitchPrimitive.Root> & {
+  size?: "sm" | "default";
+}) {
   return (
     <SwitchPrimitive.Root
       data-slot="switch"
+      data-size={size}
       className={cn(
-        "peer inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-[var(--kf-input-border)] bg-[var(--kf-bg-alt)] p-0.5 transition-[background-color,border-color] duration-[var(--kf-duration-fast)] data-[state=checked]:border-[var(--kf-primary)] data-[state=checked]:bg-[var(--kf-primary)] disabled:cursor-not-allowed disabled:opacity-50",
+        "peer group/switch inline-flex shrink-0 cursor-pointer items-center rounded-full border border-[var(--kf-input-border)] bg-[var(--kf-bg-alt)] p-0.5 transition-[background-color,border-color] duration-[var(--kf-duration-fast)] data-[size=default]:h-5 data-[size=default]:w-9 data-[size=sm]:h-4 data-[size=sm]:w-7 data-[state=checked]:border-[var(--kf-primary)] data-[state=checked]:bg-[var(--kf-primary)] disabled:cursor-not-allowed disabled:opacity-50",
         className,
       )}
       {...props}
     >
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
-        className="pointer-events-none block size-3.5 rounded-full bg-[var(--kf-fg-muted)] transition-transform duration-[var(--kf-duration-fast)] data-[state=checked]:translate-x-4 data-[state=checked]:bg-[var(--kf-primary-fg)]"
+        className="pointer-events-none block rounded-full bg-[var(--kf-fg-muted)] transition-transform duration-[var(--kf-duration-fast)] group-data-[size=default]/switch:size-3.5 group-data-[size=sm]/switch:size-3 group-data-[size=default]/switch:data-[state=checked]:translate-x-4 group-data-[size=sm]/switch:data-[state=checked]:translate-x-3 data-[state=checked]:bg-[var(--kf-primary-fg)]"
       />
     </SwitchPrimitive.Root>
   );
@@ -167,19 +176,50 @@ export function Switch({
 
 export function Checkbox({
   className,
+  checkIconStrokeWidth,
   ...props
-}: React.ComponentProps<typeof CheckboxPrimitive.Root>) {
+}: React.ComponentProps<typeof CheckboxPrimitive.Root> & {
+  checkIconStrokeWidth?: number;
+}) {
   return (
     <CheckboxPrimitive.Root
       data-slot="checkbox"
       className={cn(
-        "peer inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[var(--kf-radius-xs)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] text-[var(--kf-primary-fg)] transition-[background-color,border-color] duration-[var(--kf-duration-fast)] data-[state=checked]:border-[var(--kf-primary)] data-[state=checked]:bg-[var(--kf-primary)] disabled:cursor-not-allowed disabled:opacity-50",
+        "peer inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[var(--kf-radius-xs)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] text-[var(--kf-primary-fg)] transition-[background-color,border-color] duration-[var(--kf-duration-fast)] data-[state=checked]:border-[var(--kf-primary)] data-[state=checked]:bg-[var(--kf-primary)] data-[state=indeterminate]:border-[var(--kf-primary)] data-[state=indeterminate]:bg-[var(--kf-primary)] disabled:cursor-not-allowed disabled:opacity-50",
         className,
       )}
       {...props}
     >
-      <CheckboxPrimitive.Indicator className="inline-flex items-center justify-center">
-        <CheckIcon aria-hidden="true" className="size-3 stroke-[2.5]" />
+      <CheckboxPrimitive.Indicator
+        data-slot="checkbox-indicator"
+        className="inline-flex items-center justify-center [&[data-state=indeterminate]_[data-slot=checkbox-checked-icon]]:hidden [&[data-state=indeterminate]_[data-slot=checkbox-indeterminate-icon]]:block"
+      >
+        <CheckIcon
+          data-slot="checkbox-checked-icon"
+          aria-hidden="true"
+          className={cn(
+            "size-3",
+            checkIconStrokeWidth === undefined
+              ? "stroke-[2.5]"
+              : "[&_path]:[vector-effect:non-scaling-stroke]",
+          )}
+          {...(checkIconStrokeWidth !== undefined
+            ? { strokeWidth: checkIconStrokeWidth }
+            : {})}
+        />
+        <MinusIcon
+          data-slot="checkbox-indeterminate-icon"
+          aria-hidden="true"
+          className={cn(
+            "hidden size-3",
+            checkIconStrokeWidth === undefined
+              ? "stroke-[2.5]"
+              : "[&_path]:[vector-effect:non-scaling-stroke]",
+          )}
+          {...(checkIconStrokeWidth !== undefined
+            ? { strokeWidth: checkIconStrokeWidth }
+            : {})}
+        />
       </CheckboxPrimitive.Indicator>
     </CheckboxPrimitive.Root>
   );

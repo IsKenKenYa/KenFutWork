@@ -279,8 +279,9 @@ it("插件市场页去掉副标题、顶栏齿轮与内侧市场源按钮，刷�
   expect(within(dialog).queryByText("外部市场源未接入")).toBeNull();
   const openAdd = within(dialog).getByTestId("plugin-store-sources-open-add");
   expect(openAdd.textContent?.trim()).toBe("添加插件市场");
+  expect(openAdd.getAttribute("data-variant")).toBe("outline");
   expect(openAdd.className).not.toContain("bg-primary");
-  expect(openAdd.className).toContain("border-border");
+  expect(openAdd.className).not.toContain("bg-[var(--kf-primary)]");
   await userEvent.click(openAdd);
   const addDialog = await screen.findByTestId("market-source-add-dialog");
   expect(

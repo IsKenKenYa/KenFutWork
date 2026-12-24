@@ -832,6 +832,34 @@
   --color-tag: #263248;
 }
 
+/* ── 存量皮肤反向镜像到 --kf-* 令牌，确保 @kenfutwork/ui 组件在全部 8 套皮肤下视觉完全一致 ── */
+:root[data-ui-theme="deepseek-harness"],
+:root[data-ui-theme="warm-paper"],
+:root[data-ui-theme="nordic-slate"] {
+  --kf-bg: var(--background);
+  --kf-bg-alt: var(--muted);
+  --kf-sidebar: var(--sidebar);
+  --kf-panel: var(--color-panel);
+  --kf-card: var(--card);
+  --kf-popover: var(--popover);
+  --kf-input: var(--input);
+  --kf-fg: var(--foreground);
+  --kf-fg-muted: var(--muted-foreground);
+  --kf-fg-subtle: var(--color-foreground-subtle);
+  --kf-border: var(--border);
+  --kf-border-strong: var(--color-border-hover);
+  --kf-input-border: var(--border);
+  --kf-primary: var(--primary);
+  --kf-primary-hover: var(--primary);
+  --kf-primary-fg: var(--primary-foreground);
+  --kf-accent: var(--accent);
+  --kf-accent-fg: var(--accent-foreground);
+  --kf-surface: var(--color-surface);
+  --kf-surface-hover: var(--color-surface-hover);
+  --kf-selected: var(--color-selected);
+  --kf-focus-ring: var(--ring);
+}
+
 /* ── KenFut DesignSystem 内置风格包单源桥接（直接消费 packages/ui/src/styles/themes.css 的 --kf-* 令牌） ── */
 :root[data-ui-theme="kenfut-studio"],
 :root[data-ui-theme="swiss-grid"],

@@ -39,14 +39,14 @@ function stripComments(source) {
 const LEGACY_ADHOC_MODAL_ALLOWLIST = new Set([]);
 
 /**
- * 历史 ZCode 内部 Radix UI 直接导入只许减不许增（Phase 6 吸收归一后清零）。
+ * 历史 ZCode 内部 Radix UI 直接导入只许减不许增（18 组基础原语已归并至 @kenfutwork/ui，余 6 项专有组件 + reasoning）。
  */
 const LEGACY_ZCODE_RADIX_PREFIX =
   "apps/web/src/components/workbench/zcode/components/ui/";
 const LEGACY_ZCODE_RADIX_EXTRA = new Set([
   "apps/web/src/components/workbench/zcode/components/ai-elements/reasoning.tsx",
 ]);
-const LEGACY_ZCODE_RADIX_MAX_COUNT = 21;
+const LEGACY_ZCODE_RADIX_MAX_COUNT = 7;
 
 test("禁止在 apps/web 新增手搓 fixed inset-0 全屏弹窗（必须复用 @kenfutwork/ui Dialog）", () => {
   const files = walkFiles("apps/web/src", /\.tsx$/u);

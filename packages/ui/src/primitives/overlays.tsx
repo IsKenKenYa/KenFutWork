@@ -1,7 +1,8 @@
 "use client";
 
-import { XIcon } from "lucide-react";
+import { ChevronRightIcon, XIcon } from "lucide-react";
 import {
+  ContextMenu as ContextMenuPrimitive,
   Dialog as DialogPrimitive,
   Popover as PopoverPrimitive,
   Tooltip as TooltipPrimitive,
@@ -10,13 +11,14 @@ import * as React from "react";
 import { cn } from "../lib/cn.js";
 import { Button } from "./actions.js";
 
-export type DialogSize = "sm" | "md" | "lg" | "xl";
+export type DialogSize = "sm" | "md" | "lg" | "xl" | "auto";
 
 const DIALOG_SIZE_CLASS: Record<DialogSize, string> = {
   sm: "sm:max-w-sm",
   md: "sm:max-w-lg",
   lg: "sm:max-w-2xl",
   xl: "sm:max-w-4xl",
+  auto: "",
 };
 
 type DialogContextValue = {
@@ -117,6 +119,8 @@ export function DialogContent({
   children,
   size = "md",
   showCloseButton = true,
+  showOverlay = true,
+  overlayClassName,
   closeLabel = "关闭对话框",
   portalProps,
   overlayProps,
@@ -124,6 +128,8 @@ export function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   size?: DialogSize;
   showCloseButton?: boolean;
+  showOverlay?: boolean;
+  overlayClassName?: string;
   closeLabel?: string;
   portalProps?: React.ComponentProps<typeof DialogPrimitive.Portal> & {
     keepMounted?: boolean;
@@ -175,21 +181,24 @@ export function DialogContent({
 
   return (
     <DialogPortal {...restPortalProps} {...(forceMount ? { forceMount } : {})}>
-      <DialogOverlay
-        {...(shouldKeepMounted ? { forceMount: true as const } : {})}
-        {...overlayProps}
-        className={cn(
-          shouldKeepMounted && "data-[state=closed]:hidden",
-          overlayProps?.className,
-        )}
-      />
+      {showOverlay ? (
+        <DialogOverlay
+          {...(shouldKeepMounted ? { forceMount: true as const } : {})}
+          {...overlayProps}
+          className={cn(
+            shouldKeepMounted && "data-[state=closed]:hidden",
+            overlayClassName,
+            overlayProps?.className,
+          )}
+        />
+      ) : null}
       <DialogPrimitive.Content
         ref={setContentEl}
         data-slot="dialog-content"
         data-size={size}
         {...(shouldKeepMounted ? { forceMount: true as const } : {})}
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid max-h-[min(88dvh,820px)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-[var(--kf-radius-xl)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-5 text-sm text-[var(--kf-fg)] shadow-[var(--kf-shadow-lg)] duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "fixed top-1/2 left-1/2 z-50 grid max-h-[min(88dvh,820px)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-[var(--kf-radius-xl)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-5 text-sm text-[var(--kf-fg)] shadow-[var(--kf-shadow-lg)] duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
           DIALOG_SIZE_CLASS[size],
           shouldKeepMounted && "data-[state=closed]:hidden",
           className,
@@ -204,7 +213,7 @@ export function DialogContent({
               variant="ghost"
               size="icon-sm"
               aria-label={closeLabel}
-              className="absolute top-3 right-3"
+              className="absolute top-3 right-3 z-20 [app-region:no-drag]"
             >
               <XIcon aria-hidden="true" className="size-4" />
             </Button>
@@ -244,14 +253,20 @@ export function DialogBody({
 export function DialogFooter({
   className,
   showCloseButton = false,
+  plain = false,
   children,
   ...props
-}: React.ComponentProps<"div"> & { showCloseButton?: boolean }) {
+}: React.ComponentProps<"div"> & {
+  showCloseButton?: boolean;
+  plain?: boolean;
+}) {
   return (
     <div
       data-slot="dialog-footer"
       className={cn(
-        "-mx-5 -mb-5 flex flex-col-reverse gap-2 rounded-b-[var(--kf-radius-xl)] border-t border-[var(--kf-border)] bg-[var(--kf-bg-alt)]/70 px-5 py-3.5 sm:flex-row sm:justify-end",
+        plain
+          ? "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"
+          : "-mx-5 -mb-5 flex flex-col-reverse gap-2 rounded-b-[var(--kf-radius-xl)] border-t border-[var(--kf-border)] bg-[var(--kf-bg-alt)]/70 px-5 py-3.5 sm:flex-row sm:justify-end",
         className,
       )}
       {...props}
@@ -448,12 +463,166 @@ export function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          "z-50 w-72 origin-(--radix-popover-content-transform-origin) rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-4 text-sm text-[var(--kf-fg)] shadow-[var(--kf-shadow-md)] duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "z-[60] w-72 origin-(--radix-popover-content-transform-origin) rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-4 text-sm text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)] duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className,
         )}
         {...props}
       />
     </PopoverPrimitive.Portal>
+  );
+}
+
+export function PopoverHeader({
+  className,
+  ...props
+}: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="popover-header"
+      className={cn("flex flex-col gap-1 text-sm", className)}
+      {...props}
+    />
+  );
+}
+
+export function PopoverTitle({
+  className,
+  ...props
+}: React.ComponentProps<"h2">) {
+  return (
+    <div
+      data-slot="popover-title"
+      className={cn("text-sm font-medium text-[var(--kf-fg)]", className)}
+      {...props}
+    />
+  );
+}
+
+export function PopoverDescription({
+  className,
+  ...props
+}: React.ComponentProps<"p">) {
+  return (
+    <p
+      data-slot="popover-description"
+      className={cn("text-xs text-[var(--kf-fg-muted)]", className)}
+      {...props}
+    />
+  );
+}
+
+/* ── 右键上下文菜单（ContextMenu） ── */
+export function ContextMenu(
+  props: React.ComponentProps<typeof ContextMenuPrimitive.Root>,
+) {
+  return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />;
+}
+
+export function ContextMenuTrigger(
+  props: React.ComponentProps<typeof ContextMenuPrimitive.Trigger>,
+) {
+  return (
+    <ContextMenuPrimitive.Trigger data-slot="context-menu-trigger" {...props} />
+  );
+}
+
+export function ContextMenuContent({
+  className,
+  ...props
+}: React.ComponentProps<typeof ContextMenuPrimitive.Content>) {
+  return (
+    <ContextMenuPrimitive.Portal>
+      <ContextMenuPrimitive.Content
+        data-slot="context-menu-content"
+        className={cn(
+          "z-[60] flex min-w-44 origin-(--radix-context-menu-content-transform-origin) flex-col gap-0.5 overflow-hidden rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          className,
+        )}
+        {...props}
+      />
+    </ContextMenuPrimitive.Portal>
+  );
+}
+
+export function ContextMenuItem({
+  className,
+  inset,
+  variant = "default",
+  ...props
+}: React.ComponentProps<typeof ContextMenuPrimitive.Item> & {
+  inset?: boolean;
+  variant?: "default" | "destructive";
+}) {
+  return (
+    <ContextMenuPrimitive.Item
+      data-slot="context-menu-item"
+      data-inset={inset}
+      data-variant={variant}
+      className={cn(
+        "group/context-menu-item relative flex min-h-7 cursor-pointer items-center gap-2 rounded-[var(--kf-radius-sm)] px-2 py-1 text-sm text-[var(--kf-fg)] outline-hidden select-none data-[highlighted]:bg-[var(--kf-accent)] data-[highlighted]:text-[var(--kf-accent-fg)] data-inset:pl-7 data-[variant=destructive]:text-[var(--kf-destructive)] data-[variant=destructive]:data-[highlighted]:bg-[var(--kf-destructive-surface)] data-[variant=destructive]:data-[highlighted]:text-[var(--kf-destructive)] data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function ContextMenuSeparator({
+  className,
+  ...props
+}: React.ComponentProps<typeof ContextMenuPrimitive.Separator>) {
+  return (
+    <ContextMenuPrimitive.Separator
+      data-slot="context-menu-separator"
+      className={cn("-mx-1 my-1 h-px bg-[var(--kf-border)]", className)}
+      {...props}
+    />
+  );
+}
+
+export function ContextMenuSub(
+  props: React.ComponentProps<typeof ContextMenuPrimitive.Sub>,
+) {
+  return <ContextMenuPrimitive.Sub data-slot="context-menu-sub" {...props} />;
+}
+
+export function ContextMenuSubTrigger({
+  className,
+  inset,
+  children,
+  ...props
+}: React.ComponentProps<typeof ContextMenuPrimitive.SubTrigger> & {
+  inset?: boolean;
+}) {
+  return (
+    <ContextMenuPrimitive.SubTrigger
+      data-slot="context-menu-sub-trigger"
+      data-inset={inset}
+      className={cn(
+        "flex min-h-7 cursor-pointer items-center gap-2 rounded-[var(--kf-radius-sm)] px-2 py-1 text-sm text-[var(--kf-fg)] outline-hidden select-none data-[highlighted]:bg-[var(--kf-accent)] data-[highlighted]:text-[var(--kf-accent-fg)] data-inset:pl-7 data-[state=open]:bg-[var(--kf-accent)] data-[state=open]:text-[var(--kf-accent-fg)] data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        className,
+      )}
+      {...props}
+    >
+      {children}
+      <ChevronRightIcon aria-hidden="true" className="ml-auto size-4" />
+    </ContextMenuPrimitive.SubTrigger>
+  );
+}
+
+export function ContextMenuSubContent({
+  className,
+  ...props
+}: React.ComponentProps<typeof ContextMenuPrimitive.SubContent>) {
+  return (
+    <ContextMenuPrimitive.SubContent
+      data-slot="context-menu-sub-content"
+      className={cn(
+        "z-[60] flex min-w-32 origin-(--radix-context-menu-content-transform-origin) flex-col gap-0.5 overflow-hidden rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+        className,
+      )}
+      {...props}
+    />
   );
 }
 
