@@ -41,7 +41,8 @@ interface SessionBranchTreePopoverProps {
 
 /**
  * 对话分支切换弹窗（KenFutWork 宿主件）：
- * 默认根分支与当前工作区 Git 分支名（默认 main）保持同步，支持分叉层级展示、行内重命名与一键切换。
+ * 与工作台原生下拉菜单使用统一的 bg-menu、字号、圆角与间距体系；
+ * 默认根分支与当前工作区 Git 分支名（默认 main）保持同步。
  */
 export function SessionBranchTreePopover({
   threadId,
@@ -189,8 +190,8 @@ export function SessionBranchTreePopover({
               : "对话分支"
           }
           className={cn(
-            "h-7 gap-1.5 rounded-lg border border-border/60 bg-background/80 px-2 text-ui-sm font-normal text-foreground shadow-none hover:border-border hover:bg-hover [app-region:no-drag]",
-            open && "border-border bg-selected/70",
+            "h-7 gap-1.5 rounded-lg px-2 text-ui-base font-normal text-foreground-subtle hover:bg-hover hover:text-foreground [app-region:no-drag]",
+            open && "bg-selected text-foreground",
             className,
           )}
         >
@@ -198,16 +199,16 @@ export function SessionBranchTreePopover({
             className="size-3.5 shrink-0 text-foreground-subtle"
             aria-hidden="true"
           />
-          <span className="max-w-28 truncate font-mono text-xs font-medium text-foreground">
+          <span className="max-w-28 truncate text-foreground">
             {triggerText}
           </span>
           {rows.length > 1 ? (
-            <span className="rounded-full bg-surface px-1.5 py-0.5 font-mono text-[10px] leading-none text-foreground-subtle tabular-nums">
+            <span className="rounded-full bg-surface px-1.5 text-[11px] leading-4 text-foreground-subtle tabular-nums">
               {rows.length}
             </span>
           ) : null}
           <ChevronDownIcon
-            className="size-3 shrink-0 text-foreground-subtlest"
+            className="size-3 shrink-0 opacity-60"
             aria-hidden="true"
           />
         </Button>
@@ -216,16 +217,16 @@ export function SessionBranchTreePopover({
         align={align}
         side="bottom"
         sideOffset={6}
-        className="w-72 overflow-hidden rounded-xl border border-border/80 bg-popover p-0 text-popover-foreground shadow-lg"
+        className="w-64 rounded-xl border border-border/60 bg-menu p-1.5 text-foreground shadow-md"
       >
-        <div className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2">
+        <div className="flex items-center justify-between gap-2 px-2 py-1">
           <div className="flex min-w-0 items-center gap-1.5">
-            <span className="text-xs font-medium text-foreground">
+            <span className="text-xs font-medium text-foreground-subtle">
               对话分支
             </span>
             {syncedGitBranch ? (
               <span
-                className="max-w-32 truncate rounded-md bg-surface px-1.5 py-0.5 font-mono text-[10px] text-foreground-subtle"
+                className="max-w-28 truncate rounded bg-surface px-1.5 py-0.5 text-[11px] leading-none text-foreground-subtle"
                 title={`已与当前 Git 分支 ${syncedGitBranch} 同步`}
               >
                 Git · {syncedGitBranch}
@@ -240,7 +241,7 @@ export function SessionBranchTreePopover({
             title="刷新分支"
             disabled={loading}
             onClick={() => void loadTree()}
-            className="size-6 rounded-md text-foreground-subtle hover:bg-hover hover:text-foreground"
+            className="size-6 rounded-md text-foreground-subtle hover:bg-menu-hover hover:text-foreground"
           >
             {loading ? (
               <LoaderIcon className="size-3.5 animate-spin" />
@@ -253,20 +254,20 @@ export function SessionBranchTreePopover({
         {errorMessage ? (
           <div
             role="alert"
-            className="mx-2 mt-2 rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs text-destructive"
+            className="mx-1 my-1 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
           >
             {errorMessage}
           </div>
         ) : null}
 
         {rows.length === 0 ? (
-          <div className="px-3 py-5 text-center text-xs text-foreground-subtle">
+          <div className="px-2 py-4 text-center text-ui-base text-foreground-subtle">
             {loading ? "读取中…" : "暂无分支"}
           </div>
         ) : (
           <ul
             aria-label="分支列表"
-            className="max-h-72 space-y-0.5 overflow-y-auto p-1.5"
+            className="mt-0.5 max-h-64 space-y-0.5 overflow-y-auto"
           >
             {rows.map(({ branch, depth, displayName }) => {
               const isEditing = editingBranchId === branch.branchId;
@@ -279,10 +280,10 @@ export function SessionBranchTreePopover({
                   data-branch-id={branch.branchId}
                   data-branch-active={branch.active ? "true" : "false"}
                   className={cn(
-                    "group rounded-lg px-2 py-1.5 transition-colors",
+                    "group rounded-lg px-2 py-1.5 text-ui-base transition-colors",
                     branch.active
                       ? "bg-selected/75 text-foreground"
-                      : "hover:bg-hover/70",
+                      : "hover:bg-menu-hover",
                   )}
                   style={{ marginLeft: `${indentPx}px` }}
                 >
@@ -304,7 +305,7 @@ export function SessionBranchTreePopover({
                             setDraftLabel("");
                           }
                         }}
-                        className="h-7 flex-1 rounded-md border-border/80 bg-background font-mono text-xs"
+                        className="h-7 flex-1 rounded-md border-border/70 bg-background text-ui-base"
                       />
                       <Button
                         type="button"
@@ -334,38 +335,36 @@ export function SessionBranchTreePopover({
                     </div>
                   ) : (
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 flex-1 items-start gap-2">
-                        <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center text-foreground-subtle">
-                          {depth > 0 ? (
-                            <CornerDownRightIcon className="size-3.5 text-foreground-subtlest" />
-                          ) : (
-                            <GitBranchIcon
-                              className={cn(
-                                "size-3.5",
-                                branch.active
-                                  ? "text-foreground"
-                                  : "text-foreground-subtle",
-                              )}
-                            />
-                          )}
-                        </span>
+                      <div className="flex min-w-0 flex-1 items-center gap-2">
+                        {depth > 0 ? (
+                          <CornerDownRightIcon className="size-3.5 shrink-0 text-foreground-subtlest" />
+                        ) : (
+                          <GitBranchIcon
+                            className={cn(
+                              "size-3.5 shrink-0",
+                              branch.active
+                                ? "text-foreground"
+                                : "text-foreground-subtle",
+                            )}
+                          />
+                        )}
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="truncate font-mono text-xs font-medium text-foreground">
+                            <span className="truncate font-medium text-foreground">
                               {displayName}
                             </span>
                             {branch.forkEventSeq !== null ? (
-                              <span className="shrink-0 rounded bg-surface px-1 py-0.5 font-mono text-[10px] leading-none text-foreground-subtlest">
+                              <span className="shrink-0 font-mono text-[11px] text-foreground-subtlest">
                                 #{branch.forkEventSeq}
                               </span>
                             ) : null}
                           </div>
-                          <div className="mt-0.5 text-[11px] leading-tight text-foreground-subtle tabular-nums">
+                          <div className="text-xs text-foreground-subtle tabular-nums">
                             {branch.messageCount} 条消息
                           </div>
                         </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-1">
+                      <div className="flex shrink-0 items-center gap-0.5">
                         <Button
                           type="button"
                           variant="ghost"
@@ -377,7 +376,7 @@ export function SessionBranchTreePopover({
                             setEditingBranchId(branch.branchId);
                             setDraftLabel(branch.label ?? "");
                           }}
-                          className="size-6 rounded-md text-foreground-subtlest opacity-70 transition-opacity hover:bg-hover hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
+                          className="size-6 rounded-md text-foreground-subtle opacity-0 transition-opacity hover:bg-hover hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
                         >
                           <PencilIcon className="size-3" />
                         </Button>
@@ -395,12 +394,12 @@ export function SessionBranchTreePopover({
                         ) : (
                           <Button
                             type="button"
-                            variant="outline"
+                            variant="ghost"
                             size="sm"
                             aria-label={`切换分支 ${displayName}`}
                             disabled={Boolean(busyBranchId)}
                             onClick={() => void handleActivate(branch.branchId)}
-                            className="h-6 rounded-md border-border/70 bg-background px-2 text-[11px] font-medium text-foreground shadow-none hover:bg-hover"
+                            className="h-6 rounded-md px-2 text-xs font-medium text-foreground-subtle hover:bg-hover hover:text-foreground"
                           >
                             {isBusy ? "切换中…" : "切换"}
                           </Button>
@@ -413,12 +412,6 @@ export function SessionBranchTreePopover({
             })}
           </ul>
         )}
-
-        {rows.length === 1 && !errorMessage ? (
-          <div className="border-t border-border/50 bg-surface/40 px-3 py-1.5 text-[11px] text-foreground-subtlest">
-            编辑或重发历史消息时将自动分叉新分支
-          </div>
-        ) : null}
       </PopoverContent>
     </Popover>
   );

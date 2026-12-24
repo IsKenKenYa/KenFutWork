@@ -19,6 +19,7 @@ import {
 
 export interface WorkbenchSessionTarget extends PaneWorkspaceScope {
   readonly sessionId: string;
+  readonly title?: string;
 }
 
 interface WorkbenchSplitPlacementOptions {

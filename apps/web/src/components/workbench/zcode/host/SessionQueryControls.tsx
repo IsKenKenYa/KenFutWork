@@ -87,16 +87,16 @@ export function SessionQueryControls({
         align="end"
         side="bottom"
         sideOffset={6}
-        className="w-48 overflow-hidden rounded-xl border border-border/80 bg-popover p-1.5 text-popover-foreground shadow-lg"
+        className="w-48 rounded-xl border border-border/60 bg-menu p-1.5 text-foreground shadow-md"
       >
-        <div className="px-2 py-1 text-[11px] font-medium text-foreground-subtle">
+        <div className="px-2 py-1 text-xs font-medium text-foreground-subtle">
           导出当前会话
         </div>
         <button
           type="button"
           disabled={exporting}
           onClick={() => void exportSession("markdown")}
-          className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-hover disabled:opacity-50"
+          className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-ui-base text-foreground transition-colors hover:bg-menu-hover disabled:opacity-50"
         >
           <span className="inline-flex items-center gap-2">
             <FileText
@@ -105,7 +105,7 @@ export function SessionQueryControls({
             />
             导出 Markdown
           </span>
-          <span className="font-mono text-[10px] text-foreground-subtlest">
+          <span className="font-mono text-[11px] text-foreground-subtlest">
             .md
           </span>
         </button>
@@ -113,7 +113,7 @@ export function SessionQueryControls({
           type="button"
           disabled={exporting}
           onClick={() => void exportSession("json")}
-          className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-hover disabled:opacity-50"
+          className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-ui-base text-foreground transition-colors hover:bg-menu-hover disabled:opacity-50"
         >
           <span className="inline-flex items-center gap-2">
             <FileJson
@@ -122,7 +122,7 @@ export function SessionQueryControls({
             />
             导出 JSON
           </span>
-          <span className="font-mono text-[10px] text-foreground-subtlest">
+          <span className="font-mono text-[11px] text-foreground-subtlest">
             .json
           </span>
         </button>

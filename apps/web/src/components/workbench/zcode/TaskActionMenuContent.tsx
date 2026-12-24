@@ -1,4 +1,17 @@
 import { TID_V4_TASK_OPEN_IN_SPLIT } from "@zcode/shared";
+import {
+  Archive,
+  Columns2,
+  Copy,
+  FileText,
+  FolderOpen,
+  Hash,
+  MailOpen,
+  Pencil,
+  Pin,
+  PinOff,
+  ScrollText,
+} from "lucide-react";
 
 interface TaskActionMenuItemProps {
   children: React.ReactNode;
@@ -11,6 +24,8 @@ interface TaskActionMenuItemProps {
 interface TaskActionMenuSeparatorProps {
   key?: string;
 }
+
+const MENU_ICON_CLASS = "size-3.5 shrink-0 text-foreground-subtle";
 
 export function TaskActionMenuContent({
   intl,
@@ -48,8 +63,12 @@ export function TaskActionMenuContent({
   };
   isPinned: boolean;
   fileManagerLabel: string;
-  taskSessionFile: { loading: boolean; path: string | null; exists: boolean };
-  activeSessionId?: string | null;
+  taskSessionFile: {
+    loading: boolean;
+    path: string | null;
+    exists: boolean;
+  };
+  activeSessionId?: string | null | undefined;
   taskNativeSessionLogFile: {
     loading: boolean;
     path: string | null;
@@ -58,7 +77,7 @@ export function TaskActionMenuContent({
   disableTaskActions?: boolean;
   disableTaskTargetActions?: boolean;
   disablePinTaskAction?: boolean;
-  disabledReason?: string;
+  disabledReason?: string | undefined;
   hideMobileUnsupportedActions?: boolean;
   Item: React.ComponentType<TaskActionMenuItemProps>;
   Separator: React.ComponentType<TaskActionMenuSeparatorProps>;
@@ -66,17 +85,15 @@ export function TaskActionMenuContent({
   onStartRenameTask: () => void;
   onArchiveTask: () => void;
   onMarkTaskAsUnread: () => void;
-  /** 「在分屏打开」（仅桌面 shell 传入；手机远控不显示该入口）。 */
-  onOpenInSplitPane?: () => void;
-  /** 当前 session 或 pane 数达上限且目标无已有归属时禁用（保留布局与层级）。 */
+  onOpenInSplitPane?: (() => void) | undefined;
   openInSplitPaneDisabled?: boolean;
-  onOpenTaskFeedback?: () => void;
+  onOpenTaskFeedback: () => void;
   onOpenTaskPathInFileManager: () => void;
   onCopyWorkspacePath: () => void;
   onCopyTaskPath: () => void;
   onCopyTaskLogPath: () => void;
-  onCopySessionId?: () => void;
-  onViewModelTrajectory?: () => void;
+  onCopySessionId?: (() => void) | undefined;
+  onViewModelTrajectory?: (() => void) | undefined;
 }) {
   const taskTargetActionsDisabled =
     disableTaskActions || disableTaskTargetActions;
@@ -87,69 +104,71 @@ export function TaskActionMenuContent({
         disabled={taskTargetActionsDisabled || disablePinTaskAction}
         title={taskTargetActionsDisabled ? disabledReason : undefined}
         onSelect={() => {
-          if (!taskTargetActionsDisabled && !disablePinTaskAction) {
-            onTogglePinTask();
-          }
+          onTogglePinTask();
         }}
       >
-        {intl.formatMessage({
-          id: isPinned ? "taskList.unpin" : "taskList.pin",
-        })}
+        {isPinned ? (
+          <PinOff className={MENU_ICON_CLASS} aria-hidden="true" />
+        ) : (
+          <Pin className={MENU_ICON_CLASS} aria-hidden="true" />
+        )}
+        <span>
+          {intl.formatMessage({
+            id: isPinned ? "taskList.unpin" : "taskList.pin",
+          })}
+        </span>
       </Item>
       <Item
         disabled={taskTargetActionsDisabled}
-        title={disabledReason}
+        title={taskTargetActionsDisabled ? disabledReason : undefined}
         onSelect={() => {
-          if (!taskTargetActionsDisabled) {
-            onStartRenameTask();
-          }
+          onStartRenameTask();
         }}
       >
-        {intl.formatMessage({ id: "taskList.rename" })}
+        <Pencil className={MENU_ICON_CLASS} aria-hidden="true" />
+        <span>{intl.formatMessage({ id: "taskList.rename" })}</span>
       </Item>
       <Item
         disabled={taskTargetActionsDisabled}
-        title={disabledReason}
+        title={taskTargetActionsDisabled ? disabledReason : undefined}
         onSelect={() => {
-          if (!taskTargetActionsDisabled) {
-            onArchiveTask();
-          }
+          onArchiveTask();
         }}
       >
-        {intl.formatMessage({ id: "taskList.archive" })}
+        <Archive className={MENU_ICON_CLASS} aria-hidden="true" />
+        <span>{intl.formatMessage({ id: "taskList.archive" })}</span>
       </Item>
       <Item
         disabled={taskTargetActionsDisabled}
-        title={disabledReason}
+        title={taskTargetActionsDisabled ? disabledReason : undefined}
         onSelect={() => {
-          if (!taskTargetActionsDisabled) {
-            onMarkTaskAsUnread();
-          }
+          onMarkTaskAsUnread();
         }}
       >
-        {intl.formatMessage({ id: "taskList.markAsUnread" })}
+        <MailOpen className={MENU_ICON_CLASS} aria-hidden="true" />
+        <span>{intl.formatMessage({ id: "taskList.markUnread" })}</span>
       </Item>
       {onOpenInSplitPane ? (
         <Item
           data-testid={TID_V4_TASK_OPEN_IN_SPLIT}
-          disabled={taskTargetActionsDisabled || openInSplitPaneDisabled}
+          disabled={openInSplitPaneDisabled}
           onSelect={onOpenInSplitPane}
         >
-          {intl.formatMessage({ id: "taskList.openInSplitPane" })}
+          <Columns2 className={MENU_ICON_CLASS} aria-hidden="true" />
+          <span>{intl.formatMessage({ id: "v4Pane.openInSplit" })}</span>
         </Item>
       ) : null}
       <Separator />
       {!hideMobileUnsupportedActions ? (
         <Item
-          disabled={disableTaskActions}
-          title={disableTaskActions ? disabledReason : undefined}
+          disabled={taskTargetActionsDisabled || taskSessionFile.loading}
+          title={taskTargetActionsDisabled ? disabledReason : undefined}
           onSelect={() => {
-            if (!disableTaskActions) {
-              onOpenTaskPathInFileManager();
-            }
+            onOpenTaskPathInFileManager();
           }}
         >
-          {fileManagerLabel}
+          <FolderOpen className={MENU_ICON_CLASS} aria-hidden="true" />
+          <span>{fileManagerLabel}</span>
         </Item>
       ) : null}
       <Item
@@ -157,7 +176,8 @@ export function TaskActionMenuContent({
         title={disableTaskActions ? disabledReason : undefined}
         onSelect={onCopyWorkspacePath}
       >
-        {intl.formatMessage({ id: "appHeader.copyPath" })}
+        <Copy className={MENU_ICON_CLASS} aria-hidden="true" />
+        <span>{intl.formatMessage({ id: "appHeader.copyPath" })}</span>
       </Item>
       <Item
         disabled={
@@ -168,7 +188,8 @@ export function TaskActionMenuContent({
         title={taskTargetActionsDisabled ? disabledReason : undefined}
         onSelect={onCopyTaskPath}
       >
-        {intl.formatMessage({ id: "appHeader.copyTaskPath" })}
+        <FileText className={MENU_ICON_CLASS} aria-hidden="true" />
+        <span>{intl.formatMessage({ id: "appHeader.copyTaskPath" })}</span>
       </Item>
       <Item
         disabled={
@@ -179,17 +200,17 @@ export function TaskActionMenuContent({
         title={taskTargetActionsDisabled ? disabledReason : undefined}
         onSelect={onCopyTaskLogPath}
       >
-        {/* ZCode Agent 的日志路径可能先按运行时约定得出，当前日期文件尚未落盘。
-            复制动作只依赖路径字符串，不能把 exists=false 当成不可复制，否则菜单会表现成“不能点”。 */}
-        {intl.formatMessage({ id: "appHeader.copyLogPath" })}
+        <ScrollText className={MENU_ICON_CLASS} aria-hidden="true" />
+        <span>{intl.formatMessage({ id: "appHeader.copyLogPath" })}</span>
       </Item>
-      {onCopySessionId ? (
+      {activeSessionId && onCopySessionId ? (
         <Item
-          disabled={taskTargetActionsDisabled || !activeSessionId}
+          disabled={taskTargetActionsDisabled}
           title={taskTargetActionsDisabled ? disabledReason : undefined}
           onSelect={onCopySessionId}
         >
-          {intl.formatMessage({ id: "appHeader.copySessionId" })}
+          <Hash className={MENU_ICON_CLASS} aria-hidden="true" />
+          <span>{intl.formatMessage({ id: "appHeader.copySessionId" })}</span>
         </Item>
       ) : null}
     </>

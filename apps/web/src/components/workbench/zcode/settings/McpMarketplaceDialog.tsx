@@ -736,7 +736,9 @@ function useMarketplaceSnapshot(marketplace: McpMarketplace) {
     failed,
     loading: reading && !failed,
     refreshing,
-    refresh: () => void load(true),
+    refresh: (): void => {
+      void load(true);
+    },
   };
 }
 

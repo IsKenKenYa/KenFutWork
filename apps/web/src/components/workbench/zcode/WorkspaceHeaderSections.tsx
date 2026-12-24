@@ -49,6 +49,7 @@ import type {
 } from "@zui/WorkspaceHeaderSections/shared.js";
 import { applyTaskQueryCacheMutation } from "@zui/store/taskQueryCacheStore.js";
 import { useZCodeSessionStore } from "@zui/store/zcodeSessionStore.js";
+import { useV4SplitPaneEntry } from "@zui/v4/splitPaneEntryContext.js";
 import { useRemotePinnedTaskStore } from "@zui/store/remotePinnedTaskStore.js";
 import { useRemoteTimelineTaskStore } from "@zui/store/remoteTimelineTaskStore.js";
 import { TaskRenameDialog } from "@zui/TaskRenameDialog.js";
@@ -111,6 +112,7 @@ export function WorkspaceHeaderTitleSection({
   compact = false,
 }: WorkspaceHeaderTitleSectionProps) {
   const { intl } = useZCodeIntl();
+  const splitPaneEntry = useV4SplitPaneEntry();
   const openFeedbackSubmit = useFeedbackStore((state) => state.openSubmit);
   const confirmDialog = useConfirmDialog();
   const services = useWorkspaceServices(workspaceAbsPath, remoteSessionId, workspaceIdentity);
@@ -545,16 +547,6 @@ export function WorkspaceHeaderTitleSection({
           </>
         ) : null} */}
       </h1>
-      {!isDraftNewTask ? (
-        <span
-          data-testid={TID_WORKSPACE_LOCKED_DIRECTORY}
-          className="hidden max-w-56 shrink-0 items-center gap-1 rounded-md border border-border/60 px-1.5 py-0.5 text-xs text-foreground-subtle @max-[560px]/workspace-header:hidden @[36rem]/workspace-header:inline-flex"
-          title={`${intl.formatMessage({ id: "workspaceHeader.lockedDirectory" })} · ${workspaceAbsPath}`}
-        >
-          <Lock className="size-3 shrink-0" />
-          <span className="min-w-0 truncate">{lockedDirectoryName}</span>
-        </span>
-      ) : null}
       <div className="flex min-w-0 shrink-0 items-center gap-1">
         {!isDraftNewTask ? (
           <DropdownMenu open={taskMenuOpen} onOpenChange={setTaskMenuOpen}>
@@ -597,6 +589,24 @@ export function WorkspaceHeaderTitleSection({
                 hideMobileUnsupportedActions={simplifyForNarrowRemote}
                 Item={DropdownMenuItem}
                 Separator={DropdownMenuSeparator}
+                onOpenInSplitPane={
+                  splitPaneEntry.enabled && resolvedTaskActionTaskId
+                    ? () => {
+                        splitPaneEntry.openSession({
+                          workspacePath: workspaceAbsPath,
+                          ...(workspaceIdentity
+                            ? { workspaceIdentity }
+                            : {}),
+                          ...(remoteSessionId ? { remoteSessionId } : {}),
+                          sessionId: resolvedTaskActionTaskId,
+                          title: activeTaskTitle,
+                        });
+                      }
+                    : undefined
+                }
+                openInSplitPaneDisabled={
+                  disableTaskTargetActions || Boolean(readOnlyReason)
+                }
                 onTogglePinTask={() => {
                   if (!resolvedTaskActionTaskId) {
                     return;

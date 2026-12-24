@@ -226,6 +226,7 @@ export interface SelectionSideChatPaneTab {
   remoteSessionId?: string;
   parentSessionId: string;
   childSessionId: string;
+  title?: string;
   ordinal: number;
 }
 
@@ -533,6 +534,7 @@ export interface OpenSelectionSideChatRequest {
   remoteSessionId?: string;
   parentSessionId: string;
   childSessionId: string;
+  title?: string;
   /** active child 已确定不存在时，由宿主原子替换对应旧 tab。 */
   replacesChildSessionId?: string;
 }
@@ -856,6 +858,7 @@ function createSelectionSideChatPaneTab(
       : {}),
     parentSessionId: options.parentSessionId,
     childSessionId: options.childSessionId,
+    ...(options.title?.trim() ? { title: options.title.trim() } : {}),
     ordinal: options.ordinal,
   };
 }
