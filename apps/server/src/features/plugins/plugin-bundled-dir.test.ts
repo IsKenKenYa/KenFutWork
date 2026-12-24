@@ -187,6 +187,9 @@ describe("自带插件目录解析（打包布局契约）", () => {
     expect(localAgents?.files["assets/panel.html"]).toContain("./panel.js");
     expect(localAgents?.files["assets/panel.html"]).toContain("btn-refresh");
     expect(localAgents?.files["assets/panel.html"]).toContain("modal-dialog");
+    expect(localAgents?.files["assets/panel.html"]).not.toContain(
+      "backdrop-filter",
+    );
     expect(localAgents?.files["assets/panel.html"]).not.toContain("btn-add");
     expect(localAgents?.files["assets/panel.html"]).not.toContain("<footer");
     expect(localAgents?.files["assets/panel.js"]).toContain(

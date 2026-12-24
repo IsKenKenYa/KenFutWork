@@ -35,8 +35,8 @@
         --icon-cutout: #ffffff;
         --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.03);
         --shadow-card-hover: 0 4px 12px rgba(15, 23, 42, 0.06);
-        --shadow-modal: 0 20px 50px rgba(15, 23, 42, 0.18);
-        --backdrop: rgba(15, 23, 42, 0.36);
+        --shadow-modal: 0 14px 36px rgba(15, 23, 42, 0.14),
+          0 2px 8px rgba(15, 23, 42, 0.06);
         --scroll-thumb: rgba(15, 23, 42, 0.14);
         --scroll-thumb-hover: rgba(15, 23, 42, 0.24);
       }
@@ -70,8 +70,8 @@
           --icon-cutout: #18181b;
           --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.18);
           --shadow-card-hover: 0 6px 16px rgba(0, 0, 0, 0.28);
-          --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.52);
-          --backdrop: rgba(0, 0, 0, 0.56);
+          --shadow-modal: 0 18px 44px rgba(0, 0, 0, 0.48),
+            0 2px 10px rgba(0, 0, 0, 0.26);
           --scroll-thumb: rgba(255, 255, 255, 0.16);
           --scroll-thumb-hover: rgba(255, 255, 255, 0.28);
         }
@@ -355,7 +355,7 @@
         font-size: 13px;
       }
 
-      /* 居中配置弹窗 */
+      /* 居中配置弹窗（无遮罩、无模糊背景） */
       .modal-backdrop {
         position: fixed;
         inset: 0;
@@ -364,10 +364,7 @@
         align-items: center;
         justify-content: center;
         padding: 16px;
-        background: var(--backdrop);
-        backdrop-filter: blur(4px);
-        -webkit-backdrop-filter: blur(4px);
-        animation: fadeIn 0.14s ease-out;
+        background: transparent;
       }
       .modal-backdrop[hidden] {
         display: none;
@@ -386,7 +383,7 @@
         display: flex;
         flex-direction: column;
         border-radius: 14px;
-        border: 1px solid var(--card-border);
+        border: 1px solid var(--card-border-hover);
         background: var(--surface);
         box-shadow: var(--shadow-modal);
         overflow: hidden;
