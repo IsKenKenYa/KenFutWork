@@ -10,12 +10,18 @@ import {
   groupChatSummarySchema,
   harnessProviderListResponseSchema,
 } from "@kenfutwork/shared";
+import { getServerBaseUrl } from "@/lib/env";
+
+function apiUrl(path: string): string {
+  const base = getServerBaseUrl().replace(/\/$/u, "");
+  return base ? `${base}${path}` : path;
+}
 
 /** 读取已注册的 Harness 驱动与本机可用 Agent 清单。 */
 export async function fetchAvailableAgents(
   fetchImpl: typeof fetch = fetch,
 ): Promise<RegisteredHarnessProviderSummary[]> {
-  const response = await fetchImpl("/api/instance/harness-providers", {
+  const response = await fetchImpl(apiUrl("/api/instance/harness-providers"), {
     credentials: "include",
   });
   if (!response.ok) return [];
@@ -28,7 +34,7 @@ export async function fetchAvailableAgents(
 export async function fetchAgentConversations(
   fetchImpl: typeof fetch = fetch,
 ): Promise<GroupChatSummary[]> {
-  const response = await fetchImpl("/api/conversations/agents", {
+  const response = await fetchImpl(apiUrl("/api/conversations/agents"), {
     credentials: "include",
   });
   if (!response.ok) return [];
@@ -47,7 +53,7 @@ export async function updateConversationAgent(
   | { ok: false; status: number; message: string }
 > {
   const response = await fetchImpl(
-    `/api/conversations/${encodeURIComponent(conversationId)}/agent`,
+    apiUrl(`/api/conversations/${encodeURIComponent(conversationId)}/agent`),
     {
       method: "PATCH",
       credentials: "include",
@@ -79,7 +85,7 @@ export async function createGroupChat(
 ): Promise<
   { ok: true; group: GroupChatSummary } | { ok: false; message: string }
 > {
-  const response = await fetchImpl("/api/group-chats", {
+  const response = await fetchImpl(apiUrl("/api/group-chats"), {
     method: "POST",
     credentials: "include",
     headers: { "content-type": "application/json" },
@@ -96,6 +102,27 @@ export async function createGroupChat(
     return { ok: false, message: "响应格式无效" };
   }
   return { ok: true, group: parsed.data };
+}
+
+/** 删除多 Agent 群聊（服务端按墓碑规则清理状态、团队表与幂等回执）。 */
+export async function deleteGroupChat(
+  conversationId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const response = await fetchImpl(
+    apiUrl(`/api/group-chats/${encodeURIComponent(conversationId)}`),
+    {
+      method: "DELETE",
+      credentials: "include",
+    },
+  );
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as {
+      error?: { message?: string };
+    } | null;
+    return { ok: false, message: body?.error?.message ?? "删除群聊失败" };
+  }
+  return { ok: true };
 }
 
 /** 发送群聊消息并按显式 `@成员` 或默认管理员触发分派。 */
@@ -119,7 +146,7 @@ export async function sendGroupChatMessage(
   | { ok: false; status: number; message: string }
 > {
   const response = await fetchImpl(
-    `/api/group-chats/${encodeURIComponent(conversationId)}/messages`,
+    apiUrl(`/api/group-chats/${encodeURIComponent(conversationId)}/messages`),
     {
       method: "POST",
       credentials: "include",

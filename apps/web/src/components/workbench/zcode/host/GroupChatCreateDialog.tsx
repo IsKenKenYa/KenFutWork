@@ -6,6 +6,7 @@ import type {
 import { useState } from "react";
 import { AgentIcon } from "@/components/workbench/agent-icons";
 import { createGroupChat, inferAgentIconKind } from "@/lib/agent-directory";
+import { notifyGroupChatsChanged } from "./localAgentsPluginState";
 
 export function GroupChatCreateDialog({
   open,
@@ -82,6 +83,7 @@ export function GroupChatCreateDialog({
     setTitle("");
     setSelectedRefs([]);
     setAdminRef("");
+    notifyGroupChatsChanged();
     onCreated(result.group);
     onClose();
   };
@@ -113,7 +115,7 @@ export function GroupChatCreateDialog({
             type="text"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            placeholder="例如：代码评审小组"
+            placeholder="群聊名称"
             className="h-8 w-full rounded border border-border bg-input px-2 text-xs text-foreground"
           />
         </label>

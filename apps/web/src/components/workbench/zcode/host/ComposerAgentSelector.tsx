@@ -6,6 +6,10 @@ import {
   inferAgentIconKind,
   updateConversationAgent,
 } from "@/lib/agent-directory";
+import {
+  notifyGroupChatsChanged,
+  useLocalAgentsPluginEnabled,
+} from "./localAgentsPluginState";
 
 export interface ComposerAgentSelectorProps {
   conversationId?: string | null;
@@ -29,11 +33,16 @@ export function ComposerAgentSelector({
   onRequestNewChatWithAgent,
   onRequestBranchWithAgent,
 }: ComposerAgentSelectorProps) {
+  const pluginEnabled = useLocalAgentsPluginEnabled();
   const [agents, setAgents] = useState<RegisteredHarnessProviderSummary[]>([]);
   const [blockedTarget, setBlockedTarget] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!pluginEnabled) {
+      setAgents([]);
+      return;
+    }
     let cancelled = false;
     void fetchAvailableAgents().then((list) => {
       if (!cancelled) setAgents(list);
@@ -41,14 +50,15 @@ export function ComposerAgentSelector({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [pluginEnabled]);
 
   const availableAgents = agents.filter(
     (entry) => entry.available !== false || entry.id === selectedAgentRef,
   );
+  const hasExternalBinding =
+    selectedAgentRef !== "first-party" && selectedAgentRef.length > 0;
   const showControl =
-    availableAgents.length > 1 ||
-    (selectedAgentRef !== "first-party" && selectedAgentRef.length > 0);
+    hasExternalBinding || (pluginEnabled && availableAgents.length > 1);
 
   if (!showControl) return null;
 
@@ -78,6 +88,7 @@ export function ComposerAgentSelector({
         return;
       }
     }
+    notifyGroupChatsChanged();
     onSelectAgentRef?.(nextRef);
   };
 

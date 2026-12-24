@@ -45,6 +45,9 @@ import { TaskTitleOverflowText } from "@zui/components/TaskTitleOverflowText.js"
 import { createTaskWorkbenchDragPreview } from "@zui/lib/taskWorkbenchDragPreview.js";
 import { runUserAction } from "@zui/lib/userActionTelemetry.js";
 import { TaskRowActionButton } from "@zui/workspace-grouped-tasks/task-row-action-button.js";
+import { AgentIcon } from "@/components/workbench/agent-icons";
+import { inferAgentIconKind } from "@/lib/agent-directory";
+import { useConversationAgentRef } from "@zui/host/localAgentsPluginState.js";
 import { TaskWorkflowRunLines } from "@zui/components/workflow-run-line/TaskWorkflowRunLines.js";
 
 type TaskListItemIntl = {
@@ -357,6 +360,7 @@ export const MemoTaskItem = memo(function TaskListItem({
     // 如果同步取消确认，用户移动鼠标稍微离开任务行后确认按钮会消失，导致二次确认无法稳定完成。
   }, []);
 
+  const boundAgentRef = useConversationAgentRef(task.taskId);
   const leadingIndicator = useMemo(
     () => deriveTaskLeadingIndicator(task, taskActivity),
     [task, taskActivity],
@@ -571,6 +575,8 @@ export const MemoTaskItem = memo(function TaskListItem({
             />
           ) : leadingIndicator === "loading" ? (
             <LoaderIcon className="size-4 animate-spin text-foreground-subtle" />
+          ) : boundAgentRef ? (
+            <AgentIcon iconKind={inferAgentIconKind(boundAgentRef)} size="xs" />
           ) : showTimelineIdleIndicator ? (
             <span data-idle-indicator="true" className="h-1.5 w-1.5 rounded-full bg-border" />
           ) : null}

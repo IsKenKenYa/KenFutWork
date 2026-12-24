@@ -1428,26 +1428,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                 style={workspaceScrollMaskStyle}
               >
                 {workspaceTaskToolbar()}
-                <GroupChatListSection
-                  {...(activeCanvasProjectId
-                    ? { projectId: activeCanvasProjectId }
-                    : {})}
-                  activeConversationId={activeTaskId ?? null}
-                  onOpenConversation={(conversation) => {
-                    const matchedTab = workspaceTabs.find(
-                      (tab) =>
-                        parseLocalWorkspaceIdentity(
-                          tab.workspaceIdentity,
-                          tab.workspacePath,
-                        )?.projectId === conversation.projectId,
-                    );
-                    handleTaskRowSelect(
-                      matchedTab?.workspacePath ?? workspacePath,
-                      conversation.id,
-                      matchedTab?.workspaceIdentity ?? workspaceIdentity,
-                    );
-                  }}
-                />
                 {shouldShowPinnedTasks ? (
                   // 归档切换主任务区时不应隐藏 pinned。
                   // pinned 是全局置顶区，归档态保持置顶区可见。
@@ -1764,6 +1744,30 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                       </SortableContext>
                     </DndContext>
                   )}
+                  {!canvasSection &&
+                  (taskViewMode === "workspace" ||
+                    taskViewMode === "timeline") ? (
+                    <GroupChatListSection
+                      {...(activeCanvasProjectId
+                        ? { projectId: activeCanvasProjectId }
+                        : {})}
+                      activeConversationId={activeTaskId ?? null}
+                      onOpenConversation={(conversation) => {
+                        const matchedTab = workspaceTabs.find(
+                          (tab) =>
+                            parseLocalWorkspaceIdentity(
+                              tab.workspaceIdentity,
+                              tab.workspacePath,
+                            )?.projectId === conversation.projectId,
+                        );
+                        handleTaskRowSelect(
+                          matchedTab?.workspacePath ?? workspacePath,
+                          conversation.id,
+                          matchedTab?.workspaceIdentity ?? workspaceIdentity,
+                        );
+                      }}
+                    />
+                  ) : null}
                 </div>
               </div>
             </div>
