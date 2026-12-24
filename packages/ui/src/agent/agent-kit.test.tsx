@@ -83,6 +83,10 @@ describe("Layer 3 Agent 专属原语", () => {
 
     const btn = screen.getByRole("button", { name: /设计系统评审/ });
     expect(btn.getAttribute("aria-current")).toBe("true");
+    expect(
+      btn.querySelector("[data-slot='conversation-item-fallback-icon']")
+        ?.textContent,
+    ).toBe("设");
     fireEvent.click(btn);
     expect(onSelect).toHaveBeenCalledTimes(1);
 

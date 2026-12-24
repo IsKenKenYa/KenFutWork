@@ -26,6 +26,7 @@ export interface PluginThemeDefinition extends AppearanceCustomTheme {
 
 const pluginThemes = new Map<string, PluginThemeDefinition>();
 let appliedDynamicKeys: string[] = [];
+let lastAppliedFontSize: string | null = null;
 
 const GENERIC_FONT_FAMILIES = new Set([
   "serif",
@@ -213,7 +214,17 @@ export function applyAppearanceToDocument(
       Math.round(settings.typography.baseFontSizePx),
     ),
   );
-  root.style.setProperty("--ui-font-size", `${fontSize}px`);
+  const nextFontSize = `${fontSize}px`;
+  const existingFontSize = root.style.getPropertyValue("--ui-font-size").trim();
+  const isExternalLegacyFontSize =
+    existingFontSize !== "" &&
+    lastAppliedFontSize !== null &&
+    existingFontSize !== lastAppliedFontSize &&
+    nextFontSize === lastAppliedFontSize;
+  if (!isExternalLegacyFontSize) {
+    root.style.setProperty("--ui-font-size", nextFontSize);
+    lastAppliedFontSize = nextFontSize;
+  }
 
   const textFont = sanitizeFontFamily(settings.typography.textFontFamily);
   if (textFont) {
@@ -313,7 +324,7 @@ export function writeCachedAppearance(
   }
 }
 
-/** 无损迁移历史 localStorage 键（kenfutwork-ui-* / theme / zcode-theme）到新版五维结构。 */
+/** 无损迁移历史 localStorage 键（kenfutwork-ui-* / theme / zcode-theme / kenfut-canvas:theme / zcode-ui-font-size-px）到新版五维结构。 */
 export function migrateLegacyLocalAppearance(
   storage: Pick<Storage, "getItem">,
 ): AppearanceSettings | null {
@@ -322,13 +333,17 @@ export function migrateLegacyLocalAppearance(
   const legacyLayout = storage.getItem("kenfutwork-ui-layout");
   const legacyCustom = storage.getItem("kenfutwork-ui-custom-themes");
   const legacyMode = storage.getItem("theme") ?? storage.getItem("zcode-theme");
+  const legacyCanvasTheme = storage.getItem("kenfut-canvas:theme");
+  const legacyFontSizeRaw = storage.getItem("zcode-ui-font-size-px");
 
   if (
     !legacyTheme &&
     !legacyFonts &&
     !legacyLayout &&
     !legacyCustom &&
-    !legacyMode
+    !legacyMode &&
+    !legacyCanvasTheme &&
+    !legacyFontSizeRaw
   ) {
     return null;
   }
@@ -410,15 +425,34 @@ export function migrateLegacyLocalAppearance(
     }
   }
 
+  const parsedLegacyFontSize = legacyFontSizeRaw
+    ? Number(legacyFontSizeRaw)
+    : Number.NaN;
+  const baseFontSizePx = Number.isFinite(parsedLegacyFontSize)
+    ? Math.min(
+        APPEARANCE_FONT_SIZE_LIMITS.max,
+        Math.max(
+          APPEARANCE_FONT_SIZE_LIMITS.min,
+          Math.round(parsedLegacyFontSize),
+        ),
+      )
+    : DEFAULT_APPEARANCE_SETTINGS.typography.baseFontSizePx;
+
+  const trimmedCanvasTheme = legacyCanvasTheme?.trim() ?? "";
+  const canvasSync = trimmedCanvasTheme
+    ? { followWorkbench: false, overrideThemeId: trimmedCanvasTheme }
+    : DEFAULT_APPEARANCE_SETTINGS.canvasSync;
+
   return mergeAppearanceSettings(DEFAULT_APPEARANCE_SETTINGS, {
     colorMode,
     lightThemeId: mappedPack,
     darkThemeId: mappedPack,
     accentOverride,
     neutralPalette,
-    typography: { textFontFamily, codeFontFamily },
+    typography: { baseFontSizePx, textFontFamily, codeFontFamily },
     geometry: { radius },
     layout: { density },
+    canvasSync,
     customThemes,
   });
 }

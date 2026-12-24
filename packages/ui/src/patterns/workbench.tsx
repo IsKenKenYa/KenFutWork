@@ -480,10 +480,18 @@ export function SplitPane({
   className,
 }: SplitPaneProps) {
   const containerRef = React.useRef<HTMLDivElement | null>(null);
+  const cleanupDragRef = React.useRef<(() => void) | null>(null);
   const [ratio, setRatio] = React.useState(() =>
     Math.min(maxRatio, Math.max(minRatio, defaultRatio)),
   );
   const [dragging, setDragging] = React.useState(false);
+
+  React.useEffect(() => {
+    return () => {
+      cleanupDragRef.current?.();
+      cleanupDragRef.current = null;
+    };
+  }, []);
 
   const commitRatio = React.useCallback(
     (next: number) => {
@@ -497,8 +505,11 @@ export function SplitPane({
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!resizable) return;
     event.preventDefault();
+    cleanupDragRef.current?.();
+    const activePointerId = event.pointerId;
     setDragging(true);
     const onMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== activePointerId) return;
       const rect = containerRef.current?.getBoundingClientRect();
       if (!rect) return;
       const raw =
@@ -509,13 +520,21 @@ export function SplitPane({
         commitRatio(raw);
       }
     };
-    const onUp = () => {
+    const cleanup = () => {
       setDragging(false);
       window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointerup", onEnd);
+      window.removeEventListener("pointercancel", onEnd);
+      cleanupDragRef.current = null;
     };
+    const onEnd = (endEvent: PointerEvent) => {
+      if (endEvent.pointerId !== activePointerId) return;
+      cleanup();
+    };
+    cleanupDragRef.current = cleanup;
     window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onEnd);
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {

@@ -65,8 +65,12 @@ export function InstanceThemeSync() {
   const currentTheme = useRef(theme);
   const setThemeRef = useRef(setTheme);
   const appearanceCtxRef = useRef(appearanceCtx);
+  appearanceCtxRef.current = appearanceCtx;
   const persisted = useRef<ThemePreference | null>(null);
-  const persistedAppearance = useRef<string | null>(null);
+  const lastQueuedAppearance = useRef<string | null>(null);
+  const prevAppearanceColorMode = useRef<
+    AppearanceSettings["colorMode"] | null
+  >(appearanceCtx?.settings.colorMode ?? null);
   const writeVersion = useRef(0);
   const appearanceWriteVersion = useRef(0);
   const writeQueue = useRef<Promise<void>>(Promise.resolve());
@@ -81,15 +85,24 @@ export function InstanceThemeSync() {
     if (!instance) return;
     let cancelled = false;
     const requestedTheme = currentTheme.current;
+    const requestedLocalEditSeq = appearanceCtxRef.current?.localEditSeq ?? 0;
     void fetchInstanceSettings(null)
       .then(({ settings }) => {
         if (cancelled) return;
         hydrated.current = true;
         setHydrationVersion((version) => version + 1);
         persisted.current = settings.theme;
-        if ("appearance" in settings && settings.appearance) {
+        const editedDuringFetch =
+          (appearanceCtxRef.current?.localEditSeq ?? 0) !==
+          requestedLocalEditSeq;
+        if (editedDuringFetch) {
+          // 读取期间用户已修改本机外观：保留本机修改并触发后续串行写回。
+          lastQueuedAppearance.current = null;
+        } else if ("appearance" in settings && settings.appearance) {
           const parsedAppearance = parseAppearanceSettings(settings.appearance);
-          persistedAppearance.current = JSON.stringify(parsedAppearance);
+          const serialized = JSON.stringify(parsedAppearance);
+          lastQueuedAppearance.current = serialized;
+          prevAppearanceColorMode.current = parsedAppearance.colorMode;
           if (appearanceCtxRef.current) {
             appearanceCtxRef.current.replaceAppearance(parsedAppearance);
           } else {
@@ -99,9 +112,11 @@ export function InstanceThemeSync() {
             }
           }
         } else {
-          persistedAppearance.current = appearanceCtxRef.current
+          lastQueuedAppearance.current = appearanceCtxRef.current
             ? JSON.stringify(appearanceCtxRef.current.settings)
             : null;
+          prevAppearanceColorMode.current =
+            appearanceCtxRef.current?.settings.colorMode ?? null;
         }
         const next = toNextTheme(settings.theme);
         // 本机已显式选过 light/dark 时，以本机为准：实例设置只作为跨端同步目标，
@@ -128,7 +143,7 @@ export function InstanceThemeSync() {
         setHydrationVersion((version) => version + 1);
         // 读不到权威值时保留本机外观，但不在用户未操作时覆盖库里的未知值。
         persisted.current = toThemePreference(currentTheme.current);
-        persistedAppearance.current = appearanceCtxRef.current
+        lastQueuedAppearance.current = appearanceCtxRef.current
           ? JSON.stringify(appearanceCtxRef.current.settings)
           : null;
         setError("主题读取失败");
@@ -170,12 +185,21 @@ export function InstanceThemeSync() {
   useEffect(() => {
     void hydrationVersion;
     if (!instance || !hydrated.current || !contextAppearance) return;
-    const serialized = JSON.stringify(contextAppearance);
-    if (persistedAppearance.current === serialized) return;
-    if (contextAppearance.colorMode !== currentTheme.current) {
+    const prevMode = prevAppearanceColorMode.current;
+    prevAppearanceColorMode.current = contextAppearance.colorMode;
+    // 仅当用户显式改动 appearance.colorMode 本身时同步 next-themes，避免改画布预设重置深浅色。
+    if (
+      prevMode !== null &&
+      prevMode !== contextAppearance.colorMode &&
+      contextAppearance.colorMode !== currentTheme.current
+    ) {
       currentTheme.current = contextAppearance.colorMode;
       setThemeRef.current(contextAppearance.colorMode);
     }
+    const serialized = JSON.stringify(contextAppearance);
+    // 按队列最新目标去重，确保在途 B 未返回时切回 A 仍能排队落库最终值 A。
+    if (lastQueuedAppearance.current === serialized) return;
+    lastQueuedAppearance.current = serialized;
     const version = ++appearanceWriteVersion.current;
     writeQueue.current = writeQueue.current
       .catch(() => undefined)
@@ -184,13 +208,12 @@ export function InstanceThemeSync() {
           appearance: contextAppearance,
         });
         if (version === appearanceWriteVersion.current) {
-          persistedAppearance.current = serialized;
           setError(null);
         }
       })
       .catch(() => {
         if (version === appearanceWriteVersion.current) {
-          persistedAppearance.current = null;
+          lastQueuedAppearance.current = null;
           setError("外观保存失败");
         }
       });

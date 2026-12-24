@@ -23,6 +23,8 @@ export interface AppearanceContextValue {
   resolvedScheme: ResolvedColorScheme;
   activeThemeId: string;
   canvasThemeId: string;
+  /** 本机主动编辑计数（不含服务端水合 replaceAppearance），供宿主避免旧响应覆盖读取期编辑。 */
+  localEditSeq: number;
   updateAppearance: (patch: AppearanceSettingsPatch) => void;
   replaceAppearance: (next: AppearanceSettings) => void;
   resetAppearance: () => void;
@@ -83,6 +85,9 @@ export function AppearanceProvider({
     }
     return DEFAULT_APPEARANCE_SETTINGS;
   });
+  const [localEditSeq, setLocalEditSeq] = React.useState(0);
+  const settingsRef = React.useRef(settings);
+  settingsRef.current = settings;
   const [systemPrefersDark, setSystemPrefersDark] = React.useState<boolean>(
     detectSystemPrefersDark,
   );
@@ -128,14 +133,14 @@ export function AppearanceProvider({
 
   const updateAppearance = React.useCallback(
     (patch: AppearanceSettingsPatch) => {
-      setSettings((current) => {
-        const next = mergeAppearanceSettings(current, patch);
-        if (persistCache && typeof window !== "undefined") {
-          writeCachedAppearance(window.localStorage, next);
-        }
-        void onPersistRef.current?.(next, patch);
-        return next;
-      });
+      const next = mergeAppearanceSettings(settingsRef.current, patch);
+      settingsRef.current = next;
+      setSettings(next);
+      setLocalEditSeq((seq) => seq + 1);
+      if (persistCache && typeof window !== "undefined") {
+        writeCachedAppearance(window.localStorage, next);
+      }
+      void onPersistRef.current?.(next, patch);
     },
     [persistCache],
   );
@@ -143,6 +148,7 @@ export function AppearanceProvider({
   const replaceAppearance = React.useCallback(
     (next: AppearanceSettings) => {
       const parsed = parseAppearanceSettings(next);
+      settingsRef.current = parsed;
       setSettings(parsed);
       if (persistCache && typeof window !== "undefined") {
         writeCachedAppearance(window.localStorage, parsed);
@@ -172,6 +178,7 @@ export function AppearanceProvider({
       resolvedScheme,
       activeThemeId,
       canvasThemeId,
+      localEditSeq,
       updateAppearance,
       replaceAppearance,
       resetAppearance,
@@ -179,6 +186,7 @@ export function AppearanceProvider({
     [
       activeThemeId,
       canvasThemeId,
+      localEditSeq,
       replaceAppearance,
       resetAppearance,
       resolvedScheme,

@@ -8,6 +8,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useKenFutCanvasTheme } from "../src/components/canvas/kenfut-canvas-toolbar";
@@ -16,18 +17,40 @@ import {
   readHostAppearanceSnapshot,
   useHostThemeMode,
 } from "../src/components/workbench/zcode/host/hostTheme";
+import { InstanceThemeSync } from "../src/lib/instance-theme";
+
+const mockHost = vi.hoisted(() => ({
+  instance: {},
+  theme: "light",
+  resolvedTheme: "light",
+  setTheme: vi.fn(),
+  fetchSettings: vi.fn(),
+  updateSettings: vi.fn(),
+}));
 
 vi.mock("next-themes", () => ({
   useTheme: () => ({
-    resolvedTheme: "light",
-    theme: "light",
-    setTheme: vi.fn(),
+    resolvedTheme: mockHost.resolvedTheme,
+    theme: mockHost.theme,
+    setTheme: mockHost.setTheme,
   }),
+}));
+vi.mock("../src/lib/local-instance-context", () => ({
+  useLocalInstance: () => ({ instance: mockHost.instance }),
+}));
+vi.mock("../src/lib/server-api", () => ({
+  fetchInstanceSettings: mockHost.fetchSettings,
+  updateInstanceSettings: mockHost.updateSettings,
 }));
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  mockHost.theme = "light";
+  mockHost.resolvedTheme = "light";
+  mockHost.setTheme.mockReset();
+  mockHost.fetchSettings.mockReset();
+  mockHost.updateSettings.mockReset();
   document.documentElement.className = "";
   document.documentElement.removeAttribute("data-kf-pack");
 });
@@ -60,6 +83,9 @@ function CanvasAndHostProbe() {
       </button>
       <button type="button" onClick={() => setCanvasTheme("darkroom")}>
         画布独立暗房
+      </button>
+      <button type="button" onClick={() => setCanvasTheme("swiss")}>
+        画布独立瑞士
       </button>
     </div>
   );
@@ -110,5 +136,86 @@ describe("AppearanceProvider 跨宿主与画布主题桥接", () => {
       mode: "dark",
       stylePack: "swiss-grid",
     });
+  });
+
+  it("深色工作台下切换画布预设不重置明暗，连续 A->B->A 落库最终值 A，且读取期本机编辑不被覆盖", async () => {
+    mockHost.theme = "dark";
+    mockHost.resolvedTheme = "dark";
+
+    let resolveFetch:
+      | ((value: {
+          settings: {
+            theme: string;
+            appearance: typeof DEFAULT_APPEARANCE_SETTINGS;
+          };
+        }) => void)
+      | undefined;
+    mockHost.fetchSettings.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+
+    const patchResolvers: Array<() => void> = [];
+    mockHost.updateSettings.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          patchResolvers.push(resolve);
+        }),
+    );
+
+    render(
+      <AppearanceProvider initialSettings={DEFAULT_APPEARANCE_SETTINGS}>
+        <InstanceThemeSync />
+        <CanvasAndHostProbe />
+      </AppearanceProvider>,
+    );
+
+    // 1. 读取未返回期间用户先切到独立暗房画布
+    fireEvent.click(screen.getByRole("button", { name: "画布独立暗房" }));
+    expect(screen.getByTestId("canvas-theme").textContent).toBe("darkroom");
+
+    // 2. 服务端返回旧默认值：不得覆盖读取期的本机画布编辑，也不应改掉工作台 dark 模式
+    await act(async () => {
+      resolveFetch?.({
+        settings: {
+          theme: "zai-dark",
+          appearance: DEFAULT_APPEARANCE_SETTINGS,
+        },
+      });
+    });
+
+    expect(screen.getByTestId("canvas-theme").textContent).toBe("darkroom");
+    expect(mockHost.setTheme).not.toHaveBeenCalled();
+
+    await waitFor(() =>
+      expect(mockHost.updateSettings).toHaveBeenCalledTimes(1),
+    );
+    expect(mockHost.updateSettings.mock.calls[0]?.[1]).toMatchObject({
+      appearance: {
+        canvasSync: { followWorkbench: false, overrideThemeId: "darkroom" },
+      },
+    });
+
+    // 3. 在首个 PATCH (A=darkroom) 返回后，连续 A -> B(swiss) -> A(darkroom) 且 B 在途未返回时，最终仍须排队保存 A
+    act(() => patchResolvers[0]?.());
+    fireEvent.click(screen.getByRole("button", { name: "画布独立瑞士" }));
+    await waitFor(() =>
+      expect(mockHost.updateSettings).toHaveBeenCalledTimes(2),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "画布独立暗房" }));
+
+    act(() => patchResolvers[1]?.());
+    await waitFor(() =>
+      expect(mockHost.updateSettings).toHaveBeenCalledTimes(3),
+    );
+    expect(mockHost.updateSettings.mock.calls[2]?.[1]).toMatchObject({
+      appearance: {
+        canvasSync: { followWorkbench: false, overrideThemeId: "darkroom" },
+      },
+    });
+    act(() => patchResolvers[2]?.());
+    expect(mockHost.setTheme).not.toHaveBeenCalled();
   });
 });

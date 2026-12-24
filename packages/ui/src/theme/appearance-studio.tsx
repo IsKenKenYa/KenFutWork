@@ -6,6 +6,7 @@ import {
   type AppearanceCustomTheme,
   type AppearanceSettings,
   type AppearanceSettingsPatch,
+  appearanceSettingsSchema,
   DEFAULT_APPEARANCE_SETTINGS,
   normalizeAppearanceHexColor,
 } from "@kenfutwork/shared";
@@ -34,6 +35,7 @@ import {
 } from "./engine.js";
 import {
   BUILTIN_STYLE_PACKS,
+  buildTokensFromSwatches,
   CURATED_ACCENT_PRESETS,
   NEUTRAL_PALETTE_OPTIONS,
   type ResolvedColorScheme,
@@ -140,22 +142,43 @@ export function AppearanceStudio({
         ? found.pack
         : resolveBuiltinStylePack(found?.theme.basePack ?? "kenfut-studio");
     const basePalette = basePack.palettes[resolvedScheme];
+    const effectiveTokens: Record<string, string> =
+      found && found.kind !== "builtin"
+        ? {
+            ...buildTokensFromSwatches(
+              found.theme.swatches[resolvedScheme],
+              resolvedScheme,
+            ),
+            ...(found.theme.tokens?.[resolvedScheme] ?? {}),
+          }
+        : {};
+    const pickHex = (tokenKey: string, fallback: string): string => {
+      const candidate = effectiveTokens[tokenKey]?.trim();
+      return candidate &&
+        /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/u.test(candidate)
+        ? normalizeAppearanceHexColor(candidate, fallback)
+        : fallback;
+    };
+    const primaryBase = pickHex("--kf-primary", basePalette.primary);
     const accent = settings.accentOverride
       ? normalizeAppearanceHexColor(settings.accentOverride)
-      : basePalette.primary;
+      : primaryBase;
     return evaluatePaletteContrast({
-      background: basePalette.background,
-      sidebar: basePalette.sidebar,
-      card: basePalette.card,
-      foreground: basePalette.foreground,
-      mutedForeground: basePalette.mutedForeground,
+      background: pickHex("--kf-bg", basePalette.background),
+      sidebar: pickHex("--kf-sidebar", basePalette.sidebar),
+      card: pickHex("--kf-card", basePalette.card),
+      foreground: pickHex("--kf-fg", basePalette.foreground),
+      mutedForeground: pickHex("--kf-fg-muted", basePalette.mutedForeground),
       primary: accent,
       primaryForeground: settings.accentOverride
         ? pickReadableInk(accent)
-        : basePalette.primaryForeground,
-      destructive: basePalette.destructive,
-      destructiveForeground: basePalette.destructiveForeground,
-      inputBorder: basePalette.inputBorder,
+        : pickHex("--kf-primary-fg", basePalette.primaryForeground),
+      destructive: pickHex("--kf-destructive", basePalette.destructive),
+      destructiveForeground: pickHex(
+        "--kf-destructive-fg",
+        basePalette.destructiveForeground,
+      ),
+      inputBorder: pickHex("--kf-input-border", basePalette.inputBorder),
     });
   }, [activeThemeId, customThemes, resolvedScheme, settings.accentOverride]);
 
@@ -243,6 +266,12 @@ export function AppearanceStudio({
         ...settings.customThemes.filter((item) => item.id !== imported.id),
         imported,
       ];
+      appearanceSettingsSchema.parse({
+        ...settings,
+        customThemes: nextCustomThemes,
+        lightThemeId: imported.id,
+        darkThemeId: imported.id,
+      });
       applyPatch({
         customThemes: nextCustomThemes,
         lightThemeId: imported.id,

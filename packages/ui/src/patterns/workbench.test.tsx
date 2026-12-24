@@ -128,4 +128,27 @@ describe("Layer 2 工作台结构模式", () => {
     expect(running?.getAttribute("data-status")).toBe("running");
     expect(screen.getByText("失败")).toBeTruthy();
   });
+
+  it("SplitPane 在 pointercancel 或组件卸载时清理全局拖拽监听", () => {
+    const onRatioChange = vi.fn();
+    const { unmount } = render(
+      <SplitPane
+        defaultRatio={40}
+        onRatioChange={onRatioChange}
+        primary={<div>左</div>}
+        secondary={<div>右</div>}
+      />,
+    );
+
+    const handle = screen.getByRole("separator", { name: "调整分栏比例" });
+    fireEvent.pointerDown(handle, { pointerId: 7, clientX: 100 });
+    fireEvent.pointerCancel(window, { pointerId: 7 });
+    fireEvent.pointerMove(window, { pointerId: 7, clientX: 250 });
+    expect(onRatioChange).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(handle, { pointerId: 8, clientX: 100 });
+    unmount();
+    fireEvent.pointerMove(window, { pointerId: 8, clientX: 250 });
+    expect(onRatioChange).not.toHaveBeenCalled();
+  });
 });

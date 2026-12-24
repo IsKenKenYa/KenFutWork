@@ -26,8 +26,9 @@
   --dsw-alias-state-business-primary: var(--kf-primary);
 }
 
-/* 画布跟随工作台风格时统一字体与强调焦点环，同时保留画布节点专业预设底色 */
-[data-kf-root] [data-kfc-theme][data-kfc-follow-workbench="true"] {
+/* 画布跟随工作台风格时统一字体与强调焦点环（覆盖外层宿主与内层 KenFutCanvas 根节点），同时保留独立预设行为 */
+[data-kf-root] [data-kfc-follow-workbench="true"],
+[data-kf-root] [data-kfc-follow-workbench="true"] [data-kfc-theme] {
   --kfc-font-ui: var(--kf-font-sans);
   --kfc-font-mono: var(--kf-font-mono);
   --kfc-accent-ring: color-mix(in oklab, var(--kf-primary) 24%, transparent);

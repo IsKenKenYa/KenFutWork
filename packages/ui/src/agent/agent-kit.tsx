@@ -96,7 +96,15 @@ export function ConversationItem({
           >
             {leading}
           </span>
-        ) : null}
+        ) : (
+          <span
+            aria-hidden="true"
+            data-slot="conversation-item-fallback-icon"
+            className="hidden size-5 shrink-0 items-center justify-center rounded-[var(--kf-radius-sm)] border border-[var(--kf-border)] bg-[var(--kf-bg-alt)] text-[11px] font-semibold text-[var(--kf-fg-muted)]"
+          >
+            {title.trim().slice(0, 1).toUpperCase() || "•"}
+          </span>
+        )}
         <span
           data-slot="conversation-item-text"
           className="flex min-w-0 flex-1 flex-col"

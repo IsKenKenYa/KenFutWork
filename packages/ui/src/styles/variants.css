@@ -84,6 +84,10 @@
   padding-inline: 6px;
 }
 
+[data-kf-sidebar="rail"] [data-slot="conversation-item-fallback-icon"] {
+  display: inline-flex;
+}
+
 [data-kf-sidebar="rail"] [data-slot="conversation-item-text"],
 [data-kf-sidebar="rail"] [data-slot="conversation-item-meta"],
 [data-kf-sidebar="rail"] [data-slot="conversation-item-actions"] {
