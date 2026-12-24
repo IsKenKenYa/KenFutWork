@@ -26,10 +26,25 @@
   --dsw-alias-state-business-primary: var(--kf-primary);
 }
 
-/* 画布跟随工作台风格时统一字体与强调焦点环（覆盖外层宿主与内层 KenFutCanvas 根节点），同时保留独立预设行为 */
+/* 画布跟随工作台风格时统一基础令牌与强调焦点环（覆盖外层宿主与内层 KenFutCanvas 根节点），同时保留独立预设行为 */
 [data-kf-root] [data-kfc-follow-workbench="true"],
 [data-kf-root] [data-kfc-follow-workbench="true"] [data-kfc-theme] {
+  --kfc-bg: var(--kf-bg);
+  --kfc-bg-image: var(--kf-bg-gradient, none);
+  --kfc-surface: var(--kf-card);
+  --kfc-surface-elevated: var(--kf-popover);
+  --kfc-field-bg: var(--kf-bg-alt);
+  --kfc-chrome-bg: color-mix(in oklab, var(--kf-popover) 90%, transparent);
+  --kfc-border: var(--kf-border);
+  --kfc-border-subtle: color-mix(in oklab, var(--kf-border) 65%, transparent);
+  --kfc-border-hover: var(--kf-border-strong);
+  --kfc-border-active: var(--kf-primary);
+  --kfc-text: var(--kf-fg);
+  --kfc-text-muted: var(--kf-fg-muted);
+  --kfc-accent: var(--kf-primary);
+  --kfc-accent-ring: color-mix(in oklab, var(--kf-primary) 24%, transparent);
+  --kfc-primary-bg: var(--kf-primary);
+  --kfc-primary-text: var(--kf-primary-fg);
   --kfc-font-ui: var(--kf-font-sans);
   --kfc-font-mono: var(--kf-font-mono);
-  --kfc-accent-ring: color-mix(in oklab, var(--kf-primary) 24%, transparent);
 }

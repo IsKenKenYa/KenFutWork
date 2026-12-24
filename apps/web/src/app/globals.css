@@ -348,6 +348,45 @@
     font-family: var(--kfc-font-ui);
 }
 
+/* 画布切换为独立预设（非宿主联动）时，同步向子树内的 @kenfutwork/ui 原语镜像 --kf-*，避免深浅跨态对比失真 */
+[data-kfc-theme]:not([data-kfc-host-linked="true"]) {
+    --kf-bg: var(--kfc-bg);
+    --kf-bg-alt: var(--kfc-field-bg);
+    --kf-card: var(--kfc-chrome-bg);
+    --kf-popover: var(--kfc-surface);
+    --kf-fg: var(--kfc-text);
+    --kf-fg-muted: var(--kfc-text-muted);
+    --kf-border: var(--kfc-border);
+    --kf-border-strong: var(--kfc-border-hover);
+    --kf-input-border: var(--kfc-border);
+    --kf-primary: var(--kfc-primary-bg);
+    --kf-primary-hover: var(--kfc-primary-bg);
+    --kf-primary-fg: var(--kfc-primary-text);
+    --kf-accent: var(--kfc-surface-elevated);
+    --kf-accent-fg: var(--kfc-text);
+    --kf-surface-hover: var(--kfc-surface-elevated);
+    --kf-destructive: var(--kfc-danger);
+    --kf-focus-ring: var(--kfc-border-active);
+    --kf-radius-md: var(--kfc-radius-sm);
+    --kf-radius-lg: var(--kfc-radius);
+    --kf-shadow-sm: var(--kfc-shadow);
+    --kf-shadow-md: var(--kfc-shadow-float);
+    --kf-backdrop-blur: var(--kfc-blur, 0px);
+    --kf-surface-alpha: 100%;
+    --kf-bg-gradient: none;
+}
+
+/* 浅色玻璃工作台下切选深色独立画布预设时，避免液态玻璃固定白底高亮与浅色前景碰撞 */
+[data-kfc-theme]:not([data-kfc-host-linked="true"]) [data-slot="segmented-control"],
+[data-kfc-theme]:not([data-kfc-host-linked="true"]) [data-slot="tabs-list"] {
+    background-color: var(--kfc-field-bg);
+}
+
+[data-kfc-theme]:not([data-kfc-host-linked="true"]) [data-slot="segmented-control-item"] [data-glass-highlight],
+[data-kfc-theme]:not([data-kfc-host-linked="true"]) [data-slot="tabs-trigger"] [data-glass-highlight] {
+    background-color: var(--kfc-surface-elevated);
+}
+
 /**
  * 品牌标：随主题黑白（用户口径「深色模式 logo 改成白色」）。
  * 浅色 = 纯黑墨迹（brightness(0)，与旧版一致）；深色 = 纯白剪影（brightness(0) invert(1)），

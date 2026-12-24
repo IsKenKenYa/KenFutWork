@@ -865,6 +865,14 @@
   --kf-focus-ring: var(--ring);
 }
 
+/* 仅对纯色存量皮肤及未声明玻璃/渐变材质的自定义皮肤清空背景渐变，不误伤玻璃/渐变自定义主题 */
+:root[data-ui-theme="deepseek-harness"],
+:root[data-ui-theme="nordic-slate"],
+:root[data-ui-theme="warm-paper"],
+:root[data-ui-theme]:not([data-kf-pack="kenfut-studio"]):not([data-kf-pack="frosted-glass"]):not([data-kf-pack="liquid-glass"]):not([data-kf-surface="gradient"]):not([data-kf-surface="frosted"]):not([data-kf-surface="liquid"]) {
+  --kf-bg-gradient: none;
+}
+
 /* ── KenFut DesignSystem 内置风格包单源桥接（直接消费 packages/ui/src/styles/themes.css 的 --kf-* 令牌） ── */
 :root[data-ui-theme="kenfut-studio"],
 :root[data-ui-theme="swiss-grid"],

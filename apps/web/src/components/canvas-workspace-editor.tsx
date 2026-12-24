@@ -1,6 +1,10 @@
 "use client";
 
-import type { CanvasNode, CanvasStoreApi } from "@kenfut/canvas";
+import {
+  type CanvasNode,
+  type CanvasStoreApi,
+  canvasThemeTokensToCssVars,
+} from "@kenfut/canvas";
 import type {
   CanvasContent,
   CanvasDetail,
@@ -8,7 +12,14 @@ import type {
 } from "@kenfutwork/shared";
 import { createEmptyCanvasDocument } from "@kenfutwork/shared";
 import { FolderSync, PanelsTopLeft } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { PluginPanelButtons } from "@/lib/plugin-panels";
 import { useWebSocket } from "../hooks/use-websocket";
 import {
@@ -75,7 +86,17 @@ export function CanvasWorkspaceEditor({
   const isVisible = inlineHost ? inlineHost.isVisible : true;
   const inlineHostRef = useRef(inlineHost);
   inlineHostRef.current = inlineHost;
-  const [canvasTheme] = useKenFutCanvasTheme();
+  const [canvasTheme, , followWorkbench, , hostTheme] = useKenFutCanvasTheme();
+  const resolvedCanvasTheme = followWorkbench
+    ? (hostTheme.basePreset ?? canvasTheme)
+    : canvasTheme;
+  const hostCanvasThemeStyle = useMemo<CSSProperties | undefined>(
+    () =>
+      followWorkbench
+        ? (canvasThemeTokensToCssVars(hostTheme.tokens) as CSSProperties)
+        : undefined,
+    [followWorkbench, hostTheme.tokens],
+  );
 
   useEffect(() => {
     if (isInline) return;
@@ -641,7 +662,11 @@ export function CanvasWorkspaceEditor({
 
   return (
     <div
-      data-kfc-theme={canvasTheme}
+      data-kfc-theme={resolvedCanvasTheme}
+      data-kfc-follow-workbench={followWorkbench ? "true" : undefined}
+      data-kfc-host-linked={followWorkbench ? "true" : undefined}
+      data-kfc-surface={followWorkbench ? hostTheme.surface : undefined}
+      style={hostCanvasThemeStyle}
       className={
         isInline
           ? "relative flex h-full w-full min-h-0 overflow-hidden bg-background text-foreground"

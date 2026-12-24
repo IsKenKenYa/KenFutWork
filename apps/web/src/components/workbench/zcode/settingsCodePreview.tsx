@@ -1,3 +1,4 @@
+import type { AppearanceCanvasPresetId } from "@kenfutwork/shared";
 import { useOptionalAppearance } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import { Card, CardContent } from "@zui/components/ui/card.js";
@@ -51,6 +52,21 @@ import {
   type UiThemeDefinition,
 } from "./lib/uiThemes";
 import { CustomThemeStudioDialog } from "./settings/CustomThemeStudioDialog";
+
+const CANVAS_PRESET_OPTIONS: ReadonlyArray<{
+  id: AppearanceCanvasPresetId;
+  label: string;
+}> = [
+  { id: "graphite", label: "石墨" },
+  { id: "paper", label: "纸面" },
+  { id: "blender", label: "节点工坊" },
+  { id: "riso", label: "孔版印刷" },
+  { id: "darkroom", label: "暗房" },
+  { id: "swiss", label: "瑞士" },
+];
+
+const CANVAS_THEME_STORAGE_KEY = "kenfut-canvas:theme";
+const CANVAS_THEME_CHANGE_EVENT = "kenfut-canvas:theme-change";
 
 function FontSizeInput({
   value,
@@ -516,6 +532,115 @@ export function AppearanceSectionContent({
                 ))}
               </div>
             </div>
+            <SettingsRow
+              label="画布跟随工作台主题"
+              control={
+                <Switch
+                  aria-label="画布跟随工作台主题"
+                  checked={
+                    appearanceCtx?.settings.canvasSync.followWorkbench ?? true
+                  }
+                  onCheckedChange={(checked) => {
+                    if (checked) {
+                      try {
+                        window.localStorage.removeItem(
+                          CANVAS_THEME_STORAGE_KEY,
+                        );
+                        window.dispatchEvent(
+                          new CustomEvent(CANVAS_THEME_CHANGE_EVENT, {
+                            detail: null,
+                          }),
+                        );
+                      } catch {
+                        // 忽略受限存储环境异常。
+                      }
+                      appearanceCtx?.updateAppearance({
+                        canvasSync: { followWorkbench: true },
+                      });
+                    } else {
+                      const storedPreset = CANVAS_PRESET_OPTIONS.find(
+                        (item) =>
+                          item.id ===
+                          appearanceCtx?.settings.canvasSync.overrideThemeId,
+                      )?.id;
+                      const nextPreset: AppearanceCanvasPresetId =
+                        storedPreset ??
+                        (activePreviewMode === "light" ? "paper" : "graphite");
+                      try {
+                        window.localStorage.setItem(
+                          CANVAS_THEME_STORAGE_KEY,
+                          nextPreset,
+                        );
+                        window.dispatchEvent(
+                          new CustomEvent(CANVAS_THEME_CHANGE_EVENT, {
+                            detail: nextPreset,
+                          }),
+                        );
+                      } catch {
+                        // 忽略受限存储环境异常。
+                      }
+                      appearanceCtx?.updateAppearance({
+                        canvasSync: {
+                          followWorkbench: false,
+                          overrideThemeId: nextPreset,
+                        },
+                      });
+                    }
+                  }}
+                />
+              }
+            />
+            {appearanceCtx &&
+            !appearanceCtx.settings.canvasSync.followWorkbench ? (
+              <SettingsRow
+                label="独立画布预设"
+                controlLayout="wide"
+                control={
+                  <div className="inline-flex max-w-full flex-wrap rounded-full bg-surface p-0.5">
+                    {CANVAS_PRESET_OPTIONS.map((option) => {
+                      const activePreset =
+                        appearanceCtx.settings.canvasSync.overrideThemeId ??
+                        (activePreviewMode === "light" ? "paper" : "graphite");
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          aria-pressed={activePreset === option.id}
+                          onClick={() => {
+                            try {
+                              window.localStorage.setItem(
+                                CANVAS_THEME_STORAGE_KEY,
+                                option.id,
+                              );
+                              window.dispatchEvent(
+                                new CustomEvent(CANVAS_THEME_CHANGE_EVENT, {
+                                  detail: option.id,
+                                }),
+                              );
+                            } catch {
+                              // 忽略受限存储环境异常。
+                            }
+                            appearanceCtx.updateAppearance({
+                              canvasSync: {
+                                followWorkbench: false,
+                                overrideThemeId: option.id,
+                              },
+                            });
+                          }}
+                          className={`h-7 rounded-full px-2.5 text-ui-base font-medium transition-colors ${
+                            activePreset === option.id
+                              ? "bg-background text-foreground"
+                              : "text-foreground-subtle hover:text-foreground"
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                }
+              />
+            ) : null}
             <SettingsRow
               label="圆角风格"
               controlLayout="wide"

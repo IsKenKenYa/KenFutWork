@@ -5,6 +5,7 @@ import "@kenfut/canvas/styles.css";
 import {
   type CanvasNode,
   type CanvasStoreApi,
+  canvasThemeTokensToCssVars,
   createCanvasStore,
   createNodeRegistry,
   executeCanvasTool,
@@ -155,7 +156,13 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
   } = props;
 
   const containerRef = useRef<HTMLElement>(null);
-  const [canvasTheme, setCanvasTheme, followWorkbench] = useKenFutCanvasTheme();
+  const [
+    canvasTheme,
+    setCanvasTheme,
+    followWorkbench,
+    setFollowWorkbench,
+    hostTheme,
+  ] = useKenFutCanvasTheme();
   const [viewMode, setViewMode] = useState<CanvasViewMode>("canvas");
   const [timelineVisited, setTimelineVisited] = useState(false);
   const [assetLibraryOpen, setAssetLibraryOpen] = useState(false);
@@ -561,14 +568,21 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
 
   const shouldMountTimeline = timelineVisited || viewMode === "timeline";
 
+  const resolvedCanvasTheme = followWorkbench
+    ? (hostTheme.basePreset ?? canvasTheme)
+    : canvasTheme;
+
   const hostCanvasLayoutStyle = useMemo(
     () =>
       ({
+        ...(followWorkbench
+          ? canvasThemeTokensToCssVars(hostTheme.tokens)
+          : {}),
         "--kfc-floating-bar-top": "56px",
         "--kfc-notice-top": "104px",
         "--kfc-inspector-dock-bottom": "64px",
       }) as CSSProperties,
-    [],
+    [followWorkbench, hostTheme.tokens],
   );
 
   return (
@@ -576,8 +590,10 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
       ref={containerRef}
       aria-label="画布工作区"
       data-testid="kenfut-canvas-host"
-      data-kfc-theme={canvasTheme}
+      data-kfc-theme={resolvedCanvasTheme}
       data-kfc-follow-workbench={followWorkbench ? "true" : undefined}
+      data-kfc-host-linked={followWorkbench ? "true" : undefined}
+      data-kfc-surface={followWorkbench ? hostTheme.surface : undefined}
       style={hostCanvasLayoutStyle}
       className="relative h-full w-full overflow-hidden bg-background text-foreground"
       onDragOver={(event) => {
@@ -736,6 +752,11 @@ export function KenFutCanvasHost(props: KenFutCanvasHostProps) {
           registry={registry}
           adapter={adapter}
           theme={canvasTheme}
+          hostTheme={hostTheme}
+          followHostTheme={followWorkbench}
+          onFollowHostThemeChange={(follow) => {
+            if (follow) setFollowWorkbench(true);
+          }}
           onThemeChange={setCanvasTheme}
           onAddNode={(type, position) => void addCanvasNode(type, position)}
           {...(onSendToChat ? { onSendToChat } : {})}
