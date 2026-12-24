@@ -124,18 +124,21 @@ afterEach(async () => {
 });
 
 describe("会话分支树纯函数与组件", () => {
-  it("buildBranchTreeRows 按父子拓扑计算缩进层级与默认显示名", () => {
+  it("buildBranchTreeRows 按父子拓扑计算缩进层级，默认根分支为 main 且可同步 Git 分支名", () => {
     const rows = buildBranchTreeRows(SAMPLE_TREE);
     expect(
       rows.map((row) => [row.branch.branchId, row.depth, row.displayName]),
     ).toEqual([
-      ["root-branch", 0, "主分支"],
+      ["root-branch", 0, "main"],
       ["branch-alpha", 1, "方案甲"],
       ["branch-nested", 2, "branch-n"],
     ]);
+
+    const syncedRows = buildBranchTreeRows(SAMPLE_TREE, "feat/header-ui");
+    expect(syncedRows[0]?.displayName).toBe("feat/header-ui");
   });
 
-  it("渲染分支树层级、执行行内重命名并支持一键切换活跃分支", async () => {
+  it("渲染分支树层级、同步 Git 分支名、执行行内重命名并支持一键切换活跃分支", async () => {
     const { calls } = stubBranchApi();
     const onBranchSwitched = vi.fn();
     const user = userEvent.setup();
@@ -143,20 +146,22 @@ describe("会话分支树纯函数与组件", () => {
     render(
       <SessionBranchTreePopover
         threadId="session-1"
+        gitBranchName="feat/git-sync"
         onBranchSwitched={onBranchSwitched}
       />,
     );
 
     const trigger = await screen.findByTestId("session-branch-tree-trigger");
-    expect(trigger).toHaveTextContent("主分支");
+    expect(trigger).toHaveTextContent("feat/git-sync");
     expect(trigger).toHaveTextContent("3");
 
     await user.click(trigger);
 
+    expect(await screen.findByText("Git · feat/git-sync")).toBeVisible();
     expect(await screen.findByText("方案甲")).toBeVisible();
     expect(screen.getByText("#2")).toBeVisible();
     expect(screen.getByText("4 条消息")).toBeVisible();
-    expect(screen.getByText("当前")).toBeVisible();
+    expect(screen.getByTitle("当前分支")).toBeVisible();
 
     // 行内重命名 branch-alpha
     await user.click(screen.getByRole("button", { name: "重命名分支 方案甲" }));
@@ -244,7 +249,7 @@ describe("会话分支树纯函数与组件", () => {
     );
 
     const trigger = await screen.findByTestId("session-branch-tree-trigger");
-    expect(trigger).toHaveTextContent("主分支");
+    expect(trigger).toHaveTextContent("main");
 
     // 打开弹窗会发起第 2 次 GET 刷新；先让切换成功返回，再让慢速刷新落地。
     await user.click(trigger);

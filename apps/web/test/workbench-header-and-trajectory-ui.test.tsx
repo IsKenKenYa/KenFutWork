@@ -9,7 +9,7 @@ import { ConversationHeader } from "../src/components/workbench/zcode/v4/Convers
 afterEach(() => cleanup());
 
 describe("工作台顶栏、群聊样式、非遮挡分支条与轨迹合并回归", () => {
-  it("WorkspaceHeaderActionSection 移除分享与帮助按钮", () => {
+  it("WorkspaceHeaderActionSection 移除分享与帮助按钮，并在右侧接入分支切换与导出", () => {
     const source = readFileSync(
       resolve(
         process.cwd(),
@@ -19,6 +19,20 @@ describe("工作台顶栏、群聊样式、非遮挡分支条与轨迹合并回�
     );
     expect(source).not.toContain("ConversationShareMenu");
     expect(source).not.toContain("WorkspaceHelpMenuButton");
+    expect(source).toContain("SessionBranchTreePopover");
+    expect(source).toContain("SessionQueryControls");
+    expect(source).toContain("gitBranchName={activeGitBranchName}");
+
+    const paneSource = readFileSync(
+      resolve(
+        process.cwd(),
+        "src/components/workbench/zcode/v4/SessionPane.tsx",
+      ),
+      "utf8",
+    );
+    expect(paneSource).not.toContain("<SessionBranchTreePopover");
+    expect(paneSource).not.toContain("<SessionQueryControls");
+    expect(paneSource).toContain("subscribeSessionBranchSwitched");
   });
 
   it("TaskActionMenuContent 不再渲染查看调用轨迹与反馈问题", () => {

@@ -55,8 +55,7 @@ import {
   useBaseWorkspaceServices,
   useWorkspaceServicesResolution,
 } from "@zui/hooks/useWorkspaceServices.js";
-import { SessionBranchTreePopover } from "@zui/host/SessionBranchTreePopover.js";
-import { SessionQueryControls } from "@zui/host/SessionQueryControls.js";
+import { subscribeSessionBranchSwitched } from "@zui/host/sessionBranchTree.js";
 import { useZCodeIntl } from "@zui/i18n/IntlProvider.js";
 import type { AssistantPreviewCardsAutoOpenRequest } from "@zui/lib/assistantPreviewCards.js";
 import { isProviderNotReadyError } from "@zui/lib/chatPrepareError.js";
@@ -5310,6 +5309,14 @@ export function SessionPane({
     </ConversationBottomDockTransition>
   ) : null;
 
+  useEffect(() => {
+    if (!sessionId) return;
+    return subscribeSessionBranchSwitched((switchedThreadId) => {
+      if (switchedThreadId !== sessionId) return;
+      void lease?.store.connect({ forceSnapshot: true });
+    });
+  }, [lease, sessionId]);
+
   return (
     <div
       data-testid={testId(TID_V4_SESSION_PANE, paneId)}
@@ -5353,23 +5360,6 @@ export function SessionPane({
         onSplitDown={onSplitDown}
         onClosePane={onClosePane}
         workspaceBadge={workspaceBadge}
-        branchControl={
-          !isDraft && sessionId ? (
-            <div className="flex w-full min-w-0 items-center justify-between gap-2">
-              <SessionBranchTreePopover
-                threadId={sessionId}
-                onBranchSwitched={() => {
-                  void lease?.store.connect({ forceSnapshot: true });
-                  onRefreshGit?.();
-                }}
-              />
-              <SessionQueryControls
-                sessionId={sessionId}
-                onSelectSession={onSessionCreated}
-              />
-            </div>
-          ) : undefined
-        }
       />
 
       <div

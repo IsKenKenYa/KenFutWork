@@ -1,5 +1,8 @@
 import { cn } from "@zui/components/lib/utils.js";
 import { DesktopWindowControls } from "@zui/DesktopWindowControls.js";
+import { SessionBranchTreePopover } from "@zui/host/SessionBranchTreePopover.js";
+import { SessionQueryControls } from "@zui/host/SessionQueryControls.js";
+import { notifySessionBranchSwitched } from "@zui/host/sessionBranchTree.js";
 import { WorkspaceEditorButtonGroup } from "@zui/WorkspaceEditorButtonGroup.js";
 import type { WorkspaceHeaderActionSectionProps } from "@zui/WorkspaceHeaderSections/shared.js";
 import { WorkspaceSidePaneToggleButton } from "@zui/WorkspaceSidePaneToggleButton.js";
@@ -9,10 +12,13 @@ export type { WorkspaceHeaderActionSectionProps } from "@zui/WorkspaceHeaderSect
 
 export function WorkspaceHeaderActionSection({
   variant = "task",
+  activeTaskId,
   readOnlyReason,
   workspaceAbsPath,
   workspaceIdentity,
   remoteTarget,
+  gitSummary,
+  onRefreshGit,
   isTerminalOpen,
   isSidePaneOpen,
   onToggleTerminal,
@@ -23,13 +29,17 @@ export function WorkspaceHeaderActionSection({
   showWindowControls = false,
   useWindowsCaptionSpacing = false,
 }: WorkspaceHeaderActionSectionProps) {
+  const activeGitBranchName = gitSummary?.isRepository
+    ? gitSummary.branchName
+    : null;
+
   return (
     <div
       className={cn(
         "flex shrink-0 items-center [app-region:no-drag]",
         // Windows header 内容区有 p-2，普通工具栏按钮 hover 只覆盖 32px 高度。
         // 标题栏按钮需要抵消这层垂直内边距，和原生窗控/右侧菜单保持同一个 48px hover 面。
-        useWindowsCaptionSpacing ? "-my-2 h-12 gap-0" : "gap-0.5",
+        useWindowsCaptionSpacing ? "-my-2 h-12 gap-0" : "gap-1",
       )}
     >
       {variant === "task" ? (
@@ -40,6 +50,24 @@ export function WorkspaceHeaderActionSection({
           remoteTarget={remoteTarget}
           onSelectedEditorChange={onSelectedEditorChange}
         />
+      ) : null}
+      {variant === "task" && activeTaskId && !simplifyForNarrowRemote ? (
+        <>
+          <SessionBranchTreePopover
+            threadId={activeTaskId}
+            gitBranchName={activeGitBranchName}
+            align="end"
+            {...(useWindowsCaptionSpacing ? { className: "mr-1" } : {})}
+            onBranchSwitched={() => {
+              notifySessionBranchSwitched(activeTaskId);
+              onRefreshGit?.();
+            }}
+          />
+          <SessionQueryControls
+            sessionId={activeTaskId}
+            useWindowsCaptionSpacing={useWindowsCaptionSpacing}
+          />
+        </>
       ) : null}
       {!simplifyForNarrowRemote ? (
         /* 远程控制移动端头部空间过窄，终端入口在这里会和核心操作争抢宽度。*/

@@ -1,22 +1,22 @@
 import type {
-  ZCodeProvider,
-  ZCodeTaskMeta,
-  ZCodeTaskChangeSummary,
   EditorInfo,
   GitRepositorySummary,
   RemoteTarget,
   UserInfo,
+  ZCodeProvider,
+  ZCodeTaskChangeSummary,
+  ZCodeTaskMeta,
 } from "@zcode/shared";
-import { useState } from "react";
 import { TID_WORKSPACE_HEADER } from "@zcode/shared";
-import type { ConversationDropTargetController } from "@zui/v4/composer/conversationDropTarget.js";
 import { cn } from "@zui/components/lib/utils.js";
+import type { ConversationDropTargetController } from "@zui/v4/composer/conversationDropTarget.js";
+import type { WorkspaceHeaderVariant } from "@zui/WorkspaceHeaderSections/shared.js";
 import {
   WorkspaceHeaderActionSection,
   type WorkspaceHeaderState,
   WorkspaceHeaderTitleSection,
 } from "@zui/WorkspaceHeaderSections.js";
-import type { WorkspaceHeaderVariant } from "@zui/WorkspaceHeaderSections/shared.js";
+import { useState } from "react";
 
 export function WorkspaceHeader({
   variant = "task",
@@ -117,7 +117,9 @@ export function WorkspaceHeader({
   const [selectedEditor, setSelectedEditor] = useState<EditorInfo | null>(null);
   const shouldOffsetHeaderForWindowControls = !isSidebarVisible;
   // Linux 与 Windows 共用内联窗控，不再预留旧悬浮窗控的标题栏区域。
-  const usesInlineWindowControls = Boolean(isWindowsDesktop || (isDesktop && !isMacDesktop));
+  const usesInlineWindowControls = Boolean(
+    isWindowsDesktop || (isDesktop && !isMacDesktop),
+  );
 
   let headerWindowControlsPaddingClass: string | false = false;
   if (shouldOffsetHeaderForWindowControls) {
@@ -206,6 +208,8 @@ export function WorkspaceHeader({
           workspaceIdentity={workspaceIdentity}
           remoteSessionId={remoteSessionId}
           remoteTarget={remoteTarget}
+          gitSummary={gitSummary}
+          onRefreshGit={onRefreshGit}
           isDesktop={isDesktop}
           isTerminalOpen={isTerminalOpen}
           isSidePaneOpen={isSidePaneOpen}
