@@ -8,6 +8,7 @@ export const BUILTIN_STYLE_PACK_IDS = [
   "warm-paper",
   "swiss-grid",
   "frosted-glass",
+  "liquid-glass",
   "zcode-classic",
 ] as const;
 

@@ -45,7 +45,7 @@ export interface StylePackDefinition {
   };
 }
 
-/** 五套结构差异明确的内置风格包（反 AI 感、全量通过 WCAG 对比度测试）。 */
+/** 六套结构差异明确的内置风格包（反 AI 感、全量通过 WCAG 对比度测试）。 */
 export const BUILTIN_STYLE_PACKS: readonly StylePackDefinition[] =
   Object.freeze([
     {
@@ -196,6 +196,44 @@ export const BUILTIN_STYLE_PACKS: readonly StylePackDefinition[] =
           destructive: "#ff6b63",
           destructiveForeground: "#1b0a09",
           inputBorder: "#647c99",
+        },
+      },
+      canvasThemeMap: { light: "paper", dark: "graphite" },
+    },
+    {
+      id: "liquid-glass",
+      name: "液态玻璃",
+      tagline: "WebGL2 真实折射光学与镜面液态玻璃（可选风格）",
+      defaultRadius: "soft",
+      defaultBorderStyle: "hairline",
+      swatches: {
+        light: ["#eaf0f7", "#e2eaf4", "#f6f9fd", "#005fcc"],
+        dark: ["#0a1019", "#0f1724", "#152030", "#6bb8ff"],
+      },
+      palettes: {
+        light: {
+          background: "#eaf0f7",
+          sidebar: "#e2eaf4",
+          card: "#f6f9fd",
+          foreground: "#0c1726",
+          mutedForeground: "#3e526b",
+          primary: "#005fcc",
+          primaryForeground: "#ffffff",
+          destructive: "#c92a20",
+          destructiveForeground: "#ffffff",
+          inputBorder: "#697e99",
+        },
+        dark: {
+          background: "#0a1019",
+          sidebar: "#0f1724",
+          card: "#152030",
+          foreground: "#edf4fc",
+          mutedForeground: "#9bb2cc",
+          primary: "#6bb8ff",
+          primaryForeground: "#08111c",
+          destructive: "#ff6b63",
+          destructiveForeground: "#1b0a09",
+          inputBorder: "#627b99",
         },
       },
       canvasThemeMap: { light: "paper", dark: "graphite" },

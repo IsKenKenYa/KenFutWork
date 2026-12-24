@@ -9,6 +9,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./liquid-glass": {
+      "types": "./dist/liquid-glass/index.d.ts",
+      "import": "./dist/liquid-glass/index.js"
+    },
     "./styles/index.css": "./src/styles/index.css",
     "./styles/tokens.css": "./src/styles/tokens.css",
     "./styles/themes.css": "./src/styles/themes.css",
@@ -27,6 +31,8 @@
   },
   "dependencies": {
     "@kenfutwork/shared": "workspace:*",
+    "@ui-sdk/core": "0.1.0-beta.13",
+    "@ui-sdk/react": "0.1.0-beta.13",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.47.0",
@@ -45,8 +51,8 @@
     "react-dom": "^19.3.1"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.liquid-glass.json --emitDeclarationOnly && esbuild src/liquid-glass/index.ts --bundle --format=esm --jsx=automatic --external:react --external:react-dom --external:@ui-sdk/* --outfile=dist/liquid-glass/index.js",
     "test": "vitest run src/",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.liquid-glass.json --noEmit"
   }
 }

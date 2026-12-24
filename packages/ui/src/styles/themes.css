@@ -318,7 +318,136 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   5. ZCode Classic（ZCode 经典 — 黑白高克制中性工作台）
+   5. Liquid Glass（液态玻璃 — 镜面高光、光学折射景深，配套 @kenfutwork/ui/liquid-glass）
+   ═══════════════════════════════════════════════════════════════════════════ */
+:root:not(.dark)[data-kf-pack="liquid-glass"],
+[data-kf-scope="light"][data-kf-pack="liquid-glass"] {
+  color-scheme: light;
+  --kf-radius-xs: 8px;
+  --kf-radius-sm: 10px;
+  --kf-radius-md: 14px;
+  --kf-radius-lg: 18px;
+  --kf-radius-xl: 24px;
+  --kf-backdrop-blur: 20px;
+  --kf-surface-alpha: 74%;
+
+  --kf-bg: #eaf0f7;
+  --kf-bg-alt: #dfe8f2;
+  --kf-sidebar: #e2eaf4;
+  --kf-panel: #f4f8fc;
+  --kf-card: #f6f9fd;
+  --kf-popover: #fafcff;
+  --kf-input: #ffffff;
+  --kf-surface: color-mix(in oklab, #0c1726 4%, transparent);
+  --kf-surface-hover: color-mix(in oklab, #0c1726 8%, transparent);
+  --kf-selected: color-mix(in oklab, #005fcc 13%, transparent);
+
+  --kf-fg: #0c1726;
+  --kf-fg-muted: #3e526b;
+  --kf-fg-subtle: #556a85;
+  --kf-fg-inverse: #ffffff;
+
+  --kf-border: color-mix(in oklab, #0c1726 13%, transparent);
+  --kf-border-strong: color-mix(in oklab, #0c1726 24%, transparent);
+  --kf-input-border: #697e99;
+
+  --kf-primary: #005fcc;
+  --kf-primary-hover: #004ea8;
+  --kf-primary-fg: #ffffff;
+  --kf-accent: #dcecff;
+  --kf-accent-fg: #004391;
+  --kf-focus-ring: #005fcc;
+
+  --kf-shadow-sm:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    0 2px 6px rgba(12, 23, 38, 0.06),
+    0 8px 20px rgba(12, 23, 38, 0.06);
+  --kf-shadow-md:
+    inset 0 1px 0 rgba(255, 255, 255, 0.84),
+    0 6px 18px rgba(12, 23, 38, 0.09),
+    0 18px 36px rgba(12, 23, 38, 0.08);
+}
+
+:root.dark[data-kf-pack="liquid-glass"],
+[data-kf-scope="dark"][data-kf-pack="liquid-glass"] {
+  color-scheme: dark;
+  --kf-radius-xs: 8px;
+  --kf-radius-sm: 10px;
+  --kf-radius-md: 14px;
+  --kf-radius-lg: 18px;
+  --kf-radius-xl: 24px;
+  --kf-backdrop-blur: 20px;
+  --kf-surface-alpha: 72%;
+
+  --kf-bg: #0a1019;
+  --kf-bg-alt: #111b2a;
+  --kf-sidebar: #0f1724;
+  --kf-panel: #131e2e;
+  --kf-card: #152030;
+  --kf-popover: #19273b;
+  --kf-input: #101926;
+  --kf-surface: color-mix(in oklab, #edf4fc 6%, transparent);
+  --kf-surface-hover: color-mix(in oklab, #edf4fc 11%, transparent);
+  --kf-selected: color-mix(in oklab, #6bb8ff 18%, transparent);
+
+  --kf-fg: #edf4fc;
+  --kf-fg-muted: #9bb2cc;
+  --kf-fg-subtle: #7f97b3;
+  --kf-fg-inverse: #08111c;
+
+  --kf-border: color-mix(in oklab, #edf4fc 16%, transparent);
+  --kf-border-strong: color-mix(in oklab, #edf4fc 28%, transparent);
+  --kf-input-border: #627b99;
+
+  --kf-primary: #6bb8ff;
+  --kf-primary-hover: #8ac9ff;
+  --kf-primary-fg: #08111c;
+  --kf-accent: #122a47;
+  --kf-accent-fg: #d4eaff;
+  --kf-focus-ring: #6bb8ff;
+
+  --kf-shadow-sm:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 4px 12px rgba(0, 0, 0, 0.34);
+  --kf-shadow-md:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 12px 32px rgba(0, 0, 0, 0.48);
+}
+
+[data-kf-pack="liquid-glass"]
+  :where(
+    [data-slot="surface"],
+    [data-slot="dialog-content"],
+    [data-slot="popover-content"],
+    [data-slot="settings-group"]
+  ) {
+  background-color: color-mix(
+    in oklab,
+    var(--kf-card) var(--kf-surface-alpha),
+    transparent
+  );
+  backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
+  -webkit-backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
+  box-shadow: var(--kf-shadow-sm);
+}
+
+@media (forced-colors: active) {
+  [data-kf-pack="liquid-glass"]
+    :where(
+      [data-slot="surface"],
+      [data-slot="dialog-content"],
+      [data-slot="popover-content"],
+      [data-slot="settings-group"]
+    ) {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background-color: Canvas;
+    box-shadow: none;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   6. ZCode Classic（ZCode 经典 — 黑白高克制中性工作台）
    ═══════════════════════════════════════════════════════════════════════════ */
 :root:not(.dark)[data-kf-pack="zcode-classic"],
 [data-kf-scope="light"][data-kf-pack="zcode-classic"] {

@@ -106,7 +106,9 @@ import {
   TerminalIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+
+const LazyLiquidGlassLab = lazy(() => import("./LiquidGlassLab"));
 
 /** 活体组件矩阵与五维风格实验室：所有改动即时作用到预览根容器，便于人工视觉验收与对比度巡检。 */
 export function DesignSystemShowcase() {
@@ -121,6 +123,7 @@ export function DesignSystemShowcase() {
   const [strictContrast, setStrictContrast] = useState(true);
   const [providerUrl, setProviderUrl] = useState("https://api.example.test/v1");
   const [urlError, setUrlError] = useState<string | undefined>(undefined);
+  const [glassLabExpanded, setGlassLabExpanded] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
   const activePackId = (
@@ -153,6 +156,9 @@ export function DesignSystemShowcase() {
 
   function selectPack(packId: StylePackId) {
     const pack = getBuiltinStylePack(packId);
+    if (packId === "liquid-glass") {
+      setGlassLabExpanded(true);
+    }
     patchSettings({
       lightThemeId: packId,
       darkThemeId: packId,
@@ -242,6 +248,7 @@ export function DesignSystemShowcase() {
                 onClick={() => {
                   setSettings(DEFAULT_APPEARANCE_SETTINGS);
                   setScheme("light");
+                  setGlassLabExpanded(false);
                 }}
               >
                 <RotateCcwIcon aria-hidden="true" className="size-3.5" />
@@ -270,8 +277,7 @@ export function DesignSystemShowcase() {
                   五维风格与结构变体控制台
                 </h2>
                 <p className="text-xs text-[var(--kf-fg-muted)]">
-                  纯 CSS 令牌单帧驱动，切换风格包、中性灰阶、主色、几何材质与 4
-                  项壳层变体即时生效。
+                  CSS 令牌单帧驱动 · 4 项壳层变体
                 </p>
               </div>
               <Badge variant={contrastReport.passed ? "success" : "warning"}>
@@ -281,7 +287,7 @@ export function DesignSystemShowcase() {
               </Badge>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {BUILTIN_STYLE_PACKS.map((pack) => {
                 const selected = pack.id === activePack.id;
                 const swatch = pack.swatches[scheme];
@@ -634,8 +640,7 @@ export function DesignSystemShowcase() {
                           : "kf-prose border-l-2 border-[var(--kf-primary)] pl-3 text-sm"
                       }
                     >
-                      请将全部弹窗统一为 sm / md / lg / xl
-                      四档规格，并确保对比度通过 WCAG 门禁。
+                      统一弹窗 sm / md / lg / xl 规格与 WCAG 对比度门禁
                     </div>
                     <div
                       className={
@@ -644,9 +649,7 @@ export function DesignSystemShowcase() {
                           : "kf-prose text-sm text-[var(--kf-fg)]"
                       }
                     >
-                      已完成 Dialog、ConfirmDialog 与 Sheet 统一收敛，所有 5
-                      套风格包的深浅双色均已通过 4.5:1 正文与 3.0:1
-                      控件对比度测试。
+                      Dialog / ConfirmDialog / Sheet 已收敛 · 6 套风格包全部达标
                     </div>
                   </div>
                 </div>
@@ -718,7 +721,7 @@ export function DesignSystemShowcase() {
                 </h3>
                 <FormField
                   label="网关地址"
-                  hint="提示文案位于输入框上方，避免被自动填充浮层遮挡"
+                  hint="提示位于输入框上方"
                   error={urlError}
                   required
                 >
@@ -797,8 +800,7 @@ export function DesignSystemShowcase() {
                   统一弹窗规格（sm / md / lg / xl）与浮层
                 </h3>
                 <p className="text-xs text-[var(--kf-fg-muted)]">
-                  全站禁止散落手搓弹窗；所有模态交互限定为固定 4 档尺寸的
-                  Dialog、危险焦点保护的 ConfirmDialog 与抽屉 Sheet。
+                  Dialog 四档尺寸 · ConfirmDialog · Sheet
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   {(["sm", "md", "lg", "xl"] as const).map((sz) => (
@@ -828,7 +830,7 @@ export function DesignSystemShowcase() {
                       <SheetHeader>
                         <SheetTitle>属性检查器</SheetTitle>
                         <SheetDescription>
-                          抽屉共享统一令牌、焦点管理与滚动隔离。
+                          统一令牌 · 焦点管理 · 滚动隔离
                         </SheetDescription>
                       </SheetHeader>
                       <SheetBody>
@@ -862,8 +864,7 @@ export function DesignSystemShowcase() {
                         </span>
                         <Progress value={84} label="令牌覆盖率" />
                         <p className="text-xs text-[var(--kf-fg-muted)]">
-                          所有浮层使用清晰 1px 描边与 overscroll-behavior:
-                          contain。
+                          1px 描边 · overscroll-behavior: contain
                         </p>
                       </div>
                     </PopoverContent>
@@ -915,7 +916,7 @@ export function DesignSystemShowcase() {
                   <TabsList>
                     <TabsTrigger value="surfaces">表面层级</TabsTrigger>
                     <TabsTrigger value="empty">规范空态</TabsTrigger>
-                    <TabsTrigger value="skeleton">骨架占位</TabsTrigger>
+                    <TabsTrigger value="skeleton">加载骨架</TabsTrigger>
                   </TabsList>
                   <TabsContent value="surfaces">
                     <div className="grid grid-cols-3 gap-2">
@@ -938,7 +939,7 @@ export function DesignSystemShowcase() {
                     <EmptyState
                       icon={<FolderOpenIcon className="size-5" />}
                       title="暂无保存的主题包"
-                      description="从任意内置风格包出发自定义色板，或导入标准化 JSON 主题文件。"
+                      description="从内置风格包自定义或导入 JSON"
                       action={
                         <Button size="sm" variant="outline">
                           <LayoutGridIcon
@@ -962,6 +963,69 @@ export function DesignSystemShowcase() {
             </div>
           </section>
 
+          {/* ── 3.5 可选液态玻璃光学组件实验室（按需懒加载） ── */}
+          <section aria-labelledby="sec-liquid-glass" className="grid gap-3">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2
+                  id="sec-liquid-glass"
+                  className="kf-heading text-lg font-semibold"
+                >
+                  液态玻璃光学组件实验室（可选样式）
+                </h2>
+                <p className="text-xs text-[var(--kf-fg-muted)]">
+                  <code className="font-mono">@kenfutwork/ui/liquid-glass</code>{" "}
+                  按需加载
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {activePack.id !== "liquid-glass" ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      selectPack("liquid-glass");
+                      setGlassLabExpanded(true);
+                    }}
+                  >
+                    切换至液态玻璃风格
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant={glassLabExpanded ? "secondary" : "default"}
+                  onClick={() => setGlassLabExpanded((open) => !open)}
+                >
+                  {glassLabExpanded ? "收起光学实验室" : "加载液态玻璃组件预览"}
+                </Button>
+              </div>
+            </div>
+
+            {glassLabExpanded ? (
+              <Suspense
+                fallback={
+                  <Surface padding="md" className="grid gap-2">
+                    <Skeleton className="h-5 w-48" />
+                    <Skeleton className="h-44 w-full" />
+                  </Surface>
+                }
+              >
+                <LazyLiquidGlassLab scheme={scheme} />
+              </Suspense>
+            ) : (
+              <Surface
+                variant="inset"
+                padding="md"
+                className="flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--kf-fg-muted)]"
+              >
+                <span>当前风格包：{activePack.name} · 光学组件未加载</span>
+                <Badge variant="outline" size="sm">
+                  按需加载 · 0 KB 首屏占用
+                </Badge>
+              </Surface>
+            )}
+          </section>
+
           {/* ── 4. WCAG 对比度实时校验表 ── */}
           <section aria-labelledby="sec-contrast" className="grid gap-3">
             <h2 id="sec-contrast" className="kf-heading text-lg font-semibold">
@@ -969,8 +1033,8 @@ export function DesignSystemShowcase() {
             </h2>
             <Table regionLabel="WCAG 对比度检查表">
               <TableCaption>
-                {activePack.name}（{scheme === "dark" ? "深色" : "浅色"}）——正文
-                ≥ 4.5:1，控件描边与强调色 ≥ 3.0:1
+                {activePack.name}（{scheme === "dark" ? "深色" : "浅色"}）· 正文
+                ≥ 4.5:1 · 控件 ≥ 3.0:1
               </TableCaption>
               <TableHeader>
                 <TableRow>
@@ -1035,14 +1099,12 @@ export function DesignSystemShowcase() {
                 标准弹窗规格：{(dialogSize ?? "md").toUpperCase()}
               </DialogTitle>
               <DialogDescription>
-                所有模态框严格共享 Header / Body / Footer
-                间距、清晰实描边与滚动隔离。
+                共享 Header / Body / Footer 规格与滚动隔离
               </DialogDescription>
             </DialogHeader>
             <DialogBody>
               <p className="text-sm text-[var(--kf-fg-muted)]">
-                当前激活风格包为 {activePack.name}，圆角刻度为{" "}
-                {settings.geometry.radius}，无需任何局部手写覆盖样式。
+                风格包：{activePack.name} · 圆角：{settings.geometry.radius}
               </p>
             </DialogBody>
             <DialogFooter showCloseButton>
@@ -1055,7 +1117,7 @@ export function DesignSystemShowcase() {
           open={confirmOpen}
           onOpenChange={setConfirmOpen}
           title="删除自定义主题包？"
-          description="删除后该主题包会从本地实例配置中移除，工作台自动回到当前默认风格包。"
+          description="删除后恢复为当前默认风格包"
           confirmLabel="确认删除"
           cancelLabel="保留"
           destructive

@@ -1,0 +1,143 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  GlassBadge,
+  GlassButton,
+  GlassButtonGroup,
+  GlassButtonGroupItem,
+  GlassCard,
+  GlassCheckbox,
+  GlassInput,
+  type GlassSurface,
+  GlassSurfaceProvider,
+  GlassSwitch,
+  GlassTabs,
+  useGlassSurface,
+} from "./index";
+
+afterEach(() => {
+  cleanup();
+});
+
+function SurfaceProbe() {
+  const surface = useGlassSurface();
+  return <span data-testid="glass-surface-probe">{surface}</span>;
+}
+
+describe("@kenfutwork/ui/liquid-glass 可选液态玻璃光学组件", () => {
+  it("GlassSurfaceProvider 向子树传播 hybrid / liquid / frosted 材质选择", () => {
+    const { rerender } = render(
+      <GlassSurfaceProvider surface="hybrid">
+        <SurfaceProbe />
+      </GlassSurfaceProvider>,
+    );
+    expect(screen.getByTestId("glass-surface-probe").textContent).toBe(
+      "hybrid",
+    );
+
+    rerender(
+      <GlassSurfaceProvider surface="liquid">
+        <SurfaceProbe />
+      </GlassSurfaceProvider>,
+    );
+    expect(screen.getByTestId("glass-surface-probe").textContent).toBe(
+      "liquid",
+    );
+
+    rerender(
+      <GlassSurfaceProvider surface="frosted">
+        <SurfaceProbe />
+      </GlassSurfaceProvider>,
+    );
+    expect(screen.getByTestId("glass-surface-probe").textContent).toBe(
+      "frosted",
+    );
+  });
+
+  it("在无 WebGL2 环境下完整降级渲染，且按钮/标签/输入/开关/复选框真实交互正常", async () => {
+    const user = userEvent.setup();
+    const onPlay = vi.fn();
+
+    function Harness() {
+      const [surface, setSurface] = useState<GlassSurface>("hybrid");
+      const [query, setQuery] = useState("");
+      const [enabled, setEnabled] = useState(false);
+      const [accepted, setAccepted] = useState(false);
+
+      return (
+        <GlassSurfaceProvider surface={surface}>
+          <GlassCard className="p-4">
+            <GlassBadge>OPTICAL</GlassBadge>
+            <GlassTabs<GlassSurface>
+              aria-label="液态玻璃材质模式"
+              value={surface}
+              onValueChange={setSurface}
+              options={[
+                { value: "hybrid", label: "混合" },
+                { value: "liquid", label: "纯液态" },
+                { value: "frosted", label: "毛玻璃" },
+              ]}
+            />
+            <GlassButton onClick={onPlay}>播放预览</GlassButton>
+            <GlassButtonGroup aria-label="视图操作组">
+              <GlassButtonGroupItem>缩放</GlassButtonGroupItem>
+              <GlassButtonGroupItem>复位</GlassButtonGroupItem>
+            </GlassButtonGroup>
+            <GlassInput
+              aria-label="光学测试输入"
+              clearLabel="清除"
+              placeholder="输入命令…"
+              value={query}
+              onValueChange={setQuery}
+            />
+            <GlassSwitch
+              label="启用镜面高光"
+              checked={enabled}
+              onChange={setEnabled}
+            />
+            <GlassCheckbox
+              label="跟随系统降动效"
+              checked={accepted}
+              onChange={setAccepted}
+            />
+            <output data-testid="lg-state">
+              {`${surface}|${query}|${String(enabled)}|${String(accepted)}`}
+            </output>
+          </GlassCard>
+        </GlassSurfaceProvider>
+      );
+    }
+
+    render(<Harness />);
+
+    await user.click(screen.getByRole("button", { name: "播放预览" }));
+    expect(onPlay).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("radio", { name: "纯液态" }));
+    const input = screen.getByRole("textbox", { name: "光学测试输入" });
+    await user.type(input, "glass");
+
+    await user.click(screen.getByRole("switch", { name: "启用镜面高光" }));
+    await user.click(screen.getByRole("checkbox", { name: "跟随系统降动效" }));
+
+    expect(screen.getByTestId("lg-state").textContent).toBe(
+      "liquid|glass|true|true",
+    );
+  });
+
+  it("GlassBadge 在 speed=0 时停用跑马灯回退以支持暂停状态", () => {
+    const { container, rerender } = render(
+      <GlassBadge speed={0}>PAUSED</GlassBadge>,
+    );
+    const fallbacks = container.querySelectorAll("[data-glass-fallback]");
+    expect(fallbacks).toHaveLength(2);
+    expect(fallbacks[0]?.className).toContain("hidden");
+    expect(fallbacks[1]?.className).toContain("block");
+
+    rerender(<GlassBadge speed={0.4}>PLAYING</GlassBadge>);
+    expect(fallbacks[0]?.className).toContain("flex");
+    expect(fallbacks[1]?.className).toContain("hidden");
+  });
+});

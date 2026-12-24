@@ -122,6 +122,17 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | 使用位置 | `apps/web/src/components/workbench/zcode/lib/agentBrandSvgs.ts`、`plugins/local-agents/assets/brand-icons.js`（仅作对应智能体名称旁的指示性标识，修改为内联独立 SVG 字符串并加前缀区分渐变 id） |
 | 商标 | Cline、MiniMax、Qoder、Google Gemini 等商标归各自权利人，MIT 许可仅覆盖图标文件本身，不授予商标权 |
 
+### A13. Liquid Glass 光学折射组件（MIT）
+
+| 项 | 内容 |
+| --- | --- |
+| 上游 | [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass)（经官方注册表 `liquidglass.onemorethink.dev/r/` 按需引入核心子集；光学着色器与实现另融合 [unzoid/liquid-glass](https://github.com/unzoid/liquid-glass)、[0kzh/glisse](https://github.com/0kzh/glisse) 与 ktiays UiUi/IPR/Respring 的 MIT 公开实现） |
+| 版权人 | Copyright (c) 2026 Bilal Abdullah Gürşen（及上游 MIT 贡献者） |
+| 许可 | MIT；全文保存于 [`licenses/liquid-glass-MIT.txt`](../licenses/liquid-glass-MIT.txt) |
+| 落点 | `packages/ui/src/liquid-glass/`（作为独立按需子路径 `@kenfutwork/ui/liquid-glass` 导出，仅在用户选用液态玻璃样式或展开光学实验室时懒加载） |
+| 修改记录 | 新增 `index.ts` 统一桶导出；修正 `glass-dialog.tsx` 导出签名以避免 TypeScript 7 声明发射 `TS4078` 报错；为 `controls/Switch.tsx` 的 `setPointerCapture` 补齐可选调用保护；在 `glass-badge.tsx` 支持 `speed <= 0` 时停止连续帧调度并在 `engine.ts` / `runtime.ts` 增加零视图跳过帧调度保护；适配 Biome 2 规范；未改动着色器参数与弹簧物理常数 |
+| 义务履行 | 仓库根保留完整 MIT 文本 `licenses/liquid-glass-MIT.txt`，随 `scripts/package-legal.mjs` 打包进 `legal/upstream/liquid-glass-MIT.txt`；文件头部保留上游来源与 MIT 声明 |
+
 ### A10. Claude Code 官方市场清单测试夹具（Anthropic 公开数据）
 
 | 项 | 内容 |
@@ -140,6 +151,7 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | [Anthropic sandbox-runtime](https://github.com/anthropics/sandbox-runtime) `0.0.78` | Apache-2.0 | Task OS 沙箱；本仓 `patches/@anthropic-ai__sandbox-runtime@0.0.78.patch` 仅补 macOS ARM 的 `hw.optional.neon` 读取，修改者为 KenFutWork 贡献者。上游作者 Anthropic PBC；完整许可保留于 `patches/LICENSE-sandbox-runtime.txt`，桌面分发复制到 `legal/sandbox-runtime-LICENSE.txt` |
 | [Next.js](https://github.com/vercel/next.js) / [React](https://github.com/facebook/react) | MIT | 前端框架（App Router + React 19） |
 | [Radix UI](https://github.com/radix-ui/primitives) | MIT | 无头组件原语 |
+| [@ui-sdk/core](https://github.com/vercel-labs/ui) / `@ui-sdk/react` `0.1.0-beta.13` | Apache-2.0 | 可选液态玻璃组件子包（`@kenfutwork/ui/liquid-glass`）的无障碍交互状态机原语；许可全文保存于 `licenses/ui-sdk-Apache-2.0.txt` 并随 `scripts/package-legal.mjs` 打包进 `legal/upstream/ui-sdk-Apache-2.0.txt` |
 | [lucide-react](https://github.com/lucide-icons/lucide) | ISC | 图标（A5） |
 | class-variance-authority | MIT | 组件变体样式 |
 | [Fastify](https://github.com/fastify/fastify) | MIT | 后端 HTTP 框架 |
@@ -259,7 +271,7 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 
 ### G1. 随产物分发的声明文件
 
-安装包与应用数据产物须带上：`LICENSE`（GPL-3.0 全文）、`NOTICE.md`、`EULA.md`、`PRIVACY.md`、本文件、`COPYRIGHT.md`、`licenses/loomic-MIT.txt`（产物内为 `loomic-MIT.txt`）、`licenses/tauri-dialog-MIT.txt`（产物内为 `legal/upstream/tauri-dialog-MIT.txt`）、`licenses/rfd-MIT.txt`（产物内为 `legal/upstream/rfd-MIT.txt`），以及 A3 图标目录的 `LICENSE`、A1 上游三份文本。装配点：`apps/desktop`（Tauri bundle resources）与 `scripts/package-mac.mjs` / `scripts/package-win.mjs`。
+安装包与应用数据产物须带上：`LICENSE`（GPL-3.0 全文）、`NOTICE.md`、`EULA.md`、`PRIVACY.md`、本文件、`COPYRIGHT.md`、`licenses/loomic-MIT.txt`（产物内为 `loomic-MIT.txt`）、`licenses/liquid-glass-MIT.txt`（产物内为 `legal/upstream/liquid-glass-MIT.txt`）、`licenses/ui-sdk-Apache-2.0.txt`（产物内为 `legal/upstream/ui-sdk-Apache-2.0.txt`）、`licenses/tauri-dialog-MIT.txt`（产物内为 `legal/upstream/tauri-dialog-MIT.txt`）、`licenses/rfd-MIT.txt`（产物内为 `legal/upstream/rfd-MIT.txt`），以及 A3 图标目录的 `LICENSE`、A1 上游三份文本。装配点：`apps/desktop`（Tauri bundle resources）与 `scripts/package-mac.mjs` / `scripts/package-win.mjs`。
 
 ### G2. 待办（本轮如实登记，不假装已完成）
 
@@ -292,6 +304,7 @@ npm 依赖，**未把 SVG 签入仓库**：`lucide-react@1.47.0`（`apps/web/pac
 | ai-elements | Apache-2.0 | 绿 | 保留 Vercel 版权与 Apache-2.0 NOTICE |
 | Material Icon Theme | MIT | 绿 | 保留 MIT 全文 |
 | shadcn/ui | MIT | 绿 | 保留来源注释与 MIT |
+| `bilalgursen/liquid-glass` + `@ui-sdk/core` / `@ui-sdk/react` | MIT / Apache-2.0 | 绿 | 保留 `licenses/liquid-glass-MIT.txt` 与 `@ui-sdk/*` Apache-2.0 声明，标注修改 |
 | lucide-react | ISC | 绿 | 保留 ISC |
 | Excalidraw / Next.js / React / Tailwind / Base UI / embedded-postgres / PostgreSQL | MIT / PostgreSQL License | 绿 | 随包保留各自许可与版权 |
 | `@xyflow/react` / `@dagrejs/dagre` / `react-konva` / `konva` / `wavesurfer.js` / `zustand` / `immer` / `three` / `suncalc` | MIT / BSD-3-Clause / BSD-2-Clause | 绿 | KenFutCanvas（`packages/kenfut-canvas`、`packages/kenfut-canvas-previs3d` 自身亦为 MIT）随包保留各自版权与许可全文（含 `suncalc` BSD-2-Clause 与 `wavesurfer.js` BSD-3-Clause） |

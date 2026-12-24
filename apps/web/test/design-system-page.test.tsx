@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 describe("/design-system 活体组件矩阵与对比度检验页", () => {
-  it("渲染五套内置风格包、实时切换深浅色与壳层变体，并展示 WCAG 对比度表", async () => {
+  it("渲染六套内置风格包、实时切换深浅色与壳层变体，并支持按需加载液态玻璃光学实验室", async () => {
     const user = userEvent.setup();
     render(<DesignSystemPage />);
 
@@ -42,10 +42,20 @@ describe("/design-system 活体组件矩阵与对比度检验页", () => {
     ).toBeTruthy();
     expect(screen.getByText("WCAG 对比度全部通过")).toBeTruthy();
 
+    // 默认 KenFut 工坊下，液态玻璃光学实验室尚未加载
+    expect(screen.getByText("按需加载 · 0 KB 首屏占用")).toBeTruthy();
+
     // 切换瑞士网格风格包与深色模式
     await user.click(screen.getByRole("button", { name: /瑞士网格/ }));
     await user.click(screen.getByRole("tab", { name: "深色" }));
     expect(screen.getByText(/瑞士网格 · 深色/)).toBeTruthy();
+
+    // 切换至可选的液态玻璃风格包并按需渲染光学实验室
+    await user.click(screen.getByRole("button", { name: /液态玻璃.*WebGL2/ }));
+    expect(screen.getByText(/液态玻璃 · 深色/)).toBeTruthy();
+    const playBtn = await screen.findByRole("button", { name: "播放预览" });
+    await user.click(playBtn);
+    expect(screen.getByRole("button", { name: "暂停预览" })).toBeTruthy();
 
     // 切换壳层对话流变体（文档流 -> 卡片气泡）
     await user.click(screen.getByRole("tab", { name: "卡片气泡" }));

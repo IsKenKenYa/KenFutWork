@@ -39226,6 +39226,7 @@
                             "warm-paper",
                             "swiss-grid",
                             "frosted-glass",
+                            "liquid-glass",
                             "zcode-classic"
                           ]
                         },
@@ -40918,6 +40919,7 @@
                         "warm-paper",
                         "swiss-grid",
                         "frosted-glass",
+                        "liquid-glass",
                         "zcode-classic"
                       ]
                     },
@@ -61663,6 +61665,7 @@
                                 "warm-paper",
                                 "swiss-grid",
                                 "frosted-glass",
+                                "liquid-glass",
                                 "zcode-classic"
                               ]
                             },

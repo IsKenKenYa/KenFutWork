@@ -26,6 +26,8 @@ const LEGAL_UPSTREAM = [
   ["licenses/tauri-dialog-MIT.txt", "tauri-dialog-MIT.txt"],
   ["licenses/rfd-MIT.txt", "rfd-MIT.txt"],
   ["licenses/cua-MIT.txt", "cua-MIT.txt"],
+  ["licenses/liquid-glass-MIT.txt", "liquid-glass-MIT.txt"],
+  ["licenses/ui-sdk-Apache-2.0.txt", "ui-sdk-Apache-2.0.txt"],
   [
     "apps/cua-driver/THIRD_PARTY_NOTICES.md",
     "cua-driver-THIRD-PARTY-NOTICES.md",
