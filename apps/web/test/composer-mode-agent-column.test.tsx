@@ -33,7 +33,7 @@ const PROVIDERS_RESPONSE = {
       id: "first-party",
       agentRef: "first-party",
       providerId: "first-party",
-      displayName: "内置引擎",
+      displayName: "内置",
       iconKind: "first-party",
       available: true,
       capabilities: {
@@ -197,7 +197,7 @@ test("本机智能体插件启用时弹出三列面板并支持空白会话切�
   const trigger = await screen.findByTestId("chat-mode-select-trigger");
   // 对话框工具条不额外展示独立智能体下拉框，保持原有简洁触发器。
   expect(trigger.textContent).toContain("变更前确认");
-  expect(trigger.textContent).not.toContain("内置引擎");
+  expect(trigger.textContent).not.toContain("内置");
 
   await openMenu(user);
   await waitFor(() =>

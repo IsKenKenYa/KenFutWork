@@ -9,28 +9,40 @@ import {
 } from "@/lib/agent-directory";
 
 describe("agent-icons & agent-directory", () => {
-  it("为不同 Agent 渲染各自图标并在群聊徽标显示成员数", () => {
+  it("为不同 Agent 渲染各自官方图标（内置使用 KenFutWork 品牌标）并在群聊徽标显示成员数", () => {
     render(
       <div>
+        <AgentIcon iconKind={inferAgentIconKind("first-party")} />
         <AgentIcon iconKind={inferAgentIconKind("deepseek:default")} />
         <AgentIcon iconKind={inferAgentIconKind("opencode:default")} />
         <AgentIcon iconKind={inferAgentIconKind("command-code:default")} />
         <AgentIcon iconKind={inferAgentIconKind("antigravity:default")} />
+        <AgentIcon iconKind={inferAgentIconKind("gemini:default")} />
+        <AgentIcon iconKind={inferAgentIconKind("qoder:default")} />
+        <AgentIcon iconKind={inferAgentIconKind("cline:default")} />
         <GroupChatBadge adminIconKind="deepseek" memberCount={3} />
       </div>,
     );
-    expect(
-      document.querySelector('[data-agent-icon="deepseek"]'),
-    ).not.toBeNull();
-    expect(
-      document.querySelector('[data-agent-icon="opencode"]'),
-    ).not.toBeNull();
-    expect(
-      document.querySelector('[data-agent-icon="command-code"]'),
-    ).not.toBeNull();
-    expect(
-      document.querySelector('[data-agent-icon="antigravity"]'),
-    ).not.toBeNull();
+    const firstParty = document.querySelector(
+      '[data-agent-icon="first-party"]',
+    );
+    expect(firstParty).not.toBeNull();
+    expect(firstParty?.getAttribute("title")).toBe("内置");
+    expect(firstParty?.querySelector("img")).not.toBeNull();
+
+    for (const kind of [
+      "deepseek",
+      "opencode",
+      "command-code",
+      "antigravity",
+      "gemini",
+      "qoder",
+      "cline",
+    ]) {
+      const node = document.querySelector(`[data-agent-icon="${kind}"]`);
+      expect(node, kind).not.toBeNull();
+      expect(node?.querySelector("svg"), kind).not.toBeNull();
+    }
     expect(screen.getByText("3")).toBeTruthy();
   });
 

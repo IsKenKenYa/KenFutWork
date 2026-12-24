@@ -369,7 +369,7 @@ function V4ComposerModeSwitchImpl({
         <DropdownMenuContent
           side="top"
           sideOffset={4}
-          className={cn(showAgentColumn ? "w-[28rem]" : "w-64")}
+          className={cn(showAgentColumn ? "w-[31rem]" : "w-64")}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             if (!isCoarseTouchDevice())
@@ -382,7 +382,11 @@ function V4ComposerModeSwitchImpl({
         >
           {/* 并列面板：左列执行方式、中列权限，本机智能体插件启用时右侧并列第三列智能体。 */}
           <div className="flex items-stretch gap-1 p-1">
-            <div className="min-w-0 flex-1">
+            <div
+              className={cn(
+                showAgentColumn ? "w-[7.25rem] shrink-0" : "min-w-0 flex-1",
+              )}
+            >
               <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                 执行方式
               </div>
@@ -411,7 +415,11 @@ function V4ComposerModeSwitchImpl({
               className="my-1 w-px self-stretch bg-border"
               aria-hidden="true"
             />
-            <div className="min-w-0 flex-1">
+            <div
+              className={cn(
+                showAgentColumn ? "w-[8.25rem] shrink-0" : "min-w-0 flex-1",
+              )}
+            >
               <div className="px-2 pb-1 pt-1 text-ui-sm text-foreground-subtle">
                 权限
               </div>

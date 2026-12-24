@@ -36,7 +36,7 @@ type StorageMetrics = ReturnType<
 
 const BUILT_IN_HARNESS: RegisteredHarnessProviderSummary = {
   id: "first-party",
-  displayName: "内置引擎",
+  displayName: "内置",
   capabilities: {
     context: "host",
     compaction: true,
@@ -383,9 +383,9 @@ export function HostAgentGovernanceSection() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="native">原生登录</SelectItem>
+                        <SelectItem value="native">自带配置</SelectItem>
                         <SelectItem value="host-provider">
-                          宿主供应商
+                          KenFutWork 模型
                         </SelectItem>
                       </SelectContent>
                     </Select>

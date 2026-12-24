@@ -215,7 +215,7 @@ export function filterMentionCandidates(
 /** 标准图标分类对应的中文短标签。 */
 export function resolveAgentIconLabel(iconKind: HarnessIconKind): string {
   const labels: Record<HarnessIconKind, string> = {
-    "first-party": "内置引擎",
+    "first-party": "内置",
     "claude-code": "Claude",
     codex: "Codex",
     opencode: "OpenCode",
@@ -238,7 +238,7 @@ export function resolveAgentIconLabel(iconKind: HarnessIconKind): string {
     "mistral-vibe": "Mistral",
     "muse-code": "Muse",
     omp: "OMP",
-    acp: "ACP",
+    acp: "通用",
     generic: "Agent",
   };
   return labels[iconKind] ?? "Agent";
