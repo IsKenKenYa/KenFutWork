@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>本机智能体</title>
+    <style>
+      :root {
+        color-scheme: dark light;
+        --bg: #111318;
+        --panel: #191c24;
+        --panel-subtle: #14171f;
+        --line: #272b38;
+        --text: #eceff7;
+        --muted: #939bb0;
+        --accent: #6e8efb;
+        --on-accent: #ffffff;
+        --ok-bg: rgba(34, 197, 94, 0.14);
+        --ok-fg: #4ade80;
+        --warn-bg: rgba(245, 158, 11, 0.16);
+        --warn-fg: #fbbf24;
+        --muted-bg: rgba(148, 163, 184, 0.14);
+        --danger: #f87171;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #f6f7f9;
+          --panel: #ffffff;
+          --panel-subtle: #f1f3f7;
+          --line: #e4e7ee;
+          --text: #181b23;
+          --muted: #656d7f;
+          --accent: #2563eb;
+          --on-accent: #ffffff;
+          --ok-bg: rgba(22, 163, 74, 0.12);
+          --ok-fg: #15803d;
+          --warn-bg: rgba(217, 119, 6, 0.12);
+          --warn-fg: #b45309;
+          --muted-bg: rgba(100, 116, 139, 0.12);
+          --danger: #dc2626;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 16px 18px 20px;
+        background: var(--bg);
+        color: var(--text);
+        font: 13px/1.5 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei",
+          sans-serif;
+      }
+      .topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 14px;
+        flex-wrap: wrap;
+      }
+      .tabs {
+        display: inline-flex;
+        padding: 3px;
+        border-radius: 9px;
+        background: var(--panel-subtle);
+        border: 1px solid var(--line);
+        gap: 2px;
+      }
+      .tab {
+        height: 28px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        font: inherit;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .tab.active {
+        background: var(--panel);
+        color: var(--text);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+      }
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .summary {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      button.btn {
+        font: inherit;
+        font-size: 12px;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 7px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        color: var(--text);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      button.btn:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      button.btn.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--on-accent);
+      }
+      button.btn.primary:hover {
+        color: var(--on-accent);
+        filter: brightness(1.06);
+      }
+      button.btn.danger {
+        color: var(--danger);
+      }
+      button.btn:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      .list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 12px 14px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .badge-icon {
+        width: 28px;
+        height: 28px;
+        border-radius: 7px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        font-weight: 700;
+        flex-shrink: 0;
+        background: var(--muted-bg);
+        color: var(--text);
+      }
+      .meta {
+        min-width: 0;
+        flex: 1;
+      }
+      .title-line {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .title {
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .ver {
+        font-size: 11px;
+        color: var(--muted);
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        height: 20px;
+        padding: 0 7px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 500;
+      }
+      .pill.ok {
+        background: var(--ok-bg);
+        color: var(--ok-fg);
+      }
+      .pill.warn {
+        background: var(--warn-bg);
+        color: var(--warn-fg);
+      }
+      .pill.off {
+        background: var(--muted-bg);
+        color: var(--muted);
+      }
+      .sub {
+        margin-top: 3px;
+        font-size: 12px;
+        color: var(--muted);
+        word-break: break-all;
+      }
+      .cfg {
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid var(--line);
+        display: grid;
+        gap: 8px;
+      }
+      .field {
+        display: grid;
+        grid-template-columns: 92px minmax(0, 1fr);
+        align-items: center;
+        gap: 10px;
+      }
+      .field label {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .field input,
+      .field select {
+        height: 30px;
+        padding: 0 9px;
+        border-radius: 7px;
+        border: 1px solid var(--line);
+        background: var(--bg);
+        color: var(--text);
+        font: inherit;
+        min-width: 0;
+        width: 100%;
+      }
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 6px;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 8px;
+        border-radius: 6px;
+        font-size: 11px;
+        background: var(--panel-subtle);
+        border: 1px solid var(--line);
+      }
+      .member-pick {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        max-height: 210px;
+        overflow-y: auto;
+        padding: 8px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: var(--bg);
+      }
+      .member-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .member-row label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+        flex: 1;
+        min-width: 0;
+      }
+      .note {
+        margin-top: 12px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .note.err {
+        color: var(--danger);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="topbar">
+      <div class="tabs" role="tablist">
+        <button id="tab-agents" type="button" class="tab active" role="tab">
+          本机智能体
+        </button>
+        <button id="tab-groups" type="button" class="tab" role="tab">
+          多智能体群聊
+        </button>
+      </div>
+      <div class="actions">
+        <span id="summary" class="summary"></span>
+        <button id="btn-filter" type="button" class="btn">仅看已检测</button>
+        <button id="btn-refresh" type="button" class="btn">刷新探测</button>
+      </div>
+    </div>
+    <main id="content" class="list">
+      <div class="card summary">正在加载本机智能体与群聊状态…</div>
+    </main>
+    <p id="note" class="note" hidden></p>
+    <script src="./panel.js"></script>
+  </body>
+</html>

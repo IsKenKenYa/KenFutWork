@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** 本机多智能体与群聊自带插件包名（用于插件市场与侧边栏门控）。 */
+export const LOCAL_AGENTS_PLUGIN_BUNDLE_NAME = "kenfutwork-local-agents";
+
 /**
  * 可插拔 Harness 的跨端描述。服务端实际注册的驱动持有执行实现；
  * HTTP 只暴露列表所需的只读摘要，不返回 provider 对象或凭据。

@@ -1,0 +1,6 @@
+# 本机多智能体插件的能力声明（inject = 需要内核提供的能力）。
+# ui：侧边栏「本机智能体」管理面板入口；驱动、回环工具桥与群聊路由由宿主内核提供。
+- insert:
+    - id: kenfutwork-local-agents
+      name: kenfutwork-local-agents
+      inject: [ui]

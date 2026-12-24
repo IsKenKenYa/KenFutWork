@@ -166,5 +166,16 @@ describe("自带插件目录解析（打包布局契约）", () => {
       "computer-use",
     );
     expect(computerUseSkills[0]?.description).toContain("原生桌面应用");
+
+    // 本机智能体插件：自带侧栏管理面板入口与静态资源，通过兼容性门禁。
+    const localAgents = byName.get("kenfutwork-local-agents");
+    expect(localAgents, "kenfutwork-local-agents").toBeTruthy();
+    expect(localAgents?.report.compatible).toBe(true);
+    expect(localAgents?.manifest.assets).toBe(true);
+    expect(localAgents?.manifest.ui?.[0]?.slot).toBe("sidebar");
+    expect(localAgents?.files["assets/panel.html"]).toContain("./panel.js");
+    expect(localAgents?.files["assets/panel.js"]).toContain(
+      "/api/instance/harness-providers",
+    );
   });
 });
