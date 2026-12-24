@@ -53,16 +53,25 @@ export function ContextInspectionViews({
   };
   return (
     <>
-      <div className="lc-card">
-        <h2>已读取请求趋势</h2>
-        <span className="context-inspection-note">同类请求 · 组成估算</span>
-        <button
-          type="button"
-          aria-pressed={delta}
-          onClick={() => setDelta(!delta)}
-        >
-          变化量
-        </button>
+      <div className="lc-card context-inspection-trend-card">
+        <div className="context-inspection-card-head">
+          <div className="context-inspection-card-title">
+            <h2>已读取请求趋势</h2>
+            <span className="context-inspection-note">同类请求 · 组成估算</span>
+          </div>
+          <button
+            type="button"
+            className={
+              delta
+                ? "context-inspection-toggle is-active"
+                : "context-inspection-toggle"
+            }
+            aria-pressed={delta}
+            onClick={() => setDelta(!delta)}
+          >
+            变化量
+          </button>
+        </div>
         <TrendChart
           requests={data.timeline.requests}
           markers={[]}
@@ -81,32 +90,36 @@ export function ContextInspectionViews({
           onFocusTurnHandled={noop}
           onFocusSeqHandled={noop}
         />
-        <details>
+        <details className="context-inspection-subdisclosure">
           <summary>查看趋势数据</summary>
-          <table>
-            <caption>请求上下文</caption>
-            <thead>
-              <tr>
-                <th scope="col">请求</th>
-                <th scope="col">组成估算</th>
-                <th scope="col">实际输入</th>
-                <th scope="col">实际输出</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.timeline.requests.map((r) => (
-                <tr key={r.seq}>
-                  <td>{r.step}</td>
-                  <td>{r.total}</td>
-                  <td>{r.prompt ?? "未知"}</td>
-                  <td>{r.output ?? "未知"}</td>
+          <div className="context-inspection-table-wrap">
+            <table>
+              <caption>请求上下文</caption>
+              <thead>
+                <tr>
+                  <th scope="col">请求</th>
+                  <th scope="col">组成估算</th>
+                  <th scope="col">实际输入</th>
+                  <th scope="col">实际输出</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {data.timeline.requests.map((r) => (
+                  <tr key={r.seq}>
+                    <td>{r.step}</td>
+                    <td>{r.total}</td>
+                    <td>{r.prompt ?? "未知"}</td>
+                    <td>{r.output ?? "未知"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </details>
       </div>
-      <RequestDetail request={request} />
+      <div className="lc-card context-inspection-detail-card">
+        <RequestDetail request={request} />
+      </div>
       <Browser
         locale="zh-CN"
         data={data.timeline}
