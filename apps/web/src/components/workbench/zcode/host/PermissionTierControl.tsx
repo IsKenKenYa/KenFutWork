@@ -214,10 +214,10 @@ export function tierToCodeMode(
 }
 
 /**
- * composer 会话设置的权限三档（与设置页同一套措辞）。
+ * composer 会话设置的权限三档：变更前确认 / 自动审批 / 完全访问。
  *
- * `custom`（自定义规则表）不在此出现——它只在设置页的权限分区里编辑，
- * 聊天框摆一个出来会多一个档位却无从配置。
+ * `custom`（自定义规则表）与 `auto-review`（自动审查，需配审查模型）只在设置页的
+ * 权限分区里配置，不在输入框快捷菜单里占位。
  */
 export const permissionTierIcons: Record<PermissionTier, LucideIcon> = {
   default: Hand,
@@ -235,12 +235,16 @@ export const PERMISSION_MENU_TIERS: ReadonlyArray<{
   { value: "default", label: "变更前确认", hint: "人工或审批模型" },
   { value: "auto-approve", label: "自动审批", hint: "已批准的调用自动通过" },
   { value: "full-access", label: "完全访问", hint: "访问本机文件与网络" },
-  {
-    value: "auto-review",
-    label: "自动审查",
-    hint: "模型先审 · 高风险再问",
-  },
 ];
+
+/** 权限档显示名：快捷菜单三档优先，其余（自定义 / 自动审查）回退设置页名称。 */
+export function permissionTierLabel(tier: PermissionTier): string {
+  return (
+    PERMISSION_MENU_TIERS.find((entry) => entry.value === tier)?.label ??
+    TIERS.find((entry) => entry.value === tier)?.label ??
+    tier
+  );
+}
 
 /**
  * 权限页的「自动审查模型」行（`modelDefaults.approval`）。

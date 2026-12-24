@@ -29,6 +29,7 @@ import {
   PERMISSION_MENU_TIERS,
   type PermissionTier,
   permissionTierIcons,
+  permissionTierLabel,
   tierToCodeMode,
   usePermissionTier,
 } from "@zui/host/PermissionTierControl.js";
@@ -52,7 +53,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 function noop(): void {}
 
 /**
- * 会话设置菜单：权限档（变更前确认 / 自动审批 / 完全访问 / 自动审查）与执行方式（自主 / 计划 /
+ * 会话设置菜单：权限档（变更前确认 / 自动审批 / 完全访问）与执行方式（自主 / 计划 /
  * 对话 / 目标 / 创造）合并为**一个**下拉，两组并列在同一面板里。
  *
  * 为什么合并：此前工具条上并排三个入口（模式、执行方式、权限），用户要点开其中两个
@@ -265,7 +266,7 @@ function V4ComposerModeSwitchImpl({
   );
 
   const permissions = PERMISSION_MENU_TIERS;
-  const selected = permissions.find((mode) => mode.value === tier);
+  const selectedLabel = tier ? permissionTierLabel(tier) : null;
   const modeOption = useMemo<ZCodeConfigOption>(
     () => ({
       id: "mode",
@@ -311,7 +312,7 @@ function V4ComposerModeSwitchImpl({
     }
   }, [modeOption, selectTier, tierSaving]);
   useToolbarShortcutBindings({
-    hasAnyOption: Boolean(selected),
+    hasAnyOption: Boolean(selectedLabel),
     toolbarDisabled: disabled,
     modelMenuDisabled: true,
     modeOption,
@@ -319,7 +320,7 @@ function V4ComposerModeSwitchImpl({
     onOpenModelMenu: noop,
     onCycleThoughtLevel: noop,
   });
-  if (!selected) return null;
+  if (!selectedLabel) return null;
   // 触发器要能同时读到「怎么跑」（执行方式）与「跑之前要不要问」（权限档），
   // 只写权限档时用户看不出当前执行方式，得点开菜单才知道。
   const currentMode = (modes ?? []).find((entry) => entry.id === executionMode);
@@ -361,7 +362,7 @@ function V4ComposerModeSwitchImpl({
                     <span>·</span>
                   </>
                 ) : null}
-                <span className="min-w-0 truncate">{selected.label}</span>
+                <span className="min-w-0 truncate">{selectedLabel}</span>
               </span>
               <ChevronDownIcon className="size-3.5 shrink-0 text-foreground-subtle" />
             </Button>

@@ -203,17 +203,11 @@ it("tierToCodeMode 准确映射五种权限档", () => {
   expect(tierToCodeMode("auto-review")).toBe("build");
 });
 
-it("编排器选自动审查档保存到全局档位并保持 build", async () => {
+it("编排器快捷菜单隐藏自动审查档，全局为自动审查档时触发器仍正常展示并保持 build", async () => {
   const user = userEvent.setup();
-  const puts: PermissionTier[] = [];
-  surfaceJson.mockImplementation(async (path: string, init?: RequestInit) => {
+  surfaceJson.mockImplementation(async (path: string) => {
     if (path === "/api/permissions/tier") {
-      if (init?.method === "PUT") {
-        const tier = JSON.parse(String(init.body)).tier as PermissionTier;
-        puts.push(tier);
-        return { tier };
-      }
-      return { tier: "default", automationTier: "default" };
+      return { tier: "auto-review", automationTier: "default" };
     }
     if (path === "/api/execution-modes") return MODES;
     return { mode: "agent" };
@@ -222,12 +216,13 @@ it("编排器选自动审查档保存到全局档位并保持 build", async () =
   await waitFor(() =>
     expect(screen.getByTestId("draft-mode").textContent).toBe("build"),
   );
+  expect(screen.getByTestId("chat-mode-select-trigger").textContent).toContain(
+    "自动审查",
+  );
 
   await openMenu(user);
-  await user.click(screen.getByRole("menuitemradio", { name: /^自动审查/ }));
-  await waitFor(() => expect(puts).toEqual(["auto-review"]));
-  // 档位换了，审批模式仍是 build：写入 / 有副作用命令要进审批链。
-  expect(screen.getByTestId("draft-mode").textContent).toBe("build");
+  expect(screen.queryByRole("menuitemradio", { name: /^自动审查/ })).toBeNull();
+  expect(screen.getByRole("menuitemradio", { name: /^自动审批/ })).toBeTruthy();
 });
 
 it("权限页的自动审查模型可跟随当前模型，也可选独立 BYOK 快模型", async () => {

@@ -192,14 +192,15 @@ test("权限与执行方式并在同一个菜单里，权限只用文字不带�
   // 两组并列在同一面板：都能找到，且各自只列自己那一项。
   const permissions = screen.getByRole("group", { name: "权限" });
   const executionModes = screen.getByRole("group", { name: "执行方式" });
-  // 权限项只写档位名并带各自图标，不写「人工或审批模型」这类说明。
-  for (const label of ["变更前确认", "自动审批", "完全访问", "自动审查"]) {
+  // 权限项只列三档并带各自图标，不含「自动审查」与长说明文案。
+  for (const label of ["变更前确认", "自动审批", "完全访问"]) {
     const item = screen.getByRole("menuitemradio", {
       name: new RegExp(`^${label}`),
     });
     expect(permissions.contains(item)).toBe(true);
     expect(item.querySelector("svg")).not.toBeNull();
   }
+  expect(screen.queryByRole("menuitemradio", { name: /^自动审查/ })).toBeNull();
   expect(screen.getByRole("menu").textContent).not.toContain("人工或审批模型");
   for (const [label, icon] of [
     ["自主", "bot"],
