@@ -559,6 +559,18 @@ describe("kenfutwork-local-agents 插件卸载/停用门控", () => {
         deleted = true;
         return true;
       },
+      updateGroupChat: async (_actor, id, patch) =>
+        id === historyItem.id
+          ? {
+              ...historyItem,
+              ...(patch.title !== undefined ? { title: patch.title } : {}),
+              ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
+              ...(patch.archived !== undefined
+                ? { archived: patch.archived }
+                : {}),
+              ...(patch.unread !== undefined ? { unread: patch.unread } : {}),
+            }
+          : null,
     };
     registerGroupChatRoutes(app, {
       localAccess: {

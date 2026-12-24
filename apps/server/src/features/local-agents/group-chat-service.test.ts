@@ -4,6 +4,7 @@ import type { CodeUiSessionRecord } from "../code-ui/repository.js";
 import { codeUiTaskMeta } from "../code-ui/task-index.js";
 import {
   buildInitialGroupChatState,
+  createGroupChatService,
   extractMemberMentionsFromText,
   GroupChatError,
   resolveMentionedTargets,
@@ -134,5 +135,61 @@ describe("group-chat-service mention resolution", () => {
       deleted_at: null,
     } satisfies CodeUiSessionRecord;
     expect(codeUiTaskMeta(record, "D:\\workspace\\test")).toBeNull();
+  });
+
+  it("updateGroupChat 支持置顶、重命名、归档与未读标记更新", async () => {
+    const sessionId = "11111111-1111-4111-8111-111111111111";
+    const projectId = "22222222-2222-4222-8222-222222222222";
+    const row = {
+      id: sessionId,
+      project_id: projectId,
+      state: buildInitialGroupChatState({
+        sessionId,
+        workspacePath: "D:\\workspace\\test",
+        projectId,
+        title: "开发",
+      }),
+      conversation_kind: "group" as const,
+      agent_ref: "deepseek:default",
+      group_admin_agent_ref: "deepseek:default",
+      group_members: MEMBERS,
+      pinned: false,
+      archived: false,
+      unread_at: null as number | null,
+      updated_at: "2026-12-24T08:00:00.000Z",
+    };
+    const executedSql: string[] = [];
+    const persistence = {
+      forInstance: () => ({
+        query: async () => [row],
+        queryOne: async (sql: string, params?: unknown[]) => {
+          executedSql.push(sql);
+          if (sql.trim().startsWith("update")) {
+            if (sql.includes("pinned =")) row.pinned = true;
+            if (sql.includes("archived =")) row.archived = true;
+            if (sql.includes("unread_at = $")) row.unread_at = 123456;
+            if (sql.includes("state =") && typeof params?.[1] === "string") {
+              row.state = JSON.parse(params[1]);
+            }
+          }
+          return row;
+        },
+        execute: async () => 1,
+      }),
+    };
+    const service = createGroupChatService({
+      persistence: persistence as never,
+    });
+    const updated = await service.updateGroupChat(
+      { instanceId: "inst-1", accessClientId: "client-1" },
+      sessionId,
+      { title: "核心开发群", pinned: true, unread: true },
+    );
+    expect(updated?.title).toBe("核心开发群");
+    expect(updated?.pinned).toBe(true);
+    expect(updated?.unread).toBe(true);
+    expect(
+      executedSql.some((s) => s.includes("pin_revision = pin_revision + 1")),
+    ).toBe(true);
   });
 });

@@ -181,6 +181,7 @@ import {
   groupChatListResponseSchema,
   groupChatMessageRequestSchema,
   groupChatSummarySchema,
+  groupChatUpdateRequestSchema,
   harnessProviderListResponseSchema,
   harnessStorageMetricsQuerySchema,
   harnessStorageMetricsResponseSchema,
@@ -3698,6 +3699,18 @@ export const OPENAPI_ROUTES: OpenApiRouteEntry[] = [
     summary: "停止群聊中的全部在途运行",
     description:
       "取消指定群聊会话下管理员及全部成员 Agent 的在途 Run，并等待取消结算。",
+  },
+  {
+    method: "patch",
+    path: "/api/group-chats/:id",
+    tag: "settings",
+    auth: "local",
+    successStatus: 200,
+    requestSchema: groupChatUpdateRequestSchema,
+    responseSchema: groupChatSummarySchema,
+    summary: "更新群聊组织状态与名称",
+    description:
+      "支持对群聊执行置顶/取消置顶、重命名、归档与未读标记更新，与普通任务组织状态共享持久化存储。",
   },
   {
     method: "delete",

@@ -3,6 +3,7 @@ import {
   groupChatListResponseSchema,
   groupChatMessageRequestSchema,
   groupChatSummarySchema,
+  groupChatUpdateRequestSchema,
 } from "@kenfutwork/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -181,6 +182,32 @@ export function registerGroupChatRoutes(
     }
     await deps.stopConversation?.(id);
     return { stopped: true, id };
+  });
+
+  app.patch("/api/group-chats/:id", async (request, reply) => {
+    const actor = await deps.localAccess.authenticate(request);
+    if (!actor) {
+      return reply.code(401).send({
+        error: { code: "unauthenticated", message: "请重新建立本机连接。" },
+      });
+    }
+    const { id } = request.params as { id: string };
+    const parsed = groupChatUpdateRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: {
+          code: "invalid_request",
+          message: parsed.error.issues[0]?.message ?? "群聊更新参数不合法。",
+        },
+      });
+    }
+    const updated = await deps.service.updateGroupChat(actor, id, parsed.data);
+    if (!updated) {
+      return reply.code(404).send({
+        error: { code: "not_found", message: "未找到对应群聊。" },
+      });
+    }
+    return reply.code(200).send(groupChatSummarySchema.parse(updated));
   });
 
   app.delete("/api/group-chats/:id", async (request, reply) => {

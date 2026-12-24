@@ -59,7 +59,7 @@ export function createLocalAgentsPlugin(): PluginDefinition {
     apply(ctx) {
       const groupService = createGroupChatService({
         persistence: ctx.get("persistence"),
-        sandboxRoot: ctx.env.sandboxRoot,
+        sandboxRoot: ctx.env?.sandboxRoot,
       });
       sharedGroupService = groupService;
       const drivers = createOpenMausBotLocalDrivers({
