@@ -169,6 +169,26 @@ describe("工作台顶栏、置顶/分屏/群聊补全与上下文轨迹弹窗�
     expect(groupSource).toContain("归档群聊");
     expect(groupSource).toContain("重命名群聊");
     expect(groupSource).toContain("在分屏打开");
+
+    const timelineSource = readFileSync(
+      resolve(
+        process.cwd(),
+        "src/components/workbench/zcode/WorkspaceTimelineTasksSection.tsx",
+      ),
+      "utf8",
+    );
+    expect(timelineSource).toContain("!localWorkspaceKeys.has(");
+    expect(timelineSource).toContain("const deduped = new Map");
+
+    const pinnedSource = readFileSync(
+      resolve(
+        process.cwd(),
+        "src/components/workbench/zcode/WorkspacePinnedTasksSection.tsx",
+      ),
+      "utf8",
+    );
+    expect(pinnedSource).toContain("!localWorkspaceKeys.has(");
+    expect(pinnedSource).toContain("const deduped = new Map");
   });
 
   it("ContextInspectionDialog 纯图标关闭/刷新、无读取历史按钮、显示真实用户输入，且调用轨迹支持按请求与合并全部切换", async () => {

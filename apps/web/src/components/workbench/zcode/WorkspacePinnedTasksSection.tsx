@@ -124,18 +124,46 @@ export function WorkspacePinnedTasksSection({
   const remotePinnedLoadingByWorkspaceKey = useRemotePinnedTaskStore(
     (state) => state.loadingByWorkspaceKey,
   );
+  const localWorkspaceKeys = useMemo(
+    () =>
+      new Set(
+        scopedWorkspaceTabs.map((tab) =>
+          buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity),
+        ),
+      ),
+    [scopedWorkspaceTabs],
+  );
   const remoteItems = useMemo(() => {
     const remoteWorkspaceKeys = new Set(
       workspaceTabs
-        .filter((tab) => tab.workspaceIdentity || tab.remoteTarget || tab.remoteSessionId)
-        .map((tab) => buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity)),
+        .filter(
+          (tab) =>
+            (tab.remoteTarget ||
+              tab.remoteSessionId ||
+              tab.workspaceIdentity) &&
+            !localWorkspaceKeys.has(
+              buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity),
+            ),
+        )
+        .map((tab) =>
+          buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity),
+        ),
     );
     return [...remoteWorkspaceKeys].flatMap(
       (workspaceKey) => remotePinnedItemsByWorkspaceKey[workspaceKey] ?? [],
     );
-  }, [remotePinnedItemsByWorkspaceKey, workspaceTabs]);
+  }, [localWorkspaceKeys, remotePinnedItemsByWorkspaceKey, workspaceTabs]);
   const sortedItems = useMemo(() => {
-    return [...localItems, ...remoteItems].sort((left, right) =>
+    const deduped = new Map<string, ZCodeTaskMeta>();
+    for (const item of [...localItems, ...remoteItems]) {
+      const key = buildPinnedItemKey(
+        item.workspacePath,
+        item.taskId,
+        item.workspaceIdentity,
+      );
+      if (!deduped.has(key)) deduped.set(key, item);
+    }
+    return [...deduped.values()].sort((left, right) =>
       compareZCodeTaskListItems(left, right, taskSortBy),
     );
   }, [localItems, remoteItems, taskSortBy]);
@@ -145,11 +173,11 @@ export function WorkspacePinnedTasksSection({
     if (!tab.workspaceIdentity && !tab.remoteTarget && !tab.remoteSessionId) {
       return false;
     }
-    return Boolean(
-      remotePinnedLoadingByWorkspaceKey[
-        buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity)
-      ],
-    );
+    const key = buildTaskWorkspaceKey(tab.workspacePath, tab.workspaceIdentity);
+    if (localWorkspaceKeys.has(key)) {
+      return false;
+    }
+    return Boolean(remotePinnedLoadingByWorkspaceKey[key]);
   });
   const canToggleExpanded = total > collapsedLimit;
   const sectionTitle = intl.formatMessage({ id: "taskList.pinnedSection" });
