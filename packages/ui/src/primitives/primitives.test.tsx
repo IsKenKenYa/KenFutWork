@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SettingsIcon } from "lucide-react";
 import { useState } from "react";
@@ -20,8 +20,13 @@ import {
   KbdGroup,
   Progress,
   ScrollArea,
+  Surface,
 } from "./display.js";
 import { Checkbox, FormField, Input, Switch } from "./fields.js";
+import {
+  type LiquidGlassRuntimeKit,
+  registerLiquidGlassLoader,
+} from "./liquid-glass-bridge.js";
 import {
   Select,
   SelectContent,
@@ -341,5 +346,93 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
 
     expect(screen.getByText("请选择")).toBeTruthy();
     expect(screen.getByText("全部")).toBeTruthy();
+  });
+
+  it("仅在激活 liquid-glass 主题时按需加载 WebGL2 光学层，并将其挂载到按钮、分段器、标签栏、开关与浮层表面", async () => {
+    document.documentElement.removeAttribute("data-kf-pack");
+    document.documentElement.removeAttribute("data-kf-surface");
+    document.documentElement.removeAttribute("data-ui-theme");
+
+    const loaderSpy = vi.fn<() => Promise<LiquidGlassRuntimeKit>>(async () => ({
+      GlassLayer: ({ material, surface }) => (
+        <span
+          data-testid="stub-glass-layer"
+          data-material={material ?? "clear"}
+          data-surface={surface ?? "liquid"}
+        />
+      ),
+      GlassLens: ({ value }) => (
+        <span data-testid="stub-glass-lens" data-value={String(value)} />
+      ),
+      GlassSwitch: ({ id, checked, onChange, "aria-label": ariaLabel }) => (
+        <button
+          id={id}
+          type="button"
+          role="switch"
+          aria-label={ariaLabel}
+          aria-checked={Boolean(checked)}
+          data-testid="stub-glass-switch"
+          onClick={() => onChange?.(!checked)}
+        />
+      ),
+    }));
+    registerLiquidGlassLoader(loaderSpy);
+
+    const { rerender } = render(
+      <div>
+        <Button>主操作</Button>
+        <Button variant="outline">次要操作</Button>
+        <SegmentedControl
+          ariaLabel="视图"
+          value="a"
+          onValueChange={() => {}}
+          options={[
+            { value: "a", label: "甲" },
+            { value: "b", label: "乙" },
+          ]}
+        />
+        <Surface padding="sm">表面内容</Surface>
+        <Switch aria-label="光学开关" checked />
+      </div>,
+    );
+
+    // 默认非液态玻璃主题下不调用加载器，不标记 data-glass-host
+    expect(loaderSpy).not.toHaveBeenCalled();
+    expect(document.querySelectorAll("[data-glass-host]").length).toBe(0);
+
+    // 切换至 liquid-glass 主题包后立即触发按需加载并挂载光学层与透镜
+    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+    await waitFor(() => {
+      expect(loaderSpy).toHaveBeenCalledTimes(1);
+      expect(
+        screen.getAllByTestId("stub-glass-layer").length,
+      ).toBeGreaterThanOrEqual(4);
+      expect(screen.getByTestId("stub-glass-lens")).toBeTruthy();
+      expect(screen.getByTestId("stub-glass-switch")).toBeTruthy();
+    });
+
+    // 切回普通主题后立即卸载全部液态玻璃宿主标记
+    document.documentElement.setAttribute("data-kf-pack", "kenfut-studio");
+    rerender(
+      <div>
+        <Button>主操作</Button>
+        <Button variant="outline">次要操作</Button>
+        <SegmentedControl
+          ariaLabel="视图"
+          value="a"
+          onValueChange={() => {}}
+          options={[
+            { value: "a", label: "甲" },
+            { value: "b", label: "乙" },
+          ]}
+        />
+        <Surface padding="sm">表面内容</Surface>
+        <Switch aria-label="光学开关" checked />
+      </div>,
+    );
+    await waitFor(() => {
+      expect(document.querySelectorAll("[data-glass-host]").length).toBe(0);
+    });
+    document.documentElement.removeAttribute("data-kf-pack");
   });
 });

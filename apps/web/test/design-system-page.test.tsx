@@ -53,9 +53,13 @@ describe("/design-system 活体组件矩阵与对比度检验页", () => {
       "swiss-grid",
     );
 
-    // 切换至可选的液态玻璃风格包并按需渲染浅白折射光学实验室
+    // 切换至可选的液态玻璃风格包并按需渲染浅白折射光学实验室，同时全页基础原语升级为液态玻璃宿主
     await user.click(screen.getByRole("button", { name: /液态玻璃.*WebGL2/ }));
     expect(screen.getByText(/液态玻璃 · 深色/)).toBeTruthy();
+    expect(screen.getByText("WebGL2 光学折射已激活")).toBeTruthy();
+    expect(
+      document.querySelectorAll("[data-glass-host]").length,
+    ).toBeGreaterThan(5);
     const playBtn = await screen.findByRole(
       "button",
       { name: "播放预览" },

@@ -9,6 +9,7 @@ import {
 } from "radix-ui";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
+import { useLiquidGlassRuntime } from "./liquid-glass-bridge.js";
 
 export const inputVariants = cva(
   "box-border w-full min-w-0 rounded-[var(--kf-radius-md)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] text-[var(--kf-fg)] outline-none transition-[border-color,background-color] duration-[var(--kf-duration-fast)] placeholder:text-[var(--kf-fg-subtle)] hover:border-[var(--kf-border-strong)] focus-visible:border-[var(--kf-focus-ring)] focus-visible:bg-[var(--kf-card)] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-[var(--kf-destructive)]",
@@ -152,12 +153,60 @@ export function FormField({
 export function Switch({
   className,
   size = "default",
+  id,
+  checked,
+  defaultChecked,
+  onCheckedChange,
+  disabled,
+  name,
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
   ...props
 }: React.ComponentProps<typeof SwitchPrimitive.Root> & {
   size?: "sm" | "default";
 }) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassSwitch = liquidGlass.active
+    ? liquidGlass.kit?.GlassSwitch
+    : undefined;
+
+  if (GlassSwitch) {
+    const resolvedChecked = checked ?? defaultChecked;
+    return (
+      <span className={cn("inline-flex shrink-0 items-center", className)}>
+        <GlassSwitch
+          {...(id !== undefined ? { id } : {})}
+          {...(ariaLabel !== undefined ? { "aria-label": ariaLabel } : {})}
+          {...(ariaLabelledBy !== undefined
+            ? { "aria-labelledby": ariaLabelledBy }
+            : {})}
+          label=""
+          {...(resolvedChecked !== undefined
+            ? { checked: resolvedChecked }
+            : {})}
+          {...(onCheckedChange !== undefined
+            ? { onChange: onCheckedChange }
+            : {})}
+          {...(disabled !== undefined ? { disabled } : {})}
+          {...(name !== undefined ? { name } : {})}
+          size={size === "sm" ? "sm" : "md"}
+        />
+      </span>
+    );
+  }
+
   return (
     <SwitchPrimitive.Root
+      {...(id !== undefined ? { id } : {})}
+      {...(ariaLabel !== undefined ? { "aria-label": ariaLabel } : {})}
+      {...(ariaLabelledBy !== undefined
+        ? { "aria-labelledby": ariaLabelledBy }
+        : {})}
+      {...(checked !== undefined ? { checked } : {})}
+      {...(defaultChecked !== undefined ? { defaultChecked } : {})}
+      {...(onCheckedChange !== undefined ? { onCheckedChange } : {})}
+      {...(disabled !== undefined ? { disabled } : {})}
+      {...(name !== undefined ? { name } : {})}
       data-slot="switch"
       data-size={size}
       className={cn(

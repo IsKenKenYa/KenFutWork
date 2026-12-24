@@ -8,6 +8,10 @@ import type {
   ReactNode,
 } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  LiquidGlassSurfaceOverlay,
+  useLiquidGlassRuntime,
+} from "@kenfutwork/ui";
 import { TID_CHAT_SEND_BUTTON } from "@zcode/shared";
 import { ArrowUpIcon, Hand, XIcon } from "lucide-react";
 import { ControlHintTooltip } from "@zui/ControlHintTooltip.js";
@@ -331,6 +335,8 @@ export function ChatPromptEditor({
       ? dragAttachmentHint
       : undefined;
 
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
+
   return (
     <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className={cn("relative", className)}>
       {triggerPanelContainer ? null : (
@@ -340,16 +346,23 @@ export function ChatPromptEditor({
         />
       )}
       <div
+        data-glass-host={liquidGlassActive ? "" : undefined}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          "relative flex flex-col gap-3 overflow-hidden rounded-2xl border border-input-border bg-input p-3 transition-colors hover:border-input-border-hover focus-within:!border-input-border-focused focus-within:bg-input-focused",
+          "relative flex flex-col gap-3 rounded-2xl border border-input-border bg-input p-3 transition-colors hover:border-input-border-hover focus-within:!border-input-border-focused focus-within:bg-input-focused",
+          liquidGlassActive
+            ? "isolate overflow-visible rounded-[24px]"
+            : "overflow-hidden",
           (isWorkspaceFileDropActive || isExternalFileDropActive) &&
             "border-brand bg-input-focused ring-1 ring-brand/30",
           shellClassName,
         )}
       >
+        {liquidGlassActive ? (
+          <LiquidGlassSurfaceOverlay surface="hybrid" floating swell={false} />
+        ) : null}
         {draggingOverlayHint ? (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-accent/55 backdrop-blur-sm">
             <div className="flex items-center gap-2 rounded-full border border-border bg-accent px-4 py-2 text-ui-base text-foreground shadow-sm">

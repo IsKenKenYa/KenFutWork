@@ -42,11 +42,13 @@ import {
   importThemePackJson,
   Kbd,
   Label,
+  LiquidGlassSurfaceOverlay,
   Popover,
   PopoverContent,
   PopoverTrigger,
   Progress,
   type ResolvedColorScheme,
+  registerLiquidGlassLoader,
   resolveBuiltinStylePack,
   resolveCanvasThemeId,
   SegmentedControl,
@@ -83,6 +85,7 @@ import {
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
+  useLiquidGlassRuntime,
 } from "@kenfutwork/ui";
 import {
   ArrowUpIcon,
@@ -112,6 +115,8 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { copyTextToClipboard } from "../../lib/chat-menu";
 
 const LazyLiquidGlassLab = lazy(() => import("./LiquidGlassLab"));
+
+registerLiquidGlassLoader(() => import("@kenfutwork/ui/liquid-glass"));
 
 type PreviewMode = "code" | "design" | "flow";
 
@@ -337,12 +342,17 @@ export function DesignSystemShowcase() {
   const sidebarIsRail = settings.layout.sidebar === "rail";
   const isFloatingChrome = settings.layout.panelChrome === "floating";
   const isHairlineChrome = settings.layout.panelChrome === "hairline";
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
 
   return (
     <TooltipProvider>
       <div
         className="min-h-dvh bg-[var(--kf-bg)] text-[var(--kf-fg)] transition-[background-color,color] duration-[var(--kf-duration-base)]"
-        style={{ fontFamily: "var(--kf-font-sans)" }}
+        style={{
+          fontFamily: "var(--kf-font-sans)",
+          backgroundImage: "var(--kf-bg-gradient)",
+          backgroundAttachment: "fixed",
+        }}
       >
         <a
           href="#ds-main"
@@ -429,6 +439,9 @@ export function DesignSystemShowcase() {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {liquidGlassActive ? (
+                  <Badge variant="info">WebGL2 光学折射已激活</Badge>
+                ) : null}
                 <Badge variant={contrastReport.passed ? "success" : "warning"}>
                   {contrastReport.passed
                     ? "WCAG 对比度全部通过"
@@ -630,25 +643,40 @@ export function DesignSystemShowcase() {
 
             <div
               data-slot="workbench-live-preview"
-              className={`grid min-h-[430px] overflow-hidden rounded-[var(--kf-radius-xl)] border border-[var(--kf-border)] bg-[var(--kf-bg-alt)] ${
+              className={`grid min-h-[430px] overflow-hidden rounded-[var(--kf-radius-xl)] border border-[var(--kf-border)] ${
+                liquidGlassActive
+                  ? "bg-transparent shadow-[var(--kf-shadow-md)]"
+                  : "bg-[var(--kf-bg-alt)]"
+              } ${
                 sidebarIsRail
                   ? "grid-cols-[56px_minmax(0,1fr)]"
                   : "grid-cols-1 sm:grid-cols-[236px_minmax(0,1fr)]"
-              } ${isFloatingChrome ? "gap-2.5 p-2.5" : ""}`}
+              } ${isFloatingChrome || liquidGlassActive ? "gap-2.5 p-2.5" : ""}`}
+              style={
+                liquidGlassActive
+                  ? { backgroundImage: "var(--kf-bg-gradient)" }
+                  : undefined
+              }
             >
               {/* 左侧真实导航栏 */}
               <aside
                 aria-label="模拟工作台侧栏"
-                className={`flex flex-col justify-between bg-[var(--kf-sidebar)] p-2.5 ${
-                  isFloatingChrome
-                    ? "rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] shadow-[var(--kf-shadow-xs)]"
-                    : isHairlineChrome
-                      ? sidebarIsRail
-                        ? "border-r border-[var(--kf-border)]"
-                        : "border-b border-[var(--kf-border)] sm:border-r sm:border-b-0"
-                      : ""
+                data-glass-host={liquidGlassActive ? "" : undefined}
+                className={`flex flex-col justify-between p-2.5 ${
+                  liquidGlassActive
+                    ? "relative isolate rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] bg-[var(--kf-sidebar)]/65 backdrop-blur-xl"
+                    : isFloatingChrome
+                      ? "rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] bg-[var(--kf-sidebar)] shadow-[var(--kf-shadow-xs)]"
+                      : isHairlineChrome
+                        ? sidebarIsRail
+                          ? "border-r border-[var(--kf-border)] bg-[var(--kf-sidebar)]"
+                          : "border-b border-[var(--kf-border)] bg-[var(--kf-sidebar)] sm:border-r sm:border-b-0"
+                        : "bg-[var(--kf-sidebar)]"
                 }`}
               >
+                {liquidGlassActive ? (
+                  <LiquidGlassSurfaceOverlay surface="hybrid" swell={false} />
+                ) : null}
                 <div className="flex flex-col gap-2.5">
                   <div className="flex items-center justify-between gap-2 px-1 pt-0.5">
                     {!sidebarIsRail ? (
@@ -676,31 +704,18 @@ export function DesignSystemShowcase() {
                   </div>
 
                   {!sidebarIsRail ? (
-                    <div className="grid grid-cols-3 gap-0.5 rounded-[var(--kf-radius-md)] bg-[var(--kf-surface)] p-0.5 text-xs">
-                      {(
-                        [
-                          ["code", "Code"],
-                          ["design", "Design"],
-                          ["flow", "Flow"],
-                        ] as const
-                      ).map(([modeKey, label]) => {
-                        const active = previewMode === modeKey;
-                        return (
-                          <button
-                            key={modeKey}
-                            type="button"
-                            onClick={() => setPreviewMode(modeKey)}
-                            className={`h-6 cursor-pointer rounded-[var(--kf-radius-sm)] font-medium transition-colors ${
-                              active
-                                ? "bg-[var(--kf-card)] text-[var(--kf-fg)] shadow-[var(--kf-shadow-xs)]"
-                                : "text-[var(--kf-fg-muted)] hover:text-[var(--kf-fg)]"
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <SegmentedControl
+                      ariaLabel="工作台模式预览"
+                      size="sm"
+                      value={previewMode}
+                      onValueChange={setPreviewMode}
+                      className="grid w-full grid-cols-3"
+                      options={[
+                        { value: "code", label: "Code" },
+                        { value: "design", label: "Design" },
+                        { value: "flow", label: "Flow" },
+                      ]}
+                    />
                   ) : null}
 
                   <div className="grid gap-0.5">
@@ -815,10 +830,12 @@ export function DesignSystemShowcase() {
 
               {/* 右侧真实会话区 + 底部输入作曲框 */}
               <div
-                className={`flex min-w-0 flex-col justify-between bg-[var(--kf-panel)] ${
-                  isFloatingChrome
-                    ? "rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] shadow-[var(--kf-shadow-xs)]"
-                    : ""
+                className={`flex min-w-0 flex-col justify-between ${
+                  liquidGlassActive
+                    ? "rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] bg-[var(--kf-panel)]/55 backdrop-blur-md"
+                    : isFloatingChrome
+                      ? "rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] bg-[var(--kf-panel)] shadow-[var(--kf-shadow-xs)]"
+                      : "bg-[var(--kf-panel)]"
                 }`}
               >
                 <div className="flex items-center justify-between gap-3 border-b border-[var(--kf-border)] px-5 py-3">
@@ -859,7 +876,21 @@ export function DesignSystemShowcase() {
 
                 {/* 复刻真实工作台底部输入框 */}
                 <div className="mx-auto w-full max-w-2xl px-5 pb-4">
-                  <div className="overflow-hidden rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-card)] shadow-[var(--kf-shadow-xs)]">
+                  <div
+                    data-glass-host={liquidGlassActive ? "" : undefined}
+                    className={`rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-card)] shadow-[var(--kf-shadow-xs)] ${
+                      liquidGlassActive
+                        ? "relative isolate overflow-visible rounded-[22px]"
+                        : "overflow-hidden"
+                    }`}
+                  >
+                    {liquidGlassActive ? (
+                      <LiquidGlassSurfaceOverlay
+                        surface="hybrid"
+                        floating
+                        swell={false}
+                      />
+                    ) : null}
                     <div className="flex items-center gap-3 border-b border-[var(--kf-border)] bg-[var(--kf-bg-alt)]/60 px-3.5 py-1.5 text-xs text-[var(--kf-fg-muted)]">
                       <span className="inline-flex items-center gap-1 font-medium text-[var(--kf-fg)]">
                         <FolderIcon aria-hidden="true" className="size-3.5" />

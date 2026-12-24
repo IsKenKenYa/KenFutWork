@@ -47,7 +47,7 @@ type DockTabId = "home" | "canvas" | "discover" | "profile";
  * 重点演示浅白珠光悬浮通知卡与底部折射透镜胶囊栏（按住拖动可观察图标透镜畸变与弹性形变）。
  */
 export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
-  const [surface, setSurface] = useState<GlassSurface>("liquid");
+  const [surface, setSurface] = useState<GlassSurface>("hybrid");
   const [playing, setPlaying] = useState(false);
   const [commandQuery, setCommandQuery] = useState("");
   const [specularEnabled, setSpecularEnabled] = useState(true);
@@ -55,8 +55,12 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
   const [zoomPreset, setZoomPreset] = useState("100%");
   const [activeDockTab, setActiveDockTab] = useState<DockTabId>("discover");
   const [bannerExpanded, setBannerExpanded] = useState(false);
+  const [stageShift, setStageShift] = useState(0);
 
   const isDark = scheme === "dark";
+  const bannerSurface = surface === "liquid" ? "clear" : surface;
+  const dockSurface: GlassSurface =
+    surface === "frosted" ? "frosted" : "hybrid";
   const cardOptics = useMemo(
     () =>
       specularEnabled
@@ -93,12 +97,13 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
               backgroundColor: isDark ? "#141923" : "#f8f9fb",
             }}
           >
-            {/* 底层高对比彩色图文内容，使上方液态玻璃通知与下方透镜胶囊的边缘折射清晰可见 */}
+            {/* 底层高对比彩色图文内容，拖动滑块或点击下方胶囊即可直接观察透明玻璃边缘折射与色散 */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex flex-col justify-between p-4 select-none"
+              className="pointer-events-none absolute inset-0 flex flex-col justify-between p-4 transition-transform duration-200 select-none"
+              style={{ transform: `translateY(${stageShift}px)` }}
             >
-              <div className="mt-10 grid grid-cols-4 gap-2.5">
+              <div className="mt-2 grid grid-cols-4 gap-2.5">
                 {[
                   { label: "对话", bg: "#1c2432", fg: "#ffffff" },
                   { label: "画布", bg: "#2e63fa", fg: "#ffffff" },
@@ -107,7 +112,7 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
                 ].map((tile) => (
                   <div
                     key={tile.label}
-                    className="flex flex-col items-center gap-1.5 rounded-xl border border-black/5 bg-white/80 py-3 dark:border-white/10 dark:bg-white/5"
+                    className="flex flex-col items-center gap-1.5 rounded-xl border border-black/5 bg-white/85 py-3 dark:border-white/10 dark:bg-white/10"
                   >
                     <span
                       className="flex size-8 items-center justify-center rounded-lg text-xs font-semibold"
@@ -127,31 +132,33 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
                   OPTICAL REFRACTION STAGE
                 </div>
                 <div className="mt-1 text-xl font-bold tracking-tight">
-                  浅白液态玻璃 · 折射与透镜动效
+                  浅白液态玻璃 · 真实折射与透镜动效
                 </div>
                 <div className="mt-1 text-xs opacity-85">
-                  按住下方胶囊左右滑动体验透镜折射
+                  拖动下方胶囊或移动背景观察玻璃边缘弯曲
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 pb-12 text-xs text-[var(--kf-fg-muted)]">
-                <div className="rounded-xl bg-black/[0.04] px-3 py-2 dark:bg-white/[0.06]">
+              <div className="grid grid-cols-3 gap-2 pb-12 text-xs font-semibold text-white">
+                <div className="rounded-xl bg-[#0284c7] px-3 py-2.5 text-center">
                   IOR 1.50
                 </div>
-                <div className="rounded-xl bg-black/[0.04] px-3 py-2 dark:bg-white/[0.06]">
-                  边缘高光
+                <div className="rounded-xl bg-[#0f766e] px-3 py-2.5 text-center">
+                  边缘色散
                 </div>
-                <div className="rounded-xl bg-black/[0.04] px-3 py-2 dark:bg-white/[0.06]">
-                  静止休眠
+                <div className="rounded-xl bg-[#b45309] px-3 py-2.5 text-center">
+                  凝胶回弹
                 </div>
               </div>
             </div>
 
-            {/* 顶部悬浮浅白毛玻璃通知卡片 */}
-            <div className="relative z-10">
+            {/* 顶部悬浮液态玻璃通知卡片（live 模式跟随底层位移实时渲染边缘光学折射） */}
+            <div className="relative z-10 flex flex-col gap-2">
               <GlassCard
-                surface={surface}
+                surface={bannerSurface}
+                tintAmount={surface === "frosted" ? "default" : "clear"}
                 adaptive={adaptiveContrast}
+                live={stageShift !== 0}
                 {...(cardOptics ? { optics: cardOptics } : {})}
                 className="rounded-[22px] px-4 py-3"
               >
@@ -170,8 +177,8 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
                       </div>
                       <div className="truncate text-xs text-[var(--kf-fg-muted)]">
                         {bannerExpanded
-                          ? "主题对比度已通过 · 点击收起"
-                          : "浅白液态玻璃通知 · 点击切换"}
+                          ? "全站原语已切换至 WebGL2 光学液态玻璃"
+                          : "按住拖拽任意按钮或胶囊栏体验透镜形变"}
                       </div>
                     </div>
                   </div>
@@ -180,6 +187,19 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
                   </span>
                 </button>
               </GlassCard>
+              <div className="flex items-center justify-end gap-1.5">
+                <GlassButton
+                  size="sm"
+                  surface={dockSurface}
+                  onClick={() =>
+                    setStageShift((prev) =>
+                      prev === 0 ? -48 : prev === -48 ? 36 : 0,
+                    )
+                  }
+                >
+                  移动背景看折射
+                </GlassButton>
+              </div>
             </div>
 
             {/* 底部悬浮折射透镜导航栏（点击或按住拖动触发 WebGL2 透镜滑动，窄屏自动收敛紧凑尺寸） */}
@@ -187,7 +207,7 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
               <GlassTabs<DockTabId>
                 aria-label="液态玻璃透镜导航栏"
                 size="sm"
-                surface={surface}
+                surface={dockSurface}
                 value={activeDockTab}
                 onValueChange={setActiveDockTab}
                 className="max-w-full sm:[&_button]:h-9 sm:[&_button]:px-3.5 sm:[&_button]:text-[13px]"

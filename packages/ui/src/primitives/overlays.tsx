@@ -10,6 +10,7 @@ import {
 import * as React from "react";
 import { cn } from "../lib/cn.js";
 import { Button } from "./actions.js";
+import { useLiquidGlassRuntime } from "./liquid-glass-bridge.js";
 
 export type DialogSize = "sm" | "md" | "lg" | "xl" | "auto";
 
@@ -179,6 +180,11 @@ export function DialogContent({
     };
   }, [shouldKeepMounted, isOpen, contentEl]);
 
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassLayer = liquidGlass.active
+    ? liquidGlass.kit?.GlassLayer
+    : undefined;
+
   return (
     <DialogPortal {...restPortalProps} {...(forceMount ? { forceMount } : {})}>
       {showOverlay ? (
@@ -196,16 +202,27 @@ export function DialogContent({
         ref={setContentEl}
         data-slot="dialog-content"
         data-size={size}
+        data-glass-host={liquidGlass.active ? "" : undefined}
         {...(shouldKeepMounted ? { forceMount: true as const } : {})}
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid max-h-[min(88dvh,820px)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-[var(--kf-radius-xl)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-5 text-sm text-[var(--kf-fg)] shadow-[var(--kf-shadow-lg)] duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
+          "fixed top-1/2 left-1/2 z-50 grid max-h-[min(88dvh,820px)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[var(--kf-radius-xl)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-5 text-sm text-[var(--kf-fg)] shadow-[var(--kf-shadow-lg)] duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 [app-region:no-drag]",
+          liquidGlass.active ? "overflow-visible" : "overflow-y-auto",
           DIALOG_SIZE_CLASS[size],
           shouldKeepMounted && "data-[state=closed]:hidden",
           className,
         )}
         {...props}
       >
-        {children}
+        {GlassLayer ? (
+          <GlassLayer surface="hybrid" floating swell={false} />
+        ) : null}
+        {liquidGlass.active ? (
+          <div className="grid max-h-[min(80dvh,760px)] min-w-0 gap-4 overflow-y-auto">
+            {children}
+          </div>
+        ) : (
+          children
+        )}
         {showCloseButton ? (
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
             <Button
@@ -454,12 +471,19 @@ export function PopoverContent({
   className,
   align = "center",
   sideOffset = 6,
+  children,
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassLayer = liquidGlass.active
+    ? liquidGlass.kit?.GlassLayer
+    : undefined;
+
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
         data-slot="popover-content"
+        data-glass-host={liquidGlass.active ? "" : undefined}
         align={align}
         sideOffset={sideOffset}
         className={cn(
@@ -467,7 +491,12 @@ export function PopoverContent({
           className,
         )}
         {...props}
-      />
+      >
+        {GlassLayer ? (
+          <GlassLayer surface="hybrid" floating swell={false} />
+        ) : null}
+        {children}
+      </PopoverPrimitive.Content>
     </PopoverPrimitive.Portal>
   );
 }

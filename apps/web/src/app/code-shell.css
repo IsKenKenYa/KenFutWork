@@ -940,7 +940,27 @@
   --radius-2xl: var(--kf-radius-xl);
 }
 
+:root[data-ui-theme="liquid-glass"] [data-desktop-window-frame="true"],
+:root[data-kf-pack="liquid-glass"] [data-desktop-window-frame="true"],
+:root[data-kf-surface="liquid"] [data-desktop-window-frame="true"],
+:root[data-ui-theme="liquid-glass"] .kenfutwork-code-shell,
+:root[data-kf-pack="liquid-glass"] .kenfutwork-code-shell,
+:root[data-kf-surface="liquid"] .kenfutwork-code-shell {
+  background-color: var(--kf-bg);
+  background-image: var(--kf-bg-gradient);
+  background-attachment: fixed;
+}
+
 :root[data-ui-theme="liquid-glass"]
+  :where(
+    [data-slot="card"],
+    [data-slot="surface"],
+    [data-slot="dialog-content"],
+    [data-slot="popover-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="select-content"]
+  ),
+:root[data-kf-pack="liquid-glass"]
   :where(
     [data-slot="card"],
     [data-slot="surface"],
@@ -954,8 +974,35 @@
     var(--kf-card) var(--kf-surface-alpha),
     transparent
   );
+  backdrop-filter: saturate(200%) blur(var(--kf-backdrop-blur));
+  -webkit-backdrop-filter: saturate(200%) blur(var(--kf-backdrop-blur));
+  box-shadow: var(--kf-shadow-sm);
+}
+
+:root[data-ui-theme="liquid-glass"] .bg-sidebar,
+:root[data-kf-pack="liquid-glass"] .bg-sidebar,
+:root[data-kf-surface="liquid"] .bg-sidebar {
+  background-color: color-mix(in oklab, var(--kf-sidebar) 56%, transparent);
   backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
   -webkit-backdrop-filter: saturate(190%) blur(var(--kf-backdrop-blur));
+}
+
+:root[data-ui-theme="liquid-glass"] .kenfutwork-code-shell .bg-background,
+:root[data-kf-pack="liquid-glass"] .kenfutwork-code-shell .bg-background,
+:root[data-kf-surface="liquid"] .kenfutwork-code-shell .bg-background {
+  background-color: color-mix(in oklab, var(--kf-bg) 52%, transparent);
+}
+
+:root[data-ui-theme="liquid-glass"] .kenfutwork-code-shell .bg-card,
+:root[data-kf-pack="liquid-glass"] .kenfutwork-code-shell .bg-card,
+:root[data-kf-surface="liquid"] .kenfutwork-code-shell .bg-card {
+  background-color: color-mix(
+    in oklab,
+    var(--kf-card) var(--kf-surface-alpha),
+    transparent
+  );
+  backdrop-filter: saturate(195%) blur(var(--kf-backdrop-blur));
+  -webkit-backdrop-filter: saturate(195%) blur(var(--kf-backdrop-blur));
   box-shadow: var(--kf-shadow-sm);
 }
 

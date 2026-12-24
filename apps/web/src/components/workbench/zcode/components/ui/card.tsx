@@ -1,3 +1,7 @@
+import {
+  LiquidGlassSurfaceOverlay,
+  useLiquidGlassRuntime,
+} from "@kenfutwork/ui";
 import * as React from "react";
 
 import { cn } from "../lib/utils";
@@ -5,18 +9,27 @@ import { cn } from "../lib/utils";
 function Card({
   className,
   size = "default",
+  children,
   ...props
 }: React.ComponentProps<"div"> & { size?: "default" | "sm" }) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   return (
     <div
       data-slot="card"
       data-size={size}
+      data-glass-host={liquidGlassActive ? "" : undefined}
       className={cn(
-        "group/card flex flex-col gap-4 overflow-hidden rounded-xl border border-card-border bg-card py-4 text-ui-base/relaxed text-foreground has-[>img:first-child]:pt-0 data-[size=sm]:gap-3 data-[size=sm]:py-3 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl",
+        "group/card flex flex-col gap-4 rounded-xl border border-card-border bg-card py-4 text-ui-base/relaxed text-foreground has-[>img:first-child]:pt-0 data-[size=sm]:gap-3 data-[size=sm]:py-3 *:[img:first-child]:rounded-t-xl *:[img:last-child]:rounded-b-xl",
+        liquidGlassActive ? "relative isolate overflow-visible" : "overflow-hidden",
         className,
       )}
       {...props}
-    />
+    >
+      {liquidGlassActive ? (
+        <LiquidGlassSurfaceOverlay surface="hybrid" swell={false} />
+      ) : null}
+      {children}
+    </div>
   );
 }
 

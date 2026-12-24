@@ -92,6 +92,17 @@ export {
   Textarea,
 } from "./primitives/fields.js";
 export {
+  isLiquidGlassDocumentActive,
+  type LiquidGlassLayerAdapterProps,
+  type LiquidGlassLensAdapterProps,
+  LiquidGlassLensOverlay,
+  type LiquidGlassRuntimeKit,
+  LiquidGlassSurfaceOverlay,
+  type LiquidGlassSwitchAdapterProps,
+  registerLiquidGlassLoader,
+  useLiquidGlassRuntime,
+} from "./primitives/liquid-glass-bridge.js";
+export {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,

@@ -4,6 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "radix-ui";
 import type * as React from "react";
 import { cn } from "../lib/cn.js";
+import { useLiquidGlassRuntime } from "./liquid-glass-bridge.js";
 
 /**
  * 全站唯一 Button 原语：
@@ -58,24 +59,62 @@ export type ButtonProps = React.ComponentProps<"button"> &
     asChild?: boolean;
   };
 
+const SEGMENTED_TRACK_OPTICS = { pointerLight: false } as const;
+
 export function Button({
   className,
   variant = "default",
   size = "default",
   asChild = false,
   type,
+  children,
   ...props
 }: ButtonProps) {
-  const Comp = asChild ? Slot.Root : "button";
+  const liquidGlass = useLiquidGlassRuntime();
+  const enableGlass =
+    liquidGlass.active && !asChild && variant !== "link" && variant !== "ghost";
+  const isTintedGlass =
+    variant === "default" || variant === "destructive" || variant === "warning";
+  const GlassLayer = enableGlass ? liquidGlass.kit?.GlassLayer : undefined;
+
+  if (asChild) {
+    return (
+      <Slot.Root
+        data-slot="button"
+        data-variant={variant}
+        data-size={size}
+        className={cn(buttonVariants({ variant, size, className }))}
+        {...props}
+      >
+        {children}
+      </Slot.Root>
+    );
+  }
+
   return (
-    <Comp
+    <button
       data-slot="button"
       data-variant={variant}
       data-size={size}
-      {...(!asChild ? { type: type ?? "button" } : {})}
-      className={cn(buttonVariants({ variant, size, className }))}
+      data-glass-host={enableGlass ? "" : undefined}
+      type={type ?? "button"}
+      className={cn(
+        buttonVariants({ variant, size }),
+        enableGlass && "rounded-full active:scale-100",
+        className,
+      )}
       {...props}
-    />
+    >
+      {GlassLayer ? (
+        <GlassLayer
+          material={isTintedGlass ? "tinted" : "clear"}
+          surface={isTintedGlass ? "liquid" : "hybrid"}
+          swell={!props.disabled}
+          pull={!props.disabled}
+        />
+      ) : null}
+      {children}
+    </button>
   );
 }
 
@@ -154,17 +193,33 @@ export function SegmentedControl<T extends string = string>({
   size = "default",
   className,
 }: SegmentedControlProps<T>) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const useGlassLens = liquidGlass.active;
+  const GlassLayer = useGlassLens ? liquidGlass.kit?.GlassLayer : undefined;
+  const GlassLens = useGlassLens ? liquidGlass.kit?.GlassLens : undefined;
+
   return (
     <div
       role="tablist"
       aria-label={ariaLabel}
       data-slot="segmented-control"
       data-size={size}
+      data-glass-host={useGlassLens ? "" : undefined}
       className={cn(
         "inline-flex flex-wrap items-center gap-0.5 rounded-[var(--kf-radius-md)] border border-[var(--kf-border)] bg-[var(--kf-bg-alt)] p-0.5",
+        useGlassLens &&
+          "relative isolate gap-1 rounded-full border-transparent bg-white/55 p-1 backdrop-blur-md dark:bg-white/10",
         className,
       )}
     >
+      {GlassLayer ? (
+        <GlassLayer
+          surface="hybrid"
+          swell={false}
+          optics={SEGMENTED_TRACK_OPTICS}
+        />
+      ) : null}
+      {GlassLens ? <GlassLens value={value} surface="hybrid" /> : null}
       {options.map((option) => {
         const active = option.value === value;
         return (
@@ -179,17 +234,33 @@ export function SegmentedControl<T extends string = string>({
             data-testid={option.testId}
             onClick={() => onValueChange(option.value)}
             className={cn(
-              "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--kf-radius-sm)] font-medium whitespace-nowrap transition-[background-color,color] duration-[var(--kf-duration-fast)] select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+              "relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[var(--kf-radius-sm)] font-medium whitespace-nowrap transition-[background-color,color] duration-[var(--kf-duration-fast)] select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0",
               size === "sm"
                 ? "min-h-[var(--kf-control-h-xs)] px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3"
                 : "min-h-[var(--kf-control-h-sm)] px-3 text-xs [&_svg:not([class*='size-'])]:size-3.5",
+              useGlassLens
+                ? "rounded-full [[data-glass-moving]_&]:transition-none"
+                : "",
               active
-                ? "bg-[var(--kf-card)] text-[var(--kf-fg)] shadow-[var(--kf-shadow-xs)]"
+                ? useGlassLens
+                  ? "text-[var(--kf-fg)]"
+                  : "bg-[var(--kf-card)] text-[var(--kf-fg)] shadow-[var(--kf-shadow-xs)]"
                 : "text-[var(--kf-fg-muted)] hover:text-[var(--kf-fg)]",
             )}
           >
-            {option.icon ? <span aria-hidden="true">{option.icon}</span> : null}
-            <span>{option.label}</span>
+            {useGlassLens && active ? (
+              <span
+                aria-hidden="true"
+                data-glass-highlight=""
+                className="pointer-events-none absolute inset-0 rounded-full bg-white/90 shadow-[var(--kf-shadow-xs)] dark:bg-white/20 [[data-glass-moving]_&]:opacity-0"
+              />
+            ) : null}
+            {option.icon ? (
+              <span aria-hidden="true" className="relative z-20 flex">
+                {option.icon}
+              </span>
+            ) : null}
+            <span className="relative z-20">{option.label}</span>
           </button>
         );
       })}

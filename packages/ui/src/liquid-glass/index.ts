@@ -83,6 +83,7 @@ export {
   stretchGlass,
   useGlassTempo,
 } from "./glass-layer";
+export { GlassLens, type GlassLensProps } from "./glass-lens";
 export {
   GlassPopover,
   GlassPopoverClose,

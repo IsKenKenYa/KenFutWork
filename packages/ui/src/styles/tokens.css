@@ -184,8 +184,10 @@
   --kf-scrollbar-thumb-hover: color-mix(in oklab, var(--kf-fg) 36%, transparent);
 }
 
-:where([data-kf-root]) {
+:where([data-kf-root]),
+:root[data-kf-root] body {
   background-image: var(--kf-bg-gradient);
+  background-attachment: fixed;
 }
 
 :where(.kf-scroll, [data-kf-root]) {
@@ -194,8 +196,10 @@
 }
 
 @supports not (scrollbar-color: auto) {
-  :where([data-kf-root]) {
+  :where([data-kf-root]),
+:root[data-kf-root] body {
   background-image: var(--kf-bg-gradient);
+  background-attachment: fixed;
 }
 
 :where(.kf-scroll, [data-kf-root]) {

@@ -9,6 +9,7 @@ import {
   AppearanceProvider,
   applyAppearanceToDocument,
   readCachedAppearance,
+  registerLiquidGlassLoader,
   resolveColorScheme,
   useOptionalAppearance,
   writeCachedAppearance,
@@ -17,6 +18,9 @@ import { useTheme } from "next-themes";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocalInstance } from "./local-instance-context";
 import { fetchInstanceSettings, updateInstanceSettings } from "./server-api";
+
+// 全站按需注册液态玻璃 WebGL2 光学运行时：仅在激活液态玻璃主题时懒加载，其余主题零首屏开销。
+registerLiquidGlassLoader(() => import("@kenfutwork/ui/liquid-glass"));
 
 export function toThemePreference(theme: string | undefined): ThemePreference {
   if (theme === "dark") return "zai-dark";

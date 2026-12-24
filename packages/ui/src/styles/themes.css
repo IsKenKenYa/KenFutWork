@@ -422,21 +422,26 @@
 
   --kf-bg: #eef1f5;
   --kf-bg-gradient: radial-gradient(
-      ellipse 60% 42% at 18% 10%,
+      ellipse 56% 42% at 14% 8%,
       rgba(255, 255, 255, 0.96),
+      transparent 56%
+    ),
+    radial-gradient(
+      ellipse 54% 44% at 84% 14%,
+      rgba(174, 212, 252, 0.56),
       transparent 58%
     ),
     radial-gradient(
-      ellipse 56% 42% at 82% 18%,
-      rgba(210, 224, 240, 0.55),
-      transparent 62%
+      ellipse 48% 40% at 22% 76%,
+      rgba(232, 206, 240, 0.44),
+      transparent 60%
     ),
     radial-gradient(
-      ellipse 52% 40% at 50% 90%,
-      rgba(220, 232, 245, 0.48),
-      transparent 65%
+      ellipse 52% 44% at 82% 84%,
+      rgba(176, 228, 222, 0.48),
+      transparent 60%
     ),
-    linear-gradient(180deg, #eff2f7 0%, #e8edf4 100%);
+    linear-gradient(155deg, #f4f7fc 0%, #e7eef8 48%, #edf2f8 100%);
   --kf-bg-alt: #e4e8ef;
   --kf-sidebar: #eaeef4;
   --kf-panel: #f7f9fc;
@@ -486,16 +491,21 @@
 
   --kf-bg: #0c0f15;
   --kf-bg-gradient: radial-gradient(
-      ellipse 64% 44% at 18% 10%,
-      rgba(196, 212, 236, 0.14),
+      ellipse 58% 42% at 16% 10%,
+      rgba(126, 174, 242, 0.24),
+      transparent 56%
+    ),
+    radial-gradient(
+      ellipse 54% 40% at 84% 20%,
+      rgba(96, 194, 186, 0.18),
       transparent 58%
     ),
     radial-gradient(
-      ellipse 56% 42% at 82% 18%,
-      rgba(148, 172, 206, 0.1),
-      transparent 62%
+      ellipse 50% 42% at 50% 88%,
+      rgba(148, 134, 206, 0.16),
+      transparent 60%
     ),
-    linear-gradient(180deg, #0e121a 0%, #0a0d13 100%);
+    linear-gradient(160deg, #101624 0%, #0b0e15 55%, #0d121c 100%);
   --kf-bg-alt: #151a24;
   --kf-sidebar: #11151e;
   --kf-panel: #161c27;

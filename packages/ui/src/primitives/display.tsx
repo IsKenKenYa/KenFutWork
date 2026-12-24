@@ -8,6 +8,7 @@ import {
 } from "radix-ui";
 import type * as React from "react";
 import { cn } from "../lib/cn.js";
+import { useLiquidGlassRuntime } from "./liquid-glass-bridge.js";
 
 export const surfaceVariants = cva(
   "rounded-[var(--kf-radius-lg)] border border-[var(--kf-border)] bg-[var(--kf-card)] text-[var(--kf-fg)]",
@@ -39,20 +40,55 @@ export function Surface({
   variant = "default",
   padding = "none",
   asChild = false,
+  children,
   ...props
 }: React.ComponentProps<"div"> &
   VariantProps<typeof surfaceVariants> & {
     asChild?: boolean;
   }) {
-  const Comp = asChild ? Slot.Root : "div";
+  const liquidGlass = useLiquidGlassRuntime();
+  const enableGlass =
+    liquidGlass.active &&
+    !asChild &&
+    (variant === "default" || variant === "elevated" || variant === "glass");
+  const GlassLayer = enableGlass ? liquidGlass.kit?.GlassLayer : undefined;
+
+  if (asChild) {
+    return (
+      <Slot.Root
+        data-slot="surface"
+        data-variant={variant}
+        data-padding={padding}
+        className={cn(surfaceVariants({ variant, padding, className }))}
+        {...props}
+      >
+        {children}
+      </Slot.Root>
+    );
+  }
+
   return (
-    <Comp
+    <div
       data-slot="surface"
       data-variant={variant}
       data-padding={padding}
-      className={cn(surfaceVariants({ variant, padding, className }))}
+      data-glass-host={enableGlass ? "" : undefined}
+      className={cn(
+        surfaceVariants({ variant, padding }),
+        enableGlass && "relative isolate",
+        className,
+      )}
       {...props}
-    />
+    >
+      {GlassLayer ? (
+        <GlassLayer
+          surface="hybrid"
+          floating={variant === "elevated"}
+          swell={false}
+        />
+      ) : null}
+      {children}
+    </div>
   );
 }
 
