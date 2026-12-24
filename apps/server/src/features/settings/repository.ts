@@ -1,4 +1,5 @@
 import type {
+  AppearanceSettings,
   InstanceSettings,
   ModelDefaults,
   TerminalShellId,
@@ -37,6 +38,8 @@ export interface SettingsOperations {
   findTerminalShell(instanceId: string): Promise<TerminalShellId | null>;
   /** 读实例主题；无行返回 null（由服务落 `system`）。 */
   findTheme(instanceId: string): Promise<ThemePreference | null>;
+  /** 读 KenFut DesignSystem 五维外观配置；无行返回 null。 */
+  findAppearance(instanceId: string): Promise<unknown>;
   /** 读代码库索引开关；无行返回 null（由服务落 false）。 */
   findCodeIndexEnabled(instanceId: string): Promise<boolean | null>;
   /** 读用户规则与规则条目；无行返回 null。 */
@@ -54,6 +57,10 @@ export interface SettingsOperations {
     terminalShell: TerminalShellId,
   ): Promise<void>;
   upsertTheme(instanceId: string, theme: ThemePreference): Promise<void>;
+  upsertAppearance(
+    instanceId: string,
+    appearance: AppearanceSettings,
+  ): Promise<void>;
   upsertCodeIndexEnabled(instanceId: string, enabled: boolean): Promise<void>;
   findCodeIndexAutoNewFolder(instanceId: string): Promise<boolean | null>;
   findAutoCompactEnabled(instanceId: string): Promise<boolean | null>;
@@ -99,6 +106,7 @@ type DefaultModelRow = { default_model: string };
 type AgentMaxRetriesRow = { agent_max_retries: number };
 type TerminalShellRow = { terminal_shell: TerminalShellId };
 type ThemeRow = { theme: ThemePreference };
+type AppearanceRow = { appearance: unknown };
 type CodeIndexEnabledRow = { code_index_enabled: boolean };
 type CodeIndexAutoNewFolderRow = { code_index_auto_new_folder: boolean };
 type AutoCompactEnabledRow = { auto_compact_enabled: boolean };
@@ -246,6 +254,24 @@ function createSettingsOperations(
          values (:instance, $1)
          on conflict (instance_id) do update set theme = excluded.theme`,
         [theme],
+      );
+    },
+
+    async findAppearance(instanceId) {
+      const row = await persistence
+        .forInstance(instanceId)
+        .queryOne<AppearanceRow>(
+          "select appearance from public.instance_settings where instance_id = :instance",
+        );
+      return row?.appearance ?? null;
+    },
+
+    async upsertAppearance(instanceId, appearance) {
+      await persistence.forInstance(instanceId).execute(
+        `insert into public.instance_settings (instance_id, appearance)
+         values (:instance, $1::jsonb)
+         on conflict (instance_id) do update set appearance = excluded.appearance`,
+        [JSON.stringify(appearance)],
       );
     },
 

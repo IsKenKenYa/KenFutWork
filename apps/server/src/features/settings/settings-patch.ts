@@ -5,7 +5,9 @@ import {
   clampSubagentMaxConcurrency,
   clampSubagentMaxContinuations,
   clampSubagentMaxDepth,
+  mergeAppearanceSettings,
   modelDefaultsSchema,
+  parseAppearanceSettings,
   RUNTIME_GOVERNANCE_BOOL_KEYS,
   RUNTIME_GOVERNANCE_KEYS,
   resolveGovernanceNumber,
@@ -57,6 +59,18 @@ function preferencesWrites({
   }
   if (patch.theme !== undefined) {
     writes.push(writer.upsertTheme(instanceId, patch.theme));
+  }
+  if (patch.appearance !== undefined) {
+    const appearancePatch = patch.appearance;
+    writes.push(
+      writer.findAppearance(instanceId).then((stored) => {
+        const merged = mergeAppearanceSettings(
+          parseAppearanceSettings(stored),
+          appearancePatch,
+        );
+        return writer.upsertAppearance(instanceId, merged);
+      }),
+    );
   }
   if (patch.codeIndexEnabled !== undefined) {
     writes.push(

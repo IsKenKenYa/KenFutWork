@@ -1,6 +1,7 @@
 // 本地实例与跨端产品契约的公开入口。
 
 export * from "./acp-contracts.js";
+export * from "./appearance-contracts.js";
 export * from "./brand-kit-contracts.js";
 export * from "./browser-cdp-contracts.js";
 export * from "./browser-open-target.js";

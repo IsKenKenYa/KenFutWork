@@ -17210,7 +17210,7 @@
       "get": {
         "operationId": "getInstanceSettings",
         "summary": "读取实例设置",
-        "description": "解析当前本地实例后返回其已解析设置；modelDefaults 独立持有聊天、审批模型引用和图像/视频候选。approval 为 null 时人工审批，不继承聊天模型；权限档为 auto-review（自动审查）且 approval 为 null 时，审查模型回退当前聊天模型，避免选了自动审查却因没配独立模型而静默失效。配置审批模型后仅审查需要确认的受控操作，完全访问不调用审查模型。压缩保留字段表示近期原始消息的配置目标，不表示 SDK 实际保留量。模型流无输出阈值仅计真实模型请求，不含工具执行和人工审批等待；0表示关闭。mcpAppMaxBytes 限制 MCP 单页与私有结果缓存容量，mcpAppMaxPages 限制缓存条数与同时打开的页面数。harnessContentOffloadBytes 是 Harness 持久化正文外置阈值。harnessOrphanGraceMs 为孤儿文件等待时间，harnessGcBatchSize 为单批回收数量，harnessGcIntervalMs 为周期回收间隔。defaultHarnessId 为实例级 Harness 选择，缺省 first-party，只影响后续 Run。",
+        "description": "解析当前本地实例后返回其已解析设置；appearance 持有 KenFut DesignSystem 五维外观、布局变体、画布联动与自定义主题包列表。modelDefaults 独立持有聊天、审批模型引用和图像/视频候选。approval 为 null 时人工审批，不继承聊天模型；权限档为 auto-review（自动审查）且 approval 为 null 时，审查模型回退当前聊天模型，避免选了自动审查却因没配独立模型而静默失效。配置审批模型后仅审查需要确认的受控操作，完全访问不调用审查模型。压缩保留字段表示近期原始消息的配置目标，不表示 SDK 实际保留量。模型流无输出阈值仅计真实模型请求，不含工具执行和人工审批等待；0表示关闭。mcpAppMaxBytes 限制 MCP 单页与私有结果缓存容量，mcpAppMaxPages 限制缓存条数与同时打开的页面数。harnessContentOffloadBytes 是 Harness 持久化正文外置阈值。harnessOrphanGraceMs 为孤儿文件等待时间，harnessGcBatchSize 为单批回收数量，harnessGcIntervalMs 为周期回收间隔。defaultHarnessId 为实例级 Harness 选择，缺省 first-party，只影响后续 Run。",
         "tags": [
           "settings"
         ],
@@ -17258,7 +17258,7 @@
       "patch": {
         "operationId": "patchInstanceSettings",
         "summary": "更新实例设置",
-        "description": "仅更新送来的实例设置字段，未配置默认模型也可保存其他设置。modelDefaults 使用规范化的 providerId 与 modelId 精确引用；approval 独立选择当前启用的聊天模型，null 表示人工审批，旧记录缺省为 null，不硬编码供应商或默认模型；仅当权限档为 auto-review（自动审查）时 approval 为 null 才回退当前聊天模型。手动候选非空且不重复，必须属于当前实例可用的对应能力目录，Flow 连接不能作为候选。结构错误返回 400 invalid_request，候选不可用返回 400 invalid_model；数据库写入失败整个 patch 回滚。压缩保留目标按窗口已知/未知分别设置，自动与手动维护共用。模型流无输出阈值由实例设置优先于env解析，仅计真实模型请求，0表示关闭。MCP 页面容量与数量由实例设置优先于 env 解析；新结果与新打开页面使用最新值，达到打开数量上限时保留已有页面。Harness 孤儿等待时间、单批回收数量、周期回收间隔、完整请求状态捕获开关、模型主循环轮次上限及震荡告警和停止阈值均由实例设置优先于 env 解析。subagentModelOverrides 按子代理名称设置模型及推理级别。",
+        "description": "仅更新送来的实例设置字段，未配置默认模型也可保存其他设置。appearance 支持按子维度局部合并更新五维外观、布局变体、画布联动与自定义主题列表，校验色值与 CSS 变量名安全边界。modelDefaults 使用规范化的 providerId 与 modelId 精确引用；approval 独立选择当前启用的聊天模型，null 表示人工审批，旧记录缺省为 null，不硬编码供应商或默认模型；仅当权限档为 auto-review（自动审查）时 approval 为 null 才回退当前聊天模型。手动候选非空且不重复，必须属于当前实例可用的对应能力目录，Flow 连接不能作为候选。结构错误返回 400 invalid_request，候选不可用返回 400 invalid_model；数据库写入失败整个 patch 回滚。压缩保留目标按窗口已知/未知分别设置，自动与手动维护共用。模型流无输出阈值由实例设置优先于env解析，仅计真实模型请求，0表示关闭。MCP 页面容量与数量由实例设置优先于 env 解析；新结果与新打开页面使用最新值，达到打开数量上限时保留已有页面。Harness 孤儿等待时间、单批回收数量、周期回收间隔、完整请求状态捕获开关、模型主循环轮次上限及震荡告警和停止阈值均由实例设置优先于 env 解析。subagentModelOverrides 按子代理名称设置模型及推理级别。",
         "tags": [
           "settings"
         ],
@@ -37457,6 +37457,398 @@
                   "zai-dark"
                 ]
               },
+              "appearance": {
+                "default": {
+                  "schemaVersion": 1,
+                  "colorMode": "system",
+                  "lightThemeId": "kenfut-studio",
+                  "darkThemeId": "kenfut-studio",
+                  "accentOverride": null,
+                  "neutralPalette": "auto",
+                  "typography": {
+                    "textFontFamily": "",
+                    "codeFontFamily": "",
+                    "baseFontSizePx": 14
+                  },
+                  "geometry": {
+                    "radius": "default",
+                    "borderStyle": "hairline",
+                    "motion": "standard"
+                  },
+                  "layout": {
+                    "density": "default",
+                    "sidebar": "list",
+                    "chatFlow": "document",
+                    "panelChrome": "hairline"
+                  },
+                  "canvasSync": {
+                    "followWorkbench": true,
+                    "overrideThemeId": null
+                  },
+                  "customThemes": []
+                },
+                "type": "object",
+                "properties": {
+                  "schemaVersion": {
+                    "default": 1,
+                    "type": "number",
+                    "const": 1
+                  },
+                  "colorMode": {
+                    "default": "system",
+                    "type": "string",
+                    "enum": [
+                      "system",
+                      "light",
+                      "dark"
+                    ]
+                  },
+                  "lightThemeId": {
+                    "default": "kenfut-studio",
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"
+                  },
+                  "darkThemeId": {
+                    "default": "kenfut-studio",
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"
+                  },
+                  "accentOverride": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "neutralPalette": {
+                    "default": "auto",
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "slate",
+                      "stone",
+                      "zinc",
+                      "graphite",
+                      "pure"
+                    ]
+                  },
+                  "typography": {
+                    "default": {
+                      "textFontFamily": "",
+                      "codeFontFamily": "",
+                      "baseFontSizePx": 14
+                    },
+                    "type": "object",
+                    "properties": {
+                      "textFontFamily": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "codeFontFamily": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "baseFontSizePx": {
+                        "default": 14,
+                        "type": "integer",
+                        "minimum": 12,
+                        "maximum": 18
+                      }
+                    },
+                    "required": [
+                      "textFontFamily",
+                      "codeFontFamily",
+                      "baseFontSizePx"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "geometry": {
+                    "default": {
+                      "radius": "default",
+                      "borderStyle": "hairline",
+                      "motion": "standard"
+                    },
+                    "type": "object",
+                    "properties": {
+                      "radius": {
+                        "default": "default",
+                        "type": "string",
+                        "enum": [
+                          "sharp",
+                          "compact",
+                          "default",
+                          "soft"
+                        ]
+                      },
+                      "borderStyle": {
+                        "default": "hairline",
+                        "type": "string",
+                        "enum": [
+                          "hairline",
+                          "contrast",
+                          "borderless"
+                        ]
+                      },
+                      "motion": {
+                        "default": "standard",
+                        "type": "string",
+                        "enum": [
+                          "standard",
+                          "reduced",
+                          "none"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "radius",
+                      "borderStyle",
+                      "motion"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "layout": {
+                    "default": {
+                      "density": "default",
+                      "sidebar": "list",
+                      "chatFlow": "document",
+                      "panelChrome": "hairline"
+                    },
+                    "type": "object",
+                    "properties": {
+                      "density": {
+                        "default": "default",
+                        "type": "string",
+                        "enum": [
+                          "compact",
+                          "default",
+                          "spacious"
+                        ]
+                      },
+                      "sidebar": {
+                        "default": "list",
+                        "type": "string",
+                        "enum": [
+                          "list",
+                          "rail"
+                        ]
+                      },
+                      "chatFlow": {
+                        "default": "document",
+                        "type": "string",
+                        "enum": [
+                          "document",
+                          "cards"
+                        ]
+                      },
+                      "panelChrome": {
+                        "default": "hairline",
+                        "type": "string",
+                        "enum": [
+                          "hairline",
+                          "tonal",
+                          "floating"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "density",
+                      "sidebar",
+                      "chatFlow",
+                      "panelChrome"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "canvasSync": {
+                    "default": {
+                      "followWorkbench": true,
+                      "overrideThemeId": null
+                    },
+                    "type": "object",
+                    "properties": {
+                      "followWorkbench": {
+                        "default": true,
+                        "type": "boolean"
+                      },
+                      "overrideThemeId": {
+                        "default": null,
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 48
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "followWorkbench",
+                      "overrideThemeId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "customThemes": {
+                    "default": [],
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "schemaVersion": {
+                          "default": 1,
+                          "type": "number",
+                          "const": 1
+                        },
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 32
+                        },
+                        "tagline": {
+                          "default": "自定义主题",
+                          "type": "string",
+                          "maxLength": 48
+                        },
+                        "basePack": {
+                          "default": "kenfut-studio",
+                          "type": "string",
+                          "enum": [
+                            "kenfut-studio",
+                            "warm-paper",
+                            "swiss-grid",
+                            "frosted-glass",
+                            "zcode-classic"
+                          ]
+                        },
+                        "swatches": {
+                          "type": "object",
+                          "properties": {
+                            "light": {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                                }
+                              ],
+                              "items": false,
+                              "minItems": 4,
+                              "maxItems": 4
+                            },
+                            "dark": {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string",
+                                  "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                                },
+                                {
+                                  "type": "string",
+                                  "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                                }
+                              ],
+                              "items": false,
+                              "minItems": 4,
+                              "maxItems": 4
+                            }
+                          },
+                          "required": [
+                            "light",
+                            "dark"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "tokens": {
+                          "type": "object",
+                          "properties": {
+                            "light": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string",
+                                "pattern": "^--[a-zA-Z0-9-]+$"
+                              },
+                              "additionalProperties": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              }
+                            },
+                            "dark": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string",
+                                "pattern": "^--[a-zA-Z0-9-]+$"
+                              },
+                              "additionalProperties": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              }
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "schemaVersion",
+                        "id",
+                        "name",
+                        "tagline",
+                        "basePack",
+                        "swatches"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "schemaVersion",
+                  "colorMode",
+                  "lightThemeId",
+                  "darkThemeId",
+                  "accentOverride",
+                  "neutralPalette",
+                  "typography",
+                  "geometry",
+                  "layout",
+                  "canvasSync",
+                  "customThemes"
+                ],
+                "additionalProperties": false
+              },
               "modelDefaults": {
                 "type": "object",
                 "properties": {
@@ -38570,6 +38962,7 @@
             },
             "required": [
               "theme",
+              "appearance",
               "defaultModel",
               "terminalShell",
               "codeAutoCommitEnabled",
@@ -38717,6 +39110,287 @@
               "zai-light",
               "zai-dark"
             ]
+          },
+          "appearance": {
+            "type": "object",
+            "properties": {
+              "schemaVersion": {
+                "type": "number",
+                "const": 1
+              },
+              "colorMode": {
+                "type": "string",
+                "enum": [
+                  "system",
+                  "light",
+                  "dark"
+                ]
+              },
+              "lightThemeId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"
+              },
+              "darkThemeId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"
+              },
+              "accentOverride": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "neutralPalette": {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "slate",
+                  "stone",
+                  "zinc",
+                  "graphite",
+                  "pure"
+                ]
+              },
+              "typography": {
+                "type": "object",
+                "properties": {
+                  "textFontFamily": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "codeFontFamily": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "baseFontSizePx": {
+                    "type": "integer",
+                    "minimum": 12,
+                    "maximum": 18
+                  }
+                }
+              },
+              "geometry": {
+                "type": "object",
+                "properties": {
+                  "radius": {
+                    "type": "string",
+                    "enum": [
+                      "sharp",
+                      "compact",
+                      "default",
+                      "soft"
+                    ]
+                  },
+                  "borderStyle": {
+                    "type": "string",
+                    "enum": [
+                      "hairline",
+                      "contrast",
+                      "borderless"
+                    ]
+                  },
+                  "motion": {
+                    "type": "string",
+                    "enum": [
+                      "standard",
+                      "reduced",
+                      "none"
+                    ]
+                  }
+                }
+              },
+              "layout": {
+                "type": "object",
+                "properties": {
+                  "density": {
+                    "type": "string",
+                    "enum": [
+                      "compact",
+                      "default",
+                      "spacious"
+                    ]
+                  },
+                  "sidebar": {
+                    "type": "string",
+                    "enum": [
+                      "list",
+                      "rail"
+                    ]
+                  },
+                  "chatFlow": {
+                    "type": "string",
+                    "enum": [
+                      "document",
+                      "cards"
+                    ]
+                  },
+                  "panelChrome": {
+                    "type": "string",
+                    "enum": [
+                      "hairline",
+                      "tonal",
+                      "floating"
+                    ]
+                  }
+                }
+              },
+              "canvasSync": {
+                "type": "object",
+                "properties": {
+                  "followWorkbench": {
+                    "type": "boolean"
+                  },
+                  "overrideThemeId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 48
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              "customThemes": {
+                "maxItems": 32,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "schemaVersion": {
+                      "default": 1,
+                      "type": "number",
+                      "const": 1
+                    },
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    },
+                    "tagline": {
+                      "default": "自定义主题",
+                      "type": "string",
+                      "maxLength": 48
+                    },
+                    "basePack": {
+                      "default": "kenfut-studio",
+                      "type": "string",
+                      "enum": [
+                        "kenfut-studio",
+                        "warm-paper",
+                        "swiss-grid",
+                        "frosted-glass",
+                        "zcode-classic"
+                      ]
+                    },
+                    "swatches": {
+                      "type": "object",
+                      "properties": {
+                        "light": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "string",
+                              "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 4,
+                          "maxItems": 4
+                        },
+                        "dark": {
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "string",
+                              "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                            }
+                          ],
+                          "items": false,
+                          "minItems": 4,
+                          "maxItems": 4
+                        }
+                      },
+                      "required": [
+                        "light",
+                        "dark"
+                      ]
+                    },
+                    "tokens": {
+                      "type": "object",
+                      "properties": {
+                        "light": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "pattern": "^--[a-zA-Z0-9-]+$"
+                          },
+                          "additionalProperties": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                          }
+                        },
+                        "dark": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "pattern": "^--[a-zA-Z0-9-]+$"
+                          },
+                          "additionalProperties": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 160
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "swatches"
+                  ]
+                }
+              }
+            },
+            "additionalProperties": false
           },
           "modelDefaults": {
             "type": "object",
@@ -58898,6 +59572,398 @@
                       "zai-dark"
                     ]
                   },
+                  "appearance": {
+                    "default": {
+                      "schemaVersion": 1,
+                      "colorMode": "system",
+                      "lightThemeId": "kenfut-studio",
+                      "darkThemeId": "kenfut-studio",
+                      "accentOverride": null,
+                      "neutralPalette": "auto",
+                      "typography": {
+                        "textFontFamily": "",
+                        "codeFontFamily": "",
+                        "baseFontSizePx": 14
+                      },
+                      "geometry": {
+                        "radius": "default",
+                        "borderStyle": "hairline",
+                        "motion": "standard"
+                      },
+                      "layout": {
+                        "density": "default",
+                        "sidebar": "list",
+                        "chatFlow": "document",
+                        "panelChrome": "hairline"
+                      },
+                      "canvasSync": {
+                        "followWorkbench": true,
+                        "overrideThemeId": null
+                      },
+                      "customThemes": []
+                    },
+                    "type": "object",
+                    "properties": {
+                      "schemaVersion": {
+                        "default": 1,
+                        "type": "number",
+                        "const": 1
+                      },
+                      "colorMode": {
+                        "default": "system",
+                        "type": "string",
+                        "enum": [
+                          "system",
+                          "light",
+                          "dark"
+                        ]
+                      },
+                      "lightThemeId": {
+                        "default": "kenfut-studio",
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"
+                      },
+                      "darkThemeId": {
+                        "default": "kenfut-studio",
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"
+                      },
+                      "accentOverride": {
+                        "default": null,
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "neutralPalette": {
+                        "default": "auto",
+                        "type": "string",
+                        "enum": [
+                          "auto",
+                          "slate",
+                          "stone",
+                          "zinc",
+                          "graphite",
+                          "pure"
+                        ]
+                      },
+                      "typography": {
+                        "default": {
+                          "textFontFamily": "",
+                          "codeFontFamily": "",
+                          "baseFontSizePx": 14
+                        },
+                        "type": "object",
+                        "properties": {
+                          "textFontFamily": {
+                            "default": "",
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "codeFontFamily": {
+                            "default": "",
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "baseFontSizePx": {
+                            "default": 14,
+                            "type": "integer",
+                            "minimum": 12,
+                            "maximum": 18
+                          }
+                        },
+                        "required": [
+                          "textFontFamily",
+                          "codeFontFamily",
+                          "baseFontSizePx"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "geometry": {
+                        "default": {
+                          "radius": "default",
+                          "borderStyle": "hairline",
+                          "motion": "standard"
+                        },
+                        "type": "object",
+                        "properties": {
+                          "radius": {
+                            "default": "default",
+                            "type": "string",
+                            "enum": [
+                              "sharp",
+                              "compact",
+                              "default",
+                              "soft"
+                            ]
+                          },
+                          "borderStyle": {
+                            "default": "hairline",
+                            "type": "string",
+                            "enum": [
+                              "hairline",
+                              "contrast",
+                              "borderless"
+                            ]
+                          },
+                          "motion": {
+                            "default": "standard",
+                            "type": "string",
+                            "enum": [
+                              "standard",
+                              "reduced",
+                              "none"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "radius",
+                          "borderStyle",
+                          "motion"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "layout": {
+                        "default": {
+                          "density": "default",
+                          "sidebar": "list",
+                          "chatFlow": "document",
+                          "panelChrome": "hairline"
+                        },
+                        "type": "object",
+                        "properties": {
+                          "density": {
+                            "default": "default",
+                            "type": "string",
+                            "enum": [
+                              "compact",
+                              "default",
+                              "spacious"
+                            ]
+                          },
+                          "sidebar": {
+                            "default": "list",
+                            "type": "string",
+                            "enum": [
+                              "list",
+                              "rail"
+                            ]
+                          },
+                          "chatFlow": {
+                            "default": "document",
+                            "type": "string",
+                            "enum": [
+                              "document",
+                              "cards"
+                            ]
+                          },
+                          "panelChrome": {
+                            "default": "hairline",
+                            "type": "string",
+                            "enum": [
+                              "hairline",
+                              "tonal",
+                              "floating"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "density",
+                          "sidebar",
+                          "chatFlow",
+                          "panelChrome"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "canvasSync": {
+                        "default": {
+                          "followWorkbench": true,
+                          "overrideThemeId": null
+                        },
+                        "type": "object",
+                        "properties": {
+                          "followWorkbench": {
+                            "default": true,
+                            "type": "boolean"
+                          },
+                          "overrideThemeId": {
+                            "default": null,
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 48
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "followWorkbench",
+                          "overrideThemeId"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "customThemes": {
+                        "default": [],
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "schemaVersion": {
+                              "default": 1,
+                              "type": "number",
+                              "const": 1
+                            },
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 32
+                            },
+                            "tagline": {
+                              "default": "自定义主题",
+                              "type": "string",
+                              "maxLength": 48
+                            },
+                            "basePack": {
+                              "default": "kenfut-studio",
+                              "type": "string",
+                              "enum": [
+                                "kenfut-studio",
+                                "warm-paper",
+                                "swiss-grid",
+                                "frosted-glass",
+                                "zcode-classic"
+                              ]
+                            },
+                            "swatches": {
+                              "type": "object",
+                              "properties": {
+                                "light": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                                    }
+                                  ],
+                                  "items": false,
+                                  "minItems": 4,
+                                  "maxItems": 4
+                                },
+                                "dark": {
+                                  "type": "array",
+                                  "prefixItems": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                                    },
+                                    {
+                                      "type": "string",
+                                      "pattern": "^#(?:[0-9a-f]{3}|[0-9a-f]{6})$"
+                                    }
+                                  ],
+                                  "items": false,
+                                  "minItems": 4,
+                                  "maxItems": 4
+                                }
+                              },
+                              "required": [
+                                "light",
+                                "dark"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "tokens": {
+                              "type": "object",
+                              "properties": {
+                                "light": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string",
+                                    "pattern": "^--[a-zA-Z0-9-]+$"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  }
+                                },
+                                "dark": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string",
+                                    "pattern": "^--[a-zA-Z0-9-]+$"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  }
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "schemaVersion",
+                            "id",
+                            "name",
+                            "tagline",
+                            "basePack",
+                            "swatches"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "schemaVersion",
+                      "colorMode",
+                      "lightThemeId",
+                      "darkThemeId",
+                      "accentOverride",
+                      "neutralPalette",
+                      "typography",
+                      "geometry",
+                      "layout",
+                      "canvasSync",
+                      "customThemes"
+                    ],
+                    "additionalProperties": false
+                  },
                   "modelDefaults": {
                     "type": "object",
                     "properties": {
@@ -60011,6 +61077,7 @@
                 },
                 "required": [
                   "theme",
+                  "appearance",
                   "defaultModel",
                   "terminalShell",
                   "codeAutoCommitEnabled",

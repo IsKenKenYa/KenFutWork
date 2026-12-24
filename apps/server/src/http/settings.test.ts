@@ -199,6 +199,73 @@ describe("GET/PATCH /api/instance/settings", () => {
     }
   });
 
+  it("五维外观配置支持局部合并保存与回读，非法颜色和 CSS 注入被 400 拒绝", async () => {
+    const { app } = buildRouteApp();
+    try {
+      const initial = await app.inject({
+        method: "GET",
+        url: "/api/instance/settings",
+      });
+      expect(initial.statusCode).toBe(200);
+      expect(initial.json().settings.appearance.lightThemeId).toBe(
+        "kenfut-studio",
+      );
+
+      const first = await app.inject({
+        method: "PATCH",
+        url: "/api/instance/settings",
+        payload: {
+          appearance: {
+            lightThemeId: "warm-paper",
+            darkThemeId: "swiss-grid",
+            customThemes: [
+              {
+                id: "my-studio",
+                name: "我的工坊",
+                swatches: {
+                  light: ["#f7f7f7", "#eeeeee", "#ffffff", "#2e63fa"],
+                  dark: ["#141517", "#1a1c20", "#22252b", "#7ea2ff"],
+                },
+              },
+            ],
+          },
+        },
+      });
+      expect(first.statusCode).toBe(200);
+      expect(first.json().settings.appearance.lightThemeId).toBe("warm-paper");
+      expect(first.json().settings.appearance.customThemes).toHaveLength(1);
+
+      const second = await app.inject({
+        method: "PATCH",
+        url: "/api/instance/settings",
+        payload: {
+          appearance: {
+            layout: { sidebar: "rail", chatFlow: "cards" },
+          },
+        },
+      });
+      expect(second.statusCode).toBe(200);
+      expect(second.json().settings.appearance.lightThemeId).toBe("warm-paper");
+      expect(second.json().settings.appearance.darkThemeId).toBe("swiss-grid");
+      expect(second.json().settings.appearance.layout.sidebar).toBe("rail");
+      expect(second.json().settings.appearance.layout.chatFlow).toBe("cards");
+      expect(second.json().settings.appearance.customThemes).toHaveLength(1);
+
+      const invalid = await app.inject({
+        method: "PATCH",
+        url: "/api/instance/settings",
+        payload: {
+          appearance: {
+            accentOverride: "not-a-hex",
+          },
+        },
+      });
+      expect(invalid.statusCode).toBe(400);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("body 中的实例或账户归属不能替换真实调用上下文", async () => {
     const { app, update, writes } = buildRouteApp();
     try {

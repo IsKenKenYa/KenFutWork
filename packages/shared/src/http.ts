@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { appearanceSettingsPatchSchema } from "./appearance-contracts.js";
 import {
   canvasContentSchema,
   canvasNodeAssetDeleteResponseSchema,
@@ -1019,6 +1020,8 @@ function withoutDefaults<T extends z.ZodRawShape>(
 export const instanceSettingsUpdateRequestSchema = z
   .object({
     ...withoutDefaults(instanceSettingsSchema.shape),
+    // 外观支持按子维度局部更新，服务端与现值原子深度合并。
+    appearance: appearanceSettingsPatchSchema,
     // 响应允许未配置空值；显式选择默认模型仍必须提供非空标识。
     defaultModel: z.string().min(1),
   })

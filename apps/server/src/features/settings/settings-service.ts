@@ -1,6 +1,7 @@
 import type {
   AgentGovernanceOverrides,
   AgentSettingsTuningPolicy,
+  AppearanceSettingsPatch,
   InstanceSettings,
   ModelDefaults,
   RuntimeGovernanceKey,
@@ -28,6 +29,7 @@ import {
   instanceSettingsSchema,
   modelDefaultsSchema,
   normalizeOscillationThresholds,
+  parseAppearanceSettings,
   RUNTIME_GOVERNANCE_KEYS,
   resolveGovernanceBool,
   resolveGovernanceNumber,
@@ -81,6 +83,7 @@ export type InstanceSettingsPatch = Partial<
   agentMaxRetries?: number | undefined;
   terminalShell?: TerminalShellId | undefined;
   theme?: InstanceSettings["theme"] | undefined;
+  appearance?: AppearanceSettingsPatch | undefined;
   codeIndexEnabled?: boolean | undefined;
   codeIndexAutoNewFolder?: boolean | undefined;
   autoCompactEnabled?: boolean | undefined;
@@ -263,6 +266,7 @@ export function createSettingsService(options: {
       storedExecuteTimeoutMs,
       storedRuntimeGovernance,
       storedTheme,
+      storedAppearance,
       storedSubagentModelOverrides,
     ] = await Promise.all([
       repository.findModelDefaults(instanceId),
@@ -284,6 +288,7 @@ export function createSettingsService(options: {
       repository.findExecuteTimeoutMs(instanceId),
       repository.findRuntimeGovernance(instanceId),
       repository.findTheme(instanceId),
+      repository.findAppearance(instanceId),
       repository.findSubagentModelOverrides(instanceId),
     ]).catch(() => {
       throw new SettingsServiceError(
@@ -367,6 +372,7 @@ export function createSettingsService(options: {
       defaultModel: storedModel ?? resolvedFallback ?? defaultModel,
       terminalShell: storedShell ?? "auto",
       theme: storedTheme ?? "system",
+      appearance: parseAppearanceSettings(storedAppearance),
       codeIndexEnabled: storedIndexEnabled ?? false,
       // 缺省 true：只在上面那个总开关开着时才生效，所以不会「悄悄建索引」
       codeIndexAutoNewFolder: storedIndexAutoNewFolder ?? true,

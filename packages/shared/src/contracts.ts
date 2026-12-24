@@ -1,6 +1,10 @@
 import { conversationWorkContextSchema } from "@zcode/shared/zcode-protocol-v4";
 import { z } from "zod";
 
+import {
+  appearanceSettingsSchema,
+  DEFAULT_APPEARANCE_SETTINGS,
+} from "./appearance-contracts.js";
 import { toolArtifactSchema } from "./artifacts.js";
 import { brandKitAssetTypeSchema } from "./brand-kit-contracts.js";
 import {
@@ -252,6 +256,8 @@ export const instanceSettingsSchema = z
   .object({
     /** 实例外观；父页读取后同步到 Code 壳与启动缓存。 */
     theme: themePreferenceSchema.default("system"),
+    /** KenFut DesignSystem 五维外观与布局配置（服务端唯一真相源）。 */
+    appearance: appearanceSettingsSchema.default(DEFAULT_APPEARANCE_SETTINGS),
     modelDefaults: modelDefaultsSchema.optional(),
     /** 未配置默认模型时为真实空值，局部设置保存不要求先选模型。 */
     defaultModel: z.string(),
