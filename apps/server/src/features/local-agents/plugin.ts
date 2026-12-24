@@ -62,9 +62,13 @@ export function createLocalAgentsPlugin(): PluginDefinition {
             )
             .catch(() => null);
           if (!credentials) return undefined;
-          const firstModel = credentials.models[0]?.id;
+          const firstModel =
+            credentials.models.find(
+              (entry) => entry.capability === "chat" && entry.enabled !== false,
+            )?.id ?? credentials.models[0]?.id;
           return {
             apiKey: credentials.apiKey,
+            protocol: credentials.protocol,
             ...(credentials.baseUrl ? { baseUrl: credentials.baseUrl } : {}),
             ...(firstModel ? { model: firstModel } : {}),
           };

@@ -166,9 +166,7 @@ export async function isCompiledProgramOutsideApp(
  * 解析 Windows npm `.cmd` shim，优先还原为 `node.exe <js入口>`，
  * 避免 CVE-2024-27980 的 EINVAL 与多余 `cmd.exe` 子进程树。
  */
-export async function resolveWindowsShimLaunch(
-  binaryPath: string,
-): Promise<{
+export async function resolveWindowsShimLaunch(binaryPath: string): Promise<{
   command: string;
   prefixArgs: readonly string[];
   extraEnv?: Record<string, string>;
@@ -276,14 +274,19 @@ export async function findLocalCli(
   if (ttl > 0 && cached && cached.expiresAt > Date.now()) return cached.result;
 
   let foundPath: string | null = null;
+  let searchNames: readonly string[] = options.names;
   if (options.explicitPath?.trim()) {
     const candidate = options.explicitPath.trim();
-    if (await isExecutableFile(candidate)) foundPath = candidate;
+    if (await isExecutableFile(candidate)) {
+      foundPath = candidate;
+    } else if (!isAbsolute(candidate)) {
+      searchNames = [candidate, ...options.names];
+    }
   }
 
   if (!foundPath) {
     const searchDirs = await buildCliSearchDirs(env);
-    outer: for (const rawName of options.names) {
+    outer: for (const rawName of searchNames) {
       if (isAbsolute(rawName)) {
         if (await isExecutableFile(rawName)) {
           if (

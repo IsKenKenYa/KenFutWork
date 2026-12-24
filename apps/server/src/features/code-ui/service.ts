@@ -3111,6 +3111,10 @@ export class CodeUiService {
           const currentInput = root.state!.inputs?.find(
             (entry) => entry.runId === runId,
           );
+          const boundAgentRef =
+            typeof root.agent_ref === "string" && root.agent_ref.trim()
+              ? root.agent_ref.trim()
+              : undefined;
           this.deps.agentRuns.createRun(
             {
               sessionId,
@@ -3118,6 +3122,7 @@ export class CodeUiService {
               projectId: project.projectId,
               taskId: sessionId,
               preset: workContext.preset,
+              ...(boundAgentRef ? { agentRef: boundAgentRef } : {}),
               ...(workContext.canvasId
                 ? { canvasId: workContext.canvasId }
                 : {}),
@@ -3141,6 +3146,7 @@ export class CodeUiService {
               threadId,
               scopeHandle,
               executionMode,
+              ...(boundAgentRef ? { harnessId: boundAgentRef } : {}),
               ...(root.state?.goalRecord?.runs?.some(
                 (member) => member.runId === runId,
               )

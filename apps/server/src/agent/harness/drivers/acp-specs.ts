@@ -71,8 +71,10 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     nativeConfigDirs: [".dsh"],
     selectModelConfigId: "model",
     formatModelWireValue: deepseekWireValue,
-    hostProviderEnv: ({ apiKey }) =>
-      apiKey ? { DEEPSEEK_API_KEY: apiKey } : {},
+    hostProviderEnv: ({ apiKey, baseUrl }) => ({
+      ...(apiKey ? { DEEPSEEK_API_KEY: apiKey } : {}),
+      ...(baseUrl ? { DEEPSEEK_BASE_URL: baseUrl } : {}),
+    }),
   },
   {
     id: "opencode",
@@ -96,10 +98,18 @@ export const OPENMAUSBOT_ACP_SPECS: readonly AcpDriverSpec[] = [
     credentialEnv: ["OPENCODE_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"],
     nativeConfigDirs: [".config/opencode", ".local/share/opencode"],
     selectModelConfigId: "model",
-    hostProviderEnv: ({ apiKey, baseUrl }) => ({
-      ...(apiKey ? { OPENCODE_API_KEY: apiKey, OPENAI_API_KEY: apiKey } : {}),
-      ...(baseUrl ? { OPENAI_BASE_URL: baseUrl } : {}),
-    }),
+    hostProviderEnv: ({ apiKey, baseUrl, protocol }) =>
+      protocol === "anthropic"
+        ? {
+            ...(apiKey ? { ANTHROPIC_API_KEY: apiKey } : {}),
+            ...(baseUrl ? { ANTHROPIC_BASE_URL: baseUrl } : {}),
+          }
+        : {
+            ...(apiKey
+              ? { OPENCODE_API_KEY: apiKey, OPENAI_API_KEY: apiKey }
+              : {}),
+            ...(baseUrl ? { OPENAI_BASE_URL: baseUrl } : {}),
+          },
   },
   {
     id: "command-code",

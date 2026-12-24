@@ -47,6 +47,7 @@ export type CodeUiSessionRecord = SqlRow & {
   root_session_id: string;
   parent_session_id: string | null;
   parent_tool_call_id: string | null;
+  agent_ref?: string | null;
   state: CodeUiConversationState | null;
   revision: string | number;
   active_run_id: string | null;

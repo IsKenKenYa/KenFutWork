@@ -34,7 +34,8 @@ export interface LocalAgentRegistryDeps {
     instanceId: string,
     providerInstanceId: string,
   ) => Promise<
-    { baseUrl?: string; apiKey?: string; model?: string } | undefined
+    | { baseUrl?: string; apiKey?: string; model?: string; protocol?: string }
+    | undefined
   >;
   readCacheTtlMs?: (instanceId: string) => Promise<number>;
 }
@@ -46,7 +47,12 @@ async function resolveRuntimeAuth(
 ): Promise<{
   preference?: CliDriverPreference;
   authMode: HarnessAuthMode;
-  hostProvider?: { baseUrl?: string; apiKey?: string; model?: string };
+  hostProvider?: {
+    baseUrl?: string;
+    apiKey?: string;
+    model?: string;
+    protocol?: string;
+  };
 }> {
   if (!instanceId || !deps.readPreference) {
     return { authMode: "native" };
@@ -54,7 +60,7 @@ async function resolveRuntimeAuth(
   const preference = await deps.readPreference(instanceId, driverId);
   const authMode: HarnessAuthMode = preference?.authMode ?? "native";
   let hostProvider:
-    | { baseUrl?: string; apiKey?: string; model?: string }
+    | { baseUrl?: string; apiKey?: string; model?: string; protocol?: string }
     | undefined;
   if (
     authMode === "host-provider" &&
@@ -150,6 +156,7 @@ export function createOpenMausBotLocalDrivers(
           AGENT_GOVERNANCE_DEFAULTS.cliDriverProbeCacheTtlMs;
         const status = await probeAcpDriverStatus(spec, {
           authMode: auth.authMode,
+          hasHostProvider: Boolean(auth.hostProvider),
           cacheTtlMs,
           ...(auth.preference?.cliPath
             ? { explicitCliPath: auth.preference.cliPath }
@@ -222,7 +229,9 @@ export function createOpenMausBotLocalDrivers(
           : {}),
       });
       const signedIn =
-        auth.authMode === "host-provider" ? true : isClaudeCodeSignedIn();
+        auth.authMode === "host-provider"
+          ? Boolean(auth.hostProvider)
+          : isClaudeCodeSignedIn();
       return [
         buildDescriptor({
           id: "claude-code",
@@ -237,7 +246,9 @@ export function createOpenMausBotLocalDrivers(
             : !signedIn
               ? {
                   unavailableReason:
-                    "Claude Code 尚未登录，请运行 claude login 或切换为宿主供应商注入。",
+                    auth.authMode === "host-provider"
+                      ? "已切换为 KenFutWork 模型，请先在侧栏选择供应商实例。"
+                      : "Claude Code 尚未登录，请运行 claude login 或切换为 KenFutWork 模型。",
                 }
               : {}),
           ...(detected?.version ? { version: detected.version } : {}),
@@ -286,7 +297,9 @@ export function createOpenMausBotLocalDrivers(
           : {}),
       });
       const signedIn =
-        auth.authMode === "host-provider" ? true : isCodexSignedIn();
+        auth.authMode === "host-provider"
+          ? Boolean(auth.hostProvider)
+          : isCodexSignedIn();
       return [
         buildDescriptor({
           id: "codex",
@@ -301,7 +314,9 @@ export function createOpenMausBotLocalDrivers(
             : !signedIn
               ? {
                   unavailableReason:
-                    "Codex 尚未登录，请运行 codex login 或切换为宿主供应商注入。",
+                    auth.authMode === "host-provider"
+                      ? "已切换为 KenFutWork 模型，请先在侧栏选择供应商实例。"
+                      : "Codex 尚未登录，请运行 codex login 或切换为 KenFutWork 模型。",
                 }
               : {}),
           ...(detected?.version ? { version: detected.version } : {}),

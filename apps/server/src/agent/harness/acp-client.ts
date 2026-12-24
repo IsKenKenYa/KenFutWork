@@ -57,11 +57,12 @@ export interface AcpDriverSpec {
   loginHint: string;
   /** 支持的认证模式。 */
   authModes: readonly HarnessAuthMode[];
-  /** 宿主供应商注入模式：把供应商基地址、API Key 与模型映射为子进程 env。 */
+  /** 宿主供应商注入模式：把供应商基地址、API Key、模型与协议映射为子进程 env。 */
   hostProviderEnv?: (input: {
     baseUrl?: string;
     apiKey?: string;
     model?: string;
+    protocol?: string;
   }) => Record<string, string | undefined>;
   /** 原生登录模式下需透传的凭据/配置 env 键。 */
   credentialEnv?: readonly string[];
@@ -94,9 +95,56 @@ export interface AcpDriverRuntimeOptions {
     baseUrl?: string;
     apiKey?: string;
     model?: string;
+    protocol?: string;
   };
   model?: string;
   env?: NodeJS.ProcessEnv;
+}
+
+/**
+ * 根据模型来源解析本次要透传给本机 CLI 的模型 ID：
+ * - `native`（使用 Agent 自有配置）：仅在用户显式指定覆盖模型时透传，避免拿 KenFutWork 聊天模型覆盖 CLI 自有配置；
+ * - `host-provider`（使用 KenFutWork 模型）：优先用户选定的覆盖模型，其次供应商实例默认模型，最后回落宿主模型路由。
+ */
+export function resolveCliRequestedModel(input: {
+  authMode: HarnessAuthMode;
+  preferenceModel?: string | undefined;
+  hostProviderModel?: string | undefined;
+  routeModel?: string | undefined;
+}): string | undefined {
+  const pref = input.preferenceModel?.trim();
+  if (input.authMode === "native") {
+    return pref || undefined;
+  }
+  return (
+    pref ||
+    input.hostProviderModel?.trim() ||
+    input.routeModel?.trim() ||
+    undefined
+  );
+}
+
+/** 通用宿主供应商环境变量映射：按供应商协议注入 Anthropic 或 OpenAI 兼容变量。 */
+export function buildDefaultHostProviderEnv(hostProvider: {
+  baseUrl?: string;
+  apiKey?: string;
+  model?: string;
+  protocol?: string;
+}): Record<string, string | undefined> {
+  if (hostProvider.protocol === "anthropic") {
+    return {
+      ...(hostProvider.apiKey
+        ? { ANTHROPIC_API_KEY: hostProvider.apiKey }
+        : {}),
+      ...(hostProvider.baseUrl
+        ? { ANTHROPIC_BASE_URL: hostProvider.baseUrl }
+        : {}),
+    };
+  }
+  return {
+    ...(hostProvider.apiKey ? { OPENAI_API_KEY: hostProvider.apiKey } : {}),
+    ...(hostProvider.baseUrl ? { OPENAI_BASE_URL: hostProvider.baseUrl } : {}),
+  };
 }
 
 interface RpcPending {
@@ -107,9 +155,7 @@ interface RpcPending {
 }
 
 /** 解析 `session/prompt` 返回的 token 用量（源自 OpenMausBot prompt-usage.ts）。 */
-export function parseAcpPromptUsage(
-  result: unknown,
-): {
+export function parseAcpPromptUsage(result: unknown): {
   inputTokens: number;
   outputTokens: number;
   cachedInputTokens?: number;
@@ -250,14 +296,22 @@ export function createAcpHarnessProvider(
         ...(runtimeOptions.env ?? process.env),
         ...(cli.extraEnv ?? {}),
       };
-      if (authMode === "host-provider" && runtimeOptions.hostProvider) {
-        const injected = spec.hostProviderEnv?.(runtimeOptions.hostProvider);
-        if (!injected) {
+      if (authMode === "host-provider") {
+        if (!spec.authModes.includes("host-provider")) {
           await bridge.close();
           throw new Error(
-            `${spec.displayName} 暂不支持宿主供应商注入模式，请改用原生登录模式。`,
+            `${spec.displayName} 仅支持 Agent 自有配置，暂不支持 KenFutWork 模型注入。`,
           );
         }
+        if (!runtimeOptions.hostProvider) {
+          await bridge.close();
+          throw new Error(
+            `${spec.displayName} 已切换为 KenFutWork 模型，请先在侧栏选择供应商实例。`,
+          );
+        }
+        const injected = spec.hostProviderEnv
+          ? spec.hostProviderEnv(runtimeOptions.hostProvider)
+          : buildDefaultHostProviderEnv(runtimeOptions.hostProvider);
         Object.assign(baseEnv, injected);
       }
       const childEnv = withLoopbackNoProxy({
@@ -266,10 +320,16 @@ export function createAcpHarnessProvider(
         KENFUTWORK_HOST_MCP_SECRET: bridge.secret,
       });
 
+      const requestedModel = resolveCliRequestedModel({
+        authMode,
+        preferenceModel: runtimeOptions.model,
+        hostProviderModel: runtimeOptions.hostProvider?.model,
+        routeModel: context.modelRoute?.model,
+      });
       const businessArgs = runtimeOptions.customArgs?.length
         ? runtimeOptions.customArgs
         : spec.spawnArgs({
-            model: runtimeOptions.model ?? context.modelRoute?.model,
+            model: requestedModel,
             authMode,
           });
       const spawnArgs = [...cli.prefixArgs, ...businessArgs];
@@ -669,8 +729,6 @@ export function createAcpHarnessProvider(
               );
             }
             activeSessionId = session.sessionId;
-            const requestedModel =
-              runtimeOptions.model ?? context.modelRoute?.model;
             if (spec.selectModelConfigId && requestedModel) {
               const value = spec.formatModelWireValue
                 ? spec.formatModelWireValue(requestedModel)
@@ -799,6 +857,7 @@ export async function probeAcpDriverStatus(
   options: {
     explicitCliPath?: string;
     authMode?: HarnessAuthMode;
+    hasHostProvider?: boolean;
     cacheTtlMs?: number;
     env?: NodeJS.ProcessEnv;
   } = {},
@@ -834,12 +893,19 @@ export async function probeAcpDriverStatus(
       unavailableReason: `未检测到 ${spec.displayName} CLI。`,
     };
   }
-  const signedIn =
-    options.authMode === "host-provider"
-      ? true
-      : spec.isSignedIn
-        ? spec.isSignedIn(env)
-        : true;
+  if (options.authMode === "host-provider") {
+    if (options.hasHostProvider === false) {
+      return {
+        detected,
+        signedIn: false,
+        available: false,
+        unavailableReason:
+          "已切换为 KenFutWork 模型，请先在侧栏选择供应商实例。",
+      };
+    }
+    return { detected, signedIn: true, available: true };
+  }
+  const signedIn = spec.isSignedIn ? spec.isSignedIn(env) : true;
   if (!signedIn) {
     return {
       detected,

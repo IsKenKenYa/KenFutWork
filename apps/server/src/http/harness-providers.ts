@@ -3,6 +3,7 @@ import {
   registeredHarnessProviderSummarySchema,
 } from "@kenfutwork/shared";
 import type { FastifyInstance } from "fastify";
+import { clearCliProbeCache } from "../agent/harness/cli-detection.js";
 import type { RegisteredHarnessProvider } from "../agent/provider-contract.js";
 import type { LocalAccessService } from "../features/local-access/types.js";
 
@@ -25,6 +26,11 @@ export function registerHarnessProviderRoutes(
       return reply.code(401).send({
         error: { code: "unauthenticated", message: "请重新建立本机连接。" },
       });
+    const refresh = (request.query as { refresh?: unknown } | undefined)
+      ?.refresh;
+    if (refresh === "1" || refresh === "true") {
+      clearCliProbeCache();
+    }
     const providers = [];
     for (const provider of deps.list()) {
       if (provider.listAgents) {

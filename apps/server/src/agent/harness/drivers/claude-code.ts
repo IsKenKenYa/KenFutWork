@@ -22,6 +22,7 @@ import type {
   AgentProviderSession,
   AgentRuntimeProvider,
 } from "../../provider-contract.js";
+import { resolveCliRequestedModel } from "../acp-client.js";
 import { findLocalCli } from "../cli-detection.js";
 import {
   HOST_MCP_SECRET_HEADER,
@@ -163,10 +164,12 @@ export function createClaudeCodeHarnessProvider(
       }
       const childEnv = withLoopbackNoProxy(env);
 
-      const model =
-        options.model ??
-        options.hostProvider?.model ??
-        context.modelRoute?.model;
+      const model = resolveCliRequestedModel({
+        authMode,
+        preferenceModel: options.model,
+        hostProviderModel: options.hostProvider?.model,
+        routeModel: context.modelRoute?.model,
+      });
       const args = [
         ...cli.prefixArgs,
         "--print",
