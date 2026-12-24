@@ -492,7 +492,9 @@ it("在编辑媒体供应商弹窗内点击模型行的测试按钮立即打开�
     name: "测试",
   });
   expect(testButtons).toHaveLength(2);
-  await userEvent.click(testButtons[1]!);
+  const secondButton = testButtons[1];
+  expect(secondButton).toBeTruthy();
+  await userEvent.click(secondButton as HTMLElement);
 
   const testDialog = await screen.findByTestId("media-driver-test-dialog");
   expect(screen.queryByTestId("media-driver-config-dialog")).toBeNull();
@@ -500,6 +502,13 @@ it("在编辑媒体供应商弹窗内点击模型行的测试按钮立即打开�
     within(testDialog).getByRole("combobox", { name: "测试模型" }).textContent,
   ).toContain("Acme V2");
   expect(within(testDialog).getByText("已配置")).toBeTruthy();
+
+  // 关闭测试弹窗后自动返回刚才的「编辑媒体供应商」弹窗。
+  await userEvent.click(
+    within(testDialog).getByRole("button", { name: "关闭" }),
+  );
+  expect(screen.queryByTestId("media-driver-test-dialog")).toBeNull();
+  expect(await screen.findByTestId("media-driver-config-dialog")).toBeTruthy();
 });
 
 const SAMPLE_ENABLED_DRIVER: InstalledMediaDriver = {
@@ -1118,4 +1127,142 @@ it("驱动测试返回视频时渲染自绘高清播放器控件而非原生模�
   expect(within(player).getByRole("slider", { name: "播放进度" })).toBeTruthy();
   expect(within(player).getByRole("button", { name: "静音" })).toBeTruthy();
   expect(within(player).getByRole("button", { name: "全屏播放" })).toBeTruthy();
+
+  // 从外层列表打开的测试弹窗关闭后回到外层列表，不误跳「编辑媒体供应商」。
+  await userEvent.click(
+    within(testDialog).getByRole("button", { name: "关闭" }),
+  );
+  expect(screen.queryByTestId("media-driver-test-dialog")).toBeNull();
+  expect(screen.queryByTestId("media-driver-config-dialog")).toBeNull();
+});
+
+it("弹窗返回链完整：未保存配置先提示、编辑源码取消返回编辑窗、测试切换配置不重复拉取且参数占位符精简", async () => {
+  let configFetchCount = 0;
+  const driver: InstalledMediaDriver = {
+    ...SAMPLE_ENABLED_DRIVER,
+    configured: true,
+    currentVersion: {
+      ...SAMPLE_ENABLED_DRIVER.currentVersion,
+      manifest: {
+        ...SAMPLE_ENABLED_DRIVER.currentVersion.manifest,
+        connectionFields: [
+          { key: "apiKey", label: "API Key", secret: true, required: true },
+        ],
+        models: [
+          {
+            id: "acme-v1",
+            name: "Acme V1",
+            capability: "image",
+            execution: "sync",
+            parameters: [
+              {
+                key: "quality",
+                label: "画质档位（是否支持取决于路由）",
+                type: "select",
+                options: [{ label: "标准", value: "standard" }],
+              },
+              {
+                key: "size",
+                label: "像素尺寸或比例（勿与宽高比同时使用）",
+                type: "string",
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  setSurfaceApiBase("http://localhost:3001");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/media-drivers") && method === "GET") {
+        return Response.json({ drivers: [driver] });
+      }
+      if (
+        url.endsWith("/api/media-drivers/acme-image/config") &&
+        method === "GET"
+      ) {
+        configFetchCount += 1;
+        return Response.json({
+          connection: {
+            id: "44444444-4444-4444-8444-444444444444",
+            installationId: driver.installationId,
+            driverVersionId: driver.currentVersion.id,
+            revision: 1,
+            credentialOrigins: ["https://api.acme.example.test"],
+            values: {},
+            secretKeys: ["apiKey"],
+            createdAt: "2026-12-24T00:00:00.000Z",
+          },
+        });
+      }
+      if (url.endsWith("/source") && method === "GET") {
+        return Response.json({ source: "export const manifest = {};" });
+      }
+      return Response.json({}, { status: 404 });
+    }),
+  );
+
+  renderPanel([]);
+  await screen.findByText("Acme 图像驱动");
+
+  // 1. 打开编辑媒体供应商 -> 修改 API Key 未保存 -> 点测试应提示先保存。
+  await userEvent.click(screen.getByRole("button", { name: "编辑" }));
+  const configDialog = await screen.findByTestId("media-driver-config-dialog");
+  await waitFor(() => expect(configFetchCount).toBe(1));
+  const apiKeyInput = within(configDialog).getByLabelText("API Key");
+  await userEvent.type(apiKeyInput, "sk-unsaved-draft");
+  await userEvent.click(
+    within(configDialog).getByRole("button", { name: "测试" }),
+  );
+  expect(
+    await within(configDialog).findByText("请先保存配置后再测试"),
+  ).toBeTruthy();
+  expect(screen.queryByTestId("media-driver-test-dialog")).toBeNull();
+
+  // 清空未保存草稿后可进入测试，且参数占位符不重复截断长标签。
+  await userEvent.clear(apiKeyInput);
+  await userEvent.click(
+    within(configDialog).getByRole("button", { name: "测试" }),
+  );
+  const testDialog = await screen.findByTestId("media-driver-test-dialog");
+  expect(within(testDialog).getByPlaceholderText("可选")).toBeTruthy();
+  expect(within(testDialog).getByText("请选择")).toBeTruthy();
+
+  // 测试内点「编辑配置」再点「取消」复用已加载配置，不重复请求 /config。
+  await userEvent.click(
+    within(testDialog).getByRole("button", { name: "编辑配置" }),
+  );
+  const reopenedConfig = await screen.findByTestId(
+    "media-driver-config-dialog",
+  );
+  expect(configFetchCount).toBe(1);
+  await userEvent.click(
+    within(reopenedConfig).getByRole("button", { name: "取消" }),
+  );
+  expect(await screen.findByTestId("media-driver-test-dialog")).toBeTruthy();
+  expect(configFetchCount).toBe(1);
+
+  // 关闭测试弹窗回到「编辑媒体供应商」，再点「编辑源码」并取消也回到「编辑媒体供应商」。
+  await userEvent.click(
+    within(screen.getByTestId("media-driver-test-dialog")).getByRole("button", {
+      name: "关闭",
+    }),
+  );
+  const backConfig = await screen.findByTestId("media-driver-config-dialog");
+  await userEvent.click(
+    within(backConfig).getByRole("button", { name: "编辑源码" }),
+  );
+  const installDialog = await screen.findByTestId(
+    "media-driver-install-dialog",
+  );
+  expect(screen.queryByTestId("media-driver-config-dialog")).toBeNull();
+  await userEvent.click(
+    within(installDialog).getByRole("button", { name: "取消" }),
+  );
+  expect(await screen.findByTestId("media-driver-config-dialog")).toBeTruthy();
 });

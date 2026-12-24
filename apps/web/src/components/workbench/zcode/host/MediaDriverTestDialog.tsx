@@ -518,7 +518,7 @@ export function MediaDriverTestDialog({
                       key={field.key}
                       className="flex items-center justify-between gap-3"
                     >
-                      <span className="text-ui-base text-foreground-subtle">
+                      <span className="min-w-0 flex-1 text-ui-base text-foreground-subtle">
                         {field.label}
                         {requiredMark}
                       </span>
@@ -533,9 +533,9 @@ export function MediaDriverTestDialog({
                       >
                         <SelectTrigger
                           aria-label={field.label}
-                          className="w-56"
+                          className="w-56 shrink-0"
                         >
-                          <SelectValue placeholder={`选择${field.label}`} />
+                          <SelectValue placeholder="请选择" />
                         </SelectTrigger>
                         <SelectContent>
                           {field.options.map((opt) => (
@@ -555,7 +555,7 @@ export function MediaDriverTestDialog({
                   >
                     <label
                       htmlFor={inputId}
-                      className="text-ui-base text-foreground-subtle"
+                      className="min-w-0 flex-1 text-ui-base text-foreground-subtle"
                     >
                       {field.label}
                       {requiredMark}
@@ -569,7 +569,9 @@ export function MediaDriverTestDialog({
                       placeholder={
                         field.type === "string-list"
                           ? "多个值用逗号分隔"
-                          : `输入${field.label}`
+                          : field.required
+                            ? "必填"
+                            : "可选"
                       }
                       value={
                         Array.isArray(current)
@@ -600,7 +602,7 @@ export function MediaDriverTestDialog({
                           return next;
                         });
                       }}
-                      className="w-56 font-mono text-ui-base"
+                      className="w-56 shrink-0 font-mono text-ui-base"
                     />
                   </div>
                 );

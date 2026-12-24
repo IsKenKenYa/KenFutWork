@@ -141,7 +141,10 @@ export function MediaDriversPanel({
   const [testingState, setTestingState] = useState<{
     driver: InstalledMediaDriver;
     initialModelId?: string;
+    returnToConfig?: boolean;
   } | null>(null);
+  const [returnToConfigDriver, setReturnToConfigDriver] =
+    useState<InstalledMediaDriver | null>(null);
   const [versionsModal, setVersionsModal] = useState<{
     driver: InstalledMediaDriver;
     versions: MediaDriverVersion[];
@@ -163,6 +166,7 @@ export function MediaDriversPanel({
   const [configSaving, setConfigSaving] = useState(false);
   const [configError, setConfigError] = useState<string | null>(null);
   const [configRetryNonce, setConfigRetryNonce] = useState(0);
+  const loadedConfigDriverIdRef = useRef<string | null>(null);
   const installSessionRef = useRef(0);
   const fetchUrlAbortRef = useRef<AbortController | null>(null);
 
@@ -201,6 +205,7 @@ export function MediaDriversPanel({
 
   const openInstallDialog = (tab: ImportTab = "file") => {
     cancelPendingUrlFetch();
+    setReturnToConfigDriver(null);
     setEditingDriver(null);
     setImportTab(tab);
     setFileName("");
@@ -212,14 +217,27 @@ export function MediaDriversPanel({
     setInstallOpen(true);
   };
 
-  const openEditDialog = async (driver: InstalledMediaDriver) => {
+  const openEditDialog = async (
+    driver: InstalledMediaDriver,
+    options?: { returnToConfig?: boolean },
+  ) => {
     cancelPendingUrlFetch();
     setBusyDriverId(driver.id);
-    setError(null);
+    if (options?.returnToConfig) {
+      setConfigError(null);
+    } else {
+      setError(null);
+    }
     try {
       const result = await surfaceJson<{ source: string }>(
         `/api/media-drivers/${encodeURIComponent(driver.id)}/versions/${encodeURIComponent(driver.currentVersion.id)}/source`,
       );
+      if (options?.returnToConfig) {
+        setReturnToConfigDriver(driver);
+        setConfigDriver(null);
+      } else {
+        setReturnToConfigDriver(null);
+      }
       setEditingDriver(driver);
       setImportTab("code");
       setFileName(`${driver.id}.ts`);
@@ -230,11 +248,28 @@ export function MediaDriversPanel({
       setInstallError(null);
       setInstallOpen(true);
     } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : "读取驱动源码失败，请重试。",
-      );
+      const message =
+        reason instanceof Error ? reason.message : "读取驱动源码失败，请重试。";
+      if (options?.returnToConfig) {
+        setConfigError(message);
+      } else {
+        setError(message);
+      }
     } finally {
       setBusyDriverId(null);
+    }
+  };
+
+  const closeInstallDialog = () => {
+    cancelPendingUrlFetch();
+    setInstallOpen(false);
+    setEditingDriver(null);
+    if (returnToConfigDriver) {
+      const backDriver =
+        drivers.find((item) => item.id === returnToConfigDriver.id) ??
+        returnToConfigDriver;
+      setReturnToConfigDriver(null);
+      setConfigDriver(backDriver);
     }
   };
 
@@ -363,11 +398,16 @@ export function MediaDriversPanel({
       });
       clearMediaDriverAgentDraft(editingDriver?.id);
       clearMediaDriverAgentDraft(preview.manifest.id);
+      const restoreDriver = returnToConfigDriver;
+      setReturnToConfigDriver(null);
       setInstallOpen(false);
       setEditingDriver(null);
       setSourceDraft("");
       setPreview(null);
       await loadDrivers();
+      if (restoreDriver) {
+        setConfigDriver(restoreDriver);
+      }
     } catch (reason) {
       setInstallError(
         reason instanceof Error ? reason.message : "安装驱动失败，请重试。",
@@ -486,7 +526,16 @@ export function MediaDriversPanel({
     }
   };
 
-  const activeConfigDriver = configDriver ?? testingState?.driver ?? null;
+  // 始终从最新 drivers 列表投影，避免源码更新或配置保存后编辑/测试弹窗仍持有旧版本快照。
+  const resolvedConfigDriver = configDriver
+    ? (drivers.find((item) => item.id === configDriver.id) ?? configDriver)
+    : null;
+  const resolvedTestingDriver = testingState
+    ? (drivers.find((item) => item.id === testingState.driver.id) ??
+      testingState.driver)
+    : null;
+  const activeConfigDriver =
+    resolvedConfigDriver ?? resolvedTestingDriver ?? null;
   const activeDriverHasFields = Boolean(
     activeConfigDriver?.currentVersion.manifest.connectionFields.length,
   );
@@ -500,15 +549,16 @@ export function MediaDriversPanel({
   useEffect(() => {
     if (!activeConfigDriver || !configLoading) return;
     const controller = new AbortController();
+    const targetDriverId = activeConfigDriver.id;
     void (async () => {
       try {
         const result = await surfaceJson<{
           connection: MediaDriverConnection | null;
-        }>(
-          `/api/media-drivers/${encodeURIComponent(activeConfigDriver.id)}/config`,
-          { signal: controller.signal },
-        );
+        }>(`/api/media-drivers/${encodeURIComponent(targetDriverId)}/config`, {
+          signal: controller.signal,
+        });
         if (controller.signal.aborted) return;
+        loadedConfigDriverIdRef.current = targetDriverId;
         setConfigData(result.connection);
       } catch (reason) {
         if (controller.signal.aborted) return;
@@ -523,22 +573,25 @@ export function MediaDriversPanel({
   }, [activeConfigDriver, configLoading, configRetryNonce]);
 
   useEffect(() => {
-    if (!configDriver) return;
-    if (configDriver.currentVersion.manifest.connectionFields.length === 0) {
+    if (!resolvedConfigDriver) return;
+    if (
+      resolvedConfigDriver.currentVersion.manifest.connectionFields.length === 0
+    ) {
       setConfigValues({});
       setConfigSecrets({});
       setConfigCredentialOrigins([
-        ...configDriver.currentVersion.approvedOrigins,
+        ...resolvedConfigDriver.currentVersion.approvedOrigins,
       ]);
       return;
     }
     if (configData === undefined) return;
-    const form = buildConfigForm(configDriver, configData);
+    const form = buildConfigForm(resolvedConfigDriver, configData);
     setConfigValues(form.values);
     setConfigCredentialOrigins(form.origins);
-  }, [configDriver, configData]);
+  }, [resolvedConfigDriver, configData]);
 
   const resetConfigState = () => {
+    loadedConfigDriverIdRef.current = null;
     setConfigData(undefined);
     setConfigError(null);
     setConfigSecrets({});
@@ -546,8 +599,44 @@ export function MediaDriversPanel({
     setConfigCredentialOrigins([]);
   };
 
+  const hasUnsavedConfigChanges = (driver: InstalledMediaDriver): boolean => {
+    if (driver.currentVersion.manifest.connectionFields.length === 0) {
+      return false;
+    }
+    if (configData === undefined) return false;
+    if (Object.values(configSecrets).some((value) => value.trim().length > 0)) {
+      return true;
+    }
+    const baseline = buildConfigForm(driver, configData);
+    for (const field of driver.currentVersion.manifest.connectionFields) {
+      if (field.secret) continue;
+      if (
+        (configValues[field.key] ?? "").trim() !==
+        (baseline.values[field.key] ?? "").trim()
+      ) {
+        return true;
+      }
+    }
+    if (configCredentialOrigins.length !== baseline.origins.length) {
+      return true;
+    }
+    return baseline.origins.some(
+      (origin) => !configCredentialOrigins.includes(origin),
+    );
+  };
+
   const openConfigDialog = (driver: InstalledMediaDriver) => {
-    resetConfigState();
+    const reuseLoadedConfig =
+      loadedConfigDriverIdRef.current === driver.id && configData !== undefined;
+    if (reuseLoadedConfig) {
+      const form = buildConfigForm(driver, configData);
+      setConfigValues(form.values);
+      setConfigSecrets({});
+      setConfigCredentialOrigins(form.origins);
+      setConfigError(null);
+    } else {
+      resetConfigState();
+    }
     setConfigDriver(driver);
   };
 
@@ -556,25 +645,37 @@ export function MediaDriversPanel({
     setConfigDriver(null);
     setConfigSecrets({});
     if (configData !== undefined) setConfigError(null);
+    if (!testingState && !returnToConfigDriver) {
+      loadedConfigDriverIdRef.current = null;
+    }
   };
 
   const openTestDialog = (
     driver: InstalledMediaDriver,
     initialModelId?: string,
+    options?: { returnToConfig?: boolean },
   ) => {
-    if (activeConfigDriver?.id !== driver.id) {
+    if (options?.returnToConfig && hasUnsavedConfigChanges(driver)) {
+      setConfigError("请先保存配置后再测试");
+      return;
+    }
+    const reuseLoadedConfig =
+      loadedConfigDriverIdRef.current === driver.id && configData !== undefined;
+    if (!reuseLoadedConfig && activeConfigDriver?.id !== driver.id) {
       resetConfigState();
     }
     setConfigDriver(null);
     setTestingState({
       driver,
       ...(initialModelId ? { initialModelId } : {}),
+      ...(options?.returnToConfig ? { returnToConfig: true } : {}),
     });
   };
 
   const handleSaveConfig = async () => {
-    if (!configDriver || configSaving) return;
-    const fields = configDriver.currentVersion.manifest.connectionFields;
+    if (!resolvedConfigDriver || configSaving) return;
+    const fields =
+      resolvedConfigDriver.currentVersion.manifest.connectionFields;
     if (fields.length === 0) {
       closeConfigDialog();
       return;
@@ -583,7 +684,7 @@ export function MediaDriversPanel({
     const origins =
       configCredentialOrigins.length > 0
         ? configCredentialOrigins
-        : [...configDriver.currentVersion.approvedOrigins];
+        : [...resolvedConfigDriver.currentVersion.approvedOrigins];
     if (!origins.length) {
       setConfigError("请至少勾选一个允许使用密钥的地址");
       return;
@@ -621,22 +722,24 @@ export function MediaDriversPanel({
       const saved = await surfaceJson<{
         connection: MediaDriverConnection;
         replayed: boolean;
-      }>(`/api/media-drivers/${encodeURIComponent(configDriver.id)}/config`, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          installationId: configDriver.installationId,
-          expectedGeneration: configDriver.generation,
-          expectedRevision: configDriver.revision,
-          expectedConnectionRevision: configData?.revision ?? 0,
-          credentialOrigins: origins,
-          values,
-          secrets,
-        }),
-      });
-      if (testingState?.driver.id === configDriver.id) {
-        setConfigData(saved.connection);
-      }
+      }>(
+        `/api/media-drivers/${encodeURIComponent(resolvedConfigDriver.id)}/config`,
+        {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            installationId: resolvedConfigDriver.installationId,
+            expectedGeneration: resolvedConfigDriver.generation,
+            expectedRevision: resolvedConfigDriver.revision,
+            expectedConnectionRevision: configData?.revision ?? 0,
+            credentialOrigins: origins,
+            values,
+            secrets,
+          }),
+        },
+      );
+      loadedConfigDriverIdRef.current = resolvedConfigDriver.id;
+      setConfigData(saved.connection);
       closeConfigDialog();
       void loadDrivers();
     } catch (reason) {
@@ -917,12 +1020,11 @@ export function MediaDriversPanel({
       )}
 
       <Dialog
-        open={installOpen}
+        open={installOpen && !agentOpen}
         onOpenChange={(open) => {
           if (!open) {
-            cancelPendingUrlFetch();
+            closeInstallDialog();
           }
-          setInstallOpen(open);
         }}
       >
         <DialogContent
@@ -1172,11 +1274,7 @@ export function MediaDriversPanel({
           </div>
 
           <div className="flex justify-end gap-2 border-t border-border pt-3">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setInstallOpen(false)}
-            >
+            <Button type="button" variant="ghost" onClick={closeInstallDialog}>
               取消
             </Button>
             <Button
@@ -1229,7 +1327,7 @@ export function MediaDriversPanel({
       </Dialog>
 
       <Dialog
-        open={configDriver !== null}
+        open={resolvedConfigDriver !== null}
         onOpenChange={(open) => {
           if (!open) closeConfigDialog();
         }}
@@ -1241,24 +1339,26 @@ export function MediaDriversPanel({
           <DialogHeader>
             <DialogTitle>
               编辑媒体供应商：
-              {configDriver ? configDriver.currentVersion.manifest.name : ""}
+              {resolvedConfigDriver
+                ? resolvedConfigDriver.currentVersion.manifest.name
+                : ""}
             </DialogTitle>
             <DialogDescription className="sr-only">
               配置媒体驱动凭据并管理模型
             </DialogDescription>
           </DialogHeader>
-          {configDriver ? (
+          {resolvedConfigDriver ? (
             <div className="min-h-0 space-y-5 overflow-y-auto pr-1">
-              {configDriver.currentVersion.manifest.readme ? (
+              {resolvedConfigDriver.currentVersion.manifest.readme ? (
                 <div className="rounded-lg border border-border bg-surface/50 px-4 py-3 text-ui-sm leading-relaxed whitespace-pre-wrap text-foreground-subtle">
-                  {configDriver.currentVersion.manifest.readme}
+                  {resolvedConfigDriver.currentVersion.manifest.readme}
                 </div>
               ) : null}
 
-              {configDriver.currentVersion.manifest.connectionFields.length >
-              0 ? (
+              {resolvedConfigDriver.currentVersion.manifest.connectionFields
+                .length > 0 ? (
                 <div className="space-y-3">
-                  {configDriver.currentVersion.manifest.connectionFields.map(
+                  {resolvedConfigDriver.currentVersion.manifest.connectionFields.map(
                     (field) => {
                       const configuredSecret =
                         field.secret &&
@@ -1297,6 +1397,7 @@ export function MediaDriversPanel({
                             }
                             onChange={(event) => {
                               const value = event.target.value;
+                              if (configError) setConfigError(null);
                               if (field.secret) {
                                 setConfigSecrets((prev) => ({
                                   ...prev,
@@ -1316,15 +1417,20 @@ export function MediaDriversPanel({
                     },
                   )}
 
-                  {configDriver.currentVersion.approvedOrigins.length > 0 ? (
+                  {resolvedConfigDriver.currentVersion.approvedOrigins.length >
+                  0 ? (
                     <details className="rounded-lg border border-border bg-surface/40 px-3.5 py-2.5 text-ui-sm">
                       <summary className="cursor-pointer select-none font-medium text-foreground-subtle hover:text-foreground">
                         凭据授权地址（
                         {configCredentialOrigins.length}/
-                        {configDriver.currentVersion.approvedOrigins.length}）
+                        {
+                          resolvedConfigDriver.currentVersion.approvedOrigins
+                            .length
+                        }
+                        ）
                       </summary>
                       <div className="mt-2.5 space-y-1.5">
-                        {configDriver.currentVersion.approvedOrigins.map(
+                        {resolvedConfigDriver.currentVersion.approvedOrigins.map(
                           (origin) => (
                             <label
                               key={origin}
@@ -1338,6 +1444,7 @@ export function MediaDriversPanel({
                                 )}
                                 onChange={(event) => {
                                   const checked = event.target.checked;
+                                  if (configError) setConfigError(null);
                                   setConfigCredentialOrigins((prev) =>
                                     checked
                                       ? [...new Set([...prev, origin])]
@@ -1360,58 +1467,75 @@ export function MediaDriversPanel({
                   <span className="text-ui-base font-medium text-foreground">
                     模型配置{" "}
                     <span className="text-foreground-subtle">
-                      {configDriver.currentVersion.manifest.models.length}
+                      {
+                        resolvedConfigDriver.currentVersion.manifest.models
+                          .length
+                      }
                     </span>
                   </span>
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
+                    disabled={busyDriverId === resolvedConfigDriver.id}
                     onClick={() => {
-                      const target = configDriver;
-                      closeConfigDialog();
-                      void openEditDialog(target);
+                      void openEditDialog(resolvedConfigDriver, {
+                        returnToConfig: true,
+                      });
                     }}
                   >
-                    <PencilIcon className="size-3.5" aria-hidden="true" />
+                    {busyDriverId === resolvedConfigDriver.id ? (
+                      <Loader2Icon
+                        className="size-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <PencilIcon className="size-3.5" aria-hidden="true" />
+                    )}
                     编辑源码
                   </Button>
                 </div>
                 <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface/40">
-                  {configDriver.currentVersion.manifest.models.map((model) => (
-                    <div
-                      key={model.id}
-                      className="flex items-center justify-between gap-3 px-3.5 py-2.5"
-                    >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-ui-base font-medium text-foreground">
-                            {model.name}
-                          </span>
-                          <span className="rounded bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
-                            {model.capability === "image" ? "图片" : "视频"}
-                          </span>
-                          <span className="rounded bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
-                            {model.execution === "async" ? "异步" : "同步"}
-                          </span>
+                  {resolvedConfigDriver.currentVersion.manifest.models.map(
+                    (model) => (
+                      <div
+                        key={model.id}
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-ui-base font-medium text-foreground">
+                              {model.name}
+                            </span>
+                            <span className="rounded bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+                              {model.capability === "image" ? "图片" : "视频"}
+                            </span>
+                            <span className="rounded bg-surface px-1.5 py-0.5 text-ui-xs text-foreground-subtle">
+                              {model.execution === "async" ? "异步" : "同步"}
+                            </span>
+                          </div>
+                          <div className="truncate font-mono text-ui-xs text-foreground-subtle">
+                            {model.id}
+                          </div>
                         </div>
-                        <div className="truncate font-mono text-ui-xs text-foreground-subtle">
-                          {model.id}
-                        </div>
+                        {resolvedConfigDriver.enabled ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              openTestDialog(resolvedConfigDriver, model.id, {
+                                returnToConfig: true,
+                              })
+                            }
+                          >
+                            <PlayIcon className="size-3.5" aria-hidden="true" />
+                            测试
+                          </Button>
+                        ) : null}
                       </div>
-                      {configDriver.enabled ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => openTestDialog(configDriver, model.id)}
-                        >
-                          <PlayIcon className="size-3.5" aria-hidden="true" />
-                          测试
-                        </Button>
-                      ) : null}
-                    </div>
-                  ))}
+                    ),
+                  )}
                 </div>
               </div>
 
@@ -1447,7 +1571,8 @@ export function MediaDriversPanel({
             >
               取消
             </Button>
-            {configDriver?.currentVersion.manifest.connectionFields.length ? (
+            {resolvedConfigDriver?.currentVersion.manifest.connectionFields
+              .length ? (
               <Button
                 type="button"
                 disabled={configSaving || configData === undefined}
@@ -1463,23 +1588,30 @@ export function MediaDriversPanel({
         </DialogContent>
       </Dialog>
 
-      {testingState ? (
+      {testingState && resolvedTestingDriver ? (
         <MediaDriverTestDialog
-          key={`${testingState.driver.id}:${testingState.driver.currentVersion.id}:${testingState.initialModelId ?? ""}`}
-          open={!configDriver}
-          driver={testingState.driver}
+          key={`${resolvedTestingDriver.id}:${resolvedTestingDriver.currentVersion.id}:${testingState.initialModelId ?? ""}`}
+          open={!resolvedConfigDriver}
+          driver={resolvedTestingDriver}
           initialModelId={testingState.initialModelId}
           connection={configData}
           connectionError={configError}
-          onConfigureConnection={() => openConfigDialog(testingState.driver)}
+          onConfigureConnection={() => openConfigDialog(resolvedTestingDriver)}
           onClose={() => {
+            const shouldReturn = Boolean(testingState.returnToConfig);
+            const backDriver = resolvedTestingDriver;
             setTestingState(null);
+            if (shouldReturn) {
+              setConfigDriver(backDriver);
+            } else {
+              loadedConfigDriverIdRef.current = null;
+            }
           }}
         />
       ) : null}
 
       <Dialog
-        open={versionsModal !== null}
+        open={versionsModal !== null && sourceModal === null}
         onOpenChange={(open) => {
           if (!open) setVersionsModal(null);
         }}
