@@ -45,12 +45,15 @@ describe("/design-system 活体组件矩阵与对比度检验页", () => {
     // 默认 KenFut 工坊下，液态玻璃光学实验室尚未加载
     expect(screen.getByText("按需加载 · 0 KB 首屏占用")).toBeTruthy();
 
-    // 切换瑞士网格风格包与深色模式
+    // 切换瑞士网格风格包与深色模式，并验证同步到 documentElement 以便 Portal 浮层共享主题色
     await user.click(screen.getByRole("button", { name: /瑞士网格/ }));
     await user.click(screen.getByRole("tab", { name: "深色" }));
     expect(screen.getByText(/瑞士网格 · 深色/)).toBeTruthy();
+    expect(document.documentElement.getAttribute("data-kf-pack")).toBe(
+      "swiss-grid",
+    );
 
-    // 切换至可选的液态玻璃风格包并按需渲染光学实验室
+    // 切换至可选的液态玻璃风格包并按需渲染浅白折射光学实验室
     await user.click(screen.getByRole("button", { name: /液态玻璃.*WebGL2/ }));
     expect(screen.getByText(/液态玻璃 · 深色/)).toBeTruthy();
     const playBtn = await screen.findByRole(
@@ -70,6 +73,13 @@ describe("/design-system 活体组件矩阵与对比度检验页", () => {
     const dialog = screen.getByRole("dialog");
     expect(dialog.getAttribute("data-size")).toBe("lg");
     expect(screen.getByText("标准弹窗规格：LG")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "确认" }));
+
+    // 打开「从 Agent 创建主题」弹窗，生成带分区规范的指令
+    await user.click(screen.getByRole("button", { name: "从 Agent 创建主题" }));
+    expect(
+      screen.getByRole("textbox", { name: "Agent 主题创建指令" }),
+    ).toBeTruthy();
   });
 
   it("纯静态预览路由 /design-system 跳过本机连接边界，/workbench 仍受本机边界保护", () => {

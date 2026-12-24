@@ -241,7 +241,7 @@ export function SelectGroup({
 }
 
 export const selectTriggerVariants = cva(
-  "flex cursor-pointer items-center justify-between gap-2 border whitespace-nowrap transition-[border-color,background-color] duration-[var(--kf-duration-fast)] disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-[var(--kf-fg-subtle)] data-[state=open]:border-[var(--kf-focus-ring)] [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  "box-border flex cursor-pointer items-center justify-between gap-2 border leading-none whitespace-nowrap outline-none transition-[border-color,background-color] duration-[var(--kf-duration-fast)] disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-[var(--kf-fg-subtle)] focus-visible:border-[var(--kf-focus-ring)] data-[state=open]:border-[var(--kf-focus-ring)] [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -250,7 +250,7 @@ export const selectTriggerVariants = cva(
         default:
           "border-transparent bg-[var(--kf-primary)] text-[var(--kf-primary-fg)] hover:bg-[var(--kf-primary-hover)]",
         outline:
-          "border-[var(--kf-border)] bg-transparent text-[var(--kf-fg)] hover:bg-[var(--kf-surface-hover)]",
+          "border-[var(--kf-border-strong)] bg-[var(--kf-card)] text-[var(--kf-fg)] hover:bg-[var(--kf-surface-hover)]",
         secondary:
           "border-transparent bg-[var(--kf-bg-alt)] text-[var(--kf-fg)] hover:bg-[var(--kf-surface-hover)]",
         ghost:
@@ -259,11 +259,11 @@ export const selectTriggerVariants = cva(
           "border-[color-mix(in_oklab,var(--kf-destructive)_35%,transparent)] bg-[var(--kf-destructive-surface)] text-[var(--kf-destructive)] hover:bg-[var(--kf-destructive)] hover:text-[var(--kf-destructive-fg)]",
       },
       size: {
-        xs: "min-h-[var(--kf-control-h-xs)] rounded-[var(--kf-radius-xs)] py-0.5 pr-1.5 pl-2 text-xs [&_svg:not([class*='size-'])]:size-2.5",
-        sm: "min-h-[var(--kf-control-h-sm)] rounded-[var(--kf-radius-sm)] py-1 pr-2 pl-2.5 text-xs [&_svg:not([class*='size-'])]:size-3",
+        xs: "h-[var(--kf-control-h-xs)] rounded-[var(--kf-radius-xs)] pr-1.5 pl-2 text-xs [&_svg:not([class*='size-'])]:size-2.5",
+        sm: "h-[var(--kf-control-h-sm)] rounded-[var(--kf-radius-sm)] pr-2 pl-2.5 text-xs [&_svg:not([class*='size-'])]:size-3",
         default:
-          "min-h-[var(--kf-control-h-md)] rounded-[var(--kf-radius-md)] px-3 py-1.5 text-sm [&_svg:not([class*='size-'])]:size-3.5",
-        lg: "min-h-[var(--kf-control-h-lg)] rounded-[var(--kf-radius-md)] py-1.5 pr-2.5 pl-3.5 text-sm [&_svg:not([class*='size-'])]:size-4",
+          "h-[var(--kf-control-h-md)] rounded-[var(--kf-radius-md)] px-3 text-sm [&_svg:not([class*='size-'])]:size-3.5",
+        lg: "h-[var(--kf-control-h-lg)] rounded-[var(--kf-radius-md)] pr-2.5 pl-3.5 text-sm [&_svg:not([class*='size-'])]:size-4",
       },
     },
     defaultVariants: {

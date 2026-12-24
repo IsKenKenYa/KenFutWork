@@ -39230,6 +39230,23 @@
                             "zcode-classic"
                           ]
                         },
+                        "surface": {
+                          "type": "string",
+                          "enum": [
+                            "solid",
+                            "gradient",
+                            "frosted",
+                            "liquid"
+                          ]
+                        },
+                        "author": {
+                          "type": "string",
+                          "maxLength": 48
+                        },
+                        "version": {
+                          "type": "string",
+                          "maxLength": 24
+                        },
                         "swatches": {
                           "type": "object",
                           "properties": {
@@ -39314,6 +39331,123 @@
                                 "minLength": 1,
                                 "maxLength": 160
                               }
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "zones": {
+                          "type": "object",
+                          "properties": {
+                            "global": {
+                              "type": "object",
+                              "properties": {
+                                "light": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string",
+                                    "pattern": "^--[a-zA-Z0-9-]+$"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  }
+                                },
+                                "dark": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string",
+                                    "pattern": "^--[a-zA-Z0-9-]+$"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  }
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "sidebar": {
+                              "type": "object",
+                              "properties": {
+                                "light": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string",
+                                    "pattern": "^--[a-zA-Z0-9-]+$"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  }
+                                },
+                                "dark": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string",
+                                    "pattern": "^--[a-zA-Z0-9-]+$"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  }
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "conversation": {
+                              "type": "object",
+                              "properties": {
+                                "light": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string",
+                                    "pattern": "^--[a-zA-Z0-9-]+$"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  }
+                                },
+                                "dark": {
+                                  "type": "object",
+                                  "propertyNames": {
+                                    "type": "string",
+                                    "pattern": "^--[a-zA-Z0-9-]+$"
+                                  },
+                                  "additionalProperties": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 160
+                                  }
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "canvas": {
+                              "type": "object",
+                              "properties": {
+                                "lightThemeId": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 48
+                                },
+                                "darkThemeId": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 48
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "icons": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 48
                             }
                           },
                           "additionalProperties": false
@@ -40923,6 +41057,23 @@
                         "zcode-classic"
                       ]
                     },
+                    "surface": {
+                      "type": "string",
+                      "enum": [
+                        "solid",
+                        "gradient",
+                        "frosted",
+                        "liquid"
+                      ]
+                    },
+                    "author": {
+                      "type": "string",
+                      "maxLength": 48
+                    },
+                    "version": {
+                      "type": "string",
+                      "maxLength": 24
+                    },
                     "swatches": {
                       "type": "object",
                       "properties": {
@@ -41006,6 +41157,118 @@
                             "minLength": 1,
                             "maxLength": 160
                           }
+                        }
+                      }
+                    },
+                    "zones": {
+                      "type": "object",
+                      "properties": {
+                        "global": {
+                          "type": "object",
+                          "properties": {
+                            "light": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string",
+                                "pattern": "^--[a-zA-Z0-9-]+$"
+                              },
+                              "additionalProperties": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              }
+                            },
+                            "dark": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string",
+                                "pattern": "^--[a-zA-Z0-9-]+$"
+                              },
+                              "additionalProperties": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              }
+                            }
+                          }
+                        },
+                        "sidebar": {
+                          "type": "object",
+                          "properties": {
+                            "light": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string",
+                                "pattern": "^--[a-zA-Z0-9-]+$"
+                              },
+                              "additionalProperties": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              }
+                            },
+                            "dark": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string",
+                                "pattern": "^--[a-zA-Z0-9-]+$"
+                              },
+                              "additionalProperties": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              }
+                            }
+                          }
+                        },
+                        "conversation": {
+                          "type": "object",
+                          "properties": {
+                            "light": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string",
+                                "pattern": "^--[a-zA-Z0-9-]+$"
+                              },
+                              "additionalProperties": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              }
+                            },
+                            "dark": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string",
+                                "pattern": "^--[a-zA-Z0-9-]+$"
+                              },
+                              "additionalProperties": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160
+                              }
+                            }
+                          }
+                        },
+                        "canvas": {
+                          "type": "object",
+                          "properties": {
+                            "lightThemeId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 48
+                            },
+                            "darkThemeId": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 48
+                            }
+                          }
+                        },
+                        "icons": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 48
                         }
                       }
                     }
@@ -61669,6 +61932,23 @@
                                 "zcode-classic"
                               ]
                             },
+                            "surface": {
+                              "type": "string",
+                              "enum": [
+                                "solid",
+                                "gradient",
+                                "frosted",
+                                "liquid"
+                              ]
+                            },
+                            "author": {
+                              "type": "string",
+                              "maxLength": 48
+                            },
+                            "version": {
+                              "type": "string",
+                              "maxLength": 24
+                            },
                             "swatches": {
                               "type": "object",
                               "properties": {
@@ -61753,6 +62033,123 @@
                                     "minLength": 1,
                                     "maxLength": 160
                                   }
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            "zones": {
+                              "type": "object",
+                              "properties": {
+                                "global": {
+                                  "type": "object",
+                                  "properties": {
+                                    "light": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string",
+                                        "pattern": "^--[a-zA-Z0-9-]+$"
+                                      },
+                                      "additionalProperties": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 160
+                                      }
+                                    },
+                                    "dark": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string",
+                                        "pattern": "^--[a-zA-Z0-9-]+$"
+                                      },
+                                      "additionalProperties": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 160
+                                      }
+                                    }
+                                  },
+                                  "additionalProperties": false
+                                },
+                                "sidebar": {
+                                  "type": "object",
+                                  "properties": {
+                                    "light": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string",
+                                        "pattern": "^--[a-zA-Z0-9-]+$"
+                                      },
+                                      "additionalProperties": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 160
+                                      }
+                                    },
+                                    "dark": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string",
+                                        "pattern": "^--[a-zA-Z0-9-]+$"
+                                      },
+                                      "additionalProperties": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 160
+                                      }
+                                    }
+                                  },
+                                  "additionalProperties": false
+                                },
+                                "conversation": {
+                                  "type": "object",
+                                  "properties": {
+                                    "light": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string",
+                                        "pattern": "^--[a-zA-Z0-9-]+$"
+                                      },
+                                      "additionalProperties": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 160
+                                      }
+                                    },
+                                    "dark": {
+                                      "type": "object",
+                                      "propertyNames": {
+                                        "type": "string",
+                                        "pattern": "^--[a-zA-Z0-9-]+$"
+                                      },
+                                      "additionalProperties": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 160
+                                      }
+                                    }
+                                  },
+                                  "additionalProperties": false
+                                },
+                                "canvas": {
+                                  "type": "object",
+                                  "properties": {
+                                    "lightThemeId": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 48
+                                    },
+                                    "darkThemeId": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 48
+                                    }
+                                  },
+                                  "additionalProperties": false
+                                },
+                                "icons": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 48
                                 }
                               },
                               "additionalProperties": false

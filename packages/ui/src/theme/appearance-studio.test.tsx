@@ -57,29 +57,32 @@ describe("AppearanceProvider 与 AppearanceStudio", () => {
       "rail",
     );
 
-    fireEvent.click(screen.getByRole("tab", { name: "浮层卡片" }));
+    fireEvent.click(screen.getByRole("tab", { name: "浮卡" }));
     expect(document.documentElement.getAttribute("data-kf-chrome")).toBe(
       "floating",
     );
   });
 
-  it("低对比度自定义主色触发 WCAG 警告，非法 HEX 拒绝生效", () => {
+  it("支持从 Agent 创建主题并按标准规范生成带分区字段的提示词", () => {
+    const onCreateWithAgent = vi.fn();
     render(
       <AppearanceProvider>
-        <AppearanceStudio />
+        <AppearanceStudio onCreateWithAgent={onCreateWithAgent} />
       </AppearanceProvider>,
     );
 
     expect(screen.getByText("WCAG AA 通过")).toBeTruthy();
-
-    const accentInput = screen.getByLabelText("主强调色");
-    fireEvent.change(accentInput, { target: { value: "not-a-hex" } });
-    fireEvent.click(screen.getByRole("button", { name: "应用" }));
-    expect(screen.getByRole("alert").textContent).toContain("6 位十六进制");
-
-    fireEvent.change(accentInput, { target: { value: "#e5e7eb" } });
-    fireEvent.click(screen.getByRole("button", { name: "应用" }));
-    expect(screen.getByText(/低对比度/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "从 Agent 创建" }));
+    const reqInput = screen.getByLabelText("期望的主题风格描述");
+    fireEvent.change(reqInput, {
+      target: { value: "基于液态玻璃改一套浅雾白变种" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "生成主题创建指令" }));
+    expect(onCreateWithAgent).toHaveBeenCalledTimes(1);
+    const prompt = onCreateWithAgent.mock.calls[0]?.[0] as string;
+    expect(prompt).toContain("schemaVersion: 1");
+    expect(prompt).toContain("zones");
+    expect(prompt).toContain("基于液态玻璃改一套浅雾白变种");
   });
 
   it("支持画布独立预设覆写与主题包 JSON 导出导入闭环", () => {

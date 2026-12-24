@@ -190,6 +190,7 @@ export function applyAppearanceToDocument(
       dynamicTokens,
       buildTokensFromSwatches(resolved.theme.swatches[scheme], scheme),
       resolved.theme.tokens?.[scheme] ?? {},
+      resolved.theme.zones?.global?.[scheme] ?? {},
     );
   }
 
@@ -288,6 +289,13 @@ export function resolveCanvasThemeId(
   }
   const activeId = resolveActiveThemeId(settings, scheme);
   const found = findThemeById(activeId, settings.customThemes);
+  if (found && found.kind !== "builtin") {
+    const zoneCanvasId =
+      scheme === "dark"
+        ? found.theme.zones?.canvas?.darkThemeId
+        : found.theme.zones?.canvas?.lightThemeId;
+    if (zoneCanvasId) return zoneCanvasId;
+  }
   const pack =
     found?.kind === "builtin"
       ? found.pack
@@ -471,4 +479,30 @@ export function importThemePackJson(rawJson: string): AppearanceCustomTheme {
     throw new Error("主题 JSON 格式无效，请检查内容后重试。");
   }
   return appearanceCustomThemeSchema.parse(parsed);
+}
+
+export interface AgentThemePromptInput {
+  basePackId: string;
+  basePackName: string;
+  requirement: string;
+}
+
+/** 构造「从 Agent 创建主题包」的标准指令，输出符合 schemaVersion=1 与分区规范的可导入 JSON。 */
+export function buildAgentThemePrompt({
+  basePackId,
+  basePackName,
+  requirement,
+}: AgentThemePromptInput): string {
+  const goal =
+    requirement.trim() || `基于「${basePackName}」生成一套新的协调配色变种`;
+  return [
+    `请基于 KenFutWork 内置主题「${basePackName}」（basePack: "${basePackId}"），按以下需求生成一套标准主题包 JSON：`,
+    `需求描述：${goal}`,
+    "",
+    "必须满足的规范：",
+    '1. 仅输出合法 JSON，包含 schemaVersion: 1、id（小写字母与连字符，不得与内置包重名）、name、tagline、basePack、surface（"solid" | "gradient" | "frosted" | "liquid"）、swatches（light/dark 四色数组：[背景, 侧栏, 卡片, 主色]）。',
+    "2. 可选提供 tokens（全局 --kf-* 变量）与 zones 分区字段（global / sidebar / conversation / canvas / icons），未填写分区默认继承 global。",
+    "3. 深浅两套配色都必须满足 WCAG 2.1 对比度要求：正文与背景对比度 >= 4.5:1，控件描边与主按钮 >= 3.0:1；按钮层级保持主操作与白色描边次要操作清晰区分。",
+    "4. 禁止在变量值中使用 url()、@import 或分号。",
+  ].join("\n");
 }

@@ -11,14 +11,14 @@ import * as React from "react";
 import { cn } from "../lib/cn.js";
 
 export const inputVariants = cva(
-  "w-full min-w-0 rounded-[var(--kf-radius-md)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] text-[var(--kf-fg)] transition-[border-color,background-color] duration-[var(--kf-duration-fast)] placeholder:text-[var(--kf-fg-subtle)] hover:border-[var(--kf-border-strong)] focus-visible:border-[var(--kf-focus-ring)] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-[var(--kf-destructive)]",
+  "box-border w-full min-w-0 rounded-[var(--kf-radius-md)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] text-[var(--kf-fg)] outline-none transition-[border-color,background-color] duration-[var(--kf-duration-fast)] placeholder:text-[var(--kf-fg-subtle)] hover:border-[var(--kf-border-strong)] focus-visible:border-[var(--kf-focus-ring)] focus-visible:bg-[var(--kf-card)] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-[var(--kf-destructive)]",
   {
     variants: {
       size: {
-        xs: "min-h-[var(--kf-control-h-xs)] rounded-[var(--kf-radius-xs)] px-2 text-xs",
-        sm: "min-h-[var(--kf-control-h-sm)] px-2.5 text-xs",
-        default: "min-h-[var(--kf-control-h-md)] px-3 text-sm",
-        lg: "min-h-[var(--kf-control-h-lg)] px-3.5 text-sm",
+        xs: "h-[var(--kf-control-h-xs)] rounded-[var(--kf-radius-xs)] px-2 text-xs",
+        sm: "h-[var(--kf-control-h-sm)] px-2.5 text-xs",
+        default: "h-[var(--kf-control-h-md)] px-3 text-sm",
+        lg: "h-[var(--kf-control-h-lg)] px-3.5 text-sm",
       },
     },
     defaultVariants: {
@@ -59,7 +59,7 @@ export function Textarea({
     <textarea
       data-slot="textarea"
       className={cn(
-        "min-h-20 w-full min-w-0 rounded-[var(--kf-radius-md)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] px-3 py-2 text-sm text-[var(--kf-fg)] transition-[border-color,background-color] duration-[var(--kf-duration-fast)] placeholder:text-[var(--kf-fg-subtle)] hover:border-[var(--kf-border-strong)] focus-visible:border-[var(--kf-focus-ring)] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-[var(--kf-destructive)]",
+        "box-border min-h-20 w-full min-w-0 rounded-[var(--kf-radius-md)] border border-[var(--kf-input-border)] bg-[var(--kf-input)] px-3 py-2 text-sm text-[var(--kf-fg)] outline-none transition-[border-color,background-color] duration-[var(--kf-duration-fast)] placeholder:text-[var(--kf-fg-subtle)] hover:border-[var(--kf-border-strong)] focus-visible:border-[var(--kf-focus-ring)] focus-visible:bg-[var(--kf-card)] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-[var(--kf-destructive)]",
         className,
       )}
       {...props}

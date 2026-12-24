@@ -57,7 +57,7 @@ export function Surface({
 }
 
 export const badgeVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-1 rounded-[var(--kf-radius-sm)] border font-medium whitespace-nowrap transition-colors select-none [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  "box-border inline-flex shrink-0 items-center justify-center gap-1 rounded-[var(--kf-radius-sm)] border leading-none font-medium whitespace-nowrap transition-colors select-none [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -79,9 +79,8 @@ export const badgeVariants = cva(
         link: "border-transparent bg-transparent text-[var(--kf-primary)] underline-offset-4 hover:underline",
       },
       size: {
-        sm: "px-1.5 py-0.5 text-[11px] leading-tight [&_svg:not([class*='size-'])]:size-3",
-        default:
-          "px-2 py-0.5 text-xs leading-tight [&_svg:not([class*='size-'])]:size-3.5",
+        sm: "h-5 px-1.5 text-[11px] [&_svg:not([class*='size-'])]:size-3",
+        default: "h-6 px-2 text-xs [&_svg:not([class*='size-'])]:size-3.5",
       },
     },
     defaultVariants: {
@@ -151,7 +150,7 @@ export function Kbd({ className, ...props }: React.ComponentProps<"kbd">) {
     <kbd
       data-slot="kbd"
       className={cn(
-        "inline-flex min-h-5 min-w-5 items-center justify-center rounded-[var(--kf-radius-xs)] border border-[var(--kf-border-strong)] bg-[var(--kf-bg-alt)] px-1.5 font-mono text-[11px] font-medium text-[var(--kf-fg-muted)]",
+        "box-border inline-flex h-6 min-w-6 items-center justify-center rounded-[var(--kf-radius-sm)] border border-[var(--kf-border-strong)] bg-[var(--kf-bg-alt)] px-1.5 font-mono text-[11px] leading-none font-medium text-[var(--kf-fg-muted)]",
         className,
       )}
       {...props}
@@ -295,19 +294,25 @@ export function EmptyState({
   title,
   description,
   action,
+  plain = false,
   className,
 }: {
   icon?: React.ReactNode;
   title: string;
   description?: string;
   action?: React.ReactNode;
+  /** 嵌入已有卡片或面板内部时启用 plain，避免容器套容器。 */
+  plain?: boolean;
   className?: string;
 }) {
   return (
     <div
       data-slot="empty-state"
       className={cn(
-        "flex flex-col items-center justify-center gap-2 rounded-[var(--kf-radius-lg)] border border-dashed border-[var(--kf-border-strong)] bg-[var(--kf-bg-alt)]/50 px-6 py-10 text-center",
+        "flex flex-col items-center justify-center gap-2 text-center",
+        plain
+          ? "px-4 py-7"
+          : "rounded-[var(--kf-radius-lg)] border border-dashed border-[var(--kf-border-strong)] bg-[var(--kf-bg-alt)]/50 px-6 py-10",
         className,
       )}
     >

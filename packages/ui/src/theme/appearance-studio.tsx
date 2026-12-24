@@ -15,17 +15,19 @@ import {
   DownloadIcon,
   RotateCcwIcon,
   ShieldAlertIcon,
+  SparklesIcon,
   UploadIcon,
 } from "lucide-react";
 import * as React from "react";
 import { cn } from "../lib/cn.js";
 import { SettingsGroup, SettingsRow } from "../patterns/workbench.js";
 import { Button, SegmentedControl } from "../primitives/actions.js";
-import { Badge, Surface } from "../primitives/display.js";
+import { Badge } from "../primitives/display.js";
 import { Input, Switch, Textarea } from "../primitives/fields.js";
 import { useOptionalAppearance } from "./appearance-context.js";
 import { evaluatePaletteContrast, pickReadableInk } from "./contrast.js";
 import {
+  buildAgentThemePrompt,
   exportThemePackJson,
   findThemeById,
   importThemePackJson,
@@ -36,8 +38,6 @@ import {
 import {
   BUILTIN_STYLE_PACKS,
   buildTokensFromSwatches,
-  CURATED_ACCENT_PRESETS,
-  NEUTRAL_PALETTE_OPTIONS,
   type ResolvedColorScheme,
   resolveBuiltinStylePack,
 } from "./style-packs.js";
@@ -57,19 +57,22 @@ export interface AppearanceStudioProps {
   resolvedScheme?: ResolvedColorScheme | undefined;
   onPatch?: ((patch: AppearanceSettingsPatch) => void) | undefined;
   onReset?: (() => void) | undefined;
+  /** 触发「从 Agent 创建主题」回调，接收按主题包规范生成的提示词。 */
+  onCreateWithAgent?: ((prompt: string) => void) | undefined;
   className?: string | undefined;
 }
 
 /**
- * 唯一「外观与风格工坊」核心组件：
- * - 覆盖五维风格引擎（风格包 × 色彩/对比度 × 排版与密度 × 几何与 4 项壳层变体 × 画布联动与 JSON 导入导出）；
- * - 全部使用 Layer 1 / Layer 2 原语组合，可同时嵌入工作台设置与 /design-system 预览页。
+ * 统一「外观与主题包工坊」核心组件：
+ * - 色彩、圆角、边框与材质统一收敛至主题包（支持内置、插件、JSON 导入导出与 Agent 生成）；
+ * - 仅开放 3 项壳层结构变体（侧栏形态 / 面板层次 / 消息样式）与字体、画布联动。
  */
 export function AppearanceStudio({
   settings: controlledSettings,
   resolvedScheme: controlledScheme,
   onPatch: controlledOnPatch,
   onReset: controlledOnReset,
+  onCreateWithAgent,
   className,
 }: AppearanceStudioProps) {
   const ctx = useOptionalAppearance();
@@ -114,21 +117,14 @@ export function AppearanceStudio({
   const [pairingTarget, setPairingTarget] = React.useState<
     "both" | "light" | "dark"
   >("both");
-  const [accentDraft, setAccentDraft] = React.useState(
-    settings.accentOverride ?? "",
-  );
-  const [accentError, setAccentError] = React.useState<string | null>(null);
   const [jsonPanelOpen, setJsonPanelOpen] = React.useState(false);
   const [jsonText, setJsonText] = React.useState("");
   const [jsonStatus, setJsonStatus] = React.useState<{
     kind: "ok" | "error";
     message: string;
   } | null>(null);
-
-  React.useEffect(() => {
-    setAccentDraft(settings.accentOverride ?? "");
-    setAccentError(null);
-  }, [settings.accentOverride]);
+  const [agentPromptOpen, setAgentPromptOpen] = React.useState(false);
+  const [agentRequirement, setAgentRequirement] = React.useState("");
 
   const activeThemeId = resolveActiveThemeId(settings, resolvedScheme);
   const canvasThemeId = resolveCanvasThemeId(settings, resolvedScheme);
@@ -150,6 +146,7 @@ export function AppearanceStudio({
               resolvedScheme,
             ),
             ...(found.theme.tokens?.[resolvedScheme] ?? {}),
+            ...(found.theme.zones?.global?.[resolvedScheme] ?? {}),
           }
         : {};
     const pickHex = (tokenKey: string, fallback: string): string => {
@@ -188,31 +185,50 @@ export function AppearanceStudio({
   );
 
   const selectThemeId = (themeId: string) => {
-    if (pairingTarget === "light") {
-      applyPatch({ lightThemeId: themeId });
-    } else if (pairingTarget === "dark") {
-      applyPatch({ darkThemeId: themeId });
-    } else {
-      applyPatch({ lightThemeId: themeId, darkThemeId: themeId });
-    }
+    const patch: AppearanceSettingsPatch =
+      pairingTarget === "light"
+        ? {
+            lightThemeId: themeId,
+            accentOverride: null,
+            neutralPalette: "auto",
+          }
+        : pairingTarget === "dark"
+          ? {
+              darkThemeId: themeId,
+              accentOverride: null,
+              neutralPalette: "auto",
+            }
+          : {
+              lightThemeId: themeId,
+              darkThemeId: themeId,
+              accentOverride: null,
+              neutralPalette: "auto",
+            };
+    applyPatch(patch);
   };
 
-  const handleApplyAccentDraft = () => {
-    const trimmed = accentDraft.trim();
-    if (!trimmed) {
-      setAccentError(null);
-      applyPatch({ accentOverride: null });
-      return;
+  const handleTriggerAgentCreate = () => {
+    const found = findThemeById(activeThemeId, customThemes);
+    const pack =
+      found?.kind === "builtin"
+        ? found.pack
+        : resolveBuiltinStylePack(found?.theme.basePack ?? "kenfut-studio");
+    const prompt = buildAgentThemePrompt({
+      basePackId: pack.id,
+      basePackName: pack.name,
+      requirement: agentRequirement,
+    });
+    if (onCreateWithAgent) {
+      onCreateWithAgent(prompt);
+      setAgentPromptOpen(false);
+    } else {
+      setJsonText(prompt);
+      setJsonPanelOpen(true);
+      setJsonStatus({
+        kind: "ok",
+        message: "已生成 Agent 主题创建指令，可直接发送给 Agent 生成标准 JSON",
+      });
     }
-    if (!/^#?[0-9a-fA-F]{6}$/u.test(trimmed)) {
-      setAccentError("请输入 6 位十六进制颜色，例如 #2e63fa");
-      return;
-    }
-    const normalized = normalizeAppearanceHexColor(
-      trimmed.startsWith("#") ? trimmed : `#${trimmed}`,
-    );
-    setAccentError(null);
-    applyPatch({ accentOverride: normalized });
   };
 
   const handleExportJson = () => {
@@ -302,22 +318,34 @@ export function AppearanceStudio({
   const canvasSyncSwitchId = React.useId();
   const textFontInputId = React.useId();
   const codeFontInputId = React.useId();
-  const accentInputId = React.useId();
 
   return (
     <div
       data-slot="appearance-studio"
       className={cn("flex flex-col gap-5", className)}
     >
-      {/* 1. 风格预设与深浅双轨 */}
+      {/* 1. 主题包与明暗模式 */}
       <SettingsGroup
-        title="风格包与明暗模式"
-        description="支持分别为浅色与深色模式指定独立风格包"
+        title="主题包与明暗模式"
+        description="色彩、圆角与表面材质由主题包统一定义，支持浅色与深色独立搭配"
         action={
-          <Button size="sm" variant="outline" onClick={handleReset}>
-            <RotateCcwIcon aria-hidden="true" className="size-3.5" />
-            <span>恢复默认</span>
-          </Button>
+          <div className="flex items-center gap-2">
+            {contrastReport.passed ? (
+              <Badge variant="success">
+                <CheckCircle2Icon aria-hidden="true" className="size-3.5" />
+                <span>WCAG AA 通过</span>
+              </Badge>
+            ) : (
+              <Badge variant="warning">
+                <ShieldAlertIcon aria-hidden="true" className="size-3.5" />
+                <span>存在 {failedContrastChecks.length} 项低对比度</span>
+              </Badge>
+            )}
+            <Button size="sm" variant="outline" onClick={handleReset}>
+              <RotateCcwIcon aria-hidden="true" className="size-3.5" />
+              <span>恢复默认</span>
+            </Button>
+          </div>
         }
       >
         <SettingsRow
@@ -413,118 +441,8 @@ export function AppearanceStudio({
               })}
             </div>
           ) : null}
-        </div>
-      </SettingsGroup>
-
-      {/* 2. 色彩系统与 WCAG 实时检验 */}
-      <SettingsGroup
-        title="色彩与对比度校验"
-        action={
-          contrastReport.passed ? (
-            <Badge variant="success">
-              <CheckCircle2Icon aria-hidden="true" className="size-3.5" />
-              <span>WCAG AA 通过</span>
-            </Badge>
-          ) : (
-            <Badge variant="warning">
-              <ShieldAlertIcon aria-hidden="true" className="size-3.5" />
-              <span>存在 {failedContrastChecks.length} 项低对比度</span>
-            </Badge>
-          )
-        }
-      >
-        <SettingsRow
-          label="中性灰阶"
-          layout="stacked"
-          control={
-            <div className="flex flex-wrap gap-1.5">
-              {NEUTRAL_PALETTE_OPTIONS.map((option) => (
-                <Button
-                  key={option.id}
-                  size="sm"
-                  variant={
-                    settings.neutralPalette === option.id
-                      ? "default"
-                      : "outline"
-                  }
-                  onClick={() => applyPatch({ neutralPalette: option.id })}
-                >
-                  {option.label}
-                </Button>
-              ))}
-            </div>
-          }
-        />
-        <SettingsRow
-          label="主强调色"
-          htmlFor={accentInputId}
-          layout="stacked"
-          control={
-            <div className="flex w-full flex-col gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Button
-                  size="sm"
-                  variant={
-                    settings.accentOverride === null ? "default" : "outline"
-                  }
-                  onClick={() => applyPatch({ accentOverride: null })}
-                >
-                  跟随风格包
-                </Button>
-                {CURATED_ACCENT_PRESETS.map((preset) => {
-                  const swatch =
-                    resolvedScheme === "dark" ? preset.dark : preset.light;
-                  const active =
-                    settings.accentOverride?.toLowerCase() ===
-                    swatch.toLowerCase();
-                  return (
-                    <Button
-                      key={preset.id}
-                      size="sm"
-                      variant={active ? "default" : "outline"}
-                      onClick={() => applyPatch({ accentOverride: swatch })}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="size-2.5 rounded-full border border-black/15"
-                        style={{ backgroundColor: swatch }}
-                      />
-                      <span>{preset.label}</span>
-                    </Button>
-                  );
-                })}
-              </div>
-              <div className="flex max-w-xs items-center gap-2">
-                <Input
-                  id={accentInputId}
-                  size="sm"
-                  value={accentDraft}
-                  placeholder="#2e63fa"
-                  aria-invalid={accentError ? true : undefined}
-                  onChange={(event) => setAccentDraft(event.target.value)}
-                />
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={handleApplyAccentDraft}
-                >
-                  应用
-                </Button>
-              </div>
-              {accentError ? (
-                <p
-                  role="alert"
-                  className="text-xs text-[var(--kf-destructive)]"
-                >
-                  {accentError}
-                </p>
-              ) : null}
-            </div>
-          }
-        />
-        {!contrastReport.passed ? (
-          <div className="py-3">
-            <Surface variant="inset" padding="sm">
+          {!contrastReport.passed ? (
+            <div className="mt-3 rounded-[var(--kf-radius-md)] border border-[var(--kf-warning)]/40 bg-[var(--kf-warning-surface)] px-3 py-2.5">
               <p className="text-xs font-medium text-[var(--kf-warning)]">
                 当前配色未全部达到无障碍对比度底线（正文 ≥ 4.5:1，控件 ≥ 3:1）：
               </p>
@@ -535,13 +453,65 @@ export function AppearanceStudio({
                   </li>
                 ))}
               </ul>
-            </Surface>
-          </div>
-        ) : null}
+            </div>
+          ) : null}
+        </div>
       </SettingsGroup>
 
-      {/* 3. 排版与密度 */}
-      <SettingsGroup title="排版与信息密度">
+      {/* 2. 三项工作台壳层布局变体 */}
+      <SettingsGroup title="工作台壳层布局">
+        <SettingsRow
+          label="侧栏形态"
+          control={
+            <SegmentedControl<"list" | "rail">
+              ariaLabel="侧栏形态"
+              size="sm"
+              value={settings.layout.sidebar}
+              onValueChange={(sidebar) => applyPatch({ layout: { sidebar } })}
+              options={[
+                { value: "list", label: "完整列表" },
+                { value: "rail", label: "紧凑窄轨" },
+              ]}
+            />
+          }
+        />
+        <SettingsRow
+          label="面板层次"
+          control={
+            <SegmentedControl<"hairline" | "tonal" | "floating">
+              ariaLabel="面板层次"
+              size="sm"
+              value={settings.layout.panelChrome}
+              onValueChange={(panelChrome) =>
+                applyPatch({ layout: { panelChrome } })
+              }
+              options={[
+                { value: "hairline", label: "描边" },
+                { value: "tonal", label: "色块" },
+                { value: "floating", label: "浮卡" },
+              ]}
+            />
+          }
+        />
+        <SettingsRow
+          label="消息样式"
+          control={
+            <SegmentedControl<"document" | "cards">
+              ariaLabel="消息样式"
+              size="sm"
+              value={settings.layout.chatFlow}
+              onValueChange={(chatFlow) => applyPatch({ layout: { chatFlow } })}
+              options={[
+                { value: "document", label: "文档流" },
+                { value: "cards", label: "卡片气泡" },
+              ]}
+            />
+          }
+        />
+      </SettingsGroup>
+
+      {/* 3. 字体与字号 */}
+      <SettingsGroup title="字体与字号">
         <SettingsRow
           label="基准字号"
           control={
@@ -589,22 +559,6 @@ export function AppearanceStudio({
           }
         />
         <SettingsRow
-          label="控件与信息密度"
-          control={
-            <SegmentedControl<"compact" | "default" | "spacious">
-              ariaLabel="控件与信息密度"
-              size="sm"
-              value={settings.layout.density}
-              onValueChange={(density) => applyPatch({ layout: { density } })}
-              options={[
-                { value: "compact", label: "紧凑" },
-                { value: "default", label: "均衡" },
-                { value: "spacious", label: "舒展" },
-              ]}
-            />
-          }
-        />
-        <SettingsRow
           label="正文字体"
           htmlFor={textFontInputId}
           control={
@@ -642,114 +596,18 @@ export function AppearanceStudio({
         />
       </SettingsGroup>
 
-      {/* 4. 几何材质与 4 个结构级壳层变体 */}
-      <SettingsGroup title="壳层结构与几何材质">
-        <SettingsRow
-          label="侧栏形态"
-          control={
-            <SegmentedControl<"list" | "rail">
-              ariaLabel="侧栏形态"
-              size="sm"
-              value={settings.layout.sidebar}
-              onValueChange={(sidebar) => applyPatch({ layout: { sidebar } })}
-              options={[
-                { value: "list", label: "完整列表" },
-                { value: "rail", label: "紧凑窄轨" },
-              ]}
-            />
-          }
-        />
-        <SettingsRow
-          label="对话流呈现"
-          control={
-            <SegmentedControl<"document" | "cards">
-              ariaLabel="对话流呈现"
-              size="sm"
-              value={settings.layout.chatFlow}
-              onValueChange={(chatFlow) => applyPatch({ layout: { chatFlow } })}
-              options={[
-                { value: "document", label: "文档流" },
-                { value: "cards", label: "卡片气泡" },
-              ]}
-            />
-          }
-        />
-        <SettingsRow
-          label="面板分割层次"
-          control={
-            <SegmentedControl<"hairline" | "tonal" | "floating">
-              ariaLabel="面板分割层次"
-              size="sm"
-              value={settings.layout.panelChrome}
-              onValueChange={(panelChrome) =>
-                applyPatch({ layout: { panelChrome } })
-              }
-              options={[
-                { value: "hairline", label: "发丝描边" },
-                { value: "tonal", label: "无框色块" },
-                { value: "floating", label: "浮层卡片" },
-              ]}
-            />
-          }
-        />
-        <SettingsRow
-          label="圆角风格"
-          control={
-            <SegmentedControl<"sharp" | "compact" | "default" | "soft">
-              ariaLabel="圆角风格"
-              size="sm"
-              value={settings.geometry.radius}
-              onValueChange={(radius) => applyPatch({ geometry: { radius } })}
-              options={[
-                { value: "sharp", label: "锐利" },
-                { value: "compact", label: "紧凑" },
-                { value: "default", label: "标准" },
-                { value: "soft", label: "柔和" },
-              ]}
-            />
-          }
-        />
-        <SettingsRow
-          label="边框强度"
-          control={
-            <SegmentedControl<"hairline" | "contrast" | "borderless">
-              ariaLabel="边框强度"
-              size="sm"
-              value={settings.geometry.borderStyle}
-              onValueChange={(borderStyle) =>
-                applyPatch({ geometry: { borderStyle } })
-              }
-              options={[
-                { value: "hairline", label: "发丝线" },
-                { value: "contrast", label: "高对比" },
-                { value: "borderless", label: "无框" },
-              ]}
-            />
-          }
-        />
-        <SettingsRow
-          label="动效强度"
-          control={
-            <SegmentedControl<"standard" | "reduced" | "none">
-              ariaLabel="动效强度"
-              size="sm"
-              value={settings.geometry.motion}
-              onValueChange={(motion) => applyPatch({ geometry: { motion } })}
-              options={[
-                { value: "standard", label: "标准" },
-                { value: "reduced", label: "精简" },
-                { value: "none", label: "关闭" },
-              ]}
-            />
-          }
-        />
-      </SettingsGroup>
-
-      {/* 5. 画布联动与主题包导入导出 */}
+      {/* 4. 画布联动与主题包扩展 */}
       <SettingsGroup
-        title="画布联动与主题包"
+        title="画布联动与主题包扩展"
         action={
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              size="sm"
+              onClick={() => setAgentPromptOpen((open) => !open)}
+            >
+              <SparklesIcon aria-hidden="true" className="size-3.5" />
+              <span>从 Agent 创建</span>
+            </Button>
             <Button size="sm" variant="outline" onClick={handleExportJson}>
               <DownloadIcon aria-hidden="true" className="size-3.5" />
               <span>导出 JSON</span>
@@ -765,6 +623,29 @@ export function AppearanceStudio({
           </div>
         }
       >
+        {agentPromptOpen ? (
+          <div className="flex flex-col gap-2 py-3">
+            <Input
+              size="sm"
+              aria-label="期望的主题风格描述"
+              placeholder="例如：基于液态玻璃改一套浅雾白搭配薄荷绿变种"
+              value={agentRequirement}
+              onChange={(event) => setAgentRequirement(event.target.value)}
+            />
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setAgentPromptOpen(false)}
+              >
+                取消
+              </Button>
+              <Button size="sm" onClick={handleTriggerAgentCreate}>
+                生成主题创建指令
+              </Button>
+            </div>
+          </div>
+        ) : null}
         <SettingsRow
           label="画布跟随全局风格"
           description={`当前画布预设：${canvasThemeId}`}

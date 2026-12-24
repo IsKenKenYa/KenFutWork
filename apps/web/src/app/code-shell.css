@@ -965,15 +965,17 @@
     [data-slot="surface"],
     [data-slot="dialog-content"],
     [data-slot="popover-content"],
-    [data-slot="dropdown-menu-content"]
+    [data-slot="dropdown-menu-content"],
+    [data-slot="select-content"]
   ) {
   background-color: color-mix(
     in oklab,
     var(--kf-card) var(--kf-surface-alpha),
     transparent
   );
-  backdrop-filter: saturate(150%) blur(var(--kf-backdrop-blur));
-  -webkit-backdrop-filter: saturate(150%) blur(var(--kf-backdrop-blur));
+  backdrop-filter: saturate(180%) blur(var(--kf-backdrop-blur));
+  -webkit-backdrop-filter: saturate(180%) blur(var(--kf-backdrop-blur));
+  box-shadow: var(--kf-shadow-sm);
 }
 
 @media (forced-colors: active) {

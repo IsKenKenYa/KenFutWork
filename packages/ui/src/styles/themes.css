@@ -15,6 +15,12 @@
 [data-kf-scope="dark"][data-kf-pack="kenfut-studio"] {
   color-scheme: dark;
   --kf-bg: #111317;
+  --kf-bg-gradient: radial-gradient(
+      ellipse 72% 44% at 14% 0%,
+      color-mix(in oklab, #7ea2ff 9%, transparent),
+      transparent 66%
+    ),
+    linear-gradient(180deg, #151b2a 0%, #111317 44%, #101216 100%);
   --kf-bg-alt: #181c23;
   --kf-sidebar: #15181f;
   --kf-panel: #181c24;
@@ -66,6 +72,7 @@
 :root:not(.dark)[data-kf-pack="warm-paper"],
 [data-kf-scope="light"][data-kf-pack="warm-paper"] {
   color-scheme: light;
+  --kf-bg-gradient: none;
   --kf-bg: #f5f2eb;
   --kf-bg-alt: #ebe5d8;
   --kf-sidebar: #ede8dc;
@@ -110,6 +117,7 @@
 :root.dark[data-kf-pack="warm-paper"],
 [data-kf-scope="dark"][data-kf-pack="warm-paper"] {
   color-scheme: dark;
+  --kf-bg-gradient: none;
   --kf-bg: #161412;
   --kf-bg-alt: #211d19;
   --kf-sidebar: #1c1916;
@@ -157,6 +165,7 @@
 :root:not(.dark)[data-kf-pack="swiss-grid"],
 [data-kf-scope="light"][data-kf-pack="swiss-grid"] {
   color-scheme: light;
+  --kf-bg-gradient: none;
   --kf-radius-xs: 0px;
   --kf-radius-sm: 0px;
   --kf-radius-md: 0px;
@@ -198,6 +207,7 @@
 :root.dark[data-kf-pack="swiss-grid"],
 [data-kf-scope="dark"][data-kf-pack="swiss-grid"] {
   color-scheme: dark;
+  --kf-bg-gradient: none;
   --kf-radius-xs: 0px;
   --kf-radius-sm: 0px;
   --kf-radius-md: 0px;
@@ -237,7 +247,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   4. Frosted Glass（通透毛玻璃 — 柔和景深、半透明表面、桌面 vibrancy 友好）
+   4. Frosted Glass（通透毛玻璃 — 浅白珠光磨砂层次与真实 backdrop-filter 景深）
    ═══════════════════════════════════════════════════════════════════════════ */
 :root:not(.dark)[data-kf-pack="frosted-glass"],
 [data-kf-scope="light"][data-kf-pack="frosted-glass"] {
@@ -247,35 +257,60 @@
   --kf-radius-md: 12px;
   --kf-radius-lg: 16px;
   --kf-radius-xl: 20px;
-  --kf-backdrop-blur: 18px;
-  --kf-surface-alpha: 82%;
+  --kf-backdrop-blur: 20px;
+  --kf-surface-alpha: 74%;
 
-  --kf-bg: #eef3f8;
-  --kf-bg-alt: #e3ebf3;
-  --kf-sidebar: #e6eef6;
-  --kf-panel: #f7fafd;
-  --kf-card: #fafcff;
+  --kf-bg: #eef1f6;
+  --kf-bg-gradient: radial-gradient(
+      ellipse 64% 46% at 12% 8%,
+      rgba(255, 255, 255, 0.94),
+      transparent 62%
+    ),
+    radial-gradient(
+      ellipse 60% 44% at 88% 18%,
+      rgba(210, 222, 238, 0.62),
+      transparent 64%
+    ),
+    radial-gradient(
+      ellipse 56% 42% at 50% 92%,
+      rgba(222, 230, 240, 0.54),
+      transparent 64%
+    ),
+    linear-gradient(180deg, #eef1f6 0%, #e7ecf3 54%, #eef2f7 100%);
+  --kf-bg-alt: #e4e9f0;
+  --kf-sidebar: #ebeff5;
+  --kf-panel: #f8fafc;
+  --kf-card: #ffffff;
   --kf-popover: #ffffff;
   --kf-input: #ffffff;
-  --kf-surface: color-mix(in oklab, #0f1b2d 4%, transparent);
-  --kf-surface-hover: color-mix(in oklab, #0f1b2d 7.5%, transparent);
-  --kf-selected: color-mix(in oklab, #0a5ec2 12%, transparent);
+  --kf-surface: color-mix(in oklab, #141923 3.5%, transparent);
+  --kf-surface-hover: color-mix(in oklab, #141923 6.5%, transparent);
+  --kf-selected: color-mix(in oklab, #252f3f 10%, transparent);
 
-  --kf-fg: #0f1b2d;
-  --kf-fg-muted: #4b5d75;
-  --kf-fg-subtle: #60738c;
+  --kf-fg: #141923;
+  --kf-fg-muted: #525c6e;
+  --kf-fg-subtle: #667085;
   --kf-fg-inverse: #ffffff;
 
-  --kf-border: color-mix(in oklab, #0f1b2d 12%, transparent);
-  --kf-border-strong: color-mix(in oklab, #0f1b2d 24%, transparent);
-  --kf-input-border: #7b8da6;
+  --kf-border: color-mix(in oklab, #141923 10%, transparent);
+  --kf-border-strong: color-mix(in oklab, #141923 20%, transparent);
+  --kf-input-border: #7a8496;
 
-  --kf-primary: #0a5ec2;
-  --kf-primary-hover: #084da0;
+  --kf-primary: #252f3f;
+  --kf-primary-hover: #171e29;
   --kf-primary-fg: #ffffff;
-  --kf-accent: #dfeeff;
-  --kf-accent-fg: #0a4287;
-  --kf-focus-ring: #0a5ec2;
+  --kf-accent: #e5ebf3;
+  --kf-accent-fg: #1c2432;
+  --kf-focus-ring: #252f3f;
+
+  --kf-shadow-sm:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 2px 10px rgba(15, 23, 42, 0.05),
+    0 8px 22px rgba(15, 23, 42, 0.04);
+  --kf-shadow-md:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 6px 20px rgba(15, 23, 42, 0.08),
+    0 18px 36px rgba(15, 23, 42, 0.06);
 }
 
 :root.dark[data-kf-pack="frosted-glass"],
@@ -286,39 +321,93 @@
   --kf-radius-md: 12px;
   --kf-radius-lg: 16px;
   --kf-radius-xl: 20px;
-  --kf-backdrop-blur: 18px;
-  --kf-surface-alpha: 80%;
+  --kf-backdrop-blur: 20px;
+  --kf-surface-alpha: 72%;
 
-  --kf-bg: #0d131b;
-  --kf-bg-alt: #141d29;
-  --kf-sidebar: #111924;
-  --kf-panel: #15202e;
-  --kf-card: #192535;
-  --kf-popover: #1e2c3f;
-  --kf-input: #131c28;
-  --kf-surface: color-mix(in oklab, #e8f1fb 5.5%, transparent);
-  --kf-surface-hover: color-mix(in oklab, #e8f1fb 10%, transparent);
-  --kf-selected: color-mix(in oklab, #6cb6ff 18%, transparent);
+  --kf-bg: #0f1218;
+  --kf-bg-gradient: radial-gradient(
+      ellipse 64% 46% at 14% 8%,
+      rgba(180, 196, 222, 0.14),
+      transparent 62%
+    ),
+    radial-gradient(
+      ellipse 58% 42% at 86% 20%,
+      rgba(136, 154, 184, 0.1),
+      transparent 64%
+    ),
+    linear-gradient(180deg, #12161f 0%, #0d1016 100%);
+  --kf-bg-alt: #171c25;
+  --kf-sidebar: #131720;
+  --kf-panel: #181d27;
+  --kf-card: #1d2330;
+  --kf-popover: #222938;
+  --kf-input: #151a23;
+  --kf-surface: color-mix(in oklab, #f0f3f8 5%, transparent);
+  --kf-surface-hover: color-mix(in oklab, #f0f3f8 9.5%, transparent);
+  --kf-selected: color-mix(in oklab, #f1f5f9 14%, transparent);
 
-  --kf-fg: #eaf2fb;
-  --kf-fg-muted: #9eb3ca;
-  --kf-fg-subtle: #839ab5;
-  --kf-fg-inverse: #0b1118;
+  --kf-fg: #f0f3f8;
+  --kf-fg-muted: #a2adbf;
+  --kf-fg-subtle: #8894a8;
+  --kf-fg-inverse: #0f1218;
 
-  --kf-border: color-mix(in oklab, #eaf2fb 14%, transparent);
-  --kf-border-strong: color-mix(in oklab, #eaf2fb 26%, transparent);
-  --kf-input-border: #647c99;
+  --kf-border: color-mix(in oklab, #f0f3f8 14%, transparent);
+  --kf-border-strong: color-mix(in oklab, #f0f3f8 26%, transparent);
+  --kf-input-border: #6b768a;
 
-  --kf-primary: #6cb6ff;
-  --kf-primary-hover: #89c5ff;
-  --kf-primary-fg: #0b121b;
-  --kf-accent: #182d46;
-  --kf-accent-fg: #cce5ff;
-  --kf-focus-ring: #6cb6ff;
+  --kf-primary: #f1f5f9;
+  --kf-primary-hover: #ffffff;
+  --kf-primary-fg: #0f1218;
+  --kf-accent: #262f3f;
+  --kf-accent-fg: #eef3fa;
+  --kf-focus-ring: #e2e8f0;
+
+  --kf-shadow-sm:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 4px 14px rgba(0, 0, 0, 0.32);
+  --kf-shadow-md:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 12px 32px rgba(0, 0, 0, 0.44);
+}
+
+[data-kf-pack="frosted-glass"]
+  :where(
+    [data-slot="surface"],
+    [data-slot="dialog-content"],
+    [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="settings-group"]
+  ) {
+  background-color: color-mix(
+    in oklab,
+    var(--kf-card) var(--kf-surface-alpha),
+    transparent
+  );
+  backdrop-filter: saturate(180%) blur(var(--kf-backdrop-blur));
+  -webkit-backdrop-filter: saturate(180%) blur(var(--kf-backdrop-blur));
+  box-shadow: var(--kf-shadow-sm);
+}
+
+@media (forced-colors: active) {
+  [data-kf-pack="frosted-glass"]
+    :where(
+      [data-slot="surface"],
+      [data-slot="dialog-content"],
+      [data-slot="popover-content"],
+      [data-slot="select-content"],
+      [data-slot="dropdown-menu-content"],
+      [data-slot="settings-group"]
+    ) {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background-color: Canvas;
+    box-shadow: none;
+  }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   5. Liquid Glass（液态玻璃 — 镜面高光、光学折射景深，配套 @kenfutwork/ui/liquid-glass）
+   5. Liquid Glass（液态玻璃 — 浅白珠光镜面高光、光学折射景深，配套 @kenfutwork/ui/liquid-glass）
    ═══════════════════════════════════════════════════════════════════════════ */
 :root:not(.dark)[data-kf-pack="liquid-glass"],
 [data-kf-scope="light"][data-kf-pack="liquid-glass"] {
@@ -328,44 +417,60 @@
   --kf-radius-md: 14px;
   --kf-radius-lg: 18px;
   --kf-radius-xl: 24px;
-  --kf-backdrop-blur: 20px;
-  --kf-surface-alpha: 74%;
+  --kf-backdrop-blur: 22px;
+  --kf-surface-alpha: 68%;
 
-  --kf-bg: #eaf0f7;
-  --kf-bg-alt: #dfe8f2;
-  --kf-sidebar: #e2eaf4;
-  --kf-panel: #f4f8fc;
-  --kf-card: #f6f9fd;
-  --kf-popover: #fafcff;
+  --kf-bg: #eef1f5;
+  --kf-bg-gradient: radial-gradient(
+      ellipse 60% 42% at 18% 10%,
+      rgba(255, 255, 255, 0.96),
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse 56% 42% at 82% 18%,
+      rgba(210, 224, 240, 0.55),
+      transparent 62%
+    ),
+    radial-gradient(
+      ellipse 52% 40% at 50% 90%,
+      rgba(220, 232, 245, 0.48),
+      transparent 65%
+    ),
+    linear-gradient(180deg, #eff2f7 0%, #e8edf4 100%);
+  --kf-bg-alt: #e4e8ef;
+  --kf-sidebar: #eaeef4;
+  --kf-panel: #f7f9fc;
+  --kf-card: #ffffff;
+  --kf-popover: #ffffff;
   --kf-input: #ffffff;
-  --kf-surface: color-mix(in oklab, #0c1726 4%, transparent);
-  --kf-surface-hover: color-mix(in oklab, #0c1726 8%, transparent);
-  --kf-selected: color-mix(in oklab, #005fcc 13%, transparent);
+  --kf-surface: color-mix(in oklab, #121721 3.5%, transparent);
+  --kf-surface-hover: color-mix(in oklab, #121721 7%, transparent);
+  --kf-selected: color-mix(in oklab, #1c2432 10%, transparent);
 
-  --kf-fg: #0c1726;
-  --kf-fg-muted: #3e526b;
-  --kf-fg-subtle: #556a85;
+  --kf-fg: #121721;
+  --kf-fg-muted: #4b5566;
+  --kf-fg-subtle: #626d80;
   --kf-fg-inverse: #ffffff;
 
-  --kf-border: color-mix(in oklab, #0c1726 13%, transparent);
-  --kf-border-strong: color-mix(in oklab, #0c1726 24%, transparent);
-  --kf-input-border: #697e99;
+  --kf-border: color-mix(in oklab, #121721 10%, transparent);
+  --kf-border-strong: color-mix(in oklab, #121721 20%, transparent);
+  --kf-input-border: #758093;
 
-  --kf-primary: #005fcc;
-  --kf-primary-hover: #004ea8;
+  --kf-primary: #1c2432;
+  --kf-primary-hover: #0f141d;
   --kf-primary-fg: #ffffff;
-  --kf-accent: #dcecff;
-  --kf-accent-fg: #004391;
-  --kf-focus-ring: #005fcc;
+  --kf-accent: #e5ebf3;
+  --kf-accent-fg: #171e2b;
+  --kf-focus-ring: #1c2432;
 
   --kf-shadow-sm:
-    inset 0 1px 0 rgba(255, 255, 255, 0.78),
-    0 2px 6px rgba(12, 23, 38, 0.06),
-    0 8px 20px rgba(12, 23, 38, 0.06);
+    inset 0 1px 1px rgba(255, 255, 255, 0.95),
+    0 4px 16px rgba(15, 23, 42, 0.06),
+    0 12px 30px rgba(15, 23, 42, 0.05);
   --kf-shadow-md:
-    inset 0 1px 0 rgba(255, 255, 255, 0.84),
-    0 6px 18px rgba(12, 23, 38, 0.09),
-    0 18px 36px rgba(12, 23, 38, 0.08);
+    inset 0 1px 1px rgba(255, 255, 255, 0.96),
+    0 8px 24px rgba(15, 23, 42, 0.09),
+    0 20px 40px rgba(15, 23, 42, 0.07);
 }
 
 :root.dark[data-kf-pack="liquid-glass"],
@@ -376,42 +481,53 @@
   --kf-radius-md: 14px;
   --kf-radius-lg: 18px;
   --kf-radius-xl: 24px;
-  --kf-backdrop-blur: 20px;
-  --kf-surface-alpha: 72%;
+  --kf-backdrop-blur: 22px;
+  --kf-surface-alpha: 68%;
 
-  --kf-bg: #0a1019;
-  --kf-bg-alt: #111b2a;
-  --kf-sidebar: #0f1724;
-  --kf-panel: #131e2e;
-  --kf-card: #152030;
-  --kf-popover: #19273b;
-  --kf-input: #101926;
-  --kf-surface: color-mix(in oklab, #edf4fc 6%, transparent);
-  --kf-surface-hover: color-mix(in oklab, #edf4fc 11%, transparent);
-  --kf-selected: color-mix(in oklab, #6bb8ff 18%, transparent);
+  --kf-bg: #0c0f15;
+  --kf-bg-gradient: radial-gradient(
+      ellipse 64% 44% at 18% 10%,
+      rgba(196, 212, 236, 0.14),
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse 56% 42% at 82% 18%,
+      rgba(148, 172, 206, 0.1),
+      transparent 62%
+    ),
+    linear-gradient(180deg, #0e121a 0%, #0a0d13 100%);
+  --kf-bg-alt: #151a24;
+  --kf-sidebar: #11151e;
+  --kf-panel: #161c27;
+  --kf-card: #1a212e;
+  --kf-popover: #202838;
+  --kf-input: #131822;
+  --kf-surface: color-mix(in oklab, #f2f5fa 5.5%, transparent);
+  --kf-surface-hover: color-mix(in oklab, #f2f5fa 10.5%, transparent);
+  --kf-selected: color-mix(in oklab, #f4f7fb 15%, transparent);
 
-  --kf-fg: #edf4fc;
-  --kf-fg-muted: #9bb2cc;
-  --kf-fg-subtle: #7f97b3;
-  --kf-fg-inverse: #08111c;
+  --kf-fg: #f2f5fa;
+  --kf-fg-muted: #a2aec2;
+  --kf-fg-subtle: #8693a8;
+  --kf-fg-inverse: #0c0f15;
 
-  --kf-border: color-mix(in oklab, #edf4fc 16%, transparent);
-  --kf-border-strong: color-mix(in oklab, #edf4fc 28%, transparent);
-  --kf-input-border: #627b99;
+  --kf-border: color-mix(in oklab, #f2f5fa 15%, transparent);
+  --kf-border-strong: color-mix(in oklab, #f2f5fa 28%, transparent);
+  --kf-input-border: #68748a;
 
-  --kf-primary: #6bb8ff;
-  --kf-primary-hover: #8ac9ff;
-  --kf-primary-fg: #08111c;
-  --kf-accent: #122a47;
-  --kf-accent-fg: #d4eaff;
-  --kf-focus-ring: #6bb8ff;
+  --kf-primary: #f4f7fb;
+  --kf-primary-hover: #ffffff;
+  --kf-primary-fg: #0c0f15;
+  --kf-accent: #242e3f;
+  --kf-accent-fg: #f0f5fc;
+  --kf-focus-ring: #e8eef7;
 
   --kf-shadow-sm:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 4px 12px rgba(0, 0, 0, 0.34);
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 4px 14px rgba(0, 0, 0, 0.34);
   --kf-shadow-md:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 12px 32px rgba(0, 0, 0, 0.48);
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 12px 34px rgba(0, 0, 0, 0.48);
 }
 
 [data-kf-pack="liquid-glass"]
@@ -419,6 +535,8 @@
     [data-slot="surface"],
     [data-slot="dialog-content"],
     [data-slot="popover-content"],
+    [data-slot="select-content"],
+    [data-slot="dropdown-menu-content"],
     [data-slot="settings-group"]
   ) {
   background-color: color-mix(
@@ -437,6 +555,8 @@
       [data-slot="surface"],
       [data-slot="dialog-content"],
       [data-slot="popover-content"],
+      [data-slot="select-content"],
+      [data-slot="dropdown-menu-content"],
       [data-slot="settings-group"]
     ) {
     backdrop-filter: none;
@@ -452,6 +572,7 @@
 :root:not(.dark)[data-kf-pack="zcode-classic"],
 [data-kf-scope="light"][data-kf-pack="zcode-classic"] {
   color-scheme: light;
+  --kf-bg-gradient: none;
   --kf-radius-xs: 4px;
   --kf-radius-sm: 5px;
   --kf-radius-md: 7px;
@@ -489,6 +610,7 @@
 :root.dark[data-kf-pack="zcode-classic"],
 [data-kf-scope="dark"][data-kf-pack="zcode-classic"] {
   color-scheme: dark;
+  --kf-bg-gradient: none;
   --kf-radius-xs: 4px;
   --kf-radius-sm: 5px;
   --kf-radius-md: 7px;

@@ -156,20 +156,20 @@ export const BUILTIN_UI_THEMES: readonly UiThemeDefinition[] = Object.freeze([
   {
     id: "frosted-glass",
     name: "通透毛玻璃",
-    tagline: "半透明材质层次与桌面通透感",
+    tagline: "浅白珠光磨砂与真实毛玻璃层次",
     swatches: pickPackSwatches("frosted-glass", {
-      light: ["#eef3f8", "#e6eef6", "#fafcff", "#0a5ec2"],
-      dark: ["#0d131b", "#111924", "#192535", "#6cb6ff"],
+      light: ["#eef1f6", "#ebeff5", "#ffffff", "#252f3f"],
+      dark: ["#0f1218", "#131720", "#1d2330", "#f1f5f9"],
     }),
     source: "builtin",
   },
   {
     id: "liquid-glass",
     name: "液态玻璃",
-    tagline: "镜面高光与光学折射表面（可选）",
+    tagline: "浅白珠光光学折射与透镜动效（可选）",
     swatches: pickPackSwatches("liquid-glass", {
-      light: ["#eaf0f7", "#e2eaf4", "#f6f9fd", "#005fcc"],
-      dark: ["#0a1019", "#0f1724", "#152030", "#6bb8ff"],
+      light: ["#eef1f5", "#eaeef4", "#ffffff", "#1c2432"],
+      dark: ["#0c0f15", "#11151e", "#1a212e", "#f4f7fb"],
     }),
     source: "builtin",
   },

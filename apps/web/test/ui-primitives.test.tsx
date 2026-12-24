@@ -91,7 +91,7 @@ describe("统一 UI 基础组件与语义主题令牌", () => {
     rerender(<Input aria-label="入点" size="sm" type="number" />);
     const smallInput = screen.getByRole("spinbutton", { name: "入点" });
     expect(smallInput.getAttribute("data-size")).toBe("sm");
-    expect(smallInput.className).toContain("min-h-[var(--kf-control-h-sm)]");
+    expect(smallInput.className).toContain("h-[var(--kf-control-h-sm)]");
   });
 
   it("Surface 渲染四种语义表面样式并支持 asChild 保留语义标签", () => {

@@ -11,14 +11,14 @@ import { cn } from "../lib/cn.js";
  * - 高度与圆角绑定 KenFut DesignSystem 令牌（支持密度与粗指针 44px 适配）。
  */
 export const buttonVariants = cva(
-  "group/button inline-flex shrink-0 cursor-pointer items-center justify-center border border-transparent bg-clip-padding font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] duration-[var(--kf-duration-fast)] ease-[var(--kf-ease-out)] select-none active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button box-border inline-flex shrink-0 cursor-pointer items-center justify-center border border-transparent bg-clip-padding leading-none font-medium whitespace-nowrap transition-[background-color,border-color,color,transform] duration-[var(--kf-duration-fast)] ease-[var(--kf-ease-out)] select-none active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
         default:
           "bg-[var(--kf-primary)] text-[var(--kf-primary-fg)] hover:bg-[var(--kf-primary-hover)]",
         outline:
-          "border-[var(--kf-input-border)] bg-[var(--kf-input)] text-[var(--kf-fg)] hover:border-[var(--kf-border-strong)] hover:bg-[var(--kf-surface-hover)] aria-expanded:bg-[var(--kf-surface-hover)]",
+          "border-[var(--kf-border-strong)] bg-[var(--kf-card)] text-[var(--kf-fg)] hover:border-[var(--kf-fg-subtle)] hover:bg-[var(--kf-surface-hover)] aria-expanded:bg-[var(--kf-surface-hover)]",
         secondary:
           "bg-[var(--kf-bg-alt)] text-[var(--kf-fg)] hover:bg-[var(--kf-surface-hover)] aria-expanded:bg-[var(--kf-surface-hover)]",
         ghost:
@@ -30,11 +30,11 @@ export const buttonVariants = cva(
         link: "text-[var(--kf-primary)] underline-offset-4 hover:underline active:scale-100",
       },
       size: {
-        xs: "min-h-[var(--kf-control-h-xs)] gap-1 rounded-[var(--kf-radius-xs)] px-2 text-xs [&_svg:not([class*='size-'])]:size-3",
-        sm: "min-h-[var(--kf-control-h-sm)] gap-1.5 rounded-[var(--kf-radius-sm)] px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3.5",
+        xs: "h-[var(--kf-control-h-xs)] gap-1 rounded-[var(--kf-radius-xs)] px-2 text-xs [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-[var(--kf-control-h-sm)] gap-1.5 rounded-[var(--kf-radius-sm)] px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3.5",
         default:
-          "min-h-[var(--kf-control-h-md)] gap-1.5 rounded-[var(--kf-radius-md)] px-3 text-sm",
-        lg: "min-h-[var(--kf-control-h-lg)] gap-2 rounded-[var(--kf-radius-md)] px-4 text-sm",
+          "h-[var(--kf-control-h-md)] gap-1.5 rounded-[var(--kf-radius-md)] px-3 text-sm",
+        lg: "h-[var(--kf-control-h-lg)] gap-2 rounded-[var(--kf-radius-md)] px-4 text-sm",
         icon: "size-[var(--kf-control-h-md)] min-h-[var(--kf-target-min)] min-w-[var(--kf-target-min)] rounded-[var(--kf-radius-md)]",
         "icon-xs":
           "size-[var(--kf-control-h-xs)] min-h-[var(--kf-target-min)] min-w-[var(--kf-target-min)] rounded-[var(--kf-radius-xs)] [&_svg:not([class*='size-'])]:size-3",

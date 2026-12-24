@@ -12,6 +12,7 @@ import {
 } from "./contrast.js";
 import {
   applyAppearanceToDocument,
+  buildAgentThemePrompt,
   exportThemePackJson,
   importThemePackJson,
   migrateLegacyLocalAppearance,
@@ -174,12 +175,40 @@ describe("五维外观引擎 DOM 同步与迁移", () => {
       name: "导出包",
       tagline: "测试",
       basePack: "warm-paper",
+      surface: "frosted",
       swatches: {
         light: ["#f5f2eb", "#ede8dc", "#fcfaf5", "#9a4408"],
         dark: ["#161412", "#1c1916", "#25211c", "#f5a623"],
       },
+      zones: {
+        global: { light: { "--kf-primary": "#7a3606" } },
+        sidebar: { light: { "--kf-sidebar": "#eae3d5" } },
+        canvas: { lightThemeId: "paper", darkThemeId: "darkroom" },
+      },
     });
-    expect(importThemePackJson(exported).id).toBe("exported-pack");
+    const imported = importThemePackJson(exported);
+    expect(imported.id).toBe("exported-pack");
+    expect(imported.surface).toBe("frosted");
+    expect(imported.zones?.canvas?.darkThemeId).toBe("darkroom");
+
+    const zonedSettings = mergeAppearanceSettings(DEFAULT_APPEARANCE_SETTINGS, {
+      lightThemeId: imported.id,
+      darkThemeId: imported.id,
+      customThemes: [imported],
+    });
+    const zonedRoot = document.createElement("div");
+    applyAppearanceToDocument(zonedSettings, "light", zonedRoot);
+    expect(zonedRoot.style.getPropertyValue("--kf-primary")).toBe("#7a3606");
+    expect(resolveCanvasThemeId(zonedSettings, "dark")).toBe("darkroom");
+
+    const prompt = buildAgentThemePrompt({
+      basePackId: "liquid-glass",
+      basePackName: "液态玻璃",
+      requirement: "浅雾白搭配青灰点缀",
+    });
+    expect(prompt).toContain("liquid-glass");
+    expect(prompt).toContain("zones");
+    expect(prompt).toContain("4.5:1");
     unregister();
   });
 });

@@ -22,10 +22,17 @@ import {
   GlassTabs,
 } from "@kenfutwork/ui/liquid-glass";
 import {
+  BellIcon,
+  CompassIcon,
+  HomeIcon,
+  LayersIcon,
+  MessageSquareIcon,
   PauseIcon,
   PlayIcon,
+  PlusIcon,
   SearchIcon,
   SlidersHorizontalIcon,
+  UserIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -33,18 +40,21 @@ export interface LiquidGlassLabProps {
   scheme: ResolvedColorScheme;
 }
 
+type DockTabId = "home" | "canvas" | "discover" | "profile";
+
 /**
  * 液态玻璃光学组件实验室（通过 React.lazy 按需加载 @kenfutwork/ui/liquid-glass）。
- * 底层使用克制的建筑网格与排印参考底图，便于在支持 WebGL2 的浏览器中直观观察边缘光学折射，
- * 在不支持 WebGL2 或开启降动效的环境中自动平稳回退至纯 CSS 磨砂材质。
+ * 重点演示浅白珠光悬浮通知卡与底部折射透镜胶囊栏（按住拖动可观察图标透镜畸变与弹性形变）。
  */
 export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
-  const [surface, setSurface] = useState<GlassSurface>("hybrid");
+  const [surface, setSurface] = useState<GlassSurface>("liquid");
   const [playing, setPlaying] = useState(false);
   const [commandQuery, setCommandQuery] = useState("");
   const [specularEnabled, setSpecularEnabled] = useState(true);
   const [adaptiveContrast, setAdaptiveContrast] = useState(true);
   const [zoomPreset, setZoomPreset] = useState("100%");
+  const [activeDockTab, setActiveDockTab] = useState<DockTabId>("discover");
+  const [bannerExpanded, setBannerExpanded] = useState(false);
 
   const isDark = scheme === "dark";
   const cardOptics = useMemo(
@@ -67,167 +77,271 @@ export default function LiquidGlassLab({ scheme }: LiquidGlassLabProps) {
           isDark ? "dark" : ""
         }`}
         style={{
-          backgroundColor: isDark ? "#0d1522" : "#e5edf6",
+          backgroundColor: isDark ? "#0e121a" : "#edf0f5",
           backgroundImage: isDark
-            ? "radial-gradient(circle at 18% 22%, rgba(56, 130, 214, 0.28), transparent 46%), radial-gradient(circle at 84% 78%, rgba(28, 128, 118, 0.22), transparent 44%), linear-gradient(to right, rgba(237, 244, 252, 0.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(237, 244, 252, 0.07) 1px, transparent 1px)"
-            : "radial-gradient(circle at 18% 22%, rgba(0, 95, 204, 0.16), transparent 46%), radial-gradient(circle at 84% 78%, rgba(16, 122, 108, 0.14), transparent 44%), linear-gradient(to right, rgba(12, 23, 38, 0.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(12, 23, 38, 0.07) 1px, transparent 1px)",
+            ? "radial-gradient(circle at 18% 16%, rgba(190, 210, 240, 0.16), transparent 46%), radial-gradient(circle at 82% 80%, rgba(120, 184, 168, 0.14), transparent 44%), linear-gradient(to right, rgba(242, 245, 250, 0.05) 1px, transparent 1px), linear-gradient(to bottom, rgba(242, 245, 250, 0.05) 1px, transparent 1px)"
+            : "radial-gradient(circle at 16% 14%, rgba(255, 255, 255, 0.92), transparent 46%), radial-gradient(circle at 84% 78%, rgba(206, 224, 242, 0.56), transparent 48%), linear-gradient(to right, rgba(18, 23, 33, 0.05) 1px, transparent 1px), linear-gradient(to bottom, rgba(18, 23, 33, 0.05) 1px, transparent 1px)",
           backgroundSize: "100% 100%, 100% 100%, 28px 28px, 28px 28px",
         }}
       >
-        {/* 光学折射参考排印层：真实文字与标尺线条穿过玻璃边缘时可直观验证折射与对比度 */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-6 top-4 flex items-center justify-between font-mono text-[11px] tracking-[0.18em] uppercase opacity-35 select-none"
-          style={{ color: isDark ? "#cfe2f7" : "#1a3352" }}
-        >
-          <span>OPTICAL REFRACTION GRID · 1.50 IOR</span>
-          <span>WEBGL2 · FREE AT REST</span>
-        </div>
-
-        <div className="relative z-10 mt-5 grid gap-4 lg:grid-cols-2">
-          <GlassCard
-            surface={surface}
-            adaptive={adaptiveContrast}
-            {...(cardOptics ? { optics: cardOptics } : {})}
-            className="flex flex-col gap-4 rounded-[22px] p-5"
+        <div className="relative z-10 grid gap-5 lg:grid-cols-12">
+          {/* ── 左侧：悬浮浅白毛玻璃通知 + 底部透镜胶囊导航栏（按住拖动折射底层内容） ── */}
+          <div
+            data-slot="liquid-glass-refraction-stage"
+            className="relative flex min-h-[340px] flex-col justify-between overflow-hidden rounded-[22px] border border-[var(--kf-border)] p-4 lg:col-span-7"
+            style={{
+              backgroundColor: isDark ? "#141923" : "#f8f9fb",
+            }}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <GlassBadge
-                  speed={playing ? 0.4 : 0}
-                  className="bg-[var(--kf-primary)] text-xs font-medium text-[var(--kf-primary-fg)]"
-                >
-                  LIQUID GLASS
-                </GlassBadge>
-                <span className="text-sm font-semibold text-[var(--kf-fg)]">
-                  材质模式与基础按钮
-                </span>
+            {/* 底层高对比彩色图文内容，使上方液态玻璃通知与下方透镜胶囊的边缘折射清晰可见 */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 flex flex-col justify-between p-4 select-none"
+            >
+              <div className="mt-10 grid grid-cols-4 gap-2.5">
+                {[
+                  { label: "对话", bg: "#1c2432", fg: "#ffffff" },
+                  { label: "画布", bg: "#2e63fa", fg: "#ffffff" },
+                  { label: "技能", bg: "#15803d", fg: "#ffffff" },
+                  { label: "插件", bg: "#c2410c", fg: "#ffffff" },
+                ].map((tile) => (
+                  <div
+                    key={tile.label}
+                    className="flex flex-col items-center gap-1.5 rounded-xl border border-black/5 bg-white/80 py-3 dark:border-white/10 dark:bg-white/5"
+                  >
+                    <span
+                      className="flex size-8 items-center justify-center rounded-lg text-xs font-semibold"
+                      style={{ backgroundColor: tile.bg, color: tile.fg }}
+                    >
+                      {tile.label.slice(0, 1)}
+                    </span>
+                    <span className="text-[11px] font-medium text-[var(--kf-fg-muted)]">
+                      {tile.label}
+                    </span>
+                  </div>
+                ))}
               </div>
-              <GlassTabs<GlassSurface>
-                aria-label="液态玻璃材质模式"
-                size="sm"
-                value={surface}
-                onValueChange={setSurface}
+
+              <div className="my-3 rounded-2xl bg-[linear-gradient(120deg,#b91c1c_0%,#dc2626_55%,#991b1b_100%)] px-5 py-6 text-white shadow-sm">
+                <div className="text-[11px] font-medium tracking-widest uppercase opacity-80">
+                  OPTICAL REFRACTION STAGE
+                </div>
+                <div className="mt-1 text-xl font-bold tracking-tight">
+                  浅白液态玻璃 · 折射与透镜动效
+                </div>
+                <div className="mt-1 text-xs opacity-85">
+                  按住下方胶囊左右滑动体验透镜折射
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 pb-12 text-xs text-[var(--kf-fg-muted)]">
+                <div className="rounded-xl bg-black/[0.04] px-3 py-2 dark:bg-white/[0.06]">
+                  IOR 1.50
+                </div>
+                <div className="rounded-xl bg-black/[0.04] px-3 py-2 dark:bg-white/[0.06]">
+                  边缘高光
+                </div>
+                <div className="rounded-xl bg-black/[0.04] px-3 py-2 dark:bg-white/[0.06]">
+                  静止休眠
+                </div>
+              </div>
+            </div>
+
+            {/* 顶部悬浮浅白毛玻璃通知卡片 */}
+            <div className="relative z-10">
+              <GlassCard
+                surface={surface}
+                adaptive={adaptiveContrast}
+                {...(cardOptics ? { optics: cardOptics } : {})}
+                className="rounded-[22px] px-4 py-3"
+              >
+                <button
+                  type="button"
+                  onClick={() => setBannerExpanded((prev) => !prev)}
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 text-left"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--kf-primary)] text-[var(--kf-primary-fg)]">
+                      <BellIcon aria-hidden="true" className="size-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-[var(--kf-fg)]">
+                        KenFutWork 助手
+                      </div>
+                      <div className="truncate text-xs text-[var(--kf-fg-muted)]">
+                        {bannerExpanded
+                          ? "主题对比度已通过 · 点击收起"
+                          : "浅白液态玻璃通知 · 点击切换"}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="shrink-0 font-mono text-xs text-[var(--kf-fg-muted)]">
+                    刚刚
+                  </span>
+                </button>
+              </GlassCard>
+            </div>
+
+            {/* 底部悬浮折射透镜导航栏（点击或按住拖动触发 WebGL2 透镜滑动） */}
+            <div className="relative z-10 flex items-center justify-center gap-2.5 pt-2">
+              <GlassTabs<DockTabId>
+                aria-label="液态玻璃透镜导航栏"
+                size="lg"
+                surface={surface}
+                value={activeDockTab}
+                onValueChange={setActiveDockTab}
                 options={[
-                  { value: "hybrid", label: "混合镜面" },
-                  { value: "liquid", label: "纯液态折射" },
-                  { value: "frosted", label: "柔和磨砂" },
+                  {
+                    value: "home",
+                    label: "首页",
+                    icon: <HomeIcon aria-hidden="true" className="size-4" />,
+                  },
+                  {
+                    value: "canvas",
+                    label: "画布",
+                    icon: <LayersIcon aria-hidden="true" className="size-4" />,
+                  },
+                  {
+                    value: "discover",
+                    label: "发现",
+                    icon: <CompassIcon aria-hidden="true" className="size-4" />,
+                  },
+                  {
+                    value: "profile",
+                    label: "我的",
+                    icon: <UserIcon aria-hidden="true" className="size-4" />,
+                  },
                 ]}
               />
-            </div>
-
-            <p className="text-xs text-[var(--kf-fg-muted)]">
-              按住拖拽体验弹性拉伸 · 静止自动休眠
-            </p>
-
-            <div className="flex flex-wrap items-center gap-3">
               <GlassButton
                 size="md"
-                icon={
-                  playing ? (
-                    <PauseIcon className="size-4" />
-                  ) : (
-                    <PlayIcon className="size-4" />
+                aria-label="快速新建"
+                icon={<PlusIcon aria-hidden="true" className="size-4" />}
+                onClick={() =>
+                  setActiveDockTab((prev) =>
+                    prev === "home" ? "discover" : "home",
                   )
                 }
-                iconPosition="start"
-                onClick={() => setPlaying((prev) => !prev)}
-              >
-                {playing ? "暂停预览" : "播放预览"}
-              </GlassButton>
-
-              <GlassButton
-                size="md"
-                material="tinted"
-                className="bg-[var(--kf-primary)] text-[var(--kf-primary-fg)]"
-                onClick={() => setZoomPreset("100%")}
-              >
-                着色主按钮
-              </GlassButton>
-
-              <GlassDialog>
-                <GlassDialogTrigger
-                  size="sm"
-                  icon={<SlidersHorizontalIcon className="size-3.5" />}
-                  iconPosition="start"
-                >
-                  玻璃弹窗
-                </GlassDialogTrigger>
-                <GlassDialogContent>
-                  <GlassDialogTitle>液态玻璃浮层</GlassDialogTitle>
-                  <GlassDialogDescription>
-                    焦点管理 · ESC 关闭 · 无 WebGL2 磨砂回退
-                  </GlassDialogDescription>
-                  <GlassDialogFooter>
-                    <GlassDialogClose>关闭</GlassDialogClose>
-                    <GlassDialogClose variant="solid">确认</GlassDialogClose>
-                  </GlassDialogFooter>
-                </GlassDialogContent>
-              </GlassDialog>
+              />
             </div>
+          </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <GlassButtonGroup aria-label="画布倍率快捷组" size="sm">
-                {(["75%", "100%", "150%"] as const).map((preset) => (
-                  <GlassButtonGroupItem
-                    key={preset}
-                    aria-pressed={zoomPreset === preset}
-                    onClick={() => setZoomPreset(preset)}
+          {/* ── 右侧：材质切换与液态光学控件 ── */}
+          <div className="grid gap-4 lg:col-span-5">
+            <GlassCard
+              surface={surface}
+              adaptive={adaptiveContrast}
+              {...(cardOptics ? { optics: cardOptics } : {})}
+              className="flex flex-col gap-4 rounded-[22px] p-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <GlassBadge
+                    speed={playing ? 0.4 : 0}
+                    className="bg-[var(--kf-primary)] text-xs font-medium text-[var(--kf-primary-fg)]"
                   >
-                    {preset}
-                  </GlassButtonGroupItem>
-                ))}
-              </GlassButtonGroup>
-              <span className="font-mono text-xs text-[var(--kf-fg-muted)]">
-                当前倍率：{zoomPreset}
-              </span>
-            </div>
-          </GlassCard>
+                    LIQUID GLASS
+                  </GlassBadge>
+                  <span className="text-sm font-semibold text-[var(--kf-fg)]">
+                    材质与光学交互
+                  </span>
+                </div>
+                <GlassTabs<GlassSurface>
+                  aria-label="液态玻璃材质模式"
+                  size="sm"
+                  value={surface}
+                  onValueChange={setSurface}
+                  options={[
+                    { value: "liquid", label: "液态折射" },
+                    { value: "hybrid", label: "混合镜面" },
+                    { value: "frosted", label: "柔和磨砂" },
+                  ]}
+                />
+              </div>
 
-          <GlassCard
-            surface={surface}
-            adaptive={adaptiveContrast}
-            {...(cardOptics ? { optics: cardOptics } : {})}
-            className="flex flex-col justify-between gap-4 rounded-[22px] p-5"
-          >
-            <div className="grid gap-3">
-              <h3 className="text-sm font-semibold text-[var(--kf-fg)]">
-                液态输入与透镜控件
-              </h3>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <GlassButton
+                  size="md"
+                  icon={
+                    playing ? (
+                      <PauseIcon className="size-4" />
+                    ) : (
+                      <PlayIcon className="size-4" />
+                    )
+                  }
+                  iconPosition="start"
+                  onClick={() => setPlaying((prev) => !prev)}
+                >
+                  {playing ? "暂停预览" : "播放预览"}
+                </GlassButton>
+
+                <GlassDialog>
+                  <GlassDialogTrigger
+                    size="sm"
+                    icon={<SlidersHorizontalIcon className="size-3.5" />}
+                    iconPosition="start"
+                  >
+                    玻璃弹窗
+                  </GlassDialogTrigger>
+                  <GlassDialogContent>
+                    <GlassDialogTitle>液态玻璃浮层</GlassDialogTitle>
+                    <GlassDialogDescription>
+                      焦点管理 · ESC 关闭 · 无 WebGL2 自动回退纯 CSS 磨砂
+                    </GlassDialogDescription>
+                    <GlassDialogFooter>
+                      <GlassDialogClose>关闭</GlassDialogClose>
+                      <GlassDialogClose variant="solid">确认</GlassDialogClose>
+                    </GlassDialogFooter>
+                  </GlassDialogContent>
+                </GlassDialog>
+              </div>
+
               <GlassInput
                 aria-label="液态玻璃命令输入"
                 clearLabel="清空输入"
-                placeholder="输入搜索关键词体验液态清除按钮…"
+                placeholder="输入指令搜索…"
                 start={<SearchIcon className="size-4 opacity-70" />}
                 value={commandQuery}
                 onValueChange={setCommandQuery}
                 className="w-full"
               />
-            </div>
 
-            <div className="grid gap-4 pt-1 sm:grid-cols-2">
-              <GlassSwitch
-                label="边缘镜面高光"
-                description="指针靠近时沿边缘追光"
-                theme={scheme}
-                checked={specularEnabled}
-                onChange={setSpecularEnabled}
-              />
-              <GlassCheckbox
-                label="背景亮度自适应"
-                description="按底图明暗切换前景字色"
-                theme={scheme}
-                checked={adaptiveContrast}
-                onChange={setAdaptiveContrast}
-              />
-            </div>
+              <div className="grid gap-3 pt-1">
+                <GlassSwitch
+                  label="边缘镜面高光"
+                  description="指针靠近时沿玻璃边缘追光"
+                  theme={scheme}
+                  checked={specularEnabled}
+                  onChange={setSpecularEnabled}
+                />
+                <GlassCheckbox
+                  label="背景亮度自适应"
+                  description="按底图明暗自动调节前景清晰度"
+                  theme={scheme}
+                  checked={adaptiveContrast}
+                  onChange={setAdaptiveContrast}
+                />
+              </div>
 
-            <p className="font-mono text-[11px] text-[var(--kf-fg-muted)]">
-              材质={surface} · 状态={playing ? "播放中" : "已暂停"} · 高光=
-              {specularEnabled ? "开" : "关"} · 自适应=
-              {adaptiveContrast ? "开" : "关"}
-            </p>
-          </GlassCard>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <GlassButtonGroup aria-label="画布倍率快捷组" size="sm">
+                  {(["75%", "100%", "150%"] as const).map((preset) => (
+                    <GlassButtonGroupItem
+                      key={preset}
+                      aria-pressed={zoomPreset === preset}
+                      onClick={() => setZoomPreset(preset)}
+                    >
+                      {preset}
+                    </GlassButtonGroupItem>
+                  ))}
+                </GlassButtonGroup>
+                <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--kf-fg-muted)]">
+                  <MessageSquareIcon aria-hidden="true" className="size-3.5" />
+                  {zoomPreset} · {activeDockTab}
+                </span>
+              </div>
+            </GlassCard>
+          </div>
         </div>
       </div>
     </GlassSurfaceProvider>

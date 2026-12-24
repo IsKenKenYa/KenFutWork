@@ -63,8 +63,14 @@
     0 4px 8px rgba(15, 18, 26, 0.08),
     0 20px 44px rgba(15, 18, 26, 0.14);
 
-  /* ── KenFut Studio（默认浅色）语义色板 ── */
+  /* ── KenFut Studio（默认浅色）语义色板与克制微渐变 ── */
   --kf-bg: #f7f8fa;
+  --kf-bg-gradient: radial-gradient(
+      ellipse 72% 42% at 14% 0%,
+      color-mix(in oklab, #2e63fa 6%, transparent),
+      transparent 66%
+    ),
+    linear-gradient(180deg, #f3f7fe 0%, #f7f8fa 42%, #f5f7fb 100%);
   --kf-bg-alt: #f0f2f6;
   --kf-sidebar: #eff1f5;
   --kf-panel: #ffffff;
@@ -178,13 +184,21 @@
   --kf-scrollbar-thumb-hover: color-mix(in oklab, var(--kf-fg) 36%, transparent);
 }
 
+:where([data-kf-root]) {
+  background-image: var(--kf-bg-gradient);
+}
+
 :where(.kf-scroll, [data-kf-root]) {
   scrollbar-width: thin;
   scrollbar-color: var(--kf-scrollbar-thumb) transparent;
 }
 
 @supports not (scrollbar-color: auto) {
-  :where(.kf-scroll, [data-kf-root]) {
+  :where([data-kf-root]) {
+  background-image: var(--kf-bg-gradient);
+}
+
+:where(.kf-scroll, [data-kf-root]) {
     scrollbar-width: auto;
   }
   :where(.kf-scroll, [data-kf-root])::-webkit-scrollbar {

@@ -9,13 +9,13 @@
   --kf-ease-out: cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* ── 统一无障碍键盘焦点环（仅 :focus-visible 显示，对比度 >= 3:1） ── */
+/* ── 统一无障碍键盘焦点环（仅 :focus-visible 显示，对比度 >= 3:1；文本输入框改由描边与底色平滑反馈，避免双框叠套） ── */
 :where(
     [data-kf-root] a,
     [data-kf-root] button,
-    [data-kf-root] input,
+    [data-kf-root] input[type="checkbox"],
+    [data-kf-root] input[type="radio"],
     [data-kf-root] select,
-    [data-kf-root] textarea,
     [data-kf-root] summary,
     [data-kf-root] [role="button"],
     [data-kf-root] [role="tab"],

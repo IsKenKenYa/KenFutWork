@@ -51,6 +51,20 @@ export const APPEARANCE_PANEL_CHROME_VARIANTS = [
   "tonal",
   "floating",
 ] as const;
+export const APPEARANCE_THEME_SURFACES = [
+  "solid",
+  "gradient",
+  "frosted",
+  "liquid",
+] as const;
+/** 主题包大区规范：缺省继承 global，后续扩展局部混搭模式直接复用此结构。 */
+export const APPEARANCE_THEME_ZONES = [
+  "global",
+  "sidebar",
+  "conversation",
+  "canvas",
+  "icons",
+] as const;
 
 export const APPEARANCE_FONT_SIZE_LIMITS = {
   min: 12,
@@ -116,6 +130,14 @@ export type AppearancePanelChromeVariant = z.infer<
   typeof appearancePanelChromeVariantSchema
 >;
 
+export const appearanceThemeSurfaceSchema = z.enum(APPEARANCE_THEME_SURFACES);
+export type AppearanceThemeSurface = z.infer<
+  typeof appearanceThemeSurfaceSchema
+>;
+
+export const appearanceThemeZoneSchema = z.enum(APPEARANCE_THEME_ZONES);
+export type AppearanceThemeZone = z.infer<typeof appearanceThemeZoneSchema>;
+
 export const appearanceThemeIdSchema = z.string().trim().regex(THEME_ID_REGEX, {
   message: "主题 ID 仅允许小写字母、数字和连字符，长度 1–48。",
 });
@@ -167,6 +189,31 @@ export const appearanceTokenMapSchema = z
     `单套主题最多覆盖 ${APPEARANCE_CUSTOM_TOKENS_MAX} 个变量。`,
   );
 
+export const appearanceThemeZoneOverrideSchema = z.object({
+  light: appearanceTokenMapSchema.optional(),
+  dark: appearanceTokenMapSchema.optional(),
+});
+
+export type AppearanceThemeZoneOverride = z.infer<
+  typeof appearanceThemeZoneOverrideSchema
+>;
+
+/** 主题包分区覆写规范：按大视觉区域划分，未声明区域默认继承全局令牌。 */
+export const appearanceThemeZonesSchema = z.object({
+  global: appearanceThemeZoneOverrideSchema.optional(),
+  sidebar: appearanceThemeZoneOverrideSchema.optional(),
+  conversation: appearanceThemeZoneOverrideSchema.optional(),
+  canvas: z
+    .object({
+      lightThemeId: z.string().trim().min(1).max(48).optional(),
+      darkThemeId: z.string().trim().min(1).max(48).optional(),
+    })
+    .optional(),
+  icons: z.string().trim().min(1).max(48).optional(),
+});
+
+export type AppearanceThemeZones = z.infer<typeof appearanceThemeZonesSchema>;
+
 export const appearanceCustomThemeSchema = z.object({
   schemaVersion: z
     .literal(APPEARANCE_SCHEMA_VERSION)
@@ -178,6 +225,9 @@ export const appearanceCustomThemeSchema = z.object({
   name: z.string().trim().min(1).max(32),
   tagline: z.string().trim().max(48).default("自定义主题"),
   basePack: stylePackIdSchema.default(DEFAULT_STYLE_PACK_ID),
+  surface: appearanceThemeSurfaceSchema.optional(),
+  author: z.string().trim().max(48).optional(),
+  version: z.string().trim().max(24).optional(),
   swatches: z.object({
     light: appearanceSwatchTupleSchema,
     dark: appearanceSwatchTupleSchema,
@@ -188,6 +238,7 @@ export const appearanceCustomThemeSchema = z.object({
       dark: appearanceTokenMapSchema.optional(),
     })
     .optional(),
+  zones: appearanceThemeZonesSchema.optional(),
 });
 
 export type AppearanceCustomTheme = z.infer<typeof appearanceCustomThemeSchema>;

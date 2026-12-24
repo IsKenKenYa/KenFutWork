@@ -193,9 +193,11 @@ export {
   WCAG_UI_CONTRAST_MIN,
 } from "./theme/contrast.js";
 export {
+  type AgentThemePromptInput,
   APPEARANCE_CHANGE_EVENT,
   APPEARANCE_STORAGE_KEY,
   applyAppearanceToDocument,
+  buildAgentThemePrompt,
   exportThemePackJson,
   findThemeById,
   importThemePackJson,
