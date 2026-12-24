@@ -88,10 +88,15 @@ export function createTaskWorkPlugin(): PluginDefinition {
                 ? {
                     ...tool,
                     scope: "shared" as const,
+                    layer: "primitive" as const,
                     readonlyExecution:
                       ctx.get("processSandbox").readonlyExecution === true,
                   }
-                : { ...tool, scope: "shared" as const };
+                : {
+                    ...tool,
+                    scope: "shared" as const,
+                    layer: "primitive" as const,
+                  };
             },
           });
         }

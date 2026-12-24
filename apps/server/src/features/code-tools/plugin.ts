@@ -62,7 +62,11 @@ export function createCodeToolsPlugin(): PluginDefinition {
           rootDirectory: handle.describe().rootDirectory,
         })
           .filter((tool) => !readonly || tool.access === "read")
-          .map((tool) => ({ ...tool, scope: "shared" as const }));
+          .map((tool) => ({
+            ...tool,
+            scope: "shared" as const,
+            layer: "primitive" as const,
+          }));
         perRun.set(run, files);
         return files;
       };

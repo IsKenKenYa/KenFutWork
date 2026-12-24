@@ -213,6 +213,7 @@ export function createCodeSubagentsPlugin(): PluginDefinition {
                 },
               })(request, signal),
           });
+          task = { ...task, layer: "primitive" };
           return task;
         },
       });
@@ -220,8 +221,10 @@ export function createCodeSubagentsPlugin(): PluginDefinition {
         name: "code.subagents",
         scope: "always",
         order: 110,
-        resolve: () =>
-          "## 子任务\nTask派发explore/review/worker到独立会话。明确ownership与完成标准，子正文与父转录分开；worker继承派发时权限上限。前台子任务随父Run停止；显式后台子任务归Task，结束后自动通知。TaskOutput读取状态和完整结果，TaskStop等待真实停止。",
+        resolve: (context) =>
+          context.externalNativeTools
+            ? null
+            : "## 子任务\nTask派发explore/review/worker到独立会话。明确ownership与完成标准，子正文与父转录分开；worker继承派发时权限上限。前台子任务随父Run停止；显式后台子任务归Task，结束后自动通知。TaskOutput读取状态和完整结果，TaskStop等待真实停止。",
       });
       // 子代理用量归因：Task 前台完成与 TaskOutput 后台读取都从同一处查。
       ctx.effect(() =>
@@ -261,6 +264,7 @@ export function createCodeSubagentsPlugin(): PluginDefinition {
         scope: "always",
         order: 111,
         async resolve(context) {
+          if (context.externalNativeTools) return null;
           const actor = context.execution?.actor;
           if (!actor) return null;
           const owner = await ctx.get("localInstance").resolve(actor);

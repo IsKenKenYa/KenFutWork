@@ -266,6 +266,7 @@ export function createPiRpcHarnessProvider(
           ...(options.args ? { args: options.args } : {}),
         }),
         {
+          cwd: context.workingDirectory || process.cwd(),
           stdio: ["pipe", "pipe", "pipe"],
           env: {
             ...(options.env ?? process.env),

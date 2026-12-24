@@ -651,4 +651,248 @@ describe("kenfutwork-local-agents 插件卸载/停用门控", () => {
 
     await app.close();
   });
+
+  it("dispatch_group_member 真实消费成员 streamRun 并回传结果汇总，且支持取消联动", async () => {
+    const app = Fastify();
+    const capabilities = new CapabilityRegistryImpl();
+    const tools = new ToolRegistryImpl(new AgentRunEventBus());
+    const streamedRunIds: string[] = [];
+    const canceledRunIds: string[] = [];
+    const createdOptions: Array<Record<string, unknown>> = [];
+    const groupId = "11111111-1111-4111-8111-111111111111";
+    const members = [
+      {
+        agentRef: "claude-code:default",
+        displayName: "Claude Code",
+        iconKind: "claude-code" as const,
+        role: "admin" as const,
+      },
+      {
+        agentRef: "codex:default",
+        displayName: "Codex",
+        iconKind: "codex" as const,
+        role: "member" as const,
+      },
+    ];
+    const services: Record<string, unknown> = {
+      capabilities,
+      tools,
+      localAccess: {
+        authenticate: async () => ({
+          instanceId: "inst-1",
+          accessClientId: "client-1",
+        }),
+      },
+      localInstance: {
+        getContext: async () => ({
+          instanceId: "inst-1",
+          accessClientId: null,
+        }),
+      },
+      persistence: {
+        forInstance: () => ({
+          query: async () => [],
+          queryOne: async (sql: string) => {
+            if (sql.includes("from public.code_ui_sessions")) {
+              return {
+                id: groupId,
+                project_id: "22222222-2222-4222-8222-222222222222",
+                state: { title: "测试群聊" },
+                conversation_kind: "group",
+                agent_ref: "claude-code:default",
+                group_admin_agent_ref: "claude-code:default",
+                group_members: members,
+                updated_at: "2026-12-24T08:00:00.000Z",
+              };
+            }
+            if (
+              sql.includes("insert into public.group_chat_dispatch_receipts")
+            ) {
+              return {
+                message_id: "msg-member-1",
+                send_id: "grp_test_1",
+                fingerprint: "fp",
+                targets: ["codex:default"],
+              };
+            }
+            return null;
+          },
+          execute: async () => {},
+        }),
+      },
+      settings: {
+        getInstanceSettings: async () => ({
+          cliDriverPreferences: {},
+          cliDriverProbeCacheTtlMs: 0,
+          groupChatMaxActiveMembers: 4,
+        }),
+      },
+      modelProviders: { resolveCredentials: async () => null },
+      agentRuns: {
+        createRun: (
+          input: Record<string, unknown>,
+          opts: Record<string, unknown>,
+        ) => {
+          createdOptions.push({ input, opts });
+          return {
+            runId: "member-run-1",
+            sessionId: groupId,
+            conversationId: groupId,
+            status: "accepted",
+          };
+        },
+        async *streamRun(runId: string) {
+          streamedRunIds.push(runId);
+          const ts = new Date().toISOString();
+          yield {
+            type: "run.started",
+            runId,
+            sessionId: groupId,
+            conversationId: groupId,
+            timestamp: ts,
+          };
+          yield {
+            type: "tool.started",
+            runId,
+            toolCallId: "tc-1",
+            toolName: "commandExecution",
+            source: "external-native",
+            timestamp: ts,
+          };
+          yield {
+            type: "message.delta",
+            runId,
+            messageId: "m-1",
+            delta: "Codex 已完成后端重构并通过测试。",
+            timestamp: ts,
+          };
+          yield {
+            type: "run.completed",
+            runId,
+            stopReason: "completed",
+            timestamp: ts,
+          };
+        },
+        cancelRun: (runId: string) => {
+          canceledRunIds.push(runId);
+        },
+      },
+    };
+    const ctx = {
+      app,
+      env: {},
+      get: (key: string) => services[key],
+      tryGet: (key: string) => services[key],
+      effect: () => {},
+    };
+    const plugin = createLocalAgentsPlugin();
+    plugin.apply(ctx as never);
+
+    const derivedRoles: Array<{ role: string; agentId?: string }> = [];
+    const fakeScopeHandle = {
+      role: "main",
+      agentId: "main",
+      derive: (role: string, agentId?: string) => {
+        derivedRoles.push({ role, ...(agentId ? { agentId } : {}) });
+        return {
+          role,
+          agentId: agentId ?? "worker",
+          describe: fakeScopeHandle.describe,
+        };
+      },
+      describe: () => ({
+        instanceId: "inst-1",
+        taskId: groupId,
+        projectId: "22222222-2222-4222-8222-222222222222",
+        rootDirectory: "/tmp/repo",
+        additionalDirectories: [],
+        sandboxMode: "workspace-write",
+        generation: 1,
+      }),
+    };
+
+    const resolved = tools.resolveRunTools({
+      preset: "code",
+      scopeHandle: fakeScopeHandle as never,
+      backendFactory: () => ({}) as never,
+    });
+    const dispatchTool = resolved.find(
+      (entry) => entry.name === "dispatch_group_member",
+    );
+    expect(dispatchTool).toBeDefined();
+    if (!dispatchTool) throw new Error("缺少 dispatch_group_member 工具");
+
+    // 子成员会话（delegationDepth > 0）不应暴露 dispatch_group_member，阻止无限递归派发
+    const childResolved = tools.resolveRunTools({
+      preset: "code",
+      delegationDepth: 1,
+      scopeHandle: fakeScopeHandle.derive("worker", "codex:default") as never,
+      backendFactory: () => ({}) as never,
+    });
+    expect(
+      childResolved.find((entry) => entry.name === "dispatch_group_member"),
+    ).toBeUndefined();
+
+    const result = (await dispatchTool.execute(
+      {
+        agentRef: "codex:default",
+        prompt: "重构 auth 模块并跑测试",
+      },
+      {
+        actor: { instanceId: "inst-1", accessClientId: "client-1" },
+        scopeHandle: fakeScopeHandle as never,
+      },
+    )) as Record<string, unknown>;
+
+    expect(streamedRunIds).toEqual(["member-run-1"]);
+    expect(derivedRoles).toContainEqual({
+      role: "worker",
+      agentId: "codex:default",
+    });
+    expect(result).toMatchObject({
+      dispatched: true,
+      background: false,
+      runId: "member-run-1",
+      status: "completed",
+      reply: "Codex 已完成后端重构并通过测试。",
+      toolsUsed: ["commandExecution"],
+    });
+    expect(createdOptions[0]?.opts).toMatchObject({
+      harnessId: "codex:default",
+      threadId: `${groupId}:member:codex:default`,
+      delegationDepth: 1,
+    });
+    const createdScope = (
+      createdOptions[0]?.opts as {
+        scopeHandle?: { role?: string; agentId?: string };
+      }
+    )?.scopeHandle;
+    expect(createdScope?.role).toBe("worker");
+    expect(createdScope?.agentId).toBe("codex:default");
+    const roleInstructions = (
+      createdOptions[0]?.opts as { roleInstructions?: string } | undefined
+    )?.roleInstructions;
+    expect(String(roleInstructions)).toContain("Codex");
+    expect(canceledRunIds).toEqual([]);
+
+    // 已取消的父信号必须立即阻断派发，不得启动新的成员 Run
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(
+      dispatchTool.execute(
+        {
+          agentRef: "codex:default",
+          prompt: "取消后不应执行",
+        },
+        {
+          actor: { instanceId: "inst-1", accessClientId: "client-1" },
+          scopeHandle: fakeScopeHandle as never,
+          signal: aborted.signal,
+        },
+      ),
+    ).rejects.toThrow();
+    expect(streamedRunIds).toEqual(["member-run-1"]);
+
+    await app.close();
+  });
 });

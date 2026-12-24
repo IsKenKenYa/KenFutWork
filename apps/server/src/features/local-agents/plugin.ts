@@ -7,6 +7,7 @@ import {
 } from "../../agent/provider-contract.js";
 import { registerGroupChatRoutes } from "../../http/group-chats.js";
 import type { PluginDefinition } from "../../kernel/types.js";
+import { createAgentTeamRepository } from "../agent-teams/repository.js";
 import {
   PLUGIN_STATE_LIFECYCLE_CAPABILITY,
   type PluginStateChangedEvent,
@@ -19,8 +20,128 @@ const dispatchMemberSchema = z
     agentRef: z.string().trim().min(1).max(160),
     prompt: z.string().trim().min(1).max(16_000),
     teamTaskId: z.string().uuid().optional(),
+    /** 缺省 false：等待目标成员执行完毕并返回产出汇总；true 时在后台异步执行。 */
+    background: z.boolean().optional(),
   })
   .strict();
+
+const MAX_MEMBER_REPLY_CHARS = 16_000;
+
+interface MemberRunOutcome {
+  status: "completed" | "failed" | "canceled";
+  reply: string;
+  toolsUsed: string[];
+  error?: string;
+}
+
+async function consumeGroupMemberRun(input: {
+  agentRuns: {
+    streamRun(
+      runId: string,
+    ): AsyncIterable<import("@kenfutwork/shared").StreamEvent>;
+    cancelRun(runId: string): unknown;
+  };
+  runId: string;
+  signal?: AbortSignal | undefined;
+}): Promise<MemberRunOutcome> {
+  if (input.signal?.aborted) {
+    input.agentRuns.cancelRun(input.runId);
+    return { status: "canceled", reply: "", toolsUsed: [] };
+  }
+  const onAbort = () => {
+    input.agentRuns.cancelRun(input.runId);
+  };
+  input.signal?.addEventListener("abort", onAbort, { once: true });
+  let reply = "";
+  const toolsUsed = new Set<string>();
+  let status: MemberRunOutcome["status"] = "completed";
+  let error: string | undefined;
+  try {
+    for await (const event of input.agentRuns.streamRun(input.runId)) {
+      if (event.type === "message.delta") {
+        if (reply.length < MAX_MEMBER_REPLY_CHARS) {
+          reply += event.delta.slice(0, MAX_MEMBER_REPLY_CHARS - reply.length);
+        }
+      } else if (event.type === "tool.started") {
+        toolsUsed.add(event.toolName);
+      } else if (event.type === "run.failed") {
+        status = "failed";
+        error = event.error.message;
+      } else if (event.type === "run.canceled") {
+        status = "canceled";
+      } else if (event.type === "run.completed") {
+        status = "completed";
+      }
+    }
+  } catch (err) {
+    status = input.signal?.aborted ? "canceled" : "failed";
+    error = err instanceof Error ? err.message : String(err);
+  } finally {
+    input.signal?.removeEventListener("abort", onAbort);
+  }
+  return {
+    status,
+    reply: reply.trim(),
+    toolsUsed: [...toolsUsed],
+    ...(error ? { error } : {}),
+  };
+}
+
+/** 按群聊维度控制成员运行并发槽位，超上限时排队等待而非静默丢弃目标。 */
+class GroupConcurrencyLimiter {
+  private readonly active = new Map<string, number>();
+  private readonly waiters = new Map<string, Array<() => void>>();
+
+  async run<T>(
+    groupId: string,
+    limit: number,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const max = Math.max(1, limit);
+    while ((this.active.get(groupId) ?? 0) >= max) {
+      await new Promise<void>((resolve) => {
+        const list = this.waiters.get(groupId) ?? [];
+        list.push(resolve);
+        this.waiters.set(groupId, list);
+      });
+    }
+    this.active.set(groupId, (this.active.get(groupId) ?? 0) + 1);
+    try {
+      return await work();
+    } finally {
+      const nextCount = (this.active.get(groupId) ?? 1) - 1;
+      if (nextCount <= 0) {
+        this.active.delete(groupId);
+      } else {
+        this.active.set(groupId, nextCount);
+      }
+      const nextWaiter = this.waiters.get(groupId)?.shift();
+      if (this.waiters.get(groupId)?.length === 0) {
+        this.waiters.delete(groupId);
+      }
+      nextWaiter?.();
+    }
+  }
+}
+
+function buildGroupRoleInstructions(input: {
+  member: import("@kenfutwork/shared").GroupMember;
+  members: readonly import("@kenfutwork/shared").GroupMember[];
+}): string {
+  const roster = input.members
+    .map(
+      (item) =>
+        `- ${item.displayName} (${item.agentRef}${item.role === "admin" ? ", 管理员" : ""})`,
+    )
+    .join("\n");
+  return [
+    `你是当前多智能体群聊的成员「${input.member.displayName}」（${input.member.agentRef}，角色：${input.member.role === "admin" ? "管理员" : "成员"}）。`,
+    `群聊成员列表：\n${roster}`,
+    input.member.role === "admin"
+      ? "你可以统筹任务并通过 dispatch_group_member 将子任务派发给指定成员，同时可使用 team_task_* / team_message_* 共享任务板与消息板协同。"
+      : "请专注完成分派给你的任务，并可使用 team_task_* / team_message_* 与其他成员同步进度与结果。",
+  ].join("\n\n");
+}
 
 function touchesLocalAgentsBundle(
   event: Pick<PluginStateChangedEvent, "previous" | "current">,
@@ -45,6 +166,7 @@ export function createLocalAgentsPlugin(): PluginDefinition {
   let sharedGroupService: ReturnType<typeof createGroupChatService> | null =
     null;
   let ensureBundleEnabled: () => Promise<boolean> = async () => true;
+  const groupLimiter = new GroupConcurrencyLimiter();
   return {
     name: "local-agents",
     inject: [
@@ -123,13 +245,19 @@ export function createLocalAgentsPlugin(): PluginDefinition {
               ),
           );
         }
-        // 群聊管理员显式指派成员工具：仅在真实群聊根任务且调用者具备可信执行作用域时可见。
+        // 群聊管理员显式指派成员工具：仅对主会话（delegationDepth === 0）可见，防止成员间递归派发。
         activeDisposers.push(
           ctx.get("tools").registerDynamic({
             id: "local-agents:dispatch-group-member",
             scope: "shared",
             resolve(run) {
-              if (!run.scopeHandle || !pluginActive) return null;
+              if (
+                !run.scopeHandle ||
+                !pluginActive ||
+                (run.delegationDepth ?? 0) > 0 ||
+                run.scopeHandle.role !== "main"
+              )
+                return null;
               return {
                 name: "dispatch_group_member",
                 scope: "shared",
@@ -152,6 +280,13 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                       "群聊成员分派工具需要可信 Task 执行作用域。",
                     );
                   }
+                  const currentDepth = context.delegationDepth ?? 0;
+                  if (currentDepth > 0 || handle.role !== "main") {
+                    throw new Error(
+                      "仅群聊主会话管理员可以调用成员分派工具，禁止子成员递归派发。",
+                    );
+                  }
+                  context.signal?.throwIfAborted();
                   const rootTaskId = handle.describe().taskId;
                   const conversation = await groupService.getConversation(
                     actor,
@@ -159,6 +294,13 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                   );
                   if (conversation?.conversationKind !== "group") {
                     throw new Error("当前会话不是多 Agent 群聊。");
+                  }
+                  if (
+                    conversation.groupAdminAgentRef &&
+                    handle.agentId !== "main" &&
+                    handle.agentId !== conversation.groupAdminAgentRef
+                  ) {
+                    throw new Error("当前调用方不是该群聊的管理员。");
                   }
                   const member = conversation.groupMembers.find(
                     (item) => item.agentRef === input.agentRef,
@@ -177,8 +319,32 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                         mentions: [member.agentRef],
                       },
                     );
+                  context.signal?.throwIfAborted();
                   const agentRuns = ctx.tryGet("agentRuns");
+                  const ws = ctx.tryGet("ws");
+                  const teamRepo = createAgentTeamRepository(
+                    ctx.get("persistence"),
+                  );
+                  const settings = await ctx
+                    .get("settings")
+                    .getInstanceSettings(actor, actor.instanceId);
+                  const limit = settings.groupChatMaxActiveMembers;
+                  // 派生非 main 的 worker 作用域：避免与主会话前景租约（foreground_busy）冲突，
+                  // 同时将成员的共享任务板/消息板身份绑定为真实 member.agentRef。
+                  const memberScope =
+                    typeof handle.derive === "function"
+                      ? handle.derive("worker", member.agentRef)
+                      : handle;
+                  const publishEvent = (
+                    event: import("@kenfutwork/shared").StreamEvent,
+                  ) => {
+                    ws?.connectionManager.pushToInstance(
+                      actor.instanceId,
+                      event,
+                    );
+                  };
                   let runId: string | undefined;
+                  let outcomeSummary: MemberRunOutcome | undefined;
                   if (agentRuns) {
                     const created = agentRuns.createRun(
                       {
@@ -192,9 +358,17 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                       },
                       {
                         actor,
-                        scopeHandle: handle,
+                        scopeHandle: memberScope,
+                        threadId: `${rootTaskId}:member:${member.agentRef}`,
                         harnessId: member.agentRef,
-                        delegationDepth: 1,
+                        delegationDepth: currentDepth + 1,
+                        eventSink: async (event) => {
+                          publishEvent(event);
+                        },
+                        roleInstructions: buildGroupRoleInstructions({
+                          member,
+                          members: conversation.groupMembers,
+                        }),
                         sender: {
                           agentRef: member.agentRef,
                           displayName: member.displayName,
@@ -203,12 +377,78 @@ export function createLocalAgentsPlugin(): PluginDefinition {
                       },
                     );
                     runId = created.runId;
+                    if (input.background) {
+                      void groupLimiter
+                        .run(rootTaskId, limit, () =>
+                          consumeGroupMemberRun({
+                            agentRuns,
+                            runId: created.runId,
+                          }),
+                        )
+                        .then(async (summary) => {
+                          // 墓碑保护：成员运行期间群聊已被删除时丢弃迟到消息，防止复活数据。
+                          const stillAlive = await groupService.getConversation(
+                            actor,
+                            rootTaskId,
+                          );
+                          if (!stillAlive) return;
+                          const body =
+                            summary.reply ||
+                            summary.error ||
+                            `成员任务已结束（${summary.status}）。`;
+                          await teamRepo
+                            .insertMessage(
+                              {
+                                instanceId: actor.instanceId,
+                                rootTaskId,
+                              },
+                              {
+                                fromAgentId: member.agentRef,
+                                toAgentId: null,
+                                kind:
+                                  summary.status === "completed"
+                                    ? "result"
+                                    : "error",
+                                body: body.slice(0, 8_000),
+                              },
+                            )
+                            .catch(() => {});
+                        })
+                        .catch((err: unknown) => {
+                          console.warn(
+                            `[local-agents] 群聊成员后台任务异常（${member.agentRef}）：`,
+                            err instanceof Error ? err.message : String(err),
+                          );
+                        });
+                    } else {
+                      outcomeSummary = await groupLimiter.run(
+                        rootTaskId,
+                        limit,
+                        () =>
+                          consumeGroupMemberRun({
+                            agentRuns,
+                            runId: created.runId,
+                            signal: context.signal,
+                          }),
+                      );
+                    }
                   }
                   return {
                     dispatched: true,
+                    background: Boolean(input.background),
                     messageId: outcome.id,
                     sendId: outcome.sendId,
                     ...(runId ? { runId } : {}),
+                    ...(outcomeSummary
+                      ? {
+                          status: outcomeSummary.status,
+                          reply: outcomeSummary.reply,
+                          toolsUsed: outcomeSummary.toolsUsed,
+                          ...(outcomeSummary.error
+                            ? { error: outcomeSummary.error }
+                            : {}),
+                        }
+                      : {}),
                     target: member,
                     ...(input.teamTaskId
                       ? { teamTaskId: input.teamTaskId }
@@ -346,14 +586,35 @@ export function createLocalAgentsPlugin(): PluginDefinition {
             .get("settings")
             .getInstanceSettings(actor, actor.instanceId);
           const limit = settings.groupChatMaxActiveMembers;
-          const scopeHandle = await executionScopes
-            .openTask(actor, conversationId)
-            .catch(() => null);
+          // 真实 Task 作用域不可用或授权撤销时直接 fail-fast，禁止无作用域裸跑成员。
+          const scopeHandle = await executionScopes.openTask(
+            actor,
+            conversationId,
+          );
+          const ws = ctx.tryGet("ws");
+          const teamRepo = createAgentTeamRepository(ctx.get("persistence"));
           const runIds: string[] = [];
-          for (const targetRef of targets.slice(0, limit)) {
+          const multipleTargets = targets.length > 1;
+          for (const targetRef of targets) {
             const member = conversation.groupMembers.find(
               (item) => item.agentRef === targetRef,
             );
+            // 仅单一管理员作为主协调者时保留 main 角色（可调用 dispatch_group_member）；
+            // 多成员并行或非管理员成员一律派生 worker 角色，避免 foreground_busy 冲突。
+            const isSoloAdmin =
+              !multipleTargets &&
+              member?.role === "admin" &&
+              targetRef === conversation.groupAdminAgentRef;
+            const targetScope = isSoloAdmin
+              ? scopeHandle
+              : typeof scopeHandle.derive === "function"
+                ? scopeHandle.derive("worker", targetRef)
+                : scopeHandle;
+            const publishEvent = (
+              event: import("@kenfutwork/shared").StreamEvent,
+            ) => {
+              ws?.connectionManager.pushToInstance(actor.instanceId, event);
+            };
             const created = agentRuns.createRun(
               {
                 sessionId: conversationId,
@@ -366,10 +627,18 @@ export function createLocalAgentsPlugin(): PluginDefinition {
               },
               {
                 actor,
-                ...(scopeHandle ? { scopeHandle } : {}),
+                scopeHandle: targetScope,
+                threadId: `${conversationId}:member:${targetRef}`,
                 harnessId: targetRef,
+                eventSink: async (event) => {
+                  publishEvent(event);
+                },
                 ...(member
                   ? {
+                      roleInstructions: buildGroupRoleInstructions({
+                        member,
+                        members: conversation.groupMembers,
+                      }),
                       sender: {
                         agentRef: member.agentRef,
                         displayName: member.displayName,
@@ -380,6 +649,45 @@ export function createLocalAgentsPlugin(): PluginDefinition {
               },
             );
             runIds.push(created.runId);
+            // 按群聊并发上限排队拉起真实流消费（事件由 eventSink 单源推送），结算前复核群聊未删除。
+            void groupLimiter
+              .run(conversationId, limit, () =>
+                consumeGroupMemberRun({
+                  agentRuns,
+                  runId: created.runId,
+                }),
+              )
+              .then(async (summary) => {
+                const stillAlive = await service.getConversation(
+                  actor,
+                  conversationId,
+                );
+                if (!stillAlive) return;
+                const body =
+                  summary.reply ||
+                  summary.error ||
+                  `成员回复已结束（${summary.status}）。`;
+                await teamRepo
+                  .insertMessage(
+                    {
+                      instanceId: actor.instanceId,
+                      rootTaskId: conversationId,
+                    },
+                    {
+                      fromAgentId: targetRef,
+                      toAgentId: null,
+                      kind: summary.status === "completed" ? "result" : "error",
+                      body: body.slice(0, 8_000),
+                    },
+                  )
+                  .catch(() => {});
+              })
+              .catch((err: unknown) => {
+                console.warn(
+                  `[local-agents] 群聊成员执行异常（${targetRef}）：`,
+                  err instanceof Error ? err.message : String(err),
+                );
+              });
           }
           return runIds;
         },

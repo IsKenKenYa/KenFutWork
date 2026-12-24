@@ -28,8 +28,36 @@ export interface HarnessCapabilities {
   compaction: boolean;
   branch: boolean;
   subagents: boolean;
-  /** 外部 Harness 是否声明原生工具；宿主安全边界要求工具执行仍须经由 AgentProviderTools.execute。 */
+  /** 外部 Harness 是否保留自身原生工具；宿主工具仍须经由 AgentProviderTools.execute 执行。 */
   nativeTools: boolean;
+}
+
+/** 宿主工具桥前缀识别（大小写不敏感，覆盖常见 MCP 分隔符）：避免外部 CLI 冒充宿主工具。 */
+export function isHostBridgeToolName(
+  rawToolName: string,
+  catalogNames?: ReadonlySet<string>,
+): boolean {
+  const normalized = rawToolName.trim();
+  if (!normalized) return false;
+  const lower = normalized.toLowerCase();
+  if (
+    lower.startsWith("mcp__kenfutwork-host__") ||
+    lower.startsWith("mcp__kenfutwork_host__") ||
+    lower.startsWith("kenfutwork-host:") ||
+    lower.startsWith("kenfutwork_host:") ||
+    lower.startsWith("kenfutwork-host/") ||
+    lower.startsWith("kenfutwork_host/") ||
+    lower.startsWith("kenfutwork-host.") ||
+    lower.startsWith("kenfutwork_host.")
+  ) {
+    return true;
+  }
+  if (!catalogNames) return false;
+  if (catalogNames.has(normalized)) return true;
+  for (const name of catalogNames) {
+    if (name.toLowerCase() === lower) return true;
+  }
+  return false;
 }
 
 /** 宿主解析的模型路由元信息（只读且不含原始 API Key 凭据）。 */
@@ -103,6 +131,23 @@ export interface AgentProviderContext {
   harnessId?: string;
   /** 群聊发言者信息：存在时由驱动或运行时写入流事件 `sender`。 */
   sender?: MessageSender;
+  /** 本次 Run 绑定的真实 Task 工作目录（供外部 CLI 作为 cwd 启动）。 */
+  workingDirectory?: string;
+  /** 本次 Run 绑定的附加授权目录列表（保留只读/读写权限标记，避免误提权）。 */
+  additionalDirectories?: ReadonlyArray<{
+    path: string;
+    access: "read-only" | "read-write";
+  }>;
+  /** 当前 Task 的沙箱权限档位，供外部 CLI 同步原生权限模式。 */
+  sandboxMode?: "read-only" | "workspace-write" | "danger-full-access";
+  /** 当前会话的有效协作审批档位（build / edit / plan / yolo）。 */
+  approvalMode?: "build" | "edit" | "plan" | "yolo";
+  /** 当前会话是否处于计划模式（只读规划，不执行写操作）。 */
+  planEnabled?: boolean;
+  /** 仅由宿主依据可信驱动注册表声明写入：true 表示允许透传外部 CLI 原生工具观测事件。 */
+  externalNativeTools?: boolean;
+  /** 宿主已注册的全部工具名（含被当前模式或黑名单隐藏的宿主工具），防止被外部原生事件冒充。 */
+  hostRegisteredToolNames?: ReadonlySet<string>;
   /** 宿主解析的只读模型路由元信息，供外部 Harness 对齐模型与上下文窗口。 */
   modelRoute?: HarnessModelRoute;
   /** 宿主运行时治理限制，确保不同 Harness 共享同一套实例设置。 */
@@ -277,6 +322,14 @@ export async function* consumeAgentProviderStream(
   let started = false;
   let terminal = false;
   let producedResult = false;
+  const hostCatalogNames = new Set<string>(
+    (context.tools?.catalog ?? []).map((entry) => entry.name),
+  );
+  if (context.hostRegisteredToolNames) {
+    for (const name of context.hostRegisteredToolNames) {
+      hostCatalogNames.add(name);
+    }
+  }
   const iterator = session.stream(input)[Symbol.asyncIterator]();
   // Provider cleanup may itself wait for an uncooperative pending next(); never block host settlement.
   const source: AsyncIterable<StreamEvent> = {
@@ -330,6 +383,15 @@ export async function* consumeAgentProviderStream(
     )
       producedResult = true;
     if (event.type === "tool.started" || event.type === "tool.completed") {
+      const isTrustedExternalNative =
+        context.externalNativeTools === true &&
+        event.source === "external-native" &&
+        !isHostBridgeToolName(event.toolName, hostCatalogNames);
+      if (isTrustedExternalNative) {
+        if (event.type === "tool.completed") producedResult = true;
+        yield event;
+        continue;
+      }
       if (
         !toolReceipts &&
         event.type === "tool.completed" &&

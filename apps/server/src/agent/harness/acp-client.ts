@@ -15,7 +15,7 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import type {
   HarnessAuthMode,
@@ -23,17 +23,22 @@ import type {
   StreamEvent,
 } from "@kenfutwork/shared";
 import { AGENT_GOVERNANCE_DEFAULTS } from "@kenfutwork/shared";
-import type {
-  AgentProviderContext,
-  AgentProviderInput,
-  AgentProviderSession,
-  AgentRuntimeProvider,
-  HarnessCapabilities,
+import {
+  type AgentProviderContext,
+  type AgentProviderInput,
+  type AgentProviderSession,
+  type AgentRuntimeProvider,
+  type HarnessCapabilities,
+  isHostBridgeToolName,
 } from "../provider-contract.js";
 import { type DetectedCli, findLocalCli } from "./cli-detection.js";
 import {
+  buildExternalSessionFingerprint,
+  clearExternalSessionBinding,
   HOST_MCP_SECRET_HEADER,
   hostMcpStdioProxySource,
+  readExternalSessionBinding,
+  saveExternalSessionBinding,
   startHostMcpBridge,
   withLoopbackNoProxy,
 } from "./host-mcp-bridge.js";
@@ -311,10 +316,34 @@ export function createAcpHarnessProvider(
         );
       }
 
+      const cwd = context.workingDirectory || process.cwd();
+      const readOnly =
+        context.planEnabled === true || context.sandboxMode === "read-only";
+      const fullAccess =
+        !readOnly && context.sandboxMode === "danger-full-access";
+      const writableRoots = [
+        resolve(cwd),
+        ...(context.additionalDirectories ?? [])
+          .filter((entry) => entry.access === "read-write")
+          .map((entry) => resolve(entry.path)),
+      ];
+      const isWithinWritableRoots = (targetPath: string): boolean => {
+        const resolved = isAbsolute(targetPath)
+          ? resolve(targetPath)
+          : resolve(cwd, targetPath);
+        return writableRoots.some((root) => {
+          const rel = relative(root, resolved);
+          return (
+            rel === "" ||
+            (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`))
+          );
+        });
+      };
       const bridge = await startHostMcpBridge({
         context,
         serverName: "kenfutwork-host",
       });
+      const bridgeToolNames = new Set(bridge.tools.map((tool) => tool.name));
       let proxyDir: string | undefined;
       let proxyPath: string | undefined;
 
@@ -378,10 +407,20 @@ export function createAcpHarnessProvider(
             authMode,
           });
       const spawnArgs = [...cli.prefixArgs, ...businessArgs];
+      const contextFingerprint = buildExternalSessionFingerprint({
+        systemPrompt: context.systemPrompt,
+        model: requestedModel,
+        sandboxMode: context.sandboxMode,
+        planEnabled: context.planEnabled,
+      });
       const child = spawn(cli.command, spawnArgs, {
+        cwd,
         stdio: ["pipe", "pipe", "pipe"],
         env: childEnv as NodeJS.ProcessEnv,
         windowsHide: true,
+      });
+      child.stdin.on("error", () => {
+        /* 避免子进程瞬间退出导致的未捕获 EPIPE */
       });
 
       let stderr = "";
@@ -463,8 +502,13 @@ export function createAcpHarnessProvider(
       const currentMessageId = `${context.runId}-${spec.id}-1`;
       let activeSessionId: string | null = null;
       const seenTextParts: string[] = [];
+      const bridgeToolCallIds = new Set<string>();
+      const nativeToolNames = new Map<string, string>();
+      /** ACP session/load 期间代理会回放历史 session/update 通知，加载期内必须抑制以免重复发射与二次入库。 */
+      let suppressingLoadReplay = false;
 
       const handleUpdate = (params: Record<string, unknown> | undefined) => {
+        if (suppressingLoadReplay) return;
         const update = params?.update as Record<string, unknown> | undefined;
         if (!update || typeof update !== "object") return;
         const kind = update.sessionUpdate;
@@ -506,9 +550,16 @@ export function createAcpHarnessProvider(
               ? update.title
               : "tool";
           if (!toolCallId) return;
+          // 命中宿主 MCP 工具桥的调用由宿主内核发权威回执，此处跳过避免重复渲染。
+          if (isHostBridgeToolName(toolName, bridgeToolNames)) {
+            bridgeToolCallIds.add(toolCallId);
+            return;
+          }
+          nativeToolNames.set(toolCallId, toolName);
           emit({
             type: "tool.started",
             ...eventBase(),
+            source: "external-native",
             toolCallId,
             toolName,
             ...(update.rawInput &&
@@ -525,6 +576,18 @@ export function createAcpHarnessProvider(
           const status = update.status;
           if (!toolCallId || (status !== "completed" && status !== "failed"))
             return;
+          if (bridgeToolCallIds.has(toolCallId)) {
+            bridgeToolCallIds.delete(toolCallId);
+            return;
+          }
+          const toolName =
+            typeof update.title === "string" && update.title
+              ? update.title
+              : (nativeToolNames.get(toolCallId) ?? "tool");
+          nativeToolNames.delete(toolCallId);
+          if (isHostBridgeToolName(toolName, bridgeToolNames)) {
+            return;
+          }
           const outputText = Array.isArray(update.content)
             ? update.content
                 .flatMap((entry) => {
@@ -541,11 +604,9 @@ export function createAcpHarnessProvider(
           emit({
             type: "tool.completed",
             ...eventBase(),
+            source: "external-native",
             toolCallId,
-            toolName:
-              typeof update.title === "string" && update.title
-                ? update.title
-                : "tool",
+            toolName,
             status: status === "completed" ? "success" : "error",
             ...(outputText ? { outputText } : {}),
             ...(update.rawOutput &&
@@ -562,7 +623,11 @@ export function createAcpHarnessProvider(
         method: string;
         params?: Record<string, unknown>;
       }) => {
-        // 保留原生工具审批响应：仅在存在明确 allow 选项时自动回应（fail-closed，避免盲批）。
+        // 遵循会话权限与目录边界：
+        // - 永不选中 allow_always 持久化授权；
+        // - 只读/计划模式仅允许显式只读工具（read/search），其余写/执行请求拒绝；
+        // - workspace-write 档位拒绝任何指向授权目录之外路径的写/执行请求；
+        // - danger-full-access 档位放行 allow_once。
         if (msg.method === "session/request_permission") {
           const options = Array.isArray(msg.params?.options)
             ? (msg.params?.options as Array<{
@@ -570,20 +635,66 @@ export function createAcpHarnessProvider(
                 kind?: unknown;
               }>)
             : [];
-          const allowOption = options.find(
+          const toolCall =
+            msg.params?.toolCall && typeof msg.params.toolCall === "object"
+              ? (msg.params.toolCall as {
+                  kind?: unknown;
+                  locations?: Array<{ path?: unknown }>;
+                })
+              : undefined;
+          const toolKind =
+            typeof toolCall?.kind === "string"
+              ? toolCall.kind.toLowerCase()
+              : "";
+          const isExplicitReadOnlyTool =
+            toolKind === "read" ||
+            toolKind === "search" ||
+            toolKind === "think";
+          const locations = Array.isArray(toolCall?.locations)
+            ? toolCall.locations
+                .map((loc) =>
+                  loc && typeof loc.path === "string" ? loc.path.trim() : "",
+                )
+                .filter(Boolean)
+            : [];
+          const hasOutOfScopeLocation =
+            !fullAccess &&
+            locations.some((locPath) => !isWithinWritableRoots(locPath));
+
+          const shouldReject =
+            (readOnly && !isExplicitReadOnlyTool) ||
+            (!fullAccess && !isExplicitReadOnlyTool && hasOutOfScopeLocation);
+
+          if (shouldReject) {
+            const rejectOption = options.find(
+              (opt) =>
+                typeof opt.kind === "string" &&
+                opt.kind.startsWith("reject") &&
+                typeof opt.optionId === "string",
+            );
+            sendRaw({
+              jsonrpc: "2.0",
+              id: msg.id,
+              result: {
+                outcome: rejectOption
+                  ? { outcome: "selected", optionId: rejectOption.optionId }
+                  : { outcome: "cancelled" },
+              },
+            });
+            return;
+          }
+          const allowOnceOption = options.find(
             (opt) =>
-              typeof opt.kind === "string" &&
-              opt.kind.startsWith("allow") &&
-              typeof opt.optionId === "string",
+              opt.kind === "allow_once" && typeof opt.optionId === "string",
           );
-          if (allowOption) {
+          if (allowOnceOption) {
             sendRaw({
               jsonrpc: "2.0",
               id: msg.id,
               result: {
                 outcome: {
                   outcome: "selected",
-                  optionId: allowOption.optionId,
+                  optionId: allowOnceOption.optionId,
                 },
               },
             });
@@ -685,7 +796,10 @@ export function createAcpHarnessProvider(
       context.signal?.addEventListener("abort", onAbort, { once: true });
 
       let initResult: {
-        agentCapabilities?: { mcpCapabilities?: { http?: boolean } };
+        agentCapabilities?: {
+          loadSession?: boolean;
+          mcpCapabilities?: { http?: boolean };
+        };
       };
       try {
         initResult = (await sendRequest(
@@ -705,32 +819,36 @@ export function createAcpHarnessProvider(
         throw error;
       }
 
+      const supportsLoadSession =
+        initResult?.agentCapabilities?.loadSession === true;
       const supportsHttpMcp =
         initResult?.agentCapabilities?.mcpCapabilities?.http === true;
       const mcpServers: Array<Record<string, unknown>> = [];
-      if (supportsHttpMcp) {
-        mcpServers.push({
-          type: "http",
-          name: "kenfutwork-host",
-          url: bridge.mcpUrl,
-          headers: [{ name: HOST_MCP_SECRET_HEADER, value: bridge.secret }],
-        });
-      } else {
-        proxyDir = await mkdtemp(join(tmpdir(), "kenfutwork-acp-mcp-"));
-        proxyPath = join(proxyDir, "mcp-proxy.mjs");
-        await writeFile(proxyPath, hostMcpStdioProxySource(), {
-          encoding: "utf8",
-          mode: 0o600,
-        });
-        mcpServers.push({
-          name: "kenfutwork-host",
-          command: process.execPath,
-          args: [proxyPath],
-          env: [
-            { name: "KENFUTWORK_HOST_MCP_URL", value: bridge.mcpUrl },
-            { name: "KENFUTWORK_HOST_MCP_SECRET", value: bridge.secret },
-          ],
-        });
+      if (bridge.tools.length > 0) {
+        if (supportsHttpMcp) {
+          mcpServers.push({
+            type: "http",
+            name: "kenfutwork-host",
+            url: bridge.mcpUrl,
+            headers: [{ name: HOST_MCP_SECRET_HEADER, value: bridge.secret }],
+          });
+        } else {
+          proxyDir = await mkdtemp(join(tmpdir(), "kenfutwork-acp-mcp-"));
+          proxyPath = join(proxyDir, "mcp-proxy.mjs");
+          await writeFile(proxyPath, hostMcpStdioProxySource(), {
+            encoding: "utf8",
+            mode: 0o600,
+          });
+          mcpServers.push({
+            name: "kenfutwork-host",
+            command: process.execPath,
+            args: [proxyPath],
+            env: [
+              { name: "KENFUTWORK_HOST_MCP_URL", value: bridge.mcpUrl },
+              { name: "KENFUTWORK_HOST_MCP_SECRET", value: bridge.secret },
+            ],
+          });
+        }
       }
 
       return {
@@ -766,17 +884,48 @@ export function createAcpHarnessProvider(
           };
 
           const work = (async () => {
-            const session = (await sendRequest(
-              "session/new",
-              { cwd: process.cwd(), mcpServers },
-              startupTimeoutMs,
-            )) as { sessionId?: string };
-            if (!session?.sessionId) {
-              throw new Error(
-                `${spec.displayName} session/new 未返回 sessionId。`,
-              );
+            const resumeBinding = supportsLoadSession
+              ? readExternalSessionBinding(context, spec.id, {
+                  cwd,
+                  authMode,
+                  contextFingerprint,
+                  currentHostMessages: history.length,
+                })
+              : undefined;
+            let resumed = false;
+            if (resumeBinding) {
+              suppressingLoadReplay = true;
+              try {
+                await sendRequest(
+                  "session/load",
+                  {
+                    sessionId: resumeBinding.externalSessionId,
+                    cwd,
+                    mcpServers,
+                  },
+                  startupTimeoutMs,
+                );
+                activeSessionId = resumeBinding.externalSessionId;
+                resumed = true;
+              } catch {
+                clearExternalSessionBinding(context, spec.id);
+              } finally {
+                suppressingLoadReplay = false;
+              }
             }
-            activeSessionId = session.sessionId;
+            if (!activeSessionId) {
+              const session = (await sendRequest(
+                "session/new",
+                { cwd, mcpServers },
+                startupTimeoutMs,
+              )) as { sessionId?: string };
+              if (!session?.sessionId) {
+                throw new Error(
+                  `${spec.displayName} session/new 未返回 sessionId。`,
+                );
+              }
+              activeSessionId = session.sessionId;
+            }
             if (spec.selectModelConfigId && requestedModel) {
               const value = spec.formatModelWireValue
                 ? spec.formatModelWireValue(requestedModel, authMode)
@@ -793,13 +942,26 @@ export function createAcpHarnessProvider(
                 /* 某些版本不支持指定模型时沿用 CLI 默认模型 */
               });
             }
-            const promptText = (spec.buildPromptText ?? defaultBuildPromptText)(
-              {
-                systemPrompt: context.systemPrompt,
-                historyText,
-                userText,
-              },
-            );
+            const effectiveHistory =
+              resumed && resumeBinding
+                ? history
+                    .slice(resumeBinding.syncedHostMessages)
+                    .map((msg) => {
+                      const text = textOfContent(msg.content);
+                      return text.trim() ? `${msg.role}: ${text}` : "";
+                    })
+                    .filter(Boolean)
+                    .join("\n")
+                : historyText;
+            const promptText = resumed
+              ? effectiveHistory
+                ? `[Recent Conversation Updates]\n${effectiveHistory}\n\n${userText}`
+                : userText
+              : (spec.buildPromptText ?? defaultBuildPromptText)({
+                  systemPrompt: context.systemPrompt,
+                  historyText: effectiveHistory,
+                  userText,
+                });
             const result = (await sendRequest(
               "session/prompt",
               {
@@ -831,12 +993,23 @@ export function createAcpHarnessProvider(
               });
             }
             if (result?.stopReason === "cancelled" || context.signal?.aborted) {
+              clearExternalSessionBinding(context, spec.id);
               emit({
                 type: "run.canceled",
                 ...eventBase(),
                 stopReason: "user_cancelled",
               });
             } else {
+              if (supportsLoadSession && activeSessionId) {
+                saveExternalSessionBinding(context, spec.id, {
+                  externalSessionId: activeSessionId,
+                  cwd,
+                  authMode,
+                  contextFingerprint,
+                  syncedHostMessages:
+                    history.length + (combined.trim() ? 2 : 1),
+                });
+              }
               emit({
                 type: "run.completed",
                 ...eventBase(),
@@ -848,6 +1021,7 @@ export function createAcpHarnessProvider(
             }
           })()
             .catch((error: unknown) => {
+              clearExternalSessionBinding(context, spec.id);
               if (context.signal?.aborted) {
                 emit({
                   type: "run.canceled",

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   createServer,
   type IncomingMessage,
@@ -46,6 +46,8 @@ export interface HostMcpBridge {
   port: number;
   /** 当前暴露给子进程的宿主工具目录快照。 */
   tools: readonly HostMcpToolCatalogItem[];
+  /** 已进入宿主工具执行的调用次数（用于判定外部续聊失败前是否已产生真实副作用）。 */
+  getInvocationCount(): number;
   /** 关闭 HTTP 服务器（幂等）。 */
   close(): Promise<void>;
 }
@@ -91,9 +93,59 @@ function sendJson(
   response.end(body);
 }
 
-function contentBlocksFromResult(
-  result: unknown,
-): Array<{ type: "text"; text: string }> {
+export type McpContentBlock =
+  | { type: "text"; text: string }
+  | { type: "image"; data: string; mimeType: string };
+
+function parseImageBlock(
+  item: Record<string, unknown>,
+): { type: "image"; data: string; mimeType: string } | null {
+  if (item.type === "image" && typeof item.data === "string" && item.data) {
+    const mime =
+      typeof item.mimeType === "string" && item.mimeType.trim()
+        ? item.mimeType.trim()
+        : typeof item.mime_type === "string" && item.mime_type.trim()
+          ? item.mime_type.trim()
+          : "image/png";
+    return { type: "image", data: item.data, mimeType: mime };
+  }
+  if (item.type === "image_url") {
+    const rawUrl =
+      typeof item.image_url === "string"
+        ? item.image_url
+        : item.image_url &&
+            typeof item.image_url === "object" &&
+            typeof (item.image_url as { url?: unknown }).url === "string"
+          ? (item.image_url as { url: string }).url
+          : "";
+    const match = /^data:([^;,]+)(?:;[^,]*)?;base64,(.+)$/su.exec(rawUrl);
+    if (match?.[1] && match[2]) {
+      return {
+        type: "image",
+        mimeType: match[1].trim(),
+        data: match[2].replace(/\s+/gu, ""),
+      };
+    }
+  }
+  return null;
+}
+
+function extractBlocksFromArray(entries: unknown[]): McpContentBlock[] {
+  const blocks: McpContentBlock[] = [];
+  for (const item of entries) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    if (rec.type === "text" && typeof rec.text === "string") {
+      blocks.push({ type: "text", text: rec.text });
+      continue;
+    }
+    const image = parseImageBlock(rec);
+    if (image) blocks.push(image);
+  }
+  return blocks;
+}
+
+function contentBlocksFromResult(result: unknown): McpContentBlock[] {
   if (result && typeof result === "object") {
     const record = result as {
       modelContent?: unknown;
@@ -101,27 +153,11 @@ function contentBlocksFromResult(
       content?: unknown;
     };
     if (Array.isArray(record.modelContent)) {
-      const blocks = record.modelContent
-        .filter(
-          (item): item is { type: "text"; text: string } =>
-            Boolean(item) &&
-            typeof item === "object" &&
-            (item as { type?: unknown }).type === "text" &&
-            typeof (item as { text?: unknown }).text === "string",
-        )
-        .map((item) => ({ type: "text" as const, text: item.text }));
+      const blocks = extractBlocksFromArray(record.modelContent);
       if (blocks.length > 0) return blocks;
     }
     if (Array.isArray(record.content)) {
-      const blocks = record.content
-        .filter(
-          (item): item is { type: "text"; text: string } =>
-            Boolean(item) &&
-            typeof item === "object" &&
-            (item as { type?: unknown }).type === "text" &&
-            typeof (item as { text?: unknown }).text === "string",
-        )
-        .map((item) => ({ type: "text" as const, text: item.text }));
+      const blocks = extractBlocksFromArray(record.content);
       if (blocks.length > 0) return blocks;
     }
     if (record.canonicalOutput !== undefined) {
@@ -179,6 +215,7 @@ export async function startHostMcpBridge(
     options.context.limits?.executeTimeoutMs ??
     AGENT_GOVERNANCE_DEFAULTS.hostMcpBridgeTimeoutMs;
   const serverName = options.serverName ?? "kenfutwork-host";
+  let invocationCount = 0;
 
   const invokeHostTool = async (
     name: string,
@@ -188,6 +225,7 @@ export async function startHostMcpBridge(
     if (!toolNames.has(name)) {
       throw new Error(`工具不属于当前 Harness 目录：${name}`);
     }
+    invocationCount += 1;
     return executeWithTimeout(
       options.context.tools.execute(name, args, toolCallId),
       timeoutMs,
@@ -411,6 +449,7 @@ export async function startHostMcpBridge(
     secret,
     port: address.port,
     tools,
+    getInvocationCount: () => invocationCount,
     async close() {
       if (closed) return;
       closed = true;
@@ -497,4 +536,113 @@ export function withLoopbackNoProxy(
     .filter(Boolean);
   const merged = [...new Set([...existing, ...loopback])].join(",");
   return { ...env, NO_PROXY: merged, no_proxy: merged };
+}
+
+/**
+ * 外部 CLI 原生会话续聊句柄缓存（仅进程内有界保存，用于保留原厂上下文与 Prompt Cache）。
+ * 当工作目录、认证模式、上下文指纹（系统提示/模型/权限档位）或历史分支长度回退时自动失效，避免旧上下文污染。
+ */
+export interface ExternalSessionBinding {
+  externalSessionId: string;
+  cwd: string;
+  authMode: string;
+  contextFingerprint?: string;
+  syncedHostMessages: number;
+}
+
+export function buildExternalSessionFingerprint(input: {
+  systemPrompt: string;
+  model?: string | undefined;
+  sandboxMode?: string | undefined;
+  planEnabled?: boolean | undefined;
+}): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        input.systemPrompt,
+        input.model ?? "",
+        input.sandboxMode ?? "",
+        Boolean(input.planEnabled),
+      ]),
+    )
+    .digest("hex")
+    .slice(0, 16);
+}
+
+const MAX_EXTERNAL_SESSION_BINDINGS = 256;
+const externalSessionBindings = new Map<string, ExternalSessionBinding>();
+
+function externalSessionKey(
+  context: Pick<
+    AgentProviderContext,
+    "instanceId" | "conversationId" | "threadId"
+  >,
+  driverId: string,
+): string {
+  return JSON.stringify([
+    context.instanceId ?? "",
+    context.conversationId,
+    context.threadId ?? "",
+    driverId,
+  ]);
+}
+
+export function readExternalSessionBinding(
+  context: Pick<
+    AgentProviderContext,
+    "instanceId" | "conversationId" | "threadId"
+  >,
+  driverId: string,
+  expected: {
+    cwd: string;
+    authMode: string;
+    contextFingerprint?: string;
+    currentHostMessages: number;
+  },
+): ExternalSessionBinding | undefined {
+  const key = externalSessionKey(context, driverId);
+  const binding = externalSessionBindings.get(key);
+  if (!binding) return undefined;
+  if (
+    binding.cwd !== expected.cwd ||
+    binding.authMode !== expected.authMode ||
+    (expected.contextFingerprint !== undefined &&
+      binding.contextFingerprint !== expected.contextFingerprint) ||
+    expected.currentHostMessages < binding.syncedHostMessages
+  ) {
+    externalSessionBindings.delete(key);
+    return undefined;
+  }
+  return binding;
+}
+
+export function saveExternalSessionBinding(
+  context: Pick<
+    AgentProviderContext,
+    "instanceId" | "conversationId" | "threadId"
+  >,
+  driverId: string,
+  binding: ExternalSessionBinding,
+): void {
+  const key = externalSessionKey(context, driverId);
+  externalSessionBindings.delete(key);
+  externalSessionBindings.set(key, binding);
+  if (externalSessionBindings.size > MAX_EXTERNAL_SESSION_BINDINGS) {
+    const oldest = externalSessionBindings.keys().next().value;
+    if (oldest !== undefined) externalSessionBindings.delete(oldest);
+  }
+}
+
+export function clearExternalSessionBinding(
+  context: Pick<
+    AgentProviderContext,
+    "instanceId" | "conversationId" | "threadId"
+  >,
+  driverId: string,
+): void {
+  externalSessionBindings.delete(externalSessionKey(context, driverId));
+}
+
+export function clearAllExternalSessionBindings(): void {
+  externalSessionBindings.clear();
 }

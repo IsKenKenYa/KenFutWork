@@ -342,6 +342,11 @@ export interface PromptCompositionContext {
    * 作为提示段注入，保证插件规则每轮生效；与用户规则段同属 run 起始期事实。
    */
   pluginHookContext?: readonly string[];
+  /**
+   * 外部 Harness 使用自身原生文件/命令工具时为 true：
+   * 跳过内部文件工具与子代理操作手册提示段，只注入宿主领域能力协作说明。
+   */
+  externalNativeTools?: boolean | undefined;
   /** 自定义智能体显式关闭实例级默认 AGENTS.md 注入。 */
   omitInstanceInstructions?: boolean;
 }
@@ -504,6 +509,12 @@ export interface ToolDefinition {
   name: string;
   description: string;
   scope: ToolScope;
+  /**
+   * 工具能力层级（缺省 `host`）：
+   * - `primitive`：基础文件/搜索/终端/内置子任务工具；自带原生工具的外部 CLI（`capabilities.nativeTools === true`）默认保留自身原生能力，不经回环 MCP 重复注入。
+   * - `host`：KenFutWork 宿主领域与协作能力（画布、数据库、知识库、插件、Skill、外部 MCP、Goal、团队协作），按当前模式与安装态始终注入。
+   */
+  layer?: "primitive" | "host" | undefined;
   exposure?: "core" | "deferred" | undefined;
   /** 执行效果由可信属主声明；未知外部工具不能进入只读角色。 */
   access?: "read" | "write" | "execute" | undefined;

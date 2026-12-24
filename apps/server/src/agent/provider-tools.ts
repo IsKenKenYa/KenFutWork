@@ -1,5 +1,6 @@
 import type {
   RunToolResolutionContext,
+  ToolDefinition,
   ToolExecutionContext,
   ToolRegistry,
 } from "../kernel/types.js";
@@ -10,7 +11,7 @@ export function createAgentProviderTools(
   registry: ToolRegistry,
   resolution: RunToolResolutionContext,
   execution: ToolExecutionContext,
-  allowed: (name: string) => boolean = () => true,
+  allowed: (name: string, definition?: ToolDefinition) => boolean = () => true,
   authorize?: (
     name: string,
     args: Record<string, unknown>,
@@ -22,7 +23,7 @@ export function createAgentProviderTools(
     get catalog() {
       return registry
         .resolveRunTools(resolution)
-        .filter((tool) => allowed(tool.name))
+        .filter((tool) => allowed(tool.name, tool))
         .map((tool) => ({
           name: tool.name,
           description: tool.description,
@@ -35,7 +36,7 @@ export function createAgentProviderTools(
       const definition = registry
         .resolveRunTools(resolution)
         .find((tool) => tool.name === name);
-      if (!definition || !allowed(name))
+      if (!definition || !allowed(name, definition))
         throw new Error("工具不属于当前Task能力目录。");
       authorize?.(name, args, toolCallId);
       executing++;

@@ -26,14 +26,23 @@ export const CODE_MODE_PROMPT = `你在一个持久 Task 的真实工作目录�
 - 命令失败报告 stderr 与退出状态；搜索失败不能当作零命中。截断结果按继续指针取回，不凭摘要猜测完整内容。
 - 修改后运行适当的测试或编译并报告证据。副作用失败或响应丢失不能盲目重试，应先核实原调用及实际文件状态。`;
 
+/** 外部 CLI 自带原生编码工具时的精简宿主协作说明（避免与原厂文件/命令工具说明冲突）。 */
+export const EXTERNAL_NATIVE_HOST_PROMPT = `你正在 KenFutWork 工作台的持久 Task 中协作。
+- 本地文件读写、搜索、编辑与终端命令继续使用你自己的原生工具，工作目录已定位到当前任务目录。
+- 当任务涉及画布、受控数据库、知识库、专业插件、技能、项目记忆或团队协作时，调用宿主提供的 MCP 工具（服务名 \`kenfutwork-host\` 或 \`kenfutwork_host\`）。
+- 仅在当前授权目录与权限范围内操作；若宿主工具因审批或策略拒绝，请如实向用户说明原因。`;
+
 export const codeModePromptSection: PromptSectionDefinition = {
   name: "mode.code",
   order: 0,
   scope: "code",
-  resolve: (ctx) =>
-    ctx.scopeHandle?.preset === "code" && ctx.preset === "code"
-      ? CODE_MODE_PROMPT
-      : null,
+  resolve: (ctx) => {
+    if (ctx.scopeHandle?.preset !== "code" || ctx.preset !== "code")
+      return null;
+    return ctx.externalNativeTools
+      ? EXTERNAL_NATIVE_HOST_PROMPT
+      : CODE_MODE_PROMPT;
+  },
 };
 
 /** Design保持画布主区；文件工作指导只在真实Task句柄存在时贡献。 */
@@ -48,8 +57,10 @@ export const taskWorkDirectoryPromptSection: PromptSectionDefinition = {
   name: "task.work-directory",
   order: 0,
   scope: "design",
-  resolve: (ctx) =>
-    ctx.scopeHandle && ctx.preset === "design"
-      ? TASK_WORK_DIRECTORY_PROMPT
-      : null,
+  resolve: (ctx) => {
+    if (!ctx.scopeHandle || ctx.preset !== "design") return null;
+    return ctx.externalNativeTools
+      ? EXTERNAL_NATIVE_HOST_PROMPT
+      : TASK_WORK_DIRECTORY_PROMPT;
+  },
 };

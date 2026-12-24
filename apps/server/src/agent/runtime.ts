@@ -1715,29 +1715,35 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
         let requestedHarnessId: string | undefined;
         let pluggedProvider: AgentRuntimeProvider | undefined;
         try {
+          let deferredModelError: unknown;
           let resolvedModel = options.model;
           if (
             run.modelOverride &&
             options.modelProviders &&
             parseInstanceSpecifier(run.modelOverride)
           ) {
-            const execution = await resolveInstanceModelExecution({
-              actor: run.actor,
-              specifier: run.modelOverride,
-              invocation: run.modelInvocation,
-              providers: options.modelProviders,
-              catalog: options.modelCatalog,
-              headers: { sessionId: run.sessionId, threadId: run.threadId },
-            });
-            resolvedModel = execution.model;
-            run.usageMeta = {
-              provider: execution.owner.provider,
-              model: execution.owner.model,
-              ...(execution.owner.providerInstanceId
-                ? { providerInstanceId: execution.owner.providerInstanceId }
-                : {}),
-            };
-            modelCapabilities = execution.capabilities;
+            try {
+              const execution = await resolveInstanceModelExecution({
+                actor: run.actor,
+                specifier: run.modelOverride,
+                invocation: run.modelInvocation,
+                providers: options.modelProviders,
+                catalog: options.modelCatalog,
+                headers: { sessionId: run.sessionId, threadId: run.threadId },
+              });
+              resolvedModel = execution.model;
+              run.usageMeta = {
+                provider: execution.owner.provider,
+                model: execution.owner.model,
+                ...(execution.owner.providerInstanceId
+                  ? { providerInstanceId: execution.owner.providerInstanceId }
+                  : {}),
+              };
+              modelCapabilities = execution.capabilities;
+            } catch (modelError) {
+              // 待确认最终 Harness 驱动后再决定是否抛出：外部 CLI 原生登录不依赖宿主 BYOK 凭据。
+              deferredModelError = modelError;
+            }
           } else if (resolvedModel) {
             run.usageMeta = {
               provider: resolvedModel.protocol,
@@ -2037,6 +2043,13 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             throw new ClientFacingRunError(
               `未找到已注册的 Harness 驱动：${requestedHarnessId}。`,
             );
+          if (
+            deferredModelError !== undefined &&
+            !options.runtimeProvider &&
+            !pluggedProvider
+          ) {
+            throw deferredModelError;
+          }
 
           // 统一后台任务注册表（DEC-15）：每 run 一个（状态随 run 生命周期，
           // 纯内存——run 结束即无意义）；并发上限来自治理设置
@@ -2486,7 +2499,14 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
               ? { omitInstanceInstructions: true }
               : {}),
           };
+          const activeHarnessProvider =
+            options.runtimeProvider ?? pluggedProvider;
+          const externalNativeTools =
+            activeHarnessProvider?.capabilities?.nativeTools === true;
           const initialPolicy = await codeApproval?.resolve();
+          if (externalNativeTools) {
+            promptCompositionContext.externalNativeTools = true;
+          }
           if (run.scopeHandle) {
             promptCompositionContext.scopeHandle = run.scopeHandle;
             promptCompositionContext.executionScope =
@@ -2683,6 +2703,26 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
               }
             : undefined;
           const harnessThreadId = run.threadId;
+          const scopeSnapshot = run.scopeHandle?.describe();
+          const workingDirectory =
+            scopeSnapshot?.rootDirectory ?? backendResult.sandboxDir;
+          const additionalDirectories =
+            scopeSnapshot?.additionalDirectories.map((entry) => ({
+              path: entry.path,
+              access: entry.access,
+            }));
+          const effectivePlanEnabled =
+            initialPolicy?.planEnabled === true ||
+            initialPolicy?.mode === "plan" ||
+            run.executionMode === "plan";
+          const hostRegisteredToolNames = kernelToolRegistry
+            ? new Set<string>([
+                ...kernelToolRegistry.list().map((tool) => tool.name),
+                ...kernelToolRegistry
+                  .resolveRunTools(toolResolutionContext)
+                  .map((tool) => tool.name),
+              ])
+            : undefined;
           providerContext = {
             systemPrompt,
             instanceId: run.actor.instanceId,
@@ -2693,6 +2733,17 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
             conversationId: run.conversationId,
             ...(requestedHarnessId ? { harnessId: requestedHarnessId } : {}),
             ...(run.sender ? { sender: run.sender } : {}),
+            ...(workingDirectory ? { workingDirectory } : {}),
+            ...(additionalDirectories?.length ? { additionalDirectories } : {}),
+            ...(scopeSnapshot?.sandboxMode
+              ? { sandboxMode: scopeSnapshot.sandboxMode }
+              : {}),
+            ...(initialPolicy?.mode
+              ? { approvalMode: initialPolicy.mode }
+              : {}),
+            planEnabled: effectivePlanEnabled,
+            ...(externalNativeTools ? { externalNativeTools: true } : {}),
+            ...(hostRegisteredToolNames ? { hostRegisteredToolNames } : {}),
             ...(modelRoute ? { modelRoute } : {}),
             limits: {
               maxTurns: governanceMaxTurns,
@@ -2760,7 +2811,19 @@ export function createAgentRunService(options: CreateAgentRuntimeOptions) {
                   kernelToolRegistry,
                   toolResolutionContext,
                   runToolContext,
-                  (name) => toolAllowedForRun(run, name),
+                  (name, definition) => {
+                    if (!toolAllowedForRun(run, name)) return false;
+                    // 自带原生工具的外部 CLI 保留自身文件与命令工具，仅通过工具桥暴露宿主领域能力；
+                    // 若调用方通过 toolAllowlist 显式点名则保留。
+                    if (
+                      externalNativeTools &&
+                      definition?.layer === "primitive" &&
+                      !run.toolAllowlist?.includes(name)
+                    ) {
+                      return false;
+                    }
+                    return true;
+                  },
                   (name, args, toolCallId) => {
                     const verdict = toolGate?.(name, undefined, args);
                     if (verdict && !verdict.allowed) {
