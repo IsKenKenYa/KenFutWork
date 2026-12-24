@@ -424,6 +424,84 @@ it("独立编辑媒体供应商配置保留已有凭据授权范围，不依赖�
   ]);
 });
 
+it("在编辑媒体供应商弹窗内点击模型行的测试按钮立即打开测试弹窗并定位到对应模型", async () => {
+  const driverWithTwoModels: InstalledMediaDriver = {
+    ...SAMPLE_ENABLED_DRIVER,
+    configured: true,
+    currentVersion: {
+      ...SAMPLE_ENABLED_DRIVER.currentVersion,
+      manifest: {
+        ...SAMPLE_ENABLED_DRIVER.currentVersion.manifest,
+        connectionFields: [
+          { key: "apiKey", label: "API Key", secret: true, required: true },
+        ],
+        models: [
+          {
+            id: "acme-v1",
+            name: "Acme V1",
+            capability: "image",
+            execution: "sync",
+            parameters: [],
+          },
+          {
+            id: "acme-v2",
+            name: "Acme V2",
+            capability: "video",
+            execution: "async",
+            parameters: [],
+          },
+        ],
+      },
+    },
+  };
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/media-drivers") && method === "GET") {
+        return Response.json({ drivers: [driverWithTwoModels] });
+      }
+      if (
+        url.endsWith("/api/media-drivers/acme-image/config") &&
+        method === "GET"
+      ) {
+        return Response.json({
+          connection: {
+            id: "44444444-4444-4444-8444-444444444444",
+            installationId: driverWithTwoModels.installationId,
+            driverVersionId: driverWithTwoModels.currentVersion.id,
+            revision: 1,
+            credentialOrigins: ["https://api.acme.example.test"],
+            values: {},
+            secretKeys: ["apiKey"],
+            createdAt: "2026-12-24T00:00:00.000Z",
+          },
+        });
+      }
+      return Response.json({}, { status: 404 });
+    }),
+  );
+
+  renderPanel([]);
+  await screen.findByText("Acme 图像驱动");
+  await userEvent.click(screen.getByRole("button", { name: "编辑" }));
+  const configDialog = await screen.findByTestId("media-driver-config-dialog");
+  const testButtons = within(configDialog).getAllByRole("button", {
+    name: "测试",
+  });
+  expect(testButtons).toHaveLength(2);
+  await userEvent.click(testButtons[1]!);
+
+  const testDialog = await screen.findByTestId("media-driver-test-dialog");
+  expect(screen.queryByTestId("media-driver-config-dialog")).toBeNull();
+  expect(
+    within(testDialog).getByRole("combobox", { name: "测试模型" }).textContent,
+  ).toContain("Acme V2");
+  expect(within(testDialog).getByText("已配置")).toBeTruthy();
+});
+
 const SAMPLE_ENABLED_DRIVER: InstalledMediaDriver = {
   id: "acme-image",
   installationId: "11111111-1111-4111-8111-111111111111",

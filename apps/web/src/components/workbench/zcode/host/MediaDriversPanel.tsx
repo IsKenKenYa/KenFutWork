@@ -565,6 +565,7 @@ export function MediaDriversPanel({
     if (activeConfigDriver?.id !== driver.id) {
       resetConfigState();
     }
+    setConfigDriver(null);
     setTestingState({
       driver,
       ...(initialModelId ? { initialModelId } : {}),
