@@ -12,6 +12,7 @@
 
 const PATTERNS: Array<{ test: RegExp; window: number }> = [
   // OpenAI
+  { test: /^gpt-6|^gpt-5\.6/i, window: 1_050_000 },
   { test: /^gpt-4\.1/i, window: 1_047_576 },
   { test: /^gpt-5/i, window: 400_000 },
   { test: /^gpt-4o|^gpt-4-turbo|^gpt-4\.5/i, window: 128_000 },
@@ -20,19 +21,24 @@ const PATTERNS: Array<{ test: RegExp; window: number }> = [
   { test: /^claude/i, window: 200_000 },
   // Google
   { test: /^gemini/i, window: 1_048_576 },
+  // xAI Grok
+  { test: /^grok-4/i, window: 256_000 },
+  { test: /^grok/i, window: 131_072 },
   // 智谱 GLM：4.5/4.6 公开 200k，5.x 公开 1M
   { test: /^glm-5/i, window: 1_000_000 },
   { test: /^glm/i, window: 200_000 },
   // DeepSeek：v3.x 128k，v4 起 1M
   { test: /^deepseek-v4|^deepseek-chat-v4/i, window: 1_000_000 },
   { test: /^deepseek/i, window: 128_000 },
-  // 阿里 Qwen：131072
+  // 阿里 Qwen：Qwen3 系列 256k，其余 128k
+  { test: /^qwen3/i, window: 262_144 },
   { test: /^qwen/i, window: 131_072 },
-  // 月之暗面 Kimi：131072
+  // 月之暗面 Kimi：K2/K3 系列 256k，其余 128k
+  { test: /^kimi-k[23]/i, window: 262_144 },
   { test: /^kimi|^moonshot/i, window: 131_072 },
   // MiniMax：1M
   { test: /^minimax|^abab/i, window: 1_000_000 },
-  // 字节豆包：256k
+  // 字节豆包 / Seed：256k
   { test: /^doubao|^seed/i, window: 256_000 },
   // 讯飞星火：128k
   { test: /^spark|^generalv/i, window: 128_000 },

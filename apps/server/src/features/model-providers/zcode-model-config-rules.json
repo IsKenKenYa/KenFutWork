@@ -642,6 +642,104 @@
       }
     },
     {
+      "modelMatch": ".*gpt-6(?:\\.[0-9]+|-(?:sol|terra|luna|pro|mini|nano))(?:[.\\-:/\\[].*)?",
+      "config": {
+        "properties": {
+          "contextWindow": 1050000,
+          "inputFormat": {
+            "supportsImage": true,
+            "supportsVideo": false,
+            "supportsAudio": false,
+            "supportsPdf": true
+          },
+          "supportsJsonSchemaOutput": true
+        },
+        "optionSpecs": {
+          "reasoningLevel": {
+            "values": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ]
+          },
+          "maxOutputTokens": {
+            "max": 128000
+          }
+        }
+      }
+    },
+    {
+      "modelMatch": ".*(?:doubao-)?seed-2(?:\\.[0-9]+)?(?:-(?:pro|lite|mini|code))?(?:[.\\-:/\\[].*)?",
+      "config": {
+        "properties": {
+          "contextWindow": 256000,
+          "inputFormat": {
+            "supportsImage": true,
+            "supportsVideo": true,
+            "supportsAudio": false,
+            "supportsPdf": true
+          },
+          "supportsJsonSchemaOutput": true
+        },
+        "optionSpecs": {
+          "reasoningLevel": {
+            "values": [
+              "minimal",
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "maxOutputTokens": {
+            "max": 32000
+          }
+        }
+      }
+    },
+    {
+      "modelMatch": ".*(?:doubao-)?seed-1(?:\\.[0-9]+)?(?:[.\\-:/\\[].*)?",
+      "config": {
+        "properties": {
+          "contextWindow": 256000,
+          "inputFormat": {
+            "supportsImage": true,
+            "supportsVideo": true,
+            "supportsAudio": false,
+            "supportsPdf": false
+          },
+          "supportsJsonSchemaOutput": true
+        },
+        "optionSpecs": {
+          "reasoningLevel": {
+            "values": [
+              "disabled",
+              "enabled"
+            ]
+          },
+          "maxOutputTokens": {
+            "max": 32000
+          }
+        }
+      }
+    },
+    {
+      "modelMatch": ".*doubao-1\\.5(?:[.\\-:/\\[].*)?",
+      "config": {
+        "properties": {
+          "contextWindow": 256000,
+          "supportsJsonSchemaOutput": true
+        },
+        "optionSpecs": {
+          "maxOutputTokens": {
+            "max": 16384
+          }
+        }
+      }
+    },
+    {
       "modelMatch": ".*gpt-5\\.4(?:-20\\d{2}(?:-?\\d{2}){2})?(?:[:/\\[].*)?",
       "config": {
         "properties": {
@@ -2499,6 +2597,39 @@
         "optionSpecs": {
           "reasoningLevel": {
             "map": "{\n  \"reasoning\": {\n    \"effort\": reasoningLevel\n  }\n}"
+          }
+        }
+      }
+    },
+    {
+      "modelMatch": ".*gpt-6(?:\\.[0-9]+|-(?:sol|terra|luna|pro|mini|nano))(?:[.\\-:/\\[].*)?",
+      "apiTypeMatch": "openai-responses",
+      "config": {
+        "optionSpecs": {
+          "reasoningLevel": {
+            "map": "{\n  \"reasoning\": {\n    \"effort\": reasoningLevel\n  }\n}"
+          }
+        }
+      }
+    },
+    {
+      "modelMatch": ".*gpt-6(?:\\.[0-9]+|-(?:sol|terra|luna|pro|mini|nano))(?:[.\\-:/\\[].*)?",
+      "apiTypeMatch": "openai-chat-completions",
+      "config": {
+        "optionSpecs": {
+          "reasoningLevel": {
+            "map": "{\"reasoning_effort\": reasoningLevel}"
+          }
+        }
+      }
+    },
+    {
+      "modelMatch": ".*(?:doubao-)?seed-2(?:\\.[0-9]+)?(?:-(?:pro|lite|mini|code))?(?:[.\\-:/\\[].*)?",
+      "apiTypeMatch": "openai-chat-completions",
+      "config": {
+        "optionSpecs": {
+          "reasoningLevel": {
+            "map": "{\"reasoning_effort\": reasoningLevel}"
           }
         }
       }

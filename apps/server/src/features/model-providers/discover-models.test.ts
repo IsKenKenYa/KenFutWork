@@ -59,6 +59,9 @@ describe("discover-models", () => {
     expect(inferModelCapability("flux-pro-1.1")).toBe("image");
     expect(inferModelCapability("kling-v2-master")).toBe("video");
     expect(inferModelCapability("sora-2")).toBe("video");
+    expect(inferModelCapability("wan3.0-video")).toBe("video");
+    expect(inferModelCapability("minimax-h3-g")).toBe("video");
+    expect(inferModelCapability("seed-audio-1.5")).toBe("audio");
     expect(inferModelCapability("whisper-1")).toBe("asr");
     expect(inferModelCapability("gpt-4o-mini-tts")).toBe("tts");
     expect(inferModelCapability("text-embedding-3-large")).toBe("embedding");
@@ -127,5 +130,45 @@ describe("discover-models", () => {
         },
       ),
     ).rejects.toThrow("远端返回 HTTP 401：bad key [已隐藏]");
+  });
+
+  it("models.dev 未收录的主流新模型回退规则表补齐基础信息与能力归类", async () => {
+    const result = await discoverRemoteModels(
+      async () =>
+        new Response(
+          JSON.stringify({
+            data: [
+              { id: "gpt-6.1-sol" },
+              { id: "seed-2.0-lite" },
+              { id: "seed-audio-1.5" },
+              { id: "wan3.0-video" },
+            ],
+          }),
+          { status: 200 },
+        ),
+      {
+        protocol: "openai-compatible",
+        baseUrl: "https://relay.example.test",
+        apiKey: "TEST_TOKEN",
+      },
+    );
+
+    const byId = new Map(result.models.map((item) => [item.id, item]));
+    expect(byId.get("gpt-6.1-sol")).toMatchObject({
+      capability: "chat",
+      contextWindow: 1_050_000,
+      maxOutputTokens: 128_000,
+      vision: true,
+      reasoning: true,
+    });
+    expect(byId.get("seed-2.0-lite")).toMatchObject({
+      capability: "chat",
+      contextWindow: 256_000,
+      maxOutputTokens: 32_000,
+      vision: true,
+      reasoning: true,
+    });
+    expect(byId.get("seed-audio-1.5")?.capability).toBe("audio");
+    expect(byId.get("wan3.0-video")?.capability).toBe("video");
   });
 });

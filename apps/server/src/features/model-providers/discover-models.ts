@@ -3,10 +3,18 @@ import type {
   ProviderModelDiscoverResponse,
   ProviderProtocol,
 } from "@kenfutwork/shared";
-import { inferModelCapability } from "@kenfutwork/shared";
+import { inferModelCapability, knownContextWindow } from "@kenfutwork/shared";
+import { parseZCodeBuiltinModelConfigRules } from "@zcode/provider";
 import { normalizeProviderBaseUrl } from "../../providers/base-url.js";
 import { loadBundledModelsDevSnapshot } from "./models-dev-bundled.js";
 import { findModelsDevModel } from "./models-dev-snapshot.js";
+import modelRules from "./zcode-model-config-rules.json" with { type: "json" };
+
+const builtinModelRules = parseZCodeBuiltinModelConfigRules(modelRules);
+const wildcardFallbackRule = builtinModelRules.resolve({
+  providerId: "__fallback__",
+  modelId: "__unmatched_wildcard_probe__",
+});
 
 export interface DiscoverModelsTarget {
   protocol: ProviderProtocol;
@@ -196,14 +204,58 @@ export async function discoverRemoteModels(
     .map((item) => {
       const hit = findModelsDevModel(snapshot, item.id, preferred)?.model;
       const capability = inferModelCapability(item.id, hit?.modalities?.output);
+      const resolvedRule =
+        capability === "chat"
+          ? builtinModelRules.resolve({
+              providerId: "__discover__",
+              modelId: item.id,
+            })
+          : undefined;
+      const ruleMatchedSpecific =
+        resolvedRule !== undefined &&
+        JSON.stringify(resolvedRule.toJSON()) !==
+          JSON.stringify(wildcardFallbackRule.toJSON());
+      const ruleContext = ruleMatchedSpecific
+        ? resolvedRule?.properties?.contextWindow
+        : undefined;
+      const ruleMaxOutput = ruleMatchedSpecific
+        ? resolvedRule?.optionSpecs?.maxOutputTokens?.max
+        : undefined;
+      const ruleVision = ruleMatchedSpecific
+        ? resolvedRule?.properties?.inputFormat?.supportsImage
+        : undefined;
+      const ruleReasoningValues = ruleMatchedSpecific
+        ? resolvedRule?.optionSpecs?.reasoningLevel?.values?.filter(
+            (v) => v !== "disabled" && v !== "none" && v !== "off",
+          )
+        : undefined;
+      const contextWindow =
+        hit?.limit?.context ??
+        ruleContext ??
+        (capability === "chat"
+          ? (knownContextWindow(item.id) ?? undefined)
+          : undefined);
+      const maxOutputTokens = hit?.limit?.output ?? ruleMaxOutput;
+      const vision =
+        hit?.modalities?.input?.includes("image") || ruleVision === true
+          ? true
+          : undefined;
+      const reasoning =
+        hit?.reasoning ||
+        (ruleReasoningValues && ruleReasoningValues.length > 0)
+          ? true
+          : undefined;
       const model: DiscoveredProviderModel = {
         id: item.id,
         name: item.name ?? hit?.name ?? item.id,
         capability,
-        ...(hit?.limit?.context ? { contextWindow: hit.limit.context } : {}),
-        ...(hit?.limit?.output ? { maxOutputTokens: hit.limit.output } : {}),
-        ...(hit?.modalities?.input?.includes("image") ? { vision: true } : {}),
-        ...(hit?.reasoning ? { reasoning: true } : {}),
+        ...(contextWindow ? { contextWindow } : {}),
+        ...(maxOutputTokens ? { maxOutputTokens } : {}),
+        ...(vision ? { vision: true } : {}),
+        ...(reasoning ? { reasoning: true } : {}),
+        ...(ruleReasoningValues?.length
+          ? { reasoningEfforts: [...ruleReasoningValues] }
+          : {}),
         ...(item.ownedBy ? { ownedBy: item.ownedBy } : {}),
       };
       return model;

@@ -15,6 +15,10 @@ describe("上下文窗口兜底表", () => {
     expect(knownContextWindow("glm-5.3-flash")).toBe(1_000_000);
     expect(knownContextWindow("glm-4.6")).toBe(200_000);
     expect(knownContextWindow("gpt-4o-mini")).toBe(128_000);
+    expect(knownContextWindow("gpt-6.1-sol")).toBe(1_050_000);
+    expect(knownContextWindow("seed-2.0-lite")).toBe(256_000);
+    expect(knownContextWindow("qwen3-max")).toBe(262_144);
+    expect(knownContextWindow("grok-4")).toBe(256_000);
     expect(knownContextWindow("c0ff5970:glm-5.3-flash")).toBe(1_000_000);
   });
 

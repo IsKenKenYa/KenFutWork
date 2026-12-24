@@ -83,31 +83,39 @@ export function inferModelCapability(
   )
     return "embedding";
   if (
-    /(?:^|[/._-])(?:whisper|transcribe|asr|sensevoice|paraformer|speech-to-text)/i.test(
+    /(?:^|[/._-])(?:whisper|transcribe|asr|sensevoice|paraformer|fun-asr|speech-to-text)/i.test(
       id,
     )
   )
     return "asr";
   if (
-    /(?:^|[/._-])(?:tts|text-to-speech|kokoro|cosyvoice|fish-speech|speech-0)/i.test(
+    /(?:^|[/._-])(?:tts|text-to-speech|kokoro|cosyvoice|fish-speech|speech-[02])/i.test(
       id,
     )
   )
     return "tts";
   if (
     output.includes("video") ||
-    /(?:^|[/._-])(?:sora|veo|kling|seedance|runway|luma|pika|vidu|hailuo|wan2|cogvideo|video-0)/i.test(
+    /(?:^|[/._-])(?:sora|veo|kling|seedance|runway|luma|pika|vidu|hailuo|minimax-h\d|wan\d|jimeng|cogvideo|hunyuan-video|ltx-video|mochi|skyreels|pixverse|video-0)/i.test(
       id,
-    )
+    ) ||
+    /(?:^|[/._-])[^/\s]+-video(?:$|[-.\d])/i.test(id)
   )
     return "video";
   if (
     (output.includes("image") && !output.includes("text")) ||
-    /(?:^|[/._-])(?:(?:gemini|gpt|chatgpt)(?:-[^/]+)?-image(?:$|[-.])|dall-e|imagen|flux|seedream|ideogram|midjourney|recraft|kolors|cogview|sdxl|stable-diffusion|nano-banana)/i.test(
+    /(?:^|[/._-])(?:(?:gemini|gpt|chatgpt|qwen|hunyuan|jimeng|z)(?:-[^/]+)?-image(?:$|[-.\d])|dall-e|imagen|flux|seedream|ideogram|midjourney|recraft|kolors|cogview|sdxl|stable-diffusion|nano-banana)/i.test(
       id,
     )
   )
     return "image";
+  if (
+    /(?:^|[/._-])(?:seed-audio|qwen[\d.]*-audio|step-audio|gpt-[^/]*-audio|gemini-[^/]*-audio|minimax-audio)/i.test(
+      id,
+    ) ||
+    /(?:^|[/._-])[^/\s]+-audio(?:$|[-.\d])/i.test(id)
+  )
+    return "audio";
   if (output.includes("audio") && !output.includes("text")) return "tts";
   return "chat";
 }
