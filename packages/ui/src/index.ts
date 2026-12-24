@@ -237,6 +237,25 @@ export {
   type StylePackModePalette,
 } from "./theme/style-packs.js";
 export {
+  BUILTIN_WALLPAPERS,
+  clearLocalWallpaperDataUrl,
+  compressWallpaperImageFile,
+  getBuiltinWallpaper,
+  getCachedLocalWallpaperDataUrl,
+  isSafeLocalWallpaperDataUrl,
+  isWallpaperActive,
+  loadLocalWallpaperDataUrl,
+  resolveWallpaperBackgroundCss,
+  saveLocalWallpaperDataUrl,
+  subscribeLocalWallpaper,
+  WALLPAPER_LOCAL_CHANGE_EVENT,
+  WallpaperBackdrop,
+  type WallpaperBackdropProps,
+  type WallpaperPresetDefinition,
+  WallpaperSelector,
+  type WallpaperSelectorProps,
+} from "./theme/wallpapers.js";
+export {
   parseVizSpec,
   VizBlock,
   type VizPoint,

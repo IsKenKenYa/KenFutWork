@@ -286,4 +286,28 @@ describe("五维外观引擎 DOM 同步与迁移", () => {
     expect(prompt).toContain("4.5:1");
     unregister();
   });
+
+  it("启用壁纸时同步 data-kf-wallpaper 属性与强度/模糊变量，关闭壁纸时彻底清理", () => {
+    const root = document.createElement("div");
+    const withWallpaper = mergeAppearanceSettings(DEFAULT_APPEARANCE_SETTINGS, {
+      wallpaper: {
+        kind: "preset",
+        presetId: "prism-silk",
+        opacity: 75,
+        blurPx: 8,
+      },
+    });
+
+    applyAppearanceToDocument(withWallpaper, "dark", root);
+    expect(root.getAttribute("data-kf-wallpaper")).toBe("active");
+    expect(root.getAttribute("data-kf-wallpaper-kind")).toBe("preset");
+    expect(root.style.getPropertyValue("--kf-wallpaper-opacity")).toBe("0.75");
+    expect(root.style.getPropertyValue("--kf-wallpaper-blur")).toBe("8px");
+
+    applyAppearanceToDocument(DEFAULT_APPEARANCE_SETTINGS, "dark", root);
+    expect(root.getAttribute("data-kf-wallpaper")).toBeNull();
+    expect(root.getAttribute("data-kf-wallpaper-kind")).toBeNull();
+    expect(root.style.getPropertyValue("--kf-wallpaper-opacity")).toBe("");
+    expect(root.style.getPropertyValue("--kf-wallpaper-blur")).toBe("");
+  });
 });

@@ -413,32 +413,58 @@ export function SheetContent({
   className,
   children,
   closeLabel = "关闭抽屉",
+  disableGlass = false,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   side?: keyof typeof SHEET_SIDE_CLASS;
   closeLabel?: string;
+  disableGlass?: boolean;
 }) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const blocksGlassLayer =
+    typeof className === "string" && DIALOG_BLOCKS_GLASS_RE.test(className);
+  const enableGlass = liquidGlass.active && !disableGlass && !blocksGlassLayer;
+  const GlassLayer = enableGlass ? liquidGlass.kit?.GlassLayer : undefined;
+
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="sheet-content"
         data-side={side}
+        data-glass-host={enableGlass ? "" : undefined}
         className={cn(
-          "fixed z-50 flex flex-col gap-4 overflow-y-auto bg-[var(--kf-popover)] p-5 text-sm text-[var(--kf-fg)] shadow-[var(--kf-shadow-lg)] duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+          "fixed z-50 flex flex-col gap-4 bg-[var(--kf-popover)] text-sm text-[var(--kf-fg)] shadow-[var(--kf-shadow-lg)] duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
           SHEET_SIDE_CLASS[side],
+          enableGlass ? "p-0" : "overflow-y-auto p-5",
           className,
+          enableGlass && "overflow-visible p-0",
         )}
         {...props}
       >
-        {children}
+        {GlassLayer ? (
+          <GlassLayer surface="hybrid" floating swell={false} />
+        ) : null}
+        {enableGlass ? (
+          <div
+            data-slot="sheet-scroll"
+            className={cn(
+              "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5",
+              side === "bottom" && "pb-[max(1.25rem,var(--kf-safe-bottom))]",
+            )}
+          >
+            {children}
+          </div>
+        ) : (
+          children
+        )}
         <DialogPrimitive.Close asChild>
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
             aria-label={closeLabel}
-            className="absolute top-3 right-3"
+            className="absolute top-3 right-3 z-20"
           >
             <XIcon aria-hidden="true" className="size-4" />
           </Button>
@@ -566,18 +592,43 @@ export function ContextMenuTrigger(
 
 export function ContextMenuContent({
   className,
+  children,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Content>) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassLayer = liquidGlass.active
+    ? liquidGlass.kit?.GlassLayer
+    : undefined;
+
   return (
     <ContextMenuPrimitive.Portal>
       <ContextMenuPrimitive.Content
         data-slot="context-menu-content"
+        data-glass-host={liquidGlass.active ? "" : undefined}
         className={cn(
-          "z-[60] flex min-w-44 origin-(--radix-context-menu-content-transform-origin) flex-col gap-0.5 overflow-hidden rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "z-[60] flex max-h-[80dvh] min-w-44 origin-(--radix-context-menu-content-transform-origin) flex-col gap-0.5 rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          liquidGlass.active
+            ? "shadow-[var(--kf-shadow-md)]"
+            : "overflow-hidden !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
           className,
+          liquidGlass.active && "overflow-visible",
         )}
         {...props}
-      />
+      >
+        {GlassLayer ? (
+          <GlassLayer surface="hybrid" floating swell={false} />
+        ) : null}
+        {liquidGlass.active ? (
+          <div
+            data-slot="context-menu-scroll"
+            className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto"
+          >
+            {children}
+          </div>
+        ) : (
+          children
+        )}
+      </ContextMenuPrimitive.Content>
     </ContextMenuPrimitive.Portal>
   );
 }
@@ -650,17 +701,44 @@ export function ContextMenuSubTrigger({
 
 export function ContextMenuSubContent({
   className,
+  children,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.SubContent>) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassLayer = liquidGlass.active
+    ? liquidGlass.kit?.GlassLayer
+    : undefined;
+
   return (
-    <ContextMenuPrimitive.SubContent
-      data-slot="context-menu-sub-content"
-      className={cn(
-        "z-[60] flex min-w-32 origin-(--radix-context-menu-content-transform-origin) flex-col gap-0.5 overflow-hidden rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-        className,
-      )}
-      {...props}
-    />
+    <ContextMenuPrimitive.Portal>
+      <ContextMenuPrimitive.SubContent
+        data-slot="context-menu-sub-content"
+        data-glass-host={liquidGlass.active ? "" : undefined}
+        className={cn(
+          "z-[60] flex max-h-[80dvh] min-w-32 origin-(--radix-context-menu-content-transform-origin) flex-col gap-0.5 rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          liquidGlass.active
+            ? "shadow-[var(--kf-shadow-md)]"
+            : "overflow-hidden !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
+          className,
+          liquidGlass.active && "overflow-visible",
+        )}
+        {...props}
+      >
+        {GlassLayer ? (
+          <GlassLayer surface="hybrid" floating swell={false} />
+        ) : null}
+        {liquidGlass.active ? (
+          <div
+            data-slot="context-menu-sub-scroll"
+            className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto"
+          >
+            {children}
+          </div>
+        ) : (
+          children
+        )}
+      </ContextMenuPrimitive.SubContent>
+    </ContextMenuPrimitive.Portal>
   );
 }
 
@@ -689,6 +767,7 @@ export function TooltipContent({
   sideOffset = 6,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Content>) {
+  const { active: liquidGlassActive } = useLiquidGlassRuntime();
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content
@@ -696,6 +775,8 @@ export function TooltipContent({
         sideOffset={sideOffset}
         className={cn(
           "z-50 max-w-xs rounded-[var(--kf-radius-sm)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] px-2.5 py-1.5 text-xs text-[var(--kf-fg)] shadow-[var(--kf-shadow-sm)]",
+          liquidGlassActive &&
+            "rounded-[var(--kf-radius-md)] bg-[color-mix(in_oklab,var(--kf-popover)_78%,transparent)] backdrop-blur-md",
           className,
         )}
         {...props}

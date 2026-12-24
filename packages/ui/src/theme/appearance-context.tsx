@@ -17,6 +17,12 @@ import {
   writeCachedAppearance,
 } from "./engine.js";
 import type { ResolvedColorScheme } from "./style-packs.js";
+import {
+  clearLocalWallpaperDataUrl,
+  getCachedLocalWallpaperDataUrl,
+  loadLocalWallpaperDataUrl,
+  subscribeLocalWallpaper,
+} from "./wallpapers.js";
 
 export interface AppearanceContextValue {
   settings: AppearanceSettings;
@@ -123,10 +129,31 @@ export function AppearanceProvider({
     [settings, resolvedScheme],
   );
 
+  const [localWallpaperRev, setLocalWallpaperRev] = React.useState(0);
+
+  React.useEffect(() => {
+    const unsub = subscribeLocalWallpaper(() => {
+      setLocalWallpaperRev((rev) => rev + 1);
+    });
+    if (
+      settings.wallpaper.kind === "custom" &&
+      settings.wallpaper.hasLocalImage
+    ) {
+      void loadLocalWallpaperDataUrl();
+    }
+    return unsub;
+  }, [settings.wallpaper.kind, settings.wallpaper.hasLocalImage]);
+
   React.useEffect(() => {
     if (!applyToDocument || typeof document === "undefined") return;
-    applyAppearanceToDocument(settings, resolvedScheme);
-  }, [applyToDocument, resolvedScheme, settings]);
+    void localWallpaperRev;
+    applyAppearanceToDocument(
+      settings,
+      resolvedScheme,
+      undefined,
+      getCachedLocalWallpaperDataUrl(),
+    );
+  }, [applyToDocument, localWallpaperRev, resolvedScheme, settings]);
 
   const onPersistRef = React.useRef(onPersist);
   onPersistRef.current = onPersist;
@@ -168,7 +195,9 @@ export function AppearanceProvider({
       geometry: { ...DEFAULT_APPEARANCE_SETTINGS.geometry },
       layout: { ...DEFAULT_APPEARANCE_SETTINGS.layout },
       canvasSync: { ...DEFAULT_APPEARANCE_SETTINGS.canvasSync },
+      wallpaper: { ...DEFAULT_APPEARANCE_SETTINGS.wallpaper },
     };
+    void clearLocalWallpaperDataUrl();
     updateAppearance(resetPatch);
   }, [updateAppearance]);
 

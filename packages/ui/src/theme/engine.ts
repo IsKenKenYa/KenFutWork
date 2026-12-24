@@ -22,6 +22,7 @@ import {
   type ResolvedColorScheme,
   resolveBuiltinStylePack,
 } from "./style-packs.js";
+import { isWallpaperActive } from "./wallpapers.js";
 
 const KNOWN_CANVAS_PRESET_SET = new Set<string>(APPEARANCE_CANVAS_PRESET_IDS);
 
@@ -136,6 +137,7 @@ export function applyAppearanceToDocument(
   settings: AppearanceSettings,
   scheme: ResolvedColorScheme,
   target?: HTMLElement,
+  localWallpaperDataUrl?: string | null,
 ): void {
   if (typeof document === "undefined" && !target) return;
   const root = target ?? document.documentElement;
@@ -210,6 +212,27 @@ export function applyAppearanceToDocument(
   root.setAttribute("data-kf-sidebar", settings.layout.sidebar);
   root.setAttribute("data-kf-chat", settings.layout.chatFlow);
   root.setAttribute("data-kf-chrome", settings.layout.panelChrome);
+
+  const wallpaperActive = isWallpaperActive(
+    settings.wallpaper,
+    localWallpaperDataUrl,
+  );
+  if (wallpaperActive) {
+    root.setAttribute("data-kf-wallpaper", "active");
+    root.setAttribute("data-kf-wallpaper-kind", settings.wallpaper.kind);
+    root.style.setProperty(
+      "--kf-wallpaper-opacity",
+      String(settings.wallpaper.opacity / 100),
+    );
+    root.style.setProperty(
+      "--kf-wallpaper-blur",
+      `${settings.wallpaper.blurPx}px`,
+    );
+    appliedDynamicKeys.push("--kf-wallpaper-opacity", "--kf-wallpaper-blur");
+  } else {
+    root.removeAttribute("data-kf-wallpaper");
+    root.removeAttribute("data-kf-wallpaper-kind");
+  }
 
   const dynamicTokens: Record<string, string> = {};
   if (resolved && resolved.kind !== "builtin") {

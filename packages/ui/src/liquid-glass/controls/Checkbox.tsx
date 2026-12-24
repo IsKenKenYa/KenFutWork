@@ -4,7 +4,14 @@
 // Needs @ui-sdk/core and @ui-sdk/react.
 
 import { Checkbox as CheckboxControl } from "@ui-sdk/react/checkbox";
-import { type ReactNode, useId, useRef } from "react";
+import {
+  type ComponentPropsWithoutRef,
+  type ReactNode,
+  type Ref,
+  useId,
+  useRef,
+  useState,
+} from "react";
 
 import { roundRect, scaleOptics } from "./glass/draw";
 import {
@@ -17,10 +24,23 @@ import {
 } from "./glass/physics";
 import { type GlassTokens, glassTokens } from "./glass/tokens";
 import { useGlassCanvas } from "./glass/useGlassCanvas";
-import { focusRing, type Theme, useSyncedState } from "./shared";
+import { focusRing, type Theme } from "./shared";
 
-export type CheckboxProps = {
+type ForwardedCheckboxControlProps = Omit<
+  ComponentPropsWithoutRef<"button">,
+  | "children"
+  | "className"
+  | "color"
+  | "defaultChecked"
+  | "onChange"
+  | "style"
+  | "type"
+  | "value"
+>;
+
+export type CheckboxProps = ForwardedCheckboxControlProps & {
   checked?: boolean;
+  defaultChecked?: boolean;
   onChange?: (checked: boolean) => void;
   label?: string;
   description?: string;
@@ -28,15 +48,18 @@ export type CheckboxProps = {
   /** Colour of the box while checked: a hex, rgb() or named colour, not a CSS variable. Defaults to the kit's blue. */
   color?: string;
   shape?: "rounded" | "circle";
-  size?: "sm" | "md" | "lg";
+  size?: "xs" | "sm" | "md" | "lg";
   disabled?: boolean;
   /** Submits with the form around it under this name while checked. */
   name?: string;
+  value?: string;
+  required?: boolean;
   /** Lens swell while pressed. */
   swell?: number;
+  ref?: Ref<HTMLButtonElement>;
 };
 
-const boxSizes = { sm: 18, md: 22, lg: 28 };
+const boxSizes = { xs: 14, sm: 16, md: 22, lg: 28 };
 // A 100-unit glass cap over a recessed box.
 const BOX = 100;
 const MARGIN = { x: 40, top: 40, bottom: 120 };
@@ -182,7 +205,9 @@ export function useGlassCap({
 }
 
 export function Checkbox({
-  checked = true,
+  id: ownId,
+  checked,
+  defaultChecked = false,
   onChange,
   label = "Remember this device",
   description,
@@ -192,10 +217,28 @@ export function Checkbox({
   size = "md",
   disabled = false,
   name,
+  value,
+  required,
   swell = 1.18,
+  tabIndex,
+  ref,
+  onPointerDown: userOnPointerDown,
+  onPointerUp: userOnPointerUp,
+  onPointerLeave: userOnPointerLeave,
+  onPointerCancel: userOnPointerCancel,
+  ...controlRest
 }: CheckboxProps) {
-  const id = useId();
-  const [on, setOn] = useSyncedState(checked, onChange);
+  const generatedId = useId();
+  const id = ownId ?? generatedId;
+  const isControlled = checked !== undefined;
+  const [uncontrolledOn, setUncontrolledOn] = useState(defaultChecked);
+  const on = isControlled ? checked : uncontrolledOn;
+  const setOn = (next: boolean) => {
+    if (!isControlled) {
+      setUncontrolledOn(next);
+    }
+    onChange?.(next);
+  };
   const box = boxSizes[size];
   const pressedRef = useRef(false);
   const canvas = useGlassCap({
@@ -244,41 +287,76 @@ export function Checkbox({
     ),
   });
 
+  const control = (
+    <CheckboxControl
+      {...controlRest}
+      ref={ref}
+      id={id}
+      data-slot="checkbox"
+      data-state={on ? "checked" : "unchecked"}
+      checked={on}
+      onCheckedChange={(next) => setOn(next === true)}
+      disabled={disabled}
+      name={name}
+      value={value}
+      required={required}
+      render={
+        tabIndex !== undefined
+          ? (renderProps) => (
+              <button {...renderProps} ref={ref} tabIndex={tabIndex} />
+            )
+          : undefined
+      }
+      onPointerDown={(e) => {
+        userOnPointerDown?.(e);
+        pressedRef.current = true;
+      }}
+      onPointerUp={(e) => {
+        userOnPointerUp?.(e);
+        pressedRef.current = false;
+      }}
+      onPointerLeave={(e) => {
+        userOnPointerLeave?.(e);
+        pressedRef.current = false;
+      }}
+      onPointerCancel={(e) => {
+        userOnPointerCancel?.(e);
+        pressedRef.current = false;
+      }}
+      className={`relative shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${focusRing}`}
+      style={{
+        width: box,
+        height: box,
+        borderRadius: shape === "circle" ? box / 2 : box * 0.3,
+      }}
+    >
+      {canvas}
+    </CheckboxControl>
+  );
+
+  if (!label) {
+    return (
+      <span data-theme={theme} className="inline-flex items-center">
+        {control}
+      </span>
+    );
+  }
+
   return (
     <div data-theme={theme} className="inline-flex items-start gap-3">
-      <CheckboxControl
-        id={id}
-        checked={on}
-        onCheckedChange={(next) => setOn(next === true)}
-        disabled={disabled}
-        name={name}
-        onPointerDown={() => (pressedRef.current = true)}
-        onPointerUp={() => (pressedRef.current = false)}
-        onPointerLeave={() => (pressedRef.current = false)}
-        onPointerCancel={() => (pressedRef.current = false)}
-        className={`relative shrink-0 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${focusRing}`}
-        style={{
-          width: box,
-          height: box,
-          borderRadius: shape === "circle" ? box / 2 : box * 0.3,
-        }}
+      {control}
+      <label
+        htmlFor={id}
+        className="relative flex cursor-pointer flex-col justify-center select-none"
+        style={{ minHeight: box }}
       >
-        {canvas}
-      </CheckboxControl>
-      {label && (
-        <label
-          htmlFor={id}
-          className="relative flex cursor-pointer flex-col justify-center select-none"
-          style={{ minHeight: box }}
-        >
-          <span className="text-[13px] leading-5 font-medium text-neutral-900 dark:text-white">
-            {label}
-          </span>
-          {description && (
-            <span className="text-[12px] text-neutral-500">{description}</span>
-          )}
-        </label>
-      )}
+        <span className="text-[13px] leading-5 font-medium text-neutral-900 dark:text-white">
+          {label}
+        </span>
+        {description && (
+          <span className="text-[12px] text-neutral-500">{description}</span>
+        )}
+      </label>
     </div>
   );
 }

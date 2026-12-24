@@ -385,6 +385,9 @@ export const selectTriggerVariants = cva(
   },
 );
 
+const SELECT_GLASS_SKIP_CLASS_RE =
+  /\b(?:bg-transparent|border-0|border-none|overflow-(?:hidden|clip))\b/;
+
 export function SelectTrigger({
   className,
   variant = "input",
@@ -393,6 +396,7 @@ export function SelectTrigger({
   hideChevron = false,
   chevronClassName,
   indicator,
+  asChild,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Trigger> &
   VariantProps<typeof selectTriggerVariants> & {
@@ -400,14 +404,35 @@ export function SelectTrigger({
     chevronClassName?: string;
     indicator?: React.ReactNode;
   }) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const blocksGlass =
+    typeof className === "string" && SELECT_GLASS_SKIP_CLASS_RE.test(className);
+  const enableGlass =
+    liquidGlass.active && variant !== "ghost" && !asChild && !blocksGlass;
+  const GlassLayer = enableGlass ? liquidGlass.kit?.GlassLayer : undefined;
+
   return (
     <SelectPrimitive.Trigger
       data-slot="select-trigger"
       data-variant={variant}
       data-size={size}
-      className={cn(selectTriggerVariants({ variant, size }), className)}
+      data-glass-host={enableGlass ? "" : undefined}
+      {...(asChild !== undefined ? { asChild } : {})}
+      className={cn(
+        selectTriggerVariants({ variant, size }),
+        enableGlass && "relative isolate overflow-visible rounded-full",
+        className,
+      )}
       {...props}
     >
+      {GlassLayer ? (
+        <GlassLayer
+          surface="hybrid"
+          material={variant === "default" ? "tinted" : "clear"}
+          swell={false}
+          pull={false}
+        />
+      ) : null}
       {children}
       {hideChevron ? null : (
         <SelectPrimitive.Icon asChild>
@@ -658,9 +683,10 @@ export function DropdownMenuContent({
         className={cn(
           "z-[60] flex max-h-(--radix-dropdown-menu-content-available-height) min-w-36 origin-(--radix-dropdown-menu-content-transform-origin) flex-col gap-0.5 rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           liquidGlass.active
-            ? "overflow-visible shadow-[var(--kf-shadow-md)]"
+            ? "shadow-[var(--kf-shadow-md)]"
             : "overflow-x-hidden overflow-y-auto !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
           className,
+          liquidGlass.active && "overflow-visible",
         )}
         {...props}
       >
@@ -783,19 +809,46 @@ export function DropdownMenuSubContent({
   alignOffset = -3,
   sideOffset = 4,
   className,
+  children,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
+  const liquidGlass = useLiquidGlassRuntime();
+  const GlassLayer = liquidGlass.active
+    ? liquidGlass.kit?.GlassLayer
+    : undefined;
+
   return (
-    <DropdownMenuPrimitive.SubContent
-      data-slot="dropdown-menu-sub-content"
-      className={cn(
-        "z-[60] flex w-auto min-w-32 origin-(--radix-dropdown-menu-content-transform-origin) flex-col gap-0.5 rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-        className,
-      )}
-      alignOffset={alignOffset}
-      sideOffset={sideOffset}
-      {...props}
-    />
+    <DropdownMenuPrimitive.Portal>
+      <DropdownMenuPrimitive.SubContent
+        data-slot="dropdown-menu-sub-content"
+        data-glass-host={liquidGlass.active ? "" : undefined}
+        className={cn(
+          "z-[60] flex max-h-(--radix-dropdown-menu-content-available-height) w-auto min-w-32 origin-(--radix-dropdown-menu-content-transform-origin) flex-col gap-0.5 rounded-[var(--kf-radius-lg)] border border-[var(--kf-border-strong)] bg-[var(--kf-popover)] p-1 text-[var(--kf-fg)] duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          liquidGlass.active
+            ? "shadow-[var(--kf-shadow-md)]"
+            : "overflow-x-hidden overflow-y-auto !shadow-[var(--kf-shadow-md)] focus:!shadow-[var(--kf-shadow-md)] focus-visible:!shadow-[var(--kf-shadow-md)]",
+          className,
+          liquidGlass.active && "overflow-visible",
+        )}
+        alignOffset={alignOffset}
+        sideOffset={sideOffset}
+        {...props}
+      >
+        {GlassLayer ? (
+          <GlassLayer surface="hybrid" floating swell={false} />
+        ) : null}
+        {liquidGlass.active ? (
+          <div
+            data-slot="dropdown-menu-sub-scroll"
+            className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-x-hidden overflow-y-auto"
+          >
+            {children}
+          </div>
+        ) : (
+          children
+        )}
+      </DropdownMenuPrimitive.SubContent>
+    </DropdownMenuPrimitive.Portal>
   );
 }
 

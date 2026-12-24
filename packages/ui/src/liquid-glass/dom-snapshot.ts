@@ -1099,20 +1099,33 @@ export function drawDom(
     isDeferred = false,
     style = getComputedStyle(element),
     measured?: DOMRect,
+    isBackdropPass = false,
   ) => {
     if (skip?.(element)) return;
+    if (!isBackdropPass && element.hasAttribute("data-glass-backdrop")) return;
     // (Each of these is read once: a computed value is worked out again on every read.)
     const display = style.display;
     if (display === "none" || style.visibility === "hidden") return;
     const opacity = parentOpacity * Number(style.opacity);
     if (opacity < 0.01) return;
-    const position = isDeferred || element === root ? "" : style.position;
+    const position =
+      isDeferred || isBackdropPass || element === root ? "" : style.position;
     if (position === "fixed" || position === "sticky") {
       deferred.push({ element, opacity: parentOpacity });
       found?.pinned.push(element);
       return;
     }
+    if (isBackdropPass && found) {
+      found.loose = true;
+    }
     const drawChildren = () => {
+      // 在根容器自身底色绘完后、常规文档子树绘制前，先以顶层无裁切坐标系绘制全部全屏背景壁纸层，
+      // 避免嵌套在任意 React Provider 容器内的壁纸被祖先 overflow:hidden 裁切或盖住前序兄弟节点。
+      if (element === root && !isBackdropPass) {
+        for (const backdrop of root.querySelectorAll("[data-glass-backdrop]")) {
+          walk(backdrop, opacity, false, undefined, undefined, true);
+        }
+      }
       const inFlexOrGrid = /flex|grid/.test(display);
       const children: {
         node: ChildNode;

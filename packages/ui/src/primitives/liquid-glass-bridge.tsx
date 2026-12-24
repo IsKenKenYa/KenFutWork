@@ -45,10 +45,37 @@ export interface LiquidGlassSwitchAdapterProps
   theme?: "light" | "dark";
 }
 
+export interface LiquidGlassCheckboxAdapterProps
+  extends Omit<
+    React.ComponentPropsWithoutRef<"button">,
+    | "children"
+    | "className"
+    | "color"
+    | "defaultChecked"
+    | "onChange"
+    | "style"
+    | "type"
+    | "value"
+  > {
+  checked?: boolean;
+  defaultChecked?: boolean;
+  onChange?: (checked: boolean) => void;
+  label?: string;
+  disabled?: boolean;
+  name?: string;
+  value?: string;
+  required?: boolean;
+  shape?: "rounded" | "circle";
+  size?: "xs" | "sm" | "md" | "lg";
+  theme?: "light" | "dark";
+  ref?: React.Ref<HTMLButtonElement>;
+}
+
 export interface LiquidGlassRuntimeKit {
   GlassLayer: React.ComponentType<LiquidGlassLayerAdapterProps>;
   GlassLens: React.ComponentType<LiquidGlassLensAdapterProps>;
   GlassSwitch: React.ComponentType<LiquidGlassSwitchAdapterProps>;
+  GlassCheckbox?: React.ComponentType<LiquidGlassCheckboxAdapterProps>;
   GlassStyles?: React.ComponentType;
 }
 

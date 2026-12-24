@@ -544,9 +544,13 @@
   :where(
     [data-slot="surface"],
     [data-slot="dialog-content"],
+    [data-slot="sheet-content"],
     [data-slot="popover-content"],
     [data-slot="select-content"],
     [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="context-menu-content"],
+    [data-slot="context-menu-sub-content"],
     [data-slot="settings-group"]
   ) {
   background-color: color-mix(
@@ -559,14 +563,24 @@
   box-shadow: var(--kf-shadow-sm);
 }
 
+/* 搜索框与带单位后缀输入在液态玻璃外壳下保留前置/后置定位图标处于玻璃外壳上方 */
+:has(> [data-slot="input-glass-shell"])
+  > .absolute:not([data-slot="input-glass-shell"]) {
+  z-index: 20;
+}
+
 @media (forced-colors: active) {
   [data-kf-pack="liquid-glass"]
     :where(
       [data-slot="surface"],
       [data-slot="dialog-content"],
+      [data-slot="sheet-content"],
       [data-slot="popover-content"],
       [data-slot="select-content"],
       [data-slot="dropdown-menu-content"],
+      [data-slot="dropdown-menu-sub-content"],
+      [data-slot="context-menu-content"],
+      [data-slot="context-menu-sub-content"],
       [data-slot="settings-group"]
     ) {
     backdrop-filter: none;

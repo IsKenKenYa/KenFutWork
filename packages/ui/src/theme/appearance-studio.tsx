@@ -109,6 +109,7 @@ export function AppearanceStudio({
         geometry: { ...DEFAULT_APPEARANCE_SETTINGS.geometry },
         layout: { ...DEFAULT_APPEARANCE_SETTINGS.layout },
         canvasSync: { ...DEFAULT_APPEARANCE_SETTINGS.canvasSync },
+        wallpaper: { ...DEFAULT_APPEARANCE_SETTINGS.wallpaper },
       });
     }
   }, [applyPatch, controlledOnReset, ctx]);

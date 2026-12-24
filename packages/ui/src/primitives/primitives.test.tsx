@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { SettingsIcon } from "lucide-react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Checkbox as RealLiquidGlassCheckbox } from "../liquid-glass/controls/Checkbox.js";
 import { Switch as RealLiquidGlassSwitch } from "../liquid-glass/controls/Switch.js";
 import { applyAppearanceToDocument } from "../theme/engine.js";
 import { ActionIcon, Button, SegmentedControl } from "./actions.js";
@@ -34,6 +35,9 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   Select,
   SelectContent,
@@ -64,6 +68,12 @@ import {
   PopoverHeader,
   PopoverTitle,
   PopoverTrigger,
+  Sheet,
+  SheetContent,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
 } from "./overlays.js";
 
 afterEach(() => {
@@ -598,5 +608,265 @@ describe("@kenfutwork/ui Layer 1 基础原语", () => {
     document.documentElement.removeAttribute("data-kf-pack");
     document.documentElement.removeAttribute("data-kf-surface");
     document.documentElement.removeAttribute("data-ui-theme");
+  });
+
+  it("液态玻璃模式全原语覆盖：Input / Checkbox / SelectTrigger / Sheet / Badge / Tooltip 均正确挂载或按边界跳过", async () => {
+    const user = userEvent.setup();
+    const checkboxChangeSpy = vi.fn();
+    const checkboxClickSpy = vi.fn();
+    const guardedCheckboxSpy = vi.fn();
+    const inputRef = { current: null as HTMLInputElement | null };
+    const checkboxRef = { current: null as HTMLButtonElement | null };
+
+    registerLiquidGlassLoader(() => import("../liquid-glass/index.js"));
+    document.documentElement.setAttribute("data-kf-pack", "liquid-glass");
+
+    function TriStateHarness() {
+      const [state, setState] = useState<boolean | "indeterminate">(
+        "indeterminate",
+      );
+      return (
+        <Checkbox
+          checked={state}
+          onCheckedChange={(next) => setState(next)}
+          aria-label="三态稳定勾选"
+          data-testid="tristate-stable-checkbox"
+        />
+      );
+    }
+
+    const { container } = render(
+      <TooltipProvider>
+        <div>
+          <Input
+            ref={(node) => {
+              inputRef.current = node;
+            }}
+            aria-label="玻璃输入框"
+            placeholder="请输入关键词"
+          />
+          <Input
+            aria-label="禁用报错输入框"
+            disabled
+            aria-invalid="true"
+            data-testid="disabled-invalid-input"
+          />
+          <Input type="hidden" name="hidden-token" value="x" readOnly />
+          <Input
+            aria-label="无边框透传输入"
+            className="border-0 bg-transparent"
+          />
+
+          <Checkbox
+            ref={(node) => {
+              checkboxRef.current = node;
+            }}
+            checked={false}
+            onCheckedChange={checkboxChangeSpy}
+            onClick={checkboxClickSpy}
+            data-testid="glass-checkbox"
+            aria-label="光学勾选框"
+            className="size-3.5 border-foreground"
+            tabIndex={0}
+          />
+          <TriStateHarness />
+          <RealLiquidGlassCheckbox
+            label=""
+            checked={false}
+            onChange={guardedCheckboxSpy}
+            data-testid="real-controlled-checkbox"
+            aria-label="真实受控液态勾选"
+          />
+
+          <Select defaultValue="a">
+            <SelectTrigger
+              aria-label="玻璃下拉框"
+              data-testid="glass-select-trigger"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="a">选项甲</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select defaultValue="a">
+            <SelectTrigger
+              variant="ghost"
+              aria-label="幽灵下拉框"
+              data-testid="ghost-select-trigger"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="a">选项甲</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select defaultValue="a">
+            <SelectTrigger
+              aria-label="透明内嵌下拉框"
+              data-testid="transparent-select-trigger"
+              className="border-none bg-transparent"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="a">选项甲</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Badge data-testid="glass-badge" variant="info">
+            光学胶囊
+          </Badge>
+
+          <Tooltip open>
+            <TooltipTrigger asChild>
+              <button type="button">触发提示</button>
+            </TooltipTrigger>
+            <TooltipContent data-testid="glass-tooltip">
+              液态气泡提示
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      </TooltipProvider>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("glass-checkbox").querySelector("canvas"),
+      ).toBeTruthy();
+    });
+
+    // 1. Input 正常挂载玻璃壳、透传 ref、同步 disabled/invalid 状态并屏蔽原生搜索/数字控件
+    const glassInput = screen.getByRole("textbox", { name: "玻璃输入框" });
+    expect(inputRef.current).toBe(glassInput);
+    const inputShell = glassInput.closest('[data-slot="input-glass-shell"]');
+    expect(inputShell?.hasAttribute("data-glass-host")).toBe(true);
+    expect(glassInput.className).toContain("[appearance:textfield]");
+    await user.type(glassInput, "hello");
+    expect((glassInput as HTMLInputElement).value).toBe("hello");
+
+    const disabledInputShell = screen
+      .getByTestId("disabled-invalid-input")
+      .closest('[data-slot="input-glass-shell"]');
+    expect(disabledInputShell?.hasAttribute("data-disabled")).toBe(true);
+    expect(disabledInputShell?.getAttribute("aria-disabled")).toBe("true");
+    expect(disabledInputShell?.hasAttribute("data-invalid")).toBe(true);
+
+    const plainInput = screen.getByRole("textbox", { name: "无边框透传输入" });
+    expect(plainInput.closest('[data-slot="input-glass-shell"]')).toBeNull();
+    const hiddenInput = container.querySelector('input[type="hidden"]');
+    expect(hiddenInput?.closest('[data-slot="input-glass-shell"]')).toBeNull();
+
+    // 2. Checkbox 挂载真实 GlassCheckbox 画布、透传 ref、匹配 xs 尺寸不泄漏边框、三态切全选不重建丢焦点
+    const glassCheckbox = screen.getByTestId("glass-checkbox");
+    expect(checkboxRef.current).toBe(glassCheckbox);
+    expect((glassCheckbox as HTMLElement).style.width).toBe("14px");
+    expect(
+      glassCheckbox.closest("span")?.parentElement?.className,
+    ).not.toContain("border-foreground");
+    expect(glassCheckbox.getAttribute("data-state")).toBe("unchecked");
+    await user.click(glassCheckbox);
+    expect(checkboxClickSpy).toHaveBeenCalledTimes(1);
+    expect(checkboxChangeSpy).toHaveBeenCalledWith(true);
+    expect(glassCheckbox.getAttribute("data-state")).toBe("unchecked");
+
+    const realCheckbox = screen.getByTestId("real-controlled-checkbox");
+    await user.click(realCheckbox);
+    expect(guardedCheckboxSpy).toHaveBeenCalledWith(true);
+    expect(realCheckbox.getAttribute("data-state")).toBe("unchecked");
+
+    const triStateBefore = screen.getByTestId("tristate-stable-checkbox");
+    expect(triStateBefore.querySelector("canvas")).toBeNull();
+    expect(triStateBefore.getAttribute("data-state")).toBe("indeterminate");
+    await user.click(triStateBefore);
+    const triStateAfter = screen.getByTestId("tristate-stable-checkbox");
+    expect(triStateAfter).toBe(triStateBefore);
+    expect(triStateAfter.getAttribute("data-state")).toBe("checked");
+
+    // 3. SelectTrigger 默认/描边态挂载 data-glass-host，ghost 与透明内嵌变体跳过
+    expect(
+      screen
+        .getByTestId("glass-select-trigger")
+        .hasAttribute("data-glass-host"),
+    ).toBe(true);
+    expect(
+      screen
+        .getByTestId("ghost-select-trigger")
+        .hasAttribute("data-glass-host"),
+    ).toBe(false);
+    expect(
+      screen
+        .getByTestId("transparent-select-trigger")
+        .hasAttribute("data-glass-host"),
+    ).toBe(false);
+
+    // 4. Badge 与 TooltipContent 应用磨砂样式且 Tooltip 不强制 rounded-full 裁切多行内容
+    expect(screen.getByTestId("glass-badge").className).toContain(
+      "backdrop-blur",
+    );
+    expect(screen.getByTestId("glass-tooltip").className).toContain(
+      "backdrop-blur",
+    );
+    expect(screen.getByTestId("glass-tooltip").className).not.toContain(
+      "rounded-full",
+    );
+
+    // 5. SheetContent 外层 p-0 / overflow-visible 且内滚层含 p-5；DropdownMenuSubContent 通过 Portal 脱离父滚层且拒绝 overflow-y-auto 覆盖
+    cleanup();
+    render(
+      <>
+        <Sheet open>
+          <SheetContent data-testid="glass-sheet">
+            <div>抽屉内容</div>
+          </SheetContent>
+        </Sheet>
+        <DropdownMenu open>
+          <DropdownMenuTrigger asChild>
+            <button type="button">主菜单</button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className="overflow-y-auto">
+            <DropdownMenuSub open>
+              <DropdownMenuSubTrigger>子菜单</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent
+                data-testid="glass-sub-menu"
+                className="max-h-72 overflow-y-auto"
+              >
+                <DropdownMenuItem>子菜单项</DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </>,
+    );
+    const sheet = screen.getByTestId("glass-sheet");
+    expect(sheet.hasAttribute("data-glass-host")).toBe(true);
+    expect(sheet.className).toContain("p-0");
+    expect(sheet.className).toContain("overflow-visible");
+    expect(sheet.className).not.toContain("!shadow-");
+    const sheetScroll = sheet.querySelector('[data-slot="sheet-scroll"]');
+    expect(sheetScroll?.className).toContain("overflow-y-auto");
+    expect(sheetScroll?.className).toContain("p-5");
+    expect(
+      document
+        .querySelector('[data-slot="dialog-overlay"]')
+        ?.hasAttribute("data-glass-skip"),
+    ).toBe(true);
+
+    const parentMenu = document.querySelector(
+      '[data-slot="dropdown-menu-content"]',
+    );
+    const parentMenuScroll = parentMenu?.querySelector(
+      '[data-slot="dropdown-menu-scroll"]',
+    );
+    const subMenu = screen.getByTestId("glass-sub-menu");
+    expect(parentMenu?.className).toContain("overflow-visible");
+    expect(subMenu.className).toContain("overflow-visible");
+    // 子菜单通过 Portal 挂载，不嵌套在父菜单的 overflow-y-auto 容器内
+    expect(parentMenuScroll?.contains(subMenu)).toBe(false);
+
+    document.documentElement.removeAttribute("data-kf-pack");
+    document.documentElement.removeAttribute("data-kf-surface");
   });
 });
