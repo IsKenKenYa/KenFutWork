@@ -219,9 +219,23 @@ describe("ui-themes extensible skin system", () => {
     );
 
     expect(screen.getByTestId("ui-theme-card-zcode")).toBeTruthy();
+    expect(screen.getByTestId("ui-theme-card-kenfut-studio")).toBeTruthy();
     expect(screen.getByTestId("ui-theme-card-deepseek-harness")).toBeTruthy();
+    expect(screen.getByTestId("ui-theme-card-liquid-glass")).toBeTruthy();
     expect(screen.getByTestId("ui-theme-card-cyber-mint")).toBeTruthy();
     expect(screen.getByText("插件")).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "组件预览" }).getAttribute("href"),
+    ).toBe("/design-system");
+
+    // 切换至可选液态玻璃主题，同时写入 data-ui-theme 与 data-kf-pack
+    await userEvent.click(screen.getByTestId("ui-theme-card-liquid-glass"));
+    expect(document.documentElement.getAttribute("data-ui-theme")).toBe(
+      "liquid-glass",
+    );
+    expect(document.documentElement.getAttribute("data-kf-pack")).toBe(
+      "liquid-glass",
+    );
 
     await userEvent.click(screen.getByTestId("ui-theme-card-cyber-mint"));
     await userEvent.click(screen.getByRole("button", { name: "新建主题" }));

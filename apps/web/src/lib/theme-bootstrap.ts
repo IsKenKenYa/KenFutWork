@@ -45,7 +45,7 @@ export function resolveBootTheme(
   return prefersDark ? "dark" : "light";
 }
 
-/** 内置五套风格包首帧底色（来自 @kenfutwork/ui 唯一真相源）。 */
+/** 内置风格包首帧底色（来自 @kenfutwork/ui 唯一真相源）。 */
 const PACK_BOOT_BACKGROUND: Record<
   string,
   Record<BootTheme, string>
@@ -95,11 +95,13 @@ if(ap.neutralPalette&&ap.neutralPalette!=="auto")r.setAttribute("data-kf-neutral
 if(ap.geometry){if(ap.geometry.radius&&ap.geometry.radius!=="default")r.setAttribute("data-kf-radius",ap.geometry.radius);if(ap.geometry.borderStyle&&ap.geometry.borderStyle!=="hairline")r.setAttribute("data-kf-border",ap.geometry.borderStyle);if(ap.geometry.motion&&ap.geometry.motion!=="standard")r.setAttribute("data-kf-motion",ap.geometry.motion);}
 if(ap.layout){if(ap.layout.density&&ap.layout.density!=="default")r.setAttribute("data-kf-density",ap.layout.density);if(ap.layout.sidebar)r.setAttribute("data-kf-sidebar",ap.layout.sidebar);if(ap.layout.chatFlow)r.setAttribute("data-kf-chat",ap.layout.chatFlow);if(ap.layout.panelChrome)r.setAttribute("data-kf-chrome",ap.layout.panelChrome);}
 if(ap.typography){if(typeof ap.typography.baseFontSizePx==="number"){r.style.setProperty("--ui-font-size",Math.min(${MAX_UI_FONT_SIZE_PX},Math.max(${MIN_UI_FONT_SIZE_PX},Math.round(ap.typography.baseFontSizePx)))+"px");}if(ap.typography.textFontFamily)r.style.setProperty("--kenfutwork-font-sans",ap.typography.textFontFamily);if(ap.typography.codeFontFamily)r.style.setProperty("--kenfutwork-font-mono",ap.typography.codeFontFamily);}
+var us=localStorage.getItem("kenfutwork-ui-theme");
+if(us&&us!=="zcode"&&/^[a-z0-9][a-z0-9-]{0,47}$/.test(us)){r.setAttribute("data-ui-theme",us);if(pb[us]){bg=dark?pb[us].dark:pb[us].light;if(${JSON.stringify(BUILTIN_STYLE_PACKS.map((p) => p.id))}.indexOf(us)!==-1)pack=us;}}
 }else{
 var s=localStorage.getItem("kenfutwork-ui-theme"),f=localStorage.getItem("kenfutwork-ui-fonts"),l=localStorage.getItem("kenfutwork-ui-layout");
 var size=Number(localStorage.getItem(${JSON.stringify(UI_FONT_SIZE_STORAGE_KEY)})??NaN);
 r.style.setProperty("--ui-font-size",(Number.isFinite(size)?Math.min(${MAX_UI_FONT_SIZE_PX},Math.max(${MIN_UI_FONT_SIZE_PX},Math.round(size))):${DEFAULT_UI_FONT_SIZE_PX})+"px");
-if(s&&s!=="zcode"&&/^[a-z0-9][a-z0-9-]{0,47}$/.test(s)){r.setAttribute("data-ui-theme",s);if(pb[s]){bg=dark?pb[s].dark:pb[s].light;if(s==="warm-paper")pack="warm-paper";}}
+if(s&&s!=="zcode"&&/^[a-z0-9][a-z0-9-]{0,47}$/.test(s)){r.setAttribute("data-ui-theme",s);if(pb[s]){bg=dark?pb[s].dark:pb[s].light;if(${JSON.stringify(BUILTIN_STYLE_PACKS.map((p) => p.id))}.indexOf(s)!==-1)pack=s;}}
 if(f){var fp=JSON.parse(f);if(fp&&fp.textFontFamily)r.style.setProperty("--kenfutwork-font-sans",fp.textFontFamily);if(fp&&fp.codeFontFamily)r.style.setProperty("--kenfutwork-font-mono",fp.codeFontFamily);}
 if(l){var lp=JSON.parse(l);if(lp&&lp.radius&&lp.radius!=="default"){r.setAttribute("data-ui-radius",lp.radius);r.setAttribute("data-kf-radius",lp.radius);}if(lp&&lp.density&&lp.density!=="default"){r.setAttribute("data-ui-density",lp.density);r.setAttribute("data-kf-density",lp.density);}}
 }

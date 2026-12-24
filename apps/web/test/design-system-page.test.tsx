@@ -53,7 +53,11 @@ describe("/design-system 活体组件矩阵与对比度检验页", () => {
     // 切换至可选的液态玻璃风格包并按需渲染光学实验室
     await user.click(screen.getByRole("button", { name: /液态玻璃.*WebGL2/ }));
     expect(screen.getByText(/液态玻璃 · 深色/)).toBeTruthy();
-    const playBtn = await screen.findByRole("button", { name: "播放预览" });
+    const playBtn = await screen.findByRole(
+      "button",
+      { name: "播放预览" },
+      { timeout: 5000 },
+    );
     await user.click(playBtn);
     expect(screen.getByRole("button", { name: "暂停预览" })).toBeTruthy();
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { BUILTIN_STYLE_PACKS } from "@kenfutwork/ui";
+
 export interface UiThemeSwatches {
   /** [background, sidebar, card, accent] 四色缩略预览。 */
   light: readonly [string, string, string, string];
@@ -72,6 +74,23 @@ const GENERIC_FAMILIES = new Set([
   "blinkmacsystemfont",
 ]);
 
+function pickPackSwatches(
+  packId: string,
+  fallback: UiThemeSwatches,
+): UiThemeSwatches {
+  const pack = BUILTIN_STYLE_PACKS.find((item) => item.id === packId);
+  return pack ? pack.swatches : fallback;
+}
+
+/** 与 @kenfutwork/ui 共享单一令牌源的内置风格包（默认 zcode 保持零覆盖）。 */
+export const KENFUT_BRIDGE_THEME_IDS = new Set([
+  "kenfut-studio",
+  "warm-paper",
+  "swiss-grid",
+  "frosted-glass",
+  "liquid-glass",
+]);
+
 /** 内置视觉皮肤（默认 zcode 保持零覆盖，与主干原视觉完全一致）。 */
 export const BUILTIN_UI_THEMES: readonly UiThemeDefinition[] = Object.freeze([
   {
@@ -82,6 +101,16 @@ export const BUILTIN_UI_THEMES: readonly UiThemeDefinition[] = Object.freeze([
       light: ["#f8f8f8", "#f0f0f0", "#ffffff", "#0d0d0d"],
       dark: ["#161616", "#161616", "#2b2b2b", "#ffffff"],
     },
+    source: "builtin",
+  },
+  {
+    id: "kenfut-studio",
+    name: "KenFut 工坊",
+    tagline: "精密中性层级与钴蓝强调",
+    swatches: pickPackSwatches("kenfut-studio", {
+      light: ["#f7f8fa", "#eff1f5", "#ffffff", "#2e63fa"],
+      dark: ["#111317", "#15181f", "#1b2029", "#7ea2ff"],
+    }),
     source: "builtin",
   },
   {
@@ -105,6 +134,16 @@ export const BUILTIN_UI_THEMES: readonly UiThemeDefinition[] = Object.freeze([
     source: "builtin",
   },
   {
+    id: "swiss-grid",
+    name: "瑞士网格",
+    tagline: "零圆角墨线网格与信号红",
+    swatches: pickPackSwatches("swiss-grid", {
+      light: ["#ffffff", "#f5f5f5", "#ffffff", "#c92a20"],
+      dark: ["#0e0e0e", "#141414", "#1a1a1a", "#ff6b57"],
+    }),
+    source: "builtin",
+  },
+  {
     id: "nordic-slate",
     name: "极光石板",
     tagline: "清爽石板蓝研发界面",
@@ -112,6 +151,26 @@ export const BUILTIN_UI_THEMES: readonly UiThemeDefinition[] = Object.freeze([
       light: ["#f4f6fa", "#e9eef5", "#ffffff", "#2563eb"],
       dark: ["#10151e", "#151c28", "#1c2434", "#60a5fa"],
     },
+    source: "builtin",
+  },
+  {
+    id: "frosted-glass",
+    name: "通透毛玻璃",
+    tagline: "半透明材质层次与桌面通透感",
+    swatches: pickPackSwatches("frosted-glass", {
+      light: ["#eef3f8", "#e6eef6", "#fafcff", "#0a5ec2"],
+      dark: ["#0d131b", "#111924", "#192535", "#6cb6ff"],
+    }),
+    source: "builtin",
+  },
+  {
+    id: "liquid-glass",
+    name: "液态玻璃",
+    tagline: "镜面高光与光学折射表面（可选）",
+    swatches: pickPackSwatches("liquid-glass", {
+      light: ["#eaf0f7", "#e2eaf4", "#f6f9fd", "#005fcc"],
+      dark: ["#0a1019", "#0f1724", "#152030", "#6bb8ff"],
+    }),
     source: "builtin",
   },
 ]);
@@ -619,13 +678,17 @@ export function applyUiLayout(layout: UiLayoutPreferences): void {
   const root = document.documentElement;
   if (layout.radius === "default") {
     root.removeAttribute("data-ui-radius");
+    root.removeAttribute("data-kf-radius");
   } else {
     root.setAttribute("data-ui-radius", layout.radius);
+    root.setAttribute("data-kf-radius", layout.radius);
   }
   if (layout.density === "default") {
     root.removeAttribute("data-ui-density");
+    root.removeAttribute("data-kf-density");
   } else {
     root.setAttribute("data-ui-density", layout.density);
+    root.setAttribute("data-kf-density", layout.density);
   }
 }
 
@@ -702,8 +765,12 @@ export function applyUiTheme(
   const resolved = getUiTheme(themeId);
   if (!resolved || resolved.id === DEFAULT_UI_THEME_ID) {
     root.removeAttribute("data-ui-theme");
+    root.setAttribute("data-kf-pack", "zcode-classic");
   } else {
     root.setAttribute("data-ui-theme", resolved.id);
+    if (KENFUT_BRIDGE_THEME_IDS.has(resolved.id)) {
+      root.setAttribute("data-kf-pack", resolved.id);
+    }
     const overrides = resolved.tokens?.[colorScheme];
     if (overrides) {
       for (const [key, value] of Object.entries(overrides)) {

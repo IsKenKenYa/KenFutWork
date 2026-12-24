@@ -1,3 +1,4 @@
+import { useOptionalAppearance } from "@kenfutwork/ui";
 import { Button } from "@zui/components/ui/button.js";
 import { Card, CardContent } from "@zui/components/ui/card.js";
 import { Input } from "@zui/components/ui/input.js";
@@ -23,6 +24,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  ExternalLinkIcon,
   PencilIcon,
   PlusIcon,
   Trash2Icon,
@@ -35,6 +37,7 @@ import {
   DEFAULT_UI_THEME_ID,
   deleteCustomUiTheme,
   getActiveUiThemeId,
+  KENFUT_BRIDGE_THEME_IDS,
   listUiThemes,
   readUiFontPreferences,
   readUiLayoutPreferences,
@@ -286,6 +289,7 @@ export function AppearanceSectionContent({
   setUiFontSizePx: (fontSizePx: number) => void;
 }) {
   const { intl } = useZCodeIntl();
+  const appearanceCtx = useOptionalAppearance();
   const normalizedTheme = normalizeThemePreference(theme);
   const [systemSchemeTick, setSystemSchemeTick] = useState(0);
   useEffect(() => {
@@ -393,6 +397,15 @@ export function AppearanceSectionContent({
                   主题配色
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <Button type="button" variant="ghost" size="sm" asChild>
+                    <a href="/design-system" target="_blank" rel="noreferrer">
+                      <ExternalLinkIcon
+                        className="size-3.5"
+                        aria-hidden="true"
+                      />
+                      组件预览
+                    </a>
+                  </Button>
                   <Button
                     type="button"
                     variant="ghost"
@@ -431,7 +444,23 @@ export function AppearanceSectionContent({
                     themeDef={item}
                     colorScheme={activePreviewMode}
                     active={activeUiThemeId === item.id}
-                    onSelect={() => setActiveUiThemeId(item.id)}
+                    onSelect={() => {
+                      setActiveUiThemeId(item.id);
+                      if (appearanceCtx) {
+                        const mappedPackId =
+                          item.id === DEFAULT_UI_THEME_ID
+                            ? "zcode-classic"
+                            : KENFUT_BRIDGE_THEME_IDS.has(item.id)
+                              ? item.id
+                              : null;
+                        if (mappedPackId) {
+                          appearanceCtx.updateAppearance({
+                            lightThemeId: mappedPackId,
+                            darkThemeId: mappedPackId,
+                          });
+                        }
+                      }
+                    }}
                     onEdit={
                       item.source === "custom"
                         ? () => {
@@ -460,11 +489,15 @@ export function AppearanceSectionContent({
                       key={option.id}
                       type="button"
                       aria-pressed={layoutPrefs.radius === option.id}
-                      onClick={() =>
-                        setLayoutPrefs(
-                          setUiLayoutPreferences({ radius: option.id }),
-                        )
-                      }
+                      onClick={() => {
+                        const next = setUiLayoutPreferences({
+                          radius: option.id,
+                        });
+                        setLayoutPrefs(next);
+                        appearanceCtx?.updateAppearance({
+                          geometry: { radius: option.id },
+                        });
+                      }}
                       className={`h-7 rounded-full px-2.5 text-ui-base font-medium transition-colors ${
                         layoutPrefs.radius === option.id
                           ? "bg-background text-foreground"
@@ -487,11 +520,15 @@ export function AppearanceSectionContent({
                       key={option.id}
                       type="button"
                       aria-pressed={layoutPrefs.density === option.id}
-                      onClick={() =>
-                        setLayoutPrefs(
-                          setUiLayoutPreferences({ density: option.id }),
-                        )
-                      }
+                      onClick={() => {
+                        const next = setUiLayoutPreferences({
+                          density: option.id,
+                        });
+                        setLayoutPrefs(next);
+                        appearanceCtx?.updateAppearance({
+                          layout: { density: option.id },
+                        });
+                      }}
                       className={`h-7 rounded-full px-2.5 text-ui-base font-medium transition-colors ${
                         layoutPrefs.density === option.id
                           ? "bg-background text-foreground"
